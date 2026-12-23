@@ -1,6 +1,6 @@
-# `Async::all` — join a set of futures into one storable handle
+# `Future::all` — join a set of futures into one storable handle
 
-**What.** `Async::all`, which waits for a set of futures and returns
+**What.** `Future::all`, which waits for a set of futures and returns
 their results as one array.
 
 **Why.** A program often launches many tasks and needs every result, and a plain
@@ -19,7 +19,7 @@ the coroutine machinery, so there is no second state machine to maintain.
 
 ## 1. Overview
 
-`Async::all(futures)` joins a
+`Future::all(futures)` joins a
 `Future<T>[]` into **one storable `Future<T[]>` handle** — mint it now,
 store it in a variable, pass it as an argument, return it from a function,
 await it whenever convenient, exactly like any other `Future<T>`:
@@ -34,18 +34,18 @@ async fn sumJoined(f : Future<i32[]>) : i32 {
 
 fn main() : i32 {
     let futures : Future<i32>[] = [ worker(10), worker(20) ];
-    let f : Future<i32[]> = Async::all(futures); // storable — no restriction
+    let f : Future<i32[]> = Future::all(futures); // storable — no restriction
     return await sumJoined(f) - 32;              // passed to another fn
 }
 ```
 
-One door: `Async::all(futures)`, usable anywhere an expression is, and
-`await Async::all(futures)` to wait for the result at once. It accepts an array
+One door: `Future::all(futures)`, usable anywhere an expression is, and
+`await Future::all(futures)` to wait for the result at once. It accepts an array
 literal or a variable of type `Future<T>[]`. `await all futures` is refused by
-the parser with a hint naming `Async::all`.
+the parser with a hint naming `Future::all`.
 
 **Value**: N futures joined with a single wait, ergonomic result collection
-into `T[]`, and **no await-only restriction**: the mint (`Async::all`) and the
+into `T[]`, and **no await-only restriction**: the mint (`Future::all`) and the
 consume (`await`) are two independent steps, exactly like calling any other
 `async fn` and awaiting its `Future<T>` later.
 
@@ -64,12 +64,12 @@ from a plain coroutine-backed handle at the type level: both are
 
 ### 2.1 The mint — `HirExprKind::JoinCreate`
 
-`Async::all(futures)` lowers to a new **mint-only** HIR node,
+`Future::all(futures)` lowers to a new **mint-only** HIR node,
 `JoinCreate { futures, elem_result }`, analogous to `CoroCreate` (an async
 call site): it registers something in the task table and returns a handle,
 but is **not itself a suspension**.
 
-Its `futures` field is `Async::all`'s
+Its `futures` field is `Future::all`'s
 operand, normalised to a **materialised heap `Future<T>[]`** via array
 spread's single-spread `ArrayConcat` (`[ ...operand ]`) so a literal, a `Static`
 array, or an existing `Dynamic` variable are all handled uniformly.
@@ -255,7 +255,7 @@ well-typed program — decides the outcome; every other child is still
 driven to a terminal state, and its outcome is discarded: a value it produced
 is released through the element's `AsyncDropKind`, since the awaiter receives
 the exception and not the array. Confirmed by the
-`await_all_throws_first.axle` sample: the *slower* child (index 0)
+`future_all_throws_first.axle` sample: the *slower* child (index 0)
 wins over the *faster* one (index 1) because array order, not settle
 order, decides.
 
@@ -333,30 +333,29 @@ plain `TaskEntry::Coro`.
 ### 4.1 Grammar
 
 ```text
-facade_all  ::= 'Async' '::' 'all' '(' expression ')'   // expression : Future<T>[]
+join_all    ::= 'Future' '::' 'all' '(' expression ')'   // expression : Future<T>[]
 ```
 
 `parse_await_expr` refuses `await all <expression>` (an identifier `all` right
 after `await`, followed by a token that can start an expression) with
-`ERR_AWAIT_ALL` and a hint naming `Async::all`. A `Future` variable literally
+`ERR_AWAIT_ALL` and a hint naming `Future::all`. A `Future` variable literally
 named `all`, written as `await all` with nothing after, is a plain await.
 
-### 4.2 `Async::all` is a compiler intrinsic, not a native
+### 4.2 `Future::all` is a compiler intrinsic, not a native
 
-`Async::all` carries **no declared signature** in `concurrent.axle` (unlike
-`Async::sleep`, a genuine `extern "C" fn`). It is recognised directly in
-`hir_builder::expr::dispatch::calls::method::static_call::static_identifier_call`
-(the same "`name == "Shared"` / `"Weak"`" special-case style `share`
-uses), which calls
-`hir_builder::expr::dispatch::calls::intrinsics::async_call::build_join_create` — the
-single helper `Async::all(x)` goes through. Because
-`Async` already resolves as a real class (for `sleep`), `is_static_receiver`
-already accepts the `Async::` scoped-call form; the `async_call` dispatch
-simply intercepts `all` ahead of the generic static-method resolution path.
+`Future` is the compiler's own wrapper type: no class stands behind it in the
+stdlib, so `Future::all` has no declared signature and needs no import. Two
+places in `axle_sema_lowering` know the name:
+
+- `static_call::is_static_receiver` accepts `Future` before `::`, beside
+  `Shared` and `Weak`;
+- `static_call::static_identifier_call` hands `all` to
+  `calls::intrinsics::future_all::build_join_create`, the single helper every
+  join goes through.
 
 ### 4.3 Ownership of the handle buffer
 
-`Async::all`'s operand is normalised by sema to a **freshly materialised
+`Future::all`'s operand is normalised by sema to a **freshly materialised
 heap `Future<T>[]`** (array spread's single-spread `ArrayConcat`, see the
 mint above).
 `JoinCreate` owns that buffer (its frame carries the pointer) and the
@@ -381,12 +380,11 @@ teardown, alongside the collector box's release.
 | Lexer | `axle_lexer` | none — `all` is an ordinary identifier |
 | Parser | `axle_parser` | `parse_await_expr` refuses `await all <expr>` and parses the call spelling as an ordinary `Await` of a call |
 | AST | `axle_ast` | no node of its own: an ordinary call under `ExpressionKind::Await` |
-| AST→HIR | `axle_sema_lowering` | `calls::intrinsics::async_call::build_join_create` builds `HirExprKind::JoinCreate`; an `await` around the call is the ordinary `Await` |
+| AST→HIR | `axle_sema_lowering` | `calls::intrinsics::future_all::build_join_create` builds `HirExprKind::JoinCreate`; an `await` around the call is the ordinary `Await` |
 | Check | `hir_checks::async_check` | `JoinCreate` joins the no-gate arm (a mint, not a suspension); the wrapping `Await` is gated exactly like any other await (E0721/E0722); E0729 portability reused via `HirType::is_handle_portable` |
 | Sema fix-up | `hir_builder::expr::mem::collections::is_scalar_elem` | `Future<_>` classified as a scalar (buffer-scalar) element, so a spread/concat of `Future<T>` handles needs no `Shared`-style refcount handling |
 | Codegen | `axle_codegen_lowering::concurrency::join_create` | `join_create` (the mint) + the synthesised join-resume function; dispatcher arm. No new consume-side lowerer — `await_op::{await_expr, handle_is_done, await_timeout}` handle a joined `Future<T[]>` unmodified |
 | Runtime/ABI | `axle_runtime::coro::join` + `axle_common::abi` | `axle_join_{begin,step,count,results,finish}` (+ `symbol::JOIN_{BEGIN,STEP,COUNT,RESULTS,FINISH}`, `JOIN_STEP_{PENDING,DONE,THREW}`, `symbol::JOIN_RESUME_PREFIX`/`join_resume_name`); `coro::consume::{try_consume_raw, ConsumeRaw}`, `StashedException::restash` |
-| Stdlib | `axle_stdlib` (`concurrent.axle`) | one doc-comment line on `Async` mentioning `Async::all`; no declared signature (it is a compiler intrinsic, above) |
 | Samples | `tests/samples` | `compile_pass` + `compile_fail` (listed below) |
 
 ---
@@ -395,12 +393,12 @@ teardown, alongside the collector box's release.
 
 | Code | Factory | Trigger |
 |---|---|---|
-| E0738 | `async_all_operand_not_future_array(found)` | `Async::all(x)` where `x` is not `Future<T>[]` (not an array, or wrong element type) |
-| E0739 | `async_all_arity(count)` | `Async::all` called with the wrong number of arguments — it takes exactly one (the futures array) |
+| E0738 | `future_all_operand_not_future_array(found)` | `Future::all(x)` where `x` is not `Future<T>[]` (not an array, or wrong element type) |
+| E0739 | `future_all_arity(count)` | `Future::all` called with the wrong number of arguments — it takes exactly one (the futures array) |
 
-Reused: **E0729** (`T` must be handle-portable — `handle_type_not_portable("Async::all", …)`), **E0721/E0722** (an `await Async::all(..)` suspension in a loop / protected scope, exactly like a bare `await`), **E0510** (double-await on a stored `Future<T[]>` — the existing linear-use walker tracks any `Future<_>`-typed local/param uniformly; a joined handle needs no dedicated code).
+Reused: **E0729** (`T` must be handle-portable — `handle_type_not_portable("Future::all", …)`), **E0721/E0722** (an `await Future::all(..)` suspension in a loop / protected scope, exactly like a bare `await`), **E0510** (double-await on a stored `Future<T[]>` — the existing linear-use walker tracks any `Future<_>`-typed local/param uniformly; a joined handle needs no dedicated code).
 
-**No "must be awaited directly" restriction.** `Async::all` is fully
+**No "must be awaited directly" restriction.** `Future::all` is fully
 storable, so no code gates where its handle is awaited. E0738 is the
 operand-shape check and has never meant anything else; the arity gate carries
 its own distinct E0739.
@@ -410,21 +408,21 @@ its own distinct E0739.
 ## 7. Tests & samples
 
 **`tests/samples/compile_pass/concurrency/`** (compile-AND-run corpus)
-- `await_all_basic.axle` — `await Async::all([ w(1), w(2), w(3) ])`, exit 0.
-- `await_all_stored_future.axle` — **the storability proof**: `Async::all`'s
+- `future_all_basic.axle` — `await Future::all([ w(1), w(2), w(3) ])`, exit 0.
+- `future_all_stored_future.axle` — **the storability proof**: `Future::all`'s
   result stored in a `let`, passed as an argument to another `async fn`,
   awaited only there.
-- `await_all_facade.axle` — `await Async::all(list)` over a stored array.
-- `await_all_throws_first.axle` — two futures both throw; the slower one
+- `future_all_facade.axle` — `await Future::all(list)` over a stored array.
+- `future_all_throws_first.axle` — two futures both throw; the slower one
   (array index 0) wins over the faster one (index 1) — proves array-order,
   not settle-order.
-- `await_all_timeout_cancel.axle` — an `Async::all(...)` handle (`Future<i32[]>`)
+- `future_all_timeout_cancel.axle` — an `Future::all(...)` handle (`Future<i32[]>`)
   given a `.timeout(ms)` that expires while the join is parked on children that
   out-sleep it: the cancel path tears the join frame down, releasing the
   collector and everything it owns. The double-free half (a slot left non-null
   after a terminal step) is a crash this sample's exit code catches. The
   descriptor itself is pinned by `axle_cli`'s `coro_frame_drop_hir`.
-- `await_all_releases_the_values_it_discards.axle` — the leak half, observed
+- `future_all_releases_the_values_it_discards.axle` — the leak half, observed
   through a destructor counter: the values beside a throwing child, and the
   value a cancelled join had collected, are each destructed exactly once, and
   the child the cancelled join never reached is cancelled with it. The
@@ -435,8 +433,8 @@ its own distinct E0739.
   finish call that carries the collector alone.
 
 **`tests/samples/compile_fail/concurrency/`**
-- `async_all_not_array.axle` (`await Async::all(5)`) → E0738.
-- `async_all_wrong_elem.axle` (`await Async::all(xs)` over an `i32[]`) → E0738.
+- `future_all_not_array.axle` (`await Future::all(5)`) → E0738.
+- `future_all_wrong_elem.axle` (`await Future::all(xs)` over an `i32[]`) → E0738.
 
 ---
 
@@ -459,7 +457,7 @@ its own distinct E0739.
   therefore survives an `await` inside the handler. Covered by
   `compile_pass/concurrency/async_catch_reads_exception_field.axle`.
 - **Handle-buffer double-consume** — if a user *also* awaits an individual
-  element of the source array after passing it to `Async::all`, that
+  element of the source array after passing it to `Future::all`, that
   double-consumes the element future at run time. Not statically caught
   (E0510 tracks single handles, not array elements); a non-goal.
 

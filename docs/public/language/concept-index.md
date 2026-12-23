@@ -56,10 +56,10 @@ section covers it.
 | `spawn` / `Future<T>` / `await` / `.isAlive()` | [Language tour → Concurrency](./tour.md#concurrency) · [Tasks and async → The two worlds](../concurrency/tasks-and-async.md#two-worlds) |
 | `async fn` / `Future<T>` / `await` | [The async world](../concurrency/async.md) |
 | `Thread::run(f, args…)` (create + start) / `Thread::create(f, args…)` then `t.run()` / `.join()` / `.isAlive()` | [Tasks and async → The third backing](../concurrency/tasks-and-async.md#the-third-backing--thread) |
-| `Async::all` (join a `Future<T>[]`) | [The async world → Joining a set of futures](../concurrency/async.md#joining-a-set-of-futures-asyncall) |
+| `Future::all` (join a `Future<T>[]`) | [The async world → Joining a set of futures](../concurrency/async.md#joining-a-set-of-futures-futureall) |
 | `Async::sleep(ms)` (cooperative delay) | [The async world](../concurrency/async.md) |
 | Coroutine (the state machine behind an `async fn`, and behind a `spawn` that needs no stack) | [How a coroutine works](../concurrency/coroutines.md) · [The async world](../concurrency/async.md) |
-| Future (`Future<T>`, the one-shot handle on a result from `spawn`, `async fn` or `Async::all`) | [Futures and `await`](../concurrency/futures.md) · [Language tour → Reading the verb](./tour.md#reading-the-verb) |
+| Future (`Future<T>`, the one-shot handle on a result from `spawn`, `async fn` or `Future::all`) | [Futures and `await`](../concurrency/futures.md) · [Language tour → Reading the verb](./tour.md#reading-the-verb) |
 | `await` (the one verb that waits for a `Future<T>`) | [Futures and `await`](../concurrency/futures.md) · [Language tour → Concurrency](./tour.md#concurrency) |
 | `await t.timeout(ms)` (bounded wait; throws `TimeoutException` on expiry) | [Futures and `await`](../concurrency/futures.md) · [Async I/O → Timeouts](../concurrency/async-io.md#timeouts-on-any-async-io) |
 | Timer (`spawn sleep(ms)`, or `Async::sleep(ms)` inside an `async fn`) | [Concurrency recipes → A timer beside other work](../recipes/concurrency.md#a-timer-beside-other-work) · [Numeric and time](../recipes/numeric-time.md) |
@@ -188,7 +188,7 @@ section covers it.
 | `E0763` | A word access whose buffer is not a byte-array variable or field | [FFI — word access](../interop/ffi.md) |
 | `E0710`–`E0713` | `spawn` dispatch | [Reading compiler errors](../errors/errors.md#code-ranges) |
 | `E0719`, `E0721`–`E0726`, `E0728`–`E0729`, `E0767`, `E0769` | Concurrency verbs + async structural gates + handle portability + an `async fn` reaching a frame that parks + a task outliving a value it borrows | [Reading compiler errors](../errors/errors.md#code-ranges) |
-| `E0738`–`E0739` | `Async::all` operand and arity | [The async world → Joining a set of futures](../concurrency/async.md#joining-a-set-of-futures-asyncall) |
+| `E0738`–`E0739` | `Future::all` operand and arity | [The async world → Joining a set of futures](../concurrency/async.md#joining-a-set-of-futures-futureall) |
 | `E0714`–`E0718` | SIMD method dispatch | [SIMD → Errors](../vectorisation/simd.md#errors-you-might-see) |
 
 ## Editor and tooling

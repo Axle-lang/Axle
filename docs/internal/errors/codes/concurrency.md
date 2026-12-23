@@ -51,7 +51,7 @@ Each handle has one consumption verb. `await` consumes a `Future<T>`, `join()` c
 A second `await` of a handle that an earlier `await` consumed is a separate gate,
 the double-await check in `hir_checks/concurrency/double_await.rs`, with its own
 samples `tests/samples/compile_fail/concurrency/await_consumed_future.axle` and
-`tests/samples/compile_fail/concurrency/await_all_twice.axle`.
+`tests/samples/compile_fail/concurrency/future_all_twice.axle`.
 
 ### E0729 — handle portability
 

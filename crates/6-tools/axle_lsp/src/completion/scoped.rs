@@ -175,9 +175,9 @@ mod tests {
     }
 
     #[test]
-    fn test_compiler_static_items_async_offers_all() {
-        let items = compiler_static_items(naming::ASYNC_RECEIVER_NAME, false);
-        assert!(items.iter().any(|i| i.label == naming::ASYNC_ALL_METHOD));
+    fn test_compiler_static_items_future_offers_all() {
+        let items = compiler_static_items(naming::FUTURE_TYPE_NAME, false);
+        assert!(items.iter().any(|i| i.label == naming::FUTURE_ALL_METHOD));
     }
 
     #[test]

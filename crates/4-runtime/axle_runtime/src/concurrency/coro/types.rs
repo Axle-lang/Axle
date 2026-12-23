@@ -42,7 +42,7 @@ pub(crate) enum SlotDrop {
     /// allocator tier the runtime cannot see. `None` — an entry that names no
     /// function — leaks the array rather than guess at its layout.
     Array(Option<extern "C" fn(*mut u8)>),
-    /// The slot holds a join's `Async::all` collector box, dropped with
+    /// The slot holds a join's `Future::all` collector box, dropped with
     /// everything it owns. Reached only when a cancel tore the join down before
     /// a terminal step; a terminal step reclaims the box through
     /// `axle_join_finish` and nulls the slot.

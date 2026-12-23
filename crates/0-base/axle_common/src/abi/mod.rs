@@ -216,7 +216,7 @@ pub const ASYNC_DROP_SHARED: i64 = 2;
 /// See [`ASYNC_DROP_NONE`] — a single owned heap object pointer, released via
 /// the class destructor (if any) then `libc::free`.
 pub const ASYNC_DROP_OWNED: i64 = 3;
-/// See [`ASYNC_DROP_NONE`] — a join frame's `Async::all` collector box,
+/// See [`ASYNC_DROP_NONE`] — a join frame's `Future::all` collector box,
 /// reclaimed with `Box::from_raw` and dropped, never handed to `libc::free`:
 /// the collector releases the children buffer, the children it has not
 /// collected, the values it has and the exception it stashed.

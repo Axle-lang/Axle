@@ -30,7 +30,7 @@ const ARRAY_SAMPLE: &str =
     "tests/samples/compile_pass/concurrency/async_cancel_releases_array_frame_field.axle";
 
 /// A join cancelled by `.timeout`; its frame's one owned slot is the collector.
-const JOIN_SAMPLE: &str = "tests/samples/compile_pass/concurrency/await_all_timeout_cancel.axle";
+const JOIN_SAMPLE: &str = "tests/samples/compile_pass/concurrency/future_all_timeout_cancel.axle";
 
 /// The body of the named function in `sample`'s HIR dump.
 fn coroutine_body(sample: &str, name: &str) -> String {

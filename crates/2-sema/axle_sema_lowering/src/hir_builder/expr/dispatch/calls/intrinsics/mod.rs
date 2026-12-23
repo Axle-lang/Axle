@@ -8,12 +8,12 @@
 //! [`primitives`] is the widest of them (a member name on a primitive type),
 //! [`word_access`] the byte-order integer accesses, [`unchecked_index`] and
 //! [`checked_narrow`] the two trusted narrowings, [`shared_call`] and
-//! [`weak_call`] the `Shared` / `Weak` transitions, and [`async_call`] /
+//! [`weak_call`] the `Shared` / `Weak` transitions, and [`future_all`] /
 //! [`task_methods`] the two concurrency handle surfaces. [`vector_builtins`]
 //! is the SIMD method and literal-list surface.
 
-pub(crate) mod async_call;
 pub(crate) mod checked_narrow;
+pub(crate) mod future_all;
 pub(crate) mod integer_intents;
 pub(crate) mod primitives;
 pub(crate) mod shared_call;

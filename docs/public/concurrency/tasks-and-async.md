@@ -402,11 +402,11 @@ These restrictions apply anywhere, not only inside an `async fn`:
 |---|---|---|
 | **E0719** | the wrong consuming verb for the handle | a `Future<T>` is consumed with `await`. A `Thread` is consumed with `.join()` |
 | **E0728** | `await` on something that is not a `Future<T>`, or `.timeout(ms)` written without `await` | drop the `await` of a resolved value; write `await t.timeout(ms)` |
-| **E0510** | a second consumption of the same `Future<T>` on every path reaching it. Examples: a second `await f` or `await f.timeout(ms)`, a copy (`let g = f;`), the same constant element `fs[0]` twice, a second `await Async::all(fs)`, or passing `f` to a function that awaits it on every return | a handle is one-shot. `await f`, `await f.timeout(ms)` and `await Async::all(fs)` each drain it. A second consumption on only some paths, or of a handle reached through a field or a collection, raises `IllegalStateException` at run time instead |
+| **E0510** | a second consumption of the same `Future<T>` on every path reaching it. Examples: a second `await f` or `await f.timeout(ms)`, a copy (`let g = f;`), the same constant element `fs[0]` twice, a second `await Future::all(fs)`, or passing `f` to a function that awaits it on every return | a handle is one-shot. `await f`, `await f.timeout(ms)` and `await Future::all(fs)` each drain it. A second consumption on only some paths, or of a handle reached through a field or a collection, raises `IllegalStateException` at run time instead |
 | **E0734** | a capturing closure passed to `spawn`, directly or in a field of an object or struct handed to it, or held live across an `await` | pass the captured values as parameters. A named function, or a lambda that captures nothing, carries no environment and is not refused |
 | **E0729** | `spawn`, `await` or `await t.timeout(ms)` of a function whose result cannot cross the handle, or a `Future<T>` handed to `spawn` or `Thread::run`, as an argument or inside an object (a `Shared<T>` field) passed to it | return a *portable* result (scalar, string, any pointer, tuple or array, class instance or `Shared<T>`, stdlib handle). Box anything else behind `new`. Await a handle in the task that launched it, and pass the value |
-| **E0738** | `Async::all(x)` where `x` is not a `Future<T>[]` | pass an array of `Future<T>` |
-| **E0739** | `Async::all` with more or fewer than one argument | `Async::all(futures)` takes exactly the array |
+| **E0738** | `Future::all(x)` where `x` is not a `Future<T>[]` | pass an array of `Future<T>` |
+| **E0739** | `Future::all` with more or fewer than one argument | `Future::all(futures)` takes exactly the array |
 
 `spawn` of an `async fn` is **allowed**. The spawned task runs the coroutine on
 its own event loop.

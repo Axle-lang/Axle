@@ -882,7 +882,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `Async::all` join family — driving/allocating helpers that never unwind.
+    // `Future::all` join family — driving/allocating helpers that never unwind.
     (
         sym::JOIN_BEGIN,
         RuntimeAttrSet {

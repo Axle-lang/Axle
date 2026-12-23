@@ -183,7 +183,7 @@ deliberately absent — `+` is the building operation.
 - [`array-spread-concat/semantics.md`](array-spread-concat/semantics.md) —
   grammar, evaluation, and the rest of the language's interactions
 - [`../../concurrency/join-all.md`](../../concurrency/join-all.md) — the
-  `Future<T>[]` buffer `Async::all` materialises through `ArrayConcat`
+  `Future<T>[]` buffer `Future::all` materialises through `ArrayConcat`
 - [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md)
   — the dynamic-array header, free path and element-cleanup matrix reused here
 - [`../analyses/lowering-stamps.md`](../analyses/lowering-stamps.md) — the

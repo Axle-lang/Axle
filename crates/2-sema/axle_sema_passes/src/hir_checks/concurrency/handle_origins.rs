@@ -3,7 +3,7 @@
 //! A task or an `async fn` raises where its handle is consumed, not where it
 //! is launched: `spawn f()` and a call to an `async fn` hand back a handle,
 //! and the callee's throw is re-raised by the verb that drains it — `await`,
-//! `.timeout(ms)`, `Async::all`. The callee's `!` set therefore travels with
+//! `.timeout(ms)`, `Future::all`. The callee's `!` set therefore travels with
 //! the handle, and `exception_check` charges it where the handle goes:
 //!
 //! - **consumed in the frame that minted it** — at the consuming verb,

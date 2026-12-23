@@ -411,14 +411,14 @@ pub enum HirExprKind {
     /// `Future<T>`. Minted exclusively by `async_lowering`; the
     /// pre-transform HIR carries a plain `Call`.
     CoroCreate(HirCoroCreate),
-    /// `Async::all(futures)`'s mint half — register a
+    /// `Future::all(futures)`'s mint half — register a
     /// joined entry and return its `Future<T[]>` handle without
     /// suspending. Storable, passable, awaitable later exactly like any
     /// other `Future` handle (no dedicated consume node: the ordinary
     /// `Await` and `AwaitTimeout` nodes consume it, since it is a real handle
     /// in the shared handle space).
     ///
-    /// Minted by sema recognising the `Async::all` static method; never
+    /// Minted by sema recognising the `Future::all` static method; never
     /// re-derived by codegen (CONV-001).
     JoinCreate(HirJoinCreate),
 

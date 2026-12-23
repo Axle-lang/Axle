@@ -3,7 +3,7 @@
 //!
 //! A handle is one-shot: the runtime drains its slot on the first
 //! consumption, and a second one reads through an entry already released.
-//! The consuming forms are `await f`, `f.timeout(ms)`, and `Async::all(fs)`,
+//! The consuming forms are `await f`, `f.timeout(ms)`, and `Future::all(fs)`,
 //! which drains every element of `fs` when it mints the join.
 //!
 //! What the walk names, per function:

@@ -1,11 +1,10 @@
-//! `Async::all(futures)` — join a set of `Future<T>` handles into one
+//! `Future::all(futures)` — join a set of `Future<T>` handles into one
 //! storable `Future<T[]>` handle.
 //!
-//! Compiler-intrinsic dispatch, not a real native call: unlike
-//! `Async::sleep(ms)` (a genuine `extern "C" fn` dispatched with a synthesised
-//! `self`), `all` mints a stamped [`axle_hir::expr::HirExprKind::JoinCreate`]
-//! directly, through [`build_join_create`], the one recognition site of the
-//! join and its checks.
+//! `Future` is the compiler's own wrapper and has no class behind it, so the
+//! static mints a stamped [`axle_hir::expr::HirExprKind::JoinCreate`] here,
+//! through [`build_join_create`], the one recognition site of the join and its
+//! checks.
 
 use axle_diagnostics::Span;
 use axle_hir_core::naming;
@@ -19,29 +18,27 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::mem::array_concat::build_array_concat;
 
-/// Compiler-intrinsic dispatch for `Async::all(futures)`. Returns
-/// `Some(expr)` when `method` is `"all"`; `None` lets the caller fall
-/// through to the ordinary static-method path (there is no other member on
-/// `Async` reached via `::` besides `sleep`, which is a real native and
-/// never reaches this dispatch — see `static_call::static_identifier_call`).
-pub(crate) fn async_call(
+/// Compiler-intrinsic dispatch for `Future::all(futures)`. Returns
+/// `Some(expr)` when `method` is `"all"`, the one static `Future` carries;
+/// `None` lets the caller refuse any other name.
+pub(crate) fn future_all_call(
     ctx: &mut LowerCtx,
     method: &str,
     args: &[AstExpression],
     span: Span,
 ) -> Option<HirExpr> {
-    if method != naming::ASYNC_ALL_METHOD {
+    if method != naming::FUTURE_ALL_METHOD {
         return None;
     }
     if args.len() != 1 {
-        ctx.err(SemanticError::async_all_arity(args.len(), span));
+        ctx.err(SemanticError::future_all_arity(args.len(), span));
         ctx.walk_args_for_errors(args);
         return Some(ctx.make_error(span, HirType::Unit));
     }
     Some(build_join_create(ctx, &args[0], span))
 }
 
-/// Build the `JoinCreate` node of `Async::all(x)`.
+/// Build the `JoinCreate` node of `Future::all(x)`.
 ///
 /// 1. Lowers `futures_ast`; requires its type to be `Array { elem: Future<T>,
 ///    .. }` (**E0738** otherwise).
@@ -69,7 +66,7 @@ pub(crate) fn build_join_create(
         Some(HirType::Future(inner)) => (**inner).clone(),
         _ => {
             let found = ctx.pretty_type(&operand.ty);
-            ctx.err(SemanticError::async_all_operand_not_future_array(
+            ctx.err(SemanticError::future_all_operand_not_future_array(
                 &found, span,
             ));
             return ctx.make_error(span, HirType::Unit);
@@ -78,7 +75,7 @@ pub(crate) fn build_join_create(
     if !elem.is_handle_portable() {
         let found = ctx.pretty_type(&elem);
         ctx.err(SemanticError::handle_type_not_portable(
-            "Async::all",
+            "Future::all",
             &found,
             span,
         ));

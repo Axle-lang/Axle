@@ -1,7 +1,7 @@
 //! **E0510** — a `Future<T>` handle consumed twice.
 //!
 //! A handle is one-shot: the runtime drains its slot on the first consumption
-//! (`await f`, `f.timeout(ms)`, `Async::all(fs)`), and a second one reads
+//! (`await f`, `f.timeout(ms)`, `Future::all(fs)`), and a second one reads
 //! through an entry already released. The verdict is **must** — a second
 //! consumption is reported only when every path reaching it drained the handle.
 //!

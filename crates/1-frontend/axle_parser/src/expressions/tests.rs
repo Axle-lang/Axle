@@ -44,7 +44,7 @@ mod tests {
     /// The call spelling is the join.
     #[test]
     fn test_await_of_async_all_call_is_a_plain_await() {
-        let expr = parse_expr_ok("await Async::all(xs)");
+        let expr = parse_expr_ok("await Future::all(xs)");
         assert!(matches!(expr.kind, ExpressionKind::Await(_)));
     }
 

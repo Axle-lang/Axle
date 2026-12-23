@@ -52,7 +52,7 @@ impl StashedException {
     }
 
     /// Release a **discarded** capture — one that will never be re-stashed or
-    /// handed to a catch binding (an `Async::all` non-first child, a cancelled
+    /// handed to a catch binding (an `Future::all` non-first child, a cancelled
     /// resolved-with-exception future). This is the single final owner, so it
     /// frees the thrown object exactly once.
     ///

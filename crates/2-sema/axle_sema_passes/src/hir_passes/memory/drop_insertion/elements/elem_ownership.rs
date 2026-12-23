@@ -204,7 +204,7 @@ impl ElementFacts<'_, '_> {
     /// `true` when `init` mints the buffer here — see [`candidates`] for the
     /// two buffer producers deliberately left out.
     ///
-    /// An awaited join (`await Async::all(fs)`, `Async::all(fs).timeout(ms)`) mints its
+    /// An awaited join (`await Future::all(fs)`, `Future::all(fs).timeout(ms)`) mints its
     /// result array as it narrows the collected values, and each slot holds the
     /// value one child handed over when it settled — a value no other name
     /// reaches, the evidence a slot filled with `new` gives, when every child's

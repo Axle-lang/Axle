@@ -1,6 +1,6 @@
 ---
 name: axle-docs-concurrency
-description: "Axle's concurrency — `spawn` runs a stackful task or a coroutine frame, the compiler's choice, and calling an `async fn` runs its coroutine; all mint the one handle type `Future<T>`; the `Thread` class and its `.join()`; the shared `i64` handle space and per-thread `TaskTable`; the carrier pool and the per-thread cooperative event loop; which waits park a task (`@wait(parks)`, E0767); the IO reactor and its offload workers; and `Async::all` joining a set of futures into one storable handle. Load for any question about spawn vs async vs Thread, await/join semantics, handle portability, one-shot consumption, or the async runtime."
+description: "Axle's concurrency — `spawn` runs a stackful task or a coroutine frame, the compiler's choice, and calling an `async fn` runs its coroutine; all mint the one handle type `Future<T>`; the `Thread` class and its `.join()`; the shared `i64` handle space and per-thread `TaskTable`; the carrier pool and the per-thread cooperative event loop; which waits park a task (`@wait(parks)`, E0767); the IO reactor and its offload workers; and `Future::all` joining a set of futures into one storable handle. Load for any question about spawn vs async vs Thread, await/join semantics, handle portability, one-shot consumption, or the async runtime."
 ---
 
 # Axle — concurrency
@@ -37,7 +37,7 @@ stamps no runtime discriminant and codegen emits one consuming call,
 - @docs/internal/concurrency/frame-teardown.md — which fields a frame releases, why one descriptor serves every path, and what leaks on a cancel.
 - @docs/internal/concurrency/handle-space.md — `TaskTable` and `TaskEntry`: one global monotonic counter, one table per thread, and what a handle used on the wrong thread means.
 - @docs/internal/concurrency/io-reactor.md — the two classes of IO operation that do not block the event-loop thread, and the offload workers.
-- @docs/internal/concurrency/join-all.md — `Async::all`: joining a set of futures into one storable `Future<T[]>`.
+- @docs/internal/concurrency/join-all.md — `Future::all`: joining a set of futures into one storable `Future<T[]>`.
 
 ## Related
 

@@ -245,7 +245,7 @@ pub struct HirCoroCreate {
     pub lent_arguments: LentArguments,
 }
 
-/// `Async::all(futures)` payload —
+/// `Future::all(futures)` payload —
 /// registers a joined entry (a real `Future<T[]>` handle, fully
 /// storable, passable, awaitable later like any other `Future`) without
 /// suspending. `futures` is a materialised heap `Future<T>[]` buffer

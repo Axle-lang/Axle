@@ -1,6 +1,6 @@
 //! Whether the value a launch resolves to is its consumer's to release.
 //!
-//! A launch — `spawn f(args)`, a call to an `async fn`, `Async::all` — hands
+//! A launch — `spawn f(args)`, a call to an `async fn`, `Future::all` — hands
 //! the value its target returned to whoever consumes the handle. That value is
 //! the consumer's to release only under the proof a direct `let x = f(args)` is
 //! released under:

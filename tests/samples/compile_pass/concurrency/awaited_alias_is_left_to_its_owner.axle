@@ -86,7 +86,7 @@ fn inTheHoldersFrame(ctr : Shared<Counter>) : i32 {
         return 5;
     }
     let fs : Future<Node>[] = [ spawn child(h) ];
-    let r : Node[] = await Async::all(fs);
+    let r : Node[] = await Future::all(fs);
     total = total + r[0].v;
     if (ctr.hits != before || h.n.v != 4) { return 5; }
     return total - 12;

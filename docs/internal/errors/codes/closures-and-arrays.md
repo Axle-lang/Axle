@@ -1,12 +1,12 @@
 # Closures, array spread, and join
 
-Lambda capture restrictions, the array spread / concat element-ownership rules, and the `Async::all` join surface.
+Lambda capture restrictions, the array spread / concat element-ownership rules, and the `Future::all` join surface.
 
 A lambda in Axle is a first-class function value. Its capture rules are
 deliberately narrow in this stage: a capturing lambda may hold only by-value
 scalars, and its environment must not outlive the frame that made it. Array
 spread and concatenation copy elements, so they may copy only values that have
-no owner to duplicate. `Async::all` joins a set of futures into one handle.
+no owner to duplicate. `Future::all` joins a set of futures into one handle.
 Each code below refuses one of those contracts, and each one names the fix
 that keeps the program inside it.
 
@@ -89,22 +89,22 @@ A copy of a slot is only safe when sema has stamped how the copy is owned
 be a second owner with no refcount to share is refused, because scope exit would
 release the same object twice.
 
-## Join — `Async::all` (E0738-E0739)
+## Join — `Future::all` (E0738-E0739)
 
-`hir_builder/expr/dispatch/calls/intrinsics/async_call.rs` — the storable-join mint
+`hir_builder/expr/dispatch/calls/intrinsics/future_all.rs` — the storable-join mint
 (`HirExprKind::JoinCreate`). See
 [`../../concurrency/join-all.md`](../../concurrency/join-all.md).
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0738 | `Async::all(x)` where `x` is not a `Future<T>[]`: not an array, or an array whose element type is not `Future<T>` | `` `Async::all` needs a `Future<T>[]`; `{found}` is not an array of futures `` | `error/msg/types.rs` (`async_all_operand_not_future_array`) | `compile_fail/concurrency/async_all_not_array.axle`, `compile_fail/concurrency/async_all_wrong_elem.axle` |
-| E0739 | `Async::all` called with a number of arguments other than one | `` `Async::all` takes exactly one argument (the futures array), found {count} `` | `error/msg/types.rs` (`async_all_arity`) | none yet: no sample holds it |
+| E0738 | `Future::all(x)` where `x` is not a `Future<T>[]`: not an array, or an array whose element type is not `Future<T>` | `` `Future::all` needs a `Future<T>[]`; `{found}` is not an array of futures `` | `error/msg/types.rs` (`future_all_operand_not_future_array`) | `compile_fail/concurrency/future_all_not_array.axle`, `compile_fail/concurrency/future_all_wrong_elem.axle` |
+| E0739 | `Future::all` called with a number of arguments other than one | `` `Future::all` takes exactly one argument (the futures array), found {count} `` | `error/msg/types.rs` (`future_all_arity`) | none yet: no sample holds it |
 
 Reused codes, which a join inherits from the operations it wraps:
 
 - **E0729** — the joined element type `T` must be handle-portable, the same
   predicate `spawn` and `await` gate on (see [concurrency](concurrency.md#e0729--handle-portability)).
-- **E0721 / E0722** — an `await Async::all(..)` suspension inside a loop or a protected
+- **E0721 / E0722** — an `await Future::all(..)` suspension inside a loop or a protected
   scope is refused, exactly like a bare `await`.
 - **E0510** — a second `await` of a stored `Future<T[]>` handle. The linear-use
   walker tracks any `Future<_>`-typed local or parameter, so a joined handle is

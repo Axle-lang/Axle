@@ -1,4 +1,4 @@
-//! `JoinCreate` lowering — `Async::all(futures)`'s mint half.
+//! `JoinCreate` lowering — `Future::all(futures)`'s mint half.
 //!
 //! Registers a real `Future<T[]>` handle by synthesising a per-call-site
 //! "join-resume" function (like the spawn thunk) and registering it with

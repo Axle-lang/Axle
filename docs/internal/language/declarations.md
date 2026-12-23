@@ -107,7 +107,7 @@ an in-body `try`/`catch`.
 - `Async::sleep(ms) : Future<void>` is the base awaitable.
 - `await t.timeout(ms)` resolves with a deadline or throws `TimeoutException`, caught
   by the same `try`/`catch`.
-- `Async::all(futures)` joins a `Future<T>[]` into one
+- `Future::all(futures)` joins a `Future<T>[]` into one
   storable `Future<T[]>` (E0738 operand shape, E0739 arity).
 - The awaitable stdlib IO: `Socket.connectAsync` / `readAsync` / `writeAsync`
   and `ServerSocket.acceptAsync` arm the OS event queue behind `io_poller`
@@ -382,5 +382,5 @@ one, which is the failure the feature exists to prevent.
 | a `const` written inside a body | parse error `ERR_CONST_LOCAL_IS_LET` | none |
 | a label that names no parameter, or a label out of position | E0745 | `compile_fail/functions/named_argument_out_of_order.axle` |
 | `@inline(always)` with `@heat(cold)` | E0001 | `compile_fail/functions/inline_always_declared_cold.axle` |
-| `Async::all` on a value that is not `Future<T>[]` | E0738 | `compile_fail/concurrency/async_all_not_array.axle` |
-| `Async::all` with the wrong number of arguments | E0739 | none |
+| `Future::all` on a value that is not `Future<T>[]` | E0738 | `compile_fail/concurrency/future_all_not_array.axle` |
+| `Future::all` with the wrong number of arguments | E0739 | none |

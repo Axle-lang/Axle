@@ -50,9 +50,9 @@ The atomic classes are the exception to the native hop: they are lowered in plac
   has to wait; then the handle comes back. `await` finishes it. An `async fn`
   must contain at
   least one suspension point (`await`, `.timeout`), or the compiler reports **E0726**.
-- `Async::sleep(ms) : Future<void>` is the event loop's base awaitable, a timer. `Async::all` is a compiler intrinsic with no declared signature (see [`../concurrency/join-all.md`](../concurrency/join-all.md), "`Async::all` is a compiler intrinsic, not a native"). `Async` is a class under the [surface convention](surface-convention.md), because it carries a stream: the per-thread event loop whose registered futures every call advances.
+- `Async::sleep(ms) : Future<void>` is the event loop's base awaitable, a timer. `Future::all` is a compiler intrinsic with no declared signature (see [`../concurrency/join-all.md`](../concurrency/join-all.md), "`Future::all` is a compiler intrinsic, not a native"). `Async` is a class under the [surface convention](surface-convention.md), because it carries a stream: the per-thread event loop whose registered futures every call advances.
 - `await f1; await f2; …` advances **all** in-flight futures registered on this thread. A thousand sleepers of the same duration finish in the time of one, on a single thread.
-- `Async::all(futures)` joins a `Future<T>[]` into one storable `Future<T[]>`. It waits for all of them, and the first exception **by array index** wins.
+- `Future::all(futures)` joins a `Future<T>[]` into one storable `Future<T[]>`. It waits for all of them, and the first exception **by array index** wins.
 - **One error channel: exceptions.** A `throw` in an `async fn` re-raises at the awaiting site. A bare `try` / `catch` (no `finally`) around an `await` catches it *inside* the async body (see `../sema/transforms/async-exceptions.md`).
 - `await t.timeout(ms)` resolves to the value when the future finishes in time. On expiry it cancels the future and throws `TimeoutException`, which the same `try` / `catch` catches as any other async throw. It waits on either backing. On expiry:
   - a called coroutine is cancelled, unless it is parked on a list or holds a
@@ -137,7 +137,7 @@ The static facade of the async world. It holds no handle.
 |---|---|---|
 | `sleep(ms)` | `(i64) : Future<void>` | a timer on the event loop; `await` parks the coroutine, not the thread |
 
-`Async::all` is not declared here; it is the intrinsic described above.
+`Future::all` is not declared here; it is the intrinsic described above.
 
 ### `class Thread`
 

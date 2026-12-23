@@ -49,7 +49,7 @@ still releases, and every release site below refuses it.
 |---|---|
 | a `let` bound to an `await` or `.timeout(ms)` (`drop_insertion`, `acquisition`) | the awaited handle is followed to a proven launch in the same function: a `spawn`, an `async fn` call, or a local every write of which is one. A handle from a parameter or a call proves nothing; one read from a `Future<T>` field proves when every store into that field does ([below](#a-handle-held-in-a-field)). |
 | an awaited `string` (`ffi_string_ownership`) | the same proof, or a bodiless `Future<string>` shim |
-| the array an `await Async::all(..)` produces (`elem_ownership`) | its buffer always; its objects and strings when every child is a proven launch |
+| the array an `await Future::all(..)` produces (`elem_ownership`) | its buffer always; its objects and strings when every child is a proven launch |
 | an awaited value handed on to a second task (escape handover) | the same proof as the `let` |
 | a value nobody consumes, such as a handle a `.timeout` gave up on (`HirSpawn::unclaimed_release`, read by the runtime) | the target's stamped proof (`hir_analyses::thread_result_release`) |
 | a child a cancelled join will not hand on (`HirJoinCreate::elem_drop`) | every child is a proven launch (`HirJoinCreate::collected`, stamped by `drop_insertion` and read by `join_release`) |

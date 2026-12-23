@@ -136,8 +136,8 @@ pub const HINT_WHERE_CLAUSES: &str = "remove the 'where' clause";
 // and let the phrasing drift as new kinds join.
 pub const ERR_AWAIT_ALL: &str = "`await all` is not a form of the language";
 pub const HINT_AWAIT_ALL: &str =
-    "join a set of futures with `Async::all`: `await Async::all(futures)` \
-     gives the `T[]`, and `Async::all(futures)` alone is a storable `Future<T[]>`";
+    "join a set of futures with `Future::all`: `await Future::all(futures)` \
+     gives the `T[]`, and `Future::all(futures)` alone is a storable `Future<T[]>`";
 pub const ERR_ASYNC_ON_VARIABLE_DECL: &str = "async cannot be applied to variable declaration";
 pub const ERR_ASYNC_ON_CLASS: &str = "async cannot be applied to class";
 pub const ERR_ASYNC_ON_STRUCT: &str = "async cannot be applied to struct";

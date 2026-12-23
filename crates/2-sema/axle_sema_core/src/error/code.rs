@@ -301,10 +301,10 @@ pub enum ErrorCode {
     /// An array spread / concat would copy elements whose type owns a resource (a class with a
     /// destructor or an owned heap field), so a copy would create two owners → double free.
     E0737,
-    /// `Async::all(x)` where `x` is not a `Future<T>[]` (not an array, or an array
+    /// `Future::all(x)` where `x` is not a `Future<T>[]` (not an array, or an array
     /// of a non-`Future` element type).
     E0738,
-    /// `Async::all` called with the wrong number of arguments — it takes exactly one (the futures
+    /// `Future::all` called with the wrong number of arguments — it takes exactly one (the futures
     /// array).
     E0739,
     /// A constructor may leave a non-nullable heap field (`Shared<T>` / `Weak<T>` / owned object /

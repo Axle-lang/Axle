@@ -7,7 +7,7 @@
 //! passing it on owns the free — a `catch (e)` binding on every handler exit
 //! that abandons the object (normal completion, `return`, `break`, `continue`,
 //! and a `throw` / raising call that leaves the handler; codegen emits
-//! [`axle_exception_free`]), and the runtime discard paths (`Async::all` non-first child, a cancelled
+//! [`axle_exception_free`]), and the runtime discard paths (`Future::all` non-first child, a cancelled
 //! resolved-with-exception future) call [`free_exception`] directly.
 //!
 //! Single-owner invariant: the free edges (catch normal completion, catch

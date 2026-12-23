@@ -614,7 +614,7 @@ fn test_drop_kind_outside_the_abi_decodes_to_no_release() {
 }
 
 /// A join cancelled while parked releases the values it collected and cancels
-/// the children it had not reached: a `.timeout` on `Async::all` is its only
+/// the children it had not reached: a `.timeout` on `Future::all` is its only
 /// cancel, and neither the values nor the pending children have another owner.
 #[test]
 fn test_join_cancel_releases_collected_values_and_cancels_the_rest() {

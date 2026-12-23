@@ -176,8 +176,8 @@ a `Thread` handle (which is consumed by blocking `.join()`) and `.join()`
 on a `Future<T>` (which has no such verb) are both E0719 — caught on the
 verb itself, before this check.
 
-A third consuming form drains many handles at once: `Async::all(fs)` /
-`await Async::all(fs)` (`HirExprKind::JoinCreate`) drains every element of `fs` when
+A third consuming form drains many handles at once: `Future::all(fs)` /
+`await Future::all(fs)` (`HirExprKind::JoinCreate`) drains every element of `fs` when
 it mints the join — each element of an array literal, or every element of an
 array binding.
 
@@ -196,7 +196,7 @@ a callee drains).
   the flow records `g` as a copy of `f`'s owner, so `await f; await g;` is
   E0510. Writing a binding a fresh value hands its old handle to the bindings
   that copied it.
-- **Elements.** `fs[c]` at a constant index is its own slot; `await Async::all(fs)`
+- **Elements.** `fs[c]` at a constant index is its own slot; `await Future::all(fs)`
   drains the whole array, after which any element — constant index or not —
   is drained; `fs[i]` at a run-time index is refused only once the whole
   array is. Writing `fs[c] = …` refills that slot.
@@ -260,7 +260,7 @@ the element and the join are refused by
 `tests/samples/compile_fail/concurrency/double_await_through_a_copy.axle`,
 `tests/samples/compile_fail/concurrency/double_await_after_a_draining_call.axle`,
 `tests/samples/compile_fail/concurrency/double_await_of_an_array_element.axle`
-and `tests/samples/compile_fail/concurrency/await_all_twice.axle`.
+and `tests/samples/compile_fail/concurrency/future_all_twice.axle`.
 
 ## See also
 

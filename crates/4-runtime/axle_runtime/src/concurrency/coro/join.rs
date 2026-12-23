@@ -1,4 +1,4 @@
-//! `Async::all`'s consume-side collector: a set of `Future<T>`
+//! `Future::all`'s consume-side collector: a set of `Future<T>`
 //! handles joined as a **suspending** state machine.
 //!
 //! The mint half (`axle_coro_create` with a codegen-synthesised join-resume
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn axle_join_step(js: *mut u8) -> i64 {
     }
 }
 
-/// Raise `reason` under `Async::all` and fold the armed exception into
+/// Raise `reason` under `Future::all` and fold the armed exception into
 /// `first_exc` if it is the first failure, so the thread's slot stays empty
 /// while later children are collected. A `0` result stands in for the slot.
 fn record_synthetic_failure(state: &mut JoinState, reason: Refusal) {

@@ -1,6 +1,6 @@
 ---
 title: "Futures and await"
-description: "Future<T> is the one handle for a result that is not ready yet. How to get one, the verbs that consume it, what await does in a task, an async fn and main, how to join a set with Async::all, how exceptions and timeouts reach it, and who owns the arguments it holds."
+description: "Future<T> is the one handle for a result that is not ready yet. How to get one, the verbs that consume it, what await does in a task, an async fn and main, how to join a set with Future::all, how exceptions and timeouts reach it, and who owns the arguments it holds."
 tags: ["concurrency", "futures", "await", "async", "spawn", "timeout"]
 ---
 
@@ -46,7 +46,7 @@ or a `Thread::run` boundary.
 | `spawn f(args)`, `f` a plain function | `Future<T>` | in a task, on a carrier of the pool |
 | `spawn sleep(ms)` | `Future<void>` | nowhere: it is a timer |
 | `Async::sleep(ms)` | `Future<void>` | nowhere: it is a timer on the event loop |
-| `Async::all(futures)` | `Future<T[]>` | nothing new: the children are the futures you already have |
+| `Future::all(futures)` | `Future<T[]>` | nothing new: the children are the futures you already have |
 | a stdlib verb ending in `Async`, such as `HttpClient::getAsync(url)`, `dnsResolveAsync(host)` or `sock.readAsync(n)` | `Future<T>` | in the runtime, as the verb's own work |
 
 The first call, `greet("world")`, runs its body at once. The `spawn` form does
@@ -245,9 +245,9 @@ fn main() : i32 {
 Awaiting the same element twice is **E0510**. A loop that awaits an outer
 handle is also **E0510**, because the second iteration awaits the same handle.
 
-## Joining with `Async::all`
+## Joining with `Future::all`
 
-`Async::all(futures)` joins an array of futures into one `Future<T[]>`. The
+`Future::all(futures)` joins an array of futures into one `Future<T[]>`. The
 result array holds the values in **array order**, not the order they finished.
 
 ```axle
@@ -258,7 +258,7 @@ async fn fetch(id : i32) : i32 {
 
 fn main() : i32 {
     let futures : Future<i32>[] = [ fetch(1), fetch(2), fetch(3) ];
-    let results : i32[] = await Async::all(futures);
+    let results : i32[] = await Future::all(futures);
     return results[0] + results[1] + results[2] - 12;   // 2 + 4 + 6
 }
 ```
@@ -267,11 +267,11 @@ Three properties matter:
 
 | Property | Meaning |
 |---|---|
-| Storable | `Async::all(futures)` mints the joined handle without waiting. Store it, pass it, return it, and `await` it later. |
+| Storable | `Future::all(futures)` mints the joined handle without waiting. Store it, pass it, return it, and `await` it later. |
 | Array order | If several children throw, the child with the **lowest index** decides the outcome, even if another failed first. |
 | Every child settles | Each child runs to its end. Values that a failed join discards are released. |
 
-`Async::all` takes exactly one argument, the array (**E0739**). Its argument
+`Future::all` takes exactly one argument, the array (**E0739**). Its argument
 must be a `Future<T>[]` (**E0738**).
 
 The joined handle is one-shot like any other. Awaiting it twice is **E0510**.
@@ -285,7 +285,7 @@ async fn fetch(id : i32) : i32 {
 
 fn main() : i32 {
     let futures : Future<i32>[] = [ fetch(1), fetch(2) ];
-    let all : Future<i32[]> = Async::all(futures);
+    let all : Future<i32[]> = Future::all(futures);
     let a : i32[] = await all;
     return a[0] + a[1] - 3;
 }
@@ -459,8 +459,8 @@ handle would outlive the value it borrows.
 | **E0728** | `.timeout(ms)` with no `await`, or `await` on a value that is not a future | write `await f.timeout(ms)`, or drop the `await` |
 | **E0729** | a result type that cannot cross the handle, or a `Future<T>` passed to `spawn` or `Thread::run` | return a class or struct that wraps the value; await the handle in the task that launched it |
 | **E0734** | a capturing closure passed to `spawn`, or an object holding one | pass the captured values as parameters |
-| **E0738** | `Async::all(x)` where `x` is not a `Future<T>[]` | pass an array of futures |
-| **E0739** | `Async::all` with other than one argument | call it as `Async::all(futures)` |
+| **E0738** | `Future::all(x)` where `x` is not a `Future<T>[]` | pass an array of futures |
+| **E0739** | `Future::all` with other than one argument | call it as `Future::all(futures)` |
 | **E0767** | an `async fn` calls a plain function that waits (`sleep`, a lock, a channel, a `synchronized` block), or any call through a function value | use `await Async::sleep(ms)` and the `...Async` form, `spawn` the call and `await` it, or move the call into a plain function |
 | **E0769** | a task borrows a value, and its handle leaves the function or is not awaited on every path | take the parameter `own`, or `await` the handle before returning |
 
@@ -478,7 +478,7 @@ The code ranges and what each family means are in
 | `spawn work(o)` with `o` a borrowed parameter | **E0509** | take `o` as `own`, or hold it as `Shared<T>` |
 | `let f = read(o);` and then reading `o` | the future owns `o` once it is stored | use `await read(o)` |
 | `await spawn f(2) - 1` | **E0001**: `spawn` takes the whole `f(2) - 1` | `(await spawn f(2)) - 1`, or bind the handle first |
-| `await all xs` | a parse error: there is no such form | `await Async::all(xs)` |
+| `await all xs` | a parse error: there is no such form | `await Future::all(xs)` |
 | `while (t.isAlive()) { }` with no wait in the body | the carrier never runs the task it waits for | put `sleep(ms)` or an `await` in the loop |
 | `sleep(ms)` inside an `async fn` | **E0767**: `sleep` parks the thread | `await Async::sleep(ms)` |
 | `await` inside a `while` in an `async fn` | **E0721** | move the loop to a plain function |
@@ -497,7 +497,7 @@ The code ranges and what each family means are in
 
 - [Tasks and async](./tasks-and-async.md): the two backings behind the handle, and how to pick one
 - [The task world](./tasks.md): `spawn`, the stack or the saved state it runs on, and channels
-- [The async world](./async.md): `async fn`, `Async::all`, timeouts and exceptions across an `await`
+- [The async world](./async.md): `async fn`, `Future::all`, timeouts and exceptions across an `await`
 - [Coroutines](./coroutines.md): how an `async fn` becomes a state machine the loop drives
 - [Concurrency recipes](../recipes/concurrency.md): complete programs that use these verbs
 - [Concurrency primitives](./concurrency-primitives.md): locks, channels and atomics for the work a future runs

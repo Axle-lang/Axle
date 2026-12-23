@@ -69,7 +69,7 @@ fn aliasCancelled(ctr : Shared<Counter>) : i32 {
     var expired : bool = false;
     try {
         let fs : Future<Node>[] = [ parked(h), aliasOf(h) ];
-        let joined : Future<Node[]> = Async::all(fs);
+        let joined : Future<Node[]> = Future::all(fs);
         let never : Node[] = await joined.timeout(300);
     } catch t : TimeoutException {
         expired = true;
@@ -85,7 +85,7 @@ fn freshCancelled(ctr : Shared<Counter>) : i32 {
     var expired : bool = false;
     try {
         let fs : Future<Node>[] = [ parked(h), freshNode(6, ctr) ];
-        let joined : Future<Node[]> = Async::all(fs);
+        let joined : Future<Node[]> = Future::all(fs);
         let never : Node[] = await joined.timeout(300);
     } catch t : TimeoutException {
         expired = true;

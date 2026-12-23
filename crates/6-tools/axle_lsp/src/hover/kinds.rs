@@ -98,7 +98,7 @@ impl DocCtx<'_> {
             HandleIsAlive(_) => "handle liveness peek".into(),
             AwaitTimeout(_) => "await with deadline".into(),
             CoroCreate(_) => "async call (coroutine creation)".into(),
-            JoinCreate(_) => "join of futures (Async::all)".into(),
+            JoinCreate(_) => "join of futures (Future::all)".into(),
             FnValue(_) => "function value".into(),
             Closure(_) => "closure (captures by value)".into(),
             EnvCapture(_) => "captured variable".into(),

@@ -389,7 +389,7 @@ mod tests {
         body.matches(&format!("@{runtime_symbol}(")).count()
     }
 
-    /// Lowers an `Async::all` join over `elem` results inside a probe frame, and returns the
+    /// Lowers an `Future::all` join over `elem` results inside a probe frame, and returns the
     /// printed module once the probe has returned and the module verified.
     fn join_ir(context: &Context, elem: HirType) -> String {
         let hir = HirProgram::default();

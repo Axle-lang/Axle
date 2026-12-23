@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// The array `Async::all` produces owns the objects in its slots: each is the
+// The array `Future::all` produces owns the objects in its slots: each is the
 // value one child handed over when it settled, and no other name reaches it.
 // The array's teardown destroys every one of them exactly once.
 //
@@ -34,7 +34,7 @@ fn mk(v : i32, ctr : Shared<Counter>) : Box {
 
 fn joined(ctr : Shared<Counter>) : i32 {
     let fs : Future<Box>[] = [ spawn mk(1, ctr), spawn mk(2, ctr), spawn mk(3, ctr) ];
-    let r : Box[] = await Async::all(fs);
+    let r : Box[] = await Future::all(fs);
     return r[0].v + r[1].v + r[2].v;
 }
 

@@ -31,7 +31,7 @@ pub(crate) enum Consume {
 }
 
 /// [`Consume`] without the restash: a completed-with-exception handle hands its
-/// capture back, so a caller driving several handles (`Async::all`) can restash
+/// capture back, so a caller driving several handles (`Future::all`) can restash
 /// the first exception **by array order**, not by settle order.
 pub(crate) enum ConsumeRaw {
     Value(i64),

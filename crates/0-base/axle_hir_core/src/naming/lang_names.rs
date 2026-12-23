@@ -64,12 +64,6 @@ pub const HASHING_COLLECTION_NAMES: [&str; 2] = ["HashMap", "HashSet"];
 /// (`HirType::HeapWeak`). Created by `Shared.downgrade()`.
 pub const WEAK_TYPE_NAME: &str = "Weak";
 
-/// Surface spelling of the `Async` static receiver — the namespace carrying
-/// the join mint `Async::all(futures)`. A receiver, not a type wrapper: a
-/// program never writes `Async<T>`, so this stands apart from the four
-/// generic-wrapper names above.
-pub const ASYNC_RECEIVER_NAME: &str = "Async";
-
 /// Names of the types declared by `runtime/lang` and `std::lang::lang`
 /// whose declaration may not be visible while a *stdlib* module lowers,
 /// because it lives across the stdlib / runtime crate boundary.

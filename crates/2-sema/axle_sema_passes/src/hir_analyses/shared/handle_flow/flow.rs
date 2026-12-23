@@ -29,7 +29,7 @@ pub(super) enum Target {
     Element(Binding, i128),
     /// One element at an index known only at run time.
     SomeElement(Binding),
-    /// Every element of an array binding — `Async::all(fs)`.
+    /// Every element of an array binding — `Future::all(fs)`.
     EveryElement(Binding),
 }
 

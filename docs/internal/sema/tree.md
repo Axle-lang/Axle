@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50959  (299 files)
+  hir_builder/                             50954  (299 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -397,7 +397,7 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  22171  (136 files)
+    expr/                                  22166  (136 files)
       layout_query.rs                        161
       mod.rs                                 402
       tests.rs                               328  [test]
@@ -454,10 +454,10 @@ src/
           pattern_lower.rs                   448
           pattern_variant.rs                 153
           tests.rs                           853  [test]
-      dispatch/                             7212  (57 files)
+      dispatch/                             7207  (57 files)
         concurrency.rs                       143
         mod.rs                                 6
-        calls/                              7063  (55 files)
+        calls/                              7058  (55 files)
           called_method.rs                    20
           method.rs                          438
           mod.rs                              47
@@ -469,9 +469,9 @@ src/
             resolution.rs                    203
             return_ty.rs                      88
             signature.rs                     244
-          intrinsics/                       2948  (24 files)
-            async_call.rs                    104
+          intrinsics/                       2945  (24 files)
             checked_narrow.rs                156
+            future_all.rs                    101
             integer_intents.rs               109
             mod.rs                            26
             primitives.rs                    175
@@ -496,13 +496,13 @@ src/
                 helpers.rs                   125
                 mod.rs                         9
                 shape.rs                     199
-          method/                            754  (7 files)
+          method/                            752  (7 files)
             declared_call.rs                  40
             finish.rs                        167
             safe_method.rs                    50
             safe_nav.rs                      151
             shared_receiver.rs                88
-            static_call.rs                   220
+            static_call.rs                   218
             struct_receiver.rs                38
           path/                              734  (4 files)
             enum_ctor.rs                     149

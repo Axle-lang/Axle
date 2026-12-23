@@ -248,7 +248,7 @@ a caller is drift and both callers surface it as a typed internal error.
 
 ## The join — a synthesised suspending machine
 
-`JoinCreate` (`Async::all`) is the third `SynthFn` site beside
+`JoinCreate` (`Future::all`) is the third `SynthFn` site beside
 the spawn thunk and a closure's code pointer, and it splits three ways:
 `join_create.rs` lowers the entry and builds the `{ state, collector }`
 frame, `join_resume.rs` emits the state machine the frame is registered with,

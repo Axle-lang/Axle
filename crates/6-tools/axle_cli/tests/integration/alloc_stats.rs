@@ -472,14 +472,14 @@ async fn make(v : i32) : Node {
 }
 
 fn main() : i32 {
-    let nodes : Node[] = await Async::all([ make(1), make(2), make(3) ]);
+    let nodes : Node[] = await Future::all([ make(1), make(2), make(3) ]);
     if (nodes[0].v + nodes[1].v + nodes[2].v != 6) { return 1; }
     return 0;
 }
 "#;
     for (tag, src) in [
         ("async_own_object", ASYNC_OWN_OBJECT),
-        ("await_all_objects", AWAIT_ALL_OBJECTS),
+        ("future_all_objects", AWAIT_ALL_OBJECTS),
     ] {
         let (allocs, frees) = tally_at(src, tag, OptLevel::O0);
         assert!(allocs >= 1, "{tag}: the program allocates, got {allocs}");

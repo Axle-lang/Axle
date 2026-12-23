@@ -408,10 +408,10 @@ src/
   ids.rs                                     419
   lib.rs                                      36
   naming.rs                                   62
-  naming/                                    828  (6 files)
+  naming/                                    822  (6 files)
     handles.rs                               133
     iteration.rs                              74
-    lang_names.rs                            114
+    lang_names.rs                            108
     member_keys.rs                           242
     temporaries.rs                           236
     visibility.rs                             29

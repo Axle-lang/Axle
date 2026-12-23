@@ -136,7 +136,7 @@ impl<'a> DoubleConsume<'a> {
         }
     }
 
-    /// `Async::all(fs)` drains every handle it joins: each element of an
+    /// `Future::all(fs)` drains every handle it joins: each element of an
     /// array literal, or every element of an array binding.
     fn drain_every(&mut self, futures: &HirExpr, site: &HirExpr) {
         let futures = join_buffer_operand(futures);
@@ -177,7 +177,7 @@ impl<'a> DoubleConsume<'a> {
 
 /// The expression whose elements a join drains. `build_join_create`
 /// normalises the operand to a fresh heap buffer — a single-spread
-/// `ArrayConcat` (`[ ...x ]`) — so `Async::all(x)` reaches the walk as that
+/// `ArrayConcat` (`[ ...x ]`) — so `Future::all(x)` reaches the walk as that
 /// buffer, never as `x`. Peel the spread back to the operand it
 /// copies, or the element handles are never marked drained and a second join
 /// reads entries the first released.

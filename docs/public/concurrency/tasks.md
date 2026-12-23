@@ -332,7 +332,7 @@ well (**E0509**).
 
 - [Futures and `await`](./futures.md): the handle, its verbs, timeouts, exceptions and the errors
 - [Tasks and async](./tasks-and-async.md): the model behind the two backings, and how to pick one
-- [The async world](./async.md): `async fn`, `Async::all` and the event loop
+- [The async world](./async.md): `async fn`, `Future::all` and the event loop
 - [Coroutines](./coroutines.md): how a saved-state task and an `async fn` are driven
 - [Concurrency recipes](../recipes/concurrency.md): complete programs that use `spawn`
 - [Concurrency primitives](./concurrency-primitives.md): locks, channels, atomics

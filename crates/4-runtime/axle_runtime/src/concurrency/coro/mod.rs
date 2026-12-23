@@ -40,7 +40,7 @@
 //! | [`io`] | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io*` |
 //! | [`offload`] | `OffloadOutcome`, `register_offload`, the elastic worker pool |
 //! | [`consume`] | `try_consume`, `consume_or_raise`, `axle_coro_cancel` (the waits `axle_coro_await` / `axle_coro_wait_for` are the carrier's) |
-//! | [`join`] | `axle_join_begin` / `_step` / `_count` / `_results` / `_finish` — the `Async::all` suspending collector |
+//! | [`join`] | `axle_join_begin` / `_step` / `_count` / `_results` / `_finish` — the `Future::all` suspending collector |
 
 pub(crate) mod consume;
 pub(crate) mod create;

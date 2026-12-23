@@ -20,7 +20,7 @@ comment shows. The concepts behind them are in
 | I want to… | Recipe |
 |---|---|
 | run a few jobs and add their results | [Run jobs and sum the results](#run-jobs-and-sum-the-results) |
-| run one job per element and collect every result | [Fan out and join with Async::all](#fan-out-and-join-with-asyncall) |
+| run one job per element and collect every result | [Fan out and join with Future::all](#fan-out-and-join-with-futureall) |
 | run a timer beside other work | [A timer beside other work](#a-timer-beside-other-work) |
 | stop waiting after a deadline | [A deadline](#a-deadline) |
 | run thousands of tasks that mostly wait | [Many waiting tasks](#many-waiting-tasks) |
@@ -51,7 +51,7 @@ fn main() : i32 {
 `spawn` starts each call as a task and returns a `Future<i32>` at once. `await`
 takes each result, so the three jobs can run side by side while `main` waits.
 
-## Fan out and join with Async::all
+## Fan out and join with Future::all
 
 ```axle
 async fn doubled(x : i32) : i32 {
@@ -61,7 +61,7 @@ async fn doubled(x : i32) : i32 {
 
 fn main() : i32 {
     let jobs : Future<i32>[] = [ doubled(3), doubled(4), doubled(5) ];
-    let results : i32[] = await Async::all(jobs);
+    let results : i32[] = await Future::all(jobs);
     println(results[0].toString());                  // 6
     println(results[2].toString());                  // 10
     return 0;
@@ -69,7 +69,7 @@ fn main() : i32 {
 ```
 
 Calling an `async fn` runs its body up to the first wait and returns a handle.
-`Async::all` joins an array of handles into one handle, and its `await` gives
+`Future::all` joins an array of handles into one handle, and its `await` gives
 the results in the order of the array.
 
 ## A timer beside other work

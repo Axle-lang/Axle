@@ -389,7 +389,7 @@ A bare `try` with a `catch` and no `finally` is allowed around an `await`.
 
 ## See also
 
-- [The async world](./async.md): the `async fn` tour, with `Async::all`,
+- [The async world](./async.md): the `async fn` tour, with `Future::all`,
   HTTP fan-in, DNS and timeouts
 - [Futures and `await`](./futures.md): the one handle type, its one verb and
   its rules

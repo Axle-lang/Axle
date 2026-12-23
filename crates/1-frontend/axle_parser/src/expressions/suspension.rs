@@ -17,7 +17,7 @@ const WORD_ALL: &str = "all";
 impl Parser {
     /// Parse `await expr` — block until the handle resolves.
     ///
-    /// `await all <expr>` is refused with a hint naming `Async::all`, the one
+    /// `await all <expr>` is refused with a hint naming `Future::all`, the one
     /// way to join a set of futures. A handle variable literally named `all`,
     /// written as `await all` with nothing after, is the plain await.
     pub(super) fn parse_await_expr(&mut self, start: Span) -> Result<Expression, ParseError> {

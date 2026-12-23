@@ -62,7 +62,7 @@ trait or `async` callee keeps both checks.
 
 `spawn f()` and a call to an `async fn` hand back a `Future` handle, and
 the callee's throw is re-raised by the verb that drains the handle —
-`await`, `.timeout(ms)`, `Async::all` — not at the launch. So the callee's
+`await`, `.timeout(ms)`, `Future::all` — not at the launch. So the callee's
 `!` set travels with the handle (`handle_origins`), and the walk charges it
 where the handle goes:
 
@@ -101,7 +101,7 @@ closed over copies between locals, so a local written from two launches
 answers for both. A handle-valued expression is made of the launches it
 performs (a `spawn` task, a call typed `Future`) and the locals it reads,
 through an index, a tuple element, an array or tuple literal, a ternary, a
-`match`, a block's value and an `Async::all` join.
+`match`, a block's value and an `Future::all` join.
 
 - **A plain function returning a `Future`** counts as minting it, its `!`
   set naming what the handle may raise — the stdlib's convention

@@ -26,7 +26,7 @@ shape of the language and the style every recipe assumes.
 | [Strings and text](./strings-text.md) | the `string` surface, `StringBuilder`, parsing, JSON, CSV, regex, encodings, hashes, UUIDs, semantic versions, escaping |
 | [Numeric and time](./numeric-time.md) | primitive methods, `math::`, `Random`, `LocalDateTime`, durations |
 | [CLI tools and system](./cli-system.md) | argv, env, standard paths, child processes, host info, logging |
-| [Concurrency](./concurrency.md) | `spawn`, `async fn`, `await`, timers, deadlines, `Async::all`, channels, semaphores, threads |
+| [Concurrency](./concurrency.md) | `spawn`, `async fn`, `await`, timers, deadlines, `Future::all`, channels, semaphores, threads |
 
 Concurrency and error handling have their own chapters next to the
 language features they exercise:

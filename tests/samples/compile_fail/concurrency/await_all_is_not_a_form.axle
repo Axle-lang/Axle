@@ -1,5 +1,5 @@
 // EXPECT_ERROR: PARSE
-// A set of futures is joined by `Async::all`, which gives the `T[]` when
+// A set of futures is joined by `Future::all`, which gives the `T[]` when
 // awaited and a storable `Future<T[]>` when not. `await all` is not a second
 // spelling of it, and the diagnostic names the call.
 

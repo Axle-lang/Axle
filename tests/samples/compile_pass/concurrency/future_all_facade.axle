@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// `await Async::all(list)` over a stored array mints one `JoinCreate` and
+// `await Future::all(list)` over a stored array mints one `JoinCreate` and
 // awaits it at once.
 
 async fn worker(x : i32) : i32 {
@@ -9,7 +9,7 @@ async fn worker(x : i32) : i32 {
 
 async fn run() : i32 {
     let list : Future<i32>[] = [ worker(3), worker(4), worker(5) ];
-    let results : i32[] = await Async::all(list);
+    let results : i32[] = await Future::all(list);
     return results[0] + results[1] + results[2];
 }
 

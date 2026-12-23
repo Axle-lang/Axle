@@ -427,8 +427,8 @@ fn main() : void {}
         );
     }
 
-    /// `Async::all(futures)`, stored rather than awaited (the storability
-    /// surface — see `await_all_stored_future.axle`), is a bare
+    /// `Future::all(futures)`, stored rather than awaited (the storability
+    /// surface — see `future_all_stored_future.axle`), is a bare
     /// `HirExprKind::JoinCreate` with no wrapping `Await`: hovering it must
     /// describe it as a join, transcoding `hover::kinds::describe_kind`'s
     /// `JoinCreate` arm rather than falling through to the array/call hover.
@@ -442,17 +442,17 @@ async fn worker(x : i32) : i32 {
 
 fn main() : i32 {
     let futures : Future<i32>[] = [ worker(10), worker(20) ];
-    let f : Future<i32[]> = Async::all(futures);
+    let f : Future<i32[]> = Future::all(futures);
     return 0;
 }
 ";
-        let doc = doc_with_analysis(source, "async_all_stored.axle");
+        let doc = doc_with_analysis(source, "future_all_stored.axle");
         let offset = source
-            .find("Async::all(futures)")
-            .expect("sample must call Async::all")
+            .find("Future::all(futures)")
+            .expect("sample must call Future::all")
             + 1;
         let hover = hover_at(&doc, position_at(source, offset))
-            .expect("hover must resolve over `Async::all(...)`");
+            .expect("hover must resolve over `Future::all(...)`");
         let text = hover_markdown(&hover);
         assert!(
             text.contains("join of futures"),
@@ -460,11 +460,11 @@ fn main() : i32 {
         );
     }
 
-    /// `await Async::all(list)` — the facade spelling wrapped in an
-    /// explicit `await` (see `await_all_facade.axle`). Unlike the `await
+    /// `await Future::all(list)` — the facade spelling wrapped in an
+    /// explicit `await` (see `future_all_facade.axle`). Unlike the `await
     /// all` sugar (see the next test), the inner call's own span is
     /// strictly narrower than the wrapping `Await`'s, so hovering inside
-    /// `Async::all(list)` reaches the nested `JoinCreate` node.
+    /// `Future::all(list)` reaches the nested `JoinCreate` node.
     #[test]
     fn test_hover_at_async_all_facade_awaited_describes_join_of_futures() {
         let source = "\
@@ -475,17 +475,17 @@ async fn worker(x : i32) : i32 {
 
 async fn run() : i32 {
     let list : Future<i32>[] = [ worker(3), worker(4) ];
-    let results : i32[] = await Async::all(list);
+    let results : i32[] = await Future::all(list);
     return results[0] + results[1];
 }
 ";
-        let doc = doc_with_analysis(source, "async_all_facade_awaited.axle");
+        let doc = doc_with_analysis(source, "future_all_facade_awaited.axle");
         let offset = source
-            .find("Async::all(list)")
-            .expect("sample must call Async::all")
+            .find("Future::all(list)")
+            .expect("sample must call Future::all")
             + 1;
         let hover = hover_at(&doc, position_at(source, offset))
-            .expect("hover must resolve over `Async::all(...)`");
+            .expect("hover must resolve over `Future::all(...)`");
         let text = hover_markdown(&hover);
         assert!(
             text.contains("join of futures"),

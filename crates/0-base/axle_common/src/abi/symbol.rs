@@ -415,7 +415,7 @@ pub const NATIVE_THROW: &str = "axle_native_throw";
 /// `axle_exception_free(ptr) -> void` — free a consumed exception object.
 /// Codegen emits one call on a `catch (e)` handler's normal-completion edge
 /// (the catch binding is the caught object's single owner); the runtime
-/// discard paths (`Async::all` non-first child, a cancelled future) reach the
+/// discard paths (`Future::all` non-first child, a cancelled future) reach the
 /// same free directly. Null- and native-placeholder-safe, so a non-class
 /// throw or a cross-call stdlib throw is a no-op.
 ///
@@ -570,7 +570,7 @@ pub const JOIN_RESULTS: &str = "axle_join_results";
 /// `axle_join_finish(collector) -> void` — reclaim the collector; a
 /// first-by-order exception it still holds is re-stashed into this thread's slot
 /// first, so the join-resume's post-call poll routes it to an enclosing `catch`
-/// or propagates it (wait-for-all, raise-first). Backs `Async::all`.
+/// or propagates it (wait-for-all, raise-first). Backs `Future::all`.
 pub const JOIN_FINISH: &str = "axle_join_finish";
 /// `axle_spawn_args_alloc(size) -> ptr` — untyped heap alloc for the
 /// spawn args struct. Pairs with [`SPAWN_ARGS_FREE`].
@@ -613,7 +613,7 @@ pub fn spawn_release_name(idx: usize) -> String {
 }
 
 /// Prefix used for the internal-linkage "join-resume" functions generated
-/// by `Async::all(futures)`. Each call site emits one
+/// by `Future::all(futures)`. Each call site emits one
 /// unique resume function (named `{JOIN_RESUME_PREFIX}{idx}`) that steps
 /// the runtime collector, suspends while a child is pending, and narrows the
 /// collected raw results to the stamped element type — the same
