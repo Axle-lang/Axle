@@ -50,6 +50,7 @@ still releases, and every release site below refuses it.
 |---|---|
 | a `let` bound to an `await` or `.timeout(ms)` (`drop_insertion`, `acquisition`) | the awaited handle is followed to a proven launch in the same function: a `spawn`, or a local every write of which is one. A handle from a parameter or a call proves nothing; one read from a `Future<T>` field proves when every store into that field does ([below](#a-handle-held-in-a-field)). |
 | an awaited `string` (`ffi_string_ownership`) | the same proof, or a bodiless `Future<string>` shim |
+| the objects inside an array one task returns, `let h = spawn pair(); let r = await h;` (`elem_ownership`) | every function the handle may have launched hands over the slots of the array it returns, the verdict a direct call of it is held to (`AwaitedValues::returned_by_only`) |
 | the array an `await Future::all(..)` produces (`elem_ownership`) | its buffer always; its objects and strings when every child is a proven launch |
 | an awaited value handed on to a second task (escape handover) | the same proof as the `let` |
 | a value nobody consumes, such as a handle a `.timeout` gave up on (`SpawnResult::Handed { unclaimed }`, read by the runtime) | the target's stamped proof (`hir_analyses::thread_result_release`) |
@@ -108,24 +109,25 @@ it on the worker right after the target returns. The release is stamped as
 | a dynamic `T[]` | the element walk, then the buffer (`DiscardedRelease::Walked`), behind the exception flag |
 | a struct with a destructor | the destructor over a spill of the returned value, behind the exception flag |
 | an owned object the entry took through `own` and handed back | its class destructor, then `free` (`HandedRelease::Object`), behind the exception flag |
+| a stdlib handle the entry opened | the class's `__release` (`HandedRelease::Handle`) |
 
 The release is owed only when the entry hands its caller ownership of the value:
-`hir_analyses::thread_result_release` reads `returns_fresh_alloc` and
-`returns_owned_string` for that. An entry that echoes a **borrowed** `string`
+`hir_analyses::thread_result_release` asks `ResultProofs::launched_result_owner`, which
+rests on the callee's `returns_fresh_alloc` and `returns_owned_string`. An entry that echoes a **borrowed** `string`
 argument leaves it to the frame that passed it, so it is released once. An entry
 that took the argument through `own` hands the buffer home, and the worker frees it.
 An object argument never reaches this question: a class parameter is borrowed, and
 returning it is rejected as an escape from its owner.
 
-Left alone: a shape with no stamped release (a tuple with owned fields, a handle
-class) and an entry not proven to transfer. That is a leak, never a second release
+Left alone: a shape with no stamped release (a tuple with owned fields) and an
+entry not proven to transfer. That is a leak, never a second release
 or a free through the wrong primitive.
 
 ## Limits
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Thread entries that return an owned value of a shape with no stamped release (a tuple with owned fields, a handle class) | left alone, which leaks | `axle_codegen_lowering/src/concurrency/launch/discard.rs` and the stamped `SpawnResult::Discarded` |
+| Thread entries that return an owned value of a shape with no stamped release (a tuple with owned fields) | left alone, which leaks | `axle_codegen_lowering/src/concurrency/launch/discard.rs` and the stamped `SpawnResult::Discarded` |
 
 ## See also
 
@@ -133,9 +135,3 @@ or a free through the wrong primitive.
   dynamic array result runs.
 - [`propagated-exception.md`](propagated-exception.md): a refused launch raises
   `IllegalStateException` and replays the cleanups its frame owes on that edge.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| A `Thread` entry returning a handle class has no stamped release and is left alone (body and Limits table); the release table has no handle row | A handle result is released by the worker through `HandedRelease::Handle`, a call to the class's native `__release` | wrong | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/handover/fate.rs` (`thread_result_walk`) |

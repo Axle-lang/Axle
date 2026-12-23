@@ -120,7 +120,7 @@ them, gated), 11 HIR-rewriting transforms, interleaved, and one closing stamp:
 ownership · ⟂own_arg_temps · ⟂rebound_shared_params · ⟂param_rc_convention · ⟂local_nullability
 ⟂refcount_balance · ⟂shared_trait_call · ⟂drop_insertion · ⟂shared_trait_destroy
 exception_check · flow · ctor_field_init · return_type
-⟂return_widening · range_check · double_await · launch_check · closeable_check
+⟂return_widening · range_check · double_await · async_check · closeable_check
 closure_capture · trait_edge_arity · trait_conformance · trait_qualified_members · trait_redeclared_methods
 impl_target_shape
 impl_unsupported_call · type_circuit · enum_payload · nullable_repr · shared_value_type
@@ -718,7 +718,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52217  (393 files)
+  hir_analyses/                            52348  (393 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -1091,7 +1091,7 @@ src/
         journal.rs                            53
         journal_tests.rs                     224  [test]
         verdict.rs                            66
-    memory/                                 7162  (60 files)
+    memory/                                 7293  (60 files)
       abandoned_release.rs                    92
       address_taken.rs                       206
       array_count_check_downgrade.rs         180
@@ -1099,13 +1099,13 @@ src/
       ctor_init.rs                           292
       ctor_reads.rs                          123
       join_release.rs                         59
-      launch_result.rs                        46
+      launch_result.rs                        48
       mod.rs                                  32
       monitor_exclusion.rs                   131
       returns_owned_string.rs                239
       shared_weak_usage.rs                    93
       string_accumulator.rs                  250
-      thread_result_release.rs               130
+      thread_result_release.rs               133
       zero_init.rs                           104
       alloc_routing/                         824  (9 files)
         fill_tier.rs                          29
@@ -1126,10 +1126,10 @@ src/
         facts.rs                              86
         mod.rs                                56
         run.rs                                33
-      launch_result/                        1001  (5 files)
-        awaited.rs                           382
+      launch_result/                        1127  (5 files)
+        awaited.rs                           430
         future_fields.rs                     178
-        proofs.rs                            366
+        proofs.rs                            444
         release.rs                            75
         tests.rs                             216  [test]
       loop_arena_scope/                     1183  (12 files)
@@ -1180,7 +1180,7 @@ src/
         walk/                                301  (2 files)
           alias.rs                           128
           control.rs                         173
-  hir_checks/                              13558  (94 files)
+  hir_checks/                              13555  (94 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
@@ -1189,7 +1189,7 @@ src/
     mod.rs                                    56
     unsupported_features.rs                  143
     zero_init_owner.rs                        91
-    concurrency/                            1382  (11 files)
+    concurrency/                            1379  (11 files)
       closure_capture.rs                     216
       double_await.rs                         27
       handle_origins.rs                      405
@@ -1198,10 +1198,10 @@ src/
       type_reach.rs                          139
       double_await/                            0  (1 files)
         tests.rs                             940  [test]
-      launch_check/                          529  (4 files)
+      launch_check/                          526  (4 files)
         frame_form_journal.rs                 95
         handle_transport.rs                   84
-        lent_launch.rs                       350
+        lent_launch.rs                       347
         tests.rs                             234  [test]
     ctor_field_init/                         423  (5 files)
       facts.rs                               144
@@ -1292,7 +1292,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              76732  (450 files)
+  hir_passes/                              76749  (450 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1303,7 +1303,7 @@ src/
       pass.rs                                 64
       region.rs                              193
       tests.rs                               604  [test]
-    concurrency/                            5570  (39 files)
+    concurrency/                            5555  (39 files)
       lent_arguments.rs                       61
       mod.rs                                   9
       native_launch.rs                        68
@@ -1314,8 +1314,8 @@ src/
         retarget.rs                           66
         tests.rs                             211  [test]
         waiting_teardowns.rs                 128
-      machine_lowering/                     4821  (30 files)
-        machine.rs                           220
+      machine_lowering/                     4806  (30 files)
+        machine.rs                           205
         mod.rs                               113
         test_hir.rs                           83  [test]
         test_programs.rs                      44  [test]
@@ -1470,7 +1470,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                43474  (258 files)
+    memory/                                43506  (258 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           126
       exception_message.rs                   325
@@ -1482,17 +1482,17 @@ src/
       ptr_offset.rs                          261
       rebound_shared_params.rs               146
       refcount_balance.rs                    447
-      result_alias.rs                        140
+      result_alias.rs                        144
       retention.rs                            58
-      drop_insertion/                      28148  (166 files)
-        awaited_tests.rs                     236  [test]
+      drop_insertion/                      28176  (166 files)
+        awaited_tests.rs                     375  [test]
         driver.rs                            157
         exit_paths_tests.rs                  934  [test]
         exit_scene.rs                        298  [test]
         mod.rs                               100
         test_support.rs                      217  [test]
         tests.rs                            2053  [test]
-        bindings/                           7657  (40 files)
+        bindings/                           7662  (40 files)
           borrow_alias.rs                     89
           call_moves.rs                      275
           call_positions.rs                   94
@@ -1516,7 +1516,7 @@ src/
           own_param_binding.rs               286
           own_params.rs                      430
           owner_set.rs                        60
-          parked_locals.rs                   290
+          parked_locals.rs                   295
           reclaimable_ty.rs                  105
           result_names.rs                    119
           sole_use_temps.rs                  180
@@ -1543,17 +1543,17 @@ src/
           sites.rs                           229
           store_sites.rs                      80
           table.rs                           117
-        elements/                           3366  (21 files)
+        elements/                           3349  (21 files)
           appearance_modes.rs                 50
           array_aliases.rs                   101
           binding_life.rs                    175
           deferred_buffer.rs                  93
           elem_disqualifier.rs               422
-          elem_ownership.rs                  405
+          elem_ownership.rs                  411
           element_reclaim.rs                 348
           fresh_arrays.rs                     99
           mod.rs                              33
-          owned_array_producers.rs           173
+          owned_array_producers.rs           150
           param_elements.rs                   75
           reclaim_lends.rs                    78
           reclaim_proof.rs                   435
@@ -1605,7 +1605,7 @@ src/
             lookup.rs                        132
             plan.rs                          126
             vocab.rs                         103
-        program/                            2428  (14 files)
+        program/                            2468  (14 files)
           callee_returns.rs                  262
           closure_env.rs                     148
           collectors.rs                      158
@@ -1614,8 +1614,8 @@ src/
           join_ownership.rs                   43
           mod.rs                              20
           owned_object.rs                    105
-          path_verdict.rs                    219
-          program_facts.rs                   347
+          path_verdict.rs                    263
+          program_facts.rs                   343
           program_facts_tests.rs             281
           program_tables.rs                  149
           returns_fresh.rs                   329

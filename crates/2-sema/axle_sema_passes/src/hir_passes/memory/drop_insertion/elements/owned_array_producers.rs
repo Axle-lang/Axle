@@ -32,7 +32,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::TypeId;
+use axle_hir_core::ids::{FunctionId, TypeId};
 
 use axle_hir::expr::{HirCallTarget, StorageOrigin};
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
@@ -61,11 +61,11 @@ pub(in super::super) struct OwnedArrayInputs<'a> {
     pub(in super::super) results: ResultProofs<'a>,
 }
 
-/// `verdicts[fid.0]` is `true` when every return path of that function hands
-/// back a fresh array whose live slots are the caller's alone.
-#[derive(Default)]
+/// The functions whose every return path hands back a fresh array whose live
+/// slots are the caller's alone.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(in super::super) struct OwnedArrayProducers {
-    verdicts: Vec<bool>,
+    functions: HashSet<FunctionId>,
 }
 
 #[cfg(test)]
@@ -73,71 +73,51 @@ impl OwnedArrayProducers {
     /// A table naming exactly `callees`: the exit rule's tests stage a proven
     /// producer without re-deriving the verdict here.
     pub(in super::super) fn with_proven(callees: &[u32]) -> Self {
-        let count = callees
-            .iter()
-            .copied()
-            .max()
-            .map_or(0, |id| id as usize + 1);
-        let mut verdicts = vec![false; count];
-        for id in callees {
-            verdicts[*id as usize] = true;
+        Self {
+            functions: callees.iter().copied().map(FunctionId::new).collect(),
         }
-        Self { verdicts }
     }
 }
 
 impl OwnedArrayProducers {
-    /// The verdict for every function, as a monotone fixpoint: a chained
-    /// producer (`return make(n)`) is proven once its callee is.
+    /// The producers of `program`, as a monotone fixpoint: a chained one
+    /// (`return make(n)`) is proven once its callee is.
     pub(in super::super) fn compute(program: &HirProgram, inputs: OwnedArrayInputs<'_>) -> Self {
-        let verdicts = vec![false; program.functions.len()];
         let rounds = u32::try_from(program.functions.len()).unwrap_or(u32::MAX);
-        let widened = iterate_to_fixpoint(verdicts, rounds.saturating_add(1), |verdicts| {
-            program
+        iterate_to_fixpoint(Self::default(), rounds.saturating_add(1), |proven| Self {
+            functions: program
                 .functions
                 .iter()
-                .zip(verdicts)
-                .map(|(f, &proven)| proven || hands_back_owned_array(f, &inputs, verdicts))
-                .collect()
-        });
-        Self {
-            verdicts: widened.widened(),
-        }
+                .filter(|f| proven.contains(f.id) || hands_back_owned_array(f, &inputs, proven))
+                .map(|f| f.id)
+                .collect(),
+        })
+        .widened()
     }
 
-    /// The verdict of every function, indexed by `FunctionId.0`.
-    pub(in super::super) fn verdicts(&self) -> &[bool] {
-        &self.verdicts
+    /// `true` when `function` is one of them.
+    pub(super) fn contains(&self, function: FunctionId) -> bool {
+        self.functions.contains(&function)
     }
 
-    /// `true` when `target` resolves to a callee in the set.
+    /// `true` when `target` resolves to one of them.
     pub(in super::super) fn call_returns(
         &self,
         target: &HirCallTarget,
         facts: &OwnershipFacts,
     ) -> bool {
-        call_returns(self.verdicts(), target, facts)
+        facts
+            .resolve(target)
+            .is_some_and(|fid| self.contains(FunctionId::new(fid)))
     }
 }
 
-/// [`OwnedArrayProducers::call_returns`] for a borrow of the verdict slice —
-/// the form a pass that is *computing* the table can ask.
-pub(in super::super) fn call_returns(
-    verdicts: &[bool],
-    target: &HirCallTarget,
-    facts: &OwnershipFacts,
-) -> bool {
-    facts
-        .resolve(target)
-        .is_some_and(|fid| verdicts.get(fid as usize).copied().unwrap_or(false))
-}
-
 /// Every return path of `f` hands back a buffer `sole_object_owners` proved, a
-/// direct allocation, or a call to a proven producer.
+/// direct allocation, or what a proven producer returned.
 fn hands_back_owned_array(
     f: &HirFunction,
     inputs: &OwnedArrayInputs<'_>,
-    verdicts: &[bool],
+    proven: &OwnedArrayProducers,
 ) -> bool {
     if !f.reads_as_written() {
         return false;
@@ -151,7 +131,7 @@ fn hands_back_owned_array(
         has_dtor: inputs.has_dtor,
         traits: inputs.traits,
         awaited: &awaited,
-        owned_arrays: verdicts,
+        owned_arrays: proven,
         types: inputs.types,
         handle_classes: inputs.handle_classes,
         clean_temps: &clean_temps,
@@ -164,10 +144,7 @@ fn hands_back_owned_array(
     f.returns_every(|value| {
         let value = value.peel_transparent();
         element_facts.allocates_fresh_buffer(value)
-            || match value.storage_origin() {
-                StorageOrigin::LocalRead(id) => sole.contains(&id),
-                StorageOrigin::Call(call) => call_returns(verdicts, &call.target, inputs.facts),
-                _ => false,
-            }
+            || element_facts.is_returned_by_a_producer(value)
+            || matches!(value.storage_origin(), StorageOrigin::LocalRead(id) if sole.contains(&id))
     })
 }

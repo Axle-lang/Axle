@@ -184,11 +184,11 @@ fn main() : i32 { return consume(share new Counter()) - 7; }
     assert_eq!(released, 0, "an unproven store leaves the field unproven");
 }
 
-/// The element cleanup of the `string[]` an `Future::all` join binds in `joined`.
-fn joined_string_cleanup(source: &str) -> Option<ArrayElementCleanup> {
+/// What the release of the array `name` in `consumer` does with its slots.
+fn array_cleanup(source: &str, consumer: &str, name: &str) -> Option<ArrayElementCleanup> {
     let program = tests::analyze_code_uninlined(source);
-    let f = function(&program, "joined");
-    let target = local(f, "r");
+    let f = function(&program, consumer);
+    let target = local(f, name);
     releases(f).into_iter().find_map(|kind| match kind {
         HirStmtKind::FreeArray {
             ptr,
@@ -196,6 +196,11 @@ fn joined_string_cleanup(source: &str) -> Option<ArrayElementCleanup> {
         } if names(&ptr, target) => Some(element_cleanup),
         _ => None,
     })
+}
+
+/// The element cleanup of the `string[]` a `Future::all` join binds in `joined`.
+fn joined_string_cleanup(source: &str) -> Option<ArrayElementCleanup> {
+    array_cleanup(source, "joined", "r")
 }
 
 /// `await Future::all(..)` over tasks proven to mint their strings owns every string in
@@ -233,4 +238,138 @@ fn main() : i32 { return joined() - 3; }
 ",
     );
     assert_ne!(cleanup, Some(ArrayElementCleanup::FreeString));
+}
+
+/// How many times `main` releases what `relay`, written as `body`, returned.
+fn relayed_releases(parameters: &str, body: &str, call: &str) -> usize {
+    object_releases(
+        &format!(
+            "fn lent(h : Shared<Holder>) : Node {{ return h.n; }}
+fn relay({parameters}) : Node {{ {body} }}
+fn main() : i32 {{
+    let ctr : Shared<Counter> = share new Counter();
+    let got : Node = {call};
+    return got.v - got.v;
+}}
+"
+        ),
+        "main",
+        "got",
+    )
+}
+
+/// A handle named before it is awaited hands over what its launch does, through
+/// a copy, a second launch in the same local and a deadline alike.
+#[test]
+fn test_drop_insertion_a_value_awaited_from_a_kept_handle_is_handed_over() {
+    for body in [
+        "let h : Future<Node> = spawn fresh(1, ctr); return await h;",
+        "let a : Future<Node> = spawn fresh(1, ctr); let b : Future<Node> = a; return await b;",
+        "let h : Future<Node> = spawn fresh(1, ctr); let n : Node = await h; return n;",
+        "var h : Future<Node> = spawn fresh(1, ctr); await h; h = spawn fresh(2, ctr); return await h;",
+        "return await spawn fresh(1, ctr);",
+    ] {
+        let released = relayed_releases("ctr : Shared<Counter>", body, "relay(ctr)");
+        assert_eq!(released, 1, "{body}");
+    }
+}
+
+/// One launch that lends its value, or one handle from elsewhere, leaves the
+/// result to whoever owns it.
+#[test]
+fn test_drop_insertion_a_value_awaited_from_an_unproven_handle_is_not_handed_over() {
+    for (parameters, body, call) in [
+        (
+            "h : Shared<Holder>",
+            "let f : Future<Node> = spawn lent(h); return await f;",
+            "relay(share makeHolder(ctr))",
+        ),
+        (
+            "h : Shared<Holder>, ctr : Shared<Counter>",
+            "var f : Future<Node> = spawn fresh(1, ctr); if (h.n.v > 0) { f = spawn lent(h); } return await f;",
+            "relay(share makeHolder(ctr), ctr)",
+        ),
+        (
+            "f : Future<Node>",
+            "return await f;",
+            "relay(spawn fresh(1, ctr))",
+        ),
+    ] {
+        assert_eq!(relayed_releases(parameters, body, call), 0, "{body}");
+    }
+}
+
+/// What the release of `got` in `consume`, written as `body`, does with its slots.
+fn awaited_array_cleanup(parameters: &str, body: &str, call: &str) -> Option<ArrayElementCleanup> {
+    array_cleanup(
+        &format!(
+            "{HOLDER}fn pair(ctr : Shared<Counter>) : Node[] {{ return [ new Node(1, ctr), new Node(2, ctr) ]; }}
+fn held(h : Shared<Holder>) : Node {{ return h.n; }}
+fn lent(h : Shared<Holder>) : Node[] {{ return [ held(h) ]; }}
+fn relay(ctr : Shared<Counter>) : Node[] {{ let h = spawn pair(ctr); return await h; }}
+fn consume({parameters}) : i64 {{ {body} return got.length; }}
+fn main() : i32 {{
+    let ctr : Shared<Counter> = share new Counter();
+    return {call} as i32;
+}}
+"
+        ),
+        "consume",
+        "got",
+    )
+}
+
+fn releases_objects(cleanup: &Option<ArrayElementCleanup>) -> bool {
+    matches!(cleanup, Some(ArrayElementCleanup::DtorThenFree(_)))
+}
+
+/// The slots of an awaited array are released with it wherever the handle was
+/// kept: a local, a copy, a second launch, an array of handles, a deadline, and a
+/// function that awaited one and returned the result.
+#[test]
+fn test_drop_insertion_an_array_awaited_from_a_kept_handle_releases_its_slots() {
+    for body in [
+        "let got : Node[] = await spawn pair(ctr);",
+        "let h = spawn pair(ctr); let got : Node[] = await h;",
+        "let a = spawn pair(ctr); let b = a; let got : Node[] = await b;",
+        "var h = spawn pair(ctr); await h; h = spawn relay(ctr); let got : Node[] = await h;",
+        "let hs = [ spawn pair(ctr), spawn relay(ctr) ]; let got : Node[] = await hs[0];",
+        "let h = spawn pair(ctr); let got : Node[] = await h.timeout(1000);",
+        "let got : Node[] = relay(ctr);",
+    ] {
+        let cleanup = awaited_array_cleanup("ctr : Shared<Counter>", body, "consume(ctr)");
+        assert!(releases_objects(&cleanup), "{body}: {cleanup:?}");
+    }
+}
+
+/// One launch behind the handle that lends a slot, or a handle from elsewhere,
+/// leaves every slot to its owner. An array of arrays joined from launches is
+/// not one launch's array.
+#[test]
+fn test_drop_insertion_an_array_awaited_from_an_unproven_handle_keeps_its_slots() {
+    for (parameters, body, call) in [
+        (
+            "h : Shared<Holder>",
+            "let f = spawn lent(h); let got : Node[] = await f;",
+            "consume(share makeHolder(ctr))",
+        ),
+        (
+            "h : Shared<Holder>, ctr : Shared<Counter>",
+            "var f = spawn pair(ctr); if (h.n.v > 0) { f = spawn lent(h); } let got : Node[] = await f;",
+            "consume(share makeHolder(ctr), ctr)",
+        ),
+        (
+            "h : Shared<Holder>, ctr : Shared<Counter>",
+            "let fs = [ spawn pair(ctr), spawn lent(h) ]; let got : Node[] = await fs[0];",
+            "consume(share makeHolder(ctr), ctr)",
+        ),
+        (
+            "f : Future<Node[]>",
+            "let got : Node[] = await f;",
+            "consume(spawn pair(ctr))",
+        ),
+    ] {
+        let cleanup = awaited_array_cleanup(parameters, body, call);
+        assert!(!releases_objects(&cleanup), "{body}: {cleanup:?}");
+    }
 }

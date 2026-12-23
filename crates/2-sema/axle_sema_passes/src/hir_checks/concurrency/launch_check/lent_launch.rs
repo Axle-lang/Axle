@@ -46,9 +46,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use crate::error::SemanticError;
-use crate::hir_analyses::memory::launch_result::{
-    result_may_borrow_arguments, ResultFacts, ResultProofs,
-};
+use crate::hir_analyses::memory::launch_result::{ResultFacts, ResultProofs};
 use crate::hir_checks::concurrency::handle_origins::{
     carries_handle, HandleOrigins, LaunchOrigins,
 };
@@ -144,8 +142,7 @@ impl LaunchOrigins for LentLaunches<'_> {
     /// come from the facts the caller's release reads: the callee captures only
     /// for being machine, and its result may name storage the argument owns.
     fn of_future_call(&self, expr: &HirExpr, call: &HirCallExpr, out: &mut HashSet<LocalId>) {
-        let hands_over = self.facts.proofs().launched_hands_over(expr);
-        if !result_may_borrow_arguments(&expr.ty, hands_over) {
+        if !self.facts.proofs().result_may_borrow_arguments(expr) {
             return;
         }
         for (index, arg) in call.args.iter().enumerate() {

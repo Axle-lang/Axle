@@ -4,11 +4,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ResultAlias;
 
-use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch};
+use axle_hir::expr::{
+    HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch, HirMatchArm, HirSpawn,
+};
 use axle_hir::pattern::HirPattern;
 
 use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
@@ -62,7 +64,7 @@ impl PathCtx<'_> {
     /// shares, and the buffers the returned literal carries out.
     ///
     /// A carried-out buffer appears in no literal but the one a `return` hands
-    /// back, so the other readers of `path_storage` (a `let`, a store, an
+    /// back, so the other readers of `storage_of` (a `let`, a store, an
     /// argument) never meet one: the `let` that names it is a second name, and
     /// leaves it out of the set.
     fn return_sources(&self) -> ReturnSources<'_> {
@@ -95,125 +97,167 @@ impl FreshTemps for ReturnSources<'_> {
     }
 }
 
-/// What one return path yields: an allocation made here
-/// ([`FreshAlloc`](ReturnedStorage::FreshAlloc)), storage the caller transferred
-/// in or a callee proven to hand it over ([`SoleOwner`](ReturnedStorage::SoleOwner)
-/// at least), or nothing proven.
-///
-/// The reassignment guard is load-bearing for soundness: a local reassigned
-/// after its `let`-init (`let m = new T(); …; m = other; return m;`) no longer
-/// provably holds the fresh allocation its declaration records — `other` may
-/// be an aliased parameter / borrow the caller still owns. Trusting the stale
-/// declaration would stamp the function fresh, and drop-insertion would free
-/// the caller's `let x = f()` binding at scope exit → a double-free. Treating
-/// a reassigned local as unproven keeps the failure on the safe side (a leak).
-/// The one exception is a local every write of which is a plain store of a
-/// proven value ([`FreshLocals`](super::fresh_locals::FreshLocals)): it holds
-/// a proven value at every `return`.
-/// The same guard covers the transferred names ([`Transferred`]), with no
-/// exception.
-pub(super) fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
-    let leaf = e.peel_transparent();
-    if is_fresh_owned_alloc_with(leaf, &ctx.return_sources()) {
-        return ReturnedStorage::FreshAlloc;
-    }
-    match &leaf.kind {
-        HirExprKind::EnumCtor { .. }
-        | HirExprKind::Downgrade(_)
-        | HirExprKind::TryUnwrapShared(_) => ReturnedStorage::FreshAlloc,
-        // A `null` hands the caller nothing to release, and nothing an operand
-        // or a field still names: the other paths decide the verdict.
-        HirExprKind::NullLiteral => ReturnedStorage::FreshAlloc,
-        HirExprKind::Local(id) => {
-            if let Some(v) = ctx.fresh_locals.get(id) {
-                *v
-            } else if ctx.transferred.locals.contains(id) && !ctx.parked.contains(*id) {
-                ReturnedStorage::SoleOwner
-            } else {
-                ReturnedStorage::Unproven
-            }
+impl PathCtx<'_> {
+    /// An allocation made here ([`FreshAlloc`](ReturnedStorage::FreshAlloc)),
+    /// storage transferred in or handed over by a callee
+    /// ([`SoleOwner`](ReturnedStorage::SoleOwner) at least), or nothing proven.
+    ///
+    /// Every shape not listed is unproven, which leaks and never frees twice.
+    pub(super) fn storage_of(&self, value: &HirExpr) -> ReturnedStorage {
+        let leaf = value.peel_transparent();
+        if is_fresh_owned_alloc_with(leaf, &self.return_sources()) {
+            return ReturnedStorage::FreshAlloc;
         }
-        HirExprKind::Param(id)
-            if ctx.transferred.params.contains(id) && !ctx.parked.contains_param(*id) =>
+        match &leaf.kind {
+            HirExprKind::EnumCtor { .. }
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::TryUnwrapShared(_) => ReturnedStorage::FreshAlloc,
+            // Nothing to release: the other paths decide the verdict.
+            HirExprKind::NullLiteral => ReturnedStorage::FreshAlloc,
+            HirExprKind::Local(local) => self.local_storage(*local),
+            HirExprKind::Param(param) => self.param_storage(*param),
+            HirExprKind::Call(call) => self.call_storage(call),
+            HirExprKind::Spawn(launch) => self.launch_storage(launch),
+            HirExprKind::Await(wait) => self.awaited_storage(&wait.future),
+            HirExprKind::AwaitTimeout(wait) => self.awaited_storage(&wait.future),
+            HirExprKind::Match(m) => self.match_storage(m),
+            _ => ReturnedStorage::Unproven,
+        }
+    }
+
+    /// A local yields what it was filled with, or what the caller transferred in.
+    ///
+    /// A local written again after its `let` (`let m = new T(); m = other; return
+    /// m;`) may hold a borrow the caller still releases, so its declaration proves
+    /// nothing. [`FreshLocals`](super::fresh_locals::FreshLocals) keeps it only
+    /// when every write is a plain store of a proven value; [`Transferred`] never
+    /// does.
+    fn local_storage(&self, local: LocalId) -> ReturnedStorage {
+        let transferred = self.transferred.locals.contains(&local) && !self.parked.contains(local);
+        match (self.fresh_locals.get(&local), transferred) {
+            (Some(filled_with), _) => *filled_with,
+            (None, true) => ReturnedStorage::SoleOwner,
+            (None, false) => ReturnedStorage::Unproven,
+        }
+    }
+
+    fn param_storage(&self, param: ParamId) -> ReturnedStorage {
+        let transferred =
+            self.transferred.params.contains(&param) && !self.parked.contains_param(param);
+        match transferred {
+            true => ReturnedStorage::SoleOwner,
+            false => ReturnedStorage::Unproven,
+        }
+    }
+
+    /// A `spawn` stands for the value it resolves to, so a handle kept in a local
+    /// is followed from its launch to its `await` like any other value.
+    fn launch_storage(&self, launch: &HirSpawn) -> ReturnedStorage {
+        match launch.runtime.is_pooled() {
+            true => self.storage_of(&launch.call),
+            false => ReturnedStorage::Unproven,
+        }
+    }
+
+    /// Waiting for `future` hands back what the call or the launch written there
+    /// yields, or the launch a local was filled from.
+    ///
+    /// A handle the caller transferred in stays unproven: the handle is this
+    /// body's, and nothing says who owns the value behind it.
+    fn awaited_storage(&self, future: &HirExpr) -> ReturnedStorage {
+        let handle = future.peel_transparent();
+        match &handle.kind {
+            HirExprKind::Call(call) => self.call_storage(call),
+            HirExprKind::Spawn(launch) => self.launch_storage(launch),
+            HirExprKind::Local(local) => self
+                .fresh_locals
+                .get(local)
+                .copied()
+                .unwrap_or(ReturnedStorage::Unproven),
+            _ => ReturnedStorage::Unproven,
+        }
+    }
+
+    /// What a call hands back: the callee's own verdict, or, for a callee whose
+    /// result is one of its arguments (`return self`), what that argument is
+    /// here. A fresh local handed through `me()` is still this body's alone; the
+    /// pointer existed before the call, so the verdict is at most `SoleOwner`.
+    fn call_storage(&self, call: &HirCallExpr) -> ReturnedStorage {
+        let verdict = self.callees.verdict(&call.target);
+        if verdict.caller_solely_owns() {
+            return verdict;
+        }
+        let ResultAlias::Input { index } = self.callees.facts.result_alias(&call.target) else {
+            return verdict;
+        };
+        match call
+            .args
+            .get(index)
+            .map(|argument| self.storage_of(argument))
         {
-            ReturnedStorage::SoleOwner
+            Some(handed) if handed.caller_solely_owns() => ReturnedStorage::SoleOwner,
+            _ => verdict,
         }
-        HirExprKind::Call(_) | HirExprKind::Await(_) => leaf
-            .produced_by_call()
-            .map_or(ReturnedStorage::Unproven, |result| {
-                call_storage(result.call, ctx)
-            }),
-        HirExprKind::Match(m) => match_storage(m, ctx),
-        _ => ReturnedStorage::Unproven,
     }
-}
 
-/// What a call hands back: the callee's own verdict, or, for a callee whose
-/// result is one of its arguments (`return self`), what that argument is
-/// here. A fresh local handed through `me()` is still this body's alone; the
-/// pointer existed before the call, so the verdict is at most `SoleOwner`.
-fn call_storage(call: &HirCallExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
-    let verdict = ctx.callees.verdict(&call.target);
-    if verdict.caller_solely_owns() {
-        return verdict;
+    /// The weakest of what the arms hand back. A scrutinee that is no plain name
+    /// proves nothing.
+    fn match_storage(&self, m: &HirMatch) -> ReturnedStorage {
+        let Some(owner) = PayloadOwner::of(&m.scrutinee) else {
+            return ReturnedStorage::Unproven;
+        };
+        m.arms
+            .iter()
+            .map(|arm| self.arm_storage(arm, owner))
+            .fold(ReturnedStorage::FreshAlloc, ReturnedStorage::meet)
     }
-    let ResultAlias::Input { index } = ctx.callees.facts.result_alias(&call.target) else {
-        return verdict;
-    };
-    match call
-        .args
-        .get(index)
-        .map(|argument| path_storage(argument, ctx))
-    {
-        Some(handed) if handed.caller_solely_owns() => ReturnedStorage::SoleOwner,
-        _ => verdict,
-    }
-}
 
-/// What a `match` hands back.
-///
-/// Over a **parameter** scrutinee, an arm whose value is one of its own payload
-/// binders hands that payload out of the enum. The callee never owned the
-/// parameter, and `store_away` records such a parameter at the `Sole` rung, so
-/// the caller has surrendered the enum and the value is the caller's to free.
-/// Every other arm is judged as its own expression, so a fresh allocation stays
-/// fresh and an unproven value keeps the whole match unproven.
-///
-/// A **local** scrutinee is proven only when the yielding binder is stamped
-/// ([`axle_hir::program::HirLocal::binder_owns_payload`]): the stamp cleared the union
-/// slot, so the local's scope-exit teardown does not release the payload and
-/// the value handed back has one owner — the caller. `SoleOwner` rather than
-/// `FreshAlloc`, because the enum may itself have arrived from a callee, which
-/// forbids the `noalias` promise.
-fn match_storage(m: &HirMatch, ctx: &PathCtx<'_>) -> ReturnedStorage {
-    let scrutinee = m.scrutinee.peel_transparent();
-    let over_parameter = matches!(
-        &scrutinee.kind,
-        HirExprKind::Param(_) | HirExprKind::SelfExpr
-    );
-    let over_local = matches!(&scrutinee.kind, HirExprKind::Local(_));
-    if !over_parameter && !over_local {
-        return ReturnedStorage::Unproven;
-    }
-    let mut verdict = ReturnedStorage::FreshAlloc;
-    for arm in &m.arms {
+    /// An arm that yields one of its payload binders hands the payload out of the
+    /// enum. `SoleOwner` rather than `FreshAlloc`: the enum may itself have come
+    /// from a callee, which forbids the `noalias` promise. Any other arm is judged
+    /// as its own expression.
+    fn arm_storage(&self, arm: &HirMatchArm, owner: PayloadOwner) -> ReturnedStorage {
         let HirPattern::EnumVariant { bindings, .. } = &arm.pattern else {
             return ReturnedStorage::Unproven;
         };
-        let body = arm.body.peel_transparent();
-        let yields_binder = match &body.kind {
-            HirExprKind::Local(local) => {
-                bindings.iter().any(|(_, binder)| binder == local)
-                    && (over_parameter || ctx.payload_binders.contains(local))
-            }
-            _ => false,
-        };
-        let handed_out = if yields_binder {
-            ReturnedStorage::SoleOwner
-        } else {
-            path_storage(body, ctx)
-        };
-        verdict = verdict.meet(handed_out);
+        let handed_out = arm
+            .body
+            .peel_transparent()
+            .reads_local()
+            .filter(|local| bindings.iter().any(|(_, binder)| binder == local))
+            .is_some_and(|binder| self.gives_up_payload(owner, binder));
+        match handed_out {
+            true => ReturnedStorage::SoleOwner,
+            false => self.storage_of(&arm.body),
+        }
     }
-    verdict
+
+    /// Whether the enum `binder` was read from no longer releases the payload.
+    fn gives_up_payload(&self, owner: PayloadOwner, binder: LocalId) -> bool {
+        match owner {
+            // `store_away` records such a parameter at the `Sole` rung: the caller
+            // has surrendered the enum, and this body never released it.
+            PayloadOwner::Parameter => true,
+            // The stamp says the union slot is cleared, so the scope-exit teardown
+            // finds nothing there.
+            PayloadOwner::Local => self.payload_binders.contains(&binder),
+        }
+    }
+}
+
+/// The name that holds the enum a `match` reads its payloads out of.
+#[derive(Debug, Clone, Copy)]
+enum PayloadOwner {
+    Parameter,
+    Local,
+}
+
+impl PayloadOwner {
+    fn of(scrutinee: &HirExpr) -> Option<Self> {
+        match &scrutinee.peel_transparent().kind {
+            HirExprKind::Param(_) | HirExprKind::SelfExpr => Some(Self::Parameter),
+            HirExprKind::Local(_) => Some(Self::Local),
+            _ => None,
+        }
+    }
 }

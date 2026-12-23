@@ -1,0 +1,86 @@
+// EXPECTED_EXIT: 0
+// The objects of an array a task returns belong to whoever awaits it, wherever
+// the handle was kept in between: a local, a copy, an array of handles, a wait
+// with a deadline, a function that awaited it and returned it. `alive` counts the
+// objects no destructor has run for.
+use std::lang::TimeoutException;
+
+class Alive { pub(file) count : i32; constructor() { self.count = 0; } }
+
+class Node {
+    pub(file) v : i32;
+    alive : Shared<Alive>;
+    constructor(v : i32, alive : Shared<Alive>) {
+        self.v = v;
+        self.alive = alive;
+        alive.count = alive.count + 1;
+    }
+    drop() { self.alive.count = self.alive.count - 1; }
+}
+
+fn pair(v : i32, alive : Shared<Alive>) : Node[] {
+    return [ new Node(v, alive), new Node(v + 1, alive) ];
+}
+
+fn slowPair(v : i32, alive : Shared<Alive>) : Node[] {
+    sleep(1);
+    return pair(v, alive);
+}
+
+fn relayed(alive : Shared<Alive>) : Node[] {
+    let h = spawn slowPair(3, alive);
+    return await h;
+}
+
+fn atOnce(alive : Shared<Alive>) : i32 {
+    let got = await spawn pair(3, alive);
+    return got[0].v + got[1].v;
+}
+
+fn named(alive : Shared<Alive>) : i32 {
+    let h = spawn slowPair(3, alive);
+    let got = await h;
+    return got[0].v + got[1].v;
+}
+
+fn copied(alive : Shared<Alive>) : i32 {
+    let h = spawn pair(3, alive);
+    let other = h;
+    let got = await other;
+    return got[0].v + got[1].v;
+}
+
+fn fromAnArray(alive : Shared<Alive>) : i32 {
+    let hs = [ spawn pair(1, alive), spawn slowPair(2, alive) ];
+    let a = await hs[0];
+    let b = await hs[1];
+    return a[0].v + a[1].v + b[0].v + b[1].v - 1;
+}
+
+fn withADeadline(alive : Shared<Alive>) : i32 {
+    let h = spawn slowPair(3, alive);
+    try {
+        let got = await h.timeout(60000);
+        return got[0].v + got[1].v;
+    } catch e : TimeoutException {
+        return -1;
+    }
+}
+
+fn throughARelay(alive : Shared<Alive>) : i32 {
+    let got = relayed(alive);
+    return got[0].v + got[1].v;
+}
+
+fn main() : i32 {
+    let alive : Shared<Alive> = share new Alive();
+    for (i of 0..20) {
+        if (atOnce(alive) != 7 || alive.count != 0) { return 1; }
+        if (named(alive) != 7 || alive.count != 0) { return 2; }
+        if (copied(alive) != 7 || alive.count != 0) { return 3; }
+        if (fromAnArray(alive) != 7 || alive.count != 0) { return 4; }
+        if (withADeadline(alive) != 7 || alive.count != 0) { return 5; }
+        if (throughARelay(alive) != 7 || alive.count != 0) { return 6; }
+    }
+    return 0;
+}

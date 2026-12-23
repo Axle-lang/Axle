@@ -56,7 +56,7 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
-use super::launch_result::{ResultFacts, ResultProofs};
+use super::launch_result::{ResultFacts, ResultOwner, ResultProofs};
 
 /// Stamp both releases on every launch in every function body.
 ///
@@ -124,7 +124,10 @@ impl LaunchResultStamper<'_> {
                 .machine_result_drop;
         }
         let kind = SlotDropKind::of_value(&spawn.call.ty, &self.program.stdlib_handle_classes)?;
-        self.proofs.launched_hands_over(&spawn.call).then_some(kind)
+        match self.proofs.launched_result_owner(&spawn.call) {
+            ResultOwner::Consumer => Some(kind),
+            ResultOwner::Unproven => None,
+        }
     }
 }
 

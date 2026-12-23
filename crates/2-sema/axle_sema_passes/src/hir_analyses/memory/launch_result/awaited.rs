@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
@@ -30,8 +30,9 @@ use super::proofs::{HandleSources, ResultProofs};
 /// the consumer.
 pub(crate) struct AwaitedValues<'a> {
     proofs: ResultProofs<'a>,
-    /// Locals every value of which is such a handle, or an array of them.
-    proven: HashSet<LocalId>,
+    /// Locals every value of which is such a handle, or an array of them, with
+    /// what each of their writes put there.
+    proven: HashMap<LocalId, Vec<HandleSources>>,
     /// Locals every value of which is the handle of a join.
     joins: HashSet<LocalId>,
 }
@@ -41,7 +42,7 @@ impl<'a> AwaitedValues<'a> {
     pub(crate) fn untraced(proofs: ResultProofs<'a>) -> Self {
         Self {
             proofs,
-            proven: HashSet::new(),
+            proven: HashMap::new(),
             joins: HashSet::new(),
         }
     }
@@ -51,21 +52,25 @@ impl<'a> AwaitedValues<'a> {
         let writes = Writes::of(f, proofs);
         Self {
             proofs,
-            proven: writes.proven_locals(),
             joins: writes.join_locals(),
+            proven: writes.into_proven_locals(),
         }
     }
 
     fn holds(&self, sources: &HandleSources) -> bool {
-        sources.launches_proven && sources.locals.iter().all(|l| self.proven.contains(l))
+        sources.launches_proven() && sources.locals.iter().all(|l| self.proven.contains_key(l))
+    }
+
+    fn sources_of(&self, future: &HirExpr) -> HandleSources {
+        let mut sources = HandleSources::default();
+        self.proofs.summarise(future, &mut sources);
+        sources
     }
 
     /// `true` when every handle `future` evaluates to — or holds, for an array
     /// of them — resolves to a value its consumer owns.
     pub(crate) fn hands_over(&self, future: &HirExpr) -> bool {
-        let mut sources = HandleSources::default();
-        self.proofs.summarise(future, &mut sources);
-        self.holds(&sources)
+        self.holds(&self.sources_of(future))
     }
 
     /// `true` when `value` is an `await` or a `.timeout(ms)` whose result this
@@ -86,6 +91,44 @@ impl<'a> AwaitedValues<'a> {
         value
             .awaited_future()
             .is_some_and(|future| self.is_join(future) && self.hands_over(future))
+    }
+
+    /// `true` when `value` waits for one launch, and whichever it is runs a
+    /// function `accepts` takes: a verdict on what a function returns then holds
+    /// for `value`.
+    ///
+    /// A join answers `false`: it mints an array of its own around what the
+    /// functions return.
+    pub(crate) fn returned_by_only(
+        &self,
+        value: &HirExpr,
+        accepts: impl Fn(FunctionId) -> bool,
+    ) -> bool {
+        let Some(future) = value.awaited_future().filter(|f| !self.is_join(f)) else {
+            return false;
+        };
+        let sources = self.sources_of(future);
+        let accepted = self.locals_filled_by_only(&accepts);
+        self.holds(&sources)
+            && sources.launches_only(&accepts)
+            && sources.locals.iter().all(|local| accepted.contains(local))
+    }
+
+    /// The followed locals that only ever hold launches of functions `accepts`
+    /// takes.
+    fn locals_filled_by_only(&self, accepts: impl Fn(FunctionId) -> bool) -> HashSet<LocalId> {
+        let mut system = KeyedRequirements::over(self.proven.keys().copied());
+        for (local, writes) in &self.proven {
+            for handles in writes {
+                if !handles.launches_only(&accepts) {
+                    system.refute(*local);
+                }
+                for read in &handles.locals {
+                    system.require(*local, *read);
+                }
+            }
+        }
+        system.holding()
     }
 
     /// `true` when `future` is the handle of a join, minted here or kept in a
@@ -164,20 +207,25 @@ impl<'a> Writes<'a> {
         writes
     }
 
-    /// The locals that only ever hold a proven handle.
+    /// The locals that only ever hold a proven handle, with their writes.
     ///
     /// A value enters a local through a write, so a local holds when each of its
     /// writes does: the launches it names are proven, and so are the locals it
     /// reads.
-    fn proven_locals(&self) -> HashSet<LocalId> {
-        self.locals_where_every_write(|local, write, system| {
-            if !write.handles.launches_proven {
+    fn into_proven_locals(self) -> HashMap<LocalId, Vec<HandleSources>> {
+        let proven = self.locals_where_every_write(|local, write, system| {
+            if !write.handles.launches_proven() {
                 system.refute(local);
             }
             for read in &write.handles.locals {
                 system.require(local, *read);
             }
-        })
+        });
+        self.by_local
+            .into_iter()
+            .filter(|(local, _)| proven.contains(local))
+            .map(|(local, writes)| (local, writes.into_iter().map(|w| w.handles).collect()))
+            .collect()
     }
 
     /// The locals that only ever hold the handle of a join.

@@ -60,7 +60,7 @@ use super::appearance_modes::{OwnArgs, Returns};
 use super::array_aliases::ArrayAliases;
 use super::deferred_buffer::deferred_acquired;
 use super::elem_disqualifier::DisqualifyInputs;
-use super::owned_array_producers::call_returns;
+use super::owned_array_producers::OwnedArrayProducers;
 use super::slot_shapes::{
     has_per_slot_teardown, has_refcount_slot, holds_heap_class, holds_owned_buffers,
     InlineValueElements,
@@ -98,9 +98,9 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
     /// teardown too, dispatched on the slot's runtime tag.
     pub(in super::super) traits: &'a HashSet<TypeId>,
     pub(in super::super) awaited: &'a AwaitedValues<'b>,
-    /// `OwnedArrayProducers::verdicts` — the callees whose returned array's
+    /// The callees whose returned array's
     /// slots they proved the caller owns.
-    pub(in super::super) owned_arrays: &'a [bool],
+    pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
     /// The program's type table, to tell a heap class from a value type.
     pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
     /// Every stdlib class whose value is a registry index rather than an
@@ -197,8 +197,22 @@ impl ElementFacts<'_, '_> {
     /// binding ask.
     pub(in super::super) fn acquires_a_fresh_buffer(&self, value: &HirExpr) -> bool {
         self.allocates_fresh_buffer(value)
-            || call_returns_owned_array(value, self)
+            || self.is_returned_by_a_producer(value)
             || self.block_tail_acquires(value)
+    }
+
+    /// `true` when `value` is what a producer returned, its slots the caller's:
+    /// the result of a call, or of a launch awaited through whatever local kept
+    /// its handle.
+    pub(super) fn is_returned_by_a_producer(&self, value: &HirExpr) -> bool {
+        let called = value.produced_by_call().is_some_and(|result| {
+            self.owned_arrays
+                .call_returns(&result.call.target, self.facts)
+        });
+        called
+            || self
+                .awaited
+                .returned_by_only(value, |function| self.owned_arrays.contains(function))
     }
 
     /// `true` when `init` mints the buffer here — see [`candidates`] for the
@@ -394,12 +408,4 @@ impl HirVisit for Candidates<'_, '_, '_> {
         }
         walk_hir_stmt(self, stmt);
     }
-}
-
-/// `true` when `init` is a call to a producer whose returned array's slots it
-/// proved the caller owns.
-fn call_returns_owned_array(init: &HirExpr, element: &ElementFacts<'_, '_>) -> bool {
-    init.produced_by_call().is_some_and(|result| {
-        call_returns(element.owned_arrays, &result.call.target, element.facts)
-    })
 }

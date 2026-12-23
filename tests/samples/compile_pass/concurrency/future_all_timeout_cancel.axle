@@ -1,5 +1,4 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
 // A join releases its collector once, whether it completes or a `.timeout` gives
 // it up while it is parked.
 //

@@ -51,7 +51,14 @@ projection, and keep only what they trust:
 `f`'s machine, and `await spawn f(x)` waits for the same call on a task: both answer
 `StorageOrigin::Call`, so who owns the value does not depend on how the call was run. A
 wait on a handle whose launch is not in the expression answers `Awaited`, and its reader
-asks `AwaitedValues`. Whether the callee hands its result over is one question too,
+asks `AwaitedValues`.
+
+What a function returns is followed the same way. A local that holds a launch stands for
+the value the launch resolves to, so `let h = spawn f(x); return await h;` hands over what
+`return await spawn f(x);` does (`PathCtx::awaited_storage`). Awaiting a handle does
+not park it (`ParkedLocals`); storing it or giving it away does.
+
+Whether the callee hands its result over is one question too,
 `CalleeReturns::hands_over_value`; a pass that tests `HirExprKind::Call` itself misses the
 value in a launched function and leaks it.
 

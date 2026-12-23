@@ -45,7 +45,7 @@ use axle_hir::query::CallResult;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_ownership::decide::{ResultAliasTable, ReturnShape, ReturnSource};
 
-use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
+use crate::hir_analyses::memory::launch_result::{result_may_borrow_arguments, ResultOwner};
 use crate::hir_passes::drop_insertion::ProgramCallees;
 
 /// Stamp every function's result alias.
@@ -59,7 +59,11 @@ pub(crate) fn run(program: &mut HirProgram) {
         .map(|f| {
             let shape = match f.is_native {
                 true => native_shape(program, f),
-                false => return_shape(f, &facts, callees.function_hands_over(f.id)),
+                false => return_shape(
+                    f,
+                    &facts,
+                    ResultOwner::consumer_when(callees.function_hands_over(f.id)),
+                ),
             };
             (f.id, shape)
         })
@@ -92,9 +96,9 @@ fn native_shape(program: &HirProgram, native: &HirFunction) -> ReturnShape<Funct
 fn return_shape(
     f: &HirFunction,
     facts: &OwnershipFacts,
-    hands_over: bool,
+    owner: ResultOwner,
 ) -> ReturnShape<FunctionId> {
-    if !result_may_borrow_arguments(&f.return_type, hands_over) {
+    if !result_may_borrow_arguments(&f.return_type, owner) {
         return ReturnShape::Owned;
     }
     let mut paths = Vec::new();

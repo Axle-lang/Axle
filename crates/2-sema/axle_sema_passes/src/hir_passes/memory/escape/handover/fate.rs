@@ -23,7 +23,7 @@ use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_analyses::memory::launch_result::{
-    self, AwaitedValues, ReleaseShapes, ResultProofs,
+    self, AwaitedValues, ReleaseShapes, ResultOwner, ResultProofs,
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
@@ -98,7 +98,7 @@ impl FateTables<'_> {
     /// `HANDLE_RELEASE_METHOD`) is left un-released, a leak rather than a
     /// second `handles::release` of a live index.
     pub(super) fn thread_result_walk(&self, launched: &HirExpr) -> Option<HandedRelease> {
-        if !self.results.launched_hands_over(launched) {
+        if self.results.launched_result_owner(launched) == ResultOwner::Unproven {
             return None;
         }
         if let Some(class) = launched.ty.sole_owned_class_id() {

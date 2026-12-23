@@ -22,7 +22,7 @@ use axle_hir::program::{HirFunction, HirParameter, HirProgram, NodeIdAllocator};
 use axle_hir::stmt::HirBlock;
 
 use crate::error::SemanticError;
-use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
+use crate::hir_analyses::memory::launch_result::{result_may_borrow_arguments, ResultOwner};
 
 use super::frame::departure_hoist::DepartureFacts;
 use super::frame::flag_classes::FlagClasses;
@@ -54,7 +54,7 @@ pub(super) fn lower_one(
     // Read once, before the body rewrite: the proof the value this fn resolves
     // to is its consumer's. It decides the result's own release AND whether the
     // frame takes its moved-in arguments over (step 3c).
-    let result_hands_over = hands_result_over(&program.functions[idx]);
+    let result_owner = ResultOwner::of_returned_value(&program.functions[idx]);
 
     // 1. Every loop that waits becomes a `while (true)`, then every await its
     //    own `let __awN = await fut;`.
@@ -95,7 +95,7 @@ pub(super) fn lower_one(
     //     release, so the frame files nothing for it; the rest are filed with
     //     the creations they are owed under. `CallMoves::argument_holders`
     //     withholds the caller's release on the same two facts.
-    if !result_may_borrow_arguments(&program.functions[idx].return_type, result_hands_over) {
+    if !result_may_borrow_arguments(&program.functions[idx].return_type, result_owner) {
         frame_drops.extend(layout.moved_in_param_drops(
             &program.functions[idx].params,
             &handed_on,
@@ -112,10 +112,11 @@ pub(super) fn lower_one(
 
     // 5. Signature and frame stamps.
     let f = &mut program.functions[idx];
-    let result_drop = if result_hands_over {
-        SlotDropKind::of_value(&f.return_type, &program.stdlib_handle_classes)
-    } else {
-        None
+    let result_drop = match result_owner {
+        ResultOwner::Consumer => {
+            SlotDropKind::of_value(&f.return_type, &program.stdlib_handle_classes)
+        }
+        ResultOwner::Unproven => None,
     };
     become_resume(f, machine, layout.type_id, span);
     f.set_frame_drops(frame_drops);
@@ -201,20 +202,4 @@ fn become_resume(f: &mut HirFunction, machine: HirBlock, frame: TypeId, span: Sp
     // rejects. `drop_insertion` read it before this pass ran.
     f.withdraw_returns_fresh_alloc();
     f.set_machine(MachineForm::Resume { frame });
-}
-
-/// `true` when the value `f` resolves to is its awaiter's to release — the
-/// proof a cancel's release of an unawaited result is kept under.
-///
-/// The rule a launch's consumer is held to (`hir_analyses::memory::launch_result`),
-/// read off `f`'s own stamps: a `Shared<T>` hands over one strong count, a
-/// `string` a buffer `returns_owned_string` proved fresh, an owned object one
-/// `returns_fresh_alloc` proved fresh. Anything else may alias storage its
-/// real owner releases (`return h.n;`), so the cancel leaks it rather than
-/// freeing it a second time.
-fn hands_result_over(f: &HirFunction) -> bool {
-    let value = f.return_type.peel_nullable();
-    value.is_strong_refcounted()
-        || (matches!(value, HirType::String) && f.returns_owned_string)
-        || *f.returns_fresh_alloc
 }

@@ -16,7 +16,7 @@ use axle_hir::query::record_binding_write;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
-use super::path_verdict::{path_storage, PathCtx};
+use super::path_verdict::PathCtx;
 use super::returns_fresh::ReturnedStorage;
 
 /// Collects the locals that hold a proven value at every `return`:
@@ -102,7 +102,7 @@ fn store_storage(value: &HirExpr, local: LocalId, ctx: &PathCtx<'_>) -> Returned
     if names_storage || (reads_itself && !moves_itself_into_a_new_object(leaf, local, ctx)) {
         return ReturnedStorage::Unproven;
     }
-    path_storage(value, ctx)
+    ctx.storage_of(value)
 }
 
 /// `true` when `allocation` builds a new object and every read of `local` in it
@@ -146,7 +146,7 @@ impl HirVisit for FreshLocals<'_, '_> {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
             if let Some(init) = &d.init {
                 if !self.ctx.parked.contains(d.local) {
-                    let v = path_storage(init, self.ctx);
+                    let v = self.ctx.storage_of(init);
                     if v.caller_solely_owns() {
                         if self.ctx.written.contains(&d.local) {
                             self.declared.insert(d.local, v);

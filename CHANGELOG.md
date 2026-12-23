@@ -117,6 +117,7 @@ under **Breaking**.
 - **An object lent to `await spawn f(o)` is released.** Awaited on the spot, the launch left `o` to nobody and its `drop()` never ran; through `let t = spawn f(o); await t;` it already did. The same holds when what `f` returns may be `o` itself or a part of it.
 - **A task whose variable takes a new `spawn` no longer leaks its result.** After `var g = spawn a(); g = spawn b();` nobody could await the first task and what it returned was never released. It still runs to its end, and its result is then released.
 - **A join kept in a variable releases its array.** `let j = Future::all(fs); let got = await j;` never gave `got` back; only a join awaited where it was written did.
+- **An object awaited from a handle kept in a variable is released.** `let h = spawn f(x); return await h;` never gave the object back to anyone; `return await spawn f(x);` did. The objects inside an array a task returns are released the same way.
 - **A join nobody awaits releases what its tasks return.** The results, and the array that held the tasks, stayed allocated for the life of the program.
 - **A socket, a file or another library handle given to a `spawn` is closed.** The launching function closes it once it has awaited every task it lent it to; it used to stay open for the life of the program.
 - **An object given to a `spawn` that returns a `string` is released.** The launch took the object and nobody freed it: its `drop()` never ran.

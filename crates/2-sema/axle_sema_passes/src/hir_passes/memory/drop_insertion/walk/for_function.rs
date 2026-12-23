@@ -161,7 +161,7 @@ impl<'a> Walker<'a> {
             has_dtor: tables.destructors,
             traits: tables.trait_ids,
             awaited: &awaited,
-            owned_arrays: tables.owned_arrays.verdicts(),
+            owned_arrays: tables.owned_arrays,
             types: tables.types,
             handle_classes: tables.handle_classes,
             clean_temps: &clean_temps,

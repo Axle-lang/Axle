@@ -159,16 +159,12 @@ impl ProgramFacts {
         // After the producer verdict, which a call argument may lean on: whether
         // every caller hands an `own` array parameter a sole owner.
         let unique_array_params =
-            UniqueArrayParams::compute(program, owned_array_inputs, owned_arrays.verdicts());
+            UniqueArrayParams::compute(program, owned_array_inputs, &owned_arrays);
 
         // After both element verdicts: a `return arr[i]` out of an array the
         // walk will tear down hands its object over. The readers above keep the
         // earlier table, which proves less; everything below reads this one.
-        let taken = unique_array_params.taken_elements(
-            program,
-            &owned_array_inputs,
-            owned_arrays.verdicts(),
-        );
+        let taken = unique_array_params.taken_elements(program, &owned_array_inputs, &owned_arrays);
         let early = returns_owned_fresh;
         let returns_owned_fresh = match taken.is_empty() {
             true => early.clone(),

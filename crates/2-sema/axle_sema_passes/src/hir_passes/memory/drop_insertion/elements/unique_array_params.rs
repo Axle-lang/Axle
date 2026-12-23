@@ -49,7 +49,7 @@ use crate::hir_analyses::memory::launch_result::AwaitedValues;
 
 use super::appearance_modes::OwnArgs;
 use super::elem_ownership::{AskedOf, ElementFacts};
-use super::owned_array_producers::OwnedArrayInputs;
+use super::owned_array_producers::{OwnedArrayInputs, OwnedArrayProducers};
 use super::param_elements::SoleOwners;
 use super::taken_element::{TakenElement, TakenElementOwners};
 
@@ -71,7 +71,7 @@ impl UniqueArrayParams {
     pub(in super::super) fn compute(
         program: &HirProgram,
         inputs: OwnedArrayInputs<'_>,
-        owned_arrays: &[bool],
+        owned_arrays: &OwnedArrayProducers,
     ) -> Self {
         let slots = eligible_slots(program, &inputs, owned_arrays);
         let mut handovers = CallerHandovers::default();
@@ -116,7 +116,7 @@ impl UniqueArrayParams {
         &self,
         program: &HirProgram,
         inputs: &OwnedArrayInputs<'_>,
-        owned_arrays: &[bool],
+        owned_arrays: &OwnedArrayProducers,
     ) -> TakenElementOwners {
         let mut taken = TakenElementOwners::default();
         let returning = program
@@ -153,7 +153,7 @@ impl UniqueArrayParams {
 fn with_element_facts<R>(
     f: &HirFunction,
     inputs: &OwnedArrayInputs<'_>,
-    owned_arrays: &[bool],
+    owned_arrays: &OwnedArrayProducers,
     ask: impl FnOnce(ElementFacts<'_, '_>) -> R,
 ) -> R {
     let awaited = AwaitedValues::of(f, inputs.results);
@@ -178,7 +178,7 @@ fn with_element_facts<R>(
 fn eligible_slots(
     program: &HirProgram,
     inputs: &OwnedArrayInputs<'_>,
-    owned_arrays: &[bool],
+    owned_arrays: &OwnedArrayProducers,
 ) -> HashMap<ArrayParamSlot, ParamId> {
     program
         .functions
@@ -210,7 +210,7 @@ fn record_sites(
     caller: &HirFunction,
     slots: &HashMap<ArrayParamSlot, ParamId>,
     inputs: &OwnedArrayInputs<'_>,
-    owned_arrays: &[bool],
+    owned_arrays: &OwnedArrayProducers,
     handovers: &mut CallerHandovers<ArrayParamSlot>,
 ) {
     let mut reaching = ReachesSlot {

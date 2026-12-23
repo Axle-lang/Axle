@@ -163,7 +163,7 @@ A result nobody awaits left the frame through the resume's return value, so
 codegen passes to `axle_coro_create` as the result pair.
 
 The kind is kept only when the function hands its awaiter ownership of the
-value (`hands_result_over` in `machine_lowering`). That is the same proof
+value (`ResultOwner::of_returned_value`, in `launch_result/proofs.rs`). That is the same proof
 `hir_analyses::memory::launch_result` asks of a launch's consumer, read from the
 function's `returns_owned_string` and `returns_fresh_alloc` stamps before the
 lowering erases them. A result that may alias storage another owner releases
@@ -199,7 +199,7 @@ value is promoted across the suspension.
 | `DropOwnedObject` whose pointee is not a class | `released_slot` returns `None` for it, so there is no entry: only the body releases the object. | `frame_release::FrameSlots::released_slot`; an `Owned(None)` kind would need a runtime arm that frees without a destructor |
 | `RefcountDec` whose class is absent | No entry: only the body releases the count. | `frame_release::FrameSlots::released_slot` |
 | An enum payload held across a suspension | No entry (the release has no runtime counterpart): only the body releases it. | a runtime release for enum payloads, then `released_slot` |
-| A result that may alias another owner's storage (`return h.n;`) that nobody awaits | `machine_result_drop` is `None`, so it leaks rather than being freed twice. This is deliberate. | the alias proof behind `hands_result_over` (`launch_result`); only a proof that the value is fresh would lift it |
+| A result that may alias another owner's storage (`return h.n;`) that nobody awaits | `machine_result_drop` is `None`, so it leaks rather than being freed twice. This is deliberate. | the alias proof behind `ResultOwner::of_returned_value` (`launch_result`); only a proof that the value is fresh would lift it |
 | `finally` across a suspension | Not modelled: the body keeps a stack. | the `finally` replay on the suspend and resume edges in `machine_lowering` |
 | A task whose wait timed out | Not stopped. The caller stops waiting, the task runs to its end, and its outcome is released. | by design (`TaskTable::abandon` in `concurrency/task/table_abandon.rs`) |
 

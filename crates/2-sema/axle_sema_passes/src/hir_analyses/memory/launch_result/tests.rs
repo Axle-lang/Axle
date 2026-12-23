@@ -9,7 +9,7 @@ use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
-use super::{result_may_borrow_arguments, AwaitedValues, ResultFacts};
+use super::{result_may_borrow_arguments, AwaitedValues, ResultFacts, ResultOwner};
 use crate::tests;
 
 const PRELUDE: &str = "class Node {
@@ -194,23 +194,23 @@ fn test_result_may_borrow_arguments_by_result_shape() {
     let future = |inner: HirType| HirType::Future(Box::new(inner));
 
     assert!(
-        result_may_borrow_arguments(&future(class()), false),
+        result_may_borrow_arguments(&future(class()), ResultOwner::Unproven),
         "an owned object the callee is not proven to hand over may name an argument"
     );
     assert!(
-        !result_may_borrow_arguments(&future(class()), true),
+        !result_may_borrow_arguments(&future(class()), ResultOwner::Consumer),
         "a result proven fresh for its consumer names no argument"
     );
     assert!(
-        !result_may_borrow_arguments(&future(HirType::I32), false),
+        !result_may_borrow_arguments(&future(HirType::I32), ResultOwner::Unproven),
         "a scalar result is its bits"
     );
     assert!(
-        !result_may_borrow_arguments(&future(shared()), false),
+        !result_may_borrow_arguments(&future(shared()), ResultOwner::Unproven),
         "a strong reference carries a count of its own"
     );
     assert!(
-        result_may_borrow_arguments(&class(), false),
+        result_may_borrow_arguments(&class(), ResultOwner::Unproven),
         "a plain non-`Future` result reads the same way"
     );
 }
