@@ -230,6 +230,9 @@ The `if` ends its arm.
 
 #### A loop that waits
 
+   For a wait with a deadline the guard is
+   `!is_done(frame.__pend_j, until frame.__deadline_j)`, over a second slot the
+   suspend filled beside the handle.
 The loop ends its arm. Its header is an arm, and what follows the loop is another.
 
 - The last arm of a turn transitions back to the header.
@@ -405,13 +408,16 @@ and its outcome is released. The lowering then throws `TimeoutException` through
 Timeout is the single error channel, with no value-on-expiry form. See
 [`machine-exceptions.md`](machine-exceptions.md) for the model.
 
-`AwaitTimeout` is lowered **inline**: it is not split into its own machine
-segment, and the deadline drive happens where the expression sits. Because it
-waits inside a segment, a machine that holds one is launched on a stack
-([`spawn-backing.md`](../../concurrency/spawn-backing.md#why-a-wait-inside-a-segment-needs-a-stack)).
+`AwaitTimeout` is cut like `Await`, wherever an `await` would be:
 
-At the top level of the body its result, like any local live across a
-later real `await`, is promoted into the frame by the ref-rewriter.
+```text
+arm k   : __pend_j = f;  __deadline_j = __deadline(ms);  __state = k+1;  return;
+arm k+1 : if (!is_done(__pend_j, until __deadline_j)) { return; }
+          <slot> = await __pend_j until __deadline_j;
+```
+
+The node carries the instant, never the delay. A re-entry that read the clock
+again would push its own deadline back at every resume.
 
 ## IO as futures
 
@@ -472,7 +478,7 @@ Every synthesised node carries
   the CoroCreate / resume / verb-dispatch codegen half.
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/` — the event loop (`mod.rs` + `consume.rs`)
   and the task table (`axle_runtime/src/concurrency/task/table.rs`); the waits
-  the lowered code calls (`axle_coro_await`, `axle_coro_wait_for`) are in
+  the lowered code calls (`axle_coro_await`, `axle_coro_wait_until`) are in
   `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs`.
 - [`tail-call-tre.md`](tail-call-tre.md) — the structural-rewrite precedent
   this pass is modelled on.

@@ -260,10 +260,9 @@ impl HirVisit for HandleStoreScan {
                 self.unrewritten -= 1;
             }
             HirStmtKind::VariableDecl(decl) => {
-                let launched = decl.init.as_ref().is_some_and(HirExpr::is_launch);
-                if decl.ty.is_future_handle() && launched {
-                    self.launched.insert(decl.local);
-                    self.declared_at.insert(decl.local, self.loop_depth);
+                if let Some(handle) = decl.launched_handle() {
+                    self.launched.insert(handle);
+                    self.declared_at.insert(handle, self.loop_depth);
                 }
                 walk_hir_stmt(self, stmt);
             }

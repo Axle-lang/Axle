@@ -10,10 +10,10 @@
 
 use axle_hir_core::verdict::{ProtectedScope, ShapeBlocker, StackReason, SuspensionKind};
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::HirExpr;
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr_on_frame, walk_hir_stmt, HirVisit};
 
 use crate::call::from_hir::TraitPolicy;
 
@@ -131,17 +131,11 @@ impl HirVisit for UncuttableWait<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Spawn(spawn) = &expr.kind {
-            for arg in spawn.launch_args() {
-                self.visit_expr(arg);
-            }
-            return;
-        }
         if expr.suspension_point() == SuspensionKind::LeavesFrame {
             self.note(self.shape_here().map(StackReason::UntransformableShape));
         }
         let site = self.frames.expression_wait(self.program, self.traits, expr);
         self.note(self.reason_at(site));
-        walk_hir_expr(self, expr);
+        walk_hir_expr_on_frame(self, expr);
     }
 }

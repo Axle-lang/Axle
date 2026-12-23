@@ -20,7 +20,7 @@ use super::join::{
     axle_join_begin, axle_join_count, axle_join_finish, axle_join_results, axle_join_step,
 };
 use super::*;
-use crate::carrier::{axle_coro_await, axle_coro_wait_for};
+use crate::carrier::{axle_coro_await, axle_coro_wait_until};
 use crate::coro_round::{axle_coro_start, run_one_round, PASSES_PER_ROUND};
 use crate::exception;
 use crate::handle_bind::{mint_handle, HandleOwner};
@@ -198,11 +198,11 @@ fn test_many_timers_share_one_thread_concurrently() {
 }
 
 #[test]
-fn test_wait_for_deadline_then_cancel() {
+fn test_wait_until_deadline_then_cancel() {
     let _guard = serialize();
     unsafe {
         let t = axle_timer_create(10_000);
-        assert!(!axle_coro_wait_for(t, 10));
+        assert!(!axle_coro_wait_until(t, axle_deadline(10)));
         axle_coro_cancel(t);
         assert_eq!(axle_coro_await(t), 0);
         assert!(exception::axle_has_exception());
@@ -211,11 +211,11 @@ fn test_wait_for_deadline_then_cancel() {
 }
 
 #[test]
-fn test_wait_for_resolves_within_deadline() {
+fn test_wait_until_resolves_within_deadline() {
     let _guard = serialize();
     unsafe {
         let t = axle_timer_create(5);
-        assert!(axle_coro_wait_for(t, 1000));
+        assert!(axle_coro_wait_until(t, axle_deadline(1000)));
         assert_eq!(axle_coro_await(t), 0);
     }
 }

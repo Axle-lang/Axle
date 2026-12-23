@@ -9,11 +9,10 @@
 //! twin; the expression keeps its node id, its span and its `Future<T>` type.
 
 use std::collections::HashMap;
-use std::mem;
 
 use axle_hir_core::ids::FunctionId;
 
-use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
@@ -52,12 +51,7 @@ impl NativeLaunches {
         // A native method is no launch: E0711 refuses it by its class.
         let native = call.target.named_function(|_, _| None)?;
         let target = self.twins.get(&native)?.clone();
-        Some(HirCallExpr {
-            target,
-            args: mem::take(&mut call.args),
-            callee_span: call.callee_span,
-            effect: CallEffect::default(),
-        })
+        Some(call.redirected_to(target))
     }
 }
 

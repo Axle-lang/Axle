@@ -208,11 +208,12 @@ is registered per scalar local, and the walk cannot name one element of a
 buffer, so a partly-drained array leaks its unread elements rather than
 cancelling a handle an index may still read.
 
-### Two peeks, one per question
+### The peeks, one per question
 
 | Peek | Question | Records |
 |---|---|---|
 | `axle_coro_is_done(handle)` | *is consuming this handle free of blocking* — the machine's re-entry guard, which yields while the answer is `false` and consumes once it turns `true` | the handle it parks on (`PARK_DEP`), and only while a resume is in flight (`RESUMING`) — which is what parks the machine instead of re-resuming it each round |
+| `axle_coro_is_done_by(handle, deadline)` | the same question of a wait with a deadline: ready, or out of time | the same dependency, and a wake at the deadline |
 | `axle_task_is_alive(handle)` — the user verb `t.isAlive()` | *is this handle still owed a result* | nothing: it is a probe, and a machine whose body calls it has not decided to block |
 
 What `axle_coro_is_done` answers per row:
@@ -246,7 +247,7 @@ tasks. Three further fields are not scheduling indices: `abandoned` and
 | `runnable_stackful: VecDeque<i64>` | which stackful tasks to resume this round | push on `insert_stackful`, on a `park_stackful` whose dependency already has an answer, and on every `wake_handle` of a `Stackful` row; over-complete, drained by the carrier's own loop (`take_stackful`) |
 | `timers: BTreeMap<Monotonic, Vec<i64>>` | nearest timer deadline | push on every `insert_timer`; consumed handles pruned lazily by `nearest_timer_row` |
 | `waiters: HashMap<i64, Vec<i64>>` | entries parked on a dependency | pushed by `park` / `park_stackful`; drained by `wake_waiters` when the dep resolves or is removed |
-| `task_deadlines: BTreeMap<Monotonic, Vec<i64>>` | parked tasks owed a wake at a deadline — a timer they await, a `.timeout`, a timed primitive wait | pushed by `wake_at`; spent by `wake_due`; entries whose task left the table pruned by `nearest_task_deadline` |
+| `task_deadlines: BTreeSet<(Monotonic, i64)>` | parked tasks owed a wake at a deadline — a timer they await, a `.timeout`, a timed primitive wait | filed once by `wake_at`; spent by `wake_due`; taken back by `forget_wake_at` when the wait ends first, so a wait answered early leaves nothing behind; entries whose task left the table pruned by `nearest_task_deadline` |
 | `settle_watch` | parked tasks waiting on an offload or an OS thread to finish | pushed by `wake_when_settled`; spent by `wake_due` once the dependency has settled |
 
 **Why the two wake registries exist.** A timer, an offload and a thread settle

@@ -7,7 +7,8 @@
 //! field 0                __state : i64
 //! fields 1..=P           the function's parameters, moved in by CoroCreate
 //! fields P+1..=P+L       every body local
-//! fields P+L+1..         __pend_k, one per await site (the inner handle)
+//! fields P+L+1..         per await site: __pend_k (the inner handle), then
+//!                        __deadline_k when the wait has one
 //! ```
 
 use std::collections::{HashMap, HashSet};
@@ -15,8 +16,8 @@ use std::collections::{HashMap, HashSet};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::naming::{
-    machine_frame_name, machine_pend_field_name, Visibility, MACHINE_STATE_FIELD,
-    MACHINE_STATE_FIELD_INDEX,
+    machine_deadline_field_name, machine_frame_name, machine_pend_field_name, Visibility,
+    MACHINE_STATE_FIELD, MACHINE_STATE_FIELD_INDEX,
 };
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{FrameFieldDrop, SlotClaim, SlotDropKind};
@@ -44,9 +45,10 @@ pub(super) struct FrameLayout {
     /// field of both, which a loop binds again ([`super::rebound_strings`]), is
     /// filed once.
     pub(super) sole_owned_fields: Vec<FrameFieldDrop>,
-    /// The field index the first pend slot takes: every field from here on is
-    /// one, since only the segmenter appends after the layout is built.
-    first_pend_index: u32,
+    /// The field index the first wait slot takes: every field from here on is a
+    /// handle or a deadline a wait filed, since only the segmenter appends after
+    /// the layout is built.
+    first_wait_slot_index: u32,
     /// Next free field index.
     next_index: u32,
 }
@@ -58,7 +60,7 @@ impl FrameLayout {
     pub(super) fn is_pend_read(&self, handle: &HirExpr) -> bool {
         match &handle.kind {
             HirExprKind::Field(field) if field.origin == self.type_id => {
-                field.index >= self.first_pend_index
+                field.index >= self.first_wait_slot_index
             }
             _ => false,
         }
@@ -107,8 +109,26 @@ impl FrameLayout {
             .collect()
     }
 
-    /// Append a `__pend_k` slot of `handle_ty` (the awaited `Future<T>`) to
-    /// the frame struct and return its field index.
+    /// Append a `__pend_k` slot of `handle_ty`, the awaited `Future<T>`.
+    pub(super) fn add_pend_slot(
+        &mut self,
+        program: &mut HirProgram,
+        handle_ty: HirType,
+        span: Span,
+    ) -> Option<u32> {
+        self.add_slot(program, machine_pend_field_name, handle_ty, span)
+    }
+
+    /// Append a `__deadline_k` slot, the instant a wait ends at.
+    pub(super) fn add_deadline_slot(
+        &mut self,
+        program: &mut HirProgram,
+        span: Span,
+    ) -> Option<u32> {
+        self.add_slot(program, machine_deadline_field_name, HirType::I64, span)
+    }
+
+    /// Append a slot to the frame struct and return its field index.
     ///
     /// The index is committed only when the push succeeds: `next_index`
     /// advances after the field lands, so a returned index always names a
@@ -118,17 +138,18 @@ impl FrameLayout {
     /// `build_for` / `push_type` drift the caller surfaces as a diagnostic
     /// (E0001) rather than an ICE, keeping the pass infallible for the
     /// pipeline.
-    pub(super) fn add_pend_slot(
+    fn add_slot(
         &mut self,
         program: &mut HirProgram,
-        handle_ty: HirType,
+        name_at: fn(u32) -> String,
+        ty: HirType,
         span: Span,
     ) -> Option<u32> {
         let idx = self.next_index;
         let fields = frame_fields_mut(program, self.type_id)?;
         fields.push(HirField {
-            name: machine_pend_field_name(idx),
-            ty: handle_ty,
+            name: name_at(idx),
+            ty,
             span,
             visibility: Visibility::Public,
         });
@@ -222,7 +243,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
         self_param,
         locals,
         sole_owned_fields,
-        first_pend_index: next_index,
+        first_wait_slot_index: next_index,
         next_index,
     }
 }
@@ -325,7 +346,7 @@ mod tests {
             params: HashMap::new(),
             locals: HashMap::new(),
             sole_owned_fields: Vec::new(),
-            first_pend_index: 0,
+            first_wait_slot_index: 0,
             next_index: 1,
         };
         let result = layout.add_pend_slot(&mut p, HirType::Future(Box::new(HirType::I32)), sp());

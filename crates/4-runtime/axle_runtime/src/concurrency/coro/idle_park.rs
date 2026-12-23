@@ -17,7 +17,7 @@ pub(crate) fn park_idle() {
     park_with_cap(None);
 }
 
-/// [`park_idle`] capped by an external deadline (`wait_for`).
+/// [`park_idle`] capped by an external deadline (a bounded wait).
 pub(crate) fn park_idle_until(cap: Monotonic) {
     park_with_cap(Some(cap));
 }

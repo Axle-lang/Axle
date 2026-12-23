@@ -41,7 +41,7 @@ pub(crate) use write::WakeOutcome;
 
 use alloc::sync::Arc;
 use core::ops::Deref;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use crate::coro::types::{CoroFrame, CoroOrigin, ResultDrop};
 use crate::coro::{CoroTask, IoPollable, OffloadSlot, StashedException};
@@ -210,11 +210,11 @@ pub(crate) struct TaskTable {
     /// Reverse dependency edge: `blocker handle → coroutines parked on it`.
     /// Drained back to `runnable` when the blocker resolves or vanishes.
     waiters: HashMap<i64, Vec<i64>, FxBuildHasher>,
-    /// Stackful tasks owed a wake at a deadline → their handles: a task in a
-    /// timed wait, or one parked on a timer. Over-complete like `timers`: a task
-    /// woken earlier by its dependency keeps its entry, and the wake it later
-    /// receives is one wasted look.
-    task_deadlines: BTreeMap<Monotonic, Vec<i64>>,
+    /// Tasks and machines owed a wake at a deadline, nearest first: one in a
+    /// timed wait, or parked on a timer. A timed wait answered early takes its
+    /// entry back ([`TaskTable::forget_wake_at`]); a timer's stays, and the wake
+    /// it later gives is one wasted look.
+    task_deadlines: BTreeSet<(Monotonic, i64)>,
     /// Stackful tasks parked on a dependency that settles without writing this
     /// table — an offload or an OS thread — paired with that dependency. Looked
     /// at once per round; the idle park is woken by the same completion, so the

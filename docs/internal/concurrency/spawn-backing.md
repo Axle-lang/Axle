@@ -103,8 +103,8 @@ It asks two questions of the finished machine.
 ### Why a wait inside a segment needs a stack
 
 **One thing takes the stack back: a wait inside a segment.** An `await` the
-segmenter leaves inline (a ternary arm, the right of a `&&`) and every
-`.timeout(ms)` wait where they stand. On a task's stack that parks the task. On
+segmenter leaves inline (a ternary arm, the right of a `&&`), with a deadline or
+without, waits where it stands. On a task's stack that parks the task. On
 a carrier's stack it would drive the loop from inside a resume, which takes the
 next launch, which waits in turn: the nesting would grow with the number of
 launches.
@@ -118,7 +118,7 @@ launches.
 | `BetweenSegments` | every wait returns from the resume |
 | `InsideASegment` | some wait does not return from the resume |
 
-A wait is inside a segment when the segmenter left it inline. Two cases are the usual ones: an `await` in a ternary arm, and the right operand of `&&` or `||`. A `.timeout(ms)` wait is never cut, so it is inside a segment wherever it stands.
+A wait is inside a segment when the segmenter left it inline. Two cases are the usual ones: an `await` in a ternary arm, and the right operand of `&&` or `||`. A `.timeout(ms)` follows the same rule as a plain `await`.
 
 The guard for the ternary case is `test_machine_lowering_await_in_ternary_stays_inline`, and for the logic case `test_normalize_await_in_a_logic_right_operand_stays_inline`.
 
@@ -136,7 +136,6 @@ A `spawn` in the body does not count. Only a call does.
 |---|---|---|---|
 | waits only where it was cut | `BetweenSegments` | no callee needs a stack | `Coroutine` |
 | waits in a ternary arm | `InsideASegment` | | `Task` |
-| waits with `.timeout(ms)` | `InsideASegment` | | `Task` |
 | calls, at any depth, a machine that holds an inline wait | `BetweenSegments` | yes | `Task` |
 | only spawns such a machine | `BetweenSegments` | no | `Coroutine`, because the launch has a stack of its own |
 
@@ -145,7 +144,7 @@ graph under `EdgeSemantics::CallerStack` before the call sites become
 `CoroCreate`. A graph that cannot be built leaves every launch a `Task` and is
 reported as E0001.
 
-The guards are `test_spawn_of_a_machine_that_waits_between_segments_has_no_stack`, `test_spawn_of_a_machine_that_times_a_wait_out_keeps_its_stack` and `test_spawn_of_a_machine_that_waits_inside_a_segment_keeps_its_stack`, all in `launch_backing.rs`.
+The guards are `test_spawn_of_a_machine_that_waits_between_segments_has_no_stack`, `test_spawn_of_a_machine_that_times_a_wait_out_has_no_stack` and `test_spawn_of_a_machine_that_waits_inside_a_segment_keeps_its_stack`, all in `launch_backing.rs`.
 
 ## What differs at run time
 

@@ -9,7 +9,7 @@
 //! of who runs it is the same one ([`super::spawn::lent_as`]), and the result
 //! comes home the same way ([`crate::loan`]).
 
-use crate::coro::types::{CoroFrame, CoroOrigin, HandedArguments, ResultDrop, STATE_WORD_BYTES};
+use crate::coro::types::{CoroFrame, CoroOrigin, HandedArguments, ResultDrop};
 use crate::coro::CoroTask;
 use crate::handle_bind::{mint_handle, HandleOwner, RunOrigin};
 use crate::injector::{SendFrame, SendTask};
@@ -58,13 +58,10 @@ pub unsafe extern "C" fn axle_coro_launch(
             reclaim: LaunchReclaim::new(reclaim),
         },
     };
-    if frame.base.is_null() || frame.size < STATE_WORD_BYTES {
-        // SAFETY: ownership transferred at the call and nothing has resumed the
-        // frame; a null or short one releases no slot.
-        unsafe { frame.teardown() };
-        refusal::raise(Door::Spawn, Refusal::FrameTooSmall);
+    // SAFETY: ownership transferred at the call and nothing has resumed it.
+    let Some(frame) = (unsafe { frame.accepted_at(Door::Spawn) }) else {
         return 0;
-    }
+    };
     let result_drop = ResultDrop::from_abi(result_kind, result_dtor);
     let lent_owner = lent_as();
     let handle = mint_handle(lent_owner.unwrap_or_else(HandleOwner::current));

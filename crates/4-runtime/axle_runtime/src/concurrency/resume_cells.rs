@@ -23,8 +23,8 @@ pub(crate) const PARKED_ON_WAIT_LIST: i64 = -1;
 
 thread_local! {
     /// Handle of the coroutine the scheduler is currently resuming
-    /// ([`NOT_RESUMING`] = none). Lets `axle_coro_is_done` attribute a `false`
-    /// re-entry-guard check to the right machine.
+    /// ([`NOT_RESUMING`] = none). Lets a re-entry guard attribute a `false`
+    /// to the right machine.
     pub(crate) static RESUMING: Cell<i64> = const { Cell::new(NOT_RESUMING) };
     /// The handle the in-flight resume last found *not* done at a re-entry
     /// guard — the dependency to park the machine on — or

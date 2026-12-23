@@ -309,12 +309,16 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
             }
         }
         HirExprKind::Await(a) => walk_expr(t, &a.future, state),
-        HirExprKind::HandleIsDone(handle) | HirExprKind::HandleIsAlive(handle) => {
-            walk_expr(t, handle, state)
+        HirExprKind::HandleIsDone(wait) => {
+            walk_expr(t, &wait.handle, state);
+            if let Some(deadline) = &wait.deadline {
+                walk_expr(t, deadline, state);
+            }
         }
+        HirExprKind::HandleIsAlive(handle) => walk_expr(t, handle, state),
         HirExprKind::AwaitTimeout(at) => {
             walk_expr(t, &at.future, state);
-            walk_expr(t, &at.millis, state);
+            walk_expr(t, &at.deadline, state);
         }
         HirExprKind::JoinCreate(jc) => {
             walk_expr(t, &jc.futures, state);

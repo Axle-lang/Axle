@@ -264,7 +264,9 @@ impl HirJoinCreate {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirAwaitTimeout {
     pub future: Box<HirExpr>,
-    pub millis: Box<HirExpr>,
+    /// The instant the wait ends at, read once where it begins (`std/sys`'s
+    /// `__deadline(ms)`): a machine keeps it across its suspensions.
+    pub deadline: Box<HirExpr>,
     /// The cleanups the frame's unwind edge must replay when the awaited future
     /// completes exceptionally, or when the deadline throws
     /// `TimeoutException` — see [`UnwindEdge`]. Both exits leave the
@@ -275,7 +277,17 @@ pub struct HirAwaitTimeout {
     pub unwind: UnwindEdge,
 }
 
-/// `await future` payload — also minted by `future.timeout(ms)`'s re-entry.
+/// The re-entry guard of a machine: whether the wait it was cut at is over.
+///
+/// Without a deadline it is over once consuming `handle` would not block; with
+/// one, once that instant has passed as well.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct HirWaitOver {
+    pub handle: Box<HirExpr>,
+    pub deadline: Option<Box<HirExpr>>,
+}
+
+/// `await future` payload.
 ///
 /// Consumes the handle through one door. The node carries **no** static
 /// backing choice: both execution backings share the single `Future<T>`

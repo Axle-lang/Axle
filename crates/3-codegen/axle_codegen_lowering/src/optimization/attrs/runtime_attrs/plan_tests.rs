@@ -309,8 +309,9 @@ fn coro_family_is_nounwind() {
         sym::CORO_AWAIT,
         sym::AWAIT,
         sym::CORO_IS_DONE,
+        sym::CORO_IS_DONE_BY,
         sym::TASK_IS_ALIVE,
-        sym::CORO_WAIT_FOR,
+        sym::CORO_WAIT_UNTIL,
         sym::CORO_CANCEL,
         sym::JOIN_BEGIN,
         sym::JOIN_STEP,
@@ -337,7 +338,7 @@ fn test_spawn_alloc_is_malloc_shaped_and_peeks_write_inaccessible_memory() {
     assert_eq!(a.allocsize, Some(AllocSizePlan::bytes(0)), "size arg 0");
     assert_eq!(a.alloc_family, Some(names::ALLOC_FAMILY_AXLE_FRAME));
     assert!(!entry(sym::SPAWN_ARGS_FREE).nofree, "free frees the frame");
-    for s in &[sym::CORO_IS_DONE, sym::TASK_IS_ALIVE] {
+    for s in &[sym::CORO_IS_DONE, sym::CORO_IS_DONE_BY, sym::TASK_IS_ALIVE] {
         let e = entry(s);
         assert_eq!(e.memory, MemoryEffect::InaccessibleMem, "{s}");
         assert!(
@@ -978,6 +979,16 @@ fn catalog_matches_golden_attribute_matrix_exactly() {
             },
         ),
         (
+            sym::CORO_IS_DONE_BY,
+            RuntimeAttrSet {
+                nounwind: true,
+                nofree: true,
+                willreturn: true,
+                memory: inacc_rw,
+                ..STUB
+            },
+        ),
+        (
             sym::TASK_IS_ALIVE,
             RuntimeAttrSet {
                 nounwind: true,
@@ -1047,7 +1058,7 @@ fn catalog_matches_golden_attribute_matrix_exactly() {
             },
         ),
         (
-            sym::CORO_WAIT_FOR,
+            sym::CORO_WAIT_UNTIL,
             RuntimeAttrSet {
                 nounwind: true,
                 memory: unbounded,
@@ -1540,7 +1551,7 @@ fn every_row_states_a_memory_verdict_and_every_refusal_is_named() {
         sym::CORO_START,
         sym::CORO_AWAIT,
         sym::AWAIT,
-        sym::CORO_WAIT_FOR,
+        sym::CORO_WAIT_UNTIL,
         sym::CORO_CANCEL,
         sym::JOIN_BEGIN,
         sym::JOIN_STEP,
@@ -1600,6 +1611,7 @@ fn bounded_summaries_partition_exactly() {
     let inaccessible_readwrite = [
         sym::NOW,
         sym::CORO_IS_DONE,
+        sym::CORO_IS_DONE_BY,
         sym::TASK_IS_ALIVE,
         host_sym::LLC_BYTES,
     ];

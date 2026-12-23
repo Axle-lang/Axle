@@ -67,7 +67,7 @@ pub(super) fn pre_check_schedule(
             tier: PassTier::Lower,
             destroys: FactSet::NONE,
             requires: &[],
-            gate: |_, i| i.launches.is_rewritten(),
+            gate: |_, i| i.destination.emits_code(),
             body: RowBody::Rewrite(native_launch::run),
         }
         .into_entry(),
@@ -79,7 +79,7 @@ pub(super) fn pre_check_schedule(
             tier: PassTier::Lower,
             destroys: FactSet::NONE,
             requires: &["native_launch"],
-            gate: |_, i| i.launches.is_rewritten(),
+            gate: |_, i| i.destination.emits_code(),
             body: RowBody::Rewrite(machine_clone::run),
         }
         .into_entry(),

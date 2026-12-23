@@ -22,9 +22,10 @@ impl TrivialInlining {
 }
 
 /// Who reads the HIR the run produces.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HirDestination {
     /// Code is emitted from it: it is rewritten into the shapes codegen lowers.
+    #[default]
     Codegen,
     /// An editor resolves source positions on it: it keeps the shapes and spans
     /// the user wrote.

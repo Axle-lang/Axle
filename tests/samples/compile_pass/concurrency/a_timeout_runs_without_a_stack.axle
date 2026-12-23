@@ -1,0 +1,164 @@
+// EXPECTED_EXIT: 0
+// A wait bounded by `.timeout(ms)` gives the same answer called directly and
+// launched as a task: in time or past its deadline, whatever it is written in,
+// and what the body owns is released either way.
+use std::concurrent::AtomicI32;
+
+exception Boom {}
+
+const PLENTY : i32 = 60_000;
+const SOON : i32 = 5;
+
+class Cell {
+    pub(file) n : i32;
+    constructor(n : i32) { self.n = n; }
+}
+
+fn quick(n : i32) : i32 { sleep(1); return n; }
+
+fn risky(n : i32) : i32 ! Boom {
+    sleep(1);
+    if (n == 2) { throw Boom(); }
+    return n;
+}
+
+fn named(n : i32) : string { sleep(1); return "n" + n.toString(); }
+
+// Ends only once `gate` opens, so no deadline is met by luck.
+fn held(gate : AtomicI32, n : i32) : i32 {
+    while (gate.get() == 0) { sleep(1); }
+    gate.incrementAndGet();
+    return n;
+}
+
+fn work(gate : AtomicI32, n : i32) : i32 {
+    if (n % 2 == 1) { return held(gate, n); }
+    return quick(n);
+}
+
+fn answers(n : i32) : i32 {
+    return await (spawn quick(n)).timeout(PLENTY);
+}
+
+fn givesUp(gate : AtomicI32, ms : i32) : i32 {
+    try {
+        return await (spawn held(gate, 1)).timeout(ms);
+    } catch e : TimeoutException {
+        return -1;
+    }
+}
+
+// Each turn has a deadline of its own: the odd ones run out.
+fn inALoop(gate : AtomicI32, n : i32) : i32 {
+    var s : i32 = 0;
+    for (i of 0..n) {
+        let ms : i32 = i % 2 == 1 ? SOON : PLENTY;
+        try {
+            s = s + await (spawn work(gate, i)).timeout(ms);
+        } catch e : TimeoutException {
+            s = s + 100;
+            continue;
+        }
+        s = s + 10;
+    }
+    return s;
+}
+
+fn inABranch(n : i32) : i32 {
+    var s : i32 = quick(1);
+    if (n > 1) {
+        s = s + await (spawn quick(n)).timeout(PLENTY);
+    } else {
+        s = s + 50;
+    }
+    return s + quick(100);
+}
+
+fn inOneExpression(n : i32) : i32 {
+    return 1 + await (spawn quick(n)).timeout(PLENTY) * 10
+        + await (spawn quick(n + 1)).timeout(PLENTY) * 100;
+}
+
+// The delay is itself waited for.
+fn delayThatWaits(gate : AtomicI32, ms : i32) : i32 {
+    let f : Future<i32> = spawn held(gate, 1);
+    try {
+        return await f.timeout(quick(ms));
+    } catch e : TimeoutException {
+        return -2;
+    }
+}
+
+// The work raises before the deadline: its own exception comes out.
+fn raisesInTime(n : i32) : i32 {
+    try {
+        return await (spawn risky(n)).timeout(PLENTY);
+    } catch e : Boom {
+        return -3;
+    } catch e : TimeoutException {
+        return -4;
+    }
+}
+
+fn joined(n : i32) : i32 {
+    let fs : Future<i32>[] = [ spawn quick(n), spawn quick(n + 1) ];
+    let got : i32[] = await Future::all(fs).timeout(PLENTY);
+    return got[0] * 10 + got[1];
+}
+
+// The body owns an object, a string and an array across the wait it gives up,
+// and a string it is handed in time.
+fn owns(gate : AtomicI32, n : i32) : i32 {
+    let kept : Cell = new Cell(n);
+    let text : string = await (spawn named(n)).timeout(PLENTY);
+    var s : i32 = text.length;
+    try {
+        let more : string = text + "!";
+        let cell : Cell = new Cell(n * 2);
+        let xs : i32[] = [n, n + 1];
+        s = await (spawn held(gate, 1)).timeout(SOON) + more.length + cell.n + xs[1];
+    } catch e : TimeoutException {
+        s = s + kept.n * 100;
+    }
+    return s + kept.n;
+}
+
+fn goesPast(gate : AtomicI32) : i32 {
+    let kept : Cell = new Cell(3);
+    return await (spawn held(gate, 1)).timeout(SOON) + kept.n;
+}
+
+fn caughtByTheAwaiter(gate : AtomicI32) : i32 {
+    let f : Future<i32> = spawn goesPast(gate);
+    try { return await f; } catch e : TimeoutException { return -5; }
+}
+
+fn probe(gate : AtomicI32) : i32 {
+    if (answers(7) != 7 || (await spawn answers(7)) != 7) { return 1; }
+    if (givesUp(gate, SOON) != -1 || (await spawn givesUp(gate, SOON)) != -1) { return 2; }
+    if ((await spawn givesUp(gate, 0)) != -1 || (await spawn givesUp(gate, -9)) != -1) { return 3; }
+    if (inALoop(gate, 4) != 222 || (await spawn inALoop(gate, 4)) != 222) { return 4; }
+    if ((await spawn inABranch(1)) != 151 || (await spawn inABranch(4)) != 105) { return 5; }
+    if (inOneExpression(2) != 321 || (await spawn inOneExpression(2)) != 321) { return 6; }
+    if ((await spawn delayThatWaits(gate, SOON)) != -2) { return 7; }
+    if ((await spawn raisesInTime(1)) != 1 || (await spawn raisesInTime(2)) != -3) { return 8; }
+    if (joined(1) != 12 || (await spawn joined(1)) != 12) { return 9; }
+    if (owns(gate, 3) != 305 || (await spawn owns(gate, 3)) != 305) { return 10; }
+    if (caughtByTheAwaiter(gate) != -5) { return 11; }
+    return 0;
+}
+
+// The works given up on above: they run on, and end once the gate opens.
+const GIVEN_UP : i32 = 12;
+
+fn main() : i32 {
+    let gate : AtomicI32 = new AtomicI32(0);
+    let failed : i32 = probe(gate);
+    if (failed != 0) { return failed; }
+
+    gate.incrementAndGet();
+    while (gate.get() <= GIVEN_UP) { sleep(1); }
+    // The last one still has its frame to release.
+    sleep(20);
+    return 0;
+}

@@ -78,7 +78,7 @@ first segment ─▶ the machine runs on the carrier's stack and returns at its 
 
 | Path | Owns | Enter through |
 |---|---|---|
-| `concurrency/carrier/` | the loop (`step.rs`), the spawn entries (`spawn.rs` with a stack, `launch.rs` without), every consuming wait on a handle (`drive.rs`), the inbox drains a step runs (`drain.rs`) | `run_step`, `axle_task_spawn_releasing` (a `spawn` with a stack) / `axle_task_spawn`, `axle_coro_launch` (a `spawn` without), `axle_await`, `axle_coro_await`, `axle_coro_wait_for`, `settle_round`, `wake_round` |
+| `concurrency/carrier/` | the loop (`step.rs`), the spawn entries (`spawn.rs` with a stack, `launch.rs` without), every consuming wait on a handle (`drive.rs`), the inbox drains a step runs (`drain.rs`) | `run_step`, `axle_task_spawn_releasing` (a `spawn` with a stack) / `axle_task_spawn`, `axle_coro_launch` (a `spawn` without), `axle_await`, `axle_coro_await`, `axle_coro_wait_until`, `settle_round`, `wake_round` |
 | `concurrency/carrier/id.rs` | which carrier — the leaf id every other carrier module names one by | `CarrierId` |
 | `concurrency/carrier/registry.rs` | which carriers exist, which is the asking thread, and each one's inbox | `boot`, `lend_target`, `PeerBody`, `inbox_of` |
 | `concurrency/carrier/load.rs` | each carrier's load and phase, and the placement decisions read from them (child of the registry) | `wake_a_taker`, `defers`, `a_peer_may_take`, `waiting_for_work`, `retire` |

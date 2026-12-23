@@ -31,7 +31,7 @@ The backing is no choice of the source, and it changes no result: see [`../concu
 | `Future<T>`, whichever backing minted it | `await t`, `await t.timeout(ms)` | `.isAlive()` |
 | `Thread` | `.join()` | `.isAlive()` |
 
-- **Wrong verb.** A `Future<T>` has **no** `.join()`, and a `Thread` is not awaited. Pointing either verb at the other handle is **E0719** (`await_on_thread.axle` holds the `Thread` form). At run time the same mismatch raises `IllegalStateException`: `axle_coro_wait_for` does so for an OS-thread handle (`crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs`).
+- **Wrong verb.** A `Future<T>` has **no** `.join()`, and a `Thread` is not awaited. Pointing either verb at the other handle is **E0719** (`await_on_thread.axle` holds the `Thread` form). At run time the same mismatch raises `IllegalStateException`: `axle_coro_wait_until` does so for an OS-thread handle (`crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs`).
 - **One-shot.** E0510 covers a second consumption of a `Future<T>`, by `await f` or `await f.timeout(ms)`. Both drain the handle. `.isAlive()` does not consume. Samples: `await_consumed_future.axle`, `timeout_consumed_future.axle`.
 - **Timeout.** `await f.timeout(ms)` waits on either backing. On expiry it raises `TimeoutException`. The work is not stopped from outside: it runs on to its end and its outcome is released rather than handed to anyone.
 - **Where a wait may stand.** Anywhere. A wait in a `defer` or a `synchronized` block keeps the task's stack, and refuses nothing.

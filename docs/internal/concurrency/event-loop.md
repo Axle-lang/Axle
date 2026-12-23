@@ -67,9 +67,8 @@ Three questions, three pages:
 
 ## A drive loop nested inside a resume
 
-A drive loop can be reached from inside a coroutine resume: an unsegmented
-`await f.timeout(ms)` or a ternary `await` stays inline in the machine's body rather
-than becoming a state. Two independent mechanisms keep the enclosing machine's
+A drive loop can be reached from inside a coroutine resume: an `await` in a
+ternary arm stays inline in the machine's body rather than becoming a state. Two independent mechanisms keep the enclosing machine's
 park dependency intact across such a nested drive:
 
 1. **The switch trades the running task's own `RESUMING` / `PARK_DEP`** with
@@ -197,11 +196,11 @@ Split by what each file answers:
 | `coro/settlement.rs` | what a resume's outcome becomes: a parked row, a `Done` row, a result posted home, a frame torn down |
 | `coro/consume.rs` | what a wait asks of a handle (`consume_or_raise`, `try_consume` / `try_consume_raw`), and `axle_coro_cancel` |
 | `coro/join.rs` | the `Future::all` collector (`axle_join_begin` / `_step` / `_count` / `_results` / `_finish`) — see [`join-all.md`](join-all.md) |
-| `coro/create.rs` | `axle_coro_create`, `axle_timer_create`, `axle_coro_is_done` (the machine's readiness peek, and the compiler's re-entry guard); its tests are `coro/tests.rs` |
+| `coro/create.rs` | `axle_coro_create`, `axle_timer_create`, `axle_deadline`, `axle_coro_is_done` and `axle_coro_is_done_by` (the machine's readiness peeks, which the compiler's re-entry guard calls); its tests are `coro/tests.rs` and `coro/deadline_tests.rs` |
 
 ### The waits live with the carrier
 
-The waits the engine exports, `axle_coro_await` and `axle_coro_wait_for`, are
+The waits the engine exports, `axle_coro_await` and `axle_coro_wait_until`, are
 not in this folder. Choosing between parking a task and driving the loop is the
 carrier's, so they live in `carrier/drive.rs` beside `axle_await`, and neither
 the engine nor the task side names the other.
@@ -285,6 +284,12 @@ block, which is the guard's "already". It also records `PARK_DEP` when called
 during a resume (`RESUMING ≠ 0`), so the scheduler can park the machine on its
 dependency rather than re-checking every round.
 
+A wait with a deadline calls `axle_coro_is_done_by(handle, deadline)`. It answers
+`true` once the deadline has passed as well, and until then owes the machine a
+wake at it (`TaskTable::wake_at`) beside the dependency. A handle that settles
+first takes that wake back, and a guard that answers `true` records no
+`PARK_DEP`: the machine may be about to give the handle up.
+
 A stackful task runs under its own `RESUMING` / `PARK_DEP`, traded with its
 block at the switch (`carrier::run_step` over `TaskControlBlock::parked`). A
 task that never drove a resume reads `RESUMING = 0`, so a peek taken inside its
@@ -354,7 +359,7 @@ single-iteration double-await from being double-reported by the replay.
 `TaskEntry::Timer { deadline }` in the task table; the scheduler parks until
 the nearest deadline when idle.
 
-**Every deadline is monotonic.** A timer's, a `wait_for`'s and the park's own
+**Every deadline is monotonic.** A timer's, a bounded wait's and the park's own
 cap are all an `os_time::Monotonic`, the runtime's own reading of the platform
 monotonic clock. The wall clock jumps when the machine is re-synchronised, and
 a deadline that moved backwards with it would fire late by however far the
@@ -366,7 +371,8 @@ parks effectively forever instead of resolving at once.
 
 ### `await t.timeout(ms)`
 
-It lowers to `axle_coro_wait_for(t, ms)` + branch: if it returns `false`
+The delay becomes an instant once, where the wait begins (`axle_deadline(ms)`).
+It lowers to `axle_coro_wait_until(t, deadline)` + branch: if it returns `false`
 (deadline hit), emit `axle_coro_cancel(t)` then `axle_raise_timeout`. Every
 backing waits there:
 
@@ -374,7 +380,9 @@ backing waits there:
   task half alike — until the handle is ready or the deadline passes;
 - a task parks on the handle and on the deadline at once
   (`park_until` in `task/side.rs`, which registers a `TaskTable::wake_at` before the
-  switch).
+  switch and takes it back when the handle came first);
+- a machine was cut there: its guard returned until one of the two came, so the
+  wait finds its answer at once.
 
 On expiry, the cancel:
 
@@ -383,7 +391,7 @@ On expiry, the cancel:
 | a task, with a stack or without | abandons it (`TaskTable::abandon`): it runs on to its end and its outcome is released rather than filed, since it may hold a lock |
 | a timer, a socket wait, a `Future::all` waiting for a child | drops the row: it runs no code of the program |
 
-Only an OS-thread handle makes `axle_coro_wait_for` raise
+Only an OS-thread handle makes `axle_coro_wait_until` raise
 `IllegalStateException`. It answers `true` then, so the raise rides the
 consume edge rather than being overwritten by a `TimeoutException`.
 

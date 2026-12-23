@@ -8,7 +8,9 @@
 //!   axle_coro_start(handle)                -> void  run the first segment now
 //!   axle_coro_await(handle)                -> i64   wait until done
 //!   axle_coro_is_done(handle)            -> bool  non-driving readiness peek
-//!   axle_coro_wait_for(handle, ms)       -> bool  wait with a deadline
+//!   axle_deadline(ms)                    -> i64   the instant a wait ends at
+//!   axle_coro_is_done_by(handle, deadline) -> bool  the peek, or time is up
+//!   axle_coro_wait_until(handle, deadline) -> bool  wait with a deadline
 //!   axle_coro_cancel(handle)             -> void  drop an unfinished future
 //!   axle_timer_create(ms)                  -> i64   a Future<void> timer
 //! ```
@@ -35,11 +37,11 @@
 //!
 //! | Module | Contents |
 //! |---|---|
-//! | [`create`] | `axle_coro_create`, `axle_timer_create`, `axle_coro_is_done`, `saturating_deadline` |
+//! | [`create`] | `axle_coro_create`, `axle_timer_create`, `axle_deadline`, `is_settled`, the re-entry guards `axle_coro_is_done` / `axle_coro_is_done_by` |
 //! | [`types`] | `CoroTask`, `ResultDrop`, `SlotDrop`, `THREAD_POLL_TICK`; re-exports `StashedException` and `RESUMING`/`PARK_DEP` from below |
 //! | [`io`] | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io*` |
 //! | [`offload`] | `OffloadOutcome`, `register_offload`, the elastic worker pool |
-//! | [`consume`] | `try_consume`, `consume_or_raise`, `axle_coro_cancel` (the waits `axle_coro_await` / `axle_coro_wait_for` are the carrier's) |
+//! | [`consume`] | `try_consume`, `consume_or_raise`, `axle_coro_cancel` (the waits `axle_coro_await` / `axle_coro_wait_until` are the carrier's) |
 //! | [`join`] | `axle_join_begin` / `_step` / `_count` / `_results` / `_finish` — the `Future::all` suspending collector |
 
 pub(crate) mod consume;
@@ -62,10 +64,13 @@ pub(crate) use types::{CoroTask, StashedException, PARK_DEP, RESUMING, THREAD_PO
 pub use crate::coro_scheduler::register_ready;
 
 // ── Readiness peek and timer (extern "C" — linked by codegen) ──
+#[cfg(test)]
 pub(crate) use create::axle_coro_is_done;
-pub use create::axle_timer_create;
-pub(crate) use create::saturating_deadline;
+pub(crate) use create::is_settled;
+pub use create::{axle_deadline, axle_timer_create};
 
+#[cfg(test)]
+mod deadline_tests;
 #[cfg(test)]
 mod task_wait_tests;
 #[cfg(test)]

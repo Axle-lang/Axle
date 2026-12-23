@@ -128,6 +128,11 @@ pub fn machine_pend_field_name(index: u32) -> String {
     format!("__pend_{}", index)
 }
 
+/// Deadline slot appended to a frame per await site that has one.
+pub fn machine_deadline_field_name(index: u32) -> String {
+    format!("__deadline_{}", index)
+}
+
 /// Temporary minted by await normalisation
 /// (`let __awN = await fut;`).
 pub fn machine_await_temp_name(id: u32) -> String {

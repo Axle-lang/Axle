@@ -212,7 +212,7 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3947  (30 files)
+  abi/                                      3958  (30 files)
     alloc_report.rs                           33
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
@@ -239,10 +239,10 @@ src/
     stdlib_symbol.rs                         132
     stdlib_text.rs                           109
     suspend_form.rs                          163
-    symbol.rs                                680
+    symbol.rs                                685
     symbol_dispatch.rs                        40
-    runtime_fn/                              792  (2 files)
-      catalogue.rs                           656
+    runtime_fn/                              798  (2 files)
+      catalogue.rs                           662
       mod.rs                                 136
   target/                                   1001  (8 files)
     axis.rs                                   20
@@ -408,13 +408,13 @@ src/
   cast_between.rs                            129
   ids.rs                                     419
   lib.rs                                      36
-  naming.rs                                   63
-  naming/                                    828  (6 files)
-    handles.rs                               133
+  naming.rs                                   64
+  naming/                                    837  (6 files)
+    handles.rs                               137
     iteration.rs                              74
     lang_names.rs                            108
     member_keys.rs                           242
-    temporaries.rs                           242
+    temporaries.rs                           247
     visibility.rs                             29
   ops/                                       399  (3 files)
     mod.rs                                     8
@@ -585,17 +585,17 @@ src/
   lib.rs                                      69
   pattern.rs                                 183
   suspension.rs                              151
-  build/                                     942  (8 files)
+  build/                                     956  (8 files)
     id_refresh.rs                            124
     implicit_cast.rs                          73
     mod.rs                                    22
-    node_builder.rs                           69
+    node_builder.rs                           83
     param_rename.rs                          104
     splice.rs                                198
     type_id_rewrite.rs                       352
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1175  [test]
-  expr/                                     7913  (55 files)
+  expr/                                     7938  (55 files)
     kind.rs                                  471
     mod.rs                                    77
     node.rs                                   64
@@ -621,12 +621,12 @@ src/
       realloc.rs                              70
       slot_fill.rs                            78
       storage_origin.rs                      147
-    payloads/                               1471  (12 files)
+    payloads/                               1496  (12 files)
       access.rs                              109
       alloc.rs                               321
       arena_finalizer.rs                      15
-      call.rs                                 31
-      concurrency.rs                         296
+      call.rs                                 44
+      concurrency.rs                         308
       control.rs                             124
       handover.rs                             88
       mod.rs                                  29
@@ -662,11 +662,11 @@ src/
     invariants.rs                            216
     mod.rs                                    26
     node_id_uniqueness.rs                     67
-  pretty/                                   1713  (8 files)
+  pretty/                                   1717  (8 files)
     mod.rs                                   193
-    hir_dump/                               1520  (7 files)
+    hir_dump/                               1524  (7 files)
       decisions.rs                           102
-      expr.rs                                341
+      expr.rs                                345
       forms.rs                               248
       loops.rs                                90
       mod.rs                                 275
@@ -801,7 +801,7 @@ src/
       raw_gather.rs                           60
       raw_reader.rs                          167
       vector_lanes.rs                         35
-  stmt/                                     2062  (18 files)
+  stmt/                                     2071  (18 files)
     block.rs                                  91
     bulk_array.rs                             86
     kind.rs                                  343
@@ -818,18 +818,18 @@ src/
       inclusive_step.rs                       49
       loops.rs                               151
       mod.rs                                   7
-    payloads/                                572  (4 files)
+    payloads/                                581  (4 files)
       arrays.rs                              110
-      control.rs                             251
+      control.rs                             260
       loops.rs                               197
       mod.rs                                  14
-  visitor/                                  1329  (6 files)
+  visitor/                                  1362  (6 files)
     mod.rs                                    23
     rewrite.rs                               357
     visit.rs                                 283
     visit_mut.rs                             273
-    walk_expr.rs                             196
-    walk_expr_mut.rs                         197
+    walk_expr.rs                             213
+    walk_expr_mut.rs                         213
 ```
 
 `axle_hir_exports`:

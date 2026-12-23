@@ -196,13 +196,11 @@ impl SurveyWalk<'_, '_> {
         let join = self.join_of(expr, spawn);
         let result_hides_an_argument = self.result_hides_an_argument(spawn, join);
         for (index, arg) in spawn.launch_args().iter().enumerate() {
-            let mut read = NamedLocals::default();
-            read.visit_expr(arg);
             let hold = match result_hides_an_argument {
                 true => TaskHold::Takes,
                 false => self.hold_on_argument(spawn, index),
             };
-            for local in read.locals {
+            for local in arg.local_reads() {
                 let most = holds.entry(local).or_insert(hold);
                 *most = hold.max(*most);
             }
@@ -314,21 +312,6 @@ impl HirVisit for SurveyWalk<'_, '_> {
         if let HirExprKind::Spawn(spawn) = &expr.kind {
             let launch = self.describe_launch(expr, spawn);
             self.survey.launches.push(launch);
-        }
-        walk_hir_expr(self, expr);
-    }
-}
-
-/// The locals read anywhere under an expression.
-#[derive(Default)]
-struct NamedLocals {
-    locals: HashSet<LocalId>,
-}
-
-impl HirVisit for NamedLocals {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Local(local) = expr.kind {
-            self.locals.insert(local);
         }
         walk_hir_expr(self, expr);
     }

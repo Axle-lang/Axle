@@ -21,7 +21,7 @@ the half that runs there.
 |---|---|
 | `resume_into_task` | the entry every task's stack begins at — `Stack::prepare_resume` lays a frame that calls it, so it is reached the way a C function is. It runs the body off the block parked in that frame, records the result in `YIELD`, and hands back. |
 | `park_on` | the suspension every consuming wait takes inside a task (`wait_consumed`, under `axle_await` and `axle_coro_await` alike): records the dependency, switches back to the carrier, and re-checks on the way back in, because a wake is a permission to look and never a transfer. |
-| `park_until` | the same wait bounded by a deadline — `axle_coro_wait_for` from a task: registers `TaskTable::wake_at(deadline)` before the switch and parks on the handle, so whichever comes first makes it runnable; consumes nothing. |
+| `park_until` | the same wait bounded by a deadline — `axle_coro_wait_until` from a task: registers `TaskTable::wake_at(deadline)` before the switch and parks on the handle, so whichever comes first makes it runnable; takes the wake back when the wait ends; consumes nothing. |
 | `park_waiting` | the one a wait on a primitive that keeps its own waiters takes — the caller has already registered this task with whatever will wake it, so the carrier files the block back with no queue entry, and the task re-reads the predicate it registered under when it runs. |
 | `suspend` | the single place that reads the binding and the carrier frame, parks this context's arena on the one control is handed to, and switches. Every route above goes through it. |
 
@@ -335,6 +335,11 @@ resume calls. From a coroutine it registers and answers `Poll::Pending`, and
 the resume yields to call it again once a release wakes it. From any other
 frame it waits in place, as the blocking verb does, so the form is correct
 wherever it is called.
+
+The `Suspend form` column names what the runtime offers. A program reaches one only
+when the standard library declares its twin; a verb without one keeps its caller on a
+stack, and the frame-form journal says so
+([`spawn-backing.md`](../../../concurrency/spawn-backing.md)).
 
 | Primitive | Blocking verb | Suspend form | Woken by |
 |---|---|---|---|

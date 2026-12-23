@@ -190,14 +190,15 @@ mod tests {
     unsafe extern "C" {
         fn axle_task_spawn(entry: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -> i64;
         fn axle_await(handle: i64) -> i64;
-        fn axle_coro_wait_for(handle: i64, ms: i64) -> bool;
+        fn axle_deadline(ms: i64) -> i64;
+        fn axle_coro_wait_until(handle: i64, deadline: i64) -> bool;
     }
 
     #[test]
     fn test_declared_task_entries_are_the_abi_table_spellings() {
         assert_eq!(stringify!(axle_task_spawn), symbol::TASK_SPAWN);
         assert_eq!(stringify!(axle_await), symbol::AWAIT);
-        assert_eq!(stringify!(axle_coro_wait_for), symbol::CORO_WAIT_FOR);
+        assert_eq!(stringify!(axle_coro_wait_until), symbol::CORO_WAIT_UNTIL);
     }
 
     /// The owner's release closes the latch: a share that waits on it is cut
@@ -268,7 +269,7 @@ mod tests {
                 "the waiter never took a share of the latch it waits on"
             );
             // SAFETY: `waiter` was minted above on this thread.
-            let finished = unsafe { axle_coro_wait_for(waiter, 1) };
+            let finished = unsafe { axle_coro_wait_until(waiter, axle_deadline(1)) };
             assert!(!finished, "the waiter left a latch nobody opened");
         }
 

@@ -103,7 +103,7 @@ carrier until it is done.
 
 | The body… | Keeps a stack? | Why |
 |---|---|---|
-| calls `sleep(ms)` or `await`s a future, in statement position | no | the body can pause there |
+| calls `sleep(ms)` or `await`s a future, with `.timeout(ms)` or without, in statement position | no | the body can pause there |
 | calls a function or a class method that does only that, in statement position | no | the callee pauses in the same way |
 | waits inside a loop | no | the body goes back to the head of the loop |
 | waits inside a `try` that has only `catch`es | no | each part of the body runs under the same `catch`es |
@@ -111,7 +111,6 @@ carrier until it is done.
 | waits inside `defer`, `synchronized`, or a `try` with a `finally` | yes | the cleanup would run at each pause |
 | takes a lock, or receives from a channel | yes | that wait has no cut point |
 | waits in a ternary arm, or on the right of `&&` or `\|\|` | yes | the wait is inside a value |
-| uses `.timeout(ms)` | yes | the deadline is not a cut point |
 | waits through a trait call, a function value, a constructor or a destructor | yes | only a call that names one function can be cut |
 | never waits | yes | there is nothing to cut, and the task runs straight to its end |
 

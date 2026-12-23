@@ -144,6 +144,13 @@ extern "C" fn sleep(ms : i64) : void;
 @link(symbol = "axle_timer_create")
 extern "C" fn __timer(ms : i64) : Future<void>;
 
+/**
+ * The instant `ms` milliseconds from now, on the monotonic clock: what
+ * `await f.timeout(ms)` waits until. Only the runtime reads the number.
+ */
+@link(symbol = "axle_deadline")
+extern "C" fn __deadline(ms : i64) : i64;
+
 // ─── OS version + GC hook ──────────────────────────────────
 
 /**

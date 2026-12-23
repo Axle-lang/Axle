@@ -5,7 +5,9 @@
 use core::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::carrier::{axle_await, axle_coro_await, axle_coro_wait_for, axle_task_spawn, run_step};
+use crate::carrier::{
+    axle_await, axle_coro_await, axle_coro_wait_until, axle_task_spawn, run_step,
+};
 use crate::channel::{Channel, Received, SendAttempt};
 use crate::coro::{register_offload, OffloadOutcome};
 use crate::coro_scheduler::park_idle;
@@ -14,8 +16,8 @@ use crate::task::tcb::current_task_handle;
 use crate::task_table::TaskEntry;
 use crate::thread::with_tasks;
 
-use super::axle_timer_create;
 use super::consume::axle_coro_cancel;
+use super::{axle_deadline, axle_timer_create};
 
 /// How long a test lets the loop run before it calls a state missing. It bounds
 /// a failure, never a passing run.
@@ -75,7 +77,7 @@ fn test_a_task_timeout_lands_on_time_while_a_later_task_waits_longer() {
         // SAFETY: a timer minted here and cancelled below, once.
         let ready = unsafe {
             let timer = axle_timer_create(60_000);
-            let ready = axle_coro_wait_for(timer, SHORT_MS);
+            let ready = axle_coro_wait_until(timer, axle_deadline(SHORT_MS));
             axle_coro_cancel(timer);
             ready
         };
@@ -88,7 +90,7 @@ fn test_a_task_timeout_lands_on_time_while_a_later_task_waits_longer() {
         // SAFETY: as above.
         let ready = unsafe {
             let timer = axle_timer_create(60_000);
-            let ready = axle_coro_wait_for(timer, LONG_MS);
+            let ready = axle_coro_wait_until(timer, axle_deadline(LONG_MS));
             axle_coro_cancel(timer);
             ready
         };
@@ -127,7 +129,7 @@ fn test_a_timeout_on_a_task_stops_waiting_and_the_task_runs_on() {
     extern "C" fn times_out(_arg: *mut u8) -> i64 {
         let receiver = RECEIVER.load(Ordering::SeqCst);
         // SAFETY: `receiver` is a task handle of this thread's carrier.
-        if unsafe { axle_coro_wait_for(receiver, 10) } {
+        if unsafe { axle_coro_wait_until(receiver, axle_deadline(10)) } {
             return -1;
         }
         // SAFETY: as above; the expiry edge's cancel.

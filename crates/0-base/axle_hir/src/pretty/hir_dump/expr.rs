@@ -285,9 +285,13 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             let _ = write!(out, "{AWAIT_KEYWORD} ");
             write_expr(out, program, &a.future);
         }
-        HirExprKind::HandleIsDone(handle) => {
+        HirExprKind::HandleIsDone(wait) => {
             out.push_str("is_done(");
-            write_expr(out, program, handle);
+            write_expr(out, program, &wait.handle);
+            if let Some(deadline) = &wait.deadline {
+                out.push_str(", until ");
+                write_expr(out, program, deadline);
+            }
             out.push(')');
         }
         HirExprKind::HandleIsAlive(handle) => {
@@ -298,7 +302,7 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             let _ = write!(out, "{AWAIT_KEYWORD} ");
             write_expr(out, program, &at.future);
             let _ = write!(out, ".{TIMEOUT_METHOD}(");
-            write_expr(out, program, &at.millis);
+            write_expr(out, program, &at.deadline);
             out.push(')');
         }
         HirExprKind::CoroCreate(cc) => {

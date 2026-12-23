@@ -208,10 +208,12 @@ pub(crate) fn wait_until_deadline<S, T>(
             // Registered on the deadline before the switch, for the reason the
             // list registration is: nothing of this thread runs between the two
             // and the carrier filing this task back.
-            wait_registered_until(state, waiters, deadline, poll, &me, || {
+            let answer = wait_registered_until(state, waiters, deadline, poll, &me, || {
                 file_into_tasks(|t| t.wake_at(deadline, handle));
                 park_waiting();
-            })
+            });
+            file_into_tasks(|t| t.forget_wake_at(deadline, handle));
+            answer
         }
         None => {
             let own = inbox::current_inbox();

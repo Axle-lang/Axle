@@ -58,10 +58,7 @@ impl RelaunchScan {
 impl HirVisit for RelaunchScan {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            let from_a_launch = decl.init.as_ref().is_some_and(HirExpr::is_launch);
-            if decl.ty.is_future_handle() && from_a_launch {
-                self.launched.insert(decl.local);
-            }
+            self.launched.extend(decl.launched_handle());
         }
         walk_hir_stmt(self, stmt);
     }
@@ -85,7 +82,7 @@ impl HirVisit for RelaunchScan {
             HirExprKind::Await(awaited) => self.visit_awaited(&awaited.future),
             HirExprKind::AwaitTimeout(bounded) => {
                 self.visit_awaited(&bounded.future);
-                self.visit_expr(&bounded.millis);
+                self.visit_expr(&bounded.deadline);
             }
             _ => walk_hir_expr(self, expr),
         }

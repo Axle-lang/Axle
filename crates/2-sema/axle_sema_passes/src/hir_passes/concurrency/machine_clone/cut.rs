@@ -10,17 +10,15 @@
 //! Entry: a natural function the plan clones. Exit: its clone, marked `MachineForm::Unlowered`,
 //! private, not yet in the function table.
 
-use std::mem;
-
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir_core::naming::{self, Visibility};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::MachineForm;
 
 use axle_hir::build::id_refresh::refresh_block_ids;
-use axle_hir::expr::{HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, UnwindEdge};
+use axle_hir::expr::{HirAwait, HirCallTarget, HirExpr, HirExprKind, UnwindEdge};
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
-use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
+use axle_hir::visitor::{walk_hir_expr_on_frame_mut, HirVisitMut};
 
 use axle_sema_facts::call::from_hir::TraitPolicy;
 use axle_sema_facts::call::suspending::{SiteWait, SuspendingFrames};
@@ -86,12 +84,7 @@ impl BodyCut<'_, '_> {
         let HirExprKind::Call(call) = &mut expr.kind else {
             return;
         };
-        let call = HirCallExpr {
-            target,
-            args: mem::take(&mut call.args),
-            callee_span: call.callee_span,
-            effect: Default::default(),
-        };
+        let call = call.redirected_to(target);
         let span = Span::inherited_from(expr.span, SyntheticReason::MachineClone);
         let awaited = HirExpr::new(self.ids.fresh(), span, future, HirExprKind::Call(call));
         expr.kind = HirExprKind::Await(HirAwait {
@@ -103,13 +96,7 @@ impl BodyCut<'_, '_> {
 
 impl HirVisitMut for BodyCut<'_, '_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
-        if let HirExprKind::Spawn(spawn) = &mut expr.kind {
-            for arg in spawn.launch_args_mut() {
-                self.visit_expr(arg);
-            }
-            return;
-        }
-        walk_hir_expr_mut(self, expr);
+        walk_hir_expr_on_frame_mut(self, expr);
         let cutter = self.cutter;
         let wait = cutter
             .frames

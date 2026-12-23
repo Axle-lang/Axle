@@ -28,13 +28,14 @@ use axle_common::{Profiler, SimdCapabilities};
 
 use axle_hir::program::HirProgram;
 
+use axle_sema_core::options::HirDestination;
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
     no_hook, Changed, Drive, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
     ScheduledPass, StampPass,
 };
 
-use super::config::{LaunchShape, PipelineConfig, TransformsToggle};
+use super::config::{PipelineConfig, TransformsToggle};
 use super::const_fold::{self, AllocationOperands, LetPropagation};
 use super::{
     abs_idiom, array_idioms, auto_vectorize, bound_dispatch, branch_outline, cse, ctor_inline, dce,
@@ -62,8 +63,8 @@ pub(crate) struct XformInputs {
     pub(crate) simd: SimdCapabilities,
     /// How far `const_fold`'s local substitution reaches.
     pub(crate) lets: LetPropagation,
-    /// Whether each launch takes the shape codegen runs it in.
-    pub(crate) launches: LaunchShape,
+    /// Who reads the result: a launch is rewritten only for codegen.
+    pub(crate) destination: HirDestination,
     /// The crates of a workspace build; `None` when one crate is compiled
     /// alone and no symbol needs a crate's name in it.
     pub(crate) crate_symbols: Option<Rc<CrateSymbols>>,

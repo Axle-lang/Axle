@@ -36,7 +36,7 @@ two mechanisms:
   would normally signal as "already escaped", never runs there at all — see
   [`../sema/transforms/machine-lowering.md`](../sema/transforms/machine-lowering.md).
 - **The unwind path.** `machine_lowering::rewrite` redirects the reads a raising
-  node's own unwind edge holds onto the frame, and `segments::emit_suspension`
+  node's own unwind edge holds onto the frame, and `segments::suspension`
   carries that edge onto the freshly-minted re-entry `Await` — so the node's
   stamped unwind snapshot, which the throw path re-runs, frees it too.
 

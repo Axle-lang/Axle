@@ -20,6 +20,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming::machine_await_temp_name;
 use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::SuspensionKind;
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind};
@@ -115,39 +116,39 @@ impl Hoister<'_> {
     /// `let r = await fut;`, `x = await fut;` and a bare `await fut;` are already
     /// the normal form: only awaits nested INSIDE the future are hoisted.
     fn hoist_keeping_top_await(&mut self, e: &mut HirExpr, out: &mut Vec<HirStmt>) {
-        match &mut e.kind {
-            HirExprKind::Await(a) => self.hoist_in_expr(&mut a.future, out),
-            _ => self.hoist_in_expr(e, out),
+        match is_wait(e) {
+            true => self.hoist_operands(e, out),
+            false => self.hoist_in_expr(e, out),
         }
     }
 
-    /// Replace every `Await` inside `e` (depth-first, left-to-right)
-    /// with a fresh `Local(__awN)` read, pushing the hoisted
-    /// `let __awN = await <fut>;` onto `out`.
+    /// Replace every wait inside `e` (depth-first, left-to-right) with a fresh
+    /// `Local(__awN)` read, pushing the hoisted `let __awN = await <fut>;` onto
+    /// `out`. The waits its operands hold land ahead of it.
     fn hoist_in_expr(&mut self, e: &mut HirExpr, out: &mut Vec<HirStmt>) {
-        if let HirExprKind::Await(a) = &mut e.kind {
-            // The awaited future expression may itself contain
-            // awaits (`await f(await g())`) — hoist those first so
-            // their declarations land before this one.
-            self.hoist_in_expr(&mut a.future, out);
-            let span = synth(e.span);
-            let local = self.fresh_local(&e.ty, span);
-            let await_expr = mem::replace(
-                e,
-                self.build_expr(span, e.ty.clone(), HirExprKind::Local(local)),
-            );
-            out.push(HirStmt::new(
-                HirStmtKind::VariableDecl(HirVariableDecl {
-                    local,
-                    name: machine_await_temp_name(local.0),
-                    ty: await_expr.ty.clone(),
-                    init: Some(await_expr),
-                    mutability: Mutability::Mutable,
-                }),
-                span,
-            ));
+        self.hoist_operands(e, out);
+        if !is_wait(e) {
             return;
         }
+        let span = synth(e.span);
+        let local = self.fresh_local(&e.ty, span);
+        let wait = mem::replace(
+            e,
+            self.build_expr(span, e.ty.clone(), HirExprKind::Local(local)),
+        );
+        out.push(HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local,
+                name: machine_await_temp_name(local.0),
+                ty: wait.ty.clone(),
+                init: Some(wait),
+                mutability: Mutability::Mutable,
+            }),
+            span,
+        ));
+    }
+
+    fn hoist_operands(&mut self, e: &mut HirExpr, out: &mut Vec<HirStmt>) {
         for child in child_exprs_mut(e) {
             self.hoist_in_expr(child, out);
         }
@@ -157,6 +158,11 @@ impl Hoister<'_> {
         self.minter
             .fresh(|id| machine_await_temp_name(id.0), ty.clone(), span)
     }
+}
+
+/// Whether `e` is a wait the segmenter cuts at.
+fn is_wait(e: &HirExpr) -> bool {
+    e.suspension_point() == SuspensionKind::LeavesFrame
 }
 
 /// Mutable children of an expression, for the hoist descent. The
@@ -197,9 +203,9 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
             .collect(),
         HirExprKind::StructInit(s) => s.fields.iter_mut().map(|f| &mut f.value).collect(),
 
-        // `.timeout(ms)` itself stays inline, never cut, but a nested `await`
-        // in its future or deadline must still be hoisted ahead of it.
-        HirExprKind::AwaitTimeout(at) => vec![&mut at.future, &mut at.millis],
+        // A wait's own operands run before it does.
+        HirExprKind::Await(a) => vec![&mut a.future],
+        HirExprKind::AwaitTimeout(at) => vec![&mut at.future, &mut at.deadline],
 
         // Lazy / short-circuit operands keep an await in place: hoisting would
         // run the future unconditionally and change evaluation, while codegen
@@ -231,7 +237,7 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         // Not await-hoisting sites: the synthesised memory / refcount nodes wrap
         // a place, not a user operand; the allocation forms and the value forms
         // are not hoisted; and the concurrency nodes belong to the suspension
-        // machinery (`Await` itself is peeled before this function is reached).
+        // machinery.
         HirExprKind::EnumCtor { .. }
         | HirExprKind::RangeBinary(_)
         | HirExprKind::Compound(_)
@@ -255,7 +261,6 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         | HirExprKind::ArrayRepeat { .. }
         | HirExprKind::Block(_)
         | HirExprKind::Spawn(_)
-        | HirExprKind::Await(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)
         | HirExprKind::CoroCreate(_)

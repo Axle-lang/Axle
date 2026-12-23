@@ -63,7 +63,7 @@ mod unwind_carrier_tests {
         };
         let timeout = HirAwaitTimeout {
             future: Box::new(an_expr()),
-            millis: Box::new(an_expr()),
+            deadline: Box::new(an_expr()),
             unwind: Default::default(),
         };
         assert!(an_allocation().unwind.is_empty());

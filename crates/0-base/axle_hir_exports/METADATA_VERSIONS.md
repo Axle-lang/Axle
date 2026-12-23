@@ -1740,3 +1740,14 @@ of the release's shape.
 **What the mis-decode would have cost:** a blob a 103 reader produced would read the byte after
 `Handed` as the new `Option`, and misplace every node behind the launch. `PINNED_SCHEMA_VERSION`
 moves with it.
+
+## 105 — a wait with a deadline carries the instant, not the delay
+
+**What changed:** `HandleIsDone` holds a `HirWaitOver` (the handle and an `Option` of a deadline)
+where it held the handle alone. `HirAwaitTimeout::millis` is `deadline`, and holds the instant.
+
+**Why the bytes move:** the handle of a `HandleIsDone` is followed by an `Option`.
+
+**What the mis-decode would have cost:** a blob a 104 reader produced would read the byte after the
+handle as that `Option`, and its `timeout` would take a delay for an instant long past.
+`PINNED_SCHEMA_VERSION` moves with it.

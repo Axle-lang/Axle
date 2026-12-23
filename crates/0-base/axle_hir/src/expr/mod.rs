@@ -65,7 +65,7 @@ pub use payloads::{
     HirCompoundExpr, HirConditional, HirCoroCreate, HirFieldExpr, HirFieldInit, HirIncDecExpr,
     HirIndexExpr, HirJoinCreate, HirLayoutQuery, HirLogicBinary, HirMatch, HirMatchArm,
     HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNewArray, HirNullCoalesce,
-    HirRangeBinary, HirSpawn, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr,
+    HirRangeBinary, HirSpawn, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, HirWaitOver,
 };
 pub use place_root::{PlaceStep, PlaceSteps, RootBinding};
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, ObjectAllocRef, OperatorRef, PlaceRef};

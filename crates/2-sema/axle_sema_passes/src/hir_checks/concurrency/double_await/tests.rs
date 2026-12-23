@@ -104,7 +104,7 @@ fn timeout_at(fut_id: u32, deadline: HirExpr, span: Span) -> HirExpr {
         HirType::I32,
         HirExprKind::AwaitTimeout(HirAwaitTimeout {
             future: Box::new(fut),
-            millis: Box::new(deadline),
+            deadline: Box::new(deadline),
             unwind: Default::default(),
         }),
     )

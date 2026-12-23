@@ -148,7 +148,7 @@ so a completed join walks the same descriptor and frees nothing twice.
 Because the handle is a real `TaskEntry::Coro`, awaiting it (whenever the
 caller chooses) drives the **existing** `axle_await` /
 `axle_coro_is_done` (the machine's re-entry guard) /
-`axle_coro_wait_for` machinery unmodified. The
+`axle_coro_wait_until` machinery unmodified. The
 first resume of the join's coroutine runs the synthesised join-resume
 function, whose body:
 
@@ -381,7 +381,7 @@ expired `.timeout(ms)` releases it from the frame teardown, with the collector.
 | AST→HIR | `axle_sema_lowering` | `calls::intrinsics::future_all::build_join_create` builds `HirExprKind::JoinCreate`; an `await` around the call is the ordinary `Await` |
 | Check | `hir_checks::launch_check` | E0729 portability, asked through `HirType::is_handle_portable`; `JoinCreate` is a mint, not a wait |
 | Sema fix-up | `hir_builder::expr::mem::collections::is_scalar_elem` | `Future<_>` classified as a scalar (buffer-scalar) element, so a spread/concat of `Future<T>` handles needs no `Shared`-style refcount handling |
-| Codegen | `axle_codegen_lowering::concurrency::join_create` | `join_create` (the mint) + the synthesised join-resume function; dispatcher arm. No new consume-side lowerer — `await_op::{await_expr, handle_is_done, await_timeout}` handle a joined `Future<T[]>` unmodified |
+| Codegen | `axle_codegen_lowering::concurrency::join_create` | `join_create` (the mint) + the synthesised join-resume function; dispatcher arm. No new consume-side lowerer — `await_op::{await_expr, wait_is_over, await_timeout}` handle a joined `Future<T[]>` unmodified |
 | Runtime/ABI | `axle_runtime::coro::join` + `axle_common::abi` | `axle_join_{begin,step,count,results,finish}` (+ `symbol::JOIN_{BEGIN,STEP,COUNT,RESULTS,FINISH}`, `JOIN_STEP_{PENDING,DONE,THREW}`, `symbol::JOIN_RESUME_PREFIX`/`join_resume_name`); `coro::consume::{try_consume_raw, ConsumeRaw}`, `StashedException::restash` |
 | Samples | `tests/samples` | `compile_pass` + `compile_fail` (listed below) |
 

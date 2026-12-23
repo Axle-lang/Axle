@@ -514,9 +514,14 @@ pub const CORO_AWAIT: &str = "axle_coro_await";
 /// `axle_coro_is_done(handle) -> bool` — non-driving readiness
 /// peek: `true` once consuming the handle would not block. The compiler's
 /// re-entry guard is a call to it (the machine yields while it answers
-/// `false`), and `axle_coro_wait_for` builds its deadline loop on it.
+/// `false`).
 pub const CORO_IS_DONE: &str = "axle_coro_is_done";
-/// `axle_coro_wait_for(handle, ms) -> bool` — wait until the handle
+/// `axle_coro_is_done_by(handle, deadline) -> bool` — the re-entry guard of a
+/// wait with a deadline: `true` once the handle is ready or the deadline, an
+/// `axle_deadline`, has passed. While it answers `false` the machine is owed a
+/// wake by both.
+pub const CORO_IS_DONE_BY: &str = "axle_coro_is_done_by";
+/// `axle_coro_wait_until(handle, deadline) -> bool` — wait until the handle
 /// resolves (`true`) or the deadline hits (`false`, handle untouched), on
 /// any `Future<T>` backing, parking or driving as [`AWAIT`] does. Backs
 /// `timeout`.
@@ -524,7 +529,7 @@ pub const CORO_IS_DONE: &str = "axle_coro_is_done";
 /// An OS-thread handle raises `IllegalStateException` and answers
 /// `true`, so the raise rides the consume edge instead of being overwritten by
 /// a `TimeoutException`.
-pub const CORO_WAIT_FOR: &str = "axle_coro_wait_for";
+pub const CORO_WAIT_UNTIL: &str = "axle_coro_wait_until";
 /// `axle_coro_cancel(handle) -> void` — give up on a future: a task runs on to
 /// its end and its outcome is released, a pending timer or IO wait is dropped.
 pub const CORO_CANCEL: &str = "axle_coro_cancel";

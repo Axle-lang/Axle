@@ -62,9 +62,9 @@ impl Monotonic {
     /// This reading advanced by `millis`, clamped at the representable end.
     ///
     /// Saturating rather than wrapping because `millis` is user-controlled
-    /// (`Timer.after(hugeValue)`, `wait_for`): a wrap would land the deadline
-    /// in the *past* and resolve a timer the program asked to be far away,
-    /// and a panic would unwind across the `extern "C"` boundary.
+    /// (`.timeout(hugeValue)`): a wrap would land the deadline in the *past* and
+    /// resolve a timer the program asked to be far away, and a panic would unwind
+    /// across the `extern "C"` boundary.
     /// Clamped, the far-future deadline is simply never reached.
     pub(crate) fn saturating_add_millis(self, millis: u64) -> Monotonic {
         self.saturating_add_nanos(millis.saturating_mul(NANOS_PER_MILLI))
@@ -78,6 +78,20 @@ impl Monotonic {
     fn saturating_add_nanos(self, nanos: u64) -> Monotonic {
         Monotonic {
             nanos: self.nanos.saturating_add(nanos),
+        }
+    }
+
+    /// This reading as the `i64` compiled code carries it, clamped at the
+    /// representable end.
+    pub(crate) fn to_abi(self) -> i64 {
+        i64::try_from(self.nanos).unwrap_or(i64::MAX)
+    }
+
+    /// The reading [`Self::to_abi`] answered. A negative word is none, and reads
+    /// as the clock's origin: a deadline already past.
+    pub(crate) fn from_abi(nanos: i64) -> Monotonic {
+        Monotonic {
+            nanos: u64::try_from(nanos).unwrap_or(0),
         }
     }
 
@@ -115,8 +129,7 @@ pub fn wall_clock_millis() -> i64 {
 /// direction — a refused clock reads as the far future, so a difference taken
 /// against it is large rather than negative.
 pub fn monotonic_nanos() -> i64 {
-    let Monotonic { nanos } = Monotonic::now();
-    nanos.min(i64::MAX as u64) as i64
+    Monotonic::now().to_abi()
 }
 
 /// One `FILETIME` conversion for the crate: the wall clock and every file

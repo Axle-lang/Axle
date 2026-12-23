@@ -12,7 +12,7 @@ use super::{
     HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirFieldExpr, HirIncDecExpr,
     HirIndexExpr, HirJoinCreate, HirLayoutQuery, HirLogicBinary, HirMatch, HirMatchType,
     HirNewArray, HirNullCoalesce, HirRangeBinary, HirSpawn, HirStructInit, HirTryUnwrap,
-    HirTypeCheck, HirUnaryExpr,
+    HirTypeCheck, HirUnaryExpr, HirWaitOver,
 };
 
 /// Discriminant of the expression. `Box<HirExpr>` is used
@@ -386,14 +386,14 @@ pub enum HirExprKind {
     /// `await` on one is E0719, so no `Await` over a thread handle lowers.
     Await(HirAwait),
     /// Non-driving readiness peek on a `Future<T>` handle — `true` once
-    /// consuming it would not block. The re-entry guard the machine-lowering
+    /// consuming it would not block, or its deadline has passed. The re-entry guard the machine-lowering
     /// transform plants before every suspension consume, and nothing else.
     ///
     /// A handle this thread's table does not hold answers *ready* — a waiting
     /// guard would re-poll forever, and the consume raises the miss — while
     /// liveness answers it *alive* when it names the running task itself. So
     /// [`HirExprKind::HandleIsAlive`] is a second node, not this one negated.
-    HandleIsDone(Box<HirExpr>),
+    HandleIsDone(HirWaitOver),
     /// `t.isAlive()` — non-driving liveness peek on a `Future<T>` handle:
     /// `true` while the handle is still owed a result, `false` once it has
     /// settled or been consumed. Minted by the `Future` method dispatch.

@@ -64,6 +64,10 @@ nothing else to run and sleeps its thread (`ffi/os_sleep.rs`).
 A non-positive duration is a no-op. Its suspend form is `__timer`
 (`axle_timer_create`), which a machine awaits and `spawn sleep(ms)` becomes.
 
+`__deadline(ms)` (`axle_deadline`) answers the instant `ms` from now, in the
+runtime's own monotonic reading. The compiler calls it once for each
+`await f.timeout(ms)`; its reserved name keeps it out of user code.
+
 `osName`, `osArch` and the three separators are **pure Axle over
 `target::os` / `target::arch`** — a `match` over the build's own target,
 which the compiler substitutes while lowering, so the scrutinee is a literal

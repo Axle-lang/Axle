@@ -44,6 +44,19 @@ fn descend_opaque(ctx: &RangeCtx, env: &mut Env, inner: &mut HirExpr, mode: Rang
     Interval::top()
 }
 
+/// [`descend_opaque`] over every operand of a node, in the order they run.
+fn descend_each<'e>(
+    ctx: &RangeCtx,
+    env: &mut Env,
+    operands: impl IntoIterator<Item = &'e mut HirExpr>,
+    mode: RangeMode,
+) -> Interval {
+    for operand in operands {
+        eval(ctx, env, operand, mode);
+    }
+    Interval::top()
+}
+
 /// Abstractly evaluate `expr`, updating `env` for any embedded store and
 /// (in `RangeMode::Stamp`) eliding provably-in-bounds index checks. Returns the
 /// expression's abstract value (⊤ when unmodelled).
@@ -323,46 +336,19 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
             eval(ctx, env, count, mode);
             Interval::top()
         }
-        HirExprKind::HeapArrayInit { elements, .. } => {
-            for e in elements {
-                eval(ctx, env, e, mode);
-            }
-            Interval::top()
-        }
+        HirExprKind::HeapArrayInit { elements, .. } => descend_each(ctx, env, elements, mode),
         HirExprKind::ArrayConcat { segments, .. } => {
-            for seg in segments {
-                match seg {
-                    HirArraySegment::One(e) | HirArraySegment::Spread(e) => {
-                        eval(ctx, env, e, mode);
-                    }
-                }
-            }
-            Interval::top()
+            let elements = segments.iter_mut().map(|segment| match segment {
+                HirArraySegment::One(e) | HirArraySegment::Spread(e) => e,
+            });
+            descend_each(ctx, env, elements, mode)
         }
         HirExprKind::StructInit(s) => {
-            for f in &mut s.fields {
-                eval(ctx, env, &mut f.value, mode);
-            }
-            Interval::top()
+            descend_each(ctx, env, s.fields.iter_mut().map(|f| &mut f.value), mode)
         }
-        HirExprKind::ArrayInit(v) | HirExprKind::TupleInit(v) => {
-            for e in v {
-                eval(ctx, env, e, mode);
-            }
-            Interval::top()
-        }
-        HirExprKind::EnumCtor { payload, .. } => {
-            for e in payload {
-                eval(ctx, env, e, mode);
-            }
-            Interval::top()
-        }
-        HirExprKind::StringConcat { parts } => {
-            for p in parts {
-                eval(ctx, env, p, mode);
-            }
-            Interval::top()
-        }
+        HirExprKind::ArrayInit(v) | HirExprKind::TupleInit(v) => descend_each(ctx, env, v, mode),
+        HirExprKind::EnumCtor { payload, .. } => descend_each(ctx, env, payload, mode),
+        HirExprKind::StringConcat { parts } => descend_each(ctx, env, parts, mode),
         HirExprKind::Field(f) => {
             eval(ctx, env, &mut f.receiver, mode);
             ctx.field_read(f, self_ty_range)
@@ -405,7 +391,6 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
         | HirExprKind::Downgrade(inner)
         | HirExprKind::UpgradeWeak(inner)
         | HirExprKind::WeakDec(inner)
-        | HirExprKind::HandleIsDone(inner)
         | HirExprKind::HandleIsAlive(inner) => descend_opaque(ctx, env, inner, mode),
         HirExprKind::Spawn(spawn) => descend_opaque(ctx, env, &mut spawn.call, mode),
         HirExprKind::TryUnwrapShared(u) => descend_opaque(ctx, env, &mut u.inner, mode),
@@ -414,21 +399,17 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
         }
         HirExprKind::TypeCheck(t) => descend_opaque(ctx, env, &mut t.expr, mode),
         HirExprKind::Await(a) => descend_opaque(ctx, env, &mut a.future, mode),
-        HirExprKind::AwaitTimeout(at) => {
-            eval(ctx, env, &mut at.future, mode);
-            eval(ctx, env, &mut at.millis, mode);
-            Interval::top()
-        }
-        HirExprKind::CoroCreate(cc) => {
-            for a in &mut cc.args {
-                eval(ctx, env, a, mode);
+        HirExprKind::HandleIsDone(wait) => {
+            if let Some(deadline) = &mut wait.deadline {
+                eval(ctx, env, deadline, mode);
             }
-            Interval::top()
+            descend_opaque(ctx, env, &mut wait.handle, mode)
         }
-        HirExprKind::JoinCreate(jc) => {
-            eval(ctx, env, &mut jc.futures, mode);
-            Interval::top()
+        HirExprKind::AwaitTimeout(at) => {
+            descend_each(ctx, env, [&mut *at.future, &mut *at.deadline], mode)
         }
+        HirExprKind::CoroCreate(cc) => descend_each(ctx, env, &mut cc.args, mode),
+        HirExprKind::JoinCreate(jc) => descend_opaque(ctx, env, &mut jc.futures, mode),
 
         // True leaves with no sub-expression and no integer bound to
         // contribute: everything unknown ⇒ ⊤.

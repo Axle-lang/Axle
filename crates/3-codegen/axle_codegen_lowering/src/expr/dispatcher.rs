@@ -180,10 +180,10 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::Await(a) => {
             concurrency::await_expr(cg, &a.future, &expr.ty, a.unwind.replay())
         }
-        HirExprKind::HandleIsDone(handle) => concurrency::handle_is_done(cg, handle),
+        HirExprKind::HandleIsDone(wait) => concurrency::wait_is_over(cg, wait),
         HirExprKind::HandleIsAlive(handle) => concurrency::handle_is_alive(cg, handle),
         HirExprKind::AwaitTimeout(at) => {
-            concurrency::await_timeout(cg, &at.future, &at.millis, &expr.ty, at.unwind.replay())
+            concurrency::await_timeout(cg, &at.future, &at.deadline, &expr.ty, at.unwind.replay())
         }
         HirExprKind::CoroCreate(cc) => concurrency::coro_create(cg, cc),
         HirExprKind::JoinCreate(jc) => concurrency::join_create(cg, jc),

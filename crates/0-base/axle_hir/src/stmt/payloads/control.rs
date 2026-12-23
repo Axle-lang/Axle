@@ -69,6 +69,15 @@ pub struct HirVariableDecl {
     pub mutability: Mutability,
 }
 
+impl HirVariableDecl {
+    /// The scalar `Future<T>` local this declares from a launch: the one name of
+    /// a fresh task.
+    pub fn launched_handle(&self) -> Option<LocalId> {
+        let from_a_launch = self.init.as_ref().is_some_and(HirExpr::is_launch);
+        (from_a_launch && self.ty.is_future_handle()).then_some(self.local)
+    }
+}
+
 /// `if` statement payload with an optional `else` / `else if` arm.
 ///
 /// The single `else_arm` makes "block vs else-if" a sum type: an `if`

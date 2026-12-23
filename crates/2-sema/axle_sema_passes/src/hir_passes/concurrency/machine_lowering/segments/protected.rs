@@ -73,27 +73,22 @@ pub(super) fn is_cuttable(protected: &HirTryCatchStmt) -> bool {
 #[cfg(test)]
 #[allow(clippy::wildcard_enum_match_arm)]
 mod tests {
-    use axle_hir_core::naming::{self, MACHINE_STATE_FIELD_INDEX};
-    use axle_hir_core::verdict::SpawnRuntime;
+    use axle_hir_core::naming::MACHINE_STATE_FIELD_INDEX;
 
-    use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+    use axle_hir::expr::{HirExprKind, HirLValue};
     use axle_hir::program::HirProgram;
     use axle_hir::stmt::{HirBlock, HirStmtKind};
-    use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+    use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 
+    use super::super::super::test_programs::{self, machine_of_probe, needs_no_stack};
     use super::*;
-    use crate::tests::{analyze_code, user_fn};
 
     const PRELUDE: &str = "exception Boom {}\n\
         fn risky(n : i32) : i32 ! Boom { sleep(1); if (n == 2) { throw Boom(); } return n; }\n";
 
     /// A program whose `main` spawns `probe`, written as `body`.
     fn spawning(body: &str) -> HirProgram {
-        let source = format!(
-            "{PRELUDE}fn probe(n : i32) : i32 {{ {body} }}\n\
-             fn main() : i32 {{ return await spawn probe(1); }}"
-        );
-        analyze_code(&source).expect("the fixture compiles")
+        test_programs::spawning(PRELUDE, body)
     }
 
     /// Every `try` of the machine of `probe`, an outer one first.
@@ -108,25 +103,8 @@ mod tests {
             }
         }
         let mut found = Tries(Vec::new());
-        let machine = user_fn(program, &naming::machine_clone_name("probe"));
-        walk_hir_block(&mut found, &machine.body);
+        walk_hir_block(&mut found, machine_of_probe(program));
         found.0
-    }
-
-    /// Whether `main` launches `probe` on no stack.
-    fn needs_no_stack(program: &HirProgram) -> bool {
-        struct Launch(Option<SpawnRuntime>);
-        impl HirVisit for Launch {
-            fn visit_expr(&mut self, expr: &HirExpr) {
-                if let HirExprKind::Spawn(spawn) = &expr.kind {
-                    self.0 = Some(spawn.runtime);
-                }
-                walk_hir_expr(self, expr);
-            }
-        }
-        let mut launch = Launch(None);
-        walk_hir_block(&mut launch, &user_fn(program, "main").body);
-        launch.0 == Some(SpawnRuntime::Coroutine)
     }
 
     /// Whether `block` is one chain of `if (__state …)`.

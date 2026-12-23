@@ -11,12 +11,11 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
-use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::LocalRole;
 
 use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirUnaryExpr};
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
 
 use super::drop_flags::FlagState;
@@ -158,14 +157,6 @@ impl Walker<'_> {
     /// `!flag`.
     fn flag_is_clear(&mut self, flag: LocalId, span: Span) -> HirExpr {
         let read = self.build_expr(span, HirType::Bool, HirExprKind::Local(flag));
-        self.build_expr(
-            span,
-            HirType::Bool,
-            HirExprKind::Unary(HirUnaryExpr {
-                exactness: Default::default(),
-                op: UnaryOp::LogicalNot,
-                operand: Box::new(read),
-            }),
-        )
+        self.build_not(span, read)
     }
 }

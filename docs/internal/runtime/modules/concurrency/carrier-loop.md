@@ -70,7 +70,7 @@ on its block and traded with the thread's cells at the switch (see
 `concurrency/task/`).
 
 The reason: a drive loop can be reached from inside a coroutine resume (an
-unsegmented `await f.timeout(ms)` or a ternary `await` stays inline in the machine).
+`await` in a ternary arm stays inline in the machine).
 A task entered under that machine's id would have its own `axle_coro_is_done`
 record a park dependency for a machine that never awaited the handle.
 
@@ -176,7 +176,7 @@ a task awaiting one parked beneath it would wait for ever.
 
 So the timed wait behind `.timeout` parks too — on the handle and on its
 deadline at once (`park_until`, which registers `TaskTable::wake_at` before the
-switch) — and the carrier frame below drives both.
+switch and takes it back after) — and the carrier frame below drives both.
 
 Two consequences:
 
@@ -262,7 +262,7 @@ a lock.
 **`OnLoan`** is the marker a carrier leaves where a lent task's block was: the
 handle stays *pending* rather than absent, so an `await` on it waits and
 `isAlive` answers `true`, and every non-consuming reader (`isAlive`,
-`axle_coro_is_done`, `try_consume_raw`, `axle_coro_wait_for`,
+`axle_coro_is_done`, `try_consume_raw`, `axle_coro_wait_until`,
 `axle_coro_cancel`, `wake_handle`) has an arm for it.
 
 Storage and indices:

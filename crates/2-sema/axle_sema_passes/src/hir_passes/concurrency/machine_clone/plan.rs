@@ -3,8 +3,8 @@
 //! A function is cloned when a `spawn` runs it or a clone awaits it, when its
 //! frame form is `Machine`, and when every free function it awaits through a
 //! call is cloned too: a clone whose callee has none would have no machine to
-//! await. That last condition is a greatest fixpoint, settled by striking
-//! candidates until none is struck.
+//! await. That last condition is a greatest fixpoint, solved as the reach of its
+//! complement: whoever awaits a function that gets no clone gets none.
 //!
 //! # Which way "conservative" runs
 //!
@@ -34,10 +34,11 @@ use axle_hir_core::verdict::FrameForm;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::query::probes;
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_expr_on_frame, HirVisit};
 
 use axle_sema_facts::call::from_hir::TraitPolicy;
 use axle_sema_facts::call::suspending::{self, SiteWait, SuspendingFrames};
+use axle_sema_kernel::dataflow;
 
 use crate::hir_checks::closure_capture;
 
@@ -64,7 +65,7 @@ impl ClonePlan {
             traits,
             teardowns: WaitingTeardowns::of(program, frames, traits).ok()?,
         };
-        let cloned = planner.closed_over_awaits(planner.reached_from_spawns());
+        let cloned = planner.closed_over_awaits(&planner.reached_from_spawns());
         let first = program.functions.len();
         let clone_of = cloned
             .into_iter()
@@ -123,30 +124,32 @@ impl Planner<'_> {
         reached
     }
 
-    /// Strike every candidate that awaits a callee without a clone, until none
-    /// is struck: what is left can all be cut.
+    /// The candidates that can all be cut: a clone awaits the clone of its
+    /// callee, so a callee that gets none strikes whoever awaits it, up the
+    /// chain.
     fn closed_over_awaits(
         &self,
-        reached: HashMap<FunctionId, Vec<FunctionId>>,
+        reached: &HashMap<FunctionId, Vec<FunctionId>>,
     ) -> BTreeSet<FunctionId> {
-        let mut candidates: BTreeSet<FunctionId> = reached.keys().copied().collect();
-        loop {
-            let struck: Vec<FunctionId> = candidates
-                .iter()
-                .copied()
-                .filter(|fid| {
-                    reached
-                        .get(fid)
-                        .is_some_and(|callees| callees.iter().any(|g| !candidates.contains(g)))
-                })
-                .collect();
-            if struck.is_empty() {
-                return candidates;
-            }
-            for fid in struck {
-                candidates.remove(&fid);
+        let mut awaited_by: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (caller, callees) in reached {
+            for callee in callees {
+                awaited_by.entry(callee.0).or_default().push(caller.0);
             }
         }
+        let without_a_clone = reached
+            .values()
+            .flatten()
+            .filter(|callee| !reached.contains_key(callee))
+            .map(|callee| callee.0);
+        let struck = dataflow::propagate(without_a_clone, |callee| {
+            awaited_by.get(&callee).cloned().unwrap_or_default()
+        });
+        reached
+            .keys()
+            .copied()
+            .filter(|fid| !struck.contains(&fid.0))
+            .collect()
     }
 
     /// The function `fid`, when it may have a clone at all, before its callees
@@ -219,12 +222,6 @@ struct AwaitedCallees<'p, 'a> {
 
 impl HirVisit for AwaitedCallees<'_, '_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Spawn(spawn) = &expr.kind {
-            for arg in spawn.launch_args() {
-                self.visit_expr(arg);
-            }
-            return;
-        }
         let planner = self.planner;
         let wait = planner
             .frames
@@ -232,6 +229,6 @@ impl HirVisit for AwaitedCallees<'_, '_> {
         if let SiteWait::Machine(callee) = wait {
             self.found.push(callee);
         }
-        walk_hir_expr(self, expr);
+        walk_hir_expr_on_frame(self, expr);
     }
 }

@@ -43,6 +43,7 @@ mod synthesize_struct;
 mod synthesize_trait;
 mod type_ref;
 
+pub(in crate::hir_builder) use free_function::bind_internal;
 pub(crate) use instantiate::settle_awaited_elements;
 pub use instantiate::TemplateKind;
 pub(in crate::hir_builder) use instantiate::{

@@ -67,6 +67,10 @@ pub const THREAD_JOIN_METHOD: &str = "join";
 /// `HirAwaitTimeout`, not an ordinary method call.
 pub const TIMEOUT_METHOD: &str = "timeout";
 
+/// The `std/sys` native that answers the instant a wait bounded by
+/// [`TIMEOUT_METHOD`] ends at. Its reserved name keeps it out of user code.
+pub const DEADLINE_FN: &str = "__deadline";
+
 /// The non-consuming liveness peek, carried by `Future<T>` and by the `Thread`
 /// class.
 ///

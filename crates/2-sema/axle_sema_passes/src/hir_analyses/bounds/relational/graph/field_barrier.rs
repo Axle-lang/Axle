@@ -420,7 +420,7 @@ mod tests {
             }),
             HirExprKind::AwaitTimeout(HirAwaitTimeout {
                 future: Box::new(local(0)),
-                millis: Box::new(node(HirExprKind::IntLiteral(1))),
+                deadline: Box::new(node(HirExprKind::IntLiteral(1))),
                 unwind: UnwindEdge::default(),
             }),
             HirExprKind::CoroCreate(HirCoroCreate {
@@ -695,7 +695,7 @@ mod tests {
             }),
             HirExprKind::AwaitTimeout(HirAwaitTimeout {
                 future: Box::new(local(0)),
-                millis: Box::new(node(HirExprKind::IntLiteral(1))),
+                deadline: Box::new(node(HirExprKind::IntLiteral(1))),
                 unwind: UnwindEdge::default(),
             }),
             HirExprKind::CoroCreate(HirCoroCreate {

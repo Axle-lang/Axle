@@ -340,7 +340,8 @@ mod tests {
     unsafe extern "C" {
         fn axle_task_spawn(entry: extern "C" fn(*mut u8) -> i64, arg: *mut u8) -> i64;
         fn axle_await(handle: i64) -> i64;
-        fn axle_coro_wait_for(handle: i64, ms: i64) -> bool;
+        fn axle_deadline(ms: i64) -> i64;
+        fn axle_coro_wait_until(handle: i64, deadline: i64) -> bool;
     }
 
     /// The lock handle the contending task is handed.
@@ -380,7 +381,7 @@ mod tests {
             );
             // SAFETY: `waiter` was minted above on this thread. Driving the loop
             // for a moment runs the waiter if no peer took it.
-            let finished = unsafe { axle_coro_wait_for(waiter, 1) };
+            let finished = unsafe { axle_coro_wait_until(waiter, axle_deadline(1)) };
             assert!(!finished, "the waiter walked into a lock the frame holds");
         }
 

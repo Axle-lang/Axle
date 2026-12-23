@@ -190,7 +190,7 @@ mod tests {
             axle_hir_core::ty::HirType::I32,
             HirExprKind::AwaitTimeout(HirAwaitTimeout {
                 future: Box::new(future),
-                millis: Box::new(HirExpr::new(
+                deadline: Box::new(HirExpr::new(
                     HirNodeId::new(4),
                     Span::dummy(),
                     axle_hir_core::ty::HirType::I64,

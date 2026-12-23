@@ -782,6 +782,16 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         },
     ),
     (
+        sym::CORO_IS_DONE_BY,
+        RuntimeAttrSet {
+            nounwind: true,
+            nofree: true,
+            willreturn: true,
+            memory: MemoryEffect::InaccessibleMem,
+            ..STUB
+        },
+    ),
+    (
         sym::TASK_IS_ALIVE,
         RuntimeAttrSet {
             nounwind: true,
@@ -865,7 +875,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         },
     ),
     (
-        sym::CORO_WAIT_FOR,
+        sym::CORO_WAIT_UNTIL,
         RuntimeAttrSet {
             nounwind: true,
             memory: MemoryEffect::Unknown,
@@ -1165,7 +1175,7 @@ mod tests {
             sym::AWAIT,
             sym::CORO_START,
             sym::CORO_AWAIT,
-            sym::CORO_WAIT_FOR,
+            sym::CORO_WAIT_UNTIL,
             sym::JOIN_STEP,
             sym::ARENA_RUN_FINALIZERS_TO,
         ] {
@@ -1263,7 +1273,12 @@ mod tests {
     /// thread's write.
     #[test]
     fn test_clock_and_readiness_peeks_stay_read_write() {
-        for symbol in [sym::NOW, sym::CORO_IS_DONE, sym::TASK_IS_ALIVE] {
+        for symbol in [
+            sym::NOW,
+            sym::CORO_IS_DONE,
+            sym::CORO_IS_DONE_BY,
+            sym::TASK_IS_ALIVE,
+        ] {
             assert!(
                 matches!(row_of(symbol).memory, MemoryEffect::InaccessibleMem),
                 "{symbol} must not be summarised as read-only"

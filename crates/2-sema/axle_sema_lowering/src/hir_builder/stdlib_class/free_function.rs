@@ -178,6 +178,18 @@ fn bind(
     fid
 }
 
+/// The stdlib-internal function `name`, for a construct that lowers to a call
+/// the source cannot write. Its name stays unbound; `None` when no module
+/// exports it.
+pub(in crate::hir_builder) fn bind_internal(
+    ctx: &mut LowerCtx,
+    name: &str,
+    span: Span,
+) -> Option<FunctionId> {
+    let (module_path, export) = exported(ctx, name)?;
+    Some(bind(ctx, &module_path, &export, span))
+}
+
 /// The export of the suspend form of `export`, with its module.
 fn suspend_form_of(
     ctx: &LowerCtx,
@@ -301,6 +313,23 @@ mod tests {
         assert!(synthesize(&mut ctx, "sleep", Span::dummy()));
         assert!(ctx.program.native_named(TIMER).is_some());
         assert!(ctx.naming.ids.lookup_function(TIMER).is_none());
+    }
+
+    /// One construct written twice calls one function, and the source still
+    /// cannot name it.
+    #[test]
+    fn test_bind_internal_answers_one_function_and_leaves_its_name_unbound() {
+        let mut ctx = ctx_exporting(&[TIMER]);
+        let first = bind_internal(&mut ctx, TIMER, Span::dummy());
+        assert!(first.is_some());
+        assert_eq!(first, bind_internal(&mut ctx, TIMER, Span::dummy()));
+        assert!(ctx.naming.ids.lookup_function(TIMER).is_none());
+    }
+
+    #[test]
+    fn test_bind_internal_of_a_name_no_module_exports_is_none() {
+        let mut ctx = ctx_exporting(&["now"]);
+        assert_eq!(bind_internal(&mut ctx, TIMER, Span::dummy()), None);
     }
 
     #[test]

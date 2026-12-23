@@ -39,6 +39,10 @@ mod release_nulling;
 mod rewrite;
 mod segments;
 #[cfg(test)]
+mod test_hir;
+#[cfg(test)]
+mod test_programs;
+#[cfg(test)]
 mod tests;
 mod waiting_loops;
 

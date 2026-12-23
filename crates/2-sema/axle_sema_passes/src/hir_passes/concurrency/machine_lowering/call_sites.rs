@@ -12,7 +12,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 
 use axle_hir::expr::{HirCallTarget, HirCoroCreate, HirExpr, HirExprKind};
-use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir::visitor::{walk_hir_block_mut, walk_hir_expr_mut, HirVisitMut};
 
@@ -38,24 +38,13 @@ impl MachineFrames {
         &self,
         program: &HirProgram,
     ) -> HashMap<(TypeId, MethodId), (FunctionId, TypeId)> {
-        let mut out = HashMap::new();
-        for (tid, def) in program.types.iter() {
-            // The same arms `HirProgram::resolve_method` reads: a trait or an
-            // alias holds no method table a call site can index.
-            let methods = match def {
-                HirTypeDef::Class { methods, .. }
-                | HirTypeDef::Exception { methods, .. }
-                | HirTypeDef::Struct { methods, .. }
-                | HirTypeDef::Enum { methods, .. } => methods,
-                HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => continue,
-            };
-            for (slot, &fid) in methods.iter().enumerate() {
-                if let Some(&frame) = self.by_function.get(&fid) {
-                    out.insert((*tid, MethodId::new(slot as u32)), (fid, frame));
-                }
-            }
-        }
-        out
+        program
+            .method_functions()
+            .filter_map(|(slot, fid)| {
+                let frame = self.by_function.get(&fid)?;
+                Some((slot, (fid, *frame)))
+            })
+            .collect()
     }
 }
 

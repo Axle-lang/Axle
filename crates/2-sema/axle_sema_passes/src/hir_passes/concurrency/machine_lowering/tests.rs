@@ -1151,14 +1151,7 @@ return await spawn pick(true, 10);
 
 /// The machine of `probe`, declared as `body`, once the whole pipeline ran.
 fn machine_of_probe(body: &str) -> HirFunction {
-    let source = format!(
-        "fn tick(n : i32) : i32 {{ sleep(1); return n; }}
-fn probe(n : i32) : i32 {{
-{body}
-}}
-fn main() : i32 {{ return await spawn probe(3); }}"
-    );
-    let hir = analyze_code(&source).expect("the fixture compiles");
+    let hir = test_programs::spawning("fn tick(n : i32) : i32 { sleep(1); return n; }\n", body);
     let machine = user_fn(&hir, &naming::machine_clone_name("probe"));
     assert!(machine.machine_frame().is_some(), "probe is cut");
     machine.clone()

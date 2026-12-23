@@ -11,6 +11,8 @@
 //! arm k+1 : frame.<slot> = await frame.__pend_j; …continuation…
 //! ```
 //!
+//! [`suspension`] writes the two sides of that cut.
+//!
 //! An `if` whose branches contain awaits ends its arm: each branch
 //! inlines up to its first suspension (or transitions straight to the
 //! join state when it has none), branch continuations are their own arms
@@ -22,18 +24,16 @@
 mod dispatch;
 mod loops;
 mod protected;
+mod suspension;
 
 use std::mem;
 
 use axle_common::abi::MACHINE_STATE_DONE;
 use axle_diagnostics::Span;
-use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{
-    HirAssignExpr, HirAwait, HirExpr, HirExprKind, HirLValue, HirUnaryExpr, UnwindEdge,
-};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirWhileStmt};
 
@@ -41,7 +41,7 @@ use axle_sema_kernel::graph::cfg::CfgGraph;
 
 use crate::error::SemanticError;
 use crate::hir_passes::concurrency::machine_lowering::extract::{
-    return_none, stmt_contains_await, try_extract_suspension,
+    return_none, stmt_contains_await, Suspension,
 };
 use crate::hir_passes::concurrency::machine_lowering::frame::FrameLayout;
 use crate::hir_passes::concurrency::machine_lowering::rewrite::RefRewriter;
@@ -201,10 +201,8 @@ impl<'a> Segmenter<'a> {
     /// top-level caller appends its own terminator).
     fn lower_stmts(&mut self, stmts: Vec<HirStmt>, mut cur: usize, exit: Exit) -> usize {
         for stmt in stmts {
-            match try_extract_suspension(stmt) {
-                Ok((slot_assign, unwind, fut)) => {
-                    cur = self.emit_suspension(cur, slot_assign, unwind, fut);
-                }
+            match Suspension::of(stmt) {
+                Ok(suspension) => cur = self.emit_suspension(cur, suspension),
                 Err(stmt) if stmt_contains_await(&stmt) => {
                     cur = self.lower_compound(*stmt, cur);
                 }
@@ -215,142 +213,6 @@ impl<'a> Segmenter<'a> {
             self.go_to(cur, next);
         }
         cur
-    }
-
-    /// `frame.<slot> = await <fut>` → pend store + state store +
-    /// suspend return in `cur`; the re-entry await lands in a fresh
-    /// arm, which becomes the current one.
-    ///
-    /// `unwind` is the pre-segmentation `Await`'s own edge
-    /// (`extract::try_extract_suspension`) — the re-entry `Await` codegen
-    /// actually queries is a fresh node, so it must be built carrying that
-    /// edge; a re-entry built bare would replay nothing on its unwind path.
-    fn emit_suspension(
-        &mut self,
-        cur: usize,
-        slot_assign: Option<HirLValue>,
-        unwind: UnwindEdge,
-        fut: HirExpr,
-    ) -> usize {
-        let span = self.span;
-        let handle_ty = fut.ty.clone();
-
-        // Append the pend slot before minting the re-entry arm. A `None`
-        // is a frame-synthesis drift (`build_for` did not leave a Struct):
-        // report it and leave `cur` unchanged so no partial suspension arm
-        // is built — the program is rejected before codegen.
-        let Some(pend_idx) = self
-            .layout
-            .add_pend_slot(self.program, handle_ty.clone(), span)
-        else {
-            self.report_drift("the coroutine frame did not resolve to its synthesised struct");
-            return cur;
-        };
-        let next = self.new_arm();
-        self.suspend(cur, next, pend_idx, fut);
-        let guard = self.reentry_guard(pend_idx, handle_ty.clone());
-        self.arms[next].push(guard);
-        let reentry = self.reentry(pend_idx, handle_ty, slot_assign, unwind);
-        self.arms[next].push(reentry);
-        next
-    }
-
-    /// End arm `cur` on the wait: file the handle in its pend slot, move the
-    /// state to `next` and return.
-    fn suspend(&mut self, cur: usize, next: usize, pend_idx: u32, fut: HirExpr) {
-        let span = self.span;
-        // frame.__pend_j = <fut>;
-        let pend_store = self.rewriter().field_store(pend_idx, fut, span);
-        self.arms[cur].push(pend_store);
-        let state_store = self.rewriter().state_store(next as i128, span);
-        self.arms[cur].push(state_store);
-        self.arms[cur].push(return_none(span));
-
-        // Record `next` as a real transition target so `into_dispatch`'s
-        // empty-arm skip reports it as a drift if it is ever dropped.
-        self.record_edge(cur, next);
-    }
-
-    /// A machine whose dependency is still pending yields right back (bare
-    /// return, state untouched) so the loop can advance other machines; the
-    /// consume await runs only once done.
-    fn reentry_guard(&mut self, pend_idx: u32, handle_ty: HirType) -> HirStmt {
-        let span = self.span;
-        let guard_read = self.rewriter().field_read(pend_idx, handle_ty, span);
-        let is_done = self.build_expr(
-            span,
-            HirType::Bool,
-            HirExprKind::HandleIsDone(Box::new(guard_read)),
-        );
-        let not_done = self.build_expr(
-            span,
-            HirType::Bool,
-            HirExprKind::Unary(HirUnaryExpr {
-                exactness: Default::default(),
-                op: UnaryOp::LogicalNot,
-                operand: Box::new(is_done),
-            }),
-        );
-        HirStmt::new(
-            HirStmtKind::If(HirIfStmt {
-                condition: not_done,
-                then_block: HirBlock::new(vec![return_none(span)], span),
-                else_arm: None,
-            }),
-            span,
-        )
-    }
-
-    /// `<slot> = await frame.__pend_j;`
-    fn reentry(
-        &mut self,
-        pend_idx: u32,
-        handle_ty: HirType,
-        slot_assign: Option<HirLValue>,
-        unwind: UnwindEdge,
-    ) -> HirStmt {
-        let span = self.span;
-        let pend_read = self
-            .rewriter()
-            .field_read(pend_idx, handle_ty.clone(), span);
-
-        // Only a sema-typed `Await` reaches here; any other type is a drift,
-        // reported (E0001) on a well-formed `Unit` path rather than miscompiled.
-        let result_ty = match handle_ty.future_value() {
-            Some(value) => value.clone(),
-            None => {
-                self.report_drift("an awaited handle is not typed Future<T>");
-                HirType::Unit
-            }
-        };
-
-        // The unwind-cleanup list the original `await` carried (already
-        // rewritten onto frame fields by `RefRewriter`) belongs to this re-entry
-        // node — the one codegen's post-call unwind check reaches. A re-entry
-        // carrying nothing would leak every owned local live across the
-        // suspension.
-        let awaited = self.build_expr(
-            span,
-            result_ty,
-            HirExprKind::Await(HirAwait {
-                future: Box::new(pend_read),
-                unwind,
-            }),
-        );
-        match slot_assign {
-            Some(target) => HirStmt::new(
-                HirStmtKind::Expression(self.build_expr(
-                    span,
-                    HirType::Unit,
-                    HirExprKind::Assign(HirAssignExpr {
-                        target,
-                        value: Box::new(awaited),
-                    }),
-                )),
-                span,
-            ),
-            None => HirStmt::new(HirStmtKind::Expression(awaited), span),
-        }
     }
 
     /// An `if`, a loop, a `try` or a bare block whose interior suspends. Branch prefixes
@@ -422,28 +284,24 @@ impl<'a> Segmenter<'a> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ids::{FunctionId, LocalId};
     use axle_hir_core::naming::MACHINE_STATE_FIELD_INDEX;
+    use axle_hir_core::ops::UnaryOp;
     use axle_hir_core::verdict::MachineForm;
 
-    use axle_hir::expr::{HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{HirAwait, HirCallExpr, HirCallTarget, HirLValue, UnwindEdge};
     use axle_hir::program::{HirFunction, HirTypeDef};
     use axle_hir::stmt::HirElse;
 
     use super::*;
     use crate::error::ErrorCode;
     use crate::hir_passes::concurrency::machine_lowering::frame;
+    use crate::hir_passes::concurrency::machine_lowering::test_hir::{
+        assign, await_carrying, bool_expr, expr_stmt, future_call, node, sp,
+    };
 
     const AWAITED: u32 = 1;
     const PLAIN_VALUE: i128 = 5;
-
-    fn sp() -> Span {
-        Span::new(0, 1)
-    }
-
-    fn node() -> HirNodeId {
-        HirNodeId::new(0)
-    }
 
     /// A bare `machine f(): i32 {}` — no params, no locals — just enough
     /// scaffolding for `frame::build_for` to mint a frame `TypeId` the
@@ -462,44 +320,11 @@ mod tests {
         p
     }
 
-    fn future_call(fid: u32) -> HirExpr {
-        HirExpr::new(
-            node(),
-            sp(),
-            HirType::Future(Box::new(HirType::I32)),
-            HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(FunctionId::new(fid)),
-                args: Vec::new(),
-                callee_span: sp(),
-                effect: Default::default(),
-            }),
-        )
-    }
-
     /// `l<local> = await g();` — the uniform suspension shape the segmenter
     /// splits at, carrying `unwind` on the awaited node.
     fn await_stmt_carrying(local: u32, fid: u32, unwind: UnwindEdge) -> HirStmt {
-        let awaited = HirExpr::new(
-            node(),
-            sp(),
-            HirType::I32,
-            HirExprKind::Await(HirAwait {
-                future: Box::new(future_call(fid)),
-                unwind,
-            }),
-        );
-        HirStmt::new(
-            HirStmtKind::Expression(HirExpr::new(
-                node(),
-                sp(),
-                HirType::Unit,
-                HirExprKind::Assign(HirAssignExpr {
-                    target: HirLValue::Local(LocalId::new(local)),
-                    value: Box::new(awaited),
-                }),
-            )),
-            sp(),
-        )
+        let awaited = await_carrying(future_call(fid), unwind);
+        expr_stmt(assign(HirLValue::Local(LocalId::new(local)), awaited))
     }
 
     /// `l<local> = await g();` with no stamped unwind edge.
@@ -550,7 +375,7 @@ mod tests {
         let mut errors = Vec::new();
         let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
 
-        let cond = HirExpr::new(node(), sp(), HirType::Bool, HirExprKind::BoolLiteral(true));
+        let cond = bool_expr(true);
         let if_stmt = HirStmt::new(
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
@@ -605,7 +430,7 @@ mod tests {
         let mut errors = Vec::new();
         let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
 
-        let cond = HirExpr::new(node(), sp(), HirType::Bool, HirExprKind::BoolLiteral(true));
+        let cond = bool_expr(true);
         let if_stmt = HirStmt::new(
             HirStmtKind::If(HirIfStmt {
                 condition: cond,
@@ -1059,7 +884,7 @@ mod tests {
         let mut errors = Vec::new();
         let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
 
-        let cond = HirExpr::new(node(), sp(), HirType::Bool, HirExprKind::BoolLiteral(true));
+        let cond = bool_expr(true);
         let if_stmt = HirStmt::new(
             HirStmtKind::If(HirIfStmt {
                 condition: cond,

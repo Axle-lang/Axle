@@ -13,6 +13,7 @@ use axle_common::SimdCapabilities;
 #[cfg(test)]
 use axle_hir::program::HirProgram;
 
+use axle_sema_core::options::HirDestination;
 use axle_sema_kernel::pass::PassTier;
 
 use super::transforms_schedule::XformInputs;
@@ -182,25 +183,6 @@ const SPAN_REWRITING: &[Transform] = &[
     Transform::GatherAddresses,
 ];
 
-/// Whether a `spawn` keeps the call the source wrote.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum LaunchShape {
-    /// The launch runs what codegen needs: a native's suspend form, a plain
-    /// function's machine clone.
-    #[default]
-    Rewritten,
-    /// The launch names the function the source names, for an editor that
-    /// resolves a hover on it.
-    AsWritten,
-}
-
-impl LaunchShape {
-    /// Whether launches are rewritten for codegen.
-    pub(crate) fn is_rewritten(self) -> bool {
-        self == LaunchShape::Rewritten
-    }
-}
-
 /// What the two transform tables are run with: read by
 /// [`run_pre_check`](super::transforms_schedule::run_pre_check) and
 /// [`run_post_check`](super::transforms_schedule::run_post_check).
@@ -219,8 +201,10 @@ pub struct PipelineConfig {
     /// [`LetPropagation::ConstOnly`] for the editor, where an identifier
     /// replaced by its literal is one hover that resolves to nothing.
     pub(crate) lets: LetPropagation,
-    /// Whether launches are rewritten for the code being emitted.
-    pub(crate) launches: LaunchShape,
+    /// Who reads the result. A launch is rewritten into what codegen runs, a
+    /// native's suspend form or a function's machine clone, and keeps the name
+    /// the source wrote for an editor.
+    pub(crate) destination: HirDestination,
     /// The crates of a workspace build, for symbol mangling. `None` when one
     /// crate is compiled alone: every symbol is then the entry crate's.
     pub(crate) crate_symbols: Option<Rc<CrateSymbols>>,
@@ -243,7 +227,7 @@ impl PipelineConfig {
             transforms,
             simd_capabilities: SimdCapabilities::baseline(),
             lets: LetPropagation::Substitute,
-            launches: LaunchShape::Rewritten,
+            destination: HirDestination::Codegen,
             crate_symbols: None,
         }
     }
@@ -253,7 +237,7 @@ impl PipelineConfig {
         XformInputs {
             simd: self.simd_capabilities,
             lets: self.lets,
-            launches: self.launches,
+            destination: self.destination,
             crate_symbols: self.crate_symbols.clone(),
             faults: Vec::new(),
         }
@@ -270,15 +254,14 @@ impl PipelineConfig {
     ///
     /// `lets` becomes [`LetPropagation::ConstOnly`]: a `let` substituted for its
     /// literal is an identifier the span index no longer holds, while a declared
-    /// `const` keeps folding because the user asked for it by name. `launches`
-    /// becomes [`LaunchShape::AsWritten`] for the same reason.
+    /// `const` keeps folding because the user asked for it by name.
     pub(crate) fn for_lsp() -> Self {
         let mut cfg = Self::full();
         for transform in SPAN_REWRITING {
             cfg.transforms.disable(*transform);
         }
         cfg.lets = LetPropagation::ConstOnly;
-        cfg.launches = LaunchShape::AsWritten;
+        cfg.destination = HirDestination::Editor;
         cfg
     }
 }

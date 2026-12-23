@@ -38,19 +38,17 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming::machine_loop_turned_name;
-use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirUnaryExpr};
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirLocal, NodeIdAllocator};
 use axle_hir::stmt::{
-    HirBlock, HirDoWhileStmt, HirForLoopStmt, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl,
-    HirWhileStmt,
+    HirBlock, HirDoWhileStmt, HirForLoopStmt, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt,
 };
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
 
-use crate::hir_passes::concurrency::machine_lowering::extract::stmt_contains_await;
+use crate::hir_passes::concurrency::machine_lowering::extract::{only_if, stmt_contains_await};
 use crate::hir_passes::concurrency::machine_lowering::synth;
 use crate::hir_passes::LocalMinter;
 
@@ -163,15 +161,7 @@ impl WaitingLoops<'_> {
             return Vec::new();
         }
         let span = synth(test.span);
-        let failed = self.build_expr(
-            span,
-            HirType::Bool,
-            HirExprKind::Unary(HirUnaryExpr {
-                exactness: Default::default(),
-                op: UnaryOp::LogicalNot,
-                operand: Box::new(test),
-            }),
-        );
+        let failed = self.build_not(span, test);
         let leave = HirStmt::new(HirStmtKind::Break, span);
         vec![only_if(failed, vec![leave], span)]
     }
@@ -224,18 +214,6 @@ impl WaitingLoops<'_> {
     fn boolean(&mut self, value: bool, span: Span) -> HirExpr {
         self.build_expr(span, HirType::Bool, HirExprKind::BoolLiteral(value))
     }
-}
-
-/// `if (condition) { stmts }`
-fn only_if(condition: HirExpr, stmts: Vec<HirStmt>, span: Span) -> HirStmt {
-    HirStmt::new(
-        HirStmtKind::If(HirIfStmt {
-            condition,
-            then_block: HirBlock::new(stmts, span),
-            else_arm: None,
-        }),
-        span,
-    )
 }
 
 #[cfg(test)]

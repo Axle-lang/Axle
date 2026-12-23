@@ -2,8 +2,7 @@
 //!
 //! A machine waits by returning from its resume, and then needs no stack. Two
 //! waits do not: an `await` the segmenter left inline — a ternary arm, the
-//! right of a `&&` — and every `.timeout(ms)`. On a task's stack such a wait
-//! parks the task. On a carrier's stack it drives the loop from inside a
+//! right of a `&&`, a handler. On a task's stack such a wait parks the task. On a carrier's stack it drives the loop from inside a
 //! resume, which takes another launch, which waits in turn, and the nesting
 //! grows with the number of launches. So a machine that holds one keeps its
 //! stack, and so does every machine that can run one on its own: a machine
@@ -84,6 +83,7 @@ impl InlineWaits<'_> {
     fn is_guarded(&self, expr: &HirExpr) -> bool {
         match &expr.kind {
             HirExprKind::Await(awaited) => self.layout.is_pend_read(&awaited.future),
+            HirExprKind::AwaitTimeout(bounded) => self.layout.is_pend_read(&bounded.future),
             _ => false,
         }
     }
@@ -267,9 +267,8 @@ mod tests {
         assert!(!ResumeWaits::may_be_inside(&plain, &nothing_read));
     }
 
-    /// `.timeout(ms)` is never cut.
     #[test]
-    fn test_spawn_of_a_machine_that_times_a_wait_out_keeps_its_stack() {
+    fn test_spawn_of_a_machine_that_times_a_wait_out_has_no_stack() {
         let source = PROGRAM.replace(
             "return (await spawn cut())",
             "try { return await spawn gives_up(); } catch e : TimeoutException { }\n\
@@ -277,7 +276,7 @@ mod tests {
         );
         assert_eq!(
             backings(&source).get(&machine_clone_name("gives_up")),
-            Some(&SpawnRuntime::Task)
+            Some(&SpawnRuntime::Coroutine)
         );
     }
 }

@@ -461,7 +461,7 @@ mod tests {
             })),
             expr(HirExprKind::AwaitTimeout(HirAwaitTimeout {
                 future: operand(),
-                millis: operand(),
+                deadline: operand(),
                 unwind: Default::default(),
             })),
             expr(HirExprKind::Spawn(HirSpawn::task(operand()))),

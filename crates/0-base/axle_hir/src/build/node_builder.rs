@@ -16,9 +16,10 @@
 //! nothing to centralise there.
 
 use axle_diagnostics::Span;
+use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::ty::HirType;
 
-use crate::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+use crate::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirUnaryExpr};
 use crate::program::NodeIdAllocator;
 
 /// Mint fresh HIR expression nodes from a carrier that owns the id
@@ -31,6 +32,19 @@ pub trait NodeBuilder {
     /// A fresh expression node: `HirExpr::new(fresh_id, span, ty, kind)`.
     fn build_expr(&mut self, span: Span, ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(self.node_ids().fresh(), span, ty, kind)
+    }
+
+    /// `!operand`, at `span`.
+    fn build_not(&mut self, span: Span, operand: HirExpr) -> HirExpr {
+        self.build_expr(
+            span,
+            HirType::Bool,
+            HirExprKind::Unary(HirUnaryExpr {
+                exactness: Default::default(),
+                op: UnaryOp::LogicalNot,
+                operand: Box::new(operand),
+            }),
+        )
     }
 
     /// A fresh error-recovery node carrying a real span and type but the
@@ -92,6 +106,24 @@ mod tests {
         assert_eq!(a.id, HirNodeId::new(10));
         assert_eq!(b.id, HirNodeId::new(11));
         assert_ne!(a.id, b.id, "each build_expr must mint a distinct id");
+    }
+
+    #[test]
+    fn test_build_not_negates_its_operand_under_a_fresh_id() {
+        let mut c = Carrier {
+            ids: NodeIdAllocator::new(3),
+        };
+        let flag = c.build_expr(Span::dummy(), HirType::Bool, HirExprKind::BoolLiteral(true));
+        let negated = c.build_not(Span::dummy(), flag);
+        assert_eq!(
+            (negated.id, &negated.ty),
+            (HirNodeId::new(4), &HirType::Bool)
+        );
+        let HirExprKind::Unary(not) = &negated.kind else {
+            panic!("a negation is a unary node: {:?}", negated.kind);
+        };
+        assert_eq!(not.op, UnaryOp::LogicalNot);
+        assert_eq!(not.operand.id, HirNodeId::new(3));
     }
 
     #[test]

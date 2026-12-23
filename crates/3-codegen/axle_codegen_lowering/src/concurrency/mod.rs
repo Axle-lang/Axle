@@ -62,7 +62,7 @@ pub(crate) use array_drop::ArrayDropThunks;
 pub(super) use await_op::await_expr;
 pub(super) use await_op::await_timeout;
 pub(super) use await_op::handle_is_alive;
-pub(super) use await_op::handle_is_done;
+pub(super) use await_op::wait_is_over;
 pub(super) use coro_create::coro_create;
 pub(crate) use handed_release::HandedReleases;
 pub(super) use join_create::join_create;

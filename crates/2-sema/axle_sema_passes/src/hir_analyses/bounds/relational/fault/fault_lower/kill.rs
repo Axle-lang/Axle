@@ -221,7 +221,7 @@ mod tests {
 
     use axle_hir::expr::{
         HirAssignExpr, HirAwait, HirAwaitTimeout, HirCallTarget, HirCoroCreate, HirIncDecExpr,
-        HirJoinCreate, HirSpawn, RootBinding,
+        HirJoinCreate, HirSpawn, HirWaitOver, RootBinding,
     };
     use axle_hir::program::NodeIdAllocator;
     use axle_hir::stmt::{HirBlock, HirSuperCall};
@@ -279,7 +279,7 @@ mod tests {
         }));
         let timed = stmt_of(HirExprKind::AwaitTimeout(HirAwaitTimeout {
             future: lit(),
-            millis: lit(),
+            deadline: lit(),
             unwind: Default::default(),
         }));
         assert!(kills_all(&awaited));
@@ -313,7 +313,10 @@ mod tests {
     /// guards; its operand is still walked, so a killing operand kills.
     #[test]
     fn test_invalidates_all_guards_handle_peek_keeps_guards_but_walks_operand() {
-        let done = stmt_of(HirExprKind::HandleIsDone(lit()));
+        let done = stmt_of(HirExprKind::HandleIsDone(HirWaitOver {
+            handle: lit(),
+            deadline: Some(lit()),
+        }));
         let alive = stmt_of(HirExprKind::HandleIsAlive(lit()));
         assert!(!kills_all(&done));
         assert!(!kills_all(&alive));
@@ -322,7 +325,10 @@ mod tests {
             unwind: Default::default(),
         })));
         assert!(kills_all(&stmt_of(HirExprKind::HandleIsDone(
-            awaited_operand
+            HirWaitOver {
+                handle: awaited_operand,
+                deadline: None,
+            }
         ))));
     }
 

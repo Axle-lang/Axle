@@ -19,7 +19,7 @@ use axle_common::abi;
 
 use crate::handle_bind::RunOrigin;
 use crate::inbox::Waiting;
-use crate::refusal::LaunchReclaim;
+use crate::refusal::{self, Door, LaunchReclaim, Refusal};
 use crate::spawn_args;
 
 pub(crate) use crate::exception::StashedException;
@@ -143,6 +143,28 @@ impl HandedArguments {
 }
 
 impl CoroFrame {
+    /// Whether the block holds the state word every resume reads first.
+    fn holds_its_state(&self) -> bool {
+        !self.base.is_null() && self.size >= STATE_WORD_BYTES
+    }
+
+    /// The frame, or `None` after releasing one no resume could read and raising
+    /// at `door`.
+    ///
+    /// # Safety
+    ///
+    /// As [`Self::teardown`], and nothing has resumed the frame.
+    pub(crate) unsafe fn accepted_at(self, door: Door) -> Option<Self> {
+        if self.holds_its_state() {
+            return Some(self);
+        }
+        // SAFETY: the caller's contract; a null block releases nothing, and a
+        // short one no slot that lies outside it.
+        unsafe { self.teardown() };
+        refusal::raise(door, Refusal::FrameTooSmall);
+        None
+    }
+
     /// Release every slot the block still owns, then the block, then what the
     /// launch handed the machine — last, because a slot may borrow from it.
     ///

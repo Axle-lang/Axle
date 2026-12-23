@@ -138,14 +138,14 @@ The resume function is the rewritten clone itself:
 | Node | Runtime entry | Source verb |
 |---|---|---|
 | `HirExprKind::Await` | `axle_await` (the one consuming door) | `await t` |
-| `HirExprKind::AwaitTimeout` | `axle_coro_wait_for` then `axle_await` | `await t.timeout(ms)` |
-| `HirExprKind::HandleIsDone` | `axle_coro_is_done` (non-consuming readiness peek) | the machine's re-entry guard |
+| `HirExprKind::AwaitTimeout` | `axle_coro_wait_until` then `axle_await` | `await t.timeout(ms)` |
+| `HirExprKind::HandleIsDone` | `axle_coro_is_done`, or `axle_coro_is_done_by` for a wait with a deadline (non-consuming readiness peeks) | the machine's re-entry guard |
 | `HirExprKind::HandleIsAlive` | `axle_task_is_alive` (non-consuming liveness peek) | `t.isAlive()` |
 
 The two peeks are one question asked twice and are **not** each other's
 negation: on a handle this thread's table does not hold they disagree, and
 the guard's answer there is the one that keeps a pending dependency pending
-(see [`../../concurrency/handle-space.md`](../../concurrency/handle-space.md#two-peeks-one-per-question)).
+(see [`../../concurrency/handle-space.md`](../../concurrency/handle-space.md#the-peeks-one-per-question)).
 
 Both are emitted by `concurrency/await_op.rs`
 through one `peek` helper — a label names which question the call asks
@@ -156,7 +156,7 @@ call site knows one.
 **The peeks are plain declared calls; every entry that can park goes through
 `RuntimeCall`.**
 
-- `axle_await`, `axle_coro_wait_for` and `axle_coro_cancel` switch contexts or
+- `axle_await`, `axle_coro_wait_until` and `axle_coro_cancel` switch contexts or
   run user code. A switch is where another task moves the arena chunk this
   frame cached and reallocates a buffer a cached load points into, so the
   runtime-call door flushes and refills the cursor and drops the local load
@@ -181,7 +181,10 @@ has no fact to re-derive (CONV-001);
 only from a `spawn f()` thunk, which drives the coroutine it just
 created on the task's own carrier.
 
-`HirExprKind::AwaitTimeout` lowers to `axle_coro_wait_for` + branch:
+`HirExprKind::AwaitTimeout` carries a **deadline**, an instant on the monotonic
+clock. `ms` is a delay only in the source: sema lowers it to one call of
+`std/sys`'s `__deadline(ms)`, read where the wait begins, so a machine resumed
+many times still waits once. It lowers to `axle_coro_wait_until` + branch:
 
 - consume via `axle_await`;
 - or, on the expiry edge, cancel via `axle_coro_cancel` + `axle_raise_timeout`
@@ -191,12 +194,13 @@ Every backing a `Future<T>` can have waits there: a caller on a task's stack
 parks on the handle and the deadline, a plain frame drives its loop, and
 cancelling a spawned task stops waiting on it while it runs on.
 
-Only an OS-thread handle is refused: `axle_coro_wait_for` raises and answers
+Only an OS-thread handle is refused: `axle_coro_wait_until` raises and answers
 `true`, and that raise is polled right after the wait, before either edge, so
 it never reaches the consume.
 
 A timer is `axle_timer_create`, reached through `std/sys`'s `__timer`
-declaration. It is not a codegen builtin.
+declaration, as a deadline is `axle_deadline` through `__deadline`. Neither is a
+codegen builtin.
 
 Both consuming entries return the widened `i64`; `narrow_i64_to_hir_type`
 converts back (trunc / bitcast / inttoptr / composite unbox).

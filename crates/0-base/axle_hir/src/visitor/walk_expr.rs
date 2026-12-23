@@ -179,10 +179,16 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         HirExprKind::Cast(c) => v.visit_expr(&c.expr),
         HirExprKind::TypeCheck(t) => v.visit_expr(&t.expr),
         HirExprKind::Await(a) => v.visit_expr(&a.future),
-        HirExprKind::HandleIsDone(task) | HirExprKind::HandleIsAlive(task) => v.visit_expr(task),
+        HirExprKind::HandleIsDone(wait) => {
+            v.visit_expr(&wait.handle);
+            if let Some(deadline) = &wait.deadline {
+                v.visit_expr(deadline);
+            }
+        }
+        HirExprKind::HandleIsAlive(task) => v.visit_expr(task),
         HirExprKind::AwaitTimeout(at) => {
             v.visit_expr(&at.future);
-            v.visit_expr(&at.millis);
+            v.visit_expr(&at.deadline);
         }
         HirExprKind::CoroCreate(cc) => {
             for a in &cc.args {
@@ -192,5 +198,16 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         HirExprKind::JoinCreate(jc) => {
             v.visit_expr(&jc.futures);
         }
+    }
+}
+
+/// Walk the children of `expr` that run on the frame evaluating it: every child
+/// but the call a `spawn` launches, which runs on the frame of its task.
+pub fn walk_hir_expr_on_frame<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
+    let HirExprKind::Spawn(spawn) = &expr.kind else {
+        return walk_hir_expr(v, expr);
+    };
+    for arg in spawn.launch_args() {
+        v.visit_expr(arg);
     }
 }

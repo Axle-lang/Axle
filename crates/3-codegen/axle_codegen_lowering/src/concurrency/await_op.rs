@@ -5,7 +5,7 @@
 //! a `Future<T>` is E0719, so no such node arrives here.) Also hosts the two
 //! non-consuming peeks: the machine's readiness guard and `t.isAlive()`.
 //!
-//! Every entry that can park the caller (`axle_await`, `axle_coro_wait_for`)
+//! Every entry that can park the caller (`axle_await`, `axle_coro_wait_until`)
 //! goes through [`RuntimeCall`]: a context switch is where another task moves
 //! the cached arena chunk and reallocates a buffer a cached load points into,
 //! and the door flushes the one and forgets the other. The peeks touch only the
@@ -17,10 +17,9 @@
 //! Named `await_op` because `await` is a reserved keyword in Rust 2018+.
 
 use axle_common::abi::symbol;
-use axle_common::IntBits;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirExpr, UnwindReplay};
+use axle_hir::expr::{HirExpr, HirWaitOver, UnwindReplay};
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::ir::{Cond, Int, Value};
@@ -70,17 +69,26 @@ fn consume<'ctx, 'hir>(
     returned::narrow(raw, symbol::AWAIT)
 }
 
-/// The machine's re-entry guard — `true` once consuming the handle
-/// would not block. Calls `axle_coro_is_done(handle) -> i1`.
+/// The machine's re-entry guard — `true` once consuming the handle would not
+/// block, or its deadline has passed.
 ///
-/// Read as `if !is_done { yield }`. The peek also records the parked-on handle
+/// Read as `if !over { yield }`. The peek also records the parked-on handle
 /// during a resume, which parks the machine instead of re-resuming it each
 /// round.
-pub(crate) fn handle_is_done<'ctx, 'hir>(
+pub(crate) fn wait_is_over<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    handle: &HirExpr,
+    wait: &HirWaitOver,
 ) -> Result<Value<'ctx>, CodegenError> {
-    peek(cg, handle, symbol::CORO_IS_DONE, labels::LL_HANDLE_IS_DONE)
+    let label = labels::LL_HANDLE_IS_DONE;
+    match &wait.deadline {
+        Some(deadline) => peek(
+            cg,
+            &[&wait.handle, deadline],
+            symbol::CORO_IS_DONE_BY,
+            label,
+        ),
+        None => peek(cg, &[&wait.handle], symbol::CORO_IS_DONE, label),
+    }
 }
 
 /// `t.isAlive()` — non-consuming liveness peek. Lowers the `Future<T>`
@@ -91,33 +99,37 @@ pub(crate) fn handle_is_alive<'ctx, 'hir>(
 ) -> Result<Value<'ctx>, CodegenError> {
     peek(
         cg,
-        handle,
+        &[handle],
         symbol::TASK_IS_ALIVE,
         labels::LL_HANDLE_IS_ALIVE,
     )
 }
 
-/// Emit one non-driving `handle -> i1` peek, labelled per question.
+/// Emit one non-driving peek over `words`, a handle and what bounds the wait on
+/// it, labelled per question.
 ///
 /// No unwind poll: a peek touches only the handle's task-table row and cannot
 /// leave an exception in the thread slot.
 fn peek<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    handle: &HirExpr,
+    words: &[&HirExpr],
     runtime_symbol: &str,
     label: &str,
 ) -> Result<Value<'ctx>, CodegenError> {
-    let handle = require_int_handle(cg.lower_expr(handle)?)?;
+    let mut args = CallArgs::new();
+    for word in words {
+        args = args.and(require_int_handle(cg.lower_expr(word)?)?);
+    }
     let peek_fn = cg.declare_runtime(runtime_symbol)?;
-    let site = cg.ir().call(peek_fn, &CallArgs::new().and(handle), label)?;
+    let site = cg.ir().call(peek_fn, &args, label)?;
     cg.call_basic_value(site, msg::runtime_basic_call_returned_void(runtime_symbol))
 }
 
 /// `fut.timeout(ms)` — wait until the handle resolves (consume + narrow the
-/// value) or the deadline hits, in which case the handle is cancelled and
+/// value) or `deadline`, an instant, passes, in which case the handle is cancelled and
 /// `TimeoutException` is raised. Cancelling a spawned task stops waiting on it
 /// while it runs on; only an OS thread handle is refused, by a raise from
-/// `axle_coro_wait_for`.
+/// `axle_coro_wait_until`.
 ///
 /// The consume path is polled *before* narrowing — a composite result must not
 /// dereference the thunk's null-on-throw box — and the expiry path's raise
@@ -126,26 +138,19 @@ fn peek<'ctx, 'hir>(
 pub(crate) fn await_timeout<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     fut: &HirExpr,
-    millis: &HirExpr,
+    deadline: &HirExpr,
     result_ty: &HirType,
     unwind: UnwindReplay<'_>,
 ) -> Result<Value<'ctx>, CodegenError> {
     let handle = require_int_handle(cg.lower_expr(fut)?)?;
-    let ms_raw = require_int_handle(cg.lower_expr(millis)?)?;
-    let i64_ty = cg.types().int(IntBits::B64);
-    let ms = if ms_raw.bits() == 64 {
-        ms_raw
-    } else {
-        cg.ir()
-            .int_s_extend(ms_raw, i64_ty, labels::LL_TIMER_MS_SEXT)?
-    };
-    let waited = RuntimeCall::new(cg, symbol::CORO_WAIT_FOR)
+    let deadline = require_int_handle(cg.lower_expr(deadline)?)?;
+    let waited = RuntimeCall::new(cg, symbol::CORO_WAIT_UNTIL)
         .arg(handle)
-        .arg(ms)
-        .build_basic(labels::LL_CORO_WAIT_FOR)?;
+        .arg(deadline)
+        .build_basic(labels::LL_CORO_WAIT_UNTIL)?;
 
     // The callee's ABI declares an `i1`, which is what the assumption rests on.
-    let done = Cond::assume(returned::narrow::<Int>(waited, symbol::CORO_WAIT_FOR)?);
+    let done = Cond::assume(returned::narrow::<Int>(waited, symbol::CORO_WAIT_UNTIL)?);
 
     // A refused OS thread handle answers `true` with a raise in flight: poll
     // before the consume edge calls `axle_await` on it.
@@ -243,6 +248,7 @@ fn unbox_composite_result<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
+    use axle_common::IntBits;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::HirNodeId;
 
@@ -282,6 +288,18 @@ mod tests {
         cg
     }
 
+    fn wait_on(handle: HirExpr, deadline: Option<HirExpr>) -> HirWaitOver {
+        HirWaitOver {
+            handle: Box::new(handle),
+            deadline: deadline.map(Box::new),
+        }
+    }
+
+    /// Whether the module names the runtime entry `symbol`.
+    fn names(cg: &ProgramCodegen<'_, '_>, symbol: &str) -> bool {
+        cg.mcg.module.ir_text().contains(&format!("@{symbol}("))
+    }
+
     fn handle_expr() -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
@@ -299,7 +317,9 @@ mod tests {
         let hir = HirProgram::default();
         let mut cg = cg_with_cached_load(&context, &hir);
 
-        handle_is_done(&mut cg, &handle_expr()).expect("the readiness peek must lower");
+        wait_is_over(&mut cg, &wait_on(handle_expr(), None)).expect("the guard must lower");
+        wait_is_over(&mut cg, &wait_on(handle_expr(), Some(handle_expr())))
+            .expect("the guard of a bounded wait must lower");
         handle_is_alive(&mut cg, &handle_expr()).expect("the liveness peek must lower");
 
         assert!(
@@ -376,7 +396,7 @@ mod tests {
         );
 
         assert!(
-            handle_is_done(&mut cg, &pointer_handle).is_err(),
+            wait_is_over(&mut cg, &wait_on(pointer_handle, None)).is_err(),
             "the readiness peek must refuse a pointer handle"
         );
         assert!(
@@ -386,6 +406,25 @@ mod tests {
                 .contains(&format!("@{}(", symbol::CORO_IS_DONE)),
             "a refused peek must not declare or call its entry"
         );
+    }
+
+    /// The deadline reaches the entry that owes a wake at it; a wait without one
+    /// never names that entry.
+    #[test]
+    fn test_wait_is_over_asks_by_the_deadline_only_when_there_is_one() {
+        let context = Context::new();
+        let hir = HirProgram::default();
+
+        let mut plain = cg_with_cached_load(&context, &hir);
+        wait_is_over(&mut plain, &wait_on(handle_expr(), None)).expect("the guard must lower");
+        assert!(names(&plain, symbol::CORO_IS_DONE));
+        assert!(!names(&plain, symbol::CORO_IS_DONE_BY));
+
+        let mut bounded = cg_with_cached_load(&context, &hir);
+        wait_is_over(&mut bounded, &wait_on(handle_expr(), Some(handle_expr())))
+            .expect("the guard of a bounded wait must lower");
+        assert!(names(&bounded, symbol::CORO_IS_DONE_BY));
+        assert!(!names(&bounded, symbol::CORO_IS_DONE));
     }
 
     #[test]

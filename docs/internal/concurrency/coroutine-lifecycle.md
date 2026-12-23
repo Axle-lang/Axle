@@ -123,7 +123,7 @@ A resume that reaches an await opens with a guard:
    <slot> = await frame.__pend_j; …continuation…
 ```
 
-A machine whose dependency is still pending yields at once to the event loop. The guard is what keeps a machine from re-entering the loop from inside its own resume.
+A machine whose dependency is still pending yields at once to the event loop. A wait with a deadline asks `axle_coro_is_done_by` instead, with the instant the frame kept in `__deadline_j`, and goes on when either comes. The guard is what keeps a machine from re-entering the loop from inside its own resume.
 
 ### CoroCreate
 
@@ -254,7 +254,7 @@ Codegen emits one consuming call, `axle_await(h)` (`…/concurrency/await_op.rs`
 
 The consume itself (`crates/4-runtime/axle_runtime/src/concurrency/coro/consume.rs`) takes the row out of the table, so a second consume raises `IllegalStateException`. A `Done` row with an exception re-raises it at the awaiting site. Inside a machine, the re-entry guard runs first (stage 4).
 
-`await f.timeout(ms)` lowers to `axle_coro_wait_for`. On expiry the codegen calls `axle_coro_cancel` and then `axle_raise_timeout`.
+`await f.timeout(ms)` lowers to `axle_coro_wait_until`, given the instant the wait ends at. On expiry the codegen calls `axle_coro_cancel` and then `axle_raise_timeout`.
 
 Guard: `test_an_await_inside_a_coroutine_is_guarded_by_a_readiness_peek` in `crates/6-tools/axle_cli/tests/integration/launch_door_ir.rs`.
 

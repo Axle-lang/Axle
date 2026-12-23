@@ -6,14 +6,12 @@
 
 use crate::handle_bind::{mint_handle, HandleOwner};
 use crate::os_time::Monotonic;
-use crate::refusal::{self, Door, Refusal};
-use crate::spawn_args::axle_spawn_args_free;
+use crate::refusal::Door;
+use crate::resume_cells::NOT_RESUMING;
 use crate::task_table::TaskEntry;
 use crate::thread::{file_into_tasks, with_tasks};
 
-use super::types::{
-    self, CoroFrame, CoroOrigin, CoroTask, HandedArguments, PARK_DEP, RESUMING, STATE_WORD_BYTES,
-};
+use super::types::{self, CoroFrame, CoroOrigin, CoroTask, HandedArguments, PARK_DEP, RESUMING};
 
 /// Register a coroutine and return its `Future<T>` handle. Registering runs
 /// nothing: the call site follows it with [`axle_coro_start`], and every later
@@ -47,17 +45,18 @@ pub unsafe extern "C" fn axle_coro_create(
     result_kind: i64,
     result_dtor: Option<extern "C" fn(*mut u8)>,
 ) -> i64 {
-    // The scheduler reads the `__state` word 0 on every resume, so a smaller
-    // frame is refused here rather than read out of bounds there.
-    if frame.is_null() || frame_size < STATE_WORD_BYTES {
-        // Ownership transferred at the call, so a refused frame is released here
-        // rather than left for nobody to free; a null frame is a no-op.
-        // SAFETY: a non-null `frame` is the pool block of `frame_size` bytes the
-        // contract above requires, released exactly once.
-        unsafe { axle_spawn_args_free(frame, frame_size) };
-        refusal::raise(Door::MachineCall, Refusal::FrameTooSmall);
+    let frame = CoroFrame {
+        resume,
+        base: frame,
+        size: frame_size,
+        drops: frame_drops,
+        drop_count: frame_drop_count,
+        handed: HandedArguments::NONE,
+    };
+    // SAFETY: ownership transferred at the call and nothing has resumed it.
+    let Some(frame) = (unsafe { frame.accepted_at(Door::MachineCall) }) else {
         return 0;
-    }
+    };
     // The value door: a frame slot decodes through `SlotDrop`, which wraps this
     // same classification, so a result and a slot's value share one rule.
     let result_drop = types::ResultDrop::from_abi(result_kind, result_dtor);
@@ -65,18 +64,7 @@ pub unsafe extern "C" fn axle_coro_create(
     file_into_tasks(|t| {
         t.insert_coro(
             id,
-            CoroTask::unstarted(
-                CoroFrame {
-                    resume,
-                    base: frame,
-                    size: frame_size,
-                    drops: frame_drops,
-                    drop_count: frame_drop_count,
-                    handed: HandedArguments::NONE,
-                },
-                CoroOrigin::Called,
-                result_drop,
-            ),
+            CoroTask::unstarted(frame, CoroOrigin::Called, result_drop),
         )
     });
     id
@@ -103,21 +91,29 @@ pub(crate) fn saturating_deadline(ms: i64) -> Monotonic {
     Monotonic::now().saturating_add_millis(ms.max(0) as u64)
 }
 
-/// Non-driving readiness peek: `true` when consuming the handle would not
-/// block — a completed coroutine, an expired timer, a finished OS thread, a
-/// published offload outcome, or a handle this table does not hold (unknown,
-/// consumed, abandoned, or the running task's own), whose consume raises at
-/// once. The machine's re-entry guard yields while this answers `false`.
+/// The instant `ms` milliseconds from now, as a wait with a deadline carries it.
 ///
-/// `t.isAlive()` ([`crate::thread::axle_task_is_alive`]) differs on an absent
-/// handle: ready here, not alive there.
+/// Read once, where the wait begins: a machine keeps it in its frame, so a
+/// resume that finds nothing new waits for what is left rather than for the
+/// whole time again.
 ///
 /// # Safety
 ///
-/// `handle` is read-only here; any `i64` is acceptable input.
+/// No preconditions; `ms <= 0` is an instant already past.
 #[no_mangle]
-pub unsafe extern "C" fn axle_coro_is_done(handle: i64) -> bool {
-    let done = with_tasks(|t| match t.row(handle) {
+pub unsafe extern "C" fn axle_deadline(ms: i64) -> i64 {
+    saturating_deadline(ms).to_abi()
+}
+
+/// Whether consuming `handle` would not block — a completed coroutine, an
+/// expired timer, a finished OS thread, a published offload outcome, or a handle
+/// this table does not hold (unknown, consumed, abandoned, or the running task's
+/// own), whose consume raises at once.
+///
+/// `t.isAlive()` ([`crate::thread::axle_task_is_alive`]) differs on an absent
+/// handle: ready here, not alive there.
+pub(crate) fn is_settled(handle: i64) -> bool {
+    with_tasks(|t| match t.row(handle) {
         Some(TaskEntry::Done { .. }) => true,
         Some(TaskEntry::Timer { deadline }) => Monotonic::now() >= *deadline,
         Some(TaskEntry::Thread(jh)) => jh.is_finished(),
@@ -136,13 +132,57 @@ pub unsafe extern "C" fn axle_coro_is_done(handle: i64) -> bool {
     })
     // No table is no row, and the same answer for the same reason: the consume
     // reads the same absence and raises.
-    .unwrap_or(true);
-    // A `false` check at a re-entry guard *during a resume* means the machine
-    // is about to yield blocked on `handle`. Record it so the scheduler parks
-    // the machine on `handle` rather than re-resuming it each round.
-    // Harmless outside a resume (`RESUMING` is 0 for wait_for / sync-await).
-    if !done && RESUMING.with(|r| r.get()) != 0 {
+    .unwrap_or(true)
+}
+
+/// The machine's re-entry guard: [`is_settled`], a `false` naming the
+/// dependency the machine is about to yield on, so the round parks it there
+/// rather than resume it again.
+///
+/// # Safety
+///
+/// `handle` is read-only here; any `i64` is acceptable input.
+#[no_mangle]
+pub unsafe extern "C" fn axle_coro_is_done(handle: i64) -> bool {
+    let settled = is_settled(handle);
+    if !settled {
+        yield_on(handle);
+    }
+    settled
+}
+
+/// The re-entry guard of a wait with a deadline: `true` once `handle` is
+/// settled or `deadline`, an [`axle_deadline`], has passed. While it answers
+/// `false` the machine is owed a wake by both.
+///
+/// # Safety
+///
+/// Both words are read-only here; any `i64` is acceptable input.
+#[no_mangle]
+pub unsafe extern "C" fn axle_coro_is_done_by(handle: i64, deadline: i64) -> bool {
+    let deadline = Monotonic::from_abi(deadline);
+    let over = is_settled(handle) || Monotonic::now() >= deadline;
+    if let Some(machine) = resuming() {
+        with_tasks(|t| match over {
+            true => t.forget_wake_at(deadline, machine),
+            false => t.wake_at(deadline, machine),
+        });
+    }
+    if !over {
+        yield_on(handle);
+    }
+    over
+}
+
+/// Name `handle` as what the machine being resumed is about to yield on.
+fn yield_on(handle: i64) {
+    if resuming().is_some() {
         PARK_DEP.with(|d| d.set(handle));
     }
-    done
+}
+
+/// The machine being resumed on this thread, if any.
+fn resuming() -> Option<i64> {
+    let machine = RESUMING.with(|r| r.get());
+    (machine != NOT_RESUMING).then_some(machine)
 }

@@ -1,11 +1,11 @@
 //! Coroutine consumption verbs — what a wait asks of a handle, and the cancel.
 //!
 //! One `extern "C"` entry point, `axle_coro_cancel`. The two waits the engine
-//! exports, `axle_coro_await` and `axle_coro_wait_for`, live in
+//! exports, `axle_coro_await` and `axle_coro_wait_until`, live in
 //! `crate::carrier`'s `drive` because parking a task or driving the loop is the
 //! carrier's choice; each asks its question of a handle through
 //! [`consume_or_raise`]. The readiness peek,
-//! [`axle_coro_is_done`](super::axle_coro_is_done), lives in `create.rs`.
+//! [`is_settled`](super::is_settled), lives in `create.rs`.
 
 use alloc::sync::Arc;
 
