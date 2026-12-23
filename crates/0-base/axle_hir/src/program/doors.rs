@@ -13,10 +13,9 @@
 //! already handed out, shifts a slot every consumer has indexed.
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{FunctionId, GlobalId, LambdaId, StringId, TypeId};
+use axle_hir_core::ids::{FunctionId, GlobalId, StringId, TypeId};
 
 use super::model::function::HirFunction;
-use super::model::lambda::HirLambda;
 use super::model::type_def::{DeclaredKind, HirGlobal, HirTypeDef};
 use super::HirProgram;
 
@@ -162,14 +161,6 @@ impl HirProgram {
     /// diagnose rather than panic.
     pub fn types_def_mut(&mut self, id: TypeId) -> Option<&mut HirTypeDef> {
         self.types.get_mut(id.0 as usize).map(|(_, d)| d)
-    }
-
-    /// Add a lambda body and return its [`LambdaId`].
-    pub fn push_lambda(&mut self, mut l: HirLambda) -> LambdaId {
-        let id = LambdaId::new(table_id(self.lambdas.len()));
-        l.id = id;
-        self.lambdas.push(l);
-        id
     }
 
     /// Add a top-level global and return its [`GlobalId`]; the incoming `g.id`

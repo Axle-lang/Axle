@@ -345,7 +345,6 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
         | HirExprKind::StringLiteral(_)
         | HirExprKind::NullLiteral => {}
         HirExprKind::Global(_) | HirExprKind::SelfExpr | HirExprKind::ScopedPath { .. } => {}
-        HirExprKind::Lambda(_) => {} // captures live on HirProgram.lambdas, walked separately
         HirExprKind::FnValue(_) => {} // a function value moves nothing
         HirExprKind::Closure(_) => {} // captures live on the env struct, walked separately
         HirExprKind::EnvCapture(_) => {} // a read of an env-captured slot moves nothing

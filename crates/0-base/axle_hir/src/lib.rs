@@ -28,7 +28,7 @@
 //!   [`HirCatchClause`] / [`HirForPattern`] / [`NestedItemRef`].
 //! - [`pattern`] — [`HirPattern`], the match-arm pattern model.
 //! - [`program`] — [`HirProgram`] top-level container plus
-//!   [`HirFunction`], [`HirParameter`], [`HirLocal`], [`HirLambda`],
+//!   [`HirFunction`], [`HirParameter`], [`HirLocal`],
 //!   `HirField`, `HirTypeDef`, `HirTraitMethod`, `HirEnumVariant`, and the
 //!   analysis side tables a program owns.
 //!

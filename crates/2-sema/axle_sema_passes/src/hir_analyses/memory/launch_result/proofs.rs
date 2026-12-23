@@ -291,7 +291,6 @@ impl ResultProofs<'_> {
             | HirExprKind::StringLiteral(_)
             | HirExprKind::NullLiteral
             | HirExprKind::Global(_)
-            | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::EnvCapture(_)
             | HirExprKind::Error

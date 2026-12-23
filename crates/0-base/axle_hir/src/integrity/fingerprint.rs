@@ -6,9 +6,9 @@ use std::mem;
 use super::decision_fields::for_each;
 use crate::expr::HirExpr;
 use crate::program::table_fingerprint::{debug_hash, ordered, unordered};
-use crate::program::{HirFunction, HirLambda, HirProgram};
+use crate::program::{HirFunction, HirProgram};
 use crate::stmt::HirStmt;
-use crate::visitor::{self, walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
+use crate::visitor::{self, walk_hir_expr, walk_hir_function, HirVisit};
 
 /// Hash everything a later stage reads off `program`.
 ///
@@ -160,23 +160,6 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(result_window, h);
 }
 
-/// The same for a lambda: everything but the body, which the walk takes.
-fn hash_lambda_facts(lambda: &HirLambda, h: &mut impl Hasher) {
-    let HirLambda {
-        id,
-        params,
-        return_type,
-        body: _,
-        is_async,
-        span,
-    } = lambda;
-    debug_hash(id, h);
-    ordered(params, h);
-    debug_hash(return_type, h);
-    debug_hash(is_async, h);
-    debug_hash(span, h);
-}
-
 /// The body walk: one decision field at a time, plus the shape carrying them.
 struct Fingerprint<'a, H: Hasher> {
     h: &'a mut H,
@@ -186,11 +169,6 @@ impl<H: Hasher> HirVisit for Fingerprint<'_, H> {
     fn visit_function(&mut self, function: &HirFunction) {
         hash_function_facts(function, self.h);
         walk_hir_function(self, function);
-    }
-
-    fn visit_lambda(&mut self, lambda: &HirLambda) {
-        hash_lambda_facts(lambda, self.h);
-        walk_hir_lambda(self, lambda);
     }
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {

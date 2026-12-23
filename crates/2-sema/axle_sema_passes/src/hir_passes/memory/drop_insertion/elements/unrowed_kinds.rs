@@ -115,7 +115,6 @@ macro_rules! expr_kinds_without_row {
             | ::axle_hir::expr::HirExprKind::AwaitTimeout(_)
             | ::axle_hir::expr::HirExprKind::CoroCreate(_)
             | ::axle_hir::expr::HirExprKind::JoinCreate(_)
-            | ::axle_hir::expr::HirExprKind::Lambda(_)
             | ::axle_hir::expr::HirExprKind::FnValue(_)
             | ::axle_hir::expr::HirExprKind::Closure(_)
             | ::axle_hir::expr::HirExprKind::EnvCapture(_)

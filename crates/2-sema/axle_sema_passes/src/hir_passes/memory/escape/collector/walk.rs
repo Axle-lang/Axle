@@ -279,7 +279,6 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_)
-            | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             // A `Closure` was already classified at its escape position above;
             // its captures are scalars copied into the env, and `EnvCapture`

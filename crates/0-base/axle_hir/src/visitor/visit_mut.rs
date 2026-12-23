@@ -6,7 +6,7 @@
 use super::walk_expr_mut::walk_hir_expr_mut;
 use crate::expr::{CaptureSource, HirCallTarget, HirExpr, HirFieldInit, HirLValue, HirMatchArm};
 use crate::pattern::HirPattern;
-use crate::program::{HirFunction, HirLambda, HirProgram};
+use crate::program::{HirFunction, HirProgram};
 use crate::stmt::{
     HirBlock, HirBoundsPrecheck, HirCatchClause, HirElse, HirForPattern, HirStmt, HirStmtKind,
     NestedItemRef,
@@ -15,7 +15,7 @@ use crate::stmt::{
 /// In-place HIR visitor. Mirrors [`super::visit::HirVisit`] but
 /// receives `&mut` references.
 pub trait HirVisitMut {
-    /// Walk `functions` and `lambdas`, as
+    /// Walk `functions`, as
     /// [`super::visit::HirVisit::visit_program`] does — the same tables are
     /// left out, for the same reason.
     fn visit_program(&mut self, program: &mut HirProgram) {
@@ -24,10 +24,6 @@ pub trait HirVisitMut {
 
     fn visit_function(&mut self, function: &mut HirFunction) {
         walk_hir_function_mut(self, function);
-    }
-
-    fn visit_lambda(&mut self, lambda: &mut HirLambda) {
-        walk_hir_lambda_mut(self, lambda);
     }
 
     fn visit_block(&mut self, block: &mut HirBlock) {
@@ -74,17 +70,10 @@ pub fn walk_hir_program_mut<V: HirVisitMut + ?Sized>(v: &mut V, program: &mut Hi
     for function in &mut program.functions {
         v.visit_function(function);
     }
-    for lambda in &mut program.lambdas {
-        v.visit_lambda(lambda);
-    }
 }
 
 pub fn walk_hir_function_mut<V: HirVisitMut + ?Sized>(v: &mut V, function: &mut HirFunction) {
     v.visit_block(&mut function.body);
-}
-
-pub fn walk_hir_lambda_mut<V: HirVisitMut + ?Sized>(v: &mut V, lambda: &mut HirLambda) {
-    v.visit_block(&mut lambda.body);
 }
 
 pub fn walk_hir_block_mut<V: HirVisitMut + ?Sized>(v: &mut V, block: &mut HirBlock) {

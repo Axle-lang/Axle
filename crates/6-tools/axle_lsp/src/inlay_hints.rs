@@ -41,7 +41,7 @@ use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirLambda, HirParameter, HirTypeDef};
+use axle_hir::program::{HirFunction, HirParameter, HirTypeDef};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_program, HirVisit};
 
@@ -114,14 +114,6 @@ impl<'a> HirVisit for Collector<'a> {
 
     fn visit_block(&mut self, b: &HirBlock) {
         axle_hir::visitor::walk_hir_block(self, b);
-    }
-
-    fn visit_lambda(&mut self, l: &HirLambda) {
-        self.collect_lambda_hints(l);
-        // Still descend into the body so parameter-name hints on calls the
-        // lambda makes are collected (the body is not reached by any other
-        // walk — lambdas live on `HirProgram.lambdas`, not inline).
-        axle_hir::visitor::walk_hir_lambda(self, l);
     }
 
     fn visit_stmt(&mut self, s: &HirStmt) {
@@ -253,40 +245,6 @@ impl<'a> Collector<'a> {
             if let Some(hint) = self.param_hint(name, arg.span) {
                 self.hints.push(hint);
             }
-        }
-    }
-
-    /// Emit a `: T` type hint on each lambda parameter whose type is
-    /// inferred — no `: T` spelled in the `(params)` head. Every lambda
-    /// parameter shares the lambda's span, so the head is read from the
-    /// source: the parenthesised list is split on `,`, a segment carrying
-    /// a `:` is taken as an explicit annotation and skipped, and the hint
-    /// is anchored just past the parameter name (mirroring the inferred
-    /// `let` rule so a `: T : T` can never double-print).
-    fn collect_lambda_hints(&mut self, lambda: &HirLambda) {
-        if lambda.span.source() != self.source
-            || lambda.span.start() >= self.visible_end
-            || lambda.span.end() <= self.visible_start
-        {
-            return;
-        }
-        let Some((region, region_start)) = lambda_param_region(self.rope, lambda.span.start())
-        else {
-            return;
-        };
-        // Walk the params and the comma-separated source segments in
-        // lockstep; `zip` truncates if a malformed head desyncs the two,
-        // so a stray segment never mislabels a parameter.
-        let mut seg_start = 0usize;
-        for (param, segment) in lambda.params.iter().zip(region.split(',')) {
-            if !segment.contains(':') {
-                if let Some(anchor) = name_end_anchor(segment, seg_start, region_start) {
-                    if let Some(hint) = self.lambda_type_hint(param, anchor) {
-                        self.hints.push(hint);
-                    }
-                }
-            }
-            seg_start += segment.len() + 1; // +1 for the `,` delimiter
         }
     }
 

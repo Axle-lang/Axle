@@ -24,7 +24,7 @@ use crate::hir_analyses::length::declarations;
 /// function the scan is walking: no state to carry from one body to the next.
 pub(super) struct LocalCounts<'a> {
     globals: &'a [HirGlobal],
-    function: Option<&'a HirFunction>,
+    function: &'a HirFunction,
     counts: Option<BufferCounts>,
 }
 
@@ -33,17 +33,7 @@ impl<'a> LocalCounts<'a> {
     pub(super) fn of_function(globals: &'a [HirGlobal], function: &'a HirFunction) -> Self {
         Self {
             globals,
-            function: Some(function),
-            counts: None,
-        }
-    }
-
-    /// A lambda body: its locals are numbered apart from any function's, so no
-    /// local of it has a declared count to read.
-    pub(super) fn of_lambda_body(globals: &'a [HirGlobal]) -> Self {
-        Self {
-            globals,
-            function: None,
+            function,
             counts: None,
         }
     }
@@ -54,7 +44,7 @@ impl<'a> LocalCounts<'a> {
         let HirExprKind::Local(local) = value.kind else {
             return None;
         };
-        let function = self.function?;
+        let function = self.function;
         let globals = self.globals;
         let counts = self
             .counts

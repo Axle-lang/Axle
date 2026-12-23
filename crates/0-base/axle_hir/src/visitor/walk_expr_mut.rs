@@ -20,7 +20,6 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         | HirExprKind::Param(_)
         | HirExprKind::Global(_)
         | HirExprKind::SelfExpr
-        | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::EnvCapture(_)
         | HirExprKind::ScopedPath { .. }

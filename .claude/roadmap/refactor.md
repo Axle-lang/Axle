@@ -1433,42 +1433,6 @@ own subset.
 
 ---
 
-## §426 — `program.lambdas` is a dead table in prod, and seventeen consumers plus four doc pages hang facts on it
-
-The builder hoists **every** lambda (capturing or not) into
-`program.functions` via `LambdaFunction::hoist`; `push_lambda` is called only
-by tests, so `program.lambdas` is therefore **always empty** in prod, and
-`HirExprKind::Lambda` is never emitted (codegen: `LAMBDA_LEAKED_PAST_SEMA`).
-Yet seventeen sema files walk the table (`return_widening`,
-`dce`, `array_idioms`, `slot_class`, `bound_dispatch`, `field_len/scan`,
-`hir_dump`, …), comments assert the false (« a body left on
-`HirProgram.lambdas` would be skipped » — an impossible scenario), and four
-`docs/internal` pages repeat the premise (`lsp/hover.md`, `lsp/lints.md`,
-`sema/analyses/lowering-stamps.md`, `sema/analyses/lowering-stamps/bounds-and-length.md`).
-Two doc intros carry the other face of the same premise (§432).
-
-**Where** : `crates/0-base/axle_hir/src/program/doors.rs` (`push_lambda`), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda.rs` (`LambdaFunction::hoist`), the 17 consumers (`git grep 'program.lambdas\|\.lambdas()' crates/2-sema`).
-
-**Repro** : `program.lambdas.is_empty()` is true post-build, for any
-program with a lambda.
-
-**What blocks** : the danger is not the vestige, it is the unwritten carrying
-invariant — « every lambda is hoisted into a non-native function, so covered
-by the ~40 functions-only passes » exists nowhere as a contract. A
-future non-hoisted lambda (async-lambda, capture by reference) would be
-silently skipped by every functions-only analysis while the
-seventeen walks of the table give false confidence.
-
-**Guard** : remove the table and the variant (the clean kill); otherwise a
-post-build invariant "`lambdas` empty" in `axle_hir::integrity` (`invariants.rs`),
-and the correction of the four doc pages in the same commit.
-
-**Size** : M.
-
-**Depends on** : §432 (the doc intros carried by the same premise).
-
----
-
 ## §449 — `loop_bounds_hoist` is declared `StampPass` « never adds » but rewrites `check` and retargets `call.target`
 
 The row is built by `analysis!` with the empty invalidation set
@@ -1560,7 +1524,7 @@ the `destroys` mechanism already exists for transforms.
 
 ## #glm — GLM audit (2026-11-01)
 
-*The entries verified since (`§397`, `§398`, `§399`, `§426`) have joined
+*The entries verified since (`§397`, `§398`, `§399`) have joined
 the body of the file and keep their `§`; the two pieces not
 replayed remain here.*
 

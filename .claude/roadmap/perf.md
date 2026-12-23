@@ -3182,13 +3182,13 @@ Repro: `let a = i32[16]` filled with `42` through a repeat literal stays on the 
 
 ### §937 — Allocation tiers: the arena pass skips lambda bodies because their capture set is opaque 🟡
 
-A lambda is an opaque value: its body lives outside the frame, so any value that may be captured must stay on the heap. Promoting an allocation captured by a lambda needs a real capture analysis of the lambda body (`HirLambda`), which does not exist today; the arena pass therefore refuses every lambda-captured allocation.
+A lambda is an opaque value: its body lives outside the frame, so any value that may be captured must stay on the heap. Promoting an allocation captured by a lambda needs a real capture analysis of the lambda body, which does not exist today; the arena pass therefore refuses every lambda-captured allocation.
 
 Repro: `let p = new Point(1, 2); let f = |x| p.x + x;` keeps `p` on the heap under `--alloc-stats`, although `p` never leaves the frame.
 
 **Guard**: a sema test that promotes `p` once the capture analysis exists, and the existing test that keeps a value captured by an escaping closure on the heap must stay green.
 
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/` (the walker and its capture handling); `crates/0-base/axle_hir/src/program/model/functions/lambda.rs` (the lambda body).
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/arena/` (the walker and its capture handling); `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda.rs` (`LambdaFunction::hoist`, the lambda body).
 
 **Size**: M
 

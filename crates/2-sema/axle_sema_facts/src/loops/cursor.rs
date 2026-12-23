@@ -253,7 +253,6 @@ impl HirVisit for EmbeddedSteps {
                 | HirExprKind::NullCoalesce(_)
                 | HirExprKind::SafeField(_)
                 | HirExprKind::Block(_)
-                | HirExprKind::Lambda(_)
                 | HirExprKind::Closure(_)
                 | HirExprKind::AsyncBlock(_)
                 | HirExprKind::Spawn(_)

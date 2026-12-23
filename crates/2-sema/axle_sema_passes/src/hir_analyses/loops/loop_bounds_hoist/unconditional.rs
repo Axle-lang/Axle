@@ -159,7 +159,6 @@ pub(super) fn defers(kind: &HirExprKind) -> bool {
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::SafeField(_)
             | HirExprKind::Block(_)
-            | HirExprKind::Lambda(_)
             | HirExprKind::Closure(_)
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Spawn(_)

@@ -167,11 +167,9 @@ Its doors, the φ type-state, the element-address proof and the regions are in
 
 Expr/stmt dispatchers have **no** wildcard arm on `HirExprKind` / `HirStmtKind` / `HirCallTarget`. Adding a HIR variant breaks codegen compilation until handled.
 
-Variants sema rejects upstream (`AsyncBlock` → E0701, a capturing `Lambda` → E0700)
-reach `expr/stubs.rs`, which returns an `internal_err` — unreachable in
-a sema-clean compile, firing only on a bypassed check. A statement kind
-sema rejects upstream (`NestedItem::Type` → E0705) returns an `internal_err`
-at its dispatcher arm; one sema lowers away contributes no arm at all —
+A statement kind sema rejects upstream (`NestedItem::Type` → E0705) returns an
+`internal_err` at its dispatcher arm — unreachable in a sema-clean compile,
+firing only on a bypassed check; one sema lowers away contributes no arm at all —
 `try (r : T = …) { … }` is desugared while lowering, so the HIR holds no
 statement kind for it. Genuinely-unsupported
 shapes that slip through (e.g.
@@ -195,4 +193,3 @@ path is explicit, never silent.
 |---|---|---|
 | `CastKind::Downcast` lowering | Refused with `Unsupported`: no RTTI tag check is emitted | `expr/casts.rs` and `expr/rtti.rs` |
 | `HirCallTarget::Import` lowering | Refused with `Unsupported`: the target is resolved at link time and has no body here | `expr/calls.rs` (the `Import` arm) |
-| `HirExprKind::Lambda` and `AsyncBlock` lowering | Internal-error stubs; sema refuses both first (E0700, E0701) | `hir_checks/unsupported_features.rs` |

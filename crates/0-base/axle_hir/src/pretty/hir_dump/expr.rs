@@ -317,12 +317,6 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             write_expr(out, program, &jc.futures);
             out.push(')');
         }
-        HirExprKind::Lambda(id) => {
-            // `HirExprKind::Lambda` carries a `LambdaId` — render it with
-            // the same `lambda#` spelling as the `LambdaId(...)` header in
-            // the lambdas list so a value links to its body.
-            let _ = write!(out, "lambda#{}", id.0);
-        }
         HirExprKind::FnValue(fid) => {
             // The address of a top-level function (a hoisted lambda or a
             // named function referenced as a value).
@@ -351,7 +345,7 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
@@ -391,11 +385,6 @@ mod tests {
             exactness: Default::default(),
         });
         assert_eq!(s(e), "(2 * local#0)");
-    }
-
-    #[test]
-    fn test_expr_to_str_lambda_renders_lambda_id() {
-        assert_eq!(s(HirExprKind::Lambda(LambdaId::new(5))), "lambda#5");
     }
 
     #[test]

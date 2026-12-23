@@ -119,7 +119,6 @@ Routing by family:
 | RTTI | `TypeCheck(t)` | `rtti::type_check`; the tag address comes from `rtti_tag::tag_slot_ptr` for a class receiver and `rtti_tag::header_tag_ptr` for a trait receiver |
 | Match | `Match(m)` | `match_expr::match_expr` |
 | Match-type | `MatchType(_)` | `internal_err` (sema-resolved, residual unreachable) |
-| Lambda | `Lambda(_)` | `stubs::lambda`, an `internal_err` (E0700 is refused by sema first) |
 | Layout query | `LayoutQuery(q)` | `layout_query::lower` |
 | Prefetch | `Prefetch(place)` | `mem::prefetch::lower` |
 | Error | `Error` | `internal_err` |
@@ -131,7 +130,6 @@ Sibling files under `expr/`:
 - `calls.rs`, `casts.rs`, `narrow_guard.rs` (the `narrowChecked<T>` trap shape), `logic.rs`, `numeric.rs` (coercion + promote-pair)
 - `fn_value.rs`, `layout_query.rs`, `range_value.rs`, `rtti.rs`, `trait_dispatch.rs`, `strings.rs`, `super_call.rs`
 - `args.rs` (argument lowering — used by calls and allocators)
-- `stubs.rs` (unimplemented features)
 
 Arithmetic / bitwise / comparison / unary ops live one level up under
 `axle_codegen_lowering/src/ops/{arith,cmp,mod}.rs` because they're called from multiple expr families.
@@ -432,6 +430,5 @@ and a receiver that did not lower to a pointer.
 | Item | State | Where it would plug in |
 |---|---|---|
 | `HirCallTarget::Import` | Refused with `Unsupported` at the call site: an import is resolved at link time and has no body here | `expr/calls.rs` (`lower_call`, the `Import` arm) |
-| `HirExprKind::Lambda` and `AsyncBlock` | Internal-error stubs; sema refuses both with E0700 and E0701 | the sema check `unsupported_features.rs`, which would have to lower them |
 | `CastKind::Downcast` | Refused with `Unsupported` (no RTTI tag check) | `expr/casts.rs` and `expr/rtti.rs` |
 | `HirStmtKind::Defer` and `NestedItem::Type` | Internal-error stubs; sema's `drop_insertion` and the E0705 check own them | `stmt/dispatcher.rs` arms |

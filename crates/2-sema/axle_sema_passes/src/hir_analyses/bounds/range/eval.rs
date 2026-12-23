@@ -440,7 +440,6 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
         | HirExprKind::Global(_)
         | HirExprKind::SelfExpr
         | HirExprKind::ScopedPath { .. }
-        | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::Closure(_)
         | HirExprKind::EnvCapture(_)

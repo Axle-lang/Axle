@@ -45,9 +45,6 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         pruner.visit_block(&mut f.body);
     }
-    for l in &mut program.lambdas {
-        pruner.visit_block(&mut l.body);
-    }
 }
 
 struct DcePruner;

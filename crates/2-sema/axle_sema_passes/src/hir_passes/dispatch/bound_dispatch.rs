@@ -76,9 +76,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     for f in &mut program.functions {
         retargeter.visit_block(&mut f.body);
     }
-    for l in &mut program.lambdas {
-        retargeter.visit_lambda(l);
-    }
     let ids = retargeter.ids;
     program.restore_node_id_allocator(ids);
 }

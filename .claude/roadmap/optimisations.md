@@ -944,7 +944,6 @@ what blocks, not only what is missing.
 | LICM: invariant pure calls | The pass has no access to the `HirProgram`; purity lives in `HirProgram::purity`, **not** on `CallEffect`. |
 | Escape: merge the two walkers | The stack collector does not have the "held-by-container" fixpoint of the arena walker. Structural gain (arena → generalised stack), high soundness risk. |
 | `slot_class`: coalescing of allocas | `HirLocal` has no `slot_group`; requires a liveness analysis plus a codegen read. |
-| `slot_class`: lambda locals | `HirLambda` has **structurally no** `locals: Vec` — the locals of a lambda body have no `HirLocal` entry to annotate. |
 | memcpy param → param | Two `T[]` params can alias at the call: the memcpy would be UB. Requires an `own` / `noalias` fact stamped in the `AliasMap`. |
 | Coalesced 2D fill/copy | Requires detecting a pair of perfectly nested `ForOf`, proving the affine inner indexing `row * stride + col` with `stride` equal to the inner bound (contiguity **proved**, not assumed — Axle has no native 2D array), and generalising `recognise_fill_or_copy` to two levels. A dedicated pass, once a sample isolating the shape exists. |
 | Vector gather | New `VectorOp`: no `Gather` in the enum (`crates/0-base/axle_hir_core/src/vector/op.rs`). |

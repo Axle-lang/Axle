@@ -8,7 +8,7 @@
 //! provably distinct allocations ; if not, the loop is left as a
 //! plain element copy (always correct).
 //!
-//! The map is built once per function / lambda body (aliasing is a
+//! The map is built once per function body (aliasing is a
 //! body-local property) and is purely conservative : anything it
 //! cannot prove fresh-and-distinct is assumed to alias.
 
@@ -59,7 +59,7 @@ enum Origin {
 }
 
 impl AliasMap {
-    /// Build the map for one function / lambda body.
+    /// Build the map for one function body.
     pub(in crate::hir_passes) fn build(body: &HirBlock) -> Self {
         let mut b = AliasBuilder {
             origins: HashMap::new(),

@@ -52,13 +52,6 @@ pub fn run(program: &mut HirProgram) {
         let slot = ReturnSlot::of(&f.return_type, &tagged_users);
         widen_returns(&mut ids, &mut f.body, slot);
     }
-    // Lambdas carry the same declared-return-vs-body-value mismatch; unhandled,
-    // codegen emits `ret i32` in an `i64` body and the LLVM verifier rejects
-    // it. The sibling numeric-normalisation passes walk `program.lambdas` too.
-    for l in &mut program.lambdas {
-        let slot = ReturnSlot::of(&l.return_type, &tagged_users);
-        widen_returns(&mut ids, &mut l.body, slot);
-    }
     program.restore_node_id_allocator(ids);
 }
 
@@ -137,7 +130,7 @@ impl HirVisitMut for ReturnWidener<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LambdaId};
+    use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ops::CastKind;
 
     use axle_hir::expr::{HirExpr, HirExprKind};
@@ -209,31 +202,6 @@ mod tests {
             "no cast inserted on an already-conforming return"
         );
         assert_eq!(e.ty, HirType::I64);
-    }
-
-    /// A lambda `() : i64 { return 7_i32; }` must be widened exactly like a
-    /// free function — it lives in `program.lambdas`, which the pass now
-    /// walks too. Without it codegen emits `ret i32` in an `i64` lambda body.
-    #[test]
-    fn test_run_lambda_i32_return_in_i64_lambda_widened() {
-        let mut p = HirProgram::new();
-        p.lambdas.push(axle_hir::program::HirLambda {
-            id: LambdaId::new(0),
-            params: Vec::new(),
-            return_type: HirType::I64,
-            body: return_block(int_lit(HirType::I32, 7)),
-            is_async: false,
-            span: Span::dummy(),
-        });
-        run(&mut p);
-        let HirStmtKind::Return(Some(e)) = &p.lambdas[0].body.stmts[0].kind else {
-            panic!("expected the return statement");
-        };
-        let HirExprKind::Cast(c) = &e.kind else {
-            panic!("expected a widening Cast wrapper around the lambda return");
-        };
-        assert!(matches!(c.kind, CastKind::IntWidening));
-        assert_eq!(e.ty, HirType::I64, "the wrapper carries the declared type");
     }
 
     #[test]

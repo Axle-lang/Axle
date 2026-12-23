@@ -203,7 +203,6 @@ impl Binder<'_> {
             | HirExprKind::Param(_)
             | HirExprKind::Global(_)
             | HirExprKind::SelfExpr
-            | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::EnvCapture(_)
             | HirExprKind::ScopedPath { .. }

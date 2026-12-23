@@ -4,8 +4,6 @@
 //! spanless `CodegenError::Unsupported`. Codegen's matching arms are
 //! `internal_err(*_LEAKED_PAST_SEMA)`, which a sema-clean program never reaches.
 //!
-//! * E0700 — an async lambda kept in the HIR (the self-capturing and nested
-//!   lambdas sharing the code are refused earlier, at lowering)
 //! * E0701 — `async { ... }` block at expression position
 //! * E0705 — nested type declaration (`class` / `struct` / … in a function)
 //! * E0710 — `spawn` of a `#[axle_native]` function
@@ -65,10 +63,6 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
-            HirExprKind::Lambda(_) => {
-                self.errors
-                    .push(SemanticError::lambda_not_implemented(expr.span));
-            }
             HirExprKind::AsyncBlock(_) => {
                 self.errors
                     .push(SemanticError::async_block_not_implemented(expr.span));
@@ -153,7 +147,7 @@ impl<'a> UnsupportedCheck<'a> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, LambdaId, TypeId};
+    use axle_hir_core::ids::{BuiltinId, FunctionId, HirNodeId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
 
@@ -203,15 +197,6 @@ mod tests {
         };
         visitor.visit_stmt(s);
         errors
-    }
-
-    /// A lambda expression is rejected with E0700.
-    #[test]
-    fn test_unsupported_lambda_reports_e0700() {
-        let program = HirProgram::new();
-        let errs = run_expr(&program, &expr(HirExprKind::Lambda(LambdaId::new(0))));
-        assert_eq!(errs.len(), 1);
-        assert_eq!(errs[0].code, ErrorCode::E0700);
     }
 
     /// An `async { … }` block at expression position is rejected with

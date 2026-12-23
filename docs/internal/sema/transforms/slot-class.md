@@ -113,9 +113,6 @@ The default is `Alloca`. An ad-hoc HIR fixture that bypasses this pass
 therefore still compiles, unoptimised but correct. The pass only downgrades from
 `Alloca` to `Direct`, and it never upgrades a binding back.
 
-Lambdas carry parameters but no locals table, so only their parameters are
-annotated.
-
 ## Codegen consumption
 
 - `functions/bind_params.rs` reads `HirParameter.slot_class`. For `Direct` it

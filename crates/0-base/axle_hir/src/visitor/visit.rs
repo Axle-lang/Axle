@@ -6,7 +6,7 @@
 use super::walk_expr::walk_hir_expr;
 use crate::expr::{CaptureSource, HirCallTarget, HirExpr, HirFieldInit, HirLValue, HirMatchArm};
 use crate::pattern::HirPattern;
-use crate::program::{HirFunction, HirLambda, HirProgram};
+use crate::program::{HirFunction, HirProgram};
 use crate::stmt::{
     HirBlock, HirBoundsPrecheck, HirCatchClause, HirElse, HirForPattern, HirStmt, HirStmtKind,
     NestedItemRef,
@@ -18,7 +18,7 @@ use crate::stmt::{
 /// matching `walk_hir_*` free function. Override only the hooks you
 /// care about.
 pub trait HirVisit {
-    /// Walk `functions` and `lambdas`. The program's globals, type
+    /// Walk `functions`. The program's globals, type
     /// definitions and metadata are **not** visited by this walker — a
     /// pass that needs the initializer of a global or a field-default
     /// expression iterates those tables explicitly.
@@ -28,10 +28,6 @@ pub trait HirVisit {
 
     fn visit_function(&mut self, function: &HirFunction) {
         walk_hir_function(self, function);
-    }
-
-    fn visit_lambda(&mut self, lambda: &HirLambda) {
-        walk_hir_lambda(self, lambda);
     }
 
     fn visit_block(&mut self, block: &HirBlock) {
@@ -87,17 +83,10 @@ pub fn walk_hir_program<V: HirVisit + ?Sized>(v: &mut V, program: &HirProgram) {
     for function in &program.functions {
         v.visit_function(function);
     }
-    for lambda in &program.lambdas {
-        v.visit_lambda(lambda);
-    }
 }
 
 pub fn walk_hir_function<V: HirVisit + ?Sized>(v: &mut V, function: &HirFunction) {
     v.visit_block(&function.body);
-}
-
-pub fn walk_hir_lambda<V: HirVisit + ?Sized>(v: &mut V, lambda: &HirLambda) {
-    v.visit_block(&lambda.body);
 }
 
 pub fn walk_hir_block<V: HirVisit + ?Sized>(v: &mut V, block: &HirBlock) {

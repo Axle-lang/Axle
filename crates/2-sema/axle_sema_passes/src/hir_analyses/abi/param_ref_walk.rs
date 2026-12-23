@@ -264,7 +264,6 @@ impl HirVisit for ParamAccessWalk {
             | K::Local(_)
             | K::Global(_)
             | K::ScopedPath { .. }
-            | K::Lambda(_)
             | K::FnValue(_)
             | K::EnvCapture(_)
             | K::Error => {}

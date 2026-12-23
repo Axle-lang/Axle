@@ -46,9 +46,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     for function in program.functions.iter_mut() {
         stamp_body(&mut function.body);
     }
-    for lambda in program.lambdas.iter_mut() {
-        stamp_body(&mut lambda.body);
-    }
 }
 
 /// Stamp one body, from the alignment its declarations prove.
@@ -227,7 +224,6 @@ fn reaches_raw_bytes(place: &HirExpr) -> bool {
         | HirExprKind::AwaitTimeout(_)
         | HirExprKind::CoroCreate(_)
         | HirExprKind::JoinCreate(_)
-        | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::Closure(_)
         | HirExprKind::EnvCapture(_)

@@ -119,7 +119,6 @@ pub(super) fn aliased_operands<'e>(expr: &'e HirExpr, facts: &OwnershipFacts) ->
         | HirExprKind::AwaitTimeout(_)
         | HirExprKind::CoroCreate(_)
         | HirExprKind::JoinCreate(_)
-        | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::Closure(_)
         | HirExprKind::EnvCapture(_)

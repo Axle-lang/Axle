@@ -224,8 +224,8 @@ fn reads_unwritten_state(
 ///
 /// Used to detect an early exit hidden inside a control-flow statement so
 /// the ctor-init tally can stop counting writes that no longer dominate the
-/// constructor's exit. A lambda body is a leaf of the walk, so a `return` in one
-/// is not seen: it is not this constructor's exit.
+/// constructor's exit. A lambda is a function of its own, so its `return` is
+/// not seen here.
 fn contains_early_exit(stmt: &HirStmt) -> bool {
     let mut probe = EarlyExitProbe { found: false };
     probe.visit_stmt(stmt);

@@ -1,9 +1,7 @@
 //! Premise 1 — every write is seen.
 //!
 //! The scan walks every function in the program, not the owning class's
-//! methods, so a sibling class's `other.rows = …` counts, and it reads the
-//! lambda table beside the function table, because an expression names a lambda
-//! body only by its id.
+//! methods, so a sibling class's `other.rows = …` counts.
 //!
 //! Only one write shape can carry a count: a plain `self.f = <allocation>`, or
 //! `self.f = local` where the local was declared with one.
@@ -82,7 +80,7 @@ pub(super) fn qualified_fields(program: &HirProgram) -> HashMap<FieldKey, u64> {
     };
     // Every function, including native ones: a native body is empty, and reading
     // the whole table makes "no write was missed" a property of the loop, not of
-    // the filter. Lambda bodies are a second table, so a function walk alone misses them.
+    // the filter.
     for f in program.functions.iter() {
         // A count that reads a parameter is resolved only inside the class's own
         // constructor: a `ParamId` is per-function, so a method's parameter 1
@@ -101,16 +99,6 @@ pub(super) fn qualified_fields(program: &HirProgram) -> HashMap<FieldKey, u64> {
             locals: LocalCounts::of_function(&program.globals, f),
         }
         .visit_block(&f.body);
-    }
-    for l in program.lambdas.iter() {
-        Scan {
-            counts: &mut counts,
-            globals: &program.globals,
-            constructors: &constructors,
-            current_ctor: None,
-            locals: LocalCounts::of_lambda_body(&program.globals),
-        }
-        .visit_block(&l.body);
     }
     counts
         .into_iter()
@@ -133,8 +121,8 @@ struct Scan<'a> {
     /// parameters. Consulted for a count that reads a parameter, and only while
     /// the walked body is that class's own constructor.
     constructors: &'a HashMap<TypeId, CtorSites>,
-    /// The class whose constructor body is being walked, or `None` in a method,
-    /// a free function or a lambda. The write's field `origin` must equal this
+    /// The class whose constructor body is being walked, or `None` in a method
+    /// or a free function. The write's field `origin` must equal this
     /// before a parameter count is resolved — see [`qualified_fields`].
     current_ctor: Option<TypeId>,
     /// What the walked function's locals were declared with: a field assigned

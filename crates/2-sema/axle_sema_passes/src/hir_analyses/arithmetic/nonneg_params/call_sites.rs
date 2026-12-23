@@ -66,8 +66,8 @@ pub(super) struct CallSites {
 }
 
 impl CallSites {
-    /// Walk every body of `program`, lambdas included — a lambda carries call
-    /// sites too, and missing one would call an incomplete set complete.
+    /// Walk every body of `program`: missing one would call an incomplete set
+    /// complete.
     pub(super) fn of(program: &HirProgram) -> Self {
         let mut collector = SiteCollector {
             program,
@@ -75,9 +75,6 @@ impl CallSites {
         };
         for f in &program.functions {
             walk_hir_block(&mut collector, &f.body);
-        }
-        for l in &program.lambdas {
-            walk_hir_block(&mut collector, &l.body);
         }
         Self {
             by_callee: collector.by_callee,

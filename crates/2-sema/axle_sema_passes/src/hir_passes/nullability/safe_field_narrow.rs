@@ -37,7 +37,7 @@ use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 /// Rewrite every proven-safe `SafeField` into a `Field` across the
-/// program's function and lambda bodies.
+/// program's function bodies.
 pub(crate) fn run(program: &mut HirProgram) {
     let mut pass = SafeFieldNarrow;
     pass.visit_program(program);
@@ -73,13 +73,12 @@ impl HirVisitMut for SafeFieldNarrow {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LambdaId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
     use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
-    use axle_hir::program::{HirFunction, HirLambda, HirProgram};
-    use axle_hir::stmt::HirBlock;
+    use axle_hir::program::{HirFunction, HirProgram};
 
     use super::*;
 
@@ -234,35 +233,6 @@ mod tests {
         assert!(
             matches!(narrow_result(expr), HirExprKind::SafeField(_)),
             "a raw pointer may be null and keeps its guard"
-        );
-    }
-
-    /// Lambda bodies are narrowed as well as function bodies: the pass visits
-    /// `program.lambdas`, so a closure's non-null access loses its dead guard.
-    #[test]
-    fn test_safe_field_lambda_body_nonnull_receiver_narrows() {
-        let access = safe_field_with_receiver(
-            HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0)))),
-            HirType::HeapOwned(Box::new(HirType::I32)),
-        );
-        let mut program = HirProgram::new();
-        program.lambdas.push(HirLambda {
-            id: LambdaId::new(0),
-            params: Vec::new(),
-            return_type: HirType::Nullable(Box::new(HirType::I32)),
-            body: HirBlock::with_result(Vec::new(), access, Span::dummy()),
-            is_async: false,
-            span: Span::dummy(),
-        });
-        run(&mut program);
-        let result = program.lambdas[0]
-            .body
-            .result
-            .as_ref()
-            .expect("the lambda body keeps its result");
-        assert!(
-            matches!(result.kind, HirExprKind::Field(_)),
-            "a non-null receiver in a lambda is narrowed"
         );
     }
 }

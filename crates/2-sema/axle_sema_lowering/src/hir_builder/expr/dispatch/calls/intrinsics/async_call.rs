@@ -85,7 +85,7 @@ pub(crate) fn build_join_create(
     }
 
     // Normalise to a fresh heap `Future<T>[]` — the single-spread
-    // `ArrayConcat` Phase A already runs the operand-kind check through
+    // `ArrayConcat` already runs the operand-kind check through
     // (a `Future<T>[]` reaching here is always `Array { .. }`, never a
     // non-array, so its own E0736 never fires here in practice) and stamps
     // `copy_inc = None` (a handle is a plain `i64`, `is_scalar_elem`).

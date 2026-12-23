@@ -33,15 +33,12 @@ pub(super) struct OverwrittenFields {
 }
 
 impl OverwrittenFields {
-    /// Walk every body of `program`, lambdas included.
+    /// Walk every body of `program`.
     pub(super) fn of_program(program: &HirProgram) -> Self {
         let mut pairs = HashSet::new();
         for function in &program.functions {
             let is_constructor = matches!(function.kind, HirFunctionKind::Constructor { .. });
             BodyWrites::new(is_constructor, &mut pairs).visit_block(&function.body);
-        }
-        for lambda in &program.lambdas {
-            BodyWrites::new(false, &mut pairs).visit_block(&lambda.body);
         }
         OverwrittenFields { pairs }
     }

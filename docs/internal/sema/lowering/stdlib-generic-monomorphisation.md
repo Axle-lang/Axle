@@ -49,10 +49,9 @@ drives the exhaustive `axle_hir::build::HirTypeIdRewrite` walker): the set of
 id-bearing sites it enumerates must equal the set the rewrite touches
 (CONV-001), and both walks are exhaustive so a new id-bearing HIR variant
 breaks the build on both sides at once. A body reaching an id with **no
-portable name** — a `LambdaId` (its subprogram lives in a separate table, not
-carried) or a `GlobalId` (program-relative) — fails the build with an
+portable name** — a `GlobalId` (program-relative) — fails the build with an
 actionable message rather than leaking a stale id; no generic collection uses
-either. Schema is `CURRENT_SCHEMA_VERSION`
+one. Schema is `CURRENT_SCHEMA_VERSION`
 (`axle_hir_exports::types`).
 
 ## The user-compilation side

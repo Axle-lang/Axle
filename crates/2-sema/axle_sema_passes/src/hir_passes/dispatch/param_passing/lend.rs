@@ -90,7 +90,7 @@ impl Callees {
     }
 }
 
-/// Wrap each by-address argument in `&`, in every function and lambda body.
+/// Wrap each by-address argument in `&`, in every function body.
 pub(super) fn run(program: &mut HirProgram) {
     let callees = Callees::of(program);
     if callees.is_empty() {
@@ -106,9 +106,6 @@ pub(super) fn run(program: &mut HirProgram) {
         lender.visit_block(&mut f.body);
     }
 
-    for l in &mut program.lambdas {
-        lender.visit_lambda(l);
-    }
     program.restore_node_id_allocator(lender.ids);
 }
 

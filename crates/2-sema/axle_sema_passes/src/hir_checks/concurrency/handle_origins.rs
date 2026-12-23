@@ -340,7 +340,6 @@ fn collect<L: LaunchOrigins>(launches: &L, expr: &HirExpr, out: &mut Sources<L::
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)
         | HirExprKind::CoroCreate(_)
-        | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::Closure(_)
         | HirExprKind::EnvCapture(_)

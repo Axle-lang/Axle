@@ -155,9 +155,6 @@ fn trivial_method_targets(
     for f in &program.functions {
         targets.visit_block(&f.body);
     }
-    for l in &program.lambdas {
-        targets.visit_block(&l.body);
-    }
     targets.found
 }
 
@@ -218,9 +215,6 @@ fn inline_to_fixpoint(
         };
         for f in &mut program.functions {
             inliner.visit_block(&mut f.body);
-        }
-        for l in &mut program.lambdas {
-            inliner.visit_block(&mut l.body);
         }
         rounds + u32::from(inliner.substituted)
     })

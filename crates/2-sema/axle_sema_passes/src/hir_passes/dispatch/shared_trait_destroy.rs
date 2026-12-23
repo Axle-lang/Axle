@@ -75,9 +75,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     for f in &program.functions {
         released.visit_block(&f.body);
     }
-    for lambda in &program.lambdas {
-        released.visit_block(&lambda.body);
-    }
     let traits: Vec<(TypeId, String, Span)> = program
         .types
         .iter()
@@ -116,13 +113,6 @@ pub(crate) fn run(program: &mut HirProgram) {
             destroy: &destroy,
         };
         rewrite.rewrite_block(&mut f.body);
-    }
-    for lambda in &mut program.lambdas {
-        let mut rewrite = ToShared {
-            ids: &mut ids,
-            destroy: &destroy,
-        };
-        rewrite.rewrite_block(&mut lambda.body);
     }
     program.restore_node_id_allocator(ids);
     program.trait_destroy_fns = destroy;

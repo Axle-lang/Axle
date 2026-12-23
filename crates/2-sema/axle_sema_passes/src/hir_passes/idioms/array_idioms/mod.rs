@@ -115,15 +115,6 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     // Lambdas carry no locals table here, so no `static_buf_count` is
     // reachable — with no proven buffer size every idiom candidate keeps
     // its guarded scalar loop, which is the memory-safe direction.
-    for lambda in &mut program.lambdas {
-        let mut p = ArrayIdioms {
-            aliases: AliasMap::build(&lambda.body),
-            buf_counts: HashMap::new(),
-            decls: Vec::new(),
-            ids: &mut ids,
-        };
-        p.rewrite_block(&mut lambda.body);
-    }
     program.restore_node_id_allocator(ids);
 }
 

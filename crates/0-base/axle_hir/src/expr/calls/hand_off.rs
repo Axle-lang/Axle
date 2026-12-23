@@ -90,7 +90,6 @@ impl HirExprKind {
             | HirExprKind::TypeCheck(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::Closure(_)
             | HirExprKind::EnvCapture(_)
@@ -108,7 +107,6 @@ impl HirExprKind {
             || matches!(
                 self,
                 HirExprKind::AddrOf(_)
-                    | HirExprKind::Lambda(_)
                     | HirExprKind::Closure(_)
                     | HirExprKind::FnValue(_)
                     | HirExprKind::EnvCapture(_)

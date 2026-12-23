@@ -22,7 +22,7 @@ pub(super) struct FunctionValues {
 }
 
 impl FunctionValues {
-    /// Every function some body names as a value, lambdas' bodies included.
+    /// Every function some body names as a value.
     pub(super) fn in_program(program: &HirProgram) -> HashSet<FunctionId> {
         let mut scan = FunctionValues {
             named: HashSet::new(),
@@ -32,9 +32,6 @@ impl FunctionValues {
             scan.visit_block(&f.body);
         }
 
-        for l in &program.lambdas {
-            scan.visit_lambda(l);
-        }
         scan.named
     }
 }

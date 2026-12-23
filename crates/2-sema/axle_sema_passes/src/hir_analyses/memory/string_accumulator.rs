@@ -230,7 +230,7 @@ impl HirVisit for Scan<'_> {
         }
         if matches!(
             expr.kind,
-            HirExprKind::Lambda(_) | HirExprKind::AsyncBlock(_) | HirExprKind::Spawn(_)
+            HirExprKind::AsyncBlock(_) | HirExprKind::Spawn(_)
         ) {
             self.opaque = true;
         }

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{FunctionId, HirNodeId, LambdaId, LocalId, ParamId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CompoundOp, IncDecOp};
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
@@ -398,12 +398,6 @@ fn test_element_ranges_closure_capture_is_unsealed() {
         }),
     ));
     assert!(ranges_of(with_masked_store_then(vec![closure])).is_empty());
-}
-
-#[test]
-fn test_element_ranges_unhoisted_lambda_unseals_every_table() {
-    let lambda = expression(node(HirType::Unit, HirExprKind::Lambda(LambdaId::new(0))));
-    assert!(ranges_of(with_masked_store_then(vec![lambda])).is_empty());
 }
 
 #[test]

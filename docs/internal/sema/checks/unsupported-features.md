@@ -1,4 +1,4 @@
-# `unsupported_features` — E0700 / E0701 / E0705 + spawn E0710–E0713
+# `unsupported_features` — E0705, E0792 and `spawn` E0710–E0713
 
 **What this page covers.** The rule in `hir_checks/unsupported_features.rs`
 that rejects, with a span, the HIR shapes codegen cannot lower yet. The parser
@@ -11,7 +11,6 @@ at sema and never reaches LLVM.
 
 | Code | Trigger |
 |---|---|
-| E0700 | A lambda outside the closure lowering — `async (params) => body`, one referencing `self`, or a nested capturing closure (this check sees the async shape only; the other two are refused at lowering) |
 | E0701 | `async { … }` block at expression position (`HirExprKind::AsyncBlock`) |
 | E0792 | A function with a `mut` struct parameter named as a function value (`apply(bump, a)`): the parameter takes the caller's struct by address and a call through a value passes every argument by value (`check_function_value`) |
 | E0705 | Nested type declaration (`class` / `struct` / `trait` / `enum` / type alias in a fn body). Raised by the lowering (`hir_builder/stmt/nested.rs`) with the statement's span; this walk is the backstop for a `NestedItemRef::Type` marker, which no lowering builds |
@@ -35,19 +34,19 @@ Two HIR shapes are intentionally **not** rejected by this check:
 - **`HirExprKind::Global`** — sema accepts top-level `let x = …` and reads from function bodies. The shape is well-formed, and codegen lowers it as a load (`axle_codegen_lowering/src/expr/leaves/globals.rs`, `load_global`), so it is not a leak.
 - **`HirCallTarget::Import`** — needs no arm, because lowering builds none. A `use` leaf that resolves to nothing callable is not an opaque link-time import: calling such a name is **E0002** at the call site (`calls::path::free_function`). The HIR variant stands as the shape of an unresolved import; codegen answers any that arrives with `call_target_not_implemented` (`axle_codegen_lowering/src/expr/calls.rs`), a user-facing `Unsupported` error rather than an internal marker. A `std`-rooted path is refused earlier, at the `use` line ([E0756](../../errors/codes/types-and-members.md#stdlib-import-paths-e0756)).
 
-Only the rejected shapes carry leak markers. `LAMBDA_LEAKED_PAST_SEMA`,
-`ASYNC_BLOCK_LEAKED_PAST_SEMA` and the `SPAWN_*` / `SUPER_*` markers in
+Only the rejected shapes carry leak markers. `NESTED_TYPE_LEAKED_PAST_SEMA` and the `SPAWN_*` / `SUPER_*` markers in
 `crates/3-codegen/axle_codegen_lowering/src/error/msg/gate_violations.rs` surface through
 `CodegenError::Internal` at their codegen sites.
 
-The `E0702` slot is reserved with no `ErrorCode` variant (see the catalogue),
-and this check does not mint it.
+E0700, a lambda referencing `self` or a nested capturing closure, is not raised
+here: the lowering refuses it (`hir_builder/expr/ctrl/lambda_capture.rs`), and no
+other lambda reaches the HIR as anything but a function.
 
 ## Why a dedicated check rather than let codegen raise
 
-Codegen's `CodegenError::Unsupported { feature: "lambda" }` doesn't carry a span. The user sees "lambda: not supported" without knowing where.
+A `CodegenError::Unsupported` carries no span: the user would read that a shape is not supported without knowing where.
 
-`unsupported_features` walks the HIR and emits a typed diagnostic per shape (for example `async_block_not_implemented`, `nested_type_not_implemented`, `spawn_target_not_direct`), each with an actionable message and the exact span. The messages live in `crates/2-sema/axle_sema_core/src/error/msg/unsupported.rs`.
+`unsupported_features` walks the HIR and emits a typed diagnostic per shape (for example `nested_type_not_implemented`, `spawn_target_not_direct`), each with an actionable message and the exact span. The messages live in `crates/2-sema/axle_sema_core/src/error/msg/unsupported.rs`.
 
 ## When a code transitions from SPEC ONLY to shipped
 

@@ -17,10 +17,8 @@ use axle_diagnostics::{SourceId, Span};
 use axle_hir_core::ids::TypeId;
 
 use axle_hir::expr::HirExpr;
-use axle_hir::program::{HirFunction, HirLambda, HirProgram, HirTypeDef};
-use axle_hir::visitor::{
-    walk_hir_expr, walk_hir_function, walk_hir_lambda, walk_hir_program, HirVisit,
-};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_program, HirVisit};
 
 use super::bindings::Bindings;
 use super::legend::Tok;
@@ -212,11 +210,6 @@ impl HirVisit for TokenCollector<'_> {
         self.bindings = Bindings::of_function(function);
         decls::color_function_decl(self, function);
         walk_hir_function(self, function);
-    }
-
-    fn visit_lambda(&mut self, lambda: &HirLambda) {
-        self.bindings = Bindings::default();
-        walk_hir_lambda(self, lambda);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {

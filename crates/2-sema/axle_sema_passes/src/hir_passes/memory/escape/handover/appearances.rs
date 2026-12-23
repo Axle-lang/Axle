@@ -212,10 +212,9 @@ impl HirVisit for Exposure<'_> {
                     }
                 }
             }
-            HirExprKind::Spawn(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::Lambda(_) => self.outlived(|v| walk_hir_expr(v, expr)),
+            HirExprKind::Spawn(_) | HirExprKind::Closure(_) | HirExprKind::AsyncBlock(_) => {
+                self.outlived(|v| walk_hir_expr(v, expr))
+            }
             // Another local's read, or a projection of one, and every form that
             // runs its operands now: what matters is in the operands.
             HirExprKind::Local(_)

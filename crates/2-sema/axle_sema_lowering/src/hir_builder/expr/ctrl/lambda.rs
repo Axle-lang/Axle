@@ -116,8 +116,7 @@ pub(crate) fn check(
 
     // Non-async, non-capturing lambda: hoist the body into a fresh top-level
     // `HirFunction` so it flows through every function pass (drop / escape /
-    // slot-class / may_throw) like a named one — a body left on
-    // `HirProgram.lambdas` would be skipped. A lambda captures when it reads an
+    // slot-class / may_throw) like a named one. A lambda captures when it reads an
     // outer binding, reads `self`, or writes an outer one.
     let is_capturing = !scan.captures.is_empty() || scan.captures_self || scan.writes_capture;
     if !is_capturing {

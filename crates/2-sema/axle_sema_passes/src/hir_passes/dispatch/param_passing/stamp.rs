@@ -126,9 +126,6 @@ impl Stamper {
             launches.visit_block(&f.body);
         }
 
-        for l in &program.lambdas {
-            launches.visit_lambda(l);
-        }
         launches.targets
     }
 }

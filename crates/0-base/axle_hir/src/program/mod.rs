@@ -37,7 +37,6 @@ pub use model::dispatch_tables::{
     ImplMethod, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, WhenMethod,
 };
 pub use model::function::HirFunction;
-pub use model::lambda::HirLambda;
 pub use model::object_address::ObjectAddress;
 pub use model::owned_children::OwnedChild;
 
@@ -67,7 +66,6 @@ mod tests {
         let p = HirProgram::new();
         assert!(p.functions.is_empty());
         assert!(p.types.is_empty());
-        assert!(p.lambdas.is_empty());
     }
 
     #[test]

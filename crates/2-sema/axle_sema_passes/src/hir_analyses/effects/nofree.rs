@@ -274,7 +274,6 @@ impl HirVisit for LocalFree {
             | HirExprKind::TypeCheck(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::Closure(_)
             | HirExprKind::EnvCapture(_)

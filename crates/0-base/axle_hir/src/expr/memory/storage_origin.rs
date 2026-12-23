@@ -79,7 +79,7 @@ impl HirExpr {
             HirExprKind::StackAlloc(_) | HirExprKind::ArenaAlloc(_) => StorageOrigin::FrameObject,
             HirExprKind::SharedAlloc(_) => StorageOrigin::SharedObject,
             HirExprKind::ShareOwned(_) => StorageOrigin::ShareOfOwned,
-            HirExprKind::Lambda(_) | HirExprKind::Closure(_) => StorageOrigin::Environment,
+            HirExprKind::Closure(_) => StorageOrigin::Environment,
             HirExprKind::NewArray(_) => StorageOrigin::ZeroedBuffer,
             HirExprKind::ArrayInit(elements) => StorageOrigin::ArrayLiteral(elements),
             HirExprKind::HeapArrayInit { elements, .. } => StorageOrigin::ArrayLiteral(elements),

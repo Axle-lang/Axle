@@ -255,8 +255,7 @@ kernel (`ownership::sharing`) holds the lattice; this pass files into it.
 
 **Conservative by construction.** A value the pass cannot show to be handed over is
 read as a second holder, so a wrong answer costs a class a count it did not need,
-never a double release. A store in a lambda body is read the same way, with nothing
-known about its value. `axle_why subject:"object sharing"` lists each site with what
+never a double release. `axle_why subject:"object sharing"` lists each site with what
 would unblock it.
 
 ## `shared_weak_usage`

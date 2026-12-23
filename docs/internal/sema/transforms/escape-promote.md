@@ -362,7 +362,7 @@ private to its frame.
 it rewrites the kind to `StackAlloc`. A stdlib handle class is skipped, because
 its value is a registry handle and not a struct. The `HirAllocation` payload,
 including the stamp, is carried over unchanged, so the verdict stays readable
-after the rewrite. The pass visits the rewritable bodies and every lambda.
+after the rewrite. The pass visits the rewritable bodies.
 
 ## Limits
 

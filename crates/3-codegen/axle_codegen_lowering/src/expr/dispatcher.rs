@@ -199,7 +199,6 @@ fn lower_kind<'ctx, 'hir>(
 
         // Sema hoists a non-capturing lambda to a top-level function and rewrites
         // it to `FnValue`; a surviving `Lambda` was rejected.
-        HirExprKind::Lambda(_) => stubs::lambda(cg),
 
         // The fat `{ code, null_env }` struct; `fn_value` builds the env-leading
         // code pointer, with an adapter for a bare named fn.
@@ -221,7 +220,7 @@ fn lower_kind<'ctx, 'hir>(
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId, ParamId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::{HirExpr, HirExprKind};
@@ -265,25 +264,6 @@ mod tests {
             errs.iter()
                 .any(|e| matches!(e, CodegenError::Internal { .. })),
             "Error node must produce a typed internal error, got {errs:?}"
-        );
-    }
-
-    /// `Lambda` is rejected by sema (E0700); the codegen stub fires only if that
-    /// check is bypassed.
-    #[test]
-    fn test_dispatch_lambda_node_returns_internal_err() {
-        let lambda = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::Lambda(LambdaId::new(0)),
-        );
-        let result = compile_returning(lambda);
-        let errs = result.expect_err("a Lambda node must bail out of codegen");
-        assert!(
-            errs.iter()
-                .any(|e| matches!(e, CodegenError::Internal { .. })),
-            "Lambda node must produce a typed internal error, got {errs:?}"
         );
     }
 

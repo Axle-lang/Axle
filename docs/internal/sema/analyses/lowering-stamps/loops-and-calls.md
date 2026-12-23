@@ -254,7 +254,7 @@ Stamps the condition of every loop-resident `if` whose
 `HirIfStmt::select_verdict` is `SelectVerdict::DataDecides` — a select-able
 diamond whose choice follows loaded data — so codegen can tag its branch with
 LLVM's `!unpredictable`. The row is optional: unrun, no `if` is tagged. The pass
-covers every user function and every lambda body.
+covers every user function.
 
 **The accepted shape**, all of it required:
 
@@ -273,7 +273,7 @@ covers every user function and every lambda body.
   almost always one way, and a conditional move would add the load's latency to
   every iteration;
 - a loop encloses the `if`. The pass tracks loop depth itself, because the node
-  cannot see it. A lambda body starts at depth zero.
+  cannot see it. Every function starts at depth zero.
 
 **Which way conservative runs.** A refusal costs a branch LLVM might have made a
 conditional move. A stamp on a branch that turns out to be well predicted costs a

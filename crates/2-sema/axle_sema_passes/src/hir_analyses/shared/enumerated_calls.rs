@@ -119,9 +119,6 @@ fn functions_used_as_values(program: &HirProgram) -> HashSet<FunctionId> {
     for f in &program.functions {
         axle_hir::visitor::walk_hir_function(&mut w, f);
     }
-    for l in &program.lambdas {
-        axle_hir::visitor::walk_hir_lambda(&mut w, l);
-    }
     w.out
 }
 

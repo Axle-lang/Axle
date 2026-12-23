@@ -34,9 +34,7 @@ use super::metadata::type_name_of;
 ///
 ///
 /// Panics (failing the build) when the body reaches an id the name table
-/// cannot portably carry — a `LambdaId` (the lambda subprogram lives in a
-/// separate table, not in the carried body) or a `GlobalId` (program-relative,
-/// absent from [`GenericBodyRefs`]). The guard turns what would be a silent
+/// cannot portably carry — a `GlobalId` (program-relative, absent from [`GenericBodyRefs`]). The guard turns what would be a silent
 /// mis-remap into an actionable build error.
 pub(crate) fn collect_generic_body_refs(
     hir: &axle_hir::program::HirProgram,
@@ -243,12 +241,10 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
                 }
             }
 
-            // No portable name: a `GlobalId` is program-relative and a
-            // `LambdaId` indexes a separate subprogram table — neither is
-            // carried in `GenericBodyRefs`. Fail the build rather than leak
+            // No portable name: a `GlobalId` is program-relative and is
+            // not carried in `GenericBodyRefs`. Fail the build rather than leak
             // a stale build-relative id (see the module doc).
             K::Global(_) => self.unportable.push("a module-level global (GlobalId)"),
-            K::Lambda(_) => self.unportable.push("a lambda / closure (LambdaId)"),
             K::IntLiteral(_)
             | K::FloatLiteral(_)
             | K::BoolLiteral(_)

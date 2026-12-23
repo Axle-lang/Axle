@@ -14,8 +14,7 @@
 //! Two kinds of use cannot be seen as an occurrence of the local and are named
 //! instead: a closure capture (read through `visit_capture_source`)
 //! and the address of an element (`&t[i]`, where the local sits in an otherwise
-//! sanctioned position). Code this pass cannot see into — a lambda that was never
-//! hoisted — unseals every table of the function.
+//! sanctioned position).
 //!
 //! Exit invariant: `TableUses::sealed` answers `true` only for a table whose
 //! every write is among `TableUses::stored_intervals`.
@@ -44,8 +43,6 @@ enum Use<'a> {
     Update(LocalId),
     /// `&t[i]`: a pointer into the cells, through which anything can be written.
     Address(LocalId),
-    /// A lambda body this pass cannot read.
-    Opaque,
     /// Nothing a table cares about.
     Neutral,
 }
@@ -57,7 +54,6 @@ pub(super) struct TableUses<'c> {
     occurrences: HashMap<LocalId, u64>,
     sanctioned: HashMap<LocalId, u64>,
     unsealed: HashSet<LocalId>,
-    opaque_code: bool,
     stored: HashMap<LocalId, Vec<Interval>>,
     self_referential: HashSet<LocalId>,
     /// The `for v of lo..hi` counters the visit is inside, each at its range:
@@ -80,7 +76,6 @@ impl<'c> TableUses<'c> {
             occurrences: HashMap::new(),
             sanctioned: HashMap::new(),
             unsealed: HashSet::new(),
-            opaque_code: false,
             stored: HashMap::new(),
             self_referential: HashSet::new(),
             counters: Env::new(),
@@ -98,9 +93,7 @@ impl<'c> TableUses<'c> {
     /// Whether `id` is reachable only through its own name, so that
     /// [`Self::stored_intervals`] lists everything written into it.
     pub(super) fn sealed(&self, id: LocalId) -> bool {
-        !self.opaque_code
-            && !self.unsealed.contains(&id)
-            && self.occurrences.get(&id) == self.sanctioned.get(&id)
+        !self.unsealed.contains(&id) && self.occurrences.get(&id) == self.sanctioned.get(&id)
     }
 
     /// The interval of the value stored into `id`'s cells at each store site.
@@ -145,7 +138,6 @@ impl<'c> TableUses<'c> {
             Use::Update(table) | Use::Address(table) => {
                 self.unsealed.insert(table);
             }
-            Use::Opaque => self.opaque_code = true,
             Use::Neutral => {}
         }
     }
@@ -310,7 +302,6 @@ fn classify(kind: &HirExprKind) -> Use<'_> {
         HirExprKind::Compound(c) => element_target(&c.target).map_or(Use::Neutral, Use::Update),
         HirExprKind::IncDec(d) => element_target(&d.target).map_or(Use::Neutral, Use::Update),
         HirExprKind::AddrOf(inner) => element_read(inner).map_or(Use::Neutral, Use::Address),
-        HirExprKind::Lambda(_) => Use::Opaque,
         HirExprKind::IntLiteral(_)
         | HirExprKind::LayoutQuery(_)
         | HirExprKind::FloatLiteral(_)

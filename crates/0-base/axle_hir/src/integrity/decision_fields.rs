@@ -327,7 +327,6 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)
         | HirExprKind::CoroCreate(_)
-        | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::EnvCapture(_)
         | HirExprKind::Error => {}

@@ -30,16 +30,12 @@ use axle_sema_facts::cfg::unwind;
 pub(super) fn fold_teardown(program: &mut HirProgram) {
     let HirProgram {
         functions,
-        lambdas,
         inline_fields,
         ..
     } = program;
     let mut clearing = FoldedFinalizers { inline_fields };
     for function in functions.iter_mut() {
         clearing.visit_block(&mut function.body);
-    }
-    for lambda in lambdas.iter_mut() {
-        clearing.visit_block(&mut lambda.body);
     }
 }
 

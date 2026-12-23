@@ -224,7 +224,6 @@ impl HirVisit for FrameWalker<'_> {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_)
-            | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             // A capture is a by-value scalar or a `Shared<T>` handle — sema
             // refuses any other (E0731) — so it names no arena storage; the
