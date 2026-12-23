@@ -36,7 +36,7 @@ impl HirExpr {
         self.as_literal().is_some_and(LiteralRef::is_all_zero_bits)
     }
 
-    /// `true` for a launch: a `spawn`, or a direct `async fn` call, either of
+    /// `true` for a launch: a `spawn`, or a direct call to a machine, either of
     /// which mints a fresh task row nothing else names.
     pub fn is_launch(&self) -> bool {
         matches!(
@@ -401,7 +401,6 @@ impl HirExpr {
             | HirExprKind::WeakDec(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)

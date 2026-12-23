@@ -234,7 +234,6 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirExprKind::UpgradeWeak(_)
             | HirExprKind::WeakDec(_)
             | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)

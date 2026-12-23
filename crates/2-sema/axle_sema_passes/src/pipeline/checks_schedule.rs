@@ -268,12 +268,12 @@ fn blocking_checks(
         check("range_check", &[], checks::range_check::check),
         check("double_await", &[], checks::double_await::check),
         // E0769 reads the handover stamps the escape pass wrote; it runs after
-        // `drop_insertion` (whose synthesized cleanups the async rules see) and
+        // `drop_insertion` (whose synthesized releases it follows) and
         // after double_await for a deterministic diagnostic order.
         check(
-            "async_check",
+            "launch_check",
             &["double_await", "drop_insertion"],
-            checks::async_check::check,
+            checks::launch_check::check,
         ),
         // The walk reads the `defer` / `try (…)` closes `drop_insertion` spliced
         // into every exit; before it, those exits would read as leaks.
@@ -414,7 +414,7 @@ mod tests {
         "return_widening",
         "range_check",
         "double_await",
-        "async_check",
+        "launch_check",
         "closeable_check",
         "closure_capture",
         "trait_edge_arity",
@@ -452,8 +452,7 @@ mod tests {
     }
 
     /// `gate_main_present` is the `entry_point required && !is_stdlib_module`
-    /// AND — verify all four cells so an inversion of either flag is caught
-    /// (CONV-015).
+    /// AND — verify all four cells so an inversion of either flag is caught.
     #[test]
     fn test_main_present_gate_matrix() {
         let cases = [

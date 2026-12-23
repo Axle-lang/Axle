@@ -73,13 +73,13 @@ pub fn outlined_tail(parent: &str) -> String {
     format!("{parent}$tail")
 }
 
-/// Synthetic class name for the coroutine frame of an `async fn` —
+/// Synthetic class name for the coroutine frame of a machine —
 /// the heap struct holding `__state` (word 0), the moved-in params,
 /// the frame-resident locals and the pending-handle slots. The `$`
 /// can't appear in a source identifier, so frame classes can never
 /// collide with (or be named by) user code.
-pub fn async_frame_name(fn_name: &str) -> String {
-    format!("__AsyncFrame${}", fn_name)
+pub fn machine_frame_name(fn_name: &str) -> String {
+    format!("__MachineFrame${}", fn_name)
 }
 
 /// The marker [`machine_clone_name`] appends.
@@ -104,50 +104,50 @@ pub fn natural_function_name(fn_name: &str) -> &str {
 /// Field 0 of every coroutine frame — the state word the runtime
 /// pump reads. The name is shared by the frame synthesiser and any
 /// diagnostic that renders the frame layout.
-pub const ASYNC_STATE_FIELD: &str = "__state";
+pub const MACHINE_STATE_FIELD: &str = "__state";
 
-/// Frame-field index of [`ASYNC_STATE_FIELD`]. The state word is always
+/// Frame-field index of [`MACHINE_STATE_FIELD`]. The state word is always
 /// the first field, so the synthesiser (which pushes it first), the
 /// state-store rewrite, and the dispatch's `__state == k` read all key
 /// off this one constant — if the layout ever prefixes another word,
 /// the three sites move together.
-pub const ASYNC_STATE_FIELD_INDEX: u32 = 0;
+pub const MACHINE_STATE_FIELD_INDEX: u32 = 0;
 
 /// The rewritten resume function's sole parameter (the frame
 /// pointer).
-pub const ASYNC_FRAME_PARAM_NAME: &str = "__frame";
+pub const MACHINE_FRAME_PARAM_NAME: &str = "__frame";
 
-/// The id of [`ASYNC_FRAME_PARAM_NAME`]. The rewrite replaces every original
+/// The id of [`MACHINE_FRAME_PARAM_NAME`]. The rewrite replaces every original
 /// parameter reference with a frame field before any `Param` node of this id
 /// is minted, so it can never collide with a source parameter; the lowering
 /// that reads the frame back names it through this constant.
-pub const ASYNC_FRAME_PARAM_ID: ParamId = ParamId::new(0);
+pub const MACHINE_FRAME_PARAM_ID: ParamId = ParamId::new(0);
 
 /// Pending-handle slot appended to a frame per await site.
-pub fn async_pend_field_name(index: u32) -> String {
+pub fn machine_pend_field_name(index: u32) -> String {
     format!("__pend_{}", index)
 }
 
 /// Temporary minted by await normalisation
 /// (`let __awN = await fut;`).
-pub fn async_await_temp_name(id: u32) -> String {
+pub fn machine_await_temp_name(id: u32) -> String {
     format!("__aw_{}", id)
 }
 
-/// Temporary minted by async lowering to hold a frame field a `throw` hands
+/// Temporary minted by machine lowering to hold a frame field a `throw` hands
 /// to its exception (`let __thwN = __frame.field; throw E(__thwN);`).
 ///
 /// The read is hoisted so the frame slot can be cleared before the exception
 /// leaves: the frame's teardown descriptor still frees the field on the paths
 /// that do not throw.
-pub fn async_throw_temp_name(id: u32) -> String {
+pub fn machine_throw_temp_name(id: u32) -> String {
     format!("__thw_{}", id)
 }
 
-/// Temporary minted by async lowering to hold a frame field a departing value
+/// Temporary minted by machine lowering to hold a frame field a departing value
 /// leaves (`let __dep_N = __frame.field; __frame.field = null; eat(__dep_N);`),
 /// so the slot is clear before the move and the teardown cannot free it again.
-pub fn async_departure_temp_name(id: u32) -> String {
+pub fn machine_departure_temp_name(id: u32) -> String {
     format!("__dep_{}", id)
 }
 
@@ -258,8 +258,8 @@ mod tests {
             return_temp_name(4),
             field_release_temp(local),
             string_temp_name(4),
-            async_await_temp_name(4),
-            async_departure_temp_name(4),
+            machine_await_temp_name(4),
+            machine_departure_temp_name(4),
             owned_param_binding_name("xs"),
         ] {
             assert!(is_compiler_temporary(&name), "{name}");

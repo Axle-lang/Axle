@@ -9,9 +9,9 @@ scheduler and its park, the IO poller, the offload pool and its gate),
 `concurrency/blocker/` (the handoff door) and `concurrency/carrier/drain.rs`
 (`settle_round`).
 
-A coroutine is the backing of `async fn`. It is resumed by the thread's round,
-not by a carrier switch, and it never holds a primitive: every `async fn` that
-reaches a wait is `@wait(parks)`, see [`waits-and-parking.md`](waits-and-parking.md).
+A coroutine is the backing of a machine. It is resumed by the thread's round,
+not by a carrier switch, and it never waits on a primitive: a body that does keeps
+a stack, see [`waits-and-parking.md`](waits-and-parking.md).
 
 ## The coroutine backing
 

@@ -1,11 +1,11 @@
 ---
 name: axle-region-sema-passes
-description: "Home page of the sema passes region (`hir_passes`: drop insertion and the release ledger, escape and stack promotion, refcount balance, async lowering, loop and idiom rewrites, dispatch): where leaks and double frees are made or prevented. Standing missions: the ledger holds at most one release and refuses an unreleased acquisition, every exit asks the kernel exit frames, the inventory of unbalanced samples goes to zero family by family, per-site hand logic moves into kernel engines. Load first for a leak, a double free, a wrong tier, a rewrite that fires wrongly, or any memory work."
+description: "Home page of the sema passes region (`hir_passes`: drop insertion and the release ledger, escape and stack promotion, refcount balance, machine lowering, loop and idiom rewrites, dispatch): where leaks and double frees are made or prevented. Standing missions: the ledger holds at most one release and refuses an unreleased acquisition, every exit asks the kernel exit frames, the inventory of unbalanced samples goes to zero family by family, per-site hand logic moves into kernel engines. Load first for a leak, a double free, a wrong tier, a rewrite that fires wrongly, or any memory work."
 ---
 
 # Region: the sema passes
 
-**Owns** `crates/2-sema/axle_sema_passes/src/hir_passes/`: `memory/` (`drop_insertion`, `escape`, `refcount_balance`, `string_acquire`, `synth_destructors`, `string_array_release`), `loops/`, `idioms/`, `dispatch/`, `concurrency/async_lowering`, numeric and redundancy rewrites.
+**Owns** `crates/2-sema/axle_sema_passes/src/hir_passes/`: `memory/` (`drop_insertion`, `escape`, `refcount_balance`, `string_acquire`, `synth_destructors`, `string_array_release`), `loops/`, `idioms/`, `dispatch/`, `concurrency/machine_lowering`, numeric and redundancy rewrites.
 
 **Contract.** A pass **rewrites** the program. Memory management is decided here: every storage gets exactly one release on every way out, and codegen transcribes the statements.
 
@@ -31,7 +31,7 @@ by its exact path.
 - A raising site carries one withheld level per enclosing `try`, innermost first, replayed at that `try`'s rethrow tail.
 - What an exit keeps alive is one question: `Walker::kept_at_exit` and `Walker::read_at_exit`, closed through the reach relation.
 - A leak is the conservative direction, and each conservative default is a leak somebody will meet: write down which family it feeds.
-- An async body moves its locals into the frame after this pass; a list naming them must be rewritten or left empty.
+- A machine moves its locals into the frame after this pass; a list naming them must be rewritten or left empty.
 
 ## Missions
 

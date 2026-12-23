@@ -4,7 +4,7 @@
 //! Both ride on the launch node, so a reader is an exhaustive `match`.
 
 use crate::naming;
-use crate::verdict::AsyncDropKind;
+use crate::verdict::SlotDropKind;
 
 /// Which runtime a launch reaches. Total, so a codegen reader is an
 /// exhaustive `match` and a third runtime breaks compilation until it is
@@ -17,7 +17,8 @@ use crate::verdict::AsyncDropKind;
 /// parallelism, which compiles and runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum SpawnRuntime {
-    /// `spawn f(args)` — a stackful task on a pooled stack (`axle_task_spawn`).
+    /// `spawn f(args)` whose body needs a stack: a task on a pooled one
+    /// (`axle_task_spawn`).
     #[default]
     Task,
     /// `Thread::run(f, args…)` — an OS thread the runtime creates
@@ -95,11 +96,11 @@ pub enum SpawnResult {
     #[default]
     Handed,
     /// Never consumed: the worker releases it in place, through the kind
-    /// [`AsyncDropKind::of_value`] reads off the result type — when the entry
+    /// [`SlotDropKind::of_value`] reads off the result type — when the entry
     /// hands its caller ownership of the value. `None` is a value the worker
     /// must leave alone: a scalar, a shape no primitive releases, or a value
     /// the entry may have been handed rather than made (`return p;`), which
     /// its launching frame still releases. Each leaks rather than releases
     /// twice or through the wrong primitive.
-    Discarded(Option<AsyncDropKind>),
+    Discarded(Option<SlotDropKind>),
 }

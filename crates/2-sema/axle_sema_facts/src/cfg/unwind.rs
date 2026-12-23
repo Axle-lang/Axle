@@ -7,9 +7,9 @@
 //! allocation or an `await`.
 //!
 //! Four passes touch that list: `hir_passes::drop_insertion` writes it,
-//! `hir_passes::async_lowering` redirects the `Local` reads inside it onto frame
+//! `hir_passes::machine_lowering` redirects the `Local` reads inside it onto frame
 //! fields, `hir_analyses::thread_locality` stamps the atomicity of the refcount
-//! statements inside it, and `hir_passes::async_lowering::release_nulling` nulls
+//! statements inside it, and `hir_passes::machine_lowering::release_nulling` nulls
 //! the frame field a release inside it frees. Each needs the same answer to
 //! "which nodes carry one, and where", and a pass that answered with a shorter
 //! list would leave a site's replay list holding dissolved locals, a mismatched
@@ -72,14 +72,14 @@ pub fn raises_into_a_handler(program: &HirProgram, facts: &OwnershipFacts, expr:
 /// Whether a call to `callee` can raise, judged from what the program declares.
 ///
 /// A checked program attests every `throw`, so an empty `!` set means the body
-/// cannot raise. The declared set is not the whole truth for a native shim, an
-/// `async` frame or a body carried across from another build — the stdlib's
+/// cannot raise. The declared set is not the whole truth for a native shim, a
+/// machine frame or a body carried across from another build — the stdlib's
 /// lenient `!` sets live there — so those answer `true`.
 pub fn callee_may_raise(callee: &HirFunction) -> bool {
     !callee.throws.is_empty()
         || callee.is_native
-        || callee.is_async
-        || callee.async_frame.is_some()
+        || callee.is_machine
+        || callee.machine_frame.is_some()
         || callee.carried_body
 }
 
@@ -296,7 +296,6 @@ fn carrier(kind: &HirExprKind) -> Carrier<'_> {
         | HirExprKind::LayoutQuery(_)
         | HirExprKind::Cast(_)
         | HirExprKind::TypeCheck(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)
         | HirExprKind::CoroCreate(_)
@@ -372,7 +371,6 @@ fn carrier_mut(kind: &mut HirExprKind) -> CarrierMut<'_> {
         | HirExprKind::LayoutQuery(_)
         | HirExprKind::Cast(_)
         | HirExprKind::TypeCheck(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)
         | HirExprKind::CoroCreate(_)
@@ -664,7 +662,7 @@ mod raise_tests {
         native.is_native = true;
         assert!(callee_may_raise(&native));
         let mut suspended = function_of(&hir, "main");
-        suspended.is_async = true;
+        suspended.is_machine = true;
         assert!(callee_may_raise(&suspended));
         let mut carried = function_of(&hir, "main");
         carried.carried_body = true;

@@ -508,13 +508,13 @@ mod tests {
         assert!(elided_locals(&prog).is_empty());
     }
 
-    /// An async body is not the author's synchronous body: its locals live in a
+    /// A machine is not the author's synchronous body: its locals live in a
     /// coroutine frame that outlives every suspension, so no child moves to a stack
     /// slot in it.
     #[test]
-    fn test_async_body_container_children_stay_heap() {
+    fn test_machine_body_container_children_stay_heap() {
         let mut prog = program_with(vec![field_store(0, 11), field_store(1, 12)], false);
-        prog.functions[0].is_async = true;
+        prog.functions[0].is_machine = true;
         promote_owned_children_to_stack(&mut prog);
         assert_eq!(child_store_kinds(&prog), vec!["heap", "heap"]);
         assert!(elided_locals(&prog).is_empty());

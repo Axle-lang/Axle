@@ -125,14 +125,12 @@ pub enum ErrorCode {
     /// class payload.
     /// Raised by `hir_builder::expr::dispatch::calls::shared_call`.
     E0766,
-    /// An `async fn` body calls an ordinary function whose frame suspends, directly or through a
-    /// call of its own.
-    /// Raised by `hir_checks::async_check`.
+    /// Reserved and never emitted: a plain call waits on the frame that makes it.
     E0767,
     /// A task borrows a local its launching function keeps — the launch could
     /// not take the value over — and the task's handle leaves that function:
     /// returned, stored outside its locals, put in a struct, or handed to a
-    /// callee that keeps it. Raised by `hir_checks::async_check`.
+    /// callee that keeps it. Raised by `hir_checks::launch_check`.
     E0769,
     /// A `synchronized` block's operand is not a reference to an object.
     E0770,
@@ -204,7 +202,7 @@ pub enum ErrorCode {
     /// Lambda / closure not implemented — sema rejects with a span before codegen sees the
     /// expression.
     E0700,
-    /// Async block at expression position not implemented.
+    /// Reserved and never emitted.
     E0701,
     /// Nested type declaration (`class` / `struct` / `trait` inside a function body) not
     /// implemented — only nested `fn` is lifted to a top-level item.
@@ -251,23 +249,13 @@ pub enum ErrorCode {
     /// A top-level global (`const` / `let`) lacks a constant initializer, or its initializer is not
     /// a constant expression.
     E0720,
-    // ── async state-machine structural gates (E0721 .. E0726) ────────────────
-    /// `await` inside a loop in an `async fn` body — the flat loop+dispatch
-    /// machine cannot re-enter a structured loop.
+    // ── Reserved and never emitted (E0721 .. E0726): a body a state machine
+    // cannot run keeps a stack instead of being refused.
     E0721,
-    /// `await` inside `defer` / `try` / `synchronized` in an `async fn` body —
-    /// the protected scope would fire at every suspension.
     E0722,
-    /// `async fn main` — the entry point cannot be a coroutine.
     E0723,
-    /// Reserved and never emitted: `spawn` of an `async fn` is supported (the thunk drives the
-    /// coroutine on the task's stack).
     E0724,
-    /// Arena allocation in an `async fn` body — the arena resets at every exit
-    /// and a suspension is an exit.
     E0725,
-    /// `async fn` without a suspension point — a one-state machine is a plain function paying
-    /// coroutine overhead for nothing.
     E0726,
     /// `await` on a non-`Future` operand — `await` peels `Future<T>` only, so
     /// awaiting an already-resolved value or any non-awaitable would emit a
@@ -408,7 +396,7 @@ pub enum ErrorCode {
     /// Raised by `hir_checks::unsupported_features`.
     E0792,
     /// A `mut` struct parameter of a function that has no caller storage to write: a
-    /// constructor, an `async fn`, an `extern "C"` function, a lambda, or the target of a `spawn`.
+    /// constructor, an `extern "C"` function, a lambda, or the target of a `spawn`.
     /// The body would write a copy. Raised by `hir_checks::ownership::mut_struct`.
     E0793,
     /// A struct that holds an array, an object or a `Shared<T>`, read whole into a second
@@ -491,7 +479,7 @@ mod tests {
     use super::ErrorCode;
 
     // A representative spread across the families, including the late-numbered
-    // slots (E0031, E0292) and the async/spawn tail.
+    // slots (E0031, E0292) and the spawn tail.
     const SAMPLE: &[ErrorCode] = &[
         ErrorCode::E0001,
         ErrorCode::E0022,

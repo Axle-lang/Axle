@@ -21,7 +21,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     if program.is_stdlib_build {
         return;
     }
-    let frames = async_frames(program);
+    let frames = machine_frames(program);
     let inherited = inheritance_chains(program);
     let permuted: Vec<(TypeId, Vec<u32>)> = program
         .types
@@ -34,19 +34,19 @@ pub(crate) fn run(program: &mut HirProgram) {
     program.field_slots.extend(permuted);
 }
 
-/// Every `async fn`'s state-machine frame type.
+/// Every machine's state-machine frame type.
 ///
 /// A frame is a class in the type table like any other and is the one kind that
 /// must not move: its layout is an ABI shared with the coroutine runtime, which
 /// drives a suspended frame through a `i64 (ptr)` resume entry and reads the
 /// state word at a position neither side re-derives. Permuting it is a
-/// miscompile that no type error catches — every async sample in the corpus
+/// miscompile that no type error catches — every machine sample in the corpus
 /// fails at once, which is how this exclusion was found.
-pub(super) fn async_frames(program: &HirProgram) -> HashSet<TypeId> {
+pub(super) fn machine_frames(program: &HirProgram) -> HashSet<TypeId> {
     program
         .functions
         .iter()
-        .filter_map(|f| f.async_frame)
+        .filter_map(|f| f.machine_frame)
         .collect()
 }
 

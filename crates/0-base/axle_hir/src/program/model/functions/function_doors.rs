@@ -12,8 +12,8 @@ use axle_hir_core::stamp::Stamped;
 use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
-    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, CalleeWrites, ErrorMask,
-    PointerNullability, Reach, ReturnPointerClaim, TraitReleaseBody, Wait,
+    CalleeWrites, ErrorMask, FrameArrayDrop, FrameFieldDrop, PointerNullability, Reach,
+    ReturnPointerClaim, SlotDropKind, TraitReleaseBody, Wait,
 };
 
 use crate::program::model::function::HirFunction;
@@ -65,7 +65,7 @@ impl HirFunction {
     }
 
     /// Take back the freshness proof: the declared return it was about is gone.
-    /// `hir_passes::async_lowering` alone calls it, when the resume function
+    /// `hir_passes::machine_lowering` alone calls it, when the resume function
     /// returns a code in place of the declared type. The stamp left is the
     /// conservative `false`: `drop_insertion` has already run, and a proof it
     /// made is never made again about a body that no longer returns the object.
@@ -79,25 +79,25 @@ impl HirFunction {
         self.atomic_lowering = atomic_lowering;
     }
 
-    /// Stamp [`Self::async_frame_drops`] — the fact's one write door.
-    /// `hir_passes::async_lowering` concludes it from the locals it hoists into
+    /// Stamp [`Self::frame_drops`] — the fact's one write door.
+    /// `hir_passes::machine_lowering` concludes it from the locals it hoists into
     /// the frame.
-    pub fn set_async_frame_drops(&mut self, async_frame_drops: Vec<AsyncFrameDrop>) {
-        self.async_frame_drops = async_frame_drops;
+    pub fn set_frame_drops(&mut self, frame_drops: Vec<FrameFieldDrop>) {
+        self.frame_drops = frame_drops;
     }
 
-    /// Stamp [`Self::async_array_drops`] — the fact's one write door.
-    /// `hir_passes::async_lowering` concludes it from the array releases it finds
+    /// Stamp [`Self::frame_array_drops`] — the fact's one write door.
+    /// `hir_passes::machine_lowering` concludes it from the array releases it finds
     /// in the frame-rewritten body.
-    pub fn set_async_array_drops(&mut self, async_array_drops: Vec<AsyncFrameArrayDrop>) {
-        self.async_array_drops = async_array_drops;
+    pub fn set_frame_array_drops(&mut self, frame_array_drops: Vec<FrameArrayDrop>) {
+        self.frame_array_drops = frame_array_drops;
     }
 
-    /// Stamp [`Self::async_result_drop`] — the fact's one write door.
-    /// `hir_passes::async_lowering` concludes it from the logical return type
+    /// Stamp [`Self::machine_result_drop`] — the fact's one write door.
+    /// `hir_passes::machine_lowering` concludes it from the logical return type
     /// it replaces with a resume code.
-    pub fn set_async_result_drop(&mut self, async_result_drop: Option<AsyncDropKind>) {
-        self.async_result_drop = async_result_drop;
+    pub fn set_machine_result_drop(&mut self, machine_result_drop: Option<SlotDropKind>) {
+        self.machine_result_drop = machine_result_drop;
     }
 
     /// Stamp [`Self::return_nullability`] — the fact's one write door.
@@ -106,15 +106,15 @@ impl HirFunction {
         self.return_nullability = return_nullability;
     }
 
-    /// Stamp [`Self::async_frame`] — the fact's one write door.
-    /// `hir_passes::async_lowering` concludes it when it replaces the body with
+    /// Stamp [`Self::machine_frame`] — the fact's one write door.
+    /// `hir_passes::machine_lowering` concludes it when it replaces the body with
     /// the resume state machine over this frame type.
-    pub fn set_async_frame(&mut self, async_frame: Option<TypeId>) {
-        self.async_frame = async_frame;
+    pub fn set_machine_frame(&mut self, machine_frame: Option<TypeId>) {
+        self.machine_frame = machine_frame;
     }
 
     /// Stamp [`Self::effective_return_type`] outside the `main` promotion rule.
-    /// `hir_passes::async_lowering` is the single caller: the resume function
+    /// `hir_passes::machine_lowering` is the single caller: the resume function
     /// returns the `i64` resume code, not the logical `T`.
     pub fn set_effective_return_type(&mut self, effective_return_type: HirType) {
         self.effective_return_type = effective_return_type;

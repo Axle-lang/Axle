@@ -281,9 +281,6 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
                 }
             }
         }
-        HirExprKind::AsyncBlock(b) => {
-            let _ = write!(out, "async {{ {} stmt(s) }}", b.stmts.len());
-        }
         HirExprKind::Await(a) => {
             let _ = write!(out, "{AWAIT_KEYWORD} ");
             write_expr(out, program, &a.future);
@@ -351,7 +348,6 @@ mod tests {
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
     use crate::expr::{HirArithBinary, HirLValue};
-    use crate::stmt::HirBlock;
 
     use super::super::forms::write_lvalue;
     use super::*;
@@ -387,25 +383,16 @@ mod tests {
         assert_eq!(s(e), "(2 * local#0)");
     }
 
-    #[test]
-    fn test_expr_to_str_async_block_renders_stmt_count() {
-        let block = HirBlock::new(vec![], Span::dummy());
-        assert_eq!(
-            s(HirExprKind::AsyncBlock(Box::new(block))),
-            "async { 0 stmt(s) }"
-        );
-    }
-
     /// A launch names its door and, for a value no consumer narrows, the
     /// release the worker owes it; a handed value carries no fate marker.
     #[test]
     fn test_expr_to_str_spawn_renders_its_door_and_discarded_release() {
-        use axle_hir_core::verdict::{AsyncDropKind, SpawnRuntime};
+        use axle_hir_core::verdict::{SlotDropKind, SpawnRuntime};
 
         use crate::expr::HirSpawn;
         let call = || Box::new(expr(HirExprKind::IntLiteral(7)));
         let mut thread = HirSpawn::launch(call(), SpawnRuntime::OsThread);
-        thread.set_result(SpawnResult::Discarded(Some(AsyncDropKind::String)));
+        thread.set_result(SpawnResult::Discarded(Some(SlotDropKind::String)));
         let rendered = s(HirExprKind::Spawn(thread));
         assert!(
             rendered.ends_with("7 [discarded, release Some(String)]"),

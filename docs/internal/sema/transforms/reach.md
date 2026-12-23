@@ -14,7 +14,7 @@ Code: `crates/2-sema/axle_sema_passes/src/hir_passes/reach/`. Stamp:
 ## Where it runs
 
 ```text
- pre-check ─▶ string passes ─▶ reach ─▶ blocking checks ─▶ async lowering ─▶ reach ─▶ post-check ─▶ analyses
+ pre-check ─▶ string passes ─▶ reach ─▶ blocking checks ─▶ machine lowering ─▶ reach ─▶ post-check ─▶ analyses
                                (drop_unjudged)                              (run)
                                dependencies only                            every crate
 ```
@@ -49,8 +49,8 @@ A build of one crate has no dependency body, so the first verdict is skipped.
 |---|---|
 | After the pre-check table, `upsert_idiom` included | those steps mint calls to bodies nothing called before (a container's role methods, a bulk helper); the closure must see them |
 | Before the blocking checks | the checks and the transforms interleaved with them, drop insertion among them, are the largest part of what ran on dropped bodies |
-| The second verdict after async lowering | the state machines it mints are reached through their creation sites |
-| Not a row of a pass table | it is neither `Optimise` nor read by mandatory work; it is a hand step of the pipeline, like async lowering |
+| The second verdict after machine lowering | the state machines it mints are reached through their creation sites |
+| Not a row of a pass table | it is neither `Optimise` nor read by mandatory work; it is a hand step of the pipeline, like machine lowering |
 
 A step between the two verdicts may still mint a call the first could not see.
 The second verdict refuses a function it reaches whose body is gone, by name

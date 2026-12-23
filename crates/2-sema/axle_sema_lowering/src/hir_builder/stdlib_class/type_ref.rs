@@ -73,7 +73,6 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
         Function {
             params,
             return_type,
-            is_async,
             is_variadic,
         } => HirType::Function(axle_hir_core::ty::FunctionSig {
             params: params
@@ -81,7 +80,6 @@ pub(super) fn lower_type_ref(ctx: &mut LowerCtx, r: &HirTypeRef, span: Span) -> 
                 .map(|p| lower_type_ref(ctx, p, span))
                 .collect(),
             return_type: Box::new(lower_type_ref(ctx, return_type, span)),
-            is_async: *is_async,
             is_variadic: *is_variadic,
             // The stdlib metadata carries no ABI: every function type it
             // describes is one the stdlib itself declared, and the stdlib
@@ -391,7 +389,7 @@ mod tests {
     }
 
     /// A `Function` reference lowers every param plus the return type,
-    /// preserving the async/variadic flags — the shape a comparator /
+    /// preserving the variadic flag — the shape a comparator /
     /// callback parameter needs to survive the metadata round-trip.
     #[test]
     fn test_lower_type_ref_function_maps_params_return_and_flags() {
@@ -399,7 +397,6 @@ mod tests {
         let r = HirTypeRef::Function {
             params: vec![HirTypeRef::I32, HirTypeRef::I32],
             return_type: Box::new(HirTypeRef::Bool),
-            is_async: true,
             is_variadic: false,
         };
         let got = lower_type_ref(&mut ctx, &r, sp());
@@ -408,7 +405,6 @@ mod tests {
         };
         assert_eq!(sig.params, vec![HirType::I32, HirType::I32]);
         assert_eq!(*sig.return_type, HirType::Bool);
-        assert!(sig.is_async);
         assert!(!sig.is_variadic);
     }
 

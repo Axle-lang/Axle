@@ -274,7 +274,6 @@ fn collect_reassign_sources(
         | HirExprKind::LayoutQuery(_)
         | HirExprKind::TypeCheck(_)
         | HirExprKind::Spawn(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)
         | HirExprKind::AwaitTimeout(_)

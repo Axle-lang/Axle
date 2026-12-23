@@ -345,12 +345,12 @@ mod tests {
         );
     }
 
-    /// A heap object passed to an `async` callee whose
+    /// A heap object passed to a machine callee whose
     /// parameter is `Borrowed` must NOT be arena-promoted: the argument
     /// is moved into the persistent coroutine frame, so an arena pointer
     /// would dangle once the caller frame's arena resets.
     #[test]
-    fn arg_to_async_borrowed_param_stays_heap() {
+    fn arg_to_machine_borrowed_param_stays_heap() {
         use axle_hir_core::ids::ParamId;
 
         use axle_hir::expr::{HirCallExpr, HirCallTarget};
@@ -358,7 +358,7 @@ mod tests {
 
         // OwnershipKind is already imported at the test-module top.
         let ty = TypeId::new(0);
-        // Callee fid 1 is async with one Borrowed object parameter.
+        // Callee fid 1 is machine with one Borrowed object parameter.
         let arg = heap_node(1, ty);
         let call = HirExpr::new(
             HirNodeId::new(2),
@@ -380,7 +380,7 @@ mod tests {
             kind: HirFunctionKind::Free,
             id: FunctionId::new(1),
             name: "fetch".into(),
-            is_async: true,
+            is_machine: true,
             params: vec![HirParameter {
                 id: ParamId::new(0),
                 name: "p".into(),
@@ -402,7 +402,7 @@ mod tests {
         };
         assert!(
             matches!(c.args[0].kind, HirExprKind::HeapAlloc(_)),
-            "arg to async borrowed param must stay HeapAlloc; got {:?}",
+            "arg to machine borrowed param must stay HeapAlloc; got {:?}",
             c.args[0].kind
         );
     }

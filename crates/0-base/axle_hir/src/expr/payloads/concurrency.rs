@@ -5,7 +5,7 @@
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
-    AsyncDropKind, HandedRelease, LentArguments, SlotOwnership, SpawnResult, SpawnRuntime,
+    HandedRelease, LentArguments, SlotDropKind, SlotOwnership, SpawnResult, SpawnRuntime,
 };
 
 use crate::expr::{HirCallExpr, HirExpr, HirExprKind, UnwindEdge};
@@ -46,7 +46,7 @@ pub struct HirSpawn {
     pub handover: Vec<ArgHandover>,
     /// How the runtime releases a task's value nobody consumes — a handle a
     /// `.timeout` gave up on, whose task settles later. The kind
-    /// [`AsyncDropKind::of_value`] reads off the task's result type, kept only
+    /// [`SlotDropKind::of_value`] reads off the task's result type, kept only
     /// when the launched target is proven to hand its caller ownership of the
     /// value — the proof [`SpawnResult::Discarded`]'s release is kept under.
     /// `None` for a value with nothing to release, for a target that may
@@ -58,9 +58,9 @@ pub struct HirSpawn {
     /// Not persisted: the analysis rewrites it on every body of every
     /// compilation before codegen reads it.
     #[serde(skip)]
-    pub unclaimed_release: Option<AsyncDropKind>,
+    pub unclaimed_release: Option<SlotDropKind>,
     /// The release a `Thread` entry's discarded value is owed when
-    /// [`Self::result`]'s [`AsyncDropKind`] cannot name it, kept only for an entry
+    /// [`Self::result`]'s [`SlotDropKind`] cannot name it, kept only for an entry
     /// proven to hand its caller the value, written by
     /// [`Self::set_result_release`] from the escape pass's handover stamp and not
     /// persisted.
@@ -78,7 +78,8 @@ pub struct HirSpawn {
 }
 
 impl HirSpawn {
-    /// A `spawn f(args)` — the pooled stackful task.
+    /// A `spawn f(args)`, on a pooled stack until `machine_lowering` finds its
+    /// body needs none.
     ///
     /// Named rather than built field-by-field so a site states *which* launch
     /// it mints instead of restating the default.
@@ -112,7 +113,7 @@ impl HirSpawn {
 
     /// Conclude which runtime the launch reaches — the one write door of
     /// [`Self::runtime`] after its construction (CONV-040), called by
-    /// `async_lowering`, which learns there that a machine needs no stack.
+    /// `machine_lowering`, which learns there that a machine needs no stack.
     pub fn set_runtime(&mut self, runtime: SpawnRuntime) {
         self.runtime = runtime;
     }
@@ -132,12 +133,12 @@ impl HirSpawn {
     /// Conclude how an unconsumed task value is released — the one write door
     /// of [`Self::unclaimed_release`] (CONV-040), called by
     /// `hir_analyses::thread_result_release`.
-    pub fn set_unclaimed_release(&mut self, release: Option<AsyncDropKind>) {
+    pub fn set_unclaimed_release(&mut self, release: Option<SlotDropKind>) {
         self.unclaimed_release = release;
     }
 
     /// Conclude how a thread's discarded value is released when its
-    /// [`AsyncDropKind`] cannot name the release — the one write door of
+    /// [`SlotDropKind`] cannot name the release — the one write door of
     /// [`Self::result_release`] (CONV-040), called by the escape pass's
     /// handover stamp.
     pub fn set_result_release(&mut self, release: Option<HandedRelease>) {
@@ -183,27 +184,18 @@ impl HirSpawn {
 
     /// Mutable counterpart of [`Self::launch_args`], for a rewrite of what the
     /// launching frame evaluates.
-    ///
-    /// The shape is asked before the borrow is taken, because a borrow
-    /// returned from one arm of a test on the same place would outlive the
-    /// test; the wildcard arm is the one `packs_its_own` has already excluded.
-    #[allow(clippy::wildcard_enum_match_arm)]
     pub fn launch_args_mut(&mut self) -> &mut [HirExpr] {
-        let packs_its_own = matches!(
-            self.call.kind,
-            HirExprKind::Call(_) | HirExprKind::CoroCreate(_)
-        );
-        match packs_its_own {
-            true => match &mut self.call.kind {
-                HirExprKind::Call(call) => &mut call.args,
-                HirExprKind::CoroCreate(create) => &mut create.args,
-                _ => &mut [],
-            },
-            false => self
-                .call
-                .allocation_args_mut()
-                .map_or(&mut [], |args| args.as_mut_slice()),
+        // `ref mut` borrows only when the pattern matches, which leaves `call`
+        // free for the constructor case below.
+        if let HirExprKind::Call(ref mut call) = self.call.kind {
+            return &mut call.args;
         }
+        if let HirExprKind::CoroCreate(ref mut create) = self.call.kind {
+            return &mut create.args;
+        }
+        self.call
+            .allocation_args_mut()
+            .map_or(&mut [], |args| args.as_mut_slice())
     }
 
     /// The call a pooled `spawn f(args)` or `spawn obj.m(args)` runs, when it
@@ -230,8 +222,8 @@ impl HirSpawn {
     }
 }
 
-/// `CoroCreate` payload — the async call site after the
-/// async-lowering transform. `resume` is the rewritten async fn
+/// `CoroCreate` payload — the call site of a machine after the
+/// machine-lowering transform. `resume` is the rewritten machine
 /// (the state machine), `frame_type` its synthesised frame class,
 /// `args` the original call arguments, evaluated at the site and
 /// moved into the frame's parameter fields.
@@ -265,7 +257,7 @@ pub struct HirJoinCreate {
     /// release, and for a join whose [`Self::collected`] values are not its
     /// own — a leak on cancel, never a double free.
     #[serde(default)]
-    pub elem_drop: Option<AsyncDropKind>,
+    pub elem_drop: Option<SlotDropKind>,
     /// Whether the values the join collects are its own: `Owned` when every
     /// child is a launch the join's function can see and whose target is
     /// proven to hand its value over, `Borrowed` when any child may resolve to
@@ -293,7 +285,7 @@ impl HirJoinCreate {
 
     /// The one write door of [`Self::elem_drop`], called by the sema
     /// analysis that decides how the collector releases a discarded result.
-    pub fn set_elem_drop(&mut self, elem_drop: Option<AsyncDropKind>) {
+    pub fn set_elem_drop(&mut self, elem_drop: Option<SlotDropKind>) {
         self.elem_drop = elem_drop;
     }
 
@@ -304,13 +296,10 @@ impl HirJoinCreate {
     }
 }
 
-/// `future.timeout(ms)` payload — drive the event loop until the future
-/// resolves (consume + yield its value) or the deadline hits, in which
-/// case the coroutine is cancelled and `TimeoutException` is thrown.
-/// Timeout is the coroutine backing's single error channel — caught by
-/// the same `try`/`catch` as any other async throw. It reaches
-/// `axle_coro_await` only: a stackful entry raises the runtime's
-/// `IllegalStateException` shape, like any other wrong-verb call.
+/// `future.timeout(ms)` payload — wait until the future resolves (consume it and
+/// yield its value) or the deadline passes. An expired deadline gives up the
+/// wait, never the work, and throws `TimeoutException`, caught like any other
+/// throw.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirAwaitTimeout {
     pub future: Box<HirExpr>,

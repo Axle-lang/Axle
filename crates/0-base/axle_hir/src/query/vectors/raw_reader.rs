@@ -56,7 +56,7 @@ impl HirFunction {
     /// statement blocks (an `unsafe` block among them) wrap the statements.
     ///
     /// Anything else answers `None`: a second parameter, a throwing or native or
-    /// async body, an element that is not a vector lane, or a read that is not of
+    /// machine, an element that is not a vector lane, or a read that is not of
     /// the returned type through the parameter itself.
     pub fn raw_read_element(&self) -> Option<VectorElem> {
         if !self.may_be_copied_into_call_site() || !self.throws.is_empty() {

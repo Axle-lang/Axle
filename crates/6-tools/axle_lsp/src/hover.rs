@@ -433,15 +433,15 @@ fn main() : void {}
     /// describe it as a join, transcoding `hover::kinds::describe_kind`'s
     /// `JoinCreate` arm rather than falling through to the array/call hover.
     #[test]
-    fn test_hover_at_async_all_stored_describes_join_of_futures() {
+    fn test_hover_at_future_all_stored_describes_join_of_futures() {
         let source = "\
-async fn worker(x : i32) : i32 {
-    await Async::sleep(1);
+fn worker(x : i32) : i32 {
+    sleep(1);
     return x + 1;
 }
 
 fn main() : i32 {
-    let futures : Future<i32>[] = [ worker(10), worker(20) ];
+    let futures : Future<i32>[] = [ spawn worker(10), spawn worker(20) ];
     let f : Future<i32[]> = Future::all(futures);
     return 0;
 }
@@ -466,15 +466,15 @@ fn main() : i32 {
     /// strictly narrower than the wrapping `Await`'s, so hovering inside
     /// `Future::all(list)` reaches the nested `JoinCreate` node.
     #[test]
-    fn test_hover_at_async_all_facade_awaited_describes_join_of_futures() {
+    fn test_hover_at_future_all_facade_awaited_describes_join_of_futures() {
         let source = "\
-async fn worker(x : i32) : i32 {
-    await Async::sleep(1);
+fn worker(x : i32) : i32 {
+    sleep(1);
     return x * 2;
 }
 
-async fn run() : i32 {
-    let list : Future<i32>[] = [ worker(3), worker(4) ];
+fn run() : i32 {
+    let list : Future<i32>[] = [ spawn worker(3), spawn worker(4) ];
     let results : i32[] = await Future::all(list);
     return results[0] + results[1];
 }

@@ -286,7 +286,7 @@ pub struct HirProgram {
     /// whose fields are read across the FFI boundary at offsets that side
     /// computed. Nothing in a declaration reveals that, so it is declared the way
     /// an `extern "C" fn` declares that its call crosses. The other layout
-    /// exclusions ([`Self::stdlib_classes`], throwables, `async fn` frames) are
+    /// exclusions ([`Self::stdlib_classes`], throwables, machine frames) are
     /// things the compiler knows are frozen.
     ///
     /// **Absent is the answer for every ordinary type**: free to pack. One table
@@ -406,8 +406,8 @@ pub struct HirProgram {
     /// `trait_dispatch_rows` row per entry. See [`TraitBoxRow`].
     pub trait_box_rows: Vec<TraitBoxRow>,
     /// FunctionIds referenced **other than as the callee of a direct call** —
-    /// held in a dispatch row, captured by a `spawn` thunk, or registered as an
-    /// `async` coroutine resume. They are reached through a path emitted with the
+    /// held in a dispatch row, captured by a `spawn` thunk, or registered as a
+    /// machine resume. They are reached through a path emitted with the
     /// C calling convention and keep `ccc`; every other `Internal` free function
     /// is `fastcc` on its definition AND every direct call site, symmetrically (a
     /// mismatch is UB). Populated by `hir_analyses::address_taken`; empty keeps

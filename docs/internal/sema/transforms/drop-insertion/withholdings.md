@@ -102,7 +102,7 @@ hand it on.
 |---|---|
 | a field or element read whose value names no storage | a bare read, an alias, a store of it |
 | a store into one of its fields or elements | a field read that yields a pointer (`return t.child`) |
-| an argument the callee only lends (`OwnershipFacts::lends_arg`) | any `spawn`, `async` block, coroutine, closure or lambda in the statement |
+| an argument the callee only lends (`OwnershipFacts::lends_arg`) | any `spawn`, coroutine, closure or lambda in the statement |
 
 Left with the body-wide answer:
 
@@ -111,7 +111,7 @@ Left with the body-wide answer:
 - one dropped by hand;
 - one stored into again;
 - a binding no later statement of its block may hand on (the escape verdict stands);
-- every binding of an `async` body.
+- every binding of a machine.
 
 ## See also
 

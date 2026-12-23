@@ -8,7 +8,7 @@
 
 ```text
  sema                          codegen                       runtime
- async_frame_drops   ──────►   {offset, kind, dtor}[]  ────► teardown_coro_frame
+ frame_drops   ──────►   {offset, kind, dtor}[]  ────► teardown_coro_frame
  (field, release)              axle.frame.drops.<resume>       │
                                                                ├─ slot null     ─► skip
  each release in the body                                      ├─ slot in place ─► release
@@ -22,8 +22,8 @@ which goes through `spawn_args::teardown_coro_frame`. It releases every owned
 field the codegen-emitted descriptor names (each slot by the `SlotDrop` its
 `kind` names), then returns the frame block to `frame_pool`. A launched
 machine's handed arguments are released after that. This is the SSOT for
-frame cleanup: it runs on every exit path, so an owned value built inside an
-`async fn` is never leaked.
+frame cleanup: it runs on every exit path, so an owned value built inside a
+machine is never leaked.
 
 ## A heap-owned local live across a suspension
 
@@ -34,8 +34,8 @@ two mechanisms:
   registers a scope-exit cleanup for a bare `new T()` that stayed `HeapAlloc`
   inside an `is_async` body. Escape's stack-promotion, whose absence that shape
   would normally signal as "already escaped", never runs there at all — see
-  [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md).
-- **The unwind path.** `async_lowering::rewrite` redirects the reads a raising
+  [`../sema/transforms/machine-lowering.md`](../sema/transforms/machine-lowering.md).
+- **The unwind path.** `machine_lowering::rewrite` redirects the reads a raising
   node's own unwind edge holds onto the frame, and `segments::emit_suspension`
   carries that edge onto the freshly-minted re-entry `Await` — so the node's
   stamped unwind snapshot, which the throw path re-runs, frees it too.
@@ -45,7 +45,7 @@ and `owned_local_freed_when_a_wait_throws.axle`.
 
 ## A frame's owned fields are released on every teardown path
 
-`HirFunction::async_frame_drops` names each field the coroutine is the last
+`HirFunction::frame_drops` names each field the coroutine is the last
 owner of, and the release it needs. Codegen turns it into the
 `{offset, kind, dtor}` descriptor `axle_coro_create` hands the runtime, and
 `teardown_coro_frame` walks it on completion and on an exception. A
@@ -61,9 +61,9 @@ Three disjoint facts make a field an entry:
 
 | Source | How it is found |
 |---|---|
-| a release in the body — `drop_insertion`'s verdict that this scope is the last owner: a string, an owned object, a `Shared<T>` or an owned `T[]` (`FreeArray` / `DropArray`) | `async_lowering::release_nulling`, which **nulls the slot at each release**, in the body and in the unwind edge a raising node carries alike |
+| a release in the body — `drop_insertion`'s verdict that this scope is the last owner: a string, an owned object, a `Shared<T>` or an owned `T[]` (`FreeArray` / `DropArray`) | `machine_lowering::release_nulling`, which **nulls the slot at each release**, in the body and in the unwind edge a raising node carries alike |
 | an `owns_ffi_string` local — no release in the body at all, the frame being its sole releaser | the layout records it directly |
-| an owned object received as an argument | `FrameLayout::moved_in_param_drops`; a borrowed one counts only where the creation gives it up ([who releases a moved-in argument](../sema/transforms/async-frame-arguments.md#who-releases-a-moved-in-argument)) |
+| an owned object received as an argument | `FrameLayout::moved_in_param_drops`; a borrowed one counts only where the creation gives it up ([who releases a moved-in argument](../sema/transforms/machine-frame-arguments.md#who-releases-a-moved-in-argument)) |
 
 ### Why one descriptor serves every path
 
@@ -103,7 +103,7 @@ the snapshot a store into it takes) hold that flag's value, never the value
 another member is released for under a flag of its own.
 
 A value's release must sit in one slot for its whole life, since the descriptor is
-fixed. `drop_insertion` therefore prefers parting to the split in an `async fn`: a
+fixed. `drop_insertion` therefore prefers parting to the split in a machine: a
 member stored into after `let b = a;` parts from the value, which hands the
 value's release to a hidden name at the declaration, before any suspension
 ([`drop-flags.md`](../sema/transforms/drop-insertion/drop-flags.md)). The snapshot a
@@ -135,9 +135,9 @@ Every refusal leaves the value to the body's own releases, never to two of them.
 **An owned `T[]` field is released by a function codegen emits for it.** The
 runtime has no primitive for an array (the element walk and the buffer's
 header and allocator tier are the compiler's), so the entry is
-`AsyncFrameArrayDrop` (the function's `async_array_drops`), carrying the body's own `FreeArray` / `DropArray`, and
+`FrameArrayDrop` (the function's `frame_array_drops`), carrying the body's own `FreeArray` / `DropArray`, and
 the descriptor's destructor word points at the emitted function
-(`ASYNC_DROP_ARRAY`). A result or a join element of array type stays
+(`SLOT_DROP_ARRAY`). A result or a join element of array type stays
 unclassified: no statement in a frame says how its release was chosen.
 A field two statements release differently (a hand `drop` on one path, the scope's
 slot walk on another) is filed once, as the slot walk, when the hand `drop` is one
@@ -163,7 +163,7 @@ that returns instead. `release_nulling::ThrownFields::null_in` hoists the
 read into a temp and nulls the field after the exception is built — the throw
 reads the temp, so the exception stays whole — and the descriptor keeps its
 entry for the paths that do not throw. The FFI-string
-analysis keeps an `async` body's candidate flagged for the same reason: the
+analysis keeps a machine's candidate flagged for the same reason: the
 frame owns the release, not a function-exit free.
 Guard: `tests/samples/compile_pass/concurrency/task_string_thrown_other_path_released.axle`.
 
@@ -179,7 +179,7 @@ Guards:
 A field gets an entry only when its release has a runtime counterpart. Three
 shapes have none, and are released by the body's own statements alone:
 
-- a `Trait` field, whose `DropTraitObject` release has no `AsyncDropKind`
+- a `Trait` field, whose `DropTraitObject` release has no `SlotDropKind`
   variant: the runtime has no primitive that dispatches on `__type_id`;
 - a buffer whose two releases disagree (see above);
 - a field handed on by a return on one path and dropped on another: the compiler
@@ -188,7 +188,7 @@ shapes have none, and are released by the body's own statements alone:
 ## See also
 
 - [`coroutine-lifecycle.md`](coroutine-lifecycle.md) — when each teardown runs, and the table of who frees what
-- [`async-world.md`](async-world.md) — the coroutine backing as a whole
-- [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md) — the passes that build the frame, and who releases a moved-in argument
+- [`event-loop.md`](event-loop.md) — the coroutine backing as a whole
+- [`../sema/transforms/machine-lowering.md`](../sema/transforms/machine-lowering.md) — the passes that build the frame, and who releases a moved-in argument
 - [`../sema/transforms/drop-insertion/drop-flags.md`](../sema/transforms/drop-insertion/drop-flags.md) — the flags a departure reads
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — the emission of the descriptor

@@ -289,6 +289,18 @@ impl HirLValue {
         }
     }
 
+    /// Whether a value stored here may outlive the scope that stores it: a
+    /// field, an element, a dereference, or a parameter the caller lent.
+    pub fn outlives_scope(&self) -> bool {
+        match self {
+            HirLValue::Param(_)
+            | HirLValue::Field { .. }
+            | HirLValue::Index { .. }
+            | HirLValue::Deref(_) => true,
+            HirLValue::Local(_) | HirLValue::Error => false,
+        }
+    }
+
     /// The local a write through this lvalue lands in: the local itself, or
     /// an element of it. `None` for a field, a dereference, a parameter or an
     /// element of anything else.

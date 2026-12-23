@@ -212,7 +212,7 @@ pub struct HirLocal {
     /// `hir_passes::escape::handover::joined_tasks` through
     /// [`Self::set_launch_joins`]. `drop_insertion` reads it to release the value
     /// a reassignment displaces and to close a stdlib handle behind the awaits;
-    /// `async_lowering`, to keep the value out of the frame's teardown.
+    /// `machine_lowering`, to keep the value out of the frame's teardown.
     ///
     /// Not persisted: the proof is over one body, and the default withholds the
     /// release, so a local that reaches a later build without it costs a leak,

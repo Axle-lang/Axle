@@ -47,7 +47,7 @@ pub unsafe extern "C" fn axle_task_spawn(
 
 /// Spawn a task and return its handle, or 0 when this thread could not host
 /// one. `result_kind` / `result_dtor` are the release pair of the task's result
-/// — an `axle_common::abi::ASYNC_DROP_*` discriminant and the class destructor
+/// — an `axle_common::abi::SLOT_DROP_*` discriminant and the class destructor
 /// beside it, the shape `axle_coro_create` takes — run on a result nobody
 /// consumes: a handle a `.timeout` gave up on, or one dropped unawaited.
 ///

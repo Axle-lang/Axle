@@ -44,7 +44,7 @@ on purpose.
 | Reader | On `Unknown` | Why |
 |---|---|---|
 | an indexed access (`mem::index`) | emits no guard | the receiver has no length to check against |
-| `arr.length` (`mem::index::length::array_len`) | loads the header | sema-synthesised nodes (idiom rewrites, async frame release) carry the default stamp on a buffer that does have a header |
+| `arr.length` (`mem::index::length::array_len`) | loads the header | sema-synthesised nodes (idiom rewrites, machine frame release) carry the default stamp on a buffer that does have a header |
 | a hoisted precheck (`stamped_array_len`) | a typed internal error | the hoist takes only accesses whose length it can read. An unstamped source there means the stamp and the hoist gate have drifted |
 
 A typed internal error is preferred to a fallback here. A fallback that loads a

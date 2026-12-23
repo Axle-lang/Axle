@@ -46,8 +46,8 @@ The LSP preset (`for_lsp` in `hir_passes/config.rs`), which keeps user expressio
 | Order | Pass | Module | Role |
 |---|---|---|---|
 | 0 | `native_launch` | `concurrency/native_launch.rs` | `spawn` of a parking native becomes the call of its suspend form ([a spawned native](../../concurrency/machine-clone.md#a-spawned-native-is-its-suspend-form)). No toggle; **skipped by LSP** |
-| 1 | `machine_clone` | `concurrency/machine_clone/` | Cuts an `async` clone of each spawned plain function whose frame can be a machine. No toggle; **skipped by LSP** |
-| 2 | `lent_arguments` | `concurrency/lent_arguments.rs` | **Stamps** who releases what each coroutine borrows ([who releases a moved-in argument](async-frame-arguments.md#who-releases-a-moved-in-argument)). No toggle |
+| 1 | `machine_clone` | `concurrency/machine_clone/` | Cuts a machine clone of each spawned function whose frame can be a machine. No toggle; **skipped by LSP** |
+| 2 | `lent_arguments` | `concurrency/lent_arguments.rs` | **Stamps** who releases what each coroutine borrows ([who releases a moved-in argument](machine-frame-arguments.md#who-releases-a-moved-in-argument)). No toggle |
 | 3 | `site_constructor` | `hir_analyses/dispatch/site_constructor.rs` | **Stamps** the constructor a compiler-built allocation site runs. No toggle |
 | 4 | `synth_destructors` | `hir_passes/memory/synth_destructors/` | Appends a field-freeing destructor for every class that owns fields and wrote none. No toggle |
 | 5 | `bound_dispatch` | `dispatch/bound_dispatch.rs` | Retargets a trait call with one body to run to that body. No toggle |
@@ -150,7 +150,7 @@ See [`../analyses/lowering-stamps.md`](../analyses/lowering-stamps.md#a-match-pa
   local gets reach it.
 - The binding's copy is a capture, so `param_rc_convention` keeps the parameter
   `Consumes`.
-- Native, async, carried and unreached bodies are left alone.
+- Native, machine, carried and unreached bodies are left alone.
 
 See [`shared-refcount.md`](../../memory/tiers/shared-refcount.md#a-parameter-the-callee-stores-into).
 

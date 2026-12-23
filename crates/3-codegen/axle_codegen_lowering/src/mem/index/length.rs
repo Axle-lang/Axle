@@ -69,7 +69,7 @@ pub(crate) fn load_dynamic_array_len<'ctx, 'hir>(
 ///
 /// Every source but `Const` is loaded from the `[capacity | length]` header,
 /// the shape every heap buffer carries. `Unknown` reaches here from nodes sema
-/// synthesises after lowering (idiom rewrites, async frame release) with the
+/// synthesises after lowering (idiom rewrites, machine frame release) with the
 /// default stamp.
 ///
 /// The fallback lives here and not in the *guard* path because reading a length

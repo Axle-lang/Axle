@@ -68,21 +68,12 @@ pub(crate) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
 /// `HirFunction`; pre-pass 2 (`preregister_signatures`) overwrites
 /// the slot's `return_type` with the resolved type.
 ///
-/// An `async fn f() : T` call types as `Future<T>` — calling it mints the
-/// handle, it does not run the body. The declaration side keeps the bare `T`
-/// (the body's `return e` is checked against it), so the wrap lives here, at
-/// the one helper every call-typing site goes through.
-///
 /// A missing slot types as [`NO_DECLARED_RESULT`]: ids come from the name
 /// table the pre-passes filled, so a miss means the lookup already failed
 /// with its own diagnostic.
 pub(crate) fn fn_return_type(ctx: &LowerCtx, id: FunctionId) -> HirType {
-    let Some(f) = ctx.program.functions.get(id.0 as usize) else {
-        return NO_DECLARED_RESULT;
-    };
-    if f.is_async {
-        HirType::Future(Box::new(f.return_type.clone()))
-    } else {
-        f.return_type.clone()
+    match ctx.program.functions.get(id.0 as usize) {
+        Some(f) => f.return_type.clone(),
+        None => NO_DECLARED_RESULT,
     }
 }

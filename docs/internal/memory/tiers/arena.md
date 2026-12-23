@@ -679,4 +679,4 @@ SCEV fold the round-up across a chunk's successive allocations.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Nested `arena { ... }` blocks with their own reset boundary | Not exposed in the surface syntax. Scope is per function and per loop. | A block form in the parser, then a per-block mark in sema. |
-| Arena allocation inside an `async fn` body | Refused by sema with **E0725**: "arena allocation is not supported in an `async fn` body". | The async lowering would have to carry the frame's mark across suspension points. |
+| Arena allocation in a body that waits | Keeps a stack: no machine is cloned from it. | The machine lowering would have to carry the frame's mark across suspension points. |

@@ -43,7 +43,7 @@ impl ParkingCallees {
         let ids = program.functions.iter().map(|f| f.id);
         let functions = match suspending::derive(program, TraitPolicy::Expand(&rows)) {
             Ok(frames) => ids
-                .filter(|&fid| frames.lets_another_task_run(program, fid))
+                .filter(|&fid| frames.lets_another_task_run(fid))
                 .collect(),
             Err(_) => ids.collect(),
         };
@@ -76,8 +76,7 @@ mod tests {
     #[test]
     fn test_parking_callees_follow_a_suspension_through_its_callers() {
         let hir = analyze_code(
-            "use std::concurrent::Async;\n\
-             fn waits() : i32 { await Async::sleep(1); return 1; }\n\
+            "fn waits() : i32 { sleep(1); return 1; }\n\
              fn relays() : i32 { return waits(); }\n\
              fn computes() : i32 { return 2; }\n\
              fn main() : i32 { return 0; }\n",

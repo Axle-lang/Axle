@@ -75,8 +75,7 @@ pub enum AxleType {
     /// rule is enforced.
     Tuple(Vec<AxleType>, Vec<Option<String>>),
 
-    /// Future<T> — the one concurrency handle type: the result of `spawn`
-    /// (stackful task) and of calling an `async fn` (coroutine).
+    /// Future<T> — the one concurrency handle type: the result of a `spawn`.
     Future(Box<AxleType>),
 
     /// Range<T> — result of `a..b` / `a..=b`. Iterable in for-loops.
@@ -86,7 +85,6 @@ pub enum AxleType {
     Function {
         params: Vec<AxleType>,
         return_type: Box<AxleType>,
-        is_async: bool,
         is_variadic: bool, // true if accepts ...arguments
         /// `extern "C" (T1, T2) => R` — a **thin** function pointer,
         /// one machine word holding the function's own address.
@@ -267,15 +265,11 @@ impl fmt::Display for AxleType {
             AxleType::Function {
                 params,
                 return_type,
-                is_async,
                 is_variadic,
                 abi,
             } => {
                 if let Some(a) = abi {
                     write!(f, "extern \"{}\" ", a.spelling())?;
-                }
-                if *is_async {
-                    write!(f, "async ")?;
                 }
                 write!(f, "fn(")?;
                 for (i, param) in params.iter().enumerate() {
@@ -581,11 +575,10 @@ mod tests {
     }
 
     #[test]
-    fn test_display_function_plain_no_async_no_variadic() {
+    fn test_display_function_plain_lists_params_and_return() {
         let ty = AxleType::Function {
             params: vec![AxleType::I32, AxleType::Boolean],
             return_type: Box::new(AxleType::String),
-            is_async: false,
             is_variadic: false,
             abi: None,
         };
@@ -593,15 +586,14 @@ mod tests {
     }
 
     #[test]
-    fn test_display_function_async_prefixes_and_variadic_appends_ellipsis() {
+    fn test_display_function_variadic_appends_ellipsis() {
         let ty = AxleType::Function {
             params: vec![AxleType::I32],
             return_type: Box::new(AxleType::Void),
-            is_async: true,
             is_variadic: true,
             abi: None,
         };
-        assert_eq!(ty.to_string(), "async fn(i32, ...): void");
+        assert_eq!(ty.to_string(), "fn(i32, ...): void");
     }
 
     #[test]
@@ -609,7 +601,6 @@ mod tests {
         let ty = AxleType::Function {
             params: vec![],
             return_type: Box::new(AxleType::Void),
-            is_async: false,
             is_variadic: true,
             abi: None,
         };

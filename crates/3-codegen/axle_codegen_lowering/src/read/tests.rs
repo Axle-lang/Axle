@@ -171,14 +171,14 @@ fn test_closure_env_reader_is_none_without_a_layout_and_some_with_one() {
 }
 
 #[test]
-fn test_async_frame_reader_is_none_for_an_ordinary_function_and_some_when_stamped() {
+fn test_machine_frame_reader_is_none_for_an_ordinary_function_and_some_when_stamped() {
     let plain = HirFunction::default();
-    assert!(function::async_frame(&plain).is_none());
+    assert!(function::machine_frame(&plain).is_none());
     let resume = HirFunction {
-        async_frame: Some(TypeId::new(7)),
+        machine_frame: Some(TypeId::new(7)),
         ..Default::default()
     };
-    assert!(function::async_frame(&resume).is_some());
+    assert!(function::machine_frame(&resume).is_some());
 }
 
 #[test]

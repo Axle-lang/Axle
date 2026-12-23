@@ -23,7 +23,7 @@
 use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::verdict::AsyncDropKind;
+use axle_hir_core::verdict::SlotDropKind;
 
 use axle_hir::expr::ArgHandover;
 
@@ -52,7 +52,7 @@ use crate::ProgramCodegen;
 pub(super) fn release_discarded<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: ThunkValue<'ctx>,
-    release: Option<AsyncDropKind>,
+    release: Option<SlotDropKind>,
     walked: Option<&WalkedRelease>,
 ) -> Result<(), CodegenError> {
     match (release, walked) {
@@ -108,7 +108,7 @@ fn release_walked<'ctx, 'hir>(
 fn release_by_kind<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: ThunkValue<'ctx>,
-    release: AsyncDropKind,
+    release: SlotDropKind,
 ) -> Result<(), CodegenError> {
     let Some(ptr) = released_pointer(cg, value)? else {
         return Ok(());
@@ -119,9 +119,9 @@ fn release_by_kind<'ctx, 'hir>(
         .ir()
         .select(raised, null, ptr, labels::LL_THUNK_RESULT_OR_NULL)?;
     match release {
-        AsyncDropKind::String => free_string(cg, ptr),
-        AsyncDropKind::Owned(class) => drop_owned(cg, class, ptr),
-        AsyncDropKind::Shared(class) => drop_shared(cg, class, ptr),
+        SlotDropKind::String => free_string(cg, ptr),
+        SlotDropKind::Owned(class) => drop_owned(cg, class, ptr),
+        SlotDropKind::Shared(class) => drop_shared(cg, class, ptr),
     }
 }
 

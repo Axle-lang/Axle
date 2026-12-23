@@ -1,4 +1,4 @@
-//! Coroutine (async state-machine) runtime — the event loop.
+//! Coroutine runtime — the event loop.
 //!
 //! ## Surface
 //!
@@ -28,7 +28,7 @@
 //! Frame ownership transfers to the task table at `create`; freed exactly once
 //! (completion, exception, or cancel). On every such path the frame's drop
 //! slots are released first, through the codegen descriptor passed to
-//! `axle_coro_create`, so an owned payload parked in an `async fn`'s frame is
+//! `axle_coro_create`, so an owned payload parked in a machine's frame is
 //! never leaked.
 //!
 //! ## Sub-modules

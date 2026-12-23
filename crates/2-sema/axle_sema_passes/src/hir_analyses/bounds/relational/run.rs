@@ -246,7 +246,7 @@ impl Findings {
 }
 
 /// Stamp `BoundsCheckPolicy::Elided` on every relationally-proven index access
-/// across the program's user functions. Skips native / async / carried-template
+/// across the program's user functions. Skips native / machine / carried-template
 /// bodies (mirrors `range` / `bounds_dom`).
 pub(crate) fn run(program: &mut HirProgram) {
     let inputs = RelationalInputs::of(program);

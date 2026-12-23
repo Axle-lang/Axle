@@ -11,7 +11,6 @@ at sema and never reaches LLVM.
 
 | Code | Trigger |
 |---|---|
-| E0701 | `async { … }` block at expression position (`HirExprKind::AsyncBlock`) |
 | E0792 | A function with a `mut` struct parameter named as a function value (`apply(bump, a)`): the parameter takes the caller's struct by address and a call through a value passes every argument by value (`check_function_value`) |
 | E0705 | Nested type declaration (`class` / `struct` / `trait` / `enum` / type alias in a fn body). Raised by the lowering (`hir_builder/stmt/nested.rs`) with the statement's span; this walk is the backstop for a `NestedItemRef::Type` marker, which no lowering builds |
 
@@ -68,8 +67,7 @@ Every shape below is refused by design today; each row names where lowering woul
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `async (params) => body` lambdas, lambdas referencing `self`, nested capturing closures (E0700) | rejected; no lowering | the closure lowering in `hir_builder` and `hir_passes/concurrency/async_lowering` |
-| `async { … }` block at expression position (E0701) | rejected; no lowering | an `AsyncBlock` lowering beside `hir_builder`'s async-fn path |
+| lambdas referencing `self`, nested capturing closures (E0700) | rejected; no lowering | the closure lowering in `hir_builder` |
 | Nested `class` / `struct` / `trait` / `enum` / type alias inside a function body (E0705) | rejected; no lowering | `hir_builder/stmt` declaration handling |
 | `spawn` of a method on a stdlib handle class, or `spawn new T(...)` for a stdlib handle (E0711, E0712) | rejected; no spawn thunk | the spawn thunk in `axle_codegen_lowering/src/concurrency/spawn.rs` |
 | `HirCallTarget::Import` reaching a call site | no sema stage produces it; codegen answers `call_target_not_implemented` | the defensive arm in `axle_codegen_lowering/src/expr/calls.rs` |

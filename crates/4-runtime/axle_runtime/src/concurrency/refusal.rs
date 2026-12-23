@@ -39,7 +39,7 @@ pub(crate) enum Door {
     /// `await h`, whichever backing the handle holds.
     Await,
     /// `Future::all(hs)`.
-    AsyncAll,
+    FutureAll,
     /// `h.timeout(ms)`.
     Timeout,
     /// `t.join()` on a `Thread`.
@@ -50,8 +50,8 @@ pub(crate) enum Door {
     ThreadRun,
     /// `t.run()` on a `Thread` that `Thread::create` prepared.
     Run,
-    /// A call to an `async fn`, which registers its state machine.
-    AsyncCall,
+    /// A call to a machine, which registers its state machine.
+    MachineCall,
     /// `synchronized (lock) { … }`.
     Synchronized,
 }
@@ -61,13 +61,13 @@ impl Door {
     pub(crate) const fn spelling(self) -> &'static str {
         match self {
             Door::Await => "await",
-            Door::AsyncAll => "Future::all",
+            Door::FutureAll => "Future::all",
             Door::Timeout => ".timeout()",
             Door::Join => ".join()",
             Door::Spawn => "spawn",
             Door::ThreadRun => "Thread::run",
             Door::Run => ".run()",
-            Door::AsyncCall => "async call",
+            Door::MachineCall => "a call that waits",
             Door::Synchronized => "synchronized",
         }
     }
@@ -255,13 +255,13 @@ mod tests {
 
     const DOORS: [Door; 9] = [
         Door::Await,
-        Door::AsyncAll,
+        Door::FutureAll,
         Door::Timeout,
         Door::Join,
         Door::Spawn,
         Door::ThreadRun,
         Door::Run,
-        Door::AsyncCall,
+        Door::MachineCall,
         Door::Synchronized,
     ];
 

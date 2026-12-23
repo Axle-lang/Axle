@@ -89,7 +89,7 @@ impl ExceptionVisitor<'_> {
         let Some(fid) = self.callee_fid(&call.target) else {
             return false;
         };
-        if self.is_async_fn(fid) {
+        if self.is_machine(fid) {
             return false;
         }
         let Some(thrown) = e.ty.peel_class_id() else {

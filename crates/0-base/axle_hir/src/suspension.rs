@@ -2,9 +2,8 @@
 //! statements alike.
 //!
 //! A frame is the native stack slice a body is executing on: `await` gives it
-//! up and takes it back, `spawn` hands the callee a frame of its own,
-//! `async { }` is a body none of which runs here, and `synchronized` parks it
-//! while another holder owns the monitor.
+//! up and takes it back, `spawn` hands the callee a frame of its own, and
+//! `synchronized` parks it while another holder owns the monitor.
 //!
 //! Both classifications are **exhaustive over their kind**, so a new form
 //! breaks this file until it is classified rather than silently reading as
@@ -19,7 +18,7 @@ use crate::stmt::{HirStmt, HirStmtKind};
 
 impl HirExpr {
     /// `LeavesFrame` holds for the two consuming forms of a handle and for
-    /// neither of the peeking ones — `HandleIsDone` (the async-lowering
+    /// neither of the peeking ones — `HandleIsDone` (the machine-lowering
     /// re-entry guard) and `t.isAlive()` answer from the task table without
     /// giving the frame up.
     ///
@@ -30,7 +29,6 @@ impl HirExpr {
         match &self.kind {
             HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => SuspensionKind::LeavesFrame,
             HirExprKind::Spawn(_) => SuspensionKind::OwnsItsOwnFrame,
-            HirExprKind::AsyncBlock(_) => SuspensionKind::IsAnotherBody,
 
             // `CoroCreate` runs the callee's first segment as a machine of its
             // own and returns; `JoinCreate` registers one without running it;
@@ -108,8 +106,7 @@ impl HirExpr {
 impl HirStmt {
     /// One statement form parks its frame: `synchronized`. Every other form is
     /// a container, a transfer or a cleanup, whose contents the asking walk
-    /// descends into. `IsAnotherBody` and `OwnsItsOwnFrame` are
-    /// expression-only.
+    /// descends into. `OwnsItsOwnFrame` is expression-only.
     pub fn suspension_point(&self) -> SuspensionKind {
         match &self.kind {
             HirStmtKind::Synchronized(_) => SuspensionKind::LeavesFrame,
@@ -232,21 +229,6 @@ mod tests {
             spawn.suspension_point(),
             SuspensionKind::OwnsItsOwnFrame,
             "the spawned body gets its own frame; this one keeps the frame it has"
-        );
-    }
-
-    #[test]
-    fn test_suspension_point_of_an_async_block_is_another_body() {
-        let block = HirExpr::new(
-            HirNodeId::new(10),
-            Span::dummy(),
-            axle_hir_core::ty::HirType::Unit,
-            HirExprKind::AsyncBlock(Box::new(crate::stmt::HirBlock::empty(Span::dummy()))),
-        );
-        assert_eq!(
-            block.suspension_point(),
-            SuspensionKind::IsAnotherBody,
-            "an `async {{}}` runs none of its body on the frame that builds it"
         );
     }
 

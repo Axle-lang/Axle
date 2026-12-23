@@ -12,7 +12,7 @@
 //! teardown right after, over the descriptor meant for a `.timeout` cancel, and
 //! a reclaimed slot left non-null would be released twice.
 
-use axle_common::abi::{symbol, ASYNC_STATE_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW};
+use axle_common::abi::{symbol, JOIN_STEP_PENDING, JOIN_STEP_THREW, MACHINE_STATE_DONE};
 use axle_common::{DataInit, IntBits};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::HirAllocStrategy;
@@ -108,7 +108,7 @@ fn open_resume_fn<'ctx>(
 /// One non-driving collection pass, then the two-way branch on how it settled.
 ///
 /// [`JOIN_STEP_PENDING`] returns straight from here with the frame state left
-/// at `ASYNC_STATE_START`: the step already recorded which child the join
+/// at `MACHINE_STATE_START`: the step already recorded which child the join
 /// parked on, the scheduler suspends a non-`DONE` machine, and settling that
 /// child re-queues it for the next step. Answers the thrown and all-values
 /// blocks.
@@ -306,7 +306,7 @@ fn join_finish<'ctx>(
     Ok(())
 }
 
-/// Store [`ASYNC_STATE_DONE`] into the frame's state word — the terminal marker
+/// Store [`MACHINE_STATE_DONE`] into the frame's state word — the terminal marker
 /// the scheduler reads to complete this handle.
 fn store_done<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
@@ -316,7 +316,8 @@ fn store_done<'ctx>(
     let state_gep = frame_slot(cg, frame, JoinFrameField::State, labels::LL_JOIN_STATE_GEP)?;
     cg.ir().store_at(
         state_gep,
-        cg.ir().const_exact(i64_ty, i128::from(ASYNC_STATE_DONE))?,
+        cg.ir()
+            .const_exact(i64_ty, i128::from(MACHINE_STATE_DONE))?,
     )?;
     Ok(())
 }

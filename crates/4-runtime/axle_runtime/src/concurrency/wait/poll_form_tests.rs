@@ -9,7 +9,7 @@
 use core::mem;
 use core::ptr;
 
-use axle_common::abi::{ASYNC_STATE_DONE, ASYNC_STATE_START};
+use axle_common::abi::{MACHINE_STATE_DONE, MACHINE_STATE_START};
 
 use crate::carrier::axle_coro_await;
 use crate::channel::{Channel, Received, SendOutcome};
@@ -47,7 +47,7 @@ extern "C" fn waits_on_its_look(frame: *mut u8) -> i64 {
     match look() {
         Poll::Ready(()) => {
             // SAFETY: word 0 of the frame is the state word.
-            unsafe { *words = ASYNC_STATE_DONE };
+            unsafe { *words = MACHINE_STATE_DONE };
             PASSED
         }
         Poll::Pending => {
@@ -66,7 +66,7 @@ fn machine_on(look: Look) -> i64 {
     // thread that created it.
     unsafe {
         let frame = axle_spawn_args_alloc(frame_bytes);
-        *(frame as *mut i64) = ASYNC_STATE_START;
+        *(frame as *mut i64) = MACHINE_STATE_START;
         *(frame as *mut i64).add(LOOK_WORD) = look as usize as i64;
         let handle = axle_coro_create(
             waits_on_its_look,

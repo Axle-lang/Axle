@@ -15,23 +15,20 @@
    │      └──► a timer: no body runs, no backing is chosen
    │          (hir_passes::native_launch)
    │
-   ├── f is an async fn, free or a method
-   │      └──► step 2 below
-   │
    ├── f is a plain function, free or a class's method
    │      │
    │      │  frame form of f's natural body (suspending fact)
    │      ├── RunsToCompletion ──────────────────► Task
    │      ├── NeedsStack(reason) ────────────────► Task
    │      └── Machine
-   │            └── machine_clone gives f an async clone f$machine
+   │            └── machine_clone gives f a clone f$machine
    │                  └──► step 2 below
    │
    └── f is a value type's method or a constructor
           └──► no machine clone is made for it ──► Task
                 (machine-clone.md)
 
- step 2: launch_backing, after async_lowering has cut the machine
+ step 2: launch_backing, after machine_lowering has cut the machine
    │
    ├── the machine, and every machine it can run on its own stack,
    │   waits only between segments ─────────────────► Coroutine
@@ -80,23 +77,27 @@ The fixpoint is least and runs the safe way. Wrongly keeping a stack costs its
 memory; wrongly cutting a machine puts a native frame under a resume that
 cannot park. So every undecided case answers `NeedsStack`.
 
-The shapes come from one walk, `suspending::shape::untransformable_waits`. The
-`async fn` rules read the same walk: E0721 for a loop, E0722 for a protected
-scope, E0767 for a monitor's entry. The frame form reads it through
-`untransformable_waits_through`, which also counts each call a machine would
-turn into an `await`: `sleep(1)` in a loop is as uncuttable as an `await` there.
+The shapes come from one walk, `uncuttable_wait::first_uncuttable_wait`. It
+counts each call a machine would turn into an `await` beside the `await`s
+written: `sleep(1)` in a loop is as uncuttable as an `await` there.
 
-Which call a machine awaits is one classification, `SuspendingFrames::call_wait`
-(`crates/2-sema/axle_sema_facts/src/call/suspending/call_wait.rs`): an `await` of the callee's own machine for a free
-function or a class's method called by name, an `await` of the twin for a parking native, nothing
-for a call whose reach does not wait. The frame form and the machine clone both
-read it, so a body is never judged cuttable by one and cut otherwise by the
-other. An `async fn` is a machine by construction
-and stays outside the fixpoint.
+What a call or a statement waits on is one classification, `SiteWait`
+(`crates/2-sema/axle_sema_facts/src/call/suspending/site_wait.rs`):
+
+| `SiteWait` | The site |
+|---|---|
+| `Nothing` | does not wait |
+| `Machine` | awaits the machine of a free function or class method called by name |
+| `Twin` | awaits the suspend form of a parking native |
+| `NeedsAStack` | reaches a wait only a stack can hold |
+| `Unawaitable` | waits through a call no machine can await |
+
+The frame form and the machine clone both read it, so a body is never judged
+cuttable by one and cut otherwise by the other.
 
 ## Step 2: the launch backing
 
-Step 2 runs on a `spawn` whose target is a machine. The pass is `launch_backing` in `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/async_lowering/launch_backing.rs`.
+Step 2 runs on a `spawn` whose target is a machine. The pass is `launch_backing` in `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/launch_backing.rs`.
 
 It asks two questions of the finished machine.
 
@@ -120,7 +121,7 @@ launches.
 
 A wait is inside a segment when the segmenter left it inline. Two cases are the usual ones: an `await` in a ternary arm, and the right operand of `&&` or `||`. A `.timeout(ms)` wait is never cut, so it is inside a segment wherever it stands.
 
-The guard for the ternary case is `test_async_lowering_await_in_ternary_stays_inline`, and for the logic case `test_normalize_await_in_a_logic_right_operand_stays_inline`.
+The guard for the ternary case is `test_machine_lowering_await_in_ternary_stays_inline`, and for the logic case `test_normalize_await_in_a_logic_right_operand_stays_inline`.
 
 ### Question B: does the machine call a machine that waits inside a segment?
 
@@ -158,14 +159,12 @@ The guards are `test_spawn_of_a_machine_that_waits_between_segments_has_no_stack
 | Expired `.timeout` | abandoned: runs on to its end | abandoned: runs on to its end |
 | Result nobody awaits | released by the release pair the spawn names | released by the row's result release |
 
-### A launched machine is not a called `async fn`
+### A launched machine is not an awaited one
 
-A launched machine differs from a called `async fn` in three ways:
+A launched machine differs from one another machine awaits, in two ways:
 
 - **None of its body runs at the launch.** A call runs the first segment on the
   caller's stack; a `spawn` hands the machine to whichever carrier takes it.
-- **It is abandoned, never cancelled.** Its handle may be given up, and the
-  machine runs on to its end, as a task with a stack does.
 - **It releases what the launch handed it.** With no thunk to do it after the
   target returned, the frame's teardown calls the launch's reclaim last.
 
@@ -175,7 +174,7 @@ The stack pool is described in [`thread-world.md`](thread-world.md). The frame l
 
 | Fact | Decided by | Stamped as | Read by |
 |---|---|---|---|
-| `FrameForm` of a plain function | `axle_sema_facts::call::suspending` | the suspension fact, read through `frame_form` | `machine_clone` plan, `async_check` journal |
+| `FrameForm` of a plain function | `axle_sema_facts::call::suspending` | the suspension fact, read through `frame_form` | `machine_clone` plan, `launch_check` journal |
 | which plain functions get a clone | `machine_clone::plan` | the clone table | `retarget` |
 | the launch backing | `launch_backing` | `HirSpawn::set_runtime` | codegen |
 | the door | nobody: `SpawnDoor::of(runtime)` | none | `spawn_door.rs` |
@@ -194,9 +193,9 @@ Three ways, in order of cost.
 
    Look at the body of `main`. `@axle_coro_launch(` means a `Coroutine`. `@axle_task_spawn_releasing(` means a `Task`. A `Thread::run` is `@axle_thread_spawn(`. The tests in `crates/6-tools/axle_cli/tests/integration/launch_door_ir.rs` read the IR this way.
 
-2. **The decision journal.** `async_check` files one line per plain function whose frame waits, under the subject `frame form`. A frame that runs to completion is not filed, and an `async fn` is not filed either. The line is written after `drop_insertion` has copied each `defer` to the exits of its scope, so a function whose only obstacle is a `defer` reads there as a machine while its `spawn` keeps a stack.
+2. **The decision journal.** `launch_check` files one line per plain function whose frame waits, under the subject `frame form`. A frame that runs to completion is not filed. The line is written after `drop_insertion` has copied each `defer` to the exits of its scope, so a function whose only obstacle is a `defer` reads there as a machine while its `spawn` keeps a stack.
 
-3. **The tests.** When the question is why one shape got one backing, read the test of that shape in `form.rs` or `launch_backing.rs`.
+3. **The tests.** When the question is why one shape got one backing, read the test of that shape in `stack_needs.rs` or `launch_backing.rs`.
 
 ## Guards
 
@@ -208,7 +207,7 @@ Three ways, in order of cost.
 | a wait in an arm keeps the task | `test_spawn_of_a_machine_waiting_in_an_arm_drives_it_on_a_task` | `launch_door_ir.rs` |
 | a plain `spawn` takes the task door | `test_a_plain_spawn_takes_the_task_door` | `launch_door_ir.rs` |
 | a spawn inside a coroutine takes the task door | `test_a_spawn_inside_a_coroutine_takes_the_task_door` | `launch_door_ir.rs` |
-| a spawned sleeper runs its async clone | `test_machine_clone_spawned_sleeper_runs_its_async_clone` | `machine_clone/tests.rs` |
+| a spawned sleeper runs its machine | `test_machine_clone_spawned_sleeper_runs_its_async_clone` | `machine_clone/tests.rs` |
 | a function never spawned has no clone | `test_machine_clone_function_never_spawned_has_no_clone` | `machine_clone/tests.rs` |
 | a spawned native has its timer, not a body | `test_native_launch_spawned_sleep_is_its_timer` | `native_launch.rs` |
 | a native with no form is refused | `test_native_launch_native_without_a_form_is_refused` | `native_launch.rs` |
@@ -227,8 +226,8 @@ Three ways, in order of cost.
 
 - [`README.md`](README.md): the concurrency index and the three handles.
 - [`machine-clone.md`](machine-clone.md): the second body of a spawned plain function, and a spawned native.
-- [`async-world.md`](async-world.md): the coroutine backing as a whole.
+- [`event-loop.md`](event-loop.md): the coroutine backing as a whole.
 - [`coroutine-lifecycle.md`](coroutine-lifecycle.md): what a coroutine does after its launch.
 - [`thread-world.md`](thread-world.md): the stackful backing.
-- [`/docs/internal/sema/transforms/async-lowering.md`](/docs/internal/sema/transforms/async-lowering.md): the pass that cuts the machine.
+- [`/docs/internal/sema/transforms/machine-lowering.md`](/docs/internal/sema/transforms/machine-lowering.md): the pass that cuts the machine.
 - [`/docs/internal/sema/checks/unsupported-features.md`](/docs/internal/sema/checks/unsupported-features.md): E0710 to E0713.

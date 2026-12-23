@@ -25,15 +25,15 @@ store it in a variable, pass it as an argument, return it from a function,
 await it whenever convenient, exactly like any other `Future<T>`:
 
 ```axle
-async fn worker(x : i32) : i32 { await Async::sleep(1); return x + 1; }
+fn worker(x : i32) : i32 { sleep(1); return x + 1; }
 
-async fn sumJoined(f : Future<i32[]>) : i32 {
+fn sumJoined(f : Future<i32[]>) : i32 {
     let results : i32[] = await f;      // awaited here, not at mint time
     return results[0] + results[1];
 }
 
 fn main() : i32 {
-    let futures : Future<i32>[] = [ worker(10), worker(20) ];
+    let futures : Future<i32>[] = [ spawn worker(10), spawn worker(20) ];
     let f : Future<i32[]> = Future::all(futures); // storable — no restriction
     return await sumJoined(f) - 32;              // passed to another fn
 }
@@ -46,8 +46,8 @@ the parser with a hint naming `Future::all`.
 
 **Value**: N futures joined with a single wait, ergonomic result collection
 into `T[]`, and **no await-only restriction**: the mint (`Future::all`) and the
-consume (`await`) are two independent steps, exactly like calling any other
-`async fn` and awaiting its `Future<T>` later.
+consume (`await`) are two independent steps, exactly like a
+`spawn` and the `await` of its `Future<T>` later.
 
 ---
 
@@ -55,7 +55,7 @@ consume (`await`) are two independent steps, exactly like calling any other
 
 The load-bearing decision: **a joined handle is a genuine
 `TaskEntry::Coro` entry**, registered via the *same* `axle_coro_create`
-every `async fn` call already uses. There is **no dedicated consume-side
+every awaited machine already uses. There is **no dedicated consume-side
 HIR node** (`AwaitAllIsDone` / `AwaitAll` do not exist) — `await`,
 `.timeout(ms)`, and the machine's readiness re-entry guard all already
 work on a joined handle unmodified, because sema never distinguishes it
@@ -65,8 +65,8 @@ from a plain coroutine-backed handle at the type level: both are
 ### 2.1 The mint — `HirExprKind::JoinCreate`
 
 `Future::all(futures)` lowers to a new **mint-only** HIR node,
-`JoinCreate { futures, elem_result }`, analogous to `CoroCreate` (an async
-call site): it registers something in the task table and returns a handle,
+`JoinCreate { futures, elem_result }`, analogous to `CoroCreate` (a machine
+awaited inside another): it registers something in the task table and returns a handle,
 but is **not itself a suspension**.
 
 Its `futures` field is `Future::all`'s
@@ -105,14 +105,14 @@ serialised program cannot keep a stale release.
    children, the element results it collects and the first-by-order exception.
 
    `elem_kind` / `elem_dtor` is the element's release pair —
-   `HirJoinCreate::elem_drop`, the `AsyncDropKind` of `T`, the same vocabulary
-   a coroutine's result carries (`HirFunction::async_result_drop`) — stamped
+   `HirJoinCreate::elem_drop`, the `SlotDropKind` of `T`, the same vocabulary
+   a coroutine's result carries (`HirFunction::machine_result_drop`) — stamped
    only when every child is a launch the join's function can see and whose
    target is proven to hand its value over; a child returning a field of its
    argument would hand the collector an object its holder still releases, so
    such a join names no release and a cancel leaks what it collected.
-3. **Registers the join** via `axle_coro_create` exactly like any async fn
-   call: a 2-word frame (`{ state, collector }`, indexed by `JoinFrameField`,
+3. **Registers the join** via `axle_coro_create` exactly like an awaited
+   machine: a 2-word frame (`{ state, collector }`, indexed by `JoinFrameField`,
    no `__pend` slots, no locals),
    `axle_coro_create(join_resume_ptr, frame, size, drops, 1, …)`.
 
@@ -124,8 +124,8 @@ readiness; it returns the handle immediately, lazily.
 The collector slot reaches the runtime through a **frame-teardown descriptor**
 (`drop_table::define`, the builder `coro_create` shares): one
 `{ offset, kind, dtor }` entry, offset 8, a null dtor. The entry's release is a
-`drop_table::SlotRelease` — `Value(AsyncDropKind)` for a coroutine's owned
-fields, `JoinCollector` (kind `ASYNC_DROP_JOIN_STATE`) here — so no raw
+`drop_table::SlotRelease` — `Value(SlotDropKind)` for a coroutine's owned
+fields, `JoinCollector` (kind `SLOT_DROP_JOIN_STATE`) here — so no raw
 discriminant is spelled outside that one enum.
 
 It is what releases a join that never reaches a terminal step: an expired
@@ -168,7 +168,7 @@ function, whose body:
    — nulls the collector slot, stores `__state = DONE` and returns `0`. The
    scheduler's own post-resume check (`coro_round::run_one_round`) captures
    the pending exception into the join's `Done { exception }`, the exact
-   mechanism a throwing `async fn` already relies on; no join-specific capture
+   mechanism a throwing machine already relies on; no join-specific capture
    exists,
 3. on `JOIN_STEP_DONE`, reads `axle_join_count(collector)` and allocates the
    genuine `T[]` through the ordinary dynamic-array allocator, then calls
@@ -252,7 +252,7 @@ index) that settles
 exceptionally — or is missing / the wrong verb, an unreachable case in a
 well-typed program — decides the outcome; every other child is still
 driven to a terminal state, and its outcome is discarded: a value it produced
-is released through the element's `AsyncDropKind`, since the awaiter receives
+is released through the element's `SlotDropKind`, since the awaiter receives
 the exception and not the array. Confirmed by the
 `future_all_throws_first.axle` sample: the *slower* child (index 0)
 wins over the *faster* one (index 1) because array order, not settle
@@ -335,10 +335,10 @@ plain `TaskEntry::Coro`.
 join_all    ::= 'Future' '::' 'all' '(' expression ')'   // expression : Future<T>[]
 ```
 
-`parse_await_expr` refuses `await all <expression>` (an identifier `all` right
-after `await`, followed by a token that can start an expression) with
-`ERR_AWAIT_ALL` and a hint naming `Future::all`. A `Future` variable literally
-named `all`, written as `await all` with nothing after, is a plain await.
+`parse_await_expr` refuses `await all <set>` (an identifier `all` right after
+`await`, followed by a name or an array literal) with `ERR_AWAIT_ALL` and a hint
+naming `Future::all`. A variable literally named `all` is awaited like any other:
+`await all`, `await all.timeout(ms)`.
 
 ### 4.2 `Future::all` is a compiler intrinsic, not a native
 
@@ -376,10 +376,10 @@ expired `.timeout(ms)` releases it from the frame teardown, with the collector.
 | Stage | Crate | What it carries |
 |---|---|---|
 | Lexer | `axle_lexer` | none — `all` is an ordinary identifier |
-| Parser | `axle_parser` | `parse_await_expr` refuses `await all <expr>` and parses the call spelling as an ordinary `Await` of a call |
+| Parser | `axle_parser` | `parse_await_expr` refuses `await all` before a name or an array literal and parses the call spelling as an ordinary `Await` of a call |
 | AST | `axle_ast` | no node of its own: an ordinary call under `ExpressionKind::Await` |
 | AST→HIR | `axle_sema_lowering` | `calls::intrinsics::future_all::build_join_create` builds `HirExprKind::JoinCreate`; an `await` around the call is the ordinary `Await` |
-| Check | `hir_checks::async_check` | `JoinCreate` joins the no-gate arm (a mint, not a suspension); the wrapping `Await` is gated exactly like any other await (E0721/E0722); E0729 portability reused via `HirType::is_handle_portable` |
+| Check | `hir_checks::launch_check` | E0729 portability, asked through `HirType::is_handle_portable`; `JoinCreate` is a mint, not a wait |
 | Sema fix-up | `hir_builder::expr::mem::collections::is_scalar_elem` | `Future<_>` classified as a scalar (buffer-scalar) element, so a spread/concat of `Future<T>` handles needs no `Shared`-style refcount handling |
 | Codegen | `axle_codegen_lowering::concurrency::join_create` | `join_create` (the mint) + the synthesised join-resume function; dispatcher arm. No new consume-side lowerer — `await_op::{await_expr, handle_is_done, await_timeout}` handle a joined `Future<T[]>` unmodified |
 | Runtime/ABI | `axle_runtime::coro::join` + `axle_common::abi` | `axle_join_{begin,step,count,results,finish}` (+ `symbol::JOIN_{BEGIN,STEP,COUNT,RESULTS,FINISH}`, `JOIN_STEP_{PENDING,DONE,THREW}`, `symbol::JOIN_RESUME_PREFIX`/`join_resume_name`); `coro::consume::{try_consume_raw, ConsumeRaw}`, `StashedException::restash` |
@@ -394,7 +394,7 @@ expired `.timeout(ms)` releases it from the frame teardown, with the collector.
 | E0738 | `future_all_operand_not_future_array(found)` | `Future::all(x)` where `x` is not `Future<T>[]` (not an array, or wrong element type) |
 | E0739 | `future_all_arity(count)` | `Future::all` called with the wrong number of arguments — it takes exactly one (the futures array) |
 
-Reused: **E0729** (`T` must be handle-portable — `handle_type_not_portable("Future::all", …)`), **E0721/E0722** (an `await Future::all(..)` suspension in a loop / protected scope, exactly like a bare `await`), **E0510** (double-await on a stored `Future<T[]>` — the existing linear-use walker tracks any `Future<_>`-typed local/param uniformly; a joined handle needs no dedicated code).
+Reused: **E0729** (`T` must be handle-portable — `handle_type_not_portable("Future::all", …)`), **E0510** (double-await on a stored `Future<T[]>` — the existing linear-use walker tracks any `Future<_>`-typed local/param uniformly; a joined handle needs no dedicated code).
 
 **No "must be awaited directly" restriction.** `Future::all` is fully
 storable, so no code gates where its handle is awaited. E0738 is the
@@ -408,7 +408,7 @@ its own distinct E0739.
 **`tests/samples/compile_pass/concurrency/`** (compile-AND-run corpus)
 - `future_all_basic.axle` — `await Future::all([ w(1), w(2), w(3) ])`, exit 0.
 - `future_all_stored_future.axle` — **the storability proof**: `Future::all`'s
-  result stored in a `let`, passed as an argument to another `async fn`,
+  result stored in a `let`, passed as an argument to another function,
   awaited only there.
 - `future_all_facade.axle` — `await Future::all(list)` over a stored array.
 - `future_all_throws_first.axle` — two futures both throw; the slower one
@@ -438,9 +438,9 @@ its own distinct E0739.
 
 - **A `.timeout(ms)` on a joined handle drops the join, not the children.** They
   run on, and what they settle is released rather than filed.
-- **Catching inside an `async fn` and reading a field off the caught
+- **Catching inside a machine and reading a field off the caught
   value** (e.g. `e.message`) is fully supported. The catch binding is a
-  body local, so `async_lowering::rewrite` promotes it to a coroutine-frame
+  body local, so `machine_lowering::rewrite` promotes it to a coroutine-frame
   field and redirects every read of it to that slot; because the
   caught-exception store is synthesised by codegen *outside* the HIR body,
   the rewrite stamps the field index on `HirCatchClause.frame_field` and
@@ -459,9 +459,9 @@ its own distinct E0739.
 - [`../sema/transforms/array-spread-concat.md`](../sema/transforms/array-spread-concat.md)
   — array spread / concat, the `Future<T>[]` buffer substrate.
 - [`coroutine-lifecycle.md`](coroutine-lifecycle.md) — one coroutine from creation to teardown, the frame the collector uses.
-- [`async-world.md`](async-world.md) — the async execution model, `TaskEntry::Coro`,
+- [`event-loop.md`](event-loop.md) — the execution model, `TaskEntry::Coro`,
   the scheduler's post-resume exception capture.
-- [`../sema/transforms/async-exceptions.md`](../sema/transforms/async-exceptions.md)
+- [`../sema/transforms/machine-exceptions.md`](../sema/transforms/machine-exceptions.md)
   — the scheduler's per-resume exception capture the join's throw path reuses.
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) —
   `CoroCreate` / `await_op`, the machinery `join_create` reuses.

@@ -156,7 +156,7 @@ pub(super) enum Mod {
     Readonly,
     /// A `static fn` class method — no implicit `self`.
     Static,
-    /// An `async fn` and its `await` sites.
+    /// Advertised but not emitted: a released bit keeps its position.
     Async,
     /// An abstract trait-method contract — declared, body supplied by an
     /// declarer.

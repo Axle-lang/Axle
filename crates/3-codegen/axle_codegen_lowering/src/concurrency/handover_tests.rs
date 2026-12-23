@@ -9,7 +9,7 @@ use axle_common::abi::{self, symbol};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{AsyncDropKind, CountSource, HandedRelease, SpawnRuntime};
+use axle_hir_core::verdict::{CountSource, HandedRelease, SlotDropKind, SpawnRuntime};
 
 use axle_hir::expr::{ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::{HirParameter, HirProgram, HirTypeDef};
@@ -86,7 +86,7 @@ fn shared(cell: TypeId) -> HirType {
 struct Launch {
     runtime: SpawnRuntime,
     handover: ArgHandover,
-    unclaimed: Option<AsyncDropKind>,
+    unclaimed: Option<SlotDropKind>,
 }
 
 impl Launch {
@@ -356,7 +356,7 @@ fn test_task_door_carries_the_unclaimed_result_release() {
         vec![Launch {
             runtime: SpawnRuntime::Task,
             handover: ArgHandover::Lent,
-            unclaimed: Some(AsyncDropKind::Owned(Some(cell))),
+            unclaimed: Some(SlotDropKind::Owned(Some(cell))),
         }],
     );
     let launcher = launcher_body(&ir);
@@ -365,7 +365,7 @@ fn test_task_door_carries_the_unclaimed_result_release() {
         .find(|l| l.contains(&format!("@{}(", symbol::TASK_SPAWN_RELEASING)))
         .unwrap_or_else(|| panic!("the task door must be reached:\n{launcher}"));
     assert!(
-        call.contains(&format!("i64 {}", abi::ASYNC_DROP_OWNED))
+        call.contains(&format!("i64 {}", abi::SLOT_DROP_OWNED))
             && call.contains("@\"Cell::__dtor\""),
         "the door must carry the owned kind and the class destructor: {call}"
     );

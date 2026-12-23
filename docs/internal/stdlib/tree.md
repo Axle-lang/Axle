@@ -161,8 +161,8 @@ axle/
     collections.axle                         150
     hashmap.axle                             754
     hashset.axle                             460
-  concurrent/                                662  (1 files)
-    concurrent.axle                          662
+  concurrent/                                641  (1 files)
+    concurrent.axle                          641
   core/                                     1116  (5 files)
     ascii.axle                               230
     bits.axle                                225
@@ -202,11 +202,11 @@ axle/
     ieee.axle                                134
     math.axle                                649
     random.axle                              107
-  sys/                                      1254  (6 files)
+  sys/                                      1261  (6 files)
     cli.axle                                 154
     env.axle                                 206
     process.axle                             427
-    sys.axle                                 205
+    sys.axle                                 212
     sysinfo.axle                             219
     target.axle                               43
   system/                                    117  (1 files)
@@ -238,13 +238,12 @@ native/
   errors.rs                                   37
   handles.rs                                 257
   mod.rs                                      37
-  concurrent/                               1202  (8 files)
-    async_facade.rs                           19
+  concurrent/                               1181  (7 files)
     atomics.rs                               431
     channels.rs                              314
     latch.rs                                  86
     locks.rs                                 194
-    mod.rs                                    18
+    mod.rs                                    16
     thread.rs                                 42
     waiting.rs                                98
   net/                                      5069  (26 files)

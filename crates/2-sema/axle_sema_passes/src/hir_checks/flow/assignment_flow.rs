@@ -359,7 +359,7 @@ impl<F: AssignmentFacts> HirVisit for AssignmentFlow<F> {
                 self.join(arms);
             }
             // A value-position block runs unconditionally, like a nested block.
-            HirExprKind::Block(block) | HirExprKind::AsyncBlock(block) => self.visit_scope(block),
+            HirExprKind::Block(block) => self.visit_scope(block),
             // A closure body runs when called, not when built: its stores and
             // reads belong to the call, not to this point.
             HirExprKind::Closure(_) => {}

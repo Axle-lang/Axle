@@ -263,11 +263,11 @@ pub(in super::super) struct Walker<'a> {
     /// `handles::abandoned::abandoned_future_handles` before the walk
     /// rewrites the body.
     pub(in super::super) abandoned_futures: HashSet<LocalId>,
-    /// Whether the body is an `async fn`'s. Its locals become coroutine-frame
+    /// Whether the body is a machine's. Its locals become coroutine-frame
     /// fields after this pass, which rewrites the lists a raising site carries;
     /// a list built here for the scopes below a `try` floor would name storage
     /// that rewrite does not reach.
-    pub(in super::super) in_async_body: bool,
+    pub(in super::super) in_machine_body: bool,
     /// The launch handles whose only reads are stores into a place, and the
     /// stores the walk has cleared. Each store is followed by a statement
     /// clearing the local, so the exit cancel reaches only a handle still owned

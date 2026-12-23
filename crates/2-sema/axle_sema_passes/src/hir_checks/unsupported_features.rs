@@ -4,7 +4,6 @@
 //! spanless `CodegenError::Unsupported`. Codegen's matching arms are
 //! `internal_err(*_LEAKED_PAST_SEMA)`, which a sema-clean program never reaches.
 //!
-//! * E0701 — `async { ... }` block at expression position
 //! * E0705 — nested type declaration (`class` / `struct` / … in a function)
 //! * E0710 — `spawn` of a `#[axle_native]` function with no suspend form
 //! * E0711 — `spawn` of a stdlib handle-class method
@@ -65,10 +64,6 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
-            HirExprKind::AsyncBlock(_) => {
-                self.errors
-                    .push(SemanticError::async_block_not_implemented(expr.span));
-            }
             HirExprKind::Spawn(spawn) => {
                 self.check_spawn_target(&spawn.call, expr.span);
                 walk_hir_expr(self, &spawn.call);
@@ -199,17 +194,6 @@ mod tests {
         };
         visitor.visit_stmt(s);
         errors
-    }
-
-    /// An `async { … }` block at expression position is rejected with
-    /// E0701.
-    #[test]
-    fn test_unsupported_async_block_reports_e0701() {
-        let program = HirProgram::new();
-        let block = Box::new(HirBlock::new(vec![], sp()));
-        let errs = run_expr(&program, &expr(HirExprKind::AsyncBlock(block)));
-        assert_eq!(errs.len(), 1);
-        assert_eq!(errs[0].code, ErrorCode::E0701);
     }
 
     /// A nested type declaration inside a function body is rejected

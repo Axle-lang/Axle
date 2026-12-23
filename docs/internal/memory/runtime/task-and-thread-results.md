@@ -48,7 +48,7 @@ still releases, and every release site below refuses it.
 
 | Site | Released when |
 |---|---|
-| a `let` bound to an `await` or `.timeout(ms)` (`drop_insertion`, `acquisition`) | the awaited handle is followed to a proven launch in the same function: a `spawn`, an `async fn` call, or a local every write of which is one. A handle from a parameter or a call proves nothing; one read from a `Future<T>` field proves when every store into that field does ([below](#a-handle-held-in-a-field)). |
+| a `let` bound to an `await` or `.timeout(ms)` (`drop_insertion`, `acquisition`) | the awaited handle is followed to a proven launch in the same function: a `spawn`, or a local every write of which is one. A handle from a parameter or a call proves nothing; one read from a `Future<T>` field proves when every store into that field does ([below](#a-handle-held-in-a-field)). |
 | an awaited `string` (`ffi_string_ownership`) | the same proof, or a bodiless `Future<string>` shim |
 | the array an `await Future::all(..)` produces (`elem_ownership`) | its buffer always; its objects and strings when every child is a proven launch |
 | an awaited value handed on to a second task (escape handover) | the same proof as the `let` |
@@ -71,7 +71,7 @@ releaser.
 |---|---|
 | a store from a parameter, a field, a call, a compound update or an address taken | the field is unproven |
 | a class somebody extends (its field key is the receiver's static type) | unproven |
-| a class whose layout is not written here, or an async frame (the runtime fills it) | unproven |
+| a class whose layout is not written here, or a machine frame (the runtime fills it) | unproven |
 | a field nothing stores into | unproven |
 
 The fact rides on `CalleeVerdicts`, attached by `with_future_field_launches` where the frame

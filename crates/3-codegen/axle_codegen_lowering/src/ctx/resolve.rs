@@ -5,7 +5,7 @@
 //! `HirCallTarget::Function` and `HirCallTarget::Method`.
 
 use axle_hir_core::ids::{LocalId, ParamId};
-use axle_hir_core::naming::ASYNC_FRAME_PARAM_ID;
+use axle_hir_core::naming::MACHINE_FRAME_PARAM_ID;
 
 use axle_hir::program::HirTypeDef;
 
@@ -93,23 +93,23 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .ok_or_else(|| internal_err(msg::struct_layout_missing(id)))
     }
 
-    /// Resolve the current async resume machine's frame — its LLVM struct
-    /// layout and the live frame pointer (`ASYNC_FRAME_PARAM_ID`) — for a lowerer
+    /// Resolve the current resume function's frame — its LLVM struct
+    /// layout and the live frame pointer (`MACHINE_FRAME_PARAM_ID`) — for a lowerer
     /// that must address a frame field synthesised outside the HIR body
     /// (the catch-binding store). Fails when the enclosing function carries
-    /// no `async_frame`, which is a sema/codegen drift, not a user error.
-    pub(crate) fn current_async_frame(
+    /// no `machine_frame`, which is a sema/codegen drift, not a user error.
+    pub(crate) fn current_machine_frame(
         &mut self,
     ) -> Result<(StructRepr<'ctx>, Pointer<'ctx>), CodegenError> {
         let frame_tid = self
             .current_fn()
-            .and_then(|f| f.async_frame)
-            .ok_or_else(|| internal_err(msg::CATCH_FRAME_FIELD_OUTSIDE_ASYNC))?;
+            .and_then(|f| f.machine_frame)
+            .ok_or_else(|| internal_err(msg::CATCH_FRAME_FIELD_OUTSIDE_A_MACHINE))?;
         let frame_ty = self.resolve_struct_type(frame_tid)?;
         let raw = self
-            .resolve_param(ASYNC_FRAME_PARAM_ID, ctx_hint::LOAD)?
+            .resolve_param(MACHINE_FRAME_PARAM_ID, ctx_hint::LOAD)?
             .read(self.ir(), labels::LL_CORO_FRAME_PTR)?;
-        let frame_ptr = downcast::expect_ptr(raw, msg::ASYNC_FRAME_PARAMETER_IS_A_POINTER)?;
+        let frame_ptr = downcast::expect_ptr(raw, msg::MACHINE_FRAME_PARAMETER_IS_A_POINTER)?;
         Ok((frame_ty, frame_ptr))
     }
 

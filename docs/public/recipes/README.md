@@ -26,18 +26,17 @@ shape of the language and the style every recipe assumes.
 | [Strings and text](./strings-text.md) | the `string` surface, `StringBuilder`, parsing, JSON, CSV, regex, encodings, hashes, UUIDs, semantic versions, escaping |
 | [Numeric and time](./numeric-time.md) | primitive methods, `math::`, `Random`, `LocalDateTime`, durations |
 | [CLI tools and system](./cli-system.md) | argv, env, standard paths, child processes, host info, logging |
-| [Concurrency](./concurrency.md) | `spawn`, `async fn`, `await`, timers, deadlines, `Future::all`, channels, semaphores, threads |
+| [Concurrency](./concurrency.md) | `spawn`, `await`, timers, deadlines, `Future::all`, channels, semaphores, threads |
 
 Concurrency and error handling have their own chapters next to the
 language features they exercise:
 
 | Pattern | Chapter |
 |---|---|
-| `spawn` / `Future<T>` / `await` — the stackful task | [Concurrency → The task world](../concurrency/tasks.md) |
-| `async fn` / `Future<T>` / `await` — the coroutine backing | [Concurrency → The async world](../concurrency/async.md) |
+| `spawn` / `Future<T>` / `await` — a task | [Concurrency → Tasks](../concurrency/tasks.md) |
 | `Future<T>` and `await`: one handle, one verb | [Futures and `await`](../concurrency/futures.md) |
-| What a coroutine is, and when a task has no stack | [How a coroutine works](../concurrency/coroutines.md) |
-| `Thread::run` / `Thread` / `.join()` — a platform thread | [Concurrency → The third backing](../concurrency/tasks-and-async.md#the-third-backing--thread) |
+| When a task needs no stack | [How a task waits without a stack](../concurrency/coroutines.md) |
+| `Thread::run` / `Thread` / `.join()` — a platform thread | [Concurrency → A thread](../concurrency/tasks-and-threads.md#a-thread) |
 | locks, channels, atomics, `synchronized`, `Shared<T>` | [Concurrency → Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | `try` / `catch` / `throw`, `defer`, custom exceptions | [Errors → Error handling](../errors/error-handling.md) |
 

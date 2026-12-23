@@ -4,7 +4,7 @@
 //! one line per attribute asked of a pointer parameter: the rule that earned it,
 //! or the first premise it lacked. A parameter that is not a pointer, and an
 //! attribute that is not about the parameter (`writeonly` of one the body never
-//! writes), are not candidates and file nothing, as does a native or async
+//! writes), are not candidates and file nothing, as does a native or machine
 //! function, which the pass does not walk.
 
 use axle_hir_core::stamp::Reason;

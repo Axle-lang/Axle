@@ -38,7 +38,7 @@ use crate::hir_analyses::memory::launch_result::ResultProofs;
 pub(in crate::hir_passes::memory) struct CallMoves<'a> {
     /// Callee parameter ownership, and call-target resolution.
     pub(in crate::hir_passes::memory) facts: &'a OwnershipFacts,
-    /// What a call's result hands its consumer — read to tell an `async`
+    /// What a call's result hands its consumer — read to tell a machine
     /// argument the frame takes over from one it leaves with the caller.
     pub(in crate::hir_passes::memory) results: ResultProofs<'a>,
     /// The classes whose instances are a registry index rather than storage
@@ -86,15 +86,15 @@ impl CallMoves<'_> {
     /// - the creation leaves its borrowed arguments with the caller
     ///   ([`LentArguments::CallerKeeps`]): an `await` consumes the future in
     ///   place, or a launch settles each argument by its own handover;
-    /// - an `async` callee whose result may name storage an argument owns
+    /// - a machine callee whose result may name storage an argument owns
     ///   takes that argument over no more than a sync one does, since the frame
     ///   would release the object under the alias it resolved to. The frame
     ///   files no drop for it
-    ///   ([`crate::hir_passes::concurrency::async_lowering`] reads the same
+    ///   ([`crate::hir_passes::concurrency::machine_lowering`] reads the same
     ///   predicate), so the caller keeps and releases it.
     ///
     /// A parameter the callee declares `own`, or parks, is held by the callee
-    /// whatever the frame does, sync or async. A frame struck without a proof
+    /// whatever the frame does, whichever body it is. A frame struck without a proof
     /// would leave two releases of one object, a frame kept without one leaks
     /// it, so the strike is made on the proofs above and nowhere else.
     pub(in crate::hir_passes::memory) fn argument_holders(
@@ -261,7 +261,6 @@ pub(super) fn for_each_spine_node(expr: &HirExpr, visit: &mut impl FnMut(&HirExp
         | HirExprKind::Cast(_)
         | HirExprKind::TypeCheck(_)
         | HirExprKind::Spawn(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)
         | HirExprKind::AwaitTimeout(_)

@@ -54,7 +54,7 @@
 //!
 //! # Which compilation may rewrite a body
 //!
-//! A native shim has no body; an async body is a state machine whose statement
+//! A native shim has no body; a machine is a state machine whose statement
 //! order no longer matches the source path; an un-instantiated template body
 //! answers every gate off `TypeParam` and is never emitted. In a stdlib build
 //! the destructive rewrite is admissible only for a body lowered *only* here —

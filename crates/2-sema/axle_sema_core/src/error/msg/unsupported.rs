@@ -85,15 +85,6 @@ impl SemanticError {
     );
 
     def_error!(
-        async_block_not_implemented() = E0701,
-        "`async {{ ... }}` blocks are not supported in an expression",
-        label = "`async` block used as a value",
-        hint = "Put the work in a named `async fn`, and `await` its call. To run \
-                work on a worker thread, `spawn fn(args)` it and `await` the \
-                resulting `Future<T>`."
-    );
-
-    def_error!(
         nested_type_not_implemented(kind: &str) = E0705,
         "A {kind} cannot be declared inside a function body",
         hint = "Move the type to module scope. Only a nested `fn` is \

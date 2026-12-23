@@ -1,7 +1,7 @@
 //! Whether an expression holds code that runs apart from the statement that
 //! holds it.
 //!
-//! A closure or a lambda runs when it is called, an `async` block when it is
+//! A closure or a lambda runs when it is called, a machine block when it is
 //! awaited, a launch on its task, a coroutine or a join when it is resumed. A
 //! question asked of the statement — "is a flag set before this operand leaves",
 //! "is this access reached on every turn of the loop" — has no answer inside
@@ -19,7 +19,6 @@ impl HirExprKind {
     pub fn runs_apart_from_its_statement(&self) -> bool {
         match self {
             HirExprKind::Closure(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Spawn(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_) => true,

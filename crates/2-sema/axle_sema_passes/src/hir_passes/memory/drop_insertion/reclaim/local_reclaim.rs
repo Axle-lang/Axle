@@ -892,9 +892,9 @@ mod tests {
         );
     }
 
-    /// A callee taking its single array parameter by `kind`, `is_async` when
+    /// A callee taking its single array parameter by `kind`, `is_machine` when
     /// it is a coroutine.
-    fn keeping_callee(kind: OwnershipKind, is_async: bool) -> HirFunction {
+    fn keeping_callee(kind: OwnershipKind, is_machine: bool) -> HirFunction {
         HirFunction {
             params: vec![axle_hir::program::HirParameter {
                 id: ParamId::new(0),
@@ -904,7 +904,7 @@ mod tests {
                 span: sp(),
                 ..Default::default()
             }],
-            is_async,
+            is_machine,
             ..Default::default()
         }
     }
@@ -942,18 +942,18 @@ mod tests {
             )
         };
         let moved = HashSet::from([LocalId::new(0)]);
-        for (keeper, is_async) in [
+        for (keeper, is_machine) in [
             (OwnershipKind::Owned, false),
             (OwnershipKind::Borrowed, true),
         ] {
-            let sites = flow_sites_of(build(), vec![keeping_callee(keeper, is_async)], &moved);
+            let sites = flow_sites_of(build(), vec![keeping_callee(keeper, is_machine)], &moved);
             assert!(
                 sites.contains(&HirNodeId::new(10)),
-                "{keeper:?} async={is_async}: the store ahead of the move is a site"
+                "{keeper:?} is_machine={is_machine}: the store ahead of the move is a site"
             );
             assert!(
                 !sites.contains(&HirNodeId::new(20)),
-                "{keeper:?} async={is_async}: the store after the move is not"
+                "{keeper:?} is_machine={is_machine}: the store after the move is not"
             );
         }
     }

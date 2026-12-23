@@ -1,11 +1,11 @@
 //! Concurrency restriction on capturing closures (**E0734**).
 //!
 //! A capturing closure ([`HirExprKind::Closure`]) owns an environment allocated
-//! in, and released by, its creating frame. Crossing a `spawn` (a thread reads it
-//! past the frame) or living inside an `async` body (the coroutine suspends across
-//! the environment's scope-exit teardown) could leave it dangling, so any function
-//! value that may carry an environment is refused inside a `spawn` subtree or an
-//! `async` body.
+//! in, and released by, its creating frame. A task that reads it past that frame
+//! would find it dangling, so any function value that may carry an environment is
+//! refused inside a `spawn` subtree. A body that holds one is accepted, and keeps
+//! its stack ([`holds_an_environment`]): a machine would be left and resumed
+//! around the environment's teardown.
 //!
 //! A value carries none when it is a bare `FnValue` (a named function, or a
 //! lambda capturing nothing, hoisted to one) or a local every write of which
@@ -26,6 +26,7 @@ use axle_hir_core::ty::HirType;
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, HirSpawn};
 use axle_hir::pretty;
 use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -33,53 +34,25 @@ use super::type_reach::TypeReach;
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
 
-/// Run the capturing-closure concurrency check on every user function.
+/// Refuse every function value a launch may carry an environment through.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     harness::for_each_user_function(program, errors, |f, errors| {
-        check_function(program, f, BodyFrame::of(f), errors);
+        check_function(program, f, errors);
     });
 }
 
-/// Whether `f`, a plain function, would be refused were it an `async fn`: asked
-/// before a machine is cut out of its body.
-pub(crate) fn refuses_as_async(program: &HirProgram, f: &HirFunction) -> bool {
-    let mut errors = Vec::new();
-    check_function(program, f, BodyFrame::Suspends, &mut errors);
-    !errors.is_empty()
+/// Whether `f`'s body holds a function value that may carry an environment.
+pub(crate) fn holds_an_environment(f: &HirFunction) -> bool {
+    let values = FunctionValues::of(f);
+    f.body
+        .any_expr(|expr| Probe::found_when(values.may_carry_environment(expr)))
 }
 
-/// What the frame a body runs on does at a wait.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BodyFrame {
-    /// The body is left and resumed: an environment in it may be live across
-    /// the suspension.
-    Suspends,
-    /// The body stays on its stack, and so does what it built there.
-    KeepsItsStack,
-}
-
-impl BodyFrame {
-    /// The frame `f` is declared to run on.
-    fn of(f: &HirFunction) -> Self {
-        match f.is_async {
-            true => Self::Suspends,
-            false => Self::KeepsItsStack,
-        }
-    }
-}
-
-fn check_function(
-    program: &HirProgram,
-    f: &HirFunction,
-    frame: BodyFrame,
-    errors: &mut Vec<SemanticError>,
-) {
-    let env_free_locals = env_free_locals(f);
-    let mut walk = ClosureConcurrencyWalk {
+fn check_function(program: &HirProgram, f: &HirFunction, errors: &mut Vec<SemanticError>) {
+    let mut walk = LaunchedClosures {
         program,
-        env_free_locals: &env_free_locals,
-        frame,
-        spawn_depth: 0,
+        values: FunctionValues::of(f),
+        launches_open: 0,
         errors,
     };
     walk.visit_block(&f.body);
@@ -176,27 +149,40 @@ fn env_free_locals(f: &HirFunction) -> HashSet<LocalId> {
     }
 }
 
-struct ClosureConcurrencyWalk<'a> {
+/// What one body's function values carry.
+struct FunctionValues {
+    /// The locals that never hold an environment.
+    env_free_locals: HashSet<LocalId>,
+}
+
+impl FunctionValues {
+    fn of(f: &HirFunction) -> Self {
+        Self {
+            env_free_locals: env_free_locals(f),
+        }
+    }
+
+    /// Whether `expr` is a function value that may carry a captured environment;
+    /// the module doc names the ones that do not.
+    fn may_carry_environment(&self, expr: &HirExpr) -> bool {
+        let env_free = match &expr.kind {
+            HirExprKind::FnValue(_) => true,
+            HirExprKind::Local(id) => self.env_free_locals.contains(id),
+            _ => false,
+        };
+        matches!(expr.ty, HirType::Function(_)) && !env_free
+    }
+}
+
+struct LaunchedClosures<'a> {
     program: &'a HirProgram,
-    env_free_locals: &'a HashSet<LocalId>,
-    frame: BodyFrame,
-    /// Nesting depth of `spawn` subtrees currently being walked.
-    spawn_depth: u32,
+    values: FunctionValues,
+    /// How many `spawn` subtrees enclose the node being visited.
+    launches_open: u32,
     errors: &'a mut Vec<SemanticError>,
 }
 
-impl ClosureConcurrencyWalk<'_> {
-    /// A function value that may carry a captured environment — see the
-    /// module doc for which ones do not.
-    fn carries_environment(&self, expr: &HirExpr) -> bool {
-        if !matches!(expr.ty, HirType::Function(_)) {
-            return false;
-        }
-        let env_free = matches!(expr.kind, HirExprKind::FnValue(_))
-            || matches!(&expr.kind, HirExprKind::Local(id) if self.env_free_locals.contains(id));
-        !env_free
-    }
-
+impl LaunchedClosures<'_> {
     /// Refuse each launch operand holding a function value inside an aggregate;
     /// a function-typed operand itself is the expression rule's.
     fn refuse_aggregate_operands(&mut self, spawn: &HirSpawn) {
@@ -215,18 +201,16 @@ impl ClosureConcurrencyWalk<'_> {
     }
 }
 
-impl HirVisit for ClosureConcurrencyWalk<'_> {
+impl HirVisit for LaunchedClosures<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Spawn(spawn) = &expr.kind {
-            // Walking `spawn.call` covers the whole subtree that crosses the thread boundary.
-            self.spawn_depth += 1;
+            self.launches_open += 1;
             self.refuse_aggregate_operands(spawn);
             self.visit_expr(&spawn.call);
-            self.spawn_depth -= 1;
+            self.launches_open -= 1;
             return;
         }
-        let leaves_its_frame = self.frame == BodyFrame::Suspends || self.spawn_depth > 0;
-        if leaves_its_frame && self.carries_environment(expr) {
+        if self.launches_open > 0 && self.values.may_carry_environment(expr) {
             self.errors
                 .push(SemanticError::closure_in_concurrency(expr.span));
         }
@@ -260,7 +244,6 @@ mod tests {
         HirType::Function(axle_hir_core::ty::FunctionSig {
             params: vec![],
             return_type: Box::new(HirType::I32),
-            is_async: false,
             is_variadic: false,
             abi: FnAbi::Axle,
         })
@@ -304,8 +287,8 @@ mod tests {
         )
     }
 
-    /// `let g = <init>; g()` in a function whose `is_async` is `is_async`.
-    fn calls_a_local_initialised_with(init: HirExpr, is_async: bool) -> HirFunction {
+    /// A function whose body is `let g = <init>; g()`.
+    fn calls_a_local_initialised_with(init: HirExpr) -> HirFunction {
         let decl = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: LocalId::new(1),
@@ -329,7 +312,6 @@ mod tests {
         );
         HirFunction {
             name: "f".into(),
-            is_async,
             locals: vec![HirLocal {
                 id: LocalId::new(1),
                 name: "g".into(),
@@ -349,7 +331,7 @@ mod tests {
     fn run(f: &HirFunction) -> Vec<SemanticError> {
         let program = HirProgram::new();
         let mut errors = Vec::new();
-        check_function(&program, f, BodyFrame::of(f), &mut errors);
+        check_function(&program, f, &mut errors);
         errors
     }
 
@@ -391,66 +373,20 @@ mod tests {
         assert!(run(&f).is_empty(), "a synchronous closure is allowed");
     }
 
+    /// The local only ever holds a bare function, so a machine may be cut from
+    /// the body.
     #[test]
-    fn test_closure_in_async_fn_is_rejected() {
-        // A capturing closure inside an `async` body could outlive a
-        // suspension — rejected (E0734).
-        let f = HirFunction {
-            name: "f".into(),
-            is_async: true,
-            body: HirBlock::new(
-                vec![HirStmt::new(HirStmtKind::Expression(closure_expr()), sp())],
-                sp(),
-            ),
-            span: sp(),
-            ..Default::default()
-        };
-        assert_eq!(
-            run(&f).len(),
-            1,
-            "a closure in an async fn must be rejected"
-        );
+    fn test_holds_an_environment_local_holding_a_bare_function_does_not() {
+        assert!(!holds_an_environment(&calls_a_local_initialised_with(
+            fn_value()
+        )));
     }
 
-    /// `let g = five; g()` in an `async fn`: the local only ever holds a bare
-    /// function value, so it carries no environment and nothing is refused.
     #[test]
-    fn test_local_holding_a_bare_function_in_async_fn_is_allowed() {
-        let f = calls_a_local_initialised_with(fn_value(), true);
-        assert!(run(&f).is_empty(), "{:?}", run(&f));
-    }
-
-    /// The same local initialised with a capturing closure is refused at the
-    /// closure and at the call through the local.
-    #[test]
-    fn test_local_holding_a_closure_in_async_fn_is_rejected() {
-        let f = calls_a_local_initialised_with(closure_expr(), true);
-        let errors = run(&f);
-        assert!(!errors.is_empty());
-        assert!(errors.iter().all(|e| e.code == ErrorCode::E0734));
-    }
-
-    /// From the front end: a lambda that captures nothing, and a named
-    /// function, held in a local of an `async fn` and called before or after
-    /// the suspension, are not capturing closures.
-    #[test]
-    fn test_non_capturing_function_values_in_async_fn_emit_no_e0734() {
-        let (_hir, errors) = analyze_code_recovering(
-            "use std::concurrent::Async;\n\
-             fn five() : i32 { return 5; }\n\
-             async fn f() : i32 {\n\
-                 let g : () => i32 = () => 5;\n\
-                 let h : () => i32 = five;\n\
-                 await Async::sleep(1);\n\
-                 return g() + h();\n\
-             }\n\
-             fn main() : i32 { return 0; }\n",
-        );
-        assert!(
-            !errors.iter().any(|e| e.code == ErrorCode::E0734),
-            "{:?}",
-            errors
-        );
+    fn test_holds_an_environment_local_holding_a_closure_does() {
+        assert!(holds_an_environment(&calls_a_local_initialised_with(
+            closure_expr()
+        )));
     }
 
     /// From the front end: a capturing closure stored in a class field crosses
@@ -478,8 +414,8 @@ mod tests {
     }
 }
 
-/// Source-level refusals of capturing closures at a launch or in an `async`
-/// body, through the real front end.
+/// Source-level refusals of capturing closures at a launch, through the real
+/// front end.
 #[cfg(test)]
 mod source_tests {
     use crate::error::ErrorCode;
@@ -516,17 +452,6 @@ fn main() : i32 {
 }
 "#;
 
-    const CAPTURING_LOCAL_IN_ASYNC_BODY: &str = r#"
-use std::concurrent::Async;
-async fn f() : i32 {
-    let k : i32 = 3;
-    let g : () => i32 = () => k;
-    await Async::sleep(1);
-    return 0;
-}
-fn main() : i32 { return 0; }
-"#;
-
     #[test]
     fn test_closure_capture_capturing_lambda_passed_into_spawn_is_e0734() {
         assert_eq!(refusals(CAPTURING_LAMBDA_SPAWNED), vec![ErrorCode::E0734]);
@@ -543,14 +468,6 @@ fn main() : i32 { return 0; }
             accepts(BARE_FUNCTION_LOCAL_SPAWNED),
             "{:?}",
             refusals(BARE_FUNCTION_LOCAL_SPAWNED)
-        );
-    }
-
-    #[test]
-    fn test_closure_capture_capturing_local_in_async_body_is_e0734() {
-        assert_eq!(
-            refusals(CAPTURING_LOCAL_IN_ASYNC_BODY),
-            vec![ErrorCode::E0734]
         );
     }
 
@@ -644,24 +561,5 @@ fn main() : i32 {
             "{:?}",
             refusals(COPY_OF_BARE_FUNCTION)
         );
-    }
-
-    /// A capturing closure used as an argument inside an `async` body is refused
-    /// even though it never leaves the frame: it may be live across the suspension.
-    #[test]
-    fn test_closure_capture_closure_argument_inside_an_async_body_is_e0734() {
-        const CLOSURE_ARGUMENT_IN_ASYNC: &str = r#"
-use std::concurrent::Async;
-fn apply(f : () => i32) : i32 { return f(); }
-async fn f() : i32 {
-    let k : i32 = 3;
-    let r : i32 = apply(() => k);
-    await Async::sleep(1);
-    return r;
-}
-fn main() : i32 { return 0; }
-"#;
-        let codes = refusals(CLOSURE_ARGUMENT_IN_ASYNC);
-        assert!(codes.contains(&ErrorCode::E0734), "{codes:?}");
     }
 }

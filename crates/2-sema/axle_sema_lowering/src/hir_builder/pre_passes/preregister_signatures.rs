@@ -45,7 +45,6 @@ impl SignatureVisitor {
         return_ty: axle_hir_core::ty::HirType,
         ast_params: &[Parameter],
         span: Span,
-        is_async: bool,
     ) {
         Self::record_with_self(
             ctx,
@@ -56,7 +55,6 @@ impl SignatureVisitor {
                 span,
                 self_class: None,
                 kind: HirFunctionKind::Free,
-                is_async,
             },
         )
     }
@@ -111,16 +109,12 @@ impl SignatureVisitor {
         // at the `Free` default answers "instance" for a `static fn`, so a call
         // placed above the declaration gets one argument too many (spurious E0006).
         slot.kind = desc.kind;
-        // Recorded here so a recursive / forward call to an
-        // `async fn` already types as `Future<T>` — the
-        // call-site wrap reads `is_async` off this placeholder.
-        slot.is_async = desc.is_async;
     }
 }
 
 /// The provisional signature to stamp onto a placeholder `HirFunction`
 /// during pre-registration: the function name, return type, AST params,
-/// span, optional implicit-`self` class, and async flag. Grouped so the
+/// span and optional implicit-`self` class. Grouped so the
 /// descriptor travels as one named unit across the record helpers.
 struct SignatureDesc<'a> {
     fn_name: &'a str,
@@ -134,7 +128,6 @@ struct SignatureDesc<'a> {
     /// translation, with `self_param` at 0 — the position
     /// [`SignatureVisitor::record_with_self`] pushes the receiver into.
     kind: HirFunctionKind,
-    is_async: bool,
 }
 
 /// Record the provisional signature for one class member. Methods,
@@ -167,7 +160,6 @@ fn record_member(
                     span,
                     self_class,
                     kind: member_kind(self_class, MemberShape::Constructor),
-                    is_async: false,
                 },
             );
         }
@@ -180,7 +172,6 @@ fn record_member(
                 span,
                 self_class,
                 kind: member_kind(self_class, MemberShape::Destructor),
-                is_async: false,
             },
         ),
         ClassMember::Field(_) => {}
@@ -258,7 +249,6 @@ fn record_method(
             span,
             self_class: member_self,
             kind: member_kind(self_class, shape),
-            is_async: meth.is_async,
         },
     );
 }
@@ -278,7 +268,7 @@ impl declaration_visitor::DeclarationVisitor for SignatureVisitor {
         let names = f.generic_param_names();
         ctx.with_type_param_scope(&names, |ctx| {
             let ty = types::resolve_type_silent(ctx, &f.return_type, span);
-            Self::record(ctx, &f.name, ty, &f.params, span, f.is_async);
+            Self::record(ctx, &f.name, ty, &f.params, span);
         });
     }
 

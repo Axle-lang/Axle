@@ -36,7 +36,7 @@
 //!   does not own;
 //! - a child whose `ClassFacts::rtti` is `Tagless`, addressable as a base whose layout
 //!   the parent does not have;
-//! - a field with a stdlib / throwable / `async` frame / `extern "C"` type on either
+//! - a field with a stdlib / throwable / machine frame / `extern "C"` type on either
 //!   side — the four frozen ABIs (`stdlib.bc`, `ExceptionPayload`, the coroutine frame,
 //!   the C layout);
 //! - a field whose class is in a hierarchy — a flattened layout shared with another

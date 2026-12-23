@@ -9,7 +9,7 @@
 use core::ptr;
 use core::time::Duration;
 
-use axle_common::abi::{ASYNC_STATE_DONE, ASYNC_STATE_START};
+use axle_common::abi::{MACHINE_STATE_DONE, MACHINE_STATE_START};
 
 use crate::carrier::axle_coro_await;
 use crate::coro::axle_coro_is_done;
@@ -104,7 +104,7 @@ extern "C" fn opens_its_gate_while_running(frame: *mut u8) -> i64 {
     // SAFETY: the round hands back the frame `machine_at` built.
     let gate = unsafe { gate_of(frame) };
     // SAFETY: word 0 of the frame is the state word.
-    let first = unsafe { *(frame as *const i64) } == ASYNC_STATE_START;
+    let first = unsafe { *(frame as *const i64) } == MACHINE_STATE_START;
     let answer = pass_or_yield(frame, gate);
     if first {
         open(gate);
@@ -119,7 +119,7 @@ extern "C" fn cancelled_while_at_gate(frame: *mut u8) -> i64 {
     // SAFETY: the round hands back the frame `machine_at` built.
     let gate = unsafe { gate_of(frame) };
     // SAFETY: word 0 of the frame is the state word.
-    let first = unsafe { *(frame as *const i64) } == ASYNC_STATE_START;
+    let first = unsafe { *(frame as *const i64) } == MACHINE_STATE_START;
     let answer = pass_or_yield(frame, gate);
     if first {
         let own = RESUMING.with(|resuming| resuming.get());
@@ -138,7 +138,7 @@ extern "C" fn holds_then_lets_go(frame: *mut u8) -> i64 {
     let state = frame as *mut i64;
     // SAFETY: word 0 of the frame is the state word.
     match unsafe { *state } {
-        ASYNC_STATE_START => {
+        MACHINE_STATE_START => {
             assert!(HELD.try_lock(), "the lock is free for the first resume");
             // SAFETY: as above.
             unsafe { *state = AT_GATE };
@@ -147,7 +147,7 @@ extern "C" fn holds_then_lets_go(frame: *mut u8) -> i64 {
         _ => {
             assert!(HELD.unlock().is_ok(), "the holder lets go of its own lock");
             // SAFETY: as above.
-            unsafe { *state = ASYNC_STATE_DONE };
+            unsafe { *state = MACHINE_STATE_DONE };
             PASSED
         }
     }
@@ -158,7 +158,7 @@ fn pass_or_yield(frame: *mut u8, gate: &Mutex<Gate>) -> i64 {
     match poll_or_park(gate, Gate::waiters, Gate::passable) {
         Poll::Ready(()) => {
             // SAFETY: word 0 of the frame is the state word.
-            unsafe { *state = ASYNC_STATE_DONE };
+            unsafe { *state = MACHINE_STATE_DONE };
             PASSED
         }
         Poll::Pending => {
@@ -176,7 +176,7 @@ fn machine_at(resume: extern "C" fn(*mut u8) -> i64, gate: &'static Mutex<Gate>)
     // table, which owns and frees it.
     unsafe {
         let frame = axle_spawn_args_alloc(frame_bytes);
-        *(frame as *mut i64) = ASYNC_STATE_START;
+        *(frame as *mut i64) = MACHINE_STATE_START;
         *(frame as *mut i64).add(GATE_WORD) = gate as *const Mutex<Gate> as i64;
         axle_coro_create(resume, frame, frame_bytes, ptr::null(), 0, 0, None)
     }

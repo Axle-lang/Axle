@@ -59,13 +59,13 @@ of the design that have no route in the code yet.
   an `accept` with no client, a read from a peer that says nothing — because
   enough of them hold every worker, and the next call, however short, queues
   behind calls that may never return. A task's blocking foreign call shares the
-  pool with the async offloads — one queue, one ceiling.
+  pool with the `…Async` offloads — one queue, one ceiling.
 - **A worker's job is not bounded in time, so a blocking call can hold a worker
   for as long as the kernel takes.** An `accept` with no peer, a `recv` with
   nothing arrived: the worker is inside the syscall and nothing preempts it.
   Growth keeps the next call from queueing behind such calls until the cap; past
   `OFFLOAD_POOL_MAX` blocked calls, a later one — a socket read, a name lookup
-  the async path offloads — queues behind them. The wait is bounded by the
+  the `…Async` path offloads — queues behind them. The wait is bounded by the
   peer, never by the runtime, so a program that serves more concurrent blocking
   peers than the cap must give the connections a task each rather than a
   blocking call each.
@@ -87,8 +87,7 @@ of the design that have no route in the code yet.
 |---|---|---|
 | Windows activation-context stack on a task | Swapped per task: each block owns a stack and the Windows arms exchange the thread's pointer with it. A task starts on an empty stack and does not inherit the context active on its carrier. Both a cancelled block's teardown and a finished task's `into_stack` hand the frames and the loader's cached blocks to `RtlFreeActivationContextStack`, resolved from `ntdll` at the first stack that holds frames. | `concurrency/stack/switch/activation_stack.rs`, `activation_release.rs`. |
 | A thread the runtime did not create that boots the pool | It becomes carrier 0. Its teardown retires its row and drops the results posted to it; borrowed tasks parked in its table go with the table, because a block that has run cannot migrate. | `carrier/registry.rs` (`boot`), with a re-homing step for parked borrowed tasks. |
-| Blocking regular-file IO | No async verb exists for a file, which has no readiness to report. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the route the socket natives already take. |
-| Awaited recursion as an accept loop | Each open level keeps its coroutine frame live until its callee resolves, so an unbounded accept holds one frame per served connection. Coverage stops at `n = 50`. | An accept shape the coroutine machine expresses without recursion, admitted past E0721. |
+| Blocking regular-file IO | No awaitable verb exists for a file, which has no readiness to report. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the route the socket natives already take. |
 
 
 ## See also

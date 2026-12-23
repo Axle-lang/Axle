@@ -1,3 +1,4 @@
+// EXPECTED_EXIT: 0
 // A function that waits with a receiver. The body spells a receiver read
 // `self`, which is not a parameter read — so the rewrite that moves a
 // body onto its heap frame has to map it explicitly. Left unmapped,

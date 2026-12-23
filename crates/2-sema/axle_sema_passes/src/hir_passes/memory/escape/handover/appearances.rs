@@ -166,7 +166,7 @@ struct Exposure<'a> {
     local: LocalId,
     ownership: &'a OwnershipFacts,
     /// Depth inside code that runs later than where it is written: a deferred
-    /// body, a launch, a closure, an async block. Any appearance there counts.
+    /// body, a launch, a closure. Any appearance there counts.
     outliving: u32,
     exposed: bool,
 }
@@ -206,13 +206,13 @@ impl HirVisit for Exposure<'_> {
                 }
                 for (i, arg) in call.args.iter().enumerate() {
                     let borrowed = arg.is_local(self.local)
-                        && !self.ownership.retains_arg_async(&call.target, i);
+                        && !self.ownership.retains_arg_or_frames_it(&call.target, i);
                     if !borrowed {
                         self.visit_expr(arg);
                     }
                 }
             }
-            HirExprKind::Spawn(_) | HirExprKind::Closure(_) | HirExprKind::AsyncBlock(_) => {
+            HirExprKind::Spawn(_) | HirExprKind::Closure(_) => {
                 self.outlived(|v| walk_hir_expr(v, expr))
             }
             // Another local's read, or a projection of one, and every form that

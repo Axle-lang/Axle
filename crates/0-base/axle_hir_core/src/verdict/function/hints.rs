@@ -116,7 +116,7 @@ impl InlineRequest {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InlineHint {
     /// No hint — let LLVM's cost model decide. Also the tier of a native or
-    /// async body, which has no Axle-side body to fold.
+    /// machine, which has no Axle-side body to fold.
     #[default]
     None,
     /// `inlinehint` — soft suggestion. Sema picks this when the body, counted

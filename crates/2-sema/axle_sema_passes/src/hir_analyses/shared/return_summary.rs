@@ -310,8 +310,8 @@ fn interpret_under(
 /// their visibility is irrelevant — the premise travels with each use.
 fn is_summarisable(f: &HirFunction) -> bool {
     !f.is_native
-        && !f.is_async
-        && f.async_frame.is_none()
+        && !f.is_machine
+        && f.machine_frame.is_none()
         && !f.carried_body
         && !f.is_template_body
         && f.type_params.is_empty()

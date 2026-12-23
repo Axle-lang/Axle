@@ -24,7 +24,7 @@
 use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{AbandonedBlockRelease, AsyncDropKind};
+use axle_hir_core::verdict::{AbandonedBlockRelease, SlotDropKind};
 
 use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
 use axle_codegen_llvm_kernel::ir::{Function, Int, Pointer, Value};
@@ -56,7 +56,7 @@ pub(super) enum ThunkResult<'a> {
     /// Release it in place — through the runtime-named kind, or by the walk the
     /// node stamps for a shape no kind names — or leave it when there is none.
     Discarded {
-        release: Option<AsyncDropKind>,
+        release: Option<SlotDropKind>,
         walked: Option<WalkedRelease>,
     },
 }
@@ -116,7 +116,7 @@ fn thunk_key<'ctx>(
     let target = match kind {
         SpawnKind::Function(target) => ThunkTarget::Call(*target),
         SpawnKind::Constructor(launch) => ThunkTarget::Construct(launch.ctor, launch.class_id),
-        SpawnKind::AsyncCoroutine(site) => ThunkTarget::Drive(*site),
+        SpawnKind::MachineOnAStack(site) => ThunkTarget::Drive(*site),
     };
     let result = match result {
         ThunkResult::Handed(ty) => ResultFate::Handed(HirType::clone(ty)),
@@ -178,7 +178,7 @@ fn emit_thunk<'ctx, 'hir>(
     block.free_detached(cg)?;
 
     let produced = match kind {
-        SpawnKind::AsyncCoroutine(site) => {
+        SpawnKind::MachineOnAStack(site) => {
             // Registered on THIS task's carrier, whose task table and reactor
             // are its own; the scheduler's teardown frees the frame.
             let target_args = unpacked
@@ -190,7 +190,7 @@ fn emit_thunk<'ctx, 'hir>(
             let site = cg.ir().call(
                 await_fn,
                 &CallArgs::new().and(fut_handle),
-                labels::LL_SPAWN_ASYNC_AWAIT,
+                labels::LL_SPAWN_MACHINE_AWAIT,
             )?;
             ThunkValue::Widened(returned::of_call(site, symbol::CORO_AWAIT)?)
         }

@@ -3,7 +3,7 @@
 //!
 //! The verdict alone. The suspension fact derives it over the call graph
 //! (`axle_sema_facts::call::suspending`), and the shape walk names what a
-//! machine cannot cut (`axle_sema_facts::call::suspending::shape`).
+//! machine cannot cut (`axle_sema_facts::call::suspending::uncuttable_wait`).
 
 use core::fmt;
 
@@ -47,8 +47,9 @@ pub enum StackReason {
 /// native with a twin, has a machine of its own to await.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnawaitableCall {
-    /// A value type's method, whose receiver is an address in the calling frame.
-    Method,
+    /// A callee handed the address of a value the calling frame holds: a value
+    /// type's method, or a function with a `mut` struct parameter.
+    BorrowsCallersValue,
     /// A trait slot, which dispatches over every declarer at run time.
     TraitSlot,
     /// A constructor, run by an allocation.

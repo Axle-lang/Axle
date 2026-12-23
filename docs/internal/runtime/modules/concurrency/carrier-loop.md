@@ -95,7 +95,7 @@ carrier's inbox until at most the nearest timer.
 ### `axle_task_spawn_releasing(entry, arg, result_kind, result_dtor, reclaim) -> i64`
 
 The task door: every `spawn` lowers to it. `result_kind` / `result_dtor` are
-the release pair of the task's result — an `ASYNC_DROP_*` discriminant and a
+the release pair of the task's result — an `SLOT_DROP_*` discriminant and a
 class destructor, the shape `axle_coro_create` takes — run on a result nobody
 consumes (a `.timeout` that gave up, a handle dropped unawaited). Sema names a
 release only for a target proven to hand its caller ownership of the value

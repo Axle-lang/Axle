@@ -12,7 +12,7 @@
 //! The descriptor is read off the IR because that is the form the runtime
 //! walks.
 
-use axle_common::abi::{symbol, ASYNC_DROP_ARRAY};
+use axle_common::abi::{symbol, SLOT_DROP_ARRAY};
 
 use axle_codegen::OptLevel;
 use axle_codegen_lowering::labels;
@@ -69,7 +69,7 @@ fn released_field(line: &str) -> &str {
 /// landing in that window frees it twice.
 #[test]
 fn test_a_released_frame_field_is_nulled_at_the_release() {
-    let body = coroutine_body(SAMPLE, "async holds$machine");
+    let body = coroutine_body(SAMPLE, "machine holds$machine");
     let lines: Vec<&str> = body.lines().map(str::trim).collect();
 
     let releases: Vec<usize> = lines
@@ -117,7 +117,7 @@ fn test_the_owned_frame_field_reaches_the_teardown_descriptor() {
 /// completion path from freeing the buffer a second time.
 #[test]
 fn test_a_released_array_frame_field_is_nulled_at_the_release() {
-    let body = coroutine_body(ARRAY_SAMPLE, "async holds$machine");
+    let body = coroutine_body(ARRAY_SAMPLE, "machine holds$machine");
     let lines: Vec<&str> = body.lines().map(str::trim).collect();
     let releases: Vec<usize> = lines
         .iter()
@@ -151,7 +151,7 @@ fn test_an_owned_array_frame_field_reaches_the_descriptor_with_its_own_release()
     let path = workspace_root().join(ARRAY_SAMPLE);
     let ir = emit_ir_raw(&path, OptLevel::O0).unwrap_or_else(|e| panic!("{ARRAY_SAMPLE}: {e}"));
     let entry = format!(
-        "i64 {ASYNC_DROP_ARRAY}, ptr @{}",
+        "i64 {SLOT_DROP_ARRAY}, ptr @{}",
         symbol::ARRAY_DROP_THUNK_PREFIX
     );
     assert!(
@@ -193,7 +193,7 @@ fn test_the_join_frame_descriptor_names_its_collector() {
         .lines()
         .find(|l| l.contains("@axle.join.frame.drops"))
         .unwrap_or_else(|| panic!("the join frame must carry a teardown descriptor — IR:\n{ir}"));
-    let entry = format!("i64 8, i64 {}", axle_common::abi::ASYNC_DROP_JOIN_STATE);
+    let entry = format!("i64 8, i64 {}", axle_common::abi::SLOT_DROP_JOIN_STATE);
     assert!(
         line.contains(&entry),
         "the collector slot (offset 8) carries the collector's release — line:\n{line}"

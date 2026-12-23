@@ -16,8 +16,6 @@ pub(super) enum EscapeRoute {
     Launched,
     /// An argument moved into a coroutine frame.
     CoroutineArgument,
-    /// An `async` block, which runs on a frame after the iteration rewound.
-    ReadByAsyncBlock,
     /// Written through an outer local, a parameter, a field, an element or a
     /// dereference.
     StoredOutsideIteration,
@@ -49,9 +47,6 @@ impl EscapeRoute {
                 "it is handed to a launched task, which runs past the iteration"
             }
             EscapeRoute::CoroutineArgument => "it is moved into a coroutine frame",
-            EscapeRoute::ReadByAsyncBlock => {
-                "it is read by an `async` block, which runs on a frame after the iteration may have rewound"
-            }
             EscapeRoute::StoredOutsideIteration => {
                 "it is stored into an outer local, a parameter, a field, an element or a dereference"
             }

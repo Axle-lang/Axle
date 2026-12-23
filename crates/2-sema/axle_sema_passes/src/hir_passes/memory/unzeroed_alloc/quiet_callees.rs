@@ -66,8 +66,8 @@ mod tests {
 
     use super::*;
 
-    /// A program of three functions: plain, declaring an exception, `async`.
-    fn program_of_plain_throwing_and_async() -> (HirProgram, [FunctionId; 3]) {
+    /// A program of three functions: plain, declaring an exception, machine.
+    fn program_of_plain_throwing_and_machine() -> (HirProgram, [FunctionId; 3]) {
         let mut program = HirProgram::default();
         let plain = program.push_function(HirFunction::default());
         let throwing = program.push_function(HirFunction {
@@ -75,7 +75,7 @@ mod tests {
             ..HirFunction::default()
         });
         let suspending = program.push_function(HirFunction {
-            is_async: true,
+            is_machine: true,
             ..HirFunction::default()
         });
         (program, [plain, throwing, suspending])
@@ -83,13 +83,13 @@ mod tests {
 
     #[test]
     fn test_collect_plain_function_is_quiet() {
-        let (program, [plain, _, _]) = program_of_plain_throwing_and_async();
+        let (program, [plain, _, _]) = program_of_plain_throwing_and_machine();
         assert!(QuietCallees::collect(&program).holds(plain));
     }
 
     #[test]
-    fn test_collect_throwing_and_async_functions_are_not_quiet() {
-        let (program, [_, throwing, suspending]) = program_of_plain_throwing_and_async();
+    fn test_collect_throwing_and_machine_functions_are_not_quiet() {
+        let (program, [_, throwing, suspending]) = program_of_plain_throwing_and_machine();
         let quiet = QuietCallees::collect(&program);
         assert!(!quiet.holds(throwing));
         assert!(!quiet.holds(suspending));
@@ -98,7 +98,7 @@ mod tests {
     /// A stale quiet entry sharing the id of a throwing one cannot vouch for it.
     #[test]
     fn test_collect_an_id_carried_by_a_quiet_and_a_throwing_entry_is_not_quiet() {
-        let (mut program, [_, throwing, _]) = program_of_plain_throwing_and_async();
+        let (mut program, [_, throwing, _]) = program_of_plain_throwing_and_machine();
         program.functions.push(HirFunction {
             id: throwing,
             ..HirFunction::default()
@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn test_collect_function_the_program_does_not_carry_is_not_quiet() {
-        let (program, _) = program_of_plain_throwing_and_async();
+        let (program, _) = program_of_plain_throwing_and_machine();
         assert!(!QuietCallees::collect(&program).holds(FunctionId::new(99)));
     }
 }

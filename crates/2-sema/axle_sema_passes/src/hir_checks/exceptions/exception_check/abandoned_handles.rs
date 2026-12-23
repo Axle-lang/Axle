@@ -27,7 +27,7 @@ use super::{ChargeSite, ExceptionVisitor};
 impl ExceptionVisitor<'_> {
     /// Charge the launches behind `expr` when its value is discarded.
     ///
-    /// Only a launch is read: a `spawn`, or a call to an `async fn`. A plain
+    /// Only a launch is read: a `spawn`, or a call to a machine. A plain
     /// function returning a `Future` is charged at its own call already, under
     /// the same set, and any other expression hands no fresh handle to nobody.
     pub(super) fn charge_discarded(&mut self, expr: &HirExpr) {
@@ -35,7 +35,7 @@ impl ExceptionVisitor<'_> {
             HirExprKind::Spawn(_) => true,
             HirExprKind::Call(call) => self
                 .callee_fid(&call.target)
-                .is_some_and(|fid| self.is_async_fn(fid)),
+                .is_some_and(|fid| self.is_machine(fid)),
             _ => false,
         };
         if !is_launch || !carries_handle(&expr.ty) {

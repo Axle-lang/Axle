@@ -2,7 +2,7 @@
 //!
 //! `axle_spawn_args_alloc` / `_free` (in [`crate::spawn_args`]) box the
 //! argument struct of a `spawn` and the state-machine frame of every
-//! `async fn`. In a server loop those blocks are minted and released
+//! machine. In a server loop those blocks are minted and released
 //! once per request, all the same size, all on the event-loop thread —
 //! so hitting the global allocator each time is pure overhead.
 //!
@@ -58,7 +58,7 @@ pub(crate) const FRAME_ALIGN: usize = limits::ALLOCATION_ALIGN as usize;
 /// Upper bound on parked blocks per size class. Caps idle memory at
 /// `CAP × size` per distinct frame size; beyond it `free` returns the
 /// block to the global allocator instead of parking it. 1024 covers a
-/// deep burst of same-shape coroutines (a fan-out of N identical async
+/// deep burst of same-shape coroutines (a fan-out of N identical
 /// calls) without unbounded retention once the burst drains.
 const BUCKET_CAP: usize = 1024;
 

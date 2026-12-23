@@ -175,7 +175,7 @@ exact slab size** rather than by rounded class.
 
 Used by `axle_spawn_args_alloc` / `_free` (thread world, `concurrency/thread/spawn_args.rs`).
 Coroutine frames take the same door on the allocation side: codegen's
-`coro_create.rs` allocates the `async fn` frame through `alloc_raw_struct`,
+`coro_create.rs` allocates the machine's frame through `alloc_raw_struct`,
 which calls `axle_spawn_args_alloc`. Thread-local, so there is no contention.
 The free-list is the *freeing* thread's, and a block freed on another thread
 than the one that minted it parks there too: every block comes from the one

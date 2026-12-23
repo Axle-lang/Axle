@@ -1,6 +1,6 @@
 # `std/net` — sockets, HTTP and TLS, + `std/net/dns`
 
-**What it is.** Sockets, HTTP, TLS and DNS. **Why it matters.** Each network operation either returns or throws `IOException`, so a failed connection is visible at its call site. **How to use it.** Start from the socket or HTTP class you need, and read the note on its async verbs.
+**What it is.** Sockets, HTTP, TLS and DNS. **Why it matters.** Each network operation either returns or throws `IOException`, so a failed connection is visible at its call site. **How to use it.** Start from the socket or HTTP class you need, and read the note on its `…Async` verbs.
 
 A socket reaches the network through a small stack of layers. Each layer
 answers one question, and the layer above it never sees the one below.
@@ -52,7 +52,7 @@ fn firstByte(host : string) : i32 ! IOException {
 | `readAsync(max)` | `(i32) : Future<string>` | `IOException`, `IllegalArgumentException` |
 | `writeAsync(data)` | `(string) : Future<void>` | `IOException` |
 
-`connectAsync` / `readAsync` / `writeAsync` are the readiness-driven async
+`connectAsync` / `readAsync` / `writeAsync` are the readiness-driven awaitable
 verbs (libuv-style): the socket is put in non-blocking mode and its handle is
 armed on the thread's OS event queue (`io_poller`: epoll / kqueue / event
 ports / IOCP) while the awaiting machine is parked — IO never blocks the
@@ -74,18 +74,18 @@ connect in `connect.rs`.
   Binary payloads belong on `SocketInputStream.readBytes`, which moves bytes
   unchanged.
 
-See the "IO as futures" section of [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md).
+See the "IO as futures" section of [`../sema/transforms/machine-lowering.md`](../sema/transforms/machine-lowering.md).
 
 **A socket's connection is its table.** A `Socket` holds the connection in a
 shared slot: connected means the slot holds a `Sock`, and a connect — blocking
-or async, by address or by name — installs into that slot when it lands, never
+or awaitable, by address or by name — installs into that slot when it lands, never
 through the handle it started from, so a program that releases the handle
 while the connect is in flight leaves the connect nothing to write through.
 Whether the descriptor is non-blocking is the `Sock`'s own fact, not its
-holder's. A pending async op holds its own `Arc<Sock>` rather than reading the
+holder's. A pending `…Async` op holds its own `Arc<Sock>` rather than reading the
 handle on every attempt.
 
-**`close()` ends a parked async op.** A `Socket.close()` or
+**`close()` ends a parked `…Async` op.** A `Socket.close()` or
 `ServerSocket.close()` that finds the descriptor still shared — a `readAsync`
 or an `acceptAsync` parked on it, on any carrier — tells the runtime
 (`Sock::abandon` → `axle_io_abandon_socket`): every carrier that armed the
@@ -177,7 +177,7 @@ The `…Async` verbs hold no worker, which is the shape a server with that many
 connections needs. Parking a blocking verb's task on reactor readiness instead
 of a worker is open work.
 
-**A non-blocking descriptor is tried in place first.** A socket an async verb
+**A non-blocking descriptor is tried in place first.** A socket an `…Async` verb
 switched to non-blocking may be read or written through the streams too, and
 there `readInto` / `writeFrom` attempt the call on the carrier before anything
 else: what has already arrived, or what the send buffer takes now, needs no
@@ -504,13 +504,11 @@ authority carries a space or a tab is refused before a connection is opened,
 for the same reason CR and LF are: they delimit the request line, so one
 inside a target moves the bytes after it into another part of the line.
 
-### The async statics, and the transport
+### The `…Async` statics, and the transport
 
 `getAsync` / `postAsync` `spawn` the exchange as a task; the
 error outcome is raised at the `await` that consumes the handle. They answer a
-`Future<string>`, the one handle type an `async fn` call and a `spawn` both
-mint. Inside an `async fn`, `await`ing one is a suspension point like any
-other.
+`Future<string>`, the one handle type every `spawn` mints.
 
 **`https://` works**, over `axle_tls` — rustls with the `ring` provider and
 the compiled-in `webpki-roots` trust anchors. The same roots on every
@@ -667,7 +665,7 @@ allocates `len + 1` bytes and copies `len` octets into them
 | fn | sig | throws |
 |---|---|---|
 | `dnsResolve(host)` | `(string) : string` | `IOException` |
-| `dnsResolveAsync(host)` | `(string) : Future<string>` | `IOException` (async twin; lookup runs on an `Offload` worker, under the same deadline as the blocking verbs) |
+| `dnsResolveAsync(host)` | `(string) : Future<string>` | `IOException` (awaitable twin; lookup runs on an `Offload` worker, under the same deadline as the blocking verbs) |
 | `dnsResolveAny(host)` | `(string) : bool` | — |
 | `isReachable(host, port, timeoutMs)` | `(string, i32, i32) : bool` | — |
 | `isIpv4Literal(s)` / `isIpv6Literal(s)` / `isLoopback(host)` | `(string) : bool` | — |

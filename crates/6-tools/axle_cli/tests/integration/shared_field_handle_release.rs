@@ -115,14 +115,14 @@ fn step(t : Shared<Table>) : i32 {
 fn test_owner_whose_handle_a_coroutine_takes_is_released() {
     assert_balanced(
         "taken_by_a_coroutine",
-        "async fn readIt(t : Shared<Table>) : i32 {
-    await Async::sleep(0);
+        "fn readIt(t : Shared<Table>) : i32 {
+    sleep(0);
     return t.n;
 }
 
 fn step(t : Shared<Table>) : i32 {
     let o : Owner = new Owner(t);
-    let f = readIt(o.table);
+    let f = spawn readIt(o.table);
     return await f;
 }",
     );

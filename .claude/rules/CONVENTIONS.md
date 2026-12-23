@@ -406,13 +406,13 @@ each part is.
   the existing literals keep compiling untouched; do not replace every literal
   with a constructor.
 
-**Why**: the labels are the documentation. `AsyncFrameDrop::value(field_index,
-AsyncDropKind::String)` hides which argument is the field and which the kind, and
+**Why**: the labels are the documentation. `FrameFieldDrop::value(field_index,
+SlotDropKind::String)` hides which argument is the field and which the kind, and
 rewrites every call site of a type to absorb one new variant.
 
-**✅**: `AsyncFrameDrop { field: field_index, kind: AsyncDropKind::String }`.
+**✅**: `FrameFieldDrop { field: field_index, kind: SlotDropKind::String }`.
 
-**❌**: `AsyncFrameDrop::value(field_index, AsyncDropKind::String)`;
+**❌**: `FrameFieldDrop::value(field_index, SlotDropKind::String)`;
 `ExitRetention::new(facts, strings, fresh_arrays)` over three references of
 neighbouring types.
 
@@ -679,7 +679,7 @@ halves: the **name → id maps** (`IdTable`, `ModuleCg`) refuse any post-freeze
 write with an `assert!` that fires in release too; the **id-indexed vectors**
 (`HirProgram::{functions, types, globals}`) are *append-only*, never frozen:
 `push_*` mints the id from the table length, so an append (`synth_destructors`,
-`async_lowering`) moves no id already handed out. What it forbids is the write
+`machine_lowering`) moves no id already handed out. What it forbids is the write
 bypassing the door: a direct `.push` on the `pub` field.
 
 **Why**: a late push that shifts an index already observed is silent IR

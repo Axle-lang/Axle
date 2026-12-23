@@ -153,7 +153,7 @@ never mutated.
 ## E0793 — a `mut` struct parameter with no caller storage
 
 `mut_struct.rs` refuses a `mut` struct parameter where `param_passing` keeps the
-by-value convention: a constructor or destructor, an `async fn`, an `extern "C"`
+by-value convention: a constructor or destructor, a machine, an `extern "C"`
 function or export, a lambda, and at the launch site a `spawn` whose target
 declares one. The body would write a copy and the caller's value would stay as
 it was.

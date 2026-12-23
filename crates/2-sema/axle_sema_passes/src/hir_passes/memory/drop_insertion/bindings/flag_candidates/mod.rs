@@ -35,7 +35,7 @@
 //! block. There the walk splits the value (`bindings::split_store`): the name
 //! stored into starts a value of its own, and the one it leaves keeps its flag
 //! for the members that still name it. A member stored into under a branch or
-//! in a loop, or anywhere in an `async` body, parts from the value instead
+//! in a loop, or anywhere in a machine, parts from the value instead
 //! (`parted`).
 //!
 //! A statement `target = source;` between two names of one block joins the

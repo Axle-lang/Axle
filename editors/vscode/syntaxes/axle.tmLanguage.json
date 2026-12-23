@@ -368,7 +368,7 @@
                 },
                 {
                     "name": "storage.modifier.axle",
-                    "match": "\\b(?:static|readonly|async|extern)\\b"
+                    "match": "\\b(?:static|readonly|extern)\\b"
                 },
                 {
                     "name": "storage.modifier.mut.axle",

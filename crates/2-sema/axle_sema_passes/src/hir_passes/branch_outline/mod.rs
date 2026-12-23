@@ -17,7 +17,7 @@
 //! Candidates are the bodies an inline tier may fold into every caller — one
 //! `InlineRequest::folds_into_every_caller` admits (`@inline(always)` or the
 //! compiler's own demand), or no larger than the inline *hint* threshold — minus
-//! the shapes whose frame a call cannot reproduce: native, async, arena-scoped,
+//! the shapes whose frame a call cannot reproduce: native, machine, arena-scoped,
 //! templated or carried bodies, and a body that may throw. `is_candidate`
 //! carries why the gate reads the body's own count at that threshold rather than
 //! `inline_decision`'s expanded one. The template, arena and may-throw verdicts

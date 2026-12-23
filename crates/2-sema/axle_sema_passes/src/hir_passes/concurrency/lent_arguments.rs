@@ -1,6 +1,6 @@
 //! Who releases what a coroutine only borrows, settled where it is created.
 //!
-//! Calling an `async fn` copies its arguments into a frame. A borrowed one stays
+//! Calling a machine copies its arguments into a frame. A borrowed one stays
 //! its caller's when the caller is known to outlive the frame's last read:
 //!
 //! - an `await` consumes the future where it is made;
@@ -61,6 +61,8 @@ fn called_in_place(expr: &mut HirExpr) -> Option<&mut HirCallExpr> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::naming;
+
     use axle_hir::program::HirProgram;
     use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
@@ -68,7 +70,7 @@ mod tests {
     use crate::tests;
 
     const READ: &str = "class Obj { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
-async fn read(o : Obj) : i32 { await Async::sleep(1); return o.v; }
+fn read(o : Obj) : i32 { sleep(1); return o.v; }
 ";
 
     /// What the one creation of `read` in the program was settled as, read off
@@ -85,7 +87,7 @@ async fn read(o : Obj) : i32 { await Async::sleep(1); return o.v; }
                     return;
                 };
                 let resume = self.program.try_function(create.resume);
-                if resume.is_some_and(|f| f.name == "read") {
+                if resume.is_some_and(|f| f.name == naming::machine_clone_name("read")) {
                     self.found.push(create.lent_arguments);
                 }
             }
@@ -105,7 +107,8 @@ async fn read(o : Obj) : i32 { await Async::sleep(1); return o.v; }
 
     #[test]
     fn test_lent_arguments_awaited_in_place_stay_with_the_caller() {
-        let caller = "fn main() : i32 { let o : Obj = new Obj(1); return await read(o); }";
+        let caller = "fn outer() : i32 { let o : Obj = new Obj(1); return read(o); }
+fn main() : i32 { return await spawn outer(); }";
         assert_eq!(settled(caller), LentArguments::CallerKeeps);
     }
 
@@ -114,13 +117,5 @@ async fn read(o : Obj) : i32 { await Async::sleep(1); return o.v; }
         let caller = "fn main() : i32 { let o : Obj = new Obj(1);
 let f : Future<i32> = spawn read(o); return await f; }";
         assert_eq!(settled(caller), LentArguments::CallerKeeps);
-    }
-
-    /// The future may be awaited after `o` is gone, so the frame keeps it.
-    #[test]
-    fn test_lent_arguments_of_a_stored_future_go_to_the_frame() {
-        let caller = "fn main() : i32 { let o : Obj = new Obj(1);
-let f : Future<i32> = read(o); return await f; }";
-        assert_eq!(settled(caller), LentArguments::FrameTakesOver);
     }
 }

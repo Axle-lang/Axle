@@ -53,7 +53,7 @@ fn function_body(hir: &str, name: &str) -> String {
 fn test_a_handle_passed_to_a_coroutine_is_released_by_the_caller() {
     let hir = hir_of(ACCEPT_SAMPLE);
 
-    let acceptor = function_body(&hir, "async acceptOne$machine");
+    let acceptor = function_body(&hir, "machine acceptOne$machine");
     assert!(
         !acceptor.is_empty(),
         "the sample must define `acceptOne` — HIR:\n{hir}"
@@ -67,7 +67,7 @@ fn test_a_handle_passed_to_a_coroutine_is_released_by_the_caller() {
     // The mirror: the callee must not release it too. The caller holds the
     // slot across the callee's whole life, so a second release there is the
     // double free this sample's header describes.
-    let handle = function_body(&hir, "async handle$machine");
+    let handle = function_body(&hir, "machine handle$machine");
     assert!(
         !handle.is_empty(),
         "the sample must define `handle` — HIR:\n{hir}"
@@ -87,7 +87,7 @@ fn test_a_handle_passed_to_a_coroutine_is_released_by_the_caller() {
 fn test_a_handle_minted_by_a_native_call_is_released_by_its_scope() {
     let hir = hir_of(ACCEPT_SAMPLE);
 
-    let acceptor = function_body(&hir, "async acceptOne$machine");
+    let acceptor = function_body(&hir, "machine acceptOne$machine");
     assert!(
         !acceptor.is_empty(),
         "the sample must define `acceptOne` — HIR:\n{hir}"

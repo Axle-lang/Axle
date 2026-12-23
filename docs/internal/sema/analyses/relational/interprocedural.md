@@ -85,7 +85,7 @@ sites are all known.
    does not see.
 2. **Every call is recorded.** A function reachable as a value, an override, a
    trait slot, or an exported C symbol is not sealed. Neither is a function
-   called by an unrecorded body (a shape the CFG builder refuses, an async frame,
+   called by an unrecorded body (a shape the CFG builder refuses, a machine frame,
    a carried generic body). An unrecorded body contributes no call
    site, so "every recorded site proves it" would be true of a strict subset of
    the callers.

@@ -100,10 +100,10 @@ pub use function::{
 };
 pub use memory::{
     AbandonedBlockRelease, AllocEscape, AllocationShape, ArrayCountCheck, ArrayCountProof,
-    ArrayElementCleanup, ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop,
-    BodyKeep, CallerElements, ClassSharing, ContainerMove, CountCeiling, CountSource,
-    DepartureKind, ElementOwnership, FillElision, FrameConfinement, HandedRelease,
-    HirAllocStrategy, KeptAt, LastDrop, LeakReason, RefcountAtomicity, ResultAlias, Retention,
-    SharingSite, SharingWitness, SharingWitnessKind, SlotClaim, SlotOwnership, StoreShape,
-    TraitReleaseBody, UnwindOwner,
+    ArrayElementCleanup, ArrayRelease, BodyKeep, CallerElements, ClassSharing, ContainerMove,
+    CountCeiling, CountSource, DepartureKind, ElementOwnership, FillElision, FrameArrayDrop,
+    FrameConfinement, FrameFieldDrop, HandedRelease, HirAllocStrategy, KeptAt, LastDrop,
+    LeakReason, RefcountAtomicity, ResultAlias, Retention, SharingSite, SharingWitness,
+    SharingWitnessKind, SlotClaim, SlotDropKind, SlotOwnership, StoreShape, TraitReleaseBody,
+    UnwindOwner,
 };

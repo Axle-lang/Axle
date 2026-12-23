@@ -20,6 +20,7 @@ pub(crate) mod annotations;
 pub(crate) mod derive;
 pub(crate) mod extern_marker;
 pub(crate) mod functions;
+pub(crate) mod retired_spelling;
 pub(crate) mod structs;
 pub(crate) mod use_decl;
 
@@ -31,7 +32,7 @@ use axle_ast::{NodeId, Span};
 use axle_lexer::Token;
 
 use crate::error::ParseError;
-use crate::messages::{self, ERR_EXPECTED_TYPE_AFTER_ASYNC};
+use crate::messages;
 use crate::parser::Parser;
 use crate::statements::variables::VarDeclSite;
 
@@ -46,19 +47,6 @@ pub(crate) enum TopLevelItem {
 }
 
 impl Parser {
-    /// Emit a parse error if `is_async` is set. `message` is one of
-    /// the `ERR_ASYNC_ON_*` constants — every declaration kind has
-    /// its own pre-formatted entry in `messages.rs` so adding a
-    /// new kind requires one new constant + one call site, not a
-    /// duplicated label literal at the dispatch.
-    fn deny_async(&self, is_async: bool, message: &str) -> Result<(), ParseError> {
-        if is_async {
-            Err(self.error(message))
-        } else {
-            Ok(())
-        }
-    }
-
     /// Parse top-level declaration
     pub fn parse_declaration(&mut self) -> Result<Declaration, ParseError> {
         let start = self.current_span();
@@ -96,13 +84,10 @@ impl Parser {
         annotations: Vec<Annotation>,
     ) -> Result<Declaration, ParseError> {
         let visibility = self.parse_visibility()?;
-        let is_async = self.match_token(&Token::Async);
 
-        // The retired spelling reaches here as an identifier, which every
+        // A retired spelling reaches here as an identifier, which every
         // arm below would misread as the start of something else.
-        if let Some(e) = self.retired_native_spelling() {
-            return Err(e);
-        }
+        self.refuse_retired_spelling()?;
         // `function f() { … }` and `loop { … }` at file scope: named here, or the
         // declaration parsers below would each misread the first word.
         if let Some(e) = self.refuse_foreign_statement() {
@@ -110,7 +95,7 @@ impl Parser {
         }
 
         let kind = match self.peek() {
-            Token::Fn => self.parse_fn_function_decl(start, is_async, visibility)?,
+            Token::Fn => self.parse_fn_function_decl(start, visibility)?,
             // `extern "<abi>"` qualifies three things, and the keyword after the
             // ABI string says which: a *call* crossing to the other side
             // (`extern "C" fn`) or a *layout* that came from there
@@ -118,58 +103,27 @@ impl Parser {
             // parser consumes the marker itself, so the dispatch only routes —
             // including the malformed marker, which earns its diagnostic there.
             Token::Extern if self.extern_marker_precedes(&Token::Struct) => {
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_STRUCT)?;
                 self.parse_struct_decl()?
             }
             Token::Extern if self.extern_marker_precedes(&Token::Class) => {
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_CLASS)?;
                 self.parse_class_decl()?
             }
-            Token::Extern => self.parse_fn_function_decl(start, is_async, visibility)?,
+            Token::Extern => self.parse_fn_function_decl(start, visibility)?,
             // A leading type keyword at top level reaches the constant parser,
             // which refuses it by name: a file-scope item is declared with
             // `const`, and functions always use the `fn` form.
-            token if Self::is_type_token(&token) || is_async => {
-                if !Self::is_type_token(&token) {
-                    return Err(self.error(ERR_EXPECTED_TYPE_AFTER_ASYNC));
-                }
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_VARIABLE_DECL)?;
+            token if Self::is_type_token(&token) => {
                 DeclarationKind::Variable(self.parse_variable_decl(VarDeclSite::FileScope)?)
             }
-            Token::Class => {
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_CLASS)?;
-                self.parse_class_decl()?
-            }
-            Token::Exception => {
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_EXCEPTION)?;
-                self.parse_exception_decl()?
-            }
-            Token::Struct => {
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_STRUCT)?;
-                self.parse_struct_decl()?
-            }
-            Token::Trait => {
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_TRAIT)?;
-                self.parse_trait_decl()?
-            }
-            Token::Enum => {
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_ENUM)?;
-                self.parse_enum_decl()?
-            }
-            Token::TypeAlias => {
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_TYPE_ALIAS)?;
-                self.parse_type_alias()?
-            }
-            Token::Use => {
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_USE)?;
-                self.parse_use()?
-            }
-            _ if self.at_impl_block() => {
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_IMPL)?;
-                self.parse_impl_decl()?
-            }
+            Token::Class => self.parse_class_decl()?,
+            Token::Exception => self.parse_exception_decl()?,
+            Token::Struct => self.parse_struct_decl()?,
+            Token::Trait => self.parse_trait_decl()?,
+            Token::Enum => self.parse_enum_decl()?,
+            Token::TypeAlias => self.parse_type_alias()?,
+            Token::Use => self.parse_use()?,
+            _ if self.at_impl_block() => self.parse_impl_decl()?,
             _ if self.is_variable_decl_start() => {
-                self.deny_async(is_async, messages::ERR_ASYNC_ON_VARIABLE_DECL)?;
                 let var_decl = self.parse_variable_decl(VarDeclSite::FileScope)?;
                 DeclarationKind::Variable(var_decl)
             }

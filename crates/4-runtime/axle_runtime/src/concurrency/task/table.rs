@@ -1,4 +1,4 @@
-//! The async task registry + its scheduling indices, one table per thread.
+//! The task registry + its scheduling indices, one table per thread.
 //!
 //! The event loop must answer two questions from this table every round —
 //! *which coroutines are runnable* and *when is the nearest timer*. A server

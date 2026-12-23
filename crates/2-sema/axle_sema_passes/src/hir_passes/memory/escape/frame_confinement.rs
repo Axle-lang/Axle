@@ -47,10 +47,10 @@
 //! A body that is not the author's synchronous one
 //! ([`HirFunction::is_rewritable_body`](axle_hir::program::HirFunction::is_rewritable_body)):
 //! a carried generic body arrives with its releases already decided against the
-//! verdict it was serialised with, and an `async` body keeps its locals in a
+//! verdict it was serialised with, and a machine keeps its locals in a
 //! frame that outlives every suspension, which no stack slot does.
 //!
-//! For the same reason a declaration inside an `async` block is left alone,
+//! For the same reason a declaration inside a launch is left alone,
 //! though the function around it is synchronous.
 //!
 //! # Which way it errs
@@ -65,10 +65,10 @@ use std::collections::HashSet;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::FrameConfinement;
 
-use axle_hir::expr::{FramePlacement, HirExpr, HirExprKind};
+use axle_hir::expr::{FramePlacement, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirLoopMeta, HirStmt, HirStmtKind, HirVariableDecl};
-use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
+use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
@@ -143,9 +143,6 @@ impl FrameReach {
 /// The walk over every declaration of one body, loops and expressions included.
 struct FrameConfiner<'a> {
     reach: &'a FrameReach,
-    /// How many `async` blocks enclose the node being visited. Above zero, a
-    /// declaration lives in a coroutine frame and no frame placement holds it.
-    async_blocks_open: u32,
     /// How many loops enclose the node being visited. Above zero, a declaration
     /// runs once per iteration, so only [`IterationConfiner`] may bump it in the
     /// arena.
@@ -156,15 +153,11 @@ impl<'a> FrameConfiner<'a> {
     fn of(reach: &'a FrameReach) -> Self {
         Self {
             reach,
-            async_blocks_open: 0,
             loops_open: 0,
         }
     }
 
     fn confine(&self, decl: &mut HirVariableDecl) {
-        if self.async_blocks_open > 0 {
-            return;
-        }
         let rewind = match self.loops_open {
             0 => ArenaRewind::Covers,
             _ => ArenaRewind::Missing,
@@ -187,17 +180,6 @@ impl HirVisitMut for FrameConfiner<'_> {
             self.loops_open -= 1;
         }
     }
-
-    fn visit_expr(&mut self, expr: &mut HirExpr) {
-        let opens_coroutine = matches!(expr.kind, HirExprKind::AsyncBlock(_));
-        if opens_coroutine {
-            self.async_blocks_open += 1;
-        }
-        walk_hir_expr_mut(self, expr);
-        if opens_coroutine {
-            self.async_blocks_open -= 1;
-        }
-    }
 }
 
 /// The walk over the loop bodies a per-iteration rewind can bracket: a buffer
@@ -205,7 +187,7 @@ impl HirVisitMut for FrameConfiner<'_> {
 /// its arena storage, which `loop_arena_scope` later stamps as its rewind.
 ///
 /// The descent never enters an expression, so no declaration it hands over sits
-/// in an `async` block.
+/// in a launch.
 struct IterationConfiner<'a> {
     reach: &'a FrameReach,
     facts: &'a OwnershipFacts,
@@ -245,7 +227,7 @@ mod tests {
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{HirAllocStrategy, HirFunctionKind, HirLenSource};
 
-    use axle_hir::expr::{HirIndexExpr, HirNewArray};
+    use axle_hir::expr::{HirExpr, HirIndexExpr, HirNewArray};
     use axle_hir::program::HirFunction;
 
     use super::*;
@@ -576,34 +558,10 @@ mod tests {
     }
 
     #[test]
-    fn test_stamp_declines_an_async_body() {
+    fn test_stamp_declines_a_machine_body() {
         let mut f = function_of(vec![declare(malloc(HirType::I64, SLOTS)), use_element()]);
-        f.is_async = true;
+        f.is_machine = true;
         assert_eq!(stamped(f), FrameConfinement::Escapes);
-    }
-
-    #[test]
-    fn test_stamp_declines_a_declaration_inside_an_async_block() {
-        let inside = HirBlock::new(
-            vec![declare(malloc(HirType::I64, SLOTS)), use_element()],
-            Span::dummy(),
-        );
-        let block = expr(HirType::Unit, HirExprKind::AsyncBlock(Box::new(inside)));
-        let f = function_of(vec![HirStmt::new(
-            HirStmtKind::Expression(block),
-            Span::dummy(),
-        )]);
-        let program = stamped_program(f);
-        let HirStmtKind::Expression(block) = &program.functions[0].body.stmts[0].kind else {
-            panic!("the fixture holds one expression statement");
-        };
-        let HirExprKind::AsyncBlock(inside) = &block.kind else {
-            panic!("the fixture holds an async block");
-        };
-        assert_eq!(
-            confinement_of_first_declaration(inside),
-            FrameConfinement::Escapes
-        );
     }
 
     fn statement(expression: HirExpr) -> HirStmt {

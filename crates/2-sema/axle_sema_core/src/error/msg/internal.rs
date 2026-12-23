@@ -245,13 +245,6 @@ impl SemanticError {
     );
 
     def_error!(
-        suspension_graph_unbuildable(detail: &str) = E0001,
-        "internal: the call graph the frame-suspension fact is derived from \
-         could not be built ({detail}); no call from an `async fn` can be \
-         checked against it. This is a compiler bug — please report it"
-    );
-
-    def_error!(
         reached_body_already_dropped(function: &str) = E0001,
         "internal: `{function}` is reached by the program, but its body was \
          dropped before the checks as one nothing reaches; a step after that \

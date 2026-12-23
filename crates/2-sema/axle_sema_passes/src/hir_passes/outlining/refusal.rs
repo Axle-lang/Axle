@@ -35,7 +35,7 @@ pub(in crate::hir_passes) enum RunRefusal {
     ArenaFrame,
     /// A `match`: it binds names through a pattern the new function lacks.
     BindsThroughAPattern,
-    /// A `spawn`, an `await`, an async block or a coroutine: it suspends.
+    /// A `spawn`, an `await` or a coroutine: it suspends.
     Suspends,
     /// A lambda or a closure: it shares the enclosing environment.
     CapturesAnEnvironment,

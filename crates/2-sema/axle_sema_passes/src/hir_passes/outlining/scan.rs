@@ -283,7 +283,6 @@ impl<'p> Scan<'p> {
                 self.refuse(RunRefusal::BindsThroughAPattern)
             }
             HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)

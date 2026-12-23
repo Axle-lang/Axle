@@ -138,7 +138,7 @@ fn mints_owned_future(program: &HirProgram, f: &HirFunction) -> bool {
 /// A bodiless declaration and a lowered coroutine (whose machine returns resume
 /// codes) are not asked.
 fn never_returns_a_value(f: &HirFunction) -> bool {
-    if f.is_native || f.async_frame.is_some() || f.body.stmts.is_empty() {
+    if f.is_native || f.machine_frame.is_some() || f.body.stmts.is_empty() {
         return false;
     }
     if f.body.result.is_some() {
@@ -194,8 +194,8 @@ impl ResultProofs<'_> {
     /// `true` when the call a launch runs — `spawn`'s `call` — hands the value
     /// it returns to the handle's consumer.
     ///
-    /// An `async fn` target types as `Future<T>`, and the proof is about its
-    /// `T`. Once async lowering has replaced the call with a `CoroCreate`, the
+    /// A machine target types as `Future<T>`, and the proof is about its
+    /// `T`. Once machine lowering has replaced the call with a `CoroCreate`, the
     /// function's proof was erased with its signature, so nothing is proven.
     pub(crate) fn launched_hands_over(&self, launched: &HirExpr) -> bool {
         match &launched.kind {
@@ -299,7 +299,6 @@ impl ResultProofs<'_> {
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::AddrOf(_)
             | HirExprKind::Block(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::StackAlloc(_)

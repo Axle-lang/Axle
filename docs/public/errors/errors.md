@@ -118,7 +118,7 @@ The catalogue is organised by concern, not by phase:
 | `E0743`–`E0744` | A `Struct { … }` literal that omits a field, or names one twice                   |
 | `E0745`         | An argument label that does not match the parameter it is written in front of     |
 | `E0747`         | A `..base` spread of the wrong struct type (`E0746` is retired — a class field's default now runs in the constructor) |
-| `E0748`         | A function that cannot become a thin C function pointer — it captures, it can throw, or it is `async`. The message says which of the three |
+| `E0748`         | A function that cannot become a thin C function pointer — it captures, or it can throw. The message says which |
 | `E0749`–`E0750` | An `extern "C"` record whose fields have no C representation, or an `extern "C"` class with a subclass (the RTTI header would shift every offset) |
 | `E0751`         | `@layout(packed)` on a record that is not `extern "C"` — nothing outside the program reads those bytes, so the padding costs nobody anything |
 | `E0752`         | `sizeof<T>()` / `offsetof(T, f)` on a type whose layout is not promised. Declare it `extern "C"` to make its size a contract rather than a decision |
@@ -130,7 +130,7 @@ The catalogue is organised by concern, not by phase:
 | `E0758`         | A class declaring a `static fn` and an instance method under one name at the same arity — `C::m(args)` builds a receiver and calls the instance one, so the static body is unreachable |
 | `E0759`         | `Template::method(...)` on a generic class given no type arguments — only an instantiation carries bodies |
 | `E0760`         | A `struct` field default the expression alone does not settle (a name, a call) — the default is lowered at each literal's site, so it would mean different things in different functions |
-| `E0700`–`E0705` | Unimplemented language features (an `async` lambda, a lambda referencing `self`, or a nested capturing lambda; an `async { }` expression; a nested type declaration — and a `let` or `use` in a position that takes one statement is refused the same way, E0705). Non-async lambdas lower fully — see [Lambdas](../language/tour.md#lambdas). `E0702` and `E0703` are unused slots in this range, never emitted |
+| `E0700`–`E0705` | Unimplemented language features (a lambda referencing `self`, or a nested capturing lambda; a nested type declaration — and a `let` or `use` in a position that takes one statement is refused the same way, E0705). Every other lambda lowers fully — see [Lambdas](../language/tour.md#lambdas). `E0701`–`E0703` are unused slots in this range, never emitted |
 | `E0707`         | Raw-pointer operation outside `unsafe` — a `ptr<T>` dereference or an `i64 ↔ ptr<T>` cast must sit inside an `unsafe { … }` block |
 | `E0708`         | `getUnchecked` / `setUnchecked`, or an unchecked word access (`getU32BEUnchecked`, …), outside an `unsafe { … }` block — the bounds guard is skipped, so the block is where that is signed for |
 | `E0709`         | A trait-typed field whose trait has a genuine class declarer — the field's ownership qualifier is dropped in lowering, so a class stored in it would leak |
@@ -139,7 +139,7 @@ The catalogue is organised by concern, not by phase:
 | `E0727`         | Retired — a 64-lane `movemask` answers an `i64` |
 | `E0719`         | Wrong concurrency verb — `.join()` on a `Future<T>`, which is consumed with `await`, or `await` on a `Thread`, which is consumed with `.join()`. Refused at compile time, in both directions |
 | `E0720`         | Top-level `const` / `let` with a missing or non-constant initialiser (the initialiser must be a literal, an operator over constants or the name of another constant; a call or a cycle is refused) |
-| `E0721`–`E0726` | Async structural gates inside an `async fn` body — `await` in a loop / in `defer`-`try`-`synchronized`, `async fn main`, arena use, async fn without any suspension point. (`E0724`, once `spawn` of an `async fn`, is retired — that composition is supported.) |
+| `E0721`–`E0726` | Unused slots, never emitted |
 | `E0728`–`E0729` | `await` of a non-`Future` value, or `.timeout(ms)` without its `await`; `spawn` / `await` / `await t.timeout(ms)` of a result type that cannot ride the uniform handle, or a `Future<T>` handed to `spawn` / `Thread::run` |
 | `E0730`–`E0734` | Lambdas and closures — uninferable parameter, non-scalar capture, write to a capture, a capturing closure into `spawn` (directly or in a field of a value handed to it) or live across an `await` (`E0734`) |
 | `E0738`–`E0739` | `Future::all` — operand is not a `Future<T>[]`; wrong argument count |
@@ -150,8 +150,8 @@ The catalogue is organised by concern, not by phase:
 | `E0763`         | A word access (`getU32BE`, `setU16LE`, …) whose buffer is not a `u8[]` / `i8[]` named by a variable or field. Pass a byte array, or bind a computed one to a local first |
 | `E0765`         | A field of `self` handed to a new owner (`new Holder(self.store)` into an `own` parameter) while `self` still owns it — both would release it |
 | `E0766`         | A shared array the language cannot hold: `share` of an array allocated earlier (write `share new T[n]`), elements that own something or hold a SIMD vector wider than 16 bytes, or `unshare` on one |
-| `E0767`         | An `async fn` body that reaches an ordinary function whose frame parks — at an `await`, or in a wait on a channel, a lock, a latch, a semaphore, a `Thread.join`, a blocking socket call, a blocking name lookup, the prelude `sleep(ms)` or `Process.waitFor` — its own, one of a function it calls at any distance, or a class constructor it runs through `new T(…)`, or a `drop()` the compiler runs at a scope exit; that enters `synchronized`; or that calls a target the compiler cannot name, such as a function value. Reach the work through `spawn`, use its `…Async` form and `await` it, or take it out of the `async` body |
-| `E0769`         | A task borrowing a value its launching function keeps and owns — once whose handle leaves that function (returned, stored outside it, passed to a function that keeps it), or whose handle dies with it unread on some path out (an early `return`, a `throw` outside a `try`, the end of the body). A direct call to an `async fn` counts as a launch. Declare the target's parameter `own`, or `await` the handle on every path out |
+| `E0767`         | Unused slot, never emitted |
+| `E0769`         | A task borrowing a value its launching function keeps and owns — once whose handle leaves that function (returned, stored outside it, passed to a function that keeps it), or whose handle dies with it unread on some path out (an early `return`, a `throw` outside a `try`, the end of the body). Declare the target's parameter `own`, or `await` the handle on every path out |
 | `E0770`         | A `synchronized` operand that is not a reference to an object — a primitive, a `string`, an array slot, or a stdlib lock object (`ReentrantLock`, `ReadWriteLock`, `Semaphore`), whose class is a handle rather than a reference. The monitor is keyed on the operand's address, so such a block would exclude nothing. Guard the object itself, or take a lock through its own `lock()` |
 | `E0772`         | `===` / `!==` on a value (a number, `bool`, `char`, `string`, enum, struct, tuple or `T[N]`). `===` is reference identity — the same object, array, `Shared<T>`, `Weak<T>` or trait object — and a value has none: use `==` / `!=` |
 | `E0773`         | A fixed-size field's `T[N](…)` initialiser whose fill is not a constant. The field holds its N elements itself, so the fill would be evaluated N times where the source evaluates it once. Fill the elements with an index loop instead |
@@ -174,7 +174,7 @@ The catalogue is organised by concern, not by phase:
 | `E0790`         | A float as the key of a `HashMap` / `HashSet` — `NaN != NaN`, so a stored key could never be found again. Key by an integer or a `string` |
 | `E0791`         | A `HashMap` / `ArrayList` / `HashSet` holding a `T \| null` over a `struct` or `enum` — a stored null and an absent entry would be one answer |
 | `E0792`         | A function with a `mut` struct parameter used as a function value — the parameter is the caller's own struct, and a call through a value passes every argument by value |
-| `E0793`         | A `mut` struct parameter of a constructor, an `async fn`, an `extern "C"` function or a lambda, or a `spawn` of a function that declares one — such a function works on a copy of its arguments, so the write would never reach the caller |
+| `E0793`         | A `mut` struct parameter of a constructor, an `extern "C"` function or a lambda, or a `spawn` of a function that declares one — such a function works on a copy of its arguments, so the write would never reach the caller |
 | `E0794`         | A struct that holds an array, an object or a `Shared<T>` assigned, stored, returned out of a field or passed to an `own` parameter without `copy` or `own` — the line must say whether the value is duplicated or handed over |
 | `E0795`         | `copy`, `own` or `mut` where it means nothing: on a value with nothing to copy, hand over or write, `own` on a struct's field or an element, in front of a temporary or outside a call, or written for a parameter that does not claim it |
 | `E0796`         | `copy` of a struct holding a field that has no duplicate (an object whose class declares no `clone()`, a function value, a `Weak<T>`). Declare `clone()` on the class, hand the value over with `own`, or hold the field as a `Shared<T>` |
@@ -214,7 +214,7 @@ A handful of errors come up often as you learn the language. The
 examples sit on two pages, grouped by the question they answer.
 
 - [Declaration and trait diagnostics](./declaration-diagnostics.md): a name used twice, an inheritance cycle, an annotation in the wrong place, an `impl` block that does not fit its trait.
-- [Task, ownership and copy diagnostics](./task-and-memory-diagnostics.md): `spawn`, `await`, `async fn`, `synchronized`, `share`, `copy` and `mut`.
+- [Task, ownership and copy diagnostics](./task-and-memory-diagnostics.md): `spawn`, `await`, `synchronized`, `share`, `copy` and `mut`.
 
 ## When the message isn't enough
 
@@ -233,7 +233,7 @@ considered a feature, not an afterthought.
 | `warning` and `note` severities | Not cabled | The diagnostic type carries no severity field, so every diagnostic is an `error`. Editor lints (hints, warnings) exist only in the language server. |
 | Reserved and retired code numbers | Not emitted | Held so an id is never reused for another subject. Search for the code in the ranges table above. |
 | `E0292` for a cross-target build | Not checked | The lane cap is read from the machine running the compiler, whatever `--target` says. |
-| `E0700`, `E0701`, `E0705` | Not implemented | Async lambdas, `async { }` expressions and nested type declarations are refused with a span. Use a named `async fn`, a plain function, or a top-level type. |
+| `E0700`, `E0705` | Not implemented | A lambda that captures `self`, a nested capturing lambda and a nested type declaration are refused with a span. Use a plain function, or a top-level type. |
 | Wording of a message | Not stable | The code is stable and is what scripts should key on; the sentence may be reworded between releases. |
 | One error per root cause | By design | Downstream errors caused by the same mistake are suppressed, so fixing the first can clear several. |
 

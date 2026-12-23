@@ -281,7 +281,6 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
             | K::UpgradeWeak(_)
             | K::WeakDec(_)
             | K::Spawn(_)
-            | K::AsyncBlock(_)
             | K::Await(_)
             | K::HandleIsDone(_)
             | K::HandleIsAlive(_)

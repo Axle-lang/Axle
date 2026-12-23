@@ -6,7 +6,7 @@ tags: ["concurrency", "tasks", "mutex", "channels", "atomics"]
 
 # Concurrency primitives
 
-Two facts about how the task world is scheduled decide how much of
+Two facts about how tasks are scheduled decide how much of
 `std/concurrent` you need, and which of it you can block on at all. Read
 those first.
 
@@ -17,8 +17,8 @@ those first.
 > The method table of each channel, latch, semaphore and atomic cell is on
 > [Channels, latches, semaphores and atomics](./concurrency-primitive-reference.md).
 
-See [Tasks and async](./tasks-and-async.md) for the two-worlds model and for
-how to spawn a task in the first place.
+See [Tasks and threads](./tasks-and-threads.md) for how to pick between a call, a
+task and a thread.
 
 ## One task at a time, on one carrier
 
@@ -37,9 +37,9 @@ tasks spreads them over the cores it has, instead of queueing them onto one.
 
 A spawned task does not always get a stack. When every wait in the body is
 one the compiler can cut out of it, such as `sleep`, an `await`, or a call to
-a function that waits the same way, the task runs as a coroutine with a small
-heap frame instead. The carrier and the rules above still apply to it.
-[How a coroutine works](./coroutines.md) gives the details.
+a function that waits the same way, the task keeps a small heap
+frame instead. The carrier and the rules above still apply to it.
+[How a task waits without a stack](./coroutines.md) gives the details.
 
 ```text
   main (carrier 0)            peer carrier 1        peer carrier 2
@@ -60,7 +60,7 @@ The whole `Future<T>` surface is three calls:
 The other way a task yields to a sibling is a wait on a primitive, described
 below. A `Thread` is a different handle with a different verb, the blocking
 `.join()`, and it is not on your carrier at all. See
-[Tasks and async: the third backing](./tasks-and-async.md#the-third-backing--thread).
+[Tasks and threads: a thread](./tasks-and-threads.md#a-thread).
 
 Between two waits, a task is alone on its carrier. No other task of that
 carrier can observe a read-modify-write half-done, however many fields it
@@ -119,11 +119,6 @@ no owner left excludes nothing.
 blocking file read or write, or a blocking call into C of your own. Such a
 call stops every task on its carrier until it returns. A program whose
 sibling task is the one whose progress would end that call stops with it.
-
-None of these waits may be made directly from an `async fn`. Its state
-machine runs on the stack of whoever resumes it, and a parked frame there
-would take the machine with it (**E0767**). Reach the wait through `spawn`,
-or use the `...Async` form where one exists.
 
 ## What crosses from one task to another
 
@@ -250,11 +245,7 @@ A task that holds the lock and then reaches an `await` parks **while still
 holding it**. Every task that wants the same lock waits for as long as that
 await lasts. A sibling whose progress the await depends on deadlocks with it.
 
-In an `async fn` the compiler refuses both halves. An `await` inside
-`synchronized` is **E0722**, and entering `synchronized` at all is **E0767**.
-
-Outside an `async fn` nothing refuses it, so keeping the section free of
-waits is your job:
+Nothing refuses it, so keeping the section free of waits is your job:
 
 ```axle
 // Sketch of the placement, not a complete function: take the shared value
@@ -462,16 +453,15 @@ with the verbs of each and the exception each one declares.
 | Blocking file read or write, and a blocking call into C of your own | Holds the carrier | No stdlib verb stands behind them, so nothing routes the wait to the scheduler. Put them in a `Thread::run` body, or accept that sibling tasks on the carrier stop with them |
 | A section that waits, under a lock | Parks the task holding the lock | Restructure the section so the lock is released before the wait |
 | A primitive released before a waiting call reaches it | Not covered by the close-wakes-waiters guarantee | Do not release a primitive while another task may still call it |
-| Any of these waits inside an `async fn` | Refused (**E0767**) | The machine's frame runs on the stack of whoever resumes it, so a parked frame there takes the machine with it |
 
 See [Every wait parks the task](#every-wait-parks-the-task) for which waits
 the scheduler owns, and which still hold the carrier.
 
 ## See also
 
-- [The task world](./tasks.md): a stack per job, and what a `spawn` costs
+- [Tasks](./tasks.md): what a `spawn` costs
 - [Futures and `await`](./futures.md): the handle and the verbs that consume it
-- [How a coroutine works](./coroutines.md): the state machine that needs no stack
+- [How a task waits without a stack](./coroutines.md): the state machine that needs no stack
 - [Channels, latches, semaphores and atomics](./concurrency-primitive-reference.md): the verb tables of the value-carrying and counting primitives
 - [Concurrency recipes](../recipes/concurrency.md): locks, channels and semaphores in short programs
 - [`Shared<T>` reference counting](../memory/shared.md): lifetimes

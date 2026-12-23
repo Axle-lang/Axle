@@ -1,10 +1,10 @@
 # Concurrency — tasks, carriers, waits and threads
 
-**What.** How the runtime runs the two concurrency backings behind `Future<T>`, on
+**What.** How the runtime runs the two task backings behind `Future<T>`, on
 a per-thread cooperative event loop:
 
-- a **coroutine** is a state machine and its heap frame. It backs an `async fn`,
-  and a `spawn` whose body waits only where the compiler cut it;
+- a **coroutine** is a state machine and its heap frame. It backs a
+  `spawn` whose body waits only where the compiler cut it;
 - a **stackful task** has a reserved stack the OS grows, switched to by hand. It
   backs a `spawn` whose body holds a wait inside a segment, and every other
   `spawn` that needs a stack.

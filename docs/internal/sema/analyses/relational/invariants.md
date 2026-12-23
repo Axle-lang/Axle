@@ -189,9 +189,9 @@ reads the field and never the receiver (see
 
 The class's own code is then the complete set of writers, with one caveat.
 Verification models only a same-class method it can analyse. A same-class
-`async`, `native` or generic-template method is skipped by the fixpoint, so
+machine, `native` or generic-template method is skipped by the fixpoint, so
 `FieldWrites::externally_written_fields` treats its field rebinds exactly like a
-foreign store. For example, `async fn evict() { self.cap = 0; self.mask = -1 }`
+foreign store. For example, a machine cut from `fn evict() { self.cap = 0; self.mask = -1 }`
 would otherwise break `mask == cap - 1` unseen, and it would elide `probe`'s
 masked read. Guarded by `test_async_same_class_mutator_drops_the_invariant`.
 
@@ -419,7 +419,7 @@ never-more-permissive direction is guarded by
 |---|---|---|
 | Seeding `count >= 0` from `new T[count]` | sound (the emitted allocation aborts on a negative count), but not landed: it moves no check in the corpus, because the chain needs `>= 1`, not `>= 0` | `invariant/invariant_solve.rs` seeding, next to the array-alias length equality in `graph/seed.rs` |
 | Static-array lengths for a class with a base | not built: the class is skipped because its field indices are the flattened layout's | `invariant/static_lengths.rs`, once the flattened indices are mapped back to the declaring class |
-| Same-class `async`, `native` or generic-template mutator | skipped by the verifier and counted as an external writer | `FieldWrites::externally_written_fields` in `invariant/external_write.rs` |
+| Same-class machine, `native` or generic-template mutator | skipped by the verifier and counted as an external writer | `FieldWrites::externally_written_fields` in `invariant/external_write.rs` |
 
 ## See also
 

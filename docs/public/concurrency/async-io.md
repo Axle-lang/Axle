@@ -1,25 +1,25 @@
 ---
 title: "Async I/O"
-description: "Non-blocking sockets, DNS and HTTP in Axle: the *Async verbs answer a Future<T> you await, driven by an epoll / kqueue / IOCP reactor on one thread — and the two verbs that hand that same Future<T> to a spawned task instead."
-tags: ["async", "futures", "io", "networking", "sockets"]
+description: "Non-blocking sockets, DNS and HTTP in Axle: the *Async verbs answer a Future<T> you await, driven by an epoll / kqueue / IOCP reactor on one thread, and the HTTP verbs that hand that same Future<T> to a spawned task instead."
+tags: ["futures", "io", "networking", "sockets"]
 ---
 
 # Async I/O
 
-The network and DNS resources expose an `*Async` verb that returns a
-`Future<T>`. From the caller's side the API is the same whatever backs it:
+The blocking verbs of `std::net` and `std::dns` park their task while they wait,
+so a `spawn`ed function can simply call them. Beside them, the network and DNS
+resources expose an `*Async` verb that returns a `Future<T>` directly. From the caller's side the API is the same whatever backs it:
 you `await` the handle, handle errors with `try` / `catch`, and compose it
 with other `Future<T>` handles.
 
-> **What this page covers:** the socket, DNS and HTTP async verbs · what
+> **What this page covers:** the socket, DNS and HTTP `*Async` verbs · what
 > backs each one · timeouts and error handling across an `await` · what the
-> reactor cannot do (regular files, and the `async fn` restrictions) · the
-> runtime mechanism under both.
+> reactor cannot do (regular files) · the runtime mechanism under both.
 
 ## Two backings, neither blocks a thread
 
-Async I/O is served by two mechanisms. Both let the calling coroutine
-suspend while the work is pending, and neither parks an OS thread on a
+Async I/O is served by two mechanisms. Both let the calling task
+park while the work is pending, and neither parks an OS thread on a
 single operation.
 
 ```text
@@ -32,17 +32,17 @@ single operation.
   (epoll / kqueue / IOCP)              (a worker runs the blocking call)
         │                                      │
         ▼                                      ▼
-  event loop wakes the coroutine       event loop wakes the coroutine
+  event loop wakes the task            event loop wakes the task
   when the fd is reported ready        when the job publishes its result
 ```
 
 - **Reactor I/O** (sockets). The socket is put in non-blocking mode and its
   fd is registered with the OS event queue: epoll on Linux, kqueue on
-  macOS and the BSDs, IOCP on Windows. The event loop wakes the coroutine
+  macOS and the BSDs, IOCP on Windows. The event loop wakes the task
   the moment that fd is reported ready.
 - **Offload workers** (DNS, and a hostname `connectAsync`). No fd exists
   that the reactor could watch, so the blocking call is queued to a pool of
-  OS worker threads. The event loop wakes the coroutine when the job
+  OS worker threads. The event loop wakes the task when the job
   publishes its result.
 
 The difference matters for scale. Reactor I/O handles thousands of
@@ -56,9 +56,8 @@ Axle and run the blocking round-trip as a task started with `spawn`. They
 answer the same `Future<string>` (see [HTTP](#http) below).
 
 File I/O has no async verb. A regular file has no readiness to report, so
-there is no fd the reactor could watch. File work belongs in the **task
-world**: hand it to a spawned task and `await` the result. See
-[Tasks and async, Files go to the task world](./async.md#files-go-to-the-task-world-not-the-reactor).
+there is no fd the reactor could watch. Hand file work to a spawned task and
+`await` the result. See [Files](#files-use-a-task-not-the-reactor).
 
 ---
 
@@ -68,16 +67,12 @@ world**: hand it to a spawned task and `await` the result. See
 use std::net::Socket;
 use std::net::ServerSocket;
 
-// The accept loop lives in a PLAIN `fn`: an `await` inside a loop is
-// only restricted in an `async fn` (E0721). Here each `await
-// acceptAsync()` drives the event loop, which in turn advances every
-// in-flight client coroutine, so the loop is the event-loop driver.
 fn serve(port : i32) : void ! IOException {
     let srv : ServerSocket = new ServerSocket(port);
     srv.bind();
     while (true) {
-        let peer : Socket = await srv.acceptAsync();  // drives the loop
-        handleClient(peer);                           // fire-and-forget coroutine
+        let peer : Socket = await srv.acceptAsync();
+        spawn handleClient(peer);                     // one task per client
     }
 }
 
@@ -85,8 +80,7 @@ fn buildResponse(req : string) : string {
     return "HTTP/1.1 200 OK\r\nContent-Length: " + req.length + "\r\n\r\n" + req;
 }
 
-// Nobody awaits a fire-and-forget coroutine, so whatever it raises would be
-// lost: it catches its own failures and declares nothing.
+// Nobody awaits the task of a client, so whatever it raises would be lost: it catches its own failures and declares nothing.
 fn hangUp(peer : Socket) : void {
     try {
         peer.close();
@@ -95,7 +89,7 @@ fn hangUp(peer : Socket) : void {
     }
 }
 
-async fn handleClient(peer : Socket) : void {
+fn handleClient(peer : Socket) : void {
     try {
         let req  : string = await peer.readAsync(4096);
         let resp : string = buildResponse(req);
@@ -115,8 +109,9 @@ fn main() : i32 ! IOException {
 `acceptAsync`, `readAsync` and `writeAsync` integrate directly with the
 event loop's reactor. Each `await srv.acceptAsync()` drives the loop, which
 watches the server socket's fd and every client socket's fd at once. The
-moment any of them is ready, the matching coroutine advances. No thread is
-blocked. Every client is its own coroutine, costing only its heap frame.
+moment any of them is ready, the matching task advances. No thread is
+blocked. Every client is its own task, and `handleClient` only waits at an
+`await`, so a waiting client [costs one small heap block](./coroutines.md).
 
 ### Socket methods
 
@@ -136,49 +131,9 @@ surface in the [stdlib overview](../stdlib/overview.md).
 `Socket.close()` is synchronous and can itself raise `IOException`. Its
 signature is `void ! IOException`.
 
-### Echo server: many clients, one thread
+### Echo server: a session that loops
 
-Inside an `async fn`, an `await` may not sit in a loop (**E0721**). A
-multi-message session therefore recurses: it handles one message, then fires
-the next round as a fresh coroutine that the loop drives.
-
-`close()` can raise `IOException`, so the coroutine declares it in its `!` set. The
-fire-and-forget caller never consumes the handle, so nothing has to catch
-the error.
-
-The same restriction has a second half. An `async fn` body cannot **call** a
-function whose frame parks (**E0767**). A parking frame is one that reaches one of these:
-
-- an `await`;
-- a wait on a channel, a lock, a latch, a semaphore or a `Thread` join;
-- a blocking socket call or a blocking name lookup;
-- the prelude `sleep(ms)` or `Process.waitFor`.
-
-Such a callee would park the stack it runs on, and
-inside a state machine that stack belongs to the machine, with no suspension
-point between them.
-
-Entering `synchronized` is the same wait and draws the same refusal. The
-`...Async` verbs (`acceptAsync`, `readAsync`, `dnsResolveAsync`, and so on)
-are the forms a machine awaits instead.
-
-Distance makes no difference. The reach is followed through the frame edges,
-so however many plain calls sit between the machine and the wait, the
-refusal holds.
-
-A constructor is reached the same way: `new T(args)` runs the
-constructor body on the `async` frame, so building an object whose
-constructor reaches an `await` is refused with the same **E0767**.
-
-A call target the compiler cannot name is also refused. That covers a call
-through a function value, and a body that lives in another compilation unit.
-Nothing establishes that such a callee does not park, and a machine may not
-share its stack with a body it cannot vouch for.
-
-To reach such a function (or such a construction), go through `spawn`, whose task owns its own frame,
-or keep it out of the `async` body. A plain caller, such as the `echoServer`
-loop below, is unaffected. That is why a server's accept loop lives in a
-plain `fn`.
+A session that answers many messages is a loop in a spawned function:
 
 ```axle
 use std::net::Socket;
@@ -192,30 +147,27 @@ fn hangUp(peer : Socket) : void {
     }
 }
 
-// Declares nothing: nobody awaits this coroutine, so it answers for its own
+// Declares nothing: nobody awaits this task, so it answers for its own
 // failures.
-async fn echoClient(peer : Socket) : void {
+fn echoClient(peer : Socket) : void {
     try {
-        let msg : string = await peer.readAsync(1024);
-        if (msg.length == 0) {
-            hangUp(peer);          // peer hung up
-            return;
+        var msg : string = await peer.readAsync(1024);
+        while (msg.length > 0) {
+            await peer.writeAsync(msg);
+            msg = await peer.readAsync(1024);
         }
-        await peer.writeAsync(msg);
-        echoClient(peer);          // next round, as its own machine
     } catch e : IOException | IllegalArgumentException {
-        hangUp(peer);              // connection error: clean up
+        // connection error: fall through to the close
     }
+    hangUp(peer);
 }
 
-// Plain `fn` accept loop: await-in-loop is legal outside an `async fn`.
 fn echoServer(port : i32) : void ! IOException {
     let srv : ServerSocket = new ServerSocket(port);
     srv.bind();
     while (true) {
         let peer : Socket = await srv.acceptAsync();
-        echoClient(peer);   // runs up to its first wait, and is not awaited here.
-                            // The loop drives the rest automatically.
+        spawn echoClient(peer);
     }
 }
 
@@ -225,25 +177,17 @@ fn main() : i32 ! IOException {
 }
 ```
 
-`echoClient(peer)` creates a new `Future<void>` without awaiting it. The
-event loop picks it up on the next round. Thousands of clients can be
-connected at once, and each is its own suspended coroutine, costing only its
-heap frame.
-
-> **Note**: in the recursive shape, every open recursion level keeps its
-> coroutine frame alive until its callee resolves. A session that never
-> reaches its base case therefore holds one frame per connection for the
-> life of the process. The recursion above ends when the peer hangs up or
-> errors. A shape with no such exit grows without bound.
+Its waits are inside a loop, so each client's task keeps
+[a stack of its own](./tasks.md#what-a-stack-costs) for the length of the
+session.
 
 ---
 
 ## Files: use a task, not the reactor
 
-There is no `File` async verb. A regular file is not a socket. It has no
-readiness to report, so there is no fd the reactor could watch and no
-coroutine to await. File work therefore runs in the task world: `spawn` a
-`Future` per file and `await` the results.
+There is no `File` `*Async` verb. A regular file is not a socket. It has no
+readiness to report, so there is no fd the reactor could watch. File work
+therefore runs in tasks: `spawn` one per file and `await` the results.
 
 **Three file reads.** The read blocks in the kernel, and it is made on the
 carrier. The task that made it holds that carrier thread until the read
@@ -291,7 +235,7 @@ survive, and the awaits report one number per file.
 > stop at the first blank line.
 
 See [Files and I/O](../recipes/io-files.md) for the synchronous file surface,
-and [The task world](./tasks.md).
+and [Tasks](./tasks.md).
 
 ---
 
@@ -315,8 +259,6 @@ fn main() : i32 ! IOException {
     for (i of 0..3) {
         lookups[i] = dnsResolveAsync(hosts[i]);   // all lookups queued now
     }
-    // `await` inside a loop is fine here: `main` is a plain `fn`, not an
-    // `async fn`, which is what E0721 restricts. Each await drives the loop.
     for (j of 0..3) {
         let ip : string = await lookups[j];        // first IP, or "" on none
         println(ip);
@@ -336,7 +278,7 @@ loop is parked, not spinning, the whole time.
 | `dnsResolveAsync(host)` | `Future<string>` | `IOException` | First IP address, or `""` when the lookup has no result. Failures raise at the `await`. Import with `use std::dns::dnsResolveAsync;` |
 
 The synchronous `dnsResolve(host)` and `dnsResolveAny(host)` sit in the same
-module; they are not async.
+module. They park their task until the answer is there.
 
 ---
 
@@ -409,7 +351,7 @@ A program whose wall-clock time is dominated by HTTP *processing*, rather
 than round-trips, wants a thread it does not share. Put each exchange on its
 own platform thread with `Thread::run(f, args...)`, `.join()` the handles,
 and hand each result back through a channel or a `Shared<T>`. A `Thread`
-returns no value. See [The third backing](./tasks-and-async.md#the-third-backing--thread).
+returns no value. See [Tasks and threads](./tasks-and-threads.md#a-thread).
 
 **TLS.** Both `http://` and `https://` are served. TLS verifies the server
 against a trust store compiled into the runtime (`webpki-roots`), not the
@@ -419,7 +361,7 @@ connects on all of them. A certificate the store does not vouch for raises
 
 ---
 
-## Timeouts on any async I/O
+## Timeouts
 
 `.timeout(ms)` works on every `Future<T>` on this page, whichever backing it
 holds. What is left behind differs:
@@ -433,7 +375,7 @@ holds. What is left behind differs:
 use std::net::HttpClient;
 use std::dns::dnsResolveAsync;
 
-async fn reliableResolve(host : string) : string {
+fn reliableResolve(host : string) : string {
     try {
         // `.timeout(ms)` gives the `await` its deadline.
         return await dnsResolveAsync(host).timeout(5000);
@@ -469,13 +411,13 @@ with the request and surfaces as `IOException`.
 
 ## Error handling
 
-Every async I/O error is raised at the `await`, so you handle it the same way
-as a synchronous error:
+An error of an `*Async` verb is raised at the `await`, so you handle it the same
+way as any other:
 
 ```axle
 use std::net::HttpClient;
 
-async fn safeGet(url : string) : string {
+fn safeGet(url : string) : string {
     try {
         return await HttpClient::getAsync(url);
     } catch e : IOException {
@@ -485,7 +427,7 @@ async fn safeGet(url : string) : string {
 ```
 
 You can also let the error propagate by declaring it in the `!` set of the
-`async fn`. The caller's `await` then re-throws it.
+function.
 
 ---
 
@@ -517,7 +459,7 @@ thread until **any** registered fd becomes ready, then returns just the ready
 ones. One wait watches a thousand sockets.
 
 The thread uses no CPU while
-nothing is happening, then wakes and resumes exactly the coroutines whose fds
+nothing is happening, then wakes and resumes exactly the tasks whose fds
 fired.
 
 ```text
@@ -529,7 +471,7 @@ fired.
                                                fd9 : socket, bytes arrive!
   kernel returns: [handle9]     ◄──────────────┘
   attempt handle9: complete, disarm fd9
-  resume coroutine C9 from its saved state
+  resume task T9 from its saved state
   loop again ──► wait(timeout)
 ```
 
@@ -538,16 +480,11 @@ that, by a short ceiling. A timer therefore never oversleeps. A
 passively-ready dependency (a task await, a queued offload job) is re-checked
 promptly, even though no fd will ever fire for it.
 
-Compare the task world. A thousand blocked reads there would be a thousand
-stacks, with pages committed for each. A blocking call has no fd to wait on,
-so a thousand of them would also fill the offload pool's workers and queue
-behind one another.
+Compare a thousand blocking reads. Each one holds a worker of the offload pool
+for as long as it waits, and past the ceiling the others queue behind it. Here it
+is one thread, one kernel wait and a thousand small frames.
 
-Here it is one thread, one kernel wait, and a thousand
-cheap coroutine frames. That is why reactor I/O scales to connection counts a
-stack-per-wait design cannot reach.
-
-Each OS thread that drives coroutines has its **own** event queue and its own
+Each carrier has its **own** event queue and its own
 task table, so two loops never contend.
 
 ### Offload workers
@@ -565,17 +502,16 @@ class and message) into the job's slot. The event loop polls that slot.
 A worker is reused across jobs; it is not one thread per operation. A call
 past the ceiling waits its turn.
 
-The calling coroutine suspends the instant
+The calling task parks the instant
 the job is submitted and resumes once the slot is filled. Errors from the
 worker are raised on the consuming thread at the `await`, so
 `try { await op } catch` works as usual.
 
-The task world shares this pool. A blocking socket call made from a stackful
-task (a synchronous `connect`, `accept`, read or write) is queued to the same
+The blocking verbs share this pool. A blocking socket call made from a task (a synchronous `connect`, `accept`, read or write) is queued to the same
 pool. It parks the task while it runs, which keeps the carrier free to run
 the tasks that share its thread.
 
-The two worlds therefore compete for the same
+The two forms therefore compete for the same
 slots, and the ceiling applies to both.
 
 The runtime's own blocking submits are what reach this pool. They come from
@@ -593,22 +529,15 @@ never offloads pays for no worker at all.
 
 | Feature | State | Detail / workaround |
 |---|---|---|
-| Async verb for a regular file | Not provided | A file has no readiness for the reactor to watch. Use `spawn` and `await` (see [Files](#files-use-a-task-not-the-reactor)) |
+| `*Async` verb for a regular file | Not provided | A file has no readiness for the reactor to watch. Use `spawn` and `await` (see [Files](#files-use-a-task-not-the-reactor)) |
 | `.timeout(ms)` on `HttpClient::getAsync` / `postAsync` | Stops the wait, not the exchange | The handle is a spawned task, and a task cannot be cancelled from outside. Set `HttpRequest.timeoutMillis(ms)` on the request to end the exchange itself |
-| `await` inside a loop of an `async fn` | Refused (**E0721**) | Move the loop into a plain `fn`, or recurse through a new coroutine (see the echo server) |
-| `await` inside `defer`, a `try` with a `finally`, or `synchronized` in an `async fn` | Refused (**E0722**) | Await before entering the scope. A `try` with only a `catch` may await |
-| Calling a parking function from an `async fn` | Refused (**E0767**) | The callee would park the machine's own stack. Reach it through `spawn`, or keep it out of the `async` body. This covers locks, channels, latches, `Thread.join`, blocking socket calls and name lookups, `sleep(ms)` and `Process.waitFor`, at any depth |
-| Recursive coroutine session without a base case | Unbounded growth | Each open level keeps a live frame until its callee resolves. Make the recursion end on a real exit |
 | Blocking socket waits | Hold an offload worker for as long as they wait | The pool holds at most 256 workers. Past that, later blocking calls (a write that would unblock a peer included) queue behind waits that may never end. Give each connection a `readAsync`, which waits on the reactor and holds no worker |
-
-The `async fn` placement errors and their workarounds are tabulated in
-[Tasks and async: Restrictions](./tasks-and-async.md#restrictions).
 
 ## See also
 
-- [Tasks and async](./tasks-and-async.md): the two-worlds overview
+- [Tasks and threads](./tasks-and-threads.md): how to pick between a call, a task and a thread
 - [Futures and `await`](./futures.md): the handle, its one verb, and `.timeout(ms)`
-- [How a coroutine works](./coroutines.md): why a waiting socket costs a heap frame
+- [How a task waits without a stack](./coroutines.md): why a waiting socket costs a heap frame
 - [Concurrency primitives](./concurrency-primitives.md): locks and channels
 - [Concurrency recipes](../recipes/concurrency.md): short programs for the common jobs
 - [Stdlib overview](../stdlib/overview.md): the `std::net`, `std::io` and `std::dns` surface

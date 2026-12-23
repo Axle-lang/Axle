@@ -59,7 +59,10 @@ impl Parser {
         // A `{` here is a struct literal everywhere except a head position,
         // where it opens the construct's body — see `Parser::brace_opens_block`.
         if self.check(&Token::LBrace) && !self.brace_opens_block {
-            return self.parse_struct_init(name, start);
+            return match self.retired_async_block(&name, start) {
+                Some(refusal) => Err(refusal),
+                None => self.parse_struct_init(name, start),
+            };
         }
 
         Ok(self.make_expr(ExpressionKind::Identifier(name), start))

@@ -109,7 +109,7 @@ exit condition is a value it must re-test on every iteration.
 
 The injected `if (flag) break` is built with a `Span::Inherited` stamped
 `SyntheticReason::MonotonicBreak`. That tag is distinct from `StrengthReduce`,
-`TailCallElim` and `AsyncLowering`, so a diagnostic can attribute the
+`TailCallElim` and `MachineLowering`, so a diagnostic can attribute the
 synthesised `break` to this pass and not to user source.
 
 ## Soundness conditions

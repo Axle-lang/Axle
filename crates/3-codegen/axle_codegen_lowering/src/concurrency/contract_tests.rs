@@ -190,7 +190,6 @@ fn every_hir_type_variant(user: TypeId) -> Vec<(&'static str, HirType)> {
             HirType::Function(FunctionSig {
                 params: vec![],
                 return_type: Box::new(HirType::Unit),
-                is_async: false,
                 is_variadic: false,
                 abi: FnAbi::default(),
             }),

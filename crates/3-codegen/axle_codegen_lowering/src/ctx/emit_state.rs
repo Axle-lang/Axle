@@ -71,7 +71,7 @@ pub(crate) enum HeapPtrSlot {
 /// above this entry.
 #[derive(Clone, Copy)]
 pub(crate) struct CaughtExceptionOwner<'ctx> {
-    /// `HirCatchClause::frame_field`: `Some` for an async handler whose binding
+    /// `HirCatchClause::frame_field`: `Some` for a machine handler whose binding
     /// became a coroutine-frame field, `None` for a sync one living in
     /// `value_slot`.
     pub(crate) frame_field: Option<u32>,

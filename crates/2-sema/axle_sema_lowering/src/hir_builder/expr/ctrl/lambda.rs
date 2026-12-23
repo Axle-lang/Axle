@@ -109,12 +109,11 @@ pub(crate) fn check(
     let sig = FunctionSig {
         params: hir_params.iter().map(|p| p.ty.clone()).collect(),
         return_type: Box::new(return_type.clone()),
-        is_async: false,
         is_variadic: false,
         abi: FnAbi::Axle,
     };
 
-    // Non-async, non-capturing lambda: hoist the body into a fresh top-level
+    // Non-capturing lambda: hoist the body into a fresh top-level
     // `HirFunction` so it flows through every function pass (drop / escape /
     // slot-class / may_throw) like a named one. A lambda captures when it reads an
     // outer binding, reads `self`, or writes an outer one.
@@ -336,7 +335,7 @@ mod tests {
             param_type: Some(AxleType::I32),
         }];
         let e = check(&mut ctx, &params, &body, sp());
-        // A non-async lambda is hoisted to a top-level function; the value is
+        // A non-capturing lambda is hoisted to a top-level function; the value is
         // a `FnValue` referencing it.
         let HirExprKind::FnValue(fid) = e.kind else {
             panic!("expected FnValue, got {:?}", e.kind);
@@ -387,7 +386,7 @@ mod tests {
         );
     }
 
-    // Regression: non-async lambdas must carry a real
+    // Regression: lambdas must carry a real
     // `Function(sig)` type, not `Unit`.
     #[test]
     fn non_async_lambda_has_function_type() {
@@ -404,7 +403,6 @@ mod tests {
         };
         assert_eq!(sig.params, vec![HirType::I32]);
         assert_eq!(*sig.return_type, HirType::I32);
-        assert!(!sig.is_async);
     }
 
     /// Declare an outer binding named `outer` of type `ty` and lower a

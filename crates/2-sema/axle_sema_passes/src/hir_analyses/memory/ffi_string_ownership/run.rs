@@ -1,8 +1,6 @@
 //! The stamping entry point: flag every local that owns a producer's fresh
 //! `String` buffer and was not disqualified.
 
-use std::collections::HashSet;
-
 use axle_hir::program::{HirFunction, HirProgram};
 
 use super::candidates::collect_candidates;
@@ -22,14 +20,13 @@ pub(crate) fn compute(program: &mut HirProgram) {
 }
 
 fn annotate(f: &mut HirFunction, facts: &OwnedStringFacts) {
-    let mut candidates: HashSet<u32> = HashSet::new();
-    collect_candidates(f, facts, &mut candidates);
+    let candidates = collect_candidates(f, facts);
     if candidates.is_empty() {
         return;
     }
     let disqualified = disqualified_locals(f, &candidates, facts);
     for local in f.locals.iter_mut() {
-        if candidates.contains(&local.id.0) && !disqualified.contains(&local.id.0) {
+        if candidates.contains(&local.id) && !disqualified.contains(&local.id) {
             local.set_owns_ffi_string(true);
         }
     }

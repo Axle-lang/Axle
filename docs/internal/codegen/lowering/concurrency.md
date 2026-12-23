@@ -6,7 +6,7 @@
 
 **How.** A launch builds an argument block and a thunk, then calls one runtime door. The thunk unpacks the block, frees it, runs the target and releases what the task was handed.
 
-`axle_codegen_lowering/src/concurrency/` — lowering of `spawn fn(args)` → `Future<T>`, a stackful task. `Thread::run` and `Thread::create` share its argument block and thunk and differ only in the door they call ([`spawn-doors.md`](spawn-doors.md)). The coroutine frame of an `async fn`, and the verbs that consume its handle, are in [`coroutine-await.md`](coroutine-await.md).
+`axle_codegen_lowering/src/concurrency/` — lowering of `spawn fn(args)` → `Future<T>`, a stackful task. `Thread::run` and `Thread::create` share its argument block and thunk and differ only in the door they call ([`spawn-doors.md`](spawn-doors.md)). The coroutine frame of a machine, and the verbs that consume its handle, are in [`coroutine-await.md`](coroutine-await.md).
 
 ## Task world — `spawn` lowering
 
@@ -63,7 +63,7 @@ publication does not.
                                          │      dispatch on SpawnKind:
                                          │        Function      → call, widen
                                          │        Constructor   → alloc+ctor, widen
-                                         │        AsyncCoroutine → build_coro_frame_
+                                         │        MachineOnAStack → build_coro_frame_
                                          │          and_register HERE, then
                                          │          axle_coro_await to completion
                                          │      settle by HirSpawn::result:
@@ -183,13 +183,13 @@ that function's values from inside this one.
 
 - The task keeps running, and the value it settles with later has no consumer.
 - The task door is handed the release beside the thunk:
-  `HirSpawn::unclaimed_release`, the `AsyncDropKind::of_value` of the task's
+  `HirSpawn::unclaimed_release`, the `SlotDropKind::of_value` of the task's
   result type, stamped by
   `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs`.
 - It is kept only when the target is proven to hand its caller ownership of
   the value; a target returning a field of its argument leaves the value to
   its holder.
-- It is passed as its `ASYNC_DROP_*` discriminant and the class `__dtor`
+- It is passed as its `SLOT_DROP_*` discriminant and the class `__dtor`
   (null when none). The runtime decodes it through `ResultDrop::of_task` and
   runs it when the abandoned outcome settles.
 - An OS-thread launch never reaches a handle, so its door takes no pair
@@ -209,7 +209,7 @@ that function's values from inside this one.
 - The runtime skips a handle whose row is already gone (a `.timeout` that gave
   up first), so the release runs at most once.
 
-Under a thunk, `AsyncCoroutine`'s frame is built and registered on the **task's own stack**
+Under a thunk, `MachineOnAStack`'s frame is built and registered on the **task's own stack**
 deliberately: the coroutine's task table and reactor must be those of the
 carrier the task runs on, not the spawning frame's.
 
@@ -226,9 +226,9 @@ unpacking, before the target runs:
 |---|---|
 | `Function(target)` | plain `call` |
 | `Constructor(ConstructorLaunch)` | `ConstructorLaunch::emit` (malloc + memset + tag + ctor, then the failed-constructor release) |
-| `AsyncCoroutine(MachineSite)` | `coro_create::start_coroutine` on the task's own stack, then `axle_coro_await` to completion; the value is already the widened `i64` |
+| `MachineOnAStack(MachineSite)` | `coro_create::start_coroutine` on the task's own stack, then `axle_coro_await` to completion; the value is already the widened `i64` |
 
-The `AsyncCoroutine` value needs no second widening: the `await` that
+The `MachineOnAStack` value needs no second widening: the `await` that
 consumes the task narrows it against the same `T` the coroutine widened.
 
 | `SpawnResult` | What the thunk does with the value |
@@ -282,7 +282,7 @@ discarded-coroutine-result release reaches:
   than a per-site text.
 
 **Whether there is a release at all comes from sema**
-(`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs`): the kind `AsyncDropKind::of_value`
+(`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs`): the kind `SlotDropKind::of_value`
 reads off the entry's result type, kept only when the entry is proven to hand
 its caller ownership of that value. Stamped `None` instead:
 
@@ -297,7 +297,7 @@ A handle's release is not a `free`: its value is an `i64` registry index, so the
 walk carries a `HandedRelease::Handle` and the worker calls the class's native
 `__release` — the same call `drop_insertion` stamps at a handle local's scope
 exit — rather than freeing a number. A handle stays uncovered as a shape
-`AsyncDropKind` names (`of_value` refuses a handle class), which is why it rides
+`SlotDropKind` names (`of_value` refuses a handle class), which is why it rides
 `result_release` like a `T[]`.
 
 Each leaks rather than frees storage another owner holds, or frees through the
@@ -336,7 +336,7 @@ object twice.
   backing a `spawn` gets, and the runtime door that launches it.
 - [`../../concurrency/coroutine-lifecycle.md`](../../concurrency/coroutine-lifecycle.md) —
   one coroutine from its frame to its teardown, the codegen steps in order.
-- [`../../sema/transforms/async-lowering.md`](../../sema/transforms/async-lowering.md) —
+- [`../../sema/transforms/machine-lowering.md`](../../sema/transforms/machine-lowering.md) —
   the state-machine transform that mints `CoroCreate` and the resume
   body shape.
 - [`exceptions.md`](exceptions.md) — a coroutine body's throw lands in
@@ -345,7 +345,7 @@ object twice.
 - [`../runtime-interface/runtime-calls.md`](../runtime-interface/runtime-calls.md)
 - [`../../sema/checks/range-and-double-await.md`](../../sema/checks/range-and-double-await.md) — E0510
 - [`spawn-doors.md`](spawn-doors.md) — the runtime door a launch takes, and what a refused launch gives back.
-- [`coroutine-await.md`](coroutine-await.md) — the coroutine frame of an `async fn` and the consuming verbs, the other backing of `Future<T>`.
+- [`coroutine-await.md`](coroutine-await.md) — the coroutine frame of a machine and the consuming verbs, the other backing of `Future<T>`.
 
 ## Limits / Uncabled
 

@@ -20,8 +20,8 @@ use super::types::{
 /// `await` that enters the event loop advances the machine from where it
 /// stopped.
 ///
-/// `result_kind` is one of the `axle_common::abi::ASYNC_DROP_*`
-/// discriminants codegen reads off sema's `HirFunction::async_result_drop`;
+/// `result_kind` is one of the `axle_common::abi::SLOT_DROP_*`
+/// discriminants codegen reads off sema's `HirFunction::machine_result_drop`;
 /// `result_dtor` is the resolved class destructor for the `SHARED`/`OWNED`
 /// kinds (null when the class has none, or the kind doesn't use one). Together
 /// they become the [`ResultDrop`](types::ResultDrop)
@@ -31,7 +31,7 @@ use super::types::{
 ///
 /// # Safety
 ///
-/// `resume` must be a valid state-machine function for the lifetime of the
+/// `resume` must be a valid state-machine for the lifetime of the
 /// handle; `frame` must point at a [`crate::spawn_args::axle_spawn_args_alloc`]
 /// allocation of `frame_size` bytes whose word 0 is the state field.
 /// Ownership of the frame transfers to the runtime. `result_dtor`, when
@@ -55,7 +55,7 @@ pub unsafe extern "C" fn axle_coro_create(
         // SAFETY: a non-null `frame` is the pool block of `frame_size` bytes the
         // contract above requires, released exactly once.
         unsafe { axle_spawn_args_free(frame, frame_size) };
-        refusal::raise(Door::AsyncCall, Refusal::FrameTooSmall);
+        refusal::raise(Door::MachineCall, Refusal::FrameTooSmall);
         return 0;
     }
     // The value door: a frame slot decodes through `SlotDrop`, which wraps this

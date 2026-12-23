@@ -43,7 +43,7 @@ pub fn pretty_hir(program: &HirProgram) -> String {
 /// and never re-derives.
 ///
 /// It is opt-in because the plain form is what the `--emit=hir` guards and the
-/// async-lowering tests read, and because a dump that answers "what does this
+/// machine-lowering tests read, and because a dump that answers "what does this
 /// do" and one that answers "what did sema decide" are two different questions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DumpDetail {
@@ -218,8 +218,8 @@ fn write_function(
     if f.is_native {
         out.push_str("native ");
     }
-    if f.is_async {
-        out.push_str("async ");
+    if f.is_machine {
+        out.push_str("machine ");
     }
     let _ = writeln!(out, "{} {{", f.name);
 

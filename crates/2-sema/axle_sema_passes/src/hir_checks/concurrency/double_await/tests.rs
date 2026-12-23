@@ -741,7 +741,7 @@ fn test_single_await_all_is_clean() {
 /// The `Future::all(fs)` spelling mints the same join and drains the same
 /// elements; a second mint is a second consumption.
 #[test]
-fn test_double_async_all_call_emits_e0510() {
+fn test_double_all_call_emits_e0510() {
     let src = format!(
         "{ID}fn main() : i32 {{\n\
              let fs : Future<i32>[] = [ spawn id(1), spawn id(2) ];\n\

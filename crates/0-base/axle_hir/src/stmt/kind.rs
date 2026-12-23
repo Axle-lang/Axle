@@ -169,7 +169,7 @@ pub enum HirStmtKind {
     /// freed rather than stranded.
     ///
     /// Stamped by `axle_sema`'s drop-insertion on a `Future<T>` local a launch
-    /// (`spawn`, an `async fn` call) minted and no exit of the function reads
+    /// (`spawn`, a call to a machine) minted and no exit of the function reads
     /// again — the handle that dies with its frame, untouched. A handle handed
     /// on (awaited, stored, returned, passed) is read, so no cancel is stamped
     /// and codegen leaves the runtime's row alone. The cancel skips a handle

@@ -19,7 +19,7 @@
 //! the proven owner of its slots, so its release would free the buffer and
 //! leave them.
 //!
-//! In an `async` body a member stored into in the owner's own block parts too,
+//! In a machine a member stored into in the owner's own block parts too,
 //! where any other body splits the value (`Scan::with_parted`).
 //!
 //! Entry: the facts the scan gathered in visit order. Exit: whether a member
@@ -112,7 +112,7 @@ pub(super) enum ReleaseSlot {
     /// A body whose frame this walk owns: the release may pass from one name
     /// to another, as the split of a shared value hands it to a snapshot.
     MayMove,
-    /// An `async` body: a cancel tears the frame down through a descriptor
+    /// A machine: a cancel tears the frame down through a descriptor
     /// fixed at compile time, which names one frame slot per value, so the
     /// release stays with the name that holds it from the declaration on.
     StaysPut,
@@ -197,7 +197,7 @@ impl Scan<'_> {
     }
 
     /// `set` with the members that part from its value: among those the split
-    /// does not serve and, in an `async` body, among every member stored into.
+    /// does not serve and, in a machine, among every member stored into.
     ///
     /// A split hands the old value's release from the name to a snapshot at
     /// the store, so before it the value sits in the name's frame slot and

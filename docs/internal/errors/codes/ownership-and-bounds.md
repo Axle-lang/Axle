@@ -95,7 +95,7 @@ paths). The branch-blind counter gave false positives, and the flow walker
 
 | Code | Meaning | Emitted by | Held by sample |
 |---|---|---|---|
-| E0793 | A `mut` struct parameter of a constructor, an `async fn`, an `extern "C"` function or a lambda, or a `spawn` whose target declares one | `hir_checks/ownership/mut_struct.rs`, `error/msg/ownership.rs` (`mut_struct_param_in_constructor`, `mut_struct_param_in_async_fn`, `mut_struct_param_in_extern_fn`, `mut_struct_param_in_lambda`, `mut_struct_param_spawned`) | `compile_fail/ownership/mut_struct_param_in_a_constructor.axle`, `mut_struct_param_in_an_async_fn.axle`, `mut_struct_param_of_a_spawned_function.axle` |
+| E0793 | A `mut` struct parameter of a constructor, an `extern "C"` function or a lambda, or a `spawn` whose target declares one | `hir_checks/ownership/mut_struct.rs`, `error/msg/ownership.rs` (`mut_struct_param_in_constructor`, `mut_struct_param_in_extern_fn`, `mut_struct_param_in_lambda`, `mut_struct_param_spawned`) | `compile_fail/ownership/mut_struct_param_in_a_constructor.axle`, `mut_struct_param_in_an_async_fn.axle`, `mut_struct_param_of_a_spawned_function.axle` |
 
 `mut p : S` on a struct is the caller's own storage. These functions are handed
 a copy of every argument (the allocation site, the coroutine frame, the C
@@ -427,7 +427,7 @@ The slot stays reserved for a dedicated diagnostic if an unresolvable alias orig
 - [`types-and-members.md`](types-and-members.md) — Types, members, and declarations
 - [`unimplemented.md`](unimplemented.md) — Unimplemented language features and the unsafe gate
 - [`closures-and-arrays.md`](closures-and-arrays.md) — Closures, array spread, and join
-- [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and async gates
+- [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and what a task may borrow
 - [`simd.md`](simd.md) — SIMD — vector method dispatch and loop hints
 - [`internal-and-codegen.md`](internal-and-codegen.md) — Internal invariants and codegen errors
 

@@ -64,7 +64,7 @@ pub struct ParkingNative {
 pub const PARKING_NATIVES: &[ParkingNative] = &[
     ParkingNative {
         name: "sleep",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("Async.sleep")),
+        wait: NativeWait::Form(SuspendForm::AwaitTwin("__timer")),
     },
     ParkingNative {
         name: "Thread.join",
@@ -177,7 +177,7 @@ mod tests {
     fn test_native_wait_sleep_awaits_the_timer_twin() {
         assert_eq!(
             native_wait("sleep"),
-            Some(NativeWait::Form(SuspendForm::AwaitTwin("Async.sleep")))
+            Some(NativeWait::Form(SuspendForm::AwaitTwin("__timer")))
         );
     }
 

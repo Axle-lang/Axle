@@ -44,10 +44,9 @@
 
 # Concurrency
 
-- [Tasks and async](./concurrency/tasks-and-async.md)
-- [The task world](./concurrency/tasks.md)
-- [The async world](./concurrency/async.md)
-- [How a coroutine works](./concurrency/coroutines.md)
+- [Tasks and threads](./concurrency/tasks-and-threads.md)
+- [Tasks](./concurrency/tasks.md)
+- [How a task waits without a stack](./concurrency/coroutines.md)
 - [Futures and await](./concurrency/futures.md)
 - [Async I/O — sockets and HTTP](./concurrency/async-io.md)
 - [Concurrency primitives](./concurrency/concurrency-primitives.md)

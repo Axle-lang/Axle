@@ -248,7 +248,7 @@ impl<'a> Walker<'a> {
             field_stores: FieldStoreRule::for_function(f),
             written_fields: WrittenFields::of(f),
             abandoned_futures,
-            in_async_body: f.is_async,
+            in_machine_body: f.is_machine,
             handle_stores,
             index_only: IndexOnlyLocals::of(&f.body),
             rebound_locals,

@@ -742,8 +742,8 @@ fn test_hir_walker_fact_signature_in_reading_surface_is_accepted() {
 use axle_hir::program::HirFunction;
 use axle_hir_core::ids::TypeId;
 
-pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
-    f.async_frame
+pub fn machine_frame(f: &HirFunction) -> Option<TypeId> {
+    f.machine_frame
 }
 "#,
     )]);
@@ -763,8 +763,8 @@ fn test_hir_walker_fact_signature_outside_reading_surface_is_rejected() {
 use axle_hir::program::HirFunction;
 use axle_hir_core::ids::TypeId;
 
-pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
-    f.async_frame
+pub fn machine_frame(f: &HirFunction) -> Option<TypeId> {
+    f.machine_frame
 }
 "#,
     )]);

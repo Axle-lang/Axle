@@ -68,7 +68,6 @@ pub enum HirTypeRef {
     Function {
         params: Vec<HirTypeRef>,
         return_type: Box<HirTypeRef>,
-        is_async: bool,
         is_variadic: bool,
     },
 }

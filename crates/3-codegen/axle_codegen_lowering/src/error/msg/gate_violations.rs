@@ -10,9 +10,6 @@
 
 // ── "Unlowered HIR variant leaked past sema" markers.
 
-pub const ASYNC_BLOCK_LEAKED_PAST_SEMA: &str =
-    "HirExprKind::AsyncBlock reached codegen — sema's `checks::unsupported_features` \
-     should have rejected with E0701";
 pub const DEFER_LEAKED_PAST_SEMA: &str =
     "HirStmtKind::Defer reached codegen — `hir_passes::drop_insertion` owns the \
      deferred body's schedule and emits it at every exit of its frame";

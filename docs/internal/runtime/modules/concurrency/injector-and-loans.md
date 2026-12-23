@@ -198,7 +198,7 @@ rather than being named by it.
 
 | A borrowed task that… | Owes its owner |
 |---|---|
-| **returns** | `Loan::Completed { handle, result, exception, result_drop }` to the owner's inbox; the owner's next `settle_round` files the same `Done` row a local finish would have written, with the release its spawn named |
+| **returns** | `Loan { handle, result, exception, result_drop }` to the owner's inbox; the owner's next `settle_round` files the same `Done` row a local finish would have written, with the release its spawn named |
 | **parks** | nothing — see `concurrency/distribute/settle.rs` |
 
 The exception travels because it must: it was captured on the borrower's thread,

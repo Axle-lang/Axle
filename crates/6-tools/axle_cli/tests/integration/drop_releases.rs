@@ -974,12 +974,11 @@ fn test_async_fn_taking_an_object_leaves_its_release_to_the_caller() {
         "async_fn_taking_an_object",
         1,
         r#"
-use std::concurrent::Async;
 
-async fn readIt(n : Node) : i32 { await Async::sleep(0); return n.v; }
+fn readIt(n : Node) : i32 { sleep(0); return n.v; }
 fn scenario(log : Shared<Log>) : void {
     let a : Node = new Node(5, log);
-    let f = readIt(a);
+    let f = spawn readIt(a);
     let v = await f;
 }
 "#,

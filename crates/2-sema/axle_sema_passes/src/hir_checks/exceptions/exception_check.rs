@@ -17,7 +17,7 @@
 //! allocation runs and the base constructor a `super(args)` runs. `Builtin`,
 //! `Lambda` and `Import` targets carry no static error set.
 //!
-//! A `spawn f()` or a call to an `async fn` charges nothing at the launch: the
+//! A `spawn f()` or a call to a machine charges nothing at the launch: the
 //! callee's set travels with the `Future` handle (`handle_origins`). A handle
 //! that dies unconsumed is the exception: nobody receives what its callee
 //! declares, so the launch is charged unconditionally (`abandoned_handles`).
@@ -165,9 +165,9 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
             }
             HirExprKind::Call(c) => {
                 if let Some(fid) = self.callee_fid(&c.target) {
-                    // An `async fn` body runs when its handle is driven: its
+                    // A machine body runs when its handle is driven: its
                     // `!` set is charged at the consuming verb instead.
-                    if !self.is_async_fn(fid) {
+                    if !self.is_machine(fid) {
                         self.check_callee_throws(fid, expr.span, ChargeSite::Call);
                     }
                 } else if let HirCallTarget::TraitMethod {
@@ -263,8 +263,8 @@ impl<'a> ExceptionVisitor<'a> {
         self.check_throws_set(&throws, &callee_name, span, site);
     }
 
-    fn is_async_fn(&self, fid: FunctionId) -> bool {
-        self.program.try_function(fid).is_some_and(|f| f.is_async)
+    fn is_machine(&self, fid: FunctionId) -> bool {
+        self.program.try_function(fid).is_some_and(|f| f.is_machine)
     }
 
     /// Charge, at the verb consuming `handle`, the `!` sets of the launches
@@ -274,7 +274,7 @@ impl<'a> ExceptionVisitor<'a> {
         if let HirExprKind::Call(c) = &handle.kind {
             if self
                 .callee_fid(&c.target)
-                .is_some_and(|fid| !self.is_async_fn(fid))
+                .is_some_and(|fid| !self.is_machine(fid))
             {
                 return;
             }
@@ -413,10 +413,6 @@ mod tests {
                         fn boom(v : i32) : i32 ! IllegalStateException {\n\
                             if (v > 0) { throw IllegalStateException(\"x\"); }\n\
                             return v;\n\
-                        }\n\
-                        async fn later(v : i32) : i32 ! IllegalStateException {\n\
-                            await Async::sleep(0);\n\
-                            return boom(v);\n\
                         }\n";
 
     fn e0005_count(body: &str) -> usize {
@@ -452,16 +448,6 @@ mod tests {
         let body = "fn run(wait : bool) : i32 ! IllegalStateException {\n\
                         let f = spawn boom(1);\n\
                         if (wait) { return await f; }\n\
-                        return 0;\n\
-                    }\n";
-        assert_eq!(e0005_count(body), 1);
-    }
-
-    /// A call to an `async fn` is a launch too.
-    #[test]
-    fn test_exception_check_discarded_async_call_emits_e0005() {
-        let body = "fn main() : i32 {\n\
-                        later(1);\n\
                         return 0;\n\
                     }\n";
         assert_eq!(e0005_count(body), 1);
@@ -532,8 +518,7 @@ mod tests {
     }
 
     /// A handle returned out of the `try` that launched it raises in the
-    /// caller, out of the `catch`'s reach: the function must declare it — for a
-    /// task and for an `async fn` call alike.
+    /// caller, out of the `catch`'s reach: the function must declare it.
     #[test]
     fn test_exception_check_handle_returned_out_of_its_try_emits_e0005() {
         let body = "fn task() : Future<i32> {\n\
@@ -541,13 +526,8 @@ mod tests {
                         catch e : IllegalStateException { }\n\
                         return spawn boom(0);\n\
                     }\n\
-                    fn machine() : Future<i32> {\n\
-                        try { var f : Future<i32> = later(1); return f; }\n\
-                        catch e : IllegalStateException { }\n\
-                        return later(0);\n\
-                    }\n\
                     fn main() : i32 { return 0; }\n";
-        assert_eq!(e0005_count(body), 4);
+        assert_eq!(e0005_count(body), 2);
     }
 
     /// A function declaring what its returned handle may raise is the

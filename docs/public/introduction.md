@@ -87,21 +87,17 @@ compiler does the optimisations a hand-tuned C version would.
 - **Deterministic cleanup with `defer`.** `defer f.close();` runs on every
   exit path. `try (f : FileInputStream = new FileInputStream(p)) { ... }` gives
   the same cleanup for a resource, scoped to its block.
-- **One handle, two task surfaces, plus a thread.** `Future<T>` is what a
-  `spawn` and an `async fn` call hand back, and `await` is the one verb that
-  consumes it — the handle says which surface it came from, so the call site
-  does not have to. `Thread::run` hands back a `Thread`, consumed with
-  `.join()`.
+- **Any function may wait.** A declaration never says so. The caller chooses:
 
-  | Launch | Surface | Cost |
+  | Launch | What runs | Cost |
   |---|---|---|
-  | `spawn f(x)` | a task: a stack of its own, or a state machine when the body needs no stack | cheap, many per thread |
-  | `f(x)` where `f` is `async fn` | a coroutine state machine, run by the cooperative event loop | cheap, no thread of its own |
-  | `Thread::run(f, args…)` | a real platform thread, waited on with `.join()` | a core of its own |
+  | `f(x)` | the call, and the caller waits for it | none |
+  | `spawn f(x)` | a task, collected with `await` through a `Future<T>` | a stack of its own, or a small state machine when the body needs no stack |
+  | `Thread::run(f, args…)` | a platform thread, collected with `.join()` | a core of its own |
 
-  See [Tasks and async](./concurrency/tasks-and-async.md),
+  See [Tasks and threads](./concurrency/tasks-and-threads.md),
   [Futures and `await`](./concurrency/futures.md) and
-  [How a coroutine works](./concurrency/coroutines.md).
+  [How a task waits without a stack](./concurrency/coroutines.md).
 - **Familiar stdlib.** `ArrayList<T>`, `HashMap<K,V>`, `println`,
   `IOException` — the names you already know, in the
   [Standard library](./stdlib/overview.md).
@@ -118,7 +114,7 @@ Pick the entry point that matches what you're doing right now:
 | Set up your editor (VS Code, or any LSP client) | [Editor support](./getting-started/editor.md) |
 | See the surface syntax in one pass | [Language tour](./language/tour.md) |
 | Understand when objects live on the stack vs heap | [Memory model](./memory/memory.md) |
-| Share state between tasks | [`Shared<T>`](./memory/shared.md) → [Tasks and async](./concurrency/tasks-and-async.md) |
+| Share state between tasks | [`Shared<T>`](./memory/shared.md) → [Tasks and threads](./concurrency/tasks-and-threads.md) |
 | Write SIMD kernels | [SIMD and auto-vectorisation](./vectorisation/simd.md) |
 | Call libc / OS APIs | [FFI](./interop/ffi.md) |
 | Read every error code | [Reading compiler errors](./errors/errors.md) |
@@ -141,10 +137,9 @@ that documents it.
   and the escape / refcount analyses that pick and free them.
 - **Vectorisation** — manual SIMD, `@vectorize` / `@unroll`, and
   the CPU dispatch that adapts one binary to the host.
-- **Concurrency** — one handle type, `Future<T>`, behind two kinds of
-  work: a task started by `spawn`, which runs on a stack or as a coroutine,
-  and the coroutine behind `async fn`. `Thread::run` covers work that wants a
-  core of its own. The pages also cover the async I/O they drive, the
+- **Concurrency** — tasks started by `spawn` and collected through a
+  `Future<T>`, which run on a stack or without one, and `Thread::run` for work
+  that wants a core of its own. The pages also cover sockets, DNS and HTTP, the
   synchronisation primitives (locks, atomics, channels), and the
   [Concurrency recipes](./recipes/concurrency.md).
 - **Errors and exceptions** — reading diagnostics, the checked

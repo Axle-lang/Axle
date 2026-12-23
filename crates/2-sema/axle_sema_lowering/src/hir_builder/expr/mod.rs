@@ -119,7 +119,6 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
         }
 
         ExpressionKind::Block(b) => control::block_expr(ctx, b, expr.span),
-        ExpressionKind::AsyncBlock(b) => control::async_block(ctx, b, expr.span),
         ExpressionKind::Ternary {
             condition,
             then_expr,
@@ -297,15 +296,7 @@ pub(crate) fn convert_expression(ctx: &mut LowerCtx, expr: &AstExpression) -> Hi
             match_type::check(ctx, scrutinee, arms, expr.span)
         }
 
-        ExpressionKind::Lambda { is_async: true, .. } => {
-            ctx.err(SemanticError::lambda_not_implemented(expr.span));
-            ctx.make_error(expr.span, HirType::Error)
-        }
-        ExpressionKind::Lambda {
-            params,
-            body,
-            is_async: false,
-        } => lambda::check(ctx, params, body, expr.span),
+        ExpressionKind::Lambda { params, body } => lambda::check(ctx, params, body, expr.span),
 
         ExpressionKind::Error => error_placeholder(ctx, expr),
     }

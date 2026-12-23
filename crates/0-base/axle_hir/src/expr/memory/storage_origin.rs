@@ -42,7 +42,7 @@ pub enum StorageOrigin<'e> {
     Call(&'e HirCallExpr),
     /// An awaited result or an awaited join.
     Awaited,
-    /// A launch whose value arrives later: a spawn, an async block, a coroutine.
+    /// A launch whose value arrives later: a spawn, or a coroutine.
     Launch,
     /// A struct literal: a value with no header of its own.
     StructLiteral(&'e HirStructInit),
@@ -88,10 +88,9 @@ impl HirExpr {
             HirExprKind::StringConcat { .. } => StorageOrigin::StringConcat,
             HirExprKind::Call(call) => StorageOrigin::Call(call),
             HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => StorageOrigin::Awaited,
-            HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_) => StorageOrigin::Launch,
+            HirExprKind::Spawn(_) | HirExprKind::CoroCreate(_) | HirExprKind::JoinCreate(_) => {
+                StorageOrigin::Launch
+            }
             HirExprKind::StructInit(literal) => StorageOrigin::StructLiteral(literal),
             HirExprKind::EnumCtor { payload, .. } => StorageOrigin::EnumLiteral(payload),
             HirExprKind::TupleInit(_) => StorageOrigin::TupleLiteral,

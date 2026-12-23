@@ -19,7 +19,6 @@ fn test_declaration_function() {
         body: Block::empty(Span::new(0, 2)),
         throws: vec![],
         is_synchronized: false,
-        is_async: false,
         extern_link: None,
         annotations: Vec::new(),
         is_static: false,

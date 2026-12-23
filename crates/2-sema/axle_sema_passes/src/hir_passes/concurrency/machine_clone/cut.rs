@@ -7,7 +7,7 @@
 //! which already returns one. The `await` takes the call's place, its id and
 //! its type; the call moves under it with a fresh id.
 //!
-//! Entry: a natural function the plan clones. Exit: its clone, marked `async`,
+//! Entry: a natural function the plan clones. Exit: its clone, marked `is_machine`,
 //! private, not yet in the function table.
 
 use std::mem;
@@ -22,7 +22,7 @@ use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 use axle_sema_facts::call::from_hir::TraitPolicy;
-use axle_sema_facts::call::suspending::{CallWait, SuspendingFrames};
+use axle_sema_facts::call::suspending::{SiteWait, SuspendingFrames};
 
 use super::plan::ClonePlan;
 
@@ -42,7 +42,7 @@ impl Cutter<'_> {
     pub(super) fn clone_of(&self, natural: &HirFunction, ids: &mut NodeIdAllocator) -> HirFunction {
         let mut clone = natural.clone();
         clone.name = naming::machine_clone_name(&natural.name);
-        clone.is_async = true;
+        clone.is_machine = true;
         clone.c_export = false;
         clone.visibility = Visibility::Private;
         refresh_block_ids(&mut clone.body, ids);
@@ -54,9 +54,9 @@ impl Cutter<'_> {
     /// The call a machine awaits in place of a site that waits as `wait`: its
     /// target and the type of the future it returns. `None` for a site that
     /// stays as it is.
-    fn awaited(&self, wait: CallWait) -> Option<(HirCallTarget, HirType)> {
+    fn awaited(&self, wait: SiteWait) -> Option<(HirCallTarget, HirType)> {
         match wait {
-            CallWait::Machine(callee) => {
+            SiteWait::Machine(callee) => {
                 let clone = self.plan.clone_of(callee)?;
                 let result = self.program.try_function(callee)?.return_type.clone();
                 Some((
@@ -64,11 +64,11 @@ impl Cutter<'_> {
                     HirType::Future(Box::new(result)),
                 ))
             }
-            CallWait::Twin(twin) => {
+            SiteWait::Twin(twin) => {
                 let twin = self.program.try_function(twin)?;
                 Some((self.program.target_naming(twin), twin.return_type.clone()))
             }
-            CallWait::None | CallWait::NeedsAStack(_) | CallWait::Unawaitable(_) => None,
+            SiteWait::Nothing | SiteWait::NeedsAStack(_) | SiteWait::Unawaitable(_) => None,
         }
     }
 }
@@ -109,7 +109,9 @@ impl HirVisitMut for Cut<'_, '_> {
         }
         walk_hir_expr_mut(self, expr);
         let cutter = self.cutter;
-        let wait = cutter.frames.call_wait(cutter.program, cutter.traits, expr);
+        let wait = cutter
+            .frames
+            .expression_wait(cutter.program, cutter.traits, expr);
         if let Some((target, future)) = cutter.awaited(wait) {
             self.wrap(expr, target, future);
         }

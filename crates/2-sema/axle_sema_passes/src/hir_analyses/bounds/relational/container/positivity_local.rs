@@ -202,7 +202,6 @@ impl<F: FnMut(&HirExpr) -> bool> HirVisit for Walk<F> {
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)

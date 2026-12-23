@@ -153,7 +153,6 @@ fn evaluates_a_child_conditionally(kind: &HirExprKind) -> bool {
             | HirExprKind::Match(_)
             | HirExprKind::MatchType(_)
             | HirExprKind::Block(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Closure(_)
     )
 }

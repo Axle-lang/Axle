@@ -247,9 +247,9 @@ Token types (suffix `:axle` scopes a rule to this language): `type`, `class`, `s
 `selfKeyword`, `boolean` and `nullLiteral` fall back to `keyword`, so a theme
 that styles only the standard types still colours them.
 
-Modifiers: `declaration`, `definition`, `readonly`, `static`, `async`,
-`abstract`, `mutable` (written after declaration), `defaultLibrary`
-(reserved: the server does not emit it yet), `controlFlow` (`if`, `match`, `for`, `return`, `try`,
+Modifiers: `declaration`, `definition`, `readonly`, `static`,
+`abstract`, `mutable` (written after declaration), `async` and `defaultLibrary`
+(reserved: the server emits neither), `controlFlow` (`if`, `match`, `for`, `return`, `try`,
 `throw`, `await`, …, so `keyword.controlFlow:axle` targets them) and `unsafe`.
 
 The same colours reach the file before the server answers, through the

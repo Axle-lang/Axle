@@ -29,7 +29,7 @@ use axle_hir_core::verdict::Wait;
 use axle_hir::program::{HirFunction, HirProgram};
 
 use axle_sema_facts::call::from_hir::TraitPolicy;
-use axle_sema_facts::call::suspending::{self, FrameSuspension, SuspendingFrames};
+use axle_sema_facts::call::suspending::{self, SuspendingFrames};
 use axle_sema_facts::call::trait_rows::TraitRows;
 
 use super::metadata::is_own_function;
@@ -42,15 +42,15 @@ pub(crate) type CompiledModule = (String, HirProgram, ModuleThrows, ModuleRungs)
 
 /// Whether calling `f` may park its caller, as a consumer that receives it
 /// bodiless must be told: what the declaration says, or what its body was found
-/// to reach. An `async fn` never does — calling it mints a handle, and its
+/// to reach. A machine never does — calling it mints a handle, and its
 /// waits are its awaiter's.
 fn exported_wait(frames: &SuspendingFrames, f: &HirFunction) -> Wait {
-    if f.is_async {
+    if f.is_machine {
         return Wait::Returns;
     }
-    match (f.wait, frames.frame_suspension(f.id)) {
-        (Wait::Parks, _) | (Wait::Returns, FrameSuspension::Suspends) => Wait::Parks,
-        (Wait::Returns, FrameSuspension::DoesNotSuspend) => Wait::Returns,
+    match (f.wait, frames.suspends(f.id)) {
+        (Wait::Parks, _) | (Wait::Returns, true) => Wait::Parks,
+        (Wait::Returns, false) => Wait::Returns,
     }
 }
 

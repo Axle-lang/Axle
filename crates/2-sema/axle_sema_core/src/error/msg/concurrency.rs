@@ -55,8 +55,7 @@ impl SemanticError {
         await_non_future(found: &str) = E0728,
         "`await` needs a `Future<T>`, but this value is a `{found}`",
         label = "not a future",
-        hint = "Only a call to an `async fn` or a `spawn` yields a `Future<T>`. A \
-                value that is already resolved needs no `await`."
+        hint = "Only `spawn` yields a `Future<T>`. A value that is already resolved needs no `await`."
     );
 
     def_error!(

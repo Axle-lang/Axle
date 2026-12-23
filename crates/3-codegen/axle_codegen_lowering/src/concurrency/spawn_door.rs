@@ -6,7 +6,7 @@
 
 use axle_common::abi::symbol;
 use axle_common::IntBits;
-use axle_hir_core::verdict::{AsyncDropKind, SpawnRuntime};
+use axle_hir_core::verdict::{SlotDropKind, SpawnRuntime};
 
 use axle_codegen_llvm_kernel::ir::{Int, Pointer};
 
@@ -87,22 +87,19 @@ pub(super) enum DoorRelease {
     NotOwed,
 }
 
-/// The release pair a door that hands a value to a handle takes: the `ASYNC_DROP_*` discriminant of
+/// The release pair a door that hands a value to a handle takes: the `SLOT_DROP_*` discriminant of
 /// the stamped kind and the class destructor beside it, null when there is
 /// none — the pair a coroutine creation passes for its own result.
 pub(super) fn unclaimed_release_args<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
-    release: Option<AsyncDropKind>,
+    release: Option<SlotDropKind>,
 ) -> Result<(Int<'ctx>, Pointer<'ctx>), CodegenError> {
     let i64_ty = cg.types().int(IntBits::B64);
     let kind = cg.ir().const_exact(
         i64_ty,
-        i128::from(AsyncDropKind::abi_discriminant_of(release)),
+        i128::from(SlotDropKind::abi_discriminant_of(release)),
     )?;
-    let result_dtor = dtor::fn_ptr_or_null(
-        cg,
-        release.and_then(AsyncDropKind::class),
-        cg.pointer_type(),
-    )?;
+    let result_dtor =
+        dtor::fn_ptr_or_null(cg, release.and_then(SlotDropKind::class), cg.pointer_type())?;
     Ok((kind, result_dtor))
 }

@@ -63,7 +63,6 @@ impl Parser {
 
             Token::Spawn => self.parse_whole_expression_form(ExpressionKind::Spawn, start),
             Token::Await => self.parse_await_expr(start),
-            Token::Async => self.parse_async_block_expr(start),
             Token::New => self.parse_new(),
             Token::Match => self.parse_match_expr(),
             Token::SizeOf => self.parse_sizeof(),

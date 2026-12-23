@@ -1,8 +1,8 @@
-//! `CoroCreate` lowering — the async call site.
+//! `CoroCreate` lowering — the machine call site.
 //!
-//! Calling an `async fn` starts its work: allocate the coroutine frame
-//! (`axle_spawn_args_alloc(sizeof %__AsyncFrame$f)`), stamp
-//! `__state = ASYNC_STATE_START` into word 0, move the evaluated
+//! Calling a machine starts its work: allocate the coroutine frame
+//! (`axle_spawn_args_alloc(sizeof %__MachineFrame$f)`), stamp
+//! `__state = MACHINE_STATE_START` into word 0, move the evaluated
 //! arguments into the parameter fields (1..=N — the frame layout is
 //! sema's contract, codegen transcribes the indices), register
 //! the resume function with `axle_coro_create`, which hands back the
@@ -10,7 +10,7 @@
 //! the body executes in the caller up to its first wait, so the handle only
 //! collects the result.
 
-use axle_common::abi::{symbol, ASYNC_STATE_START};
+use axle_common::abi::{symbol, MACHINE_STATE_START};
 use axle_common::IntBits;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::verdict::LentArguments;
@@ -29,7 +29,7 @@ use crate::labels;
 use crate::runtime::call_builder::RuntimeCall;
 use crate::{read, ProgramCodegen};
 
-/// Lower an async call site: evaluate the arguments, then build the frame.
+/// Lower a machine call site: evaluate the arguments, then build the frame.
 ///
 /// Every argument is evaluated BEFORE the frame is allocated. An argument can
 /// itself throw (any `may_throw` call plants an unwind branch), and a throw
@@ -53,7 +53,7 @@ pub(crate) fn coro_create<'ctx, 'hir>(
 /// argument values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct MachineSite {
-    /// The state-machine function.
+    /// The state-machine.
     resume: FunctionId,
     /// The struct its frame is laid out as.
     frame_type: TypeId,
@@ -75,7 +75,7 @@ impl MachineSite {
 /// A coroutine frame ready to be registered: the five arguments
 /// `axle_coro_create` and `axle_coro_launch` both begin with.
 pub(super) struct BuiltCoroFrame<'ctx> {
-    /// The state-machine function.
+    /// The state-machine.
     pub(super) resume: Pointer<'ctx>,
     /// The heap block, its state word at the start state and its parameter
     /// fields filled.
@@ -87,8 +87,8 @@ pub(super) struct BuiltCoroFrame<'ctx> {
 }
 
 /// Build, register and start a coroutine from **pre-evaluated** argument
-/// values, returning the `Future<T>` i64 handle. Shared by the async call site
-/// ([`coro_create`]) and the async-spawn thunk ([`super::thunk`], args unpacked
+/// values, returning the `Future<T>` i64 handle. Shared by the machine call site
+/// ([`coro_create`]) and the spawn thunk ([`super::thunk`], args unpacked
 /// on the task's own stack); either evaluates the args first, for the reason
 /// [`coro_create`] gives.
 pub(super) fn start_coroutine<'ctx>(
@@ -104,7 +104,7 @@ pub(super) fn start_coroutine<'ctx>(
     let hir_fn = read::function::definition(cg, site.resume)
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
     let (result_kind, result_dtor) =
-        spawn_door::unclaimed_release_args(cg, read::function::async_result_drop(hir_fn))?;
+        spawn_door::unclaimed_release_args(cg, read::function::machine_result_drop(hir_fn))?;
 
     let create_fn = cg.declare_runtime(symbol::CORO_CREATE)?;
     let call = cg.ir().call(
@@ -161,14 +161,15 @@ impl<'ctx> BuiltCoroFrame<'ctx> {
             .struct_gep(frame_st, frame_ptr, 0, labels::LL_CORO_STATE_GEP)?;
         cg.ir().store_at(
             state_gep,
-            cg.ir().const_exact(i64_ty, i128::from(ASYNC_STATE_START))?,
+            cg.ir()
+                .const_exact(i64_ty, i128::from(MACHINE_STATE_START))?,
         )?;
 
         let hir_fn = read::function::definition(cg, resume)
             .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
         let entries = DropEntry::of_frame(
-            read::function::async_frame_drops(hir_fn),
-            read::function::async_array_drops(hir_fn),
+            read::function::frame_drops(hir_fn),
+            read::function::frame_array_drops(hir_fn),
             lent_arguments,
         );
         null_owned_fields(cg, frame_st, frame_ptr, &entries)?;
@@ -208,7 +209,7 @@ impl<'ctx> BuiltCoroFrame<'ctx> {
 ///
 /// `frame_pool` recycles frames, so a stale pointer left here would be
 /// double-freed, and a cancel before the assignment would release garbage.
-/// Which fields are owned is sema's answer (`async_lowering::release_nulling`,
+/// Which fields are owned is sema's answer (`machine_lowering::release_nulling`,
 /// which also nulls each at the body's own release).
 fn null_owned_fields<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,

@@ -31,7 +31,7 @@
 //!
 //! Only a parameter a flag can guard the release of is bound: a dynamic array
 //! whose slots own no storage, or an owned object, never written, in a body
-//! whose frame this walk owns. An `async` body moves its parameters into a
+//! whose frame this walk owns. A machine moves its parameters into a
 //! coroutine frame and keeps the withholding.
 //!
 //! Entry: the body with its declarations folded, before any per-body fact is
@@ -124,7 +124,7 @@ impl PartialHandOffBinder<'_> {
     /// Bind every parameter of `f` the module documentation admits, minting
     /// the initialisers' node ids from `ids`.
     pub(in super::super) fn bind_in(&self, f: &mut HirFunction, ids: &mut NodeIdAllocator) {
-        if f.is_async {
+        if f.is_machine {
             return;
         }
         let bound: Vec<HirParameter> = self

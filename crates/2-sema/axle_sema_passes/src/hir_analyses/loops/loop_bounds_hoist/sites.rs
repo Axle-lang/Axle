@@ -17,7 +17,7 @@
 //! site keeps its guard.
 //!
 //! Code that may run at another time than the statement holding it — a lambda,
-//! a closure, an async block, a spawned task, a `defer` — is not walked: a
+//! a closure, a spawned task, a `defer` — is not walked: a
 //! position read there says nothing about when its index is formed.
 
 use std::collections::HashSet;

@@ -41,7 +41,7 @@ stdlib coherence**.
   A tagged Axle caller moves the failure from the slot into the failure record it owns and propagates it as a tag in
   the return value. See [`docs/internal/codegen/lowering/exceptions.md`](/docs/internal/codegen/lowering/exceptions.md).
 - **Surface convention** — one question, *who is the subject?*: an operation about one value is a method on it
-  (`x.sqrt()`, `n.abs()`); one with state between two calls is a class (`Random`, `Async`, `ProcessBuilder`,
+  (`x.sqrt()`, `n.abs()`); one with state between two calls is a class (`Random`, `ProcessBuilder`,
   `Process`, `Console`); one that is neither is a free function of a module (`math::pi()`, `json::parse(s)`).
   `Float` / `Char` are class-form only for their producers (`Float::parse`, `Char::fromI32`); the receiver gate
   admits `f32` and `char`, so their value operations (`x.sqrt()`, `c.toI32()`) are methods. A
@@ -90,10 +90,10 @@ exception hierarchy, `String`, and the stateful / conversion facades stay auto-i
   receiver form `x.sqrt()` or the module `use std::numeric::math` → `math::pi()`).
 - `[types]` — bare-name resolvable types: `Console`, `String`, and the exception hierarchy (`Object`,
   `Exception`, `RuntimeException`, `IOException`, …). Library types (`Pair`, `Optional`, `ArrayList`,
-  `HashMap`, `HashSet`, `Path`, …) need an explicit `use`; `Future` is the built-in wrapper minted by `spawn` / an
-  `async fn` call (no `use`).
+  `HashMap`, `HashSet`, `Path`, …) need an explicit `use`; `Future` is the built-in wrapper minted by `spawn`
+  (no `use`).
 - `[builtin_classes]` — auto-synthesised, `Class.method(args)` routed to a `__`-prefixed dispatch id when one exists
-  (`Console`, `Random`, `Async`, `ProcessBuilder`, `Process`, and the conversion facades `Float`, `Char`).
+  (`Console`, `Random`, `ProcessBuilder`, `Process`, and the conversion facades `Float`, `Char`).
 - `[internal]` — compiler-lowered stdlib fns (`__string_concat`, `__array_index_get`, `__array_index_set`).
 
 ## ABI

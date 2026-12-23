@@ -341,7 +341,7 @@ fn test_an_abandoned_task_releases_its_owned_result_once() {
         axle_task_spawn_releasing(
             parks_then_allocates,
             core::ptr::null_mut(),
-            axle_common::abi::ASYNC_DROP_OWNED,
+            axle_common::abi::SLOT_DROP_OWNED,
             Some(count_release),
             None,
         )

@@ -155,7 +155,7 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             18592  (131 files)
+  concurrency/                             18591  (131 files)
     frame_pool.rs                            196
     refusal.rs                               210
     result_drop.rs                           127
@@ -186,7 +186,7 @@ src/
       send.rs                                105
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4271  (24 files)
+    coro/                                   4272  (24 files)
       consume.rs                             239
       create.rs                              148
       idle_park.rs                           176
@@ -201,7 +201,7 @@ src/
       settlement.rs                          144
       task_wait_tests.rs                     245  [test]
       tests.rs                              1067  [test]
-      types.rs                               265
+      types.rs                               266
       offload/                               710  (4 files)
         gate.rs                               54
         mod.rs                               119
@@ -279,14 +279,14 @@ src/
       table_wake.rs                          150
       table_write.rs                         412
       tcb.rs                                 396
-    thread/                                 1407  (12 files)
+    thread/                                 1405  (12 files)
       finish.rs                              126
       mod.rs                                  65
       os_pair.rs                             266
       os_sys_unix.rs                          90
       os_sys_windows.rs                      109
       os_thread.rs                           258
-      spawn_args.rs                          206
+      spawn_args.rs                          204
       spawn_latch.rs                         105
       tasks.rs                               109
       tests.rs                               116  [test]

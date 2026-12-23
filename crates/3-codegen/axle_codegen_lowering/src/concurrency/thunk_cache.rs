@@ -12,7 +12,7 @@
 
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{AsyncDropKind, HandedRelease};
+use axle_hir_core::verdict::{HandedRelease, SlotDropKind};
 
 use axle_hir::expr::ArgHandover;
 
@@ -40,13 +40,13 @@ pub(super) enum ResultFate {
     /// Released in place, or left alone.
     Discarded {
         /// The runtime-named release, when the value has one.
-        release: Option<AsyncDropKind>,
+        release: Option<SlotDropKind>,
         /// The element walk or destructor the value needs instead.
         walked: Option<WalkedRelease>,
     },
 }
 
-/// A discarded result's release that no [`AsyncDropKind`] names, with the type
+/// A discarded result's release that no [`SlotDropKind`] names, with the type
 /// that sizes it: a `T[]`'s free reads its element type, and the thunk's key
 /// must tell two arrays of different elements apart.
 #[derive(Debug, Clone, PartialEq)]

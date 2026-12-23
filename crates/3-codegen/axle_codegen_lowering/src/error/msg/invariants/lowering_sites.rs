@@ -197,8 +197,8 @@ pub const LOWER_INT_OPERAND_IS_STATICALLY_AN_INTEGER: &str =
 pub const LOWER_PTR_OPERAND_IS_STATICALLY_A_POINTER: &str =
     "lower_ptr: operand is statically a pointer";
 
-/// The site "async frame parameter is a pointer" in a downcast refusal.
-pub const ASYNC_FRAME_PARAMETER_IS_A_POINTER: &str = "async frame parameter is a pointer";
+/// The site "machine frame parameter is a pointer" in a downcast refusal.
+pub const MACHINE_FRAME_PARAMETER_IS_A_POINTER: &str = "machine frame parameter is a pointer";
 
 /// The site a co-owned spawn argument's pointer read names, on both halves.
 pub const SPAWN_CO_OWNED_ARG: &str = "spawn co-owned argument";

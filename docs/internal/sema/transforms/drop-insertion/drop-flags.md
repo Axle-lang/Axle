@@ -67,7 +67,7 @@ A **door** is an operand slot a value leaves its frame through. One table lists 
 
 | Door (`DoorSlot`) | Where | Marked |
 |---|---|---|
-| `CallArg(i)` | argument `i` of a call that keeps it (`CallMoves::argument_holders`, sync and async) | yes |
+| `CallArg(i)` | argument `i` of a call that keeps it (`CallMoves::argument_holders`) | yes |
 | `CtorArg(i)` | argument `i` of `new C(..)` the constructor parks, `C` a class a teardown releases | yes |
 | `StoredValue` | the value of a store into a field, an array slot or through a pointer | yes |
 | `EnumPayload(i)` | payload `i` of an enum constructor | yes |
@@ -83,7 +83,7 @@ wrapper, as the withholding it lifts is. The planner and the walk both read this
 
 - the planner (`bindings::moved_out` through `bindings::door_tally`, then
   `bindings::flag_candidates`) counts each name's doors, and makes a name flaggable only when
-  every door is marked and none sits in a deferred body, a closure, an `async` block or a launch;
+  every door is marked and none sits in a deferred body, a closure or a launch;
   a constructor door whose object this body never tears down (`MovedOutCollector::teardown_will_run`)
   refuses the name a flag, since the table lists the door while nothing walks through it. A
   departure `moved_out` reads where the table lists no door for the name (a value read through a
@@ -241,7 +241,7 @@ The member parts only when every release reads the flag of the value it frees:
 
 A member that fails one keeps the set unflagged, and its stores leak.
 
-In an `async fn` a member stored into in the owner's own block parts too, where any other body
+In a machine a member stored into in the owner's own block parts too, where any other body
 splits the value (`Scan::with_parted`, `ReleaseSlot::StaysPut`). The frame's teardown names one
 slot per value; the split hands the old value's release from the name's slot to the
 snapshot's at the store, so before the store the value sits in a slot the descriptor cannot list,
@@ -316,10 +316,10 @@ What still leaks, never frees twice:
   constructor that raises after parking the argument, whose unwind releases the fields it
   wrote): the flag is already set, so the name's value leaks on that path, or is released by
   the object;
-- a name leaving through a launch, or through a door inside a deferred body, a closure or an
-  `async` block: it carries no flag and keeps the body-wide withholding;
+- a name leaving through a launch, or through a door inside a deferred body or a
+  closure: it carries no flag and keeps the body-wide withholding;
 - an `own` parameter also handed on by a position that is no marked door (a `return`, a
-  `throw`, a capture, `&p`, a launch), written by the body, of an `async fn`, or an array whose
+  `throw`, a capture, `&p`, a launch), written by the body, of a machine, or an array whose
   slots own storage: it keeps the body-wide withholding (below);
 - a store of a value this body does not own into a name no other name shares: the displaced
   value leaks;
@@ -362,10 +362,10 @@ capture walk lists keeps the withholding, which leaks and never frees twice. An 
 address (`&a.f`, `&xs[i]`) is not such a position: under this pass's policy it is a read of its
 place, followed by the binding's release like a local's. The binding is
 written for a dynamic array whose slots own no storage or an owned object, never written by the
-body, outside a receiver and an `async fn`.
+body, outside a receiver and a machine.
 
-A binding of an `async fn` is planned like any other. The flag is a body local, so the
-frame rewrite (`async_lowering`) gives it a field beside the binding: it survives a suspension, and
+A binding of a machine is planned like any other. The flag is a body local, so the
+frame rewrite (`machine_lowering`) gives it a field beside the binding: it survives a suspension, and
 every guard that reads it, in the statement stream or on an unwind edge, addresses that field.
 
 A flag every set of which is written right before the statement the value leaves at (a door, a

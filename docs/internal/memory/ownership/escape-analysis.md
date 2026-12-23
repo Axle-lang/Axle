@@ -73,7 +73,7 @@ every HeapAlloc(node_id), by default
 
 Every stage keeps the fact separate from the rewrite: `escape_analyse` stamps
 `AllocEscape` on every allocation and closure in every body — including the
-`async` / `carried_body` ones the rewrite steps above decline to touch — so
+machine / `carried_body` ones the rewrite steps above decline to touch — so
 `drop_insertion` reads one converged answer regardless of which stage actually
 rewrote the node.
 
@@ -87,7 +87,7 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
 - Returned from the function (return / throw payload) or a block tail
 - Passed to a callee whose parameter could retain it: an `own` param, an
   unknown target (a constructor / builtin / vector / lambda / import, with
-  no static `HirParameter` list), or an argument of an `async` callee
+  no static `HirParameter` list), or an argument of a machine callee
   (moved into the heap coroutine frame the caller's `Future<T>` owns). The
   decision is `OwnershipFacts::holders_of` — a borrow / `mut` param
   of a known synchronous callee does not retain, **unless the callee's body
@@ -307,9 +307,9 @@ would make a diagnostic depend on the optimisation level.
 
 **The fact is separate from the rewrite.** `escape_analyse` stamps
 [`AllocEscape`] on every allocation and closure, in every body — including the
-`async` and `carried_body` ones the promotion declines. `drop_insertion` reads
+machine and `carried_body` ones the promotion declines. `drop_insertion` reads
 the stamp, so who owes a release is the same answer at every level. Reading the
-surviving `HeapAlloc` shape instead is what left an owned local in an `async`
+surviving `HeapAlloc` shape instead is what left an owned local in a machine
 body with no destructor.
 
 **A third verdict, for `new T[k]`.** The same row also stamps
@@ -323,8 +323,7 @@ read through the `lending` door (a bare local at a position `lends_arg` answers 
 does not name it), while `drop_insertion`'s release plan reads the stricter `of`
 door, which names every call argument: a buffer the stamp did not confine is a
 heap buffer whatever it was lent to. It declines every body the rewrite
-declines — an `async` body, a carried generic body — and a declaration inside an
-`async` block, and it errs towards `Escapes`. The verdict is persisted with the
+declines — a machine, a carried generic body — and it errs towards `Escapes`. The verdict is persisted with the
 node (stdlib metadata schema 73): a carried generic body keeps the release that
 was decided against it. See
 [`../tiers/dynamic-arrays.md`](../tiers/dynamic-arrays.md) §"The frame-resident buffer".

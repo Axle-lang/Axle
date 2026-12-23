@@ -42,7 +42,7 @@ use crate::hir_passes::memory::drop_insertion::walk::block_tail::DiscardedShape;
 /// function leaves unread.
 ///
 /// Only a **launch** mints a handle this scope may release: a `spawn` or a
-/// direct `async fn` call owns a fresh row nothing else names. A local copy
+/// direct call to a machine owns a fresh row nothing else names. A local copy
 /// (`let h = g;`) names the same row; the reservation follows the handle's
 /// owner, so the release is registered once, on that owner. A handle reached
 /// through a field, a call result or a parameter is a copy whose owner is
@@ -136,7 +136,7 @@ impl HandleStoreScan {
     /// be one the walk clears the local after, and the walk checks the two
     /// agree.
     ///
-    /// A store in a position the walk never rewrites — a `defer` body, an async
+    /// A store in a position the walk never rewrites — a `defer` body, a machine
     /// block — or one whose block value is read, which the walk leaves in
     /// place, is read as an ordinary use, which disqualifies the local.
     pub(super) fn stores_by_handle(f: &HirFunction) -> HashMap<LocalId, usize> {
@@ -159,13 +159,6 @@ impl HandleStoreScan {
             .filter(|handle| stores_of(handle) == STORES_OF_A_HAND_OVER)
             .map(|handle| (handle, stores_of(&handle)))
             .collect()
-    }
-
-    /// Run `walk` over a construct whose body the walk does not rewrite.
-    fn within_unrewritten(&mut self, walk: impl FnOnce(&mut Self)) {
-        self.unrewritten += 1;
-        walk(self);
-        self.unrewritten -= 1;
     }
 
     /// Scan a block whose value is read: its statements as usual, its tail as a
@@ -264,7 +257,11 @@ impl HirVisit for HandleStoreScan {
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
-            HirStmtKind::Defer(_) => self.within_unrewritten(|scan| walk_hir_stmt(scan, stmt)),
+            HirStmtKind::Defer(_) => {
+                self.unrewritten += 1;
+                walk_hir_stmt(self, stmt);
+                self.unrewritten -= 1;
+            }
             HirStmtKind::VariableDecl(decl) => {
                 let launched = decl.init.as_ref().is_some_and(HirExpr::is_launch);
                 if decl.ty.is_future_handle() && launched {
@@ -331,9 +328,6 @@ impl HirVisit for HandleStoreScan {
                 walk_hir_expr(self, expr);
             }
             HirExprKind::Block(block) => self.visit_value_block(block),
-            HirExprKind::AsyncBlock(_) => {
-                self.within_unrewritten(|scan| walk_hir_expr(scan, expr));
-            }
             _ => walk_hir_expr(self, expr),
         }
     }

@@ -105,7 +105,7 @@ impl Blocker {
                 "bind the argument to a local first, and pass the local"
             }
             Blocker::BodyNotAnalysable => {
-                "nothing — a native or async body has no shape to measure"
+                "nothing — a native or machine has no shape to measure"
             }
             Blocker::SplitOutOfItsCaller => {
                 "nothing — the branch left its caller so the caller could be folded"

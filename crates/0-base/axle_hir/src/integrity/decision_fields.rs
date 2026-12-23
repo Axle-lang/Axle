@@ -323,7 +323,6 @@ pub fn for_each(expr: &HirExpr, mut f: impl FnMut(Field)) {
         | HirExprKind::UpgradeWeak(_)
         | HirExprKind::WeakDec(_)
         | HirExprKind::TypeCheck(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)
         | HirExprKind::CoroCreate(_)
@@ -341,8 +340,8 @@ mod tests {
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{
-        AccessBytes, AsyncDropKind, CallReturn, HirLenSource, IndexSignedness, NarrowingFit,
-        ProvenRange, SpawnResult, SpawnRuntime,
+        AccessBytes, CallReturn, HirLenSource, IndexSignedness, NarrowingFit, ProvenRange,
+        SlotDropKind, SpawnResult, SpawnRuntime,
     };
 
     use super::{for_each, Field};
@@ -447,7 +446,7 @@ mod tests {
             span: Span::dummy(),
         };
         let mut spawn = HirSpawn::launch(Box::new(call), SpawnRuntime::OsThread);
-        spawn.set_result(SpawnResult::Discarded(Some(AsyncDropKind::String)));
+        spawn.set_result(SpawnResult::Discarded(Some(SlotDropKind::String)));
         let e = HirExpr {
             id: HirNodeId(2),
             kind: HirExprKind::Spawn(spawn),

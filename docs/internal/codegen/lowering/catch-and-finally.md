@@ -107,7 +107,7 @@ object either; it releases, at floor `0`, only the caught objects of handlers it
 is leaving.
 
 The pointer is reloaded from `value_slot` (sync) or the coroutine-frame field
-(async, where the per-invocation alloca does not survive a suspension), the
+(a machine, where the per-invocation alloca does not survive a suspension), the
 same storage `bind_caught_exception` (`exceptions/caught_object.rs`) wrote. `axle_exception_free` skips the
 per-thread native placeholder, so a cross-call stdlib exception (whose
 `value_slot` holds the placeholder, not a heap object) is a no-op.
@@ -293,7 +293,7 @@ and lives in `hir_passes::memory::drop_insertion`: the **withheld levels**.
   (`unwind_withheld::withheld_throw_decs`). Its `[floor..]` releases are
   ordinary statements ahead of the `throw`, so the payload holds the withheld
   half alone, minus every binding the thrown value reads.
-- A body that is an `async fn` stamps none: its locals become coroutine-frame
+- A body that is a machine stamps none: its locals become coroutine-frame
   fields afterwards.
 
 **How it runs.**
@@ -334,7 +334,7 @@ and lives in `hir_passes::memory::drop_insertion`: the **withheld levels**.
 
 | item | state | where it would plug in |
 |---|---|---|
-| The exit release for the locals a `try` withholds (a selector slot per `try`, one store per raising site, a switch at the rethrow that runs each site's withheld release after the `finally`) | built for a call and a `throw` statement in a synchronous body; open for an allocation, an `await`, an `async fn`, and a local declared inside the outermost `try`, all of which leak when the exception leaves the frame | the withheld list stamped by `walker_ops::stamp_throwing_calls` for the other raising shapes, read by `exceptions/exit_release.rs` |
+| The exit release for the locals a `try` withholds (a selector slot per `try`, one store per raising site, a switch at the rethrow that runs each site's withheld release after the `finally`) | built for a call and a `throw` statement in a synchronous body; open for an allocation, an `await`, a machine, and a local declared inside the outermost `try`, all of which leak when the exception leaves the frame | the withheld list stamped by `walker_ops::stamp_throwing_calls` for the other raising shapes, read by `exceptions/exit_release.rs` |
 | A caught object whose binding may escape the handler (`binding_owned = false`) is leaked by design, since no owner takes it | deliberate leak, not a release path; a handler that hands the object on needs an owner transfer | the escape verdict `axle_hir::query::value_escapes_block` would have to name the new owner before `axle_exception_free` could run on that edge |
 
 ## See also

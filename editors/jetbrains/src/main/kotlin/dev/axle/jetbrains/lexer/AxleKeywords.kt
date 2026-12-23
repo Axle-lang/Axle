@@ -23,7 +23,7 @@ object AxleKeywords {
         "static", "extern", "pub",
         "new", "self", "super", "constructor",
         "sizeof", "offsetof", "defer", "ptr", "unsafe",
-        "spawn", "async", "await", "readonly", "synchronized",
+        "spawn", "await", "readonly", "synchronized",
         "try", "catch", "throw", "finally", "use", "as", "is", "of",
     )
 

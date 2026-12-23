@@ -3,8 +3,7 @@
 // then live across a *later* real `await`. The timeout is lowered inline
 // (not segmented), so its result is an ordinary local — and the
 // ref-rewriter must promote it into the task frame so it survives
-// the suspension. Exercises C1's "inline timeout, frame-promoted result"
-// path end to end.
+// the suspension.
 
 fn quick() : i32 {
     sleep(1);

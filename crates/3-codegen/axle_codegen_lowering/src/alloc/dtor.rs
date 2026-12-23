@@ -3,7 +3,7 @@
 //! Five unrelated sites tear a class instance down — a scope exit
 //! (`stmt/cleanup.rs`), an array-slot or displaced-container walk
 //! (`alloc/array_free.rs`), the last strong drop of a `Shared<T>`
-//! (`alloc/refcount/`), the runtime's cancel descriptor for an async
+//! (`alloc/refcount/`), the runtime's cancel descriptor for a machine
 //! result (`concurrency/coro_create.rs`), and a spawn thunk's release of a
 //! `Thread` entry's discarded result (`concurrency/discard.rs`). Each emits
 //! `<class>::__dtor(ptr)` with the same operand and the same label, and the

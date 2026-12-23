@@ -76,11 +76,11 @@ The worker releases it; nothing is transported. `join` yields nothing, so
 nothing on the joining side could take ownership of what the entry returned.
 The node's `HirSpawn::result` is `SpawnResult::Discarded`.
 
-- **Shapes `AsyncDropKind` names.** The analysis `thread_result_release` names
+- **Shapes `SlotDropKind` names.** The analysis `thread_result_release` names
   the release the worker owes, only when the entry is proven to hand its
   caller ownership of the value (a fresh object, an owned `string`, a `Shared`
   strong count).
-- **Shapes `AsyncDropKind` cannot name.** A `T[]`, a destructor-bearing struct
+- **Shapes `SlotDropKind` cannot name.** A `T[]`, a destructor-bearing struct
   or a stdlib handle. `HirSpawn::result_release` names them instead, stamped by
   the escape pass. The worker walks the buffer, runs the destructor, or calls the
   handle class's native `__release` (an `i64` registry index, so not a `free` of
@@ -99,10 +99,8 @@ The node's `HirSpawn::result` is `SpawnResult::Discarded`.
   the worker. The launching frame still owns what it passed, and freeing it on
   the worker too would be a double free.
 - **Thunk.** It releases what the stamp names and answers `0`.
-- **E0729.** It does not apply to a synchronous `Thread` entry's result, which
-  never rides the handle slot. An `async fn` entry's does: the coroutine
-  widens its result into its own handle's slot before the worker reads it, so
-  E0729 still refuses a non-portable one there.
+- **E0729.** It does not apply to a `Thread` entry's result, which never rides
+  the handle slot.
 
 ---
 
@@ -130,9 +128,9 @@ leaks no argument block.
 The thunk's body depends on the target shape, which codegen reads off the
 spawned call in `resolve_target` (`axle_codegen_lowering/src/concurrency/spawn.rs`): a plain
 `Function` call, a `Constructor` (`ConstructorLaunch::emit` — malloc,
-memset, RTTI tag, ctor), or an `AsyncCoroutine`. This is the one place a spawn's shape is
-unpacked; the door itself comes from the stamp above, not from this shape. The last is `spawn` of an
-`async fn`: the thunk builds and registers the coroutine frame **on the
+memset, RTTI tag, ctor), or a `MachineOnAStack`. This is the one place a spawn's shape is
+unpacked; the door itself comes from the stamp above, not from this shape. The last is a
+machine that waits inside a segment: the thunk builds and registers the coroutine frame **on the
 task's own stack** (so the carrier's task table and reactor are the ones
 created) and `axle_coro_await`s it there before returning.
 
@@ -154,7 +152,7 @@ type the pointer row does not describe: its value already *is* the `i64`
 registry handle, so it rides the slot unchanged — inside a
 `HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef` wrapper as much as
 bare, since the wrapper is not what decides the width. The
-`AsyncCoroutine` kind skips the widen: `axle_coro_await` already hands
+`MachineOnAStack` kind skips the widen: `axle_coro_await` already hands
 back the widened `i64`.
 
 See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md)
@@ -234,7 +232,7 @@ Every block is aligned to `axle_common::limits::ALLOCATION_ALIGN`, the
 guarantee of every allocating tier, so a frame member as wide as a SIMD vector
 is not placed on a narrower boundary than codegen may assume.
 
-`frame_pool` is also used by the async world for coroutine frames.
+`frame_pool` is also used for coroutine frames.
 
 ---
 

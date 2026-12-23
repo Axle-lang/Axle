@@ -2,7 +2,7 @@
 //!
 //! Entry: nothing — these are the vocabulary of [`crate::call::from_hir::build`].
 //! Exit: the policy a caller states ([`TraitPolicy`], [`EdgeSemantics`]), the
-//! relation they draw ([`shares_caller_frame`]), and the product ([`CallSites`]).
+//! relation they draw ([`EdgeSemantics`]), and the product ([`CallSites`]).
 //!
 //! Apart from the walk because a consumer that only names a policy or reads a
 //! site should not have to open the code that visits bodies.
@@ -42,8 +42,8 @@ pub enum EdgeSemantics {
     EverySite,
     /// Only the sites whose callee runs on the caller's own frame.
     ///
-    /// Not a `spawn`'s target, which gets a frame of its own, nor an
-    /// `async fn`, whose call mints a machine that runs elsewhere. A `spawn`'s
+    /// Not a `spawn`'s target, which gets a frame of its own, nor a
+    /// machine, whose call mints a machine that runs elsewhere. A `spawn`'s
     /// **arguments** are evaluated here before the hand-off, so they are walked.
     ///
     /// The destructors and native releases a compiler-inserted teardown runs
@@ -51,7 +51,7 @@ pub enum EdgeSemantics {
     CallerFrameOnly,
     /// Only the sites whose callee can run on the caller's **native stack**.
     ///
-    /// An `async fn` is one: its first segment runs at the call, and the round
+    /// A machine is one: its first segment runs at the call, and the round
     /// that resumes its caller resumes it too. A `spawn`'s target is not, and
     /// its arguments and the teardowns are, as for [`Self::CallerFrameOnly`].
     CallerStack,
@@ -66,23 +66,16 @@ impl EdgeSemantics {
             EdgeSemantics::CallerFrameOnly | EdgeSemantics::CallerStack => true,
         }
     }
-}
 
-/// Whether a resolved callee's body runs on the frame that reaches it.
-///
-/// The relation [`EdgeSemantics`] draws, exposed so a **per-site reader** and
-/// [`build`]'s `EdgeScan` answer it alike: under `CallerFrameOnly` an
-/// `async fn` body runs on its machine's frame, not the caller's. A reader
-/// that skipped this would refuse the very shape E0767's hint prescribes
-/// (`declare it async fn and await it`).
-pub fn shares_caller_frame(
-    program: &HirProgram,
-    semantics: EdgeSemantics,
-    fid: FunctionId,
-) -> bool {
-    match semantics {
-        EdgeSemantics::EverySite | EdgeSemantics::CallerStack => true,
-        EdgeSemantics::CallerFrameOnly => !program.try_function(fid).is_some_and(|f| f.is_async),
+    /// Whether a call to `fid` is an edge of this relation: a machine's body
+    /// runs on its own frame, not on its caller's.
+    pub(super) fn admits(self, program: &HirProgram, fid: FunctionId) -> bool {
+        match self {
+            EdgeSemantics::EverySite | EdgeSemantics::CallerStack => true,
+            EdgeSemantics::CallerFrameOnly => {
+                !program.try_function(fid).is_some_and(|f| f.is_machine)
+            }
+        }
     }
 }
 

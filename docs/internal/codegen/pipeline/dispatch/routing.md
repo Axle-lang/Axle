@@ -116,7 +116,6 @@ Routing by family:
 | Range value | `RangeBinary(r)` | `range_value::range_binary` |
 | String concat | `StringConcat` | `strings::string_concat` |
 | Concurrency | `Spawn` `Await` `AwaitTimeout` `CoroCreate` `JoinCreate` `HandleIsDone` `HandleIsAlive` | `concurrency::*` |
-| Async block | `AsyncBlock` | `stubs::async_block` (`internal_err`, E0701) |
 | RTTI | `TypeCheck(t)` | `rtti::type_check`; the tag address comes from `rtti_tag::tag_slot_ptr` for a class receiver and `rtti_tag::header_tag_ptr` for a trait receiver |
 | Match | `Match(m)` | `match_expr::match_expr` |
 | Match-type | `MatchType(_)` | `internal_err` (sema-resolved, residual unreachable) |

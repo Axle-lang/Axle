@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -13,67 +14,50 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 use super::super::launch_result::AwaitedValues;
 use super::facts::OwnedStringFacts;
 
-/// Walk the body once to find every `let x : String = <owning producer>`
-/// declaration ([`produces_owned_string`]: a native `String` call, an
-/// owned-returning user fn/method, a `+` concat, or an awaited
-/// `Future<String>` whose launch is proven) and record the LocalId. Catches
-/// the candidate set without committing — disqualification (reassignment /
-/// return) happens in a second pass.
-pub(super) fn collect_candidates(
-    f: &HirFunction,
-    facts: &OwnedStringFacts,
-    out: &mut HashSet<u32>,
-) {
-    struct Collector<'a> {
-        facts: &'a OwnedStringFacts,
-        awaited: &'a AwaitedValues<'a>,
-        out: &'a mut HashSet<u32>,
-    }
-    impl<'a> HirVisit for Collector<'a> {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-                if matches!(decl.ty, HirType::String) {
-                    if let Some(init) = decl.init.as_ref() {
-                        if produces_owned_string_in(init, self.facts, self.awaited) {
-                            self.out.insert(decl.local.0);
-                        }
-                    }
-                }
-            }
-            walk_hir_stmt(self, stmt);
-        }
-    }
+/// Every local declared `let x : String = <owning producer>`
+/// ([`produces_owned_string`]), before any is disqualified.
+pub(super) fn collect_candidates(f: &HirFunction, facts: &OwnedStringFacts) -> HashSet<LocalId> {
     let awaited = AwaitedValues::of(f, facts.result_proofs());
-    let mut c = Collector {
+    let mut walk = Collector {
         facts,
         awaited: &awaited,
-        out,
+        found: HashSet::new(),
     };
-    walk_hir_block(&mut c, &f.body);
+    walk_hir_block(&mut walk, &f.body);
+    walk.found
 }
 
-/// `true` when `expr` allocates a fresh `String` buffer this scope owns:
-/// a `+` concatenation (the concat runtime always mallocs fresh), a call
-/// to a native `String` shim, a call to a user function proven to transfer
-/// ownership of its result (`returns_owned_string`), or an `await` /
-/// `.timeout(ms)` of a launch proven to hand its `String` over. The
-/// disqualifier pass still excludes any such local that is reassigned or
-/// returned, so the buffer is freed exactly once.
+struct Collector<'a> {
+    facts: &'a OwnedStringFacts,
+    awaited: &'a AwaitedValues<'a>,
+    found: HashSet<LocalId>,
+}
+
+impl HirVisit for Collector<'_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            let owns_its_value = matches!(decl.ty, HirType::String)
+                && decl
+                    .init
+                    .as_ref()
+                    .is_some_and(|init| produces_owned_string_in(init, self.facts, self.awaited));
+            if owns_its_value {
+                self.found.insert(decl.local);
+            }
+        }
+        walk_hir_stmt(self, stmt);
+    }
+}
+
+/// Whether `expr` allocates a fresh `String` buffer this scope owns: a `+`
+/// concatenation, a call to a native `String` shim or to a user function proven
+/// to transfer its result, or an `await` of a launch proven to hand its `String`
+/// over.
 ///
-/// The callee is resolved through [`OwnershipFacts::resolve`], so a
-/// static-method native (`I64::toString`, dispatched as a `Method`
-/// target) is recognised exactly like a free-function shim — both own the
-/// buffer they return. An unresolvable target (trait method / builtin /
-/// lambda) conservatively does not qualify: a missed owned temp leaks
-/// (memory-safe), never a double-free.
-///
-/// Awaiting a `Future<String>` hands the awaiter the buffer its launch
-/// returned — the async analogue of `let s = f()`, and owned under the same
-/// proof: an `async fn : string` or a task whose target is proven to mint
-/// its string, or a native `readAsync : Future<string>`. A launch whose
-/// target may hand back a string someone else holds (`return self.name;`)
-/// leaves the awaited value unflagged: freeing it would release the
-/// holder's buffer. Here only a launch written at the `await` is followed;
+/// A target nothing resolves (a trait method, a function value) does not
+/// qualify: a missed buffer leaks, a wrongly claimed one is freed twice. A
+/// launch that may hand back a string someone else holds (`return self.name;`)
+/// does not either. Only a launch written at the `await` is followed here;
 /// [`collect_candidates`] follows a handle through the function's locals.
 pub(crate) fn produces_owned_string(expr: &HirExpr, facts: &OwnedStringFacts) -> bool {
     produces_owned_string_in(expr, facts, &AwaitedValues::untraced(facts.result_proofs()))

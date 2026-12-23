@@ -428,7 +428,6 @@ impl HirVisit for PositionScan<'_> {
             | HirExprKind::UpgradeWeak(_)
             | HirExprKind::WeakDec(_)
             | HirExprKind::TypeCheck(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
             | HirExprKind::AwaitTimeout(_)

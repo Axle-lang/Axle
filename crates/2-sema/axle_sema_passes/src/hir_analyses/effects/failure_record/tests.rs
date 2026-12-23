@@ -112,11 +112,11 @@ fn test_failure_record_bars_a_native_symbol_an_export_and_the_entry_point() {
 #[test]
 fn test_failure_record_bars_a_coroutine_machine() {
     let coroutine = HirFunction {
-        is_async: true,
+        is_machine: true,
         ..raising()
     };
     let resume = HirFunction {
-        async_frame: Some(TypeId::new(CLASS)),
+        machine_frame: Some(TypeId::new(CLASS)),
         ..raising()
     };
     assert_eq!(

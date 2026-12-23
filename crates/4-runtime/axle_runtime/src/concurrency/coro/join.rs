@@ -218,7 +218,7 @@ pub unsafe extern "C" fn axle_join_step(js: *mut u8) -> i64 {
 /// `first_exc` if it is the first failure, so the thread's slot stays empty
 /// while later children are collected. A `0` result stands in for the slot.
 fn record_synthetic_failure(state: &mut JoinState, reason: Refusal) {
-    refusal::raise(Door::AsyncAll, reason);
+    refusal::raise(Door::FutureAll, reason);
     match capture_pending() {
         Some(exc) if state.first_exc.is_none() => state.first_exc = Some(exc),
         // Native throws free nothing on discard; the call keeps every

@@ -105,9 +105,8 @@ makes it win over the range operators `..` / `..=`.
 - **Ownership keywords**: the result is an `own` dynamic `T[]` (heap). Spread
   sources are read as `borrowed`. No `mut`/`Borrow` escape (`E0513`) is
   introduced — the copy severs any aliasing.
-- **Exceptions / async**: `ArrayConcat` is neither a suspension point nor an
-  arena allocation, so it is allowed in an `async fn` body: `async_check` lists
-  it in the enumerated no-gate arm of its body walker. Its heap buffer is a frame
+- **Waits**: `ArrayConcat` is neither a wait nor an arena allocation, so it never
+  keeps a body from becoming a machine. Its heap buffer is a frame
   local like any other.
 - **Empty result**: `[]` with no declared element type stays the empty
   `ArrayInit` (`Unit` element, `Static(0)`), which is what the literal lowerer's

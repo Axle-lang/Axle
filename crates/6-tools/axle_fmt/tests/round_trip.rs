@@ -71,15 +71,14 @@ fn test_every_type_construct_round_trips() {
 }
 
 /// The property `function_type` relies on: the grammar has no type-position
-/// spelling for either flag, so a parsed type never carries one and the
+/// spelling for a variadic, so a parsed type never carries one and the
 /// renderer has nothing to drop. If a spelling is added, this goes red and
 /// `lower/decls/types.rs` is where it must be taught.
 #[test]
-fn test_the_grammar_has_no_async_or_variadic_function_type() {
-    for ty in ["async (i32) => i32", "(i32, ...) => i32"] {
-        assert!(
-            format_source(&field(ty), &FmtConfig::default()).is_err(),
-            "the grammar accepted `{ty}` in type position — teach the renderer"
-        );
-    }
+fn test_the_grammar_has_no_variadic_function_type() {
+    let ty = "(i32, ...) => i32";
+    assert!(
+        format_source(&field(ty), &FmtConfig::default()).is_err(),
+        "the grammar accepted `{ty}` in type position — teach the renderer"
+    );
 }

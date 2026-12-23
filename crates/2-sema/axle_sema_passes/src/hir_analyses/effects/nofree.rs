@@ -19,7 +19,7 @@
 //!   kind breaks the build until classified;
 //! - a refcount / ownership release **expression** (`RefcountDec`, `ShareOwned`,
 //!   `TryUnwrapShared`, `WeakDec`) or a concurrency-driving one (`Spawn`, `Await`,
-//!   `AsyncBlock`, `AwaitTimeout`, `CoroCreate`, `JoinCreate`) running opaque code;
+//!   `AwaitTimeout`, `CoroCreate`, `JoinCreate`) running opaque code;
 //! - an arena allocation (`uses_arena`) — the function emits
 //!   `axle_arena_reset_to_mark` at every exit;
 //! - a call to an unknown callee (`TraitMethod` / `Indirect` / `Import`) or a
@@ -207,7 +207,6 @@ impl HirVisit for LocalFree {
             | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::WeakDec(_) => self.frees(FreeCause::ReleasesStorage),
             HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
@@ -736,14 +735,6 @@ mod tests {
         let mut p = program_of(vec![body_with(expr_stmt(kind))]);
         run(&mut p);
         assert!(!is_nofree(&p, 0), "a weak release may free the block");
-    }
-
-    #[test]
-    fn test_nofree_async_block_expression_is_not_stamped() {
-        let kind = HirExprKind::AsyncBlock(Box::new(HirBlock::new(vec![], sp())));
-        let mut p = program_of(vec![body_with(expr_stmt(kind))]);
-        run(&mut p);
-        assert!(!is_nofree(&p, 0), "an async block runs opaque code");
     }
 
     /// An unresolved call target is opaque to the graph, so the caller may free.

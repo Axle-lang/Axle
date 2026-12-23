@@ -213,7 +213,7 @@ impl<'a> Judge<'a> {
         };
         if !f.admits_by_address_params() {
             return shared(
-                "an `extern`, `async`, constructor, destructor or closure-environment function \
+                "an `extern`, machine, constructor, destructor or closure-environment function \
                  keeps the by-value convention",
             );
         }

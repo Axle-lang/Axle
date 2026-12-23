@@ -8,7 +8,7 @@
 //! - a task's value — `HirSpawn::unclaimed_release`. A `.timeout` that gave up
 //!   on the handle leaves the value to the runtime when the task settles.
 //!
-//! A thread's `T[]` or struct result, which no `AsyncDropKind` names, is
+//! A thread's `T[]` or struct result, which no `SlotDropKind` names, is
 //! stamped beside the argument handovers instead (`HirSpawn::result_release`,
 //! written by the escape pass), and so is an owned object the entry handed back
 //! from an `own` parameter: the sole-owner verdict for those returns lives in
@@ -33,7 +33,7 @@
 //! - an entry reached through a trait slot or a function value.
 //!
 //! An entry that runs as a machine keeps no such proof on its signature: its own
-//! `async_result_drop`, stamped from the same facts, is read instead.
+//! `machine_result_drop`, stamped from the same facts, is read instead.
 //!
 //! # Why here
 //!
@@ -48,7 +48,7 @@
 
 use std::mem;
 
-use axle_hir_core::verdict::{AsyncDropKind, SpawnResult, SpawnRuntime};
+use axle_hir_core::verdict::{SlotDropKind, SpawnResult, SpawnRuntime};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::HirProgram;
@@ -118,13 +118,16 @@ impl LaunchResultStamper<'_> {
     /// the kind its type needs, kept only when the entry is proven to hand that
     /// value's ownership to its caller.
     ///
-    /// A machine carries the answer itself: async lowering settled it before the
+    /// A machine carries the answer itself: machine lowering settled it before the
     /// signature that proves it became a resume code.
-    fn transferred_release(&self, spawn: &HirSpawn) -> Option<AsyncDropKind> {
+    fn transferred_release(&self, spawn: &HirSpawn) -> Option<SlotDropKind> {
         if let HirExprKind::CoroCreate(create) = &spawn.call.kind {
-            return self.program.try_function(create.resume)?.async_result_drop;
+            return self
+                .program
+                .try_function(create.resume)?
+                .machine_result_drop;
         }
-        let kind = AsyncDropKind::of_value(&spawn.call.ty, &self.program.stdlib_handle_classes)?;
+        let kind = SlotDropKind::of_value(&spawn.call.ty, &self.program.stdlib_handle_classes)?;
         self.proofs.launched_hands_over(&spawn.call).then_some(kind)
     }
 }
@@ -219,7 +222,7 @@ mod tests {
         run(&mut program);
         assert_eq!(
             launch(&program).result,
-            SpawnResult::Discarded(Some(AsyncDropKind::Owned(Some(class))))
+            SpawnResult::Discarded(Some(SlotDropKind::Owned(Some(class))))
         );
     }
 
@@ -255,7 +258,7 @@ mod tests {
         run(&mut minted);
         assert_eq!(
             launch(&minted).result,
-            SpawnResult::Discarded(Some(AsyncDropKind::String))
+            SpawnResult::Discarded(Some(SlotDropKind::String))
         );
     }
 
@@ -270,7 +273,7 @@ mod tests {
         assert_eq!(launch(&program).result, SpawnResult::Handed);
         assert_eq!(
             launch(&program).unclaimed_release,
-            Some(AsyncDropKind::Owned(Some(class)))
+            Some(SlotDropKind::Owned(Some(class)))
         );
     }
 
@@ -292,10 +295,10 @@ mod tests {
     /// lowering stamped.
     #[test]
     fn test_thread_result_release_machine_value_follows_its_own_stamp() {
-        let released = |stamp: Option<AsyncDropKind>| {
+        let released = |stamp: Option<SlotDropKind>| {
             let future = HirType::Future(Box::new(owned(TypeId::new(3))));
             let machine = HirFunction {
-                async_result_drop: stamp,
+                machine_result_drop: stamp,
                 ..Default::default()
             };
             let mut program = launching(future, machine, SpawnRuntime::Coroutine);
@@ -314,12 +317,12 @@ mod tests {
             run(&mut program);
             launch(&program).unclaimed_release
         };
-        let object = Some(AsyncDropKind::Owned(Some(TypeId::new(3))));
+        let object = Some(SlotDropKind::Owned(Some(TypeId::new(3))));
         assert_eq!(released(object), object);
         assert_eq!(released(None), None);
     }
 
-    /// An `async fn` entry types as `Future<T>`: the call says nothing about who
+    /// A machine entry types as `Future<T>`: the call says nothing about who
     /// owns the `T` its machine resolves to, so nothing is released.
     #[test]
     fn test_thread_result_release_coroutine_entry_is_not_released() {

@@ -11,7 +11,7 @@
 impl SemaPipeline<'_> {
     fn run_on_clean_program(&mut self) {
         // A listed exception: allowed, and not what this fixture is about.
-        transforms::async_lowering::run(&mut self.ctx.program);
+        transforms::machine_lowering::run(&mut self.ctx.program);
         // Must run before the checks. Nothing enforces that.
         transforms::brand_new_idiom::run(&mut self.ctx.program);
         // Handed to a helper, and still declaring nothing about its position.

@@ -100,10 +100,9 @@ impl<'a> ResolveCtx<'a> {
             AxleType::Function {
                 params,
                 return_type,
-                is_async,
                 is_variadic,
                 abi,
-            } => self.resolve_function_type(params, return_type, *is_async, *is_variadic, *abi),
+            } => self.resolve_function_type(params, return_type, *is_variadic, *abi),
 
             AxleType::Named {
                 name, generic_args, ..
@@ -147,20 +146,18 @@ impl<'a> ResolveCtx<'a> {
         }
     }
 
-    /// `fn(T1, T2) -> R` / async / variadic — every component
+    /// `fn(T1, T2) -> R` / variadic — every component
     /// recurses through `resolve` so the same span propagates.
     fn resolve_function_type(
         &mut self,
         params: &[AxleType],
         return_type: &AxleType,
-        is_async: bool,
         is_variadic: bool,
         abi: Option<axle_ast::declaration::ExternAbi>,
     ) -> HirType {
         HirType::Function(FunctionSig {
             params: params.iter().map(|t| self.resolve_nested(t)).collect(),
             return_type: Box::new(self.resolve_nested(return_type)),
-            is_async,
             is_variadic,
             // One surface ABI, and the match is exhaustive so a
             // second one has to answer here rather than inherit C's shape.

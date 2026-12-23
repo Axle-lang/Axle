@@ -1,6 +1,6 @@
 ---
 name: planner
-description: "Turns a feature idea into a specification complete enough that nothing is left to decide: the pipeline trace stage by stage, the HIR variant, which sema pass stamps which field, which codegen lowerer reads it, the interaction matrix across ownership and exceptions and async and the memory tiers, and a failure catalogue where every misuse has its `E0xxx` and its compile_fail sample. Use to spec a language construct end to end before anyone writes code."
+description: "Turns a feature idea into a specification complete enough that nothing is left to decide: the pipeline trace stage by stage, the HIR variant, which sema pass stamps which field, which codegen lowerer reads it, the interaction matrix across ownership and exceptions and waits and the memory tiers, and a failure catalogue where every misuse has its `E0xxx` and its compile_fail sample. Use to spec a language construct end to end before anyone writes code."
 model: opus
 tools: Read, Grep, Glob
 ---
@@ -70,7 +70,7 @@ time.
  2. Goals & Non-Goals     — in scope / out of scope (MVP vs later)
  3. Language semantics    — the grammar, the evaluation semantics, and the
                             INTERACTION MATRIX (mandatory): ownership / borrow /
-                            Shared<T> × exceptions × async × memory tiers ×
+                            Shared<T> × exceptions × waits × memory tiers ×
                             const_fold — every crossing settled, plus the valid
                             and invalid language shapes
  4. Pipeline trace        — the stage-by-stage table (below)
@@ -150,7 +150,7 @@ Each task carries: its **expected output**, the **files touched**, the
 ```
 □ every HIR variant the codegen section names is defined in the AST → HIR section
 □ every "codegen reads X" has a matching sema "stamps X", with a single writer and a named window
-□ the interaction matrix crosses ownership × exceptions × async × memory tiers, every cell settled
+□ the interaction matrix crosses ownership × exceptions × waits × memory tiers, every cell settled
 □ every misuse in the failure catalogue has both its E0xxx and its compile_fail sample
 □ every `__axle_*` symbol is routed through `axle_common::abi` (CONV-005)
 □ the proposed pass order respects the `requires()` edges of CheckRegistry

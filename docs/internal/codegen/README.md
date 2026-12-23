@@ -151,7 +151,7 @@ the only place in `axle_codegen` that may open `cg.hir`.
 | File | Facts it answers |
 |---|---|
 | `read/class/` | provenance (stdlib / handle / exception), zero-init and RTTI policy, ctor and teardown nomination, subclass / trait / catch closures, the exception registrations `main` emits |
-| `read/function.rs` | `self` ABI shape, the parameters the signature carries, the declared and effective return types, the async resume frame, may-throw, coldness, address-taken, intrinsic lowering, purity, termination |
+| `read/function.rs` | `self` ABI shape, the parameters the signature carries, the declared and effective return types, the machine resume frame, may-throw, coldness, address-taken, intrinsic lowering, purity, termination |
 | `read/layout.rs` | enum variants and tag shape, the program's type count |
 | `read/local.rs` | a binding's storage class, FFI-string ownership, non-null loads, and the constant element count of the buffer its initialiser fixed |
 | `read/memory.rs` | refcount atomicity, the program-wide weak-free discipline |

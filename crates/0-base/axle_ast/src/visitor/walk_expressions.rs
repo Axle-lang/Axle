@@ -149,14 +149,10 @@ pub fn walk_expression(visitor: &mut dyn AstVisitor, expr: &Expression) {
         } => {
             walk_expression(visitor, namespace);
         }
-        ExpressionKind::AsyncBlock(block) | ExpressionKind::Block(block) => {
+        ExpressionKind::Block(block) => {
             walk_block(visitor, block);
         }
-        ExpressionKind::Lambda {
-            params: _,
-            body,
-            is_async: _,
-        } => match body {
+        ExpressionKind::Lambda { params: _, body } => match body {
             LambdaBody::Expression(expr) => walk_expression(visitor, expr),
             LambdaBody::Block(block) => walk_block(visitor, block),
         },
@@ -257,7 +253,6 @@ pub fn walk_type(visitor: &mut dyn AstVisitor, ty: &AxleType) {
         AxleType::Function {
             params,
             return_type,
-            is_async: _,
             is_variadic: _,
             abi: _,
         } => {
@@ -966,50 +961,11 @@ mod tests {
     }
 
     #[test]
-    fn test_walk_expression_async_block_and_block_visit_the_inner_block() {
-        let inner = Block::new(
-            vec![Statement::new(
-                StatementKind::Expression(int(1)),
-                Span::new(0, 1),
-                NodeId::new(0),
-            )],
-            Span::new(0, 1),
-        );
-        let async_expr = Expression::new(
-            ExpressionKind::AsyncBlock(inner.clone()),
-            Span::new(0, 1),
-            NodeId::new(0),
-        );
-        let block_expr = Expression::new(
-            ExpressionKind::Block(inner),
-            Span::new(0, 1),
-            NodeId::new(0),
-        );
-        let mut v = TaggingVisitor::default();
-        walk_expression(&mut v, &async_expr);
-        walk_expression(&mut v, &block_expr);
-        assert_eq!(
-            v.events,
-            vec![
-                "e:?".to_string(),
-                "block:1".to_string(),
-                "stmt".to_string(),
-                "e:1".to_string(),
-                "e:?".to_string(),
-                "block:1".to_string(),
-                "stmt".to_string(),
-                "e:1".to_string(),
-            ]
-        );
-    }
-
-    #[test]
     fn test_walk_expression_lambda_expression_body_visits_the_expression() {
         let expr = Expression::new(
             ExpressionKind::Lambda {
                 params: vec![],
                 body: LambdaBody::Expression(Box::new(int(1))),
-                is_async: false,
             },
             Span::new(0, 1),
             NodeId::new(0),
@@ -1032,7 +988,6 @@ mod tests {
                     )],
                     Span::new(0, 1),
                 )),
-                is_async: false,
             },
             Span::new(0, 1),
             NodeId::new(0),
@@ -1302,7 +1257,6 @@ mod tests {
             &AxleType::Function {
                 params: vec![AxleType::I32, AxleType::Boolean],
                 return_type: Box::new(AxleType::String),
-                is_async: false,
                 is_variadic: false,
                 abi: None,
             },

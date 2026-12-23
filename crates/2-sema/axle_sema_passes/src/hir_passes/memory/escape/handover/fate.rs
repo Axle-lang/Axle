@@ -71,7 +71,7 @@ impl FateTables<'_> {
 
     /// The walk a `Thread` entry's discarded result is owed: its `T[]` buffer,
     /// its struct's destructor, its stdlib handle's `__release` — none of which
-    /// an `AsyncDropKind` names — or an owned object the entry got from its
+    /// an `SlotDropKind` names — or an owned object the entry got from its
     /// caller through an `own` parameter and handed back.
     ///
     /// Kept only when the entry is proven to hand its caller ownership of the
@@ -79,7 +79,7 @@ impl FateTables<'_> {
     /// that may return storage its caller still holds leaks it rather than
     /// releasing it twice.
     ///
-    /// A `string` result is not here: `AsyncDropKind` names it, and the
+    /// A `string` result is not here: `SlotDropKind` names it, and the
     /// analyses pass stamps its release.
     ///
     /// Asked here, beside the argument handovers, because the sole-owner verdict
@@ -118,8 +118,8 @@ impl FateTables<'_> {
 
     /// What the call `call_expr` (a launched target, or a binding's
     /// initialiser) leaves its caller holding; `None` for anything that is not a
-    /// call to a resolvable function — a trait slot, a function value, an
-    /// `async fn` resolve to no verdict.
+    /// call to a resolvable function — a trait slot, a function value, a
+    /// machine resolve to no verdict.
     fn call_verdict(&self, call_expr: &HirExpr) -> Option<ReturnedStorage> {
         let HirExprKind::Call(call) = &call_expr.kind else {
             return None;

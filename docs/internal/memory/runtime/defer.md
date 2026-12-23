@@ -97,9 +97,9 @@ statement by the time anything downstream reads them.
 
 A `catch` or `finally` on the same `try` guards that block. The statement lowers to
 the ordinary `try`/`catch`/`finally` with the desugared block as its try block, so the
-closes run before the first matching catch and before the `finally`. A `finally`
-puts the whole form under the async gate that refuses an `await` inside a
-try-with-finally ([`../../errors/codes/concurrency.md`](../../errors/codes/concurrency.md)).
+closes run before the first matching catch and before the `finally`. A wait
+inside the form keeps its task on a stack
+([`../../concurrency/spawn-backing.md`](../../concurrency/spawn-backing.md)).
 
 Guards:
 `tests/samples/compile_pass/errors/try_with_resources.axle` (the plain form) and

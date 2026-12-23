@@ -56,12 +56,11 @@ concrete body is selected only at runtime by `__type_id`.
 A `throw f()` is one uncovered requirement when `f` itself declares the thrown
 class: the call arm reports it at the call's span and `check_throw` stays
 silent. Every other class in `f`'s set is still charged by the call arm, and a
-trait or `async` callee keeps both checks.
+trait callee keeps both checks.
 
 ### A launched callee raises where its handle is consumed
 
-`spawn f()` and a call to an `async fn` hand back a `Future` handle, and
-the callee's throw is re-raised by the verb that drains the handle —
+`spawn f()` hands back a `Future` handle, and the callee's throw is re-raised by the verb that drains the handle —
 `await`, `.timeout(ms)`, `Future::all` — not at the launch. So the callee's
 `!` set travels with the handle (`handle_origins`), and the walk charges it
 where the handle goes:
@@ -76,7 +75,6 @@ So the launch charges nothing: a `try` around the `await` alone covers the
 task (`compile_pass/concurrency/spawned_throw_caught_around_the_await_alone.axle`),
 and a `try` around the launch covers nothing once the handle leaves it
 (`compile_fail/exceptions/future_returned_out_of_its_try.axle`,
-`compile_fail/exceptions/async_call_returned_out_of_its_try.axle`,
 `compile_fail/exceptions/future_handed_to_a_helper_inside_a_try.axle`).
 
 A handle that dies unconsumed is charged unconditionally
@@ -109,8 +107,6 @@ through an index, a tuple element, an array or tuple literal, a ternary, a
   `return spawn blockingGet(url)` is charged against that set). Its call is
   charged at its own site too, since a plain body may raise before it hands
   the handle over; consumed on the spot, the one charge stands.
-- **An `async fn` call** charges nothing at the call: the call builds the
-  machine and runs none of the body.
 - **A handle the function did not mint** — a parameter, a field read, a
   call's result handed through — carries nothing at its consumption: the
   function that let it go answered for it against its own `!` set.

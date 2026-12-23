@@ -104,8 +104,6 @@ Reused codes, which a join inherits from the operations it wraps:
 
 - **E0729** — the joined element type `T` must be handle-portable, the same
   predicate `spawn` and `await` gate on (see [concurrency](concurrency.md#e0729--handle-portability)).
-- **E0721 / E0722** — an `await Future::all(..)` suspension inside a loop or a protected
-  scope is refused, exactly like a bare `await`.
 - **E0510** — a second `await` of a stored `Future<T[]>` handle. The linear-use
   walker tracks any `Future<_>`-typed local or parameter, so a joined handle is
   covered without a code of its own.

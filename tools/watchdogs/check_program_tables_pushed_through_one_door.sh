@@ -6,7 +6,7 @@
 # carry (CONV-027) is append-only, not frozen: `push_function` / `push_type` /
 # `push_global` mint the id from the table length, so a push after the name
 # tables freeze moves no id already handed out — `synth_destructors` and
-# `async_lowering` rely on exactly that. What the contract forbids is the
+# `machine_lowering` rely on exactly that. What the contract forbids is the
 # write that bypasses the door. Two shapes do: an append the door did not
 # make — `.push`, and the bulk forms `.extend` / `.append` / `.splice`, which
 # are worse, since they carry whatever `id` the producer left on each element

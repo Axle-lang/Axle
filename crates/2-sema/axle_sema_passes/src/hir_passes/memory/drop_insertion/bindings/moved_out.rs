@@ -45,8 +45,8 @@ pub(in super::super) struct MovedLocals {
     pub(in super::super) rebindable: HashSet<LocalId>,
     /// The locals that leave **only** through doors the walk can mark
     /// (`bindings::departure_doors`), each in code the walk reads in place: on
-    /// a spine or off it, but never inside a deferred body, a closure, an
-    /// `async` block or a launch. A drop flag can mark every such departure
+    /// a spine or off it, but never inside a deferred body, a closure, a
+    /// machine block or a launch. A drop flag can mark every such departure
     /// where it happens (`bindings::flag_in_place`). A `share` operand is one
     /// of these doors though its name is not in [`Self::all`]: the transition
     /// withholds it, and a flag answers for that too.
@@ -132,7 +132,7 @@ struct MovedOutCollector<'a> {
     /// departure there is counted but never on a spine.
     unseen_depth: usize,
     /// How deep the visit is inside an expression whose body runs apart from
-    /// the statement holding it (a closure, an `async` block, a launch), where
+    /// the statement holding it (a closure, a launch), where
     /// no mark of this frame can stand before a door.
     opaque_depth: usize,
     calls: CallMoves<'a>,

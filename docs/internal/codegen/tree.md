@@ -316,8 +316,8 @@ src/
       dec.rs                                 319
       inc.rs                                 103
       mod.rs                                  49
-  assignment/                               1099  (10 files)
-    addr_of.rs                               141
+  assignment/                               1098  (10 files)
+    addr_of.rs                               140
     after_store.rs                           203
     assign.rs                                313
     deref.rs                                  34
@@ -354,30 +354,32 @@ src/
     env_layout.rs                             29
     mod.rs                                    30
     tests.rs                                 249  [test]
-  concurrency/                              4100  (26 files)
+  concurrency/                              4230  (28 files)
     abi64_map.rs                             111
     args_block.rs                            118
     args_plan.rs                             158
     array_drop.rs                            112
     await_op.rs                              243
-    contract_tests.rs                        915  [test]
-    coro_create.rs                           230
+    constructor_launch.rs                    104
+    contract_tests.rs                        914  [test]
+    coro_create.rs                           231
     discard.rs                               235
     discard_tests.rs                         368
     drop_table.rs                            226
     handed_release.rs                        184
     handover.rs                              151
     handover_tests.rs                        584  [test]
-    join_create.rs                           164
+    join_create.rs                           165
     join_narrow.rs                           109
-    join_resume.rs                           323
+    join_resume.rs                           324
     machine_launch.rs                         99
     mod.rs                                    70
     raw_alloc.rs                              24
     refused_launch.rs                        150
-    spawn.rs                                 347
+    result_release.rs                         27
+    spawn.rs                                 346
     spawn_args_layout.rs                      45
-    spawn_door.rs                            108
+    spawn_door.rs                            105
     tests.rs                                 559  [test]
     thunk.rs                                 433
     thunk_cache.rs                            92
@@ -409,17 +411,17 @@ src/
       dispatch.rs                             36
       mod.rs                                  49
       steps.rs                               120
-  error/                                    2207  (20 files)
+  error/                                    2204  (20 files)
     codegen_error.rs                          64
     constructors.rs                           51
     ir_error.rs                               30
     mod.rs                                    21
     tests.rs                                 138  [test]
-    msg/                                    2041  (15 files)
+    msg/                                    2038  (15 files)
       builtin.rs                             295
       cast.rs                                 41
       exception.rs                            94
-      gate_violations.rs                      84
+      gate_violations.rs                      81
       layout.rs                               98
       mod.rs                                  43
       runtime.rs                             147
@@ -453,13 +455,13 @@ src/
     mod.rs                                    16
     termination.rs                            38
     tests.rs                                 148  [test]
-  expr/                                     4691  (29 files)
+  expr/                                     4669  (28 files)
     args.rs                                  363
     args_tests.rs                            382
     calls.rs                                 358
     casts.rs                                 340
     control.rs                               205
-    dispatcher.rs                            219
+    dispatcher.rs                            218
     fn_value.rs                              143
     int_width.rs                              48
     layout_query.rs                           69
@@ -467,7 +469,7 @@ src/
     match_enum.rs                            176
     match_expr.rs                            206
     match_pattern.rs                         428
-    mod.rs                                    41
+    mod.rs                                    40
     narrow_convert.rs                        355
     narrow_guard.rs                          167
     numeric.rs                               142
@@ -475,7 +477,6 @@ src/
     range_value.rs                           137
     rtti.rs                                  136
     strings.rs                               109
-    stubs.rs                                  20
     super_call.rs                             40
     trait_dispatch.rs                        154
     leaves/                                  349  (5 files)
@@ -633,14 +634,14 @@ src/
         mod.rs                                39
         plan.rs                              124
         tree.rs                              389
-  read/                                     2476  (18 files)
+  read/                                     2475  (18 files)
     function.rs                              333
     layout.rs                                 43
     local.rs                                  43
     memory.rs                                 30
     mod.rs                                    36
     parameter.rs                              42
-    place.rs                                 200
+    place.rs                                 199
     program.rs                               100
     program_tests.rs                         220
     tests.rs                                 319  [test]

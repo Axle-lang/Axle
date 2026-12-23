@@ -133,7 +133,7 @@ impl FunctionRewriter<'_> {
             unwind_stamps: &mut self.unwind_stamps,
         };
         let mut walker = Walker::for_function(f, self.tables, sinks);
-        // On the natural body: async lowering later erases the proof this reads.
+        // On the natural body: machine lowering later erases the proof this reads.
         join_ownership::stamp_collected(&mut f.body, &walker.awaited);
         walker.enter_body(f);
         walker.rewrite_block(&mut f.body);

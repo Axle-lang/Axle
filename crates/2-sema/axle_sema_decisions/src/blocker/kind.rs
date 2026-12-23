@@ -119,7 +119,7 @@ pub enum Blocker {
     /// not contain, so no walk of the program lists its callers.
     CalleeIsExported,
     /// A caller's body is not one the solve records — a control-flow shape the
-    /// builder refuses, an async frame, a carried generic body, or a lambda
+    /// builder refuses, a machine frame, a carried generic body, or a lambda
     /// body — so its calls are missing from the list an entry fact rests on.
     CallerNotRecorded,
 
@@ -130,8 +130,8 @@ pub enum Blocker {
     /// The body, once every unconditionally-inlined callee is folded in,
     /// exceeds the threshold.
     BodyTooLarge,
-    /// The body is opaque to this analysis — a native shim has none, and an
-    /// async body is a coroutine machine after lowering.
+    /// The body is opaque to this analysis — a native shim has none, and a
+    /// machine takes its frame as its one parameter.
     BodyNotAnalysable,
     /// The body was moved out of its caller so the caller folds small;
     /// folding it back would undo the move.

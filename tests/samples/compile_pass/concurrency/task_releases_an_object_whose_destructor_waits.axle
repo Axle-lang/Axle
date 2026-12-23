@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 3
+// The release of an object is a call the source does not show, and this one
+// waits. It runs once per object, whether the task holds the object, shares it,
+// or calls a function that does.
+use std::concurrent::AtomicI32;
+
+class Drops {
+    count : AtomicI32;
+
+    constructor() {
+        self.count = new AtomicI32(0);
+    }
+
+    pub fn one_more(self) {
+        self.count.incrementAndGet();
+    }
+
+    pub fn so_far(self) : i32 {
+        return self.count.get();
+    }
+}
+
+class Guard {
+    pub(file) drops : Shared<Drops>;
+
+    constructor(drops : Shared<Drops>) {
+        self.drops = drops;
+    }
+
+    drop() {
+        sleep(1);
+        self.drops.one_more();
+    }
+}
+
+fn holds(drops : Shared<Drops>) : i32 {
+    let g : Guard = new Guard(drops);
+    sleep(1);
+    return 0;
+}
+
+fn shares(drops : Shared<Drops>) : i32 {
+    let g : Shared<Guard> = share new Guard(drops);
+    sleep(1);
+    return 0;
+}
+
+fn calls_a_holder(drops : Shared<Drops>) : i32 {
+    sleep(1);
+    return holds(drops);
+}
+
+fn main() : i32 {
+    let drops : Shared<Drops> = share new Drops();
+    let a : Future<i32> = spawn holds(drops);
+    let b : Future<i32> = spawn shares(drops);
+    let c : Future<i32> = spawn calls_a_holder(drops);
+    let done : i32 = await a + await b + await c;
+    return drops.so_far() + done;
+}

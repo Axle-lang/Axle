@@ -137,6 +137,13 @@ extern "C" fn exit(code : i32) : void;
 @wait(parks)
 extern "C" fn sleep(ms : i64) : void;
 
+/**
+ * The timer behind `sleep`: a `Future<void>` that resolves after `ms`
+ * milliseconds. `spawn sleep(ms)` is how a program names it.
+ */
+@link(symbol = "axle_timer_create")
+extern "C" fn __timer(ms : i64) : Future<void>;
+
 // ─── OS version + GC hook ──────────────────────────────────
 
 /**

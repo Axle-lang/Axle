@@ -162,8 +162,8 @@ impl HirFunction {
     ///
     /// The three refusals share one failure shape: the pass would read control
     /// flow that is not the source's, or re-decide a placement already
-    /// decided. A **native** fn has no body at all; an **async** body has been
-    /// rewritten into a state machine by `async_lowering`; a **carried** body
+    /// decided. A **native** fn has no body at all; a **machine** body has been
+    /// rewritten into a state machine by `machine_lowering`; a **carried** body
     /// was rebuilt from a precompiled generic's template and already holds the
     /// drop / refcount / escape decisions the stdlib build made, so re-deciding
     /// them desyncs them (double free, unbalanced refcount, free of a stack
@@ -176,14 +176,14 @@ impl HirFunction {
     /// layout, the carried template — reads [`crate::program::HirProgram::functions`]
     /// directly.
     pub fn is_rewritable_body(&self) -> bool {
-        !self.is_native && !self.is_async && !self.carried_body && self.reach == Reach::Reached
+        !self.is_native && !self.is_machine && !self.carried_body && self.reach == Reach::Reached
     }
 
     /// `true` when this function's `body` is the program's source-level control
     /// flow — what a pass that reads statement order may analyse.
     ///
     /// Three shapes answer `false`: a **native** shim has no body at all; an
-    /// **async** body holds the `while(true)` dispatch machine `async_lowering`
+    /// **machine** holds the `while(true)` dispatch machine `machine_lowering`
     /// built, so its order is the machine's, not the source's; a **template**
     /// body ([`Self::is_template_body`]) is emitted by no one — its
     /// monomorphised instances carry the work, so a fact stamped here reaches
@@ -197,11 +197,14 @@ impl HirFunction {
     /// carried body that a reader may still analyse, and admits a template body
     /// this one refuses.
     pub fn is_source_body(&self) -> bool {
-        !self.is_native && !self.is_async && !self.is_template_body && self.reach == Reach::Reached
+        !self.is_native
+            && !self.is_machine
+            && !self.is_template_body
+            && self.reach == Reach::Reached
     }
 
     /// `true` when this function's stores into bounded slots are judged by the
-    /// window proof and the contract check: a body the program itself owns, async
+    /// window proof and the contract check: a body the program itself owns, machine
     /// and template bodies included.
     ///
     /// Three exclusions: a native function (no body to read), a carried body
@@ -215,7 +218,7 @@ impl HirFunction {
     /// address ([`ParamPassing::ByAddress`]).
     ///
     /// Not an `extern "C"` function, whose record parameter the C convention
-    /// classifies into registers; not an `async fn`, whose frame owns its
+    /// classifies into registers; not a machine, whose frame owns its
     /// arguments; not a function value's code, whose indirect callers know a
     /// signature without a passing; not a constructor or destructor, whose
     /// callers are the allocation sites.
@@ -227,8 +230,8 @@ impl HirFunction {
         callers_know_the_address
             && !self.is_native
             && !self.c_export
-            && !self.is_async
-            && self.async_frame.is_none()
+            && !self.is_machine
+            && self.machine_frame.is_none()
             && self.closure_env.is_none()
     }
 
@@ -286,7 +289,7 @@ impl HirFunction {
     /// `hir_analyses::main_signature::run`; it lives on the HIR type so a fixture
     /// building a `HirFunction` directly applies the same rule without sema.
     ///
-    /// An async resume function is the third case: `lower_async` already turned
+    /// A machine resume function is the third case: `machine_lowering` already turned
     /// it into a coroutine state machine with the `i64 (ptr)` resume ABI, and this
     /// analysis runs *after* that transform, so it must keep the `I64`. Promoting
     /// back to the logical `T` would declare the function `T` while its body
@@ -297,11 +300,11 @@ impl HirFunction {
     }
 
     /// The effective return type [`Self::promote_main_signature`] would stamp,
-    /// computed from `async_frame` / `name` / `return_type` alone, so a caller
+    /// computed from `machine_frame` / `name` / `return_type` alone, so a caller
     /// that bypassed `main_signature::run` gets it without cloning the function.
     /// `promote_main_signature` delegates here to keep the rule single-sourced.
     pub fn promoted_effective_return_type(&self) -> HirType {
-        if self.async_frame.is_some() {
+        if self.machine_frame.is_some() {
             HirType::I64
         } else if self.is_program_entry() && matches!(self.return_type, HirType::Unit) {
             HirType::I32
@@ -345,13 +348,13 @@ mod promote_signature_tests {
 
     #[test]
     fn test_promote_main_signature_async_resume_stays_i64() {
-        // The async-lowering transform set the i64 resume ABI; this
+        // The machine-lowering transform set the i64 resume ABI; this
         // analysis runs after it and must not promote it back to the
         // logical `T` (the -O>=1 "Cannot emit physreg copy" regression).
         let mut f = HirFunction {
             name: "leaf".to_string(),
             return_type: HirType::I32,
-            async_frame: Some(TypeId::new(15)),
+            machine_frame: Some(TypeId::new(15)),
             ..Default::default()
         };
         f.promote_main_signature();

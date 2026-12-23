@@ -269,10 +269,10 @@ mod tests {
         assert!(kills_all(&s));
     }
 
-    /// Another task runs across an `await`, a timed `await` and a started `async`
-    /// block, and may shrink any container it reaches.
+    /// Another task runs across an `await` and a timed `await`, and may shrink
+    /// any container it reaches.
     #[test]
-    fn test_invalidates_all_guards_suspension_and_async_block_kill() {
+    fn test_invalidates_all_guards_suspension_kill() {
         let awaited = stmt_of(HirExprKind::Await(HirAwait {
             future: lit(),
             unwind: Default::default(),
@@ -282,13 +282,8 @@ mod tests {
             millis: lit(),
             unwind: Default::default(),
         }));
-        let block = stmt_of(HirExprKind::AsyncBlock(Box::new(HirBlock::new(
-            vec![],
-            Span::dummy(),
-        ))));
         assert!(kills_all(&awaited));
         assert!(kills_all(&timed));
-        assert!(kills_all(&block));
     }
 
     /// A launched task, a created coroutine and a created join all hand work to

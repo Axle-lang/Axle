@@ -15,7 +15,7 @@
 //! The descent is the exhaustive [`walk_hir_expr_mut`]; the one hand-written
 //! rule is [`defers_evaluation`], a blocklist naming the forms whose operands
 //! may not run (short-circuit `&&`, `??` rhs, a ternary / match arm, a lambda /
-//! async body) — so a new [`HirExprKind`] breaks this file until someone states
+//! machine) — so a new [`HirExprKind`] breaks this file until someone states
 //! whether it defers, where a whitelist of eager shapes would silently skip
 //! every form nobody thought of and leak a buffer each iteration.
 //!
@@ -153,7 +153,6 @@ fn defers_evaluation(kind: &HirExprKind) -> bool {
         | HirExprKind::Closure(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::EnvCapture(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::Spawn(_)
         | HirExprKind::CoroCreate(_)
         | HirExprKind::JoinCreate(_) => true,

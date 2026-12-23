@@ -133,8 +133,8 @@ Every token type you can target, scoped to Axle with `:axle` :
 | `string`, `number` | literals |
 
 A rule can also target a modifier: `declaration`, `definition`,
-`readonly`, `static`, `async`, `abstract`, `mutable`, `defaultLibrary`
-(reserved, not emitted yet), `controlFlow` (`if`, `match`, `for`, `return`, `try`, `await`, …) and
+`readonly`, `static`, `abstract`, `mutable`, `async` and `defaultLibrary`
+(both reserved, never emitted), `controlFlow` (`if`, `match`, `for`, `return`, `try`, `await`, …) and
 `unsafe`. `*.mutable:axle` matches every mutable binding, and
 `keyword.controlFlow:axle` the control-flow keywords.
 

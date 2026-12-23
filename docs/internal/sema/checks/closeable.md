@@ -105,7 +105,6 @@ resource open.
 | a block in value position | a nested block, with its own exits |
 | `try` / `catch` | the protected block is walked on the path of its normal completion; a handler starts from the entry state with every release the block makes applied — `Path`'s handler policy, `HandlerEntry::AfterEveryRelease`, read through the kernel's `ProtectedBlock::after_every_release` door. It errs toward accepting, see [Not modelled](#not-modelled) |
 | `finally` | walked after the join of the body and its handlers; each `return`, `break` and `continue` that leaves the `try` holds its own copy (`LeaveTry`), walked on that path. A `finally` that closes under a condition is so judged path by path at every exit |
-| `async { … }` | its releases count wherever they run: the walk cannot order the block against its surroundings |
 | `throw`, a call stamped never-returning | the path ends without a verdict |
 
 An expression the walk reads leniently, or a construct it cannot order, only ever
@@ -195,7 +194,7 @@ exceptions.
 | An exception path | a `throw` ends its path without a verdict, and a handler starts from the state its `try` would have if the block had made every release it makes, so a `close()` written after a call that may throw is accepted. `try (…)` is the form that covers the throw path | `closeable_check/flow.rs`, reading the unwind edges `drop_insertion` stamps on the raising calls |
 | `Shared<T>` and `Weak<T>` | not tracked: the compiler balances the count | none: a counted handle has no single owner to hold to a `close()` |
 | A resource stored in a global, or held by an object whose class never closes it | accepted at the store: the container takes the duty, and its own `close()` must release the field | `closeable_check.rs`, extended to field and global places |
-| A release inside a `match` guard or an `async` block | counted wherever it runs | `closeable_check/flow.rs` |
+| A release inside a `match` guard | counted wherever it runs | `closeable_check/flow.rs` |
 | A discarded fallible resource (`open() catch e { … };` as a statement) | not reported: the only binding holding it is the internal `__catch_tmp` temp, which the check skips | `closeable_check.rs`, reading the catch temp's obligation from `hir_builder/expr/ctrl/catch_expr.rs` |
 
 ## What keeps it honest

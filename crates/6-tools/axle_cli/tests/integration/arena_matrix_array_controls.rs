@@ -4,7 +4,7 @@
 //! A buffer bumped in the arena is reclaimed by its function's rewind and by
 //! nothing else. So a buffer that outlives the frame (returned, parked in a
 //! field, handed to a task), a buffer something else releases (an `own`
-//! parameter), a buffer whose slots own storage and a buffer in an `async fn`
+//! parameter), a buffer whose slots own storage and a buffer in a machine
 //! each keep the allocator, and each is held to as many releases as allocations.
 //!
 //! Every case reads the emitted module as well as the answer: a control that only
@@ -259,22 +259,21 @@ fn test_arena_control_array_handed_to_a_task_stays_on_the_allocator() {
     assert_runs("am_spawned", SPAWNED);
 }
 
-/// A buffer in an `async fn` lives in a frame that outlives every suspension, so
+/// A buffer in a machine lives in a frame that outlives every suspension, so
 /// no frame placement holds it: the sleep between the fill and the sum is a
 /// suspension the buffer must survive. `0 + 1 + ... + 9 = 45`.
 #[test]
 fn test_arena_control_array_in_an_async_fn_computes_its_sum() {
     const SOURCE: &str = r#"
-use std::concurrent::Async;
 
-async fn async_total(n : i64) : i64 {
+fn waiting_total(n : i64) : i64 {
     var buf : i64[] = new i64[n];
     var i : i64 = 0;
     while (i < n) {
         buf[i] = i;
         i = i + 1;
     }
-    await Async::sleep(1);
+    sleep(1);
     var sum : i64 = 0;
     i = 0;
     while (i < n) {
@@ -285,7 +284,7 @@ async fn async_total(n : i64) : i64 {
 }
 
 fn main() : i32 {
-    let r : i64 = await async_total(10);
+    let r : i64 = await spawn waiting_total(10);
     if (r != 45) { return 1; }
     return 0;
 }

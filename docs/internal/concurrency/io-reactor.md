@@ -8,7 +8,7 @@ peer must not hold the loop.
 **How.** Descriptors that may wait are armed on a persistent poller, and calls that
 block for an unbounded time run on offload workers.
 
-The async runtime integrates two classes of IO operation that do not block
+The event loop integrates two classes of IO operation that do not block
 the event-loop thread:
 
 | Class | Backed by | Registration |
@@ -23,7 +23,7 @@ exception at the point the program waits for it.
 > **Unverified:** that `try { await op } catch` behaves identically to the
 > sync verb. `tests/samples/compile_pass/concurrency/read_async_ends_when_a_sibling_closes_the_socket.axle`
 > pins the catch of an `IOException` raised by `readAsync`, but no sample pairs
-> the async form with its sync verb.
+> the `…Async` form with its blocking verb.
 
 The two classes differ in what keeps them from blocking. A reactor operation
 only needs its descriptor to become ready, so the loop watches the descriptor.
@@ -433,7 +433,7 @@ the consuming thread if `error.is_some()`.
 
 Used for: DNS resolution (`net/dns.rs`) and a **hostname** `Socket.connectAsync`
 (the `getaddrinfo` + connect run on the worker so the lookup never blocks the
-loop, `net/async_io.rs`) — the async operations with no readiness fd. The
+loop, `net/async_io.rs`) — the operations with no readiness fd. The
 stdlib's *blocking* natives reach the same pool through the other door: their
 helper in `native/net/blocking.rs` calls the runtime's
 `blocker::hand_off_blocking`, which files a `TaskEntry::Handoff` row and settles
@@ -459,7 +459,7 @@ receives it as a normal `string` value and frees it at scope exit.
 
 ## See also
 
-- [`async-world.md`](async-world.md) — event loop and scheduler
+- [`event-loop.md`](event-loop.md) — event loop and scheduler
 - [`coroutine-lifecycle.md`](coroutine-lifecycle.md) — a coroutine waiting on an IO row, from creation to teardown
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Io` and `TaskEntry::Offload`
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs` — `IoPollable`, `register_io*`
@@ -475,4 +475,4 @@ receives it as a normal `string` value and frees it at scope exit.
 |---|---|---|
 | Interrupting a running offload job | A cancelled offload future releases its result through the slot's `Drop`, but the worker stays inside its blocking syscall until the kernel returns. | A per-platform cancellable call in the stdlib natives, below `register_offload`. |
 | Moving a registration between carriers | A registration belongs to the carrier that armed it; only a close or abandon is posted across carriers. | `io_poller` and `coro/io_abandon.rs`, carrying the key in the mailbox notice. |
-| Equivalence of `try { await op } catch` with the sync verb | The catch of an async read is pinned by a sample; no sample compares it with the sync verb. | A sample pair in `tests/samples/` comparing the two forms. |
+| Equivalence of `try { await op } catch` with the sync verb | The catch of a `readAsync` is pinned by a sample; no sample compares it with the sync verb. | A sample pair in `tests/samples/` comparing the two forms. |

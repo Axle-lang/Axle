@@ -21,8 +21,8 @@
 #     entries here at all: they are builtins carrying `bare_prelude`
 #     (`axle_hir_core::tables::builtins`),
 #   - the integer-typed system / process free fns,
-#   - the facades that survive — `Console`, `Random`, `Async`,
-#     `ProcessBuilder`, `Process`, `Float`, `Char`.
+#   - the facades that survive — `Console`, `Random`, `ProcessBuilder`,
+#     `Process`, `Float`, `Char`.
 # Everything else — collections (`HashMap`, `ArrayList`, …), I/O
 # streams, net, concurrent sync primitives, regex, time, boxing
 # wrappers, `Pair` / `Optional` / `Path` — is *library* and needs
@@ -99,7 +99,7 @@ ParseException                = "std/lang"
 #   Path
 #       → `use std::io::path::Path;`
 #   Future
-#       (a built-in type wrapper — `spawn` and an `async fn` call
+#       (a built-in type wrapper — `spawn` and a machine` call
 #       both mint Future<T>; no `use` needed)
 
 # Classes the compiler treats as built-in.
@@ -136,11 +136,10 @@ ParseException                = "std/lang"
 Console = "runtime/console"
 
 # A class earns its place by holding state between calls: `Random` holds a
-# shared PRNG, `Async` the executor it drives. A stateless group is not a
+# shared PRNG. A stateless group is not a
 # class: each member is a method on the value it is about, or a free
 # function of its module.
 Random  = "std/numeric/random"
-Async   = "std/concurrent"
 
 # Process spawning and inspection.
 ProcessBuilder = "std/sys/process"

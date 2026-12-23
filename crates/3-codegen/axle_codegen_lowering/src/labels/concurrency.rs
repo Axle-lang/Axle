@@ -20,7 +20,7 @@ pub const LL_HANDED_RELEASE_CALL: &str = "handed.release";
 pub const LL_HANDLE_AWAIT_CALL: &str = "handle.await";
 /// The `axle_task_is_alive` peek — `t.isAlive()`, the liveness question.
 pub const LL_HANDLE_IS_ALIVE: &str = "handle.is_alive";
-/// The `axle_coro_is_done` peek — the async machine's re-entry guard, the
+/// The `axle_coro_is_done` peek — the machine's re-entry guard, the
 /// readiness question.
 pub const LL_HANDLE_IS_DONE: &str = "handle.is_done";
 pub const LL_CORO_FRAME_ALLOC: &str = "coro.frame.alloc";
@@ -30,9 +30,9 @@ pub const LL_CORO_CREATE_CALL: &str = "coro.create";
 pub const LL_CORO_START_CALL: &str = "coro.start";
 /// The `axle_coro_launch` call site — a `spawn` with no stack.
 pub const LL_CORO_LAUNCH_CALL: &str = "coro.launch";
-/// `axle_coro_await` inside a `spawn asyncFn()` thunk — the task drives the
+/// `axle_coro_await` inside a `spawn f()` thunk — the task drives the
 /// coroutine it just created to completion on its own task carrier.
-pub const LL_SPAWN_ASYNC_AWAIT: &str = "spawn.async.await";
+pub const LL_SPAWN_MACHINE_AWAIT: &str = "spawn.machine.await";
 pub const LL_TIMER_MS_SEXT: &str = "timer.ms.sext";
 pub const LL_CORO_WAIT_FOR: &str = "coro.wait_for";
 pub const LL_CORO_CANCEL: &str = "coro.cancel";

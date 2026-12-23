@@ -4,7 +4,7 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{AsyncDropKind, HirAllocStrategy, SpawnResult, SpawnRuntime};
+use axle_hir_core::verdict::{HirAllocStrategy, SlotDropKind, SpawnResult, SpawnRuntime};
 
 use super::*;
 use crate::expr::HirExpr;
@@ -140,7 +140,7 @@ mod spawn_result_tests {
     #[test]
     fn test_set_result_is_carried_across_a_serialisation() {
         let mut spawn = HirSpawn::launch(a_call(), SpawnRuntime::OsThread);
-        let release = SpawnResult::Discarded(Some(AsyncDropKind::String));
+        let release = SpawnResult::Discarded(Some(SlotDropKind::String));
         spawn.set_result(release);
 
         let cfg = bincode::config::standard();

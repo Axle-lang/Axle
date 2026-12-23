@@ -94,8 +94,7 @@ positive delay takes one of three routes by where it is called:
 | a plain frame with nothing to run | blocks the thread on `os_sleep::sleep_millis` |
 
 A non-positive delay is a no-op on all three. A sleep therefore parks the calling frame,
-which is why the stdlib's `sleep` is declared `@wait(parks)` and refused in an
-`async fn` (E0767).
+which is why the stdlib's `sleep` is declared `@wait(parks)`.
 
 All of them are **total**, because their callers are `extern "C"` entry points
 and event-loop steps with no error channel, where a failure would have to become

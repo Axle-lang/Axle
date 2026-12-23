@@ -95,7 +95,7 @@ a dangling pointer.
 |---|---|
 | owned class field | `Shared<T>` / `Weak<T>` — a co-owner's handle would point into a parent it does not own |
 | child is monomorphic (`ClassFacts::rtti` is `Tagless`) | a child addressable as a base whose layout the parent does not have |
-| neither side stdlib / throwable / async frame / `extern "C"` | the four frozen ABIs (`stdlib.bc`, `ExceptionPayload`, the coroutine frame, the C layout) |
+| neither side stdlib / throwable / machine frame / `extern "C"` | the four frozen ABIs (`stdlib.bc`, `ExceptionPayload`, the coroutine frame, the C layout) |
 | neither side is in a class hierarchy | a flattened layout shared with another class, and a base-typed field holding a subclass |
 | every write gives it a **fresh** allocation | a value somebody else may still hold |
 | the child has no destructor | an overwrite skipping a teardown the pointer field performed |
@@ -227,7 +227,7 @@ rather than falling into the pointer-sized default.
 ### Exclusions
 
 `is_stdlib_build`, every stdlib type in a user build, throwable classes,
-`async fn` frames, `HirProgram::layout_repr` (below), and types of fewer than
+machine frames, `HirProgram::layout_repr` (below), and types of fewer than
 two fields (nothing to permute).
 
 The reasons, one per row:
@@ -236,7 +236,7 @@ The reasons, one per row:
 |---|---|
 | every stdlib type in a user build | layouts are frozen in the embedded `stdlib.bc` |
 | throwable classes | the runtime's `ExceptionPayload` ABI |
-| `async fn` frames | an ABI shared with the coroutine runtime, which resumes a frame it did not lay out |
+| machine frames | an ABI shared with the coroutine runtime, which resumes a frame it did not lay out |
 | `HirProgram::layout_repr` | a declared layout is a promise to the other side of the FFI |
 | fewer than two fields | nothing to permute |
 
@@ -363,5 +363,5 @@ The schedule table holds the order: `field_inline` requires `rtti_layout`, and
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| `field_layout` exclusions: stdlib, throwable, `async fn` frames, `layout_repr`, fewer than two fields | `run` also skips every class on either end of an inheritance edge (`inheritance_chains`), a sixth exclusion the page never states | missing | `crates/2-sema/axle_sema_passes/src/hir_analyses/layout/field_layout/slots.rs`, `inheritance_chains` |
-| `field_inline` gate: neither side stdlib, throwable, async frame or `extern "C"` | `child_admits` also refuses a stdlib handle class as the child (`stdlib_handle_classes`) | missing | `crates/2-sema/axle_sema_passes/src/hir_analyses/layout/field_inline/gate.rs`, `child_admits` |
+| `field_layout` exclusions: stdlib, throwable, machine frames, `layout_repr`, fewer than two fields | `run` also skips every class on either end of an inheritance edge (`inheritance_chains`), a sixth exclusion the page never states | missing | `crates/2-sema/axle_sema_passes/src/hir_analyses/layout/field_layout/slots.rs`, `inheritance_chains` |
+| `field_inline` gate: neither side stdlib, throwable, machine frame or `extern "C"` | `child_admits` also refuses a stdlib handle class as the child (`stdlib_handle_classes`) | missing | `crates/2-sema/axle_sema_passes/src/hir_analyses/layout/field_inline/gate.rs`, `child_admits` |

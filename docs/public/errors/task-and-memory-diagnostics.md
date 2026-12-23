@@ -1,7 +1,7 @@
 ---
 title: "Task, ownership and copy diagnostics"
-description: "The compiler errors raised by spawn, await, async functions, synchronized blocks, share, copy and mut: which construct earns each one, and the fix."
-tags: ["errors", "diagnostics", "concurrency", "async", "ownership", "copy"]
+description: "The compiler errors raised by spawn, await, synchronized blocks, share, copy and mut: which construct earns each one, and the fix."
+tags: ["errors", "diagnostics", "concurrency", "ownership", "copy"]
 ---
 
 # Task, ownership and copy diagnostics
@@ -51,7 +51,7 @@ specific to stdlib handle classes.)
 
 ## E0729 — you can only `spawn` / `await` / `await t.timeout(ms)` a portable result
 
-`spawn`, `await` and `await t.timeout(ms)` carry a result across a task or coroutine
+`spawn`, `await` and `await t.timeout(ms)` carry a result across a task
 boundary, so the result type must fit the uniform handle transport.
 
 Integers,
@@ -61,9 +61,7 @@ handles, tuples and arrays all round-trip. A SIMD vector, a function value, a
 
 An ordinary
 `Thread::run` / `Thread::create` entry is not checked: `.join()` hands no value
-back, so the entry's result never crosses the handle. An `async fn` entry is
-checked: the thread drives the coroutine, whose result does cross its own
-handle on the way.
+back, so the entry's result never crosses the handle.
 
 ```axle
 fn computeVector() : f32x4 {
@@ -85,61 +83,6 @@ an argument, or inside an object passed to it, such as a field of a
 `Shared<T>`. A handle is a key into the table of the task that minted it, and
 the spawned task may run on another carrier. Await it where it was launched
 and pass the value instead.
-
-## E0767 — an `async fn` that reaches a wait which parks its frame
-
-An `async fn` body is a state machine running on the stack of whoever resumes
-it. A call that parks — a lock, a channel, a latch, a `Thread.join`, a blocking
-socket call or name lookup, the prelude `sleep(ms)`, `Process.waitFor`, or any
-function that reaches one of them at any distance — would park that stack with
-the machine on it:
-
-```axle
-async fn tick() : i32 {
-    sleep(10);                       // ✗ E0767 — `sleep` parks the frame
-    await Async::sleep(10);
-    return 0;
-}
-```
-
-**Fix:** use the `…Async` form and `await` it (`await Async::sleep(10)`),
-reach the call through `spawn`, which runs it in a task of its own,
-or move it out of the `async` body. A plain function — `main` included — may
-make any of these calls.
-
-The rule is about the stack under an `async fn`, so it does not change what a
-task may do. [How a coroutine works](../concurrency/coroutines.md) explains why
-an `async fn` has no stack of its own.
-
-The same code refuses **every call through a function value** in an `async
-fn` body — a lambda or a named function held in a variable, whether it
-captures anything or not. The value names no body, so whether the call parks
-cannot be checked. Call the function by name, or `spawn` a plain function that
-makes the call through the value.
-
-**A destructor is a call too.** The cleanup the compiler inserts where a value
-goes out of scope runs the class's `drop()` on the machine's stack. A `drop()`
-that parks — it takes a lock, waits on a channel — is refused at the scope exit
-of the `async fn` that would run it, the same way a direct call is:
-
-```axle
-use std::concurrent::ReentrantLock;
-
-class Guard {
-    l : ReentrantLock;
-    constructor(l : ReentrantLock) { self.l = l; }
-    drop() { self.l.lock(); }                 // parks
-}
-
-async fn f(l : ReentrantLock) : i32 {
-    let g : Guard = new Guard(l);            // ✗ E0767 — `g`'s `drop()` parks at the end of `f`
-    await Async::sleep(1);
-    return 0;
-}
-```
-
-**Fix:** make `drop()` non-parking, or build and drop the value in a plain
-function reached through `spawn`.
 
 ## E0769 — a task that outlives a value it borrows
 
@@ -203,11 +146,6 @@ store, a `return` — because each leaves it with someone who can join the task.
 What is refused is a handle nothing touches again. A handle held only in a
 field, and a task that borrows nothing, are not refused: the first cannot be
 traced, and the second owns what it holds.
-
-**A direct call to an `async fn` is a launch too.** It carries no handover stamp,
-but the coroutine frame the call builds keeps a pointer to an argument the
-caller still owns for as long as the handle lives. Returning that handle is the
-same defect as returning a `spawn`'s, and the same `Fix` applies.
 
 ## E0770 — a `synchronized` operand that is not a reference
 

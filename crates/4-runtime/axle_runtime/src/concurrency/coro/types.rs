@@ -1,4 +1,4 @@
-//! Core async runtime types shared across the coro sub-modules.
+//! Core scheduler types shared across the coro sub-modules.
 //!
 //! - [`CoroTask`] — the live state-machine entry the event loop advances.
 //! - [`ResultDrop`] / [`SlotDrop`] — how a result, an element or a frame slot is
@@ -29,7 +29,8 @@ pub(crate) use crate::resume_cells::{PARK_DEP, RESUMING};
 /// How the frame teardown releases one descriptor-named slot: a value, an owned
 /// array, or the join collector a join frame holds.
 ///
-/// The one decoder of the frame descriptor's kind word. Separate from
+/// Decodes the frame descriptor's kind word for a release
+/// ([`spawn_args::names_a_join_collector`] only peeks at it). Separate from
 /// [`ResultDrop`] because a collector box and an array are a frame slot's
 /// content, never a coroutine result or a join element.
 #[derive(Clone, Copy)]
@@ -53,12 +54,12 @@ impl SlotDrop {
     /// The release a descriptor entry's kind word and destructor name.
     pub(crate) fn from_abi(kind: i64, dtor: Option<extern "C" fn(*mut u8)>) -> Self {
         match kind {
-            abi::ASYNC_DROP_JOIN_STATE => Self::JoinCollector,
-            abi::ASYNC_DROP_ARRAY => Self::Array(dtor),
-            abi::ASYNC_DROP_NONE
-            | abi::ASYNC_DROP_STRING
-            | abi::ASYNC_DROP_SHARED
-            | abi::ASYNC_DROP_OWNED => Self::Value(ResultDrop::from_abi(kind, dtor)),
+            abi::SLOT_DROP_JOIN_STATE => Self::JoinCollector,
+            abi::SLOT_DROP_ARRAY => Self::Array(dtor),
+            abi::SLOT_DROP_NONE
+            | abi::SLOT_DROP_STRING
+            | abi::SLOT_DROP_SHARED
+            | abi::SLOT_DROP_OWNED => Self::Value(ResultDrop::from_abi(kind, dtor)),
             unrecognised => Self::Value(ResultDrop::from_abi(unrecognised, dtor)),
         }
     }
@@ -96,17 +97,17 @@ impl SlotDrop {
 /// `crate::coro_scheduler::idle_park::MAX_PARK` instead.
 pub const THREAD_POLL_TICK: Duration = Duration::from_micros(200);
 
-/// A coroutine's state machine and the heap frame it advances through: what a
 /// The narrowest frame a resume can read: its `__state` word.
 pub(crate) const STATE_WORD_BYTES: i64 = size_of::<i64>() as i64;
 
+/// A coroutine's state machine and the heap frame it advances through: what a
 /// resume needs, and what a teardown gives back.
 ///
 /// `Copy`, because the row keeps one while the round resumes the machine from
 /// another; whoever takes the row out of play is the one that tears it down.
 #[derive(Clone, Copy)]
 pub(crate) struct CoroFrame {
-    /// `i64 (*mut u8)` state-machine function emitted by codegen.
+    /// `i64 (*mut u8)` state-machine emitted by codegen.
     pub(crate) resume: extern "C" fn(*mut u8) -> i64,
     /// The heap block, whose word 0 is the `__state` field.
     pub(crate) base: *mut u8,

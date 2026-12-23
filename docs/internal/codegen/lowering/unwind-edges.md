@@ -149,7 +149,7 @@ edit a stamped list afterwards, and the door says which kind of edit it is:
 `UnwindEdge::cleanups_mut` is for an edit one site alone receives and **drops
 the identity**; `cleanups_mut_keeping_set` (`unwind::node_unwind_cleanups_mut_keeping_set`
 on a node) is for an edit applied to every site of a set — `thread_locality`'s
-atomicity stamp, `async_lowering`'s frame redirection, `release_nulling`'s null
+atomicity stamp, `machine_lowering`'s frame redirection, `release_nulling`'s null
 store, each a function of the statement or the binding it names. The unsafe
 direction is a keeping edit that reached one site and not its twins; the cleanup
 count the arm records catches a length divergence and nothing else.

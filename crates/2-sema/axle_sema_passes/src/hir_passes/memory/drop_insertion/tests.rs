@@ -1204,7 +1204,7 @@ fn test_stamp_node_unwind_cleanups_leaves_an_unnamed_allocation_unstamped() {
     assert!(a.unwind.is_empty());
 }
 
-/// A confined `new T()` local inside an `async fn` gets its scope-exit
+/// A confined `new T()` local inside a machine gets its scope-exit
 /// cleanup.
 ///
 /// The body is the one the promotion always declines — a stack slot dies at
@@ -1213,7 +1213,7 @@ fn test_stamp_node_unwind_cleanups_leaves_an_unnamed_allocation_unstamped() {
 /// therefore a leak here, every time. The stamp is what makes the answer
 /// the same in a body the promotion covers and one it does not.
 #[test]
-fn test_async_fn_confined_heap_alloc_registers_scope_exit_cleanup() {
+fn test_machine_confined_heap_alloc_registers_scope_exit_cleanup() {
     let alloc = HirExpr::new(
         HirNodeId::new(0),
         sp(),
@@ -1240,7 +1240,7 @@ fn test_async_fn_confined_heap_alloc_registers_scope_exit_cleanup() {
     );
     let f = HirFunction {
         name: "f".into(),
-        is_async: true,
+        is_machine: true,
         return_type: HirType::Unit,
         body: HirBlock::new(vec![decl], sp()),
         locals: vec![HirLocal {
@@ -1265,7 +1265,7 @@ fn test_async_fn_confined_heap_alloc_registers_scope_exit_cleanup() {
         .any(|s| matches!(s.kind, HirStmtKind::DropOwnedObject { .. }));
     assert!(
         has_drop,
-        "an async fn's bare `new T()` local must get a scope-exit \
+        "a machine's bare `new T()` local must get a scope-exit \
          DropOwnedObject, not silently leak: {:?}",
         prog.functions[0].body.stmts
     );
@@ -1383,7 +1383,6 @@ fn bare_heap_alloc_program(escape: axle_hir_core::verdict::AllocEscape) -> HirPr
     );
     let f = HirFunction {
         name: "f".into(),
-        is_async: false,
         return_type: HirType::Unit,
         body: HirBlock::new(vec![decl], sp()),
         locals: vec![HirLocal {

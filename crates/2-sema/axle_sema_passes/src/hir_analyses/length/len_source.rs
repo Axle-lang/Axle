@@ -49,7 +49,7 @@
 //! is neither a bare `Local` nor a `Param` — a field, an index, a call result —
 //! has no binding to consult and keeps whatever its type said, so a `Header` or
 //! `Unknown` stamp is passed through untouched. The pass runs over every user
-//! function, carried and async bodies included, and files a `Decision` per
+//! function, carried and machines included, and files a `Decision` per
 //! receiver so a surviving check can be traced to the premise that went
 //! missing.
 //!
@@ -101,7 +101,7 @@ use super::declarations;
 /// Entry point — complete the length-source stamp across every user function.
 ///
 /// Skips nothing: the stamp is read by codegen for every body it emits, and a
-/// carried / async body reaches codegen like any other.
+/// carried / machine reaches codegen like any other.
 pub(crate) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         let declared = DeclaredCounts::of(&f.body);

@@ -27,7 +27,7 @@
 //! bindings `handles`.
 //!
 //! Two consumers read it: `hir_checks::double_await` (a second consumption,
-//! E0510) and, through [`handles_unread_at_exit`], `async_check` (E0769) and
+//! E0510) and, through [`handles_unread_at_exit`], `launch_check` (E0769) and
 //! drop-insertion (the abandoned-handle cancel). Neither owns it.
 
 mod flow;

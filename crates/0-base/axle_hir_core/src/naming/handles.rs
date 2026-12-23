@@ -70,7 +70,7 @@ pub const TIMEOUT_METHOD: &str = "timeout";
 /// The non-consuming liveness peek, carried by `Future<T>` and by the `Thread`
 /// class.
 ///
-/// It answers whether a handle is alive, not whether it is ready: the async
+/// It answers whether a handle is alive, not whether it is ready: the machine
 /// machine's re-entry guard is the other question, and the two disagree on a
 /// handle this carrier's table does not hold.
 pub const IS_ALIVE_METHOD: &str = "isAlive";

@@ -29,7 +29,7 @@ The blocking sequence is declared as data in
 
 The transforms sit inside the check block by design. They are listed here with
 `exception_check`, which stands for the three checks placed after
-`drop_insertion`: `async_check` and `closeable_check` require it too.
+`drop_insertion`: `launch_check` and `closeable_check` require it too.
 
 **`window_proof`** — `requires: []`, then `window_contract`
 `requires: ["window_proof"]`: the first rows of the table.
@@ -151,35 +151,15 @@ A compilation that skips the two shared-dispatch rows (the stdlib build, and any
 table-driven fixture) keeps the inline switch. That is why codegen's dispatchers
 are a fallback, not the only lowering.
 
-### `async_check`
+### `launch_check`
 
-One further `requires` edge orders the diagnostics without a hard data
-dependency: `async_check requires: ["double_await", "drop_insertion"]`. It
-groups the concurrency diagnostics and reads the cleanups `drop_insertion`
-synthesised.
-
-`async_check` settles E0767 off the shared call edges rather than off a body's
-text:
-
-- **Seeds and closure.** `axle_sema_facts::call::suspending` seeds the plain
-  bodies whose own frame leaves it — an `await` anywhere in the body, a
-  `spawn` argument's included — and closes the set over the caller edges, so
-  the gate reads the same `from_hir` graph `may_throw` and `nofree` build.
-- **Unnameable sites.** A second set rides the same edges for the sites the
-  program cannot name — no frame holding one, or calling one, can be vouched
-  for — while `frame_suspension` keeps answering not-suspending there, so an
-  ordinary caller goes on calling through a function value.
-- **Constructors.** A `new T(args)` runs a body on the caller's frame, so the
-  allocation site is resolved through `HirExpr::allocation_ctor_type` and read
-  through the same relation the graph is built with. A resolved callee whose
-  body is `async` contributes no edge, and the per-site reader drops it for the
-  same reason.
-
-The full rule is
-[`../../errors/codes/concurrency.md`](../../errors/codes/concurrency.md#e0767--the-async-reach).
+E0729 and E0769, on every body, and the journal's frame forms. It requires
+`drop_insertion`: E0769 asks which borrowed local the frame releases, and those
+releases are statements that pass writes. See
+[`../transforms/launch-checks.md`](../transforms/launch-checks.md).
 
 ## See also
 
-- [`sequence.md`](sequence.md): the whole run, with the blocking stage placed between the pre-check transforms and the async lowering.
+- [`sequence.md`](sequence.md): the whole run, with the blocking stage placed between the pre-check transforms and the machine lowering.
 - [`overview.md`](overview.md): the gates that stop the run after this table.
 - [`../transforms/overview.md`](../transforms/overview.md): the transforms that rewrite the HIR before and after this table.

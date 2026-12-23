@@ -58,7 +58,7 @@
 //! the departure's mark (the scan's proof), so every release reads the flag
 //! of the value it frees.
 //!
-//! An `async` body parts a member even when the split could serve it: a
+//! A machine parts a member even when the split could serve it: a
 //! cancel's teardown names one frame slot per value, and the split moves the
 //! old value's release from the name's slot to the snapshot's at the store,
 //! while parting hands it to the hidden name at the declaration.

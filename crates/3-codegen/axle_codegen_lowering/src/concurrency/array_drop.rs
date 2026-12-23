@@ -5,7 +5,7 @@
 //! not for an array, whose elements may each own something and whose buffer
 //! carries a header and an allocator tier. So the array's release is emitted
 //! here, as an internal `void (ptr slot_value)` function, and the descriptor's
-//! destructor word points at it (`ASYNC_DROP_ARRAY`). The runtime calls it on a
+//! destructor word points at it (`SLOT_DROP_ARRAY`). The runtime calls it on a
 //! non-null slot and nothing more.
 //!
 //! The body is the one a scope-exit release of the same statement lowers to,

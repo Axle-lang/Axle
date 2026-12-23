@@ -12,11 +12,11 @@
 //! boundary, so the same number is never computed twice.
 //!
 //! [`rank`] permutes the records whose arrangement is the compiler's, sorted by
-//! descending alignment. A stdlib type, a throwable class and an `async fn`
+//! descending alignment. A stdlib type, a throwable class and a machine
 //! frame carry a layout frozen elsewhere — in `stdlib.bc`, in the runtime's
 //! `ExceptionPayload` ABI, in the coroutine frame's — so `run` also excludes
 //! `is_stdlib_build` (the self-build bakes every layout into the embedded
-//! `stdlib.bc`), `async_frames`, `inheritance_chains` and types of fewer than
+//! `stdlib.bc`), `machine_frames`, `inheritance_chains` and types of fewer than
 //! two fields. Declaration order breaks every tie, so two runs over one program
 //! produce the same permutations.
 //!

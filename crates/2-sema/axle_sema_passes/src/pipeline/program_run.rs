@@ -125,7 +125,7 @@ impl ProgramRun<'_> {
         self.drop_unemittable_bodies();
 
         let steps_that_can_refuse: [fn(&mut Self); 3] = [
-            Self::lower_async,
+            Self::machine_lowering,
             Self::drop_unreached_bodies,
             Self::run_post_check,
         ];
@@ -162,24 +162,14 @@ impl ProgramRun<'_> {
         });
     }
 
-    /// Keep one of each diagnostic reported twice at the same place in the
-    /// same words.
+    /// Keep one of each diagnostic reported twice.
     ///
     /// A machine clone is judged beside the function it was cut from, and a
     /// fault of the body they share is found in both, at the same span. A
     /// diagnostic that names a called clone names its natural function
     /// (`user_facing_callee`), so the two reports read alike.
     fn drop_clone_echoes(&mut self) {
-        let mut kept: Vec<SemanticError> = Vec::with_capacity(self.errors.len());
-        for error in self.errors.drain(..) {
-            let echoed = kept.iter().any(|seen| {
-                seen.code == error.code && seen.span == error.span && seen.message == error.message
-            });
-            if !echoed {
-                kept.push(error);
-            }
-        }
-        *self.errors = kept;
+        SemanticError::drop_repeats(self.errors, 0);
     }
 
     /// The ordered blocking checks and their interleaved mutating transforms;
@@ -251,7 +241,7 @@ impl ProgramRun<'_> {
         transforms::reach::drop_unemittable(self.program);
     }
 
-    /// Rewrite every `async fn` into its coroutine state machine and every call
+    /// Rewrite every machine into its coroutine state machine and every call
     /// to one into a `CoroCreate`.
     ///
     /// After the blocking checks, which must see the natural bodies so drop
@@ -259,9 +249,9 @@ impl ProgramRun<'_> {
     /// post-check transforms, so `slot_class` annotates the final machine shape.
     ///
     /// Skipped when no code is emitted: the editor wants source-shaped HIR.
-    fn lower_async(&mut self) {
+    fn machine_lowering(&mut self) {
         if self.request.emits_code() {
-            transforms::async_lowering::run(self.program, self.errors);
+            transforms::machine_lowering::run(self.program, self.errors);
         }
     }
 
@@ -270,7 +260,7 @@ impl ProgramRun<'_> {
     ///
     /// It reads the release statement `drop_insertion` emitted and the
     /// ownership verdict `returns_owned_string` computed, so no earlier point
-    /// works; it precedes [`Self::lower_async`], which erases the natural
+    /// works; it precedes [`Self::machine_lowering`], which erases the natural
     /// `let` shape it matches.
     ///
     /// Behind the empty-errors gate because it rewrites.

@@ -13,7 +13,7 @@
 //! It refuses to decide one thing: what an *unresolved* site means. Each pass
 //! wants its own answer — `may_throw` reads it as "may throw", `nofree` as "may
 //! free", `suspending` as "does not suspend" for an ordinary caller and as a
-//! refusal for an `async fn` body — so [`edge::CallEdge`] reports **why** a
+//! refusal for a machine body — so [`edge::CallEdge`] reports **why** a
 //! resolution missed and each pass applies its own direction. A default here
 //! would be the drift this module removes.
 

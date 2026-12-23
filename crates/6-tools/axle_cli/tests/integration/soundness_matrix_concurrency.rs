@@ -1,5 +1,5 @@
 //! Concurrency soundness matrix: objects and handles moved into `spawn` and
-//! `async fn`, returned out of them, thrown across them and abandoned with
+//! machine`, returned out of them, thrown across them and abandoned with
 //! them, held to the value the awaited result carries, the exact drop count and
 //! a balanced allocation tally.
 //!
@@ -135,13 +135,13 @@ fn test_async_owned_argument_is_released_by_the_coroutine_once() {
         Expect { drops: 1, value: 3 },
         r#"
 fn crunch(n : i32) : i32 { return n; }
-async fn w(own n : Node) : i32 {
+fn w(own n : Node) : i32 {
     let t = spawn crunch(1);
     let v = await t;
     return n.v + v;
 }
 fn scenario(log : Shared<Log>) : i32 {
-    return await w(new Node(2, log));
+    return await spawn w(new Node(2, log));
 }
 "#,
     );
@@ -154,13 +154,13 @@ fn test_async_returning_an_object_after_a_suspension_hands_it_to_the_caller() {
         Expect { drops: 1, value: 4 },
         r#"
 fn crunch(n : i32) : i32 { return n; }
-async fn mk(log : Shared<Log>) : Node {
+fn mk(log : Shared<Log>) : Node {
     let t = spawn crunch(4);
     let v = await t;
     return new Node(v, log);
 }
 fn scenario(log : Shared<Log>) : i32 {
-    let n : Node = await mk(log);
+    let n : Node = await spawn mk(log);
     return n.v;
 }
 "#,
@@ -174,16 +174,16 @@ fn test_async_local_object_released_on_both_the_return_and_the_throw_path() {
         Expect { drops: 2, value: 1 },
         r#"
 exception Boom { constructor(m : string) { super(m); } }
-async fn af(log : Shared<Log>, fail : bool) : i32 ! Boom {
+fn af(log : Shared<Log>, fail : bool) : i32 ! Boom {
     let n : Node = new Node(1, log);
-    await Async::sleep(0);
+    sleep(0);
     if (fail) { throw Boom("a"); }
     return n.v;
 }
 fn scenario(log : Shared<Log>) : i32 {
-    let f = af(log, true);
+    let f = spawn af(log, true);
     try { let r : i32 = await f; } catch e : Boom { }
-    let g = af(log, false);
+    let g = spawn af(log, false);
     try { return await g; } catch e : Boom { return 0; }
 }
 "#,

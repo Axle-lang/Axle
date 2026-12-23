@@ -1,0 +1,285 @@
+//! Which waiting frames need a stack of their own, and why.
+//!
+//! A frame needs one in its own right when it parks with no suspend form, holds
+//! a wait a machine cannot be cut at (`uncuttable_wait`), or reaches a call
+//! this program cannot name. A frame that calls one needs one too, so the
+//! reasons climb the caller edges. Every other waiting frame can be a machine.
+//!
+//! # Which way "conservative" runs
+//!
+//! Wrongly keeping a stack costs the stack's memory; wrongly cutting a machine
+//! puts a native frame under a resume, which cannot park. Every undecided case
+//! answers "needs a stack".
+
+use std::collections::{HashMap, HashSet};
+
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::verdict::{StackReason, Wait};
+
+use axle_hir::program::{HirFunction, HirProgram};
+
+use axle_sema_kernel::graph::cfg::CfgGraph;
+
+use crate::call::from_hir::TraitPolicy;
+
+use super::site_wait::twin_of;
+use super::SuspendingFrames;
+
+/// What the search for the frames that need a stack reads.
+pub(super) struct StackNeeds<'a> {
+    pub(super) program: &'a HirProgram,
+    /// The caller edges; a node is a position in `program.functions`.
+    pub(super) graph: &'a CfgGraph<FunctionId>,
+    pub(super) traits: TraitPolicy<'a>,
+    /// The functions known to park beside what each declares.
+    pub(super) known_to_park: &'a HashSet<FunctionId>,
+    pub(super) frames: &'a SuspendingFrames,
+}
+
+impl StackNeeds<'_> {
+    /// The reason each frame that needs a stack does.
+    pub(super) fn reasons(&self) -> HashMap<FunctionId, StackReason> {
+        let own: HashMap<u32, StackReason> = self
+            .program
+            .functions
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| self.frames.lets_another_task_run(f.id))
+            .filter_map(|(position, f)| Some((u32::try_from(position).ok()?, self.own_reason(f)?)))
+            .collect();
+        let needing = self
+            .graph
+            .reaching_through(own.keys().copied(), |caller| self.may_wait(caller));
+
+        let callees = self.graph.succ();
+        needing
+            .iter()
+            .filter_map(|node| {
+                let reason = match own.get(node) {
+                    Some(reason) => *reason,
+                    None => self.inherited_reason(callees.get(*node as usize)?, &needing)?,
+                };
+                Some((self.function_at(*node as usize)?, reason))
+            })
+            .collect()
+    }
+
+    fn function_at(&self, position: usize) -> Option<FunctionId> {
+        self.graph.nodes().get(position).copied()
+    }
+
+    fn may_wait(&self, node: u32) -> bool {
+        self.function_at(node as usize)
+            .is_some_and(|fid| self.frames.lets_another_task_run(fid))
+    }
+
+    /// The reason of a frame that has none of its own: the first of its
+    /// `callees` that needs a stack.
+    fn inherited_reason(&self, callees: &[usize], needing: &HashSet<u32>) -> Option<StackReason> {
+        let needs_one = |callee: &usize| u32::try_from(*callee).is_ok_and(|c| needing.contains(&c));
+        let callee = callees.iter().copied().find(needs_one)?;
+        self.function_at(callee)
+            .map(StackReason::CallsABodyThatNeedsAStack)
+    }
+
+    /// Why `f` needs a stack before anything it calls is asked.
+    fn own_reason(&self, f: &HirFunction) -> Option<StackReason> {
+        let parks = f.wait == Wait::Parks || self.known_to_park.contains(&f.id);
+        if parks && twin_of(self.program, f).is_none() {
+            return Some(StackReason::ParksWithoutASuspendForm);
+        }
+        self.frames
+            .first_uncuttable_wait(self.program, self.traits, &f.body)
+            .or_else(|| {
+                self.frames
+                    .unnameable
+                    .contains(&f.id)
+                    .then_some(StackReason::ReachesAnUnnameableCall)
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir_core::verdict::{
+        FrameForm, ProtectedScope, ShapeBlocker, StackReason, UnawaitableCall,
+    };
+
+    use axle_hir::program::HirProgram;
+
+    use crate::call::from_hir::TraitPolicy;
+    use crate::call::suspending::derive;
+    use crate::test_support::analyze_code;
+
+    /// One body per answer the frame form gives, through the real front end.
+    const PROGRAM: &str = "use std::concurrent::UnboundedChannel;\n\
+        fn tick() : i32 { sleep(1); return 1; }\n\
+        fn waits() : i32 { return await spawn tick(); }\n\
+        fn waits_through() : i32 { return waits(); }\n\
+        fn loops() : i32 { var s : i32 = 0; for (i of 0..3) { s = s + await spawn tick(); } return s; }\n\
+        fn calls_loops() : i32 { return loops() + waits(); }\n\
+        fn guarded() : i32 { var r : i32 = 0; try { r = await spawn tick(); } finally { r = r + 1; } return r; }\n\
+        fn sleeps() : i32 { sleep(1); return 1; }\n\
+        fn sleeps_in_a_loop() : i32 { for (i of 0..3) { sleep(1); } return 1; }\n\
+        fn naps_in_a_loop() : i32 { var s : i32 = 0; for (i of 0..3) { s = s + sleeps(); } return s; }\n\
+        fn sleeps_before_finally() : i32 { var r : i32 = 0; try { r = sleeps(); } finally { r = r + 1; } return r; }\n\
+        fn spawns_in_a_loop() : i32 { for (i of 0..3) { let f : Future<i32> = spawn sleeps(); } return 1; }\n\
+        class Napper { pub(file) n : i32; constructor() { self.n = 1; } pub(file) fn nap(self) : i32 { sleep(1); return self.n; } }\n\
+        fn naps_through_a_method(p : Napper) : i32 { return p.nap(); }\n\
+        struct Pause { pub ms : i32; pub fn nap(self) : i32 { sleep(1); return self.ms; } }\n\
+        fn naps_through_a_value(p : Pause) : i32 { return p.nap(); }\n\
+        fn bumps_after_a_nap(mut p : Pause) : void { sleep(1); p.ms = p.ms + 1; }\n\
+        fn lends_a_struct() : i32 { var p = Pause { ms : 1 }; bumps_after_a_nap(mut p); return p.ms; }\n\
+        fn drains(ch : UnboundedChannel) : i32 ! InterruptedException { return ch.receive(); }\n\
+        fn pure() : i32 { return 2; }\n\
+        fn through_a_value(f : () => i32) : i32 { return f(); }\n\
+        fn main() : i32 { return 0; }\n";
+
+    fn form_of(name: &str) -> (HirProgram, FrameForm) {
+        let hir = analyze_code(PROGRAM).expect("the guard program must compile");
+        let frames = derive(&hir, TraitPolicy::Opaque).expect("the test graph is well formed");
+        let fid = hir
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .map(|f| f.id)
+            .unwrap_or_else(|| panic!("the guard program declares no `{name}`"));
+        let form = frames.frame_form(fid);
+        (hir, form)
+    }
+
+    fn name_of(hir: &HirProgram, form: FrameForm) -> String {
+        match form {
+            FrameForm::NeedsStack(StackReason::CallsABodyThatNeedsAStack(fid)) => hir
+                .functions
+                .iter()
+                .find(|f| f.id == fid)
+                .map(|f| f.name.clone())
+                .unwrap_or_default(),
+            other => panic!("not a call to a stack body: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_frame_form_nothing_waits_runs_to_completion() {
+        assert_eq!(form_of("pure").1, FrameForm::RunsToCompletion);
+    }
+
+    #[test]
+    fn test_frame_form_await_on_a_future_is_a_machine() {
+        assert_eq!(form_of("waits").1, FrameForm::Machine);
+        assert_eq!(
+            form_of("waits_through").1,
+            FrameForm::Machine,
+            "a caller of a machine waits through it and is one too"
+        );
+    }
+
+    #[test]
+    fn test_frame_form_await_in_a_loop_needs_a_stack() {
+        assert_eq!(
+            form_of("loops").1,
+            FrameForm::NeedsStack(StackReason::UntransformableShape(ShapeBlocker::AwaitInLoop))
+        );
+    }
+
+    #[test]
+    fn test_frame_form_await_inside_try_finally_needs_a_stack() {
+        assert_eq!(
+            form_of("guarded").1,
+            FrameForm::NeedsStack(StackReason::UntransformableShape(
+                ShapeBlocker::AwaitInProtectedScope(ProtectedScope::TryFinally)
+            ))
+        );
+    }
+
+    /// The need climbs to the caller and names the callee that has it, even
+    /// beside a callee that is a machine.
+    #[test]
+    fn test_frame_form_caller_of_a_stack_body_needs_one_and_names_it() {
+        let (hir, form) = form_of("calls_loops");
+        assert_eq!(name_of(&hir, form), "loops");
+    }
+
+    /// A parking native with no suspend form keeps its caller on a stack.
+    #[test]
+    fn test_frame_form_call_to_a_parking_native_without_a_form_needs_a_stack() {
+        let (hir, form) = form_of("drains");
+        assert_eq!(name_of(&hir, form), "UnboundedChannel.receive");
+    }
+
+    /// `sleep` waits through the timer its twin mints, so its caller can be a
+    /// machine.
+    #[test]
+    fn test_frame_form_call_to_sleep_is_a_machine() {
+        assert_eq!(form_of("sleeps").1, FrameForm::Machine);
+    }
+
+    /// A call the machine would turn into an `await` is a wait like one: in a
+    /// loop it has no state to resume into, whether it names a native with a
+    /// twin or a body that is a machine.
+    #[test]
+    fn test_frame_form_call_that_waits_inside_a_loop_needs_a_stack() {
+        let in_a_loop =
+            FrameForm::NeedsStack(StackReason::UntransformableShape(ShapeBlocker::AwaitInLoop));
+        assert_eq!(form_of("sleeps_in_a_loop").1, in_a_loop);
+        assert_eq!(form_of("naps_in_a_loop").1, in_a_loop);
+    }
+
+    #[test]
+    fn test_frame_form_call_that_waits_inside_try_finally_needs_a_stack() {
+        assert_eq!(
+            form_of("sleeps_before_finally").1,
+            FrameForm::NeedsStack(StackReason::UntransformableShape(
+                ShapeBlocker::AwaitInProtectedScope(ProtectedScope::TryFinally)
+            ))
+        );
+    }
+
+    /// A `spawn`'s own call runs on the task's frame: a loop of launches waits
+    /// on nothing of this frame's.
+    #[test]
+    fn test_frame_form_spawn_of_a_waiting_body_in_a_loop_runs_to_completion() {
+        assert_eq!(form_of("spawns_in_a_loop").1, FrameForm::RunsToCompletion);
+    }
+
+    /// A class's method is one body a call names, so a machine awaits it.
+    #[test]
+    fn test_frame_form_wait_through_a_class_method_is_a_machine() {
+        assert_eq!(form_of("naps_through_a_method").1, FrameForm::Machine);
+    }
+
+    /// A value type's method takes the address of a value its caller holds,
+    /// which a machine's segment does not keep.
+    #[test]
+    fn test_frame_form_wait_through_a_value_method_needs_a_stack() {
+        assert_eq!(
+            form_of("naps_through_a_value").1,
+            FrameForm::NeedsStack(StackReason::WaitsThroughAnUnawaitableCall(
+                UnawaitableCall::BorrowsCallersValue
+            ))
+        );
+    }
+
+    /// A `mut` struct parameter is the caller's storage, so the callee runs on
+    /// the stack that holds it.
+    #[test]
+    fn test_frame_form_wait_through_a_mut_struct_parameter_needs_a_stack() {
+        assert_eq!(
+            form_of("lends_a_struct").1,
+            FrameForm::NeedsStack(StackReason::WaitsThroughAnUnawaitableCall(
+                UnawaitableCall::BorrowsCallersValue
+            ))
+        );
+    }
+
+    /// A function value may hide a wait, so the frame keeps a stack even
+    /// though nothing on it is known to suspend.
+    #[test]
+    fn test_frame_form_call_through_a_function_value_needs_a_stack() {
+        assert_eq!(
+            form_of("through_a_value").1,
+            FrameForm::NeedsStack(StackReason::ReachesAnUnnameableCall)
+        );
+    }
+}

@@ -270,7 +270,6 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirExprKind::WeakDec(_)
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
             | HirExprKind::Await(_)

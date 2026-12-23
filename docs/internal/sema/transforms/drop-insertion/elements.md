@@ -205,8 +205,7 @@ slots.
    `Unique` for a buffer acquired right there, or a local its caller's proof
    clears with the hand-over counted as the departure (`OwnArgs::HandOver`); it
    hands `Forwarded` for the caller's own parameter cleared the same way. A call
-   under a `spawn` (the one launch that reaches this pass: an `async { … }` block is refused
-   before it), from a body the pass does not read, or through any other
+   under a `spawn`, from a body the pass does not read, or through any other
    spelling is unproven, and so is a slot `EnumeratedCalls` does not list
    completely. The kernel's `ownership::handover` solves the least fixpoint: one
    unproven site refuses the slot for all callers, and a relay cycle with no

@@ -146,7 +146,7 @@ fixture applies the same rule without sema) to every function. The rule:
 
 | Function | `effective_return_type` |
 |---|---|
-| an `async` resume function (`async_frame` set) | `I64`, the resume ABI: the pass runs after `async_lowering`, and promoting back to the logical `T` would declare a type the body does not return |
+| a machine (`machine_frame` set) | `I64`, the resume ABI: the pass runs after `machine_lowering`, and promoting back to the logical `T` would declare a type the body does not return |
 | the program entry `fn main() : void` | `i32`, returning `0` |
 | `fn main() : i32` and every other function | its declared `return_type` |
 

@@ -231,12 +231,12 @@ fn test_arena_value_passed_to_an_own_parameter_disqualifies() {
     assert!(!loop_calling(vec![taker], first_callee(), HirType::Unit));
 }
 
-/// An `async` callee moves every argument into its coroutine frame, whatever
+/// A machine callee moves every argument into its coroutine frame, whatever
 /// the declared convention says: the frame outlives the iteration.
 #[test]
 fn test_arena_value_lent_to_an_async_callee_disqualifies() {
     let deferred = HirFunction {
-        is_async: true,
+        is_machine: true,
         ..callee(object_param(0, OwnershipKind::Borrowed))
     };
     assert!(!loop_calling(vec![deferred], first_callee(), HirType::Unit));

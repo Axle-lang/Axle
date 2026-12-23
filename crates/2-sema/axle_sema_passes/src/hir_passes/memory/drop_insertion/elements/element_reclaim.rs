@@ -151,7 +151,7 @@ impl FieldElementOwners {
                             matches!(ty, HirType::User(id) if inert.contains(id))
                         },
                         retains_arg: &|target, index| {
-                            ownership.retains_arg_async(target, index)
+                            ownership.retains_arg_or_frames_it(target, index)
                         },
                     },
                 )
@@ -234,7 +234,7 @@ impl LocalElementOwners {
             &FrameFacts {
                 is_trivial_struct: &|_| false,
                 owns_nothing: &|_| false,
-                retains_arg: &|target, index| ownership.retains_arg_async(target, index),
+                retains_arg: &|target, index| ownership.retains_arg_or_frames_it(target, index),
             },
         );
         let mut scan = OwnershipScan {

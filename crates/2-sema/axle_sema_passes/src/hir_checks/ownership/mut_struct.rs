@@ -2,8 +2,8 @@
 //! storage to write.
 //!
 //! `mut p : S` on a struct is the caller's own storage: the callee writes it in
-//! place. A constructor is handed its arguments by the allocation site, an
-//! `async fn` owns them in its frame, an `extern "C"` function receives a
+//! place. A constructor is handed its arguments by the allocation site,
+//! an `extern "C"` function receives a
 //! record by value, a lambda is called through a signature that carries no
 //! passing, and a spawned task runs on a copy the launching frame may not
 //! outlive.
@@ -19,8 +19,6 @@
 //! Entry: `param_passing` has stamped every parameter. Exit: every `mut`
 //! struct parameter left in the program is the storage of a caller.
 
-use axle_common::OwnershipKind;
-use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
@@ -49,7 +47,6 @@ pub(crate) fn check_function(
 #[derive(Clone, Copy)]
 enum NoCallerStorage {
     Constructor,
-    AsyncFn,
     ExternC,
     Lambda,
 }
@@ -61,8 +58,8 @@ struct MutStructContract<'a> {
 impl MutStructContract<'_> {
     /// Whether `param` is declared `mut` over a struct held by value.
     fn is_mut_struct(&self, param: &HirParameter) -> bool {
-        param.ownership == OwnershipKind::Mutable
-            && matches!(&param.ty, HirType::User(id) if self.program.is_struct_type(*id))
+        self.program
+            .writes_callers_struct(param.ownership, &param.ty)
     }
 
     /// E0793 for each `mut` struct parameter of a function that keeps the
@@ -75,9 +72,6 @@ impl MutStructContract<'_> {
             let error = match why {
                 NoCallerStorage::Constructor => {
                     SemanticError::mut_struct_param_in_constructor(&param.name, &f.name, f.span)
-                }
-                NoCallerStorage::AsyncFn => {
-                    SemanticError::mut_struct_param_in_async_fn(&param.name, &f.name, f.span)
                 }
                 NoCallerStorage::ExternC => {
                     SemanticError::mut_struct_param_in_extern_fn(&param.name, &f.name, f.span)
@@ -98,9 +92,6 @@ impl MutStructContract<'_> {
             HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. }
         ) {
             return Some(NoCallerStorage::Constructor);
-        }
-        if f.is_async || f.async_frame.is_some() {
-            return Some(NoCallerStorage::AsyncFn);
         }
         if f.is_native || f.c_export {
             return Some(NoCallerStorage::ExternC);

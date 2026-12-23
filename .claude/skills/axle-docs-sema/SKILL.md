@@ -1,6 +1,6 @@
 ---
 name: axle-docs-sema
-description: "Sema internals (`axle_sema_lowering`, `axle_sema_passes`, `axle_sema_core`, `axle_sema`) — the AST→HIR pipeline and every pass that stamps a decision codegen later reads: lowering stamps, value-range / div-guard / dominance bounds elision, relational bounds-check elision, shape / effects / object-layout / tail-call analyses, the transform passes (const-fold, array idioms, LICM, CSE, TRE, escape promote, factory inline, async lowering, array spread-concat), the checks (ownership, flow, exceptions, closeable, visibility, unsafe gate), typing (assignability, narrowing, traits/generics/monomorphisation) and the `LowerCtx` lowering surface. Load when the question is what sema decides, which pass stamps which field, or when adding or changing a sema pass."
+description: "Sema internals (`axle_sema_lowering`, `axle_sema_passes`, `axle_sema_core`, `axle_sema`) — the AST→HIR pipeline and every pass that stamps a decision codegen later reads: lowering stamps, value-range / div-guard / dominance bounds elision, relational bounds-check elision, shape / effects / object-layout / tail-call analyses, the transform passes (const-fold, array idioms, LICM, CSE, TRE, escape promote, factory inline, machine lowering, array spread-concat), the checks (ownership, flow, exceptions, closeable, visibility, unsafe gate), typing (assignability, narrowing, traits/generics/monomorphisation) and the `LowerCtx` lowering surface. Load when the question is what sema decides, which pass stamps which field, or when adding or changing a sema pass."
 ---
 
 # Axle — sema (AST → HIR)
@@ -106,7 +106,7 @@ workaround.
 - @docs/internal/sema/transforms/overview.md — pre-check vs post-check halves, the schedule tables, and where the driver calls each.
 - @docs/internal/sema/transforms/arithmetic-folds.md — `const_fold`, `peephole`, `strength_reduce`, `abs_idiom`.
 - @docs/internal/sema/transforms/array-idioms.md — recognising canonical fill / copy loops and rewriting them as array statements.
-- @docs/internal/sema/transforms/array-spread-concat.md — spread elements, concatenation, runtime-sized array literals (Phase A of the array/async work).
+- @docs/internal/sema/transforms/array-spread-concat.md — spread elements, concatenation, runtime-sized array literals.
 - @docs/internal/sema/transforms/array-spread-concat/semantics.md — the semantics those new literal forms give.
 - @docs/internal/sema/transforms/array-spread-concat/lowering.md — the pipeline the feature runs through, forms → sema → analyses → codegen.
 - @docs/internal/sema/transforms/array-spread-concat/ownership.md — the element copy-ownership contract and the stamped `copy_inc`.
@@ -134,10 +134,10 @@ workaround.
 - @docs/internal/sema/transforms/own-arg-temps.md — naming an owned temporary so a release can be filed.
 - @docs/internal/sema/transforms/local-nullability.md — which bindings may hold a null their type denies.
 - @docs/internal/sema/transforms/reach.md — the bodies a program cannot reach, dropped before the passes walk them.
-- @docs/internal/sema/transforms/async-lowering.md — `async fn` → coroutine state machine (normalise, frame, rewrite, segments).
-- @docs/internal/sema/transforms/async-frame-arguments.md — who releases an argument a coroutine frame holds.
-- @docs/internal/sema/transforms/async-gates.md — the shapes and calls refused before the machine is built, and the E0767 reach.
-- @docs/internal/sema/transforms/async-exceptions.md — `try` / `catch` across a suspension point, and the single exception channel.
+- @docs/internal/sema/transforms/machine-lowering.md — a machine clone → coroutine state machine (normalise, frame, rewrite, segments).
+- @docs/internal/sema/transforms/machine-frame-arguments.md — who releases an argument a coroutine frame holds.
+- @docs/internal/sema/transforms/launch-checks.md — the launches refused before the machine is built (E0729, E0769).
+- @docs/internal/sema/transforms/machine-exceptions.md — `try` / `catch` across a suspension point, and the single exception channel.
 
 ## Checks (diagnostics)
 

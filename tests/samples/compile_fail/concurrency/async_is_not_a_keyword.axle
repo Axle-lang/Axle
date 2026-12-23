@@ -1,0 +1,12 @@
+// EXPECT_ERROR: PARSE
+// `async` is an ordinary identifier, and no declaration may open with it. The
+// refusal says what to write: the function plain, and `spawn` at the call that
+// runs it apart.
+
+async fn work() : i32 {
+    return 1;
+}
+
+fn main() : i32 {
+    return 0;
+}

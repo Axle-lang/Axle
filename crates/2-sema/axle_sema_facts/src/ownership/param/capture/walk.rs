@@ -276,7 +276,6 @@ impl HirVisit for ParamCaptureWalk<'_> {
             }
             K::StringConcat { .. }
             | K::Block(_)
-            | K::AsyncBlock(_)
             | K::Ternary(_)
             | K::Match(_)
             | K::MatchType(_)

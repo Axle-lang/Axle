@@ -335,7 +335,6 @@ mod tests {
             body: Block::empty(Span::new(0, 1)),
             throws: vec![],
             is_synchronized: false,
-            is_async: false,
             extern_link: None,
             is_static: false,
             generic_params: vec![],

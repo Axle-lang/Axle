@@ -42,12 +42,6 @@ impl SemanticError {
     );
 
     def_error!(
-        not_a_c_function_pointer_async(name: &str) = E0748,
-        "`{name}` is `async`, so it cannot become a C function pointer",
-        hint = "Wrap `{name}` in an ordinary `fn` that starts the work with `spawn`."
-    );
-
-    def_error!(
         extern_field_not_c_representable(field: &str, ty: &str) = E0749,
         "Field `{field}` has type `{ty}`, which has no C representation",
         label = "no C representation",

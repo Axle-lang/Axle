@@ -197,7 +197,6 @@ impl HirVisit for Awaits {
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::MatchType(_)
             | HirExprKind::Closure(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Spawn(_) => return,
             // Every operand of these runs whenever the expression does.
             HirExprKind::IntLiteral(_)

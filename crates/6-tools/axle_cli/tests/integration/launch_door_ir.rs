@@ -213,7 +213,7 @@ fn test_spawn_of_a_machine_waiting_in_an_arm_drives_it_on_a_task() {
 fn test_spawn_of_a_native_with_a_suspend_form_is_that_form() {
     let ir = raw_ir(SPAWN_SLEEP);
     assert!(
-        !call_sites(&ir, "@__axle_stdlib_concurrent_Async_sleep(").is_empty(),
+        !call_sites(&ir, "@axle_timer_create(").is_empty(),
         "`spawn sleep(ms)` must register a timer:\n{ir}"
     );
     for door in ["@axle_task_spawn_releasing(", "@axle_coro_launch("] {

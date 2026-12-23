@@ -33,7 +33,7 @@
 //!
 //! Entry: the built HIR after ownership checking. Exit: every
 //! `HirParameter.rc_convention` stamped; `Consumes` is the default and the
-//! answer for a native, async, carried or `own Shared` parameter, which carries
+//! answer for a native, machine, carried or `own Shared` parameter, which carries
 //! ownership-transfer semantics rather than a borrow.
 //!
 //! Read by `refcount_balance` alone, which emits no co-ownership inc rooted at
@@ -66,11 +66,12 @@ pub fn run(program: &mut HirProgram) {
     // stamping loop below.
     let dominance = CallSiteDominance::compute(program);
     for f in program.functions.iter_mut() {
-        // A foreign body could retain any argument; an async body is a
+        // A foreign body could retain any argument; a machine is a
         // coroutine machine that heap-frames every argument; a carried
         // stdlib body already carries its refcount statements. None is
         // analysable here — leave every parameter on the `Consumes` floor.
-        let analysable = !(f.is_native || f.is_async || f.async_frame.is_some() || f.carried_body);
+        let analysable =
+            !(f.is_native || f.is_machine || f.machine_frame.is_some() || f.carried_body);
         let self_id = f.receiver_param().map(|id| id.0);
         let captured = if analysable {
             captured_params(&f.body, self_id)
@@ -123,7 +124,7 @@ pub fn run(program: &mut HirProgram) {
 
 /// The first premise a strong-refcounted parameter failed to meet.
 enum Refusal {
-    /// The body is native, async or carried, so no read of it is trusted.
+    /// The body is native, machine or carried, so no read of it is trusted.
     BodyOpaque,
     /// The slot is `own`: it transfers a share rather than lending one.
     OwnsArgument,
@@ -158,7 +159,7 @@ impl ParamSite<'_> {
                 Some(Refusal::BodyOpaque) => (
                     Outcome::Declined(Blocker::BodyNotAnalysable),
                     format!(
-                        "`{}` is a native, async or carried body, so what it does with `{}` is not read",
+                        "`{}` is a native, machine or carried body, so what it does with `{}` is not read",
                         self.function_name, self.param
                     ),
                 ),
@@ -926,11 +927,11 @@ mod tests {
         );
     }
 
-    /// An async body is a coroutine machine that heap-frames its arguments.
+    /// A machine heap-frames its arguments.
     #[test]
-    fn test_stamp_async_callee_param_is_consumes() {
+    fn test_stamp_machine_callee_param_is_consumes() {
         let mut prog = program_calling_callee(read_only_body(), param_read(0));
-        prog.functions[0].is_async = true;
+        prog.functions[0].is_machine = true;
         run(&mut prog);
         assert_eq!(
             prog.functions[0].params[0].rc_convention,

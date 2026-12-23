@@ -381,13 +381,12 @@ pub enum HirExprKind {
     /// A launch carrying the runtime it reaches — `spawn f(args)` (a pooled
     /// stack) or `Thread::run(f, args…)` (an OS thread). See [`SpawnRuntime`].
     Spawn(HirSpawn),
-    AsyncBlock(Box<HirBlock>),
     /// `await t` — the single consumption verb for a `Future<T>` handle,
     /// whatever backing minted it. A `Thread` is consumed with `.join()`;
     /// `await` on one is E0719, so no `Await` over a thread handle lowers.
     Await(HirAwait),
     /// Non-driving readiness peek on a `Future<T>` handle — `true` once
-    /// consuming it would not block. The re-entry guard the async-lowering
+    /// consuming it would not block. The re-entry guard the machine-lowering
     /// transform plants before every suspension consume, and nothing else.
     ///
     /// A handle this thread's table does not hold answers *ready* — a waiting
@@ -404,11 +403,11 @@ pub enum HirExprKind {
     /// stopped waiting for runs on to its end.
     /// Minted by sema's Future-method dispatch; typed as the handle's payload `T`.
     AwaitTimeout(HirAwaitTimeout),
-    /// Call site of an `async fn` after the async-lowering transform:
+    /// Call site of a machine after the machine-lowering transform:
     /// allocate the coroutine frame, move the evaluated `args` into
     /// its parameter fields, and register `resume` with the runtime
     /// (`axle_coro_create`) — the body does NOT run here. Typed
-    /// `Future<T>`. Minted exclusively by `async_lowering`; the
+    /// `Future<T>`. Minted exclusively by `machine_lowering`; the
     /// pre-transform HIR carries a plain `Call`.
     CoroCreate(HirCoroCreate),
     /// `Future::all(futures)`'s mint half — register a

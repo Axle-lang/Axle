@@ -176,7 +176,7 @@ Every function files one verdict, a body kept out of line included, so "why was
 this not inlined" has an answer:
 
 - **applied**: `AuthoredInlineAlways`, `BodyWithinUnconditionalInlineThreshold`, `AuthoredInlineAlwaysFoldRefused`, `BodyWithinAlwaysThresholdHeldToHint`, `BodyWithinHintThreshold`, `DemandedInlineAlways`, `DemandedInlineFoldRefused`.
-- **declined**: `BodyNotAnalysable` (native or async), `DeclaredCold`, `DeclaredNeverInline`, `SplitOutOfItsCaller`, `BodyTooLarge`.
+- **declined**: `BodyNotAnalysable` (native or machine), `DeclaredCold`, `DeclaredNeverInline`, `SplitOutOfItsCaller`, `BodyTooLarge`.
 
 ### The stamp
 

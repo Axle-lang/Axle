@@ -2,7 +2,7 @@
 //! **other than as the callee of a direct call**.
 //!
 //! Entry: a whole [`HirProgram`] (after `trait_dispatch_rows` has filled the
-//! dispatch table and async lowering has stamped `async_frame`). Exit:
+//! dispatch table and machine lowering has stamped `machine_frame`). Exit:
 //! [`HirProgram::address_taken`] — the set of [`FunctionId`]s codegen
 //! must keep on the C calling convention.
 //!
@@ -20,7 +20,7 @@
 //!   concrete body by the receiver's `__type_id` and calls it with `ccc`;
 //! - a **`spawn` thunk** — the synthesised `__axle_spawn_thunk_*` calls
 //!   its target with `ccc` (`concurrency/thunk.rs`);
-//! - an **`async` resume** — registered as a function pointer with
+//! - a **machine resume** — registered as a function pointer with
 //!   `axle_coro_create` and driven by the runtime with `ccc`
 //!   (`concurrency/coro_create.rs`);
 //! - a **function value** — a bare named-function value (`let f = foo;`)
@@ -53,7 +53,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 }
 
 /// The union of the three indirect-reference edges (dispatch-row slot, spawn
-/// thunk target, async resume). Reads the already-computed
+/// thunk target, machine resume). Reads the already-computed
 /// `trait_dispatch_rows` result rather than re-deriving dispatch rows.
 fn collect(program: &HirProgram) -> HashSet<FunctionId> {
     let mut scanner = SpawnScanner {
@@ -66,11 +66,11 @@ fn collect(program: &HirProgram) -> HashSet<FunctionId> {
         scanner.taken.extend(fids.iter().copied());
     }
 
-    // Async resume functions: after async lowering the body IS the
+    // Machine resume functions: after machine lowering the body IS the
     // coroutine machine, invoked only through the runtime's
     // `axle_coro_create` function pointer, never a direct call.
     for f in &program.functions {
-        if f.is_async || f.async_frame.is_some() {
+        if f.is_machine || f.machine_frame.is_some() {
             scanner.taken.insert(f.id);
         }
     }
@@ -176,7 +176,6 @@ impl HirVisit for SpawnScanner<'_> {
             | K::TupleInit(_)
             | K::StringConcat { .. }
             | K::Block(_)
-            | K::AsyncBlock(_)
             | K::Ternary(_)
             | K::Match(_)
             | K::MatchType(_)
@@ -253,10 +252,10 @@ mod tests {
 
     #[test]
     fn test_address_taken_async_resume_is_taken() {
-        // An async resume function is driven only through the runtime.
+        // A machine resume function is driven only through the runtime.
         let mut p = HirProgram::new();
         let mut f = leaf_fn(0, "fetch");
-        f.async_frame = Some(TypeId::new(3));
+        f.machine_frame = Some(TypeId::new(3));
         p.push_function(f);
         run(&mut p);
         assert!(p.address_taken.contains(&FunctionId::new(0)));
@@ -467,13 +466,13 @@ mod tests {
         assert!(!p.address_taken.contains(&FunctionId::new(1)));
     }
 
-    /// An `async` function is driven by the runtime whether or not the frame has
-    /// been stamped yet, so the `is_async` flag alone takes its address.
+    /// A machine is driven by the runtime whether or not the frame has
+    /// been stamped yet, so the `is_machine` flag alone takes its address.
     #[test]
     fn test_address_taken_async_flag_without_a_frame_is_taken() {
         let mut p = HirProgram::new();
         let mut f = leaf_fn(0, "fetch");
-        f.is_async = true;
+        f.is_machine = true;
         p.push_function(f);
         run(&mut p);
         assert!(p.address_taken.contains(&FunctionId::new(0)));

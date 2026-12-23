@@ -118,7 +118,7 @@ fn joined_launches(
     let survey = Survey::of(body, cx, &rebound);
     let origins = OriginMap::build(body, OriginVariants::HeapOnly, cx.tables.ownership);
     let allocations = allocation_candidates(&survey, &origins, beyond);
-    let locals = match function.is_async {
+    let locals = match function.is_machine {
         true => Vec::new(),
         false => reassigned_candidates(&survey, &rebound),
     };

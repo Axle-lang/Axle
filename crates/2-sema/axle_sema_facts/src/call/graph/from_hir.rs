@@ -54,7 +54,7 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::verdict::{HirFunctionKind, SuspensionKind};
+use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
@@ -68,7 +68,7 @@ use crate::call::resolve::{
     resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_dispatch_cleanup_stmts,
     resolve_target, CtorIndex, DtorIndex, FunctionIndex,
 };
-pub use crate::call::sites::{shares_caller_frame, CallSites, EdgeSemantics, TraitPolicy};
+pub use crate::call::sites::{CallSites, EdgeSemantics, TraitPolicy};
 
 /// Whether a `throw` of `class` is answered by one of the `catch` frames the
 /// statement sits inside.
@@ -233,9 +233,9 @@ impl EdgeScan<'_> {
         self.semantics.follows_the_caller()
     }
 
-    /// The graph's own reading of [`shares_caller_frame`].
+    /// Whether a call to `fid` is an edge of the graph being built.
     fn runs_on_this_frame(&self, fid: FunctionId) -> bool {
-        shares_caller_frame(self.program, self.semantics, fid)
+        self.semantics.admits(self.program, fid)
     }
 
     /// Walk a `spawn`'s target for what it evaluates **here**, filing no edge
@@ -404,13 +404,6 @@ impl HirVisit for EdgeScan<'_> {
                 self.walk_spawn_target(&s.call);
                 return;
             }
-        }
-        // An `async { }` is another body with a frame of its own, none of which
-        // runs here — the cut the suspension seed makes at the same node.
-        if self.semantics == EdgeSemantics::CallerFrameOnly
-            && e.suspension_point() == SuspensionKind::IsAnotherBody
-        {
-            return;
         }
         let edge = match &e.kind {
             HirExprKind::Call(c) => Some(resolve_target(self.program, self.ctors, &c.target)),
@@ -710,12 +703,12 @@ fn scoped() : i64 {
         );
     }
 
-    /// An `async fn` runs its first segment on the stack that calls it and a
+    /// A machine runs its first segment on the stack that calls it and a
     /// `spawn`'s target never does, which is where the two relations that
     /// follow the caller part.
     ///
     /// The callee is marked by hand: the front end hands back a program whose
-    /// async calls are already coroutine creations, and the relation is read
+    /// machine calls are already coroutine creations, and the relation is read
     /// before that.
     #[test]
     fn test_build_reads_an_async_callee_as_an_edge_only_under_caller_stack() {
@@ -729,7 +722,7 @@ fn launches() : i32 { return await spawn work(3); }
 ";
         let mut hir = analyze_code(src).expect("the guard program must compile");
         let work = node(&hir, "work");
-        hir.functions[work].is_async = true;
+        hir.functions[work].is_machine = true;
         let runs_work = |semantics: EdgeSemantics, caller: &str| {
             let sites = build(&hir, semantics, TraitPolicy::Opaque).expect("the graph must build");
             sites.graph.succ()[node(&hir, caller)].contains(&work)

@@ -1,5 +1,5 @@
 //! The machine clone, read back from the whole pipeline: which spawned
-//! functions gain an `async` clone, that the spawn runs it, and that the
+//! functions gain a machine clone, that the spawn runs it, and that the
 //! natural body stays a plain function.
 
 use axle_hir_core::naming;
@@ -57,9 +57,12 @@ fn test_machine_clone_spawned_sleeper_runs_its_async_clone() {
     ));
     let clone_name = naming::machine_clone_name("nap");
     let clone = function(&program, &clone_name).expect("the spawned sleeper has a clone");
-    assert!(clone.is_async, "the clone is an async fn");
+    assert!(clone.is_machine, "the clone is a machine");
     let natural = function(&program, "nap").expect("the natural body stays");
-    assert!(!natural.is_async, "the natural body stays a plain function");
+    assert!(
+        !natural.is_machine,
+        "the natural body stays a plain function"
+    );
     let awaits = natural
         .body
         .any_expr(|expr| Probe::found_when(matches!(expr.kind, HirExprKind::Await(_))));
@@ -150,7 +153,7 @@ fn test_machine_clone_callee_that_releases_a_waiting_object_has_no_clone() {
     ));
 }
 
-/// A plain body may hold a capturing closure; an `async fn` may not (E0734), so
+/// A plain body may hold a capturing closure; a machine may not (E0734), so
 /// its spawn keeps a stack instead of being refused.
 #[test]
 fn test_machine_clone_body_with_a_capturing_closure_has_no_clone() {

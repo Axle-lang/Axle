@@ -14,8 +14,8 @@
 //! releases. The doubts are a store from a parameter, a field or a call, a
 //! compound update or an address taken, a class somebody extends (its fields
 //! are keyed by the receiver's static type, so a subclass access names the
-//! slot under another key), a class whose layout is not written here, and an
-//! async frame, whose fields the runtime fills when it creates the coroutine.
+//! slot under another key), a class whose layout is not written here, and a
+//! machine frame, whose fields the runtime fills when it creates the coroutine.
 //!
 //! Entry: the whole program, read-only, and the per-callee proofs built without
 //! this fact — a store of one field's handle into another is not proven.
@@ -89,7 +89,7 @@ fn candidate_slots(program: &HirProgram) -> HashSet<FieldSlot> {
     let frames: HashSet<TypeId> = program
         .functions
         .iter()
-        .filter_map(|f| f.async_frame)
+        .filter_map(|f| f.machine_frame)
         .collect();
     let inherited_len = |id: TypeId| program.type_def(id).declared_fields().len();
     let mut slots = HashSet::new();

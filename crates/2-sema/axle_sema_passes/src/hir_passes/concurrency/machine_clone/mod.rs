@@ -2,13 +2,13 @@
 //! function a `spawn` runs whose frame form is `Machine`.
 //!
 //! Pipeline role: the first stage of the program run, before any transform or
-//! check, and only when code is emitted. The clone is an `async fn` the
+//! check, and only when code is emitted. The clone is a machine the
 //! compiler wrote, so every later pass reads it as one: drop insertion, the
-//! async checks and `async_lowering` see it as they see a source `async fn`.
+//! machine checks and `machine_lowering` see it as any other body.
 //!
 //! The natural body is untouched, and a caller on a stack keeps calling it. A
 //! `spawn` of the function is retargeted to the clone, and inside a clone each
-//! call [`CallWait`](axle_sema_facts::call::suspending::CallWait) reads as
+//! call [`SiteWait`](axle_sema_facts::call::suspending::SiteWait) reads as
 //! awaitable becomes an `await` — of the callee's own clone, or of the parking
 //! native's twin. The frame form reads the same classification, so a body it
 //! calls a machine is one this pass knows how to cut.

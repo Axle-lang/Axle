@@ -38,14 +38,7 @@ impl Parser {
         } else {
             LambdaBody::Expression(Box::new(self.parse_expression()?))
         };
-        Ok(self.make_expr(
-            ExpressionKind::Lambda {
-                params,
-                body,
-                is_async: false,
-            },
-            start,
-        ))
+        Ok(self.make_expr(ExpressionKind::Lambda { params, body }, start))
     }
 
     /// Try to parse single-parameter lambda: `x => expr`

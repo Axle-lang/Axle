@@ -169,7 +169,7 @@ stamp and the lines both read. The first premise lacked is filed:
 
 `ParameterRetainsReference` names the capture channel. `writeonly` is asked only of
 a by-value pointer the body writes; a parameter that is not a pointer, and a native
-or async function (never walked), file nothing. The tests are
+or machine (never walked), file nothing. The tests are
 `crates/2-sema/axle_sema_passes/src/hir_analyses/abi/param_ref_attrs/journal_tests.rs`.
 
 The escape half is the shared walk `axle_sema_facts::ownership::param::capture`

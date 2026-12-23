@@ -37,7 +37,7 @@ api.rs  AnalyzeOptions ─┬─► LoweringOptions ──► Lowering ──►
 | `axle_sema_lowering/src/lowering/per_crate.rs` | the per-crate loop: stdlib synthesis, name registration, body lowering |
 | `axle_sema_lowering/src/lowering/exports.rs` | export recording for a workspace |
 | `axle_sema_lowering/src/lowering/crate_front.rs` | the per-crate input, the exported-type name extractor |
-| `axle_sema_passes/src/pipeline/program_run.rs` | the late phases: the tables, async lowering, invariants |
+| `axle_sema_passes/src/pipeline/program_run.rs` | the late phases: the tables, machine lowering, invariants |
 | `axle_sema_passes/src/pipeline/checks_schedule.rs` | the blocking-check table |
 | `axle_sema_passes/src/pipeline/whole_order.rs` | the four tables' orders checked as one sequence |
 
@@ -79,7 +79,7 @@ Name registration always runs. An empty error list gates everything after it:
 
 - once before the passes;
 - once after the blocking checks;
-- again after each later step that can refuse (async lowering, the second reach verdict, the post-check transforms).
+- again after each later step that can refuse (machine lowering, the second reach verdict, the post-check transforms).
 
 Refusals found before the lowering (the AST vetting) enter the same list on both
 doors. The LSP door and the strict door therefore agree on what stops the passes.
@@ -102,8 +102,8 @@ run_recovering()
      └─ gate 2: no errors after the blocking checks?
          ├─ string_array_release::run
          ├─ reach::drop_unemittable (carried library bodies codegen cannot lower)
-         ├─ async lowering    (skipped when no code is emitted, e.g. LSP)
-         ├─ gate 3: no errors after async lowering?
+         ├─ machine lowering    (skipped when no code is emitted, e.g. LSP)
+         ├─ gate 3: no errors after machine lowering?
          ├─ reach, second verdict (a binary only: drops the bodies `main` cannot reach)
          ├─ gate 4: no errors after reach?
          ├─ post-check transforms
@@ -234,7 +234,7 @@ earlier tables, because their matcher needs a pre-rewrite HIR shape:
 | Stamp | Row of | Must run before |
 |---|---|---|
 | `returns_owned_string` | the pre-check table | `materialize_temps` hoists owned-string calls |
-| `ffi_string_ownership` | the blocking table, last row | async lowering rewrites `let x = <native call>` into a frame-field store |
+| `ffi_string_ownership` | the blocking table, last row | machine lowering rewrites `let x = <native call>` into a frame-field store |
 
 Both still flip their `analyses_run` bit, so `assert_analyses_ran` holds.
 
@@ -377,16 +377,16 @@ right answer for it.
 |---|---|---|
 | folding, escape promotion | **before** the safety walkers | they only narrow value shapes the walkers analyse against, and never invent an ownership edge |
 | the trivial inliner | **after** the safety walkers | it can substitute a body that surfaces consume / borrow patterns the original `Call` never exposed; the walkers would then analyse shapes the user did not write |
-| async lowering | **between** the blocking checks and the post-check transforms | the checks must see the natural bodies (drop insertion's cleanups then travel through the frame rewrite), and `slot_class`, in post-check, must annotate the final coroutine machine shape |
+| machine lowering | **between** the blocking checks and the post-check transforms | the checks must see the natural bodies (drop insertion's cleanups then travel through the frame rewrite), and `slot_class`, in post-check, must annotate the final coroutine machine shape |
 
-Async lowering is skipped when a blocking check errored, and on the LSP path:
+Machine lowering is skipped when a blocking check errored, and on the LSP path:
 hover wants source-shaped HIR, and the LSP never emits code.
 
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Steps still called as driver statements (`string_array_release`, `drop_unemittable`, `async_lowering`, the two `reach` verdicts, the three late trait checks) | Ordered by statements in `pipeline/program_run.rs`; the list is the allowlist of `check_pass_is_scheduled.sh` | Rows of a table, once a row can read the build's options and push errors |
+| Steps still called as driver statements (`string_array_release`, `drop_unemittable`, `machine_lowering`, the two `reach` verdicts, the three late trait checks) | Ordered by statements in `pipeline/program_run.rs`; the list is the allowlist of `check_pass_is_scheduled.sh` | Rows of a table, once a row can read the build's options and push errors |
 
 ## See also
 

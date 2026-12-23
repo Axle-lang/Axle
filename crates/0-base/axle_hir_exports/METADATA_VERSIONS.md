@@ -1702,3 +1702,16 @@ fields adds an enum index at the end of its struct, so everything written after 
 **What the mis-decode would have cost:** a carried body holding a coroutine would read the
 index as the start of the next field, down to the wrong releases on its frame.
 `PINNED_SCHEMA_VERSION` moves with it.
+
+## 102 — a function type has no `async` flag, and no body holds an `async` block
+
+**What changed:** `FunctionSig` and `HirTypeRef::Function` lose their `is_async: bool`, and the
+`AsyncBlock` variant leaves `HirExprKind`. `HirFunction.is_async` is now `is_machine`, at the same
+position.
+
+**Why the bytes move:** each removed `bool` was one byte, so every field after it moves up, and
+every `HirExprKind` declared after `AsyncBlock` takes the index one below.
+
+**What the mis-decode would have cost:** a blob a 101 reader produced would read the removed flag as
+`is_variadic` on every function type, and decode each later expression kind as its neighbour.
+`PINNED_SCHEMA_VERSION` moves with it.

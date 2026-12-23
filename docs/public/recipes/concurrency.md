@@ -1,7 +1,7 @@
 ---
 title: "Concurrency recipes"
 description: "Short, checked Axle programs for the concurrency jobs most programs need: run jobs and join them, time out a wait, share or hand over an object, pass values through a channel, and run CPU work on a thread."
-tags: ["concurrency", "recipes", "spawn", "async", "futures", "channels", "threads"]
+tags: ["concurrency", "recipes", "spawn", "futures", "channels", "threads"]
 ---
 
 # Concurrency recipes
@@ -10,7 +10,7 @@ Each recipe is one job, a complete program, and two sentences on why it is
 written that way. Every program here compiles and prints the value its
 comment shows. The concepts behind them are in
 [Futures and `await`](../concurrency/futures.md) and
-[How a coroutine works](../concurrency/coroutines.md).
+[How a task waits without a stack](../concurrency/coroutines.md).
 
 > **What this page covers:** the common concurrency jobs, one recipe each ·
 > which handle to pick for each job · the limits a recipe cannot get around.
@@ -54,13 +54,13 @@ takes each result, so the three jobs can run side by side while `main` waits.
 ## Fan out and join with Future::all
 
 ```axle
-async fn doubled(x : i32) : i32 {
-    await Async::sleep(1);
+fn doubled(x : i32) : i32 {
+    sleep(1);
     return x * 2;
 }
 
 fn main() : i32 {
-    let jobs : Future<i32>[] = [ doubled(3), doubled(4), doubled(5) ];
+    let jobs : Future<i32>[] = [ spawn doubled(3), spawn doubled(4), spawn doubled(5) ];
     let results : i32[] = await Future::all(jobs);
     println(results[0].toString());                  // 6
     println(results[2].toString());                  // 10
@@ -68,7 +68,6 @@ fn main() : i32 {
 }
 ```
 
-Calling an `async fn` runs its body up to the first wait and returns a handle.
 `Future::all` joins an array of handles into one handle, and its `await` gives
 the results in the order of the array.
 
@@ -100,14 +99,15 @@ for the time to pass, after its other work is done.
 ```axle
 use std::lang::TimeoutException;
 
-async fn slowAnswer() : i32 {
-    await Async::sleep(60000);
+fn slowAnswer() : i32 {
+    sleep(60000);
     return 42;
 }
 
 fn main() : i32 {
     try {
-        let v : i32 = await slowAnswer().timeout(50);
+        let answer : Future<i32> = spawn slowAnswer();
+        let v : i32 = await answer.timeout(50);
         println(v.toString());
     } catch e : TimeoutException {
         println("too slow");                         // the deadline passed
@@ -123,15 +123,15 @@ running, and nobody waits for its value.
 ## Many waiting tasks
 
 ```axle
-async fn tick(i : i32) : i32 {
-    await Async::sleep(30);
+fn tick(i : i32) : i32 {
+    sleep(30);
     return i;
 }
 
 fn main() : i32 {
     var futures : Future<i32>[5000];
     for (i of 0..5000) {
-        futures[i] = tick(i);
+        futures[i] = spawn tick(i);
     }
     var sum : i32 = 0;
     for (j of 0..5000) {
@@ -142,9 +142,8 @@ fn main() : i32 {
 }
 ```
 
-Each waiting `async fn` is a small heap frame, and the event loop of the
-thread drives all of them, so 5000 timers wait together and not one after the
-other. The `await` in the second loop finds most of them already done.
+Each waiting `tick` is a small heap frame and holds no stack, so 5000 timers
+wait together and not one after the other. The `await` in the second loop finds most of them already done.
 
 ## Lend one object to two tasks
 
@@ -328,8 +327,8 @@ waits for it to end. A thread returns no value, so the result goes into a shared
 ## See also
 
 - [Futures and `await`](../concurrency/futures.md): the handle and its one verb
-- [How a coroutine works](../concurrency/coroutines.md): what an `async fn` costs
-- [Tasks and async](../concurrency/tasks-and-async.md): the two worlds and the `Thread` backing
+- [How a task waits without a stack](../concurrency/coroutines.md): what a waiting task costs
+- [Tasks and threads](../concurrency/tasks-and-threads.md): how to pick between a call, a task and a thread
 - [Async I/O](../concurrency/async-io.md): sockets, DNS and HTTP as futures
 - [Concurrency primitives](../concurrency/concurrency-primitives.md): locks, channels, semaphores and latches
 - [Recipes](./README.md): the other task-oriented pages

@@ -296,9 +296,9 @@ fn freeing_helpers_omit_nofree() {
     assert!(entry(sym::MUTEX_UNLOCK).nofree);
 }
 
-/// The whole coroutine / async family is `nounwind` (panic = abort), so
+/// The whole coroutine family is `nounwind` (panic = abort), so
 /// LLVM stops treating every await as an unwind barrier. Locks the row set
-/// the async server's IR depends on.
+/// a server's IR depends on.
 #[test]
 fn coro_family_is_nounwind() {
     for s in &[
@@ -934,7 +934,7 @@ fn catalog_matches_golden_attribute_matrix_exactly() {
                 ..STUB
             },
         ),
-        // Coroutine / async family.
+        // Coroutine family.
         (
             sym::SPAWN_ARGS_ALLOC,
             RuntimeAttrSet {

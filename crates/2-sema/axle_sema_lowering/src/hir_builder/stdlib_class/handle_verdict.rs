@@ -36,7 +36,7 @@ pub(super) enum StdlibClassShape {
     /// Instances are `i64` registry handles: a native instance surface, and a
     /// field to hold the handle.
     NativeHandle,
-    /// A native instance surface with no field to hold a handle — `Async`,
+    /// A native instance surface with no field to hold a handle —
     /// whose whole surface is `extern "C" fn sleep(self, …)`. It stays off the
     /// `i64` circuit, so a reference to it is an ordinary class reference,
     /// while its constructor is still the native `_new` stub: there is no

@@ -50,13 +50,14 @@ pub use member_keys::{
     CTOR_NAME, CTOR_SUFFIX, DTOR_NAME, DTOR_SUFFIX, LLVM_SEP, QUALIFIED_SEP, TRAIT_BOX_FIELD,
 };
 pub use temporaries::{
-    async_await_temp_name, async_departure_temp_name, async_frame_name, async_pend_field_name,
-    async_throw_temp_name, fallback_field_label, fallback_local_label, fallback_param_label,
-    field_release_temp, is_compiler_temporary, machine_clone_name, moved_flag_temp,
-    natural_function_name, outlined_tail, own_argument_temp, own_discarded_temp, own_operand_temp,
-    own_tail_temp, owned_param_binding_name, return_temp_name, string_temp_name,
-    synthetic_arg_name, ADDRESS_EXPRESSION_LABEL, ASYNC_FRAME_PARAM_ID, ASYNC_FRAME_PARAM_NAME,
-    ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX, OWN_OPERAND_TEMP_PREFIX, OWN_TEMP_PREFIX,
+    fallback_field_label, fallback_local_label, fallback_param_label, field_release_temp,
+    is_compiler_temporary, machine_await_temp_name, machine_clone_name,
+    machine_departure_temp_name, machine_frame_name, machine_pend_field_name,
+    machine_throw_temp_name, moved_flag_temp, natural_function_name, outlined_tail,
+    own_argument_temp, own_discarded_temp, own_operand_temp, own_tail_temp,
+    owned_param_binding_name, return_temp_name, string_temp_name, synthetic_arg_name,
+    ADDRESS_EXPRESSION_LABEL, MACHINE_FRAME_PARAM_ID, MACHINE_FRAME_PARAM_NAME,
+    MACHINE_STATE_FIELD, MACHINE_STATE_FIELD_INDEX, OWN_OPERAND_TEMP_PREFIX, OWN_TEMP_PREFIX,
 };
 pub use visibility::Visibility;
 
@@ -123,24 +124,24 @@ mod tests {
     }
 
     #[test]
-    fn async_frame_name_brackets_with_dollar_marker() {
-        assert_eq!(async_frame_name("fetch"), "__AsyncFrame$fetch");
+    fn machine_frame_name_brackets_with_dollar_marker() {
+        assert_eq!(machine_frame_name("fetch"), "__MachineFrame$fetch");
     }
 
     #[test]
-    fn async_pend_field_name_formats_index() {
-        assert_eq!(async_pend_field_name(0), "__pend_0");
-        assert_eq!(async_pend_field_name(2), "__pend_2");
+    fn machine_pend_field_name_formats_index() {
+        assert_eq!(machine_pend_field_name(0), "__pend_0");
+        assert_eq!(machine_pend_field_name(2), "__pend_2");
     }
 
     #[test]
-    fn async_await_temp_name_formats_id() {
-        assert_eq!(async_await_temp_name(7), "__aw_7");
+    fn machine_await_temp_name_formats_id() {
+        assert_eq!(machine_await_temp_name(7), "__aw_7");
     }
 
     #[test]
-    fn async_throw_temp_name_formats_id() {
-        assert_eq!(async_throw_temp_name(7), "__thw_7");
+    fn machine_throw_temp_name_formats_id() {
+        assert_eq!(machine_throw_temp_name(7), "__thw_7");
     }
 
     #[test]

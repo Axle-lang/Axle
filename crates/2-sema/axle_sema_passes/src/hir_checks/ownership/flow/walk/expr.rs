@@ -308,7 +308,6 @@ pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) 
                 }
             }
         }
-        HirExprKind::AsyncBlock(b) => walk_block(t, b, state),
         HirExprKind::Await(a) => walk_expr(t, &a.future, state),
         HirExprKind::HandleIsDone(handle) | HirExprKind::HandleIsAlive(handle) => {
             walk_expr(t, handle, state)

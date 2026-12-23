@@ -27,13 +27,13 @@ pub const ENV_CAPTURE_OUTSIDE_CLOSURE: &str =
 
 /// `CoroCreate` requires the coroutine lowering (frame alloc +
 /// `axle_coro_create`); reaching the dispatcher before it is wired
-/// means the async transform minted the node without its codegen
+/// means machine lowering minted the node without its codegen
 /// counterpart.
 pub const CORO_CREATE_NOT_LOWERED: &str =
     "internal: CoroCreate reached codegen before the coroutine lowering is wired";
 
 /// The frame-drop table found no byte offset for an owned frame field index:
-/// the index is out of range for the LLVM frame struct, so sema's async-frame
+/// the index is out of range for the LLVM frame struct, so sema's machine-frame
 /// layout and codegen's have drifted. Distinct from
 /// [`CORO_CREATE_NOT_LOWERED`], which marks the whole coroutine lowering as
 /// unwired rather than a bad field index.
@@ -46,7 +46,7 @@ pub const CORO_FRAME_DROP_FIELD_OUT_OF_RANGE: &str =
 /// on every teardown, so the entry is refused rather than emitted.
 pub const CORO_FRAME_DROP_FIELD_IS_STATE_WORD: &str =
     "coro_create: an owned frame field resolves to the state word's offset — \
-     sema's async-frame layout has an owned field at index 0";
+     sema's machine-frame layout has an owned field at index 0";
 
 /// The teardown descriptor's entries could not be assembled into one constant
 /// array — an entry's struct type and the array's element type disagree.
@@ -54,7 +54,7 @@ pub const CORO_FRAME_DROP_TABLE_NOT_CONSTANT: &str =
     "coro_create: the frame-drop descriptor entries do not form a constant array";
 
 /// Two entries name the same frame field. Sema deduplicates each list against
-/// itself but not across `async_frame_drops` and `async_array_drops`, so a slot
+/// itself but not across `frame_drops` and `frame_array_drops`, so a slot
 /// owned both ways would be released twice on every teardown. The descriptor is
 /// refused rather than emitted with the double entry.
 pub fn coro_frame_drop_duplicate_field(field: u32) -> String {
@@ -65,18 +65,18 @@ pub fn coro_frame_drop_duplicate_field(field: u32) -> String {
 }
 
 /// The descriptor entry the target lays out is not the one the runtime walks
-/// (`ASYNC_FRAME_DROP_*`), so a teardown would read the wrong bytes.
+/// (`FRAME_DROP_*`), so a teardown would read the wrong bytes.
 pub const CORO_FRAME_DROP_ENTRY_LAYOUT_DRIFT: &str =
     "coro_create: the frame-drop descriptor entry does not match the runtime's \
      ASYNC_FRAME_DROP stride and field offsets";
 
 /// A catch clause carried a `frame_field` stamp (its binding was promoted
-/// to the coroutine frame by async lowering) but the enclosing function
-/// exposes no `async_frame` — the two must agree, since only an async
+/// to the coroutine frame by machine lowering) but the enclosing function
+/// exposes no `machine_frame` — the two must agree, since only a machine
 /// resume machine has a frame to store the caught exception into.
-pub const CATCH_FRAME_FIELD_OUTSIDE_ASYNC: &str =
+pub const CATCH_FRAME_FIELD_OUTSIDE_A_MACHINE: &str =
     "catch binding stamped with a frame field, but the enclosing function has no \
-     async frame — sema's async lowering and codegen have drifted";
+     machine frame — sema's machine lowering and codegen have drifted";
 
 /// `guard_split` folds a guard whose condition is the constant `false`. The
 /// join step's status is the return of a runtime call, so its
@@ -118,12 +118,12 @@ pub const SPAWN_THUNK_ARGS_SHORTER_THAN_TARGET: &str =
 /// The spawn thunk's composite box path found `result == None` — the
 /// target returned void, yet the HIR result type is composite. Distinct
 /// from [`SPAWN_RETURN_NO_SIZEOF`] (a composite type with no static
-/// size): here the returned value itself is absent. Sema's async
+/// size): here the returned value itself is absent. Sema's machine
 /// return-type gate (E0729) should prevent a void target carrying a
 /// composite handle type.
 pub const SPAWN_COMPOSITE_RESULT_NONE: &str =
     "spawn thunk: composite result is None on the box path — target returned \
-     void but the HIR type is composite; sema's async return-type gate (E0729) \
+     void but the HIR type is composite; sema's launch return-type gate (E0729) \
      should prevent this";
 
 /// `widen_value_to_i64` (spawn thunk return widening) was handed a result type

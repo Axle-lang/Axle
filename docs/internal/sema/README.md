@@ -70,7 +70,7 @@ The `TrivialInlining::Disabled` signal routes the driver to
 | [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists every row of the two transform tables in order |
 | [`transforms/reach.md`](transforms/reach.md) | The bodies a binary does not analyse: which functions the entry reaches, what a dropped body changes downstream, and why a wrong verdict is a link error |
 | [`transforms/local-nullability.md`](transforms/local-nullability.md) | Which bindings cannot hold a null: what a value needs, the one reading per body, the per-frame and interprocedural proofs solved as conjunctive systems, and which parameter slots are asked |
-| [`checks/`](checks/) | Blocking diagnostics; [ownership E0501-E0506](checks/ownership.md); [field visibility E0004](checks/visibility.md); exceptions; flow reachability; range checks; async gates; trait conformance |
+| [`checks/`](checks/) | Blocking diagnostics; [ownership E0501-E0506](checks/ownership.md); [field visibility E0004](checks/visibility.md); exceptions; flow reachability; range checks; launch checks; trait conformance |
 | [`analyses/`](analyses/) | Read-only fact gathering (per-area breakdown below) |
   - [`analyses/effects.md`](analyses/effects.md) — `may_throw`, `purity`, `termination`, `cold_fn`, `ffi_string_ownership`
   - [`analyses/shape.md`](analyses/shape.md) — `arena_usage`, `ctor_init`, `loop_shape`, `main_signature`, `template_body`
@@ -160,7 +160,7 @@ Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the ke
 |---|---|
 | `ownership/` | with `flow/`; `closeable_check` E0511 (`Closeable` local left open on some path) |
 | `exceptions/` | `exception_check` E0005; `type_circuit` E0001 (class/exception circuit separation violation; an exception whose first field is not a `string`) |
-| `concurrency/` | `double_await`; `async_check` E0721-E0726 (async state-machine structural gates), E0767, E0769; `closure_capture` E0734; `handle_origins` (the launch tracer `async_check` and `exception_check` share) |
+| `concurrency/` | `double_await`; `launch_check` E0729, E0769; `closure_capture` E0734; `handle_origins` (the launch tracer `launch_check` and `exception_check` share) |
 | `traits/` | `trait_conformance` E0026/E0029/E0030; `trait_field_gate` E0709; `trait_handle_dispatch` E0610. `value_trait_use` E0605 runs later, after the analyses, since it needs `trait_dispatch_rows` |
 | `types/` | `aggregate_equality` E0761; `print_args` E0775; `enum_payload`; `nullable_repr`; `shared_value_type` E0789 (`share` of a `struct` / `enum` value); `return_type`; `range_check` E0517/E0518 |
 | `ffi/` | `extern_layout`, `catalogued_import`, `bounded_foreign` (E0822) |
@@ -170,7 +170,6 @@ Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the ke
 
 Detail on the less obvious rows:
 
-- **E0767** — an `async fn` body reaching a suspension through the functions it calls, or through a constructor it runs with `new T(…)`, resolved transitively by `axle_sema_facts::call::suspending`.
 - **E0769** — a task's handle leaving the function while the task borrows a local that function keeps, read off the launch's `ArgHandover::Lent` stamp and traced by `concurrency/handle_origins`.
 - **E0761** — `==` on a value compared as a whole (a `struct`, a tuple, a `T[N]`, a vector). Late for the same reason `extern_layout` is: "is this operand a struct" reads another type's definition.
 - **E0775** — a `print` argument with no rendering; late so a `for … of` over an integer reports the loop head, not the print.
@@ -197,7 +196,7 @@ HIR rewrites. The pre-check and post-check ones are two tables in
 `hir_passes::LocalMinter` is the single pass-temporary local minter. It is
 seeded past every id the function has ever minted, not one past the current
 maximum, since `locals` carries holes. `licm`, `self_tail_call`,
-`drop_insertion`, `upsert_idiom` and async lowering use it.
+`drop_insertion`, `upsert_idiom` and machine lowering use it.
 
 #### `hir_analyses/`
 
@@ -287,7 +286,7 @@ descent, the unwind-site list, the place classifiers (transparent-wrapper peel,
 root binding, loop-relative index, written locals), the ownership tables
 (retention, parameter store-away and capture, refcount co-ownership, the move
 predicates, the owned-`String` producers), the integer window/transfer pair and
-the transitive frame-suspension set the `async fn` gate reads.
+the transitive frame-suspension set the machine clone reads.
 
 Each is there because two passes that run too far apart to share a stamped field
 must answer the same question identically. A disagreement is a double free or an

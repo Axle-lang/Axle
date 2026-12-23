@@ -8,8 +8,8 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
 use axle_common::abi::{
-    ASYNC_DROP_JOIN_STATE, ASYNC_DROP_OWNED, ASYNC_STATE_DONE, ASYNC_STATE_START, JOIN_STEP_DONE,
-    JOIN_STEP_PENDING, JOIN_STEP_THREW,
+    JOIN_STEP_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW, MACHINE_STATE_DONE, MACHINE_STATE_START,
+    SLOT_DROP_JOIN_STATE, SLOT_DROP_OWNED,
 };
 use axle_common::lang::exception_name;
 use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
@@ -62,7 +62,7 @@ extern "C" fn guarded_resume(frame: *mut u8) -> i64 {
                     return 0;
                 }
                 let v = axle_coro_await(*dep);
-                *state = ASYNC_STATE_DONE;
+                *state = MACHINE_STATE_DONE;
                 41 + v
             }
         }
@@ -71,7 +71,7 @@ extern "C" fn guarded_resume(frame: *mut u8) -> i64 {
 
 extern "C" fn one_state_resume(frame: *mut u8) -> i64 {
     unsafe {
-        *(frame as *mut i64) = ASYNC_STATE_DONE;
+        *(frame as *mut i64) = MACHINE_STATE_DONE;
     }
     1
 }
@@ -79,7 +79,7 @@ extern "C" fn one_state_resume(frame: *mut u8) -> i64 {
 fn fresh_frame(words: i64) -> *mut u8 {
     unsafe {
         let f = axle_spawn_args_alloc(words * 8);
-        *(f as *mut i64) = ASYNC_STATE_START;
+        *(f as *mut i64) = MACHINE_STATE_START;
         f
     }
 }
@@ -90,7 +90,7 @@ static FIRST_SEGMENT_RAN: AtomicBool = AtomicBool::new(false);
 extern "C" fn marks_then_finishes(frame: *mut u8) -> i64 {
     FIRST_SEGMENT_RAN.store(true, Ordering::SeqCst);
     // SAFETY: word 0 of the frame is the `__state` field.
-    unsafe { *(frame as *mut i64) = ASYNC_STATE_DONE };
+    unsafe { *(frame as *mut i64) = MACHINE_STATE_DONE };
     7
 }
 
@@ -225,7 +225,7 @@ fn test_completed_with_exception_restashes_on_consume() {
     let _guard = serialize();
     extern "C" fn throwing(frame: *mut u8) -> i64 {
         unsafe {
-            *(frame as *mut i64) = ASYNC_STATE_DONE;
+            *(frame as *mut i64) = MACHINE_STATE_DONE;
         }
         marshal::raise(exception_name::ILLEGAL_STATE, "boom from machine");
         0
@@ -458,7 +458,7 @@ fn test_cancel_frees_a_resolved_future_owned_result_and_runs_dtor() {
 
 /// Carrier-per-core guarantee: a spawned thread drives its own
 /// event loop to completion — its own thread-local task table + reactor,
-/// lazily created on first async use, independent of the main thread's. If
+/// lazily created on first use, independent of the main thread's. If
 /// either the table or the poller were global, the spawned thread would
 /// have no independent loop to park/resume on and this would hang or the
 /// timer would never resolve.
@@ -466,7 +466,7 @@ fn test_cancel_frees_a_resolved_future_owned_result_and_runs_dtor() {
 fn test_spawned_thread_drives_its_own_event_loop() {
     let _guard = serialize();
     let joined = std::thread::spawn(|| {
-        // This thread has never touched the async runtime; its `TASKS`
+        // This thread has never touched the scheduler; its `TASKS`
         // table and `POLLER` are created here, independent of main's.
         // SAFETY: a `Future<void>` timer resolved by this thread's own loop.
         unsafe {
@@ -569,7 +569,7 @@ fn collector_over(children: &[i64]) -> *mut u8 {
         axle_join_begin(
             buffer,
             children.len() as i64,
-            ASYNC_DROP_OWNED,
+            SLOT_DROP_OWNED,
             Some(counting_dtor),
         )
     }
@@ -583,11 +583,11 @@ fn test_join_state_drop_kind_maps_to_its_release() {
     use crate::coro::types::{ResultDrop, SlotDrop};
 
     assert!(matches!(
-        SlotDrop::from_abi(ASYNC_DROP_JOIN_STATE, None),
+        SlotDrop::from_abi(SLOT_DROP_JOIN_STATE, None),
         SlotDrop::JoinCollector
     ));
     assert!(matches!(
-        ResultDrop::from_abi(ASYNC_DROP_JOIN_STATE, None),
+        ResultDrop::from_abi(SLOT_DROP_JOIN_STATE, None),
         ResultDrop::None
     ));
     // SAFETY: a null slot — a frame cancelled with no collector — is the case
@@ -753,7 +753,7 @@ fn test_cancel_of_a_batch_member_lets_it_run_to_its_end_and_releases_its_result_
     }
     extern "C" fn cancels_the_target(frame: *mut u8) -> i64 {
         // SAFETY: word 0 of a live frame is the `__state` word.
-        unsafe { *(frame as *mut i64) = ASYNC_STATE_DONE };
+        unsafe { *(frame as *mut i64) = MACHINE_STATE_DONE };
         // SAFETY: the target is a coroutine of the batch this resume belongs to.
         unsafe { axle_coro_cancel(TARGET.load(Ordering::SeqCst)) };
         0
@@ -768,7 +768,7 @@ fn test_cancel_of_a_batch_member_lets_it_run_to_its_end_and_releases_its_result_
                 *state = SECOND_SEGMENT;
                 return 0;
             }
-            *state = ASYNC_STATE_DONE;
+            *state = MACHINE_STATE_DONE;
             libc::malloc(8) as i64
         }
     }
@@ -790,7 +790,7 @@ fn test_cancel_of_a_batch_member_lets_it_run_to_its_end_and_releases_its_result_
             8,
             ptr::null(),
             0,
-            ASYNC_DROP_OWNED,
+            SLOT_DROP_OWNED,
             Some(count_release),
         );
         TARGET.store(target, Ordering::SeqCst);
@@ -948,7 +948,7 @@ extern "C" fn sleeps_on_a_timer(frame: *mut u8) -> i64 {
     unsafe {
         let state = frame as *mut i64;
         let timer = (frame as *mut i64).add(1);
-        if *state == ASYNC_STATE_START {
+        if *state == MACHINE_STATE_START {
             *timer = axle_timer_create(SLEEPER_MS);
             *state = SLEEPER_ON_ITS_TIMER;
         }
@@ -956,7 +956,7 @@ extern "C" fn sleeps_on_a_timer(frame: *mut u8) -> i64 {
             return 0;
         }
         axle_coro_await(*timer);
-        *state = ASYNC_STATE_DONE;
+        *state = MACHINE_STATE_DONE;
         1
     }
 }
@@ -1003,7 +1003,7 @@ extern "C" fn goes_round_its_loop(frame: *mut u8) -> i64 {
         let state = frame as *mut i64;
         let turns_left = state.add(1);
         if *turns_left == 0 {
-            *state = ASYNC_STATE_DONE;
+            *state = MACHINE_STATE_DONE;
             return LOOP_RESULT;
         }
         *turns_left -= 1;

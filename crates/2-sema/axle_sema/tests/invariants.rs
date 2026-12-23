@@ -402,13 +402,17 @@ fn spawn_launch_carries_unwind_cleanup_stamp() {
             constructor(t : i32) {
                 self.tag = t;
             }
+
+            drop() {
+                self.tag = 0;
+            }
         }
 
         fn worker(n : i32) : i32 {
             return n;
         }
 
-        async fn holder(n : i32) : i32 {
+        fn holder(n : i32) : i32 {
             let r : Res = new Res(n);
             var t : Future<i32> = spawn worker(n);
             let v : i32 = await t;
@@ -416,7 +420,7 @@ fn spawn_launch_carries_unwind_cleanup_stamp() {
         }
 
         fn main() : i32 {
-            var f : Future<i32> = holder(7);
+            var f : Future<i32> = spawn holder(7);
             return (await f) - 14;
         }
     "#;

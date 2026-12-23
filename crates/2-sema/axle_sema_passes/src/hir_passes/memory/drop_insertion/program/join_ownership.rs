@@ -1,8 +1,8 @@
 //! Whether the values a join collects are its own — `HirJoinCreate::collected`.
 //!
 //! Asked here, on the natural body, because the proof is about each child's
-//! launch: a `spawn` or an `async fn` call the join's function wrote, whose
-//! target leaves its caller the sole owner of what it returns. Async lowering
+//! launch: a `spawn` or a call to a machine the join's function wrote, whose
+//! target leaves its caller the sole owner of what it returns. Machine lowering
 //! later replaces those calls with coroutine creations and erases the proof
 //! with the signature it was about, so `join_release`, which writes the
 //! release a cancelled join runs, reads this stamp instead of asking again.

@@ -1,19 +1,19 @@
-# Coroutine lowering — the frame an async call builds, and how its handle is consumed
+# Coroutine lowering — the frame an awaited machine builds, and how its handle is consumed
 
-**What.** The lowering of a call to an `async fn` into a coroutine frame and its registration, the teardown table that frees what the frame still holds, the consuming verbs that read the result back, and the join that waits on several children.
+**What.** The lowering of a call to a machine into a coroutine frame and its registration, the teardown table that frees what the frame still holds, the consuming verbs that read the result back, and the join that waits on several children.
 
 **Why.** A coroutine is created and consumed at different sites, but the handle joins them: the frame's teardown table must say exactly which slots the frame still owns, and each consumer must narrow the same encoding the producer widened.
 
 **How.** A call allocates the frame, moves its arguments in, registers it with `axle_coro_create` and starts the first segment. `await` and `timeout` call one consuming door, check for a pending exception before they narrow the result, and never narrow a raw zero.
 
-## Async world — `CoroCreate` lowering (`coro_create.rs`)
+## `CoroCreate` lowering (`coro_create.rs`)
 
-Calling an `async fn` starts its work. Sema's `async_lowering` transform
+A machine that awaits another builds and starts it. Sema's `machine_lowering` transform
 rewrote the call into `HirExprKind::CoroCreate { resume, frame_type,
 args }`; codegen transcribes it:
 
 ```llvm
-%frame = call ptr @axle_spawn_args_alloc(i64 sizeof_%__AsyncFrame$f)
+%frame = call ptr @axle_spawn_args_alloc(i64 sizeof_%__MachineFrame$f)
 store i64 0, ptr %frame                          ; __state = START (word 0)
 store i32 %arg0, ptr (gep %frame, 1)             ; params → fields 1..=N
 %fut = call i64 @axle_coro_create(ptr @f, ptr %frame, i64 sizeof,
@@ -45,7 +45,7 @@ An argument is one such field when its parameter is `own`, or when the creation
 says the frame takes its borrowed arguments over
 (`HirCoroCreate::lent_arguments`). The same machine therefore has up to two
 tables, one per answer. The rule is
-[who releases a moved-in argument](../../sema/transforms/async-frame-arguments.md#who-releases-a-moved-in-argument).
+[who releases a moved-in argument](../../sema/transforms/machine-frame-arguments.md#who-releases-a-moved-in-argument).
 
 | Field's `SlotClaim` | `LentArguments::CallerKeeps` | `LentArguments::FrameTakesOver` |
 |---|---|---|
@@ -53,7 +53,7 @@ tables, one per answer. The rule is
 | `LentArgument` (a borrowed argument) | left out | listed |
 
 - **Which table a creation gets.** `DropEntry::of_frame` filters the slots
-  by `SlotClaim::is_owed_under` (`axle_hir_core`, `verdict/memory/release/async_drop.rs`).
+  by `SlotClaim::is_owed_under` (`axle_hir_core`, `verdict/memory/release/frame_drop.rs`).
 - **Which global holds it.** `labels::ll_frame_drops(resume_fid, lent)` names
   `axle.frame.drops.<fid>` for `CallerKeeps` and `axle.frame.drops.<fid>.taken_over`
   for `FrameTakesOver`, so the two tables never share a name.
@@ -62,24 +62,24 @@ tables, one per answer. The rule is
   creation site. It is read off `HirCoroCreate` once, and both the direct call
   and the spawn thunk build their frame through it.
 
-- **The layout is `axle_common::abi`'s `ASYNC_FRAME_DROP_*`**, stated there
+- **The layout is `axle_common::abi`'s `FRAME_DROP_*`**, stated there
   because both sides read the same bytes with no type between them.
 - **One builder lays it out**, `concurrency/drop_table.rs`, for the coroutine
   and the join alike. Its `SlotRelease` is the one place an entry's kind is
-  spelled: `Value(AsyncDropKind)` for a coroutine's fields, `Array(ArrayRelease)`
+  spelled: `Value(SlotDropKind)` for a coroutine's fields, `Array(ArrayRelease)`
   for an owned `T[]`, `JoinCollector` for the join's slot. The runtime never
   re-derives a kind — see `axle_runtime::coro::types::SlotDrop`. The builder
-  checks the entry type it lays out against `ASYNC_FRAME_DROP_STRIDE` and the
+  checks the entry type it lays out against `FRAME_DROP_STRIDE` and the
   three field offsets, and refuses to emit on a mismatch. It also refuses two
   entries on one field: `of_frame` concatenates the value list and the array
   list, and a slot claimed by both would be released twice on every teardown
   path.
-- **An owned `T[]` is `ASYNC_DROP_ARRAY`, and its destructor word is a function
+- **An owned `T[]` is `SLOT_DROP_ARRAY`, and its destructor word is a function
   codegen emits** (`concurrency/array_drop.rs`, named by
   `symbol::array_drop_thunk_name`). The runtime has no primitive for an array:
   the element walk and the buffer's header and allocator tier depend on the
   element type and on the evidence the body's release was chosen under. Sema
-  records that release whole (`AsyncFrameArrayDrop`, from the body's `FreeArray` /
+  records that release whole (`FrameArrayDrop`, from the body's `FreeArray` /
   `DropArray`), and the function is the same lowering the scope-exit statement
   gets (`lower_free_array_ptr` / `lower_drop_array_ptr`), opening with the same
   null guard. The runtime calls it on a non-null slot; an entry that names none
@@ -96,11 +96,11 @@ tables, one per answer. The rule is
 
 ### The result pair
 
-The kind is sema's: `HirFunction::async_result_drop`, an `AsyncDropKind` the
-async lowering reads off the `async fn`'s logical return type
-(`AsyncDropKind::of_value`), kept only when the function is proven to hand its
+The kind is sema's: `HirFunction::machine_result_drop`, a `SlotDropKind`
+`machine_lowering` reads off the function's logical return type
+(`SlotDropKind::of_value`), kept only when the function is proven to hand its
 awaiter ownership of the value. It is the same vocabulary a descriptor entry's
-kind is spelled in, passed as its `axle_common::abi::ASYNC_DROP_*`
+kind is spelled in, passed as its `axle_common::abi::SLOT_DROP_*`
 discriminant and read back through the `ResultDrop::from_abi` value door:
 
 | Kind | Release |
@@ -121,14 +121,14 @@ a value is never treated as a collector or an array. See [`../../concurrency/joi
 
 ### The resume function
 
-The resume function is the rewritten `async fn` itself:
+The resume function is the rewritten clone itself:
 
 - its `i64 (ptr)` LLVM signature falls out of `effective_return_type = I64` +
   the sole `HeapOwned` frame param;
 - a suspension `return;` produces `ret i64 0` via the effective-type zero
   substitution in the exit chain;
 - every valued `return` widens through the spawn thunk's shared
-  `widen_value_to_i64` (`exit/clean.rs::async_resume_logical_ty`).
+  `widen_value_to_i64` (`exit/clean.rs::machine_resume_logical_ty`).
 
 ## Consumption — one door (`await_op.rs`)
 
@@ -139,7 +139,7 @@ The resume function is the rewritten `async fn` itself:
 |---|---|---|
 | `HirExprKind::Await` | `axle_await` (the one consuming door) | `await t` |
 | `HirExprKind::AwaitTimeout` | `axle_coro_wait_for` then `axle_await` | `await t.timeout(ms)` |
-| `HirExprKind::HandleIsDone` | `axle_coro_is_done` (non-consuming readiness peek) | the async machine's re-entry guard |
+| `HirExprKind::HandleIsDone` | `axle_coro_is_done` (non-consuming readiness peek) | the machine's re-entry guard |
 | `HirExprKind::HandleIsAlive` | `axle_task_is_alive` (non-consuming liveness peek) | `t.isAlive()` |
 
 The two peeks are one question asked twice and are **not** each other's
@@ -178,7 +178,7 @@ The handle's backing is a
 run-time row of the task table. Nothing in the HIR discriminates, so codegen
 has no fact to re-derive (CONV-001);
 `axle_coro_await` stays reachable behind the door and is called directly
-only from a `spawn asyncFn()` thunk, which drives the coroutine it just
+only from a `spawn f()` thunk, which drives the coroutine it just
 created on the task's own carrier.
 
 `HirExprKind::AwaitTimeout` lowers to `axle_coro_wait_for` + branch:
@@ -195,9 +195,8 @@ Only an OS-thread handle is refused: `axle_coro_wait_for` raises and answers
 `true`, and that raise is polled right after the wait, before either edge, so
 it never reaches the consume.
 
-`Async::sleep(ms)` is a `std/concurrent` native
-(`__axle_stdlib_concurrent_Async_sleep`) that calls `axle_timer_create`, not a
-codegen builtin.
+A timer is `axle_timer_create`, reached through `std/sys`'s `__timer`
+declaration. It is not a codegen builtin.
 
 Both consuming entries return the widened `i64`; `narrow_i64_to_hir_type`
 converts back (trunc / bitcast / inttoptr / composite unbox).
@@ -226,10 +225,8 @@ ptrtoint/inttoptr, composites boxed via `axle_spawn_args_alloc` and
 unboxed+freed on the consumption side. On the thunk's composite-box
 path a `None` result — the target returned void yet the HIR result type
 is composite — bails with `internal_err(msg::SPAWN_COMPOSITE_RESULT_NONE)`
-(sema's async return-type gate E0729 should already have rejected it). E0729
-gates every value that crosses a slot: a handed result, and the result of an
-`async fn` `Thread` entry, whose coroutine widens it into its own handle before
-the worker reads it back. A synchronous `Thread` entry's discarded value never
+(sema's E0729 should already have rejected it). E0729
+gates every value that crosses a slot. A `Thread` entry's discarded value never
 rides a slot, so its type need not have an encoding.
 
 **Which encoding a type gets is decided once**, in `abi64_map.rs`: the single
@@ -328,7 +325,7 @@ that name is not among the obligations.
 A body that will run as a machine gets the same proof, since the escape passes
 read it before it is cut at its waits. Its frame is torn down when the body
 raises or is abandoned, and a task may still be reading what it was lent. So
-`async_lowering` leaves every local stamped `AwaitedAtEveryNormalExit` out of the
+`machine_lowering` leaves every local stamped `AwaitedAtEveryNormalExit` out of the
 teardown's list: the body's own exits release it, a raise leaks it. A displaced
 value is not covered there, because the temporary that would keep it has no
 stamp.
@@ -361,8 +358,8 @@ behind the awaits, at normal exits only.
 ## See also
 
 - [`concurrency.md`](concurrency.md) — the `spawn` side, whose thunk drives a coroutine on the task's own stack.
-- [`spawn-doors.md`](spawn-doors.md) — the machine door a `spawn` of an async call takes instead of a thunk.
+- [`spawn-doors.md`](spawn-doors.md) — the machine door a `spawn` of a waiting function takes instead of a thunk.
 - [`exceptions.md`](exceptions.md) — the poll an `await` runs before it narrows.
 - [`../../concurrency/coroutine-lifecycle.md`](../../concurrency/coroutine-lifecycle.md) — one coroutine from its frame to its teardown, in the order the codegen steps run.
 - [`../../concurrency/join-all.md`](../../concurrency/join-all.md) — the join protocol and its parking discipline.
-- [`../../sema/transforms/async-lowering.md`](../../sema/transforms/async-lowering.md) — the state-machine transform that mints `CoroCreate` and the resume body shape.
+- [`../../sema/transforms/machine-lowering.md`](../../sema/transforms/machine-lowering.md) — the state-machine transform that mints `CoroCreate` and the resume body shape.

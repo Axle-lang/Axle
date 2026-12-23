@@ -171,9 +171,6 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
         ExpressionKind::Own(inner) => keyword_operand(cx, "own", inner),
         ExpressionKind::Mutable(inner) => keyword_operand(cx, "mut", inner),
         ExpressionKind::Await(inner) => keyword_operand(cx, "await", inner),
-        ExpressionKind::AsyncBlock(block) => {
-            Doc::concat(vec![Doc::text("async "), lower_block(cx, block)])
-        }
         ExpressionKind::Block(block) => lower_block(cx, block),
         ExpressionKind::StructInit {
             name,
@@ -238,11 +235,7 @@ fn lower_expr_kind(cx: &mut LowerCtx, e: &Expression) -> Doc {
             let h = lower_block(cx, handler);
             Doc::concat(vec![body, Doc::text(format!(" catch {} ", bind)), h])
         }
-        ExpressionKind::Lambda {
-            params,
-            body,
-            is_async,
-        } => lambda(cx, params, body, *is_async),
+        ExpressionKind::Lambda { params, body } => lambda(cx, params, body),
         ExpressionKind::Assignment { target, value } => {
             let t = lower_expr(cx, target);
             let v = sub(cx, value, 2, false);
@@ -341,8 +334,8 @@ fn binary(cx: &mut LowerCtx, left: &Expression, op: &BinaryOp, right: &Expressio
     }
 }
 
-/// A lambda `(params) => body`, optionally `async`.
-fn lambda(cx: &mut LowerCtx, params: &[LambdaParam], body: &LambdaBody, is_async: bool) -> Doc {
+/// A lambda `(params) => body`.
+fn lambda(cx: &mut LowerCtx, params: &[LambdaParam], body: &LambdaBody) -> Doc {
     let ps: Vec<Doc> = params
         .iter()
         .map(|p| match &p.param_type {
@@ -350,11 +343,7 @@ fn lambda(cx: &mut LowerCtx, params: &[LambdaParam], body: &LambdaBody, is_async
             None => Doc::text(p.name.clone()),
         })
         .collect();
-    let head = Doc::concat(vec![
-        Doc::text(if is_async { "async " } else { "" }),
-        Doc::punctuated(ps, "(", ")"),
-        Doc::text(" => "),
-    ]);
+    let head = Doc::concat(vec![Doc::punctuated(ps, "(", ")"), Doc::text(" => ")]);
     let tail = match body {
         LambdaBody::Expression(e) => lower_expr(cx, e),
         LambdaBody::Block(b) => lower_block(cx, b),

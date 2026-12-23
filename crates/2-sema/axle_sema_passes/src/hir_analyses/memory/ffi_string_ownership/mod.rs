@@ -27,7 +27,7 @@
 //! applied only on the remaining, provably-local candidates.
 //!
 //! A local declared **inside** a loop body is freed per iteration, since the
-//! teardown sits in the body's scope. The async form matters for the frame: an
+//! teardown sits in the body's scope. Awaiting matters for the frame: an
 //! awaited `Future<String>` hands the awaiter a buffer the runtime allocated and
 //! transferred to the frame slot, so without the flag that request/response
 //! string never enters the frame teardown descriptor and leaks one buffer per

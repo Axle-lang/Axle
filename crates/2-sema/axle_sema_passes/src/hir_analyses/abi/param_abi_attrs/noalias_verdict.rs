@@ -49,13 +49,19 @@ pub(super) enum NoaliasVerdict {
 }
 
 impl NoaliasVerdict {
-    /// `annotated` is the source `@noalias`; `pointer_params` counts the
-    /// function's pointer-carrying parameters, this one included.
-    pub(super) fn of(p: &HirParameter, annotated: bool, pointer_params: usize) -> Self {
+    /// `p` is read before the stamp, when its `noalias` is the source's;
+    /// `pointer_params` counts the function's pointer-carrying parameters, this
+    /// one included.
+    pub(super) fn of(p: &HirParameter, pointer_params: usize) -> Self {
         let private_copy = p.passing == ParamPassing::ByReadOnlyAddress;
         let unique_owner = param_is_unique_owner(&p.ty, p.ownership);
 
-        match (private_copy, annotated, unique_owner, pointer_params) {
+        match (
+            private_copy,
+            p.abi_attrs.noalias,
+            unique_owner,
+            pointer_params,
+        ) {
             (true, _, _, _) => NoaliasVerdict::ReadOnlyCopy,
             (false, true, _, _) => NoaliasVerdict::Annotated,
             (false, false, false, _) => NoaliasVerdict::AliasablePointee,

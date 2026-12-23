@@ -267,7 +267,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
         }
 
         // Blocks in value position — thread the env through; block value ⊤.
-        HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => {
+        HirExprKind::Block(b) => {
             let out = exec_block(ctx, b, mem::take(env), mode);
             *env = out;
             Interval::top()

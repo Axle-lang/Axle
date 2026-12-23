@@ -159,7 +159,7 @@ pub(crate) fn stmt_kind_writes_memory(kind: &HirStmtKind) -> bool {
 /// A store through a place, an allocation (its constructor runs arbitrary code)
 /// and a call not proven quiet write. So does anything that hands control to
 /// code the walk cannot see: an `await`, a `spawn`, a coroutine or join
-/// creation, an async block. A reference-count decrement can run a destructor
+/// creation. A reference-count decrement can run a destructor
 /// and free; an increment only moves a header word that no `Field`, `Index` or
 /// `Deref` names, so it is quiet. Construction of a value into fresh storage is
 /// quiet: no earlier read could have seen that storage.
@@ -185,7 +185,6 @@ pub(crate) fn expr_kind_writes_memory(
         | HirExprKind::Spawn(_)
         | HirExprKind::CoroCreate(_)
         | HirExprKind::JoinCreate(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::Error => true,
         HirExprKind::IntLiteral(_)
         | HirExprKind::FloatLiteral(_)

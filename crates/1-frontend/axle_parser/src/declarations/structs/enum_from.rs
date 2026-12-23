@@ -82,7 +82,6 @@ impl Parser {
             body: Block::new(statements, span),
             throws: vec![],
             is_synchronized: false,
-            is_async: false,
             extern_link: None,
             is_static: true,
             generic_params: vec![],

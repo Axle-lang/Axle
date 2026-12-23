@@ -113,7 +113,7 @@ mod tests {
 
     /// The advertised semantic-token legend must carry the modifier list,
     /// not an empty one — otherwise a client can't resolve the modifier bits
-    /// the collector emits (declaration / static / async / …).
+    /// the collector emits (declaration / static / …).
     #[test]
     fn semantic_tokens_legend_advertises_modifiers() {
         let caps = server_capabilities();

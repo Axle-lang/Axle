@@ -117,7 +117,7 @@ pub fn error_set_suffix(hir: &HirProgram, f: &HirFunction) -> String {
 }
 
 /// The source modifier keywords that precede `fn` in a declaration
-/// (`static async fn …`), in source order, read straight off the
+/// (`static fn …`), in source order, read straight off the
 /// function's stamped facts. Empty for a plain free function. `extern "C"`
 /// is intentionally omitted — it is an FFI implementation detail, not
 /// part of the surface a caller reasons about.
@@ -126,14 +126,11 @@ fn fn_qualifiers(f: &HirFunction) -> String {
     if matches!(f.kind, HirFunctionKind::StaticMethod { .. }) {
         out.push_str("static ");
     }
-    if f.is_async {
-        out.push_str("async ");
-    }
     out
 }
 
 /// Assemble the canonical signature spelling from pre-rendered labels,
-/// including the source modifier keywords (`static` / `async` / …), the
+/// including the source modifier keywords (`static` / …), the
 /// generic type-parameter clause (`<T, U>`), and the `!` error set so the
 /// rendered surface matches the source.
 pub fn signature_from_labels(hir: &HirProgram, f: &HirFunction, labels: &[String]) -> String {

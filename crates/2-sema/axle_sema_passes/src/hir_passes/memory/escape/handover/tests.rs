@@ -298,7 +298,7 @@ fn start() : i32 ! IllegalStateException {
 }
 
 /// A thread's stdlib handle result is an `i64` registry index, released by the
-/// class's native `__release` — not an `AsyncDropKind` (which refuses a handle)
+/// class's native `__release` — not an `SlotDropKind` (which refuses a handle)
 /// and not a `free` of the index. Stamped `Handle`, the class's teardown
 /// resolved off `stdlib_handle_teardowns`, under the entry's sole-owner proof.
 #[test]

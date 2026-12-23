@@ -1,6 +1,5 @@
 #![allow(clippy::approx_constant)]
 use axle_ast::expression::*;
-use axle_ast::statement::*;
 use axle_ast::types::*;
 use axle_ast::{DataInit, NodeId, Span};
 
@@ -258,17 +257,6 @@ fn test_expr_spawn() {
 }
 
 #[test]
-fn test_expr_async_block() {
-    let block = Block::empty(Span::new(0, 2));
-    let expr = Expression::new(
-        ExpressionKind::AsyncBlock(block),
-        Span::new(0, 2),
-        NodeId::new(0),
-    );
-    assert!(matches!(expr.kind, ExpressionKind::AsyncBlock(_)));
-}
-
-#[test]
 fn test_expr_struct_init() {
     let field = FieldInit {
         name: "x".to_string(),
@@ -443,7 +431,6 @@ fn test_expr_lambda_simple() {
         ExpressionKind::Lambda {
             params: vec![param],
             body,
-            is_async: false,
         },
         Span::new(0, 11),
         NodeId::new(0),

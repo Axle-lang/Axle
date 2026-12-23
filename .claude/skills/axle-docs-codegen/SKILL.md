@@ -58,7 +58,7 @@ Codegen reads stamped fields; it never re-derives a fact from HIR shape.
 - @docs/internal/codegen/lowering/unwind-edges.md — what a failing poll runs before its terminator, and which sites share it.
 - @docs/internal/codegen/lowering/concurrency.md — the spawn thunk, and who releases each argument of a launch.
 - @docs/internal/codegen/lowering/spawn-doors.md — which runtime entry a launch takes, and what a refused one gives back.
-- @docs/internal/codegen/lowering/coroutine-await.md — the coroutine frame of an async call, and the verbs that consume its handle.
+- @docs/internal/codegen/lowering/coroutine-await.md — the coroutine frame of a machine, and the verbs that consume its handle.
 
 ## The IR kernel and the folded bitcode
 

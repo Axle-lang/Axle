@@ -1,7 +1,7 @@
 //! Which launches a `Future` handle answers for — the exceptions it carries.
 //!
-//! A task or an `async fn` raises where its handle is consumed, not where it
-//! is launched: `spawn f()` and a call to an `async fn` hand back a handle,
+//! A task or a machine raises where its handle is consumed, not where it
+//! is launched: `spawn f()` and a call to a machine hand back a handle,
 //! and the callee's throw is re-raised by the verb that drains it — `await`,
 //! `.timeout(ms)`, `Future::all`. The callee's `!` set therefore travels with
 //! the handle, and `exception_check` charges it where the handle goes:
@@ -29,7 +29,7 @@
 //! local, so a local written from two launches answers for both. What a launch
 //! stands for is the reader's [`LaunchOrigins`]: the callees whose `!` sets the
 //! handle carries here, the borrowed locals a task reads for
-//! `concurrency::async_check`.
+//! `concurrency::launch_check`.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
@@ -84,7 +84,9 @@ impl LaunchOrigins for CalleeResolver<'_, '_> {
 
 /// `true` for a type a handle travels in as itself: a `Future<T>`, or an
 /// array or a tuple holding one at any depth — the shapes a local of the
-/// frame holds handles in and a consuming verb reads them out of.
+/// frame holds handles in and a consuming verb reads them out of. A class field
+/// is not looked through, unlike `TypeReach::holds_future_handle`, which asks
+/// what a launch operand carries anywhere inside.
 pub(in crate::hir_checks) fn carries_handle(ty: &HirType) -> bool {
     if ty.is_future_handle() {
         return true;
@@ -335,7 +337,6 @@ fn collect<L: LaunchOrigins>(launches: &L, expr: &HirExpr, out: &mut Sources<L::
         | HirExprKind::WeakDec(_)
         | HirExprKind::Cast(_)
         | HirExprKind::TypeCheck(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)
         | HirExprKind::CoroCreate(_)

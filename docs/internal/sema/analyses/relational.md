@@ -173,7 +173,7 @@ The kernel domain `crates/2-sema/axle_sema_kernel/src/relational/` holds:
 | `relational/graph/cfg.rs` + `graph/cfg/{shape,stmt,expr,queries,wire,access_fact,assign_facts,window_scan,extremum,tests}.rs` | the constraint-CFG builder, split by responsibility, as listed below the table |
 | `relational/graph/cfg_types.rs` | the per-node `Payload` the builder produces and the solver reads — data only |
 | `relational/graph/{extract,record,seed,field_barrier}.rs` | shape extraction, access records, assign seeds, the constructs that could rebind a `self` field unseen |
-| `relational/graph/parking_callees.rs` | the functions a call to which may park the task, lifted from the E0767 suspension fixpoint for the field-barrier scan |
+| `relational/graph/parking_callees.rs` | the functions a call to which may park the task, lifted from the suspension fixpoint for the field-barrier scan |
 
 The `decompose/` files:
 

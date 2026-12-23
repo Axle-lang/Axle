@@ -100,7 +100,6 @@ impl Parser {
                 body: Block::empty(self.previous_span()),
                 throws: Vec::new(),
                 is_synchronized: false,
-                is_async: false,
                 extern_link: Some(ExternLink::Import(abi)),
                 is_static: false,
                 generic_params,
@@ -202,29 +201,5 @@ impl Parser {
             }
         }
         Ok(TopLevelItem::Declarations(decls))
-    }
-
-    /// The refusal for `native fn` / `native struct` / `native class`,
-    /// or `None` when the cursor is not on that shape.
-    ///
-    /// `native` is an ordinary identifier, so the shape reaches the
-    /// declaration parsers as a name where a declaration was expected
-    /// and earns a message about statements at the top level — accurate
-    /// about the token, useless about the cause. Naming the spelling
-    /// that *is* the C boundary costs one lookahead and answers the
-    /// question the reader actually has.
-    pub(crate) fn retired_native_spelling(&self) -> Option<ParseError> {
-        let Token::Identifier(word) = self.peek() else {
-            return None;
-        };
-        if word != messages::RETIRED_NATIVE_SPELLING {
-            return None;
-        }
-        matches!(self.peek_ahead(1), Token::Fn | Token::Struct | Token::Class).then(|| {
-            self.error_hint(
-                messages::ERR_NATIVE_IS_NOT_A_KEYWORD,
-                messages::HINT_EXTERN_ABI,
-            )
-        })
     }
 }

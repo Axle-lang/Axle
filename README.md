@@ -13,7 +13,7 @@ Axle works on both: a readable syntax, and a back end that places memory, remove
 
 [![Nightly](https://github.com/Axle-lang/Axle/actions/workflows/nightly.yml/badge.svg?branch=main)](https://github.com/Axle-lang/Axle/actions/workflows/nightly.yml) [![Version](https://img.shields.io/badge/version-0.25.0-informational.svg)](CHANGELOG.md) [![Status](https://img.shields.io/badge/status-pre--1.0-orange.svg)](#roadmap) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)<br/>
 [![LLVM](https://img.shields.io/badge/backend-LLVM%2021-blue.svg)](https://llvm.org/) [![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-lightgrey.svg)](#build) [![Corpus](https://img.shields.io/badge/corpus-2500%2B%20sample%20programs-brightgreen.svg)](tests/samples/)<br/>
-<sub>[Why Axle](#why-axle) · [Build](#build) · [A taste](#a-taste-of-axle) · [Built with Axle](#built-with-axle) · [Memory](#memory-without-a-gc-and-without-lifetime-annotations) · [Performance](#performance-is-designed-in) · [Concurrency](#concurrency-one-handle-two-backings) · [Tooling](#tooling) · [Roadmap](#roadmap) · [Docs](#documentation)</sub>
+<sub>[Why Axle](#why-axle) · [Build](#build) · [A taste](#a-taste-of-axle) · [Built with Axle](#built-with-axle) · [Memory](#memory-without-a-gc-and-without-lifetime-annotations) · [Performance](#performance-is-designed-in) · [Concurrency](#concurrency-any-function-may-wait) · [Tooling](#tooling) · [Roadmap](#roadmap) · [Docs](#documentation)</sub>
 
 </div>
 
@@ -422,31 +422,30 @@ missing fact, prove it in the front end. The full list, with what the compiler
 
 ---
 
-## Concurrency: one handle, two backings
+## Concurrency: any function may wait
 
-There are three ways to run work concurrently:
+A function is written once. Its caller chooses how to run it:
 
 | You write | You hold | What runs | Use it for |
 |---|---|---|---|
-| `spawn f(x)` | `Future<T>` | a **task**: its own small stack, on a pool of threads sized from the machine | CPU work across cores, thousands at a time |
-| `async fn` | `Future<T>` | a **coroutine**: a state machine on an event loop, suspended at each `await` | waiting on many sockets and timers from one thread |
+| `f(x)` | the result | the call, on the caller's stack | the plain case |
+| `spawn f(x)` | `Future<T>` | a **task**, on a pool of threads sized from the machine | work across cores, waits by the thousand |
 | `Thread::run(f, x)` | `Thread` | a real OS thread, collected with `.join()` | a call that blocks its thread |
 
-A task and a coroutine hand back **the same `Future<T>`**, and `await` collects
-either one. The call site never says which it is:
+Nothing in a declaration says that a function waits. The compiler sees where it
+does, and gives the task a small state machine instead of a stack whenever every
+wait can be cut:
 
 ```rs
-fn crunch(x : i32) : i32 { return x * 2; }
-
-async fn fetch(x : i32) : i32 {
-    await Async::sleep(1);                    // suspends the coroutine, frees the thread
+fn fetch(x : i32) : i32 {
+    sleep(1);                                 // a task parks here, its thread goes on
     return x * 2;
 }
 
 fn main() : i32 {
-    let a : Future<i32> = spawn crunch(21);   // runs now, on another core
-    let b : Future<i32> = fetch(21);          // runs when the loop is entered
-    return await a + await b;                 // 84
+    let a : Future<i32> = spawn fetch(21);    // both wait at the same time
+    let b : Future<i32> = spawn fetch(21);
+    return await a + await b + fetch(0);      // 84
 }
 ```
 
@@ -463,7 +462,7 @@ The compiler enforces four rules:
   consume it; `Future::all` turns an array of futures into one array of results,
   in order.
 
-Details: [`docs/public/concurrency/`](docs/public/concurrency/tasks-and-async.md) ·
+Details: [`docs/public/concurrency/`](docs/public/concurrency/tasks-and-threads.md) ·
 internals: [`docs/internal/concurrency/`](docs/internal/concurrency/README.md).
 
 ---

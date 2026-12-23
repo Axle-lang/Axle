@@ -119,9 +119,9 @@ table.
 ## `concurrency/thread/spawn_args.rs` — the block that crosses the boundary
 
 `axle_spawn_args_alloc` / `axle_spawn_args_free` box the argument struct a spawn
-passes and the frame an `async fn` runs on. Both delegate to `frame_pool`, a
+passes and the frame a machine runs on. Both delegate to `frame_pool`, a
 thread-local recycler that serves a same-size block from the freeing thread's
-list whether or not the process has spawned, so a loop of `async` calls avoids
+list whether or not the process has spawned, so a loop of awaited machines avoids
 repeated `malloc`/`free`.
 
 - `alloc` **aborts** rather than answering null on a positive size: codegen
@@ -131,7 +131,7 @@ repeated `malloc`/`free`.
   in `concurrency/thread/spawn_args.rs`. It walks the codegen descriptor and
   skips any entry whose offset falls outside the frame or off the word grid, so a
   drifted entry cannot free an arbitrary address or touch a misaligned slot. Each live slot is released by the `SlotDrop` kind its
-  entry names, then nulled. An array slot (`ASYNC_DROP_ARRAY`) is released by
+  entry names, then nulled. An array slot (`SLOT_DROP_ARRAY`) is released by
   calling the function the entry's destructor word names — codegen emitted it,
   the runtime knows neither the element walk nor the buffer's tier.
 - The coroutine round calls it from its teardown paths (`concurrency/coro/round.rs`).
@@ -339,7 +339,7 @@ side: it reads this thread's inbox only if one already exists, so a carrier that
 has submitted nothing never builds one.
 
 **The distinction is the whole point of the gate**: a probe that started the
-pool would give an async program with no offload in it `OFFLOAD_POOL_SIZE` OS
+pool would give a program with no offload in it `OFFLOAD_POOL_SIZE` OS
 threads and would latch `spawn_latch::mark_threads_spawned`, taking every collection handle in
 the process off its single-threaded path for the rest of the run — and nothing
 about the program's behaviour would say so.

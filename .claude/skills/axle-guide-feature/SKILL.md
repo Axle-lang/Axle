@@ -52,7 +52,7 @@ When in doubt between sema and codegen, the answer is sema.
 The pipeline table, one row per stage, is the deliverable. A row that says
 "codegen detects / recomputes" is a CONV-001 violation; an analysis row without
 a named single writer is an incomplete row. Cross every interaction the feature
-can have — ownership × exceptions × async × memory tier — and give every
+can have — ownership × exceptions × waits × memory tier — and give every
 misuse its E0xxx and its `compile_fail` sample.
 
 - @docs/internal/overview/philosophy.md — the founding contract, stated once, in the words the rest of the tree assumes.

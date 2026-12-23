@@ -29,7 +29,7 @@
 //! mistake is an undefined symbol at the link, never a program that behaves
 //! differently.
 //!
-//! Entry: a program that passed the blocking checks, with `async` functions
+//! Entry: a program that passed the blocking checks, with machine functions
 //! lowered. Exit: every function the entry cannot reach is stamped and
 //! bodiless; a program with no entry point is left whole.
 //!

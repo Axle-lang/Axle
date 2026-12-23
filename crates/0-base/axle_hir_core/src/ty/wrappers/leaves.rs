@@ -43,7 +43,6 @@ impl HirType {
             HirType::Function(sig) => HirType::Function(FunctionSig {
                 params: sig.params.iter().map(|p| p.map_leaves(leaf)).collect(),
                 return_type: rec(&sig.return_type),
-                is_async: sig.is_async,
                 is_variadic: sig.is_variadic,
                 abi: sig.abi,
             }),
@@ -176,7 +175,6 @@ mod tests {
         HirType::Function(FunctionSig {
             params,
             return_type: Box::new(ret),
-            is_async: false,
             is_variadic: false,
             abi: FnAbi::Axle,
         })

@@ -20,7 +20,7 @@ use crate::{carrier_registry, loan};
 
 /// One resumed coroutine's settlement, computed with the table released
 /// during the resume loop and applied once the whole pass is drained. Both
-/// completion paths (raised exception, `ASYNC_STATE_DONE`) collapse to the same
+/// completion paths (raised exception, `MACHINE_STATE_DONE`) collapse to the same
 /// `Done` shape; the not-yet-finished path carries only the dependency the
 /// re-entry guard recorded.
 pub(crate) enum ResumeOutcome {

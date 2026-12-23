@@ -1,6 +1,6 @@
 # axle_reactor
 
-The IO readiness reactor: the async event loop's *"which pending IO is ready?"*,
+The IO readiness reactor: the event loop's *"which pending IO is ready?"*,
 answered by the operating system's own event queue.
 
 **Layer L3.** Depends on `polling` and nothing else in the workspace.

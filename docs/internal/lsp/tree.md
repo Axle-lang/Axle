@@ -142,15 +142,15 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    1392  (8 files)
+  hover/                                    1386  (8 files)
     arguments.rs                              85
     doc_comments.rs                          210
     doc_tags.rs                              125
     hover_docs.rs                            232
-    hover_import.rs                          275
-    hover_keyword.rs                         149
-    kinds.rs                                 143
-    render.rs                                173
+    hover_import.rs                          274
+    hover_keyword.rs                         148
+    kinds.rs                                 142
+    render.rs                                170
   inlay_hints/                               162  (1 files)
     anchors.rs                               162
   navigation/                               2357  (15 files)
@@ -177,14 +177,14 @@ src/
     mod.rs                                     8
     selection.rs                              90
     workspace_symbols.rs                     156
-  semantic_tokens/                          1336  (8 files)
+  semantic_tokens/                          1332  (8 files)
     bindings.rs                               79
     collector.rs                             219
-    decls.rs                                 322
+    decls.rs                                 319
     encode.rs                                 80
     exprs.rs                                  55
     legend.rs                                237
-    lexical.rs                               262
+    lexical.rs                               261
     mod.rs                                    82
   server/                                   1248  (7 files)
     capabilities.rs                          109

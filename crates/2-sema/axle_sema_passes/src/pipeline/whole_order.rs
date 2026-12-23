@@ -126,14 +126,8 @@ mod tests {
     #[test]
     fn test_peephole_runs_before_scalar_signedness_stamps() {
         let specs = specs_in_execution_order().expect("the four tables are well-ordered");
-        let at = |label: &str| {
-            specs
-                .iter()
-                .position(|s| s.label == label)
-                .unwrap_or_else(|| panic!("`{label}` is not a row of any table"))
-        };
         assert!(
-            at("peephole_cleanup") < at("scalar_signedness"),
+            position_of(&specs, "peephole_cleanup") < position_of(&specs, "scalar_signedness"),
             "peephole_cleanup must precede scalar_signedness: the three-way fold \
              leaves its CmpBinary's signedness for the analysis to stamp"
         );

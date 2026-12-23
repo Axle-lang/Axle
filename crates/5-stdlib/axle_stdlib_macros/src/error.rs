@@ -5,7 +5,7 @@
 //! codegen (`error::msg::*`) follow.
 
 pub(crate) const ERR_ASYNC: &str =
-    "#[axle_native] cannot wrap an `async fn` — `extern \"C\"` has no async ABI";
+    "#[axle_native] cannot wrap a machine` — `extern \"C\"` has no async ABI";
 pub(crate) const ERR_CONST: &str =
     "#[axle_native] cannot wrap a `const fn` — the expansion `extern \"C\"` precedes the qualifier";
 pub(crate) const ERR_UNSAFE: &str =

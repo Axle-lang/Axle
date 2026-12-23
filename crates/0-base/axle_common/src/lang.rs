@@ -114,11 +114,11 @@ impl OwnershipKind {
     /// release the reference before the callee returns, whereas
     /// `Owned` may park the value in a long-lived container.
     ///
-    /// This convention does not hold for an `async` callee: every
+    /// This convention does not hold for a machine callee: every
     /// argument is moved into a heap coroutine frame owned by the
     /// caller's `Future`, so it is retained regardless of ownership.
     /// The escape passes account for that on their own, keeping the
-    /// callee of an `async` function out of promotion; this method stays
+    /// callee of a machine out of promotion; this method stays
     /// the pure ownership-convention predicate.
     pub fn retains_argument(self) -> bool {
         matches!(self, OwnershipKind::Owned)

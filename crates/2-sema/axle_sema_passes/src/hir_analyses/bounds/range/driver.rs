@@ -19,7 +19,7 @@ use super::{env, interp, sealed_tables, CalleeSummaries, RangeCtx, RangeMode};
 
 /// Entry point — stamp `BoundsCheckPolicy::Elided` on every provably
 /// in-bounds index across the program's user functions. Skips native /
-/// async / carried-template bodies (mirrors `div_guard`): async frames are
+/// machine / carried-template bodies (mirrors `div_guard`): machine frames are
 /// rewritten before this phase, and native / carried bodies carry no
 /// user-authored index loops to optimise.
 pub(crate) fn run(program: &mut HirProgram) {
@@ -70,8 +70,8 @@ pub(crate) fn prove_windows(program: &mut HirProgram) {
 
 /// Re-interpret a single stamped function with `param_seeds` initialising its
 /// parameter reads, returning the additional non-negativity marks its body
-/// proves. Skips the bodies [`run`] skips (async frame / carried generic body):
-/// an async frame is a coroutine machine whose parameter is the frame pointer,
+/// proves. Skips the bodies [`run`] skips (machine frame / carried generic body):
+/// a machine frame is a coroutine machine whose parameter is the frame pointer,
 /// and a carried body already froze its decisions at stdlib-build time.
 ///
 /// The carried-body half of that skip costs no elision: what a re-interpretation

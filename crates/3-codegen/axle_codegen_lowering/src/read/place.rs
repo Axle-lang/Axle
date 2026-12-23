@@ -184,7 +184,6 @@ pub(crate) fn receiver_form(receiver: &HirExpr) -> ReceiverForm<'_> {
         | HirExprKind::Cast(_)
         | HirExprKind::TypeCheck(_)
         | HirExprKind::Spawn(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::Await(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)

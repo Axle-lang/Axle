@@ -289,7 +289,7 @@ filed.
 | declined, `OldBufferStillNamed` | another statement, or the tail, names the old buffer or its snapshot |
 
 The stdlib-build gate (`may_rewrite`) skips whole bodies before any block is
-looked at and files nothing: a native, async, template or unreached body, and a
+looked at and files nothing: a native, machine, template or unreached body, and a
 stdlib body that travels, are no candidates here.
 
 ## `array_count_check_downgrade`
@@ -403,7 +403,7 @@ through answers `Possible`.
 `ReceiverWalk` (`axle_sema_facts::ownership::param::receiver`) is the walk;
 the ownership kernel's `RetentionTable` solves the greatest fixpoint over the base
 chain. The verdict is `Contained`, `Kept { at }` (where the first copy left, from
-the walk's capture channel) or `Unread` (native, body-less, `async`: outside the
+the walk's capture channel) or `Unread` (native, body-less, a machine: outside the
 solve). The solve always converges, so the pass holds it as an invariant: an
 unconverged answer, read as "every constructor keeps its receiver", would
 heap-allocate every object and release none.
@@ -441,7 +441,7 @@ result that escapes escapes the receiver.
 | `NoInput` | the returns-fresh proof says the caller owns the result alone, or the result carries no storage; any other native, whose result the stdlib contract makes fresh | no argument |
 | `Input { index }` | every return path is the receiver or one borrowed parameter, whole, or a call whose verdict maps to it; a bodiless stdlib function whose body the stdlib build solved as handing that argument back (`stdlib_returned_arguments`) | that argument: the binding is its second name |
 | `AnyInput` | a body the solve read and could not narrow (a returned field, two parameters on two paths); a native the stdlib declares as returning a field of its receiver (`stdlib_opaque_returns`) | every argument holding a pointer |
-| `Unread` | a body no stamp reached: an `async` machine, a function synthesised after the stamp | every argument holding a pointer, as `AnyInput` |
+| `Unread` | a body no stamp reached: a machine, a function synthesised after the stamp | every argument holding a pointer, as `AnyInput` |
 
 The walk (`hir_passes::memory::result_alias`) states each body's return sources; the
 ownership kernel's `ResultAliasTable` solves them over the call graph, from `AnyInput`

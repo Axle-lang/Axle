@@ -167,7 +167,6 @@ impl Parser {
                 let AxleType::Function {
                     params,
                     return_type,
-                    is_async,
                     is_variadic,
                     ..
                 } = ty
@@ -180,7 +179,6 @@ impl Parser {
                 Ok(AxleType::Function {
                     params,
                     return_type,
-                    is_async,
                     is_variadic,
                     abi,
                 })

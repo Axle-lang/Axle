@@ -67,7 +67,7 @@ A custom id is one no standard list carries. The client maps it to a scope; a cl
 | 1 | `definition` | standard | a function with a body; a trait method with a default |
 | 2 | `readonly` | standard | a top-level `const` global, at its declaration and at each read |
 | 3 | `static` | standard | a `static fn` class method |
-| 4 | `async` | standard | an `async fn` name |
+| 4 | `async` | standard | **Advertised, never emitted**: the bit keeps its position |
 | 5 | `abstract` | standard | a trait method contract with no default |
 | 6 | `mutable` | custom | a `var` local or a `mut` parameter, at its declaration and at every use |
 | 7 | `defaultLibrary` | standard | **Advertised, never emitted** (see limits) |

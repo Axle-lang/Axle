@@ -92,7 +92,7 @@ block and its arguments leak.
 The launch builds the machine's frame itself and hands it over:
 
 ```llvm
-%frame = call ptr @axle_spawn_args_alloc(i64 sizeof_%__AsyncFrame$f)
+%frame = call ptr @axle_spawn_args_alloc(i64 sizeof_%__MachineFrame$f)
 ; __state = START, params → fields 1..=N, owned slots nulled
 %h = call i64 @axle_coro_launch(ptr @f, ptr %frame, i64 sizeof,
                                 ptr %frame_drops, i64 %frame_drop_count,

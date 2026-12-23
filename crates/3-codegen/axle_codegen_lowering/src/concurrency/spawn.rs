@@ -46,10 +46,10 @@ pub(super) enum SpawnKind<'ctx> {
     /// `spawn new Class(args)` — allocate the class struct inside the thunk,
     /// run the constructor, then widen `self` to `i64` for the handle.
     Constructor(ConstructorLaunch<'ctx>),
-    /// `spawn asyncFn(args)` (a `CoroCreate` after async lowering) — the thunk
+    /// `spawn asyncFn(args)` (a `CoroCreate` after machine lowering) — the thunk
     /// builds the coroutine frame from the unpacked args and drives it on the
     /// task's own stack; its already-widened `i64` result is the handle value.
-    AsyncCoroutine(MachineSite),
+    MachineOnAStack(MachineSite),
 }
 
 /// The pieces of a `spawn new Class(args)` the thunk allocates and constructs
@@ -112,7 +112,7 @@ fn launch_thunk<'ctx, 'hir>(
     } = target;
 
     let result = match spawn.result {
-        // An `async fn` target types as `Future<T>` and is driven to its `T`
+        // A machine target types as `Future<T>` and is driven to its `T`
         // inside the worker, so the slot carries the peeled `T` — the type
         // the consuming `await` narrows by.
         SpawnResult::Handed => ThunkResult::Handed(match target_ty {
@@ -174,7 +174,7 @@ pub(super) struct SpawnTarget<'a, 'ctx> {
     /// The callable the spawned task enters.
     pub(super) kind: SpawnKind<'ctx>,
     /// The target call's own type: the entry's result, or a `Future<T>` when
-    /// the target is an `async fn` the worker drives to its `T`.
+    /// the target is a machine the worker drives to its `T`.
     target_ty: &'a HirType,
     /// The arguments, and the LLVM types the heap args struct lays out.
     pub(super) args: SpawnArgsPlan<'a, 'ctx>,
@@ -189,7 +189,7 @@ pub(super) struct SpawnTarget<'a, 'ctx> {
 ///      HIR contract, so it is packed into the thunk's args struct beside the
 ///      user parameters with no special handling;
 ///   3. `new Class(args)`;
-///   4. the `CoroCreate` async lowering rewrote an async call to.
+///   4. the `CoroCreate` machine lowering rewrote a machine call to.
 ///
 /// Every other shape is refused by E0710–E0713, so reaching the last arm is a
 /// bypassed check, reported as a typed internal error.
@@ -225,10 +225,10 @@ fn resolve_target<'a, 'ctx, 'hir>(
             })
         }
 
-        // `spawn asyncFn(args)`: async lowering rewrote the inner call to a
+        // `spawn asyncFn(args)`: machine lowering rewrote the inner call to a
         // `CoroCreate`, and the thunk drives it on the task's stack.
         HirExprKind::CoroCreate(cc) => Ok(SpawnTarget {
-            kind: SpawnKind::AsyncCoroutine(MachineSite::of(cc)),
+            kind: SpawnKind::MachineOnAStack(MachineSite::of(cc)),
             target_ty: &inner.ty,
             args: SpawnArgsPlan::of(cg, spawn, &cc.args)?,
         }),
@@ -291,7 +291,6 @@ fn resolve_target<'a, 'ctx, 'hir>(
         | HirExprKind::Await(_)
         | HirExprKind::AwaitTimeout(_)
         | HirExprKind::Spawn(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)
         | HirExprKind::JoinCreate(_)

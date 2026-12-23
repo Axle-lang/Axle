@@ -45,7 +45,7 @@ pub use type_ref::HirTypeRef;
 /// mis-decode would have cost — lives beside this file in
 /// `METADATA_VERSIONS.md`. **Read it before bumping, and add an entry when you
 /// do**: the number alone says a blob is stale, not which shape moved under it.
-pub const CURRENT_SCHEMA_VERSION: u32 = 101;
+pub const CURRENT_SCHEMA_VERSION: u32 = 102;
 
 #[cfg(test)]
 mod tests {
@@ -67,13 +67,11 @@ mod tests {
         let cmp = HirTypeRef::Function {
             params: vec![HirTypeRef::TypeParam(0), HirTypeRef::TypeParam(0)],
             return_type: Box::new(HirTypeRef::I32),
-            is_async: false,
             is_variadic: false,
         };
         let HirTypeRef::Function {
             params,
             return_type,
-            is_async,
             is_variadic,
         } = roundtrip(&cmp)
         else {
@@ -83,7 +81,6 @@ mod tests {
         assert!(matches!(params[0], HirTypeRef::TypeParam(0)));
         assert!(matches!(params[1], HirTypeRef::TypeParam(0)));
         assert!(matches!(*return_type, HirTypeRef::I32));
-        assert!(!is_async);
         assert!(!is_variadic);
     }
 
@@ -95,7 +92,6 @@ mod tests {
             elem: Box::new(HirTypeRef::Function {
                 params: vec![HirTypeRef::TypeParam(3)],
                 return_type: Box::new(HirTypeRef::Bool),
-                is_async: false,
                 is_variadic: false,
             }),
             size: None,

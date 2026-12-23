@@ -71,9 +71,9 @@ pub(super) fn pre_check_schedule(
             body: RowBody::Rewrite(native_launch::run),
         }
         .into_entry(),
-        // An `async` clone for each spawned plain function whose frame can be a
+        // A machine clone for each spawned plain function whose frame can be a
         // machine. Ahead of every other row and of the checks, so each reads
-        // the clone as the `async fn` it is and judges it by the same rules.
+        // the clone as the machine it is and judges it by the same rules.
         Row {
             label: "machine_clone",
             tier: PassTier::Lower,
@@ -155,9 +155,8 @@ pub(super) fn pre_check_schedule(
         .into_entry(),
         // How each parameter crosses the call boundary, and the place each
         // by-address argument is lent. Ahead of every transform below, so each
-        // reads the call in the shape codegen emits, and after
-        // `bound_dispatch`, which
-        // settles the body a trait call reaches.
+        // reads the call in the shape codegen emits, and after `bound_dispatch`,
+        // which settles the body a trait call reaches.
         Row {
             label: "param_passing",
             tier: PassTier::Lower,

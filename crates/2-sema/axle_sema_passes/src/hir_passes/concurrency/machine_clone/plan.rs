@@ -15,9 +15,9 @@
 //!   emitted here (a method has no slot for a second body; a native, a carried
 //!   or a template body, or a body bound to another symbol, has none to copy;
 //!   the entry point is never a machine);
-//! - a body holding an `async { }` block, an arena allocation or a function
-//!   value that may carry an environment, whose `async fn` rules a plain body
-//!   never had to meet;
+//! - a body holding an arena allocation or a function value that may carry an
+//!   environment: both are released at a scope exit, and a machine leaves its
+//!   scopes at every wait;
 //! - a body that may release an object whose destructor lets another task run
 //!   ([`WaitingTeardowns`]): this stage precedes the teardowns that would call
 //!   it, so the frame form cannot see them yet.
@@ -33,11 +33,10 @@ use axle_hir_core::verdict::FrameForm;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::query::probes;
-use axle_hir::query::Probe;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
 use axle_sema_facts::call::from_hir::TraitPolicy;
-use axle_sema_facts::call::suspending::{self, CallWait, SuspendingFrames};
+use axle_sema_facts::call::suspending::{self, SiteWait, SuspendingFrames};
 use axle_sema_kernel::graph::cfg::CfgError;
 
 use crate::hir_checks::closure_capture;
@@ -157,12 +156,12 @@ impl Planner<'_> {
             && !f.is_template_body
             && f.type_params.is_empty()
             && f.link_symbol.is_none();
-        let cuttable = suspending::owns_a_machine(self.program, f)
+        let cuttable = suspending::can_be_cut(self.program, f)
             && own_body
             && !f.is_program_entry()
             && self.frames.frame_form(fid) == FrameForm::Machine
             && !self.teardowns.may_run_in(fid)
-            && !self.holds_what_only_an_async_fn_refuses(f);
+            && !holds_what_a_wait_would_release(f);
         cuttable.then_some(f)
     }
 
@@ -187,17 +186,12 @@ impl Planner<'_> {
         walk_hir_block(&mut walk, &f.body);
         walk.found
     }
+}
 
-    /// Whether `f`'s body holds what an `async fn` is refused for and a plain
-    /// body is not.
-    fn holds_what_only_an_async_fn_refuses(&self, f: &HirFunction) -> bool {
-        let async_block = f
-            .body
-            .any_expr(|expr| Probe::found_when(matches!(expr.kind, HirExprKind::AsyncBlock(_))));
-        async_block
-            || probes::block_contains_arena_alloc(&f.body)
-            || closure_capture::refuses_as_async(self.program, f)
-    }
+/// Whether `f`'s body holds a value its scopes release and a machine would have
+/// to carry across a wait: an arena allocation, or a captured environment.
+fn holds_what_a_wait_would_release(f: &HirFunction) -> bool {
+    probes::block_contains_arena_alloc(&f.body) || closure_capture::holds_an_environment(f)
 }
 
 struct SpawnedFunctions<'a> {
@@ -233,8 +227,8 @@ impl HirVisit for AwaitedCallees<'_, '_> {
         let planner = self.planner;
         let wait = planner
             .frames
-            .call_wait(planner.program, planner.traits, expr);
-        if let CallWait::Machine(callee) = wait {
+            .expression_wait(planner.program, planner.traits, expr);
+        if let SiteWait::Machine(callee) = wait {
             self.found.push(callee);
         }
         walk_hir_expr(self, expr);

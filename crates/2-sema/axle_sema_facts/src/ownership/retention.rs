@@ -8,13 +8,13 @@
 //!
 //! One definition, one build per reader: the readers sit at different stages, and
 //! each rewrite between them (`upsert_idiom`, `materialize_temps`,
-//! `drop_insertion`, `async_lowering`) can remove the call sites an earlier table
+//! `drop_insertion`, `machine_lowering`) can remove the call sites an earlier table
 //! describes.
 //!
 //! It carries the raw tables (`param_ownership`, `param_declared`, `method_fids`,
-//! `is_async`, `container_move`) plus the predicate *variants* each consumer needs,
+//! `is_machine`, `container_move`) plus the predicate *variants* each consumer needs,
 //! which genuinely differ (escape also reads the `container_move` move-in edge; the
-//! FFI-string owner adds an "any method may retain" rule), so the shared part is
+//! owned-string pass refuses every trait slot), so the shared part is
 //! tables and resolution, not one verdict.
 //!
 //! The move check (`hir_checks::ownership::flow`) reads
@@ -59,9 +59,9 @@ pub struct OwnershipFacts {
     /// [`axle_hir::program::HirTypeDef::method_slots`] names, so a struct or enum method resolves
     /// here exactly as `HirProgram::resolve_call_fid` resolves it.
     method_fids: Vec<Vec<u32>>,
-    /// `is_async` by `FunctionId.0` — an async callee heap-frames every
+    /// `is_machine` by `FunctionId.0` — a machine callee heap-frames every
     /// argument regardless of the declared convention.
-    is_async: Vec<bool>,
+    is_machine: Vec<bool>,
     /// `container_move` disposition by `FunctionId.0` → param index. A `Consumes`
     /// param moves its argument into an owned container slot, so it outlives the
     /// call and a `HeapAlloc` passed there stays heap-resident. Stamped by the
@@ -151,7 +151,7 @@ impl OwnershipFacts {
             .collect();
         let trait_rows = TraitRows::of(program);
         let store_away = store_away::build(program, &trait_rows);
-        let is_async = program.functions.iter().map(|f| f.is_async).collect();
+        let is_machine = program.functions.iter().map(|f| f.is_machine).collect();
         let receivers = program
             .functions
             .iter()
@@ -177,7 +177,7 @@ impl OwnershipFacts {
             param_ownership,
             param_declared,
             method_fids,
-            is_async,
+            is_machine,
             container_move,
             store_away,
             value_types,

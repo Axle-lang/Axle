@@ -72,7 +72,6 @@ pub(crate) fn convert(
             .with_params(&decl.params)
             .with_return_type(return_type)
             .with_throws(throws)
-            .async_flag(decl.is_async)
             .with_extern_link(decl.extern_link)
             .declared(declared)
             .with_type_params(type_params.clone())
@@ -158,7 +157,6 @@ pub(crate) fn convert_method(
         .with_params(user_params)
         .with_return_type(return_type)
         .with_throws(throws)
-        .async_flag(decl.is_async)
         .with_extern_link(decl.extern_link)
         .declared(declared)
         .pin_class(mc.class_type_id);
@@ -205,7 +203,6 @@ pub(crate) fn convert_enum_method(
         .with_params(user_params)
         .with_return_type(return_type)
         .with_throws(throws)
-        .async_flag(decl.is_async)
         .with_extern_link(decl.extern_link)
         .declared(declared);
     let builder = if is_instance {
@@ -340,7 +337,6 @@ mod tests {
             body,
             throws: vec![],
             is_synchronized: false,
-            is_async: false,
             extern_link: None,
             is_static: false,
             generic_params: vec![],

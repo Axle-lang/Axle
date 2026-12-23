@@ -1,3 +1,4 @@
+// EXPECTED_EXIT: 0
 // A static method that waits is named at its call site by class slot, not by
 // function id. The rewrite that turns a call to a function that waits into a
 // `CoroCreate` has to recognise both spellings: recognising only the

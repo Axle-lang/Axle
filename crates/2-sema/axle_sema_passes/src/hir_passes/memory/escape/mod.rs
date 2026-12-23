@@ -10,8 +10,8 @@
 //! # The contract the argument rule rests on
 //!
 //! An allocation passed as a call or constructor argument stays promotable
-//! unless the callee keeps it — the retention facts answer `own`, an `async`
-//! frame, or a body that parks the value past the call. The `async` frame is
+//! unless the callee keeps it — the retention facts answer `own`, a machine
+//! frame, or a body that parks the value past the call. The machine frame is
 //! read through the door `drop_insertion` files releases from
 //! (`CallMoves::argument_holders`), so an argument an awaited call leaves with
 //! its caller is stamped as the caller's. That reading holds only
@@ -195,7 +195,7 @@ pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
             ..
         } = &mut *program;
         // Promoting a `HeapAlloc` to `StackAlloc` in a body the pass does not
-        // own desyncs a decision already taken: the async body's lifetime is
+        // own desyncs a decision already taken: the machine's lifetime is
         // per-suspend, the carried template's drop statements were placed
         // against the un-promoted shape. `is_rewritable_body` names the three
         // refusals.

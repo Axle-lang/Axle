@@ -45,7 +45,7 @@ names the docs router, the hunt map and the perf map that go with it. When the j
 | `axle-docs-memory` | `memory/` — tiers, ownership, allocators, destructors |
 | `axle-docs-sema` | `sema/` — pipeline, lowering, stamps, analyses, transforms, checks, typing |
 | `axle-docs-codegen` | `codegen/` — lowering, LLVM annotations, types, runtime interface, binary emission |
-| `axle-docs-concurrency` | `concurrency/` — threads, async, handle space, IO reactor, join-all |
+| `axle-docs-concurrency` | `concurrency/` — tasks, threads, handle space, IO reactor, join-all |
 | `axle-docs-errors` | `errors/` — diagnostic rules, the E0xxx catalogue, failure transport |
 | `axle-docs-stdlib` | `stdlib/` — per-module `std/*` specs and the surface convention |
 | `axle-docs-runtime` | `runtime/` — the preloaded `.axle` modules and `libaxle_runtime.a` |

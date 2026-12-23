@@ -116,11 +116,6 @@ impl ArenaOrigins {
         })
     }
 
-    /// `true` when no local of the body holds arena storage.
-    pub(super) fn is_empty(&self) -> bool {
-        self.locals.is_empty()
-    }
-
     /// The reading these origins were solved under.
     pub(super) fn storage(&self) -> ArenaStorage {
         self.storage
@@ -276,7 +271,6 @@ fn any_origin(
         | HirExprKind::WeakDec(_)
         | HirExprKind::TypeCheck(_)
         | HirExprKind::Spawn(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::Await(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)

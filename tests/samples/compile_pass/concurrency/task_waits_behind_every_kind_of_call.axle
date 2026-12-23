@@ -1,0 +1,92 @@
+// EXPECTED_EXIT: 0
+// A task may wait behind any call it makes: a chain of plain functions, a
+// method, a constructor, a trait slot, a function value, a frame that holds
+// arena values. The compiler picks a machine or a stack; the answer is the same.
+//
+// exit codes: the number of the first task whose answer is wrong.
+
+fn nap(k : i32) : i32 {
+    sleep(1);
+    return k + 1;
+}
+
+fn inner(k : i32) : i32 {
+    return nap(k);
+}
+
+fn outer(k : i32) : i32 {
+    return inner(k) + 1;
+}
+
+class Relay {
+    pub(file) tag : i32;
+
+    constructor(tag : i32) {
+        sleep(1);
+        self.tag = tag;
+    }
+
+    pub fn step(self, k : i32) : i32 {
+        return nap(k) + self.tag;
+    }
+}
+
+trait Step {
+    fn step(self, k : i32) : i32;
+}
+
+class Stair : Step {
+    constructor() {}
+
+    pub fn step(self, k : i32) : i32 {
+        return nap(k) * 2;
+    }
+}
+
+fn climb(s : Step, k : i32) : i32 {
+    return s.step(k);
+}
+
+fn through_a_trait(k : i32) : i32 {
+    return climb(new Stair(), k);
+}
+
+fn through_a_constructor(k : i32) : i32 {
+    let relay : Relay = new Relay(10);
+    return relay.step(k);
+}
+
+fn apply(f : (i32) => i32, k : i32) : i32 {
+    return f(k);
+}
+
+fn through_a_function_value(k : i32) : i32 {
+    return apply(nap, k);
+}
+
+class Pair {
+    pub(file) sum : i32;
+
+    constructor(a : i32, b : i32) {
+        self.sum = a + b;
+    }
+}
+
+fn beside_a_short_lived_object(k : i32) : i32 {
+    let p : Pair = new Pair(k, k + 1);
+    return p.sum + nap(k);
+}
+
+fn main() : i32 {
+    let chain : Future<i32> = spawn outer(1);
+    let built : Future<i32> = spawn through_a_constructor(1);
+    let slot : Future<i32> = spawn through_a_trait(1);
+    let value : Future<i32> = spawn through_a_function_value(1);
+    let beside : Future<i32> = spawn beside_a_short_lived_object(1);
+    if (await chain != 3) { return 1; }
+    if (await built != 12) { return 2; }
+    if (await slot != 4) { return 3; }
+    if (await value != 2) { return 4; }
+    if (await beside != 5) { return 5; }
+    return 0;
+}

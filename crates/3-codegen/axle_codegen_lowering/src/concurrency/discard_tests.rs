@@ -5,7 +5,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
-    ArrayElementCleanup, AsyncDropKind, HandedRelease, SpawnResult, SpawnRuntime,
+    ArrayElementCleanup, HandedRelease, SlotDropKind, SpawnResult, SpawnRuntime,
 };
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
@@ -170,7 +170,7 @@ fn owned(cell: TypeId) -> HirType {
 #[test]
 fn test_discarded_owned_result_is_destructed_and_freed_in_the_thunk() {
     let (hir, cell) = program_with_cell();
-    let release = SpawnResult::Discarded(Some(AsyncDropKind::Owned(Some(cell))));
+    let release = SpawnResult::Discarded(Some(SlotDropKind::Owned(Some(cell))));
     let body = compile_launch(hir, owned(cell), SpawnRuntime::OsThread, release)
         .expect("a discarded owned result must compile");
     assert!(
@@ -192,7 +192,7 @@ fn test_discarded_owned_result_is_destructed_and_freed_in_the_thunk() {
 #[test]
 fn test_discarded_release_reads_null_when_the_target_raised() {
     let (hir, cell) = program_with_cell();
-    let release = SpawnResult::Discarded(Some(AsyncDropKind::Owned(Some(cell))));
+    let release = SpawnResult::Discarded(Some(SlotDropKind::Owned(Some(cell))));
     let body = compile_launch(hir, owned(cell), SpawnRuntime::OsThread, release)
         .expect("a discarded owned result must compile");
     assert!(
@@ -273,7 +273,7 @@ fn test_discarded_result_without_a_release_is_left_alone() {
 fn test_discarded_shared_result_drops_its_strong_reference() {
     let (hir, cell) = program_with_cell();
     let shared = HirType::HeapShared(Box::new(HirType::User(cell)));
-    let release = SpawnResult::Discarded(Some(AsyncDropKind::Shared(Some(cell))));
+    let release = SpawnResult::Discarded(Some(SlotDropKind::Shared(Some(cell))));
     let body = compile_launch(hir, shared, SpawnRuntime::OsThread, release)
         .expect("a discarded shared result must compile");
     for callee in [symbol::REFCOUNT_DECREMENT, symbol::SHARED_FREE] {
@@ -292,7 +292,7 @@ fn test_discarded_shared_result_drops_its_strong_reference() {
 #[test]
 fn test_discarded_string_result_is_freed() {
     let (hir, _) = program_with_cell();
-    let release = SpawnResult::Discarded(Some(AsyncDropKind::String));
+    let release = SpawnResult::Discarded(Some(SlotDropKind::String));
     let body = compile_launch(hir, HirType::String, SpawnRuntime::OsThread, release)
         .expect("a discarded string result must compile");
     assert!(
@@ -361,7 +361,7 @@ fn test_discarded_array_result_without_a_walk_is_left_alone() {
 #[test]
 fn test_release_stamped_on_a_scalar_is_a_typed_error() {
     let (hir, _) = program_with_cell();
-    let release = SpawnResult::Discarded(Some(AsyncDropKind::String));
+    let release = SpawnResult::Discarded(Some(SlotDropKind::String));
     let errs = compile_launch(hir, HirType::I32, SpawnRuntime::OsThread, release)
         .expect_err("a release on an i32 result must be refused");
     assert!(!errs.is_empty(), "the refusal must carry an error");

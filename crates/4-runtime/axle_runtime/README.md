@@ -85,7 +85,7 @@ the one typed-variadic dispatch — no per-type overload.
 
 `class Console` (stateless, `handle : i64` is the layout marker, ignored) still exposes
 `Console::print` / `Console::println` (the same `BuiltinId` dispatch, reached through the
-`[builtin_classes]` mechanism that also serves `Random`, `Async`, `ProcessBuilder`,
+`[builtin_classes]` mechanism that also serves `Random`, `ProcessBuilder`,
 `Process`, and the conversion facades `Float` / `Char`) plus `Console::error` / `Console::errorln` / `Console::flush`, each a genuine
 `static fn` body over `libc_fputs` / `libc_fflush`. `println(true)` (bare or through
 `Console`) renders `1` — a `bool` zero-extends to `i32` before the `%d`-typed wrapper
@@ -120,7 +120,7 @@ Linked by `axle_cli` into the final binary via `lld`. The `.axle` modules ship a
 `axle_stdlib_macros` for the `#[axle_native]` shims. **Nothing else** — and the
 list is short by construction, not by luck.
 
-No third-party async runtime: the crate runs its concurrency of its own — a
+No third-party scheduler: the crate runs its concurrency of its own — a
 per-carrier loop that switches into stackful tasks (`concurrency/carrier/`
 over `concurrency/stack/`), the OS-thread pair (`concurrency/thread/`), and a
 cooperative per-thread coroutine loop (`concurrency/coro/`, `coro_round`,

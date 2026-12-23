@@ -10,9 +10,6 @@ use crate::error::ParseError;
 use crate::messages;
 use crate::parser::{Parser, Speculation};
 
-/// The spelling of the retired `new shared C(..)` modifier.
-const RETIRED_NEW_MODIFIER_SHARED: &str = "shared";
-
 /// The modifier of `new unzeroed T[n]`.
 const UNZEROED_ARRAY_MODIFIER: &str = "unzeroed";
 
@@ -117,7 +114,7 @@ impl Parser {
         let Token::Identifier(modifier) = self.peek() else {
             return Ok(());
         };
-        if modifier != RETIRED_NEW_MODIFIER_SHARED {
+        if modifier != messages::RETIRED_SHARED_SPELLING {
             return Ok(());
         }
         let Token::Identifier(class_name) = self.peek_ahead(1) else {

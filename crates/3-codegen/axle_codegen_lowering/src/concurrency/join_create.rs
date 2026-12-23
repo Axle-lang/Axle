@@ -9,9 +9,9 @@
 //! This file owns the entry lowering and the frame; the resume function (a
 //! suspending state machine) is [`super::join_resume::build_join_resume`].
 
-use axle_common::abi::{symbol, ASYNC_DROP_NONE, ASYNC_STATE_START};
+use axle_common::abi::{symbol, MACHINE_STATE_START, SLOT_DROP_NONE};
 use axle_common::IntBits;
-use axle_hir_core::verdict::AsyncDropKind;
+use axle_hir_core::verdict::SlotDropKind;
 
 use axle_hir::expr::HirJoinCreate;
 
@@ -32,8 +32,8 @@ use crate::ProgramCodegen;
 
 /// The join frame's slots, by index into [`join_frame_type`].
 ///
-/// The frame is codegen's own (no HIR frame type, unlike an `async fn`'s
-/// `__AsyncFrame$f`), so each slot index is named here once.
+/// The frame is codegen's own (no HIR frame type, unlike a machine's
+/// `__MachineFrame$f`), so each slot index is named here once.
 #[derive(Clone, Copy)]
 pub(super) enum JoinFrameField {
     /// The coroutine state word every resume function starts with.
@@ -55,7 +55,7 @@ impl JoinFrameField {
 /// Lower `HirExprKind::JoinCreate` — evaluate the futures buffer, hand it to a
 /// fresh runtime collector, synthesise (one per call site) the join-resume
 /// function, and register a `{ state, collector }` frame via
-/// `axle_coro_create` exactly like any other async call.
+/// `axle_coro_create` exactly like any other launch.
 pub(crate) fn join_create<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     jc: &HirJoinCreate,
@@ -77,8 +77,8 @@ pub(crate) fn join_create<'ctx, 'hir>(
     let elem_drop = jc.elem_drop;
     let elem_kind = cg
         .ir()
-        .const_i64(AsyncDropKind::abi_discriminant_of(elem_drop));
-    let elem_dtor = dtor::fn_ptr_or_null(cg, elem_drop.and_then(AsyncDropKind::class), ptr_ty)?;
+        .const_i64(SlotDropKind::abi_discriminant_of(elem_drop));
+    let elem_dtor = dtor::fn_ptr_or_null(cg, elem_drop.and_then(SlotDropKind::class), ptr_ty)?;
     let begin_fn = cg.declare_runtime(symbol::JOIN_BEGIN)?;
     let begin_site = cg.ir().call(
         begin_fn,
@@ -114,7 +114,8 @@ pub(crate) fn join_create<'ctx, 'hir>(
     )?;
     cg.ir().store_at(
         state_gep,
-        cg.ir().const_exact(i64_ty, i128::from(ASYNC_STATE_START))?,
+        cg.ir()
+            .const_exact(i64_ty, i128::from(MACHINE_STATE_START))?,
     )?;
     let collector_gep = cg.ir().struct_gep(
         frame_ty,
@@ -144,7 +145,7 @@ pub(crate) fn join_create<'ctx, 'hir>(
             .and(frame_size)
             .and(drops_ptr)
             .and(drops_len)
-            .and(cg.ir().const_i64(ASYNC_DROP_NONE))
+            .and(cg.ir().const_i64(SLOT_DROP_NONE))
             .and(ptr_ty.const_null()),
         labels::LL_JOIN_CREATE_CALL,
     )?;

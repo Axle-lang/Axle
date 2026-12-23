@@ -1,6 +1,6 @@
-# Coroutine lifecycle — one `async fn` call, from source to teardown
+# Coroutine lifecycle — one spawned machine, from source to teardown
 
-**What.** This page follows one coroutine through every stage the compiler and the runtime give it, from the `async fn` in the source to the frame being released.
+**What.** This page follows one coroutine through every stage the compiler and the runtime give it, from the `spawn` in the source to the frame being released.
 
 **Why.** The mechanism crosses five layers: sema rewrites the body, codegen emits the frame and the calls, the runtime resumes the frame, and the await consumes the result. A reader who knows one layer cannot see where a frame is freed. This page names the entry, the exit and the guard of each stage.
 
@@ -9,25 +9,25 @@
 ## The whole path
 
 ```text
- source            async fn nap(ms : i32) : i32 { await Async::sleep(ms); return ms; }
-   │               let f : Future<i32> = nap(1);      await f;
+ source            fn nap(ms : i32) : i32 { sleep(ms); return ms; }
+   │               let f : Future<i32> = spawn nap(1);      await f;
    ▼
  pre-check rows    native_launch · machine_clone · lent_arguments
    │
    ▼
- checks            async_check (E0721 E0722 E0723 E0725 E0726 E0767 E0769)
+ checks            launch_check (E0729 E0769)
    │               double_await (E0510) · exception_check (E0005)
    ▼
- async_lowering    normalize → frame → rewrite → segments
-   │               every call of nap becomes CoroCreate
+ machine_lowering    normalize → frame → rewrite → segments
+   │               every await of a machine becomes CoroCreate
    ▼
- backing verdict   launch_backing (only for a spawn)
+ backing verdict   launch_backing
    │
    ▼
- codegen           coro_create::start_coroutine
-   │               axle_coro_create(…)  then  axle_coro_start(h)
+ codegen           spawn_door: axle_coro_launch(…)
+   │               awaited machine: axle_coro_create(…)  then  axle_coro_start(h)
    ▼
- runtime           first segment on the caller's stack
+ runtime           a carrier takes the launch
    │               round: resume · Done or Yielded · settle
    ▼
  await             axle_await(h) → consume the row → value, or raise
@@ -38,29 +38,25 @@
 
 ## 1. Source
 
-**Entry.** An `async fn` declaration, and a call of it written in a body.
+**Entry.** A function that waits, and a `spawn` of it.
 
-**Exit.** A call expression whose callee is the `async fn`. Sema has not yet rewritten it.
+**Exit.** A `HirSpawn` whose callee is the function, typed `Future<T>`.
 
-**Source.** `crates/2-sema/axle_sema_lowering/src/hir_builder/` (the call names the function, its type is `Future<T>`).
+**Source.** `crates/2-sema/axle_sema_lowering/src/hir_builder/`.
 
 ```axle
-use std::concurrent::{ Async };
-
-async fn nap(ms : i32) : i32 {
-    await Async::sleep(ms);
+fn nap(ms : i32) : i32 {
+    sleep(ms);
     return ms;
 }
 
 fn main() : i32 {
-    let f : Future<i32> = nap(1);
+    let f : Future<i32> = spawn nap(1);
     return await f;
 }
 ```
 
-The call `nap(1)` is the `CoroCreate` of the stages below. The snippet checks as written.
-
-**Guard.** `tests/samples/compile_pass/concurrency/task_awaits_a_task.axle`, the sample the codegen IR tests call directly.
+**Guard.** `tests/samples/compile_pass/concurrency/spawn_plain_machine.axle`.
 
 ## 2. Pre-check rows
 
@@ -69,10 +65,10 @@ Three rewrites run before any check. They decide what the checks and the machine
 | Row | Source | What it does | Guard |
 |---|---|---|---|
 | `native_launch` | `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/native_launch.rs` | `spawn sleep(ms)` becomes a call of the timer's suspend form. No machine is built. | `test_native_launch_spawned_sleep_is_its_timer` |
-| `machine_clone` | `…/concurrency/machine_clone/mod.rs` | A plain function that a `spawn` runs and whose frame form is `Machine` gets an `async` clone named `f$machine`. The natural body stays plain. | `test_machine_clone_spawned_sleeper_runs_its_async_clone` |
+| `machine_clone` | `…/concurrency/machine_clone/mod.rs` | A plain function that a `spawn` runs and whose frame form is `Machine` gets a clone named `f$machine`. The natural body stays as written. | `test_machine_clone_spawned_sleeper_runs_its_machine` |
 | `lent_arguments` | `…/concurrency/lent_arguments.rs` | Settles who releases a borrowed argument: `CallerKeeps` for an `await` or a `spawn`, `FrameTakesOver` otherwise. | `test_lent_arguments_awaited_in_place_stay_with_the_caller` in the same file |
 
-The clone is an `async fn` the compiler wrote, so every later stage reads it as a source `async fn`.
+The clone carries `HirFunction::is_machine`, and every later stage asks that field.
 
 ## 3. The checks
 
@@ -82,36 +78,34 @@ The clone is an `async fn` the compiler wrote, so every later stage reads it as 
 
 | Check | Judges | Code |
 |---|---|---|
-| `async_check` | a wait in a loop, in a `try … finally`, `defer` or `synchronized` | E0721, E0722 |
-| `async_check` | `async fn main`, an arena allocation, a body with no `await` | E0723, E0725, E0726 |
-| `async_check` | a call from an async body to a plain frame that waits | E0767 |
-| `async_check` | a launch whose handle outlives a value its task borrows | E0769 |
+| `launch_check` | a result or operand that cannot cross the handle | E0729 |
+| `launch_check` | a launch whose handle outlives a value its task borrows | E0769 |
 | `double_await` | a handle consumed twice | E0510 |
 | `exception_check` | a dropped handle whose callee may raise | E0005 |
 
-Guard: the `async_check` tests in `crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/async_check/tests.rs`, for example `test_async_check_await_inside_a_loop_is_e0721`.
+Guard: the tests of `crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/launch_check/tests.rs`.
 
-## 4. async_lowering: the body becomes a state machine
+## 4. machine_lowering: the body becomes a state machine
 
-**Entry.** An `async fn` body that every check accepted.
+**Entry.** A clone's body that every check accepted.
 
-**Exit.** A resume function over a heap frame, and every call of the `async fn` rewritten as `CoroCreate`.
+**Exit.** A resume function over a heap frame, and every call of a machine inside another rewritten as `CoroCreate`.
 
-The pass runs four steps per `async fn`. Full detail is in [`async-lowering.md`](../sema/transforms/async-lowering.md).
+The pass runs four steps per machine. Full detail is in [`machine-lowering.md`](../sema/transforms/machine-lowering.md).
 
 | Step | Does | Source |
 |---|---|---|
-| `normalize` | Hoists each `await` into its own `__pend_k` slot, except where evaluation order forbids (a ternary arm, the right of `&&`). | `…/async_lowering/normalize.rs` |
-| `frame` | Lays out the frame struct. | `…/async_lowering/frame.rs` |
-| `rewrite` | Rewrites every local and parameter into the frame. | `…/async_lowering/` |
-| `segments` | Cuts the body at each suspension point. Each re-entry opens with a guard. | `…/async_lowering/segments/mod.rs` |
+| `normalize` | Hoists each `await` into its own `__pend_k` slot, except where evaluation order forbids (a ternary arm, the right of `&&`). | `…/machine_lowering/normalize.rs` |
+| `frame` | Lays out the frame struct. | `…/machine_lowering/frame.rs` |
+| `rewrite` | Rewrites every local and parameter into the frame. | `…/machine_lowering/` |
+| `segments` | Cuts the body at each suspension point. Each re-entry opens with a guard. | `…/machine_lowering/segments/mod.rs` |
 
 ### The frame layout
 
 The frame is one struct, and its word 0 is read by the runtime without knowing the rest:
 
 ```text
- field 0              __state : i64          ASYNC_STATE_START = 0, DONE stored before the final return
+ field 0              __state : i64          MACHINE_STATE_START = 0, DONE stored before the final return
  fields 1..=P         the parameters, moved in by CoroCreate
  fields P+1..=P+L     every body local
  fields P+L+1..       __pend_k, one per await site
@@ -133,15 +127,15 @@ A machine whose dependency is still pending yields at once to the event loop. Th
 
 ### CoroCreate
 
-Each call of the `async fn` becomes `CoroCreate`. Codegen builds and starts its frame, described in stage 6.
+A machine that awaits another names it in a call, which becomes `CoroCreate`. Codegen builds and starts its frame, described in stage 6.
 
-Guard: `test_lower_stmts_reentry_arm_opens_on_the_pending_guard` in `…/async_lowering/segments/mod.rs`.
+Guard: `test_lower_stmts_reentry_arm_opens_on_the_pending_guard` in `…/machine_lowering/segments/mod.rs`.
 
-## 5. The backing verdict (spawn only)
+## 5. The backing verdict
 
-A call of an `async fn` takes no backing choice. Only a `spawn` of a machine does. `launch_backing` reads the finished machine and stamps `SpawnRuntime::Coroutine` or leaves `SpawnRuntime::Task`. The rule is on [`spawn-backing.md`](spawn-backing.md).
+`launch_backing` reads the finished machine and stamps `SpawnRuntime::Coroutine` or leaves `SpawnRuntime::Task`. The rule is on [`spawn-backing.md`](spawn-backing.md).
 
-Guard: `test_spawn_of_a_machine_that_waits_between_segments_has_no_stack` in `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/async_lowering/launch_backing.rs`.
+Guard: `test_spawn_of_a_machine_that_waits_between_segments_has_no_stack` in `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/launch_backing.rs`.
 
 ## 6. Codegen: the frame and the calls
 
@@ -160,7 +154,7 @@ Two runtime calls build a coroutine:
 
 | Call | Used by | Takes |
 |---|---|---|
-| `axle_coro_create(resume, frame, size, drops, n, result_kind, result_dtor)` | an `async fn` call | the frame, registers it, returns `i64` |
+| `axle_coro_create(resume, frame, size, drops, n, result_kind, result_dtor)` | a machine awaited inside another | the frame, registers it, returns `i64` |
 | `axle_coro_launch` | a `spawn` stamped `Coroutine` | the frame and a reclaim, with no stack |
 
 The drop table is chosen by `lent_arguments`. A borrowed argument is in the table only under `FrameTakesOver`:
@@ -192,7 +186,7 @@ Every step of a carrier runs one round of the resumable rows. `resume_one` does 
 
 1. Sets the running flag and the dependency to none.
 2. Calls the resume function on the frame.
-3. Reads word 0. If it is `ASYNC_STATE_DONE`, or an exception was raised, it tears the frame down at once and returns `Done`. Otherwise it returns `Yielded`.
+3. Reads word 0. If it is `MACHINE_STATE_DONE`, or an exception was raised, it tears the frame down at once and returns `Done`. Otherwise it returns `Yielded`.
 
 Source: `crates/4-runtime/axle_runtime/src/concurrency/coro/round.rs`.
 
@@ -296,23 +290,23 @@ Guard: `test_cancel_of_a_batch_member_lets_it_run_to_its_end_and_releases_its_re
 | exception | kept on the row, re-raised at the await | kept on the row, re-raised at the await | discarded when released later |
 | the row | removed by the await | removed by the await | hidden at once, removed when released later |
 
-Guard: `test_the_owned_frame_field_reaches_the_teardown_descriptor` (the teardown releases the field), and `test_is_owed_under_follows_the_creation_for_a_lent_argument_only` in `crates/0-base/axle_hir_core/src/verdict/memory/release/async_drop.rs`.
+Guard: `test_the_owned_frame_field_reaches_the_teardown_descriptor` (the teardown releases the field), and `test_is_owed_under_follows_the_creation_for_a_lent_argument_only` in `crates/0-base/axle_hir_core/src/verdict/memory/release/frame_drop.rs`.
 
 ## Limits / Uncabled
 
 | Case | State | Detail |
 |---|---|---|
-| A coroutine that waits inside a `synchronized` block | Refused | E0767. The monitor has no suspend form. |
+| A body that enters a `synchronized` block | Keeps a stack | The monitor has no suspend form; see [`spawn-backing.md`](spawn-backing.md). |
 | A cancel on a running coroutine | Deferred | The request is honoured when the round settles the row. |
 | A body reached only through a function value | Not cut | The frame keeps a stack; see [`spawn-backing.md`](spawn-backing.md). |
 
 ## See also
 
-- [`async-world.md`](async-world.md): the coroutine backing as a whole, and the sections this page details.
+- [`event-loop.md`](event-loop.md): the coroutine backing as a whole, and the sections this page details.
 - [`spawn-backing.md`](spawn-backing.md): how a `spawn` chooses its backing.
 - [`handle-space.md`](handle-space.md): the task table and its rows.
 - [`thread-world.md`](thread-world.md): the stackful backing, `spawn` with a stack.
 - [`README.md`](README.md): the concurrency index.
-- [`/docs/internal/sema/transforms/async-lowering.md`](/docs/internal/sema/transforms/async-lowering.md): the four passes in full.
+- [`/docs/internal/sema/transforms/machine-lowering.md`](/docs/internal/sema/transforms/machine-lowering.md): the four passes in full.
 - [`/docs/internal/codegen/lowering/concurrency.md`](/docs/internal/codegen/lowering/concurrency.md): the codegen half.
 - [`/docs/internal/runtime/modules/concurrency.md`](/docs/internal/runtime/modules/concurrency.md): the runtime modules.

@@ -19,7 +19,7 @@ use axle_codegen::OptLevel;
 
 use super::support::{emit_ir_raw, workspace_root};
 
-/// An async client that owns one `Socket` and makes several raising calls
+/// A machine client that owns one `Socket` and makes several raising calls
 /// through it — one release, several unwind edges.
 const ONE_SOCKET: &str = "tests/samples/compile_pass/concurrency/connect_hostname.axle";
 

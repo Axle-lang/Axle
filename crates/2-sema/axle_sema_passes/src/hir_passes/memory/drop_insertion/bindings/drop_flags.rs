@@ -129,7 +129,7 @@ pub(in super::super) struct DropFlags {
 impl DropFlags {
     /// The candidates of `f`.
     ///
-    /// An `async fn` is planned like any other: the flag is a body local, so the
+    /// A machine is planned like any other: the flag is a body local, so the
     /// frame rewrite gives it a field beside the binding it guards, and every
     /// guard that reads it, in the statement stream or on an unwind edge,
     /// addresses that field.
@@ -423,9 +423,10 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::naming;
     use axle_hir_core::verdict::LocalRole;
 
-    use axle_hir::program::HirFunction;
+    use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{HirBlock, HirElse, HirStmtKind};
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
@@ -678,24 +679,38 @@ fn caller(n : i64) : i64 {
         }
     }
 
-    /// An `async fn` flags a dropped set that is stored into after a wait like
+    /// A machine flags a dropped set that is stored into after a wait like
     /// any other body: the frame fields a store links stay off the teardown,
     /// so the flags alone order the releases.
     #[test]
-    fn test_drop_flag_is_minted_for_a_dropped_set_stored_into_in_an_async_fn() {
-        let program = tests::analyze_code_uninlined(
-            "async fn caller(n : i64) : i64 {
+    fn test_drop_flag_is_minted_for_a_dropped_set_stored_into_in_a_machine() {
+        let program = emitted(&format!(
+            "{LAUNCH}fn caller(n : i64) : i64 {{
     var a : i64[] = new i64[4];
     a[0] = 1;
-    if (n > 0) { drop a; }
-    await Async::sleep(1);
+    if (n > 0) {{ drop a; }}
+    sleep(1);
     a = new i64[2];
     a[0] = 2;
     return a[0];
-}
-",
-        );
-        assert!(!flags_of(user_fn(&program, "caller")).is_empty());
+}}
+"
+        ));
+        assert!(!flags_of(machine_of_caller(&program)).is_empty());
+    }
+
+    /// The entry that launches `caller`, so that a machine is cut from it.
+    const LAUNCH: &str = "fn main() : i32 { return (await spawn caller(1)) as i32; }
+";
+
+    /// The program as codegen receives it: machines are cut on that path only.
+    fn emitted(source: &str) -> HirProgram {
+        tests::analyze_code(source).expect("the fixture compiles")
+    }
+
+    /// The machine cut from `caller`.
+    fn machine_of_caller(program: &HirProgram) -> &HirFunction {
+        user_fn(program, &naming::machine_clone_name("caller"))
     }
 
     /// The callee the parting cases below hand their value to.
@@ -858,9 +873,9 @@ fn caller(n : i64) : i64 {
 
     /// A member stored into by a statement of the owner's block, the other
     /// name handed on after it.
-    fn stored_in_the_owners_block(prefix: &str, wait: &str) -> String {
+    fn stored_in_the_owners_block(wait: &str) -> String {
         format!(
-            "{SINK}{prefix}fn caller(n : i64) : i64 {{
+            "{SINK}{LAUNCH}fn caller(n : i64) : i64 {{
     var a : i64[] = new i64[4];
     a[0] = 1;
     let b : i64[] = a;
@@ -874,32 +889,29 @@ fn caller(n : i64) : i64 {
     }
 
     /// A store into a member in the owner's own block splits the shared value
-    /// in a body whose frame the walk owns, and parts the member from it in an
-    /// `async fn`, where a cancel's teardown names one slot per value.
+    /// in a body whose frame the walk owns, and parts the member from it in a
+    /// machine, where a cancel's teardown names one slot per value.
     #[test]
-    fn test_drop_flag_a_member_stored_in_the_owners_block_parts_only_in_an_async_fn() {
-        let split = tests::analyze_code_uninlined(&stored_in_the_owners_block("", ""));
+    fn test_drop_flag_a_member_stored_in_the_owners_block_parts_only_in_a_machine() {
+        let split = tests::analyze_code_uninlined(&stored_in_the_owners_block(""));
         assert_eq!(
             flags_not_marking_a_departure(user_fn(&split, "caller")),
             0,
             "the split's flags each mark a departure"
         );
-        let parted = tests::analyze_code_uninlined(&stored_in_the_owners_block(
-            "async ",
-            "    await Async::sleep(1);\n",
-        ));
+        let parted = emitted(&stored_in_the_owners_block("    sleep(1);\n"));
         assert_eq!(
-            flags_not_marking_a_departure(user_fn(&parted, "caller")),
+            flags_not_marking_a_departure(machine_of_caller(&parted)),
             1,
             "the member's own flag, declared set"
         );
     }
 
-    /// An `async fn` gives a name of a shared value a second value under a
+    /// A machine gives a name of a shared value a second value under a
     /// flag across a wait: a member stored under a branch, or stored twice
     /// while the other name leaves.
     #[test]
-    fn test_drop_flag_is_minted_for_a_second_value_in_an_async_fn() {
+    fn test_drop_flag_is_minted_for_a_second_value_in_a_machine() {
         let cases = [
             (
                 "stored under a branch",
@@ -916,18 +928,18 @@ fn caller(n : i64) : i64 {
         let unflagged: Vec<&str> = cases
             .iter()
             .filter(|(_, stores)| {
-                let program = tests::analyze_code_uninlined(&format!(
-                    "{SINK}async fn caller(n : i64) : i64 {{
+                let program = emitted(&format!(
+                    "{SINK}{LAUNCH}fn caller(n : i64) : i64 {{
     var a : i64[] = new i64[4];
     a[0] = 1;
     let b : i64[] = a;
-    await Async::sleep(1);
+    sleep(1);
 {stores}
     return a[0];
 }}
 "
                 ));
-                flags_of(user_fn(&program, "caller")).is_empty()
+                flags_of(machine_of_caller(&program)).is_empty()
             })
             .map(|(shape, _)| *shape)
             .collect();
@@ -1034,22 +1046,21 @@ fn refill(n : i64) : i64 {
         });
     }
 
-    /// A binding of an `async fn` moved on one path carries a flag like any other:
+    /// A machine's binding moved on one path carries a flag like any other:
     /// the flag is a body local, which the frame rewrite lifts beside the binding.
     #[test]
-    fn test_drop_flag_is_minted_for_a_binding_of_an_async_fn() {
-        let program = tests::analyze_code_uninlined(
-            "fn sink(own xs : i64[]) : void {}
-async fn caller(n : i64) : i64 {
+    fn test_drop_flag_is_minted_for_a_binding_of_a_machine() {
+        let program = emitted(&format!(
+            "{SINK}{LAUNCH}fn caller(n : i64) : i64 {{
     var a : i64[] = new i64[4];
     a[0] = 1;
-    await Async::sleep(1);
-    if (n > 0) { sink(own a); }
+    sleep(1);
+    if (n > 0) {{ sink(own a); }}
     return 0;
-}
-",
-        );
-        let flags = flags_of(user_fn(&program, "caller"));
+}}
+"
+        ));
+        let flags = flags_of(machine_of_caller(&program));
         assert_eq!(flags.len(), 1, "one conditional move, one flag");
     }
 }

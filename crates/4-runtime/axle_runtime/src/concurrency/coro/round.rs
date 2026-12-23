@@ -4,7 +4,7 @@
 //! table borrow ([`crate::coro_settlement`]), through the scheduler's [`advance_io_round`] and
 //! [`capture_pending`] so the two halves cannot diverge.
 
-use axle_common::abi::ASYNC_STATE_DONE;
+use axle_common::abi::MACHINE_STATE_DONE;
 
 use crate::coro;
 use crate::coro::types::ResultDrop;
@@ -73,7 +73,7 @@ pub(crate) fn run_one_round() -> bool {
 /// its first wait, and file the outcome under its handle: a result, a captured
 /// exception, or a machine parked on what it waits for.
 ///
-/// The call site of an `async fn` goes through here, so the body's statements
+/// The call site of a machine goes through here, so the body's statements
 /// before its first wait run at the call, in the caller's order; so does a
 /// carrier that has just taken a spawned coroutine to run. A row that is not a
 /// coroutine, or is already running, is left as it is.
@@ -142,7 +142,7 @@ fn resume_one(coro: RunnableCoro) -> ResumeOutcome {
     }
     // SAFETY: same word-0 contract as above.
     let state_after = unsafe { *(frame.base as *const i64) };
-    if state_after == ASYNC_STATE_DONE {
+    if state_after == MACHINE_STATE_DONE {
         // SAFETY: torn down exactly once — the running flag guards it as on the
         // exception path.
         unsafe { frame.teardown() };

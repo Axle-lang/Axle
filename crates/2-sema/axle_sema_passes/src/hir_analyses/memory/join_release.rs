@@ -2,8 +2,8 @@
 //! collected result it will not hand on — so codegen reads the release instead
 //! of classifying `elem_result` itself (CONV-001).
 //!
-//! Not written by `async_lowering`, which stamps the sibling
-//! `HirFunction::async_result_drop`: a join can sit in a function that pass
+//! Not written by `machine_lowering`, which stamps the sibling
+//! `HirFunction::machine_result_drop`: a join can sit in a function that pass
 //! never visits, so this one walks every body.
 //!
 //! An analysis because it reads the *final* `elem_result`, after every
@@ -21,7 +21,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::verdict::{AsyncDropKind, SlotOwnership};
+use axle_hir_core::verdict::{SlotDropKind, SlotOwnership};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
@@ -50,7 +50,7 @@ impl HirVisitMut for JoinReleaseStamper<'_> {
         if let HirExprKind::JoinCreate(join) = &mut expr.kind {
             let owned = matches!(join.collected, SlotOwnership::Owned);
             let release =
-                AsyncDropKind::of_value(&join.elem_result, self.handle_classes).filter(|_| owned);
+                SlotDropKind::of_value(&join.elem_result, self.handle_classes).filter(|_| owned);
             join.set_elem_drop(release);
         }
         walk_hir_expr_mut(self, expr);
@@ -97,7 +97,7 @@ mod tests {
         program
     }
 
-    fn stamped(program: &HirProgram) -> Option<AsyncDropKind> {
+    fn stamped(program: &HirProgram) -> Option<SlotDropKind> {
         let HirStmtKind::Expression(expr) = &program.functions[0].body.stmts[0].kind else {
             panic!("the body is the one join statement");
         };
@@ -113,7 +113,7 @@ mod tests {
         let owned = HirType::HeapOwned(Box::new(HirType::User(class)));
         let mut program = join_returning(owned, SlotOwnership::Owned);
         run(&mut program);
-        assert_eq!(stamped(&program), Some(AsyncDropKind::Owned(Some(class))));
+        assert_eq!(stamped(&program), Some(SlotDropKind::Owned(Some(class))));
     }
 
     /// A join whose children are not all proven to hand their values over

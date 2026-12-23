@@ -7,7 +7,7 @@
 //! level deep, so a function that only hands its parameter on to another is
 //! not summarised, and a missed consumption is the cost, never a false one.
 //!
-//! An `async fn` is not summarised: calling it builds the machine, and its
+//! A machine is not summarised: calling it builds the machine, and its
 //! body drains the parameter only when the machine is driven, at a point the
 //! caller's walk does not place.
 
@@ -28,7 +28,7 @@ pub(super) fn param_consumption(program: &HirProgram) -> ParamSummaries {
     let none = ParamSummaries::new();
     program
         .iter_user_functions()
-        .filter(|f| !f.is_async)
+        .filter(|f| !f.is_machine)
         .filter_map(|f| {
             let handles = Handles::of(f);
             let tracked: Vec<(usize, Binding)> = f

@@ -119,13 +119,12 @@ impl HirProgram {
         ty: &HirType,
     ) -> bool {
         written.honours(contract)
-            && self.is_written_through_caller(written, ty)
-                == self.is_written_through_caller(contract, ty)
+            && self.writes_callers_struct(written, ty) == self.writes_callers_struct(contract, ty)
     }
 
     /// `true` for a `mut` parameter of a struct: the one shape the stamp passes
-    /// by address.
-    fn is_written_through_caller(&self, ownership: OwnershipKind, ty: &HirType) -> bool {
+    /// by address, so the callee writes the storage its caller holds.
+    pub fn writes_callers_struct(&self, ownership: OwnershipKind, ty: &HirType) -> bool {
         let is_struct = matches!(ty, HirType::User(id) if self.is_struct_type(*id));
         ownership == OwnershipKind::Mutable && is_struct
     }

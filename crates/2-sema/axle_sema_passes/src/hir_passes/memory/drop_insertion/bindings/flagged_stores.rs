@@ -401,7 +401,7 @@ fn caller(n : i64) : i64 {
 
     /// The shapes that reach a planned join, from a front-end body: the target
     /// joined right after its declaration, after a write through it and moved
-    /// on two branches, as an object, and in an `async` body. Each analyses
+    /// on two branches, as an object, and in a machine. Each analyses
     /// without the internal error a release passed on by the join raises.
     #[test]
     fn test_flagged_join_store_passes_no_release_on_in_any_planned_join_shape() {
@@ -439,10 +439,10 @@ fn caller(n : i64) : i64 {
 }
 ",
             "fn sink(own xs : i64[]) : void {}
-async fn caller(n : i64) : i64 {
+fn caller(n : i64) : i64 {
     var b : i64[] = new i64[4];
     let a : i64[] = new i64[4];
-    await Async::sleep(1);
+    sleep(1);
     b = a;
     if (n > 0) { sink(own b); }
     return 0;

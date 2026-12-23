@@ -1,10 +1,10 @@
 ---
-title: "The task world: a stack or a saved state per job"
+title: "Tasks: a stack or a saved state per job"
 description: "spawn f(args) starts a task and hands back a Future<T>. The task runs on a stack the runtime owns, or as a saved state when its waits can be cut. What each backing costs, how to peek at a task, how two tasks stream values, and what may cross into a task."
 tags: ["concurrency", "tasks", "spawn", "futures"]
 ---
 
-# The task world: a stack or a saved state per job
+# Tasks: a stack or a saved state per job
 
 `spawn f(args)` runs a function call as a **task**. It hands back a
 `Future<T>` that you `await` for the result. The task runs on a carrier of
@@ -16,7 +16,8 @@ saved state, depending on how its body waits.
 > values · what may cross into a task.
 >
 > The handle, its verbs and its errors are on [Futures and `await`](./futures.md).
-> The model behind both backings is on [Tasks and async](./tasks-and-async.md).
+> To pick between a call, a task and a thread, read
+> [Tasks and threads](./tasks-and-threads.md).
 
 ## Giving a job its own work
 
@@ -87,47 +88,8 @@ The rule behind the table:
   no stack at all                 a 1 MiB reservation
 ```
 
-### What forces a stack
-
-A body takes a stack when it waits in one of these places:
-
-- a lock, a channel, or a wait inside a loop;
-- a wait inside a ternary arm, or to the right of `&&` or `||`;
-- a `.timeout(ms)` inside the body;
-- a wait through a method, a trait call, a function value, a constructor, or a destructor.
-
-A body that never waits at all also takes a stack.
-
-A task that calls, at any depth, a function that waits inside a segment also
-takes a stack. A task that only spawns such a function does not: the spawned
-one gets its own backing.
-
-### A body that only waits needs no stack
-
-```axle
-fn nap(ms : i64) : i32 {
-    sleep(ms);
-    return 1;
-}
-
-fn main() : i32 {
-    let naps : Future<i32>[] = new Future<i32>[1000];
-    for (i of 0..1000) {
-        naps[i] = spawn nap(50);
-    }
-    var woken : i32 = 0;
-    for (i of 0..1000) {
-        woken = woken + await naps[i];
-    }
-    return woken - 1000;
-}
-```
-
-The thousand naps wait at once. Each one costs a small heap block while it
-sleeps, and no stack.
-
-Nothing in the source asks for either backing. The compiler reads the body and
-picks. If you need a particular shape, change the body, not the spawn.
+Which bodies qualify, and how to rewrite one that does not, is on
+[How a task waits without a stack](./coroutines.md#which-bodies-need-no-stack).
 
 ## What a stack costs
 
@@ -331,9 +293,8 @@ well (**E0509**).
 ## See also
 
 - [Futures and `await`](./futures.md): the handle, its verbs, timeouts, exceptions and the errors
-- [Tasks and async](./tasks-and-async.md): the model behind the two backings, and how to pick one
-- [The async world](./async.md): `async fn`, `Future::all` and the event loop
-- [Coroutines](./coroutines.md): how a saved-state task and an `async fn` are driven
+- [How a task waits without a stack](./coroutines.md): the saved state, step by step
+- [Tasks and threads](./tasks-and-threads.md): how to pick between a call, a task and a thread
 - [Concurrency recipes](../recipes/concurrency.md): complete programs that use `spawn`
 - [Concurrency primitives](./concurrency-primitives.md): locks, channels, atomics
 - [Async I/O](./async-io.md): sockets, DNS and HTTP

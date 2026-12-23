@@ -716,7 +716,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // ── Coroutine / async runtime family ──────────────────────────────
+    // ── Coroutine runtime family ──────────────────────────────
     // Under `panic = "abort"` no runtime helper can unwind, so the family is
     // `nounwind` — without it every `axle_coro_*` call is an unwind barrier
     // that forecloses folding the `axle_has_exception` poll across an await.

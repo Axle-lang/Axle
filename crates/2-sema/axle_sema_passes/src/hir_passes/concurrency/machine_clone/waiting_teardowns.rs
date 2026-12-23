@@ -49,7 +49,7 @@ impl WaitingTeardowns {
             .iter()
             .filter(|f| f.kind.destructor_class().is_some())
             .map(|f| f.id)
-            .filter(|&destructor| frames.lets_another_task_run(program, destructor))
+            .filter(|&destructor| frames.lets_another_task_run(destructor))
             .collect();
         if waiting.is_empty() {
             return Ok(Self::default());

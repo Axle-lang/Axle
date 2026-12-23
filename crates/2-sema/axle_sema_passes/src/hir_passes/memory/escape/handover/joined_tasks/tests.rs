@@ -642,5 +642,5 @@ fn launches() : i32 {{ return await spawn probe(); }}"
     let hir = tests::analyze_code(&source).expect("the fixture compiles");
     let machine = tests::user_fn(&hir, "probe$machine");
     assert!(format!("{:?}", machine.body).contains("DropOwnedObject"));
-    assert!(machine.async_frame_drops.is_empty());
+    assert!(machine.frame_drops.is_empty());
 }

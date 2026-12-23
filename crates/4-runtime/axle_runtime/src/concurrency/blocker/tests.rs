@@ -12,7 +12,7 @@ use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use axle_common::abi::{ASYNC_STATE_DONE, ASYNC_STATE_START};
+use axle_common::abi::{MACHINE_STATE_DONE, MACHINE_STATE_START};
 
 use super::hand_off_blocking;
 use super::handoff::submit;
@@ -212,7 +212,7 @@ fn test_may_run_in_place_from_a_resume_with_a_sibling_filed_drives_it() {
         RESUMED_SIBLING_RAN_AT_DOOR_RETURN.store(ran, Ordering::SeqCst);
         // SAFETY: the frame is the `FRAME_BYTES` allocation made below, whose
         // word 0 this resume alone writes and the round reads back.
-        unsafe { *(frame as *mut i64) = ASYNC_STATE_DONE };
+        unsafe { *(frame as *mut i64) = MACHINE_STATE_DONE };
         value
     }
 
@@ -230,7 +230,7 @@ fn test_may_run_in_place_from_a_resume_with_a_sibling_filed_drives_it() {
     let frame = unsafe { axle_spawn_args_alloc(FRAME_BYTES) };
     assert!(!frame.is_null(), "the frame allocator answers a block");
     // SAFETY: `frame` is the `FRAME_BYTES` block just allocated.
-    unsafe { *(frame as *mut i64) = ASYNC_STATE_START };
+    unsafe { *(frame as *mut i64) = MACHINE_STATE_START };
 
     // SAFETY: `resume` and `frame` are this test's own, with the frame's word 0
     // already laid; ownership of the frame passes to the runtime.

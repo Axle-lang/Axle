@@ -18,7 +18,7 @@ use super::walker::FrameWalker;
 impl FrameWalker<'_> {
     /// Frame-escape only the args the callee keeps: `own` params, args it moves
     /// into a container it owns, function values it may store. An unknown or
-    /// `async` target keeps everything — under-marking reads the reset arena,
+    /// machine target keeps everything — under-marking reads the reset arena,
     /// over-marking costs a tier. The stack-escape pass reads the same holders,
     /// but leaves with its frame an argument an awaited call does not take
     /// over; here that argument stays off the arena, which only costs the tier.
@@ -218,7 +218,6 @@ impl HirVisit for FrameWalker<'_> {
             | HirExprKind::WeakDec(_)
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)

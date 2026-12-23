@@ -457,7 +457,7 @@ pub const TASK_SPAWN: &str = "axle_task_spawn";
 /// `axle_task_spawn_releasing(entry, arg, result_kind, result_dtor, reclaim)
 /// -> i64` — [`TASK_SPAWN`], plus the release of the task's result should
 /// nobody consume it (a `.timeout` that gave up on the handle): an
-/// `ASYNC_DROP_*` discriminant and the class destructor beside it, null when
+/// `SLOT_DROP_*` discriminant and the class destructor beside it, null when
 /// there is none — the pair `axle_coro_create` takes for a coroutine's result.
 ///
 /// `reclaim` is what the entry calls on `arg` when it refuses to host the
@@ -473,13 +473,13 @@ pub const TASK_SPAWN_RELEASING: &str = "axle_task_spawn_releasing";
 /// handle.
 pub const AWAIT: &str = "axle_await";
 
-// Coroutine (async state-machine) ABI. A coroutine handle shares
+// Coroutine ABI: a machine and the runtime that drives it. A coroutine handle shares
 // the task table with a thread handle and a stackful task handle; the
 // entry kind decides which verb is legal (`join` → thread entry,
 // `await` → coroutine or stackful entry).
 /// `axle_coro_create(resume_ptr, frame_ptr, frame_size, frame_drops,
 /// frame_drop_count, result_kind, result_dtor) -> i64` — register a
-/// coroutine, which runs nothing until [`CORO_START`]: `resume` is the state-machine function
+/// coroutine, which runs nothing until [`CORO_START`]: `resume` is the state-machine
 /// (`i64 (*mut u8)`), `frame` the heap frame whose word 0 is the `__state`
 /// field. `frame_drops` / `frame_drop_count` describe the per-slot release
 /// shapes for an early drop, `result_kind` and `result_dtor` the settled
@@ -507,7 +507,7 @@ pub const CORO_LAUNCH: &str = "axle_coro_launch";
 /// `axle_coro_await(handle) -> i64` — drive the event loop until the
 /// handle resolves and return the widened result. The coroutine engine
 /// behind the `axle_await` door; codegen calls it directly only from a
-/// `spawn asyncFn()` thunk, where the just-created coroutine is driven on
+/// `spawn f()` thunk, where the just-created coroutine is driven on
 /// the task's own stack. Raises `IllegalStateException` on an unknown /
 /// consumed / thread handle.
 pub const CORO_AWAIT: &str = "axle_coro_await";
@@ -528,9 +528,6 @@ pub const CORO_WAIT_FOR: &str = "axle_coro_wait_for";
 /// `axle_coro_cancel(handle) -> void` — give up on a future: a task runs on to
 /// its end and its outcome is released, a pending timer or IO wait is dropped.
 pub const CORO_CANCEL: &str = "axle_coro_cancel";
-/// `axle_timer_create(ms) -> i64` — register a `Future<void>` timer
-/// with the event loop.
-pub const TIMER_CREATE: &str = "axle_timer_create";
 /// `axle_raise_timeout() -> void` — stash a `TimeoutException` in the
 /// thread exception slot (registry-resolved class id). Emitted on the
 /// expiry path of `t.timeout(ms)`; the post-call poll then routes
@@ -541,7 +538,7 @@ pub const RAISE_TIMEOUT: &str = "axle_raise_timeout";
 /// coroutine's suspensions, at the join's creation.
 ///
 /// It takes ownership of the `Future<T>[]` buffer, and `elem_kind` /
-/// `elem_dtor` is the element's release pair (an `ASYNC_DROP_*` discriminant
+/// `elem_dtor` is the element's release pair (an `SLOT_DROP_*` discriminant
 /// and a class destructor), the shape [`CORO_CREATE`] takes for a result.
 /// Paired with [`JOIN_FINISH`], which reclaims it on a terminal step.
 pub const JOIN_BEGIN: &str = "axle_join_begin";
@@ -643,7 +640,7 @@ pub fn fnval_adapter_name(fid: u32) -> String {
 
 /// Prefix for the internal-linkage functions that release an owned `T[]`
 /// coroutine frame slot. The teardown descriptor names one in the entry's
-/// destructor word ([`super::ASYNC_DROP_ARRAY`]); it walks the elements the
+/// destructor word ([`super::SLOT_DROP_ARRAY`]); it walks the elements the
 /// array owns and frees the buffer, so the runtime needs to know neither.
 pub const ARRAY_DROP_THUNK_PREFIX: &str = "__axle_array_drop_";
 

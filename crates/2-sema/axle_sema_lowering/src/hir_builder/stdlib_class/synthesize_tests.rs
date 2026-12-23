@@ -322,7 +322,7 @@ fn test_synthesize_body_bearing_struct_class_is_regular() {
 }
 
 /// A field-less class holds no handle slot to lower, so it stays off
-/// the `i64` circuit even with a native instance surface (`Async`).
+/// the `i64` circuit even with a native instance surface.
 #[test]
 fn test_synthesize_field_less_native_class_is_not_handle() {
     assert!(!is_handle(meta(&[], vec![native_instance("sleep")])));

@@ -198,7 +198,7 @@ mod tests {
             ..Default::default()
         });
         let coroutine = shape(HirFunction {
-            is_async: true,
+            is_machine: true,
             ..Default::default()
         });
         for f in [export, native, entry, coroutine] {

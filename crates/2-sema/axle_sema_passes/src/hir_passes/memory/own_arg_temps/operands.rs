@@ -262,7 +262,6 @@ impl Binder<'_> {
             | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }
             | HirExprKind::Block(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Match(_)
             | HirExprKind::MatchType(_)
             | HirExprKind::IncDec(_)

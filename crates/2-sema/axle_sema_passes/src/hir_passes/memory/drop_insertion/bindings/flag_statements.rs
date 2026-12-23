@@ -80,8 +80,8 @@ impl Walker<'_> {
     }
 
     /// `flag = true;` written right before the statement the guarded value
-    /// leaves its names at — a door (`bindings::departure_doors`), a `drop`. The async teardown
-    /// clears the value's frame slots there (`async_lowering::departure_hoist`).
+    /// leaves its names at — a door (`bindings::departure_doors`), a `drop`. The machine teardown
+    /// clears the value's frame slots there (`machine_lowering::departure_hoist`).
     pub(in super::super) fn departure_mark(&mut self, flag: LocalId, span: Span) -> HirStmt {
         self.flag_store(flag, FlagState::Set, span)
     }

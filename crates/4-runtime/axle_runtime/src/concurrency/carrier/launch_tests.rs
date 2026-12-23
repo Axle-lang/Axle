@@ -6,7 +6,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
-use axle_common::abi::{ASYNC_DROP_OWNED, ASYNC_STATE_DONE, ASYNC_STATE_START};
+use axle_common::abi::{MACHINE_STATE_DONE, MACHINE_STATE_START, SLOT_DROP_OWNED};
 
 use crate::coro::consume::axle_coro_cancel;
 use crate::coro::types::{CoroFrame, HandedArguments, ResultDrop};
@@ -50,14 +50,14 @@ fn started_frame(words: i64) -> *mut u8 {
     // SAFETY: a fresh block of `words` words, whose word 0 is the state.
     unsafe {
         let frame = axle_spawn_args_alloc(words * WORD_BYTES);
-        *(frame as *mut i64) = ASYNC_STATE_START;
+        *(frame as *mut i64) = MACHINE_STATE_START;
         frame
     }
 }
 
 fn launch(resume: Resume, words: i64, owed: Owed) -> i64 {
     let kind = match owed.result {
-        Some(_) => ASYNC_DROP_OWNED,
+        Some(_) => SLOT_DROP_OWNED,
         None => 0,
     };
     let block = match owed.arguments {
@@ -83,7 +83,7 @@ fn launch(resume: Resume, words: i64, owed: Owed) -> i64 {
 /// Finish the machine over `frame` with `result`.
 fn finish(frame: *mut u8, result: i64) -> i64 {
     // SAFETY: word 0 of the frame is the state field.
-    unsafe { *(frame as *mut i64) = ASYNC_STATE_DONE };
+    unsafe { *(frame as *mut i64) = MACHINE_STATE_DONE };
     result
 }
 
@@ -93,7 +93,7 @@ fn paused(frame: *mut u8) -> Option<()> {
     // SAFETY: a parking frame has `PARKING_WORDS` words, and the timer handle
     // belongs to the thread that resumes the machine.
     unsafe {
-        if *words == ASYNC_STATE_START {
+        if *words == MACHINE_STATE_START {
             *words.add(1) = axle_timer_create(PAUSE_MS);
             *words = WAITING;
         }

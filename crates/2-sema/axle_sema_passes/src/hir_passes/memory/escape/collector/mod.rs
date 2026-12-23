@@ -162,7 +162,7 @@ impl<'a> EscapeCollector<'a> {
     /// Escape argument `index` of `call_expr` when a party holds it past the
     /// call.
     ///
-    /// An `async` callee's coroutine frame is such a party, unless the creation
+    /// A machine callee's coroutine frame is such a party, unless the creation
     /// leaves its borrowed arguments with the caller
     /// ([`LentArguments::CallerKeeps`]), which then outlives the frame's last
     /// read. A future stored, returned, passed on or awaited later may still be

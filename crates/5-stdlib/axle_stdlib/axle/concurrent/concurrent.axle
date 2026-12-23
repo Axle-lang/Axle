@@ -6,8 +6,7 @@
  * none — except `Thread`, whose handle is a key in the task table of the
  * thread that started it. Each exposes its construction parameters through an
  * explicit `constructor(...)`. Method calls pass the handle as `self` to the
- * matching `__axle_stdlib_concurrent_<Class>_<m>` native binding. `Async` is
- * the one static facade: it holds no handle.
+ * matching `__axle_stdlib_concurrent_<Class>_<m>` native binding.
  *
  * The locks and aids below belong to the **task**, not the thread: the holder
  * of a lock is the running task, and a contended wait parks that task while
@@ -19,26 +18,6 @@
  * channel is never entered by interruption; it carries the runtime's own
  * threading faults (a closed channel, a cancelled operation).
  */
-
-// ─── Async ────────────────────────────────────────────────────
-
-/**
- * Static facade for the async (coroutine) world. `Async::sleep(ms)`
- * mints a `Future<void>` resolving after `ms` milliseconds;
- * `await`ing it parks the coroutine cooperatively on the event loop
- * (other machines keep running) — unlike the prelude `sleep(ms)` of
- * `std/sys`, which pauses the whole frame that calls it and so is refused in
- * an `async fn`.
- */
-class Async {
-    /**
-     * A `Future<void>` resolving after `ms` milliseconds — the event
-     * loop's base awaitable. `await Async::sleep(ms)` is a cooperative
-     * yield, not a thread block.
-     * @param ms  delay before the timer resolves, in milliseconds.
-     */
-    pub static extern "C" fn sleep(ms : i64) : Future<void>;
-}
 
 // ─── Thread ───────────────────────────────────────────────────
 

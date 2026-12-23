@@ -136,7 +136,7 @@ fn test_a_thread_array_result_is_freed_by_its_worker() {
 }
 
 /// A discarded `string` result is freed by the worker through
-/// `axle_string_free` — the `AsyncDropKind` path, not the walked one. The
+/// `axle_string_free` — the `SlotDropKind` path, not the walked one. The
 /// buffer is the entry's: a minted concat is freed once, and an `own`
 /// parameter handed back is the caller's buffer coming home.
 #[test]
@@ -152,7 +152,7 @@ fn test_a_thread_string_result_is_freed_by_its_worker() {
     }
 }
 
-/// A struct result no `AsyncDropKind` names is released by running its
+/// A struct result no `SlotDropKind` names is released by running its
 /// destructor on the spilled aggregate, which is what reaches the `T[]` field.
 #[test]
 fn test_a_thread_struct_result_runs_its_destructor() {
@@ -172,7 +172,7 @@ fn test_a_thread_struct_result_runs_its_destructor() {
     );
 }
 
-/// A handle result no `AsyncDropKind` names is released by calling the class's
+/// A handle result no `SlotDropKind` names is released by calling the class's
 /// native `__release` over the `i64` index the worker built — the same call a
 /// scope-exit `CloseStdlibHandle` makes, not a `free` of a value that is a
 /// number.

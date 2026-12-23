@@ -1,6 +1,6 @@
 # Sema pipeline: the sequence in full
 
-**What.** Every step sema runs, in the order it runs them: stdlib synthesis, the pre-passes, the pre-check transforms, the blocking checks, the gates between them, async lowering, the post-check transforms, the analyses, and the late trait checks.
+**What.** Every step sema runs, in the order it runs them: stdlib synthesis, the pre-passes, the pre-check transforms, the blocking checks, the gates between them, machine lowering, the post-check transforms, the analyses, and the late trait checks.
 
 **Why.** A reader who needs to know whether a fact is available at a given step, or which step may refuse a program, needs one list in execution order. The gates and the tables are read against it.
 
@@ -116,7 +116,7 @@
 │    ⟂ return_widening::run   — widen return exprs           │
 │    range_check::check       — E0517 / E0518                │
 │    double_await::check      — E0510                        │
-│    async_check::check       — E0721-E0726/E0729/E0767/E0769│
+│    launch_check::check      — E0729/E0769                  │
 │    closeable_check::check   — E0511                        │
 │    closure_capture::check   — E0734                        │
 │    trait_edge_arity::check  — E0001 (trait clause arity)   │
@@ -140,7 +140,7 @@
 │    allocation_count::check  — E0762                        │
 │    main_present::check      — E0001 (conditional)          │
 │    ffi_string_ownership     — last row, a stamp:           │
-│     HirLocal::owns_ffi_string, before async lowering can   │
+│     HirLocal::owns_ffi_string, before machine lowering can   │
 │     hide the `let x = <native call>` shape                 │
 ├────────────────────────────────────────────────────────────┤
 │ 3.6 (second gate passed) string_array_release::run — a     │
@@ -149,8 +149,8 @@
 │     then reach::drop_unemittable — a carried library body  │
 │     codegen cannot lower becomes a declaration             │
 ├────────────────────────────────────────────────────────────┤
-│ 4a. Async lowering (lower_async, skipped with no code out) │
-│     async_lowering::run — every `async fn` → coroutine     │
+│ 4a. Machine lowering (machine_lowering, skipped with no code out) │
+│     machine_lowering::run — every machine clone → its frame  │
 │                           state machine; calls → CoroCreate│
 ├────────────────────────────────────────────────────────────┤
 │ 4b. Post-check transforms (run_post_check)                 │

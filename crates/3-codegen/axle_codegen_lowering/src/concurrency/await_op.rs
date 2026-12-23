@@ -70,7 +70,7 @@ fn consume<'ctx, 'hir>(
     returned::narrow(raw, symbol::AWAIT)
 }
 
-/// The async machine's re-entry guard — `true` once consuming the handle
+/// The machine's re-entry guard — `true` once consuming the handle
 /// would not block. Calls `axle_coro_is_done(handle) -> i1`.
 ///
 /// Read as `if !is_done { yield }`. The peek also records the parked-on handle

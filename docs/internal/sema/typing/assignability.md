@@ -342,7 +342,7 @@ being converted.
 The join of a conditional is the boundary still reconciled at emission. A
 ternary the source wrote has its arms cast, but several passes build a
 conditional of their own (the opened `get(i) ?? d`, the safe-navigation
-guard, the async normalisation, a prefetch guard, the Mersenne fold) with arms
+guard, the await normalisation, a prefetch guard, the Mersenne fold) with arms
 at different widths, and `coerce_numeric` brings each arm to the node's type
 from the two HIR types. It also remains for the operands of an operator, whose
 common type is stamped on the node.

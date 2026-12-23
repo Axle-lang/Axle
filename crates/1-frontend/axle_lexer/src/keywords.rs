@@ -67,7 +67,6 @@ pub const KEYWORDS: &[&str] = &[
     "unsafe",
     // Concurrency
     "spawn",
-    "async",
     "await",
     "readonly",
     "synchronized",

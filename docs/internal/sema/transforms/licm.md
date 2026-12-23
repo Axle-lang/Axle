@@ -181,7 +181,7 @@ Guard: `tests/samples/compile_pass/optimize/licm_condition_write_keeps_the_let.a
   - the writes no expression shows: a bulk `ArrayFill` / `ArrayCopy` / `ArrayMove`,
     every compiler-inserted release, a `super(..)` call, a `synchronized` block;
   - the nodes that hand control to code the walk cannot see (`await`, `spawn`,
-    coroutine and join creation, an async block).
+    coroutine and join creation).
 
   A reference-count increment is quiet. A decrement is not.
 

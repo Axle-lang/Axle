@@ -169,7 +169,7 @@ caller's backing — a release at the exit would free the caller's value on the 
 that skipped the store — so its value leaks, the safe direction. A parameter the
 body hands on in any form (returns it, parks it, passes it to a retaining callee,
 drops it) gets no binding: the receiver of that hand-off releases it, and a
-release here would be a second one. An `async` body, a receiver and a `mut`
+release here would be a second one. A machine, a receiver and a `mut`
 parameter are not rebound.
 
 ### The caller's side of a hand-off

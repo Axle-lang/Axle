@@ -15,9 +15,9 @@ use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::tables::intrinsics::IntrinsicLowering;
 use axle_hir_core::ty::{HirType, SlotWindow};
 use axle_hir_core::verdict::{
-    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, CallConvention, FailureRecord, FpMode,
-    Heat, HirFunctionKind, InlineHint, InlineRequest, PointerNullability, Reach, ResultAlias,
-    Retention, SelfAbiKind, UnwindOwner, UpsertRole, Wait,
+    CallConvention, FailureRecord, FpMode, FrameArrayDrop, FrameFieldDrop, Heat, HirFunctionKind,
+    InlineHint, InlineRequest, PointerNullability, Reach, ResultAlias, Retention, SelfAbiKind,
+    SlotDropKind, UnwindOwner, UpsertRole, Wait,
 };
 
 use crate::expr::ClosureEnvLayout;
@@ -76,7 +76,9 @@ pub struct HirFunction {
     /// so it survives the internalisation every ordinary function undergoes.
     #[serde(default)]
     pub c_export: bool,
-    pub is_async: bool,
+    /// The body is to be compiled as a state machine. Sema stamps it on the
+    /// clone it cuts; no source spelling sets it.
+    pub is_machine: bool,
     pub is_native: bool,
     /// Source-declared visibility, materialised once from the member-naming
     /// convention (`__`-prefixed simple name is `Private`) by the
@@ -298,22 +300,23 @@ pub struct HirFunction {
     /// Written through [`Self::set_atomic_lowering`] from
     /// [`AtomicLowering::for_symbol`]; `None` keeps the call path.
     pub atomic_lowering: Option<AtomicLowering>,
-    /// `Some(frame TypeId)` once async lowering rewrote the body into a coroutine
+    /// `Some(frame TypeId)` once machine lowering rewrote the body into a coroutine
     /// state machine: the sole parameter is the heap frame pointer and the LLVM
-    /// signature is `i64 (ptr)`. `is_async` records the surface fact; this is the
-    /// "this body IS a machine" fact codegen dispatches on.
-    pub async_frame: Option<TypeId>,
+    /// signature is `i64 (ptr)`. [`Self::is_machine`] says the body is to be a
+    /// machine; this says it has been rewritten into one, which codegen
+    /// dispatches on.
+    pub machine_frame: Option<TypeId>,
     /// Every coroutine-frame field this frame is the last owner of, with the
-    /// release each needs. Written by async lowering from the locals it hoisted;
+    /// release each needs. Written by machine lowering from the locals it hoisted;
     /// codegen turns it into the descriptor the runtime walks on every teardown
     /// path (completion, exception, cancel).
     ///
     /// The cancel path is why it exists: a frame torn down mid-suspend never
     /// reaches the in-body releases. On the paths that do run them the same
     /// descriptor frees nothing, because a release nulls its slot
-    /// (`async_lowering::release_nulling`) and every primitive is null-safe.
+    /// (`machine_lowering::release_nulling`) and every primitive is null-safe.
     #[serde(default)]
-    pub async_frame_drops: Vec<AsyncFrameDrop>,
+    pub frame_drops: Vec<FrameFieldDrop>,
     /// How a resolved result this machine produced is released when a cancel
     /// discards it unawaited — the one payload `drop_insertion` never sees, since
     /// it leaves the frame through the resume's return value. Kept only when the
@@ -321,13 +324,13 @@ pub struct HirFunction {
     /// `returns_fresh_alloc`, or a `Shared<T>`): an alias gets `None`, a leak
     /// rather than a second release.
     #[serde(default)]
-    pub async_result_drop: Option<AsyncDropKind>,
+    pub machine_result_drop: Option<SlotDropKind>,
     /// The owned `T[]` fields of the coroutine frame, with the release the body
-    /// performs on each — kept apart from [`Self::async_frame_drops`] because the
+    /// performs on each — kept apart from [`Self::frame_drops`] because the
     /// runtime has no primitive for them: codegen emits a function per array and
     /// names it in the same descriptor.
     #[serde(default)]
-    pub async_array_drops: Vec<AsyncFrameArrayDrop>,
+    pub frame_array_drops: Vec<FrameArrayDrop>,
     /// `true` for a method of an **un-instantiated generic class template** (its
     /// class still carries `type_params` and no `type_args`) or of an *abstract
     /// instance* of one (see `HirProgram::class_is_abstract_instance`). Its body
@@ -422,7 +425,7 @@ pub struct HirFunction {
     /// sees what its Rust body waits on; carried across the stdlib metadata for
     /// every function the stdlib build found parking, since a user compilation
     /// receives those bodiless. `axle_sema_facts`' frame-suspension fact seeds from
-    /// it, which is what makes an `async fn` reaching one E0767.
+    /// it, which is what makes a machine reaching one E0767.
     #[serde(default)]
     pub wait: Wait,
     /// What a call to this function may write in memory its caller can see,

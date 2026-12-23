@@ -154,9 +154,9 @@ kept if one declarer parks it, lent if all only read. `retains_arg` and
 **One question, three axes.** Who may hold an argument once the call returns is
 asked in one place, `OwnershipFacts::holders_of` (`retention/kept.rs`), and
 answered as an `ArgumentHolders`: the callee (an `own` or parked parameter, an
-unresolved target, a builtin row that keeps), the coroutine frame of an `async`
+unresolved target, a builtin row that keeps), the coroutine frame of a machine
 callee, and the owned container of a move-in slot. For a trait slot the three are
-**joined over every body together**, so one `async` or container-moving
+**joined over every body together**, so one machine or container-moving
 declarer is seen whichever axis the reader asks. `retains_arg`,
 `retains_arg_async`, `moves_into_container`, `lends_arg` and `lends_address` are
 projections of it; no reader derives a narrower answer of its own.

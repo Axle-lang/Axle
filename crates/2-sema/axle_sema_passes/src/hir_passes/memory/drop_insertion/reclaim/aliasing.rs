@@ -16,7 +16,7 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 /// The operands of `expr` itself (not of its sub-expressions) that a local's
 /// value flows into as a second owner: the value of a store, an argument any
 /// party keeps past the call (the callee, a container it fills, the coroutine
-/// frame of an `async` callee), an element / field / payload of an aggregate,
+/// frame of a machine callee), an element / field / payload of an aggregate,
 /// an argument a constructed object retains, and the operand a `share`
 /// consumes.
 ///
@@ -112,7 +112,6 @@ pub(super) fn aliased_operands<'e>(expr: &'e HirExpr, facts: &OwnershipFacts) ->
         | HirExprKind::Cast(_)
         | HirExprKind::TypeCheck(_)
         | HirExprKind::Spawn(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::Await(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)

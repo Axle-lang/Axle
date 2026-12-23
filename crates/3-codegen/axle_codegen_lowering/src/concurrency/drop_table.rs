@@ -7,7 +7,7 @@
 //! differently releases arbitrary pointers rather than failing to link.
 //!
 //! Entry: the slots and their kinds, already decided (sema's
-//! `async_frame_drops` for a coroutine, the join frame's own collector slot).
+//! `frame_drops` for a coroutine, the join frame's own collector slot).
 //! Exit: a `(pointer, count)` pair for `axle_coro_create`, `(null, 0)` when
 //! nothing is owned.
 //!
@@ -18,13 +18,13 @@
 use std::collections::HashSet;
 
 use axle_common::abi::{
-    ASYNC_DROP_ARRAY, ASYNC_DROP_JOIN_STATE, ASYNC_FRAME_DROP_DTOR, ASYNC_FRAME_DROP_KIND,
-    ASYNC_FRAME_DROP_OFFSET, ASYNC_FRAME_DROP_STRIDE,
+    FRAME_DROP_DTOR, FRAME_DROP_KIND, FRAME_DROP_OFFSET, FRAME_DROP_STRIDE, SLOT_DROP_ARRAY,
+    SLOT_DROP_JOIN_STATE,
 };
 use axle_common::IntBits;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::verdict::{
-    ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, LentArguments,
+    ArrayRelease, FrameArrayDrop, FrameFieldDrop, LentArguments, SlotDropKind,
 };
 
 use axle_codegen_llvm_kernel::ir::{Int, Pointer, Value};
@@ -40,7 +40,7 @@ use crate::ProgramCodegen;
 #[derive(Clone)]
 pub(super) enum SlotRelease<'a> {
     /// An owned value, released by the primitive its kind names.
-    Value(AsyncDropKind),
+    Value(SlotDropKind),
     /// An owned `T[]`, released by a function emitted for the array's shape.
     /// Borrowed from the function's own record: the descriptor is built once per
     /// coroutine and the release is read, never kept.
@@ -52,12 +52,12 @@ pub(super) enum SlotRelease<'a> {
 }
 
 impl SlotRelease<'_> {
-    /// The `ASYNC_DROP_*` discriminant the runtime switches on.
+    /// The `SLOT_DROP_*` discriminant the runtime switches on.
     fn abi_discriminant(&self) -> i64 {
         match self {
             Self::Value(kind) => kind.abi_discriminant(),
-            Self::Array(_) => ASYNC_DROP_ARRAY,
-            Self::JoinCollector => ASYNC_DROP_JOIN_STATE,
+            Self::Array(_) => SLOT_DROP_ARRAY,
+            Self::JoinCollector => SLOT_DROP_JOIN_STATE,
         }
     }
 
@@ -83,8 +83,8 @@ impl<'a> DropEntry<'a> {
     /// The entries of a coroutine frame: the values it owes a release under a
     /// creation that settled its borrowed arguments as `lent`, then its arrays.
     pub(super) fn of_frame(
-        values: &'a [AsyncFrameDrop],
-        arrays: &'a [AsyncFrameArrayDrop],
+        values: &'a [FrameFieldDrop],
+        arrays: &'a [FrameArrayDrop],
         lent: LentArguments,
     ) -> Vec<DropEntry<'a>> {
         let values = values
@@ -96,8 +96,8 @@ impl<'a> DropEntry<'a> {
     }
 }
 
-impl From<&AsyncFrameDrop> for DropEntry<'_> {
-    fn from(drop: &AsyncFrameDrop) -> Self {
+impl From<&FrameFieldDrop> for DropEntry<'_> {
+    fn from(drop: &FrameFieldDrop) -> Self {
         Self {
             field: drop.field,
             release: SlotRelease::Value(drop.kind),
@@ -105,8 +105,8 @@ impl From<&AsyncFrameDrop> for DropEntry<'_> {
     }
 }
 
-impl<'a> From<&'a AsyncFrameArrayDrop> for DropEntry<'a> {
-    fn from(drop: &'a AsyncFrameArrayDrop) -> Self {
+impl<'a> From<&'a FrameArrayDrop> for DropEntry<'a> {
+    fn from(drop: &'a FrameArrayDrop) -> Self {
         Self {
             field: drop.field,
             release: SlotRelease::Array(&drop.release),
@@ -129,21 +129,21 @@ const ENTRY_KIND_FIELD: u32 = 1;
 const ENTRY_DTOR_FIELD: u32 = 2;
 
 /// Refuses an entry type whose size or field offsets differ from the
-/// `ASYNC_FRAME_DROP_*` layout the runtime indexes with.
+/// `FRAME_DROP_*` layout the runtime indexes with.
 fn pin_entry_layout<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     entry_ty: StructRepr<'ctx>,
 ) -> Result<(), CodegenError> {
     let layout = cg.abi_layout();
     let offsets = [
-        (ENTRY_OFFSET_FIELD, ASYNC_FRAME_DROP_OFFSET),
-        (ENTRY_KIND_FIELD, ASYNC_FRAME_DROP_KIND),
-        (ENTRY_DTOR_FIELD, ASYNC_FRAME_DROP_DTOR),
+        (ENTRY_OFFSET_FIELD, FRAME_DROP_OFFSET),
+        (ENTRY_KIND_FIELD, FRAME_DROP_KIND),
+        (ENTRY_DTOR_FIELD, FRAME_DROP_DTOR),
     ];
     let offsets_match = offsets
         .iter()
         .all(|&(field, expected)| layout.offset_of_element(entry_ty, field) == Some(expected));
-    if offsets_match && layout.abi_size(entry_ty) == ASYNC_FRAME_DROP_STRIDE {
+    if offsets_match && layout.abi_size(entry_ty) == FRAME_DROP_STRIDE {
         Ok(())
     } else {
         Err(internal_err(msg::CORO_FRAME_DROP_ENTRY_LAYOUT_DRIFT))
@@ -290,7 +290,7 @@ mod tests {
     fn value_entry(field: u32) -> DropEntry<'static> {
         DropEntry {
             field,
-            release: SlotRelease::Value(AsyncDropKind::String),
+            release: SlotRelease::Value(SlotDropKind::String),
         }
     }
 
@@ -330,10 +330,10 @@ mod tests {
         assert_eq!(duplicate_field(&entries), None);
     }
 
-    fn frame_drop(field: u32) -> AsyncFrameDrop {
-        AsyncFrameDrop {
+    fn frame_drop(field: u32) -> FrameFieldDrop {
+        FrameFieldDrop {
             field,
-            kind: AsyncDropKind::String,
+            kind: SlotDropKind::String,
             claim: SlotClaim::Always,
         }
     }
@@ -368,7 +368,7 @@ mod tests {
     /// and the caller would both release it.
     #[test]
     fn test_of_frame_leaves_out_an_argument_the_caller_keeps() {
-        let lent = AsyncFrameDrop {
+        let lent = FrameFieldDrop {
             claim: SlotClaim::LentArgument,
             ..frame_drop(1)
         };
@@ -389,15 +389,15 @@ mod tests {
     fn test_join_collector_is_released_as_join_state() {
         assert_eq!(
             SlotRelease::JoinCollector.abi_discriminant(),
-            ASYNC_DROP_JOIN_STATE
+            SLOT_DROP_JOIN_STATE
         );
     }
 
     #[test]
     fn test_value_slot_is_released_by_its_kinds_discriminant() {
         assert_eq!(
-            SlotRelease::Value(AsyncDropKind::String).abi_discriminant(),
-            AsyncDropKind::String.abi_discriminant()
+            SlotRelease::Value(SlotDropKind::String).abi_discriminant(),
+            SlotDropKind::String.abi_discriminant()
         );
     }
 

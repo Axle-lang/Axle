@@ -231,7 +231,7 @@ fn test_widen_narrow_tier_wrapped_handle_class_passes_raw_i64_through() {
 
 /// A `HirType` the handle ABI cannot carry must be rejected by BOTH
 /// sides — a one-sided rejection is exactly the asymmetric drift the
-/// symmetry contract forbids. Sema's async return-type gate rejects
+/// symmetry contract forbids. Sema's launch return-type gate rejects
 /// these upstream; the projection answering `None` is the codegen backstop.
 #[test]
 fn test_widen_narrow_unportable_types_are_rejected_by_both_sides() {

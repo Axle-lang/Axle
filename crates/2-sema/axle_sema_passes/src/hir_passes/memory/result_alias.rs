@@ -30,7 +30,7 @@
 //!
 //! Entry: the lowered program, receiver retention stamped. Exit: every function
 //! with a body and every native carries its verdict, [`ResultAlias::AnyInput`]
-//! where the solve cannot narrow it; an `async` machine, a carried template and
+//! where the solve cannot narrow it; a machine, a carried template and
 //! an unreached body keep [`ResultAlias::Unread`], which a reader takes as
 //! [`ResultAlias::AnyInput`].
 

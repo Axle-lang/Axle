@@ -148,7 +148,7 @@ Two forms consume a handle. Both drain it through the same runtime door
 The other handle verbs **peek** and consume nothing:
 
 - `t.isAlive()` mints `HirExprKind::HandleIsAlive`, answered from the task table.
-- The async-lowering re-entry guard mints `HirExprKind::HandleIsDone`, also a peek.
+- The machine-lowering re-entry guard mints `HirExprKind::HandleIsDone`, also a peek.
 
 `calls/intrinsics/task_methods.rs` mints the `isAlive()` peek and rejects
 `join` on a future (E0719).
@@ -158,13 +158,13 @@ runtime already drained (undefined behaviour), so the check rejects it
 statically.
 
 ```axle
-async fn fetch() : i32 {
-    await Async::sleep(1);
+fn fetch() : i32 {
+    sleep(1);
     return 1;
 }
 
 fn main() : i32 {
-    let f : Future<i32> = fetch();     // async-fn call → Future<i32>
+    let f : Future<i32> = spawn fetch();
     let a = await f;                 // OK: first consumption
     let b = await f;                 // E0510: handle already consumed
     return a + b;
@@ -185,7 +185,7 @@ array binding.
 
 `hir_checks/concurrency/double_await.rs` runs the shared walk
 `hir_analyses/shared/handle_flow/` over every user function. The mechanism is
-shared because three readers ask it a question: this check (E0510), `async_check`
+shared because three readers ask it a question: this check (E0510), `launch_check`
 (E0769, through `handles_unread_at_exit`) and drop-insertion (the cancel of an
 abandoned handle). Its four parts: `handles` (which bindings are tracked),
 `flow` (the per-path state), `walk` (the `HirVisit` walker) and `summary` (what
@@ -200,14 +200,14 @@ a callee drains).
   drains the whole array, after which any element — constant index or not —
   is drained; `fs[i]` at a run-time index is refused only once the whole
   array is. Writing `fs[c] = …` refills that slot.
-- **Calls.** `summary::param_consumption` reads, for every non-`async`
-  function, which parameters its own body drains on **every normal return**
+- **Calls.** `summary::param_consumption` reads, for every function but a
+  machine, which parameters its own body drains on **every normal return**
   (a parameter the body rebinds is never claimed). A call to such a free
   function drains the handle passed in that position — outside any `try`
   only, since a callee raising inside one may be caught before it drained it.
   One level deep: a function that only passes its parameter on is not
-  summarised, and the cost is a missed report, never a false one. An `async
-  fn` is not summarised: its body drains the parameter when the machine is
+  summarised, and the cost is a missed report, never a false one. A
+  machine is not summarised: its body drains the parameter when the machine is
   driven, a point the caller's walk does not place.
 
 A handle reached through a field, a call result or a collection is named by
@@ -267,10 +267,8 @@ and `tests/samples/compile_fail/concurrency/future_all_twice.axle`.
 - [`../typing/traits-and-generics/traits.md`](../typing/traits-and-generics/traits.md) — how a `: Iterator<i32>` clause binds the trait's parameter
 - [`../../errors/catalogue.md`](../../errors/catalogue.md) — E0510 detailed
 - [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md) — how codegen lowers `await`
-- [`../transforms/async-lowering.md`](../transforms/async-lowering.md) — the
-  sibling `async_check` structural gates (E0721–E0723, E0725–E0726; E0724 is
-  retired) that run right after `double_await`, before the async-lowering
-  transform rewrites the bodies
+- [`../transforms/machine-lowering.md`](../transforms/machine-lowering.md) — the
+  transform that rewrites the bodies after this check
 
 ## Limits / Uncabled
 
@@ -279,4 +277,4 @@ and `tests/samples/compile_fail/concurrency/future_all_twice.axle`.
 | A handle reached through a field, a call result or a collection | not named by any binding, so a second consumption is left to the runtime's `IllegalStateException` | `hir_analyses/shared/handle_flow/handles.rs`, tracking field and element places |
 | A consumption reached on some paths only (`if c { await x; } await x;`) | not refused: the walk cannot see that the paths are correlated | `hir_analyses/shared/handle_flow/flow.rs` (a may-state beside the must-state) |
 | A callee that only passes its parameter on | not summarised one level deeper; a missed report, never a false one | `hir_analyses/shared/handle_flow/summary.rs` (`param_consumption`) |
-| An `async fn` parameter | not summarised: its body drains the handle when the machine is driven, a point the caller's walk does not place | `summary.rs`, reading the coroutine's drain point |
+| A machine's parameter | not summarised: its body drains the handle when the machine is driven, a point the caller's walk does not place | `summary.rs`, reading the coroutine's drain point |

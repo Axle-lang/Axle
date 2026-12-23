@@ -3,7 +3,7 @@
 
 impl SemaPipeline<'_> {
     fn run_on_clean_program(&mut self) {
-        transforms::async_lowering::run(&mut self.ctx.program);
+        transforms::machine_lowering::run(&mut self.ctx.program);
         transforms::string_array_release::run(&mut self.ctx.program);
         transforms::reach::drop_unemittable(&mut self.ctx.program);
         // Running a table is the mechanism, not a bypass of it.

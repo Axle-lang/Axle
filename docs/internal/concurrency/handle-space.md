@@ -165,7 +165,7 @@ it has a stack or a frame, since it may hold a lock: the verb abandons the handl
 
 The result is released through the `ResultDrop` a task settles with, decoded
 from the release pair its spawn passed (`axle_task_spawn_releasing`, an
-`ASYNC_DROP_*` discriminant and a class destructor — the shape
+`SLOT_DROP_*` discriminant and a class destructor — the shape
 `axle_coro_create` takes), which the block carries to wherever the task
 finishes and a loan carries home. Codegen launches every `spawn` through
 `axle_task_spawn_releasing` or `axle_coro_launch`, with the pair sema stamped on the node
@@ -351,7 +351,7 @@ minting site in the runtime calls it; a site with no carrier to name passes
 ## See also
 
 - [`thread-world.md`](thread-world.md) — the `spawn` path over `TaskEntry::Stackful`
-- [`async-world.md`](async-world.md) — `TaskEntry::Coro/Done/Timer` path
+- [`event-loop.md`](event-loop.md) — `TaskEntry::Coro/Done/Timer` path
 - [`io-reactor.md`](io-reactor.md) — `TaskEntry::Io/Offload` path
 - [`coroutine-lifecycle.md`](coroutine-lifecycle.md) — the `Coro` and `Done` rows, from creation to removal
 - `crates/4-runtime/axle_runtime/src/concurrency/task/table.rs` — implementation

@@ -19,7 +19,7 @@ pub const SELF_PARAM_NAME: &str = fn_name::SELF_RECEIVER;
 
 /// Built-in single-arg generic wrapper: `Future<T>` — the one concurrency
 /// handle type, resolved by the sema type checker and lowered by the codegen
-/// concurrency module. `spawn f(args)` and calling an `async fn` both yield
+/// concurrency module. `spawn f(args)` and calling a machine both yield
 /// it; the runtime door dispatches on the backing, not on the type.
 pub const FUTURE_TYPE_NAME: &str = "Future";
 
@@ -39,7 +39,7 @@ pub const RANGE_FIELD_NAMES: [&str; 3] = ["start", "end", "inclusive"];
 /// the position follows the table rather than restating it.
 pub const RANGE_INCLUSIVE_FIELD: u32 = (RANGE_FIELD_NAMES.len() - 1) as u32;
 
-/// The keyword launching a stackful task (`spawn f(args)`), for the
+/// The keyword launching a task (`spawn f(args)`), for the
 /// diagnostics and dumps that name the door a program went through. The lexer
 /// owns the token; this is its spelling where the HIR, which has no token,
 /// must say it.

@@ -97,7 +97,7 @@ through casts, branch arms, block tails, `??`, `*&` and the arguments a call's r
 may be, an awaited call's included.
 
 An argument the call keeps leaves by the door `CallMoves::argument_holders` names, the
-same answer the caller's withheld release reads. An `async` callee whose result may
+same answer the caller's withheld release reads. A machine callee whose result may
 name the argument does not keep it, so it neither departs nor is withheld, and the
 caller releases it.
 

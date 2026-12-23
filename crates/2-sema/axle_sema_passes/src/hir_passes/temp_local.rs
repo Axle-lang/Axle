@@ -79,7 +79,7 @@ impl LocalMinter {
 
     /// Mint a fresh `LocalId` and record a default `HirLocal` for it. `name`
     /// receives the freshly-minted id so a caller whose naming convention is
-    /// id-derived (`__ret{n}`, an async temp) spells it once, at the mint.
+    /// id-derived (`__ret{n}`, a machine temp) spells it once, at the mint.
     pub(crate) fn fresh(
         &mut self,
         name: impl FnOnce(LocalId) -> String,
