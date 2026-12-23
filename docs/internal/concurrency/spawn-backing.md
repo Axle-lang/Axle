@@ -155,7 +155,7 @@ The guards are `test_spawn_of_a_machine_that_waits_between_segments_has_no_stack
 | Storage | a stack from the carrier's pool | a heap frame, with no stack |
 | Wait | parks the task, and the carrier runs the others | returns from the resume; the round resumes it later |
 | A wait inside a segment | parks the task: the only safe shape | not possible: such a machine is stamped `Task` |
-| Expired `.timeout` | abandoned: runs on to its end | abandoned: runs on to its end (`CoroOrigin::is_spawned`, read by `cannot_be_stopped`) |
+| Expired `.timeout` | abandoned: runs on to its end | abandoned: runs on to its end |
 | Result nobody awaits | released by the release pair the spawn names | released by the row's result release |
 
 ### A launched machine is not a called `async fn`

@@ -400,8 +400,8 @@ pub enum HirExprKind {
     /// settled or been consumed. Minted by the `Future` method dispatch.
     HandleIsAlive(Box<HirExpr>),
     /// `t.timeout(ms)` — resolve-with-deadline, or throw
-    /// `TimeoutException` on expiry. It reaches the coroutine backing only;
-    /// a stackful entry raises the runtime's `IllegalStateException` shape.
+    /// `TimeoutException` on expiry, whatever backs the handle. The work it
+    /// stopped waiting for runs on to its end.
     /// Minted by sema's Future-method dispatch; typed as the handle's payload `T`.
     AwaitTimeout(HirAwaitTimeout),
     /// Call site of an `async fn` after the async-lowering transform:

@@ -61,10 +61,9 @@ impl TaskLatch {
     pub fn close(&self) {
         let waking = {
             let mut state = self.state.lock();
-            if state.closed == Openness::Shut {
+            if !state.closed.shut() {
                 return;
             }
-            state.closed = Openness::Shut;
             state.waiters.drain()
         };
         list::wake_all(waking);

@@ -325,16 +325,10 @@ inline await) drains it while the outer batch is still out. A wake pushed for a
 running machine could be thrown away there before the outer settle, and a
 machine parked on a list would sleep with its release spent.
 
-**A cancel abandons a coroutine that may be on a list.** Torn down, it would
-leave its entry on the list, and a release that wakes one waiter would spend
-that wake on it while the others stay parked. It is given up on like a task
-(`TaskTable::abandon`): the handle reads as consumed, and the machine runs to
-its end on the release's wake.
-
-`TaskTable::cannot_be_stopped` decides it for a row at rest, and
-`ResumeOutcome::cannot_be_stopped` for a cancel that landed while the round
-held the machine: a yield parked on a list, or a machine taken for the pass and
-never resumed whose row is `Listed`.
+**A cancel never takes an entry off a list.** A coroutine nobody waits on is
+abandoned, not torn down
+([`coroutines-and-blocking.md`](coroutines-and-blocking.md)), so the release that
+wakes it finds it alive.
 
 **Every wait-list primitive has a `poll_*` form**, the door a state machine's
 resume calls. From a coroutine it registers and answers `Poll::Pending`, and
@@ -421,18 +415,7 @@ keeps what it took across an `await`, so it is `Holder::Coro`, by its handle,
 read off `RESUMING`. The coroutine comes first: its first segment runs on its
 caller's stack, a task's included, and what it takes there is its own.
 
-**A coroutine's holds are counted.** `Holder::took_hold` and `Holder::let_go`
-mark the first hold and the last release a holder makes on one primitive — a
-lock, a read hold, the write hold — and for a coroutine they keep a per-thread
-count by handle (`coroutine_holds_a_primitive`). A cancel reads it: a
-coroutine that holds a primitive is abandoned like a task, since a teardown
-would leave the primitive held by nobody alive. A coroutine never leaves its
-thread, so the thread's count is the whole of it.
-
-The round drops a machine's count when it finishes, whether its row is then
-filed or torn down (`forget_coroutine_holds`). A machine that ends holding a
-lock leaves it held by nobody, which no count repairs, and a count kept past
-its handle would make a later machine under that handle read as a holder.
+A machine that ends holding a lock leaves it held by nobody.
 
 A timed wait registers on the primitive from either frame, and the predicate and
 the deadline are read in one critical section, so "ran out of time" is never

@@ -143,15 +143,15 @@ same answer on every path:
 
 ### An abandoned task reads as consumed
 
-A handle nobody waits on is cancelled through `axle_coro_cancel`. Two sites
+A handle nobody waits on is given up through `axle_coro_cancel`. Two sites
 reach the verb: a `.timeout` that expires, and the death of a `Future<T>` local
 drop-insertion found **no** path reads — every exit of the frame leaves it
 unread, so the handle dies with its frame (`HirStmtKind::CancelFutureHandle`).
 The polarity is the load-bearing half: the cancel is emitted once at a scope
 exit every reaching path shares, so a handle read on any one path is another
-owner's and is left uncancelled. On a `Stackful` or `OnLoan` row
-`axle_coro_cancel` cannot stop a live task — it owns a stack and may hold a
-lock — so it abandons the handle instead (`TaskTable::abandon`):
+owner's and is left uncancelled. A task that still runs is not stopped, whether
+it has a stack or a frame, since it may hold a lock: the verb abandons the handle
+(`TaskTable::abandon`):
 
 1. every verb that consumes or peeks reads the row through `TaskTable::row`,
    which answers `None` for it;

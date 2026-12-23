@@ -88,7 +88,7 @@ pub(crate) fn finished(
             // The row left with the block, so this finds nothing; it keeps a
             // path that files one from answering for another thread's result.
             with_tasks(|t| t.remove(&handle));
-            let loan = Loan::Completed {
+            let loan = Loan {
                 handle,
                 result,
                 exception,

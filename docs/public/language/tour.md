@@ -1667,9 +1667,8 @@ whose verb blocks:
 `await t.timeout(ms)` waits for the handle with a deadline and returns the
 value, throwing `TimeoutException` on expiry. `.timeout(ms)` bounds the wait
 and `await` waits, so the call is written as the operand of an `await`: without
-it the call is refused (**E0728**). On expiry a coroutine
-is cancelled, while a `spawn`ed task runs on to its end with nobody waiting
-for its value.
+it the call is refused (**E0728**). On expiry the
+work is not stopped: it runs on to its end with nobody waiting for its value.
 
 The wrong verb is a compile error in both directions: `.join()` on a
 `Future<T>` and `await` on a `Thread` are both **E0719**.

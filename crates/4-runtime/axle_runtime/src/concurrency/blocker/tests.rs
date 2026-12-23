@@ -447,7 +447,7 @@ fn test_take_posted_answers_every_push_and_only_pushes() {
     assert!(!inbox.take_posted(), "the answer is cleared by the asking");
     inbox.post_wake(2);
     assert!(inbox.take_posted(), "a carried wake is something to drain");
-    inbox.post_loan(Loan::Completed {
+    inbox.post_loan(Loan {
         handle: 3,
         result: 0,
         exception: None,

@@ -33,14 +33,13 @@ collects.
 | `resume` | the resume fn |
 | `frame`, `frame_size` | the owned frame, and its byte size |
 | `frame_drops`, `frame_drop_count` | the frame's **teardown descriptor** (below) |
-| `result_kind`, `result_dtor` | how to release a resolved-but-cancelled `Future<T>`'s payload on teardown (below) |
+| `result_kind`, `result_dtor` | how to release the payload of a `Future<T>` nobody awaits (below) |
 
 ### The teardown descriptor
 
 `frame_drop_count` entries of `{ i64 byte_offset; i64 kind; ptr dtor }`, one per
 field the coroutine is the last owner of. The runtime releases each still-live
-slot on every teardown path — completion, exception, and cancel — which is the
-only thing that frees a payload a frame cancelled mid-suspend still holds.
+slot on both teardown paths, completion and exception.
 
 An argument is one such field when its parameter is `own`, or when the creation
 says the frame takes its borrowed arguments over

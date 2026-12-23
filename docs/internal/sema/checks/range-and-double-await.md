@@ -143,7 +143,7 @@ Two forms consume a handle. Both drain it through the same runtime door
 | Form | HIR node | Effect |
 |---|---|---|
 | `await f` | `HirExprKind::Await` (`hir_builder/expr/dispatch/concurrency.rs`) | Drains the handle |
-| `await f.timeout(ms)` | `HirExprKind::AwaitTimeout` | Drains on the settle path; cancels the handle (`axle_coro_cancel`) when the deadline expires, so a stackful task stops being waited on while it runs on |
+| `await f.timeout(ms)` | `HirExprKind::AwaitTimeout` | Drains on the settle path; gives up the handle (`axle_coro_cancel`) when the deadline expires: the task runs on with nobody waiting |
 
 The other handle verbs **peek** and consume nothing:
 

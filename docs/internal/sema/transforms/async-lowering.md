@@ -367,14 +367,12 @@ Once the loop runs, the scheduler behaves as follows:
 `Future.timeout(ms)` (`HirExprKind::AwaitTimeout`) waits on the handle with a
 deadline, parking or driving as `await` does. A resolved handle is consumed.
 
-On expiry, a coroutine backing is cancelled with `axle_coro_cancel`, which tears
-the frame down and releases every owned field the teardown descriptor names. A
-spawned task is abandoned instead. Either way the lowering then throws
-`TimeoutException` through `axle_raise_timeout`.
+On expiry the task is abandoned with `axle_coro_cancel`: it runs on to its end
+and its outcome is released. The lowering then throws `TimeoutException` through
+`axle_raise_timeout`.
 
 Timeout is the single error channel, with no value-on-expiry form. See
-[`async-exceptions.md`](async-exceptions.md) for the model, and its Limits
-section for the shapes a cancel leaks.
+[`async-exceptions.md`](async-exceptions.md) for the model.
 
 `AwaitTimeout` is lowered **inline**: it is not split into its own machine
 segment, and the deadline drive happens where the expression sits. Because it
@@ -460,19 +458,19 @@ Every synthesised node carries
 | Item | State | Where it would plug in |
 |---|---|---|
 | An owned `T[]` a coroutine resolves to and nobody awaits | a discarded array **result** leaks | a new `AsyncDropKind` arm and the runtime release (see [`async-exceptions.md`](async-exceptions.md#limits--uncabled)) |
-| `DropOwnedObject` without a class, `RefcountDec` without a class, enum payloads | a cancel leaks them | `frame_release::FrameSlots::released_slot` |
+| `DropOwnedObject` without a class, `RefcountDec` without a class, enum payloads | no descriptor entry: the body's own releases are the only ones | `frame_release::FrameSlots::released_slot` |
 | `await` in a lazy operand, or in a position the hoist does not descend | not hoisted, not segmented; drives the loop inline | the segmenter, if lazy operands were split into arms |
-| A result that may alias another owner's storage, cancelled after it resolved | `async_result_drop` is `None`, so it leaks | the alias proof in `launch_result`, once a fresh-value proof exists |
+| A result that may alias another owner's storage, that nobody awaits | `async_result_drop` is `None`, so it leaks | the alias proof in `launch_result`, once a fresh-value proof exists |
 
 Notes on the rows above.
 
-**Discarded array result.** A frame's own `T[]` fields are released on cancel
+**Discarded array result.** A frame's own `T[]` fields are released by its teardown
 (`AsyncFrameArrayDrop`, one entry per field, carrying the release the body
 chose). A discarded array **result** is not: `AsyncDropKind`, which describes a
 result, has no array arm.
 
 **Releases with no class.** `frame_release::FrameSlots::released_slot` gives no
-entry for them, so the cancel has nothing to run.
+entry for them, so the teardown has nothing to run.
 
 **Lazy and undescended awaits.** The lazy operands are a ternary branch, a
 `match` arm and `&&` / `||` / `??`. The undescended positions are an assignment

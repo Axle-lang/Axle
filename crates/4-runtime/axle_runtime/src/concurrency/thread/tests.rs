@@ -98,7 +98,7 @@ fn test_task_is_alive_reads_a_posted_completion_of_a_lent_task_as_finished() {
             unsafe { axle_task_is_alive(handle) },
             "a running loan is alive"
         );
-        crate::inbox::current_inbox().post_loan(Loan::Completed {
+        crate::inbox::current_inbox().post_loan(Loan {
             handle,
             result: 0,
             exception: None,

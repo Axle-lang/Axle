@@ -24,7 +24,7 @@ use crate::task_table::TaskEntry;
 use crate::thread::with_tasks;
 
 use super::list::{self, WaitList};
-use super::{coroutine_holds_a_primitive, poll_or_park, Poll, TaskLock};
+use super::{poll_or_park, Poll, TaskLock};
 
 /// What a machine that passed its gate returns.
 const PASSED: i64 = 5;
@@ -151,17 +151,6 @@ extern "C" fn holds_then_lets_go(frame: *mut u8) -> i64 {
             PASSED
         }
     }
-}
-
-/// The lock [`finishes_holding`] takes and never lets go of.
-static KEPT: TaskLock = TaskLock::new();
-
-/// A machine that takes [`KEPT`] and finishes still holding it.
-extern "C" fn finishes_holding(frame: *mut u8) -> i64 {
-    assert!(KEPT.try_lock(), "the lock is free for the one resume");
-    // SAFETY: word 0 of the frame is the state word.
-    unsafe { *(frame as *mut i64) = ASYNC_STATE_DONE };
-    PASSED
 }
 
 fn pass_or_yield(frame: *mut u8, gate: &Mutex<Gate>) -> i64 {
@@ -298,7 +287,7 @@ fn test_cancel_abandons_a_coroutine_that_holds_a_lock() {
     let handle = machine_at(holds_then_lets_go, &UNUSED);
     // SAFETY: `handle` was just returned by `axle_coro_create` on this thread.
     unsafe { axle_coro_start(handle) };
-    assert!(coroutine_holds_a_primitive(handle));
+    assert!(HELD.is_locked());
     // SAFETY: `handle` names a coroutine of this thread at rest.
     unsafe { axle_coro_cancel(handle) };
     let kept = with_tasks(|table| table.get(&handle).is_some()).unwrap_or(false);
@@ -310,22 +299,6 @@ fn test_cancel_abandons_a_coroutine_that_holds_a_lock() {
     });
     assert!(finished, "the abandoned holder runs to its end");
     assert!(!HELD.is_locked(), "and lets go of its lock");
-    assert!(!coroutine_holds_a_primitive(handle));
-}
-
-/// A machine that ends holding a lock leaves no count behind: the count would
-/// outlive its handle, and a later machine under the same handle would read as
-/// a holder.
-#[test]
-fn test_a_coroutine_that_finishes_holding_a_lock_leaves_no_count() {
-    static UNUSED: Mutex<Gate> = Gate::shut();
-    let handle = machine_at(finishes_holding, &UNUSED);
-    // SAFETY: `handle` was just returned by `axle_coro_create` on this thread.
-    unsafe { axle_coro_start(handle) };
-    let done = with_tasks(|table| matches!(table.get(&handle), Some(TaskEntry::Done { .. })))
-        .unwrap_or(false);
-    assert!(done, "the machine finished in its first segment");
-    assert!(!coroutine_holds_a_primitive(handle));
 }
 
 /// A frame that is no coroutine's resume waits in place: the door answers

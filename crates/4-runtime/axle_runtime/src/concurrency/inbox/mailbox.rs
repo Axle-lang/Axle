@@ -291,7 +291,7 @@ impl CarrierInbox {
             .lock()
             .loans
             .iter()
-            .any(|loan| loan.handle() == handle)
+            .any(|loan| loan.handle == handle)
     }
 
     /// Take every wake carried here since the last round.

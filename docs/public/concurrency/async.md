@@ -30,7 +30,7 @@ This is where it differs from `spawn`. Both hand back the same `Future<T>`:
 | Starts running | at the call, in the caller, up to its first wait | at once, on a carrier |
 | If the thread never enters the loop | stops at its first wait | runs to its end anyway |
 | Frame | a heap frame that the state machine moves between waits | its own stack, or a heap frame when [the body can do without](./tasks.md#a-body-that-only-waits-needs-no-stack) |
-| Cancelled by `.timeout(ms)` | yes, unless it holds a lock: then it runs on to its `unlock` | no: the caller stops waiting |
+| At the deadline of `.timeout(ms)` | the caller stops waiting; it runs on | the caller stops waiting; it runs on |
 
 ```axle
 async fn greet(name : string) : string {
@@ -255,15 +255,9 @@ bounds the wait, and `await` is the word that waits. Written without `await`,
 it is refused (**E0728**).
 
 If the handle resolves in time, you get its value. If the deadline passes,
-`TimeoutException` is thrown and the handle is spent. The work itself differs
-by backing:
-
-- A coroutine is cancelled.
-- A `spawn`ed task is never stopped. The caller stops waiting, the task runs
-  to its end, and its value is dropped.
-- A coroutine that holds a lock, taken with `tryLock` and kept across an
-  `await`, is treated like a task. Cancelling it would leave the lock held
-  forever, so it runs on to its `unlock` and its value is dropped.
+`TimeoutException` is thrown and the handle is spent. The work itself is never
+stopped: it runs to its end, and its value is dropped. It may hold a lock, and
+cutting it short would leave that lock held forever.
 
 ```axle
 fn slowSum(n : i32) : i32 {

@@ -24,10 +24,7 @@ use crate::hir_builder::stdlib_class;
 
 /// Lower `receiver.method(args)` for a `Future<T>` receiver.
 ///
-/// `timeout(ms)` on a stackful entry raises at runtime — a running task is not
-/// interruptible — and only the runtime can refuse it, since one `Future<T>`
-/// type carries both backings. `isAlive()` is not the re-entry guard's
-/// readiness question.
+/// `isAlive()` is not the re-entry guard's readiness question.
 pub(crate) fn concurrency_method_call(
     ctx: &mut LowerCtx,
     receiver: HirExpr,

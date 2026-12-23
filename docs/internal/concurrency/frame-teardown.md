@@ -1,8 +1,8 @@
 # Frame teardown — who releases what a coroutine frame holds
 
-**What.** The release of a coroutine's heap frame: the owned fields it still holds, then the block itself, on completion, on a raise and on a cancel.
+**What.** The release of a coroutine's heap frame: the owned fields it still holds, then the block itself, on completion and on a raise.
 
-**Why.** A machine cancelled mid-wait simply stops. The drops written in its body never run, so something else must know what the frame owns.
+**Why.** A wait that raises leaves the machine before the drops written further down in its body, so something else must know what the frame owns.
 
 **How.** Sema names each field the frame is the last owner of. Codegen emits them as a descriptor. The runtime walks that descriptor on every exit path, and a slot already released is null.
 
@@ -17,7 +17,7 @@
 
 ## The one door
 
-On completion, exception or cancel, the scheduler calls `CoroFrame::teardown`,
+On completion or exception, the scheduler calls `CoroFrame::teardown`,
 which goes through `spawn_args::teardown_coro_frame`. It releases every owned
 field the codegen-emitted descriptor names (each slot by the `SlotDrop` its
 `kind` names), then returns the frame block to `frame_pool`. A launched
@@ -43,17 +43,17 @@ two mechanisms:
 Guards: `tests/samples/compile_pass/memory/owned_local_freed_across_a_wait.axle`
 and `owned_local_freed_when_a_wait_throws.axle`.
 
-## A frame's owned fields are released on every teardown path, cancel included
+## A frame's owned fields are released on every teardown path
 
 `HirFunction::async_frame_drops` names each field the coroutine is the last
 owner of, and the release it needs. Codegen turns it into the
 `{offset, kind, dtor}` descriptor `axle_coro_create` hands the runtime, and
-`teardown_coro_frame` walks it on completion, on an exception, and on
-`axle_coro_cancel` (a `.timeout(ms)` deadline, say).
+`teardown_coro_frame` walks it on completion and on an exception. A
+timed-out task is abandoned and runs to its end, so its frame is never torn down
+mid-suspend; the one frame that is belongs to a [join](join-all.md).
 
-A frame torn down mid-suspend never reaches the drop statements in its
-state-machine arms — the machine simply stops — so that walk is the only thing
-that can free what it still holds.
+A wait that raises leaves the state-machine arms before their drop statements, so
+that walk frees what the frame still holds there.
 
 ### Which fields are entries
 
@@ -68,7 +68,7 @@ Three disjoint facts make a field an entry:
 ### Why one descriptor serves every path
 
 **The null is what lets one descriptor serve every path.** A completed
-coroutine reaches the teardown with its released slots null, a cancelled one
+coroutine reaches the teardown with its released slots null, one that raised
 with its payloads in place, and every release primitive is null-safe. The
 unwind cleanups need it as much as the body: without it, a throw past a live
 owned local frees it and leaves the pointer for the teardown to free again.
@@ -81,7 +81,7 @@ one path, `drop` on the other — leaves the frame on a path with no release and
 no null, and an entry would have the teardown release what the caller now
 holds. `release_nulling::handed_on_fields` names every field read that way
 outside its releases (a projection `p.a` does not count), and those stay off
-the descriptor: a leak on cancel, never a double free. For a `T[]` field the
+the descriptor: the body's own releases are the only ones, never a double free. For a `T[]` field the
 projections are `buf[i]` and `buf.length`; a `for … of buf` or passing `buf` on
 reads it whole.
 
@@ -109,7 +109,7 @@ value's release to a hidden name at the declaration, before any suspension
 ([`drop-flags.md`](../sema/transforms/drop-insertion/drop-flags.md)). The snapshot a
 split takes at the store is a second slot the value moves to mid-life, so a member
 parting refuses (one that is dropped, for instance) keeps the split, and its value
-stays off the descriptor: a leak on cancel.
+stays off the descriptor.
 
 ### A departure clears the slots
 
@@ -128,7 +128,7 @@ runs on the temporaries, so a raise inside it finds the slots clear.
 | a departure set followed by no read of the value (an `await` normalised in between) | nothing it guards |
 | a `LocalRole::DropFlag` (a set leaves a value the name does not own, or is chosen at run time, as where a parted member leaves) | nothing it guards |
 
-Every refusal is a leak on cancel, never a double free.
+Every refusal leaves the value to the body's own releases, never to two of them.
 
 ### An array field
 
@@ -146,7 +146,7 @@ then frees the same buffer from the same pointer and also releases what the slot
 own (`frame_release::FieldRelease::preferred`).
 
 - A headerless or size-tracked buffer is not covered by the walk, so neither
-  release is filed: a leak on cancel, never a buffer freed from the wrong pointer.
+  release is filed: a leak, never a buffer freed from the wrong pointer.
 - Two different kinds of value release on one field are not reconciled either:
   neither is filed, and a third entry does not revive the field.
 - Entries are gathered layout first, body second, then the own-parameter drops.
@@ -162,7 +162,7 @@ teardown still runs, so dropping the entry would leak the buffer on the path
 that returns instead. `release_nulling::ThrownFields::null_in` hoists the
 read into a temp and nulls the field after the exception is built — the throw
 reads the temp, so the exception stays whole — and the descriptor keeps its
-entry for the paths that do not throw and for a cancel. The FFI-string
+entry for the paths that do not throw. The FFI-string
 analysis keeps an `async` body's candidate flagged for the same reason: the
 frame owns the release, not a function-exit free.
 Guard: `tests/samples/compile_pass/concurrency/task_string_thrown_other_path_released.axle`.
@@ -174,18 +174,16 @@ Guards:
 `concurrency/task_local_returned_on_one_path_is_released_once.axle`,
 `axle_cli`'s `coro_frame_drop_hir`, and the `teardown_coro_frame` unit tests.
 
-## Limits / Uncabled
+## What has no entry
 
-**What still leaks on cancel.** A field gets an entry only when its release has
-a runtime counterpart. Two shapes do not: a `Trait` field, whose
-`DropTraitObject` release has no `AsyncDropKind` variant, and a buffer whose two
-releases disagree, which is neither filed (see above).
+A field gets an entry only when its release has a runtime counterpart. Three
+shapes have none, and are released by the body's own statements alone:
 
-| Item | State | Where it would plug in |
-|---|---|---|
-| Release of a headerless or size-tracked `T[]` buffer in a coroutine frame when the coroutine is cancelled | Not released. Two statements release the field differently, so neither is filed, and the buffer leaks on cancel. The frame's array entry (`AsyncFrameArrayDrop`) covers the other buffers. | Reconcile the two release kinds for one field, selected in `release_nulling`. |
-| Release of a `Trait` field in a coroutine frame when the coroutine is cancelled | Not released. `DropTraitObject` has no `AsyncDropKind` counterpart: the runtime has no primitive that dispatches on `__type_id`, so the field leaks on cancel (completion and exception release it through the body's own statement). | An `AsyncDropKind` variant carrying the trait, and a runtime dispatch — an ABI change in `SlotDrop::from_abi`. |
-| Frame fields handed on by a return on one path and dropped on another | Kept off the teardown descriptor, so they leak on cancel. The compiler never frees a value the caller now holds. | A handover that moves the field out before the frame is torn down, in `release_nulling`. |
+- a `Trait` field, whose `DropTraitObject` release has no `AsyncDropKind`
+  variant: the runtime has no primitive that dispatches on `__type_id`;
+- a buffer whose two releases disagree (see above);
+- a field handed on by a return on one path and dropped on another: the compiler
+  never frees a value the caller now holds.
 
 ## See also
 

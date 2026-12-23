@@ -50,13 +50,13 @@ One method on the single `Future<T>` type, waiting on either backing:
 - inside a task it parks on the handle and on the deadline at once;
 - a frame drives its loop until one of them comes.
 
-On expiry the handle is given up and `TimeoutException` raised. What happens to
-the work depends on the backing:
-
-| Backing | On expiry |
-|---|---|
-| coroutine | cancelled, unless it may be registered on a primitive's wait list or holds a lock or a read-write hold: then **abandoned** like a task, since a teardown would leave the entry on the list or the lock held by nobody alive ([`waits-and-parking.md`](../runtime/modules/concurrency/waits-and-parking.md)) |
-| spawned task | **abandoned**: it cannot be stopped from outside, since it may hold a lock, so it runs on to its end, and the outcome it settles is released rather than filed ([`handle-space.md`](handle-space.md)) |
+On expiry the handle is given up and `TimeoutException` raised. The wait is
+given up, never the work: a task runs on to its end whatever its backing, and
+the outcome it settles is released rather than filed
+([`handle-space.md`](handle-space.md)). It may hold a lock, sit on a wait list or
+have effects the program counts on, so nothing stops it from outside. What runs
+no code of the program — a timer, a socket wait, a `Future::all` waiting for a
+child — is dropped.
 
 The runtime's timeout wait also raises `IllegalStateException` for an OS-thread
 handle. User code cannot reach that case, because a `Thread` has no `.timeout`.
@@ -289,7 +289,7 @@ accept shape inside an `async fn` whose live frames stay bounded is open work.
 | [`join-all.md`](join-all.md) | `Future::all` — the storable join (`JoinCreate`, `axle_join_*`) |
 | [`spawn-backing.md`](spawn-backing.md) | How a `spawn` gets a stack or a frame: the decision tree, the stack reasons, the verdict on a program |
 | [`machine-clone.md`](machine-clone.md) | The second body of a spawned plain function, and a spawned `sleep` as a timer |
-| [`frame-teardown.md`](frame-teardown.md) | Who releases what a coroutine frame holds, on completion, raise and cancel |
+| [`frame-teardown.md`](frame-teardown.md) | Who releases what a coroutine frame holds, on completion and raise |
 | [`coroutine-lifecycle.md`](coroutine-lifecycle.md) | One coroutine from its `async fn` call to its teardown: the frame, the round, the await, who frees what |
 
 The sema-side transforms are under

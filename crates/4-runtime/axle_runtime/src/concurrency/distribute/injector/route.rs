@@ -276,7 +276,7 @@ pub(crate) fn own_reclaim_in() -> Option<Duration> {
     if queues.count_of(HandleOwner::Carrier(me)) == 0 {
         return None;
     }
-    let due = reclaimable_in(&queues.queue, me, Monotonic::now())?;
+    let due = time_until_reclaimable(&queues.queue, me, Monotonic::now())?;
     let peer = if carrier_registry::a_peer_may_take() {
         PeerMayTake::Yes
     } else {
@@ -299,7 +299,7 @@ fn reclaim_wait(due: Duration, peer: PeerMayTake) -> Duration {
     }
 }
 
-fn reclaimable_in(
+fn time_until_reclaimable(
     queue: &VecDeque<InjectedTask>,
     me: CarrierId,
     now: Monotonic,
@@ -497,7 +497,7 @@ mod tests {
     /// from `await` — and what it must come away with. A queue of the test's
     /// own: the process-wide one is shared with tests that boot a real pool.
     #[test]
-    fn test_take_hands_a_frame_that_is_not_a_carrier_nothing() {
+    fn test_take_on_a_thread_that_is_no_carrier_answers_nothing() {
         assert_eq!(peek_carrier(), None, "this thread is not a carrier");
         let injector = Injector::new();
         injector.push(

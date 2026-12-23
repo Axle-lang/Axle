@@ -117,8 +117,8 @@ fn main() : i32 {
 ```
 
 `await f.timeout(ms)` waits for the result or for the deadline, whichever comes
-first. On expiry it throws `TimeoutException`, and an `async fn` is cancelled;
-a spawned task keeps running, and nobody waits for its value.
+first. On expiry it throws `TimeoutException`. The work keeps
+running, and nobody waits for its value.
 
 ## Many waiting tasks
 

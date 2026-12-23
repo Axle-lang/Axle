@@ -143,19 +143,8 @@ pub unsafe extern "C" fn axle_coro_await(handle: i64) -> i64 {
 /// Same contract as [`axle_coro_await`].
 #[no_mangle]
 pub unsafe extern "C" fn axle_coro_wait_for(handle: i64, ms: i64) -> bool {
-    let is_thread = with_tasks(|t| match t.row(handle) {
-        Some(TaskEntry::Thread(_)) => true,
-        Some(TaskEntry::Stackful(_))
-        | Some(TaskEntry::OnLoan)
-        | Some(TaskEntry::Coro(_))
-        | Some(TaskEntry::Done { .. })
-        | Some(TaskEntry::Timer { .. })
-        | Some(TaskEntry::Io(_))
-        | Some(TaskEntry::Offload(_))
-        | Some(TaskEntry::Handoff { .. })
-        | None => false,
-    })
-    .unwrap_or(false);
+    let is_thread =
+        with_tasks(|t| matches!(t.row(handle), Some(TaskEntry::Thread(_)))).unwrap_or(false);
     if is_thread {
         refusal::raise(Door::Timeout, Refusal::ThreadHandle);
         return true;

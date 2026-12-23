@@ -43,7 +43,7 @@ pub(crate) enum SlotDrop {
     /// function — leaks the array rather than guess at its layout.
     Array(Option<extern "C" fn(*mut u8)>),
     /// The slot holds a join's `Future::all` collector box, dropped with
-    /// everything it owns. Reached only when a cancel tore the join down before
+    /// everything it owns. Reached only when a cancel drops a waiting join before
     /// a terminal step; a terminal step reclaims the box through
     /// `axle_join_finish` and nulls the slot.
     JoinCollector,
@@ -162,8 +162,7 @@ impl CoroFrame {
 /// Who asked for a coroutine to run, and so who answers for its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CoroOrigin {
-    /// A call: the caller ran the first segment and holds the handle. A cancel
-    /// stops it.
+    /// A call: the caller ran the first segment and holds the handle.
     Called,
     /// A `spawn`: it runs to its end like any task, whatever its awaiter does,
     /// and its outcome is owed to the thread that holds the handle's row.
@@ -171,8 +170,8 @@ pub(crate) enum CoroOrigin {
 }
 
 impl CoroOrigin {
-    /// Whether the coroutine is a task of its own, which a cancel gives up on
-    /// rather than stops.
+    /// Whether the coroutine is a task of its own, counted on the load of the
+    /// carrier that runs it.
     pub(crate) fn is_spawned(self) -> bool {
         match self {
             CoroOrigin::Spawned(_) => true,
@@ -190,18 +189,13 @@ pub(crate) struct CoroTask {
     pub(crate) origin: CoroOrigin,
     /// How this coroutine's *result* (the `i64` its resume fn returns on
     /// completion) must be released — see [`ResultDrop`]. Stamped by
-    /// codegen from the async fn's logical return type. Carried into the
-    /// `Done` entry so `axle_coro_cancel` can release the result value; a
-    /// normal `await` consumes it instead. The frame's own owned fields are
+    /// codegen from the function's logical return type. Carried into the
+    /// outcome so a result nobody awaits is released; an `await` consumes it
+    /// instead. The frame's own owned fields are
     /// [`Self::frame`]'s to release.
     pub(crate) result_drop: ResultDrop,
     /// Re-entrancy guard: a machine being resumed must not be resumed again.
     pub(crate) running: bool,
-    /// A cancel arrived while `running` held — the frame was out with the
-    /// resume loop, so the cancel could not take it. The round honours the
-    /// request when it settles the machine, or before it resumes one the batch
-    /// had not reached.
-    pub(crate) cancel_requested: bool,
     /// A wake that reached the row while the machine ran.
     pub(crate) owed_wake: OwedWake,
     /// Whether the machine may be registered on a primitive's wait list.
@@ -209,6 +203,17 @@ pub(crate) struct CoroTask {
 }
 
 impl CoroTask {
+    /// Whether this is a `Future::all` waiting for a child. It runs no code of
+    /// the program, so a cancel drops it with the values it collected instead of
+    /// keeping them until its slowest child ends.
+    pub(crate) fn is_waiting_join(&self) -> bool {
+        // SAFETY: the descriptor and its count are the ones the frame was
+        // created with.
+        let is_join =
+            unsafe { spawn_args::names_a_join_collector(self.frame.drops, self.frame.drop_count) };
+        is_join && !self.running
+    }
+
     /// The row of a coroutine nothing has resumed yet.
     pub(crate) fn unstarted(frame: CoroFrame, origin: CoroOrigin, result_drop: ResultDrop) -> Self {
         Self {
@@ -216,7 +221,6 @@ impl CoroTask {
             origin,
             result_drop,
             running: false,
-            cancel_requested: false,
             owed_wake: OwedWake::None,
             listing: Listing::Unlisted,
         }
@@ -242,9 +246,8 @@ pub(crate) enum OwedWake {
 /// Set when the round files a yield its resume parked on a list, and cleared
 /// only when a later resume yields or finishes without that park — the resume
 /// that found the primitive ready took the entry off. A wake pops the entry
-/// without telling the row, so `Listed` means *may be* registered, which is
-/// the side a cancel must err on: a machine torn down with its entry on the
-/// list leaves a release to spend its one wake on nobody.
+/// without telling the row, so `Listed` means *may be* registered: the idle
+/// park then waits for one wake too many, never one too few.
 pub(crate) enum Listing {
     Unlisted,
     /// Counted on the thread's inbox meanwhile, so the idle park waits there

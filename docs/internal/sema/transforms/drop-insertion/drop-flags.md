@@ -242,9 +242,9 @@ The member parts only when every release reads the flag of the value it frees:
 A member that fails one keeps the set unflagged, and its stores leak.
 
 In an `async fn` a member stored into in the owner's own block parts too, where any other body
-splits the value (`Scan::with_parted`, `ReleaseSlot::StaysPut`). A cancel's teardown names one
-frame slot per value; the split hands the old value's release from the name's slot to the
-snapshot's at the store, so a cancel before the store finds a slot the descriptor cannot list,
+splits the value (`Scan::with_parted`, `ReleaseSlot::StaysPut`). The frame's teardown names one
+slot per value; the split hands the old value's release from the name's slot to the
+snapshot's at the store, so before the store the value sits in a slot the descriptor cannot list,
 while parting hands the release to `held` at the declaration, before any suspension. A member
 parting refuses keeps the split.
 

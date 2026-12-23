@@ -10,33 +10,25 @@ use crate::result_drop::ResultDrop;
 
 use super::mailbox::CarrierInbox;
 
-/// Something a borrowing carrier owes a task's owner.
+/// What a borrowing carrier owes a task's owner once the task has returned.
 ///
-/// One variant, and it is not a placeholder: a task that *parks* while borrowed
-/// owes its owner nothing, because its block stays on the carrier that parked
-/// it — see [`crate::settle`] — and only the result comes home.
-pub(crate) enum Loan {
-    /// The task returned. `result` is its widened value and `exception` is the
-    /// throw it left armed on the borrower's thread, captured there because
-    /// that thread's slot dies before the owner can read it. `result_drop` is how
-    /// the result is freed if the owner's handle was abandoned meanwhile —
+/// A task that *parks* while borrowed owes nothing: its block stays on the
+/// carrier that parked it — see [`crate::settle`] — and only the result comes
+/// home.
+pub(crate) struct Loan {
+    /// The handle whose row this loan settles.
+    pub(crate) handle: i64,
+    /// The task's widened value.
+    pub(crate) result: i64,
+    /// The throw the task left armed, captured on the borrower's thread because
+    /// that thread's slot dies before the owner can read it.
+    pub(crate) exception: Option<StashedException>,
+    /// How the result is freed if the owner's handle was abandoned meanwhile —
     /// carried because the block it was stamped on stays with the borrower.
-    Completed {
-        handle: i64,
-        result: i64,
-        exception: Option<StashedException>,
-        result_drop: ResultDrop,
-    },
+    pub(crate) result_drop: ResultDrop,
 }
 
 impl Loan {
-    /// The handle whose row this loan settles.
-    pub(crate) fn handle(&self) -> i64 {
-        match self {
-            Loan::Completed { handle, .. } => *handle,
-        }
-    }
-
     /// Release a loan no table will file: the owner's row went with its table,
     /// so nobody awaits the result. The result is released under the kind the
     /// borrowed task's block stamped, and a raise it captured is freed, each
@@ -44,22 +36,13 @@ impl Loan {
     pub(crate) fn discard(self) {
         #[cfg(test)]
         DISCARDED.with(|count| count.set(count.get() + 1));
-        match self {
-            Loan::Completed {
-                result,
-                result_drop,
-                exception,
-                ..
-            } => {
-                // SAFETY: the loan is off every queue and no row holds it, so
-                // it is the only holder of `result` and this is its one release.
-                unsafe { result_drop.release(result) };
-                if let Some(exception) = exception {
-                    // SAFETY: a loan being discarded is off every queue and no
-                    // row holds it, so no consume will re-stash the capture.
-                    unsafe { exception.discard() };
-                }
-            }
+        // SAFETY: the loan is off every queue and no row holds it, so it is the
+        // only holder of `result` and this is its one release.
+        unsafe { self.result_drop.release(self.result) };
+        if let Some(exception) = self.exception {
+            // SAFETY: a loan being discarded is off every queue and no row
+            // holds it, so no consume will re-stash the capture.
+            unsafe { exception.discard() };
         }
     }
 }
@@ -113,7 +96,7 @@ mod tests {
         let inbox = Arc::new(CarrierInbox::new());
         // SAFETY: a fresh allocation, handed to the loan as its owned result.
         let object = unsafe { libc::malloc(RESULT_BYTES) };
-        inbox.post_loan(Loan::Completed {
+        inbox.post_loan(Loan {
             handle: 2,
             result: object as i64,
             exception: None,
@@ -136,7 +119,7 @@ mod tests {
         let inbox = Arc::new(CarrierInbox::new());
         let peer = Arc::clone(&inbox);
         drop(inbox);
-        peer.post_loan(Loan::Completed {
+        peer.post_loan(Loan {
             handle: 1,
             result: 0,
             exception: None,

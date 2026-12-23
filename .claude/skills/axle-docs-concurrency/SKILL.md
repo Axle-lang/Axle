@@ -20,7 +20,7 @@ stamps no runtime discriminant and codegen emits one consuming call,
 | What happens from the call of an `async fn` to its end? | @docs/internal/concurrency/coroutine-lifecycle.md |
 | Does this `spawn` get a stack or a frame, and why? | @docs/internal/concurrency/spawn-backing.md |
 | Where does the `f$machine` in this IR come from? | @docs/internal/concurrency/machine-clone.md |
-| A value leaked, or was freed twice, around an `await` or a cancel? | @docs/internal/concurrency/frame-teardown.md, then @docs/internal/memory/runtime/task-and-thread-results.md |
+| A value leaked, or was freed twice, around an `await` or a timeout? | @docs/internal/concurrency/frame-teardown.md, then @docs/internal/memory/runtime/task-and-thread-results.md |
 | Why does this wait never return? | @docs/internal/runtime/modules/concurrency/waits-and-parking.md, then @docs/internal/runtime/modules/concurrency/carrier-loop.md |
 | An exception is lost or changes class across an `await`? | @docs/internal/sema/transforms/async-exceptions.md, then @docs/internal/concurrency/async-world.md |
 | Why was this `await` refused? | @docs/internal/errors/codes/concurrency.md, then @docs/internal/sema/transforms/async-gates.md |
@@ -34,7 +34,7 @@ stamps no runtime discriminant and codegen emits one consuming call,
 - @docs/internal/concurrency/coroutine-lifecycle.md — one coroutine from its `async fn` call to its teardown: the frame, the round, the await, and who frees what on each path.
 - @docs/internal/concurrency/spawn-backing.md — how a `spawn` gets a stack or a heap frame: the decision tree, the reasons a frame keeps a stack, and how to read the verdict on a program.
 - @docs/internal/concurrency/machine-clone.md — the second body of a spawned plain function, and a spawned `sleep` as a timer.
-- @docs/internal/concurrency/frame-teardown.md — which fields a frame releases, why one descriptor serves every path, and what leaks on a cancel.
+- @docs/internal/concurrency/frame-teardown.md — which fields a frame releases, why one descriptor serves every path, and what has no entry.
 - @docs/internal/concurrency/handle-space.md — `TaskTable` and `TaskEntry`: one global monotonic counter, one table per thread, and what a handle used on the wrong thread means.
 - @docs/internal/concurrency/io-reactor.md — the two classes of IO operation that do not block the event-loop thread, and the offload workers.
 - @docs/internal/concurrency/join-all.md — `Future::all`: joining a set of futures into one storable `Future<T[]>`.

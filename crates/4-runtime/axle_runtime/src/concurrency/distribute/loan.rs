@@ -134,7 +134,7 @@ pub(crate) fn is_lent_by_a_thread(handle: i64) -> bool {
 pub(crate) fn post_completed(owner: HandleOwner, loan: Loan) {
     let home = match owner {
         HandleOwner::Carrier(id) => crate::carrier_registry::inbox_of(id),
-        HandleOwner::Unbound => HOMES.take(loan.handle()),
+        HandleOwner::Unbound => HOMES.take(loan.handle),
     };
     match home {
         Some(owner_inbox) => owner_inbox.post_loan(loan),
@@ -178,16 +178,13 @@ pub(crate) fn settle_round() -> bool {
         return false;
     }
     for loan in loans {
-        match loan {
-            Loan::Completed {
-                handle,
-                result,
-                exception,
-                result_drop,
-            } => {
-                file_into_tasks(|t| t.insert_done(handle, result, exception, result_drop));
-            }
-        }
+        let Loan {
+            handle,
+            result,
+            exception,
+            result_drop,
+        } = loan;
+        file_into_tasks(|t| t.insert_done(handle, result, exception, result_drop));
         // Paired with the `note_lent` the lending thread did at the publish,
         // one per entry taken off the queue.
         inbox::with_existing_inbox(|own| own.note_returned());
@@ -227,7 +224,7 @@ mod tests {
     fn loan_owning_a_heap_object() -> Loan {
         // SAFETY: a plain allocation handed to `ResultDrop::Owned`, which frees it.
         let object = unsafe { libc::malloc(8) } as i64;
-        Loan::Completed {
+        Loan {
             handle: 1,
             result: object,
             exception: None,
@@ -243,7 +240,7 @@ mod tests {
         loan_owning_a_heap_object().discard();
         assert_eq!(DESTRUCTED.with(Cell::get), before + 1);
 
-        Loan::Completed {
+        Loan {
             handle: 2,
             result: 0,
             exception: None,

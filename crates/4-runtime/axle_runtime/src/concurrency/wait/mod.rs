@@ -61,6 +61,6 @@ pub use drive::Poll;
 
 // The machinery the primitives are built from, not a surface a caller holds.
 pub(crate) use drive::{poll_or_park, wait_until, wait_until_deadline, wait_until_spinning};
-pub(crate) use holder::{coroutine_holds_a_primitive, forget_coroutine_holds, Holder};
+pub(crate) use holder::Holder;
 pub(crate) use list::{wake, wake_all, WaitList, Waiter};
 pub(crate) use sleep::sleep_in_task;

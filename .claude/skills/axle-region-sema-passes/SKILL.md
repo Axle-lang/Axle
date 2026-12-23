@@ -37,7 +37,7 @@ by its exact path.
 
 | Mission | What the region is held to |
 |---|---|
-| **Correctness** | Exactly one release per storage per path, including throw, early return, loop jump, a refused launch and a cancelled coroutine. A new exit kind is a new question to the exit frames, never a hand-made slice. |
+| **Correctness** | Exactly one release per storage per path, including throw, early return, loop jump, a refused launch and an abandoned task. A new exit kind is a new question to the exit frames, never a hand-made slice. |
 | **Performance** | Reclaim what a reassignment supersedes, promote what does not escape, hoist what is invariant: each with the proof that licenses it. |
 | **Consolidation** | Shrink the walker: file the releases of a coroutine frame and of class fields in the ledger, read the caller/callee transfer from one stamp, keep moving alias and retention sets into the reach relation. |
 | **Proof** | Lower `UNBALANCED_CEILING` family by family (a value behind a trait, the exception path, the http client, tasks and results, strings shared with containers). A unit test per exit kind and owned kind, paired with a run sample. |

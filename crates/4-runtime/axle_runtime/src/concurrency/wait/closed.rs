@@ -23,6 +23,17 @@ pub(super) enum Openness {
     Shut,
 }
 
+impl Openness {
+    /// Close, `true` only for the call that did it: that one owes the waiters
+    /// their wake, after it lets go of the primitive's lock.
+    #[must_use]
+    pub(super) fn shut(&mut self) -> bool {
+        let was_open = *self == Openness::Open;
+        *self = Openness::Shut;
+        was_open
+    }
+}
+
 /// A primitive's predicate result, read on a primitive that may be closed:
 /// the value if the wait is satisfied, [`Closed`] if it is not and never will
 /// be, pending otherwise.

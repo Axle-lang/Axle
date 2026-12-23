@@ -128,14 +128,14 @@ The collector slot reaches the runtime through a **frame-teardown descriptor**
 fields, `JoinCollector` (kind `ASYNC_DROP_JOIN_STATE`) here — so no raw
 discriminant is spelled outside that one enum.
 
-It is what releases the join on the one path the resume body never runs: a
-`.timeout(ms)` cancelling the join while it is parked on a child. On that path
-the runtime's frame teardown walks the descriptor and drops the collector,
+It is what releases a join that never reaches a terminal step: an expired
+`.timeout(ms)` drops it while it waits for a child (`CoroTask::is_waiting_join`).
+A join runs no code of the program, so nothing is cut short, and the values it
+collected do not wait for the slowest child. `teardown_coro_frame`
+(`concurrency/thread/spawn_args.rs`) walks the descriptor and drops the collector,
 whose `Drop`:
 
-The teardown entry is `teardown_coro_frame` in `concurrency/thread/spawn_args.rs`.
-
-- cancels every child it has not collected;
+- gives up on every child it has not collected;
 - releases every value it has;
 - discards the stashed exception;
 - frees the children buffer header-aware, through the tier dispatcher.
@@ -182,11 +182,10 @@ function, whose body:
    (`thunk::widen_value_to_i64`), stores `__state = DONE` and returns.
 
 A `.timeout(ms)` that expires while the join is parked on a child is the one
-path that runs **neither** terminal step: `axle_coro_cancel` drops the handle
-directly, and the runtime teardown releases the collector through the
-descriptor `join_create` stamped. The null stores on steps 2 and 3 are what
-keep that same descriptor from releasing a completed join's collector a second
-time.
+path that runs **neither** terminal step: `axle_coro_cancel` drops the row, and
+the frame teardown releases the collector through the descriptor. The null stores
+on steps 2 and 3 keep that descriptor from releasing a completed join's collector
+a second time.
 
 A status that folded to a constant would mean the step stopped being a runtime
 call, and is refused (`msg::JOIN_STEP_GUARD_FOLDED`).
@@ -304,10 +303,10 @@ acts on the same fact rather than on a flag passed back.
 **The collector's `Drop` is the one release of what the join owns**, whichever
 way it ends:
 
-- it cancels the children from the cursor to `count` (none, on a terminal
+- it gives up on the children from the cursor to `count` (none, on a terminal
   step);
 - it releases the values still in its buffer unless they were handed on (the
-  throw path's, and a cancel's);
+  throw path's, and a dropped join's);
 - it discards an exception nobody re-stashed, and frees the children buffer.
 
 A failed child's slot holds a `0` placeholder, released as null, which every
@@ -367,9 +366,8 @@ plain `i64` handle, so no per-element free).
 
 The *original* operand array
 (`futures` in the example above) is untouched — spread always copies, never
-aliases — and is freed by its own owner. If the join is instead cancelled
-mid-suspend (`.timeout(ms)` expiring), that same release runs from the frame
-teardown, alongside the collector box's release.
+aliases — and is freed by its own owner. A join dropped by an
+expired `.timeout(ms)` releases it from the frame teardown, with the collector.
 
 ---
 
@@ -418,14 +416,12 @@ its own distinct E0739.
   not settle-order.
 - `future_all_timeout_cancel.axle` — an `Future::all(...)` handle (`Future<i32[]>`)
   given a `.timeout(ms)` that expires while the join is parked on children that
-  out-sleep it: the cancel path tears the join frame down, releasing the
-  collector and everything it owns. The double-free half (a slot left non-null
-  after a terminal step) is a crash this sample's exit code catches. The
+  out-sleep it: the join frame is torn down, releasing the collector and
+  everything it owns, and the children run on. The
   descriptor itself is pinned by `axle_cli`'s `coro_frame_drop_hir`.
 - `future_all_releases_the_values_it_discards.axle` — the leak half, observed
   through a destructor counter: the values beside a throwing child, and the
-  value a cancelled join had collected, are each destructed exactly once, and
-  the child the cancelled join never reached is cancelled with it. The
+  value a given-up join had collected, are each destructed exactly once. The
   runtime's `coro::tests` pin the same two releases against the collector
   directly, and pin that values handed on through `axle_join_results` are not
   released a second time by the collector. `axle_cli`'s `coro_frame_drop_hir`
@@ -440,12 +436,8 @@ its own distinct E0739.
 
 ## 8. Known limitations
 
-- **A `.timeout(ms)` on a joined handle is the only cancel path** and it
-  releases the collector through the descriptor `join_create` stamps,
-  cancelling the
-  children it had not collected. A stackful (`spawn`) or loaned child cannot be
-  stopped from outside: `axle_coro_cancel` abandons it, so it runs on and the
-  outcome it settles is released rather than filed.
+- **A `.timeout(ms)` on a joined handle drops the join, not the children.** They
+  run on, and what they settle is released rather than filed.
 - **Catching inside an `async fn` and reading a field off the caught
   value** (e.g. `e.message`) is fully supported. The catch binding is a
   body local, so `async_lowering::rewrite` promotes it to a coroutine-frame
@@ -479,4 +471,4 @@ its own distinct E0739.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Release of aliased child results on cancel | When `HirJoinCreate::collected` is `Borrowed` (a child may return an alias), `elem_drop` stays `None`, so a cancelled join leaks its collected values rather than releasing them. | A launch-result proof wider than `hir_analyses::memory::launch_result`, consumed by `drop_insertion::program::join_ownership`. |
+| Release of aliased child results nobody receives | When `HirJoinCreate::collected` is `Borrowed` (a child may return an alias), `elem_drop` stays `None`, so a dropped or throwing join leaks its collected values rather than releasing them. | A launch-result proof wider than `hir_analyses::memory::launch_result`, consumed by `drop_insertion::program::join_ownership`. |

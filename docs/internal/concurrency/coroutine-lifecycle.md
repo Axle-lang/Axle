@@ -33,7 +33,7 @@
  await             axle_await(h) → consume the row → value, or raise
    │
    ▼
- teardown          frame freed on completion, raise, cancel, or abandon
+ teardown          frame freed on completion or raise
 ```
 
 ## 1. Source
@@ -228,12 +228,11 @@ A `Yielded` machine waits on something. Either a handle it depends on (a depende
                                                       (removed)
 ```
 
-Two arrows are not drawn in the box above, and they matter:
+One arrow is not drawn in the box above, and it matters:
 
-- A cancel that arrives while the row is `Running` sets a flag. The round honours it when it settles the row. It does not tear the frame down under a resume.
-- A cancel of a machine a `spawn` launched, of one parked on a list, or of one that holds a lock, abandons the row instead of tearing it down. See stage 10.
+- A cancel abandons the row, running or at rest, instead of tearing the frame down. See stage 10.
 
-Guard: `test_a_coroutine_that_finishes_holding_a_lock_leaves_no_count` and `test_cancel_abandons_a_coroutine_that_holds_a_lock` in `crates/4-runtime/axle_runtime/src/concurrency/wait/park_tests.rs`.
+Guard: `test_cancel_abandons_a_coroutine_that_holds_a_lock` in `crates/4-runtime/axle_runtime/src/concurrency/wait/park_tests.rs`.
 
 ### 7.6 Settlement
 
@@ -243,7 +242,6 @@ After a round's resumes, `settle_pass` files each outcome under one table borrow
 |---|---|
 | `Done { result, exception, result_drop }` | `TaskEntry::Done`, held until an await takes it |
 | `Yielded { park_dep, state }` | the dependency is recorded, the row stays |
-| `Cancelled` | nothing: the row was removed before the round reached it |
 
 Source: `crates/4-runtime/axle_runtime/src/concurrency/coro/settlement.rs`.
 
@@ -276,33 +274,29 @@ Completion and raise free the frame in `resume_one`, before the outcome is settl
 
 The result is not freed here. It moves into the `Done` row, and the awaiter takes it.
 
-## 10. Teardown on cancel and abandon
+## 10. A cancel abandons
 
-`axle_coro_cancel` (in `consume.rs`) has three cases:
+`axle_coro_cancel` (in `consume.rs`) never tears a live frame down. The row is hidden from every verb, the machine runs on to its end, and the outcome is released when it finishes. A cancel that lands while the round runs the machine needs no other rule.
 
-| Case | What happens |
-|---|---|
-| the row is a called coroutine, not running, with no lock held and on no wait list | the row is removed and the frame is torn down: slots, block, handed block |
-| the round is running it | the request is recorded on the row and the round honours it when it settles |
-| a `spawn` launched it, it holds a lock, or it waits on a primitive's list | the row is abandoned: hidden from every verb, and the outcome is released when the machine finishes |
+The one exception runs no code of the program: a `Future::all` waiting for a child (`CoroTask::is_waiting_join`) is dropped with the values it collected, and gives up on its children in turn.
 
-The abandon rule is in `crates/4-runtime/axle_runtime/src/concurrency/task/table_abandon.rs`. It exists because a teardown would leave a lock held by nobody alive, or leave a wait-list entry for a release to spend its one wake on. A launched machine follows the rule of every `spawn`: its handle may be given up, its work is not stopped.
+The abandon is in `crates/4-runtime/axle_runtime/src/concurrency/task/table_abandon.rs`. A teardown would leave a lock held by nobody alive, or a wait-list entry for a release to spend its one wake on, and would cut short work the program counts on.
 
-Guard: `test_cancel_abandons_a_coroutine_that_holds_a_lock` in `park_tests.rs`.
+Guard: `test_cancel_of_a_batch_member_lets_it_run_to_its_end_and_releases_its_result_once` in `coro/tests.rs`, and `test_cancel_abandons_a_coroutine_that_holds_a_lock` in `park_tests.rs`.
 
 ## 11. Who frees what
 
-| Object | Completion | Raise | Cancel | Abandon |
-|---|---|---|---|---|
-| frame block | freed in `resume_one` | freed in `resume_one` | freed in `axle_coro_cancel`, or by the round after it honours a request | freed by the round when the machine finishes |
-| owned frame slots | released by the descriptor walk | released by the descriptor walk | released by the descriptor walk | released by the descriptor walk |
-| a borrowed argument (`CallerKeeps`) | the caller releases it, not the frame | the caller releases it | the caller releases it | the caller releases it |
-| handed launch block | reclaimed after the frame | reclaimed after the frame | reclaimed after the frame | reclaimed after the frame |
-| result value | moved into the `Done` row, then to the awaiter | none (result is `0`) | released by the row's result release | released later, through `take_released_later` |
-| exception | kept on the row, re-raised at the await | kept on the row, re-raised at the await | dropped with the row | discarded when released later |
-| the row | removed by the await | removed by the await | removed | hidden at once, removed when released later |
+| Object | Completion | Raise | Abandon |
+|---|---|---|---|
+| frame block | freed in `resume_one` | freed in `resume_one` | freed in `resume_one` when the machine finishes |
+| owned frame slots | released by the descriptor walk | released by the descriptor walk | released by the descriptor walk |
+| a borrowed argument (`CallerKeeps`) | the caller releases it, not the frame | the caller releases it | the caller releases it |
+| handed launch block | reclaimed after the frame | reclaimed after the frame | reclaimed after the frame |
+| result value | moved into the `Done` row, then to the awaiter | none (result is `0`) | released later, through `take_released_later` |
+| exception | kept on the row, re-raised at the await | kept on the row, re-raised at the await | discarded when released later |
+| the row | removed by the await | removed by the await | hidden at once, removed when released later |
 
-Guard: `test_the_owned_frame_field_reaches_the_teardown_descriptor` (cancel releases the field), and `test_is_owed_under_follows_the_creation_for_a_lent_argument_only` in `crates/0-base/axle_hir_core/src/verdict/memory/release/async_drop.rs`.
+Guard: `test_the_owned_frame_field_reaches_the_teardown_descriptor` (the teardown releases the field), and `test_is_owed_under_follows_the_creation_for_a_lent_argument_only` in `crates/0-base/axle_hir_core/src/verdict/memory/release/async_drop.rs`.
 
 ## Limits / Uncabled
 

@@ -525,8 +525,8 @@ pub const CORO_IS_DONE: &str = "axle_coro_is_done";
 /// `true`, so the raise rides the consume edge instead of being overwritten by
 /// a `TimeoutException`.
 pub const CORO_WAIT_FOR: &str = "axle_coro_wait_for";
-/// `axle_coro_cancel(handle) -> void` — drop an unfinished task
-/// (frame shell freed; field contents are not destructed).
+/// `axle_coro_cancel(handle) -> void` — give up on a future: a task runs on to
+/// its end and its outcome is released, a pending timer or IO wait is dropped.
 pub const CORO_CANCEL: &str = "axle_coro_cancel";
 /// `axle_timer_create(ms) -> i64` — register a `Future<void>` timer
 /// with the event loop.

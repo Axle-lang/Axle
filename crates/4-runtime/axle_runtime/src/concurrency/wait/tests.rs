@@ -499,40 +499,6 @@ fn test_holder_tells_two_coroutines_of_one_thread_apart() {
     assert!(!lock.is_locked());
 }
 
-/// A coroutine's holds are counted per primitive, not per re-entry: the count
-/// drops with the last release of each lock and each read or write hold.
-#[test]
-fn test_coroutine_holds_count_primitives_not_re_entries() {
-    const COROUTINE: i64 = 21;
-    let lock = TaskLock::new();
-    let rw = TaskRwLock::new();
-    let outside = RESUMING.with(|r| r.replace(COROUTINE));
-
-    assert!(lock.try_lock());
-    assert!(lock.try_lock(), "a re-entry");
-    assert!(rw.try_read());
-    assert!(lock.unlock().is_ok());
-    let holds_after_one_release = coroutine_holds_a_primitive(COROUTINE);
-    assert!(lock.unlock().is_ok());
-    let holds_after_the_lock = coroutine_holds_a_primitive(COROUTINE);
-    assert!(rw.read_unlock().is_ok());
-    let holds_after_the_read = coroutine_holds_a_primitive(COROUTINE);
-    assert!(rw.try_write());
-    let holds_the_write = coroutine_holds_a_primitive(COROUTINE);
-    assert!(rw.write_unlock().is_ok());
-    let holds_at_the_end = coroutine_holds_a_primitive(COROUTINE);
-    RESUMING.with(|r| r.set(outside));
-
-    assert!(
-        holds_after_one_release,
-        "a re-entry released keeps the hold"
-    );
-    assert!(holds_after_the_lock, "the read hold is still held");
-    assert!(!holds_after_the_read);
-    assert!(holds_the_write);
-    assert!(!holds_at_the_end);
-}
-
 /// A task joining an OS thread does not hold its carrier: the thread's body
 /// waits on a sibling task of the joiner's carrier, and a join that blocked the
 /// thread would keep that sibling from ever running.

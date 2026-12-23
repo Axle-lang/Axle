@@ -133,6 +133,22 @@ pub(crate) enum TaskEntry {
     OnLoan,
 }
 
+impl TaskEntry {
+    /// Whether the row is a task still running its program — on a stack, on
+    /// loan or as a machine — whose awaiter can only abandon it.
+    pub(crate) fn is_live_task(&self) -> bool {
+        match self {
+            TaskEntry::Stackful(_) | TaskEntry::OnLoan | TaskEntry::Coro(_) => true,
+            TaskEntry::Thread(_)
+            | TaskEntry::Done { .. }
+            | TaskEntry::Timer { .. }
+            | TaskEntry::Io(_)
+            | TaskEntry::Offload(_)
+            | TaskEntry::Handoff { .. } => false,
+        }
+    }
+}
+
 type TaskMap = HashMap<i64, TaskEntry, FxBuildHasher>;
 
 /// One coroutine drained for resumption: its machine and frame, which the

@@ -2,7 +2,7 @@
 
 **What this page covers.** How a `try`/`catch` around an `await` catches a throw
 raised on the other side of a suspension; which suspension shapes stay refused;
-what the frame teardown releases after a throw or a cancel; and how a timeout
+what the frame teardown releases after a throw; and how a timeout
 rides the same channel. It builds on [`async-lowering.md`](async-lowering.md),
 which you should read first.
 
@@ -145,7 +145,7 @@ result cannot name that argument (see
   kind.
 - **A field handed on gets no entry.** A field the body also returns as a whole
   value (`return p`) is kept off the descriptor, so the caller's release is not
-  duplicated. Such a field leaks on cancel instead.
+  duplicated. The body's own releases are the only ones.
 
 ## Timeout as a `TimeoutException`
 
@@ -156,15 +156,10 @@ park-or-drive rule as `await`. It resolves to the value, or it throws
 same post-call poll as any other throw, so a `try`/`catch` around `await f.timeout(ms)`
 catches it with no second channel.
 
-What happens to the work on expiry depends on the backing:
+The work is not stopped on expiry, whatever its backing: `axle_coro_cancel`
+abandons the task, which runs to its end, and its outcome is released, not filed.
 
-| Backing | On expiry |
-|---|---|
-| coroutine | `axle_coro_cancel` drops the frame; its owned fields are released by the teardown |
-| spawned task | abandoned: it runs to its end and its outcome is released, not filed |
-
-A cancel that lands after the machine has resolved discards a result nobody
-awaited. That result left the frame through the resume's return value, so
+A result nobody awaits left the frame through the resume's return value, so
 `async_frame_drops` cannot name it. The release is a second stamp that the async
 lowering writes beside the first: `HirFunction::async_result_drop`, the
 `AsyncDropKind` of the logical return type (`AsyncDropKind::of_value`), which
@@ -175,7 +170,7 @@ value (`hands_result_over` in `async_lowering`). That is the same proof
 `hir_analyses::memory::launch_result` asks of a launch's consumer, read from the
 function's `returns_owned_string` and `returns_fresh_alloc` stamps before the
 lowering erases them. A result that may alias storage another owner releases
-(`return h.n;`) carries `None` and leaks on cancel rather than being freed twice.
+(`return h.n;`) carries `None` and leaks when nobody awaits it rather than being freed twice.
 
 ## What stays gated
 
@@ -215,12 +210,12 @@ value is promoted across the suspension.
 | Item | State | Where it would plug in |
 |---|---|---|
 | An owned `T[]` result of a coroutine, or the element of a join, discarded unawaited | `AsyncDropKind::of_value` classifies an array as nothing: unlike a frame field, no statement in the frame says how its release was chosen, so it leaks. A frame's own `T[]` field is released (`AsyncFrameArrayDrop`). | a release carried with the launch, as `HirSpawn::result_release` does for a thread's result |
-| `DropOwnedObject` whose pointee is not a class | `released_slot` returns `None` for it, so there is no entry. A cancel leaks the object. | `frame_release::FrameSlots::released_slot`; an `Owned(None)` kind would need a runtime arm that frees without a destructor |
-| `RefcountDec` whose class is absent | No entry, so a cancel leaks the count. | `frame_release::FrameSlots::released_slot` |
-| An enum payload held across a suspension | No entry (the release has no runtime counterpart). A cancel leaks it. | a runtime release for enum payloads, then `released_slot` |
-| A result that may alias another owner's storage (`return h.n;`) cancelled after it resolved | `async_result_drop` is `None`, so it leaks rather than being freed twice. This is deliberate. | the alias proof behind `hands_result_over` (`launch_result`); only a proof that the value is fresh would lift it |
+| `DropOwnedObject` whose pointee is not a class | `released_slot` returns `None` for it, so there is no entry: only the body releases the object. | `frame_release::FrameSlots::released_slot`; an `Owned(None)` kind would need a runtime arm that frees without a destructor |
+| `RefcountDec` whose class is absent | No entry: only the body releases the count. | `frame_release::FrameSlots::released_slot` |
+| An enum payload held across a suspension | No entry (the release has no runtime counterpart): only the body releases it. | a runtime release for enum payloads, then `released_slot` |
+| A result that may alias another owner's storage (`return h.n;`) that nobody awaits | `async_result_drop` is `None`, so it leaks rather than being freed twice. This is deliberate. | the alias proof behind `hands_result_over` (`launch_result`); only a proof that the value is fresh would lift it |
 | `finally` across a suspension | Gated by E0722 and not modelled. | the `finally` replay on the suspend and resume edges in `async_lowering` |
-| A stackful task that is cancelled | Not stopped. The caller stops waiting, the task runs to its end, and its outcome is released. | by design (`TaskTable::abandon` in `concurrency/task/table_abandon.rs`) |
+| A task whose wait timed out | Not stopped. The caller stops waiting, the task runs to its end, and its outcome is released. | by design (`TaskTable::abandon` in `concurrency/task/table_abandon.rs`) |
 
 ## See also
 
@@ -232,4 +227,4 @@ value is promoted across the suspension.
 - `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs` — `axle_await`
   and `axle_coro_await`, both over `wait_consumed` (park or drive).
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/consume.rs` — the consume a
-  wait asks of a handle, and the frame teardown on cancel.
+  wait asks of a handle, and the cancel that gives one up.

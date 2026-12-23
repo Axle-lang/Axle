@@ -47,6 +47,22 @@ pub unsafe extern "C" fn axle_spawn_args_alloc(size: i64) -> *mut u8 {
     p
 }
 
+/// Whether a frame descriptor names a join's collector: the frame of a
+/// `Future::all`, which runs no code of the program.
+///
+/// # Safety
+///
+/// `drops` addresses `count` descriptor entries, as [`teardown_coro_frame`]
+/// takes them.
+pub(crate) unsafe fn names_a_join_collector(drops: *const u8, count: i64) -> bool {
+    if drops.is_null() || count <= 0 {
+        return false;
+    }
+    // SAFETY: `count > 0`, so the first entry is inside the descriptor. A join
+    // frame's collector is its one entry.
+    unsafe { read_word(drops, abi::ASYNC_FRAME_DROP_KIND) == abi::ASYNC_DROP_JOIN_STATE }
+}
+
 /// Pair of [`axle_spawn_args_alloc`]. `size` must match the original alloc.
 ///
 /// # Safety

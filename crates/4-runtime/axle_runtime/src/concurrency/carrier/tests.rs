@@ -43,7 +43,7 @@ pub(super) fn wait_until(ready: impl Fn() -> bool) -> bool {
 fn test_teardown_drops_the_results_posted_to_an_ending_thread() {
     std::thread::spawn(|| {
         let inbox = crate::inbox::install(Arc::new(CarrierInbox::new()));
-        inbox.post_loan(Loan::Completed {
+        inbox.post_loan(Loan {
             handle: 5,
             result: 0,
             exception: None,
@@ -693,7 +693,7 @@ fn test_teardown_releases_the_owned_result_of_a_posted_loan_once() {
 
     std::thread::spawn(|| {
         let inbox = crate::inbox::install(Arc::new(CarrierInbox::new()));
-        inbox.post_loan(Loan::Completed {
+        inbox.post_loan(Loan {
             handle: 6,
             // SAFETY: a plain allocation, which the owned release frees with
             // `libc::free` after the destructor.

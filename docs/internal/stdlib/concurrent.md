@@ -54,13 +54,8 @@ The atomic classes are the exception to the native hop: they are lowered in plac
 - `await f1; await f2; …` advances **all** in-flight futures registered on this thread. A thousand sleepers of the same duration finish in the time of one, on a single thread.
 - `Future::all(futures)` joins a `Future<T>[]` into one storable `Future<T[]>`. It waits for all of them, and the first exception **by array index** wins.
 - **One error channel: exceptions.** A `throw` in an `async fn` re-raises at the awaiting site. A bare `try` / `catch` (no `finally`) around an `await` catches it *inside* the async body (see `../sema/transforms/async-exceptions.md`).
-- `await t.timeout(ms)` resolves to the value when the future finishes in time. On expiry it cancels the future and throws `TimeoutException`, which the same `try` / `catch` catches as any other async throw. It waits on either backing. On expiry:
-  - a called coroutine is cancelled, unless it is parked on a list or holds a
-    lock; then the handle is given up instead, and the coroutine runs on to
-    its end;
-  - a `spawn`ed task, with a stack or without one, is never cancelled. The
-    handle is given up: the task runs on to its end, and its outcome is
-    released rather than handed to anyone.
+- `await t.timeout(ms)` resolves to the value when the future finishes in time. On expiry it gives the future up and throws `TimeoutException`, which the same `try` / `catch` catches as any other async throw. It waits on either backing. The work is never
+  stopped: it runs on to its end, and its outcome is released rather than handed to anyone.
 - **Structural gates**, all scoped to an `async fn` **body**:
 
   | Code | Refuses |

@@ -91,10 +91,8 @@ reads to the end is abandoned instead.
   └──────────────────────────────────┘
 ```
 
-| Abandoned while running | What becomes of the work |
-|---|---|
-| the call of an `async fn` | cancelled, and what it owns is released |
-| a `spawn` | it runs to its end, then its result is released |
+An abandoned task is not stopped. It runs to its end, then its result is
+released.
 
 Abandoned is not a state a program can wait for. It only means nobody will
 read the result. If the function that declares the handle also declares an
@@ -352,13 +350,8 @@ fn main() : i32 {
 }
 ```
 
-The deadline stops the wait. What happens to the work depends on its backing:
-
-| Backing | On expiry |
-|---|---|
-| `async fn` call (coroutine) | cancelled: its frame is torn down and its owned values released. If it holds a lock, it runs on to its release instead. |
-| `spawn` (task) | never stopped. It runs to its end, and its result is released. |
-| `Thread::run` | not provided: a `Thread` has no `.timeout`. |
+The deadline stops the wait, never the work. The task runs to its end, and its
+result is released. A `Thread` has no `.timeout`.
 
 A `spawn`ed task may hold a lock, so nothing stops it from outside. Make the task itself finish on a deadline, for example by
 waiting on a channel with its own timeout.

@@ -120,10 +120,9 @@ impl TaskRwLock {
     pub fn close(&self) {
         let (readers, writers) = {
             let mut state = self.state.lock();
-            if state.closed == Openness::Shut {
+            if !state.closed.shut() {
                 return;
             }
-            state.closed = Openness::Shut;
             (state.read_waiters.drain(), state.write_waiters.drain())
         };
         list::wake_all(readers);
@@ -174,7 +173,6 @@ impl TaskRwLock {
                 return Err(NotHeld);
             }
             state.writer = None;
-            me.let_go();
             state.admitted_after_write()
         };
         list::wake(writer);
@@ -222,7 +220,6 @@ impl RwState {
         if self.writer.is_some() || !self.writers_in_line.is_empty() {
             return Poll::Pending;
         }
-        me.took_hold();
         self.readers.insert(
             me,
             ReadHold {
@@ -251,7 +248,6 @@ impl RwState {
 
     fn take_write(&mut self, me: Holder) -> Poll<()> {
         if self.writer.is_none() && self.readers.is_empty() {
-            me.took_hold();
             self.writer = Some(me);
             self.writer_thread = current_tid();
             Poll::Ready(())
@@ -270,7 +266,6 @@ impl RwState {
             hold.count -= 1;
         } else {
             self.readers.remove(&me);
-            me.let_go();
         }
         Ok(())
     }

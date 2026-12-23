@@ -146,13 +146,10 @@ pub(crate) fn a_peer_may_take() -> bool {
     let (Some(me), Some(registry)) = (peek_carrier(), started()) else {
         return false;
     };
-    registry.carriers.iter().any(|peer| {
-        peer.id != me
-            && match peer.phase.load() {
-                CarrierPhase::Starting | CarrierPhase::Waiting | CarrierPhase::Claimed => true,
-                CarrierPhase::Busy | CarrierPhase::Retired => false,
-            }
-    })
+    registry
+        .carriers
+        .iter()
+        .any(|peer| peer.id != me && peer.phase.load().attracts_deference())
 }
 
 /// The pool's rows as the placement rules read them.

@@ -9,26 +9,32 @@ use axle_common::abi::ASYNC_STATE_DONE;
 use crate::coro;
 use crate::coro::types::ResultDrop;
 use crate::coro_scheduler::{advance_io_round, capture_pending};
-use crate::coro_settlement::{self, CancelCheck, ResumeOutcome, StateWord};
+use crate::coro_settlement::{self, ResumeOutcome, StateWord};
 use crate::os_time::Monotonic;
-use crate::resume_cells::{CANCEL_REQUESTS, NO_DEPENDENCY};
-use crate::task_table::{RunnableCoro, TaskEntry};
+use crate::resume_cells::NO_DEPENDENCY;
+use crate::task_table::RunnableCoro;
 use crate::thread::{release_abandoned, with_tasks};
 
-/// Resume every registered, non-running coroutine, draining chained
-/// wakeups within the round. Returns `true` when anything completed or
-/// advanced its state word — the loop's progress signal.
+/// How many passes one round makes before the rest of the step has its turn. A
+/// design bound: a loop whose waits all answer at once is runnable after every
+/// pass, and would keep the carrier's tasks, its inbox and its timers waiting
+/// for as long as it runs.
+pub(crate) const PASSES_PER_ROUND: usize = 32;
+
+/// Resume every registered, non-running coroutine, following chained wakeups
+/// for up to [`PASSES_PER_ROUND`] passes. Returns `true` when any resume moved
+/// its machine on ([`ResumeOutcome::made_progress`]) — the loop's progress
+/// signal.
 ///
-/// The inner `loop` is the eager-IO short-circuit: a machine that advances
-/// without parking is re-queued and taken by the next pass, folding N
-/// instantly-resolved awaits into one call.
+/// The passes are the eager-IO short-circuit: a machine that advances without
+/// parking is re-queued and taken by the next one, folding N instantly-resolved
+/// awaits into one call.
 ///
 /// A pass that advances **nothing** ends the round even with machines still
 /// runnable: a machine woken to look at an answer that has not moved — a
 /// spurious wake, a wake owed while it ran — yields unchanged, and draining
 /// until empty would spin instead of letting the driver sleep to the nearest
-/// deadline. E0721 (no await in loops) bounds genuine progress, so a
-/// productive pass always terminates.
+/// deadline.
 ///
 /// Each pass resumes its batch with the table released (a resume re-enters it
 /// through `axle_coro_is_done`), then settles every outcome under one borrow.
@@ -42,36 +48,20 @@ pub(crate) fn run_one_round() -> bool {
     // driving the carrier — works on a stack frame of its own with an empty
     // batch and can never alias the one this pass is iterating.
     let mut batch: Vec<RunnableCoro> = Vec::new();
-    loop {
+    for _ in 0..PASSES_PER_ROUND {
         // Nothing runnable is what a thread with no table has, so the round
         // ends here rather than spinning.
         with_tasks(|table| table.take_runnable_tasks(&mut batch));
         if batch.is_empty() {
             break;
         }
-        // A cancel that lands on a coroutine of this batch changes the counter;
-        // from then on every member is asked whether it carries a request.
-        let cancels_at_start = CANCEL_REQUESTS.with(|n| n.get());
-        let mut cancel_pass = false;
-        let mut outcomes: Vec<(i64, ResumeOutcome)> = Vec::with_capacity(batch.len());
-        for coro in batch.drain(..) {
-            cancel_pass |= CANCEL_REQUESTS.with(|n| n.get()) != cancels_at_start;
-            let id = coro.id;
-            let outcome = if cancel_pass && carries_cancel_request(id) {
-                ResumeOutcome::Cancelled
-            } else {
-                resume_one(coro)
-            };
-            outcomes.push((id, outcome));
-        }
-        cancel_pass |= CANCEL_REQUESTS.with(|n| n.get()) != cancels_at_start;
+        let outcomes: Vec<(i64, ResumeOutcome)> = batch
+            .drain(..)
+            .map(|coro| (coro.id, resume_one(coro)))
+            .collect();
         let pass_progressed = outcomes.iter().any(|(_, outcome)| outcome.made_progress());
-        let settled =
-            coro_settlement::settle_pass(outcomes, CancelCheck::when_observed(cancel_pass));
-        // A removed row woke its waiters, which are runnable now: the pass
-        // advanced even if no state word changed.
-        progressed |= pass_progressed || settled.removed_a_row();
-        settled.conclude();
+        coro_settlement::settle_pass(outcomes);
+        progressed |= pass_progressed;
         if !pass_progressed {
             break;
         }
@@ -92,7 +82,7 @@ pub(crate) fn start_one(id: i64) {
         return;
     };
     let outcome = resume_one(coro);
-    coro_settlement::settle_pass(vec![(id, outcome)], CancelCheck::Check).conclude();
+    coro_settlement::settle_pass(vec![(id, outcome)]);
 }
 
 /// Run the first segment of the coroutine `handle` on the caller's stack, up to
@@ -139,9 +129,9 @@ fn resume_one(coro: RunnableCoro) -> ResumeOutcome {
     if let Some(exception) = capture_pending() {
         // SAFETY: the frame came from `axle_spawn_args_alloc`; the table still
         // marks `id` as running (`take_runnable_tasks` set it, the settle phase
-        // clears it), and both `axle_coro_cancel` and a fresh
-        // `take_runnable_tasks` pass skip a running entry — so nothing else can
-        // touch this frame before it is torn down here.
+        // clears it), a fresh `take_runnable_tasks` pass skips a running entry
+        // and no other door takes a live machine's frame — so nothing else can
+        // touch this one before it is torn down here.
         unsafe { frame.teardown() };
         // No valued result on the exception path, so nothing owned to free.
         return ResumeOutcome::Done {
@@ -168,13 +158,6 @@ fn resume_one(coro: RunnableCoro) -> ResumeOutcome {
         StateWord::Unchanged
     };
     ResumeOutcome::Yielded { park_dep, state }
-}
-
-/// Whether the row of coroutine `id` carries a cancel that arrived while the
-/// round held it.
-fn carries_cancel_request(id: i64) -> bool {
-    with_tasks(|t| matches!(t.get(&id), Some(TaskEntry::Coro(c)) if c.cancel_requested))
-        .unwrap_or(false)
 }
 
 /// Wake the stackful tasks a timer, a deadline or a finished offload or thread

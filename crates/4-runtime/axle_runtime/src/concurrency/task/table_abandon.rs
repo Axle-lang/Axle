@@ -1,26 +1,23 @@
 //! A task whose awaiter stopped waiting for it.
 //!
 //! A `.timeout` that expires gives up on the handle, not on the task: the task
-//! owns a stack and may hold a lock, so nothing can stop it from outside, and
-//! it runs on to its end. A coroutine a `spawn` made is a task like any other
-//! and is given up on the same way: what a program observes of a timeout does
-//! not depend on whether its task kept a stack. So is a called one while it may
-//! be registered on a primitive's wait list — torn down, it would leave
-//! its entry there for a release to spend its one wake on — or while it holds
-//! a primitive, which a teardown would leave held by nobody alive.
+//! may hold a lock, sit on a primitive's wait list or have effects its program
+//! counts on, so nothing stops it from outside, and it runs on to its end. What a
+//! program observes of a timeout does not depend on whether its task kept a
+//! stack.
 //!
 //! What changes is who owns its outcome — nobody — so the row is hidden from
 //! every consuming and peeking verb at once, and the outcome the task
 //! eventually settles is released instead of filed.
 //!
 //! Entry: [`crate::coro::consume::axle_coro_cancel`] on a handle whose row is
-//! a live task, or a coroutine that may be listed or holds a primitive. Exit:
-//! the outcome reaches [`TaskTable::insert_done`], which diverts it here; the next round of the loop releases it with the table
-//! borrow dropped ([`TaskTable::take_released_later`]).
+//! a live task, on a stack or a machine, running or at rest. Exit: the outcome
+//! reaches [`TaskTable::insert_done`], which diverts it here; the next round of
+//! the loop releases it with the table borrow dropped
+//! ([`TaskTable::take_released_later`]).
 
-use crate::coro::types::{Listing, ResultDrop};
+use crate::coro::types::ResultDrop;
 use crate::coro::StashedException;
-use crate::wait;
 
 use super::{TaskEntry, TaskTable};
 
@@ -53,31 +50,10 @@ impl AbandonedOutcome {
 }
 
 impl TaskTable {
-    /// Whether a cancel must give `handle` up rather than stop it: a task, here
-    /// or on loan, a coroutine a `spawn` made, or one that may be registered on
-    /// a wait list or holds a primitive.
-    pub(crate) fn cannot_be_stopped(&self, handle: i64) -> bool {
-        match self.map.get(&handle) {
-            Some(TaskEntry::Stackful(_)) | Some(TaskEntry::OnLoan) => true,
-            Some(TaskEntry::Coro(coroutine)) => {
-                coroutine.origin.is_spawned()
-                    || matches!(coroutine.listing, Listing::Listed { .. })
-                    || wait::coroutine_holds_a_primitive(handle)
-            }
-            Some(TaskEntry::Thread(_))
-            | Some(TaskEntry::Done { .. })
-            | Some(TaskEntry::Timer { .. })
-            | Some(TaskEntry::Io(_))
-            | Some(TaskEntry::Offload(_))
-            | Some(TaskEntry::Handoff { .. })
-            | None => false,
-        }
-    }
-
-    /// Stop waiting on `handle`. `true` when [`Self::cannot_be_stopped`] holds
-    /// for it, and it is now abandoned.
+    /// Stop waiting on `handle`. `true` when it names a task that is still
+    /// running, which is now abandoned.
     pub(crate) fn abandon(&mut self, handle: i64) -> bool {
-        let live = self.cannot_be_stopped(handle);
+        let live = self.map.get(&handle).is_some_and(TaskEntry::is_live_task);
         if live {
             self.abandoned.insert(handle);
         }

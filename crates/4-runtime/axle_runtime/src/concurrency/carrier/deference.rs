@@ -76,7 +76,7 @@ impl CarrierPhase {
     /// claims every idle carrier, and a carrier whose task just parked must not
     /// read that as nobody to leave the next task to — the claimed peer takes
     /// one, and passes the wake on for the rest.
-    fn attracts_deference(self) -> bool {
+    pub(crate) fn attracts_deference(self) -> bool {
         match self {
             CarrierPhase::Starting | CarrierPhase::Waiting | CarrierPhase::Claimed => true,
             CarrierPhase::Busy | CarrierPhase::Retired => false,
@@ -314,6 +314,7 @@ mod tests {
         for unknown in [CarrierPhase::RETIRED_BITS + 1, u8::MAX] {
             let read = CarrierPhase::from_bits(unknown);
             assert_eq!(read, CarrierPhase::UNKNOWN_BITS_READ_AS);
+            assert_eq!(read, CarrierPhase::Retired);
             assert!(!read.takes_a_published_task() && !read.attracts_deference());
         }
     }
@@ -522,24 +523,6 @@ mod tests {
         let retired = AtomicPhase::new(CarrierPhase::Retired);
         assert!(!retired.spend_claim());
         assert_eq!(retired.load(), CarrierPhase::Retired);
-    }
-
-    #[test]
-    fn test_phase_survives_its_encoding() {
-        for phase in [
-            CarrierPhase::Starting,
-            CarrierPhase::Waiting,
-            CarrierPhase::Claimed,
-            CarrierPhase::Busy,
-            CarrierPhase::Retired,
-        ] {
-            assert_eq!(CarrierPhase::from_bits(phase.to_bits()), phase);
-        }
-    }
-
-    #[test]
-    fn test_phase_an_unknown_encoding_reads_as_retired() {
-        assert_eq!(CarrierPhase::from_bits(u8::MAX), CarrierPhase::Retired);
     }
 
     #[test]

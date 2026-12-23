@@ -5,8 +5,7 @@
 //! resume, and a task switch trades them with the parked copy a context carries
 //! ([`crate::task::context_state::ContextState`]). Neither of those may own the
 //! cells without the other naming it back, so they sit here, a leaf that names
-//! nothing of the runtime. `CANCEL_REQUESTS` is the round's alone — written by
-//! the cancel door, read by the round — and is not traded with a context.
+//! nothing of the runtime.
 
 use core::cell::Cell;
 
@@ -32,8 +31,4 @@ thread_local! {
     /// [`PARKED_ON_WAIT_LIST`]. Reset by the scheduler before each resume, read
     /// after.
     pub(crate) static PARK_DEP: Cell<i64> = const { Cell::new(NO_DEPENDENCY) };
-    /// How many cancels have landed on a coroutine the round was holding. Never
-    /// reset: the round compares it against the value it saw at the start of a
-    /// pass, so a change means a member of the batch may carry a request.
-    pub(crate) static CANCEL_REQUESTS: Cell<u32> = const { Cell::new(0) };
 }

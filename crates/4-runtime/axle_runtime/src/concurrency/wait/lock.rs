@@ -87,10 +87,9 @@ impl TaskLock {
     pub fn close(&self) {
         let waking = {
             let mut state = self.state.lock();
-            if state.closed == Openness::Shut {
+            if !state.closed.shut() {
                 return;
             }
-            state.closed = Openness::Shut;
             state.waiters.drain()
         };
         list::wake_all(waking);
@@ -126,7 +125,6 @@ impl TaskLock {
             return Ok(None);
         }
         state.owner = None;
-        me.let_go();
         Ok(state.waiters.pop())
     }
 
@@ -152,7 +150,6 @@ impl LockState {
     fn take(&mut self, me: Holder) -> Poll<()> {
         match self.owner {
             None => {
-                me.took_hold();
                 self.owner = Some(me);
                 self.owner_thread = current_tid();
                 self.depth = 1;

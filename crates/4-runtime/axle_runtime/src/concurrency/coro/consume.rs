@@ -13,7 +13,6 @@ use crate::coro::{OffloadSlot, StashedException};
 use crate::io_poller;
 use crate::os_time::Monotonic;
 use crate::refusal::{self, Door, Refusal};
-use crate::resume_cells::CANCEL_REQUESTS;
 use crate::task::tcb::current_task_handle;
 use crate::task_table::TaskEntry;
 use crate::thread::with_tasks;
@@ -157,24 +156,17 @@ pub(crate) fn consume_or_raise(handle: i64) -> Option<i64> {
     Some(0)
 }
 
-/// Drop an unfinished future: the entry is removed and a coroutine's frame is
-/// torn down, the shell plus every owned field its `frame_drops` descriptor
-/// names (an `ASYNC_DROP_ARRAY` entry naming no release function leaks its
-/// array). The caller must not free the frame. A join frame's collector cancels
-/// the children it has not collected. A later consume raises like any
-/// double-consume; a missing handle is a no-op.
+/// Give up on a future: nobody waits on `handle` any more. A later consume
+/// raises like any double-consume; a missing handle is a no-op.
 ///
-/// A stackful task, here or on loan, owns a stack and may hold a lock, so
-/// cancelling only stops waiting on it ([`crate::task_table::TaskTable::abandon`]):
-/// it runs to its end and its outcome is released through the release its spawn
-/// named, leaked rather than freed twice when it named none. A thread is left
-/// in place.
-///
-/// A coroutine the round holds has its frame out with the resume loop, so the
-/// request is recorded on its row and the round honours it
-/// ([`crate::coro_round`]). A coroutine parked on a primitive's wait list is
-/// abandoned like a task: its registration stays on the list until the release
-/// that wakes it, which a teardown would make it miss.
+/// The wait is given up, never the work. A task may hold a lock, be registered on
+/// a wait list or have effects its program counts on, so one that runs, whatever
+/// it runs on, is abandoned ([`crate::task_table::TaskTable::abandon`]): it goes
+/// on to its end and its outcome is released through the release its launch
+/// named, leaked rather than freed twice when it named none. What runs no code of
+/// the program — a timer, a socket wait, an offload's slot, a join waiting for a
+/// child — or has already settled leaves the table here. A join gives up on its
+/// children the same way. A thread is left in place.
 ///
 /// The release `match` has no wildcard: a variant with no arm would be a leak
 /// nobody wrote.
@@ -184,35 +176,20 @@ pub(crate) fn consume_or_raise(handle: i64) -> Option<i64> {
 /// The runtime tables are this thread's own; no pointer argument is dereferenced.
 #[no_mangle]
 pub unsafe extern "C" fn axle_coro_cancel(handle: i64) {
-    // Removed under the borrow and torn down after it: the teardown calls libc.
+    // Removed under the borrow and released after it: a destructor may enter the
+    // runtime.
     let removed = with_tasks(|table| {
-        // The round owns the frame until it settles it: record the request.
-        if let Some(TaskEntry::Coro(c)) = table.get_mut(&handle) {
-            if c.running {
-                c.cancel_requested = true;
-                CANCEL_REQUESTS.with(|n| n.set(n.get().wrapping_add(1)));
-                return None;
-            }
-        }
         match table.get(&handle) {
             // A thread cannot be cancelled.
             Some(TaskEntry::Thread(_)) => None,
+            Some(TaskEntry::Coro(c)) if c.is_waiting_join() => table.remove(&handle),
             // The row stays for the outcome the task still settles; abandoning
             // it turns that outcome into a release.
-            Some(TaskEntry::Stackful(_)) | Some(TaskEntry::OnLoan) => {
+            Some(row) if row.is_live_task() => {
                 table.abandon(handle);
                 None
             }
-            Some(TaskEntry::Coro(_)) if table.cannot_be_stopped(handle) => {
-                table.abandon(handle);
-                None
-            }
-            Some(TaskEntry::Coro(_))
-            | Some(TaskEntry::Done { .. })
-            | Some(TaskEntry::Timer { .. })
-            | Some(TaskEntry::Io(_))
-            | Some(TaskEntry::Offload(_))
-            | Some(TaskEntry::Handoff { .. }) => table.remove(&handle),
+            Some(_) => table.remove(&handle),
             None => None,
         }
     })
@@ -221,9 +198,6 @@ pub unsafe extern "C" fn axle_coro_cancel(handle: i64) {
     .flatten();
     // A `Done` payload has no `Drop`, so its `ResultDrop` releases it here.
     match removed {
-        // SAFETY: the row was removed under the borrow above and no round held
-        // it, so the frame has no other holder and nothing is resuming it.
-        Some(TaskEntry::Coro(c)) => unsafe { c.frame.teardown() },
         Some(TaskEntry::Done {
             result,
             result_drop,
@@ -241,6 +215,9 @@ pub unsafe extern "C" fn axle_coro_cancel(handle: i64) {
                 unsafe { exc.discard() };
             }
         }
+        // SAFETY: the row of a machine at rest was removed under the borrow
+        // above, so nothing resumes the frame and this is its one teardown.
+        Some(TaskEntry::Coro(c)) => unsafe { c.frame.teardown() },
         Some(TaskEntry::Io(io)) => {
             // Per key: a task parked on the same fd keeps its registration.
             io_poller::disarm_key(handle, io.interest().socket);
@@ -250,7 +227,7 @@ pub unsafe extern "C" fn axle_coro_cancel(handle: i64) {
         Some(TaskEntry::Offload(_)) => {}
         // As above; the kick left on the inbox finds no row and is dropped.
         Some(TaskEntry::Handoff { .. }) => {}
-        // Nothing removed: recorded for the round, a thread, or an abandoned task.
+        // Nothing removed: a thread, or an abandoned task.
         None => {}
         // The entry is the timer, so removing it was the cancellation.
         Some(TaskEntry::Timer { .. }) => {}

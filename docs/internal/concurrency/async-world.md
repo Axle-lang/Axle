@@ -62,7 +62,7 @@ Three questions, three pages:
 |---|---|
 | Does this `spawn` get a stack or a frame, and why? | [`spawn-backing.md`](spawn-backing.md) |
 | How does a plain function become a machine, and `spawn sleep(ms)` a timer? | [`machine-clone.md`](machine-clone.md) |
-| Who releases what the frame holds, on completion, raise and cancel? | [`frame-teardown.md`](frame-teardown.md) |
+| Who releases what the frame holds, on completion and raise? | [`frame-teardown.md`](frame-teardown.md) |
 
 ## A drive loop nested inside a resume
 
@@ -256,6 +256,17 @@ consuming verb shares:
    only on a thread nothing can notify, `os_sleep::sleep_at_least` — capped by
    the nearest timer deadline and by `MAX_PARK` (50 ms).
 
+**What a round calls progress.** A resume moved its machine on when the machine
+finished, changed state, or yielded with nothing pending. The last is a loop: a
+turn whose calls answer at once comes back to the state it left, and reading the
+state word alone would send the thread to sleep beside a runnable machine. A
+machine that yields on a dependency without changing state was woken for nothing.
+
+**What bounds a round.** A round makes at most `PASSES_PER_ROUND` passes over the
+runnable machines, then lets the step go on. A loop that never parks is runnable
+after every pass, so without the bound the thread's tasks, inbox and timers would
+wait for its end.
+
 The reactor is `io_poller`, one persistent `Poller` from the `polling` crate per
 thread (epoll / kqueue / event ports / IOCP behind one API); there is no
 hand-rolled per-OS `poll(2)` / `WSAPoll` path. The queue itself lives in
@@ -265,7 +276,7 @@ stays out of the runtime's dependency graph
 
 ### Frame teardown
 
-On completion, exception or cancel, `CoroFrame::teardown` releases every field
+On completion or exception, `CoroFrame::teardown` releases every field
 the frame still owns, then the frame block. Which fields those are, and why one
 descriptor serves every path, is on [`frame-teardown.md`](frame-teardown.md).
 
@@ -427,8 +438,8 @@ deliberately never spells it.
 
 ## Limits / Uncabled
 
-What a cancelled frame does not release is listed on
-[`frame-teardown.md`](frame-teardown.md#limits--uncabled); the shapes that keep a
+What has no entry in the frame's descriptor is listed on
+[`frame-teardown.md`](frame-teardown.md#what-has-no-entry); the shapes that keep a
 stack are on [`spawn-backing.md`](spawn-backing.md#why-a-frame-keeps-a-stack).
 
 | Item | State | Where it would plug in |

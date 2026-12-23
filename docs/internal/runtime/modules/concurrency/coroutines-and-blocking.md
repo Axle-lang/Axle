@@ -44,22 +44,19 @@ round. Every wait-list primitive, through its `poll_*` form
 ([`waits-and-parking.md`](waits-and-parking.md)). A `synchronized` key has no
 such form: a coroutine that contends one waits in place.
 
-### A cancel that lands on a coroutine the round holds
+### A cancel gives up the wait, never the work
 
-`take_runnable_tasks` marks the whole batch `running` before any member
-resumes, so a cancel issued during the batch — a `.timeout` expiring, a join
-cancelling its children — can find its target out with the round. It is not
-dropped: `axle_coro_cancel` sets `cancel_requested` on the row and bumps the
-`CANCEL_REQUESTS` counter. The round compares the counter with its value at the
-start of a pass; once it moved, each member is asked before it resumes (a
-flagged one is skipped, its frame torn down) and each outcome at settle (a
-flagged row is removed instead of filed, waking its waiters). A machine that
-finished in the resume that took the request releases its result and captured
-throw, since nothing awaits them. Everything owned is released after the table
-borrow, as a cancel outside a round releases it.
+`axle_coro_cancel` abandons a coroutine as it abandons a stackful task
+(`TaskTable::abandon`): the handle reads as consumed, the machine runs on to its
+end, and `insert_done` diverts its outcome to a release. The row stays, so a
+cancel issued while the round holds the machine — a sibling's `.timeout`
+expiring in the same batch — needs no second rule.
 
-A machine a `spawn` launched takes no such request: `axle_coro_cancel` abandons
-it, as it abandons a stackful task, and it runs on to its end.
+A `Future::all` waiting for a child is dropped instead
+(`CoroTask::is_waiting_join`). It runs no code of the program, and keeping it
+would hold the values it collected until its slowest child ends. Its children are
+given up in turn, by the same verb. One the round is running is abandoned like
+any machine.
 
 ### `coro/io_poller.rs` declares the reactor rather than holding it
 

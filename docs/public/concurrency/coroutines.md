@@ -120,7 +120,7 @@ The two behave differently when nothing waits:
 |---|---|---|
 | When the body starts | at the call, in the caller | on a carrier, not in the caller |
 | If the caller never waits | it stays at its first wait | a carrier runs it to its end anyway |
-| `.timeout(ms)` on the `await` | cancels it | never stops it: the caller stops waiting |
+| `.timeout(ms)` on the `await` | the caller stops waiting; it runs on | the caller stops waiting; it runs on |
 
 A body that never waits has finished by the time the call returns. Its handle
 is already resolved.
@@ -136,8 +136,7 @@ The frame holds everything the body must keep across a pause:
 - the values the body owns, such as a string or an object built inside it.
 
 When the body returns or raises an exception, the frame releases what it still
-holds. A cancelled frame is torn down the same way, with the exceptions listed
-in [Limits](#limits--uncabled).
+holds.
 
 ## One thread, many coroutines
 
@@ -313,16 +312,11 @@ left to run on its own.
 ## Cancellation and timeout
 
 `await f.timeout(ms)` waits for the handle, and stops waiting at the deadline.
-What happens to the work depends on what was launched.
+The wait stops, never the work: it runs to its end, and its value is dropped. It
+may hold a lock or be halfway through a change the program counts on, so nothing
+stops it from outside.
 
-| Handle | At the deadline |
-|---|---|
-| a coroutine made by an `async fn` call | the coroutine is cancelled: its frame is torn down |
-| a coroutine that holds a lock, or may be on a wait list | the caller stops waiting; the coroutine runs to its end and its value is dropped |
-| a `spawn`ed task, with or without a stack | the caller stops waiting; the task runs to its end and its value is dropped |
-
-A task cannot be stopped from outside. A lock that a coroutine holds across a
-wait would stay held by nobody, so such a coroutine is not torn down either.
+To make the work itself stop, give it a deadline of its own.
 
 ```axle
 async fn slow() : i32 {
@@ -340,8 +334,8 @@ fn main() : i32 {
 }
 ```
 
-A handle dropped without being consumed follows the same split: a coroutine is
-torn down, and a task runs to its end. Its exception is lost, as described in
+A handle dropped without being consumed follows the same rule: the work runs to
+its end. Its exception is lost, as described in
 [Exceptions](#exceptions).
 
 ## What cannot be suspended

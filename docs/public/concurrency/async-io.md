@@ -422,11 +422,11 @@ connects on all of them. A certificate the store does not vouch for raises
 ## Timeouts on any async I/O
 
 `.timeout(ms)` works on every `Future<T>` on this page, whichever backing it
-holds. What expiry does to the work differs:
+holds. What is left behind differs:
 
 | Backing | Verbs | On expiry |
 |---|---|---|
-| Coroutine | every `*Async` socket verb and `dnsResolveAsync` | the coroutine is **cancelled** |
+| Socket wait | every `*Async` socket verb and `dnsResolveAsync` | the wait on the socket is **dropped**; nothing runs on |
 | Stackful (spawned task) | `HttpClient::getAsync` / `postAsync` | the caller stops **waiting**; the spawned exchange runs on to its own end and its result is dropped |
 
 ```axle
@@ -461,7 +461,7 @@ fn reliableFetch(url : string) : string {
 ```
 
 When the deadline hits, `TimeoutException` is thrown and the handle is spent.
-A coroutine is cancelled. A spawned task runs on. The same `try` / `catch`
+A socket wait is dropped. A function runs on to its end. The same `try` / `catch`
 catches both timeout and I/O errors. For HTTP, the request deadline travels
 with the request and surfaces as `IOException`.
 

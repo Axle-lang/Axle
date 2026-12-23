@@ -162,7 +162,8 @@ thread's `MsgBuf` recycles it, and the free skips the placeholder as a whole.
 same single-owner rule:
 
 - `Future::all` discards every non-first child exception (`crates/4-runtime/axle_runtime/src/concurrency/coro/join.rs`);
-- a cancelled resolved-with-exception future (`axle_coro_cancel`);
+- the exception of a future nobody awaits (`axle_coro_cancel`, or the round once an
+  abandoned task finishes);
 - the unhandled handoff (`axle_unhandled_exception`, before `exit(1)`).
 
 Each releases the object through `free_exception` /
