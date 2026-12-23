@@ -1292,7 +1292,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              76169  (447 files)
+  hir_passes/                              76192  (447 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            140
@@ -1466,13 +1466,13 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                43445  (258 files)
+    memory/                                43468  (258 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           126
       exception_message.rs                   325
       materialize_temps.rs                   342
       mod.rs                                  29
-      own_arg_temps.rs                       271
+      own_arg_temps.rs                       294
       param_rc_convention.rs                 376
       payload_binder_move.rs                 434
       ptr_offset.rs                          261

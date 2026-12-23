@@ -123,6 +123,13 @@ hands back a count of its own.
 A call statement whose value it discards is the same position with nothing
 around it (`make();`), and its result is named too.
 
+A launch statement is named for its handle (`spawn work();`), whatever the task
+returns. The task runs to its end either way. The name is what the cancel of an
+unread handle is filed against
+([`handle-space.md`](../../concurrency/handle-space.md)), and that cancel is what
+has the runtime release the result. The name lives in a block of its own, so the
+handle is given up right after the launch.
+
 ## The temp
 
 The temp is given the argument's own type and span, so the release filed against
