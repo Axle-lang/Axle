@@ -37,23 +37,19 @@ use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir::program::HirFunction;
 use axle_hir::visitor::walk_hir_block;
 
-use axle_sema_facts::ownership::retention::OwnershipFacts;
-
 use super::local_flow;
 use super::reclaim_scan::Scan;
 use crate::hir_passes::memory::drop_insertion::bindings::own_params::RetargetedParam;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// What the reclaim scan reads besides the body, travelling together through the
 /// three questions it answers.
 #[derive(Clone, Copy)]
 pub(in super::super) struct ReclaimInputs<'a> {
-    /// Call-target resolution and per-parameter retention.
-    pub(in super::super) facts: &'a OwnershipFacts,
-    /// Per-`FunctionId` verdict on what a call's result leaves the caller
-    /// holding.
-    pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
+    /// Call-target resolution, per-parameter retention, and what a call leaves
+    /// its caller holding.
+    pub(in super::super) callees: CalleeReturns<'a>,
     /// The locals the move collector already gave away.
     pub(in super::super) moved_out: &'a HashSet<LocalId>,
     /// The type tables that say which local types a reclaim releases.
@@ -84,8 +80,7 @@ impl<'a> ReclaimInputs<'a> {
             .map(|(id, _)| id)
             .collect();
         let mut scan = Scan {
-            facts: self.facts,
-            returns_owned_fresh: self.returns_owned_fresh,
+            callees: self.callees,
             transferred: retargeted.iter().map(|r| r.binding).collect(),
             reassigned: HashSet::new(),
             fresh_values: HashSet::new(),
@@ -217,7 +212,7 @@ impl<'a> ReclaimInputs<'a> {
             .filter(|id| scan.fresh_init.contains(id) && !scan.wrong_tier_def.contains(id))
             .collect();
         let hand_overs = scan.hand_overs();
-        local_flow::flow_sensitive_sites(f, self.facts, &candidates, &hand_overs)
+        local_flow::flow_sensitive_sites(f, self.callees.facts, &candidates, &hand_overs)
             .unwrap_or_default()
     }
 }
@@ -357,8 +352,11 @@ mod tests {
         let dispatch = TraitDispatch::of(&p);
         let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
         ReclaimInputs {
-            facts: &facts,
-            returns_owned_fresh: &returns_owned_fresh,
+            callees: CalleeReturns {
+                facts: &facts,
+                proven: &returns_owned_fresh,
+                dispatch: &dispatch,
+            },
             moved_out: &HashSet::new(),
             // No value type carries a teardown in these fixtures: every local
             // under test is an array or an owned object.
@@ -380,8 +378,11 @@ mod tests {
         let dispatch = TraitDispatch::of(&p);
         let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
         ReclaimInputs {
-            facts: &facts,
-            returns_owned_fresh: &returns_owned_fresh,
+            callees: CalleeReturns {
+                facts: &facts,
+                proven: &returns_owned_fresh,
+                dispatch: &dispatch,
+            },
             moved_out: &HashSet::new(),
             types: ReclaimableTypes {
                 value_destructors: &HashSet::new(),
@@ -832,8 +833,11 @@ mod tests {
         let dispatch = TraitDispatch::of(&p);
         let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
         ReclaimInputs {
-            facts: &facts,
-            returns_owned_fresh: &returns_owned_fresh,
+            callees: CalleeReturns {
+                facts: &facts,
+                proven: &returns_owned_fresh,
+                dispatch: &dispatch,
+            },
             moved_out: moved,
             types: ReclaimableTypes {
                 value_destructors: &HashSet::new(),
@@ -853,8 +857,11 @@ mod tests {
         let dispatch = TraitDispatch::of(&p);
         let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
         ReclaimInputs {
-            facts: &facts,
-            returns_owned_fresh: &returns_owned_fresh,
+            callees: CalleeReturns {
+                facts: &facts,
+                proven: &returns_owned_fresh,
+                dispatch: &dispatch,
+            },
             moved_out: moved,
             types: ReclaimableTypes {
                 value_destructors: &HashSet::new(),
@@ -1201,8 +1208,11 @@ fn resize(n : i64) : i64 {
         let dispatch = TraitDispatch::of(&p);
         let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
         ReclaimInputs {
-            facts: &facts,
-            returns_owned_fresh: &returns_owned_fresh,
+            callees: CalleeReturns {
+                facts: &facts,
+                proven: &returns_owned_fresh,
+                dispatch: &dispatch,
+            },
             moved_out: &HashSet::new(),
             types: ReclaimableTypes {
                 value_destructors: &HashSet::new(),

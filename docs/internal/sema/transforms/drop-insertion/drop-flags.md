@@ -47,6 +47,14 @@ projection, and keep only what they trust:
 | `is_fresh_owned_alloc_with` (`axle_sema_facts`) | origin, past casts | the sole-use temp and callee oracle the caller passes |
 | element analyses, disqualifier, reclaim proof | `HirExpr::slot_fill()`, past casts, blocks and address wrappers | clean temporaries, `own` parameters, callee verdicts |
 
+**An awaited call is that call.** `f(x)` in a function that waits becomes an `await` of
+`f`'s machine, and `await spawn f(x)` waits for the same call on a task: both answer
+`StorageOrigin::Call`, so who owns the value does not depend on how the call was run. A
+wait on a handle whose launch is not in the expression answers `Awaited`, and its reader
+asks `AwaitedValues`. Whether the callee hands its result over is one question too,
+`CalleeReturns::hands_over_value`; a pass that tests `HirExprKind::Call` itself misses the
+value in a launched function and leaks it.
+
 A new expression kind breaks `storage_origin`; a new origin breaks every projection that
 names it. No reader re-matches `HirExprKind` for this question.
 

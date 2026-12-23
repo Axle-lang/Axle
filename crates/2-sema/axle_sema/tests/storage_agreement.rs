@@ -76,6 +76,9 @@ impl HirVisit for StorageAgreement {
                 | StorageOrigin::StringLiteral
                 | StorageOrigin::LocalRead(_)
                 | StorageOrigin::ParamRead(_)
+                | StorageOrigin::Projection
+                | StorageOrigin::Unshared
+                | StorageOrigin::WeakShare
                 | StorageOrigin::OtherRead
                 | StorageOrigin::NoStorage => self.disagree(
                     expr,

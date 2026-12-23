@@ -107,10 +107,7 @@ impl FieldDisqualifier<'_> {
         if let HirExprKind::Param(id) = &producer.kind {
             return self.own_params.contains(*id);
         }
-        let HirExprKind::Call(call) = &producer.kind else {
-            return false;
-        };
-        self.callees.hands_over(&call.target)
+        self.callees.hands_over_value(producer)
     }
 
     /// The field whose value escapes to `expr` — an alias the release must

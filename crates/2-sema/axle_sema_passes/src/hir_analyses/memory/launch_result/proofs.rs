@@ -16,7 +16,7 @@ use axle_hir::query::Probe;
 use axle_hir::stmt::HirStmtKind;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::ownership::strings::{OwnedStringProducers, ProvenStrings};
 
 use super::future_fields::FutureFieldLaunches;
 
@@ -43,8 +43,9 @@ pub(crate) fn result_may_borrow_arguments(value_ty: &HirType, hands_over: bool) 
 pub(crate) struct CalleeVerdicts {
     /// Callees proven to leave their caller the sole owner of what they return.
     sole_owner: HashSet<u32>,
-    /// Bodiless functions declared to return a `Future` of a `string` or of a
-    /// stdlib handle — values the runtime minted for the call.
+    /// Bodiless functions declared to return a `Future` of a stdlib handle, a
+    /// value the runtime minted for the call. A `Future<string>` is a producer of
+    /// [`ProvenStrings`].
     future_minters: HashSet<u32>,
     /// Functions whose body never hands a value back — no valued `return`,
     /// no tail — so a launch of one has nothing it could alias.
@@ -68,7 +69,7 @@ impl CalleeVerdicts {
         };
         Self {
             sole_owner,
-            future_minters: ids(&|f| mints_owned_future(program, f)),
+            future_minters: ids(&|f| mints_future_handle(program, f)),
             no_value: ids(&never_returns_a_value),
             future_fields: FutureFieldLaunches::default(),
         }
@@ -90,7 +91,7 @@ impl CalleeVerdicts {
     ) -> Self {
         let proofs = ResultProofs {
             ownership,
-            strings,
+            strings: strings.proven(),
             callees: &self,
         };
         self.future_fields = FutureFieldLaunches::compute(program, proofs);
@@ -111,8 +112,8 @@ impl CalleeVerdicts {
 }
 
 /// `true` for a bodiless function whose declared `Future<T>` hands its awaiter
-/// a `T` the runtime minted: a `string` or a stdlib handle.
-fn mints_owned_future(program: &HirProgram, f: &HirFunction) -> bool {
+/// a stdlib handle the runtime minted.
+fn mints_future_handle(program: &HirProgram, f: &HirFunction) -> bool {
     let minted = program.declared_native_result(f.id) == DeclaredNativeResult::Minted;
     if !f.is_native || !minted {
         return false;
@@ -120,11 +121,10 @@ fn mints_owned_future(program: &HirProgram, f: &HirFunction) -> bool {
     let Some(value) = f.return_type.peel_nullable().future_value() else {
         return false;
     };
-    let value = value.peel_nullable();
-    matches!(value, HirType::String)
-        || value
-            .sole_owned_class_id()
-            .is_some_and(|class| program.stdlib_handle_classes.contains(&class))
+    value
+        .peel_nullable()
+        .sole_owned_class_id()
+        .is_some_and(|class| program.stdlib_handle_classes.contains(&class))
 }
 
 /// `true` for a function with a body that never hands a value back: no
@@ -181,7 +181,7 @@ impl ResultFacts {
     pub(crate) fn proofs<'a>(&'a self, ownership: &'a OwnershipFacts) -> ResultProofs<'a> {
         ResultProofs {
             ownership,
-            strings: &self.strings,
+            strings: self.strings.proven(),
             callees: &self.callees,
         }
     }
@@ -193,7 +193,7 @@ pub(crate) struct ResultProofs<'a> {
     /// Call-target resolution.
     pub(crate) ownership: &'a OwnershipFacts,
     /// The callees proven to hand back a fresh `string`.
-    pub(crate) strings: &'a OwnedStringProducers,
+    pub(crate) strings: ProvenStrings<'a>,
     /// The per-callee verdicts for every other value.
     pub(crate) callees: &'a CalleeVerdicts,
 }

@@ -29,7 +29,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{
+    CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, StorageOrigin,
+};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -44,16 +46,12 @@ pub(crate) trait StringCallees {
     /// `true` when argument `index` of a call through `target` is only read.
     fn only_reads(&self, target: &HirCallTarget, index: usize) -> bool;
 
-    /// `true` when `value` is the fresh `string` of a call. A machine waits for
-    /// the call it makes, and the text it lands is the one the callee returned.
+    /// `true` when `value` is the fresh `string` of a call, awaited or not.
     fn hands_over_a_string(&self, value: &HirExpr) -> bool {
-        match &value.kind {
-            HirExprKind::Call(call) => self.mints(&call.target),
-            HirExprKind::Await(wait) => {
-                matches!(&wait.future.kind, HirExprKind::Call(call) if self.mints(&call.target))
-            }
-            _ => false,
-        }
+        let StorageOrigin::Call(call) = value.storage_origin() else {
+            return false;
+        };
+        self.mints(&call.target)
     }
 }
 

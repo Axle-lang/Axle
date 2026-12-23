@@ -120,7 +120,7 @@ impl Scan<'_> {
         }
         match &v.kind {
             HirExprKind::Param(id) if self.own_params.contains(&id.0) => Wrote::OwnParam(id.0),
-            HirExprKind::Call(call) if self.callees.hands_over(&call.target) => Wrote::Unique,
+            _ if self.callees.hands_over_value(v) => Wrote::Unique,
             _ => Wrote::Shared,
         }
     }

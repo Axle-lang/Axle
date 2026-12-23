@@ -595,7 +595,7 @@ src/
     type_id_rewrite.rs                       352
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1175  [test]
-  expr/                                     7952  (55 files)
+  expr/                                     7971  (55 files)
     kind.rs                                  471
     mod.rs                                    77
     node.rs                                   64
@@ -610,17 +610,17 @@ src/
       hand_off.rs                            114
       mod.rs                                  11
       unwind_edge.rs                         302
-    memory/                                 1100  (10 files)
+    memory/                                 1119  (10 files)
       aggregate_flow.rs                      186
-      allocation.rs                           66
+      allocation.rs                           69
       allocation_site.rs                     256
       arena_placement.rs                      27
       count_proof.rs                          76
       mod.rs                                  13
       new_array.rs                           181
       realloc.rs                              70
-      slot_fill.rs                            78
-      storage_origin.rs                      147
+      slot_fill.rs                            81
+      storage_origin.rs                      160
     payloads/                               1510  (12 files)
       access.rs                              109
       alloc.rs                               321
@@ -672,7 +672,7 @@ src/
       mod.rs                                 275
       ops.rs                                  45
       stmt.rs                                419
-  program/                                  7395  (60 files)
+  program/                                  7406  (60 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            274
@@ -689,20 +689,20 @@ src/
     mint/                                    121  (2 files)
       mod.rs                                   7
       node_id_alloc.rs                       114
-    model/                                  3572  (24 files)
+    model/                                  3583  (24 files)
       mod.rs                                  16
       bindings/                              485  (4 files)
         binding.rs                           259
         binding_doors.rs                     139
         mod.rs                                 6
         param_rights.rs                       81
-      functions/                            1615  (8 files)
+      functions/                            1626  (8 files)
         analysis_doors.rs                    427
         annotation_value.rs                   92
         function.rs                          465
         function_doors.rs                    156
         function_inline_gate.rs               67
-        function_methods.rs                  351
+        function_methods.rs                  362
         function_windows.rs                   45
         mod.rs                                12
       type_defs/                             774  (7 files)
@@ -745,14 +745,14 @@ src/
         trait_edges.rs                       126
         trait_queries.rs                     117
         trait_slot.rs                        113
-  query/                                    4132  (46 files)
+  query/                                    4128  (46 files)
     mod.rs                                    37
     classes/                                 271  (3 files)
       exception_coverage.rs                  121
       mod.rs                                   5
       type_relations.rs                      145
-    flow/                                   1061  (11 files)
-      call_result.rs                          79
+    flow/                                   1057  (11 files)
+      call_result.rs                          75
       control_flow.rs                        301
       loop_presence.rs                        33
       mod.rs                                  12

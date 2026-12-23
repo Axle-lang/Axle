@@ -11,7 +11,7 @@
 
 use axle_hir_core::ty::HirType;
 
-use crate::expr::{HirCallExpr, HirExpr, HirExprKind};
+use crate::expr::{HirAwait, HirCallExpr, HirExpr, HirExprKind, StorageOrigin};
 
 /// A call's result as a value holds it.
 #[derive(Debug, Clone, Copy)]
@@ -30,22 +30,14 @@ impl HirExpr {
     ///
     /// A wait bounded by a `.timeout(ms)` answers `None`: once it expires the
     /// call is still running, and may read what it was lent.
-    #[allow(clippy::wildcard_enum_match_arm)] // one form resumes with the result
     pub fn produced_by_call(&self) -> Option<CallResult<'_>> {
-        let value = self.peel_transparent();
-        match &value.kind {
-            HirExprKind::Await(wait) => {
-                let future = wait.future.peel_transparent();
-                future.call_it_runs().map(|call| CallResult {
-                    call,
-                    read_at: &value.ty,
-                })
-            }
-            _ => value.as_call().map(|call| CallResult {
-                call,
-                read_at: &self.ty,
-            }),
-        }
+        let StorageOrigin::Call(call) = self.peel_transparent().storage_origin() else {
+            return None;
+        };
+        Some(CallResult {
+            call,
+            read_at: &self.ty,
+        })
     }
 
     /// The future this value waits for, with a deadline or without, through the
@@ -59,15 +51,6 @@ impl HirExpr {
         }
     }
 
-    /// The call that settles this future: the one a `spawn` launches, or the
-    /// future's own.
-    fn call_it_runs(&self) -> Option<&HirCallExpr> {
-        let HirExprKind::Spawn(spawn) = &self.kind else {
-            return self.as_call();
-        };
-        spawn.call.as_call()
-    }
-
     /// This node as a call.
     fn as_call(&self) -> Option<&HirCallExpr> {
         let HirExprKind::Call(call) = &self.kind else {
@@ -77,13 +60,29 @@ impl HirExpr {
     }
 }
 
+impl HirAwait {
+    /// The call this wait resumes with the value of: the one a `spawn` launches
+    /// here, or the future's own. `None` for a handle launched somewhere else, a
+    /// join, and a launch that builds an object.
+    pub fn awaited_call(&self) -> Option<&HirCallExpr> {
+        let future = self.future.peel_transparent();
+        let HirExprKind::Spawn(launch) = &future.kind else {
+            return future.as_call();
+        };
+        launch.call.as_call()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId};
     use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::SpawnRuntime;
 
     use crate::expr::{HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+    use crate::expr::{HirAwaitTimeout, HirSpawn};
+    use crate::stmt::HirBlock;
 
     fn node(ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
@@ -130,5 +129,77 @@ mod tests {
         assert!(node(HirType::I32, HirExprKind::IntLiteral(0))
             .produced_by_call()
             .is_none());
+    }
+
+    /// The nodes that name the value under them.
+    const WRAPPERS: [fn(HirExpr) -> HirExpr; 4] = [
+        |value| value,
+        |value| node(HirType::I32, HirExprKind::AddrOf(Box::new(value))),
+        |value| node(HirType::I32, HirExprKind::Deref(Box::new(value))),
+        |value| {
+            let mut block = HirBlock::new(Vec::new(), Span::dummy());
+            block.result = Some(Box::new(value));
+            node(HirType::I32, HirExprKind::Block(Box::new(block)))
+        },
+    ];
+
+    fn awaited(future: HirExpr) -> HirExpr {
+        let wait = HirAwait {
+            future: Box::new(future),
+            unwind: Default::default(),
+        };
+        node(HirType::I32, HirExprKind::Await(wait))
+    }
+
+    fn awaited_within(future: HirExpr) -> HirExpr {
+        let wait = HirAwaitTimeout {
+            future: Box::new(future),
+            deadline: Box::new(node(HirType::I64, HirExprKind::IntLiteral(1))),
+            unwind: Default::default(),
+        };
+        node(HirType::I32, HirExprKind::AwaitTimeout(wait))
+    }
+
+    fn launched(call: HirExpr) -> HirExpr {
+        let launch = HirSpawn::launch(Box::new(call), SpawnRuntime::Task);
+        node(HirType::I32, HirExprKind::Spawn(launch))
+    }
+
+    /// Two wrappers over the value and two over the future: the call is found
+    /// under every pile, launched there or not, and a deadline hides it.
+    #[test]
+    fn test_produced_by_call_sees_through_every_pile_of_wrappers() {
+        for outer in WRAPPERS {
+            for inner in WRAPPERS {
+                for over_future in WRAPPERS {
+                    let seen = |value| outer(inner(value)).produced_by_call().is_some();
+                    assert!(seen(call()));
+                    assert!(seen(awaited(over_future(call()))));
+                    assert!(seen(awaited(over_future(launched(call())))));
+                    assert!(
+                        !seen(over_future(launched(call()))),
+                        "a handle is no result"
+                    );
+                    assert!(!seen(awaited_within(over_future(call()))));
+                    assert!(!seen(awaited_within(over_future(launched(call())))));
+                    assert!(
+                        !seen(awaited(awaited(call()))),
+                        "the inner wait answers a handle"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Both waits name the future they wait for, under the same piles.
+    #[test]
+    fn test_awaited_future_is_named_by_both_waits_under_every_wrapper() {
+        for outer in WRAPPERS {
+            for wait in [awaited, awaited_within] {
+                assert!(outer(wait(launched(call()))).awaited_future().is_some());
+            }
+            assert!(outer(launched(call())).awaited_future().is_none());
+            assert!(outer(call()).awaited_future().is_none());
+        }
     }
 }

@@ -60,15 +60,53 @@ impl OwnedStringProducers {
         }
     }
 
-    /// `true` when `target`'s resolved callee hands back a fresh owned buffer.
+    /// The pair, borrowed.
+    pub fn proven(&self) -> ProvenStrings<'_> {
+        ProvenStrings {
+            native: &self.native,
+            owned_returning: &self.owned_returning,
+        }
+    }
+
+    /// [`ProvenStrings::call_returns_owned`] over this pair.
     pub fn call_returns_owned(&self, target: &HirCallTarget, facts: &OwnershipFacts) -> bool {
-        call_returns_owned_string(target, &self.native, &self.owned_returning, facts)
+        self.proven().call_returns_owned(target, facts)
+    }
+}
+
+/// The two halves of [`OwnedStringProducers`], borrowed: what the fixpoint that
+/// is still proving the second half reads.
+#[derive(Clone, Copy)]
+pub struct ProvenStrings<'a> {
+    /// The native shims, from [`native_string_fns`].
+    pub native: &'a HashSet<u32>,
+    /// The functions proven, so far, to transfer their result.
+    pub owned_returning: &'a HashSet<u32>,
+}
+
+impl ProvenStrings<'_> {
+    /// `true` when the call's resolved callee hands back a fresh owned `string`,
+    /// at once or once awaited: a native shim, a function or method proven to
+    /// transfer its result, or `__string_clone`, which allocates a fresh buffer
+    /// by construction.
+    ///
+    /// Resolution is the shared [`OwnershipFacts::resolve`], so a free function
+    /// and a static method are treated identically. A target with no static
+    /// signature is otherwise not a producer; the clone is the one builtin that
+    /// is, because its result shares nothing with its argument.
+    pub fn call_returns_owned(self, target: &HirCallTarget, facts: &OwnershipFacts) -> bool {
+        if target.is_string_clone() {
+            return true;
+        }
+        facts
+            .resolve(target)
+            .is_some_and(|fid| self.native.contains(&fid) || self.owned_returning.contains(&fid))
     }
 }
 
 /// The `FunctionId.0`s of the native shims that hand back a malloc-backed
-/// owned `AxleString` — `is_native` functions whose declared return type
-/// is `String`. Both `ffi_string_ownership` and `returns_owned_string`
+/// owned `AxleString` — `is_native` functions declared to return a `string`, or
+/// a `Future` of one, whose text the awaiter receives. Both `ffi_string_ownership` and `returns_owned_string`
 /// read this one build; a divergence (e.g. one gaining a `link_symbol`
 /// gate) would leak or double-free every native-string binding.
 ///
@@ -87,35 +125,11 @@ pub fn native_string_fns(program: &HirProgram) -> HashSet<u32> {
         .iter()
         .filter(|f| {
             f.is_native
-                && matches!(f.return_type, HirType::String)
+                && matches!(f.return_type.awaited_value(), HirType::String)
                 && program.declared_native_result(f.id) == DeclaredNativeResult::Minted
         })
         .map(|f| f.id.0)
         .collect()
-}
-
-/// `true` when the call's resolved callee returns a fresh owned `String`
-/// buffer — a native `String` shim (`native_string_fns`), a function / method
-/// proven to transfer ownership of its result (`owned_returning`), or
-/// `__string_clone`, which allocates a fresh buffer by construction.
-///
-/// Resolution is the shared [`OwnershipFacts::resolve`], so a free function and
-/// a static method are treated identically. A target with no static signature
-/// is otherwise not an owned-string producer here; the clone is the one builtin
-/// that is, because its result shares nothing with its argument.
-pub fn call_returns_owned_string(
-    target: &HirCallTarget,
-    native_string_fns: &HashSet<u32>,
-    owned_returning: &HashSet<u32>,
-    facts: &OwnershipFacts,
-) -> bool {
-    if target.is_string_clone() {
-        return true;
-    }
-    match facts.resolve(target) {
-        Some(fid) => native_string_fns.contains(&fid) || owned_returning.contains(&fid),
-        None => false,
-    }
 }
 
 #[cfg(test)]
@@ -171,6 +185,17 @@ mod tests {
              classified as an owned-buffer producer — a container handed its \
              result bare frees a buffer the receiver still owns"
         );
+    }
+
+    /// The text a `Future<string>` shim settles is minted like the one its
+    /// blocking twin returns, so the awaiter owes its release.
+    #[test]
+    fn test_owned_string_producers_native_future_of_a_string_is_a_producer() {
+        let mut p = HirProgram::new();
+        let mut twin = stdlib_string_method(0, "__pollDnsResolve");
+        twin.return_type = HirType::Future(Box::new(HirType::String));
+        p.push_function(twin);
+        assert!(produces_owned(&p, 0));
     }
 
     /// Ask through the real entry point, so what is pinned is the answer every

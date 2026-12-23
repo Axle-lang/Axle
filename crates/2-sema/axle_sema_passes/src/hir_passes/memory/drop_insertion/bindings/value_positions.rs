@@ -189,7 +189,7 @@ impl PositionScan<'_> {
     /// carries goes where the literal goes, and its owner keeps releasing it.
     ///
     /// The release of a `let` asks the same question of the whole literal
-    /// (`ledger::acquisition`): one that takes every field over owns them and
+    /// (`ledger::origin`): one that takes every field over owns them and
     /// releases them with itself; one that does not releases none. Sending a
     /// carried value into the field would leave it with no releaser at all.
     fn place_literal_fields(&mut self, init: &HirStructInit, here: Option<&ValuePosition>) {

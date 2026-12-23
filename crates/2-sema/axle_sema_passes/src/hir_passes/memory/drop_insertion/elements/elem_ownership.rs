@@ -399,8 +399,7 @@ impl HirVisit for Candidates<'_, '_, '_> {
 /// `true` when `init` is a call to a producer whose returned array's slots it
 /// proved the caller owns.
 fn call_returns_owned_array(init: &HirExpr, element: &ElementFacts<'_, '_>) -> bool {
-    let HirExprKind::Call(call) = &init.peel_transparent().kind else {
-        return false;
-    };
-    call_returns(element.owned_arrays, &call.target, element.facts)
+    init.produced_by_call().is_some_and(|result| {
+        call_returns(element.owned_arrays, &result.call.target, element.facts)
+    })
 }

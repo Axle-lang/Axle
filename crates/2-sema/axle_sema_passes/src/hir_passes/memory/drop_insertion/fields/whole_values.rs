@@ -29,7 +29,7 @@ use std::collections::HashSet;
 use axle_common::OwnershipKind;
 use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 
-use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, StorageOrigin};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
@@ -193,7 +193,7 @@ impl<'a> WholeValues<'a> {
     /// here, handed over by its callee, or forwarded from operands that are
     /// each asked in their turn.
     fn owns_what_it_yields(&self, expr: &HirExpr) -> bool {
-        if let HirExprKind::Call(call) = &expr.kind {
+        if let StorageOrigin::Call(call) = expr.storage_origin() {
             return self.callees.hands_over(&call.target);
         }
         matches!(

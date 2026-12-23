@@ -227,8 +227,8 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   above: `keep_declaration_with_stores` keeps `prev`'s declaration off the stack
   when the alias's origins are allocations (`source_holds_allocation`). A call result
   that may name one of its arguments (`OwnershipFacts::arguments_named_by_result`)
-  is an alias of that argument, and so is an `await` of such a call, read at the
-  awaited type (`HirExpr::produced_by_call`). A parameter, or a call result that names none,
+  is an alias of that argument, and so is an `await` of such a call, called or
+  spawned, read at the awaited type (`HirExpr::produced_by_call`). A parameter, or a call result that names none,
   carries nothing to follow and leaves the declaration promotable.
 
 Borrowed (default) / `mut` parameters do **not** cause escape — a `new T(...)`

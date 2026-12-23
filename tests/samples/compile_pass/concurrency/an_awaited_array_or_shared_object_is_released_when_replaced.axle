@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// A loop that binds a name again releases what the name held, in a function that waits as
+// in one that does not: the objects of an array with their array, and the count of a
+// `Shared<T>`. The counter sees each object destroyed once.
+//
+// exit codes:
+//  1, 11 — the last value was wrong
+//  2, 12 — the objects of a replaced array were not destroyed once each
+//  3, 13 — a replaced shared object was not destroyed once
+class Counter {
+    pub hits : i32;
+    constructor() { self.hits = 0; }
+}
+
+class Node {
+    pub n   : i32;
+    counter : Shared<Counter>;
+
+    constructor(v : i32, c : Shared<Counter>) {
+        self.n = v;
+        self.counter = c;
+    }
+    drop() { self.counter.hits = self.counter.hits + 1; }
+}
+
+fn pair(v : i32, c : Shared<Counter>) : Node[] {
+    sleep(1);
+    return [new Node(v, c), new Node(v + 1, c)];
+}
+
+fn shared(v : i32, c : Shared<Counter>) : Shared<Node> {
+    sleep(1);
+    return share new Node(v, c);
+}
+
+fn arrays(c : Shared<Counter>) : i32 {
+    var held : Node[] = pair(0, c);
+    for (var i : i32 = 1; i < 4; i = i + 1) { held = pair(i, c); }
+    return held[0].n + held[1].n;
+}
+
+fn shares(c : Shared<Counter>) : i32 {
+    var held : Shared<Node> = shared(0, c);
+    for (var i : i32 = 1; i < 4; i = i + 1) { held = shared(i, c); }
+    shared(9, c);
+    return held.n;
+}
+
+fn work() : i32 {
+    let c : Shared<Counter> = share new Counter();
+    if (arrays(c) != 7) { return 1; }
+    if (c.hits != 8) { return 2; }
+    if (shares(c) != 3) { return 1; }
+    if (c.hits != 13) { return 3; }
+    return 0;
+}
+
+fn main() : i32 {
+    let called : i32 = work();
+    if (called != 0) { return called; }
+    let launched : i32 = await spawn work();
+    if (launched != 0) { return 10 + launched; }
+    return 0;
+}

@@ -34,7 +34,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
 
-use axle_hir::expr::{HirCallTarget, HirExprKind};
+use axle_hir::expr::{HirCallTarget, StorageOrigin};
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 
 use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
@@ -139,7 +139,7 @@ fn hands_back_owned_array(
     inputs: &OwnedArrayInputs<'_>,
     verdicts: &[bool],
 ) -> bool {
-    if !f.is_rewritable_body() {
+    if !f.reads_as_written() {
         return false;
     }
     let awaited = AwaitedValues::of(f, inputs.results);
@@ -164,9 +164,9 @@ fn hands_back_owned_array(
     f.returns_every(|value| {
         let value = value.peel_transparent();
         element_facts.allocates_fresh_buffer(value)
-            || match &value.kind {
-                HirExprKind::Local(id) => sole.contains(id),
-                HirExprKind::Call(call) => call_returns(verdicts, &call.target, inputs.facts),
+            || match value.storage_origin() {
+                StorageOrigin::LocalRead(id) => sole.contains(&id),
+                StorageOrigin::Call(call) => call_returns(verdicts, &call.target, inputs.facts),
                 _ => false,
             }
     })

@@ -70,10 +70,12 @@ pub(crate) fn fills_a_buffer_it_allocated(value: &HirExpr) -> bool {
 /// same question asked one level in, not a claim on anything outside.
 ///
 /// The walk stops at the first initialiser that is not one of those hops,
-/// and that expression is the answer. A name the block did **not** declare
-/// ends it with `None`: this body's provenance for such a name is whatever
-/// its own declaration stated, and reading it here would claim storage
-/// through a tail that merely mentions it.
+/// and that expression is the answer. A block nested in this one is an answer
+/// too: its tail is a name of its own, asked by the same question one level in.
+/// Any other name the block did **not** declare ends it with `None`: this
+/// body's provenance for such a name is whatever its own declaration stated,
+/// and reading it here would claim storage through a tail that merely mentions
+/// it.
 ///
 /// Bounded by the statement count, so a cycle — which sema does not build,
 /// and which nothing here should hang on — terminates instead of spinning.
@@ -97,7 +99,16 @@ pub fn block_tail_binding_init(init: &HirExpr) -> Option<&HirExpr> {
         let HirExprKind::Local(id) = &leaf.kind else {
             return Some(cursor);
         };
-        cursor = decl_init(id)?;
+        let Some(next) = decl_init(id) else {
+            return nested_block(cursor);
+        };
+        cursor = next;
     }
     None
+}
+
+/// The block `init` is, under the casts around it.
+fn nested_block(init: &HirExpr) -> Option<&HirExpr> {
+    let value = init.peel_casts();
+    matches!(value.kind, HirExprKind::Block(_)).then_some(value)
 }

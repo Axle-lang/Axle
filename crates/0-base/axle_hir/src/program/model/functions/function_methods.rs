@@ -189,6 +189,17 @@ impl HirFunction {
         !self.is_native && !self.is_machine() && !self.carried_body && self.reach == Reach::Reached
     }
 
+    /// `true` when the body still reads as the source wrote it and this build
+    /// decided what it releases: [`Self::is_rewritable_body`], with a machine
+    /// nothing has cut yet.
+    ///
+    /// For a proof about what a body returns or stores. A machine hands its
+    /// caller what the function it was copied from does, so a proof that skips
+    /// it leaks in a launched function what it releases in a called one.
+    pub fn reads_as_written(&self) -> bool {
+        self.holds_a_body() && !self.carried_body && self.machine_frame().is_none()
+    }
+
     /// `true` when this function's `body` is the program's source-level control
     /// flow — what a pass that reads statement order may analyse.
     ///
@@ -457,6 +468,36 @@ mod promote_signature_tests {
         };
         f.promote_main_signature();
         assert_eq!(f.effective_return_type, HirType::F64);
+    }
+
+    /// A copy nothing has cut yet is read by a proof and rewritten by no pass; a
+    /// resume function is neither.
+    #[test]
+    fn test_reads_as_written_admits_a_machine_until_it_is_cut() {
+        const FRAME: TypeId = TypeId::new(3);
+        let form = |machine| HirFunction {
+            machine,
+            ..Default::default()
+        };
+        let copy = form(MachineForm::Unlowered);
+        assert!(copy.reads_as_written());
+        assert!(!copy.is_rewritable_body());
+        assert!(form(MachineForm::Plain).reads_as_written());
+        assert!(!form(MachineForm::Resume { frame: FRAME }).reads_as_written());
+    }
+
+    #[test]
+    fn test_reads_as_written_refuses_a_native_and_a_carried_body() {
+        let native = HirFunction {
+            is_native: true,
+            ..Default::default()
+        };
+        let carried = HirFunction {
+            carried_body: true,
+            ..Default::default()
+        };
+        assert!(!native.reads_as_written());
+        assert!(!carried.reads_as_written());
     }
 
     #[test]

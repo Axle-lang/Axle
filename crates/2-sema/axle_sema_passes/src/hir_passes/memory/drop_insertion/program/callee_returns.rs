@@ -33,7 +33,7 @@ use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ResultAlias;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, StorageOrigin};
 use axle_hir::program::HirProgram;
 
 use axle_sema_facts::call::trait_rows::TraitRows;
@@ -164,6 +164,16 @@ impl CalleeReturns<'_> {
         self.verdict(target).caller_solely_owns()
     }
 
+    /// `true` when `value` is the result of a call, awaited or not, that leaves
+    /// whoever receives it the only owner. The node is read bare: a reader that
+    /// looks through casts or blocks peels first.
+    pub(crate) fn hands_over_value(&self, value: &HirExpr) -> bool {
+        let StorageOrigin::Call(call) = value.storage_origin() else {
+            return false;
+        };
+        self.hands_over(&call.target)
+    }
+
     /// The arguments whose storage the value of `expr` may name, when `expr`
     /// is a call whose result the caller does not own alone
     /// ([`OwnershipFacts::arguments_named_by_result`]); empty for any other
@@ -212,10 +222,8 @@ impl CalleeReturns<'_> {
         if let Some(local) = value.peel_to_local() {
             return Some(local);
         }
-        let HirExprKind::Call(call) = &value.peel_transparent().kind else {
-            return None;
-        };
-        match self.facts.result_alias(&call.target) {
+        let result = value.produced_by_call()?;
+        match self.facts.result_alias(&result.call.target) {
             ResultAlias::Input { .. } => {}
             ResultAlias::NoInput | ResultAlias::AnyInput | ResultAlias::Unread => return None,
         }

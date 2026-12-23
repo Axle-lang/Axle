@@ -117,7 +117,7 @@ impl Walker<'_> {
     ///
     /// A literal that takes every field is storage this body obtained and goes
     /// through the derived door like any allocation. A mixed one states no
-    /// origin there (`acquisition_of` answers for the whole value), so the
+    /// origin there (`origin_of` answers for the whole value), so the
     /// split is its acquisition and it is filed as acquired.
     pub(super) fn file_struct_value_release(
         &mut self,

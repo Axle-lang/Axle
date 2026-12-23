@@ -14,22 +14,20 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc, is_huge_tier_alloc};
-use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::aliasing::aliased_operands;
 use super::local_cfg::HandOvers;
 use super::store_transfer::TransferCandidate;
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// One walk gathering, per local: whether it has a fresh-alloc initialiser
 /// (`fresh_init`), whether it is reassigned, whether any value assigned to
 /// it is not a direct fresh allocation (`non_fresh_def`), and whether it is
 /// moved or aliased out (`escaped`).
 pub(super) struct Scan<'a> {
-    pub(super) facts: &'a OwnershipFacts,
-    /// Per-`FunctionId` verdict on what a call's result leaves the caller
-    /// holding — the same slice the `Call`-init teardown reads.
-    pub(super) returns_owned_fresh: &'a [ReturnedStorage],
+    /// What a call leaves its caller holding: the answer the teardown of a
+    /// binding a call initialises is registered on.
+    pub(super) callees: CalleeReturns<'a>,
     /// Entry bindings of a solely-owned `own` parameter: their `Param`
     /// initialiser is the transfer, and counts as the fresh value it is.
     pub(super) transferred: HashSet<LocalId>,
@@ -75,19 +73,12 @@ impl Scan<'_> {
     /// leaked every superseded value, which on the shape a byte-stream reader
     /// is written in is a leak per loop iteration.
     ///
-    /// [`ReturnedStorage::caller_solely_owns`] rather than the stricter
-    /// freshness: it is the verdict the walker already registers this
+    /// [`CalleeReturns::hands_over_value`] rather than the stricter freshness: it
+    /// is the verdict the walker already registers this
     /// binding's scope-exit release on, so the release the reclaim performs
     /// and the one it anticipates are the same claim about the same value.
     fn owns_result(&self, value: &HirExpr) -> bool {
-        let HirExprKind::Call(call) = &value.kind else {
-            return false;
-        };
-        self.facts.resolve(&call.target).is_some_and(|fid| {
-            self.returns_owned_fresh
-                .get(fid as usize)
-                .is_some_and(|s| s.caller_solely_owns())
-        })
+        self.callees.hands_over_value(value)
     }
 
     fn note_assigned(&mut self, local: LocalId, value: &HirExpr) {
@@ -246,7 +237,7 @@ impl HirVisit for Scan<'_> {
         // field/index/deref or an aliasing `b = s`, an aggregate operand, a
         // retaining constructor argument) escapes: the destination now shares
         // its value, so freeing it on a later reassignment would double free.
-        for operand in aliased_operands(expr, self.facts) {
+        for operand in aliased_operands(expr, self.callees.facts) {
             self.note_escape(operand);
         }
 

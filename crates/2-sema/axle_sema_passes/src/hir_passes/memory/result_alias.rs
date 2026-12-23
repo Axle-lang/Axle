@@ -40,6 +40,7 @@ use axle_hir_core::ids::FunctionId;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{DeclaredNativeResult, HirFunction, HirProgram};
+use axle_hir::query::CallResult;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_ownership::decide::{ResultAliasTable, ReturnShape, ReturnSource};
@@ -110,7 +111,7 @@ fn return_source(
     if let Some(index) = input_position(f, value) {
         return ReturnSource::Input { index };
     }
-    let HirExprKind::Call(call) = &value.peel_transparent().kind else {
+    let Some(CallResult { call, .. }) = value.produced_by_call() else {
         return ReturnSource::Unread;
     };
     let Some(callee) = facts.resolve(&call.target) else {

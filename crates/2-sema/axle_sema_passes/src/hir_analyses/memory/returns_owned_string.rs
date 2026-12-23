@@ -8,8 +8,10 @@
 //! *owning producer*:
 //!
 //!   * a `StringConcat` (the concat runtime always allocates fresh),
-//!   * a `Call` to a native `String` shim (malloc-backed result),
+//!   * a `Call` to a native `String` shim (malloc-backed result), awaited or not,
 //!   * a `Call` to another function already proven `returns_owned_string`,
+//!     awaited or not,
+//!   * an `await` of a handle whose every launch is such a call,
 //!   * a `StringLiteral` (rodata — freeing it no-ops, so it is safe for the
 //!     caller to "free"),
 //!   * a read of a local that *holds owned* — its initialiser is an owning
@@ -37,18 +39,19 @@
 use std::collections::HashSet;
 
 use axle_common::OwnershipKind;
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, StorageOrigin};
 use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_facts::ownership::strings;
+use axle_sema_facts::ownership::strings::{self, ProvenStrings};
 use axle_sema_kernel::dataflow;
 
+use super::launch_result::{AwaitedValues, CalleeVerdicts, ResultProofs};
 use super::string_accumulator::{accumulator_locals, call_only_reads, StringCallees};
 
 pub(crate) fn compute(program: &mut HirProgram) {
@@ -84,9 +87,13 @@ pub(crate) fn compute(program: &mut HirProgram) {
         .map(|f| f.id.0)
         .collect();
 
+    // A `string` is judged by the strings proven here, so no sole-owner verdict
+    // is read.
+    let verdicts = CalleeVerdicts::new(program, HashSet::new());
+
     // Monotone fixpoint: a function joins `owning` once every return path is
     // an owning producer under the current set. The iterate-until-stable
-    // loop is the kernel's; the transfer (`fn_returns_owned`, monotone in
+    // loop is the kernel's; the transfer ([`OwningValues`], monotone in
     // `owning`) is the policy.
     let owning = dataflow::grow_fixpoint(&candidates, |id, owning| {
         let f = &program.functions[id as usize];
@@ -99,12 +106,16 @@ pub(crate) fn compute(program: &mut HirProgram) {
             "returns_owned_string indexes functions by FunctionId.0; index/id diverged"
         );
         let callees = Callees {
-            native_string_fns: &native_string_fns,
-            owning,
+            strings: ProvenStrings {
+                native: &native_string_fns,
+                owned_returning: owning,
+            },
+            verdicts: &verdicts,
             facts: &facts,
             native_fns: &native_fns,
         };
-        fn_returns_owned(f, &callees)
+        let owning = OwningValues::of(f, callees);
+        f.returns_every(|value| owning.produces(value))
     });
 
     for f in program.functions.iter_mut() {
@@ -112,19 +123,22 @@ pub(crate) fn compute(program: &mut HirProgram) {
     }
 }
 
-/// What one round of the fixpoint knows about callees: the native string
-/// shims, the functions proven owning so far, call resolution, and which
-/// functions have no body (CONV-014).
+/// What one round of the fixpoint knows about callees (CONV-014).
+#[derive(Clone, Copy)]
 struct Callees<'a> {
-    native_string_fns: &'a HashSet<u32>,
-    owning: &'a HashSet<u32>,
+    /// The native shims and the functions proven owning so far.
+    strings: ProvenStrings<'a>,
+    /// What a launch's proof reads about a callee besides its `string`.
+    verdicts: &'a CalleeVerdicts,
+    /// Call resolution.
     facts: &'a OwnershipFacts,
+    /// The functions with no body here.
     native_fns: &'a HashSet<u32>,
 }
 
 impl StringCallees for Callees<'_> {
     fn mints(&self, target: &HirCallTarget) -> bool {
-        strings::call_returns_owned_string(target, self.native_string_fns, self.owning, self.facts)
+        self.strings.call_returns_owned(target, self.facts)
     }
 
     fn only_reads(&self, target: &HirCallTarget, index: usize) -> bool {
@@ -132,138 +146,94 @@ impl StringCallees for Callees<'_> {
     }
 }
 
-/// `true` when every return / tail path of `f` is an owning producer.
-fn fn_returns_owned(f: &HirFunction, callees: &Callees<'_>) -> bool {
-    let handed_back = handed_back_params(f);
-    let holds_owned = holds_owned_locals(f, callees, &handed_back);
+/// The values of one function that are a fresh owned `string`, under what the
+/// round knows of its callees.
+struct OwningValues<'a> {
+    callees: Callees<'a>,
+    /// The handles of the function whose launch hands its value over.
+    awaited: AwaitedValues<'a>,
+    /// The `own : string` parameters the function never writes: returning one
+    /// hands the caller's own buffer back, so the result is the caller's to
+    /// release.
+    ///
+    /// A written parameter is excluded: what it holds at the return may be a
+    /// borrowed field or an alias, and a caller freeing that would release
+    /// storage it does not own.
+    handed_back: HashSet<ParamId>,
+    /// The locals whose read is such a value: those a declaration fills with one
+    /// and nothing writes again, and the accumulators, every store of which is
+    /// one.
+    held: HashSet<LocalId>,
+}
 
-    // Walk every value that leaves the function — an explicit `return e` anywhere
-    // in the body — checking each against `is_owning_producer` inline (the visitor
-    // cannot hand out borrows tied to the body's lifetime). `all_owning` is the verdict.
-    struct Returns<'a> {
-        callees: &'a Callees<'a>,
-        holds_owned: &'a HashSet<u32>,
-        handed_back: &'a HashSet<u32>,
-        any: bool,
-        all_owning: bool,
+impl<'a> OwningValues<'a> {
+    fn of(f: &HirFunction, callees: Callees<'a>) -> Self {
+        let writes = f.body.binding_writes();
+        let proofs = ResultProofs {
+            ownership: callees.facts,
+            strings: callees.strings,
+            callees: callees.verdicts,
+        };
+        let mut held = HeldStrings {
+            rewritten: writes.locals,
+            values: Self {
+                callees,
+                awaited: AwaitedValues::of(f, proofs),
+                handed_back: f
+                    .params
+                    .iter()
+                    .filter(|p| p.ownership == OwnershipKind::Owned)
+                    .filter(|p| matches!(p.ty, HirType::String) && !writes.params.contains(&p.id))
+                    .map(|p| p.id)
+                    .collect(),
+                held: accumulator_locals(f, &callees),
+            },
+        };
+        walk_hir_block(&mut held, &f.body);
+        held.values
     }
-    impl HirVisit for Returns<'_> {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if let HirStmtKind::Return(Some(e)) = &stmt.kind {
-                self.any = true;
-                if !is_owning_producer(e, self.callees, self.holds_owned, self.handed_back) {
-                    self.all_owning = false;
-                }
+
+    /// `true` when `value` produces, or forwards, a freshly-owned buffer.
+    fn produces(&self, value: &HirExpr) -> bool {
+        match value.storage_origin() {
+            // A literal is static storage: releasing it does nothing.
+            StorageOrigin::StringConcat | StorageOrigin::StringLiteral => true,
+            StorageOrigin::Call(call) => self.callees.mints(&call.target),
+            StorageOrigin::Awaited => self.awaited.awaited_owned(value),
+            StorageOrigin::LocalRead(local) => self.held.contains(&local),
+            StorageOrigin::ParamRead(param) => self.handed_back.contains(&param),
+            _ => false,
+        }
+    }
+}
+
+/// The forward pass that fills [`OwningValues::held`]. Source order is
+/// declaration order, so an initialiser reads locals already judged.
+struct HeldStrings<'a> {
+    values: OwningValues<'a>,
+    /// Locals written after their declaration, in any form.
+    rewritten: HashSet<LocalId>,
+}
+
+impl HeldStrings<'_> {
+    fn binds_an_owned_string(&self, decl: &HirVariableDecl) -> bool {
+        matches!(decl.ty, HirType::String)
+            && !self.rewritten.contains(&decl.local)
+            && decl
+                .init
+                .as_ref()
+                .is_some_and(|init| self.values.produces(init))
+    }
+}
+
+impl HirVisit for HeldStrings<'_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            if self.binds_an_owned_string(decl) {
+                self.values.held.insert(decl.local);
             }
-            walk_hir_stmt(self, stmt);
         }
-    }
-    let mut r = Returns {
-        callees,
-        holds_owned: &holds_owned,
-        handed_back: &handed_back,
-        any: false,
-        all_owning: true,
-    };
-    walk_hir_block(&mut r, &f.body);
-    // The body tail (implicit return) leaves the function too.
-    if let Some(tail) = f.body.result.as_ref() {
-        r.any = true;
-        if !is_owning_producer(tail, callees, &holds_owned, &handed_back) {
-            r.all_owning = false;
-        }
-    }
-    r.any && r.all_owning
-}
-
-/// The `own : string` parameters a function never writes. Returning one hands
-/// the caller's own buffer back, so the result is the caller's to release.
-///
-/// A written parameter is excluded: what it holds at the return may be a
-/// borrowed field or an alias, and a caller freeing that would release storage
-/// it does not own.
-fn handed_back_params(f: &HirFunction) -> HashSet<u32> {
-    let written = f.body.binding_writes().params;
-    f.params
-        .iter()
-        .filter(|p| p.ownership == OwnershipKind::Owned)
-        .filter(|p| matches!(p.ty, HirType::String) && !written.contains(&p.id))
-        .map(|p| p.id.0)
-        .collect()
-}
-
-/// Locals of `f` whose *read* counts as an owning producer: those that hold
-/// an owning producer and are never reassigned, and the accumulators, every
-/// store of which is one.
-fn holds_owned_locals(
-    f: &HirFunction,
-    callees: &Callees<'_>,
-    handed_back: &HashSet<u32>,
-) -> HashSet<u32> {
-    let reassigned = reassigned_locals(f);
-    let mut holds: HashSet<u32> = accumulator_locals(f, callees)
-        .into_iter()
-        .map(|local| local.0)
-        .collect();
-    // A single forward pass over declarations: a later `let u = t;` can see
-    // that `t` already holds owned. Source order is declaration order, so an
-    // initialiser only references earlier locals.
-    struct Collect<'a> {
-        callees: &'a Callees<'a>,
-        reassigned: &'a HashSet<LocalId>,
-        handed_back: &'a HashSet<u32>,
-        holds: &'a mut HashSet<u32>,
-    }
-    impl HirVisit for Collect<'_> {
-        fn visit_stmt(&mut self, stmt: &HirStmt) {
-            if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-                if matches!(decl.ty, HirType::String) && !self.reassigned.contains(&decl.local) {
-                    if let Some(init) = decl.init.as_ref() {
-                        if is_owning_producer(init, self.callees, self.holds, self.handed_back) {
-                            self.holds.insert(decl.local.0);
-                        }
-                    }
-                }
-            }
-            walk_hir_stmt(self, stmt);
-        }
-    }
-    let mut c = Collect {
-        callees,
-        reassigned: &reassigned,
-        handed_back,
-        holds: &mut holds,
-    };
-    walk_hir_block(&mut c, &f.body);
-    holds
-}
-
-/// Locals written anywhere after their declaration (any assignment form).
-fn reassigned_locals(f: &HirFunction) -> HashSet<LocalId> {
-    f.body.local_writes()
-}
-
-/// `true` when `expr` produces (or forwards) a freshly-owned string buffer.
-fn is_owning_producer(
-    expr: &HirExpr,
-    callees: &Callees<'_>,
-    holds_owned: &HashSet<u32>,
-    handed_back: &HashSet<u32>,
-) -> bool {
-    match &expr.kind {
-        HirExprKind::StringConcat { .. } => true,
-        HirExprKind::StringLiteral(_) => true,
-        // A call whose resolved callee returns a fresh owned buffer — a
-        // native shim or a proven owned-returning fn/method. Method-aware
-        // through the shared resolver, in lock-step with
-        // `ffi_string_ownership` (else a `return T::toString(n)` leaks). In a
-        // machine the call is the one it waits for.
-        HirExprKind::Call(_) | HirExprKind::Await(_) => callees.hands_over_a_string(expr),
-        HirExprKind::Local(LocalId(id)) => holds_owned.contains(id),
-        // An `own : string` parameter handed back unmodified: the caller
-        // transferred its buffer in, so the result is the caller's to free.
-        HirExprKind::Param(id) => handed_back.contains(&id.0),
-        _ => false,
+        walk_hir_stmt(self, stmt);
     }
 }
 
@@ -273,9 +243,9 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, StringId};
 
-    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
     use axle_hir::program::HirProgram;
-    use axle_hir::stmt::{HirBlock, HirVariableDecl};
+    use axle_hir::stmt::HirBlock;
 
     use super::*;
 
@@ -361,6 +331,39 @@ mod tests {
             .find(|f| f.name == name)
             .expect("the fixture declares the function")
             .returns_owned_string
+    }
+
+    /// A launched task's text belongs to whoever awaits it, whether the launch
+    /// is written at the `await` or kept in a local first.
+    #[test]
+    fn test_returns_owned_string_awaited_launch_is_owned() {
+        const LAUNCHES: [&str; 3] = [
+            "return await spawn text(n);",
+            "let h : Future<string> = spawn text(n);
+             return await h;",
+            "let h : Future<string> = spawn text(n);
+             let s : string = await h;
+             return s;",
+        ];
+        for body in LAUNCHES {
+            let source = format!(
+                "fn text(n : i32) : string {{ return \"v\" + n.toString(); }}
+                 fn relay(n : i32) : string {{ {body} }}
+                 fn main() : i32 {{ return relay(3).length; }}"
+            );
+            assert!(owns_its_result(&source, "relay"), "{body}");
+        }
+    }
+
+    /// A task that hands back the text it was lent minted nothing.
+    #[test]
+    fn test_returns_owned_string_awaited_argument_is_not_owned() {
+        assert!(!owns_its_result(
+            "fn same(s : string) : string { return s; }
+             fn relay(s : string) : string { return await spawn same(s); }
+             fn main() : i32 { return relay(\"a\").length; }",
+            "relay",
+        ));
     }
 
     /// A returned accumulator holds a buffer of its own at every store, so the

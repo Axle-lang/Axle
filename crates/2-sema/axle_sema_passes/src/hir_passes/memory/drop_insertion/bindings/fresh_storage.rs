@@ -114,6 +114,9 @@ impl<'e> FreshStorage<'e> {
             }
             StorageOrigin::LocalRead(_)
             | StorageOrigin::ParamRead(_)
+            | StorageOrigin::Projection
+            | StorageOrigin::Unshared
+            | StorageOrigin::WeakShare
             | StorageOrigin::OtherRead => Self::not_fresh(NotFreshReason::ExistingStorage),
             StorageOrigin::Null | StorageOrigin::StringLiteral | StorageOrigin::NoStorage => {
                 Self::not_fresh(NotFreshReason::NoStorage)

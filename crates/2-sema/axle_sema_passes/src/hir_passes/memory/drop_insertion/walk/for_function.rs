@@ -110,8 +110,7 @@ impl<'a> Walker<'a> {
         moved_out.extend(taken_along.withheld);
         flaggable_moves.extend(taken_along.joinable);
         let reclaim = ReclaimInputs {
-            facts: retention.facts,
-            returns_owned_fresh: tables.returns_owned_fresh,
+            callees: tables.callee_returns(),
             moved_out: &moved_out,
             types: ReclaimableTypes {
                 value_destructors: tables.value_destructors,

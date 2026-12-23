@@ -413,8 +413,7 @@ impl Walker<'_> {
             return;
         }
         let reclaim = ReclaimInputs {
-            facts: self.tables.exit_retention.facts,
-            returns_owned_fresh: self.tables.returns_owned_fresh,
+            callees: self.tables.callee_returns(),
             moved_out: &self.moved_out,
             types: ReclaimableTypes {
                 value_destructors: self.tables.value_destructors,

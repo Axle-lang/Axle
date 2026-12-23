@@ -138,7 +138,11 @@ pub(super) fn path_storage(e: &HirExpr, ctx: &PathCtx<'_>) -> ReturnedStorage {
         {
             ReturnedStorage::SoleOwner
         }
-        HirExprKind::Call(call) => call_storage(call, ctx),
+        HirExprKind::Call(_) | HirExprKind::Await(_) => leaf
+            .produced_by_call()
+            .map_or(ReturnedStorage::Unproven, |result| {
+                call_storage(result.call, ctx)
+            }),
         HirExprKind::Match(m) => match_storage(m, ctx),
         _ => ReturnedStorage::Unproven,
     }

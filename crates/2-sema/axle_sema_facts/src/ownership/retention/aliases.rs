@@ -10,7 +10,7 @@ use axle_hir_core::ids::FunctionId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ResultAlias;
 
-use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, StorageOrigin};
 
 use super::OwnershipFacts;
 
@@ -91,11 +91,11 @@ impl OwnershipFacts {
             .collect()
     }
 
-    /// `true` when `value` is a call whose result may name storage one of its
+    /// `true` when `value` is the result of a call, awaited or not, that may name storage one of its
     /// arguments holds: a view the argument's owner keeps, which owes the
     /// caller no release.
     pub fn result_names_an_argument(&self, value: &HirExpr) -> bool {
-        let HirExprKind::Call(call) = &value.kind else {
+        let StorageOrigin::Call(call) = value.storage_origin() else {
             return false;
         };
         !self.arguments_named_by_result(call, &value.ty).is_empty()

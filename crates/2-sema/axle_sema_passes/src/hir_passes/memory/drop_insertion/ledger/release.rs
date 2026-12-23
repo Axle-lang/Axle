@@ -89,7 +89,7 @@ pub(in super::super) struct FieldReaders {
 /// stated, and the two ways this pass can answer that are different questions:
 ///
 /// * [`Self::Derived`] — read it off the binding's initialiser
-///   ([`Walker::acquisition_of`]): a fresh allocation, a call proven to hand
+///   ([`Walker::origin_of`]): a fresh allocation, a call proven to hand
 ///   storage over, a field whose container owns it.
 /// * [`Self::Acquired`] — this body **moved** the storage out of a
 ///   place it already owns, so the bind has no initialiser to read. A `match`
@@ -118,7 +118,7 @@ impl Walker<'_> {
     /// scope.
     ///
     /// The provenance is the first link. A binding that reaches storage nothing
-    /// here already names gets its origin from [`Walker::acquisition_of`] —
+    /// here already names gets its origin from [`Walker::origin_of`] —
     /// an allocation, a proven call, a transferred parameter — and a binding
     /// whose initialiser is none of those originates nothing, so its claim
     /// comes back [`Claim::Unproven`] and no release is emitted. That is what
@@ -260,7 +260,7 @@ impl Walker<'_> {
         // comes back `Unproven`.
         if self.releases.origin(&Backed::Local(local)).is_none() {
             let stated = match filing.origin {
-                ReleaseOrigin::Derived => self.acquisition_of(local, init).map(|a| a.origin()),
+                ReleaseOrigin::Derived => self.origin_of(local, init),
                 ReleaseOrigin::Acquired => Some(Origin::Acquired),
             };
             if let Some(stated) = stated {
