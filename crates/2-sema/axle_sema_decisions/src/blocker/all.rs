@@ -8,7 +8,7 @@ use super::Blocker;
 
 impl Blocker {
     /// Every refusal, in declaration order.
-    pub const ALL: [Blocker; 143] = [
+    pub const ALL: [Blocker; 147] = [
         Blocker::NoUpperRelation,
         Blocker::IndexNotProvenNonNegative,
         Blocker::ObligationNeverPosed,
@@ -152,6 +152,10 @@ impl Blocker {
         Blocker::ElementsOwnResources,
         Blocker::BufferGrownByRealloc,
         Blocker::BufferStoredInDynamicSlot,
+        Blocker::ParksWithoutASuspendForm,
+        Blocker::WaitWhereAMachineCannotResume,
+        Blocker::ReachesAnUnnameableCall,
+        Blocker::CallsABodyThatNeedsAStack,
     ];
 }
 
@@ -314,7 +318,11 @@ mod tests {
             Blocker::ArenaValueOutlivesIteration => Some(Blocker::ElementsOwnResources),
             Blocker::ElementsOwnResources => Some(Blocker::BufferGrownByRealloc),
             Blocker::BufferGrownByRealloc => Some(Blocker::BufferStoredInDynamicSlot),
-            Blocker::BufferStoredInDynamicSlot => None,
+            Blocker::BufferStoredInDynamicSlot => Some(Blocker::ParksWithoutASuspendForm),
+            Blocker::ParksWithoutASuspendForm => Some(Blocker::WaitWhereAMachineCannotResume),
+            Blocker::WaitWhereAMachineCannotResume => Some(Blocker::ReachesAnUnnameableCall),
+            Blocker::ReachesAnUnnameableCall => Some(Blocker::CallsABodyThatNeedsAStack),
+            Blocker::CallsABodyThatNeedsAStack => None,
         }
     }
 

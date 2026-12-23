@@ -86,8 +86,9 @@ pub use class::{
     ClassOrigin, CtorDisposition, DtorOrigin, Finalization, MapUpsertOps, RttiLayout, UpsertRole,
 };
 pub use control::{
-    BranchPredictability, ColdArm, HirTripCount, LaunchJoins, LoopUnrollDirective,
-    MonitorExclusion, Rethrow, SpawnResult, SpawnRuntime, SuspensionKind,
+    BranchPredictability, ColdArm, FrameForm, HirTripCount, LaunchJoins, LoopUnrollDirective,
+    MonitorExclusion, ProtectedScope, Rethrow, ShapeBlocker, SpawnResult, SpawnRuntime,
+    StackReason, SuspensionKind,
 };
 pub use effects::{
     BufferElementCount, CallReturn, CalleeWrites, CallerBuffers, ErrorMask, ErrorRanks, FieldSlot,

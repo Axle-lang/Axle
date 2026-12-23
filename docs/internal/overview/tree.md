@@ -418,10 +418,10 @@ src/
     mod.rs                                     8
     operators.rs                             363
     update.rs                                 28
-  stamp/                                     528  (3 files)
+  stamp/                                     532  (3 files)
     mod.rs                                   131
     pass.rs                                   87
-    reason.rs                                310
+    reason.rs                                314
   tables/                                   1587  (11 files)
     atomics.rs                               144
     builtin_properties.rs                    120
@@ -482,8 +482,8 @@ src/
     result.rs                                 64
     shape.rs                                 314
     spelling.rs                               77
-  verdict/                                  5000  (76 files)
-    mod.rs                                   108
+  verdict/                                  5078  (77 files)
+    mod.rs                                   109
     abi/                                     419  (8 files)
       mod.rs                                  17
       nullability.rs                          82
@@ -515,13 +515,14 @@ src/
       definition.rs                          228
       mod.rs                                  10
       upsert.rs                               88
-    control/                                 327  (10 files)
+    control/                                 404  (11 files)
       branch_predictability.rs                20
       cold_arm.rs                             29
+      frame_form.rs                           75
       launch.rs                               73
       launch_joins.rs                         15
       loop_unroll.rs                          48
-      mod.rs                                  21
+      mod.rs                                  23
       monitor.rs                              33
       rethrow.rs                              28
       suspension.rs                           21

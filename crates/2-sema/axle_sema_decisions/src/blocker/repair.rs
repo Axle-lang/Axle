@@ -420,6 +420,18 @@ impl Blocker {
             Blocker::BufferStoredInDynamicSlot => {
                 "nothing — a buffer stored into a `T[]` slot outlives the frame that built it"
             }
+            Blocker::ParksWithoutASuspendForm => {
+                "wait through a form that can suspend, such as `Async::sleep` for `sleep`"
+            }
+            Blocker::WaitWhereAMachineCannotResume => {
+                "wait before the loop or the protected scope, and pass the value in"
+            }
+            Blocker::ReachesAnUnnameableCall => {
+                "call the function by name rather than through a function value"
+            }
+            Blocker::CallsABodyThatNeedsAStack => {
+                "reach the callee through `spawn` and `await` its future, or make it a machine: its own record names why it is not one"
+            }
         }
     }
 }
@@ -624,6 +636,10 @@ mod tests {
             Blocker::ElementsOwnResources,
             Blocker::BufferGrownByRealloc,
             Blocker::BufferStoredInDynamicSlot,
+            Blocker::ParksWithoutASuspendForm,
+            Blocker::WaitWhereAMachineCannotResume,
+            Blocker::ReachesAnUnnameableCall,
+            Blocker::CallsABodyThatNeedsAStack,
         ];
         let answers: HashSet<&str> = blockers
             .into_iter()

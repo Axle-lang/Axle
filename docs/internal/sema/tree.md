@@ -1180,7 +1180,7 @@ src/
         walk/                                301  (2 files)
           alias.rs                           128
           control.rs                         173
-  hir_checks/                              14027  (95 files)
+  hir_checks/                              14049  (96 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
@@ -1189,17 +1189,18 @@ src/
     mod.rs                                    56
     unsupported_features.rs                  146
     zero_init_owner.rs                        91
-    concurrency/                            1831  (12 files)
-      async_check.rs                          95
+    concurrency/                            1853  (13 files)
+      async_check.rs                         102
       closure_capture.rs                     207
       double_await.rs                         27
       handle_origins.rs                      405
       mod.rs                                  15
       type_reach.rs                          139
-      async_check/                           943  (5 files)
+      async_check/                           958  (6 files)
         async_callee_name.rs                  56
         async_cleanup.rs                     101
-        async_rules.rs                       428
+        async_rules.rs                       364
+        frame_form_journal.rs                 79
         lent_launch.rs                       358
         tests.rs                            1151  [test]
       double_await/                            0  (1 files)
@@ -1807,16 +1808,16 @@ src/
   assignability/                             630  (2 files)
     mod.rs                                   324
     rules.rs                                 306
-  error/                                    5369  (31 files)
+  error/                                    5346  (31 files)
     code.rs                                  488
     code_wire.rs                              62
     diag.rs                                  207
     mod.rs                                    25
-    msg/                                    4587  (27 files)
+    msg/                                    4564  (27 files)
       access.rs                              264
       annotation.rs                          245
       arith.rs                               155
-      async_rules.rs                         158
+      async_rules.rs                         135
       bounded.rs                              94
       bounds.rs                               56
       concurrency.rs                         150
@@ -1855,7 +1856,7 @@ src/
   lib.rs                                      63
   scope.rs                                   142
   test_support.rs                             40  [test]
-  call/                                     2551  (14 files)
+  call/                                     2833  (16 files)
     mod.rs                                    27
     writes.rs                                286
     writes_tests.rs                          519
@@ -1869,10 +1870,12 @@ src/
       mod.rs                                   5
       resolve.rs                             322
       trait_rows.rs                          134
-    suspending/                              417  (3 files)
-      derive.rs                               98
-      mod.rs                                 275
+    suspending/                              699  (5 files)
+      derive.rs                              107
+      form.rs                                116
+      mod.rs                                 298
       seed.rs                                 44
+      shape.rs                               134
   cfg/                                       915  (4 files)
     descent.rs                               392
     loop_parts.rs                            109
@@ -1950,17 +1953,17 @@ The derivations several pass families read. Its membership rule is on its
 src/
   lib.rs                                      43
   recorder.rs                                 48
-  blocker/                                  1352  (5 files)
-    all.rs                                   157
-    classify.rs                              184
-    kind.rs                                  576
+  blocker/                                  1383  (5 files)
+    all.rs                                   161
+    classify.rs                              188
+    kind.rs                                  587
     mod.rs                                     9
-    repair.rs                                426
-  entry/                                     272  (4 files)
+    repair.rs                                438
+  entry/                                     276  (4 files)
     decision.rs                               37
     mod.rs                                    10
     outcome.rs                                43
-    subject.rs                               182
+    subject.rs                               186
 ```
 
 ## Limits / Uncabled

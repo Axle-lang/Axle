@@ -2,6 +2,7 @@
 
 mod branch_predictability;
 mod cold_arm;
+mod frame_form;
 mod launch;
 mod launch_joins;
 mod loop_unroll;
@@ -12,6 +13,7 @@ mod trip_count;
 
 pub use branch_predictability::BranchPredictability;
 pub use cold_arm::ColdArm;
+pub use frame_form::{FrameForm, ProtectedScope, ShapeBlocker, StackReason};
 pub use launch::{SpawnResult, SpawnRuntime};
 pub use launch_joins::LaunchJoins;
 pub use loop_unroll::LoopUnrollDirective;

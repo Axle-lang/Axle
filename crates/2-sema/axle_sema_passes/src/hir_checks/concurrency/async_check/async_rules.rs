@@ -16,33 +16,36 @@
 //! decrement — as a call on this frame, since it runs the class destructor
 //! there at a scope exit no source token marks.
 //!
+//! The waits a machine cannot resume into — E0721, E0722 and the monitor's
+//! E0767 — are read off the shared shape walk
+//! ([`axle_sema_facts::call::suspending::shape`]), the one reading the frame
+//! form also takes.
+//!
 //! A `spawn`'s target is exempt **positionally**, whatever its shape: it runs
 //! on the task's frame. Its arguments are calls this body makes, and stay gated.
-//! Every arm list is enumerated rather than `_`, so a new loop, cleanup scope,
-//! suspension or arena form breaks the build instead of reaching an async body
-//! ungated.
+//! Every arm list is enumerated rather than `_`, so a new suspension or arena
+//! form breaks the build instead of reaching an async body ungated.
 
 use axle_common::abi::fn_name::MAIN;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::{AWAIT_KEYWORD, TIMEOUT_METHOD};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{SpawnResult, SuspensionKind};
+use axle_hir_core::verdict::{ShapeBlocker, SpawnResult, SuspensionKind};
 
 use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::call::from_hir::TraitPolicy;
-use axle_sema_facts::call::suspending::{FrameReach, SuspendingFrames};
+use axle_sema_facts::call::suspending::{shape, FrameReach, SuspendingFrames};
 use axle_sema_facts::call::trait_rows::TraitRows;
 
 use axle_hir::pretty;
 
 use super::async_callee_name::{callee_display_name, function_display_name};
 use super::async_cleanup as cleanup;
-use crate::error::msg::async_rules::ProtectedScope;
 use crate::error::SemanticError;
 use crate::hir_checks::concurrency::type_reach::TypeReach;
 
@@ -62,13 +65,14 @@ pub(super) fn run(
         frames,
         rows,
         in_async_body: f.is_async,
-        loop_depth: 0,
-        protected: None,
         has_suspension: false,
         spawn_target_exempt: false,
     };
     if f.is_async && f.name == MAIN {
         v.errors.push(SemanticError::async_main(f.span));
+    }
+    if f.is_async {
+        refuse_untransformable_waits(f, v.errors);
     }
     walk_hir_block(&mut v, &f.body);
     // E0723 (async main) is the primary diagnosis for `async fn main`;
@@ -88,9 +92,6 @@ struct AsyncRules<'a> {
     /// closed set of bodies they name.
     rows: &'a TraitRows,
     in_async_body: bool,
-    loop_depth: u32,
-    /// The innermost protected construct, when inside one.
-    protected: Option<ProtectedScope>,
     /// Whether an async body suspended anywhere — E0726's verdict.
     has_suspension: bool,
     /// Raised by the `Spawn` arm, read and cleared by the target node's own
@@ -100,69 +101,12 @@ struct AsyncRules<'a> {
 
 impl HirVisit for AsyncRules<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        // `synchronized`, the one such statement, parks the task driving this
-        // machine while another holder owns the monitor.
-        if self.in_async_body && stmt.suspension_point() == SuspensionKind::LeavesFrame {
-            self.errors
-                .push(SemanticError::async_synchronized_parks(stmt.span));
-        }
         if self.in_async_body {
             if let Some(frames) = self.frames {
                 cleanup::refuse_statement(self.program, frames, stmt, self.errors);
             }
         }
-        match &stmt.kind {
-            // E0721's loop is the whole statement, not the cycle `LoopParts`
-            // describes: the segmenter keeps a loop statement in one arm, so an
-            // await anywhere in it — the `for` init that runs once included —
-            // has no state to resume into. The exhaustive walk covers every part.
-            HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::ForOf(_) => {
-                self.loop_depth += 1;
-                walk_hir_stmt(self, stmt);
-                self.loop_depth -= 1;
-            }
-            // Suspension-safe: each resume re-establishes the catch block. A
-            // `finally` (or a resource's `close()`) would replay, so stays gated.
-            HirStmtKind::TryCatch(tc) if tc.finally_block.is_none() => {
-                walk_hir_stmt(self, stmt);
-            }
-            HirStmtKind::TryCatch(_) => self.scoped(ProtectedScope::TryFinally, stmt),
-            HirStmtKind::Synchronized(_) => self.scoped(ProtectedScope::Synchronized, stmt),
-            HirStmtKind::Defer(_) => self.scoped(ProtectedScope::Defer, stmt),
-            // Only a constructor runs it, and no constructor is `async`; its own
-            // arm, so an async constructor would meet it.
-            HirStmtKind::SuperCall(_) => walk_hir_stmt(self, stmt),
-            HirStmtKind::VariableDecl(_)
-            | HirStmtKind::Expression(_)
-            | HirStmtKind::Return(_)
-            | HirStmtKind::Free(_)
-            | HirStmtKind::If(_)
-            | HirStmtKind::Block(_)
-            | HirStmtKind::LeaveTry(_)
-            | HirStmtKind::ArrayFill(_)
-            | HirStmtKind::ArrayCopy(_)
-            | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::Break
-            | HirStmtKind::Continue
-            | HirStmtKind::Throw(_)
-            | HirStmtKind::NestedItem(_)
-            | HirStmtKind::FreeArray { .. }
-            | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
-            | HirStmtKind::CloseStdlibHandle { .. }
-            | HirStmtKind::CancelFutureHandle { .. }
-            | HirStmtKind::ReclaimSlot { .. }
-            | HirStmtKind::StackDtor { .. }
-            | HirStmtKind::DropOwnedObject { .. }
-            | HirStmtKind::DropTraitObject { .. }
-            | HirStmtKind::DropEnumPayload { .. }
-            | HirStmtKind::DropArray { .. }
-            | HirStmtKind::DropClosureEnv { .. }
-            | HirStmtKind::Error => walk_hir_stmt(self, stmt),
-        }
+        walk_hir_stmt(self, stmt);
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
@@ -170,7 +114,7 @@ impl HirVisit for AsyncRules<'_> {
         let spawn_target = std::mem::replace(&mut self.spawn_target_exempt, false);
         let gated = self.in_async_body && !spawn_target;
         if gated && expr.suspension_point() == SuspensionKind::LeavesFrame {
-            self.note_suspension(expr);
+            self.has_suspension = true;
         }
         match &expr.kind {
             // Runs no user code; its address is reached by the descent.
@@ -282,6 +226,22 @@ impl HirVisit for AsyncRules<'_> {
     }
 }
 
+/// The waits of an `async fn` body its machine cannot resume into, each
+/// refused under its own code: E0721 in a loop, E0722 in a protected scope,
+/// E0767 at a monitor's entry.
+fn refuse_untransformable_waits(f: &HirFunction, errors: &mut Vec<SemanticError>) {
+    for refusal in shape::untransformable_waits(&f.body) {
+        let error = match refusal.blocker {
+            ShapeBlocker::AwaitInLoop => SemanticError::async_await_in_loop(refusal.span),
+            ShapeBlocker::AwaitInProtectedScope(scope) => {
+                SemanticError::async_await_in_protected(scope, refusal.span)
+            }
+            ShapeBlocker::ParksOnAMonitor => SemanticError::async_synchronized_parks(refusal.span),
+        };
+        errors.push(error);
+    }
+}
+
 /// The value a launch produces, and whether it crosses a handle slot on the
 /// way to whoever receives it.
 ///
@@ -304,30 +264,6 @@ fn slot_crossing(spawn: &HirSpawn) -> (&HirType, bool) {
 }
 
 impl AsyncRules<'_> {
-    /// Walk `stmt` with `protected` set to `ctx`, restoring the
-    /// previous (outer) protected context afterwards.
-    fn scoped(&mut self, ctx: ProtectedScope, stmt: &HirStmt) {
-        let prev = self.protected;
-        self.protected = Some(ctx);
-        walk_hir_stmt(self, stmt);
-        self.protected = prev;
-    }
-
-    /// Record a suspension of the machine — so E0726 does not fire — and
-    /// refuse it where the flat loop+dispatch machine cannot resume: inside a
-    /// structured loop, or inside a scope whose cleanup would replay at it.
-    fn note_suspension(&mut self, expr: &HirExpr) {
-        self.has_suspension = true;
-        if self.loop_depth > 0 {
-            self.errors
-                .push(SemanticError::async_await_in_loop(expr.span));
-        }
-        if let Some(ctx) = self.protected {
-            self.errors
-                .push(SemanticError::async_await_in_protected(ctx, expr.span));
-        }
-    }
-
     /// Gate a launch, in any body: the value crossing its handle slot must be
     /// portable, and no operand may carry a handle into the task.
     fn check_launch(&mut self, launch: &HirSpawn, span: Span) {

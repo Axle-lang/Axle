@@ -54,6 +54,38 @@ happens rather than at the next park ceiling. A `t.join()` on a `Thread` body
 is the same wait, over the body's own finish state, for a frame and for a task
 alike.
 
+## Which frame can wait as a machine
+
+A plain function whose own frame waits is a candidate for a state machine. The
+suspension fact (`axle_sema_facts::call::suspending`) answers its
+`FrameForm` on the natural body, over the same caller edges it already walks.
+
+| `FrameForm` | when |
+|---|---|
+| `RunsToCompletion` | nothing on the frame waits |
+| `Machine` | every wait has a machine form: an `await`, or a call to a body that is a machine |
+| `NeedsStack(reason)` | the first reason below, found on the frame or climbed from a callee |
+
+| `StackReason` | the frame |
+|---|---|
+| `ParksWithoutASuspendForm` | is declared `@wait(parks)`, or learned to park from a module the build does not see: a native that blocks its thread, such as `sleep` or a channel's `receive` |
+| `UntransformableShape` | waits inside a loop, under a `defer`, a `synchronized` or a `try` with a `finally`, or enters `synchronized` |
+| `ReachesAnUnnameableCall` | reaches a call through a function value or into an imported body |
+| `CallsABodyThatNeedsAStack(callee)` | calls a body that needs one; the callee is named |
+
+The fixpoint is least and runs the safe way. Wrongly keeping a stack costs its
+memory; wrongly cutting a machine puts a native frame under a resume that
+cannot park. So every undecided case answers `NeedsStack`.
+
+The shapes come from one walk, `suspending::shape::untransformable_waits`. The
+`async fn` rules read the same walk: E0721 for a loop, E0722 for a protected
+scope, E0767 for a monitor's entry. An `async fn` is a machine by construction
+and stays outside the fixpoint.
+
+`async_check` files each verdict in the decision journal under the subject
+`frame form`. No lowering reads the fact: it is the input of the two bodies of
+one function and of the stackless `spawn`.
+
 ## A drive loop nested inside a resume
 
 A drive loop can be reached from inside a coroutine resume: an unsegmented

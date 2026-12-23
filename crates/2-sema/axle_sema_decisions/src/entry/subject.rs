@@ -100,6 +100,8 @@ pub enum Subject {
     /// Whether a function takes the private calling convention or keeps the C
     /// one.
     CallingConvention,
+    /// Whether a frame that waits can be a state machine, or keeps a stack.
+    FrameForm,
 }
 
 impl Subject {
@@ -139,11 +141,12 @@ impl Subject {
             Subject::IterationRewind => "iteration rewind",
             Subject::LoadAssumption => "load assumption",
             Subject::CallingConvention => "calling convention",
+            Subject::FrameForm => "frame form",
         }
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 33] = [
+    pub const ALL: [Subject; 34] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -177,6 +180,7 @@ impl Subject {
         Subject::IterationRewind,
         Subject::LoadAssumption,
         Subject::CallingConvention,
+        Subject::FrameForm,
     ];
 }
 
@@ -234,7 +238,8 @@ mod tests {
             Subject::BranchHint => Some(Subject::IterationRewind),
             Subject::IterationRewind => Some(Subject::LoadAssumption),
             Subject::LoadAssumption => Some(Subject::CallingConvention),
-            Subject::CallingConvention => None,
+            Subject::CallingConvention => Some(Subject::FrameForm),
+            Subject::FrameForm => None,
         }
     }
 

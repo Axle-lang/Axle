@@ -26,13 +26,16 @@
 //! Entry: a lowered `HirProgram`, read-only. Exit: the answer, and the program unchanged.
 
 mod derive;
+mod form;
 mod seed;
+pub mod shape;
 
 pub use derive::{derive, derive_with_known_parks};
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::verdict::{FrameForm, StackReason};
 
 use axle_hir::expr::{HirCallExpr, HirExpr};
 use axle_hir::program::HirProgram;
@@ -79,6 +82,9 @@ pub enum FrameReach {
 pub struct SuspendingFrames {
     suspends: HashSet<FunctionId>,
     unnameable: HashSet<FunctionId>,
+    /// The suspending plain frames that cannot be a machine, each with the
+    /// first reason found.
+    needs_stack: HashMap<FunctionId, StackReason>,
     /// The class → constructor index the graph resolved through, so the
     /// per-site readers resolve a constructor by the very same one.
     ctors: CtorIndex,
@@ -96,6 +102,23 @@ impl SuspendingFrames {
             FrameSuspension::Suspends
         } else {
             FrameSuspension::DoesNotSuspend
+        }
+    }
+
+    /// What `fid`'s own frame needs in order to wait, read on its natural body.
+    ///
+    /// A frame that reaches a call it cannot name needs a stack even when
+    /// nothing on it is known to suspend: the body behind the call may wait.
+    /// Total: an id this program does not hold runs to completion, as
+    /// [`frame_suspension`](Self::frame_suspension) answers for it. An `async
+    /// fn` is a machine by construction and outside the fact: the answer for
+    /// one describes its body as a caller's frame, so a reader asks
+    /// `is_async` first.
+    pub fn frame_form(&self, fid: FunctionId) -> FrameForm {
+        match (self.needs_stack.get(&fid), self.frame_suspension(fid)) {
+            (Some(&reason), _) => FrameForm::NeedsStack(reason),
+            (None, FrameSuspension::Suspends) => FrameForm::Machine,
+            (None, FrameSuspension::DoesNotSuspend) => FrameForm::RunsToCompletion,
         }
     }
 

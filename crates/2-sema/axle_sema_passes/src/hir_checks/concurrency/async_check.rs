@@ -34,6 +34,9 @@
 //!   unread on some path, while the task borrows a local the frame keeps
 //!   (`lent_launch`).
 //!
+//! It also files each plain function's frame form in the decision journal
+//! (`frame_form_journal`): a state machine, or a stack of its own and why.
+//!
 //! The walker lives in `async_rules`, the diagnostic's subject in
 //! `async_callee_name`, the teardown rule in `async_cleanup`; this module derives
 //! the shared facts and wires the walks.
@@ -41,6 +44,7 @@
 mod async_callee_name;
 mod async_cleanup;
 mod async_rules;
+mod frame_form_journal;
 mod lent_launch;
 
 use axle_hir::program::HirProgram;
@@ -87,6 +91,9 @@ fn check_under(
             errors.push(SemanticError::suspension_graph_unbuildable(detail, f.span));
         }
         async_rules::run(program, errors, frames.as_ref(), rows, f);
+        if let Some(frames) = frames.as_ref() {
+            frame_form_journal::file(program, frames, f);
+        }
         lent_launch::run(&launches, errors, f);
     });
 }

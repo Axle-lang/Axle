@@ -15,6 +15,7 @@ use axle_sema_kernel::graph::cfg::CfgError;
 
 use crate::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 
+use super::form;
 use super::seed::frame_parks;
 use super::SuspendingFrames;
 
@@ -75,9 +76,17 @@ pub fn derive_with_known_parks(
             .collect()
     };
 
+    let waits = form::Waits {
+        suspends: &reaches,
+        unnameable: &unnameable_reaches,
+        known_to_park,
+    };
+    let needs_stack = waits.stack_reasons(program, &sites.graph);
+
     Ok(SuspendingFrames {
         suspends: ids_of(&reaches),
         unnameable: ids_of(&unnameable_reaches),
+        needs_stack,
         ctors: sites.ctors,
         dtors: sites.dtors,
     })
@@ -101,7 +110,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{BuiltinId, HirNodeId, ImportId, TypeId};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::Wait;
+    use axle_hir_core::verdict::{FrameForm, StackReason, Wait};
 
     use axle_hir::expr::{
         HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn,
@@ -690,6 +699,24 @@ mod tests {
         assert_eq!(
             frames.frame_suspension(FunctionId::new(2)),
             FrameSuspension::DoesNotSuspend
+        );
+    }
+
+    /// A wait learned from outside the program has no form this compilation
+    /// can name, so it keeps a stack, and its caller names it.
+    #[test]
+    fn test_frame_form_known_park_needs_a_stack_and_its_caller_names_it() {
+        let p = program_of(vec![plain(0), calls(1, 0)]);
+        let known: HashSet<FunctionId> = [FunctionId::new(0)].into_iter().collect();
+        let frames = derive_with_known_parks(&p, TraitPolicy::Opaque, &known)
+            .expect("the test graph is well formed");
+        assert_eq!(
+            frames.frame_form(FunctionId::new(0)),
+            FrameForm::NeedsStack(StackReason::ParksWithoutASuspendForm)
+        );
+        assert_eq!(
+            frames.frame_form(FunctionId::new(1)),
+            FrameForm::NeedsStack(StackReason::CallsABodyThatNeedsAStack(FunctionId::new(0)))
         );
     }
 

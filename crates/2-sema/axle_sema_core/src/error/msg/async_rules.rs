@@ -4,33 +4,10 @@
 //! launch whose handle outlives a value its task borrows, which the same
 //! check refuses in any body.
 
-use std::fmt;
+use axle_hir_core::verdict::ProtectedScope;
 
 use crate::error::diag::def_error;
 use crate::error::SemanticError;
-
-/// A scope whose cleanup would replay at every suspension of an `async fn`
-/// machine — the construct E0722 names. The check picks the variant; its
-/// spelling in the diagnostic lives here, beside the message it completes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProtectedScope {
-    /// A `try` carrying a `finally` block.
-    TryFinally,
-    /// A `synchronized` block, which releases its monitor at its exit.
-    Synchronized,
-    /// A `defer`, whose body runs at the scope's exit.
-    Defer,
-}
-
-impl fmt::Display for ProtectedScope {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            ProtectedScope::TryFinally => "try/finally",
-            ProtectedScope::Synchronized => "synchronized",
-            ProtectedScope::Defer => "defer",
-        })
-    }
-}
 
 impl SemanticError {
     def_error!(
