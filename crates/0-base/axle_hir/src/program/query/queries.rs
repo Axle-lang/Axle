@@ -166,6 +166,20 @@ impl HirProgram {
         })
     }
 
+    /// The native function an ABI table names by its key: `Class.member` for a
+    /// method, the bare name for a free function, the spelling the stdlib
+    /// surface declares it under (`axle_common::abi::suspend_form`'s twins).
+    ///
+    /// Only a native answers. Its key is the stdlib's own, and a source
+    /// function that happens to spell the same name has a body, so it is never
+    /// taken for the binding the table means.
+    pub fn native_named(&self, key: &str) -> Option<FunctionId> {
+        self.functions
+            .iter()
+            .find(|f| f.is_native && f.name == key)
+            .map(|f| f.id)
+    }
+
     /// Return the `FunctionId` of the first method named `method_name`
     /// on class `class_id`. Checks `methods` on the `Class` variant;
     /// returns `None` if the type is not a class or has no such method.

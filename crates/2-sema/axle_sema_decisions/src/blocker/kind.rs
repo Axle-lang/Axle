@@ -583,6 +583,9 @@ pub enum Blocker {
     ReachesAnUnnameableCall,
     /// A frame calls a body that keeps a stack of its own while it waits.
     CallsABodyThatNeedsAStack,
+    /// A frame reaches a wait through a call no `await` can stand in for: a
+    /// method, a trait slot, a constructor or a teardown.
+    WaitsThroughAnUnawaitableCall,
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@
 //! anything.
 
 use axle_hir_core::stamp::Reason;
-use axle_hir_core::verdict::{FrameForm, ShapeBlocker, StackReason, Wait};
+use axle_hir_core::verdict::{FrameForm, ShapeBlocker, StackReason, UnawaitableCall, Wait};
 
 use axle_hir::program::{HirFunction, HirProgram};
 
@@ -48,6 +48,7 @@ fn blocker_of(reason: StackReason) -> Blocker {
         StackReason::UntransformableShape(_) => Blocker::WaitWhereAMachineCannotResume,
         StackReason::ReachesAnUnnameableCall => Blocker::ReachesAnUnnameableCall,
         StackReason::CallsABodyThatNeedsAStack(_) => Blocker::CallsABodyThatNeedsAStack,
+        StackReason::WaitsThroughAnUnawaitableCall(_) => Blocker::WaitsThroughAnUnawaitableCall,
     }
 }
 
@@ -74,6 +75,16 @@ fn words_of(program: &HirProgram, reason: StackReason) -> String {
                 Some(c) => format!("it calls `{}`, which keeps one", c.name),
                 None => "it calls a body that keeps one".to_string(),
             }
+        }
+        StackReason::WaitsThroughAnUnawaitableCall(call) => {
+            let through = match call {
+                UnawaitableCall::Method => "a method",
+                UnawaitableCall::TraitSlot => "a trait slot",
+                UnawaitableCall::Constructor => "a constructor",
+                UnawaitableCall::Teardown => "a destructor or a release",
+                UnawaitableCall::UnresolvedBody => "a call it cannot resolve",
+            };
+            format!("it waits through {through}, which no `await` can stand in for")
         }
     }
 }

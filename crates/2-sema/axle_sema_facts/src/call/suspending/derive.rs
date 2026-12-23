@@ -5,7 +5,7 @@
 //! calls something that does. The second set asks the same reach question of a
 //! call the program cannot name, and reports a different verdict for it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::FunctionId;
 
@@ -76,20 +76,26 @@ pub fn derive_with_known_parks(
             .collect()
     };
 
+    // The frame form reads each site through the fact itself, so the fact is
+    // built first. `needs_stack` is empty while it is filled: a call to a body
+    // that needs a stack reads as awaitable there, and the caller edge the
+    // fixpoint climbs gives the caller its stack all the same.
+    let mut frames = SuspendingFrames {
+        suspends: ids_of(&reaches),
+        unnameable: ids_of(&unnameable_reaches),
+        needs_stack: HashMap::new(),
+        ctors: sites.ctors,
+        dtors: sites.dtors,
+    };
     let waits = form::Waits {
         suspends: &reaches,
         unnameable: &unnameable_reaches,
         known_to_park,
+        sites: &frames,
+        traits,
     };
-    let needs_stack = waits.stack_reasons(program, &sites.graph);
-
-    Ok(SuspendingFrames {
-        suspends: ids_of(&reaches),
-        unnameable: ids_of(&unnameable_reaches),
-        needs_stack,
-        ctors: sites.ctors,
-        dtors: sites.dtors,
-    })
+    frames.needs_stack = waits.stack_reasons(program, &sites.graph);
+    Ok(frames)
 }
 
 /// The kernel's node ids for a walk of positions.

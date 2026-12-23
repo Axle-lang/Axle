@@ -25,11 +25,15 @@
 //!
 //! Entry: a lowered `HirProgram`, read-only. Exit: the answer, and the program unchanged.
 
+mod call_wait;
 mod derive;
 mod form;
 mod seed;
 pub mod shape;
+#[cfg(test)]
+mod suspend_form_tests;
 
+pub use call_wait::CallWait;
 pub use derive::{derive, derive_with_known_parks};
 
 use std::collections::{HashMap, HashSet};

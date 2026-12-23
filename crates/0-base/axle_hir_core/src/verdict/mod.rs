@@ -88,7 +88,7 @@ pub use class::{
 pub use control::{
     BranchPredictability, ColdArm, FrameForm, HirTripCount, LaunchJoins, LoopUnrollDirective,
     MonitorExclusion, ProtectedScope, Rethrow, ShapeBlocker, SpawnResult, SpawnRuntime,
-    StackReason, SuspensionKind,
+    StackReason, SuspensionKind, UnawaitableCall,
 };
 pub use effects::{
     BufferElementCount, CallReturn, CalleeWrites, CallerBuffers, ErrorMask, ErrorRanks, FieldSlot,

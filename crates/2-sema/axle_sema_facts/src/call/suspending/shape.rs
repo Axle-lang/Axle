@@ -7,6 +7,11 @@
 //! E0721, E0722 or E0767 inside an `async fn`; the frame form reads the first
 //! one as the reason a plain function keeps a stack.
 //!
+//! The frame form also counts as a wait each call a machine would turn into an
+//! `await` ([`untransformable_waits_through`]): in a loop or a protected scope
+//! that `await` has no state to resume into either. A `spawn`'s own call is no
+//! wait of this frame; its arguments are.
+//!
 //! The walk descends everything the visitor reaches, an `async { }` body
 //! included: that body is cut into a machine of its own only after the check,
 //! and nothing else refuses its shape. For the frame form this runs the safe
@@ -18,7 +23,7 @@
 use axle_diagnostics::Span;
 use axle_hir_core::verdict::{ProtectedScope, ShapeBlocker, SuspensionKind};
 
-use axle_hir::expr::HirExpr;
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -34,7 +39,17 @@ pub struct ShapeRefusal {
 /// Every wait in `body` a machine cannot resume into, in walk order. One site
 /// can be refused twice: an `await` in a loop inside a `defer`.
 pub fn untransformable_waits(body: &HirBlock) -> Vec<ShapeRefusal> {
+    untransformable_waits_through(body, &|_| false)
+}
+
+/// [`untransformable_waits`], with every expression `call_waits` answers
+/// `true` for read as a wait too.
+pub fn untransformable_waits_through(
+    body: &HirBlock,
+    call_waits: &dyn Fn(&HirExpr) -> bool,
+) -> Vec<ShapeRefusal> {
     let mut walk = ShapeWalk {
+        call_waits,
         loop_depth: 0,
         protected: None,
         refusals: Vec::new(),
@@ -43,14 +58,15 @@ pub fn untransformable_waits(body: &HirBlock) -> Vec<ShapeRefusal> {
     walk.refusals
 }
 
-struct ShapeWalk {
+struct ShapeWalk<'w> {
+    call_waits: &'w dyn Fn(&HirExpr) -> bool,
     loop_depth: u32,
     /// The innermost protected construct, when inside one.
     protected: Option<ProtectedScope>,
     refusals: Vec<ShapeRefusal>,
 }
 
-impl ShapeWalk {
+impl ShapeWalk<'_> {
     fn refuse(&mut self, span: Span, blocker: ShapeBlocker) {
         self.refusals.push(ShapeRefusal { span, blocker });
     }
@@ -63,7 +79,7 @@ impl ShapeWalk {
     }
 }
 
-impl HirVisit for ShapeWalk {
+impl HirVisit for ShapeWalk<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         // `synchronized`, the one such statement, parks while another holder
         // owns the monitor.
@@ -121,7 +137,13 @@ impl HirVisit for ShapeWalk {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if expr.suspension_point() == SuspensionKind::LeavesFrame {
+        if let HirExprKind::Spawn(spawn) = &expr.kind {
+            for arg in spawn.launch_args() {
+                self.visit_expr(arg);
+            }
+            return;
+        }
+        if expr.suspension_point() == SuspensionKind::LeavesFrame || (self.call_waits)(expr) {
             if self.loop_depth > 0 {
                 self.refuse(expr.span, ShapeBlocker::AwaitInLoop);
             }

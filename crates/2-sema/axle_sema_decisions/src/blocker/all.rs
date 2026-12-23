@@ -8,7 +8,7 @@ use super::Blocker;
 
 impl Blocker {
     /// Every refusal, in declaration order.
-    pub const ALL: [Blocker; 147] = [
+    pub const ALL: [Blocker; 148] = [
         Blocker::NoUpperRelation,
         Blocker::IndexNotProvenNonNegative,
         Blocker::ObligationNeverPosed,
@@ -156,6 +156,7 @@ impl Blocker {
         Blocker::WaitWhereAMachineCannotResume,
         Blocker::ReachesAnUnnameableCall,
         Blocker::CallsABodyThatNeedsAStack,
+        Blocker::WaitsThroughAnUnawaitableCall,
     ];
 }
 
@@ -322,7 +323,8 @@ mod tests {
             Blocker::ParksWithoutASuspendForm => Some(Blocker::WaitWhereAMachineCannotResume),
             Blocker::WaitWhereAMachineCannotResume => Some(Blocker::ReachesAnUnnameableCall),
             Blocker::ReachesAnUnnameableCall => Some(Blocker::CallsABodyThatNeedsAStack),
-            Blocker::CallsABodyThatNeedsAStack => None,
+            Blocker::CallsABodyThatNeedsAStack => Some(Blocker::WaitsThroughAnUnawaitableCall),
+            Blocker::WaitsThroughAnUnawaitableCall => None,
         }
     }
 

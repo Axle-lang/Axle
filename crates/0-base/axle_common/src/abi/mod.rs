@@ -67,6 +67,7 @@ pub mod stdlib_math;
 pub mod stdlib_naming;
 pub mod stdlib_symbol;
 pub mod stdlib_text;
+pub mod suspend_form;
 pub mod symbol;
 pub mod symbol_dispatch;
 

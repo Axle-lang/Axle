@@ -38,14 +38,35 @@ pub enum StackReason {
     ReachesAnUnnameableCall,
     /// The frame calls this body, which needs a stack of its own.
     CallsABodyThatNeedsAStack(FunctionId),
+    /// A wait is reached through a call no `await` can stand in for.
+    WaitsThroughAnUnawaitableCall(UnawaitableCall),
+}
+
+/// A call that reaches a wait and that a machine cannot turn into an `await`:
+/// only a call naming one free function, or a parking native with a twin, has
+/// a machine of its own to await.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnawaitableCall {
+    /// A method, whose machine would need a slot of its own in the class.
+    Method,
+    /// A trait slot, which dispatches over every declarer at run time.
+    TraitSlot,
+    /// A constructor, run by an allocation.
+    Constructor,
+    /// A destructor or a release a scope exit runs.
+    Teardown,
+    /// A call the reader could not resolve to one function, yet whose reach
+    /// waits.
+    UnresolvedBody,
 }
 
 /// A wait the flat loop-and-dispatch machine cannot resume into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShapeBlocker {
-    /// An `await` inside a structured loop, which the machine cannot re-enter.
+    /// A wait inside a structured loop, which the machine cannot re-enter: an
+    /// `await`, or a call the machine would turn into one.
     AwaitInLoop,
-    /// An `await` inside a scope whose cleanup would run at every suspension.
+    /// A wait inside a scope whose cleanup would run at every suspension.
     AwaitInProtectedScope(ProtectedScope),
     /// Entering `synchronized`, whose monitor has no suspend form: the frame
     /// parks while another holder owns it.

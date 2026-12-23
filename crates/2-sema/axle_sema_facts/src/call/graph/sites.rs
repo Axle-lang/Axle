@@ -20,7 +20,7 @@ use crate::call::resolve::{CtorIndex, DtorIndex};
 use crate::call::trait_rows::TraitRows;
 
 /// How a vtable slot is treated.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub enum TraitPolicy<'a> {
     /// The caller holds no dispatch rows: a slot is reported unresolved.
     Opaque,

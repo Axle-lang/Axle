@@ -63,15 +63,16 @@ suspension fact (`axle_sema_facts::call::suspending`) answers its
 | `FrameForm` | when |
 |---|---|
 | `RunsToCompletion` | nothing on the frame waits |
-| `Machine` | every wait has a machine form: an `await`, or a call to a body that is a machine |
+| `Machine` | every wait has a machine form: an `await`, a call by name to a free function that is a machine, or a call to a parking native with a twin |
 | `NeedsStack(reason)` | the first reason below, found on the frame or climbed from a callee |
 
 | `StackReason` | the frame |
 |---|---|
-| `ParksWithoutASuspendForm` | is declared `@wait(parks)`, or learned to park from a module the build does not see: a native that blocks its thread, such as `sleep` or a channel's `receive` |
-| `UntransformableShape` | waits inside a loop, under a `defer`, a `synchronized` or a `try` with a `finally`, or enters `synchronized` |
+| `ParksWithoutASuspendForm` | is declared `@wait(parks)`, or learned to park from a module the build does not see, and the suspend-form table holds no form for it: a channel's `receive`, a lock's `lock` ([`concurrent.md`](../stdlib/concurrent.md)); `sleep` has one, its `Async.sleep` twin |
+| `UntransformableShape` | waits inside a loop, under a `defer`, a `synchronized` or a `try` with a `finally`, or enters `synchronized`; a call the machine would await counts as a wait |
 | `ReachesAnUnnameableCall` | reaches a call through a function value or into an imported body |
 | `CallsABodyThatNeedsAStack(callee)` | calls a body that needs one; the callee is named |
+| `WaitsThroughAnUnawaitableCall(call)` | reaches a wait through a method, a trait slot, a constructor or a teardown, none of which has a machine to await |
 
 The fixpoint is least and runs the safe way. Wrongly keeping a stack costs its
 memory; wrongly cutting a machine puts a native frame under a resume that
@@ -79,7 +80,16 @@ cannot park. So every undecided case answers `NeedsStack`.
 
 The shapes come from one walk, `suspending::shape::untransformable_waits`. The
 `async fn` rules read the same walk: E0721 for a loop, E0722 for a protected
-scope, E0767 for a monitor's entry. An `async fn` is a machine by construction
+scope, E0767 for a monitor's entry. The frame form reads it through
+`untransformable_waits_through`, which also counts each call a machine would
+turn into an `await`: `sleep(1)` in a loop is as uncuttable as an `await` there.
+
+Which call a machine awaits is one classification, `SuspendingFrames::call_wait`
+(`crates/2-sema/axle_sema_facts/src/call/suspending/call_wait.rs`): an `await` of the callee's own machine for a free
+function called by name, an `await` of the twin for a parking native, nothing
+for a call whose reach does not wait. The frame form reads it, and a pass that
+cuts the machine reads the same one, so a body is never judged cuttable by one
+reading and cut by another. An `async fn` is a machine by construction
 and stays outside the fixpoint.
 
 `async_check` files each verdict in the decision journal under the subject

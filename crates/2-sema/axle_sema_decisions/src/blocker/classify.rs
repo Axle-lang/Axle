@@ -55,6 +55,7 @@ impl Blocker {
             | Blocker::WaitWhereAMachineCannotResume
             | Blocker::ReachesAnUnnameableCall
             | Blocker::CallsABodyThatNeedsAStack
+            | Blocker::WaitsThroughAnUnawaitableCall
             | Blocker::IndexNotProvenNonNegative
             | Blocker::NoConvergence
             | Blocker::NoRecognisedLengthAccessor

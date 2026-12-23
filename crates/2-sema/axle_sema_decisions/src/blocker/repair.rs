@@ -421,7 +421,7 @@ impl Blocker {
                 "nothing — a buffer stored into a `T[]` slot outlives the frame that built it"
             }
             Blocker::ParksWithoutASuspendForm => {
-                "wait through a form that can suspend, such as `Async::sleep` for `sleep`"
+                "wait through a verb that has a suspend form, or move the call into a body reached through `spawn`"
             }
             Blocker::WaitWhereAMachineCannotResume => {
                 "wait before the loop or the protected scope, and pass the value in"
@@ -431,6 +431,9 @@ impl Blocker {
             }
             Blocker::CallsABodyThatNeedsAStack => {
                 "reach the callee through `spawn` and `await` its future, or make it a machine: its own record names why it is not one"
+            }
+            Blocker::WaitsThroughAnUnawaitableCall => {
+                "move the wait into a free function called by name, which a machine can await"
             }
         }
     }
@@ -640,6 +643,7 @@ mod tests {
             Blocker::WaitWhereAMachineCannotResume,
             Blocker::ReachesAnUnnameableCall,
             Blocker::CallsABodyThatNeedsAStack,
+            Blocker::WaitsThroughAnUnawaitableCall,
         ];
         let answers: HashSet<&str> = blockers
             .into_iter()

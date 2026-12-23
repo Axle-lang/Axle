@@ -212,7 +212,7 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3760  (29 files)
+  abi/                                      3924  (30 files)
     alloc_report.rs                           33
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
@@ -223,7 +223,7 @@ src/
     libraries.rs                              65
     llvm_md.rs                                93
     loop_hints.rs                             53
-    mod.rs                                   283
+    mod.rs                                   284
     mod_path.rs                               29
     narrow_trap.rs                            76
     printf_spec.rs                           118
@@ -238,6 +238,7 @@ src/
     stdlib_naming.rs                          54
     stdlib_symbol.rs                         132
     stdlib_text.rs                           109
+    suspend_form.rs                          163
     symbol.rs                                673
     symbol_dispatch.rs                        40
     runtime_fn/                              776  (2 files)
@@ -482,7 +483,7 @@ src/
     result.rs                                 64
     shape.rs                                 314
     spelling.rs                               77
-  verdict/                                  5078  (77 files)
+  verdict/                                  5099  (77 files)
     mod.rs                                   109
     abi/                                     419  (8 files)
       mod.rs                                  17
@@ -515,10 +516,10 @@ src/
       definition.rs                          228
       mod.rs                                  10
       upsert.rs                               88
-    control/                                 404  (11 files)
+    control/                                 425  (11 files)
       branch_predictability.rs                20
       cold_arm.rs                             29
-      frame_form.rs                           75
+      frame_form.rs                           96
       launch.rs                               73
       launch_joins.rs                         15
       loop_unroll.rs                          48
@@ -669,7 +670,7 @@ src/
       mod.rs                                 275
       ops.rs                                  45
       stmt.rs                                419
-  program/                                  7357  (60 files)
+  program/                                  7371  (60 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            274
@@ -715,10 +716,10 @@ src/
         mod.rs                                 6
         object_address.rs                    147
         value_type.rs                        426
-    query/                                  1976  (22 files)
+    query/                                  1990  (22 files)
       function_scan.rs                        40
       mod.rs                                  18
-      queries.rs                             344
+      queries.rs                             358
       spelled_names.rs                        32
       bindings/                              162  (3 files)
         binding_queries.rs                   117

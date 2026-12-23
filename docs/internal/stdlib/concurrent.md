@@ -105,6 +105,19 @@ A `send` or `receive` on a closed channel raises `InterruptedException`, the cla
 
 **Which verbs are `@wait(parks)`.** An unbounded channel's `send` never waits, so it is the one verb here not declared `@wait(parks)`. Every other waiting verb is declared so, which is what makes an `async fn` that calls one fail with E0767.
 
+**What a machine makes of each one.** A state machine has no stack to park, so it waits on a parking native only through a suspend form. The one list is `axle_common::abi::suspend_form::PARKING_NATIVES`: each `@wait(parks)` native of the stdlib has a row, with its form or the reason it has none.
+
+| Form | Natives |
+|---|---|
+| `AwaitTwin`: await the `Future` twin, same arguments | `sleep` → `Async.sleep`, `dnsResolve` → `dnsResolveAsync`, `Socket.connect` → `Socket.connectAsync`, `ServerSocket.accept` → `ServerSocket.acceptAsync` |
+| none, `PollNotExposed`: the runtime has a poll, no stdlib door names it | the lock, read-write lock, semaphore, latch and channel verbs |
+| none, `DeadlineNotPolled` | `CountDownLatch.waitForMillis` |
+| none, `BufferHeldAcrossTheWait` | `streamReadInto`, `streamWriteFrom` |
+| none, `NoTwin` | `dnsResolveAny`, both `isReachable`, `Socket.connectWithin`, `InetAddress.getByName`, `Process.waitFor` |
+| none, `SettleNotAwaitable`: the row settles through the carrier's watch, and no expression awaits it | `Thread.join` |
+
+A caller of a native with no form keeps a stack of its own ([`async-world.md`](../concurrency/async-world.md#which-frame-can-wait-as-a-machine)). A test reads the embedded metadata and holds the table to it: a new parking native, or a twin whose parameters or result drift, goes red.
+
 **The `try` verbs flatten the answer.** `trySend` answers `false` for a full channel and for a closed one alike. `tryReceive` answers `0` for both "nothing yet" and "nothing ever". A caller that needs the distinction calls `receive`, which raises on the closed one.
 
 ## Classes
