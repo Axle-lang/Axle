@@ -155,7 +155,7 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             18045  (126 files)
+  concurrency/                             18098  (126 files)
     frame_pool.rs                            196
     refusal.rs                               203
     result_drop.rs                           127
@@ -166,8 +166,8 @@ src/
       handoff.rs                             114
       mod.rs                                  59
       tests.rs                               595  [test]
-    carrier/                                1679  (11 files)
-      deference.rs                           259
+    carrier/                                1699  (11 files)
+      deference.rs                           279
       drain.rs                                92
       drive.rs                               179
       id.rs                                   23
@@ -210,12 +210,12 @@ src/
         messages.rs                           24
         reactor_advance.rs                   178
         registration.rs                       21
-    distribute/                              862  (4 files)
+    distribute/                              895  (4 files)
       loan.rs                                221
       settle.rs                              113
-      injector/                              528  (2 files)
+      injector/                              561  (2 files)
         mod.rs                               239
-        route.rs                             289
+        route.rs                             322
     inbox/                                   688  (6 files)
       mailbox.rs                             314
       messages.rs                             93

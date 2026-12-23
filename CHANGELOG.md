@@ -43,6 +43,7 @@ under **Breaking**.
 
 ### Changed
 
+- **A large burst of tasks starts sooner.** A worker takes its share of a long queue instead of leaving every task to a less loaded one, which had to be woken for each.
 - **Division and remainder of a 32-bit integer by a constant are cheaper at `-O2` and `-O3`.** `v / 10` and `v % 10` on an `i32` use the sequence the back end picks for the operand's width instead of a 128-bit product, which makes digit-extraction loops about 10% faster.
 - **A derived class's constructor no longer zeroes the object first when its base constructor sets every base field.** A base constructor that calls a method on `self` keeps the zeroing, since an override could read a field not yet written.
 - **A guard on a shifted counter proves more bounds checks.** `if (x - 3 >= 0) { a[x - 3] }`, `if (x - n >= 0)` with `n` a bounded counter, and the same value passed to a function now elide the bounds check when the subtraction cannot wrap; a guard that could be satisfied by a wrapped value still keeps it.

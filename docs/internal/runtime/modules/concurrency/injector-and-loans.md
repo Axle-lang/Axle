@@ -139,13 +139,21 @@ is a late wake rather than a hung carrier.
 #### A carrier leaves a task to a less loaded waiting peer
 
 A task is placed once, so where it is taken decides where it runs for life.
-`take` asks `carrier_deference::defers`, which holds when both are true:
+`take` asks `carrier_deference::defers`, which holds when all three are true:
 
 - this carrier holds unfinished tasks (`CarrierHandle::held`);
 - another carrier — neither this one nor the task's owner — will look at the
   queue and holds strictly fewer: one waiting for work (`CarrierHandle::phase`:
   `Waiting`, or `Starting` before its thread has reached its loop), or one a
-  publish already claimed and that is on its way there (`Claimed`).
+  publish already claimed and that is on its way there (`Claimed`);
+- those lighter carriers have room for **every** task this one could take
+  (`Backlog::takeable`) before one of them holds as many as it does.
+
+The third condition keeps a long burst moving. Stepping aside costs a wake, so
+a carrier that did it for each task of a queue longer than its peers' room would
+drain that queue one wake at a time. Past that length some of the queue is its
+own share, and it takes a task instead. A team no larger than the lighter
+carriers still spreads one part each.
 
 A claimed carrier counts though no pick chooses it: a burst claims every idle
 carrier, and a carrier whose task just parked must not read that as nobody to

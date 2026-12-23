@@ -13,13 +13,14 @@
 use alloc::collections::VecDeque;
 use core::time::Duration;
 
+use crate::carrier_deference::Backlog;
 use crate::carrier_id::CarrierId;
 use crate::carrier_registry::{self, peek_carrier};
 use crate::handle_bind::HandleOwner;
 use crate::os_time::Monotonic;
 use crate::task::tcb::TaskControlBlock;
 
-use super::{InjectedTask, Injector, SendBlock, INJECTOR, RECLAIM_AFTER};
+use super::{InjectedTask, Injector, Queues, SendBlock, INJECTOR, RECLAIM_AFTER};
 
 /// The first task `me` may take — its position and its owner — or `None` when
 /// there is none.
@@ -137,6 +138,46 @@ fn reclaimable(task: &InjectedTask, me: CarrierId, now: Monotonic) -> bool {
         && now.saturating_duration_since(task.published) >= RECLAIM_AFTER
 }
 
+/// What the queue has for one carrier.
+struct Offer {
+    /// Where the oldest task it may take is queued.
+    position: usize,
+    /// Who published that task.
+    owner: HandleOwner,
+    /// How many tasks it may take, that one included.
+    takeable: usize,
+}
+
+impl Queues {
+    /// What `me` may take, `None` when that is nothing.
+    fn offer_to(&self, me: CarrierId) -> Option<Offer> {
+        let others = self
+            .queue
+            .len()
+            .saturating_sub(self.count_of(HandleOwner::Carrier(me)));
+        // The count spares a scan that could only refuse.
+        if others == 0 {
+            return None;
+        }
+        let (position, owner) = takeable(&self.queue, me)?;
+        Some(Offer {
+            position,
+            owner,
+            takeable: others,
+        })
+    }
+}
+
+impl Offer {
+    /// Whether `me` leaves the task to a less loaded peer.
+    fn is_left_to_a_peer(&self, me: CarrierId) -> bool {
+        carrier_registry::defers_to_peer(Backlog {
+            owner: owning_carrier(self.owner).unwrap_or(me),
+            takeable: self.takeable,
+        })
+    }
+}
+
 /// Take the next task this carrier may run, if there is one.
 ///
 /// Only a carrier has an id to compare with a task's owner, so only a carrier
@@ -155,18 +196,13 @@ fn take_from(injector: &Injector) -> Option<InjectedTask> {
         return None;
     }
     let mut queues = injector.queues.lock();
-    // Every queued task is this carrier's own row: `takeable` could only
-    // refuse, so the scan it would take is skipped.
-    if queues.count_of(HandleOwner::Carrier(me)) == queues.queue.len() {
-        return None;
-    }
-    let (position, owner) = takeable(&queues.queue, me)?;
-    if carrier_registry::defers_to_peer(owning_carrier(owner).unwrap_or(me)) {
+    let offer = queues.offer_to(me)?;
+    if offer.is_left_to_a_peer(me) {
         drop(queues);
-        carrier_registry::wake_a_taker(&skip_for(me, owner));
+        carrier_registry::wake_a_taker(&skip_for(me, offer.owner));
         return None;
     }
-    let taken = injector.remove(&mut queues, position)?;
+    let taken = injector.remove(&mut queues, offer.position)?;
     carrier_registry::note_taken();
     let next_owner = takeable(&queues.queue, me).map(|(_, next_owner)| next_owner);
     drop(queues);
@@ -189,18 +225,15 @@ pub(crate) fn has_work_for_me() -> bool {
         return false;
     };
     let queues = INJECTOR.queues.lock();
-    if queues.count_of(HandleOwner::Carrier(me)) == queues.queue.len() {
-        return false;
-    }
-    let Some((_, owner)) = takeable(&queues.queue, me) else {
+    let Some(offer) = queues.offer_to(me) else {
         return false;
     };
+    let left_to_a_peer = offer.is_left_to_a_peer(me);
     drop(queues);
-    if carrier_registry::defers_to_peer(owning_carrier(owner).unwrap_or(me)) {
-        carrier_registry::wake_a_taker(&skip_for(me, owner));
-        return false;
+    if left_to_a_peer {
+        carrier_registry::wake_a_taker(&skip_for(me, offer.owner));
     }
-    true
+    !left_to_a_peer
 }
 
 /// Give up a publish's claim on this carrier, which is about to run a task of
