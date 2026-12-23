@@ -1187,6 +1187,7 @@ has been updated against the tree.*
 | `§345` | open, repro replaced | `trait Named<T> : Source<T>` with `pull(self) : string` for `Named<i32>`: `✓ Check successful`. The `ArrayList<T>` slot in a trait is refused by E0014 at the declaration. |
 | `§351` | open | `instantiate_nested_generics` → `named_instance(ctx, pretty: String, …)` (`types/mod.rs:204`) ; the test `test_named_instance_unregistered_name_reports_internal_error` exists (`types/tests.rs:92`). |
 | `§354` | open | `trait_default_not_carried` (`error/msg/oop.rs:111`, reasons `carry_reason::*`) ; `trait_default_carry.rs` ; the two tests cited exist (`src/tests/workspace_traits.rs`). |
+| `§1210` | A named object is leaked when a cleanup raises over its `return` | 🟢 | `drop_insertion` |
 
 ### Context of the file moves
 
@@ -2141,3 +2142,28 @@ Same queue as §139, a different symptom: here the queue grows.
 **Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/`, `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/bounds.rs`
 **Size**: M
 **Source**: found while checking how a trait bound reaches a method.
+
+### §1210 — A named object is leaked when a cleanup raises over its `return` 🟢
+
+A `return` computes its value, then a `finally` or a `defer` raises: the value has no
+receiver, and `Walker::leave_with` releases it there when the `return` made it. Four
+shapes are left out, always towards a leak:
+
+```axle
+fn f(n : i32) : Node ! Boom {
+    let named = new Node(n);
+    try { return named; } finally { boom(n); }   // raises: `named` is never released
+}
+```
+
+- an object or a buffer read from a local: its release is withdrawn for the whole body
+  because one path hands it out, so nothing is owed on the edge that did not;
+- a local moved into the returned value before the `try` (`return new Box(own a)`),
+  for the same reason once the raise comes before the value is made;
+- a choice (`return c ? new A() : new A()`), which `FreshStorage` answers `Wrapper`;
+- an array literal, whose tier is decided after this pass.
+
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/walk/exit_value.rs`
+**Docs**: `docs/internal/sema/transforms/drop-insertion/exits.md`
+**Guard.** `exceptions/value_abandoned_by_a_raising_cleanup_is_released.axle`, with these four functions added.
+**Size**: M
