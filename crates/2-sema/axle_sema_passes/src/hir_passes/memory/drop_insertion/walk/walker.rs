@@ -190,6 +190,10 @@ pub(in super::super) struct Walker<'a> {
     /// and drained by whoever places the store — the statement walk, or the
     /// block tail that parks it in a block's result.
     pub(in super::super) store_epilogue: Vec<HirStmt>,
+    /// The local the branches of the choice being bound state its owner in,
+    /// from their marking until the flag is settled
+    /// (`bindings::partly_owned_choice`).
+    pub(in super::super) foreign_choice: Option<LocalId>,
     /// The block each local was declared in, by serial.
     ///
     /// Recorded for **every** binding, not only the owning ones: the name that

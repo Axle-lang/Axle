@@ -64,6 +64,10 @@ const ORGANIC: &[Oversized] = &[
         why: "the one enumeration of every premise a pass can lack, each variant a documented row naming the missing premise: a flat declaration with no behaviour to cut at, whose texts live in `repair.rs`",
     },
     Oversized {
+        path: "crates/2-sema/axle_sema_decisions/src/blocker/repair.rs",
+        why: "one sentence per `Blocker` variant in a single exhaustive match: cut in two, each half would need a wildcard arm, and a refusal added without its answer would compile",
+    },
+    Oversized {
         path: "crates/0-base/axle_common/src/abi/symbol.rs",
         why: "one `pub const NAME: &str` per linker symbol — a flat name table whose value is that every symbol reads in one place (sibling of limits.rs)",
     },

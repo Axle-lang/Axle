@@ -133,7 +133,23 @@ impl Walker<'_> {
     /// `true` when every arm of `branch` yields storage of this body, all of it
     /// in one tier: what a single release can serve.
     fn branch_is_made_here(&self, branch: &HirExpr) -> bool {
-        is_fresh_owned_alloc(branch) || self.branch_ownership(branch) != BranchOwnership::Unowned
+        is_fresh_owned_alloc(branch)
+            || self.branch_ownership(branch) != BranchOwnership::Unowned
+            || self.every_branch_makes_its_value(branch)
+    }
+
+    /// `true` when `branch` yields a struct or an enum value, and each arm that
+    /// yields one made it.
+    ///
+    /// Such a value lies in the slot of its binding, so no tier is asked of it:
+    /// the release frees what its fields hold, whichever arm filled them.
+    fn every_branch_makes_its_value(&self, branch: &HirExpr) -> bool {
+        self.tables.is_owning_value(&branch.ty)
+            && branch
+                .value_leaves_through_casts()
+                .into_iter()
+                .filter(|arm| !arm.leaves_join())
+                .all(|arm| self.origin_of_value(arm) == Some(Origin::Acquired))
     }
 
     /// `true` when `result`, of a call or of a wait, is proven to belong to

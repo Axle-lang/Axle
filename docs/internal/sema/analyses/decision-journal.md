@@ -132,6 +132,7 @@ what a silent refusal costs, not by where the code was easy.
 |---|---|
 | `escape_promote` | stack or heap, the central question of a language with no GC |
 | `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source` | the bounds decisions |
+| `drop_insertion` | who releases what a name holds, where its type does not say: a choice among several objects, or a loan on some paths (`Subject::NameRelease`) |
 | `loop_bounds_hoist` | the bounds chain, from premise to verdict |
 | `thread_locality` | atomic refcounts |
 | `zero_init` | a surviving memset |

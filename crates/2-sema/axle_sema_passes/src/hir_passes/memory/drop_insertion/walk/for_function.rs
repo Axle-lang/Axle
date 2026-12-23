@@ -42,7 +42,6 @@ use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::Depart
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::DroppedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::moved_out::MovedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
-use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::bindings::result_names::withheld_through_results;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
@@ -109,14 +108,11 @@ impl<'a> Walker<'a> {
         let taken_along = withheld_through_results(&f.body, tables.callee_returns(), &moved_out);
         moved_out.extend(taken_along.withheld);
         flaggable_moves.extend(taken_along.joinable);
+        let types = tables.reclaimable_types();
         let reclaim = ReclaimInputs {
             callees: tables.callee_returns(),
             moved_out: &moved_out,
-            types: ReclaimableTypes {
-                value_destructors: tables.value_destructors,
-                traits: tables.trait_ids,
-                owning_enums: tables.owning_enums,
-            },
+            types,
         };
         let reclaim_locals = reclaim.eligible_reassigned_locals(f);
         let reclaim_flow_sites = reclaim.flow_extra_sites(f);
@@ -132,6 +128,7 @@ impl<'a> Walker<'a> {
                 doors: tables.departure_doors(),
                 door_counts: &door_counts,
                 results: tables.callee_returns(),
+                types,
                 departures: Departures {
                     all: &moved_out,
                     flaggable: &flaggable_moves,
@@ -151,7 +148,7 @@ impl<'a> Walker<'a> {
             },
         );
         let released_by_name =
-            departing.without_departing_moves(drop_flags.without_flagged_moves(withheld_by_text));
+            departing.without_departing_moves(drop_flags.settle_withheld(withheld_by_text));
         let awaited = AwaitedValues::of(f, tables.results);
         let clean_temps = clean_move_in_locals(f, retention.facts);
         let element_facts = ElementFacts {
@@ -242,6 +239,7 @@ impl<'a> Walker<'a> {
             departure_watch: DepartureWatch::default(),
             handed_on: HashSet::new(),
             store_epilogue: Vec::new(),
+            foreign_choice: None,
             borrow_aliases,
             field_aliases: HashMap::new(),
             field_stores: FieldStoreRule::for_function(f),

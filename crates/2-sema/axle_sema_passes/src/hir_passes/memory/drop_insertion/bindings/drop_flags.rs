@@ -43,11 +43,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::stamp::Reason;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
-use axle_hir::stmt::{HirStmt, HirVariableDecl};
+use axle_hir::stmt::HirStmt;
 
+use axle_sema_decisions::{Blocker, Outcome};
 use axle_sema_ownership::backing::BackingId;
 use axle_sema_ownership::ledger::ReleaseLedger;
 
@@ -55,7 +57,11 @@ use super::departure_doors::{DepartureDoors, Door};
 use super::door_marks::DoorMarks;
 use super::flag_candidates::{flag_candidates, Departures};
 use super::owner_set::OwnerSet;
+use super::reclaimable_ty::ReclaimableTypes;
 use super::split_store::{DepartureMark, PartedMembers};
+use crate::hir_passes::memory::drop_insertion::decision::journal::{
+    note_name_release, ReleaseSite,
+};
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
@@ -69,6 +75,8 @@ pub(in super::super) struct FlagInputs<'a> {
     /// What a callee leaves its caller: which call results are storage the
     /// binding they initialise solely owns.
     pub(in super::super) results: CalleeReturns<'a>,
+    /// The types a release of a local frees outright.
+    pub(in super::super) types: ReclaimableTypes<'a>,
     /// How the body's locals leave it.
     pub(in super::super) departures: Departures<'a>,
     /// Every withholding the body's own text implies, with its reason.
@@ -82,23 +90,6 @@ pub(in super::super) enum FlagState {
     Clear,
     /// The value left, or the local names storage this scope does not release.
     Set,
-}
-
-/// What the walk decides about a binding when it reaches the declaration.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(in super::super) enum FlagIntent {
-    /// The pre-walk named no flag for the binding.
-    NoFlag,
-    /// A candidate that holds storage this body owns: file its release and mint
-    /// the flag.
-    Mint(LocalId),
-    /// A name that copies the owner of a flagged value: it reaches the owner's
-    /// backing, so it reads that value's flag and the move of either sets the
-    /// one the release reads.
-    Join(LocalId),
-    /// A candidate whose value this body does not own, so nothing releases it
-    /// here: it is withheld, as a name moved on every path is.
-    Withhold(LocalId),
 }
 
 /// The flags of one body: the planned candidates, and the flag of each value.
@@ -117,6 +108,9 @@ pub(in super::super) struct DropFlags {
     /// Each owner that a statement `owner = source;` joins to the set of
     /// `source`, with that source.
     joins: HashMap<LocalId, LocalId>,
+    /// The locals that hold a loan on some paths only, with no flag to say
+    /// which: their exit releases nothing.
+    lent_without_a_flag: Vec<LocalId>,
     /// The flag of each value, keyed by the backing it was minted for. Ordered,
     /// so a key two merges folded together answers the same flag every run.
     minted: BTreeMap<BackingId, LocalId>,
@@ -124,6 +118,20 @@ pub(in super::super) struct DropFlags {
     parted: PartedMembers,
     /// The doors of the members, planned and reached.
     door_marks: DoorMarks,
+}
+
+/// File whether a flag answers for `local`, which holds a loan on some paths.
+fn note_loan(f: &HirFunction, local: LocalId, outcome: Outcome) {
+    let name = f
+        .locals
+        .iter()
+        .find(|declared| declared.id == local)
+        .map_or("", |declared| declared.name.as_str());
+    note_name_release(
+        ReleaseSite::Function(f.id),
+        outcome,
+        format!("`{name}` holds storage of another owner on some paths"),
+    );
 }
 
 impl DropFlags {
@@ -134,15 +142,33 @@ impl DropFlags {
     /// guard that reads it, in the statement stream or on an unwind edge,
     /// addresses that field.
     pub(in super::super) fn planned(f: &HirFunction, inputs: FlagInputs<'_>) -> Self {
-        let sets = OwnerSet::keep_joined_pairs(
-            flag_candidates(f, inputs.doors, inputs.results, inputs.departures)
-                .into_iter()
-                .filter(|set| {
-                    set.members()
-                        .all(|member| inputs.leaves_the_flag_alone(member))
-                })
-                .collect(),
+        let found = flag_candidates(
+            f,
+            inputs.doors,
+            inputs.results,
+            inputs.types,
+            inputs.departures,
         );
+        let unclaimed = found.sets.into_iter().filter(|set| {
+            set.members()
+                .all(|member| inputs.leaves_the_flag_alone(member))
+        });
+        let sets = OwnerSet::keep_joined_pairs(unclaimed.collect());
+        let served: HashSet<LocalId> = sets.iter().flat_map(OwnerSet::members).collect();
+        let (lent_behind_a_flag, lent_without_a_flag): (Vec<LocalId>, Vec<LocalId>) = found
+            .lent_on_some_paths
+            .into_iter()
+            .partition(|local| served.contains(local));
+        for local in &lent_behind_a_flag {
+            note_loan(
+                f,
+                *local,
+                Outcome::Applied(Reason::TheBranchTakenSaysWhoReleases),
+            );
+        }
+        for local in &lent_without_a_flag {
+            note_loan(f, *local, Outcome::Declined(Blocker::LoanNoFlagFollows));
+        }
         let candidates = sets.iter().map(|set| set.owner).collect();
         let aliases = sets
             .iter()
@@ -156,6 +182,7 @@ impl DropFlags {
             candidates,
             aliases,
             joins,
+            lent_without_a_flag,
             minted: BTreeMap::new(),
             door_marks: DoorMarks::planned(&sets, inputs.door_counts),
             parted: PartedMembers::of(&sets),
@@ -182,14 +209,20 @@ impl DropFlags {
         &mut self.parted
     }
 
-    /// `withheld` without the departures a flag answers for.
-    pub(in super::super) fn without_flagged_moves(
+    /// `withheld` as the planned flags leave it: without the departures a flag
+    /// answers for, and with the loans none does.
+    pub(in super::super) fn settle_withheld(
         &self,
         withheld: Vec<(LocalId, Withheld)>,
     ) -> Vec<(LocalId, Withheld)> {
         withheld
             .into_iter()
             .filter(|(local, reason)| !(self.is_member(*local) && reason.is_answered_by_a_flag()))
+            .chain(
+                self.lent_without_a_flag
+                    .iter()
+                    .map(|local| (*local, Withheld::LentOnSomePaths)),
+            )
             .collect()
     }
 
@@ -254,112 +287,6 @@ impl FlagInputs<'_> {
 }
 
 impl Walker<'_> {
-    /// What the declaration `decl` owes the flags, asked before it is handled.
-    ///
-    /// Asked of the initialiser and the type rather than of the shape the
-    /// pre-walk saw: the flagged release frees the value the name holds, so the
-    /// value must be storage this body obtained and the type one a release
-    /// frees. The binding of an `own` parameter holds storage the caller
-    /// transferred (`bindings::own_param_binding`), which this body obtained
-    /// as surely as an allocation.
-    pub(in super::super) fn flag_intent(&self, decl: &HirVariableDecl) -> FlagIntent {
-        let local = decl.local;
-        if self.drop_flags.is_alias(local) {
-            return FlagIntent::Join(local);
-        }
-        if !self.drop_flags.is_candidate(local) {
-            return FlagIntent::NoFlag;
-        }
-        let fresh = self.adopted_params.contains(&local)
-            || decl
-                .init
-                .as_ref()
-                .is_some_and(|init| self.stored_value_is_owned(init));
-        let owns_storage = self.local_tys.get(&local).is_some_and(|ty| {
-            ty.peel_nullable().is_dynamic_array() || self.owned_object_drop(ty).is_some()
-        });
-        match fresh && owns_storage {
-            true => FlagIntent::Mint(local),
-            false => FlagIntent::Withhold(local),
-        }
-    }
-
-    /// Carry out `intent` once the declaration has been handled, pushing the flag
-    /// declaration to `out` right behind it.
-    pub(in super::super) fn settle_drop_flag(
-        &mut self,
-        intent: FlagIntent,
-        span: Span,
-        out: &mut Vec<HirStmt>,
-    ) {
-        match intent {
-            FlagIntent::NoFlag => {}
-            FlagIntent::Withhold(local) => self.withhold_moved(local),
-            FlagIntent::Mint(local) => {
-                self.mint_flag_or_withhold(local, span, out);
-                self.enrol_if_flagged(local);
-                self.settle_parting(local, span, out);
-            }
-            FlagIntent::Join(alias) => {
-                self.join_flag_or_withhold(alias);
-                self.enrol_if_flagged(alias);
-                self.settle_parting(alias, span, out);
-            }
-        }
-    }
-
-    /// Hold the walk to every door of `local` once its declaration gave it a
-    /// flag: from here on, a door the walk does not reach is a release twice.
-    fn enrol_if_flagged(&mut self, local: LocalId) {
-        if self.flag_of(local).is_some() {
-            self.drop_flags.door_marks_mut().enrol(local);
-        }
-    }
-
-    /// The declaration put `alias` on its owner's backing, so it reads that
-    /// value's flag. A value without one was withheld, and the alias names the
-    /// same withheld value.
-    fn join_flag_or_withhold(&mut self, alias: LocalId) {
-        if self.flag_of(alias).is_none() {
-            self.withhold_moved(alias);
-        }
-    }
-
-    /// File the release of `local` under its own name, then declare its flag.
-    ///
-    /// The declaration did not file one when the allocation's escape verdict
-    /// says it left the frame, and that is exactly the case a flag serves: the
-    /// storage leaves on some paths only. A name that does not end up holding
-    /// its own release — another name reached the storage first — cannot carry a
-    /// guard that frees it, so it is withheld.
-    fn mint_flag_or_withhold(&mut self, local: LocalId, span: Span, out: &mut Vec<HirStmt>) {
-        self.file_release_acquired(local, ReleasePlan::ByType);
-        if !self.releases.holds_release(&Backed::Local(local)) {
-            self.withhold_moved(local);
-            return;
-        }
-        if self.declare_flag_of(local, span, out).is_none() {
-            self.withhold_moved(local);
-        }
-    }
-
-    /// Mint a flag, clear, for the value `local` reaches now and push its
-    /// declaration to `out`. `None`, with nothing declared, when `local`
-    /// reaches no backing: the caller then withholds the release the flag
-    /// would have guarded, or that release runs unguarded.
-    #[must_use = "a release with no flag minted must be withheld"]
-    pub(in super::super) fn declare_flag_of(
-        &mut self,
-        local: LocalId,
-        span: Span,
-        out: &mut Vec<HirStmt>,
-    ) -> Option<LocalId> {
-        let value = self.releases.backing_of(&Backed::Local(local))?;
-        let flag = self.declare_flag(local, FlagState::Clear, span, out);
-        self.drop_flags.enrol(value, flag);
-        Some(flag)
-    }
-
     /// The flag of the value `local` reaches at this walk position, when that
     /// value has one.
     pub(in super::super) fn flag_of(&self, local: LocalId) -> Option<LocalId> {

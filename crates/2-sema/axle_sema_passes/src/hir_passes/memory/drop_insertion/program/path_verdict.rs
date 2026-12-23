@@ -8,10 +8,7 @@ use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ResultAlias;
 
-use axle_hir::expr::{
-    HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch, HirMatchArm, HirSpawn,
-};
-use axle_hir::pattern::HirPattern;
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch, HirSpawn};
 
 use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
 
@@ -121,6 +118,12 @@ impl PathCtx<'_> {
             HirExprKind::Await(wait) => self.awaited_storage(&wait.future),
             HirExprKind::AwaitTimeout(wait) => self.awaited_storage(&wait.future),
             HirExprKind::Match(m) => self.match_storage(m),
+            HirExprKind::Ternary(_) | HirExprKind::MatchType(_) | HirExprKind::NullCoalesce(_) => {
+                leaf.value_leaves()
+                    .into_iter()
+                    .map(|branch| self.storage_of(branch))
+                    .fold(ReturnedStorage::FreshAlloc, ReturnedStorage::meet)
+            }
             _ => ReturnedStorage::Unproven,
         }
     }
@@ -200,36 +203,24 @@ impl PathCtx<'_> {
         }
     }
 
-    /// The weakest of what the arms hand back. A scrutinee that is no plain name
-    /// proves nothing.
-    fn match_storage(&self, m: &HirMatch) -> ReturnedStorage {
-        let Some(owner) = PayloadOwner::of(&m.scrutinee) else {
-            return ReturnedStorage::Unproven;
-        };
-        m.arms
-            .iter()
-            .map(|arm| self.arm_storage(arm, owner))
-            .fold(ReturnedStorage::FreshAlloc, ReturnedStorage::meet)
-    }
-
+    /// The weakest of what the arms hand back; an arm that leaves the function
+    /// hands back nothing.
+    ///
     /// An arm that yields one of its payload binders hands the payload out of the
     /// enum. `SoleOwner` rather than `FreshAlloc`: the enum may itself have come
     /// from a callee, which forbids the `noalias` promise. Any other arm is judged
     /// as its own expression.
-    fn arm_storage(&self, arm: &HirMatchArm, owner: PayloadOwner) -> ReturnedStorage {
-        let HirPattern::EnumVariant { bindings, .. } = &arm.pattern else {
-            return ReturnedStorage::Unproven;
-        };
-        let handed_out = arm
-            .body
-            .peel_transparent()
-            .reads_local()
-            .filter(|local| bindings.iter().any(|(_, binder)| binder == local))
-            .is_some_and(|binder| self.gives_up_payload(owner, binder));
-        match handed_out {
-            true => ReturnedStorage::SoleOwner,
-            false => self.storage_of(&arm.body),
-        }
+    fn match_storage(&self, m: &HirMatch) -> ReturnedStorage {
+        let owner = PayloadOwner::of(&m.scrutinee);
+        m.arms
+            .iter()
+            .filter(|arm| !arm.body.leaves_join())
+            .map(|arm| match arm.yielded_binder() {
+                Some(binder) if self.gives_up_payload(owner, binder) => ReturnedStorage::SoleOwner,
+                Some(_) => ReturnedStorage::Unproven,
+                None => self.storage_of(&arm.body),
+            })
+            .fold(ReturnedStorage::FreshAlloc, ReturnedStorage::meet)
     }
 
     /// Whether the enum `binder` was read from no longer releases the payload.
@@ -241,23 +232,27 @@ impl PathCtx<'_> {
             // The stamp says the union slot is cleared, so the scope-exit teardown
             // finds nothing there.
             PayloadOwner::Local => self.payload_binders.contains(&binder),
+            PayloadOwner::Elsewhere => false,
         }
     }
 }
 
-/// The name that holds the enum a `match` reads its payloads out of.
+/// Who holds the enum a `match` reads its payloads out of.
 #[derive(Debug, Clone, Copy)]
 enum PayloadOwner {
     Parameter,
     Local,
+    /// Any other place, whose payload stays with it.
+    Elsewhere,
 }
 
 impl PayloadOwner {
-    fn of(scrutinee: &HirExpr) -> Option<Self> {
-        match &scrutinee.peel_transparent().kind {
-            HirExprKind::Param(_) | HirExprKind::SelfExpr => Some(Self::Parameter),
-            HirExprKind::Local(_) => Some(Self::Local),
-            _ => None,
+    fn of(scrutinee: &HirExpr) -> Self {
+        let held_in = scrutinee.peel_transparent();
+        match (&held_in.kind, held_in.peel_to_local()) {
+            (_, Some(_)) => Self::Local,
+            (HirExprKind::Param(_) | HirExprKind::SelfExpr, None) => Self::Parameter,
+            _ => Self::Elsewhere,
         }
     }
 }

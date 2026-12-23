@@ -151,6 +151,18 @@ pub enum Blocker {
     // ── the allocation family ─────────────────────────────────────────────
     /// The value outlives the frame, so no stack or arena tier can hold it.
     EscapesFrame,
+    /// The frame owns the value and reads it after a frame slot would have been
+    /// reused, or tears it down at an overwrite.
+    OutlivesItsSlot,
+    /// The value shares a name or a choice with an object made elsewhere: a
+    /// callee's, which is on the heap, or one that already had an owner.
+    SharesAHeapSlot,
+    /// A choice yields an object this frame made on one branch and somebody
+    /// else's on another, so no one release serves both.
+    ChoiceMixesOwners,
+    /// A store on some paths only gives the name storage of another owner, and
+    /// the name leaves or is copied where no flag can follow it.
+    LoanNoFlagFollows,
     /// The byte size is not known at compile time, so no fixed-size tier
     /// applies.
     SizeNotStatic,

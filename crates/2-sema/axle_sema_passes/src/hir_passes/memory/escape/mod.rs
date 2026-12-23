@@ -53,6 +53,7 @@ mod frame_confinement;
 mod handover;
 #[cfg(test)]
 mod kept_aggregate_tests;
+mod one_tier;
 mod origin;
 mod overwritten_fields;
 mod owned_arena;
@@ -171,6 +172,7 @@ pub(crate) fn stamp_escapes(program: &mut HirProgram) {
             ..
         } = &mut *program;
         let calls = results.call_moves(&facts, &*stdlib_handle_teardowns);
+        let callees = results.callee_returns(&facts);
         for function in functions.iter_mut() {
             let taken = TakenFields::of(function, types);
             let body = EscapeBody {
@@ -178,7 +180,9 @@ pub(crate) fn stamp_escapes(program: &mut HirProgram) {
                 taken: &taken,
             };
             let sets = collect_escaped_block(body, calls, &torn_down);
-            EscapeStamper::new(sets).visit_block(&mut function.body);
+            let beside =
+                one_tier::objects_beside_one_made_elsewhere(&function.body, callees, &torn_down);
+            EscapeStamper::new(sets, beside).visit_block(&mut function.body);
         }
     }
     handover::stamp_handovers(program, &facts, &torn_down, &results);

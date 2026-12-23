@@ -10,7 +10,7 @@ use std::mem;
 
 use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, TypeId};
 use axle_hir_core::stamp::Reason;
-use axle_hir_core::verdict::{Finalization, HirAllocStrategy};
+use axle_hir_core::verdict::{AllocEscape, Finalization, HirAllocStrategy};
 
 use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
@@ -28,6 +28,9 @@ enum ArenaVerdict {
     Taken(SiteFinalizer),
     /// Refused: the value escapes the frame by this route.
     Escapes(EscapeRoute),
+    /// Refused: its name or its choice may hold an object made elsewhere,
+    /// which the rewind cannot reclaim, and one release serves both.
+    SharesAHeapSlot,
     /// Refused: a stdlib handle class has no storage to place.
     HandleClass,
     /// Refused: the class's teardown acts and no destructor is named for it.
@@ -46,6 +49,7 @@ impl ArenaVerdict {
         match self {
             ArenaVerdict::Taken(_) => Outcome::Applied(Reason::ScopeEscapeOnly),
             ArenaVerdict::Escapes(_) => Outcome::Declined(Blocker::EscapesFrame),
+            ArenaVerdict::SharesAHeapSlot => Outcome::Declined(Blocker::SharesAHeapSlot),
             ArenaVerdict::HandleClass => Outcome::Declined(Blocker::HandleClassHasNoStorage),
             ArenaVerdict::TeardownUnnamed => Outcome::Declined(Blocker::TeardownHasNoDestructor),
         }
@@ -60,6 +64,9 @@ impl ArenaVerdict {
                 "the arena takes it: the rewind reclaims everything it owns".to_string()
             }
             ArenaVerdict::Escapes(route) => format!("the arena refuses it: {}", route.detail()),
+            ArenaVerdict::SharesAHeapSlot => {
+                "the arena refuses it: its place may also hold an object made elsewhere".to_string()
+            }
             ArenaVerdict::HandleClass => {
                 "the arena refuses it: a handle class has no storage".to_string()
             }
@@ -144,14 +151,18 @@ impl ArenaPromoter<'_> {
         // Children first, so nested allocations are promoted too.
         walk_hir_expr_mut(self, expr);
 
-        let class = match &expr.kind {
-            HirExprKind::HeapAlloc(alloc) => alloc.ty,
+        let (class, escape) = match &expr.kind {
+            HirExprKind::HeapAlloc(alloc) => (alloc.ty, alloc.escape),
             _ => return,
         };
         // A frame-escaping value may be read after the rewind, and a stdlib
         // handle is an `i64` registry handle, not a real struct.
         if let Some(route) = self.frame_escaped.get(&expr.id) {
             ArenaVerdict::Escapes(*route).file(expr.id);
+            return;
+        }
+        if escape == AllocEscape::SharesAHeapSlot {
+            ArenaVerdict::SharesAHeapSlot.file(expr.id);
             return;
         }
         if self.stdlib_handle_classes.contains(&class) {

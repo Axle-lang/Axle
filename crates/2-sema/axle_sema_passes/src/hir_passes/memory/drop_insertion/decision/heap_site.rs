@@ -72,7 +72,9 @@ impl HeapSite {
     /// The facts the producers state.
     pub(in super::super) fn facts(&self) -> SiteFacts {
         let (escape, departures) = match self.escape {
-            AllocEscape::Confined => (Escape::Confined, Departures::None),
+            AllocEscape::Confined | AllocEscape::SharesAHeapSlot => {
+                (Escape::Confined, Departures::None)
+            }
             AllocEscape::OutlivesItsSlot => (Escape::OutlivesItsSlot, Departures::None),
             AllocEscape::EscapesToJoinedTasks => (
                 Escape::Escapes,

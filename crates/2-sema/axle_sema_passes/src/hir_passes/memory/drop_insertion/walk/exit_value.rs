@@ -21,7 +21,7 @@ use axle_hir::stmt::{HirStmt, HirStmtKind};
 use super::exit_chain::ExitChain;
 use super::walker::Walker;
 use super::walker_ops::CallIdCollector;
-use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::FlagIntent;
+use crate::hir_passes::memory::drop_insertion::bindings::flag_minting::FlagIntent;
 use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::{
     FreshStorage, NotFreshReason,
 };
@@ -216,8 +216,12 @@ impl Walker<'_> {
                     false => OwedIfAbandoned::Nothing,
                 }
             }
-            FreshStorage::HandedOverCall => OwedIfAbandoned::AsDeclared,
-            FreshStorage::Allocation { .. } => OwedIfAbandoned::Nothing,
+            FreshStorage::HandedOverCall | FreshStorage::OwnedPayload => {
+                OwedIfAbandoned::AsDeclared
+            }
+            FreshStorage::Allocation { .. }
+            | FreshStorage::OwnedChoice
+            | FreshStorage::PartlyOwnedChoice => OwedIfAbandoned::Nothing,
             FreshStorage::NotFresh { reason } => match reason {
                 NotFreshReason::ValueAggregate
                 | NotFreshReason::OtherReleasePlan

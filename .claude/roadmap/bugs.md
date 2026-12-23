@@ -127,11 +127,9 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | 🟡 | Requested by `cubecore` |
 | `§1189` | A runtime-built `string` is never freed in fourteen plain shapes | 🟠 | Requested by `cubecore` |
 | `§1190` | An atomic held by a class field is never freed | 🟠 | Requested by `cubecore` |
-| `§1191` | A class local replaced by a call that reads it keeps the old value and the new one | 🟠 | Requested by `cubecore` |
 | `§1192` | An `own` parameter returned on one path only is never freed on the other | 🟠 | Requested by `cubecore` |
 | `§1194` | An enum or a closure held by an abandoned task keeps what it owns | 🟢 | sema · frame teardown |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | 🟢 | `drop_insertion` |
-| `§1211` | A local filled by a stack object, then by a call in a loop, frees none of them | 🟠 | `escape` · `drop_insertion` |
 | `§1200` | An object checked against `null` and given with `own` is freed twice | 🔴 | Requested by `cubecore` |
 | `§1201` | A field of type `B : Port` cannot be passed where a `Port` is expected | 🟠 | Requested by `cubecore` |
 | `§1202` | A generic class given as argument to a generic trait loses its own arguments | 🟠 | Requested by `cubecore` |
@@ -3132,31 +3130,6 @@ A chunk column holds one, so a server keeps 16 bytes for every chunk it ever loa
 **Size**: to be measured.
 **Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
 
-### §1191 — A class local replaced by a call that reads it keeps the old value and the new one 🟠
-
-**Repro**:
-
-```axle
-class Box { pub data : i32[]; pub n : i32; constructor(n : i32) { self.data = new i32[8]; self.n = n; } }
-fn makeBox(n : i32) : Box { let b : Box = new Box(n); return b; }
-fn copyOf(src : Box) : Box { let b : Box = new Box(src.n); b.data[0] = src.data[0]; return b; }
-fn replaced(n : i32) : i32 { var o : Box = makeBox(n); o = copyOf(o); return o.n; }
-fn main() : i32 {
-    var sum : i64 = 0;
-    for (i of 0..1000) { sum += replaced(i) as i64; }
-    println("${sum}");
-    return 0;
-}
-```
-
-`--alloc-stats` at `-O 1`: 3001 allocations, 1 free, so neither box is freed. At `-O 2` and `-O 3` this small form is
-inlined and clean; larger programs were seen to leak at `-O 2`. `o = copyOf(src)`, where the call does not read `o`,
-is freed. Reported by one of our writers and not reduced yet: `let next : Box = f(o); o = next;` in a loop crashed.
-**Workaround**: one `let` per value, or one object filled in place.
-**Guard**: the program above, frees equal to allocations at `-O 1`.
-**Size**: to be measured.
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
-
 ### §1192 — An `own` parameter returned on one path only is never freed on the other 🟠
 
 Close to the "two object locals" row of §1172, here with a parameter, and at every level.
@@ -3221,26 +3194,6 @@ fn f(n : i32) : Node ! Boom {
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/walk/exit_value.rs`
 **Docs**: `docs/internal/sema/transforms/drop-insertion/exits.md`
 **Guard.** `exceptions/value_abandoned_by_a_raising_cleanup_is_released.axle`, with these four functions added.
-**Size**: M
-
-### §1211 — A local filled by a stack object, then by a call in a loop, frees none of them 🟠
-
-```axle
-fn plain(v : i32) : Node { return new Node(v); }
-var last : Node = plain(0);                       // inlined: `stack Node(0)`
-for (n of 1..5) { last = plain(n); }              // each a heap object
-```
-
-4 allocations, 0 frees, at `-O 0`. `plain(0)` is inlined and its object goes to the
-stack, so the local owes no release, and the heap objects stored after it have none. With
-a callee that is not inlined, every object is freed: the tier of the first value decides
-for the ones that follow.
-
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/` (the promotion),
-`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/` (the release)
-**Docs**: `docs/internal/memory/ownership/escape-analysis.md`
-**Guard.** That program as a `compile_pass` sample, held to its allocation balance: a local
-a call stores into is not promoted, or its later values are released.
 **Size**: M
 
 ### §1200 — An object checked against `null` and given with `own` is freed twice 🔴

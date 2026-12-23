@@ -12,8 +12,9 @@ use std::mem;
 use axle_hir_core::ids::{HirNodeId, TypeId};
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::AllocEscape;
 
-use axle_hir::expr::{EnvTier, HirClosure, HirExpr, HirExprKind};
+use axle_hir::expr::{EnvTier, HirAllocation, HirClosure, HirExpr, HirExprKind};
 use axle_hir::visitor::walk_hir_expr_mut;
 use axle_hir::visitor::HirVisitMut;
 
@@ -108,6 +109,45 @@ impl<'h> StackPromoter<'h> {
     }
 }
 
+/// Whether an object leaves the heap, and what the journal says of it.
+struct TierVerdict {
+    outcome: Outcome,
+    detail: &'static str,
+}
+
+impl StackPromoter<'_> {
+    fn tier_verdict(&self, alloc: &HirAllocation) -> TierVerdict {
+        let kept = |blocker, detail| TierVerdict {
+            outcome: Outcome::Declined(blocker),
+            detail,
+        };
+        match alloc.escape {
+            AllocEscape::Escapes | AllocEscape::EscapesToJoinedTasks | AllocEscape::Unproven => {
+                kept(
+                    Blocker::EscapesFrame,
+                    "the value outlives the frame that allocates it",
+                )
+            }
+            AllocEscape::OutlivesItsSlot => kept(
+                Blocker::OutlivesItsSlot,
+                "the frame owns it, and reads it after a frame slot would be reused",
+            ),
+            AllocEscape::SharesAHeapSlot => kept(
+                Blocker::SharesAHeapSlot,
+                "its name or its choice may also hold an object made elsewhere",
+            ),
+            AllocEscape::Confined if self.stdlib_handle_classes.contains(&alloc.ty) => kept(
+                Blocker::HandleClassHasNoStorage,
+                "a stdlib handle class is a registry id, not a struct",
+            ),
+            AllocEscape::Confined => TierVerdict {
+                outcome: Outcome::Applied(Reason::ProvenNonEscaping),
+                detail: "no reference to it survives the frame",
+            },
+        }
+    }
+}
+
 impl<'h> HirVisitMut for StackPromoter<'h> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         // Walk children first so inner HeapAlloc nodes are also considered.
@@ -121,36 +161,18 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
         // is a registry `i32` handed back by `__axle_stdlib_..._new(args)`.
         // Promoting them would make codegen's stack path materialise a struct
         // instead of the direct FFI call.
-        let (alloc_ty, escapes) = match &expr.kind {
-            HirExprKind::HeapAlloc(a) => (Some(a.ty), !a.escape.is_stack_promotable()),
-            _ => (None, false),
+        let verdict = match &expr.kind {
+            HirExprKind::HeapAlloc(alloc) => self.tier_verdict(alloc),
+            // Only a heap allocation has a tier to decide.
+            _ => return,
         };
-        let is_stdlib_handle = alloc_ty
-            .map(|t| self.stdlib_handle_classes.contains(&t))
-            .unwrap_or(false);
-        let is_heap_alloc = matches!(&expr.kind, HirExprKind::HeapAlloc(_));
-        let is_promotable = is_heap_alloc && !escapes && !is_stdlib_handle;
-
-        // Only a heap allocation has a tier to decide. Saying anything about
-        // the other ninety-odd expression kinds would drown the one verdict a
-        // reader came for.
-        if is_heap_alloc {
-            let (outcome, detail) = match (escapes, is_stdlib_handle) {
-                (true, _) => (
-                    Outcome::Declined(Blocker::EscapesFrame),
-                    "the value outlives the frame that allocates it",
-                ),
-                (false, true) => (
-                    Outcome::Declined(Blocker::HandleClassHasNoStorage),
-                    "a stdlib handle class is a registry id, not a struct",
-                ),
-                (false, false) => (
-                    Outcome::Applied(Reason::ProvenNonEscaping),
-                    "no reference to it survives the frame",
-                ),
-            };
-            note(expr.id, Subject::AllocationTier, outcome, detail);
-        }
+        let is_promotable = matches!(verdict.outcome, Outcome::Applied(_));
+        note(
+            expr.id,
+            Subject::AllocationTier,
+            verdict.outcome,
+            verdict.detail,
+        );
 
         if is_promotable {
             // Swap out the kind in-place, carrying the shared alloc payload.

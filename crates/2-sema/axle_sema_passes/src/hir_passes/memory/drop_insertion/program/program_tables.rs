@@ -17,6 +17,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::ty::HirType;
 
 use axle_hir::program::{HirFunction, HirTypeDef};
 
@@ -27,6 +28,7 @@ use crate::hir_analyses::memory::launch_result::ResultProofs;
 use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;
 use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{self, MovedLocals};
+use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
 use crate::hir_passes::memory::drop_insertion::bindings::value_positions::PositionFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
@@ -126,6 +128,27 @@ impl<'a> ProgramTables<'a> {
     /// The temps of `f` a struct literal may take a value over from.
     pub(in super::super) fn sole_use_temps(&self, f: &HirFunction) -> SoleUseTemps<'a> {
         SoleUseTemps::of(f, self.exit_retention.facts, self.exit_retention.strings)
+    }
+
+    /// The types a release of a local frees outright.
+    pub(in super::super) fn reclaimable_types(&self) -> ReclaimableTypes<'a> {
+        ReclaimableTypes {
+            value_destructors: self.value_destructors,
+            traits: self.trait_ids,
+            owning_enums: self.owning_enums,
+        }
+    }
+
+    /// `true` for a value that lies in its binding's slot and owns storage
+    /// through its fields or its payload.
+    pub(in super::super) fn is_owning_value(&self, ty: &HirType) -> bool {
+        self.is_owning_enum(ty)
+            || matches!(ty, HirType::User(id) if self.value_destructors.contains(id))
+    }
+
+    /// `true` for an enum with a payload the value itself owns.
+    pub(in super::super) fn is_owning_enum(&self, ty: &HirType) -> bool {
+        matches!(ty, HirType::User(id) if self.owning_enums.contains(id))
     }
 
     /// What a callee's result hands its caller, under these tables.

@@ -11,7 +11,8 @@
 //! that leaves (`Walker::value_selected_mark`).
 //!
 //! The member is served when every store into it delivers storage this body
-//! owns, no exit value names storage of its set, and it leaves only through
+//! owns, or, for a member that never leaves, storage a parameter reaches (its
+//! flag then stays set, and the exit frees nothing), no exit value names storage of its set, and it leaves only through
 //! doors the walk marks, never by a `drop` and never inside a value the exit's
 //! releases may run ahead of (a returned value other than a primitive, a thrown
 //! one): a mark there would run after the release it decides. An array whose
@@ -44,8 +45,10 @@ pub(super) struct PartingFacts {
     declared_at: HashMap<LocalId, usize>,
     /// The statement count at the first store into each local.
     first_store_at: HashMap<LocalId, usize>,
-    /// The locals some store hands a value this body does not solely own.
-    foreign_stores: HashSet<LocalId>,
+    /// The locals some store hands a value another name of the body may own.
+    stores_of_other_names: HashSet<LocalId>,
+    /// The locals some store hands a value owned outside the body.
+    stores_from_outside: HashSet<LocalId>,
     /// The locals an exit value that may name storage mentions.
     named_by_an_exit: HashSet<LocalId>,
     /// The locals a value the exit's releases may run ahead of mentions: a
@@ -76,11 +79,17 @@ impl PartingFacts {
         }
     }
 
-    /// A store into `target`, of a value this body owns or not.
-    pub(super) fn note_store(&mut self, target: LocalId, owned: bool) {
+    /// A store into `target`, of a value `owner` releases.
+    pub(super) fn note_store(&mut self, target: LocalId, owner: StoredOwner) {
         self.first_store_at.entry(target).or_insert(self.seq);
-        if !owned {
-            self.foreign_stores.insert(target);
+        match owner {
+            StoredOwner::ThisBody => {}
+            StoredOwner::Outside => {
+                self.stores_from_outside.insert(target);
+            }
+            StoredOwner::PerhapsAnotherName => {
+                self.stores_of_other_names.insert(target);
+            }
         }
     }
 
@@ -104,6 +113,18 @@ impl PartingFacts {
                 .extend(value.locals_mentioned());
         }
     }
+}
+
+/// Who releases the value a store gives its target.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum StoredOwner {
+    /// This body, through the target: a fresh allocation, a handed-over result.
+    ThisBody,
+    /// Whoever holds the parameter the value was read from.
+    Outside,
+    /// Perhaps another name of the body, whose flag a departure of the target
+    /// would have to set.
+    PerhapsAnotherName,
 }
 
 /// Where the release of one value may sit over its life.
@@ -154,6 +175,7 @@ impl Scan<'_> {
         };
         let leaves_by_doors_alone =
             marked_before_the_releases && !self.dropped_at.contains_key(&member);
+        let lends_only_what_stays = !leaves || !facts.stores_from_outside.contains(&member);
         let copied_before = set.aliases.iter().all(|alias| {
             let in_the_owners_block = self.declared_at.get(alias) == Some(&owner_depth);
             let earlier = facts
@@ -170,7 +192,8 @@ impl Scan<'_> {
             && copied_before
             && unjoined
             && kept_by_no_exit
-            && !facts.foreign_stores.contains(&member)
+            && lends_only_what_stays
+            && !facts.stores_of_other_names.contains(&member)
             && !self.loop_inits.contains(&member)
     }
 

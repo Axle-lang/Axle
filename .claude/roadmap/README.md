@@ -718,11 +718,9 @@ The table below says where each id lives today. It is the only place to update w
 | `§1188` | An object made for a call awaited with a `.timeout(ms)` leaks when the result may name it | [`colorless-concurrency.md`](colorless-concurrency.md) |
 | `§1189` | A runtime-built `string` is never freed in fourteen plain shapes | [`bugs.md`](bugs.md) |
 | `§1190` | An atomic held by a class field is never freed | [`bugs.md`](bugs.md) |
-| `§1191` | A class local replaced by a call that reads it keeps the old value and the new one | [`bugs.md`](bugs.md) |
 | `§1192` | An `own` parameter returned on one path only is never freed on the other | [`bugs.md`](bugs.md) |
 | `§1194` | An enum or a closure held by an abandoned task keeps what it owns | [`bugs.md`](bugs.md) |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | [`bugs.md`](bugs.md) |
-| `§1211` | A local filled by a stack object, then by a call in a loop, frees none of them | [`bugs.md`](bugs.md) |
 | `§1200` | An object checked against `null` and given with `own` is freed twice | [`bugs.md`](bugs.md) |
 | `§1201` | A field of type `B : Port` cannot be passed where a `Port` is expected | [`bugs.md`](bugs.md) |
 | `§1202` | A generic class given as argument to a generic trait loses its own arguments | [`bugs.md`](bugs.md) |

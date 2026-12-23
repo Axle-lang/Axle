@@ -27,24 +27,7 @@
 //! into again, and any binding of a machine, whose raising paths resume a
 //! coroutine frame this walk does not model.
 //!
-//! # Where it leaves
-//!
-//! A statement mentions the binding *beyond a use* unless every appearance is
-//! one of: a read of a field or an element whose value names no storage, a
-//! store into one of its fields, or an argument the callee only lends
-//! ([`OwnershipFacts::lends_arg`]). Anything else is a statement the value may
-//! leave through: a field read that yields a pointer (`return t.child` must not
-//! release `t` under the child it returns), and any launch, closure or
-//! coroutine in the statement, whose body may name the binding after the
-//! statement ends — the call inside `spawn f(t)` lends `t` to nobody.
-//!
-//! A machine call never lends here, and for an object that agrees with the
-//! release side's door
-//! ([`CallMoves::argument_holders`](super::call_moves::CallMoves::argument_holders)):
-//! the door strikes the coroutine frame of an object only when the awaited
-//! value may name it, and a value that may name it is not a loan either. Asked
-//! of the call's own `Future` type, which names no storage, the door would read
-//! a loan where the awaiter holds a view.
+//! Which statement it leaves by is [`BeyondUse`]'s answer.
 //!
 //! Entry: the untouched body. Exit: the candidates, and a watch the walk
 //! consults before each statement of each block.
@@ -54,13 +37,14 @@ use std::collections::HashSet;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::AllocEscape;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::HirExpr;
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_block, HirVisit};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
+use super::beyond_use::{BareReturn, BeyondUse};
 use super::drop_flags::DropFlags;
 use super::fresh_storage::{AllocationKind, FreshStorage};
 use super::hand_release::DroppedLocals;
@@ -152,18 +136,21 @@ impl CandidateScan<'_> {
                 true => false,
                 false => match alloc.escape {
                     AllocEscape::Escapes => true,
-                    AllocEscape::Confined | AllocEscape::OutlivesItsSlot => {
-                        inputs.moved_out.contains(&local)
-                    }
+                    AllocEscape::Confined
+                    | AllocEscape::OutlivesItsSlot
+                    | AllocEscape::SharesAHeapSlot => inputs.moved_out.contains(&local),
                     AllocEscape::Unproven | AllocEscape::EscapesToJoinedTasks => false,
                 },
             },
-            FreshStorage::HandedOverCall => inputs.moved_out.contains(&local),
+            FreshStorage::HandedOverCall
+            | FreshStorage::OwnedPayload
+            | FreshStorage::OwnedChoice => inputs.moved_out.contains(&local),
             // An array carries no escape verdict to tell a departure from a
             // frame-resident buffer, so it keeps the body-wide answer.
             FreshStorage::Allocation {
                 kind: AllocationKind::HeapArray | AllocationKind::FrameReclaimedArray,
             }
+            | FreshStorage::PartlyOwnedChoice
             | FreshStorage::NotFresh { .. } => false,
         };
         let kept_by_name = inputs.flags.is_candidate(local)
@@ -177,17 +164,14 @@ impl CandidateScan<'_> {
     /// `true` when a statement after `index`, or the tail, may hand `local` on.
     fn leaves_later(&self, block: &HirBlock, index: usize, local: LocalId) -> bool {
         let facts = self.inputs.facts;
-        let in_stmts = block.stmts[index + 1..].iter().any(|stmt| {
-            let mut scan = BeyondUse::new(local, facts);
-            scan.visit_stmt(stmt);
-            scan.found
-        });
+        let in_stmts = block.stmts[index + 1..]
+            .iter()
+            .any(|stmt| BeyondUse::new(local, facts, BareReturn::Leaves).in_stmt(stmt));
         in_stmts
-            || block.result.as_ref().is_some_and(|tail| {
-                let mut scan = BeyondUse::new(local, facts);
-                scan.visit_expr(tail);
-                scan.found
-            })
+            || block
+                .result
+                .as_ref()
+                .is_some_and(|tail| BeyondUse::new(local, facts, BareReturn::Leaves).in_expr(tail))
     }
 }
 
@@ -233,9 +217,7 @@ impl DepartureWatch {
         facts: &OwnershipFacts,
     ) -> Vec<LocalId> {
         self.take_leaving(|local| {
-            let mut scan = BeyondUse::new(local, facts);
-            scan.visit_stmt(stmt);
-            scan.found
+            BeyondUse::new(local, facts, BareReturn::SparedByItsExit).in_stmt(stmt)
         })
     }
 
@@ -246,9 +228,7 @@ impl DepartureWatch {
         facts: &OwnershipFacts,
     ) -> Vec<LocalId> {
         self.take_leaving(|local| {
-            let mut scan = BeyondUse::new(local, facts);
-            scan.visit_expr(expr);
-            scan.found
+            BeyondUse::new(local, facts, BareReturn::SparedByItsExit).in_expr(expr)
         })
     }
 
@@ -260,151 +240,6 @@ impl DepartureWatch {
             block.iter().copied().partition(|local| leaves(*local));
         *block = staying;
         leaving
-    }
-}
-
-/// Whether one binding appears anywhere but in a use that keeps it here.
-struct BeyondUse<'a> {
-    local: LocalId,
-    facts: &'a OwnershipFacts,
-    found: bool,
-}
-
-impl<'a> BeyondUse<'a> {
-    fn new(local: LocalId, facts: &'a OwnershipFacts) -> Self {
-        Self {
-            local,
-            facts,
-            found: false,
-        }
-    }
-
-    /// `true` when `expr` is the binding itself, the wrappers that keep its
-    /// value peeled.
-    fn names_it(&self, expr: &HirExpr) -> bool {
-        expr.peel_to_local() == Some(self.local)
-    }
-}
-
-impl HirVisit for BeyondUse<'_> {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if !self.found {
-            walk_hir_stmt(self, stmt);
-        }
-    }
-
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.found {
-            return;
-        }
-        match &expr.kind {
-            HirExprKind::Local(read) if *read == self.local => self.found = true,
-            // A launch, a closure or a coroutine may read the binding after the
-            // statement ends, or capture it without naming it in its body.
-            HirExprKind::Spawn(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_)
-            | HirExprKind::Closure(_) => self.found = true,
-            HirExprKind::Field(field) | HirExprKind::SafeField(field)
-                if self.names_it(&field.receiver) && expr.ty.names_no_storage() => {}
-            HirExprKind::Index(index)
-                if self.names_it(&index.receiver) && expr.ty.names_no_storage() =>
-            {
-                self.visit_expr(&index.idx);
-            }
-            HirExprKind::ArrayLen(len) if self.names_it(&len.receiver) => {}
-            HirExprKind::Assign(assign) => match &assign.target {
-                HirLValue::Field { receiver, .. } if self.names_it(receiver) => {
-                    self.visit_expr(&assign.value);
-                }
-                HirLValue::Index { receiver, idx, .. } if self.names_it(receiver) => {
-                    self.visit_expr(idx);
-                    self.visit_expr(&assign.value);
-                }
-                HirLValue::Local(_)
-                | HirLValue::Param(_)
-                | HirLValue::Field { .. }
-                | HirLValue::Index { .. }
-                | HirLValue::Deref(_)
-                | HirLValue::Error => walk_hir_expr(self, expr),
-            },
-            HirExprKind::Call(call) => {
-                if let HirCallTarget::Indirect(callee) = &call.target {
-                    self.visit_expr(callee);
-                }
-                for (i, arg) in call.args.iter().enumerate() {
-                    let lent =
-                        self.names_it(arg) && self.facts.lends_arg(&call.target, i, &expr.ty);
-                    if !lent {
-                        self.visit_expr(arg);
-                    }
-                }
-            }
-            // Another binding's read, a projection of something else, and every
-            // form whose operands run now: what matters is in the operands.
-            HirExprKind::Local(_)
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Index(_)
-            | HirExprKind::ArrayLen(_)
-            | HirExprKind::IntLiteral(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Param(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::ScopedPath { .. }
-            | HirExprKind::EnumCtor { .. }
-            | HirExprKind::SelfExpr
-            | HirExprKind::ArithBinary(_)
-            | HirExprKind::CmpBinary(_)
-            | HirExprKind::LogicBinary(_)
-            | HirExprKind::BitBinary(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::Unary(_)
-            | HirExprKind::Compound(_)
-            | HirExprKind::IncDec(_)
-            | HirExprKind::Cast(_)
-            | HirExprKind::TypeCheck(_)
-            | HirExprKind::Block(_)
-            | HirExprKind::Ternary(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::MatchType(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayConcat { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::NewArray(_)
-            | HirExprKind::HeapAlloc(_)
-            | HirExprKind::StackAlloc(_)
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::SharedAlloc(_)
-            | HirExprKind::ShareOwned(_)
-            | HirExprKind::RefcountInc { .. }
-            | HirExprKind::RefcountDec { .. }
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
-            | HirExprKind::UpgradeWeak(_)
-            | HirExprKind::WeakDec(_)
-            | HirExprKind::Deref(_)
-            | HirExprKind::AddrOf(_)
-            | HirExprKind::Prefetch(_)
-            | HirExprKind::LayoutQuery(_)
-            | HirExprKind::Await(_)
-            | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::HandleIsDone(_)
-            | HirExprKind::HandleIsAlive(_)
-            | HirExprKind::FnValue(_)
-            | HirExprKind::EnvCapture(_)
-            | HirExprKind::Error => walk_hir_expr(self, expr),
-        }
     }
 }
 
@@ -433,5 +268,52 @@ impl Walker<'_> {
         if let Some(local) = declared.filter(|local| self.departing.contains(*local)) {
             self.departure_watch.watch(local);
         }
+    }
+}
+
+#[cfg(test)]
+mod bare_return_tests {
+    use axle_hir::stmt::HirStmtKind;
+
+    use crate::tests;
+    use crate::tests::user_fn;
+
+    /// How many releases of an object end the body of `scenario`, whose first
+    /// parameter picks the path.
+    fn releases_past_the_branch(body: &str) -> usize {
+        let source = format!(
+            "class Node {{ pub v : i32; constructor(v : i32) {{ self.v = v; }} drop() {{}} }}
+class Kept {{ pub node : Node; constructor(own node : Node) {{ self.node = node; }} }}
+fn scenario(c : i32) : Node {{ {body} }}
+"
+        );
+        let program = tests::analyze_code(&source).expect("the fixture analyses");
+        user_fn(&program, "scenario")
+            .body
+            .stmts
+            .iter()
+            .filter(|stmt| matches!(stmt.kind, HirStmtKind::DropOwnedObject { .. }))
+            .count()
+    }
+
+    #[test]
+    fn test_departing_a_bare_return_in_a_branch_leaves_the_release_to_the_other_path() {
+        let body = "let a = new Node(1); if (c == 1) { return a; } return new Node(2);";
+        assert_eq!(releases_past_the_branch(body), 1);
+    }
+
+    #[test]
+    fn test_departing_each_of_two_names_is_released_where_the_other_is_returned() {
+        let body = "let a = new Node(1); let b = new Node(2);
+if (c == 1) { return a; } return b;";
+        assert_eq!(releases_past_the_branch(body), 1);
+    }
+
+    /// The object went into another value, which the exit does not spare.
+    #[test]
+    fn test_departing_a_store_in_a_branch_still_takes_the_release_away() {
+        let body = "let a = new Node(1);
+if (c == 1) { let kept = new Kept(own a); return new Node(kept.node.v); } return new Node(2);";
+        assert_eq!(releases_past_the_branch(body), 0);
     }
 }

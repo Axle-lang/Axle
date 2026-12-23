@@ -1,12 +1,12 @@
 # `drop_insertion`: withholdings
 
-**What.** The six reasons a binding does not own the value it names. They are recorded before the walk, and each one names who releases the value instead.
+**What.** The seven reasons a binding does not own the value it names. They are recorded before the walk, and each one names who releases the value instead.
 
 **Why.** A withheld backing has to be known before any claim is filed, so that the ledger refuses a claim on it without each walker repeating the test. Withholding is order-independent for that reason.
 
-**How.** Pre-walks of the body collect the facts before any claim exists: moved out, released by hand, index escaped, consumed by a transition, caller owned, and displaced field value. A `let` that hands its value on later in its block is held back by the departure rule, the one exception to a body-wide answer.
+**How.** Pre-walks of the body collect the facts before any claim exists: moved out, released by hand, index escaped, consumed by a transition, caller owned, lent on some paths, and displaced field value. A `let` that hands its value on later in its block is held back by the departure rule, the one exception to a body-wide answer.
 
-## The six withholdings
+## The seven withholdings
 
 Each reason is recorded **before** the walk and carries its name (`Withheld`, in
 `ledger/release/vocab.rs`):
@@ -19,6 +19,7 @@ Each reason is recorded **before** the walk and carries its name (`Withheld`, in
 | 4 | handle index escaped | a holder no name in the HIR reaches |
 | 5 | caller owned | the caller, at the call site |
 | 6 | displaced field value | nobody: a declared leak, with its reason |
+| 7 | lent on some paths | the lender on the path that stored, nobody on the other |
 
 `Withheld::is_answered_by_a_flag` is true for moved out and consumed by a transition
 only. Those are the two a drop flag can stand in for, because the value leaves through
@@ -83,6 +84,18 @@ by `bindings/caller_owned_params` (see
 
 A value that a field store displaces and that `field_store` declines to release. The
 decline reason is recorded with it.
+
+### 7. Lent on some paths
+
+```
+let c = b;
+if (k > 0) { b = param; }      // b holds the caller's object on this path only
+```
+
+A flag says which path ran wherever one can follow the name
+([`drop-flags.md`](drop-flags.md)). Where none can, an exit that released `b` would free
+what the lender still holds. `DropFlags::settle_withheld` therefore withholds the name for
+the whole body: the value it was declared with leaks, and nothing is freed twice.
 
 ### The frame owns it until it leaves
 

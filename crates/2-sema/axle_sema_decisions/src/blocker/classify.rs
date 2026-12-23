@@ -91,6 +91,10 @@ impl Blocker {
             | Blocker::CalleeIsNotAFactory
             | Blocker::ArgumentNotDuplicable
             | Blocker::EscapesFrame
+            | Blocker::OutlivesItsSlot
+            | Blocker::SharesAHeapSlot
+            | Blocker::ChoiceMixesOwners
+            | Blocker::LoanNoFlagFollows
             | Blocker::SizeNotStatic
             | Blocker::TeardownHasNoDestructor
             | Blocker::RecursionNotInTailPosition

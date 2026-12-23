@@ -196,16 +196,46 @@ impl Walker<'_> {
             return;
         };
         let name = Backed::Local(target);
+        let Some(site) = self.leave_shared_value(target, store, span, out) else {
+            self.releases.rebind(name);
+            return;
+        };
+        if !self.stored_value_is_owned(&assign.value) {
+            self.releases.rebind(name);
+            return;
+        }
+        let stored = RearmedName::StoredName {
+            target,
+            value: &assign.value,
+        };
+        self.rearm(site, stored, ReleasePlan::ByType);
+        if self.releases.holds_release(&name) && self.declare_flag_of(target, span, out).is_none() {
+            self.withhold_moved(target);
+        }
+    }
+
+    /// Leave the value `store` displaces to the names that still read it: a
+    /// snapshot takes its release over, due where `target` was declared, and
+    /// `target` holds none.
+    ///
+    /// Answers the place the release was filed at. `None` when `target`'s own
+    /// block is not the one being walked: the value then leaks.
+    pub(in super::super) fn leave_shared_value(
+        &mut self,
+        target: LocalId,
+        store: &HirExpr,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) -> Option<RearmSite> {
         let Some(site) = self.rearm_site(target, StoreReach::DeclaringBlock) else {
             self.file_displaced_store(
                 DisplacedStore::of(store),
                 &displaced_leaked_site(LeakReason::DisplacedStoreUnplaced),
             );
             self.withhold_moved(target);
-            self.releases.rebind(name);
-            return;
+            return None;
         };
-        match self.releases.holds_release(&name) {
+        match self.releases.holds_release(&Backed::Local(target)) {
             true => match self.hand_release_to_snapshot(target, site, span, out) {
                 SnapshotHandover::Filed => self
                     .file_displaced_store(DisplacedStore::of(store), &displaced_handed_on_site()),
@@ -219,18 +249,7 @@ impl Walker<'_> {
             },
             false => self.file_displaced_left_by(store, target),
         }
-        if !self.stored_value_is_owned(&assign.value) {
-            self.releases.rebind(name);
-            return;
-        }
-        let stored = RearmedName::StoredName {
-            target,
-            value: &assign.value,
-        };
-        self.rearm(site, stored, ReleasePlan::ByType);
-        if self.releases.holds_release(&name) && self.declare_flag_of(target, span, out).is_none() {
-            self.withhold_moved(target);
-        }
+        Some(site)
     }
 
     /// Settle what a parted set owes at the declaration of `local`, once its

@@ -8,7 +8,7 @@ use super::Blocker;
 
 impl Blocker {
     /// Every refusal, in declaration order.
-    pub const ALL: [Blocker; 151] = [
+    pub const ALL: [Blocker; 155] = [
         Blocker::NoUpperRelation,
         Blocker::IndexNotProvenNonNegative,
         Blocker::ObligationNeverPosed,
@@ -47,6 +47,10 @@ impl Blocker {
         Blocker::CalleeIsNotAFactory,
         Blocker::ArgumentNotDuplicable,
         Blocker::EscapesFrame,
+        Blocker::OutlivesItsSlot,
+        Blocker::SharesAHeapSlot,
+        Blocker::ChoiceMixesOwners,
+        Blocker::LoanNoFlagFollows,
         Blocker::SizeNotStatic,
         Blocker::HandleClassHasNoStorage,
         Blocker::TeardownHasNoDestructor,
@@ -213,7 +217,11 @@ mod tests {
             Blocker::DeclaredNeverInline => Some(Blocker::CalleeIsNotAFactory),
             Blocker::CalleeIsNotAFactory => Some(Blocker::ArgumentNotDuplicable),
             Blocker::ArgumentNotDuplicable => Some(Blocker::EscapesFrame),
-            Blocker::EscapesFrame => Some(Blocker::SizeNotStatic),
+            Blocker::EscapesFrame => Some(Blocker::OutlivesItsSlot),
+            Blocker::OutlivesItsSlot => Some(Blocker::SharesAHeapSlot),
+            Blocker::SharesAHeapSlot => Some(Blocker::ChoiceMixesOwners),
+            Blocker::ChoiceMixesOwners => Some(Blocker::LoanNoFlagFollows),
+            Blocker::LoanNoFlagFollows => Some(Blocker::SizeNotStatic),
             Blocker::SizeNotStatic => Some(Blocker::HandleClassHasNoStorage),
             Blocker::HandleClassHasNoStorage => Some(Blocker::TeardownHasNoDestructor),
             Blocker::TeardownHasNoDestructor => Some(Blocker::RecursionNotInTailPosition),

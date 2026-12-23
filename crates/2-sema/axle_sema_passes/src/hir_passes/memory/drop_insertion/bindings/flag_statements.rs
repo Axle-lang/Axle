@@ -38,17 +38,37 @@ impl Walker<'_> {
             FlagState::Clear => LocalRole::DepartureFlag,
             FlagState::Set => LocalRole::DropFlag,
         };
-        let flag = self.minter.fresh_in_role(
-            |_| naming::moved_flag_temp(local),
-            HirType::Bool,
-            span,
-            role,
-        );
+        self.declare_boolean(naming::moved_flag_temp(local), role, state, span, out)
+    }
+
+    /// Declare, clear, the local the branches of a choice bound to `local`
+    /// state its owner in (`bindings::partly_owned_choice`).
+    pub(in super::super) fn declare_foreign_branch(
+        &mut self,
+        local: LocalId,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) -> LocalId {
+        let name = naming::foreign_branch_temp(local);
+        self.declare_boolean(name, LocalRole::DropFlag, FlagState::Clear, span, out)
+    }
+
+    fn declare_boolean(
+        &mut self,
+        name: String,
+        role: LocalRole,
+        state: FlagState,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) -> LocalId {
+        let flag = self
+            .minter
+            .fresh_in_role(|_| name.clone(), HirType::Bool, span, role);
         self.local_tys.insert(flag, HirType::Bool);
         let initial = self.flag_value(state, span);
         let declaration = HirVariableDecl {
             local: flag,
-            name: naming::moved_flag_temp(local),
+            name,
             ty: HirType::Bool,
             init: Some(initial),
             mutability: Mutability::Mutable,
@@ -85,8 +105,25 @@ impl Walker<'_> {
         self.flag_store(flag, FlagState::Set, span)
     }
 
+    /// `flag = source;`, for a flag that starts in a state only the program
+    /// knows. Like a set, it says nothing about the next statement.
+    pub(in super::super) fn flag_copy(
+        &mut self,
+        flag: LocalId,
+        source: LocalId,
+        span: Span,
+    ) -> HirStmt {
+        self.minter.restamp_role(flag, LocalRole::DropFlag);
+        let state = self.build_expr(span, HirType::Bool, HirExprKind::Local(source));
+        self.boolean_store(flag, state, span)
+    }
+
     fn flag_store(&mut self, flag: LocalId, state: FlagState, span: Span) -> HirStmt {
         let value = self.flag_value(state, span);
+        self.boolean_store(flag, value, span)
+    }
+
+    fn boolean_store(&mut self, flag: LocalId, value: HirExpr, span: Span) -> HirStmt {
         let store = self.build_expr(
             span,
             HirType::Bool,

@@ -21,7 +21,7 @@ use axle_sema_ownership::decide::{decide, Filed};
 
 use super::walker::Walker;
 use crate::error::SemanticError;
-use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::FlagIntent;
+use crate::hir_passes::memory::drop_insertion::bindings::flag_minting::FlagIntent;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
     counted_site, frame_site, DisplacedHolder, DisplacedLeft,
 };

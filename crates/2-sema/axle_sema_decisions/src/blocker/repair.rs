@@ -115,6 +115,18 @@ impl Blocker {
             Blocker::EscapesFrame => {
                 "stop the value escaping (do not return or store it), or accept the heap"
             }
+            Blocker::OutlivesItsSlot => {
+                "declare the local inside the loop, or stop overwriting it with new objects"
+            }
+            Blocker::SharesAHeapSlot => {
+                "bind the new object and the other one to two names, or accept the heap"
+            }
+            Blocker::ChoiceMixesOwners => {
+                "make every branch yield a new object, or bind the new one to a name first"
+            }
+            Blocker::LoanNoFlagFollows => {
+                "give the lent value a name of its own, or copy the name before the store"
+            }
             Blocker::SizeNotStatic => "give the allocation a compile-time size",
             Blocker::HandleClassHasNoStorage => {
                 "nothing — a handle class has no storage a tier could hold"

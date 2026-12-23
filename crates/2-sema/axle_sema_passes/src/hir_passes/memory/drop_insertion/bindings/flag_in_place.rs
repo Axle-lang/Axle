@@ -112,10 +112,15 @@ impl<'a> Walker<'a> {
 
     /// `{ <mark>; operand }`, typed as `operand`.
     fn marked_operand(&mut self, mark: DepartureMark, operand: HirExpr) -> HirExpr {
-        let span = operand.span;
-        let ty = operand.ty.clone();
-        let mark = self.departure_mark_stmt(mark, span);
-        let block = HirBlock::with_result(vec![mark], operand, span);
+        let mark = self.departure_mark_stmt(mark, operand.span);
+        self.preceded_by(mark, operand)
+    }
+
+    /// `{ first; value }`, typed as `value`.
+    pub(in super::super) fn preceded_by(&mut self, first: HirStmt, value: HirExpr) -> HirExpr {
+        let span = value.span;
+        let ty = value.ty.clone();
+        let block = HirBlock::with_result(vec![first], value, span);
         self.build_expr(span, ty, HirExprKind::Block(Box::new(block)))
     }
 

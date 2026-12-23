@@ -84,20 +84,20 @@ impl<'a, 'b> FreshLocals<'a, 'b> {
 
 /// What `local = value;` leaves in `local`.
 ///
-/// A value that is itself a name (`a = b;`, a parameter, a `match` over one) is
+/// A value that is itself a name (`a = b;`, a parameter), or may be one (a
+/// branch, a payload binder), is
 /// refused: the store would share storage another binding still releases. A
 /// value that reads `local` (`a = a.next;`) is refused too, since the new value
 /// is part of the old one, unless the value is a new object that takes the old
 /// one in ([`moves_itself_into_a_new_object`]).
 fn store_storage(value: &HirExpr, local: LocalId, ctx: &PathCtx<'_>) -> ReturnedStorage {
     let leaf = value.peel_transparent();
-    let names_storage = matches!(
-        &leaf.kind,
-        HirExprKind::Local(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::SelfExpr
-            | HirExprKind::Match(_)
-    );
+    let names_storage = leaf.value_leaves_through_casts().into_iter().any(|branch| {
+        matches!(
+            branch.kind,
+            HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
+        )
+    });
     let reads_itself = value.local_reads().contains(&local);
     if names_storage || (reads_itself && !moves_itself_into_a_new_object(leaf, local, ctx)) {
         return ReturnedStorage::Unproven;

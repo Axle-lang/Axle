@@ -29,7 +29,6 @@ use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::visitor::HirStmtRewrite;
 
 use super::bindings::own_param_binding::PartialHandOffBinder;
-use super::bindings::reclaimable_ty::ReclaimableTypes;
 use super::decision::sites::AllocationSites;
 use super::decision::store_sites::StoreSites;
 use super::ledger::release_audit;
@@ -119,14 +118,7 @@ impl FunctionRewriter<'_> {
         }
         .bind_in(f, &mut self.ids);
         let sites = AllocationSites::of(&f.body);
-        let stores = StoreSites::of(
-            &f.body,
-            ReclaimableTypes {
-                value_destructors: self.tables.value_destructors,
-                traits: self.tables.trait_ids,
-                owning_enums: self.tables.owning_enums,
-            },
-        );
+        let stores = StoreSites::of(&f.body, self.tables.reclaimable_types());
         let sinks = WalkSinks {
             ids: &mut self.ids,
             errors: self.errors,

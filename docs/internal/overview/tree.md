@@ -409,22 +409,22 @@ src/
   ids.rs                                     419
   lib.rs                                      36
   naming.rs                                   66
-  naming/                                    861  (7 files)
+  naming/                                    874  (7 files)
     handles.rs                               137
     intrinsics.rs                             12
     iteration.rs                              74
     lang_names.rs                            108
     member_keys.rs                           242
-    temporaries.rs                           259
+    temporaries.rs                           272
     visibility.rs                             29
   ops/                                       399  (3 files)
     mod.rs                                     8
     operators.rs                             363
     update.rs                                 28
-  stamp/                                     532  (3 files)
+  stamp/                                     538  (3 files)
     mod.rs                                   131
     pass.rs                                   87
-    reason.rs                                314
+    reason.rs                                320
   tables/                                   1587  (11 files)
     atomics.rs                               144
     builtin_properties.rs                    120
@@ -485,7 +485,7 @@ src/
     result.rs                                 64
     shape.rs                                 314
     spelling.rs                               77
-  verdict/                                  5227  (78 files)
+  verdict/                                  5235  (78 files)
     mod.rs                                   109
     abi/                                     419  (8 files)
       mod.rs                                  17
@@ -543,14 +543,14 @@ src/
       local_role.rs                           35
       mod.rs                                  15
       reach.rs                                20
-    memory/                                 1900  (28 files)
+    memory/                                 1908  (28 files)
       mod.rs                                  48
-      allocation/                            477  (7 files)
+      allocation/                            485  (7 files)
         abandoned.rs                          55
         alloc_strategy.rs                    195
         allocation_shape.rs                   18
         confinement.rs                        44
-        escape.rs                            115
+        escape.rs                            123
         fill_elision.rs                       40
         mod.rs                                10
       handover/                              124  (5 files)
@@ -596,7 +596,7 @@ src/
     type_id_rewrite.rs                       352
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1175  [test]
-  expr/                                     7971  (55 files)
+  expr/                                     7997  (55 files)
     kind.rs                                  471
     mod.rs                                    77
     node.rs                                   64
@@ -622,13 +622,13 @@ src/
       realloc.rs                              70
       slot_fill.rs                            81
       storage_origin.rs                      160
-    payloads/                               1510  (12 files)
+    payloads/                               1536  (12 files)
       access.rs                              109
       alloc.rs                               321
       arena_finalizer.rs                      15
       call.rs                                 44
       concurrency.rs                         308
-      control.rs                             124
+      control.rs                             150
       handover.rs                            102
       mod.rs                                  29
       operators.rs                           282

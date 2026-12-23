@@ -69,6 +69,10 @@ pub(in crate::hir_passes::memory::drop_insertion) enum Withheld {
     /// is the opposite of [`Withheld::MovedOut`]: nothing was handed over, so
     /// nothing here may hand it back.
     CallerOwned,
+    /// A store on some paths only gives the name storage of another owner
+    /// (`if (c) { b = param; }`), and no flag can say which path ran: the exit
+    /// releases nothing, on either path.
+    LentOnSomePaths,
     /// The value a field store displaces, left alone for this reason — see
     /// `field_store`. A decision rather than an oversight, so it is filed.
     DisplacedFieldValue(Decline),
@@ -87,6 +91,7 @@ impl Withheld {
             Withheld::ReleasedByHand
             | Withheld::HandleIndexEscaped
             | Withheld::CallerOwned
+            | Withheld::LentOnSomePaths
             | Withheld::DisplacedFieldValue(_) => false,
         }
     }

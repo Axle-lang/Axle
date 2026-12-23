@@ -105,6 +105,32 @@ pub struct HirMatchArm {
     pub span: Span,
 }
 
+impl HirMatchArm {
+    /// The payload binder this arm yields as it is: `node` in
+    /// `Got::Full(node) => node`.
+    pub fn yielded_binder(&self) -> Option<LocalId> {
+        let yielded = self.body.peel_transparent().peel_to_local()?;
+        match &self.pattern {
+            HirPattern::EnumVariant { bindings, .. } => bindings
+                .iter()
+                .any(|(_, binder)| *binder == yielded)
+                .then_some(yielded),
+            HirPattern::Wildcard
+            | HirPattern::Binding(_)
+            | HirPattern::IntLiteral(_)
+            | HirPattern::BoolLiteral(_)
+            | HirPattern::CharLiteral(_)
+            | HirPattern::StringLiteral { .. }
+            | HirPattern::NullLiteral
+            | HirPattern::IntRange { .. }
+            | HirPattern::ConstEq { .. }
+            | HirPattern::Or(_)
+            | HirPattern::Struct { .. }
+            | HirPattern::Unsupported(_) => None,
+        }
+    }
+}
+
 /// `unshare s` — the speculative payload recovery.
 ///
 /// The decrement it performs is a real refcount decrement, so it owes the same

@@ -6,7 +6,8 @@
 //! flag is set the callee that took it releases it, and the store must not.
 //! That holds whoever owns `V`. Afterwards the name holds a value of its own, so
 //! the flag is cleared — unless `V` is storage this body does not own, where the
-//! exit must not release it and the flag is set instead. A `V` that may be the
+//! exit must not release it and the flag is set instead, or a choice of the two,
+//! whose branch says which (`bindings::partly_owned_choice`). A `V` that may be the
 //! old value itself (it reads `a`) leaves the old value unreleased, since the
 //! release would free what the name now holds.
 //!
@@ -94,8 +95,11 @@ impl Walker<'_> {
                 let shared = displaced_leaked_site(LeakReason::DisplacedValueShared);
                 self.file_displaced_store(DisplacedStore::of(store), &shared);
             }
-            let foreign = self.flag_assignment(flag, FlagState::Set, span);
-            self.store_epilogue.push(foreign);
+            let state = match self.flag_follows_the_branch(flag, span) {
+                Some(follows) => follows,
+                None => self.flag_assignment(flag, FlagState::Set, span),
+            };
+            self.store_epilogue.push(state);
             return;
         }
         self.release_displaced_behind_the_flag(*local, store, span, out);
@@ -134,11 +138,16 @@ impl Walker<'_> {
         if !self.holds_flagged_release(source) {
             return false;
         }
-        if self.holds_flagged_release(target) {
-            self.release_displaced_behind_the_flag(target, store, span, out);
-            self.withhold_moved(target);
-        } else {
-            self.file_displaced_left_by(store, target);
+        match self.holds_flagged_release(target) {
+            // `let c = target;` still reads the value, so it outlives the store.
+            true if self.value_is_shared(target) => {
+                self.leave_shared_value(target, store, span, out);
+            }
+            true => {
+                self.release_displaced_behind_the_flag(target, store, span, out);
+                self.withhold_moved(target);
+            }
+            false => self.file_displaced_left_by(store, target),
         }
         // The target now names the source's value, so it reads that value's
         // flag. It left a backing withheld above, or one the declaration
@@ -365,6 +374,42 @@ fn caller(n : i64) : i64 {
             .find(|local| local.id == set)
             .map(|l| &l.name);
         assert_eq!(set_name, Some(&naming::moved_flag_temp(a.id)));
+    }
+
+    /// `let c = b;` still reads the value `b = a;` displaces, so nothing is
+    /// released right after the store, and each value is released once, at the
+    /// exit.
+    #[test]
+    fn test_flagged_store_join_leaves_the_displaced_value_to_the_alias_that_reads_it() {
+        let source = format!(
+            "{SINK}fn caller(n : i64) : i64 {{
+    let a : i64[] = new i64[4];
+    var b : i64[] = new i64[4];
+    let c : i64[] = b;
+    b = a;
+    if (n > 0) {{ sink(own a); }}
+    return c[0];
+}}
+"
+        );
+        let program = tests::analyze_code_uninlined(&source);
+        let f = user_fn(&program, "caller");
+        let stores_a_name = |stmt: &HirStmt| {
+            matches!(&stmt.kind, HirStmtKind::Expression(expr)
+                if matches!(&expr.kind, HirExprKind::Assign(assign)
+                    if matches!(assign.value.kind, HirExprKind::Local(_))))
+        };
+        let is_a_guard = |stmt: &HirStmt| {
+            matches!(&stmt.kind, HirStmtKind::If(guard)
+                if matches!(guard.condition.kind, HirExprKind::Unary(_)))
+        };
+        let store = f.body.stmts.iter().position(stores_a_name);
+        let after = store.map(|at| &f.body.stmts[at + 1]);
+        assert!(after.is_some_and(|stmt| !is_a_guard(stmt)), "{after:?}");
+
+        let mut writes = FlagWrites::default();
+        writes.visit_block(&f.body);
+        assert_eq!(writes.guarded_releases, 2, "one release per value");
     }
 
     /// A store inside a branch joins the names on some paths only: no flag

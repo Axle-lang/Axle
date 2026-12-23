@@ -2,8 +2,8 @@
 //!
 //! Entry invariant: every `HeapAlloc` and every `Closure` carries
 //! [`AllocEscape::Unproven`]. Exit invariant: none does — each carries
-//! `Escapes`, `OutlivesItsSlot` or `Confined`, and every consumer reads the
-//! same answer whatever else the schedule ran.
+//! `Escapes`, `SharesAHeapSlot`, `OutlivesItsSlot` or `Confined`, and every
+//! consumer reads the same answer whatever else the schedule ran.
 //!
 //! # Why this is not the promotion
 //!
@@ -20,6 +20,8 @@
 //! outlive the scope or do not, and `drop_insertion` needs that answer there
 //! most of all.
 
+use std::collections::HashSet;
+
 use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::verdict::AllocEscape;
 
@@ -33,22 +35,33 @@ use super::collector::EscapeSets;
 /// collector produced for it.
 pub(super) struct EscapeStamper {
     sets: EscapeSets,
+    /// The objects one release serves with one made elsewhere
+    /// ([`super::one_tier`]).
+    beside_one_made_elsewhere: HashSet<HirNodeId>,
 }
 
 impl EscapeStamper {
-    pub(super) fn new(sets: EscapeSets) -> Self {
-        Self { sets }
+    pub(super) fn new(sets: EscapeSets, beside_one_made_elsewhere: HashSet<HirNodeId>) -> Self {
+        Self {
+            sets,
+            beside_one_made_elsewhere,
+        }
     }
 
     /// The verdict for one node — the single place the sets are read, so the
     /// allocation and the closure cannot come out of them differently.
     fn verdict(&self, id: HirNodeId) -> AllocEscape {
-        let escapes = self.sets.escapes.contains(&id);
-        let off_the_stack = self.sets.off_the_stack.contains(&id);
-        match (escapes, off_the_stack) {
-            (true, _) => AllocEscape::Escapes,
-            (false, true) => AllocEscape::OutlivesItsSlot,
-            (false, false) => AllocEscape::Confined,
+        if self.sets.escapes.contains(&id) {
+            return AllocEscape::Escapes;
+        }
+        // Asked first: a value that outlives its slot may still move to the
+        // arena, and one that shares its release with another owner's object may not.
+        if self.beside_one_made_elsewhere.contains(&id) {
+            return AllocEscape::SharesAHeapSlot;
+        }
+        match self.sets.off_the_stack.contains(&id) {
+            true => AllocEscape::OutlivesItsSlot,
+            false => AllocEscape::Confined,
         }
     }
 }

@@ -8,15 +8,23 @@
 //! them: every arm is `null` or an object this body made, and the objects share
 //! a tier. A borrowed arm would be released a second time by its owner, and a
 //! stack arm beside a heap one would reach `free` with a frame address. Either
-//! is refused and the binding leaks, which is the direction that stays safe.
+//! is refused here. A name whose branches differ only in who owns the value gets
+//! a drop flag the branch sets (`bindings::partly_owned_choice`); any other
+//! leaks, which is the direction that stays safe.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::stamp::Reason;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::HirVariableDecl;
 
+use axle_sema_decisions::{Blocker, Outcome};
+
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::decision::heap_site::HeapSite;
+use crate::hir_passes::memory::drop_insertion::decision::journal::{
+    note_name_release, ReleaseSite,
+};
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 
@@ -71,6 +79,25 @@ impl ArmStorage {
     }
 }
 
+/// File whether the name bound to `choice` releases what it holds.
+fn note_ownership(choice: &HirExpr, ownership: BranchOwnership) {
+    let (outcome, detail) = match ownership {
+        BranchOwnership::Heap { .. } | BranchOwnership::Stack(_) => (
+            Outcome::Applied(Reason::EveryBranchYieldsAnOwnedObject),
+            "every branch yields an object of this frame, in one tier",
+        ),
+        BranchOwnership::Unowned => (
+            Outcome::Declined(Blocker::ChoiceMixesOwners),
+            "a branch yields an object somebody else releases",
+        ),
+    };
+    note_choice(choice, outcome, detail);
+}
+
+fn note_choice(choice: &HirExpr, outcome: Outcome, detail: &'static str) {
+    note_name_release(ReleaseSite::Initialiser(choice.id), outcome, detail);
+}
+
 impl Walker<'_> {
     /// The ownership a branching `value` hands whatever binds it.
     pub(in super::super) fn branch_ownership(&self, value: &HirExpr) -> BranchOwnership {
@@ -96,7 +123,19 @@ impl Walker<'_> {
         if !init.is_branching_value() || self.owned_object_drop(&decl.ty).is_none() {
             return None;
         }
-        match self.branch_ownership(init) {
+        // The branch that runs says who releases the value, and the flag of the
+        // name answers for it.
+        if self.foreign_choice.is_some() {
+            note_choice(
+                init,
+                Outcome::Applied(Reason::TheBranchTakenSaysWhoReleases),
+                "one branch yields an object of this frame, another somebody else's",
+            );
+            return None;
+        }
+        let ownership = self.branch_ownership(init);
+        note_ownership(init, ownership);
+        match ownership {
             BranchOwnership::Heap { exits } => Some((ReleasePlan::ByType, exits)),
             BranchOwnership::Stack(class) => self
                 .stack_branch_plan(decl, class)

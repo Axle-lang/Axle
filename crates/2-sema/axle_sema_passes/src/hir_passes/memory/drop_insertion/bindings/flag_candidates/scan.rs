@@ -5,6 +5,7 @@
 //! sets every clause accepts.
 
 mod exits;
+mod stored;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
@@ -23,6 +24,7 @@ use super::parted::{PartingFacts, ReleaseSlot};
 use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;
 use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::FreshStorage;
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
+use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// What the move collector knows of the body's departures.
@@ -35,16 +37,29 @@ pub(in crate::hir_passes::memory::drop_insertion) struct Departures<'a> {
     pub(in crate::hir_passes::memory::drop_insertion) flaggable: &'a HashSet<LocalId>,
 }
 
-/// The owner sets of `f`'s body a drop flag can serve.
+/// What the scan answers about one body.
+pub(in crate::hir_passes::memory::drop_insertion) struct FlagCandidates {
+    /// The owner sets a drop flag can serve.
+    pub(in crate::hir_passes::memory::drop_insertion) sets: Vec<OwnerSet>,
+    /// The locals a store on some paths only gives storage of another owner.
+    /// One no flag serves must release nothing: past the store its exit would
+    /// free what that owner still holds.
+    pub(in crate::hir_passes::memory::drop_insertion) lent_on_some_paths: Vec<LocalId>,
+}
+
+/// The owner sets of `f`'s body a drop flag can serve, and the locals only a
+/// flag keeps from releasing a loan.
 pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
     f: &HirFunction,
     doors: DepartureDoors<'_>,
     results: CalleeReturns<'_>,
+    types: ReclaimableTypes<'_>,
     departures: Departures<'_>,
-) -> Vec<OwnerSet> {
+) -> FlagCandidates {
     let mut scan = Scan {
         doors,
         results,
+        types,
         transferred: f.locals_stamped(|local| local.role == LocalRole::TransferredParam),
         release_slot: match f.is_machine() {
             true => ReleaseSlot::StaysPut,
@@ -63,13 +78,18 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         copy_stores: Vec::new(),
         statement_copies: Vec::new(),
         stores: HashMap::new(),
+        borrowed_stores: HashSet::new(),
+        loans: HashSet::new(),
         statement_stores: HashMap::new(),
         statement_store_depths: HashMap::new(),
         parting: PartingFacts::default(),
         early_exits: EarlyExits::default(),
     };
     scan.visit_block(&f.body);
-    scan.verdict(departures)
+    FlagCandidates {
+        sets: scan.verdict(departures),
+        lent_on_some_paths: scan.lent_on_some_paths(),
+    }
 }
 
 /// What one walk over the body gathers, per local.
@@ -79,6 +99,8 @@ pub(super) struct Scan<'a> {
     /// What a callee leaves the caller: whether a call's result is storage the
     /// binding solely owns.
     pub(super) results: CalleeReturns<'a>,
+    /// The types a release of a local frees outright.
+    pub(super) types: ReclaimableTypes<'a>,
     /// The bindings of `own` parameters handed on along some paths only
     /// (`bindings::own_param_binding`): storage the caller transferred, which
     /// the binding releases as it would an allocation of its own.
@@ -117,6 +139,13 @@ pub(super) struct Scan<'a> {
     pub(super) statement_copies: Vec<StatementCopy>,
     /// Every store into a local, wherever it sits.
     pub(super) stores: HashMap<LocalId, usize>,
+    /// The locals some store, or one branch of their initialiser, gives storage
+    /// that already had an owner: past it, the name's scope exit frees what it
+    /// holds on the other paths only.
+    pub(super) borrowed_stores: HashSet<LocalId>,
+    /// The locals some store gives storage of another owner that is no other
+    /// name of this body: a parameter, a field, a call's answer that may be one.
+    pub(super) loans: HashSet<LocalId>,
     /// The stores that are a statement, or a block's tail, by themselves.
     pub(super) statement_stores: HashMap<LocalId, usize>,
     /// The block depth of each store that is a statement of its own, per local.
@@ -231,11 +260,17 @@ impl Scan<'_> {
                 || leaves_at_another_depth(self.dropped_at.get(&member))
                 || self.early_exits.moved_after_an_exit(member)
         });
+        let holds_storage_of_another = set
+            .members()
+            .any(|member| self.borrowed_stores.contains(&member));
         let judged_by_the_set_it_joins = set.adopted_by.is_some();
         let a_store_parts_the_names = self.a_store_parts_the_names(set, departures);
         every_member_is_sound
             && self.drops_leave_the_set_alone(set)
-            && (moved_somewhere_else || judged_by_the_set_it_joins || a_store_parts_the_names)
+            && (moved_somewhere_else
+                || holds_storage_of_another
+                || judged_by_the_set_it_joins
+                || a_store_parts_the_names)
     }
 
     /// `true` when `member` never leaves, or leaves only through doors the walk
@@ -300,7 +335,15 @@ impl Scan<'_> {
         let Some(init) = &decl.init else {
             return;
         };
-        if self.delivers_owned_storage(init) || self.transferred.contains(&decl.local) {
+        let partly_owned =
+            self.types.admits(&decl.ty) && FreshStorage::of(init, self.results).is_partly_owned();
+        if partly_owned {
+            self.borrowed_stores.insert(decl.local);
+        }
+        let acquired = partly_owned
+            || self.delivers_owned_storage(init)
+            || self.transferred.contains(&decl.local);
+        if acquired {
             self.acquired.push(decl.local);
         }
         if let Some(source) = self.results.local_named_by(init) {
@@ -313,7 +356,7 @@ impl Scan<'_> {
     /// The walk asks the same question again at the declaration
     /// (`Walker::flag_intent`) with the tables it holds, so this answer only
     /// has to keep out the bindings that can never pass it.
-    fn delivers_owned_storage(&self, init: &HirExpr) -> bool {
+    pub(super) fn delivers_owned_storage(&self, init: &HirExpr) -> bool {
         FreshStorage::of(init, self.results).is_released_by_the_binding()
     }
 

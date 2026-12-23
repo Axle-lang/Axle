@@ -251,10 +251,12 @@ The member parts only when every release reads the flag of the value it frees:
 | a member that leaves is not read by a returned value other than a primitive, nor by a thrown value | `Walker::handle_return` may emit the exit's releases before such a value is evaluated, so its door's mark would run after the release of `held` it decides; a primitive value is evaluated first, and a block's tail always is |
 | no exit value that may name storage mentions a member of the set | the exit keeps a name, and on one path the name is the value `held` releases |
 | every alias is a `let` of the owner's block written before the first store | a copy made after it, or made again by a loop, could name either value |
-| every store delivers storage this body owns, and the set has no join | the own flag states only "a value of its own", which a foreign value or a join is not |
+| every store delivers storage this body owns, or, into a member that never leaves, storage read off a parameter | the own flag stays set over a loan, so the exit frees nothing; a member that leaves would hand the loan on |
+| no store gives the member another name's value, and the set has no join | the departure of the member would have to set the flag of that other value |
 | the type is not an array whose slots own storage | `held` is not the proven owner of the slots |
 
-A member that fails one keeps the set unflagged, and its stores leak.
+A member that fails one keeps the set unflagged, and its stores leak. If a store gave it a
+loan, the name is [withheld](withholdings.md#7-lent-on-some-paths).
 
 In a machine a member stored into in the owner's own block parts too, where any other body
 splits the value (`Scan::with_parted`, `ReleaseSlot::StaysPut`). The frame's teardown names one
