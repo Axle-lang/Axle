@@ -57,6 +57,7 @@ use crate::hir_passes::memory::drop_insertion::ledger::release_order::shared_ali
 use crate::hir_passes::memory::drop_insertion::ledger::withheld::{
     withheld_by_name, withheld_ledger,
 };
+use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureNames;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
 use crate::hir_passes::memory::drop_insertion::reclaim::local_reclaim::ReclaimInputs;
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::{
@@ -270,6 +271,7 @@ impl<'a> Walker<'a> {
             ),
             reclaim_flow_sites,
             sole_object_owners,
+            sole_closure_names: ClosureNames::of(f, tables.closure_returns()).kept_to_themselves(),
             sole_object_params,
             element_reclaim_locals,
             awaited,

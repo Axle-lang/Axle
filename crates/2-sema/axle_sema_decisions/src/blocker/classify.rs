@@ -95,6 +95,7 @@ impl Blocker {
             | Blocker::SharesAHeapSlot
             | Blocker::ChoiceMixesOwners
             | Blocker::LoanNoFlagFollows
+            | Blocker::EnvironmentHeldElsewhere
             | Blocker::SizeNotStatic
             | Blocker::TeardownHasNoDestructor
             | Blocker::RecursionNotInTailPosition

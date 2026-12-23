@@ -163,6 +163,9 @@ pub enum Blocker {
     /// A store on some paths only gives the name storage of another owner, and
     /// the name leaves or is copied where no flag can follow it.
     LoanNoFlagFollows,
+    /// Another name, a parameter's holder or a capture may hold the environment
+    /// of the function value too.
+    EnvironmentHeldElsewhere,
     /// The byte size is not known at compile time, so no fixed-size tier
     /// applies.
     SizeNotStatic,

@@ -317,4 +317,7 @@ pub enum Reason {
     /// One branch of a choice yields an object of the frame and another somebody
     /// else's: a flag the branch sets says whether the frame releases it.
     TheBranchTakenSaysWhoReleases,
+    /// Every function value a name holds, or a body returns, is held by nobody
+    /// else, so its holder frees the environment.
+    NobodyElseHoldsTheEnvironment,
 }

@@ -22,7 +22,7 @@ use axle_hir_core::ty::HirType;
 use axle_hir::program::{HirFunction, HirTypeDef};
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
-use super::closure_env::ClosureEnvDrop;
+use super::closure_env::{ClosureEnvDrop, ClosureReturns};
 use super::returns_fresh::ReturnedStorage;
 use crate::hir_analyses::memory::launch_result::ResultProofs;
 use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
@@ -128,6 +128,14 @@ impl<'a> ProgramTables<'a> {
     /// The temps of `f` a struct literal may take a value over from.
     pub(in super::super) fn sole_use_temps(&self, f: &HirFunction) -> SoleUseTemps<'a> {
         SoleUseTemps::of(f, self.exit_retention.facts, self.exit_retention.strings)
+    }
+
+    /// Which callees hand over a closure environment, under these tables.
+    pub(in super::super) fn closure_returns(&self) -> ClosureReturns<'a> {
+        ClosureReturns {
+            facts: self.exit_retention.facts,
+            environments: self.returns_owned_closure,
+        }
     }
 
     /// The types a release of a local frees outright.

@@ -5,9 +5,15 @@
 //! registers a cleanup. Each answers `false` or `None` for a callee it cannot
 //! prove, which registers nothing: a leak at worst, never a double free.
 
+use axle_hir_core::ty::HirType;
+
 use axle_hir::expr::{HirExpr, StorageOrigin};
+use axle_hir::stmt::HirVariableDecl;
 
 use super::walker::Walker;
+use crate::hir_passes::memory::drop_insertion::decision::journal::{
+    note_environment_release, ReleaseSite,
+};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
 
@@ -41,6 +47,21 @@ impl Walker<'_> {
     /// [`Self::call_returns_fresh_owned`] for closure environments.
     pub(in super::super) fn call_returns_owned_closure(&self, init: Option<&HirExpr>) -> bool {
         self.closure_env_drop_of(init).is_some()
+    }
+
+    /// The teardown the scope of `decl` owes for the closure environment it
+    /// binds, `None` when it owns none.
+    pub(super) fn closure_env_held_by(&self, decl: &HirVariableDecl) -> Option<ClosureEnvDrop> {
+        if !matches!(decl.ty, HirType::Function(_)) {
+            return None;
+        }
+        let teardown = self
+            .closure_env_drop_of(decl.init.as_ref())
+            .or_else(|| self.sole_closure_names.get(&decl.local).cloned());
+        if let Some(init) = &decl.init {
+            note_environment_release(ReleaseSite::Initialiser(init.id), teardown.is_some());
+        }
+        teardown
     }
 
     /// The env-teardown layout of the heap-env closure `init`'s callee

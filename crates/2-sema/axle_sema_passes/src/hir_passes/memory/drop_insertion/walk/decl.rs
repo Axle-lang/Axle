@@ -140,21 +140,15 @@ impl Walker<'_> {
             return;
         }
 
-        // `let g = make(...)` returning a fresh heap-env closure: this binding
+        // `let g = make(...)` or `let g = (x) => x + k;`: this binding
         // is the environment's sole owner, so it files a scope-exit
         // `DropClosureEnv`, whose stamped layout names each co-owned `Shared<T>`
         // field the teardown drops.
         //
-        // A directly-bound `Closure` literal is NOT filed: a heap-env literal
-        // has escaped (`env_tier` is `Heap` only when non-escape could not be
-        // proven), so freeing it here could dangle — the `Return` handler's
-        // escape-skip covers `return g`.
-        if matches!(decl.ty, HirType::Function(_))
-            && self.call_returns_owned_closure(decl.init.as_ref())
-        {
-            let layout = self
-                .closure_env_drop_of(decl.init.as_ref())
-                .unwrap_or_default();
+        // A heap-tier literal escaped somehow, so it is filed only for a name
+        // that provably keeps it to itself until it is returned, which the
+        // `Return` handler's escape-skip covers.
+        if let Some(layout) = self.closure_env_held_by(&decl) {
             self.file_release(
                 decl.local,
                 decl.init.as_ref(),

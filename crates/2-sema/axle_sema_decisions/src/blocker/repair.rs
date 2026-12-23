@@ -127,6 +127,9 @@ impl Blocker {
             Blocker::LoanNoFlagFollows => {
                 "give the lent value a name of its own, or copy the name before the store"
             }
+            Blocker::EnvironmentHeldElsewhere => {
+                "return a closure made here on every path, and keep it in one name"
+            }
             Blocker::SizeNotStatic => "give the allocation a compile-time size",
             Blocker::HandleClassHasNoStorage => {
                 "nothing — a handle class has no storage a tier could hold"

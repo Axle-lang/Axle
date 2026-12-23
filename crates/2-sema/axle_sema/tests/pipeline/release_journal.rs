@@ -61,3 +61,30 @@ fn test_release_journal_a_loan_copied_after_its_store_is_filed_as_refused() {
     );
     assert!(outcomes.contains(&Outcome::Declined(Blocker::LoanNoFlagFollows)));
 }
+
+#[test]
+fn test_release_journal_a_closure_of_ones_own_is_filed_as_released() {
+    let outcomes = release_outcomes(
+        "fn adder(k : i32) : (i32) => i32 { let add = (x : i32) => x + k; return add; }
+fn f(k : i32) : i32 { let add = adder(k); return add(1); }",
+    );
+    let released = Outcome::Applied(Reason::NobodyElseHoldsTheEnvironment);
+    assert!(
+        outcomes
+            .iter()
+            .filter(|outcome| **outcome == released)
+            .count()
+            >= 2
+    );
+}
+
+#[test]
+fn test_release_journal_a_returned_parameter_is_filed_as_refused() {
+    let outcomes = release_outcomes(
+        "fn pick(c : i32, theirs : (i32) => i32) : (i32) => i32 {
+    if (c > 0) { return theirs; }
+    return (x : i32) => x + c;
+}",
+    );
+    assert!(outcomes.contains(&Outcome::Declined(Blocker::EnvironmentHeldElsewhere)));
+}

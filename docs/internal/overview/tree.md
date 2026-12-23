@@ -421,10 +421,10 @@ src/
     mod.rs                                     8
     operators.rs                             363
     update.rs                                 28
-  stamp/                                     538  (3 files)
+  stamp/                                     541  (3 files)
     mod.rs                                   131
     pass.rs                                   87
-    reason.rs                                320
+    reason.rs                                323
   tables/                                   1587  (11 files)
     atomics.rs                               144
     builtin_properties.rs                    120

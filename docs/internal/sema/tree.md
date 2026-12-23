@@ -1294,7 +1294,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              77943  (458 files)
+  hir_passes/                              78166  (458 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1474,7 +1474,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                44444  (264 files)
+    memory/                                44667  (264 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           126
       exception_message.rs                   325
@@ -1488,7 +1488,7 @@ src/
       refcount_balance.rs                    447
       result_alias.rs                        144
       retention.rs                            58
-      drop_insertion/                      28859  (171 files)
+      drop_insertion/                      29082  (171 files)
         awaited_tests.rs                     375  [test]
         driver.rs                            149
         exit_paths_tests.rs                  934  [test]
@@ -1544,10 +1544,10 @@ src/
               walk.rs                         96
           moved_out/                         217  (1 files)
             walk.rs                          217
-        decision/                            861  (7 files)
+        decision/                            878  (7 files)
           facts.rs                           179
           heap_site.rs                       158
-          journal.rs                          39
+          journal.rs                          56
           mod.rs                              59
           sites.rs                           229
           store_sites.rs                      80
@@ -1614,9 +1614,9 @@ src/
             lookup.rs                        132
             plan.rs                          126
             vocab.rs                         108
-        program/                            2486  (14 files)
+        program/                            2671  (14 files)
           callee_returns.rs                  262
-          closure_env.rs                     148
+          closure_env.rs                     325
           collectors.rs                      158
           enum_teardown_check.rs             152
           fresh_locals.rs                    174
@@ -1626,7 +1626,7 @@ src/
           path_verdict.rs                    258
           program_facts.rs                   343
           program_facts_tests.rs             281
-          program_tables.rs                  172
+          program_tables.rs                  180
           returns_fresh.rs                   329
           unwind_owners.rs                    41
         reclaim/                            2809  (16 files)
@@ -1651,14 +1651,14 @@ src/
           unwind_reach.rs                    181
           unwind_stamp.rs                     51
           unwind_withheld.rs                  98
-        walk/                               5259  (24 files)
+        walk/                               5280  (24 files)
           block_tail.rs                      365
           branch_owner.rs                    183
-          callee_results.rs                   59
+          callee_results.rs                   80
           carried_fields.rs                  348
           carried_fields_tests.rs            233  [test]
           cleanup_copy.rs                    113
-          decl.rs                            437
+          decl.rs                            431
           element_store.rs                   239
           emit_dec.rs                        317
           exit_chain.rs                      327
@@ -1666,7 +1666,7 @@ src/
           exit_retention.rs                  307
           exit_value.rs                      239
           first_store.rs                     150
-          for_function.rs                    281
+          for_function.rs                    283
           inline_elements.rs                  89
           mod.rs                              31
           return_exit.rs                     169
@@ -1674,7 +1674,7 @@ src/
           site_decision.rs                   291
           stmt.rs                            319
           throw_exit.rs                       81
-          walker.rs                          395
+          walker.rs                          399
           walker_ops.rs                      319
       escape/                               6395  (43 files)
         conditional_tests.rs                 240  [test]
@@ -1999,17 +1999,17 @@ The derivations several pass families read. Its membership rule is on its
 src/
   lib.rs                                      43
   recorder.rs                                 48
-  blocker/                                  1448  (5 files)
-    all.rs                                   169
-    classify.rs                              196
-    kind.rs                                  612
+  blocker/                                  1460  (5 files)
+    all.rs                                   174
+    classify.rs                              197
+    kind.rs                                  615
     mod.rs                                     9
-    repair.rs                                462
-  entry/                                     291  (4 files)
+    repair.rs                                465
+  entry/                                     292  (4 files)
     decision.rs                               37
     mod.rs                                    10
     outcome.rs                                43
-    subject.rs                               201
+    subject.rs                               202
 ```
 
 ## Limits / Uncabled

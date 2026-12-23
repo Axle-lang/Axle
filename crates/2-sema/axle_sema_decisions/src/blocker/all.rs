@@ -8,7 +8,7 @@ use super::Blocker;
 
 impl Blocker {
     /// Every refusal, in declaration order.
-    pub const ALL: [Blocker; 155] = [
+    pub const ALL: [Blocker; 156] = [
         Blocker::NoUpperRelation,
         Blocker::IndexNotProvenNonNegative,
         Blocker::ObligationNeverPosed,
@@ -51,6 +51,7 @@ impl Blocker {
         Blocker::SharesAHeapSlot,
         Blocker::ChoiceMixesOwners,
         Blocker::LoanNoFlagFollows,
+        Blocker::EnvironmentHeldElsewhere,
         Blocker::SizeNotStatic,
         Blocker::HandleClassHasNoStorage,
         Blocker::TeardownHasNoDestructor,
@@ -221,7 +222,8 @@ mod tests {
             Blocker::OutlivesItsSlot => Some(Blocker::SharesAHeapSlot),
             Blocker::SharesAHeapSlot => Some(Blocker::ChoiceMixesOwners),
             Blocker::ChoiceMixesOwners => Some(Blocker::LoanNoFlagFollows),
-            Blocker::LoanNoFlagFollows => Some(Blocker::SizeNotStatic),
+            Blocker::LoanNoFlagFollows => Some(Blocker::EnvironmentHeldElsewhere),
+            Blocker::EnvironmentHeldElsewhere => Some(Blocker::SizeNotStatic),
             Blocker::SizeNotStatic => Some(Blocker::HandleClassHasNoStorage),
             Blocker::HandleClassHasNoStorage => Some(Blocker::TeardownHasNoDestructor),
             Blocker::TeardownHasNoDestructor => Some(Blocker::RecursionNotInTailPosition),

@@ -59,7 +59,8 @@ pub enum Subject {
     /// on the count of the binding it was read from.
     AliasRefcountPair,
     /// Whether a name releases what it holds at its exit, where its type does
-    /// not settle it: a choice among several objects, or a loan on some paths.
+    /// not settle it: a choice among several objects, a loan on some paths, a
+    /// function value and its environment.
     NameRelease,
     /// What a call to a function may write of its caller's memory.
     CalleeWrites,

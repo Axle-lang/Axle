@@ -58,6 +58,7 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReaders, ReleasePlan, Withheld,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
+use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
 use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::StringAccumulators;
@@ -373,6 +374,9 @@ pub(in super::super) struct Walker<'a> {
     /// object another owner still holds. The per-slot walk is the one release
     /// [`Self::releases`] cannot arbitrate: a slot's pointer is a runtime value.
     pub(in super::super) sole_object_owners: HashSet<LocalId>,
+    /// The names that keep a closure environment to themselves, with its
+    /// teardown (`program::closure_env`).
+    pub(in super::super) sole_closure_names: HashMap<LocalId, ClosureEnvDrop>,
     /// The `own` array parameters every caller handed a sole owner and the body
     /// keeps alone (`elements::param_elements`): their entry bindings join
     /// [`Self::sole_object_owners`] when [`Self::enter_body`] mints them.
