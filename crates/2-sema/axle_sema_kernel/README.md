@@ -87,6 +87,7 @@ do not depend on each other.
 | [`induction`](src/induction/mod.rs) | the value of an index on each iteration of a loop nest | `Poly`, `Recurrence`, `wrap_exact_limit`, `admit` |
 | [`provenance`](src/provenance.rs) | the justification an engine reports beside its answer | `Why`, `Proven`, `SourceTag` |
 | [`claim`](src/claim.rs) | one key, one holder: the first claimant is filed and every later claim learns who was first | `ClaimTable`, `ClaimOutcome` |
+| [`components`](src/components.rs) | the connected components of pairwise links | `Components` |
 | [`scope`](src/scope.rs) | the lexically-scoped shadowing key → value stack | `ScopeStack` |
 | [`error`](src/error.rs) | the one refusal type, its message table, the recommended defaults | `KernelError`, `error::msg`, `error::defaults` |
 
@@ -335,6 +336,7 @@ the direction its conservativity runs written beside it.
 | `loop_bounds_hoist`, with `axle_sema_facts::loops::canon` building the recurrences | `induction`, and `dominance::PostDomTree` |
 | the null-ness and bounds scopes of `axle_sema_lowering`'s `hir_builder` | `scope::ScopeStack` |
 | the duplicate-target and duplicate-method refusals of `TraitImplLowering` | `claim::ClaimTable` |
+| the payload copies between frame fields in `machine_lowering` | `components::Components` |
 
 The per-engine consumer lists, and why each consumer is shaped the way it is,
 are kept on the design pages rather than here.

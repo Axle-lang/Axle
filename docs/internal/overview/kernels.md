@@ -16,7 +16,7 @@ The split is fixed by rule **R-09**:
 |---|---|
 | [`kernels/pass-scheduler.md`](kernels/pass-scheduler.md) | `Pipeline` entry invariant, declared-order execution, `try_new` validation |
 | [`kernels/dataflow.md`](kernels/dataflow.md) | The fixpoint engines: `grow_fixpoint`, `propagate`, `worklist`, `nodes_on_cycle`, `iterate_to_fixpoint`, `loop_cycle::settle_loop_cycle`, `forward_dataflow_widened`, `refine_greatest_fixpoint`, `assume_verify_loop_invariants` |
-| [`kernels/graph.md`](kernels/graph.md) | Control-flow graphs (`StructuredBuilder`, `BuiltCfg` and its three invariants) and the dominance oracle: `DomTree`, `DomFrontier`, `PostDomTree`, `LoopForest` |
+| [`kernels/graph.md`](kernels/graph.md) | Control-flow graphs (`StructuredBuilder`, `BuiltCfg` and its three invariants) and the dominance oracle: `DomTree`, `DomFrontier`, `PostDomTree`, `LoopForest`; and `Components`, the connected components of an undirected relation |
 | [`kernels/induction.md`](kernels/induction.md) | Induction algebra: `Poly`, `Recurrence` (`invariant + Σ stride · j`), the span a group of indices covers, and the wrap argument that makes one precheck exact |
 | [`kernels/domains.md`](kernels/domains.md) | The interval lattice (`axle_interval`, range analysis), the `relational` zone domain, the `bounds` obligation oracle, proof justification via `provenance` |
 | [`kernels/annotations.md`](kernels/annotations.md) | The annotation engine: `Registry` of `Spec`s (name, sites, value shape), `resolve` — one walk yielding the values a site states and the typed `Refusal`s |

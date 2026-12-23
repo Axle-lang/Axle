@@ -62,6 +62,8 @@
 //! - [`claim`] — the first-claimant table ([`claim::ClaimTable`]): one key, one
 //!   holder, and every later claim learns who was first
 //!   ([`claim::ClaimOutcome`]) instead of the producer rescanning its rows.
+//! - [`components`] — the connected components of pairwise links
+//!   ([`components::Components`], a union-find).
 //! - [`scope`] — the lexically-scoped shadowing key→value stack
 //!   ([`scope::ScopeStack`]): the frame-stack discipline (push/pop a nested
 //!   scope, inner bindings shadow outer, clear-across-all-frames on
@@ -82,6 +84,7 @@
 pub mod annotation;
 pub mod bounds;
 pub mod claim;
+pub mod components;
 pub mod dataflow;
 pub mod error;
 pub mod graph;

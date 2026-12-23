@@ -881,8 +881,9 @@ src/
 src/
   bounds.rs                                  329
   claim.rs                                    91
+  components.rs                               71
   error.rs                                   343
-  lib.rs                                      94
+  lib.rs                                      97
   pass.rs                                     63
   provenance.rs                              148
   scope.rs                                   166
@@ -902,8 +903,8 @@ src/
     window.rs                                 76
     facts/                                     0  (1 files)
       tests.rs                               673  [test]
-  dataflow/                                 3169  (20 files)
-    conjunctive.rs                            84
+  dataflow/                                 3248  (20 files)
+    conjunctive.rs                           136
     forward.rs                               332
     gfp.rs                                    93
     handler_entry.rs                         122
@@ -911,7 +912,7 @@ src/
     loop_cycle.rs                             90
     loop_invariant.rs                        155
     loop_jumps.rs                            155
-    mod.rs                                   337
+    mod.rs                                   364
     must_assigned.rs                          84
     tests.rs                                 617  [test]
     transitive.rs                            123
@@ -925,8 +926,8 @@ src/
       sets.rs                                334
       spec.rs                                126
       tests.rs                               909  [test]
-  graph/                                    2214  (14 files)
-    cfg.rs                                   216
+  graph/                                    2226  (14 files)
+    cfg.rs                                   228
     dominators.rs                            322
     mod.rs                                    19
     structured.rs                            324

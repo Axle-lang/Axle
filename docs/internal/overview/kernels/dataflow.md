@@ -74,6 +74,10 @@ which labels each function with what a call to it may write in its caller's
 memory (`CalleeWrites`, a three-height lattice joined by `CalleeWrites::join`). `propagate` returns only the set, so a
 label-carrying consumer cannot ride it.
 
+`propagate_traced` is the same walk with its trace kept: `Entry::Seed`, or
+`Entry::From(node)` for the node whose expansion first yielded this one. The
+walk is breadth-first, so the trace is a shortest road back to a seed.
+
 The result is a **set**, and that is the eligibility test a consumer must pass
 to ride it. A walk whose *order* is read cannot delegate here, however plainly
 its body looks like a reachability search: the trait-closure walks in

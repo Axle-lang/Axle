@@ -27,10 +27,10 @@
 //! [`preds()`](CfgGraph::preds) view feeds
 //! [`crate::dataflow::forward_dataflow_widened`] directly.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Display, Formatter};
 
-use crate::dataflow;
+use crate::dataflow::{self, Entry};
 use crate::graph::dominators::invert;
 
 /// A predecessor-graph accumulator with a per-node payload `N`.
@@ -183,7 +183,19 @@ impl<N> CfgGraph<N> {
         seeds: impl IntoIterator<Item = u32>,
         admits: impl Fn(u32) -> bool,
     ) -> HashSet<u32> {
-        dataflow::propagate(seeds, |node| {
+        self.roads_to(seeds, admits).into_keys().collect()
+    }
+
+    /// [`Self::reaching_through`], where each node also says its next step
+    /// towards a seed: over a call graph, the callee through which a function
+    /// ends up calling one.
+    #[must_use]
+    pub fn roads_to(
+        &self,
+        seeds: impl IntoIterator<Item = u32>,
+        admits: impl Fn(u32) -> bool,
+    ) -> HashMap<u32, Entry> {
+        dataflow::propagate_traced(seeds, |node| {
             self.preds
                 .get(node as usize)
                 .into_iter()
@@ -252,6 +264,43 @@ mod tests {
             g.reaching_through([2], |node| node != 1),
             HashSet::from([2, 3])
         );
+    }
+
+    /// Each node steps to the neighbour that leads to a seed, a node on a cycle
+    /// included, and a refused one gives nobody a road.
+    #[test]
+    fn test_roads_to_names_the_next_step_towards_a_seed() {
+        let g = two_roads_to_one_node();
+        let roads = g.roads_to([2], |_| true);
+        assert_eq!(roads.get(&2), Some(&Entry::Seed));
+        for (node, entry) in &roads {
+            let mut at = (*node, *entry);
+            let mut steps = 0;
+            while let Entry::From(next) = at.1 {
+                assert!(
+                    g.preds()[next as usize].contains(&(at.0 as usize)),
+                    "{} has an edge to {next}",
+                    at.0
+                );
+                at = (next, roads[&next]);
+                steps += 1;
+                assert!(steps <= roads.len(), "the road from {node} never ends");
+            }
+        }
+        assert!(!g.roads_to([2], |node| node != 1).contains_key(&1));
+    }
+
+    #[test]
+    fn test_roads_to_two_seeds_steps_to_the_nearest() {
+        // 0 → 1 → 2, and 0 → 3: from 0, seed 3 is one step away and 2 is two.
+        let mut g = CfgGraph::new();
+        let caller = g.push((), &[]).expect("no predecessors");
+        let middle = g.push((), &[caller]).expect("pushed");
+        g.push((), &[middle]).expect("pushed");
+        g.push((), &[caller]).expect("pushed");
+        let roads = g.roads_to([2, 3], |_| true);
+        assert_eq!(roads[&0], Entry::From(3));
+        assert_eq!(roads[&1], Entry::From(2));
     }
 
     #[test]
