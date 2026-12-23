@@ -15,6 +15,30 @@ under **Breaking**.
 
 ### Added
 
+- **A function that only waits costs no stack when it is launched with `spawn`.** The compiler runs it as a small saved state that goes back to the pool at each wait, so a program can hold a hundred thousand waiting tasks: the peak is about 100 MB where it was 420 MB (Windows, `-O2`). Nothing changes in the source, and a direct call still runs the function where it is called.
+
+  ```axle
+  fn session(own client : Socket) : void ! IllegalArgumentException {
+      try {
+          while (true) {
+              let line = client.read(1024);
+              if (line == "") { break; }
+              client.write(line);
+          }
+      } catch e : IOException {
+          println("lost a client");
+      }
+  }
+  ```
+
+  `spawn session(client)` holds no stack while it waits for the next line.
+  - *What may wait this way*: `sleep`; a lock, a semaphore, a latch and a channel; a thread or a process being joined; a socket, a name lookup, a pipe and the standard input; `await`, with or without `.timeout(ms)`; and a call to another function or method that does any of these.
+  - *Where the wait may be*: anywhere in a statement, in a loop of any form, in a `try` that has `catch`es, in a branch of a ternary, on the right of `&&`, `||` or `??`, and in an arm of a `match`.
+  - *What still takes a stack*, with the same result: a wait inside a `try … finally`, a `defer`, a `catch` or the guard of a `match`; a `synchronized` block, whether or not it waits inside; a wait reached through a function value, a trait, a constructor or a destructor; and a call to a function that waits and returns `T | null`.
+- **`--emit=decisions` says whether a launched function keeps a stack, and why.** Each function that waits has a `frame form` line; one that needs a stack names the construct or the call that asks for it.
+- **`spawn sleep(ms)` is a timer.** It returns a `Future<void>` to await later, to hold beside others, or to bound with `.timeout(ms)`. It used to be refused (E0710).
+- **`Future::all(futures)` joins a set of futures, with no import.** `await Future::all(fs)` waits for the `T[]` at once, and `Future::all(fs)` alone is a `Future<T[]>` to keep, to await later or to bound with `.timeout(ms)`.
+- **`Socket.read(max)` and `Socket.write(data)`.** `read` waits for the next chunk, at most `max` bytes, and answers `""` when the peer has closed; `write` waits until every byte has been taken. Both honour `setTimeoutMillis`.
 - **A primitive or vector type reaches its statics with `::`.** `i8::from(x)`, `i32::MAX`, `char::from(n)` and `f32x8::splat(0.5)` are written like `Account::open(…)` and `Color::Red`: one path syntax for every static. Diagnostics quote the `::` form.
 - **Automatic vectorisation covers more loops**: a `while` that steps a counter by one, temporaries inside the body, a store under an `if`/`else`, and reductions into a scalar local. A vector built from a literal list of reads of one buffer is loaded as one gather.
 - `convert`, `laneMin` and `laneMax` accept float lanes.
@@ -27,10 +51,32 @@ under **Breaking**.
 
 ### Breaking
 
+- **`async` is gone: any function may wait, and its caller chooses how to run it.** `f(x)` runs `f` and gives its result, waits included; `spawn f(x)` launches it and gives a `Future<T>`, and only `spawn` and `Future::all` make one. The word is an ordinary name again, and a declaration or a block that opens with it is refused with the spelling to write.
+
+  | Before | Now |
+  |---|---|
+  | `async fn f(x : i32) : i32 { … }` | `fn f(x : i32) : i32 { … }` |
+  | `let r = await f(x);` | `let r = f(x);` |
+  | `let t = f(x); … await t` | `let t = spawn f(x); … await t` |
+  | `async { … }` | a function holding the block, launched with `spawn` |
+  | `await Async::sleep(ms);` | `sleep(ms);` |
+  | `let t = Async::sleep(ms);` | `let t = spawn sleep(ms);` |
+  | `await Async::all(fs)`, `await all fs` | `await Future::all(fs)` |
+
+  The `Async` class goes with it: remove its `use`. `sleep` and `Future::all` need none.
+- **The `...Async` verbs of the standard library are gone.** The ordinary verb waits, and `spawn` is what runs it beside other work.
+
+  | Before | Now |
+  |---|---|
+  | `await s.connectAsync()` | `s.connect()` |
+  | `await server.acceptAsync()` | `server.accept()` |
+  | `await s.readAsync(n)`, `await s.writeAsync(data)` | `s.read(n)`, `s.write(data)` |
+  | `await dnsResolveAsync(host)` | `dnsResolve(host)` |
+  | `let t = dnsResolveAsync(host);` | `let t = spawn dnsResolve(host);` |
+  | `HttpClient::getAsync(url)`, `HttpClient::postAsync(url, body)` | a function of yours that calls `new HttpClient().get(url)` or `.post(url, body)` and returns what it needs, launched with `spawn` |
+- **A timeout never stops the work it stopped waiting for.** An expired `.timeout(ms)`, or a future dropped unread, used to cut short some of the functions it was waiting on. The function now always runs on to its end, and the value nobody reads is released. Give the work its own deadline when it has to stop.
 - **`.timeout(ms)` bounds a wait and `await` waits.** A deadline is written `await f.timeout(ms)`; `f.timeout(ms)` on its own, which used to park the caller behind a method name, is refused (**E0728**). The result and the `TimeoutException` on expiry are unchanged. Migration: put `await` before every `.timeout(ms)` on a `Future<T>`: `let v = f.timeout(50);` becomes `let v = await f.timeout(50);`.
-- **Calling an `async fn` starts its work.** The body runs in the caller up to its first `await` that has to wait, and the handle only collects the result. A call whose handle is never awaited has run its first segment, a body that never waits is already resolved when the call returns, and an exception thrown before the first wait surfaces at the `await`. A program that relied on the body not running until something awaited it sees its side effects earlier, at the call.
 - **A task whose handle is dropped no longer loses its exception silently.** `spawn boom(1);` as a statement, or a handle a function never reads on some path, abandons the task and the runtime discards what it raised; both are now refused with E0005 when the task's function declares an exception. A task whose function declares nothing is unaffected. Migration: `await` the handle under a `try`, or catch the exception inside the task's function and drop it from its `!` set.
-- **`await all futures` is gone; `Async::all` is the one way to join a set of futures.** `await all fs` is a parse error whose hint names the call. Write `await Async::all(fs)` to wait for the `T[]` at once, or keep `Async::all(fs)` as a storable `Future<T[]>`. Migration: replace each `await all <expr>` with `await Async::all(<expr>)`.
 - **`CountDownLatch.waitForWithTimeout(ms)` is `waitForMillis(ms)`, and an expired deadline throws.** It returns nothing and throws `TimeoutException` when the count did not reach zero in time, so the `false` answer is gone. `Condition.waitForMillis` declares the same exception. Migration: `if (!latch.waitForWithTimeout(ms)) { … }` becomes `try { latch.waitForMillis(ms); } catch e : TimeoutException { … }`.
 - **A primitive or vector type no longer reaches its statics with `.`.** `i8.from(x)`, `u8.MAX`, `char.from(n)` and `f32x8.splat(0.5)` are refused, and the diagnostic names the spelling to write. Migration: replace the `.` after the type with `::`, as in `i8::from(x)`, `u8::MAX` and `f32x8::splat(0.5)`. Instance members keep `.` (`v.sum()`, `n.abs()`).
 - **A class meets a trait bound only by declaring the trait.** `class Holder<T : Drawable>` used to accept a class that merely had a matching `draw()`; it now refuses `Holder<Plain>` with E0601 unless `Plain` writes `: Drawable`. Migration: add `: Trait` to the class header. E0606, which refused a structural class leaning on a trait default, is retired.
@@ -43,7 +89,8 @@ under **Breaking**.
 
 ### Changed
 
-- **A large burst of tasks starts sooner.** A worker takes its share of a long queue instead of leaving every task to a less loaded one, which had to be woken for each.
+- **A large burst of tasks starts sooner.** When a loop launches many tasks, each worker takes several at a time from the queue. It used to take one and wake another worker for the next, so the start of a burst was spent waking threads.
+- **A task that reads the standard input or a pipe lets the others run.** `Scanner`, `BufferedReader` and the file streams held the thread until the bytes came, so a program whose other task printed the question never asked it.
 - **Division and remainder of a 32-bit integer by a constant are cheaper at `-O2` and `-O3`.** `v / 10` and `v % 10` on an `i32` use the sequence the back end picks for the operand's width instead of a 128-bit product, which makes digit-extraction loops about 10% faster.
 - **A derived class's constructor no longer zeroes the object first when its base constructor sets every base field.** A base constructor that calls a method on `self` keeps the zeroing, since an override could read a field not yet written.
 - **A guard on a shifted counter proves more bounds checks.** `if (x - 3 >= 0) { a[x - 3] }`, `if (x - n >= 0)` with `n` a bounded counter, and the same value passed to a function now elide the bounds check when the subtraction cannot wrap; a guard that could be satisfied by a wrapped value still keeps it.
@@ -63,6 +110,21 @@ under **Breaking**.
 - **A lock taken inside a `try` is released before its `finally` on a `return` too**, as when the block completes.
 - **A `close()` written under a condition in a `finally` no longer counts for every path.** `E0511` accepted it on a `return`, though the resource stayed open when the condition was false.
 - **An argument keeps the value it read when a later one assigns the variable.** `f(x, make(x = 5))` handed `f` the new `x` when `make` returns an object. The same held for the left side of an operator, the target of `+=` and the index of a store.
+- **Calls run in the order they are written when one of them waits.** In `first() + second()` with a `second` that waits, `second` ran before `first`, and still ran when `first` threw. A call's arguments, a store's target and value, and an array's or a tuple's elements were reordered the same way.
+- **A `string` awaited without a name is released.** `(await spawn f(x)).length` left the text to nobody, so a loop over it grew without bound; only `let t = await spawn f(x);` gave it back.
+- **A `string` written again across a wait releases the text it replaces.** `s = s + x` in a function that waits kept every intermediate text until the program ended.
+- **An object lent to a function that waits stays its caller's.** `await read(o)`, where `o` is not `own`, released `o` when the call finished: reading it afterwards, or lending it a second time, used freed memory. The caller now keeps it and releases it once.
+- **An object lent to `await spawn f(o)` is released.** Awaited on the spot, the launch left `o` to nobody and its `drop()` never ran; through `let t = spawn f(o); await t;` it already did. The same holds when what `f` returns may be `o` itself or a part of it.
+- **A task whose variable takes a new `spawn` no longer leaks its result.** After `var g = spawn a(); g = spawn b();` nobody could await the first task and what it returned was never released. It still runs to its end, and its result is then released.
+- **A join kept in a variable releases its array.** `let j = Future::all(fs); let got = await j;` never gave `got` back; only a join awaited where it was written did.
+- **A join nobody awaits releases what its tasks return.** The results, and the array that held the tasks, stayed allocated for the life of the program.
+- **A socket, a file or another library handle given to a `spawn` is closed.** The launching function closes it once it has awaited every task it lent it to; it used to stay open for the life of the program.
+- **An object given to a `spawn` that returns a `string` is released.** The launch took the object and nobody freed it: its `drop()` never ran.
+- **`spawn f();` releases what `f` returns.** An object returned by a task whose handle no name holds was never released.
+- **A function with more than 128 `spawn`s releases what it lends to them.** Past that count, no object given to a task of that function was released.
+- **`match` and `for (x of xs)` bind the right value in a function that waits.** After a wait, a name bound by a `match` arm, or by a loop over an array, held stray memory.
+- **Two tasks of one thread no longer share a lock.** A `ReentrantLock` taken with `tryLock` in one task and held across a wait was also granted to a second task running on the same thread, so both entered the section at once; the second is now refused, and only the task that took the lock may `unlock` it. The same holds for a `ReadWriteLock` hold taken without waiting. A task that holds such a lock when a `.timeout(ms)` on it expires runs on to its `unlock`, so the lock is not left held forever.
+- **A variable named `all` can be awaited with a deadline.** `await all.timeout(ms)` was read as the retired `await all` form and refused.
 - **`continue` and `break` work in the arm of a `match`.** A `for (x of xs)` whose only `continue` sat in an arm never moved to the next element and never ended, and a `match` that jumps away in one arm and yields a value in the others was refused.
 - **Two diagnostics and two hover texts say `T | null`, the way the language writes a nullable type.** The hints of a `null` pattern on a non-nullable value and of `??` on a non-nullable left side, and the hover of `if` and `??`, named the internal `Nullable<T>` form, which does not parse.
 - **A constructor that reads a field before writing it no longer sees stray memory.** `self.count = self.count + 1` as the first use of a field relied on the object being zeroed, and the zeroing was skipped when every field was written. Such a constructor keeps the zeroing.
