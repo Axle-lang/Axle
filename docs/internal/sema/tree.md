@@ -1180,7 +1180,7 @@ src/
         walk/                                301  (2 files)
           alias.rs                           128
           control.rs                         173
-  hir_checks/                              13555  (94 files)
+  hir_checks/                              13558  (94 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
@@ -1189,7 +1189,7 @@ src/
     mod.rs                                    56
     unsupported_features.rs                  143
     zero_init_owner.rs                        91
-    concurrency/                            1379  (11 files)
+    concurrency/                            1382  (11 files)
       closure_capture.rs                     216
       double_await.rs                         27
       handle_origins.rs                      405
@@ -1198,8 +1198,8 @@ src/
       type_reach.rs                          139
       double_await/                            0  (1 files)
         tests.rs                             940  [test]
-      launch_check/                          526  (4 files)
-        frame_form_journal.rs                 92
+      launch_check/                          529  (4 files)
+        frame_form_journal.rs                 95
         handle_transport.rs                   84
         lent_launch.rs                       350
         tests.rs                             234  [test]
@@ -1882,7 +1882,7 @@ src/
   lib.rs                                      63
   scope.rs                                   142
   test_support.rs                             40  [test]
-  call/                                     2779  (18 files)
+  call/                                     2836  (19 files)
     mod.rs                                    27
     writes.rs                                286
     writes_tests.rs                          519
@@ -1896,14 +1896,15 @@ src/
       mod.rs                                   5
       resolve.rs                             322
       trait_rows.rs                          134
-    suspending/                              642  (7 files)
-      derive.rs                               98
-      mod.rs                                  86
+    suspending/                              699  (8 files)
+      derive.rs                               96
+      mod.rs                                  75
       seed.rs                                 40
-      site_wait.rs                           176
-      stack_needs.rs                         101
+      site_wait.rs                           206
+      stack_needs.rs                         100
       suspend_form_tests.rs                   67  [test]
-      uncuttable_wait.rs                     141
+      uncuttable_wait.rs                     142
+      waits.rs                                40
   cfg/                                      1048  (5 files)
     loop_parts.rs                            109
     mod.rs                                    18

@@ -50,6 +50,9 @@ pub enum UnawaitableCall {
     /// A callee handed the address of a value the calling frame holds: a value
     /// type's method, or a function with a `mut` struct parameter.
     BorrowsCallersValue,
+    /// A callee whose result no handle slot carries: a nullable or a function
+    /// value ([`HirType::is_handle_portable`](crate::ty::HirType::is_handle_portable)).
+    ResultCrossesNoHandle,
     /// A trait slot, which dispatches over every declarer at run time.
     TraitSlot,
     /// A constructor, run by an allocation.

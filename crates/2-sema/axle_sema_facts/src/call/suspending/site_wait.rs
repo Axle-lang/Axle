@@ -24,6 +24,7 @@ use crate::call::resolve::{
     resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_target,
 };
 
+use super::waits::FrameWaits;
 use super::SuspendingFrames;
 
 /// What a site does with a wait.
@@ -46,10 +47,32 @@ pub enum SiteWait {
 
 impl SuspendingFrames {
     /// What the expression `expr` does with a wait, on the frame it runs on.
+    pub fn expression_wait(
+        &self,
+        program: &HirProgram,
+        traits: TraitPolicy<'_>,
+        expr: &HirExpr,
+    ) -> SiteWait {
+        match self.waits.expression_wait(program, traits, expr) {
+            SiteWait::Machine(callee) if self.needs_stack.contains_key(&callee) => {
+                SiteWait::NeedsAStack(callee)
+            }
+            wait @ (SiteWait::Nothing
+            | SiteWait::Machine(_)
+            | SiteWait::Twin(_)
+            | SiteWait::NeedsAStack(_)
+            | SiteWait::Unawaitable(_)) => wait,
+        }
+    }
+}
+
+impl FrameWaits {
+    /// What `expr` does with a wait, before any callee is known to keep a stack:
+    /// one that does reads as a [`SiteWait::Machine`].
     ///
     /// An allocation runs a constructor and a `Shared<T>` release may run a
     /// destructor, so a wait behind either has no `await` to become.
-    pub fn expression_wait(
+    pub(super) fn expression_wait(
         &self,
         program: &HirProgram,
         traits: TraitPolicy<'_>,
@@ -76,7 +99,7 @@ impl SuspendingFrames {
 
     /// What the teardown statement `stmt` does with a wait: a destructor that
     /// waits has no `await` to become.
-    pub fn statement_wait(&self, stmt: &HirStmt) -> SiteWait {
+    pub(super) fn statement_wait(&self, stmt: &HirStmt) -> SiteWait {
         match resolve_cleanup_stmt(&self.dtors, &stmt.kind) {
             Some(fid) if self.suspends(fid) => SiteWait::Unawaitable(UnawaitableCall::Teardown),
             Some(_) | None => SiteWait::Nothing,
@@ -124,46 +147,53 @@ impl SuspendingFrames {
                 Some(twin) => SiteWait::Twin(twin),
                 None => SiteWait::NeedsAStack(f.id),
             },
-            Some(f) if self.needs_stack.contains_key(&f.id) => SiteWait::NeedsAStack(f.id),
-            Some(f) if can_be_cut(program, f) => SiteWait::Machine(f.id),
-            Some(_) | None => SiteWait::Unawaitable(match (&call.target, callee) {
-                (HirCallTarget::Constructor(_), _) => UnawaitableCall::Constructor,
-                (HirCallTarget::TraitMethod { .. }, _) => UnawaitableCall::TraitSlot,
-                (HirCallTarget::Function(_) | HirCallTarget::Method { .. }, Some(_)) => {
-                    UnawaitableCall::BorrowsCallersValue
-                }
-                (
-                    HirCallTarget::Function(_)
-                    | HirCallTarget::Method { .. }
-                    | HirCallTarget::Builtin(_)
-                    | HirCallTarget::VectorBuiltin { .. }
-                    | HirCallTarget::Indirect(_)
-                    | HirCallTarget::Import(_),
-                    _,
-                ) => UnawaitableCall::UnresolvedBody,
+            Some(f) => match cut_refusal(program, f) {
+                Some(refusal) => SiteWait::Unawaitable(refusal),
+                None => SiteWait::Machine(f.id),
+            },
+            None => SiteWait::Unawaitable(match &call.target {
+                HirCallTarget::Constructor(_) => UnawaitableCall::Constructor,
+                HirCallTarget::TraitMethod { .. } => UnawaitableCall::TraitSlot,
+                HirCallTarget::Function(_)
+                | HirCallTarget::Method { .. }
+                | HirCallTarget::Builtin(_)
+                | HirCallTarget::VectorBuiltin { .. }
+                | HirCallTarget::Indirect(_)
+                | HirCallTarget::Import(_) => UnawaitableCall::UnresolvedBody,
             }),
         }
     }
 }
 
-/// Whether a machine cut out of `f` could be awaited where `f` is called.
+/// Why no machine cut out of `f` could be awaited where `f` is called; `None`
+/// when one could.
 ///
 /// A constructor and a destructor run without a call to await. A value type's
 /// method and a `mut` struct parameter take the address of a value the calling
-/// frame holds, which a machine's segment does not keep.
-pub fn can_be_cut(program: &HirProgram, f: &HirFunction) -> bool {
-    let is_named_by_a_call = match f.kind {
-        HirFunctionKind::Free | HirFunctionKind::StaticMethod { .. } => true,
+/// frame holds, which a machine's segment does not keep. A result no handle slot
+/// carries has no way back to the caller: written `spawn f()`, it is refused
+/// (E0729), but a plain call in a launched function is not the author's `await`,
+/// so its frame keeps a stack.
+pub fn cut_refusal(program: &HirProgram, f: &HirFunction) -> Option<UnawaitableCall> {
+    let is_a_value_method = match f.kind {
+        HirFunctionKind::Constructor { .. } => return Some(UnawaitableCall::Constructor),
+        HirFunctionKind::Destructor { .. } => return Some(UnawaitableCall::Teardown),
+        HirFunctionKind::Free | HirFunctionKind::StaticMethod { .. } => false,
         HirFunctionKind::Method { class, .. } => {
-            matches!(program.type_def(class), HirTypeDef::Class { .. })
+            !matches!(program.type_def(class), HirTypeDef::Class { .. })
         }
-        HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. } => false,
     };
     let writes_a_callers_struct = f
         .params
         .iter()
         .any(|p| program.writes_callers_struct(p.ownership, &p.ty));
-    is_named_by_a_call && !writes_a_callers_struct
+    if is_a_value_method || writes_a_callers_struct {
+        return Some(UnawaitableCall::BorrowsCallersValue);
+    }
+    match f.return_type.is_handle_portable() {
+        true => None,
+        false => Some(UnawaitableCall::ResultCrossesNoHandle),
+    }
 }
 
 /// The twin a machine awaits in place of the parking native `f`, when the

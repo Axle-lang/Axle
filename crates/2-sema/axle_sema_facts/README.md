@@ -124,9 +124,12 @@ frame) and neither is a call to a machine (its suspension belongs to the
 `await` at its caller). A site the program cannot name answers *does not
 suspend*, which refuses nothing an ordinary caller does — and it reaches the
 **second set** the same fixpoint carries: no frame that holds such a site, or
-that calls one, can be vouched for, which is what a machine refuses
-(`frame_reach`, answering `FrameReach::UnnameableTarget` or `UnnameableFrame`
-beside `Clean` / `Suspends`; `frame_reaches_unnameable` asks it of one body).
+that calls one, can be vouched for, which is what a machine refuses.
+
+`derive` answers in two steps, each a finished value. `FrameWaits` says who
+waits and who cannot be vouched for. `stack_needs` reads it to name every frame
+that cannot be cut into a machine, with the reason or the callee it inherits it
+from, and `SuspendingFrames` holds the two.
 
 `writes` is the second fact over the graph: `summarise` labels each function
 with what a call to it may write in its caller's memory (`CalleeWrites`:

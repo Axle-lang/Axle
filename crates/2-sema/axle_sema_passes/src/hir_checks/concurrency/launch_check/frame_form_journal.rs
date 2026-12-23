@@ -81,6 +81,9 @@ fn words_of(program: &HirProgram, reason: StackReason) -> String {
                 UnawaitableCall::BorrowsCallersValue => {
                     "a call handed the address of a value this frame holds"
                 }
+                UnawaitableCall::ResultCrossesNoHandle => {
+                    "a call whose result no task handle can carry"
+                }
                 UnawaitableCall::TraitSlot => "a trait slot",
                 UnawaitableCall::Constructor => "a constructor",
                 UnawaitableCall::Teardown => "a destructor or a release",

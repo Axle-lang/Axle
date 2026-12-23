@@ -484,7 +484,7 @@ src/
     result.rs                                 64
     shape.rs                                 314
     spelling.rs                               77
-  verdict/                                  5224  (78 files)
+  verdict/                                  5227  (78 files)
     mod.rs                                   109
     abi/                                     419  (8 files)
       mod.rs                                  17
@@ -517,10 +517,10 @@ src/
       definition.rs                          228
       mod.rs                                  10
       upsert.rs                               88
-    control/                                 525  (12 files)
+    control/                                 528  (12 files)
       branch_predictability.rs                20
       cold_arm.rs                             29
-      frame_form.rs                           95
+      frame_form.rs                           98
       launch.rs                              133
       launch_joins.rs                         15
       loop_unroll.rs                          48

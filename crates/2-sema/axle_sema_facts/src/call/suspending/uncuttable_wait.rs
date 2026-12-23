@@ -17,9 +17,10 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr_on_frame, walk_hir_stmt, H
 
 use crate::call::from_hir::TraitPolicy;
 
-use super::{SiteWait, SuspendingFrames};
+use super::waits::FrameWaits;
+use super::SiteWait;
 
-impl SuspendingFrames {
+impl FrameWaits {
     /// The first wait of `body`, in walk order, a machine cannot be cut at.
     pub(super) fn first_uncuttable_wait(
         &self,
@@ -28,7 +29,7 @@ impl SuspendingFrames {
         body: &HirBlock,
     ) -> Option<StackReason> {
         let mut walk = UncuttableWait {
-            frames: self,
+            waits: self,
             program,
             traits,
             protected: None,
@@ -40,7 +41,7 @@ impl SuspendingFrames {
 }
 
 struct UncuttableWait<'a> {
-    frames: &'a SuspendingFrames,
+    waits: &'a FrameWaits,
     program: &'a HirProgram,
     traits: TraitPolicy<'a>,
     /// The innermost protected construct, when inside one.
@@ -82,7 +83,7 @@ impl UncuttableWait<'_> {
 
 impl HirVisit for UncuttableWait<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        self.note(self.reason_at(self.frames.statement_wait(stmt)));
+        self.note(self.reason_at(self.waits.statement_wait(stmt)));
         match &stmt.kind {
             // Each resume re-establishes the catch block. A `finally` (or a
             // resource's `close()`) would replay.
@@ -134,7 +135,7 @@ impl HirVisit for UncuttableWait<'_> {
         if expr.suspension_point() == SuspensionKind::LeavesFrame {
             self.note(self.shape_here().map(StackReason::UntransformableShape));
         }
-        let site = self.frames.expression_wait(self.program, self.traits, expr);
+        let site = self.waits.expression_wait(self.program, self.traits, expr);
         self.note(self.reason_at(site));
         walk_hir_expr_on_frame(self, expr);
     }

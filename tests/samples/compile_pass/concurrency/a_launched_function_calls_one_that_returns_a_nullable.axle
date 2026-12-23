@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// A function may be launched whatever the functions it calls return. A nullable and a
+// function value cross no task boundary here: they are the results of plain calls.
+//
+// exit codes:
+//  1, 11 — an object or `null` returned by a function that waits
+//  2, 12 — a function value returned by a function that waits
+class Node {
+    pub n : i32;
+    constructor(v : i32) { self.n = v; }
+}
+
+fn find(v : i32) : Node | null {
+    sleep(1);
+    if (v > 2) { return null; }
+    return new Node(v);
+}
+
+fn adder(k : i32) : (i32) => i32 {
+    sleep(1);
+    return (x : i32) => x + k;
+}
+
+// Holds the function value without calling it: calling one keeps a stack by itself.
+fn holdsAnAdder() : i32 {
+    let add : (i32) => i32 = adder(3);
+    return 7;
+}
+
+fn finds() : i32 {
+    var total : i32 = 0;
+    for (var i : i32 = 0; i < 5; i = i + 1) {
+        let found : Node | null = find(i);
+        if (found != null) { total = total + found.n; }
+    }
+    return total;
+}
+
+fn main() : i32 {
+    if (finds() != 3) { return 1; }
+    if ((await spawn finds()) != 3) { return 11; }
+    if (holdsAnAdder() != 7) { return 2; }
+    if ((await spawn holdsAnAdder()) != 7) { return 12; }
+    return 0;
+}

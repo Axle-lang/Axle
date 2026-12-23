@@ -11,19 +11,20 @@
 //! puts a native frame under a resume, which cannot park. Every undecided case
 //! answers "needs a stack".
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::{StackReason, Wait};
 
 use axle_hir::program::{HirFunction, HirProgram};
 
+use axle_sema_kernel::dataflow::Entry;
 use axle_sema_kernel::graph::cfg::CfgGraph;
 
 use crate::call::from_hir::TraitPolicy;
 
 use super::site_wait::twin_of;
-use super::SuspendingFrames;
+use super::waits::FrameWaits;
 
 /// What the search for the frames that need a stack reads.
 pub(super) struct StackNeeds<'a> {
@@ -33,53 +34,51 @@ pub(super) struct StackNeeds<'a> {
     pub(super) traits: TraitPolicy<'a>,
     /// The functions known to park beside what each declares.
     pub(super) known_to_park: &'a HashSet<FunctionId>,
-    pub(super) frames: &'a SuspendingFrames,
+    pub(super) waits: &'a FrameWaits,
 }
 
 impl StackNeeds<'_> {
-    /// The reason each frame that needs a stack does.
+    /// The reason each frame that needs a stack does: its own, or the callee
+    /// through which it reaches a frame that has one.
     pub(super) fn reasons(&self) -> HashMap<FunctionId, StackReason> {
-        let own: HashMap<u32, StackReason> = self
-            .program
-            .functions
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| self.frames.lets_another_task_run(f.id))
-            .filter_map(|(position, f)| Some((u32::try_from(position).ok()?, self.own_reason(f)?)))
-            .collect();
-        let needing = self
+        let own = self.own_reasons();
+        let roads = self
             .graph
-            .reaching_through(own.keys().copied(), |caller| self.may_wait(caller));
+            .roads_to(own.keys().copied(), |caller| self.may_wait(caller));
 
-        let callees = self.graph.succ();
-        needing
-            .iter()
-            .filter_map(|node| {
-                let reason = match own.get(node) {
-                    Some(reason) => *reason,
-                    None => self.inherited_reason(callees.get(*node as usize)?, &needing)?,
+        roads
+            .into_iter()
+            .filter_map(|(node, entry)| {
+                let reason = match entry {
+                    Entry::Seed => *own.get(&node)?,
+                    Entry::From(callee) => {
+                        StackReason::CallsABodyThatNeedsAStack(self.function_at(callee)?)
+                    }
                 };
-                Some((self.function_at(*node as usize)?, reason))
+                Some((self.function_at(node)?, reason))
             })
             .collect()
     }
 
-    fn function_at(&self, position: usize) -> Option<FunctionId> {
-        self.graph.nodes().get(position).copied()
+    /// The nodes that need a stack whatever they call, ordered so that a caller
+    /// of two of them names the same one on every run.
+    fn own_reasons(&self) -> BTreeMap<u32, StackReason> {
+        self.program
+            .functions
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| self.waits.lets_another_task_run(f.id))
+            .filter_map(|(position, f)| Some((u32::try_from(position).ok()?, self.own_reason(f)?)))
+            .collect()
+    }
+
+    fn function_at(&self, node: u32) -> Option<FunctionId> {
+        self.graph.nodes().get(node as usize).copied()
     }
 
     fn may_wait(&self, node: u32) -> bool {
-        self.function_at(node as usize)
-            .is_some_and(|fid| self.frames.lets_another_task_run(fid))
-    }
-
-    /// The reason of a frame that has none of its own: the first of its
-    /// `callees` that needs a stack.
-    fn inherited_reason(&self, callees: &[usize], needing: &HashSet<u32>) -> Option<StackReason> {
-        let needs_one = |callee: &usize| u32::try_from(*callee).is_ok_and(|c| needing.contains(&c));
-        let callee = callees.iter().copied().find(needs_one)?;
-        self.function_at(callee)
-            .map(StackReason::CallsABodyThatNeedsAStack)
+        self.function_at(node)
+            .is_some_and(|fid| self.waits.lets_another_task_run(fid))
     }
 
     /// Why `f` needs a stack before anything it calls is asked.
@@ -88,10 +87,10 @@ impl StackNeeds<'_> {
         if parks && twin_of(self.program, f).is_none() {
             return Some(StackReason::ParksWithoutASuspendForm);
         }
-        self.frames
+        self.waits
             .first_uncuttable_wait(self.program, self.traits, &f.body)
             .or_else(|| {
-                self.frames
+                self.waits
                     .unnameable
                     .contains(&f.id)
                     .then_some(StackReason::ReachesAnUnnameableCall)
@@ -136,6 +135,8 @@ mod tests {
         fn bumps_after_a_nap(mut p : Pause) : void { sleep(1); p.ms = p.ms + 1; }\n\
         fn lends_a_struct() : i32 { var p = Pause { ms : 1 }; bumps_after_a_nap(mut p); return p.ms; }\n\
         fn drains(ch : UnboundedChannel) : i32 ! InterruptedException { return ch.receive(); }\n\
+        fn finds(n : i32) : Napper | null { sleep(1); if (n > 0) { return null; } return new Napper(); }\n\
+        fn waits_for_a_nullable() : i32 { let p : Napper | null = finds(1); return 0; }\n\
         fn pure() : i32 { return 2; }\n\
         fn through_a_value(f : () => i32) : i32 { return f(); }\n\
         fn main() : i32 { return 0; }\n";
@@ -283,6 +284,18 @@ mod tests {
         assert_eq!(
             form_of("through_a_value").1,
             FrameForm::NeedsStack(StackReason::ReachesAnUnnameableCall)
+        );
+    }
+
+    /// No handle slot carries a nullable, and the call is not an `await` its
+    /// author wrote: the caller keeps a stack rather than being refused.
+    #[test]
+    fn test_frame_form_wait_for_a_nullable_needs_a_stack() {
+        assert_eq!(
+            form_of("waits_for_a_nullable").1,
+            FrameForm::NeedsStack(StackReason::WaitsThroughAnUnawaitableCall(
+                UnawaitableCall::ResultCrossesNoHandle
+            ))
         );
     }
 }

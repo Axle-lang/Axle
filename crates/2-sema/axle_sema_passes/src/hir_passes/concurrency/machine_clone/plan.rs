@@ -11,7 +11,7 @@
 //! A function this plan declines keeps its stack: memory, never correctness.
 //! Declined beside a frame form other than `Machine`:
 //!
-//! - a function no call can await ([`suspending::can_be_cut`]) or whose body is
+//! - a function no call can await ([`suspending::cut_refusal`]) or whose body is
 //!   not the source's own and emitted here (a native, a carried or a template
 //!   body, or one bound to another symbol); the entry point is never a machine.
 //!   A method is cloned too, but no method slot names a clone: only a `spawn`
@@ -160,7 +160,7 @@ impl Planner<'_> {
             && !f.is_template_body
             && f.type_params.is_empty()
             && f.link_symbol.is_none();
-        let cuttable = suspending::can_be_cut(self.program, f)
+        let cuttable = suspending::cut_refusal(self.program, f).is_none()
             && own_body
             && !f.is_program_entry()
             && self.frames.frame_form(fid) == FrameForm::Machine

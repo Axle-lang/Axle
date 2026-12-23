@@ -47,7 +47,8 @@ correctness:
 | Declined | Why |
 |---|---|
 | a native, `main` | no body to copy, or never spawned |
-| a value type's method (`suspending::can_be_cut`) | its receiver is an address in the calling frame, gone at the first wait |
+| a value type's method (`suspending::cut_refusal`) | its receiver is an address in the calling frame, gone at the first wait |
+| a function whose result no handle carries, a nullable or a function value (`HirType::is_handle_portable`) | a machine's result travels in a handle slot |
 | a body with an arena allocation, or a function value that may carry an environment | the arena resets at every exit and a suspension is one; the environment would have to live in the frame (`closure_capture::holds_an_environment`) |
 | a body that may release an object whose destructor lets another task run | the teardowns are inserted after this stage, so the frame form cannot see them yet |
 | every function, when the suspension fact cannot be built | nothing to read the frame form from |
@@ -78,7 +79,7 @@ native with no twin is E0710, asked of the same table.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A value type's method | No clone: its launch keeps a stack | `suspending::can_be_cut`, once the receiver travels by value in the frame |
+| A value type's method | No clone: its launch keeps a stack | `suspending::cut_refusal`, once the receiver travels by value in the frame |
 | A body that names a class whose destructor waits, and never releases one | No clone: the type is all the plan sees | The frame form read after the teardowns are inserted |
 
 ## See also

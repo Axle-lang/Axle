@@ -29,49 +29,38 @@ mod stack_needs;
 #[cfg(test)]
 mod suspend_form_tests;
 mod uncuttable_wait;
+mod waits;
 
 pub use derive::{derive, derive_with_known_parks};
-pub use site_wait::{can_be_cut, twin_of, SiteWait};
+pub use site_wait::{cut_refusal, twin_of, SiteWait};
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::{FrameForm, StackReason};
 
-use crate::call::resolve::{CtorIndex, DtorIndex};
+use waits::FrameWaits;
 
 /// The frames of one program that wait, and what each needs in order to.
-///
-/// A state machine is in none of the sets: its waits belong to whoever awaits
-/// it, so calling one never suspends the caller.
 #[derive(Debug)]
 pub struct SuspendingFrames {
-    /// The functions that wait, or call something that does on their own frame.
-    suspends: HashSet<FunctionId>,
-    /// The functions whose own frame reaches a call this program cannot name.
-    unnameable: HashSet<FunctionId>,
-    /// The functions above that cannot be a machine, each with the first
-    /// reason found.
+    waits: FrameWaits,
+    /// The waiting functions that cannot be a machine, each with the reason.
     needs_stack: HashMap<FunctionId, StackReason>,
-    /// The class → constructor index the graph resolved through, so the
-    /// per-site readers resolve a constructor by the very same one.
-    ctors: CtorIndex,
-    /// The class → destructor index, for the per-site reading of a teardown.
-    dtors: DtorIndex,
 }
 
 impl SuspendingFrames {
     /// Whether `fid` waits on its own frame, itself or through what it calls.
     /// `false` for an id this program does not hold.
     pub fn suspends(&self, fid: FunctionId) -> bool {
-        self.suspends.contains(&fid)
+        self.waits.suspends(fid)
     }
 
     /// Whether another task may run before a call to `fid` returns, and store
     /// into what the caller proved: `fid` waits, or reaches a call this program
     /// cannot name.
     pub fn lets_another_task_run(&self, fid: FunctionId) -> bool {
-        self.suspends(fid) || self.unnameable.contains(&fid)
+        self.waits.lets_another_task_run(fid)
     }
 
     /// What `fid`'s own frame needs in order to wait, read on its natural body.

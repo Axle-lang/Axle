@@ -4,7 +4,7 @@
 //! Entry: a program and how a trait slot reaches its bodies. Exit: the finished
 //! [`SuspendingFrames`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use axle_hir_core::ids::FunctionId;
 
@@ -17,6 +17,7 @@ use crate::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 
 use super::seed::frame_parks;
 use super::stack_needs::StackNeeds;
+use super::waits::FrameWaits;
 use super::SuspendingFrames;
 
 /// Which functions of `program` wait on their own frame, and what each needs.
@@ -39,7 +40,7 @@ pub fn derive_with_known_parks(
 ) -> Result<SuspendingFrames, CfgError> {
     let sites = from_hir::build(program, EdgeSemantics::CallerFrameOnly, traits)?;
 
-    let suspends = frames_reaching(program, &sites.graph, |f, _| {
+    let waiting = frames_reaching(program, &sites.graph, |f, _| {
         frame_parks(f) || known_to_park.contains(&f.id)
     });
     let unnameable = frames_reaching(program, &sites.graph, |_, position| {
@@ -48,25 +49,22 @@ pub fn derive_with_known_parks(
             .copied()
             .any(CallEdge::is_unnameable_frame)
     });
-
-    let mut frames = SuspendingFrames {
-        suspends,
+    let waits = FrameWaits {
+        waiting,
         unnameable,
-        needs_stack: HashMap::new(),
         ctors: sites.ctors,
         dtors: sites.dtors,
     };
-    // Read with `needs_stack` still empty: a call to a body that needs a stack
-    // looks awaitable there, and the climb over the caller edges corrects it.
-    frames.needs_stack = StackNeeds {
+
+    let needs_stack = StackNeeds {
         program,
         graph: &sites.graph,
         traits,
         known_to_park,
-        frames: &frames,
+        waits: &waits,
     }
     .reasons();
-    Ok(frames)
+    Ok(SuspendingFrames { waits, needs_stack })
 }
 
 /// Every plain function `holds` answers `true` for, and every plain function

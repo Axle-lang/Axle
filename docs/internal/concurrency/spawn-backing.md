@@ -63,6 +63,7 @@ The table lists every way a frame keeps a stack. Each row is one variant of `Sta
 | `ReachesAnUnnameableCall` | none | Reaches a call through a function value, or into an imported body whose wait cannot be seen. | `test_frame_form_call_through_a_function_value_needs_a_stack` |
 | `CallsABodyThatNeedsAStack(f)` | none | Calls a body that keeps a stack. The callee is named in the reason. | `test_frame_form_caller_of_a_stack_body_needs_one_and_names_it` |
 | `WaitsThroughAnUnawaitableCall` | `BorrowsCallersValue` | Waits through a callee handed the address of a value in the calling frame: a value type's method, or a function with a `mut` struct parameter. | `test_frame_form_wait_through_a_value_method_needs_a_stack` |
+| `WaitsThroughAnUnawaitableCall` | `ResultCrossesNoHandle` | Waits through a function that returns a nullable or a function value, which no handle slot carries. | `test_frame_form_wait_for_a_nullable_needs_a_stack` |
 | `WaitsThroughAnUnawaitableCall` | `TraitSlot` | Waits through a trait call, which dispatches at run time. | `test_frame_form_journal_names_why_each_function_keeps_a_stack` |
 | `WaitsThroughAnUnawaitableCall` | `Constructor` | Waits through a constructor, which runs in an allocation. | `test_frame_form_journal_names_why_each_function_keeps_a_stack` |
 | `WaitsThroughAnUnawaitableCall` | `Teardown` | Waits in a destructor or a release that a scope exit runs. | `test_frame_form_journal_names_why_each_function_keeps_a_stack` |
