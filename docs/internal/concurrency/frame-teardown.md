@@ -68,8 +68,8 @@ Three disjoint facts make a field an entry:
 ### A string bound again on each turn
 
 The teardown runs once, and a loop binds an `owns_ffi_string` local once per turn.
-`machine_lowering::frame::rebound_strings` therefore frees the slot ahead of each binding
-a loop repeats, so a turn gives back the buffer of the one before it. The slot is
+`machine_lowering::frame::rebound_strings` therefore frees the slot ahead of each
+binding a loop repeats, so a turn gives back the buffer of the one before it. The slot is
 null on the first turn, and the last turn's buffer is the teardown's.
 
 ### Why one descriptor serves every path

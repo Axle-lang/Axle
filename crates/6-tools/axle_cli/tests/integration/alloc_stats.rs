@@ -449,7 +449,7 @@ fn main() : i32 {
 /// `frees=0` while the objects are in fact released.
 #[test]
 fn test_alloc_stats_runtime_release_of_a_module_block_is_counted() {
-    const ASYNC_OWN_OBJECT: &str = r#"
+    const WAITING_OWN_OBJECT: &str = r#"
 class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
 
 fn work(own n : Node) : i32 {
@@ -463,7 +463,7 @@ fn main() : i32 {
     return 0;
 }
 "#;
-    const AWAIT_ALL_OBJECTS: &str = r#"
+    const FUTURE_ALL_OBJECTS: &str = r#"
 class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
 
 fn make(v : i32) : Node {
@@ -478,8 +478,8 @@ fn main() : i32 {
 }
 "#;
     for (tag, src) in [
-        ("async_own_object", ASYNC_OWN_OBJECT),
-        ("future_all_objects", AWAIT_ALL_OBJECTS),
+        ("waiting_own_object", WAITING_OWN_OBJECT),
+        ("future_all_objects", FUTURE_ALL_OBJECTS),
     ] {
         let (allocs, frees) = tally_at(src, tag, OptLevel::O0);
         assert!(allocs >= 1, "{tag}: the program allocates, got {allocs}");

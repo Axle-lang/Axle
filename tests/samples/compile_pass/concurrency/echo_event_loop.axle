@@ -2,8 +2,8 @@
 // THE waiting IO proof: a TCP echo round-trip where every operation —
 // accept, connect, read, write, on both sides — parks its task on
 // non-blocking IO driven by the event loop. Server task and client
-// task interleave on ONE thread; no OS thread is spawned at any
-// point. Real bytes cross a real socket.
+// task run on the carriers of the pool, and neither holds one while it
+// waits. Real bytes cross a real socket.
 //
 // exit codes:
 //  1 — client received the wrong echo

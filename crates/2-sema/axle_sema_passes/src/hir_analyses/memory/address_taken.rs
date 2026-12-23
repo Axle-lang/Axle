@@ -14,7 +14,7 @@
 //!
 //! A calling-convention mismatch between a declaration and any of its callers
 //! is UB, so a function reached through an edge codegen emits with `ccc` must
-//! be excluded. Three such edges exist:
+//! be excluded. Four such edges exist:
 //!
 //! - a **`trait_dispatch_rows` slot** — `expr/trait_dispatch.rs` selects the
 //!   concrete body by the receiver's `__type_id` and calls it with `ccc`;

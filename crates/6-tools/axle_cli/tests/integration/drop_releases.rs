@@ -969,9 +969,9 @@ fn scenario(log : Shared<Log>) : void { let b : Box<Node> = new Box<Node>(new No
 }
 
 #[test]
-fn test_async_fn_taking_an_object_leaves_its_release_to_the_caller() {
+fn test_spawned_fn_taking_an_object_leaves_its_release_to_the_caller() {
     assert_drop_count(
-        "async_fn_taking_an_object",
+        "spawned_fn_taking_an_object",
         1,
         r#"
 

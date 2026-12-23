@@ -1,6 +1,5 @@
 // EXPECTED_EXIT: 0
-// A function that waits that resolves to a field of its argument (`return h.n;`) hands
-// back an alias into that argument. The argument must outlive the await, so the
+// A task that returns a field of its argument (`return h.n;`) hands back an alias into that argument. The argument must outlive the await, so the
 // frame borrows it and the caller keeps it: the frame files no drop for it, and
 // the caller's scope-exit release is the only one it gets. The alternative —
 // the frame releasing it — frees the object the awaited value points into.

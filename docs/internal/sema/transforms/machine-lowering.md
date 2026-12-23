@@ -70,6 +70,11 @@ decided by the frame form, on
 | 4 | `rewrite` | redirect every local, parameter and `self` reference onto the frame |
 | 5 | `segments` | split at suspensions and assemble the dispatch machine |
 
+Two steps on ownership sit between them. `rebound_strings` runs after `normalize`:
+a string only the frame frees, bound again by a loop, gives back the one before.
+`BodyReleases::file` runs after `rewrite`: it lists what the frame owes at its
+teardown. The full order is in [the last table of this page](#the-order-of-one-machines-rewrite).
+
 ### 1. `waiting_loops`
 
 A loop that waits becomes a `while (true)`. Its test and its step become
@@ -98,8 +103,9 @@ Rewritten, the counter is a local, and the frame has a field for it. `lo..=hi`
 leaves on `i == hi` before it steps, since `hi` may be the last value of its type.
 An array and a held range are loops over a range written in place by now.
 
-A loop that does not wait is left as written. One inside a `match` arm or a block used
-as a value is rewritten too: `normalize` opens those.
+A loop that does not wait is left as written. A loop that does is rewritten
+wherever it stands, inside a `match` arm or a block used as a value included:
+`normalize` opens those, and the loop is cut with the rest.
 
 ### 2. `normalize`
 
@@ -369,8 +375,8 @@ after all machines are built, so a machine that awaits a machine composes.
 
 #### The launches that need no stack
 
-`launch_backing` stamps a `spawn` of a machine `SpawnRuntime::Coroutine` when
-the machine, and every machine that can run on its stack, waits only where it
+`StacklessMachines` (`launch/backing.rs`) stamps a `spawn` of a machine
+`SpawnRuntime::Coroutine` when the machine, and every machine that can run on its stack, waits only where it
 was cut. `ResumeWaits::of` answers the first half on the finished machine: a
 wait that is not the consume of one of the frame's pend slots is inline. The
 rule and its cost are in
@@ -432,7 +438,7 @@ reason and what breaks without it.
 
 | Step | Why | Without it |
 |---|---|---|
-| Read `hands_result_over` first | it is the proof the resolved value is the consumer's, read off stamps the rewrite is about to change | the result's release and the argument rule below disagree |
+| Read `ResultOwner::of_returned_value` first | it is the proof the resolved value is the consumer's, read off stamps the rewrite is about to change | the result's release and the argument rule below disagree |
 | Normalise, then build the frame | the frame holds one slot per hoisted `__awN` | an await without a slot |
 | Redirect `Local` / `Param` to frame fields, in the unwind-cleanup lists too | a raising node replays the same `Local` reads | a cleanup that reads a dead stack slot |
 | Null each release in the frame, while the release and its null are adjacent | the pass pairs them by adjacency | a field released twice by the teardown |
@@ -462,8 +468,8 @@ Once the loop runs, the scheduler behaves as follows:
   or until a dependency settles: a machine parked on an
   awaited handle is a waiter of it, woken when it settles (see
   [`../../concurrency/handle-space.md`](../../concurrency/handle-space.md)).
-- **Promise.all semantics fall out for free**: awaiting futures one by one
-  still advances all of them.
+- **Every task of the loop advances, whichever one is awaited**: awaiting
+  futures one by one takes as long as the slowest, not as long as their sum.
 
 ### `Future.timeout(ms)`
 

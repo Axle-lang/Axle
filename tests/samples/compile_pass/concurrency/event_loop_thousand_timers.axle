@@ -2,8 +2,7 @@
 // THE event-loop proof: a thousand tasks, each sleeping 30ms,
 // all driven concurrently on ONE thread. Sequential execution would
 // take 30 seconds; the loop finishes in roughly one timer period.
-// Promise.all semantics fall out of the scheduler for free: awaiting
-// the futures one by one still advances ALL of them — by the time
+// Awaiting the futures one by one still advances ALL of them: by the time
 // the first await returns, the other 999 are already done or nearly
 // so.
 //

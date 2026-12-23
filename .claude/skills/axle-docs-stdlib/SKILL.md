@@ -19,7 +19,7 @@ under `native/` for the modules the **language cannot express** — not for
 - @docs/internal/stdlib/collections.md — `ArrayList` / `HashMap` / `HashSet` and the full monomorphisation of generic containers.
 - @docs/internal/stdlib/text.md — the builtin `string` methods and properties, plus the `std/text` sub-modules.
 - @docs/internal/stdlib/io.md — `std/io` + `std/io/path`: the class-based byte-stream and file API, and why it is streaming-only.
-- @docs/internal/stdlib/net.md — `std/net` + `std/net/dns`, including the readiness-driven `…Async` verbs.
+- @docs/internal/stdlib/net.md — `std/net` + `std/net/dns`, including which verbs wait for readiness.
 - @docs/internal/stdlib/numeric.md — `std/numeric/*`: IEEE-754 scalar numerics, and what throws and what does not.
 - @docs/internal/stdlib/time.md — `std/time` + `std/time/datetime`: saturating `i64` millisecond arithmetic, pure Axle.
 - @docs/internal/stdlib/sys.md — `std/sys` + sub-modules, including the logger that keeps its `std/system/log` path.

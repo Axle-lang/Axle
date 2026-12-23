@@ -263,7 +263,7 @@ fn test_arena_control_array_handed_to_a_task_stays_on_the_allocator() {
 /// no frame placement holds it: the sleep between the fill and the sum is a
 /// suspension the buffer must survive. `0 + 1 + ... + 9 = 45`.
 #[test]
-fn test_arena_control_array_in_an_async_fn_computes_its_sum() {
+fn test_arena_control_array_in_a_waiting_fn_computes_its_sum() {
     const SOURCE: &str = r#"
 
 fn waiting_total(n : i64) : i64 {
@@ -289,5 +289,5 @@ fn main() : i32 {
     return 0;
 }
 "#;
-    assert_runs("am_async_array", SOURCE);
+    assert_runs("am_waiting_array", SOURCE);
 }

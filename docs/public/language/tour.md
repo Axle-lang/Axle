@@ -1603,9 +1603,10 @@ compiler can cut it. The source is the same in both cases.
 It returns a `Future<T>`, consumed once with `await`, which waits for the task
 to end and hands back its result. `.isAlive()` peeks without consuming
 — and without advancing anything: it answers `true` while the task is still
-owed a result. A `spawn` is filed on a carrier of the pool: the spawning
-carrier, or a peer, another OS thread of the pool the first spawn boots. A peer
-that takes it runs the task at the same instant as the frame that spawned it.
+owed a result. A `spawn` hands its task to the pool, which the first
+spawn starts. A peer carrier, another OS thread of the pool, takes it and runs
+it in parallel with the frame that spawned it; when no peer is free, the
+spawning carrier runs it at its next wait.
 That holds from a plain frame and from inside a task alike: the pool is sized
 to the machine, and a task that spawns publishes its children to it. A task
 yields to the other tasks of its carrier at an `await` and at any wait the

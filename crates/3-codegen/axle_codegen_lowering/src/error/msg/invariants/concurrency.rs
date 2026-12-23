@@ -25,17 +25,16 @@ pub const ENV_CAPTURE_OUTSIDE_CLOSURE: &str =
     "internal: closure environment access outside a closure context — sema stamps EnvCapture \
      only inside a hoisted closure body";
 
-/// `CoroCreate` requires the coroutine lowering (frame alloc +
-/// `axle_coro_create`); reaching the dispatcher before it is wired
-/// means machine lowering minted the node without its codegen
-/// counterpart.
-pub const CORO_CREATE_NOT_LOWERED: &str =
-    "internal: CoroCreate reached codegen before the coroutine lowering is wired";
+/// A `CoroCreate` names the resume function of the machine it starts. A module
+/// that does not hold that function was lowered from a program machine lowering
+/// left half written.
+pub const CORO_CREATE_WITHOUT_ITS_MACHINE: &str =
+    "internal: a CoroCreate names a resume function the module does not hold";
 
 /// The frame-drop table found no byte offset for an owned frame field index:
 /// the index is out of range for the LLVM frame struct, so sema's machine-frame
 /// layout and codegen's have drifted. Distinct from
-/// [`CORO_CREATE_NOT_LOWERED`], which marks the whole coroutine lowering as
+/// [`CORO_CREATE_WITHOUT_ITS_MACHINE`], which marks the whole coroutine lowering as
 /// unwired rather than a bad field index.
 pub const CORO_FRAME_DROP_FIELD_OUT_OF_RANGE: &str =
     "coro_create: owned frame-field index out of range for the frame struct — \

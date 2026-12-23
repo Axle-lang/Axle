@@ -354,7 +354,7 @@ src/
     env_layout.rs                             29
     mod.rs                                    30
     tests.rs                                 249  [test]
-  concurrency/                              3902  (31 files)
+  concurrency/                              3901  (31 files)
     abi64_map.rs                             111
     await_op.rs                              248
     contract_tests.rs                        986  [test]
@@ -372,10 +372,10 @@ src/
       mod.rs                                   8
       narrow.rs                              109
       resume.rs                              308
-    launch/                                 2302  (16 files)
+    launch/                                 2301  (16 files)
       args_block.rs                          118
       args_plan.rs                           181
-      constructor_launch.rs                  104
+      constructor_launch.rs                  103
       discard.rs                             234
       discard_tests.rs                       365
       handed_release.rs                       95
@@ -418,13 +418,13 @@ src/
       dispatch.rs                             36
       mod.rs                                  49
       steps.rs                               120
-  error/                                    2204  (20 files)
+  error/                                    2203  (20 files)
     codegen_error.rs                          64
     constructors.rs                           51
     ir_error.rs                               30
     mod.rs                                    21
     tests.rs                                 138  [test]
-    msg/                                    2038  (15 files)
+    msg/                                    2037  (15 files)
       builtin.rs                             295
       cast.rs                                 41
       exception.rs                            94
@@ -432,8 +432,8 @@ src/
       layout.rs                               98
       mod.rs                                  43
       runtime.rs                             147
-      invariants/                           1239  (8 files)
-        concurrency.rs                       141
+      invariants/                           1238  (8 files)
+        concurrency.rs                       140
         control_flow.rs                      210
         hir_contract.rs                      197
         lowering_sites.rs                    284

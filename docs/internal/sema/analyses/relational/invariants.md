@@ -193,7 +193,7 @@ machine, `native` or generic-template method is skipped by the fixpoint, so
 `FieldWrites::externally_written_fields` treats its field rebinds exactly like a
 foreign store. For example, a machine cut from `fn evict() { self.cap = 0; self.mask = -1 }`
 would otherwise break `mask == cap - 1` unseen, and it would elide `probe`'s
-masked read. Guarded by `test_async_same_class_mutator_drops_the_invariant`.
+masked read. Guarded by `test_waiting_same_class_mutator_drops_the_invariant`.
 
 This depends on the visibility being carried end to end. `HirField.visibility`
 comes from the AST `StructField`. It is exported in the stdlib metadata by

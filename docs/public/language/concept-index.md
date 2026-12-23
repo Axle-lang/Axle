@@ -59,7 +59,7 @@ section covers it.
 | Coroutine (the state machine behind a `spawn` that needs no stack) | [How a task waits without a stack](../concurrency/coroutines.md) |
 | Future (`Future<T>`, the one-shot handle on a result from `spawn` or `Future::all`) | [Futures and `await`](../concurrency/futures.md) · [Language tour → Reading the verb](./tour.md#reading-the-verb) |
 | `await` (the one verb that waits for a `Future<T>`) | [Futures and `await`](../concurrency/futures.md) · [Language tour → Concurrency](./tour.md#concurrency) |
-| `await t.timeout(ms)` (bounded wait; throws `TimeoutException` on expiry) | [Futures and `await`](../concurrency/futures.md) · [Async I/O → Timeouts](../concurrency/async-io.md#timeouts) |
+| `await t.timeout(ms)` (bounded wait; throws `TimeoutException` on expiry) | [Futures and `await`](../concurrency/futures.md) · [Sockets, DNS and HTTP → Timeouts](../concurrency/sockets-dns-http.md#timeouts) |
 | Timer (`spawn sleep(ms)`) | [Concurrency recipes → A timer beside other work](../recipes/concurrency.md#a-timer-beside-other-work) · [Numeric and time](../recipes/numeric-time.md) |
 | `synchronized` block | [Conventions → Concurrency idioms](./conventions.md#concurrency-idioms) · [Concurrency primitives → When you actually need a lock](../concurrency/concurrency-primitives.md#when-you-actually-need-a-lock) |
 | `use` (module import) | [Language tour → Modules and imports](./tour.md#modules-and-imports) · [Conventions → Modules and use](./conventions.md#modules-and-use) |

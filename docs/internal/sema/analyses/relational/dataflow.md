@@ -158,8 +158,8 @@ as follows:
 | a closure capture, or an escaping `&x` | yes |
 | a launch or suspension | yes |
 
-The launch and suspension kinds — `Spawn`, `AsyncBlock`, `JoinCreate`, `Await`,
-`AwaitTimeout`, `CoroCreate` — are barriers alike: handing control to another
+The launch and suspension kinds — `Spawn`, `JoinCreate`, `Await`, `AwaitTimeout`,
+`CoroCreate` — are barriers alike: handing control to another
 task that can rebind a field the guard still names invalidates the relation just
 as a `self`-receiving call does.
 

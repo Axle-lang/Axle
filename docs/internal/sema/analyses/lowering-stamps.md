@@ -291,8 +291,8 @@ coroutine creation and erases the proof with its signature. `#[serde(skip)]`.
 | Part | Writer | Value |
 |---|---|---|
 | the **fate** | the constructor, from the runtime; never changes | `Handed` for a task, `Discarded` for an OS thread |
-| `Handed { unclaimed }`, for a value no `await` takes | `hir_analyses::thread_result_release` | `Some(SlotDropKind::of_value(T))` when the entry is proven to hand its caller ownership of the value |
-| `Discarded(Some(Slot(kind)))` | `hir_analyses::thread_result_release` | the same kind, under the same proof |
+| `Handed { unclaimed }`, for a value no `await` takes | `hir_analyses::thread_result_release` | for a call, `Some(SlotDropKind::of_value(T))` when the callee is proven to hand its caller ownership of the value (`ResultProofs::launched_result_owner`); for a machine, the `machine_result_drop` its lowering stamped, since the resume function no longer has the signature that proof reads |
+| `Discarded(Some(Slot(kind)))` | `hir_analyses::thread_result_release` | the same kind, under the same proof (a thread never runs a machine) |
 | `Discarded(Some(Walked(release)))` | the escape pass's handover stamp; the analysis keeps it | the shapes no `SlotDropKind` names, below |
 
 An unproven entry leaves `None` in either fate. Every write goes through
@@ -355,7 +355,7 @@ One more `HirSpawn` stamp, on every function body at every level:
 
 | Field | Writer, setter | Value | Readers |
 |---|---|---|---|
-| `handover` | the escape pass (`hir_passes::escape::handover`, pre-check `escape_analyse` row), `HirSpawn::set_handover` | one `ArgHandover` per launch argument — `Lent`, `CoOwned { class, count }`, `Transferred(HandedRelease)`, `RootTransferred { root, release }` (a field-read argument whose root object the task releases, the root named by the stamp; read through `HirSpawn::handed_roots`), `Abandoned` | `drop_insertion`'s `moved_out` withholds the frame's release of a `Transferred` / `Abandoned` local, and the parameter capture walk withholds an `own` parameter handed to any launch (`Transferred` when the launch is its only appearance outside a loop, `Lent` otherwise: a leak); `ffi_string_ownership` withholds the scope-exit free of every `string` named as a launch argument; `async_check` (E0769) refuses a `Lent` local under a handle that leaves the frame or dies with it unread; codegen raises and releases |
+| `handover` | the escape pass (`hir_passes::escape::handover`, pre-check `escape_analyse` row), `HirSpawn::set_handover` | one `ArgHandover` per launch argument — `Lent`, `CoOwned { class, count }`, `Transferred(HandedRelease)`, `RootTransferred { root, release }` (a field-read argument whose root object the task releases, the root named by the stamp; read through `HirSpawn::handed_roots`), `Abandoned` | `drop_insertion`'s `moved_out` withholds the frame's release of a `Transferred` / `Abandoned` local, and the parameter capture walk withholds an `own` parameter handed to any launch (`Transferred` when the launch is its only appearance outside a loop, `Lent` otherwise: a leak); `ffi_string_ownership` withholds the scope-exit free of every `string` named as a launch argument; `launch_check` (E0769) refuses a `Lent` local under a handle that leaves the frame or dies with it unread; codegen raises and releases |
 
 A second stamp rides the same row and the same launches: the allocation verdict
 `AllocEscape::EscapesToJoinedTasks`, written through `HirAllocation::set_escape`

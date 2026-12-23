@@ -584,7 +584,7 @@ src/
 src/
   lib.rs                                      69
   pattern.rs                                 219
-  suspension.rs                              151
+  suspension.rs                              201
   build/                                     956  (8 files)
     id_refresh.rs                            124
     implicit_cast.rs                          73
@@ -745,20 +745,20 @@ src/
         trait_edges.rs                       126
         trait_queries.rs                     117
         trait_slot.rs                        113
-  query/                                    4128  (46 files)
+  query/                                    4143  (46 files)
     mod.rs                                    37
     classes/                                 271  (3 files)
       exception_coverage.rs                  121
       mod.rs                                   5
       type_relations.rs                      145
-    flow/                                   1057  (11 files)
+    flow/                                   1072  (11 files)
       call_result.rs                          75
       control_flow.rs                        301
       loop_presence.rs                        33
       mod.rs                                  12
       probes.rs                               52
       return_sites.rs                        155
-      search.rs                              111
+      search.rs                              126
       statement_count.rs                      31
       trip_count.rs                           55
       control_flow/                          232  (2 files)

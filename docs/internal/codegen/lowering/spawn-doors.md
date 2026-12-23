@@ -4,7 +4,7 @@
 
 **Why.** Two doors look alike at the call site and differ in what they park and what they release. A launch that reaches the wrong door compiles, links and runs, so the choice is read off the stamp and never off the node's shape.
 
-**How.** `SpawnDoor::of` maps the stamped `SpawnRuntime` to one of three entries, or to the machine door for a spawn that needs no stack. Every door is followed by an unwind poll, and every refusal calls a reclaim function before it raises.
+**How.** `SpawnDoor::of` maps the stamped `SpawnRuntime` to one of three entries, or to the machine door for a spawn that needs no stack. Each door that can refuse a launch is followed by an unwind poll, and a refusal calls a reclaim function before it raises.
 
 ## Four doors — `spawn` with and without a stack, `Thread::run`, `Thread::create`
 

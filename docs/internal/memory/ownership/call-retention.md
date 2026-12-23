@@ -158,7 +158,7 @@ unresolved target, a builtin row that keeps), the coroutine frame of a machine
 callee, and the owned container of a move-in slot. For a trait slot the three are
 **joined over every body together**, so one machine or container-moving
 declarer is seen whichever axis the reader asks. `retains_arg`,
-`retains_arg_async`, `moves_into_container`, `lends_arg` and `lends_address` are
+`retains_arg_or_frames_it`, `moves_into_container`, `lends_arg` and `lends_address` are
 projections of it; no reader derives a narrower answer of its own.
 
 A method target resolves through the type's method slots

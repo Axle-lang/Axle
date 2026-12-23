@@ -297,4 +297,4 @@ well (**E0509**).
 - [Tasks and threads](./tasks-and-threads.md): how to pick between a call, a task and a thread
 - [Concurrency recipes](../recipes/concurrency.md): complete programs that use `spawn`
 - [Concurrency primitives](./concurrency-primitives.md): locks, channels, atomics
-- [Async I/O](./async-io.md): sockets, DNS and HTTP
+- [Sockets, DNS and HTTP](./sockets-dns-http.md): the waits on the network

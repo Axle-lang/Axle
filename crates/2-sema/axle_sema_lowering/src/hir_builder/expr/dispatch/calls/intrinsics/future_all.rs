@@ -44,8 +44,8 @@ pub(crate) fn future_all_call(
 ///    .. }` (**E0738** otherwise).
 /// 2. Requires `T` to be handle-portable (reuses **E0729**'s predicate) so
 ///    the eventual `await`'s narrow can round-trip it.
-/// 3. Normalises the operand to a **fresh heap `Future<T>[]`** via Phase
-///    A's single-spread `ArrayConcat` (`[ ...futures_ast ]`) — uniform
+/// 3. Normalises the operand to a **fresh heap `Future<T>[]`** through a
+///    single-spread `ArrayConcat` (`[ ...futures_ast ]`) — uniform
 ///    whether the source was a literal or a variable, `Static` or
 ///    `Dynamic` — which `JoinCreate` then owns and frees at codegen.
 ///

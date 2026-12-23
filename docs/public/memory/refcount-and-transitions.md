@@ -147,8 +147,7 @@ check costs one compare and a branch that is never taken in a correct
 program.
 
 The weak upgrade path has the same guard: when its strong count would
-overflow it aborts the process too. `Arc<T>` in Rust's standard library
-makes the same trade-off on clone, so the per-clone overhead is identical.
+overflow it aborts the process too.
 
 ## `share` lowering
 

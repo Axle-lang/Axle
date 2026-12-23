@@ -198,7 +198,7 @@ Four sections, plus one vocabulary that is not in the file at all:
   handle-type wrapper (`spawn` mints `Future<T>`) needing no `use`.
 - `[builtin_classes]` — auto-synthesised, with `Class.method(args)` routed to
   a `__`-prefixed dispatch id when one exists and to the regular handle FFI
-  when it does not. Seven entries, each earning its place under the surface
+  when it does not. Six entries, each earning its place under the surface
   convention:
 
   | Entry | Module | Why a class |

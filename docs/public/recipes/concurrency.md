@@ -329,6 +329,6 @@ waits for it to end. A thread returns no value, so the result goes into a shared
 - [Futures and `await`](../concurrency/futures.md): the handle and its one verb
 - [How a task waits without a stack](../concurrency/coroutines.md): what a waiting task costs
 - [Tasks and threads](../concurrency/tasks-and-threads.md): how to pick between a call, a task and a thread
-- [Async I/O](../concurrency/async-io.md): sockets, DNS and HTTP as futures
+- [Sockets, DNS and HTTP](../concurrency/sockets-dns-http.md): each as a wait, or as a future
 - [Concurrency primitives](../concurrency/concurrency-primitives.md): locks, channels, semaphores and latches
 - [Recipes](./README.md): the other task-oriented pages

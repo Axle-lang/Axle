@@ -23,7 +23,7 @@ One cooperative **event loop per thread**, split into focused sub-modules.
 
 | Module | Holds |
 |---|---|
-| `coro/types.rs` | `CoroTask` (its `CoroFrame`: resume fn, owned frame and handed arguments; its `CoroOrigin`: called, or launched by a `spawn`) and `SlotDrop` (how a frame slot is released at teardown: a value, an array, or a join's collector), `THREAD_POLL_TICK`; it re-exports `ResultDrop` (declared in `concurrency/result_drop.rs`), `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context, through `task/context_state.rs`), which the task block reads without naming the coroutine engine |
+| `coro/types.rs` | `CoroTask`, `CoroFrame`, `CoroOrigin`, `SlotDrop`, `THREAD_POLL_TICK`; see [below](#what-a-coroutine-block-holds) |
 | `coro/round.rs` | the round: every runnable machine resumed once, and `start_one`, the first resume of one just called or taken off the injector |
 | `coro/settlement.rs` | what a resume's outcome becomes: a parked row, a `Done` row, a borrowed result posted home, a frame torn down |
 | `concurrency/result_drop.rs` | `ResultDrop` — how a discarded value is released (a resolved handle's result, a join's element), decoded once from the ABI discriminant a coroutine, task, join element or inbox loan carries |
@@ -43,6 +43,23 @@ its dependency, woken by what the dependency owes it, never re-read each
 round. Every wait-list primitive, through its `poll_*` form
 ([`waits-and-parking.md`](waits-and-parking.md)). A `synchronized` key has no
 such form: a coroutine that contends one waits in place.
+
+### What a coroutine block holds
+
+`CoroTask` keeps two things:
+
+| Field type | What it says |
+|---|---|
+| `CoroFrame` | the resume function, the frame the block owns, and the arguments handed to it |
+| `CoroOrigin` | how it began: called, or launched by a `spawn` |
+
+`SlotDrop` says how one frame slot is released at teardown: a value, an array,
+or a join's collector. The rest of what the block reads is declared beside its
+owner and re-exported by `coro/types.rs`, so the block never names the
+coroutine engine: `ResultDrop` (`concurrency/result_drop.rs`), `StashedException`
+(`exception/stash.rs`), and the `RESUMING` and `PARK_DEP` cells
+(`concurrency/resume_cells.rs`), which a stack switch parks with its context
+through `task/context_state.rs`.
 
 ### A cancel gives up the wait, never the work
 

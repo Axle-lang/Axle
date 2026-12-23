@@ -65,8 +65,8 @@ impl FieldWrites {
     /// which is every body [`axle_hir::program::HirFunction::is_source_body`] refuses.
     /// Those are dropped from the verified method set, so their field rebinds
     /// are as unverified as a sibling class's store and must drop any invariant
-    /// edge naming the field. Without it, a machine clear() { self.cap = 0;
-    /// self.mask = -1 }` is seen by neither the verifier (machine) nor a
+    /// edge naming the field. Without it, a machine cut from
+    /// `clear() { self.cap = 0; self.mask = -1 }` is seen by neither the verifier (machine) nor a
     /// same-class scan, so `mask == cap - 1` survives and its consumer elides
     /// the out-of-bounds `keys[h & mask]` read.
     pub(crate) fn externally_written_fields(&self, class: TypeId) -> HashSet<u32> {

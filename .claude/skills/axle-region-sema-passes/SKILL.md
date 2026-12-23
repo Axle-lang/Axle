@@ -46,7 +46,7 @@ by its exact path.
 
 The ledger is the list of what is open; this page never copies it. Each ledger file under
 `.claude/roadmap/` opens with an index table whose last column names a zone. This region's
-zones: `sema · drop_insertion`, `sema · escape`, `sema · refcount`, `generics × unwind`, `async`, `loops`, `idioms`. Read the rows, then the entries (`axle-guide-roadmap`).
+zones: `sema · drop_insertion`, `sema · escape`, `sema · refcount`, `generics × unwind`, `concurrency`, `loops`, `idioms`. Read the rows, then the entries (`axle-guide-roadmap`).
 Fixing a listed entry deletes it; finding something and not fixing it adds one, with a repro
 and the guard that would keep it fixed.
 

@@ -27,10 +27,11 @@ carrier pool. A carrier runs **one task at a time**. There is no timer
 preemption and no time quantum: a task keeps its carrier until it gives way,
 and it gives way only at a wait.
 
-A `spawn` is filed on a carrier of the pool: the spawning carrier's own table,
-or a **peer carrier**, another OS thread of the pool. The first spawn boots
-the pool. A peer that takes the task runs it at the same instant as the frame
-that spawned it, on two threads. A `spawn` made inside a task distributes the
+A `spawn` hands its task to the pool, which the first spawn starts. A **peer
+carrier**, another OS thread of the pool, takes it and runs it at the same
+instant as the frame that spawned it, on two threads. The spawning carrier
+runs the task itself in two cases: it `await`s the task before a peer took it,
+or no peer is free to take it. A `spawn` made inside a task distributes the
 same way, on the same pool. The pool is sized from the machine: `cpus - 1`,
 never fewer than two and never more than 64. A program that spawns a thousand
 tasks spreads them over the cores it has, instead of queueing them onto one.
@@ -235,11 +236,11 @@ fn main() : i32 {
 ## Never await inside a critical section
 
 `synchronized` takes a lock keyed by the **object's identity**. A
-`ReentrantLock` is such a lock, held as an object.
+`ReentrantLock` is a lock you hold as an object of its own, and take with its
+`lock()`.
 
-Either one is owned by the
-**task** that entered it. It is re-entrant, so that task can walk straight back
-in. A sibling task waits on it like any other contender.
+Either one is owned by the **task** that took it. It is re-entrant, so that task
+can walk straight back in. A sibling task waits on it like any other contender.
 
 A task that holds the lock and then reaches an `await` parks **while still
 holding it**. Every task that wants the same lock waits for as long as that

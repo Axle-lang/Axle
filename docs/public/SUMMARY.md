@@ -48,7 +48,7 @@
 - [Tasks](./concurrency/tasks.md)
 - [How a task waits without a stack](./concurrency/coroutines.md)
 - [Futures and await](./concurrency/futures.md)
-- [Async I/O — sockets and HTTP](./concurrency/async-io.md)
+- [Sockets, DNS and HTTP](./concurrency/sockets-dns-http.md)
 - [Concurrency primitives](./concurrency/concurrency-primitives.md)
 - [Channels, latches, semaphores and atomics](./concurrency/concurrency-primitive-reference.md)
 

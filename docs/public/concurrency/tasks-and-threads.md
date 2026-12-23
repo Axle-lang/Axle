@@ -193,7 +193,7 @@ a worker beyond the four retires once idle. The task is parked meanwhile.
 | A `Future<T>` handle leaving the task or thread that minted it | Refused (**E0729**) | The handle is a key into a per-thread table. Pass the value |
 | Stopping a task from outside | Not provided | A task may hold a lock. `.timeout(ms)` only stops the wait. Give the work a deadline of its own |
 | `.timeout(ms)` on a `Thread` | Not provided | Bound the work through a channel or a `Future` |
-| A file read that parks its task | Not provided | It holds the carrier. `spawn` one task per file |
+| A regular file's read, or an `https://` request, that parks its task | Not provided | It holds the carrier. See [who does the waiting](./sockets-dns-http.md#who-does-the-waiting) |
 | A task's recursion | Bounded by its 1 MiB reservation | Reaching the end stops the process with a diagnostic |
 | The offload pool | Bounded at 256 workers | Past it, a blocking call queues. A server that keeps more idle connections than that serves each in a spawned function that needs no stack, whose reads hold no worker |
 
@@ -203,6 +203,6 @@ a worker beyond the four retires once idle. The task is parked meanwhile.
 - [Futures and `await`](./futures.md): the handle, its verbs, timeouts and exceptions
 - [How a task waits without a stack](./coroutines.md): the saved state, step by step
 - [Concurrency primitives](./concurrency-primitives.md): locks, channels, atomics
-- [Async I/O](./async-io.md): sockets, DNS and HTTP
+- [Sockets, DNS and HTTP](./sockets-dns-http.md): the waits on the network
 - [Concurrency recipes](../recipes/concurrency.md): complete programs
 - [`Shared<T>`](../memory/shared.md): the tier that crosses a `spawn`

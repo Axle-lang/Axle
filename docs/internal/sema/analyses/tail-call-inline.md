@@ -105,7 +105,7 @@ gets.
 
 Decides whether a function should be inlined at its call sites. A three-tier size
 rule (`verdict`), each tier reading the count its own question needs, plus
-overrides that answer `Never`. `is_native` / `is_async` short-circuit to `None`
+overrides that answer `Never`. a native and a machine short-circuit to `None`
 ahead of everything: there is no Axle-side body to fold.
 
 | Hint | Reads | Stamped as | Meaning |

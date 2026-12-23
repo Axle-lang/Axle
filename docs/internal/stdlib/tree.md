@@ -233,7 +233,7 @@ axle/
 
 ```
 native/
-  caller_buffer.rs                            48
+  caller_buffer.rs                            52
   class_names.rs                              25
   diagnostics.rs                              15
   errors.rs                                   37

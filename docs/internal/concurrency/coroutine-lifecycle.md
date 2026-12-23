@@ -21,7 +21,7 @@
  machine_lowering    normalize → frame → rewrite → segments
    │               every await of a machine becomes CoroCreate
    ▼
- backing verdict   launch_backing
+ backing verdict   StacklessMachines
    │
    ▼
  codegen           spawn_door: axle_coro_launch(…)
@@ -133,7 +133,7 @@ Guard: `test_lower_stmts_reentry_arm_opens_on_the_pending_guard` in `…/machine
 
 ## 5. The backing verdict
 
-`launch_backing` reads the finished machine and stamps `SpawnRuntime::Coroutine` or leaves `SpawnRuntime::Task`. The rule is on [`spawn-backing.md`](spawn-backing.md).
+`StacklessMachines` reads the finished machine and stamps `SpawnRuntime::Coroutine` or leaves `SpawnRuntime::Task`. The rule is on [`spawn-backing.md`](spawn-backing.md).
 
 Guard: `test_spawn_of_a_machine_that_waits_between_segments_has_no_stack` in `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/launch/backing.rs`.
 

@@ -86,8 +86,8 @@ An abandoned task is not stopped. It runs to its end, then its result is
 released.
 
 Abandoned is not a state a program can wait for. It only means nobody will
-read the result. If the function that declares the handle also declares an
-exception, the loss is refused at compile time (see
+read the result. If the function that was launched declares an exception, that
+exception would be lost with it, so the program is refused at compile time (see
 [Exceptions](#exceptions-at-the-await)).
 
 ## Verbs on the handle
@@ -232,8 +232,8 @@ fn fetch(id : i32) : i32 {
 
 fn main() : i32 {
     let futures : Future<i32>[] = [ spawn fetch(1), spawn fetch(2) ];
-    let all : Future<i32[]> = Future::all(futures);
-    let a : i32[] = await all;
+    let joined : Future<i32[]> = Future::all(futures);
+    let a : i32[] = await joined;
     return a[0] + a[1] - 3;
 }
 ```
@@ -343,7 +343,7 @@ fn main() : i32 {
 }
 ```
 
-Without `own`, the same `return spawn read(o);` is **E0769**.
+Without `own`, the same `return spawn read(o);` is **E0509**.
 
 ## Diagnostics
 
@@ -378,6 +378,7 @@ The code ranges and what each family means are in
 | `await spawn f(2) - 1` | **E0001**: `spawn` takes the whole `f(2) - 1` | `(await spawn f(2)) - 1`, or bind the handle first |
 | `await all xs` | a parse error: there is no such form | `await Future::all(xs)` |
 | `while (t.isAlive()) { }` with no wait in the body | the carrier never runs the task it waits for | put `sleep(ms)` or an `await` in the loop |
+
 ## Limits / Uncabled
 
 | Feature | State | Detail / workaround |
@@ -394,5 +395,5 @@ The code ranges and what each family means are in
 - [How a task waits without a stack](./coroutines.md): the saved state, step by step
 - [Concurrency recipes](../recipes/concurrency.md): complete programs that use these verbs
 - [Concurrency primitives](./concurrency-primitives.md): locks, channels and atomics for the work a future runs
-- [Async I/O](./async-io.md): the waits on sockets, DNS and HTTP
+- [Sockets, DNS and HTTP](./sockets-dns-http.md): the waits on sockets, DNS and HTTP
 - [Reading compiler errors](../errors/errors.md): every code in the table above, with its message

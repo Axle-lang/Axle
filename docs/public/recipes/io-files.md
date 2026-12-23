@@ -438,15 +438,15 @@ whole-file case needs no `defer`.
 
 ### File reads in tasks
 
-A file read blocks in the kernel, and it runs **on the carrier**: a task that
-reads holds that thread until the read returns. Reads `spawn`ed onto tasks
+A read of a regular file runs **on the carrier**: a task that reads holds that
+thread until the read returns. Reads `spawn`ed onto tasks
 that share a carrier run one after another. Reads spread over several carriers
 by the pool run side by side. `spawn` gives each read a task of its own, but
 the reads overlap only as far as the pool places them.
 
-A file has no readiness to report. There is no descriptor a `poll(2)` call can
-subscribe to, so unlike a socket it has no `await` form. Overlap for sockets
-comes from the reactor, see [Async I/O](../concurrency/async-io.md).
+A pipe or a terminal is different: it answers when somebody writes, so a worker
+waits for it and the task is parked. A socket is watched by the event loop, which is how thousands of socket waits overlap: see
+[Sockets, DNS and HTTP](../concurrency/sockets-dns-http.md).
 
 For the full job of reading several files in parallel and joining the
 results, see [Concurrency recipes](./concurrency.md).

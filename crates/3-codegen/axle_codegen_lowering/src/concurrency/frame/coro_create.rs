@@ -97,7 +97,7 @@ pub(in super::super) fn start_coroutine<'ctx>(
     // sees the frame: its release on a cancel that discards it unawaited is
     // sema's stamp, passed beside the descriptor.
     let hir_fn = read::function::definition(cg, site.resume)
-        .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
+        .ok_or_else(|| internal_err(msg::CORO_CREATE_WITHOUT_ITS_MACHINE))?;
     let release = ReleaseWords::of(cg, read::function::machine_result_drop(hir_fn))?;
 
     let create_fn = cg.declare_runtime(symbol::CORO_CREATE)?;
@@ -160,7 +160,7 @@ impl<'ctx> BuiltCoroFrame<'ctx> {
         )?;
 
         let hir_fn = read::function::definition(cg, resume)
-            .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
+            .ok_or_else(|| internal_err(msg::CORO_CREATE_WITHOUT_ITS_MACHINE))?;
         let entries = DropEntry::of_frame(
             read::function::frame_drops(hir_fn),
             read::function::frame_array_drops(hir_fn),
@@ -187,7 +187,7 @@ impl<'ctx> BuiltCoroFrame<'ctx> {
         let resume_fn = cg
             .mcg
             .function(resume)
-            .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
+            .ok_or_else(|| internal_err(msg::CORO_CREATE_WITHOUT_ITS_MACHINE))?;
         Ok(Self {
             resume: resume_fn.address(),
             base: frame_ptr,

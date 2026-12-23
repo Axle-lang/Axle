@@ -138,15 +138,12 @@ from its minting carrier to a peer:
 - **Size.** Read from the machine by `cpu_count::carrier_count` and built once:
   `cpus - 1` clamped to between two and sixty-four, unless `AXLE_CARRIERS`
   names a positive count (honoured down to one, clamped at sixty-four).
-- **Placement.** A `spawn` is published to the injector and a carrier other
-  than its owner takes it, so a task that parks leaves that carrier free for
-  the next one. A spawn from **inside** a task distributes like any other, and
-  `injector::take` never hands a carrier back the task it owns — so a nested
-  spawn waits for a peer's round. Two things end that wait early: an `await`
-  on the task before any peer took it takes it back and runs it on the
-  awaiter's carrier (`loan::take_back`), and once `RECLAIM_AFTER` has passed
-  with no peer waiting, starting or claimed the owner takes it back too
-  (`injector::reclaim`).
+- **Placement.** A `spawn` is published to the injector, and a carrier other
+  than its owner takes it. A spawn made **inside** a task is published the same
+  way, and `injector::take` never hands a carrier back the task it owns.
+- **Taking a task back.** The owner runs its own task in two cases, when no peer
+  has taken it: an `await` on it (`loan::take_back`), or `RECLAIM_AFTER` elapsed
+  with no peer waiting, starting or claimed (`injector::reclaim`).
 - **A thread outside the pool.** A `Thread::run` body spawning once the pool is
   up is no carrier, yet its `spawn` is published like any other: its handle is
   unbound, its inbox is recorded as the loan's home (`loan::lend`), and the
@@ -162,21 +159,21 @@ carrier:
 - else its inbox, where a handoff's kick, a lent task's result, a carried wake
   and a publish all arrive.
 
-**A publish wakes exactly one carrier.** Around that park the carrier is marked
-as waiting for work. A publish wakes the least loaded such carrier — claimed,
-so the next publish of a burst picks another — by nudging its inbox, which ends
-either park. The claim is spent when the carrier takes a task off the injector;
-or, when it runs a task of its own table first, at that task: the claim is
-given up and the wake passed to another taker, so a carrier busy with its own
-work does not hold a published task for nobody.
+**A publish wakes exactly one carrier.** A carrier in that park is marked as
+waiting for work. A publish picks the least loaded one, claims it so the next
+publish of a burst picks another, and nudges its inbox, which ends either park.
 
-**A `Thread::run` body is never carrier 0.** The booting thread is whatever
-thread made the first frame-level spawn, and a `Thread::run` body ends with its
-body, taking the tasks parked in its table with it — a block that has run never
-migrates — and leaving their owners awaiting a result no thread produces. So the
-body marks its thread a worker as its first statement, and a pool booted from a
-worker reserves row 0 as retired and creates its full count of peers beyond it;
-the worker lends its spawns as a thread outside the pool.
+The claim ends when the carrier takes a task off the injector. A carrier that
+finds a task of its own table first gives the claim up and passes the wake to
+another taker, so a busy carrier never holds a published task for nobody.
+
+**A `Thread::run` body is never carrier 0.** Its thread ends with the body and
+takes its task table with it. A block that has run never migrates, so the owners
+of the tasks parked there would await a result no thread produces.
+
+The body therefore marks its thread a worker as its first statement. A pool
+booted from a worker reserves row 0 as retired and creates its full count of
+peers beyond it, and the worker lends its spawns as a thread outside the pool.
 
 **A carrier 0 that ends.** Any other booting thread is carrier 0, and if it ends
 its teardown retires its row before its table goes and drops the results still
@@ -247,7 +244,7 @@ arrange the order — is [`tests/samples/README.md`](/tests/samples/README.md).
 |---|---|
 | a lock, a semaphore, a latch, a channel | parks the task on the primitive |
 | `sleep` | parks on a timer |
-| the blocking `std/net` verbs (`accept`, `connect`, a socket read or write, a name lookup), `Process.waitFor` | hands its syscall to the offload pool. The `*Async` socket verbs do not block: they park on the IO reactor ([`io-reactor.md`](io-reactor.md)). |
+| the blocking `std/net` verbs (`accept`, `connect`, a socket read or write, a name lookup), `Process.waitFor` | in a machine, a socket wait is one the event loop watches ([`io-reactor.md`](io-reactor.md)), and the others go to the offload pool. A caller with a stack hands the syscall to the offload pool. The table per native is in [`../stdlib/concurrent.md`](../stdlib/concurrent.md). |
 | a blocking file read or write | holds the carrier it runs on, and every task of that carrier with it, until the call returns |
 
 Each of these natives is declared `@wait(parks)`, which is how the compiler knows

@@ -40,8 +40,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 /// must not move: its layout is an ABI shared with the coroutine runtime, which
 /// drives a suspended frame through a `i64 (ptr)` resume entry and reads the
 /// state word at a position neither side re-derives. Permuting it is a
-/// miscompile that no type error catches — every machine sample in the corpus
-/// fails at once, which is how this exclusion was found.
+/// miscompile that no type error catches.
 pub(super) fn machine_frames(program: &HirProgram) -> HashSet<TypeId> {
     program
         .functions

@@ -112,9 +112,6 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
         p.rewrite_block(&mut f.body);
     }
 
-    // Lambdas carry no locals table here, so no `static_buf_count` is
-    // reachable — with no proven buffer size every idiom candidate keeps
-    // its guarded scalar loop, which is the memory-safe direction.
     program.restore_node_id_allocator(ids);
 }
 

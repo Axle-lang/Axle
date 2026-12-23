@@ -178,8 +178,8 @@
         "indent": false
       },
       {
-        "label": "Async I/O — sockets and HTTP",
-        "href": "/concurrency/async-io",
+        "label": "Sockets, DNS and HTTP",
+        "href": "/concurrency/sockets-dns-http",
         "indent": false
       },
       {

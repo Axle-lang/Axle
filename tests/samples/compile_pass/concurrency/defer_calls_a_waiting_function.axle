@@ -15,7 +15,7 @@ fn trigger(x : i32) : void ! RuntimeException {
 }
 
 fn f(x : i32) : i32 ! RuntimeException {
-    defer spawn work();
+    defer work();
     trigger(x);
     return 0;
 }

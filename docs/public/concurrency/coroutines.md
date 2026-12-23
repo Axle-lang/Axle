@@ -109,8 +109,9 @@ carrier until it is done.
 | waits inside a loop | no | the body goes back to the head of the loop |
 | waits inside a `try` that has only `catch`es | no | each part of the body runs under the same `catch`es |
 | waits inside a `catch` | yes | the handler holds the exception until its end |
-| waits inside `defer`, `synchronized`, or a `try` with a `finally` | yes | the cleanup would run at each pause |
-| takes a lock, receives from a channel, or reads a socket | no | the task waits without a stack until it is woken |
+| waits inside a `defer`, or a `try` with a `finally` | yes | the cleanup would run at each pause |
+| enters a `synchronized` block, whether or not it waits inside | yes | entering it can wait, and that wait has no form without a stack |
+| calls `lock()` on a `ReentrantLock`, `acquire()` on a semaphore, receives from a channel, or reads a socket | no | the task waits without a stack until it is woken |
 | waits in a ternary, a `match` arm, or on the right of `&&`, `\|\|` or `??` | no | only the branch that runs pauses |
 | waits in a `match` guard | yes | the arm is still being chosen |
 | waits through a trait call, a function value, a constructor or a destructor | yes | only a call that names one function can be cut |
@@ -178,5 +179,5 @@ few times, the stack is cheap enough.
 - [Tasks](./tasks.md): `spawn`, the stack, and what may cross into a task
 - [Futures and `await`](./futures.md): the handle, exceptions and timeouts
 - [Tasks and threads](./tasks-and-threads.md): how to pick between a call, a task and a thread
-- [Async I/O](./async-io.md): sockets, DNS and HTTP
+- [Sockets, DNS and HTTP](./sockets-dns-http.md): the waits on the network
 - [Concurrency recipes](../recipes/concurrency.md): short programs for the common shapes

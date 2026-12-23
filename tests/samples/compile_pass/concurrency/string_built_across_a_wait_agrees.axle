@@ -3,7 +3,7 @@
 // against the identical synchronous computation.
 //
 // The strongest form of assertion available here: the same string-building loop
-// is written twice, once in a plain fn and once in a function that waits that suspends
+// is written twice, once in a function that never waits and once in one that waits
 // on either side of it. The two results must be byte-identical. This claim needs
 // no knowledge of the expected value — it only needs the task rewrite to be
 // SEMANTICS-PRESERVING, which is exactly the property the frame lowering can

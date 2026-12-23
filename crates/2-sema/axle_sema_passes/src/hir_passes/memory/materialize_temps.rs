@@ -221,7 +221,7 @@ fn defers_evaluation(kind: &HirExprKind) -> bool {
 /// Whether `expr` may hand a fresh `string` buffer to whoever reads it: the
 /// result of a call, the result a task leaves to its `await`, or a `+` chain,
 /// already one flat node by now.
-fn hands_over_a_string(expr: &HirExpr) -> bool {
+fn may_hand_over_a_string(expr: &HirExpr) -> bool {
     let produces = matches!(
         expr.kind,
         HirExprKind::Call(_)
@@ -286,13 +286,13 @@ impl Hoister<'_> {
     }
 
     /// Replace `expr` with a read of a fresh `let __strtmpN = <expr>;` when it
-    /// is an owned-`string` producer ([`hands_over_a_string`]).
+    /// is an owned-`string` producer ([`may_hand_over_a_string`]).
     ///
     /// `ffi_string_ownership` decides which of these temps actually own a buffer
     /// and get freed, so hoisting a non-owning call is harmless: it stays an
     /// unfreed temp, never double-freed.
     fn hoist(&mut self, expr: &mut HirExpr) {
-        if !hands_over_a_string(expr) {
+        if !may_hand_over_a_string(expr) {
             return;
         }
         let span = expr.span;
