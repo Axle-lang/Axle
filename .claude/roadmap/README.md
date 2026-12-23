@@ -720,6 +720,8 @@ The table below says where each id lives today. It is the only place to update w
 | `§1190` | An atomic held by a class field is never freed | [`bugs.md`](bugs.md) |
 | `§1192` | An `own` parameter returned on one path only is never freed on the other | [`bugs.md`](bugs.md) |
 | `§1194` | An enum or a closure held by an abandoned task keeps what it owns | [`bugs.md`](bugs.md) |
+| `§1198` | A borrowed object given away through another name is freed twice | [`bugs.md`](bugs.md) |
+| `§1199` | A choice between two owners still leaks when it is returned, or held in an enum | [`bugs.md`](bugs.md) |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | [`bugs.md`](bugs.md) |
 | `§1200` | An object checked against `null` and given with `own` is freed twice | [`bugs.md`](bugs.md) |
 | `§1201` | A field of type `B : Port` cannot be passed where a `Port` is expected | [`bugs.md`](bugs.md) |

@@ -129,6 +129,8 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1190` | An atomic held by a class field is never freed | 🟠 | Requested by `cubecore` |
 | `§1192` | An `own` parameter returned on one path only is never freed on the other | 🟠 | Requested by `cubecore` |
 | `§1194` | An enum or a closure held by an abandoned task keeps what it owns | 🟢 | sema · frame teardown |
+| `§1198` | A borrowed object given away through another name is freed twice | 🔴 | sema · ownership checks |
+| `§1199` | A choice between two owners still leaks when it is returned, or held in an enum | 🟠 | sema · drop insertion |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | 🟢 | `drop_insertion` |
 | `§1200` | An object checked against `null` and given with `own` is freed twice | 🔴 | Requested by `cubecore` |
 | `§1201` | A field of type `B : Port` cannot be passed where a `Port` is expected | 🟠 | Requested by `cubecore` |
@@ -3169,6 +3171,54 @@ end releases both.
 `FrameArrayDrop` shows the way, a release codegen emits as a function of its own.
 **Guard**: the resident size on a gradient of abandoned tasks: the runtime's releases are not counted by
 `--alloc-stats`.
+**Size**: M.
+
+### §1198 — A borrowed object given away through another name is freed twice 🔴
+
+`eat(own p)` of a borrowed parameter is refused (E0504), and `let b = t.x; eat(own b)` is refused (E0502). The
+same gift through a name the check does not follow back is accepted, and both owners release the object.
+**Repro**: each of these compiles, and the program dies on a double free:
+
+```axle
+class Node { pub n : i32; constructor(v : i32) { self.n = v; } drop() { println("drop ${self.n}"); } }
+class Holder { pub kept : Node; constructor(own kept : Node) { self.kept = kept; } }
+fn eat(own x : Node) : i32 { return x.n; }
+fn by_copy(p : Node) : i32 { let b = p; return eat(own b); }
+fn by_store(p : Node) : i32 { var b = new Node(1); b = p; return eat(own b); }
+fn by_field(h : Holder) : i32 { var b = new Node(1); b = h.kept; return eat(own b); }
+fn main() : i32 { let a = new Node(3); return by_copy(a) - 3; }
+```
+
+**Where**: `hir_checks/ownership/`: the state of a name says whether it was moved, not whose storage it holds.
+A store and a `let` copy have to carry the borrow to the name that receives it, on the paths that run them.
+**What blocks**: nothing; the refusal is the existing E0504 and E0502.
+**Guard**: one `compile_fail` sample per function above, and one `compile_pass` sample where the name is given
+an object of its own before it leaves.
+**Size**: M.
+
+### §1199 — A choice between two owners still leaks when it is returned, or held in an enum 🟠
+
+Four shapes of `c ? <first> : <second>` withhold a release. None frees twice.
+
+| Shape | What stays allocated |
+|---|---|
+| `return c ? a : b;` with `a` or `b` a local, or a field | every object of the two sides: the body does not say which local leaves |
+| `read(c ? Got::Full(new Node(1)) : …)`, an enum with no name | the payload |
+| an enum read out of a field into a name that also receives another value, reassigned or kept across a wait | the payload, which the object holding the field no longer releases |
+| `x = c ? new Node(1) : new Node(2);` | the object made last |
+
+**Repro**:
+
+```axle
+class Node { pub n : i32; constructor(v : i32) { self.n = v; } drop() { println("drop ${self.n}"); } }
+fn give(c : i32) : Node { let a = new Node(1); let b = new Node(2); return c == 1 ? a : b; }
+fn main() : i32 { let x = give(1); return x.n - 1; }
+```
+
+`-O 0 --alloc-stats`: 2 allocations, 0 frees.
+**Lead**: the return is the case of a flag per local, set on the branch that gives it away; the locals'
+flags exist (`bindings/drop_flags.rs`), the `return` door does not reach into the branches of its value.
+**Guard**: `chosen_value_matrix.rs` holds each pair, and `Case::leaks` names these: a fix takes its pairs out.
 **Size**: M.
 
 ### §1210 — A named object is leaked when a cleanup raises over its `return` 🟢
