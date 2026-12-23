@@ -93,7 +93,6 @@ fn collect_escaped_block_with(
         reassigns: Vec::new(),
         loop_depth: 0,
         decl_loop_depth: HashMap::new(),
-        awaited_in_place: HashSet::new(),
         facts: calls.facts,
         calls,
         torn_down,

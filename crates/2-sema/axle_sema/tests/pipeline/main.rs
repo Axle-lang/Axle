@@ -53,6 +53,7 @@ mod hir_dump;
 mod implicit_float_to_int;
 mod int_literal_ranges;
 mod invariants;
+mod launched_shared_atomicity;
 mod local_generation;
 mod local_nullability;
 mod loop_hoist_displaced;

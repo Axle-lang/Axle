@@ -66,8 +66,8 @@ holds the handle and the thread module builds it with no edge between the two:
 |---|---|---|---|
 | `Thread(ThreadHandle<ThreadOutcome>)` | `axle_thread_spawn`, or `start_created_thread` for a `Thread::create` | `axle_thread_await` (`.join()`) | `Applied` — queued here |
 | `Stackful(Box<TaskControlBlock>)` | `axle_task_spawn_releasing` (or `axle_task_spawn`) | `axle_await` (`await`), or a peek | `Applied` — queued here |
-| `OnLoan` | the minting carrier, when another carrier is to run the task | `axle_await` on the owner; the row becomes `Done` when the result comes home | **`HeldElsewhere`** — nothing of this table's to run; the block is where the task runs |
-| `Coro(CoroTask)` | `axle_coro_create` | `axle_await` (`await`) | `Applied` — queued here |
+| `OnLoan` | the minting carrier, when another carrier is to run the task | `axle_await` on the owner; the row becomes `Done` when the result comes home | **`HeldElsewhere`** — nothing of this table's to run; the block or the frame is where the task runs |
+| `Coro(CoroTask)` | `axle_coro_create`, or `axle_coro_launch` for a `spawn` with no stack | `axle_await` (`await`) | `Applied` — queued here |
 | `Done { result, exception, result_drop }` | scheduler on coro completion | `axle_await` | `Applied` — queued here |
 | `Timer { deadline }` | `axle_timer_create` | `axle_await` once expired | `Applied` — queued here |
 | `Io(Box<dyn IoPollable>)` | `register_io` / `register_io_eager` | `axle_await` once ready | `Applied` — queued here |
@@ -168,7 +168,7 @@ from the release pair its spawn passed (`axle_task_spawn_releasing`, an
 `ASYNC_DROP_*` discriminant and a class destructor — the shape
 `axle_coro_create` takes), which the block carries to wherever the task
 finishes and a loan carries home. Codegen launches every `spawn` through
-`axle_task_spawn_releasing`, with the pair sema stamped on the node
+`axle_task_spawn_releasing` or `axle_coro_launch`, with the pair sema stamped on the node
 (`HirSpawn::unclaimed_release`) — a release only for a target proven to hand
 its caller ownership of the value, none for one that may return an alias its
 holder still owns. A spawn naming no release (that pair, or `axle_task_spawn`)

@@ -17,7 +17,7 @@
 use axle_hir_core::tables::vector_math::VectorMath;
 use axle_hir_core::verdict::{
     AccessBytes, BufferElementCount, CallReturn, CallerBuffers, HirLenSource, IntExtremum,
-    ProvenRange, ReadOnlyArgSource, TailPosition,
+    LentArguments, ProvenRange, ReadOnlyArgSource, TailPosition,
 };
 
 use crate::expr::unwind_edge::{UnwindCleanups, UnwindReplay, WithheldLevel, NOTHING_TO_REPLAY};
@@ -171,6 +171,10 @@ pub struct CallSiteFacts {
     /// and only a `Stay` allocates the group: an absent group answers `MayMove`,
     /// which drops every cached buffer pointer.
     pub caller_buffers: CallerBuffers,
+    /// Who releases what the coroutine this call creates only borrows; read
+    /// through [`CallEffect::lent_arguments`], written through
+    /// [`CallEffect::set_lent_arguments`].
+    pub lent_arguments: LentArguments,
 }
 
 impl CallEffect {
@@ -251,6 +255,20 @@ impl CallEffect {
         self.site
             .as_ref()
             .map_or(CallerBuffers::MayMove, |site| site.caller_buffers)
+    }
+
+    /// Stamp [`CallSiteFacts::lent_arguments`];
+    /// `hir_passes::concurrency::lent_arguments` alone concludes it. A call it
+    /// does not reach answers [`LentArguments::FrameTakesOver`].
+    pub fn set_lent_arguments(&mut self, lent_arguments: LentArguments) {
+        self.site_mut().lent_arguments = lent_arguments;
+    }
+
+    /// Who releases what the coroutine this call creates only borrows.
+    pub fn lent_arguments(&self) -> LentArguments {
+        self.site
+            .as_ref()
+            .map_or(LentArguments::FrameTakesOver, |site| site.lent_arguments)
     }
 
     /// Stamp [`Self::buffer_bytes`]; `hir_analyses::access_bytes` alone

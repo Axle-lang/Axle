@@ -16,6 +16,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::naming;
 use axle_hir_core::tables::primitive_methods;
 use axle_hir_core::ty::HirType;
 
@@ -112,7 +113,9 @@ impl HirProgram {
 /// A primitive method resolves to the `__`-prefixed free function it lowers
 /// to, and reporting that name tells the author about a symbol they are
 /// forbidden to type (E0002 reserves the prefix) instead of about the call
-/// they wrote. The table that minted the symbol is asked for the spelling.
+/// they wrote. The table that minted the symbol is asked for the spelling. A
+/// machine clone answers for the function it was cut from.
 pub fn user_facing_callee(resolved: &str) -> &str {
-    primitive_methods::method_name_for_symbol(resolved).unwrap_or(resolved)
+    let natural = naming::natural_function_name(resolved);
+    primitive_methods::method_name_for_symbol(natural).unwrap_or(natural)
 }

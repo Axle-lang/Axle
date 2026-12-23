@@ -1,6 +1,6 @@
 //! The shared injector: how a task minted by one carrier reaches another.
 //!
-//! Entry: the carrier a task was minted on publishes the task's block here, in
+//! Entry: the carrier a task was minted on publishes the task here, in
 //! [`publish`]. Exit: exactly one carrier takes it, in [`take`], and runs it on
 //! its own thread. Between the two the task belongs to nobody's table — which is
 //! why the owner leaves a marker row behind ([`crate::task_table::TaskEntry::OnLoan`])
@@ -10,9 +10,12 @@
 //! # Why a queue of its own, and not a carrier's table
 //!
 //! A carrier's task table is thread-local, and the whole point of this queue is
-//! to cross a thread. What crosses is one `Box` and the owner of its row: the
-//! block is the task's stack and registers, and the owner — a carrier, or a
+//! to cross a thread. What crosses is the task and the owner of its row: the
+//! task is a block — its stack and registers — or, for a body cut into a state
+//! machine, the machine's frame ([`SendTask`]); the owner — a carrier, or a
 //! thread outside the pool — is where its result is owed; see [`crate::loan`].
+//! Every rule below reads the owner, the handle and the time of the publish,
+//! never which of the two crosses.
 //!
 //! # An awaiter takes its own task back
 //!
@@ -76,10 +79,13 @@ use alloc::collections::VecDeque;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 
-use crate::handle_bind::HandleOwner;
+use crate::coro::types::{CoroFrame, CoroOrigin, ResultDrop};
+use crate::coro::CoroTask;
+use crate::handle_bind::{HandleOwner, RunOrigin};
 use crate::os_time::Monotonic;
 use crate::sync::Mutex;
 use crate::task::tcb::TaskControlBlock;
+use crate::task_table::TaskTable;
 
 pub(crate) use route::{
     has_work_for_me, own_reclaim_in, pass_on_claim, publish, reclaim, take, withdraw,
@@ -111,7 +117,7 @@ impl SendBlock {
     ///
     /// `block` must never have been switched into — the condition the `Send`
     /// impl above rests on, and one no type here can check.
-    unsafe fn new(block: Box<TaskControlBlock>) -> Self {
+    pub(crate) unsafe fn new(block: Box<TaskControlBlock>) -> Self {
         Self(block)
     }
 
@@ -126,6 +132,74 @@ impl SendBlock {
     }
 }
 
+/// A spawned coroutine, made movable onto the carrier that will run it.
+pub(crate) struct SendFrame {
+    handle: i64,
+    frame: CoroFrame,
+    result_drop: ResultDrop,
+}
+
+// SAFETY: the machine has never been resumed, so its frame is a plain heap
+// block bound to no thread: nothing of it is registered with a reactor, a timer
+// or a wait list, all of which only a resume writes. This value is the only
+// capability to it, and publishing it moves that capability to the carrier that
+// takes it. A machine that *has* been resumed is never put here — it stays in
+// the table of the carrier that resumed it, which holds what can wake it.
+unsafe impl Send for SendFrame {}
+
+impl SendFrame {
+    /// Carry the coroutine `handle` names across the injector.
+    ///
+    /// # Safety
+    ///
+    /// `frame` must never have been resumed — the condition the `Send` impl
+    /// above rests on, and one no type here can check — and the caller must
+    /// give up every other copy of it.
+    pub(crate) unsafe fn new(handle: i64, frame: CoroFrame, result_drop: ResultDrop) -> Self {
+        Self {
+            handle,
+            frame,
+            result_drop,
+        }
+    }
+
+    /// The handle of the coroutine.
+    pub(crate) fn handle(&self) -> i64 {
+        self.handle
+    }
+
+    /// The row of the coroutine in the table of the carrier that runs it.
+    pub(crate) fn into_row(self, origin: RunOrigin) -> CoroTask {
+        CoroTask::unstarted(self.frame, CoroOrigin::Spawned(origin), self.result_drop)
+    }
+}
+
+/// What a `spawn` hands to whichever carrier runs it: a stack prepared for its
+/// body, or the frame of the state machine the body was cut into.
+pub(crate) enum SendTask {
+    Block(SendBlock),
+    Frame(SendFrame),
+}
+
+impl SendTask {
+    /// The handle of the task — what a wake names it by.
+    pub(crate) fn handle(&self) -> i64 {
+        match self {
+            SendTask::Block(block) => block.handle(),
+            SendTask::Frame(frame) => frame.handle,
+        }
+    }
+
+    /// File the task as runnable in `table`, whose thread owns its row.
+    pub(crate) fn file_owned(self, table: &mut TaskTable) {
+        let handle = self.handle();
+        match self {
+            SendTask::Block(block) => table.insert_stackful(handle, block.into_block()),
+            SendTask::Frame(frame) => table.insert_coro(handle, frame.into_row(RunOrigin::Owned)),
+        }
+    }
+}
+
 /// One task waiting on the injector for a carrier to run it.
 pub(crate) struct InjectedTask {
     /// Whose table holds this task's row, and so where its result is owed: a
@@ -133,7 +207,7 @@ pub(crate) struct InjectedTask {
     /// inbox [`crate::loan`] keeps for the length of the loan.
     pub(crate) owner: HandleOwner,
     /// The task to run.
-    pub(crate) block: SendBlock,
+    pub(crate) work: SendTask,
     /// When the owner published it — what [`reclaim`] measures the wait from.
     pub(crate) published: Monotonic,
 }

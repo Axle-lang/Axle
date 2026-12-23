@@ -216,7 +216,7 @@ mod tests {
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{
-        AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness, SpawnRuntime,
+        AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness, LentArguments, SpawnRuntime,
     };
 
     use axle_hir::expr::{
@@ -303,6 +303,7 @@ mod tests {
             resume: FunctionId::new(0),
             frame_type: TypeId::new(1),
             args: vec![],
+            lent_arguments: LentArguments::default(),
         }));
         let join = stmt_of(HirExprKind::JoinCreate(HirJoinCreate::new(
             lit(),

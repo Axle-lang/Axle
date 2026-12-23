@@ -124,6 +124,9 @@ pub struct PipelineConfig {
     // while `ConstOnly` is the editor's, where an identifier replaced by its
     // literal is one hover cannot resolve.
     pub(crate) lets: LetPropagation,
+    // `Rewritten` runs a spawned native's suspend form and a plain function's
+    // machine clone; `AsWritten` is the editor's.
+    pub(crate) launches: LaunchShape,
     // The crates of a workspace build, for the `crate_symbols` row. `None`
     // when one crate is compiled alone.
     pub(crate) crate_symbols: Option<Rc<CrateSymbols>>,
@@ -141,7 +144,7 @@ or `TransformsToggle::floor()`. The CLI derives that bit from
 |---|---|
 | `PipelineConfig::full()` | Every shipped transform: the 22 variants of `Transform`, listed in [`../transforms/overview.md`](../transforms/overview.md). `-O1` and above. |
 | `PipelineConfig::floor()` | The `-O0` floor: only the transforms `Transform::tier` classifies `PassTier::Lower`. Derived from the tier, never listed, so the compiler and the two differential guards cannot disagree about what the floor is; [`overview.md`](overview.md) names them and gives each its reason. |
-| `PipelineConfig::for_lsp()` | Starts from the full set then disables the passes that rewrite or remove user expressions (below), and sets `lets = LetPropagation::ConstOnly` so an unwritten `let` keeps its name for hover. Orthogonal to the level: the editor's exclusions are about keeping source shapes, so an LSP run at the floor drops both sets. |
+| `PipelineConfig::for_lsp()` | Starts from the full set then disables the passes that rewrite or remove user expressions (below), and sets `lets = LetPropagation::ConstOnly` and `launches = LaunchShape::AsWritten`, so an unwritten `let` and a spawned function keep their names for hover. Orthogonal to the level: the editor's exclusions are about keeping source shapes, so an LSP run at the floor drops both sets. |
 
 The floor is *not* the empty table, and the distinction is load-bearing. A transform classified `Lower` is not an optimisation too valuable to skip; it is not optional at all.
 

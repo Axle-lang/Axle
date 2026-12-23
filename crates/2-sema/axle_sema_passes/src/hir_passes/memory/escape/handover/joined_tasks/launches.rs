@@ -63,7 +63,7 @@ impl Launch {
     /// for.
     pub(super) fn joinable_future(&self) -> Option<LocalId> {
         match self.runtime {
-            SpawnRuntime::Task => self.future,
+            SpawnRuntime::Task | SpawnRuntime::Coroutine => self.future,
             SpawnRuntime::OsThread | SpawnRuntime::OsThreadCreated => None,
         }
     }

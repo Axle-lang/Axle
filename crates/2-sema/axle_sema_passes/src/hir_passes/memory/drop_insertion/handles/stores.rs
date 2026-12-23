@@ -217,6 +217,7 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::verdict::LentArguments;
 
     use axle_hir::expr::HirCoroCreate;
     use axle_hir::program::HirLocal;
@@ -293,6 +294,7 @@ mod tests {
                 resume: FunctionId::new(0),
                 frame_type: TypeId::new(1),
                 args: Vec::new(),
+                lent_arguments: LentArguments::default(),
             }),
         );
         HirExpr::new(

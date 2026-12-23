@@ -37,6 +37,7 @@ pub mod transforms_schedule;
 pub(crate) mod write_effects;
 
 pub use concurrency::async_lowering;
+pub(crate) use concurrency::{lent_arguments, machine_clone, native_launch};
 pub use dispatch::{bound_dispatch, ctor_inline, factory_inline, inline_trivial, param_passing};
 pub use idioms::{array_idioms, gather_addresses, gather_literal, upsert_idiom};
 pub(crate) use loops::for_of_range_end;

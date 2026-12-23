@@ -5,6 +5,7 @@ use core::cell::Cell;
 
 use crate::carrier_registry::Lender;
 use crate::handle_bind::{self, HandleOwner};
+use crate::injector::{SendBlock, SendTask};
 use crate::refusal::{Door, LaunchReclaim, Refusal};
 use crate::stack::block::StackLayout;
 use crate::stack::pool;
@@ -101,18 +102,13 @@ fn spawn(body: TaskBody, release: ResultRelease, reclaim: LaunchReclaim) -> i64 
         reclaim.refuse(arg, Door::Spawn, Refusal::StackFaultHandlerRefused);
         return 0;
     }
-    // A handle is bound to the owner whose table holds its row.
-    let lent_as =
-        crate::carrier_registry::lend_target(super::serve::serve).map(|lender| match lender {
-            Lender::Carrier(id) => HandleOwner::Carrier(id),
-            Lender::OutsideThePool => HandleOwner::Unbound,
-        });
+    let lent_owner = lent_as();
     let Some(stack) = pool::take_idle(StackLayout::DEFAULT) else {
         reclaim.refuse(arg, Door::Spawn, Refusal::StackRefused);
         return 0;
     };
     // Minted past the stack, so a refused spawn leaves the sequence untouched.
-    let handle = handle_bind::mint_handle(lent_as.unwrap_or_else(HandleOwner::current));
+    let handle = handle_bind::mint_handle(lent_owner.unwrap_or_else(HandleOwner::current));
     let Some(mut block) = TaskControlBlock::prepare(
         TaskIdentity::new(TASK_NAME, handle),
         stack,
@@ -123,10 +119,13 @@ fn spawn(body: TaskBody, release: ResultRelease, reclaim: LaunchReclaim) -> i64 
         return 0;
     };
     block.set_result_release(release);
-    let filed = match lent_as {
-        // SAFETY: `prepare` built the block a moment ago and nothing has
-        // switched into it.
-        Some(owner) => unsafe { crate::loan::lend(handle, owner, block) },
+    let filed = match lent_owner {
+        Some(owner) => {
+            // SAFETY: `prepare` built the block a moment ago and nothing has
+            // switched into it.
+            let block = unsafe { SendBlock::new(block) };
+            crate::loan::lend(owner, SendTask::Block(block))
+        }
         None => with_tasks(|t| t.insert_stackful(handle, block)),
     };
     // No table: this thread's locals are being destroyed, and the block went
@@ -136,6 +135,16 @@ fn spawn(body: TaskBody, release: ResultRelease, reclaim: LaunchReclaim) -> i64 
         return 0;
     }
     handle
+}
+
+/// The owner a launch from this thread is lent under, `None` when it is filed
+/// here: this thread has no peer to run it. Taken before the handle is minted,
+/// because a handle is bound to the owner whose table holds its row.
+pub(super) fn lent_as() -> Option<HandleOwner> {
+    crate::carrier_registry::lend_target(super::serve::serve).map(|lender| match lender {
+        Lender::Carrier(id) => HandleOwner::Carrier(id),
+        Lender::OutsideThePool => HandleOwner::Unbound,
+    })
 }
 
 /// Arm the stack-fault path for this thread, once. `false` when the platform

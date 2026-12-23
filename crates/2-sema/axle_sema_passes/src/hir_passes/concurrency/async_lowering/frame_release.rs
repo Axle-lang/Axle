@@ -14,7 +14,7 @@ use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::naming::ASYNC_FRAME_PARAM_ID;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
-    AccessBytes, ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop,
+    AccessBytes, ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, SlotClaim,
 };
 
 use axle_hir::build::NodeBuilder;
@@ -181,6 +181,7 @@ impl FrameSlots {
                 ReleasedSlot::Value(AsyncFrameDrop {
                     field,
                     kind: AsyncDropKind::String,
+                    claim: SlotClaim::Always,
                 })
             }),
             HirStmtKind::DropOwnedObject {
@@ -191,6 +192,7 @@ impl FrameSlots {
                 ReleasedSlot::Value(AsyncFrameDrop {
                     field,
                     kind: AsyncDropKind::Owned(Some(*class)),
+                    claim: SlotClaim::Always,
                 })
             }),
             HirStmtKind::FreeArray {
@@ -268,6 +270,7 @@ impl FrameSlots {
             ReleasedSlot::Value(AsyncFrameDrop {
                 field,
                 kind: AsyncDropKind::Shared(Some(*class)),
+                claim: SlotClaim::Always,
             })
         })
     }
@@ -419,10 +422,12 @@ mod tests {
         let string = AsyncFrameDrop {
             field: FIELD,
             kind: AsyncDropKind::String,
+            claim: SlotClaim::Always,
         };
         let owned = AsyncFrameDrop {
             field: FIELD,
             kind: AsyncDropKind::Owned(None),
+            claim: SlotClaim::Always,
         };
         let kept = AsyncFrameDrop::one_per_field(vec![string.clone(), owned, string]);
         assert!(kept.is_empty());
@@ -434,6 +439,7 @@ mod tests {
         let string = AsyncFrameDrop {
             field: FIELD,
             kind: AsyncDropKind::String,
+            claim: SlotClaim::Always,
         };
         let kept = AsyncFrameDrop::one_per_field(vec![string.clone(), string.clone()]);
         assert_eq!(kept, vec![string]);

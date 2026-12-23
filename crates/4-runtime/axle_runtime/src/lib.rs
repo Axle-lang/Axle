@@ -207,6 +207,10 @@ pub mod coro;
 pub(crate) mod coro_round;
 #[path = "concurrency/coro/scheduler.rs"]
 pub(crate) mod coro_scheduler;
+/// What the round does with a machine it resumed: the row filed, a borrowed
+/// one's result posted home, or a cancelled one's remains released.
+#[path = "concurrency/coro/settlement.rs"]
+pub(crate) mod coro_settlement;
 /// The runtime's `extern "C"` families pinned against `axle_common::abi` and
 /// the Axle sources that bind them.
 #[cfg(test)]

@@ -240,8 +240,8 @@ Three things a reader might expect a gate to enforce, and the honest boundary:
   its only reader, so no module can `push` past the door's `assert!(!frozen)`.
 
 And one asymmetry of the error model: variants sema already rejects reach
-a dispatcher arm that answers `internal_err` (unreachable in a sema-clean
-compile), while a genuinely unsupported shape that slips through
+`expr/stubs.rs` or a dispatcher arm as an `internal_err` (unreachable in a
+sema-clean compile), while a genuinely unsupported shape that slips through
 returns `CodegenError::Unsupported`, capped by the `unsupported-ratchet`
 watchdog. Every path is explicit; none is silent.
 
@@ -354,32 +354,33 @@ src/
     env_layout.rs                             29
     mod.rs                                    30
     tests.rs                                 249  [test]
-  concurrency/                              3897  (25 files)
+  concurrency/                              4100  (26 files)
     abi64_map.rs                             111
     args_block.rs                            118
     args_plan.rs                             158
     array_drop.rs                            112
     await_op.rs                              243
-    contract_tests.rs                        908  [test]
-    coro_create.rs                           167
+    contract_tests.rs                        915  [test]
+    coro_create.rs                           230
     discard.rs                               235
     discard_tests.rs                         368
-    drop_table.rs                            219
+    drop_table.rs                            226
     handed_release.rs                        184
     handover.rs                              151
     handover_tests.rs                        584  [test]
     join_create.rs                           164
     join_narrow.rs                           109
     join_resume.rs                           323
-    mod.rs                                    69
+    machine_launch.rs                         99
+    mod.rs                                    70
     raw_alloc.rs                              24
     refused_launch.rs                        150
-    spawn.rs                                 334
+    spawn.rs                                 347
     spawn_args_layout.rs                      45
-    spawn_door.rs                             87
+    spawn_door.rs                            108
     tests.rs                                 559  [test]
-    thunk.rs                                 436
-    thunk_cache.rs                            90
+    thunk.rs                                 433
+    thunk_cache.rs                            92
   ctx/                                      3180  (25 files)
     cleanup_chain.rs                         125
     compile_passes.rs                         94
@@ -408,17 +409,17 @@ src/
       dispatch.rs                             36
       mod.rs                                  49
       steps.rs                               120
-  error/                                    2204  (20 files)
+  error/                                    2207  (20 files)
     codegen_error.rs                          64
     constructors.rs                           51
     ir_error.rs                               30
     mod.rs                                    21
     tests.rs                                 138  [test]
-    msg/                                    2038  (15 files)
+    msg/                                    2041  (15 files)
       builtin.rs                             295
       cast.rs                                 41
       exception.rs                            94
-      gate_violations.rs                      81
+      gate_violations.rs                      84
       layout.rs                               98
       mod.rs                                  43
       runtime.rs                             147
@@ -493,16 +494,16 @@ src/
     prof_hooks.rs                            107
     return_policy.rs                          66
     tests.rs                                 969  [test]
-  labels/                                   1716  (21 files)
+  labels/                                   1723  (21 files)
     access.rs                                 43
     aggregates.rs                            166
     allocation.rs                            183
     builtins.rs                               80
-    concurrency.rs                           143
+    concurrency.rs                           145
     control_flow.rs                          128
     conversions.rs                            42
     exceptions.rs                             88
-    factories.rs                             125
+    factories.rs                             130
     functions.rs                              39
     guards.rs                                 56
     intrinsics.rs                            213
@@ -514,7 +515,7 @@ src/
     simd.rs                                   82
     strings.rs                                35
     testing.rs                                 9  [test]
-    tests.rs                                 372  [test]
+    tests.rs                                 380  [test]
   loops/                                    2981  (18 files)
     builder.rs                               151
     bulk.rs                                  389
@@ -586,9 +587,9 @@ src/
     cmp/                                     360  (2 files)
       nullable.rs                            174
       strings.rs                             186
-  optimization/                             5946  (39 files)
+  optimization/                             5966  (39 files)
     mod.rs                                    28
-    attrs/                                  4243  (19 files)
+    attrs/                                  4263  (19 files)
       call_conv.rs                            72
       inline_hint.rs                          92
       memory_effect.rs                        66
@@ -604,12 +605,12 @@ src/
         nullness.rs                           49
         ref_attrs.rs                          48
         walk.rs                              128
-      runtime_attrs/                        3356  (5 files)
-        catalogue.rs                        1038
+      runtime_attrs/                        3376  (5 files)
+        catalogue.rs                        1048
         hoist_tests.rs                       189  [test]
         mod.rs                                27
         plan.rs                              217
-        plan_tests.rs                       2074
+        plan_tests.rs                       2084
     intrinsics/                              410  (6 files)
       assume.rs                               48
       fast_math.rs                            49

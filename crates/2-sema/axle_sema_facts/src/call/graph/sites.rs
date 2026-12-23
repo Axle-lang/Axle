@@ -49,6 +49,23 @@ pub enum EdgeSemantics {
     /// The destructors and native releases a compiler-inserted teardown runs
     /// are edges here too: they execute on the frame holding the cleanup.
     CallerFrameOnly,
+    /// Only the sites whose callee can run on the caller's **native stack**.
+    ///
+    /// An `async fn` is one: its first segment runs at the call, and the round
+    /// that resumes its caller resumes it too. A `spawn`'s target is not, and
+    /// its arguments and the teardowns are, as for [`Self::CallerFrameOnly`].
+    CallerStack,
+}
+
+impl EdgeSemantics {
+    /// Whether the relation is about where a callee runs, rather than about
+    /// every body a program can reach.
+    pub(super) fn follows_the_caller(self) -> bool {
+        match self {
+            EdgeSemantics::EverySite => false,
+            EdgeSemantics::CallerFrameOnly | EdgeSemantics::CallerStack => true,
+        }
+    }
 }
 
 /// Whether a resolved callee's body runs on the frame that reaches it.
@@ -64,7 +81,7 @@ pub fn shares_caller_frame(
     fid: FunctionId,
 ) -> bool {
     match semantics {
-        EdgeSemantics::EverySite => true,
+        EdgeSemantics::EverySite | EdgeSemantics::CallerStack => true,
         EdgeSemantics::CallerFrameOnly => !program.try_function(fid).is_some_and(|f| f.is_async),
     }
 }

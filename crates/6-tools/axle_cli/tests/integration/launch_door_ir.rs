@@ -2,7 +2,7 @@
 //! mints — read off the emitted IR.
 //!
 //! A stackful task, a coroutine and an OS thread all mint the same `i64` handle,
-//! and two of the three launch doors have the same signature. A launch sent
+//! and the two thread doors have the same signature. A launch sent
 //! through the wrong door still runs and a correct program still answers — the
 //! backing a handle got is stated nowhere but the emitted call, and only the
 //! backing decides which verb is legal on it (`await` on a task or a coroutine,
@@ -21,9 +21,15 @@ const THREAD_RUN: &str = "tests/samples/compile_pass/concurrency/thread_two_bodi
 /// `Thread::create(f, args…)` — the thread is prepared and started by `run()`.
 const THREAD_CREATED: &str =
     "tests/samples/compile_pass/concurrency/thread_create_then_run_then_join.axle";
-/// `spawn asyncFn(...)` — the call types as `Future<T>` and mints a task whose
-/// body drives the coroutine.
+/// `spawn asyncFn(...)` of a machine whose every wait is a cut.
 const SPAWN_ASYNC: &str = "tests/samples/compile_pass/concurrency/spawn_async_worker.axle";
+/// `spawn fn(...)` of plain functions the compiler runs as machines.
+const SPAWN_PLAIN_MACHINE: &str = "tests/samples/compile_pass/concurrency/spawn_plain_machine.axle";
+/// `spawn sleep(ms)`, a native the reactor's timers answer.
+const SPAWN_SLEEP: &str = "tests/samples/compile_pass/concurrency/spawn_sleep_is_a_timer.axle";
+/// `spawn asyncFn(...)` of a machine that waits inside a ternary arm.
+const SPAWN_INLINE_WAIT: &str =
+    "tests/samples/compile_pass/concurrency/spawn_of_a_ternary_wait_keeps_its_stack.axle";
 /// A plain `async fn` called directly, awaited from a frame that is not a task.
 const ASYNC_CALLED: &str = "tests/samples/compile_pass/concurrency/async_awaits_future.axle";
 
@@ -116,22 +122,69 @@ fn test_thread_create_prepares_without_starting() {
     );
 }
 
-/// `spawn asyncFn(…)` mints a stackful **task** whose thunk drives the
-/// coroutine to its result on the task's own stack. The call site is
-/// indistinguishable from `spawn fn(…)` without the IR, and it must be: the
-/// handle's backing, not the callee's body, decides that `await` may consume it.
+/// `spawn asyncFn(…)` of a machine that waits only where it was cut launches
+/// the machine itself: a frame, no thunk and no task block. The body never runs
+/// on the launching stack, so the call's own create-and-start must not appear.
 #[test]
-fn test_spawn_of_an_async_fn_still_mints_a_task() {
+fn test_spawn_of_a_machine_launches_it_without_a_stack() {
     let ir = raw_ir(SPAWN_ASYNC);
+    let main = function_body(&ir, "main");
+    let launches = call_sites(main, "@axle_coro_launch(");
+    assert_eq!(
+        launches.len(),
+        1,
+        "`spawn asyncFn()` must launch the machine:\n{main}"
+    );
+    assert!(
+        call_sites(main, "@axle_task_spawn_releasing(").is_empty(),
+        "the launch reserved a stack it does not need:\n{main}"
+    );
+    assert!(
+        call_sites(main, "@axle_coro_create(").is_empty()
+            && call_sites(main, "@axle_coro_start(").is_empty(),
+        "the launcher ran the body itself:\n{main}"
+    );
+    // An `i32` is owed no release, so no argument block is packed for it.
+    assert!(
+        launches[0].contains("ptr null, ptr null)"),
+        "a launch that hands nothing over packed a block:\n{}",
+        launches[0]
+    );
+}
+
+/// A plain function that waits through `sleep` launches the same way: the
+/// source says `spawn f()` in both, and only the body decides.
+#[test]
+fn test_spawn_of_a_waiting_plain_function_launches_its_machine() {
+    let ir = raw_ir(SPAWN_PLAIN_MACHINE);
+    let main = function_body(&ir, "main");
+    assert_eq!(
+        call_sites(main, "@axle_coro_launch(").len(),
+        3,
+        "each spawned nap must launch its machine:\n{main}"
+    );
+    assert!(
+        call_sites(main, "@axle_task_spawn_releasing(").is_empty(),
+        "a spawned nap reserved a stack:\n{main}"
+    );
+}
+
+/// A machine that waits inside a segment keeps the task and its thunk, and the
+/// driving await (`axle_coro_await`) belongs to that thunk alone. Every other
+/// consume is the shared await door, which parks the asking task and drives the
+/// loop only when the asking frame has no task to park.
+#[test]
+fn test_spawn_of_a_machine_waiting_in_an_arm_drives_it_on_a_task() {
+    let ir = raw_ir(SPAWN_INLINE_WAIT);
     let main = function_body(&ir, "main");
     assert_eq!(
         call_sites(main, "@axle_task_spawn_releasing(").len(),
         1,
-        "`spawn asyncFn()` must launch on the task door:\n{main}"
+        "the launch must take the task door:\n{main}"
     );
     assert!(
-        call_sites(main, "@axle_coro_create(").is_empty(),
-        "the coroutine must be created by the worker, not by the launcher:\n{main}"
+        call_sites(&ir, "@axle_coro_launch(").is_empty(),
+        "a machine that waits inside a segment lost its stack:\n{ir}"
     );
     let thunk = spawn_thunk_body(&ir);
     assert_eq!(
@@ -144,25 +197,6 @@ fn test_spawn_of_an_async_fn_still_mints_a_task() {
         1,
         "the worker must drive the coroutine on its own stack:\n{thunk}"
     );
-}
-
-/// The driving await (`axle_coro_await`) belongs to the `spawn asyncFn()` thunk
-/// alone. Every other consume — of a task or of a coroutine — is the shared
-/// await door, which parks the asking task and drives the loop only when the
-/// asking frame has no task to park.
-#[test]
-fn test_only_a_spawned_async_thunk_drives_the_loop_directly() {
-    let ir = raw_ir(SPAWN_ASYNC);
-    let main = function_body(&ir, "main");
-    assert_eq!(
-        call_sites(main, "@axle_await(").len(),
-        1,
-        "the launcher must consume the handle through the shared door:\n{main}"
-    );
-    assert!(
-        call_sites(main, "@axle_coro_await(").is_empty(),
-        "the launcher drove the coroutine itself:\n{main}"
-    );
     // Counting the whole module keeps the claim honest: the driving await is
     // emitted once, and the thunk is where it is.
     assert_eq!(
@@ -170,6 +204,23 @@ fn test_only_a_spawned_async_thunk_drives_the_loop_directly() {
         1,
         "exactly one site drives a coroutine directly:\n{ir}"
     );
+}
+
+/// `spawn sleep(ms)` runs no body: it is the timer, with neither a stack nor a
+/// machine.
+#[test]
+fn test_spawn_of_a_native_with_a_suspend_form_is_that_form() {
+    let ir = raw_ir(SPAWN_SLEEP);
+    assert!(
+        !call_sites(&ir, "@__axle_stdlib_concurrent_Async_sleep(").is_empty(),
+        "`spawn sleep(ms)` must register a timer:\n{ir}"
+    );
+    for door in ["@axle_task_spawn_releasing(", "@axle_coro_launch("] {
+        assert!(
+            call_sites(&ir, door).is_empty(),
+            "a timer needs no launch, and `{door}` minted one:\n{ir}"
+        );
+    }
 }
 
 /// A plain `async fn` called directly is created lazily by its caller and

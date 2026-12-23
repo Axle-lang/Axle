@@ -2,10 +2,11 @@
 
 **Answers.** What a carrier does on each turn of its loop, what the two
 `extern "C"` entries a program reaches (`axle_task_spawn_releasing`,
-`axle_await`) do, and where a thread keeps the rows of the tasks it owns.
+`axle_await`) do, how a `spawn` with no stack is launched, and where a thread
+keeps the rows of the tasks it owns.
 
 **Code.** `crates/4-runtime/axle_runtime/src/concurrency/carrier/` (`step.rs`,
-`spawn.rs`, `drive.rs`, `drain.rs`) and `concurrency/task/table.rs`
+`spawn.rs`, `launch.rs`, `drive.rs`, `drain.rs`) and `concurrency/task/table.rs`
 (with `table_wake.rs`, `table_abandon.rs`, `table_write.rs`).
 
 The loop's phases are the same for a stackful task and for a coroutine. The
@@ -22,7 +23,8 @@ rather than the next only when the previous found nothing:
 2. the handoff drain;
 3. the loans come back;
 4. a coroutine round;
-5. one stackful task.
+5. one task: a stackful one, or the first segment of a machine taken from the
+   injector.
 
 ### The three drains are skipped on an idle step
 
@@ -226,6 +228,18 @@ files the result with the release its spawn named:
 - `Done` in its own table, when this thread owns the row;
 - the owner's inbox (`loan::post_completed`), when another thread does.
 
+### `axle_coro_launch`
+
+The door of a `spawn` with no stack (`carrier/launch.rs`). It mints a handle and
+files the machine without running it: lent to a peer when there is one, and
+otherwise runnable in this thread's table.
+
+- **The choice of who runs it is the task door's** (`spawn::lent_as`), so a
+  burst of machines spreads as a burst of tasks does.
+- **A refusal tears the frame down**, which releases the arguments moved into it
+  and the block handed beside it, then raises and answers `0`.
+- **It counts as load.** The carrier that takes the machine holds it until it
+  ends (`carrier_registry::note_finished`), as it does a stackful task.
 
 ## `concurrency/task/table.rs` — the per-thread registry
 

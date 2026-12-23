@@ -52,11 +52,11 @@ pub use member_keys::{
 pub use temporaries::{
     async_await_temp_name, async_departure_temp_name, async_frame_name, async_pend_field_name,
     async_throw_temp_name, fallback_field_label, fallback_local_label, fallback_param_label,
-    field_release_temp, is_compiler_temporary, moved_flag_temp, outlined_tail, own_argument_temp,
-    own_discarded_temp, own_operand_temp, own_tail_temp, owned_param_binding_name,
-    return_temp_name, string_temp_name, synthetic_arg_name, ADDRESS_EXPRESSION_LABEL,
-    ASYNC_FRAME_PARAM_ID, ASYNC_FRAME_PARAM_NAME, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX,
-    OWN_OPERAND_TEMP_PREFIX, OWN_TEMP_PREFIX,
+    field_release_temp, is_compiler_temporary, machine_clone_name, moved_flag_temp,
+    natural_function_name, outlined_tail, own_argument_temp, own_discarded_temp, own_operand_temp,
+    own_tail_temp, owned_param_binding_name, return_temp_name, string_temp_name,
+    synthetic_arg_name, ADDRESS_EXPRESSION_LABEL, ASYNC_FRAME_PARAM_ID, ASYNC_FRAME_PARAM_NAME,
+    ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX, OWN_OPERAND_TEMP_PREFIX, OWN_TEMP_PREFIX,
 };
 pub use visibility::Visibility;
 

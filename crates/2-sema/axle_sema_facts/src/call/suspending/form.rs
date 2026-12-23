@@ -7,7 +7,8 @@
 //! would await counting as a wait), when it reaches a wait through a call no
 //! `await` can stand in for ([`super::call_wait`]), or when it reaches a call
 //! this program cannot name; a frame that calls one needs one too. Every other
-//! waiting frame can be a state machine, cut through the same two readings.
+//! waiting frame can be a state machine, and the machine clone cuts it through
+//! the same two readings.
 //!
 //! # Which way "conservative" runs
 //!
@@ -26,7 +27,6 @@ use axle_hir_core::verdict::{StackReason, Wait};
 
 use axle_hir::program::{HirFunction, HirProgram};
 
-use axle_sema_kernel::dataflow;
 use axle_sema_kernel::graph::cfg::CfgGraph;
 
 use crate::call::from_hir::TraitPolicy;
@@ -73,14 +73,8 @@ impl Waits<'_> {
             })
             .collect();
 
-        let callers = graph.preds();
-        let needing = dataflow::propagate(own.keys().copied(), |node: u32| {
-            callers.get(node as usize).map_or(Vec::new(), |of| {
-                of.iter()
-                    .filter_map(|&caller| u32::try_from(caller).ok())
-                    .filter(|&caller| plain_and_waiting(caller).is_some())
-                    .collect()
-            })
+        let needing = graph.reaching_through(own.keys().copied(), |caller| {
+            plain_and_waiting(caller).is_some()
         });
 
         let nodes = graph.nodes();

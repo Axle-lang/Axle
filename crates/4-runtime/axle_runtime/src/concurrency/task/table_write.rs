@@ -414,7 +414,7 @@ impl TaskTable {
 mod tests {
     use std::ptr;
 
-    use crate::coro::types::{Listing, OwedWake, ResultDrop};
+    use crate::coro::types::{CoroFrame, CoroOrigin, HandedArguments, ResultDrop};
     use crate::coro::CoroTask;
     use crate::os_time::Monotonic;
     use crate::task_table::{RunnableCoro, TaskEntry, TaskTable};
@@ -423,6 +423,16 @@ mod tests {
     extern "C" fn never_resumed(_frame: *mut u8) -> i64 {
         0
     }
+
+    /// The frame of a coroutine nothing resumes or tears down.
+    const NO_FRAME: CoroFrame = CoroFrame {
+        resume: never_resumed,
+        base: ptr::null_mut(),
+        size: 0,
+        drops: ptr::null(),
+        drop_count: 0,
+        handed: HandedArguments::NONE,
+    };
 
     /// The batch the table drains into belongs to the pass, not to a tail: it
     /// is emptied first, so a caller reusing one `Vec` never sees a previous
@@ -437,18 +447,7 @@ mod tests {
         let mut table = TaskTable::default();
         table.insert_coro(
             LIVE,
-            CoroTask {
-                resume: never_resumed,
-                frame: ptr::null_mut(),
-                frame_size: 0,
-                frame_drops: ptr::null(),
-                frame_drop_count: 0,
-                result_drop: ResultDrop::None,
-                running: false,
-                cancel_requested: false,
-                owed_wake: OwedWake::None,
-                listing: Listing::Unlisted,
-            },
+            CoroTask::unstarted(NO_FRAME, CoroOrigin::Called, ResultDrop::None),
         );
         // A settled row queued anyway, and a handle this table never held: the
         // over-complete queue offers both, and the drain must skip them.
@@ -465,11 +464,7 @@ mod tests {
 
         let mut batch = vec![RunnableCoro {
             id: 0xDEAD,
-            resume: never_resumed,
-            frame: ptr::null_mut(),
-            frame_size: 0,
-            frame_drops: ptr::null(),
-            frame_drop_count: 0,
+            frame: NO_FRAME,
             result_drop: ResultDrop::None,
         }];
         table.take_runnable_tasks(&mut batch);

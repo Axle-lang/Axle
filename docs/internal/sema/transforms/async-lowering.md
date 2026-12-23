@@ -37,6 +37,12 @@ The pass runs after every blocking check and before the post-check stage. The
 checks therefore see the natural body, and the later stages see the final
 machine.
 
+Not every `async fn` it cuts was written as one. A spawned plain function whose
+frame can be a machine has an `async` clone, cut by `hir_passes::machine_clone`
+at the very start of the program run, so this pass and every check before it
+read the clone as a source `async fn`
+([`async-world.md`](../../concurrency/async-world.md#the-machine-clone-a-second-body-for-a-spawned-plain-function)).
+
 ### The checks see the natural body
 
 1. `return_type` validates `return e : T`.
@@ -53,8 +59,37 @@ finds nothing left, and disposal releases the block alone. No frame destructor e
 
 ### Who releases a moved-in argument
 
-The caller surrenders an argument to the callee's coroutine frame only when the
-callee's result cannot name it. The frame's fields `1..=P` are *moved in* by
+An `own` parameter is the frame's. A borrowed one stays its caller's wherever the
+caller outlives the frame's last read, as for a call that does not wait: the
+caller may read the object again, lend it again, and releases it once.
+
+`hir_passes::concurrency::lent_arguments` settles this once per creation, as
+`LentArguments` on the call, before any other pass reads it:
+
+| The creation | `LentArguments` | Who releases a borrowed argument |
+|---|---|---|
+| `await f(o)`: the future is consumed where it is made | `CallerKeeps` | the caller |
+| `spawn f(o)`, `Thread::run(f, o)` | `CallerKeeps` | whoever the launch's `ArgHandover` names |
+| `let f = read(o);`, or a future returned or passed on | `FrameTakesOver` | the frame, which the caller may not outlive |
+
+Three readers take that one stamp, so an argument has one owner:
+
+1. the escape walk, which keeps a lent object off the stack without calling it
+   escaped;
+2. `CallMoves::argument_holders`, which withholds the caller's release only when
+   the frame takes over;
+3. `CoroCreate`, which carries it to codegen. The frame's table marks a borrowed
+   argument `SlotClaim::LentArgument`, and codegen leaves such an entry out under
+   `CallerKeeps`.
+
+An `await` of a block (`await { let o = new Obj(); read(o) }`) is not consumed in
+place: the block releases `o` before the wait.
+
+Guards: `tests/samples/compile_pass/concurrency/borrowed_argument_stays_with_its_caller_across_a_wait.axle`
+and `spawn_waiting_body_releases_its_arguments_once.axle`.
+
+Where the frame would take over, one more condition holds: the callee's result
+cannot name the argument. The frame's fields `1..=P` are *moved in* by
 `CoroCreate`, outlive the synchronous dispatch and are owned by the returned
 `Future<T>`.
 
@@ -72,8 +107,8 @@ The predicate `launch_result::result_may_borrow_arguments` decides, and both
 passes read it from the same call, so a field cannot be released twice.
 
 The release side takes it through the one door `CallMoves::argument_holders`,
-which strikes the coroutine frame from the holders when the result may name the
-argument.
+which strikes the coroutine frame from the holders when the creation leaves the
+argument with the caller, or the result may name it.
 
 `moved_out::collect_moved_out` and the departure positions (`value_positions`)
 both ask that door. The caller that withholds a release and the position that
@@ -85,8 +120,8 @@ decides the owner from, so the two read one answer:
 
 | The call | Argument's verdict | Why |
 |---|---|---|
-| awaited in place, frame struck | `OutlivesItsSlot`: the caller's, off the stack | the caller outlives the frame's last read; the frame holds its address across a suspension |
-| awaited in place, frame not struck | `Escapes` | the frame takes it over and releases it |
+| `CallerKeeps`, a borrowed parameter | `OutlivesItsSlot`: the caller's, off the stack | the caller outlives the frame's last read; the frame holds its address across a suspension |
+| `CallerKeeps`, an `own` parameter | `Escapes` | the frame releases it |
 | future stored, returned, passed on or awaited later | `Escapes` | the frame may still read it after the caller's release |
 
 Read as `Escapes` where the frame is struck, the argument had no departure to
@@ -439,6 +474,18 @@ at `-O>=1`).
 **Every** `Call` of an async fn, in sync bodies and inside the machines, becomes
 `HirExprKind::CoroCreate { resume, frame_type, args }`. It is one global walk,
 after all machines are built, so async-awaits-async composes.
+
+#### The launches that need no stack
+
+`launch_backing` stamps a `spawn` of a machine `SpawnRuntime::Coroutine` when
+the machine, and every machine that can run on its stack, waits only where it
+was cut. `ResumeWaits::of` answers the first half on the finished machine: a
+wait that is not the consume of one of the frame's pend slots is inline. The
+rule and its cost are in
+[`async-world.md`](../../concurrency/async-world.md#a-spawned-machine-runs-without-a-stack).
+
+The graph is read before the call-site walk, while a call still names its
+`async fn`, and the stamp is written after it.
 
 #### The unwind-cleanup lists
 

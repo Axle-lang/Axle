@@ -812,6 +812,16 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
+    // The launch of a machine with no stack: the task door's edge, crossed by a
+    // frame instead of a block.
+    (
+        sym::CORO_LAUNCH,
+        RuntimeAttrSet {
+            nounwind: true,
+            memory: MemoryEffect::Unknown,
+            ..STUB
+        },
+    ),
     // The expiry edge of `t.timeout(ms)`: stashes a `TimeoutException` in the
     // thread's slot and returns to the poll that follows, like
     // `axle_native_throw` — cold, never unwinding, never `noreturn`.
@@ -1181,6 +1191,7 @@ mod tests {
             sym::MUTEX_LOCK,
             sym::TASK_SPAWN,
             sym::TASK_SPAWN_RELEASING,
+            sym::CORO_LAUNCH,
         ] {
             assert!(
                 matches!(row_of(symbol).memory, MemoryEffect::Unknown),
@@ -1200,6 +1211,7 @@ mod tests {
             sym::REFCOUNT_DECREMENT,
             sym::TASK_SPAWN,
             sym::TASK_SPAWN_RELEASING,
+            sym::CORO_LAUNCH,
             sym::AWAIT,
         ] {
             assert!(!row_of(symbol).nosync, "{symbol} synchronises");

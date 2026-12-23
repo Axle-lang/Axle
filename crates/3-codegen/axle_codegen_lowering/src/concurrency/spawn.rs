@@ -21,9 +21,11 @@ use axle_codegen_llvm_kernel::types::StructRepr;
 
 use super::args_block::ArgsBlock;
 use super::args_plan::SpawnArgsPlan;
+use super::coro_create::MachineSite;
 use super::handover;
+use super::machine_launch;
 use super::refused_launch::LaunchReclaims;
-use super::spawn_door::{self as door, DoorRelease};
+use super::spawn_door::{self, DoorEntry, DoorRelease, SpawnDoor};
 use super::thunk_cache::WalkedRelease;
 use crate::concurrency::thunk::{self, ThunkPlan, ThunkResult};
 use crate::error::{internal_err, msg, CodegenError};
@@ -47,10 +49,7 @@ pub(super) enum SpawnKind<'ctx> {
     /// `spawn asyncFn(args)` (a `CoroCreate` after async lowering) — the thunk
     /// builds the coroutine frame from the unpacked args and drives it on the
     /// task's own stack; its already-widened `i64` result is the handle value.
-    AsyncCoroutine {
-        resume: FunctionId,
-        frame_type: TypeId,
-    },
+    AsyncCoroutine(MachineSite),
 }
 
 /// The pieces of a `spawn new Class(args)` the thunk allocates and constructs
@@ -69,8 +68,8 @@ pub(super) struct ConstructorLaunch<'ctx> {
 }
 
 /// Lower one spawn node: evaluate its arguments in the caller, raise what the
-/// task co-owns, pack them, build the thunk and the reclaim, and launch through
-/// the door its stamped runtime names.
+/// task co-owns, and launch through the door its stamped runtime names — with
+/// a thunk and a packed block, or with the machine's own frame.
 ///
 /// No fence precedes the launch. The argument block reaches another thread
 /// only through the runtime's own publication — a peer takes a task from a
@@ -91,11 +90,26 @@ pub(crate) fn spawn_expr<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     spawn: &HirSpawn,
 ) -> Result<Value<'ctx>, CodegenError> {
+    let target = resolve_target(cg, spawn)?;
+    let door = SpawnDoor::of(spawn.runtime);
+    match door.entry {
+        DoorEntry::Thunk => launch_thunk(cg, spawn, target, door),
+        DoorEntry::Machine => machine_launch::launch(cg, spawn, target, door),
+    }
+}
+
+/// Launch a target that runs on a stack: a thunk and the block it unpacks.
+fn launch_thunk<'ctx, 'hir>(
+    cg: &mut ProgramCodegen<'ctx, 'hir>,
+    spawn: &HirSpawn,
+    target: SpawnTarget<'_, 'ctx>,
+    door: SpawnDoor,
+) -> Result<Value<'ctx>, CodegenError> {
     let SpawnTarget {
         kind,
         target_ty,
         args: args_plan,
-    } = resolve_target(cg, spawn)?;
+    } = target;
 
     let result = match spawn.result {
         // An `async fn` target types as `Future<T>` and is driven to its `T`
@@ -136,32 +150,34 @@ pub(crate) fn spawn_expr<'ctx, 'hir>(
     // the handed arguments back once no worker will run.
     let reclaim = LaunchReclaims::address_for(cg, &args_plan, block)?;
 
-    let entry = door::SpawnDoor::of(spawn.runtime);
-    let release = match entry.release {
-        DoorRelease::Unclaimed => Some(door::unclaimed_release_args(cg, spawn.unclaimed_release)?),
+    let release = match door.release {
+        DoorRelease::Unclaimed => Some(spawn_door::unclaimed_release_args(
+            cg,
+            spawn.unclaimed_release,
+        )?),
         DoorRelease::NotOwed => None,
     };
-    let mut launch = RuntimeCall::new(cg, entry.symbol)
+    let mut launch = RuntimeCall::new(cg, door.symbol)
         .arg(thunk.address())
         .arg(block.ptr);
     if let Some((kind, result_dtor)) = release {
         launch = launch.arg(kind).arg(result_dtor);
     }
-    let handle = launch.arg(reclaim).build_basic(entry.label)?;
+    let handle = launch.arg(reclaim).build_basic(door.label)?;
     emit_polled_unwind_check(cg, spawn.unwind.replay())?;
     Ok(handle)
 }
 
 /// What a `spawn` site resolved to: what the worker runs, what it hands back,
 /// and the arguments it is handed.
-struct SpawnTarget<'a, 'ctx> {
+pub(super) struct SpawnTarget<'a, 'ctx> {
     /// The callable the spawned task enters.
-    kind: SpawnKind<'ctx>,
+    pub(super) kind: SpawnKind<'ctx>,
     /// The target call's own type: the entry's result, or a `Future<T>` when
     /// the target is an `async fn` the worker drives to its `T`.
     target_ty: &'a HirType,
     /// The arguments, and the LLVM types the heap args struct lays out.
-    args: SpawnArgsPlan<'a, 'ctx>,
+    pub(super) args: SpawnArgsPlan<'a, 'ctx>,
 }
 
 /// Resolve what a `spawn <expr>` runs on a task stack.
@@ -212,10 +228,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
         // `spawn asyncFn(args)`: async lowering rewrote the inner call to a
         // `CoroCreate`, and the thunk drives it on the task's stack.
         HirExprKind::CoroCreate(cc) => Ok(SpawnTarget {
-            kind: SpawnKind::AsyncCoroutine {
-                resume: cc.resume,
-                frame_type: cc.frame_type,
-            },
+            kind: SpawnKind::AsyncCoroutine(MachineSite::of(cc)),
             target_ty: &inner.ty,
             args: SpawnArgsPlan::of(cg, spawn, &cc.args)?,
         }),

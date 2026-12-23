@@ -9,6 +9,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, MethodId, StringId, TypeId};
 use axle_hir_core::naming;
 
+use crate::expr::HirCallTarget;
 use crate::program::{HirFunction, HirProgram, HirTypeDef, TraitDefaultImpl};
 
 use super::trait_queries::{class_declares_trait, collect_trait_closure};
@@ -164,6 +165,20 @@ impl HirProgram {
                 .enumerate()
                 .map(move |(index, function)| ((*id, MethodId::new(index as u32)), *function))
         })
+    }
+
+    /// The call target that names `f`: its class's method slot for a function
+    /// that lives in a class, its id otherwise.
+    pub fn target_naming(&self, f: &HirFunction) -> HirCallTarget {
+        let slot = f.kind.class().and_then(|_| {
+            self.method_functions()
+                .find(|&(_, fid)| fid == f.id)
+                .map(|(slot, _)| slot)
+        });
+        match slot {
+            Some((class, method)) => HirCallTarget::Method { class, method },
+            None => HirCallTarget::Function(f.id),
+        }
     }
 
     /// The native function an ABI table names by its key: `Class.member` for a

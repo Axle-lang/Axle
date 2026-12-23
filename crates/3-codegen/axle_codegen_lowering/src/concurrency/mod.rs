@@ -40,6 +40,7 @@ mod handover;
 mod join_create;
 mod join_narrow;
 mod join_resume;
+mod machine_launch;
 mod raw_alloc;
 mod refused_launch;
 mod spawn;

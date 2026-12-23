@@ -10,13 +10,13 @@
 use alloc::sync::Arc;
 
 use crate::coro::{OffloadSlot, StashedException};
+use crate::io_poller;
 use crate::os_time::Monotonic;
 use crate::refusal::{self, Door, Refusal};
 use crate::resume_cells::CANCEL_REQUESTS;
 use crate::task::tcb::current_task_handle;
 use crate::task_table::TaskEntry;
 use crate::thread::with_tasks;
-use crate::{io_poller, spawn_args};
 
 /// Outcome of one consumption attempt on a handle.
 #[derive(Debug)]
@@ -221,12 +221,9 @@ pub unsafe extern "C" fn axle_coro_cancel(handle: i64) {
     .flatten();
     // A `Done` payload has no `Drop`, so its `ResultDrop` releases it here.
     match removed {
-        Some(TaskEntry::Coro(c)) => spawn_args::teardown_coro_frame(
-            c.frame,
-            c.frame_size,
-            c.frame_drops,
-            c.frame_drop_count,
-        ),
+        // SAFETY: the row was removed under the borrow above and no round held
+        // it, so the frame has no other holder and nothing is resuming it.
+        Some(TaskEntry::Coro(c)) => unsafe { c.frame.teardown() },
         Some(TaskEntry::Done {
             result,
             result_drop,

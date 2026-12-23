@@ -2,9 +2,10 @@
 //! machine would cut it: nothing, an `await` of the callee's machine, an
 //! `await` of a parking native's twin, or a wait no `await` can stand in for.
 //!
-//! The frame form reads it to decide that a body can be cut, and a pass that
-//! cuts the body reads it to know where: a site the two read differently would
-//! be a machine with a native frame under its resume.
+//! The one classification the frame form and the machine clone share. The
+//! frame form reads it to decide that a body can be cut; the clone reads it to
+//! cut the body. A site the two read differently would be a machine with a
+//! native frame under its resume.
 //!
 //! Entry: a site of a body, and the suspension fact. Exit: its answer; the
 //! program is unchanged.
@@ -159,7 +160,7 @@ impl SuspendingFrames {
 /// The twin a machine awaits in place of the parking native `f`, when the
 /// suspend-form table names one and this program carries it: a twin the
 /// program did not import is no door, and the native keeps its caller's stack.
-pub(super) fn twin_of(program: &HirProgram, f: &HirFunction) -> Option<FunctionId> {
+pub fn twin_of(program: &HirProgram, f: &HirFunction) -> Option<FunctionId> {
     match suspend_form::native_wait(&f.name)? {
         NativeWait::Form(SuspendForm::AwaitTwin(twin)) => program.native_named(twin),
         NativeWait::Lacks(_) => None,

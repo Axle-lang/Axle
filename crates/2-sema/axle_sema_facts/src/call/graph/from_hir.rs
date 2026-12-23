@@ -225,12 +225,12 @@ impl EdgeScan<'_> {
 
     /// Whether a compiler-inserted teardown is an edge of this graph.
     ///
-    /// Only for `CallerFrameOnly`: the destructor runs on the frame that holds
-    /// the cleanup, which is the relation that semantics draws. `EverySite` is
+    /// Only for a relation that follows the caller: the destructor runs on the
+    /// frame that holds the cleanup. `EverySite` is
     /// shared with `may_throw` and `nofree`, whose verdicts an added edge would
     /// move.
     fn files_cleanup_edges(&self) -> bool {
-        self.semantics == EdgeSemantics::CallerFrameOnly
+        self.semantics.follows_the_caller()
     }
 
     /// The graph's own reading of [`shares_caller_frame`].
@@ -400,7 +400,7 @@ impl HirVisit for EdgeScan<'_> {
     fn visit_expr(&mut self, e: &HirExpr) {
         // No default descent: it would reach the spawn's target and file it.
         if let HirExprKind::Spawn(s) = &e.kind {
-            if self.semantics == EdgeSemantics::CallerFrameOnly {
+            if self.semantics.follows_the_caller() {
                 self.walk_spawn_target(&s.call);
                 return;
             }
@@ -708,6 +708,36 @@ fn scoped() : i64 {
             !every.graph.succ()[scoped].contains(&dtor),
             "the every-site relation reads call expressions only"
         );
+    }
+
+    /// An `async fn` runs its first segment on the stack that calls it and a
+    /// `spawn`'s target never does, which is where the two relations that
+    /// follow the caller part.
+    ///
+    /// The callee is marked by hand: the front end hands back a program whose
+    /// async calls are already coroutine creations, and the relation is read
+    /// before that.
+    #[test]
+    fn test_build_reads_an_async_callee_as_an_edge_only_under_caller_stack() {
+        let src = "fn work(n : i32) : i32 {
+    var sum : i32 = 0;
+    for (i of 0..n) { sum = sum + i; }
+    return sum;
+}
+fn calls() : i32 { return work(3); }
+fn launches() : i32 { return await spawn work(3); }
+";
+        let mut hir = analyze_code(src).expect("the guard program must compile");
+        let work = node(&hir, "work");
+        hir.functions[work].is_async = true;
+        let runs_work = |semantics: EdgeSemantics, caller: &str| {
+            let sites = build(&hir, semantics, TraitPolicy::Opaque).expect("the graph must build");
+            sites.graph.succ()[node(&hir, caller)].contains(&work)
+        };
+        assert!(runs_work(EdgeSemantics::CallerStack, "calls"));
+        assert!(!runs_work(EdgeSemantics::CallerFrameOnly, "calls"));
+        assert!(!runs_work(EdgeSemantics::CallerStack, "launches"));
+        assert!(runs_work(EdgeSemantics::EverySite, "launches"));
     }
 
     /// A body that calls nothing has no edges and nothing unresolved — the

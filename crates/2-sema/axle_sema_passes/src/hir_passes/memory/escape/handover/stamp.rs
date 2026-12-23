@@ -109,7 +109,7 @@ impl HirVisitMut for Baseline<'_, '_> {
                 .collect();
             spawn.set_handover(handover);
             let walked = match spawn.runtime {
-                SpawnRuntime::Task => None,
+                SpawnRuntime::Task | SpawnRuntime::Coroutine => None,
                 SpawnRuntime::OsThread | SpawnRuntime::OsThreadCreated => {
                     self.cx.tables.thread_result_walk(&spawn.call)
                 }

@@ -9,16 +9,18 @@ it can keep across a suspension.
 **How.** The runtime reserves the stack. The task's row lives in the table of the
 carrier that minted it, and a peer carrier may run the body.
 
-Three launch forms share the one `HirExprKind::Spawn` node. The stamp on that
-node picks the runtime door, and the table shows what each door creates:
+Three launch forms share the one `HirExprKind::Spawn` node, and `spawn` has two
+backings. The stamp on that node picks the runtime door, and the table shows
+what each door creates:
 
 | Source form | Stamp (`SpawnRuntime`) | Door | Creates | Handle consumed by |
 |---|---|---|---|---|
 | `spawn f(args)` | `Task` | `axle_task_spawn_releasing` | a stackful task on a carrier stack | `await t` |
+| `spawn f(args)`, `f` a machine that never waits inside a segment | `Coroutine` | `axle_coro_launch` | a state machine with no stack ([`async-world.md`](async-world.md#a-spawned-machine-runs-without-a-stack)) | `await t` |
 | `Thread::run(f, args…)` | `OsThread` | `axle_thread_spawn` | an OS thread, started at once | `t.join()` |
 | `Thread::create(f, args…)` | `OsThreadCreated` | `axle_thread_create` | an OS thread prepared, started by `t.run()` | `t.join()` |
 
-The life of a `spawn`, from the launch to the consume:
+The life of a `spawn` that has a stack, from the launch to the consume:
 
 ```text
  spawn f(args)
@@ -41,7 +43,7 @@ awaiting task while the body still holds its stack. An OS thread
 belongs to the platform: the runtime only records its handle and waits for its
 end.
 
-`spawn fn(args)` mints a **stackful task** and returns a `Future<T>`
+A `spawn` stamped `Task` mints a **stackful task** and returns a `Future<T>`
 handle. The task runs the call on a stack the runtime owns, and its row lives
 in the task table of the carrier that minted it — a carrier a peer may run the
 body on; `await t` suspends the awaiting task and returns the
@@ -55,8 +57,9 @@ guard is the other peek, `axle_coro_is_done` — see
 (`axle_thread_spawn`, `TaskEntry::Thread`) and `Thread::create(f, args…)`
 (`axle_thread_create`); the stdlib's `Thread.join` / `Thread.run` natives reach
 `axle_thread_await` / `start_created_thread` as Rust calls. Nothing else
-reaches it: a `spawn` site carries `SpawnRuntime::Task` and goes to
-`axle_task_spawn_releasing`. The three launches share one `HirExprKind::Spawn` node and
+reaches it: a `spawn` site carries `SpawnRuntime::Task` or
+`SpawnRuntime::Coroutine` and goes to `axle_task_spawn_releasing` or
+`axle_coro_launch`. The launches share one `HirExprKind::Spawn` node and
 differ only in that stamp, which is what codegen reads to pick the door — never
 the callee's shape (CONV-001). See
 [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).

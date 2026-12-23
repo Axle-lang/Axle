@@ -116,9 +116,7 @@ fn thunk_key<'ctx>(
     let target = match kind {
         SpawnKind::Function(target) => ThunkTarget::Call(*target),
         SpawnKind::Constructor(launch) => ThunkTarget::Construct(launch.ctor, launch.class_id),
-        SpawnKind::AsyncCoroutine { resume, frame_type } => {
-            ThunkTarget::Drive(*resume, *frame_type)
-        }
+        SpawnKind::AsyncCoroutine(site) => ThunkTarget::Drive(*site),
     };
     let result = match result {
         ThunkResult::Handed(ty) => ResultFate::Handed(HirType::clone(ty)),
@@ -180,14 +178,13 @@ fn emit_thunk<'ctx, 'hir>(
     block.free_detached(cg)?;
 
     let produced = match kind {
-        SpawnKind::AsyncCoroutine { resume, frame_type } => {
+        SpawnKind::AsyncCoroutine(site) => {
             // Registered on THIS task's carrier, whose task table and reactor
             // are its own; the scheduler's teardown frees the frame.
             let target_args = unpacked
                 .get(..args_plan.arg_exprs.len())
                 .ok_or_else(|| internal_err(msg::SPAWN_THUNK_ARGS_SHORTER_THAN_TARGET))?;
-            let fut =
-                coro_create::build_coro_frame_and_register(cg, resume, frame_type, target_args)?;
+            let fut = coro_create::start_coroutine(cg, site, target_args)?;
             let fut_handle = returned::narrow::<Int>(fut, symbol::CORO_CREATE)?;
             let await_fn = cg.declare_runtime(symbol::CORO_AWAIT)?;
             let site = cg.ir().call(

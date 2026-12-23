@@ -13,10 +13,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
-use std::ptr;
 
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::LentArguments;
 
 use axle_hir::expr::{AggregateFlow, HirCallExpr, HirExpr, HirExprKind};
 
@@ -56,10 +56,6 @@ struct EscapeCollector<'a> {
     /// written at a *deeper* depth than it was declared at is written
     /// from inside a loop it outlives — see [`Self::outlives_iteration`].
     decl_loop_depth: HashMap<LocalId, u32>,
-    /// The calls an `await` consumes where they are made, by address: the walk
-    /// is read-only, so each payload stays where it was found, and a node id
-    /// may be shared by synthesised nodes.
-    awaited_in_place: HashSet<*const HirCallExpr>,
     facts: &'a OwnershipFacts,
     /// Who holds a call argument once the call returns, as `drop_insertion`
     /// reads it.
@@ -166,13 +162,13 @@ impl<'a> EscapeCollector<'a> {
     /// Escape argument `index` of `call_expr` when a party holds it past the
     /// call.
     ///
-    /// An `async` callee's coroutine frame is such a party, unless the release
-    /// side's door strikes it ([`CallMoves::argument_holders`]): the awaited
-    /// value may name the argument, so the frame files no drop for it and the
-    /// caller releases it. That reading is sound only for a call an `await`
-    /// consumes where it is made, which the caller outlives. A future stored,
-    /// returned, passed on or awaited later may still be read by its frame
-    /// after the caller's release, so the frame stays a holder there.
+    /// An `async` callee's coroutine frame is such a party, unless the creation
+    /// leaves its borrowed arguments with the caller
+    /// ([`LentArguments::CallerKeeps`]), which then outlives the frame's last
+    /// read. A future stored, returned, passed on or awaited later may still be
+    /// read by its frame after the caller's release, so the frame stays a
+    /// holder there even where the release side strikes it
+    /// ([`CallMoves::argument_holders`]).
     ///
     /// The argument the caller keeps stays off the stack rather than confined:
     /// the frame reads it through its address across a suspension, and should
@@ -185,18 +181,11 @@ impl<'a> EscapeCollector<'a> {
         if !self.facts.holders_of(&call.target, index).any() {
             return;
         }
-        let awaited_in_place = self.awaited_in_place.contains(&ptr::from_ref(call));
+        let caller_keeps = call.effect.lent_arguments() == LentArguments::CallerKeeps;
         let nobody_holds = !self.calls.argument_holders(call_expr, index).any();
-        match awaited_in_place && nobody_holds {
+        match caller_keeps && nobody_holds {
             true => self.pinning_off_the_stack(|collector| collector.mark_if_heap(arg)),
             false => self.mark_if_heap(arg),
-        }
-    }
-
-    /// Record the call `awaited` consumes, when its value is that call's.
-    fn note_awaited_in_place(&mut self, awaited: &HirExpr) {
-        if let Some(result) = awaited.produced_by_call() {
-            self.awaited_in_place.insert(ptr::from_ref(result.call));
         }
     }
 

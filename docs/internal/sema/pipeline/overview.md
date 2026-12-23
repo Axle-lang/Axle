@@ -89,10 +89,12 @@ run_recovering()
  ├─ whole_order::report_if_invalid        (the table order, checked once per process)
  ├─ lower_all_crates → freeze             (stdlib synthesis, names, bodies, id freeze)
  └─ gate 1: no errors so far?
-     ├─ pre-check transforms  (site_constructor → synth_destructors → bound_dispatch → object_sharing
+     ├─ pre-check transforms  ([native_launch → machine_clone, when code is emitted] → lent_arguments,
+     │                         site_constructor → synth_destructors → bound_dispatch → object_sharing
      │                         → [crate_symbols, workspace only],
-     │                         param_passing, for_of_range_end, const_fold … escape_promote,
-     │                         returns_owned_string → upsert_idiom → string_acquire
+     │                         param_passing, for_of_range_end, const_fold … ctor_inline,
+     │                         returns_owned_string → escape_analyse → escape_promote,
+     │                         upsert_idiom → string_acquire
      │                         → returns_owned_string_after_acquire → materialize_temps)
      ├─ reach, first verdict  (a binary of several crates: drops the dependency bodies nothing reaches)
      ├─ blocking checks       (⟂ rows are mutating transforms; the last row stamps ffi_string_ownership)
@@ -242,7 +244,11 @@ over every `compile_pass` sample:
 ├────────────────────────────────────────────────────────────┤
 │ 2. Pre-check transforms                                    │
 │    (hir_passes::transforms_schedule::run_pre_check)        │
-│    site_constructor (the ctor each compiler-built          │
+│    native_launch, machine_clone (what each spawn runs;     │
+│      only when code is emitted)                            │
+│    → lent_arguments (who releases what a coroutine         │
+│      borrows; stamps only)                                 │
+│    → site_constructor (the ctor each compiler-built        │
 │      allocation site runs)                                 │
 │    → synth_destructors (field-freeing destructors:         │
 │      fresh ids, after the freeze, before any check)        │
@@ -262,10 +268,10 @@ over every `compile_pass` sample:
 │    → result_alias (stamps result_alias on every function)  │
 │    → factory_inline                                        │
 │    → ctor_inline                                           │
+│    → returns_owned_string (string-return ownership)        │
 │    → escape_analyse (stamps AllocEscape on every alloc)    │
 │    → escape_promote = escape::promote_stack_allocations    │
 │      (which chains escape::promote_arena_allocations)      │
-│    → returns_owned_string (string-return ownership)        │
 │    → upsert_idiom (fuse a container's lookup + insert on   │
 │      one key into one probe — before the clone exists,     │
 │      so it need not move)                                  │

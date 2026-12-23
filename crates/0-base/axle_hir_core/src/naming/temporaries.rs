@@ -82,6 +82,25 @@ pub fn async_frame_name(fn_name: &str) -> String {
     format!("__AsyncFrame${}", fn_name)
 }
 
+/// The marker [`machine_clone_name`] appends.
+const MACHINE_CLONE_SUFFIX: &str = "$machine";
+
+/// The name of a plain function's machine clone — the second body a `spawn`
+/// runs as a state machine. The `$` keeps it from colliding with, or being
+/// named by, a source identifier, and the stem keeps the natural function's
+/// name readable in a dump or a diagnostic.
+pub fn machine_clone_name(fn_name: &str) -> String {
+    format!("{fn_name}{MACHINE_CLONE_SUFFIX}")
+}
+
+/// The name a diagnostic shows for `fn_name`: a machine clone answers for the
+/// function it was cut from, whose name is the one the source wrote.
+pub fn natural_function_name(fn_name: &str) -> &str {
+    fn_name
+        .strip_suffix(MACHINE_CLONE_SUFFIX)
+        .unwrap_or(fn_name)
+}
+
 /// Field 0 of every coroutine frame — the state word the runtime
 /// pump reads. The name is shared by the frame synthesiser and any
 /// diagnostic that renders the frame layout.

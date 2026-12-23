@@ -275,7 +275,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, ImportId, LocalId, ParamId, TypeId};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::SpawnRuntime;
+    use axle_hir_core::verdict::{LentArguments, SpawnRuntime};
 
     use axle_hir::expr::{
         CallEffect, HirAssignExpr, HirAwait, HirAwaitTimeout, HirCallExpr, HirCallTarget,
@@ -427,6 +427,7 @@ mod tests {
                 resume: FunctionId::new(0),
                 frame_type: TypeId::new(1),
                 args: Vec::new(),
+                lent_arguments: LentArguments::default(),
             }),
         ];
         for kind in kinds {
@@ -713,6 +714,7 @@ mod tests {
                 resume: FunctionId::new(0),
                 frame_type: TypeId::new(1),
                 args: Vec::new(),
+                lent_arguments: LentArguments::default(),
             }),
             HirExprKind::JoinCreate(HirJoinCreate::new(
                 Box::new(node(HirExprKind::IntLiteral(1))),

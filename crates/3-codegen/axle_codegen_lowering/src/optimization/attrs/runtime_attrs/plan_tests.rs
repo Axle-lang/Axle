@@ -319,6 +319,7 @@ fn coro_family_is_nounwind() {
         sym::JOIN_FINISH,
         sym::TASK_SPAWN,
         sym::TASK_SPAWN_RELEASING,
+        sym::CORO_LAUNCH,
         sym::RAISE_TIMEOUT,
     ] {
         assert!(entry(s).nounwind, "{s} must carry nounwind");
@@ -1022,6 +1023,14 @@ fn catalog_matches_golden_attribute_matrix_exactly() {
             },
         ),
         (
+            sym::CORO_LAUNCH,
+            RuntimeAttrSet {
+                nounwind: true,
+                memory: unbounded,
+                ..STUB
+            },
+        ),
+        (
             sym::CORO_AWAIT,
             RuntimeAttrSet {
                 nounwind: true,
@@ -1526,6 +1535,7 @@ fn every_row_states_a_memory_verdict_and_every_refusal_is_named() {
         // The same publication edge, crossed by a launch.
         sym::TASK_SPAWN,
         sym::TASK_SPAWN_RELEASING,
+        sym::CORO_LAUNCH,
         // Drives user code.
         sym::CORO_START,
         sym::CORO_AWAIT,

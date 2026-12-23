@@ -6,7 +6,7 @@
 //!
 //! * E0701 — `async { ... }` block at expression position
 //! * E0705 — nested type declaration (`class` / `struct` / … in a function)
-//! * E0710 — `spawn` of a `#[axle_native]` function
+//! * E0710 — `spawn` of a `#[axle_native]` function with no suspend form
 //! * E0711 — `spawn` of a stdlib handle-class method
 //! * E0712 — `spawn new T(...)` where `T` is a stdlib handle class
 //! * E0713 — `spawn` target that is not a direct call / `new` (builtin, trait
@@ -20,6 +20,8 @@ use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::stmt::{HirStmt, HirStmtKind, NestedItemRef};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+
+use axle_sema_facts::call::suspending;
 
 use super::harness;
 use crate::error::SemanticError;
@@ -106,7 +108,7 @@ impl<'a> UnsupportedCheck<'a> {
             HirExprKind::Call(call) => match call.target {
                 HirCallTarget::Function(fid) => {
                     if let Some(f) = self.program.functions.get(fid.0 as usize) {
-                        if f.is_native {
+                        if f.is_native && suspending::twin_of(self.program, f).is_none() {
                             self.errors.push(SemanticError::spawn_native_fn(span));
                         }
                     }

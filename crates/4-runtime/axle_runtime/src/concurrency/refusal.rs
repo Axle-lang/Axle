@@ -166,7 +166,9 @@ pub(crate) fn raise(door: Door, refusal: Refusal) {
     );
 }
 
-/// How a launch door gives its caller's argument block back when it refuses.
+/// How the runtime gives a launch's argument block back: when a door refuses
+/// it, and when a coroutine that took the arguments without unpacking them is
+/// over.
 ///
 /// The block's size and what each argument is owed are known only to the code
 /// that packed it, so the caller hands the door a function that unpacks the
@@ -186,6 +188,13 @@ impl LaunchReclaim {
         Self { hand_back }
     }
 
+    /// Give `arg` back to its caller's function, which frees it.
+    pub(crate) fn release(self, arg: *mut u8) {
+        if let Some(hand_back) = self.hand_back {
+            hand_back(arg);
+        }
+    }
+
     /// Refuse the launch that published `arg`: give the block back to its
     /// caller's function, then raise `reason` under `door`.
     ///
@@ -194,9 +203,7 @@ impl LaunchReclaim {
     /// The door must not have run or published the launch: after this call
     /// `arg` is freed.
     pub(crate) fn refuse(self, arg: *mut u8, door: Door, reason: Refusal) {
-        if let Some(hand_back) = self.hand_back {
-            hand_back(arg);
-        }
+        self.release(arg);
         raise(door, reason);
     }
 }

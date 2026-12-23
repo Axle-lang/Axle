@@ -64,6 +64,9 @@ pub const SPAWN_ROOT_LOCAL_UNKNOWN: &str =
      the stamp and the body drifted";
 pub const SPAWN_NOT_DIRECT_CALL_LEAKED_PAST_SEMA: &str =
     "internal: spawn on a non-call / non-`new` expression reached codegen — sema E0713 should have rejected it";
+pub const SPAWN_WITHOUT_A_STACK_NEEDS_A_MACHINE: &str =
+    "internal: a spawn stamped to run without a stack launches no state machine — \
+     the stamp and the call drifted";
 pub const SPAWN_NATIVE_FN_LEAKED_PAST_SEMA: &str =
     "internal: spawn on an `extern \"C\"` function reached codegen — sema E0710 should have rejected it";
 pub const SPAWN_CTOR_CLASS_LOOKUP_MISS: &str =

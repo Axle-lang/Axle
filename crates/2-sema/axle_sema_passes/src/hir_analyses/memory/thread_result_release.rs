@@ -95,7 +95,9 @@ impl HirVisitMut for LaunchResultStamper<'_> {
         if let HirExprKind::Spawn(spawn) = &mut expr.kind {
             let release = self.transferred_release(spawn);
             match spawn.runtime {
-                SpawnRuntime::Task => spawn.set_unclaimed_release(release),
+                SpawnRuntime::Task | SpawnRuntime::Coroutine => {
+                    spawn.set_unclaimed_release(release)
+                }
                 SpawnRuntime::OsThread | SpawnRuntime::OsThreadCreated => {
                     spawn.set_unclaimed_release(None);
                 }

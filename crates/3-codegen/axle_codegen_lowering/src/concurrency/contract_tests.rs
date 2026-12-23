@@ -844,7 +844,14 @@ fn test_spawn_door_routes_each_runtime_to_its_own_entry_and_label() {
         created.symbol, thread.symbol,
         "a created thread must not start before its run()"
     );
-    let doors = [task, thread, created];
+    let machine = SpawnDoor::of(SpawnRuntime::Coroutine);
+    assert_eq!(
+        machine.symbol,
+        symbol::CORO_LAUNCH,
+        "a spawn with no stack must launch its machine, not mint a task block"
+    );
+    assert_eq!(machine.label, labels::LL_CORO_LAUNCH_CALL);
+    let doors = [task, thread, created, machine];
     let door_symbols: HashSet<_> = doors.iter().map(|d| d.symbol).collect();
     let door_labels: HashSet<_> = doors.iter().map(|d| d.label).collect();
     assert_eq!(

@@ -87,6 +87,17 @@ impl HandleOwner {
     }
 }
 
+/// Whose table holds the row of the task or coroutine a carrier is running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RunOrigin {
+    /// This thread's own: it minted the handle and it runs the body.
+    Owned,
+    /// Another thread's, which keeps a marker row meanwhile: this carrier runs
+    /// the body on loan, and the owner is where the result is owed, a peer
+    /// carrier or a thread outside the pool ([`HandleOwner::Unbound`]).
+    Borrowed(HandleOwner),
+}
+
 /// Mint the next handle, carrying `owner`.
 ///
 /// The one place a handle is allocated: callers that have a carrier to name

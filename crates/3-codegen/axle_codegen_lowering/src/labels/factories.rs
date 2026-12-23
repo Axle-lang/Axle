@@ -1,6 +1,7 @@
 //! Indexed label factories: one spelling convention per numbered name.
 
 use axle_common::abi::llvm_md;
+use axle_hir_core::verdict::LentArguments;
 
 // ── Indexed label factories ──────────────────────────────────────────────────
 // Indexed label format strings centralised here so the spelling
@@ -71,9 +72,13 @@ pub fn ll_const_array_global(id: u32) -> String {
 
 /// Internal global holding a coroutine frame's teardown descriptor — one
 /// `{offset, kind, dtor}` entry per owned field, which the runtime releases on
-/// every frame teardown. One per frame type, keyed by the resume function id.
-pub fn ll_frame_drops(resume_fid: u32) -> String {
-    format!("axle.frame.drops.{}", resume_fid)
+/// every frame teardown. Keyed by the resume function id and by who releases
+/// the borrowed arguments, the two facts its entries depend on.
+pub fn ll_frame_drops(resume_fid: u32, lent: LentArguments) -> String {
+    match lent {
+        LentArguments::CallerKeeps => format!("axle.frame.drops.{resume_fid}"),
+        LentArguments::FrameTakesOver => format!("axle.frame.drops.{resume_fid}.taken_over"),
+    }
 }
 
 /// LLVM struct name for a user-defined type: `T.{name}`. Sema

@@ -12,11 +12,15 @@
 //! a task switch trades (owned by [`crate::resume_cells`]). The stackful task
 //! layer names both without naming this module.
 
+use core::ptr;
 use core::time::Duration;
 
 use axle_common::abi;
 
+use crate::handle_bind::RunOrigin;
 use crate::inbox::Waiting;
+use crate::refusal::LaunchReclaim;
+use crate::spawn_args;
 
 pub(crate) use crate::exception::StashedException;
 pub(crate) use crate::result_drop::ResultDrop;
@@ -92,26 +96,104 @@ impl SlotDrop {
 /// `crate::coro_scheduler::idle_park::MAX_PARK` instead.
 pub const THREAD_POLL_TICK: Duration = Duration::from_micros(200);
 
-/// One live coroutine: the state-machine resume function and the heap frame
-/// it advances through.
-pub(crate) struct CoroTask {
+/// A coroutine's state machine and the heap frame it advances through: what a
+/// The narrowest frame a resume can read: its `__state` word.
+pub(crate) const STATE_WORD_BYTES: i64 = size_of::<i64>() as i64;
+
+/// resume needs, and what a teardown gives back.
+///
+/// `Copy`, because the row keeps one while the round resumes the machine from
+/// another; whoever takes the row out of play is the one that tears it down.
+#[derive(Clone, Copy)]
+pub(crate) struct CoroFrame {
     /// `i64 (*mut u8)` state-machine function emitted by codegen.
     pub(crate) resume: extern "C" fn(*mut u8) -> i64,
-    /// Heap frame (word 0 = `__state`). Owned by the task table.
-    pub(crate) frame: *mut u8,
-    /// Byte size of the frame, for the paired free.
-    pub(crate) frame_size: i64,
+    /// The heap block, whose word 0 is the `__state` field.
+    pub(crate) base: *mut u8,
+    /// Byte size of the block, for the paired free.
+    pub(crate) size: i64,
     /// Codegen descriptor (rodata): one `{ offset, kind, dtor }` entry per
-    /// owned frame field, walked by
-    /// [`crate::spawn_args::teardown_coro_frame`] on completion/exception/cancel.
-    pub(crate) frame_drops: *const u8,
-    pub(crate) frame_drop_count: i64,
+    /// owned slot of the block.
+    pub(crate) drops: *const u8,
+    pub(crate) drop_count: i64,
+    /// What a `spawn` handed the machine beside its frame.
+    pub(crate) handed: HandedArguments,
+}
+
+/// The arguments a `spawn` gave away to a machine: the block the launch packed
+/// them in, and the launch's own function that unpacks it and releases each.
+///
+/// The machine reads its arguments from its frame, which only borrows them;
+/// what the launch transferred or counted for it is released once it is over,
+/// as a stackful task's entry does after its target returns.
+#[derive(Clone, Copy)]
+pub(crate) struct HandedArguments {
+    pub(crate) block: *mut u8,
+    pub(crate) reclaim: LaunchReclaim,
+}
+
+impl HandedArguments {
+    /// Nothing handed: a call, whose caller keeps what it lent, or a launch
+    /// whose arguments owe nothing.
+    pub(crate) const NONE: Self = Self {
+        block: ptr::null_mut(),
+        reclaim: LaunchReclaim::NONE,
+    };
+}
+
+impl CoroFrame {
+    /// Release every slot the block still owns, then the block, then what the
+    /// launch handed the machine — last, because a slot may borrow from it.
+    ///
+    /// # Safety
+    ///
+    /// The frame came from `axle_spawn_args_alloc`, no resume is running on it,
+    /// and this is its one teardown.
+    pub(crate) unsafe fn teardown(self) {
+        // SAFETY: the caller's contract; the descriptor is the one codegen laid
+        // out for this frame.
+        unsafe {
+            spawn_args::teardown_coro_frame(self.base, self.size, self.drops, self.drop_count)
+        };
+        self.handed.reclaim.release(self.handed.block);
+    }
+}
+
+/// Who asked for a coroutine to run, and so who answers for its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CoroOrigin {
+    /// A call: the caller ran the first segment and holds the handle. A cancel
+    /// stops it.
+    Called,
+    /// A `spawn`: it runs to its end like any task, whatever its awaiter does,
+    /// and its outcome is owed to the thread that holds the handle's row.
+    Spawned(RunOrigin),
+}
+
+impl CoroOrigin {
+    /// Whether the coroutine is a task of its own, which a cancel gives up on
+    /// rather than stops.
+    pub(crate) fn is_spawned(self) -> bool {
+        match self {
+            CoroOrigin::Spawned(_) => true,
+            CoroOrigin::Called => false,
+        }
+    }
+}
+
+/// One live coroutine: its machine and frame, and what its row records between
+/// two resumes.
+pub(crate) struct CoroTask {
+    /// The machine and its frame. Owned by the task table.
+    pub(crate) frame: CoroFrame,
+    /// Whether a call or a `spawn` made it.
+    pub(crate) origin: CoroOrigin,
     /// How this coroutine's *result* (the `i64` its resume fn returns on
     /// completion) must be released — see [`ResultDrop`]. Stamped by
     /// codegen from the async fn's logical return type. Carried into the
     /// `Done` entry so `axle_coro_cancel` can release the result value; a
-    /// normal `await` consumes it instead. Distinct from `frame_drops`,
-    /// which covers the *frame's* owned fields, not the result.
+    /// normal `await` consumes it instead. The frame's own owned fields are
+    /// [`Self::frame`]'s to release.
     pub(crate) result_drop: ResultDrop,
     /// Re-entrancy guard: a machine being resumed must not be resumed again.
     pub(crate) running: bool,
@@ -124,6 +206,21 @@ pub(crate) struct CoroTask {
     pub(crate) owed_wake: OwedWake,
     /// Whether the machine may be registered on a primitive's wait list.
     pub(crate) listing: Listing,
+}
+
+impl CoroTask {
+    /// The row of a coroutine nothing has resumed yet.
+    pub(crate) fn unstarted(frame: CoroFrame, origin: CoroOrigin, result_drop: ResultDrop) -> Self {
+        Self {
+            frame,
+            origin,
+            result_drop,
+            running: false,
+            cancel_requested: false,
+            owed_wake: OwedWake::None,
+            listing: Listing::Unlisted,
+        }
+    }
 }
 
 /// A wake kept on a coroutine's row because it reached the row while the

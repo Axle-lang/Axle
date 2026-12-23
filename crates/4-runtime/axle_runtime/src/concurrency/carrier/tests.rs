@@ -12,20 +12,21 @@ use crate::arena::{
 };
 use crate::channel::{Channel, Received, SendAttempt};
 use crate::inbox::{CarrierInbox, Loan};
-use crate::task::tcb::ResultRelease;
+use crate::injector::{SendBlock, SendTask};
+use crate::result_drop::ResultDrop;
 use crate::thread::with_tasks;
 
 use super::*;
 
 /// How long a test gives a peer carrier to reach a state before it calls the
 /// state missing. Generous: it bounds a failure, and never a passing run.
-const PEER_DEADLINE: Duration = Duration::from_secs(5);
+pub(super) const PEER_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Spin on a thread that is not the one being observed until `ready` answers.
 ///
 /// A peer carrier runs its own loop on its own thread, so the observing
 /// thread has nothing to drive and must not take the work it is watching for.
-fn wait_until(ready: impl Fn() -> bool) -> bool {
+pub(super) fn wait_until(ready: impl Fn() -> bool) -> bool {
     let start = Instant::now();
     while !ready() {
         if start.elapsed() >= PEER_DEADLINE {
@@ -46,7 +47,7 @@ fn test_teardown_drops_the_results_posted_to_an_ending_thread() {
             handle: 5,
             result: 0,
             exception: None,
-            release: ResultRelease::NONE,
+            result_drop: ResultDrop::None,
         });
         crate::thread_teardown::run();
         assert!(
@@ -388,7 +389,8 @@ fn test_an_await_takes_back_a_lent_task_no_peer_has_taken() {
         )
         .expect("the platform prepares a task");
         // SAFETY: the block was prepared above and never switched into.
-        unsafe { crate::loan::lend(handle, HandleOwner::Unbound, block) }
+        let work = SendTask::Block(unsafe { SendBlock::new(block) });
+        crate::loan::lend(HandleOwner::Unbound, work)
             .expect("this thread's table files the marker");
         let value = unsafe { axle_await(handle) };
         crate::thread_teardown::run();
@@ -657,7 +659,8 @@ fn test_a_task_an_outside_thread_took_back_is_woken_by_a_send_from_another_threa
         )
         .expect("the platform prepares a task");
         // SAFETY: the block was prepared above and never switched into.
-        unsafe { crate::loan::lend(handle, HandleOwner::Unbound, block) }
+        let work = SendTask::Block(unsafe { SendBlock::new(block) });
+        crate::loan::lend(HandleOwner::Unbound, work)
             .expect("this thread's table files the marker");
         // The await takes the task back, runs it here and parks it on the channel.
         let value = unsafe { axle_await(handle) };
@@ -696,10 +699,7 @@ fn test_teardown_releases_the_owned_result_of_a_posted_loan_once() {
             // `libc::free` after the destructor.
             result: unsafe { libc::malloc(8) as i64 },
             exception: None,
-            release: ResultRelease {
-                kind: axle_common::abi::ASYNC_DROP_OWNED,
-                dtor: Some(count_release),
-            },
+            result_drop: ResultDrop::Owned(Some(count_release)),
         });
         crate::thread_teardown::run();
     })

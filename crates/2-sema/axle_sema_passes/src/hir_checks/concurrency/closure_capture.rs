@@ -36,16 +36,49 @@ use crate::hir_checks::harness;
 /// Run the capturing-closure concurrency check on every user function.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     harness::for_each_user_function(program, errors, |f, errors| {
-        check_function(program, f, errors);
+        check_function(program, f, BodyFrame::of(f), errors);
     });
 }
 
-fn check_function(program: &HirProgram, f: &HirFunction, errors: &mut Vec<SemanticError>) {
+/// Whether `f`, a plain function, would be refused were it an `async fn`: asked
+/// before a machine is cut out of its body.
+pub(crate) fn refuses_as_async(program: &HirProgram, f: &HirFunction) -> bool {
+    let mut errors = Vec::new();
+    check_function(program, f, BodyFrame::Suspends, &mut errors);
+    !errors.is_empty()
+}
+
+/// What the frame a body runs on does at a wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BodyFrame {
+    /// The body is left and resumed: an environment in it may be live across
+    /// the suspension.
+    Suspends,
+    /// The body stays on its stack, and so does what it built there.
+    KeepsItsStack,
+}
+
+impl BodyFrame {
+    /// The frame `f` is declared to run on.
+    fn of(f: &HirFunction) -> Self {
+        match f.is_async {
+            true => Self::Suspends,
+            false => Self::KeepsItsStack,
+        }
+    }
+}
+
+fn check_function(
+    program: &HirProgram,
+    f: &HirFunction,
+    frame: BodyFrame,
+    errors: &mut Vec<SemanticError>,
+) {
     let env_free_locals = env_free_locals(f);
     let mut walk = ClosureConcurrencyWalk {
         program,
         env_free_locals: &env_free_locals,
-        in_async_fn: f.is_async,
+        frame,
         spawn_depth: 0,
         errors,
     };
@@ -146,9 +179,7 @@ fn env_free_locals(f: &HirFunction) -> HashSet<LocalId> {
 struct ClosureConcurrencyWalk<'a> {
     program: &'a HirProgram,
     env_free_locals: &'a HashSet<LocalId>,
-    /// Whether the enclosing function is `async`: any environment in it may be
-    /// live across a suspension.
-    in_async_fn: bool,
+    frame: BodyFrame,
     /// Nesting depth of `spawn` subtrees currently being walked.
     spawn_depth: u32,
     errors: &'a mut Vec<SemanticError>,
@@ -194,7 +225,8 @@ impl HirVisit for ClosureConcurrencyWalk<'_> {
             self.spawn_depth -= 1;
             return;
         }
-        if (self.in_async_fn || self.spawn_depth > 0) && self.carries_environment(expr) {
+        let leaves_its_frame = self.frame == BodyFrame::Suspends || self.spawn_depth > 0;
+        if leaves_its_frame && self.carries_environment(expr) {
             self.errors
                 .push(SemanticError::closure_in_concurrency(expr.span));
         }
@@ -317,7 +349,7 @@ mod tests {
     fn run(f: &HirFunction) -> Vec<SemanticError> {
         let program = HirProgram::new();
         let mut errors = Vec::new();
-        check_function(&program, f, &mut errors);
+        check_function(&program, f, BodyFrame::of(f), &mut errors);
         errors
     }
 

@@ -216,6 +216,7 @@ consumer's dump credit the wrong pass.
 | `async_frame_drops` / `async_result_drop` | [coroutines](../transforms/async-exceptions.md) | `hir_passes::async_lowering` — see [below](#coroutine-frame-and-result-drops) | codegen `concurrency::coro_create` | empty / `None` (a leak on cancel, never a double free) |
 | `HirJoinCreate::elem_drop` | [join-all](../../concurrency/join-all.md) | `hir_analyses::join_release` — see [below](#join-element-release) | codegen `concurrency::join_create` → runtime collector | `None` (a leak on a discarded value, never a double free) |
 | `HirJoinCreate::collected` | [join-all](../../concurrency/join-all.md) | `drop_insertion::program::join_ownership` — see [below](#join-element-release) | `hir_analyses::join_release` | `Borrowed` (a leak on a discarded value, never a release of an alias) |
+| `CallSiteFacts::lent_arguments`, `HirCoroCreate::lent_arguments` | [async lowering](../transforms/async-lowering.md#who-releases-a-moved-in-argument) | `hir_passes::concurrency::lent_arguments`, through `CallEffect::set_lent_arguments`, right after the machine clones are cut; `async_lowering` copies it onto the `CoroCreate` | `escape::collector`, `drop_insertion::bindings::call_moves`; codegen `concurrency::coro_create` | `FrameTakesOver` (right for a future that outlives its caller; a second release for an argument its caller goes on using) |
 | `HirSpawn::runtime` | [concurrency lowering](../../codegen/lowering/concurrency.md) | written at construction — `HirSpawn::task` for `spawn`, `HirSpawn::launch` for `Thread::run` / `Thread::create` (`hir_builder::expr::dispatch::calls::thread_call`) | codegen `concurrency::spawn` (`spawn_door`) | — (no node exists without it) |
 | `HirSpawn::result` | [concurrency lowering](../../codegen/lowering/concurrency.md) | two halves, two writers — see [below](#spawn-result-fate-and-release) | codegen `concurrency::spawn` → `thunk` / `discard`; sema `async_check` (E0729) | `Discarded(None)` for a thread (a leak, never a release of storage another owner still holds) |
 | `HirSpawn::unclaimed_release` | [concurrency lowering](../../codegen/lowering/concurrency.md) | `hir_analyses::thread_result_release` — see [below](#spawn-arguments-and-the-unconsumed-result) | codegen `concurrency::spawn` (`spawn_door`) | `None` (a leak of an abandoned value, never a release of an alias) |
@@ -239,18 +240,18 @@ consumer's dump credit the wrong pass.
 `hir_passes::async_lowering`, through `HirFunction::set_async_frame_drops` /
 `set_async_result_drop`:
 
-- an entry is an `AsyncFrameDrop { field, kind }` for a string, an owned object
+- an entry is an `AsyncFrameDrop { field, kind, claim }` for a string, an owned object
   or a `Shared<T>`; an owned `T[]` is an `AsyncFrameArrayDrop { field, release }`
   on its own list, `async_array_drops` (`set_async_array_drops`). `release` is
   the body's `FreeArray` (with the array's type) or `DropArray` (header and
   tier), carried whole because a type does not hold the evidence its element
   cleanup was chosen under;
 - the frame's entries come from `release_nulling`, plus one `Owned` entry per
-  argument the frame takes over — an owned object parameter whose callee result
-  cannot name it (`result_may_borrow_arguments` is false). An argument the
-  result may alias stays with the caller, which releases it; the frame files
-  nothing for it, and `drop_insertion::bindings::moved_out` reads the same predicate to
-  withhold the caller's release only when the frame takes the argument over;
+  owned object parameter whose callee result cannot name it
+  (`result_may_borrow_arguments` is false). `claim` says when that entry is owed:
+  `Always` for an `own` parameter, `LentArgument` for a borrowed one, which counts
+  only where the creation says `FrameTakesOver`. An argument the result may alias
+  stays with the caller, and the frame files nothing for it;
 - the result's kind is `AsyncDropKind::of_value` over the logical return type,
   kept only when the function hands its awaiter ownership of the value — a
   `Shared<T>`, a `string` `returns_owned_string` proved fresh, an object
@@ -379,9 +380,13 @@ execution backings share the one `Future<T>` handle type, so sema cannot tell
 which one minted an entry and does not pretend to: an `Await` node lowers to a
 single handle-consuming call, and the runtime door dispatches on the entry's
 own kind (`TaskEntry`). The launch side does carry a stamp — `SpawnRuntime`,
-which distinguishes `spawn f(args)` from `Thread::run(f, args…)` — but that is a
-fact about the *launch*, written once at construction and read by codegen's
-`concurrency::spawn_expr`; nothing on the consume side re-reads it.
+which distinguishes `spawn f(args)` from `Thread::run(f, args…)`, and a `spawn`
+that needs a stack from one that does not — but that is a fact about the
+*launch*: seeded at construction, turned from `Task` to `Coroutine` by the end
+of `async_lowering` (`HirSpawn::set_runtime`), and read by codegen's
+`concurrency::spawn_expr`. Nothing on the consume side re-reads it, and every
+sema reader asks `SpawnRuntime::is_pooled`, which both `spawn` backings answer
+alike.
 `async_check` holds the portability half: the vocabulary of values that may
 cross a suspension point is checked against the resolved types, through
 `HirType::is_handle_portable` — the one predicate sema's gate and codegen's

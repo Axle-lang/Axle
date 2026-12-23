@@ -16,7 +16,8 @@
 //! resume ABI), `async_frame` carries the frame `TypeId`, no claim about the
 //! declared return survives on `returns_fresh_alloc`, and no plain `Call` to an
 //! async fn remains anywhere in the program — in a body or in the
-//! unwind-cleanup list a raising node replays. A trait contract cannot be
+//! unwind-cleanup list a raising node replays. A `spawn` of a machine that can
+//! run without a stack says so ([`launch_backing`]). A trait contract cannot be
 //! `async`, so an `async` implementation of a trait method is refused by trait
 //! conformance before this pass runs.
 //!
@@ -30,6 +31,7 @@ mod extract;
 mod flag_classes;
 mod frame;
 mod frame_release;
+mod launch_backing;
 mod machine;
 mod normalize;
 mod release_nulling;
@@ -38,6 +40,8 @@ mod segments;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
+
 use axle_diagnostics::{Span, SyntheticReason};
 
 use axle_hir::program::HirProgram;
@@ -45,6 +49,7 @@ use axle_hir::program::HirProgram;
 use crate::error::SemanticError;
 
 use call_sites::{AsyncFrames, CallSites};
+use launch_backing::StacklessMachines;
 
 /// Run the transform over the whole program.
 ///
@@ -66,10 +71,16 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     }
     let mut ids = program.take_node_id_allocator();
     let mut frames = AsyncFrames::default();
+    let mut waits = HashMap::new();
     for idx in targets {
-        let tid = machine::lower_one(program, idx, &mut ids, errors);
-        frames.by_function.insert(program.functions[idx].id, tid);
+        let lowered = machine::lower_one(program, idx, &mut ids, errors);
+        let resume = program.functions[idx].id;
+        frames.by_function.insert(resume, lowered.frame);
+        waits.insert(resume, lowered.waits);
     }
+    // Asked while a call to an async fn still names it: the graph reads no
+    // edge off a `CoroCreate`.
+    let stackless = StacklessMachines::among(program, &waits);
     let method_frames = frames.by_method_slot(program);
     // The machines just built are rewritten too: an async fn awaiting another
     // calls it like any body does.
@@ -80,6 +91,7 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     for f in program.functions.iter_mut() {
         cs.rewrite_block(&mut f.body);
     }
+    stackless.stamp_launches(program);
     program.restore_node_id_allocator(ids);
 }
 

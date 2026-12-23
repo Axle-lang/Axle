@@ -208,7 +208,7 @@ that function's values from inside this one.
 - The runtime skips a handle whose row is already gone (a `.timeout` that gave
   up first), so the release runs at most once.
 
-`AsyncCoroutine`'s frame is built and registered on the **task's own stack**
+Under a thunk, `AsyncCoroutine`'s frame is built and registered on the **task's own stack**
 deliberately: the coroutine's task table and reactor must be those of the
 carrier the task runs on, not the spawning frame's.
 
@@ -225,7 +225,7 @@ unpacking, before the target runs:
 |---|---|
 | `Function(target)` | plain `call` |
 | `Constructor(ConstructorLaunch)` | `ConstructorLaunch::emit` (malloc + memset + tag + ctor, then the failed-constructor release) |
-| `AsyncCoroutine { resume, frame_type }` | `coro_create::build_coro_frame_and_register` on the task's own stack, then `axle_coro_await` to completion; the value is already the widened `i64` |
+| `AsyncCoroutine(MachineSite)` | `coro_create::start_coroutine` on the task's own stack, then `axle_coro_await` to completion; the value is already the widened `i64` |
 
 The `AsyncCoroutine` value needs no second widening: the `await` that
 consumes the task narrows it against the same `T` the coroutine widened.
@@ -302,7 +302,7 @@ exit — rather than freeing a number. A handle stays uncovered as a shape
 Each leaks rather than frees storage another owner holds, or frees through the
 wrong primitive.
 
-### Three doors — `spawn`, `Thread::run`, `Thread::create`
+### Four doors — `spawn` with and without a stack, `Thread::run`, `Thread::create`
 
 `Thread::run(f, args…)` and `Thread::create(f, args…)` mint the **same**
 `HirExprKind::Spawn` node, with `SpawnRuntime::OsThread` /
@@ -318,6 +318,10 @@ and must not be asked (CONV-001). A `Thread` launch also carries
 runtime and sema's `thread_result_release` analysis refines with the release
 the value is owed.
 
+The fourth stamp, `SpawnRuntime::Coroutine`, is a `spawn` that needs no stack.
+Its door, `axle_coro_launch`, runs no thunk (`DoorEntry::Machine`): see
+[below](#a-spawn-without-a-stack--machine_launchrs).
+
 This is the one place the stamp is load-bearing rather than descriptive. The
 two thread entries are `(fn, arg, reclaim)` and the task entry adds the result
 kind and destructor before the reclaim, so a site that reached the wrong one could compile, link
@@ -327,8 +331,7 @@ therefore exhaustive, and the symbol and the call-site label leave `SpawnDoor::o
 together so an IR dump can say which backing a handle came from.
 
 Every door goes through `RuntimeCall` and is followed by the post-call unwind
-poll (`spawn.rs`, one emission for all three). The task and `Thread::run`
-doors can raise `IllegalStateException` on a platform refusal.
+poll. The two `spawn` doors and `Thread::run`'s can raise `IllegalStateException` on a platform refusal.
 `Thread::create` asks the platform for nothing — it files the prepared entry
 and its argument block — so it never raises, and its poll is never taken.
 
@@ -380,6 +383,31 @@ A thread prepared by `Thread::create` and never run is not covered: its entry
 is dropped with the table at the end of the thread that filed it, and the
 block and its arguments leak.
 
+### A `spawn` without a stack — `machine_launch.rs`
+
+The launch builds the machine's frame itself and hands it over:
+
+```llvm
+%frame = call ptr @axle_spawn_args_alloc(i64 sizeof_%__AsyncFrame$f)
+; __state = START, params → fields 1..=N, owned slots nulled
+%h = call i64 @axle_coro_launch(ptr @f, ptr %frame, i64 sizeof,
+                                ptr %frame_drops, i64 %frame_drop_count,
+                                i64 %result_kind, ptr %result_dtor,
+                                ptr %handed_block, ptr %reclaim)
+```
+
+- **The frame is the one a direct call builds** (`BuiltCoroFrame` in
+  `coro_create.rs`, shared by both). Only the entry differs: no
+  `axle_coro_start` follows, so nothing of the body runs here.
+- **The result pair is the task door's**, `HirSpawn::unclaimed_release`.
+- **The last two are null unless an argument is owed a release.** When one is,
+  the arguments are packed a second time in an argument block, and the runtime
+  calls the launch's reclaim on it once the machine is over. It is the function
+  a refused launch would call, because it owes the same releases.
+- **A stamp on anything but a machine is refused** with a typed internal error.
+
+### What a `Thread` launch's node is typed
+
 The node is typed `User(Thread)`, never `Future<T>`. `Thread` is a stdlib **handle
 class** — a native instance surface plus a `handle : i64` field — so a reference
 to it lowers to the bare `i64` the runtime answered with, which is the same
@@ -422,10 +450,13 @@ collects.
 `frame_drop_count` entries of `{ i64 byte_offset; i64 kind; ptr dtor }`, one per
 field the coroutine is the last owner of. The runtime releases each still-live
 slot on every teardown path — completion, exception, and cancel — which is the
-only thing that frees a payload a frame cancelled mid-suspend still holds. An
-argument moved into the frame is one such field when the callee's result cannot
-name it (an owned object parameter of an `async fn` returning a scalar); one
-the result may alias stays with the caller and gets no entry.
+only thing that frees a payload a frame cancelled mid-suspend still holds.
+
+An argument is one such field when its parameter is `own`, or when the creation
+says the frame takes its borrowed arguments over
+(`HirCoroCreate::lent_arguments`). The same machine therefore has up to two
+tables, one per answer. The rule is
+[who releases a moved-in argument](../../sema/transforms/async-lowering.md#who-releases-a-moved-in-argument).
 
 - **The layout is `axle_common::abi`'s `ASYNC_FRAME_DROP_*`**, stated there
   because both sides read the same bytes with no type between them.
@@ -449,7 +480,7 @@ the result may alias stays with the caller and gets no entry.
   gets (`lower_free_array_ptr` / `lower_drop_array_ptr`), opening with the same
   null guard. The runtime calls it on a non-null slot; an entry that names none
   leaks.
-- **It is a constant global** named via `labels::ll_frame_drops(resume_fid)`.
+- **It is a constant global** named via `labels::ll_frame_drops(resume_fid, lent)`.
 - **Codegen nulls every field it names at frame creation**: `frame_pool`
   recycles frames, so a stale pointer there would be released twice.
 - **A drifted layout is refused.** The frame layout (word-0 `__state`, then

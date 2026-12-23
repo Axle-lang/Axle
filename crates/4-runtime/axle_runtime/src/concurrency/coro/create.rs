@@ -11,7 +11,9 @@ use crate::spawn_args::axle_spawn_args_free;
 use crate::task_table::TaskEntry;
 use crate::thread::{file_into_tasks, with_tasks};
 
-use super::types::{self, CoroTask, Listing, OwedWake, PARK_DEP, RESUMING};
+use super::types::{
+    self, CoroFrame, CoroOrigin, CoroTask, HandedArguments, PARK_DEP, RESUMING, STATE_WORD_BYTES,
+};
 
 /// Register a coroutine and return its `Future<T>` handle. Registering runs
 /// nothing: the call site follows it with [`axle_coro_start`], and every later
@@ -47,7 +49,7 @@ pub unsafe extern "C" fn axle_coro_create(
 ) -> i64 {
     // The scheduler reads the `__state` word 0 on every resume, so a smaller
     // frame is refused here rather than read out of bounds there.
-    if frame.is_null() || frame_size < 8 {
+    if frame.is_null() || frame_size < STATE_WORD_BYTES {
         // Ownership transferred at the call, so a refused frame is released here
         // rather than left for nobody to free; a null frame is a no-op.
         // SAFETY: a non-null `frame` is the pool block of `frame_size` bytes the
@@ -63,18 +65,18 @@ pub unsafe extern "C" fn axle_coro_create(
     file_into_tasks(|t| {
         t.insert_coro(
             id,
-            CoroTask {
-                resume,
-                frame,
-                frame_size,
-                frame_drops,
-                frame_drop_count,
+            CoroTask::unstarted(
+                CoroFrame {
+                    resume,
+                    base: frame,
+                    size: frame_size,
+                    drops: frame_drops,
+                    drop_count: frame_drop_count,
+                    handed: HandedArguments::NONE,
+                },
+                CoroOrigin::Called,
                 result_drop,
-                running: false,
-                cancel_requested: false,
-                owed_wake: OwedWake::None,
-                listing: Listing::Unlisted,
-            },
+            ),
         )
     });
     id

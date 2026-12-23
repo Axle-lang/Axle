@@ -424,7 +424,7 @@ mod tests {
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{
-        ArithFit, ArithOverflow, DivFacts, DivGuard, OverflowSafety, PlainOverflow,
+        ArithFit, ArithOverflow, DivFacts, DivGuard, LentArguments, OverflowSafety, PlainOverflow,
     };
 
     use super::*;
@@ -542,6 +542,7 @@ mod tests {
                 resume: FunctionId::new(0),
                 frame_type: TypeId::new(OWNER_TYPE),
                 args: Vec::new(),
+                lent_arguments: LentArguments::default(),
             }),
         );
         assert!(launch.is_launch());

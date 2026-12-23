@@ -86,7 +86,7 @@ fn test_thread_await_unknown_handle_raises_and_returns_zero() {
 fn test_task_is_alive_reads_a_posted_completion_of_a_lent_task_as_finished() {
     use crate::handle_bind::{mint_handle, HandleOwner};
     use crate::inbox::Loan;
-    use crate::task::tcb::ResultRelease;
+    use crate::result_drop::ResultDrop;
     use crate::task_table::TaskEntry;
 
     std::thread::spawn(|| {
@@ -102,7 +102,7 @@ fn test_task_is_alive_reads_a_posted_completion_of_a_lent_task_as_finished() {
             handle,
             result: 0,
             exception: None,
-            release: ResultRelease::NONE,
+            result_drop: ResultDrop::None,
         });
         // SAFETY: as above.
         assert!(

@@ -7,7 +7,6 @@
 
 use crate::exception::StashedException;
 use crate::result_drop::ResultDrop;
-use crate::task::tcb::ResultRelease;
 
 use super::mailbox::CarrierInbox;
 
@@ -19,14 +18,14 @@ use super::mailbox::CarrierInbox;
 pub(crate) enum Loan {
     /// The task returned. `result` is its widened value and `exception` is the
     /// throw it left armed on the borrower's thread, captured there because
-    /// that thread's slot dies before the owner can read it. `release` is how
+    /// that thread's slot dies before the owner can read it. `result_drop` is how
     /// the result is freed if the owner's handle was abandoned meanwhile —
     /// carried because the block it was stamped on stays with the borrower.
     Completed {
         handle: i64,
         result: i64,
         exception: Option<StashedException>,
-        release: ResultRelease,
+        result_drop: ResultDrop,
     },
 }
 
@@ -48,13 +47,13 @@ impl Loan {
         match self {
             Loan::Completed {
                 result,
-                release,
+                result_drop,
                 exception,
                 ..
             } => {
                 // SAFETY: the loan is off every queue and no row holds it, so
                 // it is the only holder of `result` and this is its one release.
-                unsafe { ResultDrop::of_task(release).release(result) };
+                unsafe { result_drop.release(result) };
                 if let Some(exception) = exception {
                     // SAFETY: a loan being discarded is off every queue and no
                     // row holds it, so no consume will re-stash the capture.
@@ -96,8 +95,6 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
-    use axle_common::abi::ASYNC_DROP_OWNED;
-
     use super::*;
 
     static DESTRUCTIONS: AtomicUsize = AtomicUsize::new(0);
@@ -120,10 +117,7 @@ mod tests {
             handle: 2,
             result: object as i64,
             exception: None,
-            release: ResultRelease {
-                kind: ASYNC_DROP_OWNED,
-                dtor: Some(counting_destructor),
-            },
+            result_drop: ResultDrop::Owned(Some(counting_destructor)),
         });
         drop(inbox);
         assert_eq!(
@@ -146,7 +140,7 @@ mod tests {
             handle: 1,
             result: 0,
             exception: None,
-            release: ResultRelease::NONE,
+            result_drop: ResultDrop::None,
         });
         drop(peer);
         assert_eq!(

@@ -1687,3 +1687,18 @@ as code of the construct around the `try` it leaves. A source `try … catch …
 
 **What the mis-decode would have cost:** a blob a 99 reader produced would read a release as the
 variant before it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 101 — `SpawnRuntime` gains `Coroutine`, a coroutine says who keeps its borrowed arguments
+
+**What changed:** `SpawnRuntime`, the backing a `HirSpawn` carries, gains `Coroutine` after
+its last variant: a `spawn` whose body is a state machine that needs no stack.
+`HirCoroCreate` gains `lent_arguments: LentArguments` after `args`, and `AsyncFrameDrop`
+gains `claim: SlotClaim` after `kind`.
+
+**Why the bytes move:** the variant is an append and moves nothing. Each of the two new
+fields adds an enum index at the end of its struct, so everything written after a
+`CoroCreate` or a frame drop shifts.
+
+**What the mis-decode would have cost:** a carried body holding a coroutine would read the
+index as the start of the next field, down to the wrong releases on its frame.
+`PINNED_SCHEMA_VERSION` moves with it.

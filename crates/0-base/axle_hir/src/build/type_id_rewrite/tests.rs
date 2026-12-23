@@ -7,7 +7,9 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{ArenaId, BuiltinId, HirNodeId, LocalId, MethodId};
 use axle_hir_core::ops::{ArithOp, CastKind, CmpOp};
 use axle_hir_core::ty::ScalarSignedness;
-use axle_hir_core::verdict::{AccessBytes, ArrayBulkMode, HirAllocStrategy, RefcountAtomicity};
+use axle_hir_core::verdict::{
+    AccessBytes, ArrayBulkMode, HirAllocStrategy, LentArguments, RefcountAtomicity,
+};
 
 use super::*;
 use crate::expr::HirExprKind;
@@ -1116,6 +1118,7 @@ fn test_rewrite_retargets_coro_create_frame_type_and_resume_fid() {
             resume: FunctionId::new(5),
             frame_type: tid(3),
             args: Vec::new(),
+            lent_arguments: LentArguments::default(),
         }),
     );
     let mut ids = NodeIdAllocator::new(0);

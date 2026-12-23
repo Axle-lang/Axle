@@ -14,7 +14,7 @@ mod release;
 pub use abandoned::AbandonedBlockRelease;
 pub use alloc_strategy::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy};
 pub use allocation_shape::AllocationShape;
-pub use async_drop::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
+pub use async_drop::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, SlotClaim};
 pub use body_keep::BodyKeep;
 pub use caller_elements::CallerElements;
 pub use confinement::FrameConfinement;

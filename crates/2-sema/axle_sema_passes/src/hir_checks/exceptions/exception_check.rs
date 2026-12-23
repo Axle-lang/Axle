@@ -40,7 +40,6 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::SpawnRuntime;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef};
@@ -160,7 +159,7 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
         match &expr.kind {
             // A task raises where its handle is consumed, so the launch charges
             // nothing; its operands are still calls this frame makes.
-            HirExprKind::Spawn(s) if matches!(s.runtime, SpawnRuntime::Task) => {
+            HirExprKind::Spawn(s) if s.runtime.is_pooled() => {
                 walk_hir_expr(self, &s.call);
                 return;
             }

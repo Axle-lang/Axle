@@ -2,8 +2,10 @@
 //!
 //! A `.timeout` that expires gives up on the handle, not on the task: the task
 //! owns a stack and may hold a lock, so nothing can stop it from outside, and
-//! it runs on to its end. A coroutine is given up on the same way while it
-//! may be registered on a primitive's wait list — torn down, it would leave
+//! it runs on to its end. A coroutine a `spawn` made is a task like any other
+//! and is given up on the same way: what a program observes of a timeout does
+//! not depend on whether its task kept a stack. So is a called one while it may
+//! be registered on a primitive's wait list — torn down, it would leave
 //! its entry there for a release to spend its one wake on — or while it holds
 //! a primitive, which a teardown would leave held by nobody alive.
 //!
@@ -52,13 +54,14 @@ impl AbandonedOutcome {
 
 impl TaskTable {
     /// Whether a cancel must give `handle` up rather than stop it: a task, here
-    /// or on loan, or a coroutine that may be registered on a wait list or
-    /// holds a primitive.
+    /// or on loan, a coroutine a `spawn` made, or one that may be registered on
+    /// a wait list or holds a primitive.
     pub(crate) fn cannot_be_stopped(&self, handle: i64) -> bool {
         match self.map.get(&handle) {
             Some(TaskEntry::Stackful(_)) | Some(TaskEntry::OnLoan) => true,
             Some(TaskEntry::Coro(coroutine)) => {
-                matches!(coroutine.listing, Listing::Listed { .. })
+                coroutine.origin.is_spawned()
+                    || matches!(coroutine.listing, Listing::Listed { .. })
                     || wait::coroutine_holds_a_primitive(handle)
             }
             Some(TaskEntry::Thread(_))

@@ -87,14 +87,104 @@ turn into an `await`: `sleep(1)` in a loop is as uncuttable as an `await` there.
 Which call a machine awaits is one classification, `SuspendingFrames::call_wait`
 (`crates/2-sema/axle_sema_facts/src/call/suspending/call_wait.rs`): an `await` of the callee's own machine for a free
 function called by name, an `await` of the twin for a parking native, nothing
-for a call whose reach does not wait. The frame form reads it, and a pass that
-cuts the machine reads the same one, so a body is never judged cuttable by one
-reading and cut by another. An `async fn` is a machine by construction
+for a call whose reach does not wait. The frame form and the machine clone both
+read it, so a body is never judged cuttable by one and cut otherwise by the
+other. An `async fn` is a machine by construction
 and stays outside the fixpoint.
 
 `async_check` files each verdict in the decision journal under the subject
-`frame form`. No lowering reads the fact: it is the input of the two bodies of
-one function and of the stackless `spawn`.
+`frame form`. The machine clone below reads the fact; no lowering does.
+
+## The machine clone: a second body for a spawned plain function
+
+A plain function a `spawn` runs, whose frame form is `Machine`, gets a second
+body: an `async fn` the compiler writes, named `f$machine`
+(`naming::machine_clone_name`). The pass is
+`hir_passes::machine_clone`, and it opens the pre-check table, ahead of every
+check and every other transform but `native_launch`, only when code is emitted.
+
+```
+ natural body f                     clone f$machine (is_async)
+ ┌──────────────────────┐           ┌──────────────────────────────┐
+ │ sleep(ms);           │  ──cut──► │ await Async::sleep(ms);      │
+ │ let a = g(x);        │           │ let a = await g$machine(x);  │
+ │ return a + 1;        │           │ return a + 1;                │
+ └──────────────────────┘           └──────────────────────────────┘
+ called on a stack                  run by `spawn f(...)`
+```
+
+1. **Plan.** The roots are the functions a pooled `spawn` names by id. A root
+   pulls in every free function its clone would await. A candidate whose
+   awaited callee has no clone is struck, until none is struck (a greatest
+   fixpoint).
+2. **Cut.** The natural body is copied with fresh node ids. Each call that
+   `call_wait` reads as awaitable becomes an `await`: of the callee's clone,
+   typed `Future<T>`, or of the parking native's twin. A spawn's own call is
+   left as it is.
+3. **Retarget.** Each pooled `spawn` of a cloned function names the clone.
+   The launch keeps its node and its runtime.
+
+The clone is an ordinary `async fn` from then on: drop insertion, the async
+checks and `async_lowering` treat it as they treat one written in the source.
+The natural body is untouched, and a direct call keeps it. A `spawn` of the
+clone is lowered as a `spawn` of any `async fn` is, on the backing the next
+section picks.
+
+What the plan declines keeps its stack, which costs memory and never
+correctness:
+
+| Declined | Why |
+|---|---|
+| a method, a native, `main`, an `async fn` | no slot for a second body, no body to copy, or already a machine |
+| a body with a lambda, an `async { }` block or an arena allocation | an `async fn` rule a plain body never had to meet |
+| every function, when a destructor may let another task run | the teardowns are inserted after this stage, so the frame form cannot see them yet |
+| every function, when the suspension fact cannot be built | nothing to read the frame form from |
+
+A diagnostic names a clone by its natural function
+(`naming::natural_function_name`). A fault of the shared body found in both is
+reported once.
+
+## A spawned native is its suspend form
+
+`spawn sleep(ms)` has no body to run. `hir_passes::native_launch` replaces the
+launch by a call of the native's twin (`axle_common::abi::suspend_form`), which
+returns the `Future` the source asked for: a timer row, with neither a stack nor
+a machine. It runs before the clones are cut, only when code is emitted. A
+native with no twin is E0710, asked of the same table.
+
+## A spawned machine runs without a stack
+
+A machine waits by returning from its resume, so a `spawn` of one needs no
+stack: its frame is all it keeps while it waits. The end of `async_lowering`
+stamps such a launch `SpawnRuntime::Coroutine`, and codegen launches the frame
+through `axle_coro_launch`.
+
+**One thing takes the stack back: a wait inside a segment.** An `await` the
+segmenter leaves inline (a ternary arm, the right of a `&&`) and every
+`.timeout(ms)` wait where they stand. On a task's stack that parks the task. On
+a carrier's stack it would drive the loop from inside a resume, which takes the
+next launch, which waits in turn: the nesting would grow with the number of
+launches.
+
+| The spawned machine… | Backing |
+|---|---|
+| waits only where it was cut | `Coroutine`: its frame |
+| holds a wait inside a segment | `Task`: a stack, whose thunk drives it |
+| calls, at any depth, a machine that holds one | `Task`: the callee's first segment runs on the caller's stack, and the same round resumes it |
+| only *spawns* such a machine | `Coroutine`: the launch has a stack of its own |
+
+The verdict is `launch_backing` in the lowering's folder. It reads the call
+graph under `EdgeSemantics::CallerStack` before the call sites become
+`CoroCreate`. A graph that cannot be built leaves every launch a `Task`.
+
+A launched machine differs from a called `async fn` in three ways:
+
+- **None of its body runs at the launch.** A call runs the first segment on the
+  caller's stack; a `spawn` hands the machine to whichever carrier takes it.
+- **It is abandoned, never cancelled.** Its handle may be given up, and the
+  machine runs on to its end, as a task with a stack does.
+- **It releases what the launch handed it.** With no thunk to do it after the
+  target returned, the frame's teardown calls the launch's reclaim last.
 
 ## A drive loop nested inside a resume
 
@@ -242,14 +332,16 @@ See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
 
 ## Runtime — event loop (`axle_runtime::coro`, files under `src/concurrency/coro/`)
 
-Split into six sub-modules:
+Split by what each file answers:
 
 | Module | Role |
 |---|---|
-| `coro/types.rs` | `CoroTask` and `SlotDrop` (how a frame slot is released at teardown: a value, an array, or a join's collector), `THREAD_POLL_TICK`; re-exports `ResultDrop` (declared in `concurrency/result_drop.rs`), `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context through `task/context_state.rs`, whose `ContextState::trade` is the one value both switch sites trade) |
+| `coro/types.rs` | `CoroTask`, its `CoroFrame` and `CoroOrigin` (called, or launched by a `spawn`), and `SlotDrop` (how a frame slot is released at teardown: a value, an array, or a join's collector), `THREAD_POLL_TICK`; re-exports `ResultDrop` (declared in `concurrency/result_drop.rs`), `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context through `task/context_state.rs`, whose `ContextState::trade` is the one value both switch sites trade) |
 | `concurrency/result_drop.rs` | `ResultDrop` — how a discarded value is released (a resolved handle's result, a join's element), decoded once from the ABI discriminant |
 | `coro/io.rs` | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` |
 | `coro/offload/` | `OffloadOutcome` + its slot (`outcome.rs`), the worker pool (`pool.rs`), the first-call gate in front of the one production instance (`gate.rs`), and `register_offload` over the three (`mod.rs`) |
+| `coro/round.rs` | one round: resume every runnable machine once, and the first segment of a called one |
+| `coro/settlement.rs` | what a resume's outcome becomes: a parked row, a `Done` row, a result posted home, a frame torn down |
 | `coro/consume.rs` | what a wait asks of a handle (`consume_or_raise`, `try_consume` / `try_consume_raw`), and `axle_coro_cancel` |
 | `coro/join.rs` | the `Async::all` collector (`axle_join_begin` / `_step` / `_count` / `_results` / `_finish`) — see [`join-all.md`](join-all.md) |
 | `coro/create.rs` | `axle_coro_create`, `axle_timer_create`, `axle_coro_is_done` (the machine's readiness peek, and the compiler's re-entry guard); its tests are `coro/tests.rs` |
@@ -295,10 +387,11 @@ stays out of the runtime's dependency graph
 
 ### Frame teardown
 
-On completion, exception or cancel, the scheduler calls
-`spawn_args::teardown_coro_frame`. It releases every owned field the
-codegen-emitted descriptor names (each slot by the `SlotDrop` its `kind`
-names), then returns the frame block to `frame_pool`. This is the SSOT for
+On completion, exception or cancel, the scheduler calls `CoroFrame::teardown`,
+which goes through `spawn_args::teardown_coro_frame`. It releases every owned
+field the codegen-emitted descriptor names (each slot by the `SlotDrop` its
+`kind` names), then returns the frame block to `frame_pool`. A launched
+machine's handed arguments are released after that. This is the SSOT for
 frame cleanup: it runs on every exit path, so an owned value built inside an
 `async fn` is never leaked.
 
@@ -332,12 +425,13 @@ A frame torn down mid-suspend never reaches the drop statements in its
 state-machine arms — the machine simply stops — so that walk is the only thing
 that can free what it still holds.
 
-**Two disjoint facts make a field an entry:**
+**Three disjoint facts make a field an entry:**
 
 | Source | How it is found |
 |---|---|
 | a release in the body — `drop_insertion`'s verdict that this scope is the last owner: a string, an owned object, a `Shared<T>` or an owned `T[]` (`FreeArray` / `DropArray`) | `async_lowering::release_nulling`, which **nulls the slot at each release**, in the body and in the unwind edge a raising node carries alike |
 | an `owns_ffi_string` local — no release in the body at all, the frame being its sole releaser | the layout records it directly |
+| an owned object received as an argument | `FrameLayout::moved_in_param_drops`; a borrowed one counts only where the creation gives it up ([who releases a moved-in argument](../sema/transforms/async-lowering.md#who-releases-a-moved-in-argument)) |
 
 **The null is what lets one descriptor serve every path.** A completed
 coroutine reaches the teardown with its released slots null, a cancelled one
@@ -567,7 +661,8 @@ On expiry, the cancel:
 
 | Handle | `axle_coro_cancel` |
 |---|---|
-| coroutine | removes it and tears its frame down |
+| a coroutine an `async fn` call created | removes it and tears its frame down |
+| a coroutine a `spawn` launched | abandons it, as a stackful task |
 | stackful task | abandons it (`TaskTable::abandon`): the task runs on to its end and its outcome is released rather than filed, since nothing can stop a task that owns a stack and may hold a lock |
 
 Only an OS-thread handle makes `axle_coro_wait_for` raise

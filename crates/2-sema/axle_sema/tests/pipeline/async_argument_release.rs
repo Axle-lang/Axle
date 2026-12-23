@@ -70,6 +70,9 @@ async fn scalarAsync(h : Holder) : i32 {
     await Async::sleep(1);
     return h.node.v;
 }
+fn scalarSync(h : Holder) : i32 {
+    return h.node.v;
+}
 fn namedAsync() : i32 {
     let h : Holder = new Holder(new Node(1));
     let n : Node = await viewAsync(h);
@@ -88,9 +91,18 @@ fn freshSync() : i32 {
     let n : Node = viewSync(new Holder(new Node(2)));
     return n.v;
 }
-fn scalarNamed() : i32 {
+fn scalarNamedAsync() : i32 {
     let h : Holder = new Holder(new Node(3));
     return await scalarAsync(h);
+}
+fn scalarNamedSync() : i32 {
+    let h : Holder = new Holder(new Node(3));
+    return scalarSync(h);
+}
+fn scalarStored() : i32 {
+    let h : Holder = new Holder(new Node(3));
+    let f : Future<i32> = scalarAsync(h);
+    return await f;
 }
 ";
 
@@ -149,13 +161,22 @@ fn test_drop_insertion_awaited_view_of_a_fresh_argument_releases_it_here() {
     assert_eq!(object_releases(&program, "freshAsync"), plain);
 }
 
-/// The control that keeps the two above from being a blanket release: a
-/// scalar result names nothing, so the frame takes the argument over and the
-/// caller owes it nothing.
+/// What the result may name does not move the owner: a call awaited where it
+/// is made borrows its argument, whose caller may read it after the wait.
 #[test]
-fn test_drop_insertion_awaited_scalar_result_leaves_its_argument_to_the_frame() {
+fn test_drop_insertion_awaited_scalar_result_releases_its_argument_here() {
     let program = analyze_code(VIEWS).expect("the fixture compiles");
-    assert_eq!(object_releases(&program, "scalarNamed"), 0);
+    let plain = object_releases(&program, "scalarNamedSync");
+    assert!(plain >= 1, "the plain twin releases the holder it built");
+    assert_eq!(object_releases(&program, "scalarNamedAsync"), plain);
+}
+
+/// The control that keeps the ones above from being a blanket release: a
+/// stored future's frame takes the argument over, and the caller owes nothing.
+#[test]
+fn test_drop_insertion_stored_scalar_future_leaves_its_argument_to_the_frame() {
+    let program = analyze_code(VIEWS).expect("the fixture compiles");
+    assert_eq!(object_releases(&program, "scalarStored"), 0);
 }
 
 /// **The argument an awaited view leaves with its caller is the caller's.**

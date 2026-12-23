@@ -9,7 +9,6 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::SpawnRuntime;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{DeclaredNativeResult, HirFunction, HirProgram};
@@ -235,8 +234,8 @@ impl ResultProofs<'_> {
         let leaf = expr.peel_transparent();
         match &leaf.kind {
             HirExprKind::Spawn(spawn) => {
-                out.launches_proven &= matches!(spawn.runtime, SpawnRuntime::Task)
-                    && self.launched_hands_over(&spawn.call);
+                out.launches_proven &=
+                    spawn.runtime.is_pooled() && self.launched_hands_over(&spawn.call);
             }
             HirExprKind::Call(call) => match leaf.ty.peel_nullable() {
                 HirType::Future(value) => {

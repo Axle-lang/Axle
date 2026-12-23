@@ -1,10 +1,15 @@
 # Concurrency — tasks, carriers, waits and threads
 
-**What.** How the runtime runs the two concurrency backings behind `Future<T>`:
-a **stackful task** (a reserved stack the OS grows, switched to by hand, behind
-`spawn`) and a **coroutine** (a state machine behind `async fn`), run by a per-thread cooperative event loop. It also covers
-the OS threads behind `Thread`, the carrier pool that spreads tasks over threads,
-and the waits that park a task without holding its thread.
+**What.** How the runtime runs the two concurrency backings behind `Future<T>`, on
+a per-thread cooperative event loop:
+
+- a **coroutine** is a state machine and its heap frame. It backs an `async fn`,
+  and a `spawn` whose body waits only between two segments;
+- a **stackful task** has a reserved stack the OS grows, switched to by hand. It
+  backs every other `spawn`.
+
+It also covers the OS threads behind `Thread`, the carrier pool that spreads tasks
+over threads, and the waits that park a task without holding its thread.
 
 **Why it is split.** Each question has its own page. Each page names the code it
 describes and the invariant it rests on.
@@ -34,6 +39,22 @@ await h ─▶ axle_await ─▶ wait_consumed ─▶ Done: the result is taken,
                 └─ inside a task: park_on(h). On a plain frame: drive the carrier loop.
 ```
 
+A `spawn` with no stack takes the same road with a frame in place of the stack:
+
+```text
+spawn f()  ─▶ axle_coro_launch ─▶ handle minted, frame lent or filed as runnable
+                │
+                ▼ a carrier takes it (its own launch, or one from the injector)
+first segment ─▶ the machine runs on the carrier's stack and returns at its wait
+                │                 ▲
+                │ registered      │ the future it waits on is settled
+                ▼                 │
+              suspended ──────────┘
+                │
+                ▼ the body returns
+              settled ─▶ frame torn down, launch's reclaim run, result filed under h
+```
+
 ## The pages
 
 | Page | What it answers |
@@ -51,7 +72,7 @@ await h ─▶ axle_await ─▶ wait_consumed ─▶ Done: the result is taken,
 
 | Path | Owns | Enter through |
 |---|---|---|
-| `concurrency/carrier/` | the loop (`step.rs`), the spawn entry (`spawn.rs`), every consuming wait on a handle (`drive.rs`), the inbox drains a step runs (`drain.rs`) | `run_step`, `axle_task_spawn_releasing` (the task door every `spawn` lowers to) / `axle_task_spawn`, `axle_await`, `axle_coro_await`, `axle_coro_wait_for`, `settle_round`, `wake_round` |
+| `concurrency/carrier/` | the loop (`step.rs`), the spawn entries (`spawn.rs` with a stack, `launch.rs` without), every consuming wait on a handle (`drive.rs`), the inbox drains a step runs (`drain.rs`) | `run_step`, `axle_task_spawn_releasing` (a `spawn` with a stack) / `axle_task_spawn`, `axle_coro_launch` (a `spawn` without), `axle_await`, `axle_coro_await`, `axle_coro_wait_for`, `settle_round`, `wake_round` |
 | `concurrency/carrier/id.rs` | which carrier — the leaf id every other carrier module names one by | `CarrierId` |
 | `concurrency/carrier/registry.rs` | which carriers exist, which is the asking thread, and each one's inbox | `boot`, `lend_target`, `PeerBody`, `inbox_of` |
 | `concurrency/carrier/load.rs` | each carrier's load and phase, and the placement decisions read from them (child of the registry) | `wake_a_taker`, `defers`, `a_peer_may_take`, `waiting_for_work`, `retire` |
@@ -73,6 +94,7 @@ await h ─▶ axle_await ─▶ wait_consumed ─▶ Done: the result is taken,
 | `concurrency/coro/` | the coroutine backing | `axle_coro_create`, `_cancel`, timers, offload, join |
 | `concurrency/coro/scheduler.rs` (wiring) and `scheduler/` | the reactor step (`reactor_advance.rs`), completion capture (`capture.rs`), registration of a ready future (`registration.rs`), the budgeted reactor look (`look_budget.rs`), the IO raise wording (`messages.rs`), and through `idle_park.rs` the park | `advance_io_round`, `settle_io`, `park_idle`, `MAX_PARK` |
 | `concurrency/coro/round.rs` | the coroutine resume engine | `run_one_round` |
+| `concurrency/coro/settlement.rs` | what becomes of a machine a round resumed: its row filed, its result sent home, or what a cancel left behind released | `ResumeOutcome`, `Settled` |
 | `concurrency/coro/io_poller.rs` | the reactor's `extern "C"` surface into `axle_reactor`, and the two C entries the stdlib socket seam reaches instead | `arm` / `rearm` / `disarm_key` / `wait_ready`, `axle_io_release_socket`, `axle_io_abandon_socket` |
 | `concurrency/coro/io_abandon.rs` (child of `io_poller`) | a socket closed on another thread: per-thread mailboxes, the keys each thread armed by socket, the closed marks a thread's first mailbox reads, and the purge that keeps a notice or a mark from outliving its descriptor | `post_abandoned`, `take_abandoned_keys`, `purge_retired` |
 | `concurrency/blocker/` | handing a blocking call to a worker — the handoff door alone (`handoff.rs`) | `submit`, `hand_off_blocking` |

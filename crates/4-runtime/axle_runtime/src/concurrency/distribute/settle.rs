@@ -29,22 +29,11 @@
 //! finishes removes the row it made while parking and posts the result home.
 
 use crate::coro::types::ResultDrop;
-use crate::handle_bind::HandleOwner;
+use crate::handle_bind::RunOrigin;
 use crate::inbox::Loan;
 use crate::stack::pool;
 use crate::task::tcb::TaskControlBlock;
 use crate::thread::{file_into_tasks, with_tasks};
-
-/// Whose table the running task's row is in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RunOrigin {
-    /// This carrier's own table: it minted the handle and it runs the task.
-    Owned,
-    /// Another thread's table, which holds the marker row for it: this carrier
-    /// is running the task on loan, and the owner is where the result is owed —
-    /// a peer carrier, or a thread outside the pool ([`HandleOwner::Unbound`]).
-    Borrowed(HandleOwner),
-}
 
 /// Suspend the task on `on`, in the table that holds its dependencies.
 ///
@@ -87,13 +76,12 @@ pub(crate) fn finished(
     // Captured on the task's side of the switch, so it can travel to a peer
     // owner with the result.
     let exception = block.outcome.take();
-    let release = block.result_release();
+    let result_drop = ResultDrop::of_task(block.result_release());
     // Releases the task's own arena slot; the stack goes back to the pool.
     pool::give_back(block.into_stack());
     crate::carrier_registry::note_finished();
     match origin {
         RunOrigin::Owned => {
-            let result_drop = ResultDrop::of_task(release);
             file_into_tasks(|t| t.insert_done(handle, result, exception, result_drop));
         }
         RunOrigin::Borrowed(owner) => {
@@ -104,7 +92,7 @@ pub(crate) fn finished(
                 handle,
                 result,
                 exception,
-                release,
+                result_drop,
             };
             crate::loan::post_completed(owner, loan);
         }

@@ -25,9 +25,9 @@ use crate::inbox::{
     has_outstanding, park_on_inbox, take_posted, with_existing_inbox, CarrierInbox, Loan,
 };
 use crate::io_poller::{self, Armed};
+use crate::result_drop::ResultDrop;
 use crate::spawn_args::axle_spawn_args_alloc;
 use crate::sync::{Condvar, Mutex};
-use crate::task::tcb::ResultRelease;
 use crate::wait::TaskSemaphore;
 
 /// How long a drive may take before a lost kick is called a hang.
@@ -451,7 +451,7 @@ fn test_take_posted_answers_every_push_and_only_pushes() {
         handle: 3,
         result: 0,
         exception: None,
-        release: ResultRelease::NONE,
+        result_drop: ResultDrop::None,
     });
     assert!(inbox.take_posted(), "a loan's result is something to drain");
     inbox.nudge();

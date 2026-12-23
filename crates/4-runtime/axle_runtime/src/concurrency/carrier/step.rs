@@ -15,14 +15,14 @@ use core::cell::Cell;
 
 use crate::arena;
 use crate::diag;
-use crate::handle_bind::{self, HandleOwner};
-use crate::settle::RunOrigin;
+use crate::handle_bind::{self, HandleOwner, RunOrigin};
+use crate::injector::{SendFrame, SendTask};
 use crate::stack::switch::axle_task_switch;
 use crate::task::tcb::{
     bind_current, clear_current, current_task_handle, TaskContext, TaskControlBlock,
 };
 use crate::task_side::{Yield, SWITCHER, YIELD};
-use crate::thread::with_tasks;
+use crate::thread::{file_into_tasks, with_tasks};
 
 use super::drain;
 
@@ -52,7 +52,26 @@ pub(crate) fn run_step() -> bool {
     wakes || handoff || loans || coro || task
 }
 
-/// The next task this carrier is to run, and whose table holds its row.
+/// What this carrier runs next.
+enum NextTask {
+    /// A task with a stack to switch into, and whose table holds its row.
+    Block(Box<TaskControlBlock>, RunOrigin),
+    /// A spawned coroutine that has never run, and whose table holds its row.
+    /// One that has is the coroutine round's to resume.
+    Frame(SendFrame, RunOrigin),
+}
+
+impl NextTask {
+    /// The task that left the injector, run for the thread `origin` names.
+    fn injected(work: SendTask, origin: RunOrigin) -> Self {
+        match work {
+            SendTask::Block(block) => NextTask::Block(block.into_block(), origin),
+            SendTask::Frame(frame) => NextTask::Frame(frame, origin),
+        }
+    }
+}
+
+/// The next task this carrier is to run.
 ///
 /// Its own tasks first, and only then the injector: a task a peer lent this
 /// carrier belongs to the same loop and the same step budget as its own work.
@@ -63,20 +82,24 @@ pub(crate) fn run_step() -> bool {
 /// A carrier a publish claimed and that runs a task of its own first is not on
 /// its way to the queue any more, so the claim is spent and its wake passed on
 /// before the task runs ([`crate::injector::pass_on_claim`]).
-fn next_block() -> Option<(Box<TaskControlBlock>, RunOrigin)> {
+fn next_task() -> Option<NextTask> {
     if let Some(block) = with_tasks(|t| t.take_stackful()).flatten() {
         crate::injector::pass_on_claim();
         let handle = block.identity().handle();
-        return Some((block, loan_origin(handle).unwrap_or(RunOrigin::Owned)));
+        let origin = loan_origin(handle).unwrap_or(RunOrigin::Owned);
+        return Some(NextTask::Block(block, origin));
     }
     if let Some(task) = crate::injector::take() {
-        return Some((task.block.into_block(), RunOrigin::Borrowed(task.owner)));
+        return Some(NextTask::injected(
+            task.work,
+            RunOrigin::Borrowed(task.owner),
+        ));
     }
     // A task of this carrier's own that no peer took in time: it runs here, on
     // the table that holds its row, and the loan it was counted as is over.
     let reclaimed = crate::injector::reclaim()?;
     crate::inbox::with_existing_inbox(|inbox| inbox.note_returned());
-    Some((reclaimed.into_block(), RunOrigin::Owned))
+    Some(NextTask::injected(reclaimed, RunOrigin::Owned))
 }
 
 /// `Borrowed` when this carrier is running `handle` on another thread's
@@ -99,14 +122,28 @@ fn loan_origin(handle: i64) -> Option<RunOrigin> {
 
 /// Run the next task, if there is one. `true` when the loop advanced.
 ///
+/// A coroutine runs its first segment here, on this thread's own stack, and the
+/// round resumes it from then on.
+pub(crate) fn run_one_task() -> bool {
+    refuse_a_task_stack();
+    match next_task() {
+        None => false,
+        Some(NextTask::Block(block, origin)) => run_block(block, origin),
+        Some(NextTask::Frame(frame, origin)) => {
+            let handle = frame.handle();
+            file_into_tasks(|t| t.insert_coro(handle, frame.into_row(origin)));
+            crate::coro_round::start_one(handle);
+            true
+        }
+    }
+}
+
+/// Switch into `block` and file it by what it did. `true`: the loop advanced.
+///
 /// A task leaves a verdict — parked on what the table can name, parked on a
 /// primitive that holds it, or finished — and [`crate::settle`] files it by
 /// origin. Leaving none means a switch out no path here performed, and aborts.
-pub(crate) fn run_one_task() -> bool {
-    refuse_a_task_stack();
-    let Some((block, origin)) = next_block() else {
-        return false;
-    };
+fn run_block(block: Box<TaskControlBlock>, origin: RunOrigin) -> bool {
     let handle = block.identity().handle();
     // A raw capability, not a reborrow: the carrier writes the context after
     // the task has taken a `&mut` over the whole table.

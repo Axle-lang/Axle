@@ -7,8 +7,10 @@
 //! they are built before the stamp or after it, and the two readers see one
 //! answer.
 //!
-//! Entry: the program as the escape row finds it. Exit: owned tables; no HIR
-//! is written.
+//! Entry: the program as the escape row finds it, `returns_owned_string`
+//! stamped: without that verdict no `string` result is believed fresh, and a
+//! launch returning one takes nothing over. Exit: owned tables; no HIR is
+//! written.
 
 use std::collections::HashMap;
 

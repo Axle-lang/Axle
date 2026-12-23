@@ -25,6 +25,7 @@ use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::LentArguments;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 
@@ -82,6 +83,9 @@ impl CallMoves<'_> {
     ///   `i64` registry index, so what the frame captures is a copy of a
     ///   scalar: the storage gained no owner and the caller lost none. Reading
     ///   it as moved gives the slot to nobody;
+    /// - the creation leaves its borrowed arguments with the caller
+    ///   ([`LentArguments::CallerKeeps`]): an `await` consumes the future in
+    ///   place, or a launch settles each argument by its own handover;
     /// - an `async` callee whose result may name storage an argument owns
     ///   takes that argument over no more than a sync one does, since the frame
     ///   would release the object under the alias it resolved to. The frame
@@ -92,7 +96,7 @@ impl CallMoves<'_> {
     /// A parameter the callee declares `own`, or parks, is held by the callee
     /// whatever the frame does, sync or async. A frame struck without a proof
     /// would leave two releases of one object, a frame kept without one leaks
-    /// it, so the strike is made on the two proofs above and nowhere else.
+    /// it, so the strike is made on the proofs above and nowhere else.
     pub(in crate::hir_passes::memory) fn argument_holders(
         &self,
         call: &HirExpr,
@@ -106,8 +110,14 @@ impl CallMoves<'_> {
         };
         let holders = self.facts.holders_of(&c.target, index);
         let copied = arg.ty.is_strong_refcounted() || self.is_handle_class(&arg.ty);
-        let frame_takes_over =
-            holders.coroutine_frame && !copied && !self.results.result_may_borrow_arguments(call);
+        let frame_takes_over = match c.effect.lent_arguments() {
+            LentArguments::CallerKeeps => false,
+            LentArguments::FrameTakesOver => {
+                holders.coroutine_frame
+                    && !copied
+                    && !self.results.result_may_borrow_arguments(call)
+            }
+        };
         ArgumentHolders {
             coroutine_frame: frame_takes_over,
             ..holders

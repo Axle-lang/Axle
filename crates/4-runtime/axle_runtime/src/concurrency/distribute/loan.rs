@@ -1,10 +1,10 @@
 //! What a task's owner is owed when a peer is the one running it.
 //!
-//! Two halves, one channel. A thread that mints a task hands the block to
-//! [`crate::injector`] and leaves a marker row behind ([`lend`]); the carrier
-//! that ran the task hands the result back ([`post_completed`]), and the owner
-//! turns it into the `Done` row its own `await` is waiting for
-//! ([`settle_round`]).
+//! Two halves, one channel. A thread that mints a task hands its block, or its
+//! coroutine's frame, to [`crate::injector`] and leaves a marker row behind
+//! ([`lend`]). The carrier that ran the task hands the result back
+//! ([`post_completed`]), and the owner turns it into the `Done` row its own
+//! `await` is waiting for ([`settle_round`]).
 //!
 //! # Why the result crosses at all
 //!
@@ -44,12 +44,11 @@
 use alloc::sync::Arc;
 use std::collections::HashMap;
 
-use crate::coro::types::ResultDrop;
 use crate::handle_bind::HandleOwner;
 use crate::hash::FxBuildHasher;
 use crate::inbox::{self, CarrierInbox, Loan};
+use crate::injector::SendTask;
 use crate::sync::Mutex;
-use crate::task::tcb::TaskControlBlock;
 use crate::task_table::TaskEntry;
 use crate::thread::{file_into_tasks, with_tasks};
 
@@ -95,26 +94,18 @@ impl HomeTable {
 
 static HOMES: HomeTable = HomeTable::new();
 
-/// Hand `block` to the injector, leaving the marker row that keeps the handle
+/// Hand `work` to the injector, leaving the marker row that keeps its handle
 /// pending in this thread's table.
 ///
 /// The marker is filed **before** the publish, so an `await` racing it reads a
 /// pending task rather than an unknown handle — and, for a thread outside the
 /// pool, so is the home its result is posted to.
 ///
-/// `None` when this thread's task table is being destroyed: the block is
-/// dropped, nothing is published, and the caller must not hand out the handle.
-///
-/// # Safety
-///
-/// `block` must never have been switched into — it is about to cross to another
-/// thread ([`crate::injector::publish`]).
+/// `None` when this thread's task table is being destroyed: `work` is dropped,
+/// nothing is published, and the caller must not hand out the handle.
 #[must_use = "a lend that found no table filed nothing, and its handle names no task"]
-pub(crate) unsafe fn lend(
-    handle: i64,
-    owner: HandleOwner,
-    block: Box<TaskControlBlock>,
-) -> Option<()> {
+pub(crate) fn lend(owner: HandleOwner, work: SendTask) -> Option<()> {
+    let handle = work.handle();
     with_tasks(|t| t.mark_on_loan(handle))?;
     match owner {
         HandleOwner::Carrier(_) => {}
@@ -123,8 +114,7 @@ pub(crate) unsafe fn lend(
     // Before the publish, paired with `settle_round`'s `note_returned`: the
     // count is what parks the owner on the inbox its result arrives on.
     inbox::with_existing_inbox(|own| own.note_lent());
-    // SAFETY: the caller's contract.
-    unsafe { crate::injector::publish(owner, block) };
+    crate::injector::publish(owner, work);
     Some(())
 }
 
@@ -154,7 +144,7 @@ pub(crate) fn post_completed(owner: HandleOwner, loan: Loan) {
 
 /// Take back a task this thread lent while no carrier has taken it yet, and
 /// file it here as runnable — the awaiter's shortcut, see
-/// [`crate::injector::withdraw`]. `true` when the block is back in this table.
+/// [`crate::injector::withdraw`]. `true` when the task is back in this table.
 ///
 /// Only a handle this table holds as a live loan is asked for: an abandoned
 /// one reads as absent, and its task stays with whichever peer takes it.
@@ -163,14 +153,14 @@ pub(crate) fn take_back(handle: i64) -> bool {
     if !lent {
         return false;
     }
-    let Some(block) = crate::injector::withdraw(handle) else {
+    let Some(work) = crate::injector::withdraw(handle) else {
         return false;
     };
-    // Back home before it runs: a block with a home entry would read, once it
+    // Back home before it runs: a task with a home entry would read, once it
     // parks here, as a loan owed to this very thread.
     drop(HOMES.take(handle));
     inbox::with_existing_inbox(|own| own.note_returned());
-    file_into_tasks(|t| t.insert_stackful(handle, block.into_block()));
+    file_into_tasks(|t| work.file_owned(t));
     true
 }
 
@@ -193,9 +183,8 @@ pub(crate) fn settle_round() -> bool {
                 handle,
                 result,
                 exception,
-                release,
+                result_drop,
             } => {
-                let result_drop = ResultDrop::of_task(release);
                 file_into_tasks(|t| t.insert_done(handle, result, exception, result_drop));
             }
         }
@@ -223,7 +212,7 @@ pub(crate) fn discard_unsettled() {
 mod tests {
     use std::cell::Cell;
 
-    use crate::task::tcb::ResultRelease;
+    use crate::coro::types::ResultDrop;
 
     use super::*;
 
@@ -242,10 +231,7 @@ mod tests {
             handle: 1,
             result: object,
             exception: None,
-            release: ResultRelease {
-                kind: axle_common::abi::ASYNC_DROP_OWNED,
-                dtor: Some(count_destruction),
-            },
+            result_drop: ResultDrop::Owned(Some(count_destruction)),
         }
     }
 
@@ -261,7 +247,7 @@ mod tests {
             handle: 2,
             result: 0,
             exception: None,
-            release: ResultRelease::NONE,
+            result_drop: ResultDrop::None,
         }
         .discard();
         assert_eq!(DESTRUCTED.with(Cell::get), before + 1);

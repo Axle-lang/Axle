@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 use crate::ids::TypeId;
 use crate::ty::HirType;
-use crate::verdict::ArrayElementCleanup;
+use crate::verdict::{ArrayElementCleanup, LentArguments};
 
 /// One owned field of a coroutine frame.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -21,6 +21,31 @@ pub struct AsyncFrameDrop {
     pub field: u32,
     /// The release this field needs.
     pub kind: AsyncDropKind,
+    /// The creations under which the frame owes that release.
+    pub claim: SlotClaim,
+}
+
+impl AsyncFrameDrop {
+    /// `true` when a frame whose creation settled its borrowed arguments as
+    /// `lent` owes this release.
+    pub fn is_owed_under(&self, lent: LentArguments) -> bool {
+        match (self.claim, lent) {
+            (SlotClaim::Always, _) | (SlotClaim::LentArgument, LentArguments::FrameTakesOver) => {
+                true
+            }
+            (SlotClaim::LentArgument, LentArguments::CallerKeeps) => false,
+        }
+    }
+}
+
+/// Whether a frame owns a field however it is created.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SlotClaim {
+    /// The body obtained the value, or the parameter is `own`.
+    Always,
+    /// A borrowed argument: the frame's only where the creation says it takes
+    /// it over ([`LentArguments::FrameTakesOver`]).
+    LentArgument,
 }
 
 /// One owned `T[]` field of a coroutine frame.
@@ -211,6 +236,23 @@ impl AsyncDropKind {
 mod tests {
     use super::*;
     use crate::ty::ArraySize;
+
+    /// A borrowed argument is the frame's under one creation only; everything
+    /// else is its own under both.
+    #[test]
+    fn test_is_owed_under_follows_the_creation_for_a_lent_argument_only() {
+        let drop = |claim| AsyncFrameDrop {
+            field: 1,
+            kind: AsyncDropKind::String,
+            claim,
+        };
+        for lent in [LentArguments::FrameTakesOver, LentArguments::CallerKeeps] {
+            assert!(drop(SlotClaim::Always).is_owed_under(lent));
+        }
+        let argument = drop(SlotClaim::LentArgument);
+        assert!(argument.is_owed_under(LentArguments::FrameTakesOver));
+        assert!(!argument.is_owed_under(LentArguments::CallerKeeps));
+    }
 
     /// The discriminants are the ABI's, not a second numbering.
     #[test]

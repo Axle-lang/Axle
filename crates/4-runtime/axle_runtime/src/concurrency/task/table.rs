@@ -43,7 +43,7 @@ use alloc::sync::Arc;
 use core::ops::Deref;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
-use crate::coro::types::ResultDrop;
+use crate::coro::types::{CoroFrame, CoroOrigin, ResultDrop};
 use crate::coro::{CoroTask, IoPollable, OffloadSlot, StashedException};
 use crate::hash::FxBuildHasher;
 use crate::os_time::Monotonic;
@@ -123,7 +123,8 @@ pub(crate) enum TaskEntry {
     /// [`crate::thread::axle_task_is_alive`] consults the binding for that.
     Stackful(Box<TaskControlBlock>),
     /// A task of this carrier's that a **peer** carrier is running: the row its
-    /// handle keeps while the block is the borrower's.
+    /// handle keeps while the block, or the coroutine's frame, is the
+    /// borrower's.
     ///
     /// A marker rather than a hole: an absent handle reads as one that never
     /// existed. What comes back is a result, not a block — see [`crate::loan`]
@@ -134,16 +135,12 @@ pub(crate) enum TaskEntry {
 
 type TaskMap = HashMap<i64, TaskEntry, FxBuildHasher>;
 
-/// One coroutine drained for resumption: its resume fn + the frame teardown
-/// data (size + owned-string descriptor) the scheduler needs once the
-/// machine completes or throws, without a second table lookup.
+/// One coroutine drained for resumption: its machine and frame, which the
+/// scheduler resumes and, once the machine completes or throws, tears down
+/// without a second table lookup.
 pub(crate) struct RunnableCoro {
     pub(crate) id: i64,
-    pub(crate) resume: extern "C" fn(*mut u8) -> i64,
-    pub(crate) frame: *mut u8,
-    pub(crate) frame_size: i64,
-    pub(crate) frame_drops: *const u8,
-    pub(crate) frame_drop_count: i64,
+    pub(crate) frame: CoroFrame,
     /// Carried so the scheduler can stamp it on the completed `Done` entry
     /// (see [`crate::coro::types::ResultDrop`]).
     pub(crate) result_drop: ResultDrop,
@@ -156,11 +153,7 @@ impl RunnableCoro {
         task.running = true;
         Self {
             id,
-            resume: task.resume,
             frame: task.frame,
-            frame_size: task.frame_size,
-            frame_drops: task.frame_drops,
-            frame_drop_count: task.frame_drop_count,
             result_drop: task.result_drop,
         }
     }
@@ -232,6 +225,24 @@ struct SettleWatch {
     dep: i64,
     /// The waiting task.
     task: i64,
+}
+
+impl TaskTable {
+    /// Who asked for the coroutine `handle` to run, `None` when its row is not
+    /// a coroutine's.
+    pub(crate) fn coro_origin(&self, handle: i64) -> Option<CoroOrigin> {
+        match self.map.get(&handle)? {
+            TaskEntry::Coro(coroutine) => Some(coroutine.origin),
+            TaskEntry::Thread(_)
+            | TaskEntry::Done { .. }
+            | TaskEntry::Timer { .. }
+            | TaskEntry::Io(_)
+            | TaskEntry::Offload(_)
+            | TaskEntry::Handoff { .. }
+            | TaskEntry::Stackful(_)
+            | TaskEntry::OnLoan => None,
+        }
+    }
 }
 
 impl Deref for TaskTable {

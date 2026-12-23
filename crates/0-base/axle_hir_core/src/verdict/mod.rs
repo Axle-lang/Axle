@@ -86,9 +86,9 @@ pub use class::{
     ClassOrigin, CtorDisposition, DtorOrigin, Finalization, MapUpsertOps, RttiLayout, UpsertRole,
 };
 pub use control::{
-    BranchPredictability, ColdArm, FrameForm, HirTripCount, LaunchJoins, LoopUnrollDirective,
-    MonitorExclusion, ProtectedScope, Rethrow, ShapeBlocker, SpawnResult, SpawnRuntime,
-    StackReason, SuspensionKind, UnawaitableCall,
+    BranchPredictability, ColdArm, FrameForm, HirTripCount, LaunchJoins, LentArguments,
+    LoopUnrollDirective, MonitorExclusion, ProtectedScope, Rethrow, ShapeBlocker, SpawnResult,
+    SpawnRuntime, StackReason, SuspensionKind, UnawaitableCall,
 };
 pub use effects::{
     BufferElementCount, CallReturn, CalleeWrites, CallerBuffers, ErrorMask, ErrorRanks, FieldSlot,
@@ -104,6 +104,6 @@ pub use memory::{
     BodyKeep, CallerElements, ClassSharing, ContainerMove, CountCeiling, CountSource,
     DepartureKind, ElementOwnership, FillElision, FrameConfinement, HandedRelease,
     HirAllocStrategy, KeptAt, LastDrop, LeakReason, RefcountAtomicity, ResultAlias, Retention,
-    SharingSite, SharingWitness, SharingWitnessKind, SlotOwnership, StoreShape, TraitReleaseBody,
-    UnwindOwner,
+    SharingSite, SharingWitness, SharingWitnessKind, SlotClaim, SlotOwnership, StoreShape,
+    TraitReleaseBody, UnwindOwner,
 };

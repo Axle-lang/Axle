@@ -36,7 +36,6 @@ use std::hash::Hash;
 
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::SpawnRuntime;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -73,7 +72,7 @@ impl LaunchOrigins for CalleeResolver<'_, '_> {
 
     fn of_spawn(&self, spawn: &HirSpawn, out: &mut HashSet<FunctionId>) {
         // A thread's result is not a handle a verb drains.
-        if matches!(spawn.runtime, SpawnRuntime::Task) {
+        if spawn.runtime.is_pooled() {
             out.extend(self.launched_callee(&spawn.call));
         }
     }

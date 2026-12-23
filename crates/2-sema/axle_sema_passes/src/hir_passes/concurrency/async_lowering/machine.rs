@@ -22,16 +22,25 @@ use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
 use super::departure_hoist::Departures;
 use super::flag_classes::{CopyComponents, FlagClasses};
 use super::frame_release::{FieldRelease, FrameSlots};
+use super::launch_backing::ResumeWaits;
 use super::release_nulling::ThrownFields;
 use super::{frame, normalize, release_nulling, rewrite, segments, synth};
 
-/// Rewrite one async fn into its machine; returns the frame TypeId.
+/// What the rewrite of one async fn leaves its call sites to know.
+pub(super) struct LoweredMachine {
+    /// The synthesised frame class.
+    pub(super) frame: TypeId,
+    /// Where the machine waits.
+    pub(super) waits: ResumeWaits,
+}
+
+/// Rewrite one async fn into its machine.
 pub(super) fn lower_one(
     program: &mut HirProgram,
     idx: usize,
     ids: &mut NodeIdAllocator,
     errors: &mut Vec<SemanticError>,
-) -> TypeId {
+) -> LoweredMachine {
     let span = program.functions[idx].span;
 
     // Read once, before the body rewrite: the proof the value this fn resolves
@@ -91,13 +100,10 @@ pub(super) fn lower_one(
     let mut frame_drops = mem::take(&mut layout.sole_owned_fields);
     frame_drops.extend(released.values);
 
-    // 3c. An argument moved into the frame is the frame's to release only when
-    //     the callee's result cannot name it. A result that may alias an
-    //     argument (`return h.n;`) leaves that argument with its caller, who
-    //     keeps and releases it, so the frame files no drop for it — the Lent
-    //     rule `drop_insertion::bindings::moved_out` reads from the same predicate at the
-    //     call site, and the reason the two must agree: a field both the caller
-    //     and the teardown release is freed twice.
+    // 3c. An argument the result may alias (`return h.n;`) is the caller's to
+    //     release, so the frame files nothing for it; the rest are filed with
+    //     the creations they are owed under. `CallMoves::argument_holders`
+    //     withholds the caller's release on the same two facts.
     if !result_may_borrow_arguments(&program.functions[idx].return_type, result_hands_over) {
         frame_drops.extend(layout.moved_in_param_drops(
             &program.functions[idx].params,
@@ -110,6 +116,8 @@ pub(super) fn lower_one(
 
     // 4. Split at the awaits and assemble the dispatch machine.
     let machine = segments::build_machine(span, body.stmts, &mut layout, program, ids, errors);
+
+    let waits = ResumeWaits::of(&machine, &layout);
 
     // 5. Signature: `i64 resume(frame*)`.
     let f = &mut program.functions[idx];
@@ -139,7 +147,10 @@ pub(super) fn lower_one(
     f.set_async_frame_drops(frame_drops);
     f.set_async_array_drops(array_drops);
     f.set_async_result_drop(result_drop);
-    layout.type_id
+    LoweredMachine {
+        frame: layout.type_id,
+        waits,
+    }
 }
 
 /// `true` when the value `f` resolves to is its awaiter's to release — the

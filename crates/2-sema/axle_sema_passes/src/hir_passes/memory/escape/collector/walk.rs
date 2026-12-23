@@ -210,10 +210,6 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                 // heap-resident.
                 self.mark_if_heap(inner);
             }
-            // The call this `await` consumes is read in place: what its
-            // coroutine frame keeps of an argument is settled before the
-            // statement ends (`mark_call_argument`).
-            HirExprKind::Await(_) => self.note_awaited_in_place(expr),
             HirExprKind::Spawn(spawn) => {
                 // The spawned expression and each launch argument escape: the
                 // thunk captures them past the current frame, whichever form
@@ -277,6 +273,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::Await(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_)

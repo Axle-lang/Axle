@@ -186,7 +186,7 @@ HIR rewrites. The pre-check and post-check ones are two tables in
 
 | Where the pass runs | Modules |
 |---|---|
-| Pre-check table | `site_constructor`, `synth_destructors/`, `bound_dispatch`, `object_sharing`, `crate_symbols`, `param_passing/`, `for_of_range_end`, `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `retention`, `result_alias`, `factory_inline/`, `ctor_inline/`, `escape_analyse`, `escape/` (`escape_promote`), `returns_owned_string`, `upsert_idiom/`, `string_acquire/`, `returns_owned_string_after_acquire`, `materialize_temps` |
+| Pre-check table | `native_launch`, `machine_clone/`, `lent_arguments`, `site_constructor`, `synth_destructors/`, `bound_dispatch`, `object_sharing`, `crate_symbols`, `param_passing/`, `for_of_range_end`, `const_fold`, `peephole`, `abs_idiom`, `array_idioms`, `retention`, `result_alias`, `factory_inline/`, `ctor_inline/`, `returns_owned_string`, `escape_analyse`, `escape/` (`escape_promote`), `upsert_idiom/`, `string_acquire/`, `returns_owned_string_after_acquire`, `materialize_temps` |
 | Post-check table | `inline_trivial/`, `self_tail_call/`, the `const_fold` / `peephole` cleanups, `safe_field_narrow`, `div_guard` (its body lives in `hir_analyses/arithmetic/div_guard.rs`), `licm/`, `cse`, `dce`, `branch_outline/`, `unzeroed_alloc/`, `monotonic_break/`, `auto_vectorize/`, `gather_prefetch/`, `strength_reduce`, `ptr_offset`, `slot_class/` |
 | Blocking table, among the checks | `payload_binder_move`, `own_arg_temps`, `rebound_shared_params`, `param_rc_convention`, `local_nullability`, `refcount_balance`, `shared_trait_call`, `drop_insertion/`, `shared_trait_destroy`, `return_widening` |
 | Analyses table | `numeric/mersenne_modulo/`, the body of the `mersenne_modulo` row: it reads `range`'s intervals, which no transform row can |
@@ -240,10 +240,10 @@ opening, `rewrite.rs` the walk, `mod.rs` the soundness statement.
 **Run earlier.** Some stamps need a pre-rewrite HIR shape and are rows of earlier
 tables:
 
-- `site_constructor`, `object_sharing` and `crate_symbols`, among the five rows
+- `site_constructor`, `object_sharing` and `crate_symbols`, among the rows
   that open the pre-check table.
 - `returns_owned_string`, a row of the pre-check table. It runs twice: before
-  `string_acquire`, which consults it, and again after it, so a view the
+  `escape_analyse` and `string_acquire`, which consult it, and again after it, so a view the
   transform wrapped in `__string_clone` is seen as the caller's to free.
 - `ffi_string_ownership`, the last row of the blocking table.
 

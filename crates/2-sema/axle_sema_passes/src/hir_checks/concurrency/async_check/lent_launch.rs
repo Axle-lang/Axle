@@ -35,7 +35,6 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::SpawnRuntime;
 
 use axle_hir::expr::{
     ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn, RootBinding,
@@ -133,7 +132,7 @@ impl LaunchOrigins for LentLaunches<'_> {
 
     /// Read off the launch's handover stamp.
     fn of_spawn(&self, spawn: &HirSpawn, out: &mut HashSet<LocalId>) {
-        if !matches!(spawn.runtime, SpawnRuntime::Task) {
+        if !spawn.runtime.is_pooled() {
             return;
         }
         for (index, arg) in spawn.launch_args().iter().enumerate() {

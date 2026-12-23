@@ -99,10 +99,12 @@ impl HirVisitMut for CallSites<'_> {
             | HirCallTarget::Import(_) => return,
         };
         let args = mem::take(&mut call.args);
+        let lent_arguments = call.effect.lent_arguments();
         expr.kind = HirExprKind::CoroCreate(HirCoroCreate {
             resume,
             frame_type,
             args,
+            lent_arguments,
         });
     }
 }

@@ -25,7 +25,7 @@ but the two behave differently:
 |---|---|---|
 | Starts running | at the call, in the caller, up to its first wait | at once, on a carrier |
 | If the thread never enters the loop | stops at its first wait | runs to its end anyway |
-| Frame | heap frame, moved by the state machine | its own stack |
+| Frame | heap frame, moved by the state machine | its own stack, or a heap frame when [the body can do without](./tasks.md#a-body-that-only-waits-needs-no-stack) |
 | Cancelled by `.timeout(ms)` | yes, unless it holds a lock: then it runs on to its `unlock` | no: the caller stops waiting |
 
 ```axle

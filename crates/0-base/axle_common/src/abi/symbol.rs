@@ -494,6 +494,16 @@ pub const CORO_CREATE: &str = "axle_coro_create";
 /// wait. The outcome (a result, a raised exception, or a parked machine) is
 /// filed under `handle`; nothing is raised at the call.
 pub const CORO_START: &str = "axle_coro_start";
+/// `axle_coro_launch(resume_ptr, frame_ptr, frame_size, frame_drops,
+/// frame_drop_count, result_kind, result_dtor, handed_block, reclaim) -> i64`
+/// — launch a state machine as a task with no stack of its own. The first
+/// seven are [`CORO_CREATE`]'s; unlike it followed by [`CORO_START`], nothing
+/// of the body runs on the caller's stack, and a peer carrier may take the
+/// machine before this returns.
+///
+/// `reclaim` is called on `handed_block` once the machine is over, or when the
+/// launch is refused; both are null when no argument is owed a release.
+pub const CORO_LAUNCH: &str = "axle_coro_launch";
 /// `axle_coro_await(handle) -> i64` — drive the event loop until the
 /// handle resolves and return the widened result. The coroutine engine
 /// behind the `axle_await` door; codegen calls it directly only from a

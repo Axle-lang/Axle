@@ -28,6 +28,8 @@ pub const LL_CORO_FRAME_PTR: &str = "coro.frame.ptr";
 pub const LL_CORO_STATE_GEP: &str = "coro.state.gep";
 pub const LL_CORO_CREATE_CALL: &str = "coro.create";
 pub const LL_CORO_START_CALL: &str = "coro.start";
+/// The `axle_coro_launch` call site — a `spawn` with no stack.
+pub const LL_CORO_LAUNCH_CALL: &str = "coro.launch";
 /// `axle_coro_await` inside a `spawn asyncFn()` thunk — the task drives the
 /// coroutine it just created to completion on its own task carrier.
 pub const LL_SPAWN_ASYNC_AWAIT: &str = "spawn.async.await";

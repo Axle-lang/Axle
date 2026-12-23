@@ -61,7 +61,10 @@
 //! `idle_tasks` keeps the guard on `parked[i]` in the loop that awaits each
 //! handle: the relation between `i` and the array's length, which proves the
 //! filling loop, is dropped at the `await`, although the array is a local no
-//! other task can rebind. Without the wait the same read is proven.
+//! other task can rebind. Without the wait the same read is proven. The task
+//! it spawns runs the machine clone of `nap`, so the module carries the clone's
+//! resume and frame beside the natural body, and the launch hands the frame to
+//! the runtime with no thunk.
 //!
 //! `arena_micro` records the cost of one tier per slot: `prev` is reassigned
 //! from a loop it outlives, so the value it is declared with stays off the
@@ -135,7 +138,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "hashmap_string_owned", o1: Level { traps: 1, instructions: 779 }, o2: Level { traps: 1, instructions: 684 } },
     Budget { bench: "hashset_intensive", o1: Level { traps: 0, instructions: 534 }, o2: Level { traps: 0, instructions: 466 } },
     Budget { bench: "hit_record", o1: Level { traps: 0, instructions: 455 }, o2: Level { traps: 0, instructions: 356 } },
-    Budget { bench: "idle_tasks", o1: Level { traps: 1, instructions: 153 }, o2: Level { traps: 1, instructions: 132 } },
+    Budget { bench: "idle_tasks", o1: Level { traps: 1, instructions: 168 }, o2: Level { traps: 1, instructions: 148 } },
     Budget { bench: "int_format", o1: Level { traps: 5, instructions: 182 }, o2: Level { traps: 5, instructions: 179 } },
     Budget { bench: "licm_hoist", o1: Level { traps: 0, instructions: 18 }, o2: Level { traps: 0, instructions: 49 } },
     Budget { bench: "lru_cache", o1: Level { traps: 7, instructions: 657 }, o2: Level { traps: 7, instructions: 568 } },

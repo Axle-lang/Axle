@@ -26,7 +26,6 @@
 //! Every arm list is enumerated rather than `_`, so a new suspension or arena
 //! form breaks the build instead of reaching an async body ungated.
 
-use axle_common::abi::fn_name::MAIN;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::{AWAIT_KEYWORD, TIMEOUT_METHOD};
@@ -68,7 +67,7 @@ pub(super) fn run(
         has_suspension: false,
         spawn_target_exempt: false,
     };
-    if f.is_async && f.name == MAIN {
+    if f.is_async && f.is_program_entry() {
         v.errors.push(SemanticError::async_main(f.span));
     }
     if f.is_async {
@@ -77,7 +76,7 @@ pub(super) fn run(
     walk_hir_block(&mut v, &f.body);
     // E0723 (async main) is the primary diagnosis for `async fn main`;
     // don't also fire E0726 (no suspension) on the same function.
-    if f.is_async && f.name != MAIN && !v.has_suspension {
+    if f.is_async && !f.is_program_entry() && !v.has_suspension {
         v.errors.push(SemanticError::async_without_await(f.span));
     }
 }

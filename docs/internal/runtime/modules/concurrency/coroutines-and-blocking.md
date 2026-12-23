@@ -23,7 +23,9 @@ One cooperative **event loop per thread**, split into focused sub-modules.
 
 | Module | Holds |
 |---|---|
-| `coro/types.rs` | `CoroTask` (resume fn + owned frame) and `SlotDrop` (how a frame slot is released at teardown: a value, an array, or a join's collector), `THREAD_POLL_TICK`; it re-exports `ResultDrop` (declared in `concurrency/result_drop.rs`), `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context, through `task/context_state.rs`), which the task block reads without naming the coroutine engine |
+| `coro/types.rs` | `CoroTask` (its `CoroFrame`: resume fn, owned frame and handed arguments; its `CoroOrigin`: called, or launched by a `spawn`) and `SlotDrop` (how a frame slot is released at teardown: a value, an array, or a join's collector), `THREAD_POLL_TICK`; it re-exports `ResultDrop` (declared in `concurrency/result_drop.rs`), `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context, through `task/context_state.rs`), which the task block reads without naming the coroutine engine |
+| `coro/round.rs` | the round: every runnable machine resumed once, and `start_one`, the first resume of one just called or taken off the injector |
+| `coro/settlement.rs` | what a resume's outcome becomes: a parked row, a `Done` row, a borrowed result posted home, a frame torn down |
 | `concurrency/result_drop.rs` | `ResultDrop` — how a discarded value is released (a resolved handle's result, a join's element), decoded once from the ABI discriminant a coroutine, task, join element or inbox loan carries |
 | `coro/io.rs` | `IoPollable` trait (`interest` / `try_complete`), `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` (stdlib entry points for non-blocking socket ops) |
 | `coro/offload/outcome.rs` | `OffloadOutcome` and the write-once `OffloadSlot` a worker publishes into |
@@ -55,6 +57,9 @@ flagged row is removed instead of filed, waking its waiters). A machine that
 finished in the resume that took the request releases its result and captured
 throw, since nothing awaits them. Everything owned is released after the table
 borrow, as a cancel outside a round releases it.
+
+A machine a `spawn` launched takes no such request: `axle_coro_cancel` abandons
+it, as it abandons a stackful task, and it runs on to its end.
 
 ### `coro/io_poller.rs` declares the reactor rather than holding it
 

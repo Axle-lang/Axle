@@ -1,0 +1,176 @@
+// EXPECTED_EXIT: 0
+// A parameter with no keyword is a borrow, whether or not the body waits: the
+// caller goes on using the object once the wait is over, lends it again, and
+// releases it once. Only a caller that gives the object up at the launch leaves
+// that release to the task.
+//
+// exit codes:
+//  1 — an object lent twice in a row was misread by the function that lent it
+//  2 — that object was not destroyed exactly once
+//  3 — an object read after its task was awaited was misread
+//  4 — that object was not destroyed exactly once
+//  5 — an `async fn` awaited twice over one object misread it
+//  6 — that object was not destroyed exactly once
+//  7 — two tasks over one object misread it
+//  8 — that object was not destroyed exactly once
+//  9 — an object built in the launch was misread
+// 10 — that object was not destroyed exactly once
+// 11 — the exception of a lent call that waits did not reach its caller
+// 12 — the object it borrowed was not destroyed exactly once
+// 13 — a task with a stack of its own misread the object it borrows
+// 14 — that object was not destroyed exactly once
+
+use std::lang::{ IllegalStateException };
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Obj {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.v = 0;
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn readAfter(o : Obj, ms : i64) : i32 {
+    sleep(ms);
+    return o.v;
+}
+
+async fn readAsync(o : Obj, ms : i64) : i32 {
+    await Async::sleep(ms);
+    return o.v;
+}
+
+async fn readOnAStack(o : Obj, wait : bool) : i32 {
+    let extra : i32 = wait ? (await readAsync(o, 1)) : 0;
+    return o.v + extra;
+}
+
+fn throwAfter(o : Obj, ms : i64) : i32 ! IllegalStateException {
+    sleep(ms);
+    if (o.v > 0) {
+        throw IllegalStateException("after the wait");
+    }
+    return 0;
+}
+
+fn lendTwice(own o : Obj) : i32 {
+    let first : i32 = readAfter(o, 1);
+    let second : i32 = readAfter(o, 1);
+    return first + second + o.v;
+}
+
+fn lendToARaiser(own o : Obj) : i32 {
+    try {
+        throwAfter(o, 1);
+    } catch e : IllegalStateException {
+        return o.v;
+    }
+    return 0;
+}
+
+fn nested(ctr : Shared<Counter>) : i32 {
+    let o : Obj = new Obj(5, ctr);
+    let f : Future<i32> = spawn lendTwice(own o);
+    return await f;
+}
+
+fn readBack(ctr : Shared<Counter>) : i32 {
+    let o : Obj = new Obj(6, ctr);
+    let f : Future<i32> = spawn readAfter(o, 1);
+    let r : i32 = await f;
+    return r + o.v;
+}
+
+fn awaitedTwice(ctr : Shared<Counter>) : i32 {
+    let o : Obj = new Obj(7, ctr);
+    let first : i32 = await readAsync(o, 1);
+    let second : i32 = await readAsync(o, 1);
+    return first + second + o.v;
+}
+
+fn twoTasks(ctr : Shared<Counter>) : i32 {
+    let o : Obj = new Obj(8, ctr);
+    let f : Future<i32> = spawn readAfter(o, 1);
+    let g : Future<i32> = spawn readAfter(o, 2);
+    let first : i32 = await f;
+    let second : i32 = await g;
+    return first + second;
+}
+
+fn builtInTheLaunch(ctr : Shared<Counter>) : i32 {
+    let f : Future<i32> = spawn readAfter(new Obj(9, ctr), 1);
+    return await f;
+}
+
+fn raised(ctr : Shared<Counter>) : i32 {
+    let o : Obj = new Obj(10, ctr);
+    let f : Future<i32> = spawn lendToARaiser(own o);
+    return await f;
+}
+
+fn onAStack(ctr : Shared<Counter>) : i32 {
+    let o : Obj = new Obj(11, ctr);
+    let f : Future<i32> = spawn readOnAStack(o, true);
+    return await f;
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = share new Counter();
+    if (nested(ctr) != 15) {
+        return 1;
+    }
+    if (ctr.hits != 1) {
+        return 2;
+    }
+    if (readBack(ctr) != 12) {
+        return 3;
+    }
+    if (ctr.hits != 2) {
+        return 4;
+    }
+    if (awaitedTwice(ctr) != 21) {
+        return 5;
+    }
+    if (ctr.hits != 3) {
+        return 6;
+    }
+    if (twoTasks(ctr) != 16) {
+        return 7;
+    }
+    if (ctr.hits != 4) {
+        return 8;
+    }
+    if (builtInTheLaunch(ctr) != 9) {
+        return 9;
+    }
+    if (ctr.hits != 5) {
+        return 10;
+    }
+    if (raised(ctr) != 10) {
+        return 11;
+    }
+    if (ctr.hits != 6) {
+        return 12;
+    }
+    if (onAStack(ctr) != 22) {
+        return 13;
+    }
+    if (ctr.hits != 7) {
+        return 14;
+    }
+    return 0;
+}

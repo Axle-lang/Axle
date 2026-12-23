@@ -116,6 +116,7 @@ impl ProgramRun<'_> {
             .set_planned_simd(self.request.simd_capabilities);
         self.drop_unjudged_bodies();
         self.run_blocking_checks();
+        self.drop_clone_echoes();
 
         if self.has_refusals() {
             return;
@@ -144,7 +145,7 @@ impl ProgramRun<'_> {
         !self.errors.is_empty()
     }
 
-    /// What the lowered program is made of (destructors, bound calls, shared
+    /// What each launch runs, what the lowered program is made of (destructors, bound calls, shared
     /// classes, link symbols), then const-fold, peephole, escape promotion and
     /// the `string` hand-overs. None moves or shares a value the source did
     /// not, so they precede the safety walkers; escape promotion produces the
@@ -159,6 +160,26 @@ impl ProgramRun<'_> {
                 self.errors,
             );
         });
+    }
+
+    /// Keep one of each diagnostic reported twice at the same place in the
+    /// same words.
+    ///
+    /// A machine clone is judged beside the function it was cut from, and a
+    /// fault of the body they share is found in both, at the same span. A
+    /// diagnostic that names a called clone names its natural function
+    /// (`user_facing_callee`), so the two reports read alike.
+    fn drop_clone_echoes(&mut self) {
+        let mut kept: Vec<SemanticError> = Vec::with_capacity(self.errors.len());
+        for error in self.errors.drain(..) {
+            let echoed = kept.iter().any(|seen| {
+                seen.code == error.code && seen.span == error.span && seen.message == error.message
+            });
+            if !echoed {
+                kept.push(error);
+            }
+        }
+        *self.errors = kept;
     }
 
     /// The ordered blocking checks and their interleaved mutating transforms;

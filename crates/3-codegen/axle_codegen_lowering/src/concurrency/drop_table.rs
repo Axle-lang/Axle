@@ -23,7 +23,9 @@ use axle_common::abi::{
 };
 use axle_common::IntBits;
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::verdict::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
+use axle_hir_core::verdict::{
+    ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, LentArguments,
+};
 
 use axle_codegen_llvm_kernel::ir::{Int, Pointer, Value};
 use axle_codegen_llvm_kernel::module;
@@ -78,12 +80,17 @@ pub(super) struct DropEntry<'a> {
 }
 
 impl<'a> DropEntry<'a> {
-    /// The entries of a coroutine frame: its values, then its arrays.
+    /// The entries of a coroutine frame: the values it owes a release under a
+    /// creation that settled its borrowed arguments as `lent`, then its arrays.
     pub(super) fn of_frame(
         values: &'a [AsyncFrameDrop],
         arrays: &'a [AsyncFrameArrayDrop],
+        lent: LentArguments,
     ) -> Vec<DropEntry<'a>> {
-        let values = values.iter().map(DropEntry::from);
+        let values = values
+            .iter()
+            .filter(|drop| drop.is_owed_under(lent))
+            .map(DropEntry::from);
         let arrays = arrays.iter().map(DropEntry::from);
         values.chain(arrays).collect()
     }
@@ -220,6 +227,7 @@ pub(super) fn define<'ctx>(
 #[cfg(test)]
 mod tests {
     use axle_hir::program::HirProgram;
+    use axle_hir_core::verdict::SlotClaim;
 
     use axle_codegen_llvm_kernel::ir::Context;
 
@@ -326,6 +334,7 @@ mod tests {
         AsyncFrameDrop {
             field,
             kind: AsyncDropKind::String,
+            claim: SlotClaim::Always,
         }
     }
 
@@ -350,9 +359,28 @@ mod tests {
     #[test]
     fn test_of_frame_keeps_the_value_order() {
         let values = [frame_drop(4), frame_drop(2)];
-        let entries = DropEntry::of_frame(&values, &[]);
+        let entries = DropEntry::of_frame(&values, &[], LentArguments::CallerKeeps);
         let fields: Vec<u32> = entries.iter().map(|entry| entry.field).collect();
         assert_eq!(fields, vec![4, 2]);
+    }
+
+    /// An argument the caller keeps is not in the table: listed, the teardown
+    /// and the caller would both release it.
+    #[test]
+    fn test_of_frame_leaves_out_an_argument_the_caller_keeps() {
+        let lent = AsyncFrameDrop {
+            claim: SlotClaim::LentArgument,
+            ..frame_drop(1)
+        };
+        let values = [lent, frame_drop(2)];
+        let fields = |lent| -> Vec<u32> {
+            DropEntry::of_frame(&values, &[], lent)
+                .iter()
+                .map(|entry| entry.field)
+                .collect()
+        };
+        assert_eq!(fields(LentArguments::CallerKeeps), vec![2]);
+        assert_eq!(fields(LentArguments::FrameTakesOver), vec![1, 2]);
     }
 
     /// A join collector is released by its own `Drop`, so the runtime must be

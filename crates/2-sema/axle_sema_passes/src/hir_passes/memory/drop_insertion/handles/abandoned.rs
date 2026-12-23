@@ -351,7 +351,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::AccessBytes;
+    use axle_hir_core::verdict::{AccessBytes, LentArguments};
 
     use axle_hir::expr::{
         HirAssignExpr, HirCoroCreate, HirExpr, HirExprKind, HirLValue, HirMatch, HirMatchArm,
@@ -683,6 +683,7 @@ fn main() : i32 {{ return 0; }}
                 resume: FunctionId::new(0),
                 frame_type: TypeId::new(1),
                 args: Vec::new(),
+                lent_arguments: LentArguments::default(),
             }),
         );
         let decl = HirStmt::new(

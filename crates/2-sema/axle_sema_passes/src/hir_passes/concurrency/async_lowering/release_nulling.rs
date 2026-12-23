@@ -439,7 +439,7 @@ mod tests {
     use axle_hir_core::naming::ASYNC_FRAME_PARAM_ID;
     use axle_hir_core::ops::UnaryOp;
     use axle_hir_core::verdict::{
-        AccessBytes, ArrayRelease, AsyncDropKind, LocalRole, RefcountAtomicity,
+        AccessBytes, ArrayRelease, AsyncDropKind, LocalRole, RefcountAtomicity, SlotClaim,
     };
 
     use axle_hir::expr::{
@@ -861,6 +861,7 @@ mod tests {
             vec![AsyncFrameDrop {
                 field: STRING_FIELD,
                 kind: AsyncDropKind::String,
+                claim: SlotClaim::Always,
             }]
         );
         assert!(released.arrays.is_empty());

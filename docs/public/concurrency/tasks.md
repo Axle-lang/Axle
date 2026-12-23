@@ -6,9 +6,10 @@ tags: ["concurrency", "tasks", "spawn", "futures"]
 
 # The task world: a stack per job
 
-`spawn f(args)` runs a function call as a **stackful task**. The task gets a
-stack the runtime owns, and `spawn` hands back a `Future<T>` that you
-`await` for the result.
+`spawn f(args)` runs a function call as a **task**. The task gets a stack the
+runtime owns, unless the compiler can run its body
+[without one](#a-body-that-only-waits-needs-no-stack), and `spawn` hands back a
+`Future<T>` that you `await` for the result.
 
 > **What this page covers:** what a spawn gives a job · what it costs · how
 > to read its result and check whether it is still running · how two tasks
@@ -56,7 +57,7 @@ take turns only at a wait.
 
 ## What a spawn costs
 
-Each `spawn` takes a stack from the current thread's pool. The default shape is:
+Each `spawn` of a body that needs one takes a stack from the current thread's pool. The default shape is:
 
 | Property | Value | Consequence |
 |---|---|---|
@@ -93,6 +94,36 @@ task's resident set.
   └───────────────────────────────┘
   low address
 ```
+
+### A body that only waits needs no stack
+
+A task that spends its life in `sleep`, or in an `await`, holds a stack only to
+remember where it was. When the compiler can cut the body at its waits, it runs
+the task as a saved state instead. The task then costs one small heap block
+while it waits, so a program can hold a hundred thousand of them.
+
+```axle
+fn nap(ms : i64) : i32 {
+    sleep(ms);
+    return 1;
+}
+
+fn main() : i32 {
+    let naps : Future<i32>[] = new Future<i32>[1000];
+    for (i of 0..1000) {
+        naps[i] = spawn nap(50);
+    }
+    var woken : i32 = 0;
+    for (i of 0..1000) {
+        woken = woken + await naps[i];
+    }
+    return woken - 1000;
+}
+```
+
+Nothing in the source asks for it, and nothing but the memory tells the two
+apart. A body keeps its stack when it waits on something the compiler cannot
+cut at: a lock, a channel, a wait inside a loop, or `.timeout(ms)`.
 
 ## Check whether a task is still running
 
@@ -241,7 +272,8 @@ The rule is the same for `Thread::run` and `Thread::create`. A scalar, a
 refused.
 
 `spawn` takes a **function call**, such as `spawn encode(data)`. It does not
-take a block. A capturing closure is rejected (**E0734**). An argument that
+take a block. `spawn sleep(ms)` is a timer: a `Future<void>` to await later, or
+beside other work. A capturing closure is rejected (**E0734**). An argument that
 takes the address of a local of the launching frame (`&local`) is refused as
 well (**E0509**).
 
@@ -249,7 +281,7 @@ well (**E0509**).
 
 | Feature | State | Detail / workaround |
 |---|---|---|
-| Cancelling a task from outside | Not provided | A task owns a stack and may hold a lock, so it cannot be stopped. `.timeout(ms)` gives up the handle, and the task runs on to its end |
+| Cancelling a task from outside | Not provided | A task may hold a lock, so it cannot be stopped. `.timeout(ms)` gives up the handle, and the task runs on to its end |
 | Task recursion deeper than the reserve | Aborts the process | The 1 MiB reserve is the ceiling. Bound the recursion, or move the deep work to a `Thread::run` body |
 | `while (t.isAlive())` with no wait in the body | Starves the carrier | Put a wait in the loop, or `await` the handle |
 | A borrowed object (a non-`own` parameter, a field of `self`) handed to a `spawn`, `Thread::run` or `Thread::create` | Refused (**E0509**) | Take the parameter `own`, or hold it as a `Shared<T>` |

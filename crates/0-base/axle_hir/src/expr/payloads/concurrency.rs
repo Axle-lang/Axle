@@ -5,10 +5,10 @@
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
-    AsyncDropKind, HandedRelease, SlotOwnership, SpawnResult, SpawnRuntime,
+    AsyncDropKind, HandedRelease, LentArguments, SlotOwnership, SpawnResult, SpawnRuntime,
 };
 
-use crate::expr::{HirExpr, HirExprKind, UnwindEdge};
+use crate::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, UnwindEdge};
 
 use super::handover::{ArgHandover, LENT};
 
@@ -96,7 +96,7 @@ impl HirSpawn {
     /// through [`Self::set_result`].
     pub fn launch(call: Box<HirExpr>, runtime: SpawnRuntime) -> Self {
         let result = match runtime {
-            SpawnRuntime::Task => SpawnResult::Handed,
+            SpawnRuntime::Task | SpawnRuntime::Coroutine => SpawnResult::Handed,
             SpawnRuntime::OsThread | SpawnRuntime::OsThreadCreated => SpawnResult::Discarded(None),
         };
         Self {
@@ -108,6 +108,13 @@ impl HirSpawn {
             result_release: None,
             unwind: UnwindEdge::default(),
         }
+    }
+
+    /// Conclude which runtime the launch reaches — the one write door of
+    /// [`Self::runtime`] after its construction (CONV-040), called by
+    /// `async_lowering`, which learns there that a machine needs no stack.
+    pub fn set_runtime(&mut self, runtime: SpawnRuntime) {
+        self.runtime = runtime;
     }
 
     /// Conclude what becomes of the call's value — the one write door of
@@ -173,6 +180,59 @@ impl HirSpawn {
         }
         self.call.allocation_args().unwrap_or(&[])
     }
+
+    /// Mutable counterpart of [`Self::launch_args`], for a rewrite of what the
+    /// launching frame evaluates.
+    ///
+    /// The shape is asked before the borrow is taken, because a borrow
+    /// returned from one arm of a test on the same place would outlive the
+    /// test; the wildcard arm is the one `packs_its_own` has already excluded.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn launch_args_mut(&mut self) -> &mut [HirExpr] {
+        let packs_its_own = matches!(
+            self.call.kind,
+            HirExprKind::Call(_) | HirExprKind::CoroCreate(_)
+        );
+        match packs_its_own {
+            true => match &mut self.call.kind {
+                HirExprKind::Call(call) => &mut call.args,
+                HirExprKind::CoroCreate(create) => &mut create.args,
+                _ => &mut [],
+            },
+            false => self
+                .call
+                .allocation_args_mut()
+                .map_or(&mut [], |args| args.as_mut_slice()),
+        }
+    }
+
+    /// The free function a pooled `spawn f(args)` names by id: `None` for an
+    /// OS thread, a method, a constructor or a coroutine already created.
+    pub fn pooled_function(&self) -> Option<FunctionId> {
+        match (self.runtime, &self.call.kind) {
+            (
+                SpawnRuntime::Task,
+                HirExprKind::Call(HirCallExpr {
+                    target: HirCallTarget::Function(fid),
+                    ..
+                }),
+            ) => Some(*fid),
+            _ => None,
+        }
+    }
+
+    /// The call of a pooled `spawn f(args)` that [`Self::pooled_function`]
+    /// answers for, for a pass that names another function in its place.
+    pub fn pooled_function_call_mut(&mut self) -> Option<&mut HirCallExpr> {
+        match (self.runtime, &mut self.call.kind) {
+            (SpawnRuntime::Task, HirExprKind::Call(call))
+                if matches!(call.target, HirCallTarget::Function(_)) =>
+            {
+                Some(call)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// `CoroCreate` payload — the async call site after the
@@ -185,6 +245,9 @@ pub struct HirCoroCreate {
     pub resume: FunctionId,
     pub frame_type: TypeId,
     pub args: Vec<HirExpr>,
+    /// Who releases the arguments the frame only borrows, carried over from the
+    /// call this node replaces.
+    pub lent_arguments: LentArguments,
 }
 
 /// `Async::all(futures)` payload —

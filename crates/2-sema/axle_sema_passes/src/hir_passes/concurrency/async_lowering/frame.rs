@@ -18,8 +18,9 @@ use axle_hir_core::naming::{
     async_frame_name, async_pend_field_name, Visibility, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX,
 };
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{AsyncDropKind, AsyncFrameDrop};
+use axle_hir_core::verdict::{AsyncDropKind, AsyncFrameDrop, SlotClaim};
 
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirField, HirParameter, HirProgram, HirTypeDef};
 
 /// Field-index map for one frame: where each rewritten reference
@@ -41,18 +42,33 @@ pub(super) struct FrameLayout {
     /// evidence *is* a release statement. The two sources are disjoint and
     /// unioned by `lower_one`.
     pub(super) sole_owned_fields: Vec<AsyncFrameDrop>,
-    /// Next free field index (pend slots grow from here).
+    /// The field index the first pend slot takes: every field from here on is
+    /// one, since only the segmenter appends after the layout is built.
+    first_pend_index: u32,
+    /// Next free field index.
     next_index: u32,
 }
 
 impl FrameLayout {
-    /// The drops for the arguments moved into this frame that the frame, not
-    /// the caller, releases.
+    /// Whether `handle` reads one of this frame's pend slots: the handle of an
+    /// await the segmenter split the body at, whose consume sits behind a
+    /// readiness guard.
+    pub(super) fn is_pend_read(&self, handle: &HirExpr) -> bool {
+        match &handle.kind {
+            HirExprKind::Field(field) if field.origin == self.type_id => {
+                field.index >= self.first_pend_index
+            }
+            _ => false,
+        }
+    }
+
+    /// The drops for the arguments moved into this frame that the frame may
+    /// have to release.
     ///
-    /// A refcounted parameter and the receiver are left out, as is any field a
-    /// release statement in the body already covers (`handed_on`). Only an
-    /// owned value the callee's result cannot name belongs here, which is the
-    /// caller's decision to make.
+    /// A refcounted parameter and the receiver are left out, as is any field
+    /// the body hands on (`handed_on`). An `own` parameter is the frame's at
+    /// every creation; a borrowed one only where the creation gives it up, so
+    /// its entry says so and each creation settles it.
     pub(super) fn moved_in_param_drops(
         &self,
         params: &[HirParameter],
@@ -67,8 +83,14 @@ impl FrameLayout {
                 if handed_on.contains(&field) {
                     return None;
                 }
+                let claim = match p.ownership.retains_argument() {
+                    true => SlotClaim::Always,
+                    false => SlotClaim::LentArgument,
+                };
                 match AsyncDropKind::of_value(&p.ty, handle_classes) {
-                    Some(kind @ AsyncDropKind::Owned(_)) => Some(AsyncFrameDrop { field, kind }),
+                    Some(kind @ AsyncDropKind::Owned(_)) => {
+                        Some(AsyncFrameDrop { field, kind, claim })
+                    }
                     Some(_) | None => None,
                 }
             })
@@ -155,6 +177,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
             sole_owned_fields.push(AsyncFrameDrop {
                 field: field_index,
                 kind: AsyncDropKind::String,
+                claim: SlotClaim::Always,
             });
         }
         fields.push(HirField {
@@ -189,6 +212,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
         self_param,
         locals,
         sole_owned_fields,
+        first_pend_index: next_index,
         next_index,
     }
 }
@@ -290,6 +314,7 @@ mod tests {
             params: HashMap::new(),
             locals: HashMap::new(),
             sole_owned_fields: Vec::new(),
+            first_pend_index: 0,
             next_index: 1,
         };
         let result = layout.add_pend_slot(&mut p, HirType::Future(Box::new(HirType::I32)), sp());

@@ -45,28 +45,31 @@ The LSP preset (`for_lsp` in `hir_passes/config.rs`), which keeps user expressio
 
 | Order | Pass | Module | Role |
 |---|---|---|---|
-| 0 | `site_constructor` | `hir_analyses/dispatch/site_constructor.rs` | **Stamps** the constructor a compiler-built allocation site runs. No toggle |
-| 1 | `synth_destructors` | `hir_passes/memory/synth_destructors/` | Appends a field-freeing destructor for every class that owns fields and wrote none. No toggle |
-| 2 | `bound_dispatch` | `dispatch/bound_dispatch.rs` | Retargets a trait call with one body to run to that body. No toggle |
-| 3 | `object_sharing` | `hir_analyses/memory/object_sharing/` | **Stamps** which classes may have an instance held by several owning places. No toggle |
-| 4 | `crate_symbols` | `hir_analyses/abi/crate_symbols.rs` | **Stamps** the crate-qualified `link_symbol` of every dependency-crate function. Workspace builds only |
-| 5 | `param_passing` | `dispatch/param_passing/` | **Stamps** `HirParameter::passing` and rewrites each argument bound to a `ByAddress` parameter into `&place`. Mandatory, on in the LSP preset. See [`param_passing`](#param_passing) |
-| 6 | `for_of_range_end` | `loops/for_of_range_end.rs` | Binds the end of a range `for-of` to an immutable `$for_range_end` local when a second evaluation could answer differently. Mandatory, on in the LSP preset. See [`for_of_range_end`](#for_of_range_end) |
-| 7 | `const_fold` | `numeric/const_fold.rs` | Fold pure literal arithmetic (`2 + 3` → `5`, `!true` → `false`). Declares the drop plan when a fold makes an allocation's count or fill constant |
-| 8 | `peephole` | `numeric/peephole.rs` | Expression-level rewrites: `x + 0`, `x * 1`, `x == x`, and similar. **Skipped by LSP** |
-| 9 | `abs_idiom` | `numeric/abs_idiom.rs` | Statement pair: `v = e % c; if v < 0 { v = -v; }` becomes one `abs(e % c)` call. Shares the `peephole` toggle. **Skipped by LSP** |
-| 10 | `array_idioms` | `idioms/array_idioms/` | `for i { a[i] = c }` becomes `ArrayFill`; `for i { dst[i] = src[i] }` becomes `ArrayCopy`; `a[i + d] = a[i + s]` becomes `ArrayMove`. Shares the `peephole` toggle. **Skipped by LSP** |
-| 11 | `retention` | `memory/retention.rs` | **Stamps** `HirFunction::receiver_retention`: whether each constructor keeps a copy of the object it builds. Before the two inliners, so escape analysis and the raising-constructor release read one verdict taken over the bodies as written. Rewrites nothing. See [`../analyses/lowering-stamps/allocation.md`](../analyses/lowering-stamps/allocation.md#retention) |
-| 12 | `result_alias` | `memory/result_alias.rs` | **Stamps** `HirFunction::result_alias`: which argument each function's result names. Requires `retention`, whose constructor verdicts the returns-fresh proof reads; before the inliners for the same reason. Rewrites nothing. See [`../analyses/lowering-stamps/allocation.md`](../analyses/lowering-stamps/allocation.md#the-result-alias) |
-| 13 | `factory_inline` | `dispatch/factory_inline/` | Splices a factory's returned allocation in at its `let x = f(args)` site, so `escape_promote` sees an allocation instead of a call it cannot look through. **Skipped by LSP** |
-| 14 | `ctor_inline` | `dispatch/ctor_inline/` | Splices a synth-only-dtor owned container's constructor in at its `let p = new C(...)` site, so `escape_promote` can promote the owned children. **Skipped by LSP**. See [`ctor_inline`](#ctor_inline) |
-| 15 | `escape_analyse` | `memory/escape/` | **Stamps** `AllocEscape` on every allocation and closure, the verdict `drop_insertion` reads, and each launch's argument handover. Rewrites nothing; its row hook (`publish_escape_proof`) records through `HirProgram::record_escape_analysis_ran` that the stamp ran |
-| 16 | `escape_promote` | `memory/escape/` | Marks non-escaping allocations as stack, and arena-promotes scope-only ones, including the inlined owned graph. See [`escape-promote.md`](escape-promote.md) |
-| 17 | `returns_owned_string` | `hir_analyses/memory/returns_owned_string.rs` | **Stamps** `HirFunction::returns_owned_string`: which functions hand their caller a fresh `string` buffer. Rewrites nothing. No toggle. |
-| 18 | `upsert_idiom` | `idioms/upsert_idiom/` | A lookup and an insert on one key of one container become one probe and a hit / miss branch. No toggle. |
-| 19 | `string_acquire` | `memory/string_acquire/` | Copies a `string` where its holder must own it and the source survives; hands a producer's buffer over bare. Requires the two rows above. No toggle. |
-| 20 | `returns_owned_string_after_acquire` | `hir_analyses/memory/returns_owned_string.rs` | The row 17 stamp, read again over the copies `string_acquire` added. No toggle. |
-| 21 | `materialize_temps` | `memory/materialize_temps.rs` | Binds each nested owned-`string` temporary to a `__strtmpN` local, so the cleanup rows have a name to free. No toggle. |
+| 0 | `native_launch` | `concurrency/native_launch.rs` | `spawn` of a parking native becomes the call of its suspend form ([a spawned native](../../concurrency/async-world.md#a-spawned-native-is-its-suspend-form)). No toggle; **skipped by LSP** |
+| 1 | `machine_clone` | `concurrency/machine_clone/` | Cuts an `async` clone of each spawned plain function whose frame can be a machine. No toggle; **skipped by LSP** |
+| 2 | `lent_arguments` | `concurrency/lent_arguments.rs` | **Stamps** who releases what each coroutine borrows ([who releases a moved-in argument](async-lowering.md#who-releases-a-moved-in-argument)). No toggle |
+| 3 | `site_constructor` | `hir_analyses/dispatch/site_constructor.rs` | **Stamps** the constructor a compiler-built allocation site runs. No toggle |
+| 4 | `synth_destructors` | `hir_passes/memory/synth_destructors/` | Appends a field-freeing destructor for every class that owns fields and wrote none. No toggle |
+| 5 | `bound_dispatch` | `dispatch/bound_dispatch.rs` | Retargets a trait call with one body to run to that body. No toggle |
+| 6 | `object_sharing` | `hir_analyses/memory/object_sharing/` | **Stamps** which classes may have an instance held by several owning places. No toggle |
+| 7 | `crate_symbols` | `hir_analyses/abi/crate_symbols.rs` | **Stamps** the crate-qualified `link_symbol` of every dependency-crate function. Workspace builds only |
+| 8 | `param_passing` | `dispatch/param_passing/` | **Stamps** `HirParameter::passing` and rewrites each argument bound to a `ByAddress` parameter into `&place`. Mandatory, on in the LSP preset. See [`param_passing`](#param_passing) |
+| 9 | `for_of_range_end` | `loops/for_of_range_end.rs` | Binds the end of a range `for-of` to an immutable `$for_range_end` local when a second evaluation could answer differently. Mandatory, on in the LSP preset. See [`for_of_range_end`](#for_of_range_end) |
+| 10 | `const_fold` | `numeric/const_fold.rs` | Fold pure literal arithmetic (`2 + 3` → `5`, `!true` → `false`). Declares the drop plan when a fold makes an allocation's count or fill constant |
+| 11 | `peephole` | `numeric/peephole.rs` | Expression-level rewrites: `x + 0`, `x * 1`, `x == x`, and similar. **Skipped by LSP** |
+| 12 | `abs_idiom` | `numeric/abs_idiom.rs` | Statement pair: `v = e % c; if v < 0 { v = -v; }` becomes one `abs(e % c)` call. Shares the `peephole` toggle. **Skipped by LSP** |
+| 13 | `array_idioms` | `idioms/array_idioms/` | `for i { a[i] = c }` becomes `ArrayFill`; `for i { dst[i] = src[i] }` becomes `ArrayCopy`; `a[i + d] = a[i + s]` becomes `ArrayMove`. Shares the `peephole` toggle. **Skipped by LSP** |
+| 14 | `retention` | `memory/retention.rs` | **Stamps** `HirFunction::receiver_retention`: whether each constructor keeps a copy of the object it builds. Before the two inliners, so escape analysis and the raising-constructor release read one verdict taken over the bodies as written. Rewrites nothing. See [`../analyses/lowering-stamps/allocation.md`](../analyses/lowering-stamps/allocation.md#retention) |
+| 15 | `result_alias` | `memory/result_alias.rs` | **Stamps** `HirFunction::result_alias`: which argument each function's result names. Requires `retention`, whose constructor verdicts the returns-fresh proof reads; before the inliners for the same reason. Rewrites nothing. See [`../analyses/lowering-stamps/allocation.md`](../analyses/lowering-stamps/allocation.md#the-result-alias) |
+| 16 | `factory_inline` | `dispatch/factory_inline/` | Splices a factory's returned allocation in at its `let x = f(args)` site, so `escape_promote` sees an allocation instead of a call it cannot look through. **Skipped by LSP** |
+| 17 | `ctor_inline` | `dispatch/ctor_inline/` | Splices a synth-only-dtor owned container's constructor in at its `let p = new C(...)` site, so `escape_promote` can promote the owned children. **Skipped by LSP**. See [`ctor_inline`](#ctor_inline) |
+| 18 | `returns_owned_string` | `hir_analyses/memory/returns_owned_string.rs` | **Stamps** `HirFunction::returns_owned_string`: which functions hand their caller a fresh `string` buffer. Rewrites nothing. No toggle. |
+| 19 | `escape_analyse` | `memory/escape/` | **Stamps** `AllocEscape` on every allocation and closure, the verdict `drop_insertion` reads, and each launch's argument handover. Rewrites nothing; its row hook (`publish_escape_proof`) records through `HirProgram::record_escape_analysis_ran` that the stamp ran |
+| 20 | `escape_promote` | `memory/escape/` | Marks non-escaping allocations as stack, and arena-promotes scope-only ones, including the inlined owned graph. See [`escape-promote.md`](escape-promote.md) |
+| 21 | `upsert_idiom` | `idioms/upsert_idiom/` | A lookup and an insert on one key of one container become one probe and a hit / miss branch. No toggle. |
+| 22 | `string_acquire` | `memory/string_acquire/` | Copies a `string` where its holder must own it and the source survives; hands a producer's buffer over bare. Requires the two rows above. No toggle. |
+| 23 | `returns_owned_string_after_acquire` | `hir_analyses/memory/returns_owned_string.rs` | The `returns_owned_string` stamp, read again over the copies `string_acquire` added. No toggle. |
+| 24 | `materialize_temps` | `memory/materialize_temps.rs` | Binds each nested owned-`string` temporary to a `__strtmpN` local, so the cleanup rows have a name to free. No toggle. |
 
 The `escape_analyse` / `escape_promote` split is deliberate. The stamp is the
 fact `drop_insertion` needs, and it runs at every level. The promotion acts on
@@ -238,7 +241,8 @@ Per-row constraints beyond the table:
   - `returns_owned_string_after_acquire` requires `string_acquire`.
   - `materialize_temps` requires that second reading.
   - `for_of_range_end` requires `param_passing` (the address-taken set it reads holds the `&place` arguments that pass lends).
-  - `escape_analyse` requires `ctor_inline` (a verdict taken before the constructor's stores are spliced in is about another program).
+  - `machine_clone` requires `native_launch`, and `lent_arguments` requires `machine_clone`: a clone's calls create coroutines too.
+  - `escape_analyse` requires `ctor_inline` (a verdict taken before the constructor's stores are spliced in is about another program) and `returns_owned_string` (a launch takes an object over only when its `string` result cannot name it).
   - `escape_promote` requires `escape_analyse`.
 
 - Post-check:
@@ -349,10 +353,10 @@ Their order and justification are in
 
 ## The `string` hand-over rows
 
-Five rows close the pre-check table: `returns_owned_string`, `upsert_idiom`,
-`string_acquire`, `returns_owned_string_after_acquire` and `materialize_temps`.
-No toggle gates them. `string_acquire`, the second stamp and `materialize_temps`
-each declare the row they follow in `requires`; the first two depend on no row:
+Four rows close the pre-check table: `upsert_idiom`, `string_acquire`,
+`returns_owned_string_after_acquire` and `materialize_temps`. No toggle gates
+them. The last three each declare the row they follow in `requires`;
+`upsert_idiom` depends on no row:
 
 - `upsert_idiom` fuses a container's lookup and insert into one probe. It must
   precede `string_acquire`, which inserts the key copy at the `put` site.

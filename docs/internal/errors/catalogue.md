@@ -120,7 +120,7 @@ and keeps no variant.
 | `E0707` | Raw-pointer operation outside an `unsafe { … }` block — dereference of a `ptr<T>`, or a `i64 ↔ ptr<T>` cast. Confines the unchecked surface so it is grep-exhaustive in `unsafe`. | live | `error/msg/memory.rs` |
 | `E0708` | `getUnchecked` / `setUnchecked`, or an unchecked word access (`getU32BEUnchecked`, …) — a bounds-guard-skipping access — used outside an `unsafe { … }` block. Keeps the unchecked-index surface confined to `unsafe`, like E0707. | live | `error/msg/memory.rs` |
 | `E0709` | A trait-typed field (`source : Trait`, incl. `own` / `shared` spellings) whose trait has a genuine (non-box) class declarer. The field storage lowers to a plain object… | live | `error/msg/unsupported.rs` |
-| `E0710` | `spawn` cannot schedule a `#[axle_native]` function — the Rust-side ABI does not match the spawn thunk's argument unpack. | live | `error/msg/unsupported.rs` |
+| `E0710` | `spawn` cannot schedule a `#[axle_native]` function that has no suspend form — the Rust-side ABI does not match the spawn thunk's argument unpack. | live | `error/msg/unsupported.rs` |
 | `E0711` | `spawn` cannot schedule a method on a stdlib handle class (the receiver is the class's `i64` registry handle, not an object pointer). | live | `error/msg/unsupported.rs` |
 | `E0712` | `spawn new T(...)` is not supported when `T` is a stdlib handle class — its constructor answers an `i64` registry handle, which the spawn thunk's constructor sequence does not build. | live | `error/msg/unsupported.rs` |
 | `E0713` | `spawn` requires a direct function / method call or `new ClassName(...)`. Constructor / builtin / lambda / import targets are not lowered. | live | `error/msg/unsupported.rs` |
