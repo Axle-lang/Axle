@@ -15,13 +15,13 @@ use axle_hir::expr::HirSpawn;
 use axle_codegen_llvm_kernel::ir::{Pointer, Value};
 
 use super::args_block::ArgsBlock;
-use super::args_plan::SpawnArgsPlan;
+use super::args_plan::{ArgsShape, SpawnArgsPlan};
 use super::coro_create::BuiltCoroFrame;
-use super::handed_release::HandedShape;
 use super::handover;
 use super::refused_launch::LaunchReclaims;
+use super::result_release;
 use super::spawn::{SpawnKind, SpawnTarget};
-use super::spawn_door::{self, SpawnDoor};
+use super::spawn_door::SpawnDoor;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::exceptions::emit_polled_unwind_check;
 use crate::runtime::call_builder::RuntimeCall;
@@ -54,7 +54,7 @@ pub(super) fn launch<'ctx>(
     let frame = BuiltCoroFrame::build(cg, site, &machine_args)?;
 
     let (result_kind, result_dtor) =
-        spawn_door::unclaimed_release_args(cg, spawn.unclaimed_release)?;
+        result_release::result_release_args(cg, spawn.unclaimed_release)?;
     let handle = RuntimeCall::new(cg, door.symbol)
         .arg(frame.resume)
         .arg(frame.base)
@@ -82,7 +82,7 @@ impl<'ctx> HandedBlock<'ctx> {
         args: &SpawnArgsPlan<'_, 'ctx>,
         slots: &[Value<'ctx>],
     ) -> Result<Self, CodegenError> {
-        if !HandedShape::of(args).owes_a_release() {
+        if !ArgsShape::of(args).owes_a_release() {
             let null = cg.pointer_type().const_null();
             return Ok(Self {
                 block: null,

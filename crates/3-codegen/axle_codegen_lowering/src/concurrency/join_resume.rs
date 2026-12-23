@@ -240,32 +240,16 @@ impl<'ctx> Resume<'_, 'ctx> {
 
         join_finish(cg, self.frame, collector)?;
 
-        let boxed = JoinedArray { elem: elem_result }.widen_into_slot(cg, dst)?;
+        // The `T[]` crosses the slot as an awaited one does, so the `await`
+        // that narrows it reads one encoding for both.
+        let array_ty = HirType::Array {
+            elem: Box::new(elem_result.clone()),
+            size: ArraySize::Dynamic,
+        };
+        let boxed = widen_value_to_i64(cg, Some(dst.into()), &array_ty)?;
         store_done(cg, self.frame)?;
         cg.ir().ret(Some(boxed.into()))?;
         Ok(())
-    }
-}
-
-/// The `T[]` a finished join hands its consumer.
-///
-/// It crosses the result slot exactly as an awaited `T[]` does, so the `await`
-/// that narrows it reads one encoding for both.
-struct JoinedArray<'a> {
-    elem: &'a HirType,
-}
-
-impl JoinedArray<'_> {
-    fn widen_into_slot<'ctx>(
-        &self,
-        cg: &mut ProgramCodegen<'ctx, '_>,
-        array: Pointer<'ctx>,
-    ) -> Result<Int<'ctx>, CodegenError> {
-        let ty = HirType::Array {
-            elem: Box::new(self.elem.clone()),
-            size: ArraySize::Dynamic,
-        };
-        widen_value_to_i64(cg, Some(array.into()), &ty)
     }
 }
 

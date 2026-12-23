@@ -24,7 +24,7 @@ use axle_hir_core::ids::{ArenaId, HirNodeId, TypeId};
 use axle_hir_core::ty::{ArraySize, BoundedWindow, FnAbi, FunctionSig, HirType};
 use axle_hir_core::verdict::SpawnRuntime;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_exports::StdlibMetadata;
 
@@ -34,7 +34,7 @@ use axle_codegen_llvm_kernel::types::{FloatBits, IntRepr, Packing, Repr};
 use axle_codegen_llvm_kernel::widths::{Abi64Encoding, SignFill};
 
 use super::abi64_map::abi64_encoding_of;
-use super::args_plan::lower_arg_types;
+use super::args_plan::{lower_arg_types, SpawnArgsPlan};
 use super::await_op::narrow_i64_to_hir_type;
 use super::spawn_args_layout::SpawnArgsLayout;
 use super::spawn_door::SpawnDoor;
@@ -739,6 +739,78 @@ fn test_spawn_args_layout_places_each_field_at_its_abi_offset() {
         abi.abi_size(layout.struct_ty),
         expected_offset.div_ceil(struct_align) * struct_align,
         "the struct size must be the field end padded to the struct's alignment"
+    );
+}
+
+/// Each argument's handover, value, type and LLVM shape stay together, in the
+/// argument's order: the frame and the worker read the same pairing.
+#[test]
+fn test_spawn_args_plan_handed_pairs_each_argument_with_its_handover_and_value() {
+    let context = Context::new();
+    let hir = HirProgram::default();
+    let cg = probe_cg(&context, &hir);
+    let exprs = [
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(3),
+        ),
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::NullLiteral,
+        ),
+    ];
+    let lent = ArgHandover::Lent;
+    let abandoned = ArgHandover::Abandoned;
+    let i32_repr: Repr = cg.types().int(IntBits::B32).into();
+    let ptr_repr: Repr = cg.pointer_type().into();
+    let plan = SpawnArgsPlan {
+        arg_exprs: &exprs,
+        arg_llvm_tys: vec![i32_repr, ptr_repr],
+        handover: vec![&lent, &abandoned],
+        roots: Vec::new(),
+    };
+    let scalar: Value = cg
+        .ir()
+        .const_exact(cg.types().int(IntBits::B32), 3)
+        .expect("an i32 constant must build")
+        .into();
+    let pointer: Value = cg.pointer_type().const_null().into();
+    let values = [scalar, pointer];
+
+    let handed = plan.handed(&values);
+
+    assert_eq!(handed.len(), 2, "one handed argument per spawn argument");
+    assert!(
+        matches!(handed[0].handover, ArgHandover::Lent),
+        "the first argument keeps its own handover"
+    );
+    assert!(
+        matches!(handed[1].handover, ArgHandover::Abandoned),
+        "the second argument keeps its own handover, not the first's"
+    );
+    assert_eq!(
+        handed[0]
+            .value
+            .as_int()
+            .and_then(|value| value.zero_extended()),
+        Some(3),
+        "each argument is paired with its own value"
+    );
+    assert!(
+        matches!(handed[1].ty, HirType::String),
+        "each argument carries its own HIR type"
+    );
+    assert_eq!(
+        handed[0].repr, i32_repr,
+        "each argument carries its own LLVM shape"
+    );
+    assert_eq!(
+        handed[1].repr, ptr_repr,
+        "each argument carries its own LLVM shape"
     );
 }
 

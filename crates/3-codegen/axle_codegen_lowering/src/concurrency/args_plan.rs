@@ -92,16 +92,6 @@ impl<'a, 'ctx> SpawnArgsPlan<'a, 'ctx> {
         args.chain(roots)
     }
 
-    /// The HIR type of every slot, in block order.
-    pub(super) fn slot_tys(&self) -> Vec<HirType> {
-        self.slots().map(|(_, ty)| ty.clone()).collect()
-    }
-
-    /// The handover of every slot, in block order.
-    pub(super) fn slot_handovers(&self) -> Vec<ArgHandover> {
-        self.slots().map(|(handover, _)| handover.clone()).collect()
-    }
-
     /// Evaluate every slot in the launching frame: the target's arguments, then
     /// the roots.
     pub(super) fn evaluate<'hir>(
@@ -128,6 +118,43 @@ impl<'a, 'ctx> SpawnArgsPlan<'a, 'ctx> {
                 repr: *repr,
             })
             .collect()
+    }
+}
+
+/// What a launch's argument block is, apart from the site that packs it: the
+/// part of a plan the functions emitted for a block are keyed by.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct ArgsShape<'ctx> {
+    /// The block's field types, in order.
+    reprs: Vec<Repr<'ctx>>,
+    /// Each slot's HIR type: a transferred array's release reads its element
+    /// type to size the free, which the field type does not say.
+    tys: Vec<HirType>,
+    /// Each slot's handover, in order.
+    handover: Vec<ArgHandover>,
+}
+
+impl<'ctx> ArgsShape<'ctx> {
+    /// The shape of the block `args` packs, copied because a key outlives the
+    /// launch site it was read from.
+    pub(super) fn of(args: &SpawnArgsPlan<'_, 'ctx>) -> Self {
+        Self {
+            reprs: args.arg_llvm_tys.clone(),
+            tys: args.slots().map(|(_, ty)| ty.clone()).collect(),
+            handover: args.slots().map(|(handover, _)| handover.clone()).collect(),
+        }
+    }
+
+    /// Whether any argument is released by whoever takes the launch over.
+    pub(super) fn owes_a_release(&self) -> bool {
+        self.handover.iter().any(|handover| match handover {
+            // A root-transferred argument is a borrow; the release is its
+            // root slot's, which is a transfer of its own.
+            ArgHandover::Lent | ArgHandover::Abandoned | ArgHandover::RootTransferred { .. } => {
+                false
+            }
+            ArgHandover::CoOwned { .. } | ArgHandover::Transferred(_) => true,
+        })
     }
 }
 

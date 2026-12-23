@@ -160,7 +160,7 @@ for the LLVM IR shape.
 
 **A throwing constructor frees its object.** When the spawn target is a
 constructor (`spawn new Class(…)`), the thunk's `ConstructorLaunch::emit`
-(`axle_codegen_lowering/src/concurrency/thunk.rs`) mallocs the receiver `self_ptr`, stamps
+(`axle_codegen_lowering/src/concurrency/constructor_launch.rs`) mallocs the receiver `self_ptr`, stamps
 its RTTI tag and calls the ctor. A ctor that may throw is followed by an exception poll whose raised
 edge frees `self_ptr`: the `HeapOwned(User)` result rides the `i64` slot as a
 plain pointer, the consumer's poll drops the handle unread, and nothing else

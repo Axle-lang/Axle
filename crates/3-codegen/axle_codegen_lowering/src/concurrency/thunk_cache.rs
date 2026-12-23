@@ -14,30 +14,29 @@ use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{HandedRelease, SlotDropKind};
 
-use axle_hir::expr::ArgHandover;
-
 use axle_codegen_llvm_kernel::ir::Function;
-use axle_codegen_llvm_kernel::types::Repr;
 
+use super::args_plan::ArgsShape;
 use super::coro_create::MachineSite;
 
 /// What a thunk enters.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum ThunkTarget<'ctx> {
     /// A direct call of this function — a free function or a method.
-    Call(Function<'ctx>),
+    Function(Function<'ctx>),
     /// `new Class(args)` through this constructor.
-    Construct(Function<'ctx>, TypeId),
+    Constructor(Function<'ctx>, TypeId),
     /// The coroutine of this machine.
-    Drive(MachineSite),
+    MachineOnAStack(MachineSite),
 }
 
-/// What a thunk does with its target's value.
+/// What a thunk does with its target's value — the codegen reading of the
+/// node's stamped `SpawnResult`, carrying the one input each fate needs.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum ResultFate {
-    /// Widened into the slot as this type.
+    /// Widened into the slot as this type, for the consumer to narrow.
     Handed(HirType),
-    /// Released in place, or left alone.
+    /// Released in place, or left alone when there is no release.
     Discarded {
         /// The runtime-named release, when the value has one.
         release: Option<SlotDropKind>,
@@ -61,13 +60,7 @@ pub(super) struct WalkedRelease {
 pub(super) struct ThunkKey<'ctx> {
     pub(super) target: ThunkTarget<'ctx>,
     pub(super) result: ResultFate,
-    /// The argument block's field types, in order.
-    pub(super) arg_reprs: Vec<Repr<'ctx>>,
-    /// Each argument's type — a transferred array's release reads its element
-    /// type to size the free, which the block's field type does not say.
-    pub(super) arg_tys: Vec<HirType>,
-    /// Each argument's handover, in order.
-    pub(super) handover: Vec<ArgHandover>,
+    pub(super) args: ArgsShape<'ctx>,
 }
 
 /// The thunks a module has built, keyed by what they are a function of.

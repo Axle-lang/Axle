@@ -63,9 +63,9 @@ publication does not.
                                          │      dispatch on SpawnKind:
                                          │        Function      → call, widen
                                          │        Constructor   → alloc+ctor, widen
-                                         │        MachineOnAStack → build_coro_frame_
-                                         │          and_register HERE, then
-                                         │          axle_coro_await to completion
+                                         │        MachineOnAStack → start_coroutine
+                                         │          HERE, then axle_coro_await
+                                         │          to completion
                                          │      settle by HirSpawn::result:
                                          │        Handed    → widen into slot
                                          │        Discarded → release, slot 0
@@ -218,7 +218,7 @@ carrier the task runs on, not the spawning frame's.
 `thunk::build_thunk` unpacks the args struct the same way for all three,
 diverges on the stamped `SpawnKind` for what the target produces
 (`ThunkValue`: a native value, or a coroutine's already-widened `i64`), then
-settles that value by the node's stamped `HirSpawn::result` (`ThunkResult`)
+settles that value by the node's stamped `HirSpawn::result` (`ResultFate`)
 before the common `ret` tail. The argument block was already freed right after
 unpacking, before the target runs:
 

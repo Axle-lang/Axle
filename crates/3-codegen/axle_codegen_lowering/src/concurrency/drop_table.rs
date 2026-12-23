@@ -34,6 +34,7 @@ use axle_codegen_llvm_kernel::types::{Packing, StructRepr};
 use super::array_drop::ArrayDropThunks;
 use crate::alloc::dtor;
 use crate::error::{internal_err, msg, CodegenError};
+use crate::labels;
 use crate::ProgramCodegen;
 
 /// How the runtime releases one frame slot at teardown.
@@ -93,6 +94,33 @@ impl<'a> DropEntry<'a> {
             .map(DropEntry::from);
         let arrays = arrays.iter().map(DropEntry::from);
         values.chain(arrays).collect()
+    }
+
+    /// Null every owned field of a new frame, so the teardown's release is a
+    /// no-op until the body assigns one.
+    ///
+    /// `frame_pool` recycles frames, so a stale pointer left here would be
+    /// double-freed, and a cancel before the assignment would release garbage.
+    /// Which fields are owned is sema's answer
+    /// (`machine_lowering::release_nulling`, which also nulls each at the body's
+    /// own release).
+    pub(super) fn null_owned_fields<'ctx>(
+        cg: &mut ProgramCodegen<'ctx, '_>,
+        frame_st: StructRepr<'ctx>,
+        frame_ptr: Pointer<'ctx>,
+        entries: &[DropEntry<'_>],
+    ) -> Result<(), CodegenError> {
+        let null_ptr = cg.pointer_type().const_null();
+        for entry in entries {
+            let gep = cg.ir().struct_gep(
+                frame_st,
+                frame_ptr,
+                entry.field,
+                &labels::ll_field_gep(entry.field),
+            )?;
+            cg.ir().store_at(gep, null_ptr)?;
+        }
+        Ok(())
     }
 }
 

@@ -21,7 +21,7 @@
 //!
 //! This module is the single owner of **where** the slot lives, **how** user
 //! fields shift around it, and **what number goes in it**, so the write sites
-//! (`alloc::heap::construct_into`, `concurrency::thunk`) and the read sites
+//! (`alloc::heap::construct_into`, `concurrency::constructor_launch`) and the read sites
 //! (`expr::rtti::type_check`, trait dispatch) cannot drift on layout or value.
 //! A normal class's tag is **leading**, the sole hidden header slot before its
 //! first user field ([`CLASS_HEADER_SLOTS`]), shifting every user field, so the

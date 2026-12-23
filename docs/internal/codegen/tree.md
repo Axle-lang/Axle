@@ -354,35 +354,35 @@ src/
     env_layout.rs                             29
     mod.rs                                    30
     tests.rs                                 249  [test]
-  concurrency/                              4230  (28 files)
+  concurrency/                              4048  (28 files)
     abi64_map.rs                             111
     args_block.rs                            118
-    args_plan.rs                             158
+    args_plan.rs                             185
     array_drop.rs                            112
     await_op.rs                              243
     constructor_launch.rs                    104
-    contract_tests.rs                        914  [test]
-    coro_create.rs                           231
+    contract_tests.rs                        986  [test]
+    coro_create.rs                           200
     discard.rs                               235
     discard_tests.rs                         368
-    drop_table.rs                            226
-    handed_release.rs                        184
+    drop_table.rs                            254
+    handed_release.rs                        143
     handover.rs                              151
     handover_tests.rs                        584  [test]
     join_create.rs                           165
     join_narrow.rs                           109
-    join_resume.rs                           324
+    join_resume.rs                           308
     machine_launch.rs                         99
-    mod.rs                                    70
+    mod.rs                                    72
     raw_alloc.rs                              24
     refused_launch.rs                        150
     result_release.rs                         27
-    spawn.rs                                 346
+    spawn.rs                                 342
     spawn_args_layout.rs                      45
-    spawn_door.rs                            105
+    spawn_door.rs                             75
     tests.rs                                 559  [test]
-    thunk.rs                                 433
-    thunk_cache.rs                            92
+    thunk.rs                                 323
+    thunk_cache.rs                            85
   ctx/                                      3180  (25 files)
     cleanup_chain.rs                         125
     compile_passes.rs                         94
@@ -495,7 +495,7 @@ src/
     prof_hooks.rs                            107
     return_policy.rs                          66
     tests.rs                                 969  [test]
-  labels/                                   1723  (21 files)
+  labels/                                   1725  (21 files)
     access.rs                                 43
     aggregates.rs                            166
     allocation.rs                            183
@@ -504,7 +504,7 @@ src/
     control_flow.rs                          128
     conversions.rs                            42
     exceptions.rs                             88
-    factories.rs                             130
+    factories.rs                             132
     functions.rs                              39
     guards.rs                                 56
     intrinsics.rs                            213
@@ -516,7 +516,7 @@ src/
     simd.rs                                   82
     strings.rs                                35
     testing.rs                                 9  [test]
-    tests.rs                                 380  [test]
+    tests.rs                                 381  [test]
   loops/                                    2981  (18 files)
     builder.rs                               151
     bulk.rs                                  389

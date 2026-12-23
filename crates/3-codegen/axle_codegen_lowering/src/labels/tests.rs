@@ -1,6 +1,7 @@
 //! Exact spelling of the indexed label factories and the cross-family uniqueness guards.
 
 use axle_common::abi::llvm_md;
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::LentArguments;
 
 use axle_codegen_llvm_kernel::types::FloatBits;
@@ -157,12 +158,12 @@ fn test_ll_string_global_and_ll_const_array_global_do_not_collide() {
 #[test]
 fn test_ll_frame_drops_formats_id() {
     assert_eq!(
-        ll_frame_drops(3, LentArguments::CallerKeeps),
+        ll_frame_drops(FunctionId::new(3), LentArguments::CallerKeeps),
         "axle.frame.drops.3"
     );
     assert_ne!(
-        ll_frame_drops(3, LentArguments::CallerKeeps),
-        ll_frame_drops(3, LentArguments::FrameTakesOver)
+        ll_frame_drops(FunctionId::new(3), LentArguments::CallerKeeps),
+        ll_frame_drops(FunctionId::new(3), LentArguments::FrameTakesOver)
     );
 }
 

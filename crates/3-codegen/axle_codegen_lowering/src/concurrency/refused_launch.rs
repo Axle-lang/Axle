@@ -33,8 +33,8 @@ use axle_codegen_llvm_kernel::ir::{Function, Int, Pointer};
 use axle_codegen_llvm_kernel::regions::{SynthFn, SynthFnPlan};
 
 use super::args_block::ArgsBlock;
-use super::args_plan::SpawnArgsPlan;
-use super::handed_release::{HandedReleases, HandedShape};
+use super::args_plan::{ArgsShape, SpawnArgsPlan};
+use super::handed_release::HandedReleases;
 use crate::error::{msg, CodegenError};
 use crate::labels;
 use crate::ProgramCodegen;
@@ -49,7 +49,7 @@ pub(crate) struct LaunchReclaims<'ctx> {
 
 /// One emitted reclaim function and the argument shape it gives back.
 struct BuiltReclaim<'ctx> {
-    shape: HandedShape<'ctx>,
+    shape: ArgsShape<'ctx>,
     function: Function<'ctx>,
 }
 
@@ -76,7 +76,7 @@ impl<'ctx> LaunchReclaims<'ctx> {
         args: &SpawnArgsPlan<'_, 'ctx>,
         block_size: Int<'ctx>,
     ) -> Result<Function<'ctx>, CodegenError> {
-        let shape = HandedShape::of(args);
+        let shape = ArgsShape::of(args);
         let known = cg
             .mcg
             .launch_reclaims
@@ -135,7 +135,7 @@ impl<'ctx> LaunchReclaims<'ctx> {
 
         // The arguments are read out of the block only when one of them is
         // owed a release, and always before the block is freed.
-        let shape = HandedShape::of(args);
+        let shape = ArgsShape::of(args);
         if shape.owes_a_release() {
             let unpacked = block.unpack(cg, &args.arg_llvm_tys)?;
             block.free_detached(cg)?;

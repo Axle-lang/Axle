@@ -19,58 +19,17 @@
 //! once.
 
 use axle_common::abi::symbol;
-use axle_hir_core::ty::HirType;
-
-use axle_hir::expr::ArgHandover;
 
 use axle_codegen_llvm_kernel::annotate::{self, AttrKind, FnAttrPlan};
 use axle_codegen_llvm_kernel::calls::{self, CallArgs, FnParams};
 use axle_codegen_llvm_kernel::ir::{Function, Value};
 use axle_codegen_llvm_kernel::regions::{SynthFn, SynthFnPlan};
-use axle_codegen_llvm_kernel::types::Repr;
 
-use super::args_plan::SpawnArgsPlan;
+use super::args_plan::{ArgsShape, SpawnArgsPlan};
 use super::handover;
 use crate::error::CodegenError;
 use crate::labels;
 use crate::ProgramCodegen;
-
-/// Everything the release of a launch's arguments is a function of: the
-/// block's layout, and what each argument is owed.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct HandedShape<'ctx> {
-    /// The argument block's field types, in order.
-    reprs: Vec<Repr<'ctx>>,
-    /// Each argument's type — a transferred array's release reads its element
-    /// type to size the free, which the block's field type does not say.
-    tys: Vec<HirType>,
-    /// Each argument's handover, in order.
-    handover: Vec<ArgHandover>,
-}
-
-impl<'ctx> HandedShape<'ctx> {
-    /// The shape of the arguments `args` packs. The parts are copied because
-    /// the key outlives the launch site it was read from.
-    pub(super) fn of(args: &SpawnArgsPlan<'_, 'ctx>) -> Self {
-        Self {
-            reprs: args.arg_llvm_tys.clone(),
-            tys: args.slot_tys(),
-            handover: args.slot_handovers(),
-        }
-    }
-
-    /// Whether any argument is released by whoever takes the launch over.
-    pub(super) fn owes_a_release(&self) -> bool {
-        self.handover.iter().any(|handover| match handover {
-            // A root-transferred argument is a borrow; the release is its
-            // root slot's, which is a transfer of its own.
-            ArgHandover::Lent | ArgHandover::Abandoned | ArgHandover::RootTransferred { .. } => {
-                false
-            }
-            ArgHandover::CoOwned { .. } | ArgHandover::Transferred(_) => true,
-        })
-    }
-}
 
 /// The release functions a module has built, keyed by the argument shape each
 /// one releases. A list searched linearly, as the spawn thunks' is: the key
@@ -82,7 +41,7 @@ pub(crate) struct HandedReleases<'ctx> {
 
 /// One emitted release function and the argument shape it releases.
 struct BuiltRelease<'ctx> {
-    shape: HandedShape<'ctx>,
+    shape: ArgsShape<'ctx>,
     function: Function<'ctx>,
 }
 
@@ -94,7 +53,7 @@ impl<'ctx> HandedReleases<'ctx> {
         args: &SpawnArgsPlan<'_, 'ctx>,
         values: &[Value<'ctx>],
     ) -> Result<(), CodegenError> {
-        let shape = HandedShape::of(args);
+        let shape = ArgsShape::of(args);
         if !shape.owes_a_release() {
             return Ok(());
         }
@@ -105,7 +64,7 @@ impl<'ctx> HandedReleases<'ctx> {
     pub(super) fn release_owed(
         cg: &mut ProgramCodegen<'ctx, '_>,
         args: &SpawnArgsPlan<'_, 'ctx>,
-        shape: HandedShape<'ctx>,
+        shape: ArgsShape<'ctx>,
         values: &[Value<'ctx>],
     ) -> Result<(), CodegenError> {
         let function = Self::function_for(cg, args, shape)?;
@@ -122,7 +81,7 @@ impl<'ctx> HandedReleases<'ctx> {
     fn function_for(
         cg: &mut ProgramCodegen<'ctx, '_>,
         args: &SpawnArgsPlan<'_, 'ctx>,
-        shape: HandedShape<'ctx>,
+        shape: ArgsShape<'ctx>,
     ) -> Result<Function<'ctx>, CodegenError> {
         let known = cg
             .mcg

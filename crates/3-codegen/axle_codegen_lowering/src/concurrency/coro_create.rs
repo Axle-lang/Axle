@@ -19,10 +19,9 @@ use axle_hir::expr::HirCoroCreate;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
 use axle_codegen_llvm_kernel::ir::{Int, Pointer, Value};
-use axle_codegen_llvm_kernel::types::StructRepr;
 
 use super::drop_table::{self, DropEntry};
-use super::spawn_door;
+use super::result_release;
 use crate::concurrency::raw_alloc::alloc_raw_struct;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
@@ -31,12 +30,8 @@ use crate::{read, ProgramCodegen};
 
 /// Lower a machine call site: evaluate the arguments, then build the frame.
 ///
-/// Every argument is evaluated BEFORE the frame is allocated. An argument can
-/// itself throw (any `may_throw` call plants an unwind branch), and a throw
-/// between the allocation and `axle_coro_create` — where the runtime takes
-/// ownership — would leak a frame that is never registered in the task table.
-/// Evaluating first means such a throw unwinds with no frame yet allocated,
-/// as `spawn.rs::lower_spawn_args` does for the same reason.
+/// Every argument is evaluated BEFORE the frame is allocated: an argument can
+/// throw, and a frame not yet handed to `axle_coro_create` would leak.
 pub(crate) fn coro_create<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     cc: &HirCoroCreate,
@@ -104,7 +99,7 @@ pub(super) fn start_coroutine<'ctx>(
     let hir_fn = read::function::definition(cg, site.resume)
         .ok_or_else(|| internal_err(msg::CORO_CREATE_NOT_LOWERED))?;
     let (result_kind, result_dtor) =
-        spawn_door::unclaimed_release_args(cg, read::function::machine_result_drop(hir_fn))?;
+        result_release::result_release_args(cg, read::function::machine_result_drop(hir_fn))?;
 
     let create_fn = cg.declare_runtime(symbol::CORO_CREATE)?;
     let call = cg.ir().call(
@@ -172,7 +167,7 @@ impl<'ctx> BuiltCoroFrame<'ctx> {
             read::function::frame_array_drops(hir_fn),
             lent_arguments,
         );
-        null_owned_fields(cg, frame_st, frame_ptr, &entries)?;
+        DropEntry::null_owned_fields(cg, frame_st, frame_ptr, &entries)?;
 
         // Move the pre-evaluated args into the parameter fields (1..=N).
         for (i, value) in arg_values.iter().enumerate() {
@@ -185,7 +180,7 @@ impl<'ctx> BuiltCoroFrame<'ctx> {
 
         let (drops_ptr, drops_len) = drop_table::define(
             cg,
-            &labels::ll_frame_drops(resume.0, lent_arguments),
+            &labels::ll_frame_drops(resume, lent_arguments),
             frame_st,
             &entries,
         )?;
@@ -202,30 +197,4 @@ impl<'ctx> BuiltCoroFrame<'ctx> {
             drop_count: drops_len,
         })
     }
-}
-
-/// Null every owned frame field, so the teardown's release is a no-op until the
-/// body assigns one.
-///
-/// `frame_pool` recycles frames, so a stale pointer left here would be
-/// double-freed, and a cancel before the assignment would release garbage.
-/// Which fields are owned is sema's answer (`machine_lowering::release_nulling`,
-/// which also nulls each at the body's own release).
-fn null_owned_fields<'ctx>(
-    cg: &mut ProgramCodegen<'ctx, '_>,
-    frame_st: StructRepr<'ctx>,
-    frame_ptr: Pointer<'ctx>,
-    entries: &[DropEntry<'_>],
-) -> Result<(), CodegenError> {
-    let null_ptr = cg.pointer_type().const_null();
-    for entry in entries {
-        let gep = cg.ir().struct_gep(
-            frame_st,
-            frame_ptr,
-            entry.field,
-            &labels::ll_field_gep(entry.field),
-        )?;
-        cg.ir().store_at(gep, null_ptr)?;
-    }
-    Ok(())
 }

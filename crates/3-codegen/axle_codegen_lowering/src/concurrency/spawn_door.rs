@@ -1,18 +1,10 @@
 //! Which runtime entry a launch goes through, and what it hands that entry
-//! beside the thunk and its argument block.
-//!
-//! Read off the stamped `SpawnRuntime` and `HirSpawn::unclaimed_release`:
-//! the node's shape is never asked which backing it runs on.
+//! beside the thunk and its argument block, read off the stamped `SpawnRuntime`.
 
 use axle_common::abi::symbol;
-use axle_common::IntBits;
-use axle_hir_core::verdict::{SlotDropKind, SpawnRuntime};
+use axle_hir_core::verdict::SpawnRuntime;
 
-use axle_codegen_llvm_kernel::ir::{Int, Pointer};
-
-use crate::alloc::dtor;
-use crate::error::CodegenError;
-use crate::{labels, ProgramCodegen};
+use crate::labels;
 
 /// The runtime entry a spawn launches through and the label its call carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,12 +22,8 @@ pub(super) struct SpawnDoor {
 impl SpawnDoor {
     /// The door a spawn goes through.
     ///
-    /// Every entry that runs a thunk takes it, the argument block and, last, the
-    /// reclaim it calls if it refuses ([`super::refused_launch`]). The two
-    /// thread entries are ABI-identical and the task entry differs only by the
-    /// release pair it also takes, so a wrong door could still run and only the
-    /// IR label says which backing a handle came from: symbol, label and the
-    /// release the door takes leave here together.
+    /// Symbol, label and release leave here together: the entries' ABIs are
+    /// close enough that a wrong one would still run.
     pub(super) fn of(runtime: SpawnRuntime) -> Self {
         match runtime {
             SpawnRuntime::Task => Self {
@@ -79,27 +67,9 @@ pub(super) enum DoorEntry {
 /// Whether a launch door is handed the release of an unconsumed value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DoorRelease {
-    /// A task's value reaches a handle a `.timeout` may give up on; the
-    /// runtime then releases it when the task settles.
+    /// The value reaches a handle a `.timeout` may give up on, so the runtime
+    /// releases it once the task settles.
     Unclaimed,
-    /// A thread's value never reaches a handle: the worker releases it in
-    /// place ([`super::discard`]).
+    /// The worker releases a thread's value in place ([`super::discard`]).
     NotOwed,
-}
-
-/// The release pair a door that hands a value to a handle takes: the `SLOT_DROP_*` discriminant of
-/// the stamped kind and the class destructor beside it, null when there is
-/// none — the pair a coroutine creation passes for its own result.
-pub(super) fn unclaimed_release_args<'ctx>(
-    cg: &ProgramCodegen<'ctx, '_>,
-    release: Option<SlotDropKind>,
-) -> Result<(Int<'ctx>, Pointer<'ctx>), CodegenError> {
-    let i64_ty = cg.types().int(IntBits::B64);
-    let kind = cg.ir().const_exact(
-        i64_ty,
-        i128::from(SlotDropKind::abi_discriminant_of(release)),
-    )?;
-    let result_dtor =
-        dtor::fn_ptr_or_null(cg, release.and_then(SlotDropKind::class), cg.pointer_type())?;
-    Ok((kind, result_dtor))
 }

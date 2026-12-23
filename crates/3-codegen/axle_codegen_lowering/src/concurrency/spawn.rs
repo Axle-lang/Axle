@@ -10,24 +10,24 @@
 //! The worker-side entry lives in [`super::thunk`]; [`resolve_target`] builds
 //! the [`SpawnKind`] and [`SpawnArgsPlan`] it consumes.
 
-use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{AbandonedBlockRelease, SpawnResult};
+use axle_hir_core::verdict::SpawnResult;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
 
 use axle_codegen_llvm_kernel::ir::{Function, Value};
-use axle_codegen_llvm_kernel::types::StructRepr;
 
 use super::args_block::ArgsBlock;
 use super::args_plan::SpawnArgsPlan;
+use super::constructor_launch::ConstructorLaunch;
 use super::coro_create::MachineSite;
 use super::handover;
 use super::machine_launch;
 use super::refused_launch::LaunchReclaims;
-use super::spawn_door::{self, DoorEntry, DoorRelease, SpawnDoor};
-use super::thunk_cache::WalkedRelease;
-use crate::concurrency::thunk::{self, ThunkPlan, ThunkResult};
+use super::result_release;
+use super::spawn_door::{DoorEntry, DoorRelease, SpawnDoor};
+use super::thunk_cache::{ResultFate, ThunkTarget, WalkedRelease};
+use crate::concurrency::thunk::{self, ThunkPlan};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::exceptions::emit_polled_unwind_check;
 use crate::runtime::call_builder::RuntimeCall;
@@ -46,25 +46,21 @@ pub(super) enum SpawnKind<'ctx> {
     /// `spawn new Class(args)` — allocate the class struct inside the thunk,
     /// run the constructor, then widen `self` to `i64` for the handle.
     Constructor(ConstructorLaunch<'ctx>),
-    /// `spawn asyncFn(args)` (a `CoroCreate` after machine lowering) — the thunk
-    /// builds the coroutine frame from the unpacked args and drives it on the
-    /// task's own stack; its already-widened `i64` result is the handle value.
+    /// A spawned machine (a `CoroCreate` after machine lowering) that keeps a
+    /// stack — the thunk builds its frame from the unpacked args and drives it;
+    /// its already-widened `i64` result is the handle value.
     MachineOnAStack(MachineSite),
 }
 
-/// The pieces of a `spawn new Class(args)` the thunk allocates and constructs
-/// with.
-pub(super) struct ConstructorLaunch<'ctx> {
-    pub(super) ctor: Function<'ctx>,
-    /// Read for `may_throw`, which decides whether the thunk polls after the
-    /// constructor.
-    pub(super) ctor_fid: FunctionId,
-    pub(super) struct_ty: StructRepr<'ctx>,
-    /// Stamped as the RTTI tag without re-resolving it from the constructor.
-    pub(super) class_id: TypeId,
-    /// What the raised edge releases of the object, from the site's own unwind
-    /// edge (`hir_analyses::abandoned_release`).
-    pub(super) abandoned: AbandonedBlockRelease,
+impl<'ctx> SpawnKind<'ctx> {
+    /// The part of this target a thunk body is a function of.
+    pub(super) fn thunk_target(&self) -> ThunkTarget<'ctx> {
+        match self {
+            Self::Function(target) => ThunkTarget::Function(*target),
+            Self::Constructor(launch) => ThunkTarget::Constructor(launch.ctor, launch.class_id),
+            Self::MachineOnAStack(site) => ThunkTarget::MachineOnAStack(*site),
+        }
+    }
 }
 
 /// Lower one spawn node: evaluate its arguments in the caller, raise what the
@@ -115,11 +111,11 @@ fn launch_thunk<'ctx, 'hir>(
         // A machine target types as `Future<T>` and is driven to its `T`
         // inside the worker, so the slot carries the peeled `T` — the type
         // the consuming `await` narrows by.
-        SpawnResult::Handed => ThunkResult::Handed(match target_ty {
+        SpawnResult::Handed => ResultFate::Handed(HirType::clone(match target_ty {
             HirType::Future(t) => t.as_ref(),
             t => t,
-        }),
-        SpawnResult::Discarded(release) => ThunkResult::Discarded {
+        })),
+        SpawnResult::Discarded(release) => ResultFate::Discarded {
             release,
             walked: spawn.result_release.as_ref().map(|walked| WalkedRelease {
                 release: walked.clone(),
@@ -151,7 +147,7 @@ fn launch_thunk<'ctx, 'hir>(
     let reclaim = LaunchReclaims::address_for(cg, &args_plan, block)?;
 
     let release = match door.release {
-        DoorRelease::Unclaimed => Some(spawn_door::unclaimed_release_args(
+        DoorRelease::Unclaimed => Some(result_release::result_release_args(
             cg,
             spawn.unclaimed_release,
         )?),
@@ -225,7 +221,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
             })
         }
 
-        // `spawn asyncFn(args)`: machine lowering rewrote the inner call to a
+        // A spawned machine: machine lowering rewrote the inner call to a
         // `CoroCreate`, and the thunk drives it on the task's stack.
         HirExprKind::CoroCreate(cc) => Ok(SpawnTarget {
             kind: SpawnKind::MachineOnAStack(MachineSite::of(cc)),
@@ -346,19 +342,17 @@ fn resolve_callee<'ctx, 'hir>(
 
 #[cfg(test)]
 mod tests {
-    use axle_common::IntBits;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::SpawnRuntime;
 
-    use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirSpawn};
+    use axle_hir::expr::{HirExpr, HirExprKind, HirSpawn};
     use axle_hir::program::HirProgram;
     use axle_hir_exports::StdlibMetadata;
 
     use axle_codegen_llvm_kernel::calls::FnParams;
     use axle_codegen_llvm_kernel::ir::Context;
-    use axle_codegen_llvm_kernel::types::Repr;
 
     use super::*;
     use crate::CodegenOptions;
@@ -384,78 +378,6 @@ mod tests {
         let entry = cg.ir().append_in(probe, "entry");
         cg.ir().position(entry);
         cg
-    }
-
-    /// Each argument's handover, value, type and LLVM shape stay together, in the
-    /// argument's order: the frame and the worker read the same pairing.
-    #[test]
-    fn test_spawn_args_plan_handed_pairs_each_argument_with_its_handover_and_value() {
-        let context = Context::new();
-        let hir = HirProgram::default();
-        let cg = probe_cg(&context, &hir);
-        let exprs = [
-            HirExpr::new(
-                HirNodeId::new(0),
-                Span::dummy(),
-                HirType::I32,
-                HirExprKind::IntLiteral(3),
-            ),
-            HirExpr::new(
-                HirNodeId::new(0),
-                Span::dummy(),
-                HirType::String,
-                HirExprKind::NullLiteral,
-            ),
-        ];
-        let lent = ArgHandover::Lent;
-        let abandoned = ArgHandover::Abandoned;
-        let i32_repr: Repr = cg.types().int(IntBits::B32).into();
-        let ptr_repr: Repr = cg.pointer_type().into();
-        let plan = SpawnArgsPlan {
-            arg_exprs: &exprs,
-            arg_llvm_tys: vec![i32_repr, ptr_repr],
-            handover: vec![&lent, &abandoned],
-            roots: Vec::new(),
-        };
-        let scalar: Value = cg
-            .ir()
-            .const_exact(cg.types().int(IntBits::B32), 3)
-            .expect("an i32 constant must build")
-            .into();
-        let pointer: Value = cg.pointer_type().const_null().into();
-        let values = [scalar, pointer];
-
-        let handed = plan.handed(&values);
-
-        assert_eq!(handed.len(), 2, "one handed argument per spawn argument");
-        assert!(
-            matches!(handed[0].handover, ArgHandover::Lent),
-            "the first argument keeps its own handover"
-        );
-        assert!(
-            matches!(handed[1].handover, ArgHandover::Abandoned),
-            "the second argument keeps its own handover, not the first's"
-        );
-        assert_eq!(
-            handed[0]
-                .value
-                .as_int()
-                .and_then(|value| value.zero_extended()),
-            Some(3),
-            "each argument is paired with its own value"
-        );
-        assert!(
-            matches!(handed[1].ty, HirType::String),
-            "each argument carries its own HIR type"
-        );
-        assert_eq!(
-            handed[0].repr, i32_repr,
-            "each argument carries its own LLVM shape"
-        );
-        assert_eq!(
-            handed[1].repr, ptr_repr,
-            "each argument carries its own LLVM shape"
-        );
     }
 
     /// A spawn operand that is not a call is a bypassed sema check (E0710–E0713 are

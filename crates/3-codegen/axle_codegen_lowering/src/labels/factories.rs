@@ -1,6 +1,7 @@
 //! Indexed label factories: one spelling convention per numbered name.
 
 use axle_common::abi::llvm_md;
+use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::LentArguments;
 
 // ── Indexed label factories ──────────────────────────────────────────────────
@@ -74,10 +75,11 @@ pub fn ll_const_array_global(id: u32) -> String {
 /// `{offset, kind, dtor}` entry per owned field, which the runtime releases on
 /// every frame teardown. Keyed by the resume function id and by who releases
 /// the borrowed arguments, the two facts its entries depend on.
-pub fn ll_frame_drops(resume_fid: u32, lent: LentArguments) -> String {
+pub fn ll_frame_drops(resume: FunctionId, lent: LentArguments) -> String {
+    let fid = resume.0;
     match lent {
-        LentArguments::CallerKeeps => format!("axle.frame.drops.{resume_fid}"),
-        LentArguments::FrameTakesOver => format!("axle.frame.drops.{resume_fid}.taken_over"),
+        LentArguments::CallerKeeps => format!("axle.frame.drops.{fid}"),
+        LentArguments::FrameTakesOver => format!("axle.frame.drops.{fid}.taken_over"),
     }
 }
 

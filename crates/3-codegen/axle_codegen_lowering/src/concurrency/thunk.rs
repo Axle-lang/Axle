@@ -24,42 +24,25 @@
 use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{AbandonedBlockRelease, SlotDropKind};
 
 use axle_codegen_llvm_kernel::calls::{CallArgs, FnParams};
-use axle_codegen_llvm_kernel::ir::{Function, Int, Pointer, Value};
-use axle_codegen_llvm_kernel::regions::{
-    CondBranch, CondBranchLabels, CondGuard, CondGuardLabels, GuardedEdge, SynthFn, SynthFnPlan,
-};
+use axle_codegen_llvm_kernel::ir::{Function, Int, Value};
+use axle_codegen_llvm_kernel::regions::{CondBranch, CondBranchLabels, SynthFn, SynthFnPlan};
 use axle_codegen_llvm_kernel::{calls, downcast};
 
 use super::abi64_map::abi64_encoding_of;
 use super::args_block::ArgsBlock;
 use super::handed_release::HandedReleases;
-use super::thunk_cache::{ResultFate, ThunkKey, ThunkTarget, WalkedRelease};
+use super::thunk_cache::{ResultFate, ThunkKey};
 use super::{coro_create, discard};
-use crate::alloc::array_free::{emit_dtor_then_free, FreeDoor};
-use crate::concurrency::args_plan::SpawnArgsPlan;
+use crate::concurrency::args_plan::{ArgsShape, SpawnArgsPlan};
 use crate::concurrency::raw_alloc::alloc_raw_struct;
-use crate::concurrency::spawn::{ConstructorLaunch, SpawnKind};
+use crate::concurrency::spawn::SpawnKind;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::exceptions::post_call_check;
 use crate::labels;
 use crate::runtime::returned;
 use crate::ProgramCodegen;
-
-/// What the worker does with its target's value — the codegen reading of the
-/// node's stamped `SpawnResult`, carrying the one input each fate needs.
-pub(super) enum ThunkResult<'a> {
-    /// Widen it into the handle slot, as this type, for the consumer to narrow.
-    Handed(&'a HirType),
-    /// Release it in place — through the runtime-named kind, or by the walk the
-    /// node stamps for a shape no kind names — or leave it when there is none.
-    Discarded {
-        release: Option<SlotDropKind>,
-        walked: Option<WalkedRelease>,
-    },
-}
 
 /// What the thunk's target produced, before its fate is applied.
 pub(super) enum ThunkValue<'ctx> {
@@ -75,7 +58,7 @@ pub(super) enum ThunkValue<'ctx> {
 /// the arguments it unpacks and the size of the block they were packed in.
 pub(super) struct ThunkPlan<'a, 'ctx> {
     pub(super) kind: SpawnKind<'ctx>,
-    pub(super) result: ThunkResult<'a>,
+    pub(super) result: ResultFate,
     pub(super) args: &'a SpawnArgsPlan<'a, 'ctx>,
     pub(super) args_struct_size: Int<'ctx>,
 }
@@ -96,42 +79,17 @@ pub(super) fn build_thunk<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     plan: ThunkPlan<'_, 'ctx>,
 ) -> Result<Function<'ctx>, CodegenError> {
-    let key = thunk_key(&plan.kind, &plan.result, plan.args);
+    let key = ThunkKey {
+        target: plan.kind.thunk_target(),
+        result: plan.result.clone(),
+        args: ArgsShape::of(plan.args),
+    };
     if let Some(built) = cg.mcg.spawn_thunks.find(&key) {
         return Ok(built);
     }
     let thunk = cg.emit_under_fresh_state(|cg| emit_thunk(cg, plan))?;
     cg.mcg.spawn_thunks.record(key, thunk);
     Ok(thunk)
-}
-
-/// What a thunk of this launch is a function of — see [`super::thunk_cache`].
-/// The parts are copied because the key outlives the launch site it was read
-/// from.
-fn thunk_key<'ctx>(
-    kind: &SpawnKind<'ctx>,
-    result: &ThunkResult<'_>,
-    args_plan: &SpawnArgsPlan<'_, 'ctx>,
-) -> ThunkKey<'ctx> {
-    let target = match kind {
-        SpawnKind::Function(target) => ThunkTarget::Call(*target),
-        SpawnKind::Constructor(launch) => ThunkTarget::Construct(launch.ctor, launch.class_id),
-        SpawnKind::MachineOnAStack(site) => ThunkTarget::Drive(*site),
-    };
-    let result = match result {
-        ThunkResult::Handed(ty) => ResultFate::Handed(HirType::clone(ty)),
-        ThunkResult::Discarded { release, walked } => ResultFate::Discarded {
-            release: *release,
-            walked: walked.clone(),
-        },
-    };
-    ThunkKey {
-        target,
-        result,
-        arg_reprs: args_plan.arg_llvm_tys.clone(),
-        arg_tys: args_plan.slot_tys(),
-        handover: args_plan.slot_handovers(),
-    }
 }
 
 /// [`build_thunk`]'s body, emitted once per shape.
@@ -209,14 +167,14 @@ fn emit_thunk<'ctx, 'hir>(
     };
 
     let slot = match result {
-        ThunkResult::Handed(result_ty) => match produced {
-            ThunkValue::Native(value) => widen_call_result(cg, value, result_ty)?,
+        ResultFate::Handed(result_ty) => match produced {
+            ThunkValue::Native(value) => widen_call_result(cg, value, &result_ty)?,
             ThunkValue::Widened(slot) => slot,
         },
 
         // Nothing narrows a discarded result, so the slot carries the
         // conventional zero a `void` target leaves there.
-        ThunkResult::Discarded { release, walked } => {
+        ResultFate::Discarded { release, walked } => {
             discard::release_discarded(cg, produced, release, walked.as_ref())?;
             i64_ty.const_zero()
         }
@@ -312,74 +270,6 @@ fn target_abi_args<'ctx, 'hir>(
         .collect()
 }
 
-impl<'ctx> ConstructorLaunch<'ctx> {
-    /// The `malloc + zero + tag + ctor(self, args…)` sequence of a spawned
-    /// `new`; returns `self` for the caller to widen into the handle.
-    ///
-    /// A constructor that raises leaves its object reachable from nothing: the
-    /// pointer encodes as a plain word, so the consumer's exception poll drops
-    /// the handle unread. The object is freed on the raised edge, where the
-    /// handle is dead, and nowhere else — and only when the site's unwind edge
-    /// carries [`AbandonedBlockRelease::HeapFree`] (`hir_analyses::abandoned_release`,
-    /// the verdict the plain `new` path reads): a constructor that parked `self`
-    /// leaves the block to leak rather than dangle. A `Discarded` result
-    /// already selects null on that edge ([`discard::release_discarded`]), so
-    /// the two releases never free one object twice.
-    fn emit<'hir>(
-        &self,
-        cg: &mut ProgramCodegen<'ctx, 'hir>,
-        unpacked_args: &[Value<'ctx>],
-    ) -> Result<Pointer<'ctx>, CodegenError> {
-        let self_ptr = cg.emit_struct_malloc(self.struct_ty)?;
-        cg.ir().store(self_ptr, self.struct_ty.const_zero())?;
-        // The tag precedes the constructor so `self is T` and trait dispatch
-        // inside it read the real class. Unlike the guarded `new` path, a miss
-        // here is sema/codegen drift, not an expected case.
-        if cg.class_def(self.class_id).is_none() {
-            return Err(internal_err(msg::SPAWN_CTOR_CLASS_LOOKUP_MISS));
-        }
-        cg.stamp_tag(self.struct_ty, self_ptr, self.class_id)?;
-        let mut call_args = CallArgs::with_capacity(unpacked_args.len() + 1);
-        call_args.push(self_ptr);
-        call_args.extend(unpacked_args.iter().copied());
-        cg.ir().call(self.ctor, &call_args, labels::LL_CTOR_CALL)?;
-        if cg.callee_may_throw(self.ctor_fid) {
-            match self.abandoned {
-                AbandonedBlockRelease::HeapFree => free_if_raised(cg, self_ptr)?,
-                AbandonedBlockRelease::Withheld => {}
-                AbandonedBlockRelease::SharedRelease => {
-                    return Err(internal_err(msg::SPAWN_CTOR_SHARED_BLOCK_RELEASE));
-                }
-            }
-        }
-        Ok(self_ptr)
-    }
-}
-
-/// Free `object` when the exception flag is armed. No destructor runs: the
-/// constructor did not finish, as on the `new` path.
-///
-/// A one-armed guard, not a branch with a phi: nothing is selected, `object`
-/// flows on unchanged along both edges.
-fn free_if_raised<'ctx, 'hir>(
-    cg: &mut ProgramCodegen<'ctx, 'hir>,
-    object: Pointer<'ctx>,
-) -> Result<(), CodegenError> {
-    let raised = post_call_check::poll_raised(cg)?;
-    let guard = CondGuard::open(
-        &cg.ir(),
-        raised,
-        GuardedEdge::WhenTrue,
-        CondGuardLabels {
-            work: labels::LL_THUNK_CTOR_FAILED_BB,
-            join: labels::LL_THUNK_CTOR_FAILED_END_BB,
-        },
-    )?;
-    emit_dtor_then_free(cg, None, object, FreeDoor::Detached)?;
-    guard.close(&cg.ir())?;
-    Ok(())
-}
-
 /// Convert what the thunk produced into an `i64` for the uniform handle ABI.
 /// `result_ty` is `T`, already peeled from `Future<T>`; `value == None` is a
 /// `void` target.
@@ -436,6 +326,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
     use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::AbandonedBlockRelease;
 
     use axle_hir::expr::{HirExpr, HirExprKind};
     use axle_hir::program::HirProgram;
@@ -446,6 +337,7 @@ mod tests {
     use axle_codegen_llvm_kernel::types::Packing;
 
     use super::*;
+    use crate::concurrency::constructor_launch::ConstructorLaunch;
     use crate::CodegenOptions;
 
     /// A `ProgramCodegen` over an empty program, positioned in a `void` probe entry.
