@@ -21,6 +21,7 @@ mod plan;
 mod retarget;
 #[cfg(test)]
 mod tests;
+mod waiting_teardowns;
 
 use axle_hir::program::HirProgram;
 
@@ -42,7 +43,9 @@ pub(crate) fn run(program: &mut HirProgram) {
     let Ok(frames) = suspending::derive(program, traits) else {
         return;
     };
-    let plan = ClonePlan::of(program, &frames, traits);
+    let Ok(plan) = ClonePlan::of(program, &frames, traits) else {
+        return;
+    };
     if plan.is_empty() {
         return;
     }

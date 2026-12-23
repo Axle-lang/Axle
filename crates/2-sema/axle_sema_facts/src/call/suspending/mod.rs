@@ -33,7 +33,7 @@ pub mod shape;
 #[cfg(test)]
 mod suspend_form_tests;
 
-pub use call_wait::{twin_of, CallWait};
+pub use call_wait::{owns_a_machine, twin_of, CallWait};
 pub use derive::{derive, derive_with_known_parks};
 
 use std::collections::{HashMap, HashSet};

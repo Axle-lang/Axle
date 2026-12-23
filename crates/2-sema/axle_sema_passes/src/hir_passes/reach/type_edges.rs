@@ -28,13 +28,13 @@ use axle_sema_facts::call::trait_rows::TraitRows;
 
 /// Per type, the functions and the further types it keeps alive.
 #[derive(Debug, Default)]
-pub(super) struct TypeEdges {
+pub(in crate::hir_passes) struct TypeEdges {
     functions: HashMap<TypeId, Vec<FunctionId>>,
     types: HashMap<TypeId, Vec<TypeId>>,
 }
 
 impl TypeEdges {
-    pub(super) fn of(program: &HirProgram) -> Self {
+    pub(in crate::hir_passes) fn of(program: &HirProgram) -> Self {
         let mut edges = Self::default();
         edges.note_destructors(program);
         edges.note_composition(program);
@@ -48,7 +48,7 @@ impl TypeEdges {
     }
 
     /// The types `ty` names in turn.
-    pub(super) fn types_of(&self, ty: TypeId) -> &[TypeId] {
+    pub(in crate::hir_passes) fn types_of(&self, ty: TypeId) -> &[TypeId] {
         self.types.get(&ty).map_or(&[], Vec::as_slice)
     }
 

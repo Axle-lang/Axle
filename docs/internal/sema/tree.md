@@ -1294,7 +1294,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              74699  (432 files)
+  hir_passes/                              74857  (433 files)
     config.rs                                312
     mod.rs                                    64
     temp_local.rs                            140
@@ -1305,10 +1305,10 @@ src/
       pass.rs                                 65
       region.rs                              193
       tests.rs                               604  [test]
-    concurrency/                            3891  (23 files)
+    concurrency/                            4047  (24 files)
       lent_arguments.rs                       61
       mod.rs                                   9
-      native_launch.rs                        73
+      native_launch.rs                        74
       async_lowering/                       3275  (15 files)
         call_sites.rs                        148
         departure_hoist.rs                   272
@@ -1326,12 +1326,13 @@ src/
         segments/                            489  (2 files)
           dispatch.rs                         96
           mod.rs                             393
-      machine_clone/                         473  (5 files)
+      machine_clone/                         628  (6 files)
         cut.rs                               117
-        mod.rs                                72
-        plan.rs                              241
-        retarget.rs                           43
-        tests.rs                             110  [test]
+        mod.rs                                75
+        plan.rs                              242
+        retarget.rs                           66
+        tests.rs                             183  [test]
+        waiting_teardowns.rs                 128
     dispatch/                               3983  (21 files)
       bound_dispatch.rs                      249
       mod.rs                                  12
@@ -1775,8 +1776,8 @@ src/
       mod.rs                                  10
       refusal.rs                              42
       scan.rs                                412
-    reach/                                   547  (5 files)
-      mod.rs                                 125
+    reach/                                   549  (5 files)
+      mod.rs                                 127
       reached.rs                             211
       references.rs                           78
       tests.rs                                96  [test]
@@ -1865,7 +1866,7 @@ src/
   lib.rs                                      63
   scope.rs                                   142
   test_support.rs                             40  [test]
-  call/                                     3103  (18 files)
+  call/                                     3123  (18 files)
     mod.rs                                    27
     writes.rs                                286
     writes_tests.rs                          519
@@ -1879,8 +1880,8 @@ src/
       mod.rs                                   5
       resolve.rs                             322
       trait_rows.rs                          134
-    suspending/                              952  (7 files)
-      call_wait.rs                           201
+    suspending/                              972  (7 files)
+      call_wait.rs                           221
       derive.rs                              113
       form.rs                                136
       mod.rs                                 302

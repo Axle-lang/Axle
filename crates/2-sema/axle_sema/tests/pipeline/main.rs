@@ -46,6 +46,7 @@ mod enum_payload_coercion;
 mod error_cases;
 mod escape_stamp;
 mod for_of_iteration;
+mod frame_form_journal;
 mod generic_application;
 mod global_const_folding;
 mod guard_narrowing;

@@ -18,9 +18,9 @@
 //! - a body holding an `async { }` block, an arena allocation or a function
 //!   value that may carry an environment, whose `async fn` rules a plain body
 //!   never had to meet;
-//! - every function of a program whose destructor may let another task run:
-//!   this stage precedes the teardowns that would call it, so the frame form
-//!   cannot see them yet.
+//! - a body that may release an object whose destructor lets another task run
+//!   ([`WaitingTeardowns`]): this stage precedes the teardowns that would call
+//!   it, so the frame form cannot see them yet.
 //!
 //! Entry: the built HIR and its suspension fact. Exit: the plan; the program
 //! is unchanged.
@@ -28,7 +28,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axle_hir_core::ids::FunctionId;
-use axle_hir_core::verdict::{FrameForm, HirFunctionKind};
+use axle_hir_core::verdict::FrameForm;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -37,9 +37,12 @@ use axle_hir::query::Probe;
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
 use axle_sema_facts::call::from_hir::TraitPolicy;
-use axle_sema_facts::call::suspending::{CallWait, SuspendingFrames};
+use axle_sema_facts::call::suspending::{self, CallWait, SuspendingFrames};
+use axle_sema_kernel::graph::cfg::CfgError;
 
 use crate::hir_checks::closure_capture;
+
+use super::waiting_teardowns::WaitingTeardowns;
 
 /// The functions to clone, each with the id its clone takes.
 pub(super) struct ClonePlan {
@@ -54,16 +57,14 @@ impl ClonePlan {
         program: &HirProgram,
         frames: &SuspendingFrames,
         traits: TraitPolicy<'_>,
-    ) -> ClonePlan {
+    ) -> Result<ClonePlan, CfgError> {
         let planner = Planner {
             program,
             frames,
             traits,
+            teardowns: WaitingTeardowns::of(program, frames, traits)?,
         };
-        let cloned = match planner.a_destructor_lets_another_task_run() {
-            true => BTreeSet::new(),
-            false => planner.closed_over_awaits(planner.reached_from_spawns()),
-        };
+        let cloned = planner.closed_over_awaits(planner.reached_from_spawns());
         let first = program.functions.len();
         let clone_of = cloned
             .into_iter()
@@ -73,7 +74,7 @@ impl ClonePlan {
                 Some((natural, FunctionId::new(id)))
             })
             .collect();
-        ClonePlan { clone_of }
+        Ok(ClonePlan { clone_of })
     }
 
     /// Whether the plan clones nothing.
@@ -99,19 +100,11 @@ struct Planner<'a> {
     program: &'a HirProgram,
     frames: &'a SuspendingFrames,
     traits: TraitPolicy<'a>,
+    teardowns: WaitingTeardowns,
 }
 
 impl Planner<'_> {
-    /// Whether some destructor of the program may let another task run.
-    fn a_destructor_lets_another_task_run(&self) -> bool {
-        self.program
-            .functions
-            .iter()
-            .filter(|f| f.kind.destructor_class().is_some())
-            .any(|f| self.frames.lets_another_task_run(self.program, f.id))
-    }
-
-    /// The eligible functions a pooled `spawn` runs, and every eligible free
+    /// The eligible functions a pooled `spawn` runs, and every eligible
     /// function their clones would await, each with the callees it awaits.
     fn reached_from_spawns(&self) -> HashMap<FunctionId, Vec<FunctionId>> {
         let mut reached: HashMap<FunctionId, Vec<FunctionId>> = HashMap::new();
@@ -164,24 +157,28 @@ impl Planner<'_> {
             && !f.is_template_body
             && f.type_params.is_empty()
             && f.link_symbol.is_none();
-        let cuttable = matches!(f.kind, HirFunctionKind::Free)
+        let cuttable = suspending::owns_a_machine(self.program, f)
             && own_body
             && !f.is_program_entry()
             && self.frames.frame_form(fid) == FrameForm::Machine
+            && !self.teardowns.may_run_in(fid)
             && !self.holds_what_only_an_async_fn_refuses(f);
         cuttable.then_some(f)
     }
 
-    /// Every function a pooled `spawn` names by id, in any body.
+    /// Every function a pooled `spawn` names, in any body.
     fn spawned_functions(&self) -> Vec<FunctionId> {
-        let mut walk = SpawnedFunctions { found: Vec::new() };
+        let mut walk = SpawnedFunctions {
+            program: self.program,
+            found: Vec::new(),
+        };
         for f in &self.program.functions {
             walk_hir_block(&mut walk, &f.body);
         }
         walk.found
     }
 
-    /// The free functions `f`'s clone awaits through a call.
+    /// The functions `f`'s clone awaits through a call.
     fn awaited_callees(&self, f: &HirFunction) -> Vec<FunctionId> {
         let mut walk = AwaitedCallees {
             planner: self,
@@ -203,14 +200,18 @@ impl Planner<'_> {
     }
 }
 
-struct SpawnedFunctions {
+struct SpawnedFunctions<'a> {
+    program: &'a HirProgram,
     found: Vec<FunctionId>,
 }
 
-impl HirVisit for SpawnedFunctions {
+impl HirVisit for SpawnedFunctions<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Spawn(spawn) = &expr.kind {
-            self.found.extend(spawn.pooled_function());
+            let launched = spawn
+                .pooled_call()
+                .and_then(|call| self.program.resolve_call_fid(&call.target));
+            self.found.extend(launched);
         }
         walk_hir_expr(self, expr);
     }

@@ -593,17 +593,17 @@ src/
     type_id_rewrite.rs                       353
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1175  [test]
-  expr/                                     7879  (55 files)
+  expr/                                     7888  (55 files)
     kind.rs                                  472
     mod.rs                                    77
     node.rs                                   64
     predicates.rs                            418
     project.rs                               390
-    calls/                                  1528  (8 files)
+    calls/                                  1542  (8 files)
       arg_mem.rs                             157
       argument_reach.rs                       47
       call_effect.rs                         372
-      call_target.rs                         346
+      call_target.rs                         360
       closure.rs                             178
       hand_off.rs                            115
       mod.rs                                  11
@@ -619,12 +619,12 @@ src/
       realloc.rs                              70
       slot_fill.rs                            78
       storage_origin.rs                      148
-    payloads/                               1525  (12 files)
+    payloads/                               1520  (12 files)
       access.rs                              109
       alloc.rs                               321
       arena_finalizer.rs                      15
       call.rs                                 31
-      concurrency.rs                         351
+      concurrency.rs                         346
       control.rs                             124
       handover.rs                             87
       mod.rs                                  29

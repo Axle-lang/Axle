@@ -18,7 +18,7 @@
    ├── f is an async fn, free or a method
    │      └──► step 2 below
    │
-   ├── f is a plain free function
+   ├── f is a plain function, free or a class's method
    │      │
    │      │  frame form of f's natural body (suspending fact)
    │      ├── RunsToCompletion ──────────────────► Task
@@ -27,9 +27,9 @@
    │            └── machine_clone gives f an async clone f$machine
    │                  └──► step 2 below
    │
-   └── f is a plain method or a constructor
+   └── f is a value type's method or a constructor
           └──► no machine clone is made for it ──► Task
-                (only a free function gets a clone: machine-clone.md)
+                (machine-clone.md)
 
  step 2: launch_backing, after async_lowering has cut the machine
    │
@@ -61,15 +61,15 @@ The table lists every way a frame keeps a stack. Each row is one variant of `Sta
 | `ParksWithoutASuspendForm` | none | Declares `@wait(parks)`, or learned to park from a module the build does not see, and the suspend-form table holds no form for it. A channel's `receive` and a lock's `lock` are of this kind. | `test_frame_form_call_to_a_parking_native_without_a_form_needs_a_stack` |
 | `UntransformableShape` | `AwaitInLoop` | Waits inside a loop. The machine cannot re-enter the loop. | `test_frame_form_await_in_a_loop_needs_a_stack` |
 | `UntransformableShape` | `AwaitInProtectedScope(TryFinally)` | Waits inside a `try` that has a `finally`. | `test_frame_form_await_inside_try_finally_needs_a_stack` |
-| `UntransformableShape` | `AwaitInProtectedScope(Synchronized)` | Waits inside a `synchronized` block. | none of its own |
-| `UntransformableShape` | `AwaitInProtectedScope(Defer)` | Waits inside a scope that a `defer` runs at exit. | none of its own |
-| `UntransformableShape` | `ParksOnAMonitor` | Enters a `synchronized` block, whose monitor has no suspend form. | none of its own |
+| `UntransformableShape` | `AwaitInProtectedScope(Synchronized)` | Waits inside a `synchronized` block. Never the reason reported: entering the block is found first. | none of its own |
+| `UntransformableShape` | `AwaitInProtectedScope(Defer)` | Waits inside a statement a `defer` runs at exit. | `test_machine_clone_wait_inside_a_defer_has_no_clone` |
+| `UntransformableShape` | `ParksOnAMonitor` | Enters a `synchronized` block, whose monitor has no suspend form. | `test_frame_form_journal_names_why_each_function_keeps_a_stack` |
 | `ReachesAnUnnameableCall` | none | Reaches a call through a function value, or into an imported body whose wait cannot be seen. | `test_frame_form_call_through_a_function_value_needs_a_stack` |
 | `CallsABodyThatNeedsAStack(f)` | none | Calls a body that keeps a stack. The callee is named in the reason. | `test_frame_form_caller_of_a_stack_body_needs_one_and_names_it` |
-| `WaitsThroughAnUnawaitableCall` | `Method` | Waits through a method. A method has no machine of its own to await. | `test_frame_form_wait_through_a_method_needs_a_stack` |
-| `WaitsThroughAnUnawaitableCall` | `TraitSlot` | Waits through a trait call, which dispatches at run time. | none of its own |
-| `WaitsThroughAnUnawaitableCall` | `Constructor` | Waits through a constructor, which runs in an allocation. | none of its own |
-| `WaitsThroughAnUnawaitableCall` | `Teardown` | Waits in a destructor or a release that a scope exit runs. | none of its own |
+| `WaitsThroughAnUnawaitableCall` | `Method` | Waits through a value type's method, whose receiver is an address in the calling frame. | `test_frame_form_wait_through_a_value_method_needs_a_stack` |
+| `WaitsThroughAnUnawaitableCall` | `TraitSlot` | Waits through a trait call, which dispatches at run time. | `test_frame_form_journal_names_why_each_function_keeps_a_stack` |
+| `WaitsThroughAnUnawaitableCall` | `Constructor` | Waits through a constructor, which runs in an allocation. | `test_frame_form_journal_names_why_each_function_keeps_a_stack` |
+| `WaitsThroughAnUnawaitableCall` | `Teardown` | Waits in a destructor or a release that a scope exit runs. | `test_frame_form_journal_names_why_each_function_keeps_a_stack` |
 | `WaitsThroughAnUnawaitableCall` | `UnresolvedBody` | Reaches a wait through a call the reader cannot resolve to one function. | none of its own |
 
 The reason is the first one found, so a report names one site to change. Every undecided case answers `NeedsStack`, because the cost of the wrong answer is a stack, not a wrong program.
@@ -88,7 +88,7 @@ turn into an `await`: `sleep(1)` in a loop is as uncuttable as an `await` there.
 
 Which call a machine awaits is one classification, `SuspendingFrames::call_wait`
 (`crates/2-sema/axle_sema_facts/src/call/suspending/call_wait.rs`): an `await` of the callee's own machine for a free
-function called by name, an `await` of the twin for a parking native, nothing
+function or a class's method called by name, an `await` of the twin for a parking native, nothing
 for a call whose reach does not wait. The frame form and the machine clone both
 read it, so a body is never judged cuttable by one and cut otherwise by the
 other. An `async fn` is a machine by construction
@@ -194,7 +194,7 @@ Three ways, in order of cost.
 
    Look at the body of `main`. `@axle_coro_launch(` means a `Coroutine`. `@axle_task_spawn_releasing(` means a `Task`. A `Thread::run` is `@axle_thread_spawn(`. The tests in `crates/6-tools/axle_cli/tests/integration/launch_door_ir.rs` read the IR this way.
 
-2. **The decision journal.** `async_check` files one line per plain function whose frame waits, under the subject `frame form`. A frame that runs to completion is not filed, and an `async fn` is not filed either.
+2. **The decision journal.** `async_check` files one line per plain function whose frame waits, under the subject `frame form`. A frame that runs to completion is not filed, and an `async fn` is not filed either. The line is written after `drop_insertion` has copied each `defer` to the exits of its scope, so a function whose only obstacle is a `defer` reads there as a machine while its `spawn` keeps a stack.
 
 3. **The tests.** When the question is why one shape got one backing, read the test of that shape in `form.rs` or `launch_backing.rs`.
 
@@ -217,7 +217,7 @@ Three ways, in order of cost.
 
 | Shape | State | Detail |
 |---|---|---|
-| A frame-form row marked "none of its own" | Unguarded | Its variant is reached by no named test; the place for one is `form.rs` |
+| `WaitsThroughAnUnawaitableCall(UnresolvedBody)` | Unguarded | No program is known to reach it: a call that waits names a body the program holds |
 | `spawn` of a method on a stdlib handle class | Refused, E0711 | a method has no machine of its own |
 | `spawn` of a call that is neither a direct call nor `new` | Refused, E0713 | the spawn target must be a call |
 | `spawn` of a native with no suspend form | Refused, E0710 | nothing to launch |

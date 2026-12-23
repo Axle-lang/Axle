@@ -90,6 +90,20 @@ impl HirCallTarget {
         }
     }
 
+    /// Whether the target names one body, free or a class's, rather than a
+    /// run-time dispatch or an operation with none.
+    pub fn names_a_body(&self) -> bool {
+        match self {
+            HirCallTarget::Function(_) | HirCallTarget::Method { .. } => true,
+            HirCallTarget::TraitMethod { .. }
+            | HirCallTarget::Builtin(_)
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Indirect(_)
+            | HirCallTarget::Import(_) => false,
+        }
+    }
+
     /// `Some(id)` when this call resolves to a referenceable top-level
     /// function — the only target an editor can navigate to or build a
     /// call-hierarchy edge from by [`FunctionId`].

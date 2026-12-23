@@ -8,7 +8,8 @@
 
 ## A second body for a spawned plain function
 
-A plain function a `spawn` runs, whose frame form is `Machine`, gets a second
+A plain function or a class's method a `spawn` runs, whose frame form is
+`Machine`, gets a second
 body: an `async fn` the compiler writes, named `f$machine`
 (`naming::machine_clone_name`). The pass is
 `hir_passes::machine_clone`, and it opens the pre-check table, ahead of every
@@ -24,8 +25,8 @@ check and every other transform but `native_launch`, only when code is emitted.
  called on a stack                  run by `spawn f(...)`
 ```
 
-1. **Plan.** The roots are the functions a pooled `spawn` names by id. A root
-   pulls in every free function its clone would await. A candidate whose
+1. **Plan.** The roots are the functions and methods a pooled `spawn` names. A
+   root pulls in every body its clone would await. A candidate whose
    awaited callee has no clone is struck, until none is struck (a greatest
    fixpoint).
 2. **Cut.** The natural body is copied with fresh node ids. Each call that
@@ -46,10 +47,21 @@ correctness:
 
 | Declined | Why |
 |---|---|
-| a method, a native, `main`, an `async fn` | no slot for a second body, no body to copy, or already a machine |
+| a native, `main`, an `async fn` | no body to copy, or already a machine |
+| a value type's method (`suspending::owns_a_machine`) | its receiver is an address in the calling frame, gone at the first wait |
 | a body with an `async { }` block, an arena allocation or a function value that may carry an environment | an `async fn` rule a plain body never had to meet; the last is E0734's own reading (`closure_capture::refuses_as_async`) |
-| every function, when a destructor may let another task run | the teardowns are inserted after this stage, so the frame form cannot see them yet |
+| a body that may release an object whose destructor lets another task run | the teardowns are inserted after this stage, so the frame form cannot see them yet |
 | every function, when the suspension fact cannot be built | nothing to read the frame form from |
+
+The destructor row is read off types (`machine_clone::waiting_teardowns`). A
+function that names a type may release a value of it, and with it what the value
+holds: fields, payloads, subclasses, the declarers of a trait. The reach starts
+at each destructor that waits and climbs to the types and functions naming its
+class, then to their callers. A program with no such destructor builds nothing.
+
+A method's clone takes no slot in its class. It keeps the method's kind, so its
+body still reads `self`, and a call reaches it by function id with the receiver
+as its first argument.
 
 A diagnostic names a clone by its natural function
 (`naming::natural_function_name`). A fault of the shared body found in both is
@@ -67,8 +79,8 @@ native with no twin is E0710, asked of the same table.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| A plain method | No clone: it has no slot for a second body, so its launch keeps a stack | `machine_clone::plan`, once a method can own a clone |
-| A program where a destructor may let another task run | No function is cloned | The frame form read after the teardowns are inserted |
+| A value type's method | No clone: its launch keeps a stack | `suspending::owns_a_machine`, once the receiver travels by value in the frame |
+| A body that names a class whose destructor waits, and never releases one | No clone: the type is all the plan sees | The frame form read after the teardowns are inserted |
 
 ## See also
 

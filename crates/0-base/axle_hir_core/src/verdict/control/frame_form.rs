@@ -43,11 +43,11 @@ pub enum StackReason {
 }
 
 /// A call that reaches a wait and that a machine cannot turn into an `await`:
-/// only a call naming one free function, or a parking native with a twin, has
-/// a machine of its own to await.
+/// only a call naming one body whose receiver outlives the wait, or a parking
+/// native with a twin, has a machine of its own to await.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnawaitableCall {
-    /// A method, whose machine would need a slot of its own in the class.
+    /// A value type's method, whose receiver is an address in the calling frame.
     Method,
     /// A trait slot, which dispatches over every declarer at run time.
     TraitSlot,

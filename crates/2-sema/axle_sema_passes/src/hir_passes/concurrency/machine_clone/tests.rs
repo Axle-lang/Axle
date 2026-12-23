@@ -86,6 +86,15 @@ fn test_machine_clone_sleep_inside_a_loop_has_no_clone() {
 }
 
 #[test]
+fn test_machine_clone_wait_inside_a_defer_has_no_clone() {
+    let program = lowered(&format!(
+        "{NAP}\nfn tidies() : i32 {{ defer nap(1); return 2; }}\n\
+         fn main() : i32 {{ let f : Future<i32> = spawn tidies(); return await f; }}"
+    ));
+    assert!(function(&program, &naming::machine_clone_name("tidies")).is_none());
+}
+
+#[test]
 fn test_machine_clone_callee_of_a_clone_is_cloned_and_awaited() {
     let program = lowered(&format!(
         "{NAP}\nfn twice(ms : i64) : i32 {{ return nap(ms) + nap(ms); }}\n\
@@ -98,6 +107,49 @@ fn test_machine_clone_callee_of_a_clone_is_cloned_and_awaited() {
     );
 }
 
+/// A destructor that waits, and a function that releases nothing of its class.
+const WAITING_DESTRUCTOR: &str = "class Slow { constructor() {} drop() { sleep(1); } }\n\
+    class Holder { pub held : Slow; constructor() { self.held = new Slow(); } }";
+
+/// `source` beside [`NAP`] and [`WAITING_DESTRUCTOR`], and whether `name` has a clone.
+fn has_a_clone_beside_a_waiting_destructor(source: &str, name: &str) -> bool {
+    let program = lowered(&format!("{NAP}\n{WAITING_DESTRUCTOR}\n{source}"));
+    function(&program, &naming::machine_clone_name(name)).is_some()
+}
+
+#[test]
+fn test_machine_clone_unrelated_waiting_destructor_costs_no_clone() {
+    assert!(has_a_clone_beside_a_waiting_destructor(
+        "fn unrelated() : void { let s : Slow = new Slow(); }\n\
+         fn main() : i32 { unrelated(); let f : Future<i32> = spawn nap(1); return await f; }",
+        "nap",
+    ));
+}
+
+#[test]
+fn test_machine_clone_body_that_releases_a_waiting_object_has_no_clone() {
+    for owned in ["Slow", "Holder"] {
+        let source = format!(
+            "fn owns() : i32 {{ let o : {owned} = new {owned}(); return nap(1); }}\n\
+             fn main() : i32 {{ let f : Future<i32> = spawn owns(); return await f; }}"
+        );
+        assert!(
+            !has_a_clone_beside_a_waiting_destructor(&source, "owns"),
+            "releasing a `{owned}` waits"
+        );
+    }
+}
+
+#[test]
+fn test_machine_clone_callee_that_releases_a_waiting_object_has_no_clone() {
+    assert!(!has_a_clone_beside_a_waiting_destructor(
+        "fn releases() : void { let s : Slow = new Slow(); }\n\
+         fn calls() : i32 { releases(); return nap(1); }\n\
+         fn main() : i32 { let f : Future<i32> = spawn calls(); return await f; }",
+        "calls",
+    ));
+}
+
 /// A plain body may hold a capturing closure; an `async fn` may not (E0734), so
 /// its spawn keeps a stack instead of being refused.
 #[test]
@@ -107,4 +159,25 @@ fn test_machine_clone_body_with_a_capturing_closure_has_no_clone() {
          fn main() : i32 {{ let f : Future<i32> = spawn holds(1); return await f; }}"
     ));
     assert!(function(&program, &naming::machine_clone_name("holds")).is_none());
+}
+
+/// A class whose instance and static methods both wait.
+const NAPPER: &str = "class Napper { pub n : i32; constructor() { self.n = 1; }\n\
+    pub fn nap(self) : i32 { sleep(1); return self.n; }\n\
+    pub static fn rest(n : i32) : i32 { sleep(1); return n; } }";
+
+#[test]
+fn test_machine_clone_spawned_method_runs_its_clone() {
+    for (launch, method) in [("p.nap()", "nap"), ("Napper::rest(1)", "rest")] {
+        let program = lowered(&format!(
+            "{NAPPER}\nfn main() : i32 {{ let p : Napper = new Napper();\n\
+             let f : Future<i32> = spawn {launch}; return await f; }}"
+        ));
+        let clone = program
+            .functions
+            .iter()
+            .find(|f| f.name.ends_with(&naming::machine_clone_name(method)))
+            .unwrap_or_else(|| panic!("`{method}` has no clone"));
+        assert!(spawns_a_coroutine_of(&program, &clone.name));
+    }
 }

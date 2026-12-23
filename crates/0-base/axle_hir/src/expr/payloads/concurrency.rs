@@ -8,7 +8,7 @@ use axle_hir_core::verdict::{
     AsyncDropKind, HandedRelease, LentArguments, SlotOwnership, SpawnResult, SpawnRuntime,
 };
 
-use crate::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, UnwindEdge};
+use crate::expr::{HirCallExpr, HirExpr, HirExprKind, UnwindEdge};
 
 use super::handover::{ArgHandover, LENT};
 
@@ -206,28 +206,23 @@ impl HirSpawn {
         }
     }
 
-    /// The free function a pooled `spawn f(args)` names by id: `None` for an
-    /// OS thread, a method, a constructor or a coroutine already created.
-    pub fn pooled_function(&self) -> Option<FunctionId> {
+    /// The call a pooled `spawn f(args)` or `spawn obj.m(args)` runs, when it
+    /// names one body: `None` for an OS thread, a constructor or a coroutine
+    /// already created.
+    pub fn pooled_call(&self) -> Option<&HirCallExpr> {
         match (self.runtime, &self.call.kind) {
-            (
-                SpawnRuntime::Task,
-                HirExprKind::Call(HirCallExpr {
-                    target: HirCallTarget::Function(fid),
-                    ..
-                }),
-            ) => Some(*fid),
+            (SpawnRuntime::Task, HirExprKind::Call(call)) if call.target.names_a_body() => {
+                Some(call)
+            }
             _ => None,
         }
     }
 
-    /// The call of a pooled `spawn f(args)` that [`Self::pooled_function`]
-    /// answers for, for a pass that names another function in its place.
-    pub fn pooled_function_call_mut(&mut self) -> Option<&mut HirCallExpr> {
+    /// [`Self::pooled_call`], for a pass that names another function in its
+    /// place.
+    pub fn pooled_call_mut(&mut self) -> Option<&mut HirCallExpr> {
         match (self.runtime, &mut self.call.kind) {
-            (SpawnRuntime::Task, HirExprKind::Call(call))
-                if matches!(call.target, HirCallTarget::Function(_)) =>
-            {
+            (SpawnRuntime::Task, HirExprKind::Call(call)) if call.target.names_a_body() => {
                 Some(call)
             }
             _ => None,

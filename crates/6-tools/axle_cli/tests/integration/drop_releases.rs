@@ -969,6 +969,24 @@ fn scenario(log : Shared<Log>) : void { let b : Box<Node> = new Box<Node>(new No
 }
 
 #[test]
+fn test_async_fn_taking_an_object_leaves_its_release_to_the_caller() {
+    assert_drop_count(
+        "async_fn_taking_an_object",
+        1,
+        r#"
+use std::concurrent::Async;
+
+async fn readIt(n : Node) : i32 { await Async::sleep(0); return n.v; }
+fn scenario(log : Shared<Log>) : void {
+    let a : Node = new Node(5, log);
+    let f = readIt(a);
+    let v = await f;
+}
+"#,
+    );
+}
+
+#[test]
 fn test_spawned_task_takes_its_object_argument() {
     assert_drop_count(
         "spawned_task_takes_its_object_argument",

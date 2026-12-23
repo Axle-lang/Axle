@@ -54,6 +54,8 @@ use crate::hir_checks::carried_element_ops::UnemittableBodies;
 
 use reached::ReachedSet;
 pub(crate) use reached::Roots;
+pub(in crate::hir_passes) use references::BodyReferences;
+pub(in crate::hir_passes) use type_edges::TypeEdges;
 
 /// Stamp and strip every function the program's entry cannot reach.
 ///

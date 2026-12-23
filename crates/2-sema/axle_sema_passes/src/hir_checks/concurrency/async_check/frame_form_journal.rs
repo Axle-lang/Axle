@@ -78,7 +78,7 @@ fn words_of(program: &HirProgram, reason: StackReason) -> String {
         }
         StackReason::WaitsThroughAnUnawaitableCall(call) => {
             let through = match call {
-                UnawaitableCall::Method => "a method",
+                UnawaitableCall::Method => "a value type's method",
                 UnawaitableCall::TraitSlot => "a trait slot",
                 UnawaitableCall::Constructor => "a constructor",
                 UnawaitableCall::Teardown => "a destructor or a release",

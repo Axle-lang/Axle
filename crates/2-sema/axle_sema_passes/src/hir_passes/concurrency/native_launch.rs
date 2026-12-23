@@ -48,9 +48,10 @@ impl NativeLaunches {
     /// The twin's call standing for `spawn`, taking its arguments; `None` for a
     /// launch that has a body to run.
     fn call_of_twin(&self, spawn: &mut HirSpawn) -> Option<HirCallExpr> {
-        let native = spawn.pooled_function()?;
+        let call = spawn.pooled_call_mut()?;
+        // A native method is no launch: E0711 refuses it by its class.
+        let native = call.target.named_function(|_, _| None)?;
         let target = self.twins.get(&native)?.clone();
-        let call = spawn.pooled_function_call_mut()?;
         Some(HirCallExpr {
             target,
             args: mem::take(&mut call.args),

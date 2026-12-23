@@ -13,10 +13,10 @@
 use axle_common::abi::suspend_form::{self, NativeWait, SuspendForm};
 
 use axle_hir_core::ids::FunctionId;
-use axle_hir_core::verdict::UnawaitableCall;
+use axle_hir_core::verdict::{HirFunctionKind, UnawaitableCall};
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::stmt::{HirBlock, HirStmt};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -29,7 +29,7 @@ use super::{FrameReach, SuspendingFrames};
 pub enum CallWait {
     /// Nothing the site reaches waits on this frame.
     None,
-    /// The site calls this free function, whose frame waits: a machine awaits
+    /// The site calls this function by name, and its frame waits: a machine awaits
     /// the callee's own machine in its place.
     Machine(FunctionId),
     /// The site calls a parking native: a machine awaits this twin, with the
@@ -123,8 +123,8 @@ impl SuspendingFrames {
 
     /// A call that reaches a wait: which one a machine can await.
     ///
-    /// Only a free function has a machine of its own to await; a native is
-    /// awaited through its twin, or keeps its caller on a stack.
+    /// A body that [`owns_a_machine`] is awaited; a native is awaited through
+    /// its twin, or keeps its caller on a stack.
     fn waiting_call(&self, program: &HirProgram, call: &HirCallExpr) -> CallWait {
         let callee = program
             .resolve_call_fid(&call.target)
@@ -137,7 +137,11 @@ impl SuspendingFrames {
                 }
             }
             (_, Some(f)) if self.needs_stack.contains_key(&f.id) => CallWait::NeedsAStack(f.id),
-            (HirCallTarget::Function(_), Some(f)) => CallWait::Machine(f.id),
+            (HirCallTarget::Function(_) | HirCallTarget::Method { .. }, Some(f))
+                if owns_a_machine(program, f) =>
+            {
+                CallWait::Machine(f.id)
+            }
             (HirCallTarget::Method { .. }, _) => CallWait::Unawaitable(UnawaitableCall::Method),
             (HirCallTarget::Constructor(_), _) => {
                 CallWait::Unawaitable(UnawaitableCall::Constructor)
@@ -154,6 +158,22 @@ impl SuspendingFrames {
                 _,
             ) => CallWait::Unawaitable(UnawaitableCall::UnresolvedBody),
         }
+    }
+}
+
+/// Whether a call can name a machine cut out of `f`: a free function, a static
+/// method, or a method of a class.
+///
+/// A value type's method takes the address of a value the calling frame holds,
+/// which does not survive the segment that took it. An allocation runs a
+/// constructor and a scope exit a destructor, so neither has a call to await.
+pub fn owns_a_machine(program: &HirProgram, f: &HirFunction) -> bool {
+    match f.kind {
+        HirFunctionKind::Free | HirFunctionKind::StaticMethod { .. } => true,
+        HirFunctionKind::Method { class, .. } => {
+            matches!(program.type_def(class), HirTypeDef::Class { .. })
+        }
+        HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. } => false,
     }
 }
 

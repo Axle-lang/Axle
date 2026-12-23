@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// A method that waits, launched and awaited through another body: the object
+// stays its caller's, and is released once.
+
+class Counter {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    pub fn slow(self, by : i32) : i32 {
+        sleep(1);
+        return self.n + by;
+    }
+    pub fn slower(self) : i32 {
+        let a : i32 = self.slow(1);
+        let b : i32 = self.slow(2);
+        return a + b;
+    }
+    pub static fn rest(n : i32) : i32 {
+        sleep(1);
+        return n;
+    }
+}
+
+fn owns_one() : i32 {
+    let c : Counter = new Counter(10);
+    let r : i32 = c.slower();
+    return r + c.n;
+}
+
+fn main() : i32 {
+    let owned : Future<i32> = spawn owns_one();
+    let still : Future<i32> = spawn Counter::rest(5);
+    let c : Shared<Counter> = share new Counter(1);
+    let shared : Future<i32> = spawn c.slower();
+    let total : i32 = await owned + await still + await shared;
+    return total + c.n - 44;
+}

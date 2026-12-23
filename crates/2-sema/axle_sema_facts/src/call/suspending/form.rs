@@ -161,6 +161,8 @@ mod tests {
         fn spawns_in_a_loop() : i32 { for (i of 0..3) { let f : Future<i32> = spawn sleeps(); } return 1; }\n\
         class Napper { pub(file) n : i32; constructor() { self.n = 1; } pub(file) fn nap(self) : i32 { sleep(1); return self.n; } }\n\
         fn naps_through_a_method(p : Napper) : i32 { return p.nap(); }\n\
+        struct Pause { pub ms : i32; pub fn nap(self) : i32 { sleep(1); return self.ms; } }\n\
+        fn naps_through_a_value(p : Pause) : i32 { return p.nap(); }\n\
         fn drains(ch : UnboundedChannel) : i32 ! InterruptedException { return ch.receive(); }\n\
         fn pure() : i32 { return 2; }\n\
         fn through_a_value(f : () => i32) : i32 { return f(); }\n\
@@ -274,12 +276,18 @@ mod tests {
         assert_eq!(form_of("spawns_in_a_loop").1, FrameForm::RunsToCompletion);
     }
 
-    /// A method has no machine of its own to await, so a wait reached through
-    /// one keeps the caller's stack.
+    /// A class's method is one body a call names, so a machine awaits it.
     #[test]
-    fn test_frame_form_wait_through_a_method_needs_a_stack() {
+    fn test_frame_form_wait_through_a_class_method_is_a_machine() {
+        assert_eq!(form_of("naps_through_a_method").1, FrameForm::Machine);
+    }
+
+    /// A value type's method takes the address of a value its caller holds,
+    /// which a machine's segment does not keep.
+    #[test]
+    fn test_frame_form_wait_through_a_value_method_needs_a_stack() {
         assert_eq!(
-            form_of("naps_through_a_method").1,
+            form_of("naps_through_a_value").1,
             FrameForm::NeedsStack(StackReason::WaitsThroughAnUnawaitableCall(
                 UnawaitableCall::Method
             ))
