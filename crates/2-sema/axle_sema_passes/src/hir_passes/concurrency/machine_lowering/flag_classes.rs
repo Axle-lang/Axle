@@ -12,7 +12,6 @@
 //! rewritten.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::mem;
 
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::UnaryOp;
@@ -25,6 +24,7 @@ use axle_hir::visitor;
 use axle_hir::visitor::HirVisit;
 
 use axle_sema_facts::cfg::unwind;
+use axle_sema_kernel::components::Components;
 
 use super::frame_release::FrameSlots;
 
@@ -35,7 +35,7 @@ enum FlagKind {
     Departure,
     /// Some set says a name holds a value it does not own, or runs ahead of
     /// the departure.
-    Other,
+    Drop,
 }
 
 /// The guard a release runs under: the innermost drop flag, or none.
@@ -49,7 +49,7 @@ pub(super) struct FlagClasses {
     /// The released fields no clearing covers: some other flag guards them (a
     /// set of it does not mark the value leaving), or a departure flag that
     /// guards several slots does.
-    foreign_guarded: HashSet<u32>,
+    uncleared: HashSet<u32>,
     /// The guards each released field is released under, one per release site.
     guards: HashMap<u32, HashSet<Guard>>,
 }
@@ -67,7 +67,7 @@ impl FlagClasses {
             .filter_map(|local| {
                 let kind = match local.role {
                     LocalRole::DepartureFlag => FlagKind::Departure,
-                    LocalRole::DropFlag => FlagKind::Other,
+                    LocalRole::DropFlag => FlagKind::Drop,
                     LocalRole::Binding
                     | LocalRole::FieldReleaseCopy
                     | LocalRole::ArrayWalkIndex
@@ -100,7 +100,7 @@ impl FlagClasses {
             .collect();
         for flag in shared {
             if let Some(released) = self.departures.remove(&flag) {
-                self.foreign_guarded.extend(released);
+                self.uncleared.extend(released);
             }
         }
     }
@@ -112,8 +112,8 @@ impl FlagClasses {
     }
 
     /// The released fields no departure clears.
-    pub(super) fn foreign_guarded(&self) -> &HashSet<u32> {
-        &self.foreign_guarded
+    pub(super) fn uncleared(&self) -> &HashSet<u32> {
+        &self.uncleared
     }
 
     /// `true` when the body releases `field` somewhere.
@@ -130,14 +130,14 @@ impl FlagClasses {
     /// may free the same one. A pair with one admissible member counts: the
     /// teardown would free that member's slot while the body may have released
     /// the payload through the other. A pair of two foreign-guarded fields
-    /// ([`Self::foreign_guarded`]) does not: neither reaches the descriptor,
+    /// ([`Self::uncleared`]) does not: neither reaches the descriptor,
     /// and the flag guarding both belongs to their value, not to the value an
     /// admissible member is released under another flag for.
     pub(super) fn share_a_guard_among_entries(&self, component: &BTreeSet<u32>) -> bool {
         self.pairs_sharing_a_guard(component)
             .into_iter()
             .any(|(first, second)| {
-                !self.foreign_guarded.contains(&first) || !self.foreign_guarded.contains(&second)
+                !self.uncleared.contains(&first) || !self.uncleared.contains(&second)
             })
     }
 
@@ -207,8 +207,8 @@ impl GuardWalk {
                         .or_default()
                         .insert(field);
                 }
-                Some(FlagKind::Other) | None => {
-                    self.classes.foreign_guarded.insert(field);
+                Some(FlagKind::Drop) | None => {
+                    self.classes.uncleared.insert(field);
                 }
             }
         }
@@ -240,66 +240,20 @@ impl HirVisit for GuardWalk {
     }
 }
 
-/// The frame fields one payload may sit in at once: the fields a store of one
-/// frame field into another (`frame.q = frame.p`) links, closed over chains.
-///
-/// Flow-insensitive: two fields linked anywhere in the body are one component,
-/// which errs towards treating more slots as holding the payload.
-#[derive(Debug, Default)]
-pub(super) struct CopyComponents {
-    component: HashMap<u32, usize>,
-    members: Vec<BTreeSet<u32>>,
-}
-
-impl CopyComponents {
-    pub(super) fn of(body: &HirBlock, slots: FrameSlots) -> Self {
+impl FrameSlots {
+    /// The frame fields one payload may sit in at once: the fields a store of
+    /// one frame field into another (`frame.q = frame.p`) links, closed over
+    /// chains.
+    ///
+    /// Flow-insensitive: two fields linked anywhere in the body are one
+    /// component, which errs towards treating more slots as holding the payload.
+    pub(super) fn copies_in(self, body: &HirBlock) -> Components<u32> {
         let mut walk = CopyWalk {
-            slots,
-            components: Self::default(),
+            slots: self,
+            components: Components::default(),
         };
         walk.visit_block(body);
         walk.components
-    }
-
-    /// The fields that may hold the payload `field` holds, `field` included.
-    pub(super) fn component_of(&self, field: u32) -> BTreeSet<u32> {
-        match self.component.get(&field) {
-            Some(index) => self.members[*index].clone(),
-            None => BTreeSet::from([field]),
-        }
-    }
-
-    /// Every component of two fields or more.
-    pub(super) fn linked(&self) -> impl Iterator<Item = &BTreeSet<u32>> {
-        self.members.iter().filter(|members| members.len() > 1)
-    }
-
-    fn link(&mut self, source: u32, target: u32) {
-        let source_index = self.component.get(&source).copied();
-        let target_index = self.component.get(&target).copied();
-        match (source_index, target_index) {
-            (Some(a), Some(b)) if a == b => {}
-            (Some(a), Some(b)) => {
-                let moved = mem::take(&mut self.members[b]);
-                for field in &moved {
-                    self.component.insert(*field, a);
-                }
-                self.members[a].extend(moved);
-            }
-            (Some(a), None) => self.join(target, a),
-            (None, Some(b)) => self.join(source, b),
-            (None, None) => {
-                let index = self.members.len();
-                self.members.push(BTreeSet::new());
-                self.join(source, index);
-                self.join(target, index);
-            }
-        }
-    }
-
-    fn join(&mut self, field: u32, index: usize) {
-        self.component.insert(field, index);
-        self.members[index].insert(field);
     }
 }
 
@@ -335,7 +289,7 @@ impl FieldCopy {
 
 struct CopyWalk {
     slots: FrameSlots,
-    components: CopyComponents,
+    components: Components<u32>,
 }
 
 impl HirVisit for CopyWalk {

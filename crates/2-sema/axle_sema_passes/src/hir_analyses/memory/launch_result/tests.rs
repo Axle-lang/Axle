@@ -133,6 +133,26 @@ fn main() : i32 { return consume(spawn fresh(3), false) - 3; }
     ));
 }
 
+/// A handle copied from local to local is what its first local held: proven
+/// behind a fresh launch, unproven behind a parameter.
+#[test]
+fn test_awaited_values_copied_handle_follows_the_local_it_came_from() {
+    let consumer = |first: &str| {
+        format!(
+            "fn consume(g : Future<Node>) : i32 {{
+    var a : Future<Node> = {first};
+    var b : Future<Node> = a;
+    var n : Node = await b;
+    return n.v;
+}}
+fn main() : i32 {{ return consume(spawn fresh(3)) - 3; }}
+"
+        )
+    };
+    assert!(awaited_is_owned(&consumer("spawn fresh(3)"), "consume"));
+    assert!(!awaited_is_owned(&consumer("g"), "consume"));
+}
+
 /// The predicate the frame and the caller must read the same way: which result
 /// shapes may name an argument's storage.
 #[test]

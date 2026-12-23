@@ -9,8 +9,9 @@
 //! descriptor files for it, or nothing — a leak on cancel, never a release the
 //! body did not choose.
 
+use axle_common::Mutability;
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::naming::MACHINE_FRAME_PARAM_ID;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
@@ -19,7 +20,7 @@ use axle_hir_core::verdict::{
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
 /// The coroutine frame a rewritten body reads and writes: the type its fields
 /// belong to, and the sole parameter every field access is rooted at.
@@ -177,7 +178,7 @@ impl FrameSlots {
     /// free.
     pub(super) fn released_slot(self, stmt: &HirStmt) -> Option<ReleasedSlot> {
         match &stmt.kind {
-            HirStmtKind::StringFree(operand) => self.slot(operand, |field| {
+            HirStmtKind::StringFree(operand) => self.field_release(operand, |field| {
                 ReleasedSlot::Value(FrameFieldDrop {
                     field,
                     kind: SlotDropKind::String,
@@ -188,7 +189,7 @@ impl FrameSlots {
                 class_id: Some(class),
                 ptr,
                 ..
-            } => self.slot(ptr, |field| {
+            } => self.field_release(ptr, |field| {
                 ReleasedSlot::Value(FrameFieldDrop {
                     field,
                     kind: SlotDropKind::Owned(Some(*class)),
@@ -198,7 +199,7 @@ impl FrameSlots {
             HirStmtKind::FreeArray {
                 ptr,
                 element_cleanup,
-            } => self.slot(ptr, |field| {
+            } => self.field_release(ptr, |field| {
                 ReleasedSlot::Array(FrameArrayDrop {
                     field,
                     release: ArrayRelease::Walked {
@@ -211,7 +212,7 @@ impl FrameSlots {
                 ptr,
                 has_header,
                 free_size,
-            } => self.slot(ptr, |field| {
+            } => self.field_release(ptr, |field| {
                 ReleasedSlot::Array(FrameArrayDrop {
                     field,
                     release: ArrayRelease::Buffer {
@@ -266,7 +267,7 @@ impl FrameSlots {
         else {
             return None;
         };
-        self.slot(inner, |field| {
+        self.field_release(inner, |field| {
             ReleasedSlot::Value(FrameFieldDrop {
                 field,
                 kind: SlotDropKind::Shared(Some(*class)),
@@ -277,12 +278,53 @@ impl FrameSlots {
 
     /// The release of the frame field `operand` reads, built by `released` once
     /// the field is known; nothing when `operand` is not a frame field.
-    fn slot(
+    fn field_release(
         self,
         operand: &HirExpr,
         released: impl FnOnce(u32) -> ReleasedSlot,
     ) -> Option<ReleasedSlot> {
         self.field_of(operand).map(released)
+    }
+
+    /// The frame pointer: the rewritten function's sole parameter.
+    pub(super) fn receiver(self, builder: &mut impl NodeBuilder, span: Span) -> HirExpr {
+        let ty = HirType::HeapOwned(Box::new(HirType::User(self.ty)));
+        builder.build_expr(span, ty, HirExprKind::Param(self.param))
+    }
+
+    /// `frame.field#index` as the target of a store.
+    pub(super) fn target(
+        self,
+        builder: &mut impl NodeBuilder,
+        index: u32,
+        span: Span,
+    ) -> HirLValue {
+        HirLValue::Field {
+            receiver: Box::new(self.receiver(builder, span)),
+            index,
+            origin: self.ty,
+            bytes: AccessBytes::default(),
+        }
+    }
+
+    /// `frame.field#index = value;`
+    pub(super) fn store(
+        self,
+        builder: &mut impl NodeBuilder,
+        index: u32,
+        value: HirExpr,
+        span: Span,
+    ) -> HirStmt {
+        let target = self.target(builder, index, span);
+        let assign = builder.build_expr(
+            span,
+            HirType::Unit,
+            HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(value),
+            }),
+        );
+        HirStmt::new(HirStmtKind::Expression(assign), span)
     }
 
     /// `frame.field#index = null` — the store that makes the teardown's walk a
@@ -294,22 +336,31 @@ impl FrameSlots {
         span: Span,
     ) -> HirStmt {
         let null = builder.build_expr(span, HirType::Ptr(None), HirExprKind::NullLiteral);
-        let frame_ty = HirType::HeapOwned(Box::new(HirType::User(self.ty)));
-        let frame = builder.build_expr(span, frame_ty, HirExprKind::Param(self.param));
-        let assign = builder.build_expr(
-            span,
-            HirType::Unit,
-            HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Field {
-                    receiver: Box::new(frame),
-                    index,
-                    origin: self.ty,
-                    bytes: AccessBytes::default(),
-                },
-                value: Box::new(null),
+        self.store(builder, index, null, span)
+    }
+}
+
+/// A frame-slot read lifted into a temporary, so the slot can be nulled before
+/// the statement that consumes the value runs.
+pub(super) struct Hoisted {
+    pub(super) local: LocalId,
+    pub(super) read: HirExpr,
+}
+
+impl Hoisted {
+    /// `let <name(local)> = frame.field;`
+    pub(super) fn declaration(self, name: fn(u32) -> String) -> HirStmt {
+        let span = self.read.span;
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: self.local,
+                name: name(self.local.0),
+                ty: self.read.ty.clone(),
+                init: Some(self.read),
+                mutability: Mutability::Mutable,
             }),
-        );
-        HirStmt::new(HirStmtKind::Expression(assign), span)
+            span,
+        )
     }
 }
 

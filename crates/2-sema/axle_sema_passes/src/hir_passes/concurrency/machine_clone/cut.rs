@@ -46,7 +46,7 @@ impl Cutter<'_> {
         clone.c_export = false;
         clone.visibility = Visibility::Private;
         refresh_block_ids(&mut clone.body, ids);
-        let mut cut = Cut { cutter: self, ids };
+        let mut cut = BodyCut { cutter: self, ids };
         cut.visit_block(&mut clone.body);
         clone
     }
@@ -73,12 +73,13 @@ impl Cutter<'_> {
     }
 }
 
-struct Cut<'c, 'a> {
+/// The walk that wraps one clone's awaited calls.
+struct BodyCut<'c, 'a> {
     cutter: &'c Cutter<'a>,
     ids: &'c mut NodeIdAllocator,
 }
 
-impl Cut<'_, '_> {
+impl BodyCut<'_, '_> {
     /// Put `await <call to target>` in the place of the call `expr`.
     fn wrap(&mut self, expr: &mut HirExpr, target: HirCallTarget, future: HirType) {
         let HirExprKind::Call(call) = &mut expr.kind else {
@@ -99,7 +100,7 @@ impl Cut<'_, '_> {
     }
 }
 
-impl HirVisitMut for Cut<'_, '_> {
+impl HirVisitMut for BodyCut<'_, '_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Spawn(spawn) = &mut expr.kind {
             for arg in spawn.launch_args_mut() {

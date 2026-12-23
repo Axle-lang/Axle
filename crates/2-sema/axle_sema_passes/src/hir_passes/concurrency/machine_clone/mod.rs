@@ -35,15 +35,15 @@ use plan::ClonePlan;
 /// Cut the clones the program's spawns can run, and point those spawns at
 /// them.
 ///
-/// A suspension fact that cannot be built cuts nothing: every spawn keeps its
-/// stack, which costs memory and never a miscompile.
+/// A suspension fact or a plan that cannot be built cuts nothing: every spawn
+/// keeps its stack, which costs memory and never a miscompile.
 pub(crate) fn run(program: &mut HirProgram) {
     let rows = TraitRows::of(program);
     let traits = TraitPolicy::Expand(&rows);
     let Ok(frames) = suspending::derive(program, traits) else {
         return;
     };
-    let Ok(plan) = ClonePlan::of(program, &frames, traits) else {
+    let Some(plan) = ClonePlan::of(program, &frames, traits) else {
         return;
     };
     if plan.is_empty() {

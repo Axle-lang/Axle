@@ -9,12 +9,12 @@
 
 use axle_common::abi::MACHINE_STATE_DONE;
 use axle_diagnostics::Span;
-use axle_hir_core::naming::{MACHINE_FRAME_PARAM_ID, MACHINE_STATE_FIELD_INDEX};
+use axle_hir_core::naming::MACHINE_STATE_FIELD_INDEX;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::AccessBytes;
 
 use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirFieldExpr, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr, HirLValue};
 use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::{HirBlock, HirCatchClause, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
@@ -25,6 +25,7 @@ use axle_hir::visitor::{
 use axle_sema_facts::cfg::unwind;
 
 use crate::hir_passes::concurrency::machine_lowering::frame::FrameLayout;
+use crate::hir_passes::concurrency::machine_lowering::frame_release::FrameSlots;
 use crate::hir_passes::concurrency::machine_lowering::synth;
 
 /// Rewrite `block` in place against `layout`. `ids` mints node ids
@@ -39,7 +40,7 @@ pub(super) struct RefRewriter<'a> {
 }
 
 impl NodeBuilder for RefRewriter<'_> {
-    fn node_ids(&mut self) -> &mut axle_hir::program::NodeIdAllocator {
+    fn node_ids(&mut self) -> &mut NodeIdAllocator {
         self.ids
     }
 }
@@ -72,22 +73,7 @@ impl RefRewriter<'_> {
             match d.init.take() {
                 Some(mut init) => {
                     self.visit_expr(&mut init);
-                    let recv = self.frame_receiver(span);
-                    let origin = self.layout.type_id;
-                    let assign = self.build_expr(
-                        span,
-                        HirType::Unit,
-                        HirExprKind::Assign(HirAssignExpr {
-                            target: HirLValue::Field {
-                                receiver: Box::new(recv),
-                                index,
-                                origin,
-                                bytes: AccessBytes::default(),
-                            },
-                            value: Box::new(init),
-                        }),
-                    );
-                    stmt.kind = HirStmtKind::Expression(assign);
+                    stmt.kind = self.field_store(index, init, span).kind;
                 }
                 None => {
                     // The frame field IS the storage — the decl
@@ -120,37 +106,18 @@ impl RefRewriter<'_> {
         self.field_store(MACHINE_STATE_FIELD_INDEX, value, span)
     }
 
-    /// `frame.<index> = <value>;` — the generic frame-field store, mirror
-    /// of [`Self::field_read`]. Centralises the `Param(MACHINE_FRAME_PARAM_ID)`
-    /// receiver + `origin = layout.type_id` construction so every frame
-    /// write (state word, pend slot) goes through one place.
+    fn slots(&self) -> FrameSlots {
+        FrameSlots::of(self.layout.type_id)
+    }
+
+    /// `frame.<index> = <value>;`
     pub(super) fn field_store(&mut self, index: u32, value: HirExpr, span: Span) -> HirStmt {
-        let recv = self.frame_receiver(span);
-        let origin = self.layout.type_id;
-        let assign = self.build_expr(
-            span,
-            HirType::Unit,
-            HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Field {
-                    receiver: Box::new(recv),
-                    index,
-                    origin,
-                    bytes: AccessBytes::default(),
-                },
-                value: Box::new(value),
-            }),
-        );
-        HirStmt::new(HirStmtKind::Expression(assign), span)
+        self.slots().store(self, index, value, span)
     }
 
-    /// The frame pointer — the rewritten function's sole parameter.
-    pub(super) fn frame_receiver(&mut self, span: Span) -> HirExpr {
-        let ty = HirType::HeapOwned(Box::new(HirType::User(self.layout.type_id)));
-        self.build_expr(span, ty, HirExprKind::Param(MACHINE_FRAME_PARAM_ID))
-    }
-
+    /// `frame.<index>`
     pub(super) fn field_read(&mut self, index: u32, ty: HirType, span: Span) -> HirExpr {
-        let receiver = self.frame_receiver(span);
+        let receiver = self.slots().receiver(self, span);
         let origin = self.layout.type_id;
         self.build_expr(
             span,
@@ -222,12 +189,7 @@ impl HirVisitMut for RefRewriter<'_> {
             | HirLValue::Error => None,
         };
         if let Some(index) = index {
-            *lv = HirLValue::Field {
-                receiver: Box::new(self.frame_receiver(synth(self.current_span))),
-                index,
-                origin: self.layout.type_id,
-                bytes: AccessBytes::default(),
-            };
+            *lv = self.slots().target(self, index, synth(self.current_span));
             return;
         }
         walk_hir_lvalue_mut(self, lv);
@@ -238,6 +200,7 @@ impl HirVisitMut for RefRewriter<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::naming::MACHINE_FRAME_PARAM_ID;
 
     use axle_hir::program::{HirFunction, HirProgram};
 

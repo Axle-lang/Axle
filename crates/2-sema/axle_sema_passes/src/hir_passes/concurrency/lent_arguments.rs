@@ -4,8 +4,8 @@
 //! its caller's when the caller is known to outlive the frame's last read:
 //!
 //! - an `await` consumes the future where it is made;
-//! - a `spawn` or a `Thread` launch, whose handover already states what becomes
-//!   of each argument.
+//! - a `spawn` or a `Thread` launch: the launching frame releases what it lent,
+//!   and the launch check (E0769) keeps the handle from outliving that frame.
 //!
 //! Any other future may outlive the caller, and there the frame takes the
 //! argument over.
@@ -113,7 +113,7 @@ fn main() : i32 { return await spawn outer(); }";
     }
 
     #[test]
-    fn test_lent_arguments_of_a_spawn_follow_its_handover() {
+    fn test_lent_arguments_of_a_spawn_stay_with_the_caller() {
         let caller = "fn main() : i32 { let o : Obj = new Obj(1);
 let f : Future<i32> = spawn read(o); return await f; }";
         assert_eq!(settled(caller), LentArguments::CallerKeeps);

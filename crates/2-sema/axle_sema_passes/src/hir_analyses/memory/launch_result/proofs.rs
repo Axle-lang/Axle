@@ -230,7 +230,7 @@ impl ResultProofs<'_> {
 
     /// Fold what `expr` is made of into `out`: the launches it performs and
     /// the locals whose handles it reads.
-    pub(super) fn summarise(&self, expr: &HirExpr, out: &mut Sources) {
+    pub(super) fn summarise(&self, expr: &HirExpr, out: &mut HandleSources) {
         let leaf = expr.peel_transparent();
         match &leaf.kind {
             HirExprKind::Spawn(spawn) => {
@@ -328,14 +328,14 @@ impl ResultProofs<'_> {
 
 /// What a handle-valued expression is made of.
 #[derive(Debug)]
-pub(super) struct Sources {
+pub(super) struct HandleSources {
     /// Every launch it performs is proven to hand its value over.
     pub(super) launches_proven: bool,
     /// The locals whose handles it reads.
     pub(super) locals: Vec<LocalId>,
 }
 
-impl Default for Sources {
+impl Default for HandleSources {
     fn default() -> Self {
         Self {
             launches_proven: true,

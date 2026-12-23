@@ -299,6 +299,11 @@ along the *needed-by* edges (`dataflow/conjunctive.rs`):
 | a need outside the universe | refutes the node: nobody can establish it |
 | a refutation or an edge on an unknown node | changes nothing |
 
+`KeyedRequirements` is the same system over nodes named by key, for the common
+case of a verdict per local: which locals hold only proven launch handles
+(`launch_result/awaited.rs`), which never hold an environment
+(`closure_capture.rs`).
+
 Guard: the exhaustive comparison against `refine_greatest_fixpoint` over every
 four-node system, in the module's tests.
 

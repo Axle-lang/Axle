@@ -87,7 +87,7 @@ reads it whole.
 
 **A copy between two frame fields widens the payload's component.** `q = p`
 puts one payload in two slots; a store of one frame field into another is not a
-hand-on, it links the two (`flag_classes::CopyComponents`, closed over chains,
+hand-on, it links the two (`FrameSlots::copies_in`, closed over chains,
 flow-insensitive). The descriptor then holds at most one entry per payload:
 
 | The component | What is filed |

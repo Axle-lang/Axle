@@ -46,12 +46,12 @@ pub(super) fn run(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
     // The minter seeds its checked id counter once (O(1) per fresh temp) and
     // buffers the `__awN` temporaries; they append onto `f.locals` after the
     // walk, so no live-table rescan happens per mint.
-    let mut h = Hoister {
+    let mut hoister = Hoister {
         ids,
         minter: LocalMinter::for_function(f),
     };
-    h.rewrite_block(&mut f.body);
-    h.minter.commit_to(f);
+    hoister.rewrite_block(&mut f.body);
+    hoister.minter.commit_to(f);
 }
 
 struct Hoister<'a> {
@@ -102,9 +102,8 @@ impl HirStmtRewrite for Hoister<'_> {
             }
             HirStmtKind::If(i) => self.hoist_in_expr(&mut i.condition, out),
             HirStmtKind::Throw(t) => self.hoist_in_expr(&mut t.value, out),
-            // Loop heads cannot host awaits (async_check rejects
-            // awaits anywhere inside loops) and the remaining kinds
-            // carry no user expression that could contain one.
+            // A body that waits in a loop keeps a stack and is never cut, and
+            // the remaining kinds carry no user expression.
             _ => {}
         }
         walk_stmt_rewrite(self, stmt, out);
@@ -198,16 +197,13 @@ fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
             .collect(),
         HirExprKind::StructInit(s) => s.fields.iter_mut().map(|f| &mut f.value).collect(),
 
-        // `.timeout(ms)` itself stays inline (it is not segmented — see
-        // `async_check`'s loop/protected gates), but a nested `await` in
-        // its future or deadline must still be hoisted ahead of it.
+        // `.timeout(ms)` itself stays inline, never cut, but a nested `await`
+        // in its future or deadline must still be hoisted ahead of it.
         HirExprKind::AwaitTimeout(at) => vec![&mut at.future, &mut at.millis],
 
         // Lazy / short-circuit operands keep an await in place: hoisting would
         // run the future unconditionally and change evaluation, while codegen
-        // lowers it inline and preserves the short-circuit. An await nested in a
-        // loop is still caught by `async_check`, which walks every child; the
-        // test locks `Ternary`.
+        // lowers it inline and preserves the short-circuit.
         HirExprKind::LogicBinary(_)
         | HirExprKind::NullCoalesce(_)
         | HirExprKind::Ternary(_)

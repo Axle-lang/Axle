@@ -21,10 +21,9 @@ use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirCmpBinary, HirExpr, HirExprKind};
 use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind};
 
-use crate::error::SemanticError;
 use crate::hir_passes::concurrency::machine_lowering::extract::return_none;
 
-use super::{Segmenter, PASS_NAME};
+use super::Segmenter;
 
 impl Segmenter<'_> {
     /// Assemble `if (__state == 0) {arm0} else if (__state == 1) …`.
@@ -36,19 +35,10 @@ impl Segmenter<'_> {
             if body.is_empty() {
                 // Only scratch arms (drained into an inline block) are
                 // legitimately empty; a transition target is always filled.
-                // Every empty arm is checked, including the highest-index one
-                // the reversed walk visits first — gating behind
-                // `chain.is_some()` would leave that arm's drop undetected.
                 if !self.graph.preds()[k].is_empty() {
-                    self.errors.push(SemanticError::lowering_invariant_broken(
-                        PASS_NAME,
-                        "a state-transition target arm was left empty",
-                        span,
-                    ));
+                    self.report_drift("a state-transition target arm was left empty");
                 }
-                if chain.is_some() {
-                    continue;
-                }
+                continue;
             }
             let cond = self.state_eq(k as i128, span);
             let else_arm = match chain.take() {

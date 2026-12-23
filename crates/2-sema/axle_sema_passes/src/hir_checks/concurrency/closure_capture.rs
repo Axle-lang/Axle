@@ -30,6 +30,8 @@ use axle_hir::query::Probe;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
+use axle_sema_kernel::dataflow::conjunctive::KeyedRequirements;
+
 use super::type_reach::TypeReach;
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
@@ -119,34 +121,25 @@ impl HirVisit for LocalWrites {
 }
 
 /// The function-typed locals that never hold an environment: `let`-declared and
-/// only written a bare function value or another such local. A greatest fixpoint,
-/// so a cycle of copies with no other source stays free, correctly.
+/// only written a bare function value or another such local.
 fn env_free_locals(f: &HirFunction) -> HashSet<LocalId> {
     let mut seen = LocalWrites::default();
     seen.visit_block(&f.body);
-    let mut free: HashSet<LocalId> = f
+    let function_locals = f
         .locals
         .iter()
-        .filter(|l| matches!(l.ty, HirType::Function(_)) && seen.declared.contains(&l.id))
-        .map(|l| l.id)
-        .collect();
-    loop {
-        let before = free.len();
-        // `retain` cannot read the set it shrinks: judge against the previous round.
-        let snapshot = free.clone();
-        free.retain(|id| {
-            seen.writes.get(id).is_none_or(|stores| {
-                stores.iter().all(|s| match s {
-                    StoredValue::BareFunction => true,
-                    StoredValue::CopyOf(src) => snapshot.contains(src),
-                    StoredValue::MayCarryEnvironment => false,
-                })
-            })
-        });
-        if free.len() == before {
-            return free;
+        .filter(|l| matches!(l.ty, HirType::Function(_)) && seen.declared.contains(&l.id));
+    let mut free = KeyedRequirements::over(function_locals.map(|l| l.id));
+    for (local, stores) in &seen.writes {
+        for store in stores {
+            match store {
+                StoredValue::BareFunction => {}
+                StoredValue::CopyOf(source) => free.require(*local, *source),
+                StoredValue::MayCarryEnvironment => free.refute(*local),
+            }
         }
     }
+    free.holding()
 }
 
 /// What one body's function values carry.

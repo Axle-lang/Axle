@@ -22,8 +22,9 @@ use axle_hir::visitor::{
 };
 
 use axle_sema_facts::place::addr_taken;
+use axle_sema_kernel::dataflow::conjunctive::KeyedRequirements;
 
-use super::proofs::{ResultProofs, Sources};
+use super::proofs::{HandleSources, ResultProofs};
 
 /// The handles of one function whose launch is proven to hand its value to
 /// the consumer.
@@ -43,67 +44,21 @@ impl<'a> AwaitedValues<'a> {
     }
 
     /// Follow every handle-carrying local of `f`.
-    ///
-    /// A greatest fixpoint: every local with a recorded write starts proven,
-    /// and one is dropped once a write into it is not — a launch nothing
-    /// proves, or a local already dropped. A value can only enter a local
-    /// through a write, so what survives holds proven handles alone.
-    ///
-    /// A local written in any other way — an address taken, a capture, a
-    /// compound store, a call argument a `mut` parameter may write back through
-    /// — and an array of handles that appears anywhere but as an indexed or
-    /// measured receiver or a join's operand is dropped up front: its contents
-    /// could change where no write is recorded.
     pub(crate) fn of(f: &HirFunction, proofs: ResultProofs<'a>) -> Self {
-        let handle_arrays = f
-            .locals
-            .iter()
-            .filter(|l| is_handle_array(&l.ty))
-            .map(|l| l.id)
-            .collect();
-        let mut scan = Writes {
+        Self {
             proofs,
-            handle_arrays,
-            sources: HashMap::new(),
-            poisoned: HashSet::new(),
-        };
-        walk_hir_function(&mut scan, f);
-        scan.poisoned.extend(addr_taken::collect(&f.body).locals);
-        let mut table = Self {
-            proofs,
-            proven: scan
-                .sources
-                .keys()
-                .copied()
-                .filter(|local| !scan.poisoned.contains(local))
-                .collect(),
-        };
-        loop {
-            let kept: HashSet<LocalId> = table
-                .proven
-                .iter()
-                .copied()
-                .filter(|local| {
-                    scan.sources
-                        .get(local)
-                        .is_some_and(|writes| writes.iter().all(|w| table.holds(w)))
-                })
-                .collect();
-            if kept.len() == table.proven.len() {
-                return table;
-            }
-            table.proven = kept;
+            proven: Writes::of(f, proofs).proven_locals(),
         }
     }
 
-    fn holds(&self, sources: &Sources) -> bool {
+    fn holds(&self, sources: &HandleSources) -> bool {
         sources.launches_proven && sources.locals.iter().all(|l| self.proven.contains(l))
     }
 
     /// `true` when every handle `future` evaluates to — or holds, for an array
     /// of them — resolves to a value its consumer owns.
     pub(crate) fn hands_over(&self, future: &HirExpr) -> bool {
-        let mut sources = Sources::default();
+        let mut sources = HandleSources::default();
         self.proofs.summarise(future, &mut sources);
         self.holds(&sources)
     }
@@ -157,18 +112,60 @@ fn is_handle_array(ty: &HirType) -> bool {
     matches!(elem.peel_nullable(), HirType::Future(_)) || is_handle_array(elem)
 }
 
-/// Records every write into a local, and every local whose contents could
-/// change without one.
+/// Every write into a local, and every local whose contents could change without
+/// one.
 struct Writes<'a> {
     proofs: ResultProofs<'a>,
     handle_arrays: HashSet<LocalId>,
-    sources: HashMap<LocalId, Vec<Sources>>,
+    sources: HashMap<LocalId, Vec<HandleSources>>,
+    /// Locals written where no write is recorded: an address taken, a capture, a
+    /// compound store, an argument a `mut` parameter may write back through, and
+    /// an array of handles that is more than indexed, measured or joined.
     poisoned: HashSet<LocalId>,
 }
 
-impl Writes<'_> {
+impl<'a> Writes<'a> {
+    /// The writes of `f`'s body.
+    fn of(f: &HirFunction, proofs: ResultProofs<'a>) -> Self {
+        let mut writes = Self {
+            proofs,
+            handle_arrays: f
+                .locals
+                .iter()
+                .filter(|local| is_handle_array(&local.ty))
+                .map(|local| local.id)
+                .collect(),
+            sources: HashMap::new(),
+            poisoned: addr_taken::collect(&f.body).locals,
+        };
+        walk_hir_function(&mut writes, f);
+        writes
+    }
+
+    /// The locals that only ever hold a proven handle.
+    ///
+    /// A value enters a local through a write, so a local holds when each of its
+    /// writes does: the launches it names are proven, and so are the locals it
+    /// reads.
+    fn proven_locals(&self) -> HashSet<LocalId> {
+        let followed = self.sources.keys().copied();
+        let mut system =
+            KeyedRequirements::over(followed.filter(|local| !self.poisoned.contains(local)));
+        for (local, writes) in &self.sources {
+            for write in writes {
+                if !write.launches_proven {
+                    system.refute(*local);
+                }
+                for read in &write.locals {
+                    system.require(*local, *read);
+                }
+            }
+        }
+        system.holding()
+    }
+
     fn record(&mut self, local: LocalId, value: &HirExpr) {
-        let mut sources = Sources::default();
+        let mut sources = HandleSources::default();
         self.proofs.summarise(value, &mut sources);
         self.sources.entry(local).or_default().push(sources);
     }

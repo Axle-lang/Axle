@@ -76,7 +76,8 @@ impl HirVisitMut for NativeLaunches {
 mod tests {
     use axle_hir::pretty;
 
-    use crate::tests::analyze_code;
+    use crate::error::ErrorCode;
+    use crate::tests::{analyze_code, analyze_code_recovering};
 
     /// The launch of `sleep` is the timer itself: no `spawn` is left, and the
     /// blocking native is not what runs.
@@ -93,10 +94,13 @@ mod tests {
     /// A native that has no suspend form has nothing to launch.
     #[test]
     fn test_native_launch_native_without_a_form_is_refused() {
-        let refused = analyze_code(
+        let (_hir, errors) = analyze_code_recovering(
             "use std::ffi::libm::sqrt;\n\
              fn main() : i32 { let root : Future<f64> = spawn sqrt(4.0); return 0; }",
         );
-        assert!(refused.is_err(), "`sqrt` waits on nothing");
+        assert!(
+            errors.iter().any(|e| e.code == ErrorCode::E0710),
+            "`sqrt` waits on nothing: {errors:?}"
+        );
     }
 }

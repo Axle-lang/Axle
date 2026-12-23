@@ -51,7 +51,7 @@ fn spawns_a_coroutine_of(program: &HirProgram, name: &str) -> bool {
 }
 
 #[test]
-fn test_machine_clone_spawned_sleeper_runs_its_async_clone() {
+fn test_machine_clone_spawned_sleeper_runs_its_machine_clone() {
     let program = lowered(&format!(
         "{NAP}\nfn main() : i32 {{ let f : Future<i32> = spawn nap(1); return await f + nap(0); }}"
     ));

@@ -143,7 +143,8 @@ A `spawn` in the body does not count. Only a call does.
 
 The verdict is `launch_backing` in the lowering's folder. It reads the call
 graph under `EdgeSemantics::CallerStack` before the call sites become
-`CoroCreate`. A graph that cannot be built leaves every launch a `Task`.
+`CoroCreate`. A graph that cannot be built leaves every launch a `Task` and is
+reported as E0001.
 
 The guards are `test_spawn_of_a_machine_that_waits_between_segments_has_no_stack`, `test_spawn_of_a_machine_that_times_a_wait_out_keeps_its_stack` and `test_spawn_of_a_machine_that_waits_inside_a_segment_keeps_its_stack`, all in `launch_backing.rs`.
 

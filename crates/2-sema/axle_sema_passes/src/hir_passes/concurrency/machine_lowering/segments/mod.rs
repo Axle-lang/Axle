@@ -42,10 +42,7 @@ use crate::hir_passes::concurrency::machine_lowering::extract::{
 };
 use crate::hir_passes::concurrency::machine_lowering::frame::FrameLayout;
 use crate::hir_passes::concurrency::machine_lowering::rewrite::RefRewriter;
-use crate::hir_passes::concurrency::machine_lowering::synth;
-
-/// The pass a drift diagnostic names.
-const PASS_NAME: &str = "machine_lowering";
+use crate::hir_passes::concurrency::machine_lowering::{synth, PASS_NAME};
 
 /// Build the machine from the rewritten statement stream.
 ///
@@ -65,7 +62,7 @@ pub(super) fn build_machine(
 ) -> HirBlock {
     let span = synth(program_span);
     let mut b = Segmenter::new(layout, program, ids, span, errors);
-    let last = b.lower_stmts(stmts, 0, Exit::FunctionEnd);
+    let last = b.lower_stmts(stmts, 0, Exit::Fallthrough);
     // A void body may fall off its end — stamp DONE so the pump
     // terminates. Dead after a guaranteed return; DCE trims it.
     let done = b
@@ -95,8 +92,9 @@ pub(super) fn build_machine(
 /// Where control goes when a statement stream runs off its end.
 #[derive(Copy, Clone)]
 enum Exit {
-    /// The function body's end — the caller appends the DONE store.
-    FunctionEnd,
+    /// No store: the stream runs on into what follows it, the body's end or the
+    /// statements after a bare block.
+    Fallthrough,
     /// An `if` branch — transition to the join arm.
     Transition(usize),
 }
@@ -244,7 +242,18 @@ impl<'a> Segmenter<'a> {
             return cur;
         };
         let next = self.new_arm();
+        self.suspend(cur, next, pend_idx, fut);
+        let guard = self.reentry_guard(pend_idx, handle_ty.clone());
+        self.arms[next].push(guard);
+        let reentry = self.reentry(pend_idx, handle_ty, slot_assign, unwind);
+        self.arms[next].push(reentry);
+        next
+    }
 
+    /// End arm `cur` on the wait: file the handle in its pend slot, move the
+    /// state to `next` and return.
+    fn suspend(&mut self, cur: usize, next: usize, pend_idx: u32, fut: HirExpr) {
+        let span = self.span;
         // frame.__pend_j = <fut>;
         let pend_store = self.rewriter().field_store(pend_idx, fut, span);
         self.arms[cur].push(pend_store);
@@ -255,13 +264,14 @@ impl<'a> Segmenter<'a> {
         // Record `next` as a real transition target so `into_dispatch`'s
         // empty-arm skip reports it as a drift if it is ever dropped.
         self.record_edge(cur, next);
+    }
 
-        // Re-entry guard: a machine whose dependency is still pending
-        // yields right back (bare return, state untouched) so the loop can
-        // advance other machines; the consume await runs only once done.
-        let guard_read = self
-            .rewriter()
-            .field_read(pend_idx, handle_ty.clone(), span);
+    /// A machine whose dependency is still pending yields right back (bare
+    /// return, state untouched) so the loop can advance other machines; the
+    /// consume await runs only once done.
+    fn reentry_guard(&mut self, pend_idx: u32, handle_ty: HirType) -> HirStmt {
+        let span = self.span;
+        let guard_read = self.rewriter().field_read(pend_idx, handle_ty, span);
         let is_done = self.build_expr(
             span,
             HirType::Bool,
@@ -276,17 +286,25 @@ impl<'a> Segmenter<'a> {
                 operand: Box::new(is_done),
             }),
         );
-        let guard = HirStmt::new(
+        HirStmt::new(
             HirStmtKind::If(HirIfStmt {
                 condition: not_done,
                 then_block: HirBlock::new(vec![return_none(span)], span),
                 else_arm: None,
             }),
             span,
-        );
-        self.arms[next].push(guard);
+        )
+    }
 
-        // Re-entry: <slot> = await frame.__pend_j;
+    /// `<slot> = await frame.__pend_j;`
+    fn reentry(
+        &mut self,
+        pend_idx: u32,
+        handle_ty: HirType,
+        slot_assign: Option<HirLValue>,
+        unwind: UnwindEdge,
+    ) -> HirStmt {
+        let span = self.span;
         let pend_read = self
             .rewriter()
             .field_read(pend_idx, handle_ty.clone(), span);
@@ -314,7 +332,7 @@ impl<'a> Segmenter<'a> {
                 unwind,
             }),
         );
-        let reentry = match slot_assign {
+        match slot_assign {
             Some(target) => HirStmt::new(
                 HirStmtKind::Expression(self.build_expr(
                     span,
@@ -327,9 +345,7 @@ impl<'a> Segmenter<'a> {
                 span,
             ),
             None => HirStmt::new(HirStmtKind::Expression(awaited), span),
-        };
-        self.arms[next].push(reentry);
-        next
+        }
     }
 
     /// An `if` / bare block whose interior suspends. Branch prefixes
@@ -365,7 +381,7 @@ impl<'a> Segmenter<'a> {
             // A bare scope block: post-drop-insertion its braces carry
             // no semantics (scope-exit cleanups are explicit
             // statements), so the statements flatten into the stream.
-            HirStmtKind::Block(b) => self.lower_stmts(b.stmts, cur, Exit::FunctionEnd),
+            HirStmtKind::Block(b) => self.lower_stmts(b.stmts, cur, Exit::Fallthrough),
 
             // A compound that is neither If nor Block holds its await(s) in
             // value position (ternary branch, match arm, short-circuit
@@ -491,7 +507,7 @@ mod tests {
         let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
 
         let stmts = vec![await_stmt(0, 1), await_stmt(0, 1)];
-        let last = seg.lower_stmts(stmts, 0, Exit::FunctionEnd);
+        let last = seg.lower_stmts(stmts, 0, Exit::Fallthrough);
 
         assert_eq!(last, 2, "two suspensions mint two fresh re-entry arms");
         assert_eq!(
@@ -605,14 +621,9 @@ mod tests {
         assert!(errors[0].message.contains("left empty"));
     }
 
-    /// The blind spot a `&& chain.is_some()` guard hides: when the empty
-    /// *targeted* arm is the highest-index one, the reversed dispatch walk
-    /// visits it first with `chain` still `None`, so a short-circuit skips
-    /// its predecessor check and drops the reachable `__state == k` with no
-    /// diagnostic. The check must fire on the highest arm too — this mints
-    /// arm 1 as a real transition target (`preds = [0]`) but leaves it empty,
-    /// with arm 0 carrying the terminator, and asserts the drift is still
-    /// reported exactly once.
+    /// A targeted arm left empty is reported even when it is the highest
+    /// index, which the reversed dispatch walk visits before any chain exists:
+    /// arm 1 is a real transition target (`preds = [0]`) with no statement.
     #[test]
     fn test_into_dispatch_reports_drift_when_the_highest_arm_is_left_empty() {
         let mut program = bare_machine_program();
@@ -679,7 +690,7 @@ mod tests {
         let stmt = await_stmt_carrying(0, 1, unwind);
 
         let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
-        let _ = seg.lower_stmts(vec![stmt], 0, Exit::FunctionEnd);
+        let _ = seg.lower_stmts(vec![stmt], 0, Exit::Fallthrough);
         let carried: Vec<usize> = seg
             .arms
             .iter()
@@ -829,7 +840,7 @@ mod tests {
             await_stmt(0, AWAITED),
             await_stmt(0, AWAITED),
         ];
-        let last = seg.lower_stmts(stmts, 0, Exit::FunctionEnd);
+        let last = seg.lower_stmts(stmts, 0, Exit::Fallthrough);
 
         const SECOND_STATE: i128 = 2;
         const THIRD_STATE: i128 = 3;
@@ -849,7 +860,7 @@ mod tests {
         let mut errors = Vec::new();
         let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
 
-        seg.lower_stmts(vec![await_stmt(0, AWAITED)], 0, Exit::FunctionEnd);
+        seg.lower_stmts(vec![await_stmt(0, AWAITED)], 0, Exit::Fallthrough);
 
         let HirStmtKind::Expression(store) = &seg.arms[0][0].kind else {
             panic!("the pend store is an expression statement");
@@ -877,7 +888,7 @@ mod tests {
         let mut errors = Vec::new();
         let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
 
-        seg.lower_stmts(vec![await_stmt(0, AWAITED)], 0, Exit::FunctionEnd);
+        seg.lower_stmts(vec![await_stmt(0, AWAITED)], 0, Exit::Fallthrough);
 
         let HirStmtKind::If(guard) = &seg.arms[1][0].kind else {
             panic!("the re-entry arm opens on the guard");
@@ -904,7 +915,7 @@ mod tests {
         let mut errors = Vec::new();
         let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
 
-        seg.lower_stmts(vec![await_stmt(0, AWAITED)], 0, Exit::FunctionEnd);
+        seg.lower_stmts(vec![await_stmt(0, AWAITED)], 0, Exit::Fallthrough);
 
         let reentry = seg.arms[1].last().expect("the re-entry statement");
         let HirStmtKind::Expression(e) = &reentry.kind else {
@@ -939,7 +950,7 @@ mod tests {
             )),
             sp(),
         );
-        seg.lower_stmts(vec![bare], 0, Exit::FunctionEnd);
+        seg.lower_stmts(vec![bare], 0, Exit::Fallthrough);
 
         let reentry = seg.arms[1].last().expect("the re-entry statement");
         let HirStmtKind::Expression(e) = &reentry.kind else {
@@ -973,7 +984,7 @@ mod tests {
             )),
             sp(),
         );
-        seg.lower_stmts(vec![stmt], 0, Exit::FunctionEnd);
+        seg.lower_stmts(vec![stmt], 0, Exit::Fallthrough);
         drop(seg);
 
         assert_eq!(errors.len(), 1, "{errors:?}");
@@ -996,7 +1007,7 @@ mod tests {
         let mut errors = Vec::new();
         let mut seg = Segmenter::new(&mut layout, &mut program, &mut ids, sp(), &mut errors);
 
-        seg.lower_stmts(vec![await_stmt(0, AWAITED)], 0, Exit::FunctionEnd);
+        seg.lower_stmts(vec![await_stmt(0, AWAITED)], 0, Exit::Fallthrough);
 
         assert_eq!(seg.arms.len(), 1, "a drift mints no re-entry arm");
         assert!(seg.arms[0].is_empty(), "a drift emits no suspension");
@@ -1075,7 +1086,7 @@ mod tests {
             HirStmtKind::Block(HirBlock::new(vec![await_stmt(0, AWAITED)], sp())),
             sp(),
         );
-        let last = seg.lower_stmts(vec![block], 0, Exit::FunctionEnd);
+        let last = seg.lower_stmts(vec![block], 0, Exit::Fallthrough);
 
         assert_eq!(last, 1, "the flattened await mints one re-entry arm");
         assert_eq!(seg.graph.preds(), &[Vec::<usize>::new(), vec![0]]);
@@ -1101,7 +1112,7 @@ mod tests {
             )),
             sp(),
         );
-        seg.lower_stmts(vec![await_stmt(0, AWAITED), after], 0, Exit::FunctionEnd);
+        seg.lower_stmts(vec![await_stmt(0, AWAITED), after], 0, Exit::Fallthrough);
 
         assert!(
             !seg.arms[0].iter().any(|stmt| is_literal(stmt, PLAIN_VALUE)),

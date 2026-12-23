@@ -718,7 +718,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52194  (393 files)
+  hir_analyses/                            52200  (393 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -1091,7 +1091,7 @@ src/
         journal.rs                            53
         journal_tests.rs                     224  [test]
         verdict.rs                            66
-    memory/                                 7120  (60 files)
+    memory/                                 7126  (60 files)
       abandoned_release.rs                    92
       address_taken.rs                       206
       array_count_check_downgrade.rs         180
@@ -1120,18 +1120,18 @@ src/
       array_count_check_downgrade/           135  (2 files)
         journal.rs                           135
         tests.rs                             345  [test]
-      ffi_string_ownership/                  437  (5 files)
-        candidates.rs                         83
+      ffi_string_ownership/                  446  (5 files)
+        candidates.rs                         92
         disqualify.rs                        172
         facts.rs                              93
         mod.rs                                56
         run.rs                                33
-      launch_result/                         937  (5 files)
-        awaited.rs                           339
+      launch_result/                         934  (5 files)
+        awaited.rs                           336
         future_fields.rs                     178
         proofs.rs                            345
         release.rs                            75
-        tests.rs                             164  [test]
+        tests.rs                             184  [test]
       loop_arena_scope/                     1184  (12 files)
         checker.rs                           261
         journal.rs                            54
@@ -1180,7 +1180,7 @@ src/
         walk/                                301  (2 files)
           alias.rs                           128
           control.rs                         173
-  hir_checks/                              13569  (94 files)
+  hir_checks/                              13562  (94 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
@@ -1189,8 +1189,8 @@ src/
     mod.rs                                    56
     unsupported_features.rs                  143
     zero_init_owner.rs                        91
-    concurrency/                            1399  (11 files)
-      closure_capture.rs                     223
+    concurrency/                            1392  (11 files)
+      closure_capture.rs                     216
       double_await.rs                         27
       handle_origins.rs                      405
       launch_check.rs                         51
@@ -1292,7 +1292,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              75053  (433 files)
+  hir_passes/                              75017  (433 files)
     config.rs                                312
     mod.rs                                    64
     temp_local.rs                            140
@@ -1303,34 +1303,34 @@ src/
       pass.rs                                 65
       region.rs                              193
       tests.rs                               604  [test]
-    concurrency/                            4061  (24 files)
+    concurrency/                            4025  (24 files)
       lent_arguments.rs                       61
       mod.rs                                   9
       native_launch.rs                        74
-      machine_clone/                         624  (6 files)
-        cut.rs                               119
+      machine_clone/                         626  (6 files)
+        cut.rs                               120
         mod.rs                                75
-        plan.rs                              236
+        plan.rs                              237
         retarget.rs                           66
         tests.rs                             202  [test]
         waiting_teardowns.rs                 128
-      machine_lowering/                     3293  (15 files)
+      machine_lowering/                     3255  (15 files)
         call_sites.rs                        148
-        departure_hoist.rs                   273
+        departure_hoist.rs                   251
         extract.rs                           100
-        flag_classes.rs                      353
+        flag_classes.rs                      307
         frame.rs                             228
-        frame_release.rs                     315
-        launch_backing.rs                    164
-        machine.rs                           177
-        mod.rs                               102
-        normalize.rs                         273
-        release_nulling.rs                   433
-        rewrite.rs                           236
+        frame_release.rs                     366
+        launch_backing.rs                    168
+        machine.rs                           209
+        mod.rs                               115
+        normalize.rs                         269
+        release_nulling.rs                   399
+        rewrite.rs                           198
         tests.rs                            1150  [test]
-        segments/                            491  (2 files)
-          dispatch.rs                         96
-          mod.rs                             395
+        segments/                            497  (2 files)
+          dispatch.rs                         86
+          mod.rs                             411
     dispatch/                               3983  (21 files)
       bound_dispatch.rs                      249
       mod.rs                                  12

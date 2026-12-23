@@ -11,10 +11,11 @@
 //! A function this plan declines keeps its stack: memory, never correctness.
 //! Declined beside a frame form other than `Machine`:
 //!
-//! - anything but a free function whose body is the source's own and is
-//!   emitted here (a method has no slot for a second body; a native, a carried
-//!   or a template body, or a body bound to another symbol, has none to copy;
-//!   the entry point is never a machine);
+//! - a function no call can await ([`suspending::can_be_cut`]) or whose body is
+//!   not the source's own and emitted here (a native, a carried or a template
+//!   body, or one bound to another symbol); the entry point is never a machine.
+//!   A method is cloned too, but no method slot names a clone: only a `spawn`
+//!   and an awaiting clone do;
 //! - a body holding an arena allocation or a function value that may carry an
 //!   environment: both are released at a scope exit, and a machine leaves its
 //!   scopes at every wait;
@@ -37,7 +38,6 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
 use axle_sema_facts::call::from_hir::TraitPolicy;
 use axle_sema_facts::call::suspending::{self, SiteWait, SuspendingFrames};
-use axle_sema_kernel::graph::cfg::CfgError;
 
 use crate::hir_checks::closure_capture;
 
@@ -51,29 +51,30 @@ pub(super) struct ClonePlan {
 }
 
 impl ClonePlan {
-    /// The plan for `program`.
+    /// The plan for `program`. `None` when it cannot be drawn whole: the call
+    /// graph cannot be built, or a clone would have no id left to take.
     pub(super) fn of(
         program: &HirProgram,
         frames: &SuspendingFrames,
         traits: TraitPolicy<'_>,
-    ) -> Result<ClonePlan, CfgError> {
+    ) -> Option<ClonePlan> {
         let planner = Planner {
             program,
             frames,
             traits,
-            teardowns: WaitingTeardowns::of(program, frames, traits)?,
+            teardowns: WaitingTeardowns::of(program, frames, traits).ok()?,
         };
         let cloned = planner.closed_over_awaits(planner.reached_from_spawns());
         let first = program.functions.len();
         let clone_of = cloned
             .into_iter()
             .enumerate()
-            .filter_map(|(k, natural)| {
-                let id = u32::try_from(first + k).ok()?;
+            .map(|(k, natural)| {
+                let id = u32::try_from(first.checked_add(k)?).ok()?;
                 Some((natural, FunctionId::new(id)))
             })
-            .collect();
-        Ok(ClonePlan { clone_of })
+            .collect::<Option<_>>()?;
+        Some(ClonePlan { clone_of })
     }
 
     /// Whether the plan clones nothing.

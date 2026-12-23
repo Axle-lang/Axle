@@ -34,6 +34,7 @@ use axle_hir::visitor::{
 
 use axle_sema_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 use axle_sema_facts::call::trait_rows::TraitRows;
+use axle_sema_kernel::graph::cfg::CfgError;
 
 use super::frame::FrameLayout;
 
@@ -109,14 +110,17 @@ pub(super) struct StacklessMachines {
 impl StacklessMachines {
     /// Those `waits` was filled for that neither wait inside a segment nor can
     /// run, on their own stack, a machine that does.
-    pub(super) fn among(program: &HirProgram, waits: &HashMap<FunctionId, ResumeWaits>) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// The call graph could not be built: nothing is known to do without a stack.
+    pub(super) fn among(
+        program: &HirProgram,
+        waits: &HashMap<FunctionId, ResumeWaits>,
+    ) -> Result<Self, CfgError> {
         let rows = TraitRows::of(program);
         let traits = TraitPolicy::Expand(&rows);
-        let Ok(sites) = from_hir::build(program, EdgeSemantics::CallerStack, traits) else {
-            return Self {
-                machines: HashSet::new(),
-            };
-        };
+        let sites = from_hir::build(program, EdgeSemantics::CallerStack, traits)?;
         // The graph has one node per function, at its position in the table.
         let may_wait_inside = (0u32..)
             .zip(&program.functions)
@@ -128,7 +132,7 @@ impl StacklessMachines {
             .filter(|(node, fid)| waits.contains_key(fid) && !need_a_stack.contains(node))
             .map(|(_, &fid)| fid)
             .collect();
-        Self { machines }
+        Ok(Self { machines })
     }
 
     /// Stamp every `spawn` of one of these machines.

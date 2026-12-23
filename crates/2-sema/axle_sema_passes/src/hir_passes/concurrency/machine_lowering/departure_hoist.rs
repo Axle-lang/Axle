@@ -20,7 +20,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::mem;
 
-use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming::machine_departure_temp_name;
@@ -28,20 +27,22 @@ use axle_hir_core::naming::machine_departure_temp_name;
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, NodeIdAllocator};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::HirVisitMut;
 
-use super::flag_classes::{CopyComponents, FlagClasses};
-use super::frame_release::FrameSlots;
+use axle_sema_kernel::components::Components;
+
+use super::flag_classes::FlagClasses;
+use super::frame_release::{FrameSlots, Hoisted};
 use super::release_nulling::WholeReads;
 use crate::hir_passes::LocalMinter;
 
 /// What a body's departures read: the flags and the copy components.
-pub(super) struct Departures<'a> {
+pub(super) struct DepartureFacts<'a> {
     pub(super) slots: FrameSlots,
     pub(super) flags: &'a FlagClasses,
-    pub(super) copies: &'a CopyComponents,
+    pub(super) copies: &'a Components<u32>,
 }
 
 /// What clearing the departures of a body left behind.
@@ -54,7 +55,7 @@ pub(super) struct PlacedDepartures {
     pub(super) temps: HashSet<LocalId>,
 }
 
-impl Departures<'_> {
+impl DepartureFacts<'_> {
     /// Clear the slots at every departure of `body`.
     pub(super) fn clear_in(
         &self,
@@ -98,7 +99,7 @@ impl Departures<'_> {
     fn reach_of(&self, released: &BTreeSet<u32>) -> BTreeSet<u32> {
         released
             .iter()
-            .flat_map(|field| self.copies.component_of(*field))
+            .flat_map(|field| self.copies.of(*field))
             .collect()
     }
 }
@@ -112,7 +113,7 @@ enum Leaving<'a> {
 }
 
 struct DepartureHoist<'a> {
-    departures: &'a Departures<'a>,
+    departures: &'a DepartureFacts<'a>,
     ids: &'a mut NodeIdAllocator,
     minter: LocalMinter,
     placed: PlacedDepartures,
@@ -198,7 +199,7 @@ impl DepartureHoist<'_> {
             .into_iter()
             .map(|(_, hoisted)| {
                 self.placed.temps.insert(hoisted.local);
-                hoisted.declaration()
+                hoisted.declaration(machine_departure_temp_name)
             })
             .collect();
         out.extend(
@@ -207,29 +208,6 @@ impl DepartureHoist<'_> {
                 .map(|field| slots.null_store(self, *field, span)),
         );
         out
-    }
-}
-
-/// A slot read lifted into a temporary.
-struct Hoisted {
-    local: LocalId,
-    read: HirExpr,
-}
-
-impl Hoisted {
-    /// `let __dep_N = frame.field;`
-    fn declaration(self) -> HirStmt {
-        let span = self.read.span;
-        HirStmt::new(
-            HirStmtKind::VariableDecl(HirVariableDecl {
-                local: self.local,
-                name: machine_departure_temp_name(self.local.0),
-                ty: self.read.ty.clone(),
-                init: Some(self.read),
-                mutability: Mutability::Mutable,
-            }),
-            span,
-        )
     }
 }
 

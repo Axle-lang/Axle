@@ -1,6 +1,6 @@
 # Machine lowering — a waiting body becomes a state machine
 
-`hir_passes/concurrency/machine_lowering/{mod,machine,call_sites,normalize,frame,frame_release,rewrite,extract,release_nulling,flag_classes,departure_hoist}.rs` and `segments/`
+`hir_passes/concurrency/machine_lowering/{mod,machine,call_sites,normalize,frame,frame_release,rewrite,extract,release_nulling,flag_classes,departure_hoist,launch_backing}.rs` and `segments/`
 — the transform that cuts a machine clone at its waits.
 
 A machine must return to its caller at each `await` and resume later, so its locals

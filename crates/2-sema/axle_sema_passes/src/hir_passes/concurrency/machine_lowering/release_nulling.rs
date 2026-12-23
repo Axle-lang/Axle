@@ -30,25 +30,23 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_common::Mutability;
-use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming::machine_throw_temp_name;
-use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{FrameArrayDrop, FrameFieldDrop};
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, NodeIdAllocator};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::{HirVisit, HirVisitMut};
 
 use axle_sema_facts::cfg::unwind;
+use axle_sema_kernel::components::Components;
 
 use super::departure_hoist::PlacedDepartures;
-use super::flag_classes::{CopyComponents, FieldCopy, FlagClasses};
-use super::frame_release::{FrameSlots, ReleasedSlot};
+use super::flag_classes::{FieldCopy, FlagClasses};
+use super::frame_release::{FrameSlots, Hoisted, ReleasedSlot};
 use crate::hir_passes::LocalMinter;
 
 /// The frame fields a body releases: the ones a runtime primitive frees, and the
@@ -84,7 +82,7 @@ pub(super) fn run(
     slots: FrameSlots,
     ids: &mut NodeIdAllocator,
 ) -> ReleasedFields {
-    let mut walk = Nuller {
+    let mut walk = NullAfterRelease {
         slots,
         ids,
         released: ReleasedFields::default(),
@@ -116,12 +114,12 @@ pub(super) fn handed_on_fields(
     body: &HirBlock,
     slots: FrameSlots,
     flags: &FlagClasses,
-    copies: &CopyComponents,
+    copies: &Components<u32>,
     departures: &PlacedDepartures,
 ) -> HashSet<u32> {
     let mut handed: HashSet<u32> = departures.unplaced.clone();
     for field in WholeReads::of_block(body, slots, &departures.temps) {
-        handed.extend(copies.component_of(field));
+        handed.extend(copies.of(field));
     }
     for component in copies.linked() {
         if flags.share_a_guard_among_entries(component) {
@@ -133,23 +131,23 @@ pub(super) fn handed_on_fields(
             handed.extend(component.iter().filter(|field| !flags.is_released(**field)));
         }
     }
-    handed.extend(flags.foreign_guarded().iter().copied());
+    handed.extend(flags.uncleared().iter().copied());
     handed
 }
 
-struct Nuller<'a> {
+struct NullAfterRelease<'a> {
     slots: FrameSlots,
     ids: &'a mut NodeIdAllocator,
     released: ReleasedFields,
 }
 
-impl NodeBuilder for Nuller<'_> {
+impl NodeBuilder for NullAfterRelease<'_> {
     fn node_ids(&mut self) -> &mut NodeIdAllocator {
         self.ids
     }
 }
 
-impl HirVisitMut for Nuller<'_> {
+impl HirVisitMut for NullAfterRelease<'_> {
     fn visit_block(&mut self, block: &mut HirBlock) {
         visitor::walk_hir_block_mut(self, block);
         // Splice after the descent, so a release nested in an inner block is
@@ -322,20 +320,11 @@ impl ThrownFields<'_> {
             ids,
             minter: LocalMinter::for_function(f),
             capturing: false,
-            caps: Vec::new(),
+            lifted: Vec::new(),
         };
         hoist.visit_block(body);
         hoist.minter.commit_to(f);
     }
-}
-
-/// A frame-field read lifted out of a `throw`'s value, with the slot it names.
-struct Handoff {
-    index: u32,
-    local: LocalId,
-    read: HirExpr,
-    ty: HirType,
-    span: Span,
 }
 
 struct ThrowHoist<'a> {
@@ -344,7 +333,8 @@ struct ThrowHoist<'a> {
     minter: LocalMinter,
     /// Set while walking a `throw`'s value, so only its reads are captured.
     capturing: bool,
-    caps: Vec<Handoff>,
+    /// The reads lifted out of that value, each with the slot it names.
+    lifted: Vec<(u32, Hoisted)>,
 }
 
 impl NodeBuilder for ThrowHoist<'_> {
@@ -359,11 +349,10 @@ impl HirVisitMut for ThrowHoist<'_> {
         for mut stmt in block.stmts.drain(..) {
             if let HirStmtKind::Throw(t) = &mut stmt.kind {
                 self.capturing = true;
-                self.caps.clear();
                 visitor::walk_hir_expr_mut(self, &mut t.value);
                 self.capturing = false;
-                let caps = mem::take(&mut self.caps);
-                out.extend(self.handoff_stmts(caps));
+                let lifted = mem::take(&mut self.lifted);
+                out.extend(self.handoff_stmts(lifted));
             }
             visitor::walk_hir_stmt_mut(self, &mut stmt);
             out.push(stmt);
@@ -380,17 +369,9 @@ impl HirVisitMut for ThrowHoist<'_> {
                     let local =
                         self.minter
                             .fresh(|id| machine_throw_temp_name(id.0), ty.clone(), span);
-                    let read = mem::replace(
-                        expr,
-                        self.build_expr(span, ty.clone(), HirExprKind::Local(local)),
-                    );
-                    self.caps.push(Handoff {
-                        index,
-                        local,
-                        read,
-                        ty,
-                        span,
-                    });
+                    let read =
+                        mem::replace(expr, self.build_expr(span, ty, HirExprKind::Local(local)));
+                    self.lifted.push((index, Hoisted { local, read }));
                     return;
                 }
             }
@@ -403,27 +384,12 @@ impl ThrowHoist<'_> {
     /// The `let __thwN = <field read>;` declarations, then the null stores that
     /// clear the slots — the throw that follows reads the temps, so clearing
     /// the frame after the reads is what keeps the exception whole.
-    fn handoff_stmts(&mut self, caps: Vec<Handoff>) -> Vec<HirStmt> {
-        let mut out = Vec::with_capacity(caps.len() * 2);
-        let mut nulls = Vec::with_capacity(caps.len());
-        for cap in caps {
-            let Handoff {
-                index,
-                local,
-                read,
-                ty,
-                span,
-            } = cap;
-            out.push(HirStmt::new(
-                HirStmtKind::VariableDecl(HirVariableDecl {
-                    local,
-                    name: machine_throw_temp_name(local.0),
-                    ty,
-                    init: Some(read),
-                    mutability: Mutability::Mutable,
-                }),
-                span,
-            ));
+    fn handoff_stmts(&mut self, lifted: Vec<(u32, Hoisted)>) -> Vec<HirStmt> {
+        let mut out = Vec::with_capacity(lifted.len() * 2);
+        let mut nulls = Vec::with_capacity(lifted.len());
+        for (index, hoisted) in lifted {
+            let span = hoisted.read.span;
+            out.push(hoisted.declaration(machine_throw_temp_name));
             nulls.push(self.thrown.slots.null_store(self, index, span));
         }
         out.extend(nulls);
@@ -435,9 +401,11 @@ impl ThrowHoist<'_> {
 mod tests {
     use std::collections::{HashMap, HashSet};
 
+    use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
     use axle_hir_core::naming::MACHINE_FRAME_PARAM_ID;
     use axle_hir_core::ops::UnaryOp;
+    use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{
         AccessBytes, ArrayRelease, LocalRole, RefcountAtomicity, SlotClaim, SlotDropKind,
     };
@@ -465,7 +433,7 @@ mod tests {
     /// [`handed_on_fields`] of a body with no drop flag and no departure.
     fn handed_on(body: &HirBlock, slots: FrameSlots) -> HashSet<u32> {
         let flags = FlagClasses::of(body, slots, &[], &HashMap::new());
-        let copies = CopyComponents::of(body, slots);
+        let copies = slots.copies_in(body);
         handed_on_fields(body, slots, &flags, &copies, &PlacedDepartures::default())
     }
 
@@ -1164,7 +1132,7 @@ mod tests {
         departure_local.set_role(LocalRole::DepartureFlag);
         let fields = HashMap::from([(own, OWN_FLAG), (departure, DEPARTURE_FLAG)]);
         let flags = FlagClasses::of(&body, slots, &[own_local, departure_local], &fields);
-        let copies = CopyComponents::of(&body, slots);
+        let copies = slots.copies_in(&body);
         let handed = handed_on_fields(&body, slots, &flags, &copies, &PlacedDepartures::default());
         assert!(!handed.contains(&HELD), "{handed:?}");
         assert!(handed.contains(&MEMBER), "{handed:?}");

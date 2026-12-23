@@ -379,4 +379,4 @@ them. The last three each declare the row they follow in `requires`;
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `string_array_release::run` | Runs outside both schedules, where no observer sits, so the decision journal does not report it | `run_owned_string_elems` in `pipeline/program_run.rs` |
+| `string_array_release::run` | Runs outside both schedules, where no observer sits, so the decision journal does not report it | `upgrade_string_array_releases` in `pipeline/program_run.rs` |

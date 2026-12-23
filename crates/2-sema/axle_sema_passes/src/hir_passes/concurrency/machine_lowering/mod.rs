@@ -7,9 +7,9 @@
 //!
 //! Entry invariant: every check saw the natural body — in particular
 //! `drop_insertion` already materialised the cleanup statements (their
-//! `HirExpr` operands travel through the frame rewrite verbatim), and
-//! `async_check` rejected the shapes the flat machine cannot express (awaits in
-//! loops / protected blocks, arena use, machine main).
+//! `HirExpr` operands travel through the frame rewrite verbatim), and only a
+//! body whose frame form is a machine is marked for this pass: one that waits
+//! in a loop or a protected scope keeps a stack.
 //!
 //! Exit invariant: a machine's sole parameter is its heap frame, its body is
 //! the `while(true)` dispatch machine, `effective_return_type` is `I64` (the
@@ -51,6 +51,9 @@ use crate::error::SemanticError;
 use call_sites::{CallSites, MachineFrames};
 use launch_backing::StacklessMachines;
 
+/// The pass a drift diagnostic names.
+const PASS_NAME: &str = "machine_lowering";
+
 /// Run the transform over the whole program.
 ///
 /// A frame-synthesis drift (a "should be unreachable" invariant break in
@@ -66,9 +69,9 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         .filter(|(_, f)| f.is_machine && !f.is_native && f.machine_frame.is_none())
         .map(|(i, _)| i)
         .collect();
-    if targets.is_empty() {
+    let Some(&first) = targets.first() else {
         return;
-    }
+    };
     let mut ids = program.take_node_id_allocator();
     let mut frames = MachineFrames::default();
     let mut waits = HashMap::new();
@@ -81,6 +84,14 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     // Asked while a call to a machine still names it: the graph reads no
     // edge off a `CoroCreate`.
     let stackless = StacklessMachines::among(program, &waits);
+    if let Err(e) = &stackless {
+        let span = synth(program.functions[first].span);
+        errors.push(SemanticError::lowering_invariant_broken(
+            PASS_NAME,
+            &e.to_string(),
+            span,
+        ));
+    }
     let method_frames = frames.by_method_slot(program);
     // The machines just built are rewritten too: a machine awaiting another
     // calls it like any body does.
@@ -91,7 +102,9 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     for f in program.functions.iter_mut() {
         cs.rewrite_block(&mut f.body);
     }
-    stackless.stamp_launches(program);
+    if let Ok(stackless) = stackless {
+        stackless.stamp_launches(program);
+    }
     program.restore_node_id_allocator(ids);
 }
 

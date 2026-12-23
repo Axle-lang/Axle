@@ -1,29 +1,33 @@
-//! One machine rewritten into its machine: the awaits normalised, the frame
-//! class built, every local redirected onto it, the frame's releases filed, the
-//! body split at the awaits and the signature turned into `i64 resume(frame*)`.
+//! One function rewritten into its resumable machine: the awaits normalised, the
+//! frame class built, every local redirected onto it, the frame's releases filed,
+//! the body split at the awaits and the signature turned into
+//! `i64 resume(frame*)`.
 //!
 //! Entry: the function as the blocking checks left it. Exit: its body is the
-//! dispatch machine and its `async_*` stamps describe the frame; its call sites
+//! dispatch machine and its machine stamps describe the frame; its call sites
 //! are still plain calls, rewritten afterwards by [`super::call_sites`].
 
 use std::collections::HashSet;
 use std::mem;
 
+use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::{MACHINE_FRAME_PARAM_ID, MACHINE_FRAME_PARAM_NAME};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{FrameArrayDrop, FrameFieldDrop, LaunchJoins, SlotDropKind};
 
 use axle_hir::program::{HirFunction, HirParameter, HirProgram, NodeIdAllocator};
+use axle_hir::stmt::HirBlock;
 
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
 
-use super::departure_hoist::Departures;
-use super::flag_classes::{CopyComponents, FlagClasses};
+use super::departure_hoist::DepartureFacts;
+use super::flag_classes::FlagClasses;
+use super::frame::FrameLayout;
 use super::frame_release::{FieldRelease, FrameSlots};
 use super::launch_backing::ResumeWaits;
-use super::release_nulling::ThrownFields;
+use super::release_nulling::{ReleasedFields, ThrownFields};
 use super::{frame, normalize, release_nulling, rewrite, segments, synth};
 
 /// What the rewrite of one machine leaves its call sites to know.
@@ -34,7 +38,7 @@ pub(super) struct LoweredMachine {
     pub(super) waits: ResumeWaits,
 }
 
-/// Rewrite one machine into its machine.
+/// Rewrite the function at `idx` into its machine.
 pub(super) fn lower_one(
     program: &mut HirProgram,
     idx: usize,
@@ -66,42 +70,11 @@ pub(super) fn lower_one(
     }
     .run(&mut body);
 
-    // 3b. Record what the frame owns and null each field at its releases — in
-    //     the body and in the raising nodes' unwind-cleanup lists — while a
-    //     release and its null are still adjacent (`release_nulling`'s `//!`).
-    let slots = FrameSlots::of(layout.type_id);
-    let mut released = release_nulling::run(&mut body, slots, ids);
-
-    // The fields the descriptor frees unconditionally — the `owns_ffi_string`
-    // locals — are the ones a `throw` must clear from the frame as it hands them
-    // to its exception, or the teardown frees the buffer under the caught
-    // exception. A field with a release statement keeps the omission path
-    // (`handed_on_fields`), so only these are cleared here.
-    let sole_owned: HashSet<u32> = layout.sole_owned_fields.iter().map(|d| d.field).collect();
-    ThrownFields {
-        owned: &sole_owned,
-        slots,
-    }
-    .null_in(&mut body, ids, &mut program.functions[idx]);
-    // A release behind a departure flag stays filed when the flag's set clears
-    // the slots the value leaves (`departure_hoist`'s `//!`).
-    let flags = FlagClasses::of(&body, slots, &program.functions[idx].locals, &layout.locals);
-    let copies = CopyComponents::of(&body, slots);
-    let departures = Departures {
-        slots,
-        flags: &flags,
-        copies: &copies,
-    }
-    .clear_in(&mut body, ids, &mut program.functions[idx]);
-    let handed_on = release_nulling::handed_on_fields(&body, slots, &flags, &copies, &departures);
-    // The teardown runs when the body raises or is abandoned, where a task may
-    // still read what the body lent it: such a value is released by the body's
-    // own exits or by nobody.
-    let lent_to_tasks = layout.fields_of(
-        &program.functions[idx]
-            .locals_stamped(|local| local.launch_joins == LaunchJoins::AwaitedAtEveryNormalExit),
-    );
-    released.retain_fields(|field| !handed_on.contains(&field) && !lent_to_tasks.contains(&field));
+    // 3b. What the frame owns, each field nulled where the body releases it.
+    let BodyReleases {
+        released,
+        handed_on,
+    } = BodyReleases::file(&mut body, &layout, ids, &mut program.functions[idx]);
 
     // The layout's fields have no release in the body to find.
     let mut frame_drops = mem::take(&mut layout.sole_owned_fields);
@@ -126,31 +99,14 @@ pub(super) fn lower_one(
 
     let waits = ResumeWaits::of(&machine, &layout);
 
-    // 5. Signature: `i64 resume(frame*)`.
+    // 5. Signature and frame stamps.
     let f = &mut program.functions[idx];
-    f.body = machine;
-    f.params = vec![HirParameter {
-        id: MACHINE_FRAME_PARAM_ID,
-        name: MACHINE_FRAME_PARAM_NAME.to_string(),
-        ty: HirType::HeapOwned(Box::new(HirType::User(layout.type_id))),
-        span: synth(span),
-        ..HirParameter::default()
-    }];
-    f.set_effective_return_type(HirType::I64);
-
-    // Read before the freshness stamp below is erased.
     let result_drop = if result_hands_over {
         SlotDropKind::of_value(&f.return_type, &program.stdlib_handle_classes)
     } else {
         None
     };
-
-    // The freshness proof was about the declared return, and the machine
-    // emits a resume code in its place: kept, it puts `noalias` on an `i64`,
-    // which LLVM rejects. `drop_insertion` read it before this pass ran, so
-    // the caller loses nothing.
-    f.withdraw_returns_fresh_alloc();
-    f.set_machine_frame(Some(layout.type_id));
+    become_resume(f, machine, layout.type_id, span);
     f.set_frame_drops(frame_drops);
     f.set_frame_array_drops(array_drops);
     f.set_machine_result_drop(result_drop);
@@ -158,6 +114,82 @@ pub(super) fn lower_one(
         frame: layout.type_id,
         waits,
     }
+}
+
+/// What the body itself decides about the frame fields it releases.
+struct BodyReleases {
+    /// The releases the frame's teardown may still perform.
+    released: ReleasedFields,
+    /// The fields whose payload the body hands on.
+    handed_on: HashSet<u32>,
+}
+
+impl BodyReleases {
+    /// Null each frame field of `body` where its payload is released or leaves,
+    /// and file what is left for the teardown. A release and its null are still
+    /// adjacent here (`release_nulling`'s `//!`).
+    fn file(
+        body: &mut HirBlock,
+        layout: &FrameLayout,
+        ids: &mut NodeIdAllocator,
+        f: &mut HirFunction,
+    ) -> Self {
+        let slots = FrameSlots::of(layout.type_id);
+        let mut released = release_nulling::run(body, slots, ids);
+
+        // A `throw` hands the fields the descriptor frees unconditionally to its
+        // exception. A field with a release statement is left off the descriptor
+        // instead (`handed_on_fields`).
+        let sole_owned: HashSet<u32> = layout.sole_owned_fields.iter().map(|d| d.field).collect();
+        ThrownFields {
+            owned: &sole_owned,
+            slots,
+        }
+        .null_in(body, ids, f);
+        // A release behind a departure flag stays filed when the flag's set
+        // clears the slots the value leaves (`departure_hoist`'s `//!`).
+        let flags = FlagClasses::of(body, slots, &f.locals, &layout.locals);
+        let copies = slots.copies_in(body);
+        let departures = DepartureFacts {
+            slots,
+            flags: &flags,
+            copies: &copies,
+        }
+        .clear_in(body, ids, f);
+        let handed_on =
+            release_nulling::handed_on_fields(body, slots, &flags, &copies, &departures);
+        // The teardown runs when the body raises or is abandoned, where a task
+        // may still read what the body lent it: such a value is released by the
+        // body's own exits or by nobody.
+        let lent_to_tasks =
+            layout.fields_of(&f.locals_stamped(|local| {
+                local.launch_joins == LaunchJoins::AwaitedAtEveryNormalExit
+            }));
+        released
+            .retain_fields(|field| !handed_on.contains(&field) && !lent_to_tasks.contains(&field));
+        Self {
+            released,
+            handed_on,
+        }
+    }
+}
+
+/// Make `f` the `i64 resume(frame*)` of `machine`.
+fn become_resume(f: &mut HirFunction, machine: HirBlock, frame: TypeId, span: Span) {
+    f.body = machine;
+    f.params = vec![HirParameter {
+        id: MACHINE_FRAME_PARAM_ID,
+        name: MACHINE_FRAME_PARAM_NAME.to_string(),
+        ty: HirType::HeapOwned(Box::new(HirType::User(frame))),
+        span: synth(span),
+        ..HirParameter::default()
+    }];
+    f.set_effective_return_type(HirType::I64);
+    // The freshness proof was about the declared return, and the machine emits a
+    // resume code in its place: kept, it puts `noalias` on an `i64`, which LLVM
+    // rejects. `drop_insertion` read it before this pass ran.
+    f.withdraw_returns_fresh_alloc();
+    f.set_machine_frame(Some(frame));
 }
 
 /// `true` when the value `f` resolves to is its awaiter's to release — the
