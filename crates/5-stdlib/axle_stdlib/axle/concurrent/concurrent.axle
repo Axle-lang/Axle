@@ -55,6 +55,9 @@ class Thread {
     @wait(parks)
     pub extern "C" fn join(self) : void ! IllegalStateException;
 
+    /** What a launched function awaits in place of `join`; no source calls it. */
+    extern "C" fn __pollJoin(self) : Future<void> ! IllegalStateException;
+
     /** `true` while the body is still running. Never blocks. */
     pub extern "C" fn isAlive(self) : bool;
 }
@@ -71,6 +74,9 @@ class ReentrantLock {
     /** Acquire the lock, blocking until it is available. */
     @wait(parks)
     pub extern "C" fn lock(self) : void;
+
+    /** What a launched function awaits in place of `lock`; no source calls it. */
+    extern "C" fn __pollLock(self) : Future<void>;
 
     /**
      * Try to acquire the lock without blocking.
@@ -174,6 +180,9 @@ class UnboundedChannel : Channel {
     @wait(parks)
     pub extern "C" fn receive(self) : i32 ! InterruptedException;
 
+    /** What a launched function awaits in place of `receive`; no source calls it. */
+    extern "C" fn __pollReceive(self) : Future<i32> ! InterruptedException;
+
     /**
      * Non-blocking enqueue.
      * @param value  the `i32` payload to enqueue.
@@ -220,11 +229,17 @@ class BoundedChannel : Channel {
     @wait(parks)
     pub extern "C" fn send(self, value : i32) : void ! InterruptedException;
 
+    /** What a launched function awaits in place of `send`; no source calls it. */
+    extern "C" fn __pollSend(self, value : i32) : Future<void> ! InterruptedException;
+
     /**
      * Dequeue the next value, blocking until one is available.
      */
     @wait(parks)
     pub extern "C" fn receive(self) : i32 ! InterruptedException;
+
+    /** What a launched function awaits in place of `receive`; no source calls it. */
+    extern "C" fn __pollReceive(self) : Future<i32> ! InterruptedException;
 
     /**
      * Non-blocking enqueue.
@@ -520,12 +535,13 @@ class CountDownLatch {
     pub extern "C" fn countDown(self) : void;
 
     /**
-     * Block until the count reaches zero. `await` is reserved by the
-     * async/await sugar; the latch primitive uses `waitFor` (matches
-     * `Condition.waitFor`).
+     * Wait until the count reaches zero.
      */
     @wait(parks)
     pub extern "C" fn waitFor(self) : void ! InterruptedException;
+
+    /** What a launched function awaits in place of `waitFor`; no source calls it. */
+    extern "C" fn __pollWaitFor(self) : Future<void> ! InterruptedException;
 
     /**
      * Block until the count reaches zero; throws `TimeoutException` once the
@@ -534,6 +550,9 @@ class CountDownLatch {
      */
     @wait(parks)
     pub extern "C" fn waitForMillis(self, millis : i64) : void ! InterruptedException, TimeoutException;
+
+    /** What a launched function awaits in place of `waitForMillis`; no source calls it. */
+    extern "C" fn __pollWaitForMillis(self, millis : i64) : Future<void> ! InterruptedException, TimeoutException;
 
     /** The current remaining count. */
     pub extern "C" fn getCount(self) : i32;
@@ -564,6 +583,9 @@ class ReadWriteLock {
     @wait(parks)
     pub extern "C" fn readLock(self) : void;
 
+    /** What a launched function awaits in place of `readLock`; no source calls it. */
+    extern "C" fn __pollReadLock(self) : Future<void>;
+
     /**
      * Release one of the caller's shared read acquisitions — the calling
      * task's, or outside any task the calling thread's. Throws
@@ -575,6 +597,9 @@ class ReadWriteLock {
     /** Acquire the exclusive write lock, blocking until no reader or writer holds it. */
     @wait(parks)
     pub extern "C" fn writeLock(self) : void;
+
+    /** What a launched function awaits in place of `writeLock`; no source calls it. */
+    extern "C" fn __pollWriteLock(self) : Future<void>;
 
     /**
      * Release the exclusive write lock. Throws `IllegalStateException` when
@@ -619,6 +644,9 @@ class Semaphore {
      */
     @wait(parks)
     pub extern "C" fn acquire(self) : void ! InterruptedException;
+
+    /** What a launched function awaits in place of `acquire`; no source calls it. */
+    extern "C" fn __pollAcquire(self) : Future<void> ! InterruptedException;
 
     /**
      * Try to take one permit without blocking.

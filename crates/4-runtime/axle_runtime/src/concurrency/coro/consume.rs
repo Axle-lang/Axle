@@ -9,6 +9,7 @@
 
 use alloc::sync::Arc;
 
+use crate::coro::primitive_wait::look_at;
 use crate::coro::{OffloadSlot, StashedException};
 use crate::io_poller;
 use crate::os_time::Monotonic;
@@ -48,6 +49,8 @@ pub(crate) fn try_consume_raw(handle: i64) -> ConsumeRaw {
     // `raise` and `capture_pending` must not run under.
     enum Step {
         Answer(ConsumeRaw),
+        /// A primitive's wait, looked at outside the borrow for the same reason.
+        Look,
         OffloadReady(Arc<OffloadSlot>),
     }
     let step = with_tasks(|map| match map.row(handle) {
@@ -82,6 +85,7 @@ pub(crate) fn try_consume_raw(handle: i64) -> ConsumeRaw {
             };
             Step::OffloadReady(slot)
         }
+        Some(TaskEntry::PrimitiveWait(_)) => Step::Look,
         // Registered, not settled: the carrier advances it, never this peek.
         Some(TaskEntry::Io(_))
         | Some(TaskEntry::Coro(_))
@@ -102,6 +106,14 @@ pub(crate) fn try_consume_raw(handle: i64) -> ConsumeRaw {
     .unwrap_or(Step::Answer(ConsumeRaw::Missing));
     let slot = match step {
         Step::Answer(c) => return c,
+        // On a frame that is no machine's resume the look waits in place, so the
+        // row it leaves is settled and the second attempt answers.
+        Step::Look => {
+            return match look_at(handle) {
+                true => try_consume_raw(handle),
+                false => ConsumeRaw::Pending,
+            }
+        }
         Step::OffloadReady(slot) => slot,
     };
     let Some(outcome) = slot.take() else {
@@ -229,6 +241,8 @@ pub unsafe extern "C" fn axle_coro_cancel(handle: i64) {
         Some(TaskEntry::Handoff { .. }) => {}
         // Nothing removed: a thread, or an abandoned task.
         None => {}
+        // Dropping the look gives back its share of the primitive.
+        Some(TaskEntry::PrimitiveWait(_)) => {}
         // The entry is the timer, so removing it was the cancellation.
         Some(TaskEntry::Timer { .. }) => {}
         // Unreachable by the selection above; named so a change to it is a

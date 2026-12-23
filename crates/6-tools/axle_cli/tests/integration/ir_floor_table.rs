@@ -66,6 +66,11 @@
 //! resume and frame beside the natural body, and the launch hands the frame to
 //! the runtime with no thunk.
 //!
+//! `crew_fanout` and `wake_hops` start one worker function both ways, as a
+//! thread and as a task. The task's form is a machine, which waits for its
+//! permit without a stack, so the module holds the function twice and each body
+//! keeps its own guards.
+//!
 //! `arena_micro` records the cost of one tier per slot: `prev` is reassigned
 //! from a loop it outlives, so the value it is declared with stays off the
 //! stack as well, and that first `Node` is an arena bump with its fast and slow
@@ -107,7 +112,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "bicubic_sample", o1: Level { traps: 8, instructions: 420 }, o2: Level { traps: 0, instructions: 386 } },
     Budget { bench: "bits_intensive", o1: Level { traps: 0, instructions: 31 }, o2: Level { traps: 0, instructions: 24 } },
     Budget { bench: "churn", o1: Level { traps: 1, instructions: 119 }, o2: Level { traps: 1, instructions: 117 } },
-    Budget { bench: "crew_fanout", o1: Level { traps: 2, instructions: 1205 }, o2: Level { traps: 2, instructions: 1426 } },
+    Budget { bench: "crew_fanout", o1: Level { traps: 4, instructions: 1413 }, o2: Level { traps: 4, instructions: 1634 } },
     Budget { bench: "dijkstra_heap", o1: Level { traps: 7, instructions: 467 }, o2: Level { traps: 5, instructions: 482 } },
     Budget { bench: "display_compose", o1: Level { traps: 33, instructions: 1048 }, o2: Level { traps: 14, instructions: 1048 } },
     Budget { bench: "euler10_sum_primes_sieve", o1: Level { traps: 2, instructions: 52 }, o2: Level { traps: 1, instructions: 84 } },
@@ -167,6 +172,6 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "tonemap_srgb", o1: Level { traps: 0, instructions: 233 }, o2: Level { traps: 0, instructions: 281 } },
     Budget { bench: "trig_poly", o1: Level { traps: 0, instructions: 249 }, o2: Level { traps: 0, instructions: 227 } },
     Budget { bench: "voxel_dda", o1: Level { traps: 1, instructions: 373 }, o2: Level { traps: 1, instructions: 764 } },
-    Budget { bench: "wake_hops", o1: Level { traps: 5, instructions: 716 }, o2: Level { traps: 2, instructions: 668 } },
+    Budget { bench: "wake_hops", o1: Level { traps: 7, instructions: 868 }, o2: Level { traps: 3, instructions: 790 } },
     Budget { bench: "word_freq_topk", o1: Level { traps: 6, instructions: 963 }, o2: Level { traps: 5, instructions: 877 } },
 ];

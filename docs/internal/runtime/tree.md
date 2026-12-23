@@ -155,7 +155,7 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             18688  (132 files)
+  concurrency/                             18860  (134 files)
     frame_pool.rs                            196
     refusal.rs                               210
     result_drop.rs                           127
@@ -166,9 +166,9 @@ src/
       handoff.rs                             114
       mod.rs                                  59
       tests.rs                               595  [test]
-    carrier/                                1827  (13 files)
+    carrier/                                1828  (13 files)
       deference.rs                           279
-      drain.rs                                92
+      drain.rs                                93
       drive.rs                               167
       id.rs                                   23
       launch.rs                               91
@@ -186,9 +186,9 @@ src/
       send.rs                                105
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4406  (26 files)
-      consume.rs                             239
-      create.rs                              189
+    coro/                                   4522  (28 files)
+      consume.rs                             253
+      create.rs                              212
       deadline_tests.rs                      212  [test]
       holder.rs                               53
       idle_park.rs                           176
@@ -197,7 +197,9 @@ src/
       io_poller.rs                           362
       io_poller_contract_tests.rs            792
       join.rs                                340
-      mod.rs                                  80
+      mod.rs                                  85
+      primitive_wait.rs                       74
+      primitive_wait_tests.rs                334  [test]
       round.rs                               177
       scheduler.rs                            40
       settlement.rs                          144
@@ -270,21 +272,21 @@ src/
       entries.rs                             120
       registry.rs                            110
       tests.rs                               416  [test]
-    task/                                   1916  (10 files)
+    task/                                   1928  (10 files)
       context_state.rs                        74
       fault.rs                               117
       handle_bind.rs                         136
       mod.rs                                  18
       side.rs                                251
-      table.rs                               269
+      table.rs                               276
       table_abandon.rs                        92
-      table_wake.rs                          151
-      table_write.rs                         412
+      table_wake.rs                          152
+      table_write.rs                         416
       tcb.rs                                 396
-    thread/                                 1406  (12 files)
+    thread/                                 1407  (12 files)
       finish.rs                              126
       mod.rs                                  66
-      os_pair.rs                             266
+      os_pair.rs                             267
       os_sys_unix.rs                          90
       os_sys_windows.rs                      109
       os_thread.rs                           258
@@ -294,13 +296,13 @@ src/
       tests.rs                               116  [test]
       thread_names.rs                         35
       wake.rs                                 38
-    wait/                                   1284  (12 files)
+    wait/                                   1326  (12 files)
       closed.rs                               47
-      drive.rs                               258
-      latch.rs                               117
+      drive.rs                               286
+      latch.rs                               129
       list.rs                                190
       lock.rs                                178
-      mod.rs                                  64
+      mod.rs                                  66
       park_tests.rs                          345  [test]
       poll_form_tests.rs                     317  [test]
       rwlock.rs                              296

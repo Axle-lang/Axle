@@ -35,20 +35,12 @@ pub enum SuspendForm {
 /// Why a parking native has no suspend form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MissingForm {
-    /// The runtime primitive answers a poll a resume can call, and no stdlib
-    /// door names that poll.
-    PollNotExposed,
-    /// The wait carries a deadline, and the primitive's poll does not.
-    DeadlineNotPolled,
     /// The verb fills or drains a caller's buffer, which would have to stay
     /// pinned across the suspension.
     BufferHeldAcrossTheWait,
     /// Nothing answers this wait without blocking a thread: it runs on a
     /// thread of its own, or an offload no twin reaches.
     NoTwin,
-    /// The runtime settles the handle's row through the carrier's watch, and
-    /// no expression awaits that settle and then consumes the handle.
-    SettleNotAwaitable,
 }
 
 /// One parking native and what a machine makes of it.
@@ -68,43 +60,43 @@ pub const PARKING_NATIVES: &[ParkingNative] = &[
     },
     ParkingNative {
         name: "Thread.join",
-        wait: NativeWait::Lacks(MissingForm::SettleNotAwaitable),
+        wait: NativeWait::Form(SuspendForm::AwaitTwin("Thread.__pollJoin")),
     },
     ParkingNative {
         name: "ReentrantLock.lock",
-        wait: NativeWait::Lacks(MissingForm::PollNotExposed),
+        wait: NativeWait::Form(SuspendForm::AwaitTwin("ReentrantLock.__pollLock")),
     },
     ParkingNative {
         name: "UnboundedChannel.receive",
-        wait: NativeWait::Lacks(MissingForm::PollNotExposed),
+        wait: NativeWait::Form(SuspendForm::AwaitTwin("UnboundedChannel.__pollReceive")),
     },
     ParkingNative {
         name: "BoundedChannel.send",
-        wait: NativeWait::Lacks(MissingForm::PollNotExposed),
+        wait: NativeWait::Form(SuspendForm::AwaitTwin("BoundedChannel.__pollSend")),
     },
     ParkingNative {
         name: "BoundedChannel.receive",
-        wait: NativeWait::Lacks(MissingForm::PollNotExposed),
+        wait: NativeWait::Form(SuspendForm::AwaitTwin("BoundedChannel.__pollReceive")),
     },
     ParkingNative {
         name: "CountDownLatch.waitFor",
-        wait: NativeWait::Lacks(MissingForm::PollNotExposed),
+        wait: NativeWait::Form(SuspendForm::AwaitTwin("CountDownLatch.__pollWaitFor")),
     },
     ParkingNative {
         name: "CountDownLatch.waitForMillis",
-        wait: NativeWait::Lacks(MissingForm::DeadlineNotPolled),
+        wait: NativeWait::Form(SuspendForm::AwaitTwin("CountDownLatch.__pollWaitForMillis")),
     },
     ParkingNative {
         name: "ReadWriteLock.readLock",
-        wait: NativeWait::Lacks(MissingForm::PollNotExposed),
+        wait: NativeWait::Form(SuspendForm::AwaitTwin("ReadWriteLock.__pollReadLock")),
     },
     ParkingNative {
         name: "ReadWriteLock.writeLock",
-        wait: NativeWait::Lacks(MissingForm::PollNotExposed),
+        wait: NativeWait::Form(SuspendForm::AwaitTwin("ReadWriteLock.__pollWriteLock")),
     },
     ParkingNative {
         name: "Semaphore.acquire",
-        wait: NativeWait::Lacks(MissingForm::PollNotExposed),
+        wait: NativeWait::Form(SuspendForm::AwaitTwin("Semaphore.__pollAcquire")),
     },
     ParkingNative {
         name: "dnsResolve",

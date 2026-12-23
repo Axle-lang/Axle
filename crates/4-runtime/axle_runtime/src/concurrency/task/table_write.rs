@@ -131,6 +131,7 @@ impl TaskTable {
         match self.map.get(&dep) {
             Some(TaskEntry::Coro(_))
             | Some(TaskEntry::Io(_))
+            | Some(TaskEntry::PrimitiveWait(_))
             | Some(TaskEntry::Stackful(_))
             | Some(TaskEntry::Handoff { .. })
             | Some(TaskEntry::OnLoan) => {
@@ -320,6 +321,7 @@ impl TaskTable {
             | Some(TaskEntry::Done { .. })
             | Some(TaskEntry::Timer { .. })
             | Some(TaskEntry::Io(_))
+            | Some(TaskEntry::PrimitiveWait(_))
             | Some(TaskEntry::Offload(_))
             | Some(TaskEntry::Handoff { .. }) => {
                 self.runnable.push_back(handle);
@@ -362,6 +364,7 @@ impl TaskTable {
                 | TaskEntry::Done { .. }
                 | TaskEntry::Timer { .. }
                 | TaskEntry::Io(_)
+                | TaskEntry::PrimitiveWait(_)
                 | TaskEntry::Offload(_)
                 | TaskEntry::Handoff { .. }
                 | TaskEntry::Stackful(_)
@@ -400,6 +403,7 @@ impl TaskTable {
                 | TaskEntry::Done { .. }
                 | TaskEntry::Timer { .. }
                 | TaskEntry::Io(_)
+                | TaskEntry::PrimitiveWait(_)
                 | TaskEntry::Offload(_)
                 | TaskEntry::Handoff { .. }
                 | TaskEntry::Stackful(_)
@@ -416,11 +420,11 @@ mod tests {
 
     use crate::coro::types::{CoroFrame, CoroOrigin, HandedArguments, ResultDrop};
     use crate::coro::CoroTask;
+    use crate::handle_bind::RunOrigin;
     use crate::os_time::Monotonic;
     use crate::task_table::{RunnableCoro, TaskEntry, TaskTable};
 
     /// A resume function the tests never call: they drain frames, not run them.
-    use crate::handle_bind::RunOrigin;
     extern "C" fn never_resumed(_frame: *mut u8) -> i64 {
         0
     }

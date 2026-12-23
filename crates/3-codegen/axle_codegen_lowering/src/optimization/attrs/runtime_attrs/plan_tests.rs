@@ -345,7 +345,17 @@ fn test_spawn_alloc_is_malloc_shaped_and_peeks_write_inaccessible_memory() {
             !e.memory.writes_nothing(),
             "{s}: a read-only peek is hoisted out of the loop polling it"
         );
-        assert!(e.willreturn && e.nofree, "{s} is a non-driving peek");
+    }
+    let alive = entry(sym::TASK_IS_ALIVE);
+    assert!(
+        alive.willreturn && alive.nofree,
+        "a load of a published flag"
+    );
+    // A guard takes the lock of the primitive its machine waits on, and may drop
+    // the last share of it.
+    for guard in [sym::CORO_IS_DONE, sym::CORO_IS_DONE_BY] {
+        let e = entry(guard);
+        assert!(!e.willreturn && !e.nofree, "{guard} looks at a primitive");
     }
 }
 
@@ -972,8 +982,6 @@ fn catalog_matches_golden_attribute_matrix_exactly() {
             sym::CORO_IS_DONE,
             RuntimeAttrSet {
                 nounwind: true,
-                nofree: true,
-                willreturn: true,
                 memory: inacc_rw,
                 ..STUB
             },
@@ -982,8 +990,6 @@ fn catalog_matches_golden_attribute_matrix_exactly() {
             sym::CORO_IS_DONE_BY,
             RuntimeAttrSet {
                 nounwind: true,
-                nofree: true,
-                willreturn: true,
                 memory: inacc_rw,
                 ..STUB
             },

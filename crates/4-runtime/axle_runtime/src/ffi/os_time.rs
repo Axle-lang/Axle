@@ -43,7 +43,7 @@ pub(crate) fn duration_nanos(d: Duration) -> u64 {
 /// backwards with it would fire late. A `BTreeMap` key in
 /// [`crate::task_table`], so `Copy` and eight bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Monotonic {
+pub struct Monotonic {
     /// Nanoseconds on the platform's monotonic clock, from an arbitrary origin.
     nanos: u64,
 }
@@ -55,7 +55,7 @@ impl Monotonic {
 
     /// Read the clock now, or [`Monotonic::UNREADABLE`] when the platform
     /// will not answer.
-    pub(crate) fn now() -> Monotonic {
+    pub fn now() -> Monotonic {
         sys::monotonic_nanos().map_or(Monotonic::UNREADABLE, |nanos| Monotonic { nanos })
     }
 
@@ -71,7 +71,7 @@ impl Monotonic {
     }
 
     /// This reading advanced by `by`, clamped the same way.
-    pub(crate) fn saturating_add(self, by: Duration) -> Monotonic {
+    pub fn saturating_add(self, by: Duration) -> Monotonic {
         self.saturating_add_nanos(duration_nanos(by))
     }
 

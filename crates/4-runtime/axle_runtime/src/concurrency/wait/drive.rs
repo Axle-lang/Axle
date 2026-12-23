@@ -117,6 +117,34 @@ pub(crate) fn poll_or_park<S, T>(
     }
 }
 
+/// [`poll_or_park`] with a deadline: `Ready(Some)` once `poll` is ready,
+/// `Ready(None)` once `deadline` has passed first.
+///
+/// While it answers [`Poll::Pending`] the coroutine is owed a wake by the
+/// primitive's release and by the deadline; the answer that ends the wait takes
+/// both back.
+pub(crate) fn poll_or_park_until<S, T>(
+    state: &Mutex<S>,
+    waiters: fn(&mut S) -> &mut WaitList,
+    deadline: Monotonic,
+    mut poll: impl FnMut(&mut S) -> Poll<T>,
+) -> Poll<Option<T>> {
+    let machine = match RESUMING.with(|resuming| resuming.get()) {
+        NOT_RESUMING => return Poll::Ready(wait_until_deadline(state, waiters, deadline, poll)),
+        coroutine => coroutine,
+    };
+    let answer = poll_or_park(state, waiters, |state| match poll(state) {
+        Poll::Ready(value) => Poll::Ready(Some(value)),
+        Poll::Pending if Monotonic::now() >= deadline => Poll::Ready(None),
+        Poll::Pending => Poll::Pending,
+    });
+    file_into_tasks(|table| match answer {
+        Poll::Ready(_) => table.forget_wake_at(deadline, machine),
+        Poll::Pending => table.wake_at(deadline, machine),
+    });
+    answer
+}
+
 /// The loop both waiters share: look under the lock, register `me` if the
 /// answer is not yet, release the lock, then `park`. The registration and the
 /// look are one critical section, so a release either lands before the look —

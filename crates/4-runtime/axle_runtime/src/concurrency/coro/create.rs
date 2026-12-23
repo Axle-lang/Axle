@@ -7,11 +7,12 @@
 use crate::handle_bind::{mint_handle, HandleOwner};
 use crate::os_time::Monotonic;
 use crate::refusal::Door;
-use crate::resume_cells::NOT_RESUMING;
+use crate::resume_cells::{NOT_RESUMING, NO_DEPENDENCY};
 use crate::task_table::TaskEntry;
 use crate::thread::{file_into_tasks, with_tasks};
 
 use super::holder::Holder;
+use super::primitive_wait::look_at;
 use super::types::{self, CoroFrame, CoroOrigin, CoroTask, HandedArguments, PARK_DEP, RESUMING};
 
 /// Register a coroutine and return its `Future<T>` handle. Registering runs
@@ -114,26 +115,36 @@ pub unsafe extern "C" fn axle_deadline(ms: i64) -> i64 {
 /// `t.isAlive()` ([`crate::thread::axle_task_is_alive`]) differs on an absent
 /// handle: ready here, not alive there.
 pub(crate) fn is_settled(handle: i64) -> bool {
-    with_tasks(|t| match t.row(handle) {
-        Some(TaskEntry::Done { .. }) => true,
-        Some(TaskEntry::Timer { deadline }) => Monotonic::now() >= *deadline,
-        Some(TaskEntry::Thread(jh)) => jh.is_finished(),
-        Some(TaskEntry::Offload(slot)) => slot.is_finished(),
+    enum Peek {
+        Settled(bool),
+        /// The answer is the primitive's, asked with the table released.
+        Look,
+    }
+    let peek = with_tasks(|t| match t.row(handle) {
+        Some(TaskEntry::Done { .. }) => Peek::Settled(true),
+        Some(TaskEntry::Timer { deadline }) => Peek::Settled(Monotonic::now() >= *deadline),
+        Some(TaskEntry::Thread(jh)) => Peek::Settled(jh.is_finished()),
+        Some(TaskEntry::Offload(slot)) => Peek::Settled(slot.is_finished()),
+        Some(TaskEntry::PrimitiveWait(_)) => Peek::Look,
         // A peek drives none of these. A handoff's slot could answer, but ready
         // before the drain files the `Done` would send a consume to no entry.
         Some(TaskEntry::Io(_))
         | Some(TaskEntry::Coro(_))
         | Some(TaskEntry::Stackful(_))
         | Some(TaskEntry::OnLoan)
-        | Some(TaskEntry::Handoff { .. }) => false,
+        | Some(TaskEntry::Handoff { .. }) => Peek::Settled(false),
         // Consumed, or minted on another thread's table: nothing here will ever
         // settle it, so a guard that waited would re-poll it forever. Ready is
         // the answer that reaches the consume, which raises the miss.
-        None => true,
+        None => Peek::Settled(true),
     })
     // No table is no row, and the same answer for the same reason: the consume
     // reads the same absence and raises.
-    .unwrap_or(true)
+    .unwrap_or(Peek::Settled(true));
+    match peek {
+        Peek::Settled(settled) => settled,
+        Peek::Look => look_at(handle),
+    }
 }
 
 /// The machine's re-entry guard: [`is_settled`], a `false` naming the
@@ -175,11 +186,23 @@ pub unsafe extern "C" fn axle_coro_is_done_by(handle: i64, deadline: i64) -> boo
     over
 }
 
-/// Name `handle` as what the machine being resumed is about to yield on.
-fn yield_on(handle: i64) {
-    if resuming().is_some() {
-        PARK_DEP.with(|d| d.set(handle));
+/// Name `handle` as what the machine being resumed is about to yield on, unless
+/// a look at a primitive already named what wakes it.
+pub(crate) fn yield_on(handle: i64) {
+    if resuming().is_none() {
+        return;
     }
+    PARK_DEP.with(|dependency| {
+        if dependency.get() == NO_DEPENDENCY {
+            dependency.set(handle);
+        }
+    });
+}
+
+/// Whether this thread is resuming a machine, which can yield where a plain
+/// frame has to wait in place.
+pub(crate) fn is_resuming() -> bool {
+    resuming().is_some()
 }
 
 /// The machine being resumed on this thread, if any.

@@ -771,12 +771,13 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     // summary lets LICM lift the call out of a `while (t.isAlive())` loop that
     // writes nothing, and the loop spins forever on its first answer. The
     // over-claim costs a fold; the under-claim is a hang.
+    //
+    // The two guards claim neither `willreturn` nor `nofree`: on a wait for a
+    // primitive they take its lock, and may drop the last share of it.
     (
         sym::CORO_IS_DONE,
         RuntimeAttrSet {
             nounwind: true,
-            nofree: true,
-            willreturn: true,
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
@@ -785,8 +786,6 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         sym::CORO_IS_DONE_BY,
         RuntimeAttrSet {
             nounwind: true,
-            nofree: true,
-            willreturn: true,
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },

@@ -7,7 +7,7 @@ use crate::sync::Mutex;
 
 use super::closed::{or_closed, Openness};
 use super::list::{self, WaitList};
-use super::{poll_or_park, wait_until, wait_until_deadline, Closed, Poll};
+use super::{poll_or_park, poll_or_park_until, wait_until, wait_until_deadline, Closed, Poll};
 
 /// A counter that only goes down: `count_down` takes one off, and a wait ends
 /// once it reaches zero — for every waiter at once.
@@ -92,6 +92,18 @@ impl TaskLatch {
         }
     }
 
+    /// [`TaskLatch::wait_for`]'s suspend form. It takes the instant and not the
+    /// time left, so a resume waits for what remains rather than starting over.
+    pub fn poll_wait_until(&self, deadline: Monotonic) -> Poll<Result<bool, Closed>> {
+        let answer =
+            poll_or_park_until(&self.state, |s| &mut s.waiters, deadline, LatchState::open);
+        match answer {
+            Poll::Ready(Some(opened)) => Poll::Ready(opened.map(|()| true)),
+            Poll::Ready(None) => Poll::Ready(Ok(false)),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+
     /// The count right now.
     pub fn count(&self) -> i32 {
         self.state.lock().count
@@ -100,7 +112,7 @@ impl TaskLatch {
     /// How many waiters are registered right now. Test-only, like
     /// [`WaitList::len`].
     #[cfg(test)]
-    pub(super) fn registered_waiters(&self) -> usize {
+    pub(crate) fn registered_waiters(&self) -> usize {
         self.state.lock().waiters.len()
     }
 }

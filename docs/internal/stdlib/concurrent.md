@@ -94,11 +94,9 @@ A `send` or `receive` on a closed channel raises `InterruptedException`, the cla
 | Form | Natives |
 |---|---|
 | `AwaitTwin`: await the `Future` twin, same arguments | `sleep` → `__timer`, `dnsResolve` → `dnsResolveAsync`, `Socket.connect` → `Socket.connectAsync`, `ServerSocket.accept` → `ServerSocket.acceptAsync` |
-| none, `PollNotExposed`: the runtime has a poll, no stdlib door names it | the lock, read-write lock, semaphore, latch and channel verbs |
-| none, `DeadlineNotPolled` | `CountDownLatch.waitForMillis` |
+| `AwaitTwin`, over a row the machine looks at on each resume and the primitive's release wakes | the lock, read-write lock, semaphore, latch and channel verbs, `Thread.join`: each verb's `__poll…` twin |
 | none, `BufferHeldAcrossTheWait` | `streamReadInto`, `streamWriteFrom` |
 | none, `NoTwin` | `dnsResolveAny`, both `isReachable`, `Socket.connectWithin`, `InetAddress.getByName`, `Process.waitFor` |
-| none, `SettleNotAwaitable`: the row settles through the carrier's watch, and no expression awaits it | `Thread.join` |
 
 A caller of a native with no form keeps a stack of its own ([`spawn-backing.md`](../concurrency/spawn-backing.md#step-1-the-frame-form)). A test reads the embedded metadata and holds the table to it: a new parking native, or a twin whose parameters or result drift, goes red.
 

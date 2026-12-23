@@ -55,7 +55,7 @@ The table lists every way a frame keeps a stack. Each row is one variant of `Sta
 
 | `StackReason` | Blocker | What the frame does | Guard |
 |---|---|---|---|
-| `ParksWithoutASuspendForm` | none | Declares `@wait(parks)`, or learned to park from a module the build does not see, and the suspend-form table holds no form for it. A channel's `receive` and a lock's `lock` are of this kind. | `test_frame_form_call_to_a_parking_native_without_a_form_needs_a_stack` |
+| `ParksWithoutASuspendForm` | none | Declares `@wait(parks)`, or learned to park from a module the build does not see, and the suspend-form table holds no form for it. | `test_frame_form_a_wait_known_from_outside_needs_a_stack` |
 | `UntransformableShape` | `AwaitInProtectedScope(TryFinally)` | Waits inside a `try` that has a `finally`. | `test_frame_form_await_inside_try_finally_needs_a_stack` |
 | `UntransformableShape` | `AwaitInProtectedScope(Synchronized)` | Waits inside a `synchronized` block. Never the reason reported: entering the block is found first. | none of its own |
 | `UntransformableShape` | `AwaitInProtectedScope(Defer)` | Waits inside a statement a `defer` runs at exit. | `test_machine_clone_wait_inside_a_defer_has_no_clone` |

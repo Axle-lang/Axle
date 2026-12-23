@@ -42,6 +42,7 @@
 //! | [`types`] | `CoroTask`, `ResultDrop`, `SlotDrop`, `THREAD_POLL_TICK`; re-exports `StashedException` and `RESUMING`/`PARK_DEP` from below |
 //! | [`io`] | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io*` |
 //! | [`offload`] | `OffloadOutcome`, `register_offload`, the elastic worker pool |
+//! | [`primitive_wait`] | `register_wait`, the row a machine waits on a primitive through |
 //! | [`consume`] | `try_consume`, `consume_or_raise`, `axle_coro_cancel` (the waits `axle_coro_await` / `axle_coro_wait_until` are the carrier's) |
 //! | [`join`] | `axle_join_begin` / `_step` / `_count` / `_results` / `_finish` — the `Future::all` suspending collector |
 
@@ -51,16 +52,18 @@ mod holder;
 pub(crate) mod io;
 pub(crate) mod join;
 pub(crate) mod offload;
+pub(crate) mod primitive_wait;
 pub(crate) mod types;
 
 // ── Public re-exports (stdlib + tests reach these on the `coro::` path) ──
 
-/// Runtime-internal: `crate::task_table::TaskEntry::Offload` names it from
 pub(crate) use holder::Holder;
 pub use io::{register_io, register_io_eager, IoPollable, PollInterest, RawSocketHandle};
+/// Runtime-internal: `crate::task_table::TaskEntry::Offload` names it from
 /// outside `coro`.
 pub(crate) use offload::OffloadSlot;
 pub use offload::{has_pending, pool_is_started, register_offload, OffloadOutcome};
+pub use primitive_wait::{register_join, register_wait};
 pub(crate) use types::{CoroTask, StashedException, PARK_DEP, RESUMING, THREAD_POLL_TICK};
 
 /// Re-export from the scheduler so the stdlib reaches it on `coro::register_ready`.
@@ -69,11 +72,13 @@ pub use crate::coro_scheduler::register_ready;
 // ── Readiness peek and timer (extern "C" — linked by codegen) ──
 #[cfg(test)]
 pub(crate) use create::axle_coro_is_done;
-pub(crate) use create::is_settled;
 pub use create::{axle_deadline, axle_timer_create};
+pub(crate) use create::{is_resuming, is_settled, yield_on};
 
 #[cfg(test)]
 mod deadline_tests;
+#[cfg(test)]
+mod primitive_wait_tests;
 #[cfg(test)]
 mod task_wait_tests;
 #[cfg(test)]

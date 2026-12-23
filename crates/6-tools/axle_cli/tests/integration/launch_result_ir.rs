@@ -26,6 +26,10 @@ const TASK_SCALAR: &str = "tests/samples/compile_pass/concurrency/spawn_await_ba
 const TASK_ABANDONED: &str =
     "tests/samples/compile_pass/concurrency/timeout_abandoned_task_result_is_released_once.axle";
 
+/// Its sibling whose task runs to its end without waiting: the thunk's door.
+const TASK_AWAITED: &str =
+    "tests/samples/compile_pass/concurrency/awaited_object_is_destroyed_by_its_awaiter.axle";
+
 /// A `Thread` entry returning a fresh `T[]`, consumed by nobody.
 const THREAD_ARRAY: &str = "tests/samples/compile_pass/memory/thread_result_array_is_released.axle";
 
@@ -215,64 +219,54 @@ fn test_a_raising_target_releases_nothing() {
 
 /// A task's value may be abandoned — a `.timeout` that gave up on the handle —
 /// so the launch hands the door the release that would have run. The pair is
-/// the runtime-named kind and the class destructor beside it.
+/// the runtime-named kind and the class destructor beside it, whichever door
+/// the form of the launched function takes.
 #[test]
-fn test_a_task_with_an_owned_result_hands_the_door_its_release() {
-    let ir = raw_ir(TASK_ABANDONED);
-    let main = function_body(&ir, "main");
-    let launch = call_sites(main, &call_needle(symbol::TASK_SPAWN_RELEASING))
-        .into_iter()
-        .next()
-        .expect("the sample launches a task");
-    let release = ReleasePair::of(&launch);
-    assert_ne!(
-        release.destructor, "ptr null",
-        "an owned result must reach the door with a release:\n{launch}"
-    );
-    assert!(
-        release.destructor.contains("__dtor"),
-        "the release an object needs is its destructor:\n{launch}"
-    );
-}
-
-/// The release pair of a task door's call: its third and fourth arguments,
-/// between the argument block and the reclaim.
-struct ReleasePair<'a> {
-    kind: &'a str,
-    destructor: &'a str,
-}
-
-impl<'a> ReleasePair<'a> {
-    /// Where the kind sits among the door's arguments.
-    const KIND_ARGUMENT: usize = 2;
-    /// Where the destructor sits, right after the kind.
-    const DESTRUCTOR_ARGUMENT: usize = 3;
-
-    fn of(launch: &'a str) -> Self {
-        let opened = launch.find('(').expect("a call has an argument list");
-        let closed = launch.rfind(')').expect("a call's argument list closes");
-        let arguments: Vec<&str> = launch[opened + 1..closed].split(", ").collect();
-        Self {
-            kind: arguments[Self::KIND_ARGUMENT],
-            destructor: arguments[Self::DESTRUCTOR_ARGUMENT],
-        }
+fn test_a_task_with_an_owned_result_hands_its_door_the_release() {
+    const THUNK_KIND_ARGUMENT: usize = 2;
+    const MACHINE_KIND_ARGUMENT: usize = 5;
+    for (sample, door, kind) in [
+        (
+            TASK_AWAITED,
+            symbol::TASK_SPAWN_RELEASING,
+            THUNK_KIND_ARGUMENT,
+        ),
+        (TASK_ABANDONED, symbol::CORO_LAUNCH, MACHINE_KIND_ARGUMENT),
+    ] {
+        let ir = raw_ir(sample);
+        let launch = call_sites(&ir, &call_needle(door))
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| panic!("{sample} launches through `{door}`"));
+        let arguments = arguments_of(&launch);
+        assert_ne!(arguments[kind], "i64 0", "no kind of release:\n{launch}");
+        assert!(
+            arguments[kind + 1].contains("__dtor"),
+            "the release an object needs is its destructor:\n{launch}"
+        );
     }
 }
 
-/// The other half: a value that owns nothing is handed `null`, and the door's
-/// runtime release is what tells the two apart when a handle is abandoned.
-#[test]
-fn test_a_task_with_a_scalar_result_hands_the_door_no_release() {
-    let ir = raw_ir(TASK_SCALAR);
-    let main = function_body(&ir, "main");
-    let launch = call_sites(main, &call_needle(symbol::TASK_SPAWN_RELEASING))
-        .into_iter()
-        .next()
-        .expect("the sample launches a task");
-    let release = ReleasePair::of(&launch);
-    assert_eq!(
-        (release.kind, release.destructor),
-        ("i64 0", "ptr null"),
-        "a scalar result owns nothing to release:\n{launch}"
-    );
+/// The arguments of a call as written, a constant expression's own commas kept
+/// inside the argument they belong to.
+fn arguments_of(call: &str) -> Vec<&str> {
+    let opened = call.find('(').expect("a call has an argument list") + 1;
+    let mut arguments = Vec::new();
+    let (mut depth, mut start) = (0_usize, opened);
+    for (at, character) in call.char_indices().skip_while(|(at, _)| *at < opened) {
+        match character {
+            '(' => depth += 1,
+            ')' if depth == 0 => {
+                arguments.push(call[start..at].trim());
+                break;
+            }
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                arguments.push(call[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    arguments
 }

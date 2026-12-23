@@ -60,6 +60,21 @@ fn __axle_stdlib_concurrent_ReentrantLock_lock(handle: i64) {
     waiting::take_or_wait::<TaskLock>(handle, TaskLock::try_lock, TaskLock::lock);
 }
 
+/// How `lock`, `readLock` and `writeLock` end when there is no lock to take:
+/// they declare no exception, and the unlock paired with them reports it.
+fn returns_unlocked(_reached: Reached) {}
+
+/// `lock`'s suspend form, awaited by a machine in its place.
+#[axle_native]
+fn __axle_stdlib_concurrent_ReentrantLock___pollLock(handle: i64) -> i64 {
+    waiting::take_or_suspend(
+        handle,
+        returns_unlocked,
+        TaskLock::try_lock,
+        TaskLock::poll_lock,
+    )
+}
+
 #[axle_native]
 fn __axle_stdlib_concurrent_ReentrantLock_tryLock(handle: i64) -> bool {
     handles::with_or_default::<SharedLock, bool>(handle, false, |lock| lock.try_lock())
@@ -94,6 +109,17 @@ fn __axle_stdlib_concurrent_ReadWriteLock_readLock(handle: i64) {
     waiting::take_or_wait::<TaskRwLock>(handle, TaskRwLock::try_read, TaskRwLock::read);
 }
 
+/// `readLock`'s suspend form, awaited by a machine in its place.
+#[axle_native]
+fn __axle_stdlib_concurrent_ReadWriteLock___pollReadLock(handle: i64) -> i64 {
+    waiting::take_or_suspend(
+        handle,
+        returns_unlocked,
+        TaskRwLock::try_read,
+        TaskRwLock::poll_read,
+    )
+}
+
 #[axle_native]
 fn __axle_stdlib_concurrent_ReadWriteLock_readUnlock(handle: i64, _err: *mut AxleException) {
     handles::with_or_raise::<SharedRwLock, (), &str>(
@@ -107,6 +133,17 @@ fn __axle_stdlib_concurrent_ReadWriteLock_readUnlock(handle: i64, _err: *mut Axl
 #[axle_native]
 fn __axle_stdlib_concurrent_ReadWriteLock_writeLock(handle: i64) {
     waiting::take_or_wait::<TaskRwLock>(handle, TaskRwLock::try_write, TaskRwLock::write);
+}
+
+/// `writeLock`'s suspend form, awaited by a machine in its place.
+#[axle_native]
+fn __axle_stdlib_concurrent_ReadWriteLock___pollWriteLock(handle: i64) -> i64 {
+    waiting::take_or_suspend(
+        handle,
+        returns_unlocked,
+        TaskRwLock::try_write,
+        TaskRwLock::poll_write,
+    )
 }
 
 #[axle_native]
@@ -143,16 +180,23 @@ fn __axle_stdlib_concurrent_Semaphore_new(permits: i32) -> i64 {
 /// differently.
 #[axle_native]
 fn __axle_stdlib_concurrent_Semaphore_acquire(handle: i64, _err: *mut AxleException) {
-    let reached = waiting::take_or_wait::<TaskSemaphore>(
+    waiting::take_or_wait::<TaskSemaphore>(
         handle,
         TaskSemaphore::try_acquire,
         TaskSemaphore::acquire,
-    );
-    match reached {
-        Reached::Primitive => {}
-        Reached::NullHandle => waiting::raise_null_handle_as_interrupted(SEMAPHORE),
-        Reached::Closed => waiting::raise_closed_as_interrupted(SEMAPHORE),
-    }
+    )
+    .raise_as_interrupted(SEMAPHORE);
+}
+
+/// `acquire`'s suspend form, awaited by a machine in its place.
+#[axle_native]
+fn __axle_stdlib_concurrent_Semaphore___pollAcquire(handle: i64, _err: *mut AxleException) -> i64 {
+    waiting::take_or_suspend(
+        handle,
+        |reached| reached.raise_as_interrupted(SEMAPHORE),
+        TaskSemaphore::try_acquire,
+        TaskSemaphore::poll_acquire,
+    )
 }
 
 #[axle_native]

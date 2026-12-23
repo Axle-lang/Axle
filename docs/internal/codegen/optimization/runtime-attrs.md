@@ -208,7 +208,8 @@ not have run.
 | `axle_spawn_args_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_frame` | `inaccessiblemem: rw` |
 | `axle_spawn_args_free` | ✓ | — | — | — | — | ✓ | — | — | — | — | `argmem+inaccessiblemem: rw` |
 | `axle_coro_create` | ✓ | — | — | — | — | ✓ | — | — | — | — | `argmem+inaccessiblemem: rw` |
-| `axle_coro_is_done` / `axle_coro_is_done_by` / `axle_task_is_alive` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: rw` |
+| `axle_coro_is_done` / `axle_coro_is_done_by` | ✓ | — | — | — | — | — | — | — | — | — | `inaccessiblemem: rw` |
+| `axle_task_is_alive` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: rw` |
 | `axle_task_spawn` / `axle_task_spawn_releasing` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
 | `axle_raise_timeout` | ✓ | — | — | — | — | — | ✓ | — | — | — | **unbounded** |
 | `axle_await` / `axle_coro_start` / `axle_coro_await` / `axle_coro_wait_until` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |

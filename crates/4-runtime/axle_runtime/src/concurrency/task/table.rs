@@ -43,6 +43,7 @@ use alloc::sync::Arc;
 use core::ops::Deref;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
+use crate::coro::primitive_wait::Look;
 use crate::coro::types::{CoroFrame, CoroOrigin, ResultDrop};
 use crate::coro::{CoroTask, IoPollable, OffloadSlot, StashedException};
 use crate::hash::FxBuildHasher;
@@ -97,6 +98,10 @@ pub(crate) enum TaskEntry {
     /// only when the poller reports that fd ready. Built by the stdlib's async
     /// natives through [`crate::coro::register_io`].
     Io(Box<dyn IoPollable>),
+    /// A machine's wait on a primitive that wakes its own waiters: a lock, a
+    /// permit, a latch, a channel, a thread's end. The loop never settles it;
+    /// the machine's guard does ([`crate::coro::primitive_wait`]).
+    PrimitiveWait(Look),
     /// Blocking work offloaded onto the runtime's bounded worker pool (file
     /// reads, DNS, HTTP — the libuv-style pool side). Unlike a user
     /// [`TaskEntry::Thread`], it is consumed with `await`, and an error
@@ -143,6 +148,7 @@ impl TaskEntry {
             | TaskEntry::Done { .. }
             | TaskEntry::Timer { .. }
             | TaskEntry::Io(_)
+            | TaskEntry::PrimitiveWait(_)
             | TaskEntry::Offload(_)
             | TaskEntry::Handoff { .. } => false,
         }
@@ -253,6 +259,7 @@ impl TaskTable {
             | TaskEntry::Done { .. }
             | TaskEntry::Timer { .. }
             | TaskEntry::Io(_)
+            | TaskEntry::PrimitiveWait(_)
             | TaskEntry::Offload(_)
             | TaskEntry::Handoff { .. }
             | TaskEntry::Stackful(_)

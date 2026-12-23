@@ -17,10 +17,11 @@ use core::time::Duration;
 use std::sync::Arc;
 
 use axle_runtime::marshal::AxleException;
-use axle_runtime::wait::{Closed, TaskLatch};
+use axle_runtime::os_time::Monotonic;
+use axle_runtime::wait::{Closed, Poll, TaskLatch};
 use axle_stdlib_macros::axle_native;
 
-use super::waiting::{self, Reached};
+use super::waiting;
 use crate::native::class_names::COUNT_DOWN_LATCH;
 use crate::native::handles;
 
@@ -42,13 +43,22 @@ fn __axle_stdlib_concurrent_CountDownLatch_countDown(handle: i64) {
 /// differently.
 #[axle_native]
 fn __axle_stdlib_concurrent_CountDownLatch_waitFor(handle: i64, _err: *mut AxleException) {
-    let reached =
-        waiting::take_or_wait::<TaskLatch>(handle, |latch| latch.count() == 0, TaskLatch::wait);
-    match reached {
-        Reached::Primitive => {}
-        Reached::NullHandle => waiting::raise_null_handle_as_interrupted(COUNT_DOWN_LATCH),
-        Reached::Closed => waiting::raise_closed_as_interrupted(COUNT_DOWN_LATCH),
-    }
+    waiting::take_or_wait::<TaskLatch>(handle, |latch| latch.count() == 0, TaskLatch::wait)
+        .raise_as_interrupted(COUNT_DOWN_LATCH);
+}
+
+/// `waitFor`'s suspend form, awaited by a machine in its place.
+#[axle_native]
+fn __axle_stdlib_concurrent_CountDownLatch___pollWaitFor(
+    handle: i64,
+    _err: *mut AxleException,
+) -> i64 {
+    waiting::take_or_suspend(
+        handle,
+        |reached| reached.raise_as_interrupted(COUNT_DOWN_LATCH),
+        |latch: &TaskLatch| latch.count() == 0,
+        TaskLatch::poll_wait,
+    )
 }
 
 /// `waitForMillis(self, millis) : void` — an expired deadline raises
@@ -59,7 +69,7 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForMillis(
     millis: i64,
     _err: *mut AxleException,
 ) {
-    let timeout = Duration::from_millis(u64::try_from(millis).unwrap_or(0));
+    let timeout = duration_of(millis);
     let Some(latch) = waiting::share::<TaskLatch>(handle) else {
         waiting::raise_null_handle_as_interrupted(COUNT_DOWN_LATCH);
         return;
@@ -69,6 +79,35 @@ fn __axle_stdlib_concurrent_CountDownLatch_waitForMillis(
         Ok(false) => waiting::raise_deadline_expired(COUNT_DOWN_LATCH),
         Err(Closed) => waiting::raise_closed_as_interrupted(COUNT_DOWN_LATCH),
     }
+}
+
+/// `waitForMillis`'s suspend form. The deadline is read here, where the wait
+/// begins, and every look is taken against that instant.
+#[axle_native]
+fn __axle_stdlib_concurrent_CountDownLatch___pollWaitForMillis(
+    handle: i64,
+    millis: i64,
+    _err: *mut AxleException,
+) -> i64 {
+    let deadline = Monotonic::now().saturating_add(duration_of(millis));
+    waiting::suspend(
+        handle,
+        |reached| reached.raise_as_interrupted(COUNT_DOWN_LATCH),
+        move |latch: &TaskLatch| match latch.poll_wait_until(deadline) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Ok(true)) => Poll::Ready(Ok(())),
+            Poll::Ready(Ok(false)) => {
+                waiting::raise_deadline_expired(COUNT_DOWN_LATCH);
+                Poll::Ready(Ok(()))
+            }
+            Poll::Ready(Err(Closed)) => Poll::Ready(Err(Closed)),
+        },
+    )
+}
+
+/// The wait `millis` asks for; a negative one has already ended.
+fn duration_of(millis: i64) -> Duration {
+    Duration::from_millis(u64::try_from(millis).unwrap_or(0))
 }
 
 #[axle_native]

@@ -28,7 +28,9 @@ use std::sync::Arc;
 use axle_common::lang::exception_name;
 
 use axle_runtime::channel::{Channel, Received, SendAttempt, SendOutcome, TryReceived};
+use axle_runtime::coro;
 use axle_runtime::marshal::AxleException;
+use axle_runtime::wait::Poll;
 use axle_stdlib_macros::axle_native;
 
 use super::waiting;
@@ -184,6 +186,37 @@ fn channel_receive(handle: i64, _err: *mut AxleException) -> i32 {
     }
 }
 
+/// A send a machine awaits, on a share of the channel: the machine's first look
+/// queues the value when there is room.
+fn channel_poll_send(handle: i64, value: i32) -> i64 {
+    let Some(kernel) = shared_kernel(handle) else {
+        return coro::register_ready(waiting::VOID);
+    };
+    coro::register_wait(move || match kernel.poll_send(i64::from(value)) {
+        Poll::Pending => None,
+        Poll::Ready(SendOutcome::Sent) => Some(waiting::VOID),
+        Poll::Ready(SendOutcome::Closed) => {
+            raise_on_error(closed::<()>(), ());
+            Some(waiting::VOID)
+        }
+    })
+}
+
+/// A receive a machine awaits, on the same terms.
+fn channel_poll_receive(handle: i64) -> i64 {
+    let Some(kernel) = shared_kernel(handle) else {
+        return coro::register_ready(NO_VALUE);
+    };
+    coro::register_wait(move || match kernel.poll_recv() {
+        Poll::Pending => None,
+        Poll::Ready(Received::Value(value)) => Some(value),
+        Poll::Ready(Received::Closed) => Some(raise_on_error(closed(), NO_VALUE)),
+    })
+}
+
+/// What a receive that raised settles with; the exception is the answer.
+const NO_VALUE: i64 = 0;
+
 /// The answer a closed channel gives every waiting verb.
 fn closed<T>() -> AxleResult<T> {
     Err(AxleError::Threading(CHANNEL_CLOSED.to_string()))
@@ -253,6 +286,15 @@ fn __axle_stdlib_concurrent_UnboundedChannel_receive(handle: i64, err: *mut Axle
     channel_receive(handle, err)
 }
 
+/// `receive`'s suspend form, awaited by a machine in its place.
+#[axle_native]
+fn __axle_stdlib_concurrent_UnboundedChannel___pollReceive(
+    handle: i64,
+    _err: *mut AxleException,
+) -> i64 {
+    channel_poll_receive(handle)
+}
+
 #[axle_native]
 fn __axle_stdlib_concurrent_UnboundedChannel_trySend(handle: i64, value: i32) -> bool {
     channel_try_send(handle, value)
@@ -287,9 +329,28 @@ fn __axle_stdlib_concurrent_BoundedChannel_send(handle: i64, value: i32, err: *m
     channel_send(handle, value, err);
 }
 
+/// `send`'s suspend form, awaited by a machine in its place.
+#[axle_native]
+fn __axle_stdlib_concurrent_BoundedChannel___pollSend(
+    handle: i64,
+    value: i32,
+    _err: *mut AxleException,
+) -> i64 {
+    channel_poll_send(handle, value)
+}
+
 #[axle_native]
 fn __axle_stdlib_concurrent_BoundedChannel_receive(handle: i64, err: *mut AxleException) -> i32 {
     channel_receive(handle, err)
+}
+
+/// `receive`'s suspend form, awaited by a machine in its place.
+#[axle_native]
+fn __axle_stdlib_concurrent_BoundedChannel___pollReceive(
+    handle: i64,
+    _err: *mut AxleException,
+) -> i64 {
+    channel_poll_receive(handle)
 }
 
 #[axle_native]

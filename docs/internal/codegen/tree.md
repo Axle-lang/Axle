@@ -595,9 +595,9 @@ src/
     cmp/                                     360  (2 files)
       nullable.rs                            174
       strings.rs                             186
-  optimization/                             5988  (39 files)
+  optimization/                             5993  (39 files)
     mod.rs                                    28
-    attrs/                                  4285  (19 files)
+    attrs/                                  4290  (19 files)
       call_conv.rs                            72
       inline_hint.rs                          92
       memory_effect.rs                        66
@@ -613,12 +613,12 @@ src/
         nullness.rs                           49
         ref_attrs.rs                          48
         walk.rs                              128
-      runtime_attrs/                        3398  (5 files)
-        catalogue.rs                        1058
+      runtime_attrs/                        3403  (5 files)
+        catalogue.rs                        1057
         hoist_tests.rs                       189  [test]
         mod.rs                                27
         plan.rs                              217
-        plan_tests.rs                       2096
+        plan_tests.rs                       2102
     intrinsics/                              410  (6 files)
       assume.rs                               48
       fast_math.rs                            49

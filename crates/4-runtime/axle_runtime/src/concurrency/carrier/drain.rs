@@ -35,6 +35,7 @@ pub(crate) fn settle_round() -> bool {
             | Some(TaskEntry::Done { .. })
             | Some(TaskEntry::Timer { .. })
             | Some(TaskEntry::Io(_))
+            | Some(TaskEntry::PrimitiveWait(_))
             | Some(TaskEntry::Offload(_))
             | Some(TaskEntry::Stackful(_))
             // A loan is settled on the loans queue, never kicked: this queue

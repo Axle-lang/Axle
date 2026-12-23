@@ -134,9 +134,9 @@ mod tests {
         fn naps_through_a_value(p : Pause) : i32 { return p.nap(); }\n\
         fn bumps_after_a_nap(mut p : Pause) : void { sleep(1); p.ms = p.ms + 1; }\n\
         fn lends_a_struct() : i32 { var p = Pause { ms : 1 }; bumps_after_a_nap(mut p); return p.ms; }\n\
-        fn drains(ch : UnboundedChannel) : i32 ! InterruptedException { return ch.receive(); }\n\
         fn finds(n : i32) : Napper | null { sleep(1); if (n > 0) { return null; } return new Napper(); }\n\
         fn waits_for_a_nullable() : i32 { let p : Napper | null = finds(1); return 0; }\n\
+        fn drains(ch : UnboundedChannel) : i32 ! InterruptedException { return ch.receive(); }\n\
         fn pure() : i32 { return 2; }\n\
         fn through_a_value(f : () => i32) : i32 { return f(); }\n\
         fn main() : i32 { return 0; }\n";
@@ -199,11 +199,91 @@ mod tests {
         assert_eq!(name_of(&hir, form), "guarded");
     }
 
-    /// A parking native with no suspend form keeps its caller on a stack.
+    /// A primitive's wait goes through the twin its verb declares.
     #[test]
-    fn test_frame_form_call_to_a_parking_native_without_a_form_needs_a_stack() {
-        let (hir, form) = form_of("drains");
-        assert_eq!(name_of(&hir, form), "UnboundedChannel.receive");
+    fn test_frame_form_call_to_a_channel_receive_is_a_machine() {
+        assert_eq!(form_of("drains").1, FrameForm::Machine);
+    }
+
+    /// Each verb of `std/concurrent` that parks, with what a program calls it
+    /// through and what it raises.
+    const PRIMITIVE_WAITS: [(&str, &str, &str); 11] = [
+        ("Thread", "join()", "IllegalStateException"),
+        ("ReentrantLock", "lock()", ""),
+        ("ReadWriteLock", "readLock()", ""),
+        ("ReadWriteLock", "writeLock()", ""),
+        ("Semaphore", "acquire()", "InterruptedException"),
+        ("CountDownLatch", "waitFor()", "InterruptedException"),
+        (
+            "CountDownLatch",
+            "waitForMillis(5 as i64)",
+            "InterruptedException, TimeoutException",
+        ),
+        ("UnboundedChannel", "receive()", "InterruptedException"),
+        ("BoundedChannel", "receive()", "InterruptedException"),
+        ("BoundedChannel", "send(1)", "InterruptedException"),
+        ("ReentrantLock", "tryLock()", ""),
+    ];
+
+    /// Where a wait may stand, `{}` being the call.
+    const POSITIONS: [(&str, FrameForm); 7] = [
+        ("p.{};", FrameForm::Machine),
+        ("for (i of 0..3) { p.{}; }", FrameForm::Machine),
+        (
+            "var i : i32 = 0; while (i < 3) { p.{}; i = i + 1; }",
+            FrameForm::Machine,
+        ),
+        (
+            "if (n > 0) { p.{}; } else { sleep(1); }",
+            FrameForm::Machine,
+        ),
+        ("{ { p.{}; } }", FrameForm::Machine),
+        ("p.{}; p.{};", FrameForm::Machine),
+        (
+            "try { p.{}; } finally { n = n + 1; }",
+            FrameForm::NeedsStack(StackReason::UntransformableShape(
+                ShapeBlocker::AwaitInProtectedScope(ProtectedScope::TryFinally),
+            )),
+        ),
+    ];
+
+    /// The form of `waits`, whose body puts `verb` of `class` at `position`.
+    fn form_with(class: &str, verb: &str, raises: &str, position: &str) -> FrameForm {
+        let body = position.replace("{}", verb);
+        let throws = match raises {
+            "" => String::new(),
+            raised => format!(" ! {raised}"),
+        };
+        let source = format!(
+            "use std::concurrent::{class};\n\
+             fn waits(p : {class}) : void{throws} {{ var n : i32 = 1; {body} }}\n\
+             fn main() : i32 {{ return 0; }}\n"
+        );
+        let hir = analyze_code(&source).unwrap_or_else(|e| panic!("{source}: {e:?}"));
+        let frames = derive(&hir, TraitPolicy::Opaque).expect("the test graph is well formed");
+        let waits = hir
+            .functions
+            .iter()
+            .find(|f| f.name == "waits")
+            .expect("the program declares `waits`");
+        frames.frame_form(waits.id)
+    }
+
+    /// Every parking verb in every place: a machine takes it wherever it can be
+    /// cut, and only the place decides otherwise. `tryLock` waits nowhere.
+    #[test]
+    fn test_frame_form_every_primitive_wait_in_every_position() {
+        for (class, verb, raises) in PRIMITIVE_WAITS {
+            for (position, form) in POSITIONS {
+                let expected = match (verb, position.contains("sleep")) {
+                    ("tryLock()", false) => FrameForm::RunsToCompletion,
+                    ("tryLock()", true) => FrameForm::Machine,
+                    _ => form,
+                };
+                let found = form_with(class, verb, raises, position);
+                assert_eq!(found, expected, "{class}.{verb} in `{position}`");
+            }
+        }
     }
 
     /// `sleep` waits through the timer its twin mints, so its caller can be a
@@ -277,16 +357,6 @@ mod tests {
         );
     }
 
-    /// A function value may hide a wait, so the frame keeps a stack even
-    /// though nothing on it is known to suspend.
-    #[test]
-    fn test_frame_form_call_through_a_function_value_needs_a_stack() {
-        assert_eq!(
-            form_of("through_a_value").1,
-            FrameForm::NeedsStack(StackReason::ReachesAnUnnameableCall)
-        );
-    }
-
     /// No handle slot carries a nullable, and the call is not an `await` its
     /// author wrote: the caller keeps a stack rather than being refused.
     #[test]
@@ -296,6 +366,16 @@ mod tests {
             FrameForm::NeedsStack(StackReason::WaitsThroughAnUnawaitableCall(
                 UnawaitableCall::ResultCrossesNoHandle
             ))
+        );
+    }
+
+    /// A function value may hide a wait, so the frame keeps a stack even
+    /// though nothing on it is known to suspend.
+    #[test]
+    fn test_frame_form_call_through_a_function_value_needs_a_stack() {
+        assert_eq!(
+            form_of("through_a_value").1,
+            FrameForm::NeedsStack(StackReason::ReachesAnUnnameableCall)
         );
     }
 }

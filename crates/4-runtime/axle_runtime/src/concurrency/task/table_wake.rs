@@ -142,6 +142,7 @@ fn still_pending(map: &TaskMap, dep: i64, now: Monotonic) -> bool {
         Some(TaskEntry::Coro(_))
         | Some(TaskEntry::Done { .. })
         | Some(TaskEntry::Io(_))
+        | Some(TaskEntry::PrimitiveWait(_))
         | Some(TaskEntry::Handoff { .. })
         | Some(TaskEntry::Stackful(_))
         | Some(TaskEntry::OnLoan)
