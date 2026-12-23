@@ -36,6 +36,8 @@
 //! cut by a cycle or the depth budget, and a `try` carrying a `finally` (it runs
 //! on the way out and may read below the floor).
 
+use std::rc::Rc;
+
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
@@ -82,11 +84,14 @@ impl Raised {
     }
 }
 
-/// What one enclosing `try` body receives.
+/// One enclosing `try` body: what it receives, and what leaving it runs.
 #[derive(Debug, Clone)]
 pub(in super::super) struct TryFrame {
     /// The classes this `try` receives.
     caught: Caught,
+    /// The `finally` of this `try`, as the source wrote it: every exit that
+    /// crosses the `try` runs a copy of its own.
+    pub(in super::super) finally: Option<Rc<HirBlock>>,
 }
 
 /// The classes one `try` receives.
@@ -100,43 +105,15 @@ enum Caught {
     These(Vec<TypeId>),
 }
 
-/// Whether a `try` carries a `finally`, which runs on every way out of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in super::super) enum Finally {
-    Present,
-    Absent,
-}
-
-impl Finally {
-    /// The verdict for a `try`'s optional `finally` block.
-    pub(in super::super) fn of(block: Option<&HirBlock>) -> Self {
-        match block {
-            Some(_) => Self::Present,
-            None => Self::Absent,
-        }
-    }
-}
-
 impl TryFrame {
     /// The frame a `try` opens.
-    pub(in super::super) fn open(catches: &[HirCatchClause], finally: Finally) -> TryFrame {
-        let anything = TryFrame {
-            caught: Caught::Anything,
-        };
-        if finally == Finally::Present {
-            return anything;
-        }
-        let mut accepted = Vec::new();
-        for clause in catches {
-            for ty in &clause.exception_types {
-                let Some(base) = ty.peel_class_id() else {
-                    return anything;
-                };
-                accepted.push(base);
-            }
-        }
+    pub(in super::super) fn open(
+        catches: &[HirCatchClause],
+        finally: Option<&HirBlock>,
+    ) -> TryFrame {
         TryFrame {
-            caught: Caught::These(accepted),
+            caught: Caught::by(catches, finally),
+            finally: finally.cloned().map(Rc::new),
         }
     }
 
@@ -162,6 +139,21 @@ impl TryFrame {
                 let a_clause_is_below = any_inherits_from_any(types, clauses, classes);
                 a_clause_is_above || a_clause_is_below
             }
+        }
+    }
+}
+
+impl Caught {
+    /// What a `try` with these clauses and this `finally` receives.
+    fn by(catches: &[HirCatchClause], finally: Option<&HirBlock>) -> Self {
+        let named: Option<Vec<TypeId>> = catches
+            .iter()
+            .flat_map(|clause| &clause.exception_types)
+            .map(HirType::peel_class_id)
+            .collect();
+        match (finally, named) {
+            (None, Some(classes)) => Self::These(classes),
+            (Some(_), _) | (None, None) => Self::Anything,
         }
     }
 }
@@ -194,6 +186,7 @@ mod tests {
     use axle_sema_ownership::exits::ExitFrames;
 
     use super::*;
+    use crate::hir_passes::memory::drop_insertion::test_support::empty_finally;
 
     fn class(id: u32) -> TypeId {
         TypeId::new(id)
@@ -202,12 +195,15 @@ mod tests {
     /// A `try` receiving exactly the classes `ids` name, with no `finally`.
     fn frame(depth: usize, ids: &[u32]) -> (usize, TryFrame) {
         let caught = Caught::These(ids.iter().copied().map(class).collect());
-        (depth, TryFrame { caught })
+        let frame = TryFrame {
+            caught,
+            finally: None,
+        };
+        (depth, frame)
     }
 
     fn frame_with_finally(depth: usize) -> (usize, TryFrame) {
-        let caught = Caught::Anything;
-        (depth, TryFrame { caught })
+        (depth, TryFrame::open(&[], Some(&empty_finally())))
     }
 
     /// The first scope a site raising `raised` releases from under `tries`,
@@ -410,7 +406,7 @@ mod tests {
     /// no class, and a `try` whose clauses name none catches none.
     #[test]
     fn test_open_with_no_clauses_receives_nothing() {
-        let f = (6, TryFrame::open(&[], Finally::Absent));
+        let f = (6, TryFrame::open(&[], None));
         assert_eq!(floor_for(&[f], &raising(&[7]), &flat(12)), 0);
     }
 
@@ -419,7 +415,7 @@ mod tests {
     #[test]
     fn test_open_with_an_unreadable_clause_receives_everything() {
         let catches = [clause(&[class(7)]), clause_of(&[HirType::I32])];
-        let f = (2, TryFrame::open(&catches, Finally::Absent));
+        let f = (2, TryFrame::open(&catches, None));
         assert_eq!(floor_for(&[f], &raising(&[9]), &flat(12)), 2);
     }
 
@@ -427,7 +423,7 @@ mod tests {
     #[test]
     fn test_open_accumulates_every_clause() {
         let catches = [clause(&[class(7)]), clause(&[class(9)])];
-        let f = (2, TryFrame::open(&catches, Finally::Absent));
+        let f = (2, TryFrame::open(&catches, None));
         let types = flat(12);
         assert_eq!(floor_for(slice::from_ref(&f), &raising(&[7]), &types), 2);
         assert_eq!(floor_for(slice::from_ref(&f), &raising(&[9]), &types), 2);
@@ -438,7 +434,10 @@ mod tests {
     /// receives every class even when its clauses are readable and narrow.
     #[test]
     fn test_open_with_a_finally_ignores_what_the_clauses_name() {
-        let f = (2, TryFrame::open(&[clause(&[class(7)])], Finally::Present));
+        let f = (
+            2,
+            TryFrame::open(&[clause(&[class(7)])], Some(&empty_finally())),
+        );
         assert_eq!(floor_for(&[f], &raising(&[9]), &flat(12)), 2);
     }
 
@@ -483,12 +482,14 @@ mod tests {
         clause_of(&ids.iter().map(|id| HirType::User(*id)).collect::<Vec<_>>())
     }
 
-    /// The presence of a `finally` block is what `Finally::of` reads, nothing else.
+    /// The `finally` a frame carries is the block it was opened with: an exit
+    /// that crosses the `try` runs a copy of it.
     #[test]
-    fn test_finally_of_is_present_exactly_when_a_block_is_given() {
-        let block = HirBlock::new(Vec::new(), axle_diagnostics::Span::dummy());
-        assert_eq!(Finally::of(Some(&block)), Finally::Present);
-        assert_eq!(Finally::of(None), Finally::Absent);
+    fn test_open_keeps_the_finally_the_exits_run() {
+        assert!(TryFrame::open(&[], Some(&empty_finally()))
+            .finally
+            .is_some());
+        assert!(TryFrame::open(&[], None).finally.is_none());
     }
 
     /// A clause on a class in the middle of a base chain receives a class below

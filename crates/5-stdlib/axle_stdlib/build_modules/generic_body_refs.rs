@@ -360,6 +360,7 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
             // Inserted only at instantiation; a template body never carries it.
             | S::DropClosureEnv { .. }
             | S::Block(_)
+            | S::LeaveTry(_)
             | S::NestedItem(_)
             | S::Error => {}
         }

@@ -72,6 +72,7 @@ pub(super) fn loop_class(kind: &HirStmtKind, addr_taken: &AddressTaken) -> LoopC
         | HirStmtKind::DropClosureEnv { .. }
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::Block(_)
+        | HirStmtKind::LeaveTry(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
         | HirStmtKind::ArrayMove(_)

@@ -77,6 +77,7 @@ pub use report::{Claim, Displaced, Origin, Repointed};
 /// filing, `claim` refuses on a withheld backing, and `alias` propagates the
 /// withholding to the merged backing — so the three operations cannot produce
 /// a state in which two answers to "who releases this" are both live.
+#[derive(Debug, Clone)]
 pub struct ReleaseLedger<K, P, R = ()> {
     pub(super) backings: Backings<K>,
     /// The **shape** of the storage behind each backing, keyed on its dense

@@ -217,6 +217,7 @@ impl HirVisit for Scan<'_> {
             | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)

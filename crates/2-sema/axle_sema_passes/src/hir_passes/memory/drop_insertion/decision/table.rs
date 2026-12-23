@@ -30,6 +30,11 @@ impl SiteDecisions {
         self.table.file(site, decision)
     }
 
+    /// Take over what `others` decided for the sites nothing here decided.
+    pub(in super::super) fn adopt_missing(&mut self, others: Self) {
+        self.table.adopt_missing(others.table);
+    }
+
     /// The decision filed for `site`.
     pub(in super::super) fn get(&self, site: HirNodeId) -> Option<&SiteDecision> {
         self.table.get(&site)

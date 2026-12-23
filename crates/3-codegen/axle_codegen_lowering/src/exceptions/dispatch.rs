@@ -10,7 +10,7 @@ use axle_codegen_llvm_kernel::compare::IntCmp;
 use axle_codegen_llvm_kernel::ir::{Block, Cond, Function, Int};
 
 use super::caught_object::{bind_caught_exception, emit_caught_exception_free};
-use super::finally::{BlockAfterFinally, RunnableFinally};
+use super::finally::{BlockAfterFinally, SiteFinally};
 use super::try_layout::TryCatchLayout;
 use super::unwind::rethrow_exception;
 use crate::ctx::{CaughtExceptionOwner, ExitRelease, PendingException, TryScope};
@@ -30,8 +30,8 @@ pub(super) fn emit_try_body_with_scope<'ctx, 'hir>(
     layout: &TryCatchLayout<'ctx>,
     try_block: &HirBlock,
 ) -> Result<Vec<ExitRelease>, CodegenError> {
-    let cleanup_depth = cg.current_cleanup_depth();
-    let finally_depth = cg.current_finally_depth();
+    let cleanup_depth = cg.state.scopes.cleanup_stack.len();
+    let loop_depth = cg.state.scopes.loop_stack.len();
     // A throw routed to this scope releases only handlers pushed inside its try
     // body; an enclosing handler's object sits at or below this floor.
     let caught_exception_depth = cg.state.scopes.caught_exception_owners.len();
@@ -41,7 +41,7 @@ pub(super) fn emit_try_body_with_scope<'ctx, 'hir>(
         exit_release_slot: layout.exit_release_slot,
         dispatch_bb: layout.dispatch_bb,
         cleanup_depth,
-        finally_depth,
+        loop_depth,
         caught_exception_depth,
     });
     let body_result = dispatch_stmt::lower_block(cg, try_block);
@@ -204,14 +204,14 @@ fn match_any_id<'ctx, 'hir>(
 pub(super) fn emit_rethrow_tail<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     layout: &TryCatchLayout<'ctx>,
-    finally: &RunnableFinally<'_>,
+    finally: SiteFinally<'_>,
     releases: Vec<ExitRelease>,
 ) -> Result<(), CodegenError> {
     let Some(rethrow_bb) = layout.rethrow_bb else {
         return Ok(());
     };
     cg.ir().position(rethrow_bb);
-    match finally.emit_inline(cg)? {
+    match finally.emit_with_pending(cg, layout)? {
         BlockAfterFinally::Terminated => Ok(()),
         BlockAfterFinally::Live => {
             // Read after the `finally`: this scope is popped, so nothing it ran

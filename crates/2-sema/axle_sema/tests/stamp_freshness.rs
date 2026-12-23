@@ -236,6 +236,7 @@ impl HirVisit for Releases {
             | HirStmtKind::Defer(_)
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)

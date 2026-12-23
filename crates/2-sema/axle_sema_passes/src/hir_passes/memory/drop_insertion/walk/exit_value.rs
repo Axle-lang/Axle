@@ -11,18 +11,21 @@
 //! already removed. Exit: the chain is emitted into the statement list, and the
 //! expression handed back is the one the terminator carries.
 
-use std::collections::HashSet;
-
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::stmt::HirStmt;
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 
+use super::exit_chain::ExitChain;
 use super::walker::Walker;
 use super::walker_ops::CallIdCollector;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitEdge};
+use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::FlagIntent;
+use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::{
+    FreshStorage, NotFreshReason,
+};
+use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 
 /// Where an exit's value is evaluated relative to the chain the exit runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +40,8 @@ pub(super) enum ValueOrder {
 /// constraining on the chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum ValueReach {
+    /// The value is a literal: it reads nothing the chain could change.
+    Constant,
     /// The value raises nowhere.
     Quiet,
     /// A raise leaves the frame: nothing of this frame reads what it owns.
@@ -46,48 +51,29 @@ pub(super) enum ValueReach {
     IntoHandler,
 }
 
-/// The entries one exit runs ahead of its terminator, in the order they run.
-#[derive(Debug, Default)]
-pub(super) struct ExitChain {
-    entries: Vec<CleanupEntry>,
-    edge: ExitEdge,
+/// The release a value on its way out owes if user code of the exit raises or
+/// leaves by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OwedIfAbandoned {
+    /// None, or none that is known to be this value's alone.
+    Nothing,
+    /// The object or buffer the value made, freed whole. A declaration would
+    /// leave it out: its allocation is stamped as leaving the frame, which it
+    /// does on the path that completes.
+    ByType,
+    /// What a `let` of the same initialiser would release.
+    AsDeclared,
 }
 
 impl ExitChain {
-    /// The entries of `entries` that leave every binding of `spared` alive,
-    /// with every deferred body.
-    ///
-    /// A deferred body always runs: it is source the user wrote for this exit,
-    /// and the escape analysis that spares a binding the exit value aliases has
-    /// nothing to say about it.
-    ///
-    /// Only the entries that run on `edge` are kept, so a chain never judges
-    /// whether the value must be bound first by an entry it will not emit.
-    pub(super) fn sparing(
-        entries: Vec<CleanupEntry>,
-        spared: &HashSet<LocalId>,
-        edge: ExitEdge,
-    ) -> Self {
-        let entries = entries
-            .into_iter()
-            .filter(|entry| entry.exit_paths().runs_on(edge))
-            .filter(|entry| {
-                entry
-                    .released_local()
-                    .is_none_or(|local| !spared.contains(&local))
-            })
-            .collect();
-        Self { entries, edge }
-    }
-
     /// Whether `value` may stay in the terminator, after this chain.
     ///
     /// A chain that runs nothing leaves the value where it is, so no temp is
     /// paid where nothing could run ahead of it. Otherwise two things force the
     /// value first:
     ///
-    /// - a deferred body is user code in the chain, so `return x` would report
-    ///   what it wrote;
+    /// - a deferred body or a `finally` is user code in the chain, so
+    ///   `return x` would report what it wrote, where a literal cannot;
     /// - a raise from the value that a handler of this frame receives reads the
     ///   bindings the chain released, so the handler must see them alive.
     ///
@@ -97,40 +83,25 @@ impl ExitChain {
     /// not held up behind the call.
     #[must_use]
     pub(super) fn value_order(&self, reach: ValueReach) -> ValueOrder {
-        let forced = self.runs_user_code() || reach == ValueReach::IntoHandler;
-        match (self.entries.is_empty(), forced) {
-            (false, true) => ValueOrder::BeforeChain,
-            (true, _) | (false, false) => ValueOrder::InTerminator,
+        let forced = match reach {
+            ValueReach::Constant => false,
+            ValueReach::Quiet | ValueReach::LeavesFrame => self.runs_user_code(),
+            ValueReach::IntoHandler => !self.is_empty(),
+        };
+        match forced {
+            true => ValueOrder::BeforeChain,
+            false => ValueOrder::InTerminator,
         }
-    }
-
-    /// Whether this chain has already released what `entry` releases.
-    ///
-    /// A deferred body is never counted: one in the chain forces the value
-    /// first, so no edge is ever stamped past it.
-    pub(super) fn has_run(&self, entry: &CleanupEntry) -> bool {
-        entry.released_local().is_some_and(|local| {
-            self.entries
-                .iter()
-                .any(|ran| ran.released_local() == Some(local))
-        })
-    }
-
-    /// Whether a deferred body is part of this chain.
-    fn runs_user_code(&self) -> bool {
-        self.entries.iter().any(CleanupEntry::is_deferred_body)
     }
 }
 
 impl Walker<'_> {
-    /// Emit `chain` into `out`, in its order.
-    pub(super) fn emit_chain(&mut self, out: &mut Vec<HirStmt>, chain: ExitChain, span: Span) {
-        self.emit_entries(out, chain.entries, chain.edge, span);
-    }
-
     /// Where a raise from a site of `value` goes, read from the frames as they
     /// stand ahead of the chain.
     pub(super) fn value_reach(&self, value: &HirExpr) -> ValueReach {
+        if value.as_literal().is_some() {
+            return ValueReach::Constant;
+        }
         CallIdCollector::of(value)
             .ids
             .into_iter()
@@ -145,55 +116,138 @@ impl Walker<'_> {
             .unwrap_or(ValueReach::Quiet)
     }
 
-    /// Emit `chain` with `value` placed by `order`, stamp the raising sites of
-    /// `value` for that placement, and return the expression the exit's
-    /// terminator carries: `value` itself, or a read of the temp it was bound
-    /// to ahead of the chain.
+    /// Write the exit that carries `value`: `value` placed by `order`, `chain`,
+    /// and the terminator `terminator` builds from the expression it carries,
+    /// `value` itself or a read of the temp it was bound to ahead of the chain.
     ///
     /// A value bound first is stamped with everything still live, since the
     /// chain has not run. One left in the terminator is stamped past the chain,
     /// so its unwind edge replays only what the chain left owned.
+    ///
+    /// User code on the way out that raises, or leaves by itself, abandons the
+    /// value: the temp owes its release there and at no other exit.
     ///
     /// The read keeps the value's span, so a diagnostic a later check reports
     /// on the terminator still points at the source expression.
     pub(super) fn leave_with(
         &mut self,
         value: HirExpr,
-        chain: ExitChain,
         order: ValueOrder,
+        mut chain: ExitChain,
+        terminator: impl FnOnce(HirExpr) -> HirStmtKind,
         span: Span,
         out: &mut Vec<HirStmt>,
-    ) -> HirExpr {
+    ) {
         match order {
             ValueOrder::BeforeChain => {
-                self.stamp_throwing_calls(&value, span);
                 let ty = value.ty.clone();
                 let value_span = value.span;
-                let (tmp, decl) = self.hoist_into_temp(value, span);
-                out.push(decl);
-                self.emit_chain(out, chain, span);
-                self.build_expr(value_span, ty, HirExprKind::Local(tmp))
+                let tmp = self.bind_ahead_of(&chain, value, span, out);
+                chain.carry(tmp);
+                let carried = self.build_expr(value_span, ty, HirExprKind::Local(tmp));
+                self.leave(chain, terminator(carried), span, out);
+                self.drop_scope_entry(tmp);
             }
             ValueOrder::InTerminator => {
                 self.stamp_throwing_calls_past(&value, span, &chain);
-                self.emit_chain(out, chain, span);
-                value
+                self.leave(chain, terminator(value), span, out);
             }
+        }
+    }
+
+    /// Bind `value` to a temp, and file what the temp owes if user code of
+    /// `chain` abandons it.
+    fn bind_ahead_of(
+        &mut self,
+        chain: &ExitChain,
+        value: HirExpr,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) -> LocalId {
+        let owed = match chain.runs_user_code() {
+            true => self.owed_if_abandoned(&value),
+            false => OwedIfAbandoned::Nothing,
+        };
+        let decl = self.temp_holding(value, span);
+        let tmp = decl.local;
+        match owed {
+            OwedIfAbandoned::AsDeclared => {
+                self.handle_variable_decl(decl, span, FlagIntent::NoFlag, out);
+            }
+            OwedIfAbandoned::ByType | OwedIfAbandoned::Nothing => {
+                if let Some(init) = &decl.init {
+                    self.stamp_throwing_calls(init, span);
+                }
+                out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+            }
+        }
+        if owed == OwedIfAbandoned::ByType {
+            self.file_release_acquired(tmp, ReleasePlan::ByType);
+        }
+        tmp
+    }
+
+    /// What is lost with `value` when the exit carrying it is abandoned.
+    ///
+    /// A value that may name storage a live binding releases answers
+    /// [`OwedIfAbandoned::Nothing`]: that release runs on the same edge, and a
+    /// second one would free the storage twice. So does a shape that is not
+    /// known to be new; the cost is a leak on that edge.
+    fn owed_if_abandoned(&self, value: &HirExpr) -> OwedIfAbandoned {
+        let kept = self.kept_at_return(value);
+        if self
+            .exits
+            .entries()
+            .any(|entry| entry.releases_one_of(&kept))
+        {
+            return OwedIfAbandoned::Nothing;
+        }
+        let released_by_type =
+            self.owned_object_drop(&value.ty).is_some() || value.ty.is_dynamic_array();
+        let facts = self.tables.exit_retention.facts;
+        match FreshStorage::of(value, self.callee_returns()) {
+            fresh @ (FreshStorage::Allocation { .. } | FreshStorage::HandedOverCall)
+                if released_by_type =>
+            {
+                let by_the_temp = fresh.is_released_by_the_binding()
+                    && !facts.allocation_may_park_receiver(value);
+                match by_the_temp {
+                    true => OwedIfAbandoned::ByType,
+                    false => OwedIfAbandoned::Nothing,
+                }
+            }
+            FreshStorage::HandedOverCall => OwedIfAbandoned::AsDeclared,
+            FreshStorage::Allocation { .. } => OwedIfAbandoned::Nothing,
+            FreshStorage::NotFresh { reason } => match reason {
+                NotFreshReason::ValueAggregate
+                | NotFreshReason::OtherReleasePlan
+                | NotFreshReason::CalleeMayAlias => OwedIfAbandoned::AsDeclared,
+                NotFreshReason::NoStorage
+                | NotFreshReason::ExistingStorage
+                | NotFreshReason::Wrapper
+                | NotFreshReason::TierDecidedLater
+                | NotFreshReason::FrameResident
+                | NotFreshReason::ResultOfLaunch => OwedIfAbandoned::Nothing,
+            },
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::ids::{FunctionId, HirNodeId};
+    use std::collections::HashSet;
+
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget};
-    use axle_hir::stmt::HirStmtKind;
+
+    use axle_sema_ownership::exits::Step;
 
     use super::*;
-    use crate::hir_passes::memory::drop_insertion::test_support::Fixture;
-    use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, TryFrame};
+    use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitEdge};
+    use crate::hir_passes::memory::drop_insertion::test_support::{empty_finally, Fixture};
+    use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 
     /// The binding a chain releases.
     const OWNED: LocalId = LocalId::new(4);
@@ -236,7 +290,7 @@ mod tests {
 
     fn releasing() -> ExitChain {
         ExitChain::sparing(
-            vec![CleanupEntry::Release(OWNED)],
+            vec![Step::Run(CleanupEntry::Release(OWNED))],
             &HashSet::new(),
             ExitEdge::Normal,
         )
@@ -286,12 +340,26 @@ mod tests {
     fn test_value_order_spared_release_keeps_a_handled_value_in_the_terminator() {
         let spared: HashSet<LocalId> = [OWNED].into_iter().collect();
         let chain = ExitChain::sparing(
-            vec![CleanupEntry::Release(OWNED)],
+            vec![Step::Run(CleanupEntry::Release(OWNED))],
             &spared,
             ExitEdge::Normal,
         );
         assert_eq!(
             chain.value_order(ValueReach::IntoHandler),
+            ValueOrder::InTerminator
+        );
+    }
+
+    /// A literal reads the same after any user code, so it pays no temp.
+    #[test]
+    fn test_value_order_literal_stays_in_the_terminator_behind_a_deferred_body() {
+        let chain = ExitChain::sparing(
+            vec![Step::Run(deferred())],
+            &HashSet::new(),
+            ExitEdge::Normal,
+        );
+        assert_eq!(
+            chain.value_order(ValueReach::Constant),
             ValueOrder::InTerminator
         );
     }
@@ -302,7 +370,10 @@ mod tests {
     fn test_value_order_deferred_body_forces_a_quiet_value_first() {
         let spared: HashSet<LocalId> = [OWNED].into_iter().collect();
         let chain = ExitChain::sparing(
-            vec![deferred(), CleanupEntry::Release(OWNED)],
+            vec![
+                Step::Run(deferred()),
+                Step::Run(CleanupEntry::Release(OWNED)),
+            ],
             &spared,
             ExitEdge::Normal,
         );
@@ -329,9 +400,9 @@ mod tests {
     }
 
     #[test]
-    fn test_value_reach_of_a_literal_is_quiet() {
+    fn test_value_reach_of_a_literal_is_constant() {
         let mut fx = Fixture::new();
-        assert_eq!(fx.walker().value_reach(&literal()), ValueReach::Quiet);
+        assert_eq!(fx.walker().value_reach(&literal()), ValueReach::Constant);
     }
 
     #[test]
@@ -344,7 +415,8 @@ mod tests {
     fn test_value_reach_of_a_call_under_a_try_goes_into_the_handler() {
         let mut fx = Fixture::new();
         let mut w = fx.walker();
-        w.exits.enter_handler(TryFrame::open(&[], Finally::Present));
+        w.exits
+            .enter_handler(TryFrame::open(&[], Some(&empty_finally())));
         assert_eq!(w.value_reach(&call()), ValueReach::IntoHandler);
     }
 

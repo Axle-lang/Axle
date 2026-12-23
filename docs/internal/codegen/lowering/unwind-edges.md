@@ -26,12 +26,10 @@ The unwind branch of the post-call check
          set it)                    ┌───────────┴───────────┐
                                      │ yes                   │ no
                                      ▼                       ▼
-                       run finallies above          run every active finally
-                       scope.finally_depth           (depth 0, thread-local
-                       + the node's unwind            already clear)
-                         cleanups (LIFO)                      │
-                       + cleanups above             re-emit the node's unwind
-                         scope.cleanup_depth          cleanups (LIFO)
+                       re-emit the node's unwind    re-emit the node's unwind
+                         cleanups (LIFO)              cleanups (LIFO)
+                       + cleanups above                       │
+                         scope.cleanup_depth                  │
                                      │                        │
                                      ▼                        ▼
                        TryScope::receive            emit_unwind_propagation
@@ -42,12 +40,12 @@ The unwind branch of the post-call check
 
 The first is the
 **bare edge**: nothing at all runs between the branch and the
-terminator — no try-scope, no active `finally`, no call-site unwind
+terminator — no try-scope, no call-site unwind
 cleanup for this site, and an empty `ctx::cleanup::steps` (no
 `synchronized` unlock, no owned-FFI-string, no caught-exception object, no
 arena mark).
 `is_bare_unwind_edge` (`exceptions/unwind_arm.rs`) tests exactly
-those four plus one about the failure itself — it must already sit where this
+those three plus one about the failure itself — it must already sit where this
 frame's caller looks (the slot for a frame the caller polls, the record for a
 tagged frame) — and the block collapses to the terminator alone: the exception
 stays where the callee left it, and the caller observes the very place this
@@ -59,8 +57,7 @@ runs, which is what makes the two answers unable to disagree: a fifth
 step is one row, and the predicate sees it by construction.
 
 The **loop edge** (`break` / `continue`, `stmt/break_continue.rs`) is the third
-exit. It does not consume the list — its floors are the loop's, and it runs the
-loop's `finally` blocks before anything else — but it then emits the same steps
+exit. It does not consume the list — its floors are the loop's — but it emits the same steps
 in the same order (the unlock stack, then the FFI buffers, then the caught
 objects, then the per-iteration arena scope). A step added to the list is
 emitted there in the same position.
@@ -71,9 +68,7 @@ The other two shapes take the exception into SSA *first*
 `finally` body can't re-observe the pending exception via its own poll
 and spuriously unwind. They then diverge:
 
-- **Enclosing try-scope on the stack.** Run the `finally` blocks of
-  any construct abandoned between the call and the target try
-  (`emit_finallies_above_depth(scope.finally_depth)`), re-emit the owned-local
+- **Enclosing try-scope on the stack.** Re-emit the owned-local
   cleanups the raising node carries (`emit_call_site_unwind_cleanups` — sema
   bounds them at the try body's first scope, so the catch keeps everything
   declared before the `try`), run the cleanups registered *inside* the try body
@@ -81,10 +76,7 @@ and spuriously unwind. They then diverge:
   lock pushed inside the try must not leak), and route into the
   dispatch chain via `TryScope::receive` with the SSA
   `(ptr, class)`.
-- **No enclosing try.** Run every active `finally`
-  (`emit_finallies_above_depth(0)`) — with the thread-local
-  cleared, so a call inside one of those `finally` bodies polls clean —
-  then re-emit the owned-local cleanups sema stamped on the raising
+- **No enclosing try.** Re-emit the owned-local cleanups sema stamped on the raising
   node's own unwind edge (`emit_call_site_unwind_cleanups` re-lowers
   the statements the node carries, in LIFO drop order), then
   `emit_unwind_propagation` (also used by `rethrow_exception` when no outer

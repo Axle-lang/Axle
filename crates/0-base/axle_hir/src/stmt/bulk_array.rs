@@ -69,6 +69,7 @@ impl HirStmtKind {
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error => None,
         }

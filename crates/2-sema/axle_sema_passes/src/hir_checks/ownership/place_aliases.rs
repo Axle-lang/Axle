@@ -246,6 +246,7 @@ impl<V: Clone + PartialEq> PlaceAliases<V> {
             | HirStmtKind::Continue
             | HirStmtKind::Throw(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::SuperCall(_)

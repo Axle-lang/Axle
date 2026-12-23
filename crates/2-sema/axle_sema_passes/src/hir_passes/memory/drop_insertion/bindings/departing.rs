@@ -201,7 +201,7 @@ impl HirVisit for CandidateScan<'_> {
 }
 
 /// The candidates declared in each block the walk is inside, innermost last.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(in super::super) struct DepartureWatch {
     blocks: Vec<Vec<LocalId>>,
 }

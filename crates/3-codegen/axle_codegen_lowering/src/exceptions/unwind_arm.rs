@@ -1,7 +1,7 @@
 //! When a post-call unwind edge may be bare, and when its arm may be shared.
 //!
 //! Both are questions about the **frame** around a site's own cleanups: no
-//! enclosing `try`, no active `finally`, an empty cleanup chain. They are
+//! enclosing `try`, an empty cleanup chain. They are
 //! answered here once so the two askers cannot drift. Entry: a site has already
 //! split its guard. Exit: a verdict, nothing emitted.
 
@@ -54,17 +54,14 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     ///
     /// * a try-scope routes into its dispatch chain, which consumes the
     ///   `(value, class_id)` pair as SSA and so needs the take;
-    /// * an active `finally` body is user code that must not re-observe the
-    ///   in-flight exception through its own post-call poll, so the take
-    ///   happens before it;
     /// * a non-empty [`steps`] chain runs `synchronized` unlocks, FFI-string
     ///   frees, caught-object frees or the arena rewind;
     /// * a call-site unwind cleanup releases the owned locals live here;
     /// * a failure somewhere this frame's caller does not look has to be moved
     ///   first ([`failure_is_where_the_caller_looks`]).
     ///
-    /// The first three are about the frame ([`frame_contributes_no_cleanup`]),
-    /// the last two about the site. With all five absent, the take and its
+    /// The first two are about the frame ([`frame_contributes_no_cleanup`]),
+    /// the last two about the site. With all four absent, the take and its
     /// matching `__axle_throw` cancel out.
     pub(super) fn is_bare_unwind_edge(
         &self,
@@ -86,14 +83,11 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
         }
     }
 
-    /// No enclosing `try`, no active `finally`, an empty [`steps`] chain: the
-    /// frame-side conjuncts of [`is_bare_unwind_edge`], shared with
+    /// No enclosing `try` and an empty [`steps`] chain: the frame-side conjuncts of [`is_bare_unwind_edge`], shared with
     /// [`frame_allows_shared_arm`] because both ask "is there anything here
     /// besides the cleanups". A contributor known to only one of them would let a
     /// site share an arm built without it.
     fn frame_contributes_no_cleanup(&self) -> bool {
-        !self.state.scopes.has_open_try()
-            && self.current_finally_depth() == 0
-            && steps::is_empty(self)
+        !self.state.scopes.has_open_try() && steps::is_empty(self)
     }
 }

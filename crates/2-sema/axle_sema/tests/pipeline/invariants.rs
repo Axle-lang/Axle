@@ -53,7 +53,7 @@ where
         HirStmtKind::VariableDecl(v) => v.init.as_ref().and_then(|e| find_in_hir_expr(e, pred)),
         HirStmtKind::Expression(e) => find_in_hir_expr(e, pred),
         HirStmtKind::Return(Some(e)) => find_in_hir_expr(e, pred),
-        HirStmtKind::Block(b) => find_in_hir_block(b, pred),
+        HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => find_in_hir_block(b, pred),
         HirStmtKind::If(i) => find_in_hir_expr(&i.condition, pred)
             .or_else(|| find_in_hir_block(&i.then_block, pred))
             .or_else(|| i.else_block().and_then(|b| find_in_hir_block(b, pred)))
@@ -449,7 +449,7 @@ where
             HirStmtKind::DoWhile(dw) => n += count_stmts_matching(&dw.body, pred),
             HirStmtKind::ForLoop(fl) => n += count_stmts_matching(&fl.body, pred),
             HirStmtKind::ForOf(fo) => n += count_stmts_matching(&fo.body, pred),
-            HirStmtKind::Block(b) => n += count_stmts_matching(b, pred),
+            HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => n += count_stmts_matching(b, pred),
             HirStmtKind::TryCatch(tc) => {
                 n += count_stmts_matching(&tc.try_block, pred);
                 for c in &tc.catches {

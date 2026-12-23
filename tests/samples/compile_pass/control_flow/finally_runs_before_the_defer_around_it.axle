@@ -5,14 +5,13 @@
 // registered it exits, so one written inside a loop body fires at the end of
 // every iteration rather than once at function exit.
 //
-// **A deferred body runs before a `finally` the same exit leaves.** The
-// deferred body is a HIR statement `drop_insertion` placed ahead of the
-// terminator; the `finally` is a step of the exit chain the terminator begins,
-// so it comes after.
+// **The innermost block finishes first.** A `return` that leaves a `try` and
+// the block around it runs the `finally` of the `try`, then the `defer`
+// registered around it: the order of a normal end and of an exception.
 //
 // exit codes:
 //   1 — the deferred body did not run at all
-//   2 — the `finally` ran before the deferred body
+//   2 — the `finally` did not run, or ran after the deferred body
 //   3 — the loop's `defer` did not fire once per iteration
 
 class Trace {
@@ -68,9 +67,7 @@ fn main() : i32 {
     let t : Shared<Trace> = share new Trace();
     let r : i32 = leavesBoth(mut t);
     if (t.deferAt == -1) { return 1; }
-    // A `finally` that never ran leaves `finallyAt` at -1, which is also
-    // before the deferred body — the same failure, reported the same way.
-    if (t.finallyAt < t.deferAt) { return 2; }
+    if (t.finallyAt == -1 || t.deferAt < t.finallyAt) { return 2; }
 
     let t2 : Shared<Trace> = share new Trace();
     let n : i32 = perIteration(mut t2);

@@ -200,17 +200,15 @@ imbalance would read downstream as a fact that was never established rather than
 as a fault.
 
 - `loop_stack: Vec<LoopContext<'ctx>>` — break/continue targets. Each
-  frame snapshots the `cleanup_stack` / `owned_ffi_strings` /
-  `finally_stack` depths at loop entry (`cleanup_depth`,
-  `ffi_string_depth`, `finally_depth`), so `break` / `continue` emit the
-  cleanups, owned-`AxleString` frees and `finally` bodies registered
+  frame snapshots the `cleanup_stack` / `owned_ffi_strings` depths at loop
+  entry (`cleanup_depth`, `ffi_string_depth`), so `break` / `continue` emit the
+  cleanups and owned-`AxleString` frees registered
   *inside* the body before branching out; `arena_mark` carries the
   per-iteration arena rewind point when sema stamped
   `arena_per_iteration`. Both edges run that sequence through the single
   `unwind_to_loop_edge(cg, LoopEdge)` helper in `stmt/break_continue.rs` —
-  the order is observable (finallies →
-  `synchronized` unlock → owned-string frees → caught-exception frees → arena rewind, then the
-  branch), so it is stated once rather than written out per edge. A source `defer` sits
+  the order is observable (`synchronized` unlock → owned-string frees → caught-exception frees → arena rewind, then the
+  branch), so it is stated once rather than written out per edge. A source `defer` or `finally` sits
   ahead of all of it, already in the HIR:
   `tests/samples/compile_pass/l1d_loop_break_synchronized_defer.axle`
   pins the whole order from a running program — a deferred body that
@@ -219,24 +217,21 @@ as a fault.
   `LoopContext` also snapshots `caught_exception_depth`, so a `break` out of a
   catch handler releases the handler's object.
 - `try_catch_stack: Vec<TryScope<'ctx>>` — active try-scopes: value slot,
-  class slot, `exit_release_slot`, dispatch BB, and the three depth floors
-  (`cleanup_depth`, `finally_depth`, `caught_exception_depth`).
+  class slot, `exit_release_slot`, dispatch BB, and the depth floors
+  (`cleanup_depth`, `loop_depth`, `caught_exception_depth`). `step_out_of_try` /
+  `step_back_into_try` take the innermost one off the stack, with everything entered
+  since it opened, while a `LeaveTry` is lowered.
 - `exit_releases: Vec<Vec<ExitRelease>>` and `last_exit_release` — the releases
   the raising sites routed into each open `try` registered, and the last
   `ExitReleaseId` handed out. `exit_releases` always has the same depth as
   `try_catch_stack`: `open_try`, `close_try` and `adopt_exit_releases` are the
   only doors, and an out-of-step stack is an `Internal` error.
-- `cleanup_stack: Vec<Vec<Cleanup<'ctx>>>` — LLVM-side cleanups run
+- `cleanup_stack: Vec<Cleanup<'ctx>>` — LLVM-side cleanups run
   on `return` / `throw` (e.g. mutex unlock).
-- Four of these stacks (`cleanup_stack`, `finally_stack`,
+- Three of these stacks (`cleanup_stack`,
   `caught_exception_owners`, `owned_ffi_strings`) are each swept above a depth
   floor by the core's `unwinding::Pending`; the codegen side supplies only
   the stack and the per-entry emission.
-- `finally_stack: Vec<HirBlock>` — active `finally` blocks, re-lowered
-  on every exit path that leaves their construct (return, unwind,
-  break/continue past the try). `LoopContext` and `TryScope` snapshot
-  its depth so each exit runs exactly the finallies above its own
-  frame.
 - `caught_exception_owners: Vec<CaughtExceptionOwner<'ctx>>` — the exception object each active `catch` handler holds. The clean exits (`return`, tail expression) and the `break` / `continue` edges sweep the entries above their floor, and a throw that leaves the handler does too; `exceptions::dispatch::emit_catch_handlers` pushes and pops them.
 - `owned_ffi_strings: Vec<Addr<'ctx>>` — entry-block slots of locals sema
   flagged `owns_ffi_string`; every function-exit path loads each with

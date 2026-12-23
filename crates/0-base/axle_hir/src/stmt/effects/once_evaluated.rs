@@ -26,6 +26,7 @@ impl HirStmt {
             | HirStmtKind::ForLoop(_)
             | HirStmtKind::ForOf(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::TryCatch(_)
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Break

@@ -158,7 +158,7 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
             v.rewrite_block(&mut fl.body);
         }
         HirStmtKind::ForOf(fo) => v.rewrite_block(&mut fo.body),
-        HirStmtKind::Block(b) => v.rewrite_block(b),
+        HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => v.rewrite_block(b),
         HirStmtKind::TryCatch(tc) => {
             v.rewrite_block(&mut tc.try_block);
             for c in &mut tc.catches {
@@ -346,6 +346,7 @@ pub fn rewrite_value_blocks_in_stmt<V: HirStmtRewrite + ?Sized>(v: &mut V, stmt:
         | HirStmtKind::DropArray { .. }
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::Block(_)
+        | HirStmtKind::LeaveTry(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
         | HirStmtKind::ArrayMove(_)

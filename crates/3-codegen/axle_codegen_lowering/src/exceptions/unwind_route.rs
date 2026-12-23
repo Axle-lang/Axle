@@ -38,14 +38,6 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
         replay: UnwindReplay<'_>,
         failure: PendingException<'ctx>,
     ) -> Result<(), CodegenError> {
-        // The `finally` of any construct abandoned between this call and the
-        // target scope — a call in a catch body whose own try-scope was already
-        // popped. A call in the try body is a no-op here: that finally runs
-        // through the dispatch / rethrow blocks instead.
-        self.emit_finallies_above_depth(scope.finally_depth)?;
-        if self.current_block_is_terminated() {
-            return Ok(());
-        }
         self.emit_call_site_unwind_cleanups(replay.stmts)?;
         if self.current_block_is_terminated() {
             return Ok(());
@@ -66,27 +58,23 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
         scope.receive(self, exception)
     }
 
-    /// No enclosing try-scope: run every active `finally` with the thread-local
-    /// already cleared, release the owned locals live at this call site, re-arm
-    /// the exception and hand it to the caller's own poll — or abort, in `main`.
+    /// No enclosing try-scope: with the thread-local already cleared, release the
+    /// owned locals live at this call site, re-arm the exception and hand it to
+    /// the caller's own poll — or abort, in `main`.
     pub(super) fn propagate_out_of_frame(
         &mut self,
         unwind_cleanups: &[HirStmt],
         failure: PendingException<'ctx>,
     ) -> Result<(), CodegenError> {
-        self.emit_finallies_above_depth(0)?;
-
-        if !self.current_block_is_terminated() {
-            // Re-run the owned-local scope-exit cleanups sema stamped for this call:
-            // this synthesised edge bypasses the statement list, so without them every
-            // owned local in the frame leaks. Sound against a double free — the edge
-            // propagates OUT of the frame, so the normal-path decrements never run.
-            self.emit_call_site_unwind_cleanups(unwind_cleanups)?;
-        }
+        // Re-run the owned-local scope-exit cleanups sema stamped for this call:
+        // this synthesised edge bypasses the statement list, so without them every
+        // owned local in the frame leaks. Sound against a double free — the edge
+        // propagates OUT of the frame, so the normal-path decrements never run.
+        self.emit_call_site_unwind_cleanups(unwind_cleanups)?;
 
         if !self.current_block_is_terminated() {
             // Re-stash into the runtime thread-local — cleared above so the
-            // finallies ran clean — right before the propagation terminator hands
+            // cleanups ran clean — right before the propagation terminator hands
             // control back to the caller's poll.
             emit_unwind_propagation(self, failure.object, failure.class_id)?;
         }
@@ -96,7 +84,7 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     /// The pending failure as SSA values, from wherever `source` keeps it.
     ///
     /// A record is read in place: the runtime slot was never armed on that path, so
-    /// there is nothing to clear before a `finally` runs.
+    /// there is nothing to clear before a cleanup runs.
     pub(super) fn take_failure(
         &mut self,
         source: FailureSource,
@@ -113,7 +101,7 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
     /// Take the pending exception out of the runtime thread-local into SSA
     /// values: read `CURRENT_EXCEPTION_CLASS_ID` (non-clearing) then
     /// `TAKE_EXCEPTION` (clears both runtime slots). After this call the
-    /// thread-local is empty, so any `finally` body lowered next cannot
+    /// thread-local is empty, so any cleanup lowered next cannot
     /// re-observe the in-flight exception through its own post-call poll.
     /// The returned `(ptr, class_id)` carry the exception for the dispatch
     /// chain or a re-stash before frame-by-frame propagation.

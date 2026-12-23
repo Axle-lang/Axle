@@ -327,7 +327,7 @@ mod tests {
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion;
-    use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitEdge};
+    use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
     use crate::hir_passes::memory::drop_insertion::test_support::Fixture;
 
     fn sp() -> Span {
@@ -660,12 +660,12 @@ mod tests {
             ],
         );
         w.shared_roots.insert(LocalId::new(0), LocalId::new(1));
-        w.batch(
-            vec![
+        w.mark_release_order(
+            [
                 CleanupEntry::Release(LocalId::new(0)),
                 CleanupEntry::Release(LocalId::new(1)),
-            ],
-            ExitEdge::Normal,
+            ]
+            .iter(),
         );
         let earlier = w.mk_dec_stmt(LocalId::new(0), sp());
         let last = w.mk_dec_stmt(LocalId::new(1), sp());
@@ -692,17 +692,14 @@ mod tests {
             ],
         );
         w.shared_roots.insert(LocalId::new(0), LocalId::new(1));
-        w.batch(
-            vec![
+        w.mark_release_order(
+            [
                 CleanupEntry::Release(LocalId::new(0)),
                 CleanupEntry::Release(LocalId::new(1)),
-            ],
-            ExitEdge::Normal,
+            ]
+            .iter(),
         );
-        w.batch(
-            vec![CleanupEntry::Release(LocalId::new(0))],
-            ExitEdge::Normal,
-        );
+        w.mark_release_order([CleanupEntry::Release(LocalId::new(0))].iter());
         let stmt = w.mk_dec_stmt(LocalId::new(0), sp());
         assert!(
             matches!(refcount_last_drop(&stmt), Some(LastDrop::Possible)),

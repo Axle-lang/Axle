@@ -141,7 +141,7 @@ impl Scan {
             }
             HirStmtKind::ForOf(f) => self.block(&f.body),
             HirStmtKind::ForLoop(f) => self.block(&f.body),
-            HirStmtKind::Block(b) => self.block(b),
+            HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => self.block(b),
             HirStmtKind::Return(Some(e)) => self.expr(e),
             HirStmtKind::Throw(t) => self.expr(&t.value),
             HirStmtKind::Free(e) => self.expr(e),

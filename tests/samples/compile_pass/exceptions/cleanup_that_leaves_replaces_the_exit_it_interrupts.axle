@@ -1,0 +1,135 @@
+// EXPECTED_EXIT: 0
+// A `finally` or a `defer` that leaves by itself, with a `return`, a `break` or
+// an exception, takes over the exit it was running for. What that exit held is
+// released: the exception in flight, the value of the `return`, the bindings
+// around, and every `defer` registered before.
+
+exception Boom {
+    pub at : i32;
+    constructor(at : i32) { super("boom"); self.at = at; }
+}
+
+class Log {
+    pub text : string;
+    constructor() { self.text = ""; }
+    pub fn add(mut self, entry : string) : void { self.text = self.text + entry + " "; }
+}
+
+class Node {
+    pub name : string;
+    log : Shared<Log>;
+    constructor(name : string, log : Shared<Log>) { self.name = name; self.log = log; }
+    drop() { self.log.add("-" + self.name); }
+}
+
+fn raise(at : i32) : void ! Boom { if (at > 0) { throw Boom(at); } }
+
+/// The exception is gone: the `return` of the `finally` answers.
+fn return_over_an_exception(log : Shared<Log>) : i32 ! Boom {
+    let around = new Node("around", log);
+    try {
+        raise(1);
+    } finally {
+        return around.name.length as i32;
+    }
+}
+
+fn return_over_a_handler(log : Shared<Log>) : i32 {
+    try {
+        raise(1);
+    } catch e : Boom {
+        return e.at;
+    } finally {
+        return 7;
+    }
+}
+
+/// The object the `return` made has no other holder once the `finally` raises.
+fn raise_over_a_new_object(log : Shared<Log>, at : i32) : Node ! Boom {
+    let around = new Node("around", log);
+    try {
+        return new Node("made", log);
+    } finally {
+        raise(at);
+    }
+}
+
+fn make(log : Shared<Log>) : Node { return new Node("made", log); }
+
+fn raise_over_a_call_result(log : Shared<Log>, at : i32) : Node ! Boom {
+    defer raise(at);
+    return make(log);
+}
+
+/// The raise of a `defer` leaves the frame: the `try` it was registered around
+/// does not receive it, and the `defer` before it still runs.
+fn raise_past_the_try_left(mut log : Shared<Log>, at : i32) : i32 ! Boom {
+    let around = new Node("around", log);
+    defer log.add("first");
+    defer raise(at);
+    try {
+        return 1;
+    } catch e : Boom {
+        log.add("wrong handler");
+    }
+    return 2;
+}
+
+fn return_in_a_defer(log : Shared<Log>) : i32 {
+    let around = new Node("around", log);
+    defer { return 9; }
+    return 1;
+}
+
+fn break_in_a_finally(mut log : Shared<Log>) : i32 {
+    var turns : i32 = 0;
+    while (turns < 5) {
+        let each = new Node("n" + turns, log);
+        turns = turns + 1;
+        try {
+            raise(turns);
+        } catch e : Boom {
+            log.add("at" + e.at);
+        } finally {
+            if (turns == 2) { break; }
+        }
+    }
+    return turns;
+}
+
+fn check(name : string, got : string, want : string) : i32 {
+    if (got == want) { return 0; }
+    println(name + "\n  got  " + got + "\n  want " + want);
+    return 1;
+}
+
+fn main() : i32 {
+    var wrong : i32 = 0;
+
+    let returns : Shared<Log> = share new Log();
+    try { returns.add("" + return_over_an_exception(returns)); }
+    catch e : Boom { returns.add("escaped"); }
+    returns.add("" + return_over_a_handler(returns));
+    returns.add("" + return_in_a_defer(returns));
+    wrong = wrong + check("returns", returns.text, "-around 6 7 -around 9 ");
+
+    for (at of 0..2) {
+        let made : Shared<Log> = share new Log();
+        try { let kept = raise_over_a_new_object(made, at); made.add("kept"); }
+        catch e : Boom { made.add("caught"); }
+        try { let kept = raise_over_a_call_result(made, at); made.add("kept"); }
+        catch e : Boom { made.add("caught"); }
+        try { made.add("" + raise_past_the_try_left(mut made, at)); }
+        catch e : Boom { made.add("caught"); }
+        let want = at == 0
+            ? "-around kept -made kept -made first -around 1 "
+            : "-made -around caught -made caught first -around caught ";
+        wrong = wrong + check("raises " + at, made.text, want);
+    }
+
+    let jumps : Shared<Log> = share new Log();
+    jumps.add("" + break_in_a_finally(mut jumps));
+    wrong = wrong + check("jumps", jumps.text, "at1 -n0 at2 -n1 2 ");
+
+    return wrong;
+}

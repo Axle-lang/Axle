@@ -69,6 +69,7 @@ impl<'a> Walker<'a> {
             | HirStmtKind::Defer(_)
             | HirStmtKind::Free(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::ArrayFill(_)

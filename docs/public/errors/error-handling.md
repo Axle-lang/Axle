@@ -483,6 +483,9 @@ Guarantees you can rely on:
 
 - A `return` inside the `try` computes its value **before** the `finally`
   runs — the `finally` cannot change the returned value.
+- A `finally` or a `defer` that leaves by itself takes over the exit it was
+  running for, and what that exit held is released: the exception in flight,
+  or the object the `return` had made.
 - Nested `finally` blocks fire innermost-first (LIFO) when one exit
   leaves several constructs at once. That includes a `try` nested in a
   `catch` body that rethrows: the `finally` of the construct it abandons runs
@@ -495,8 +498,9 @@ Guarantees you can rely on:
   (message included) for the next handler up.
 - `finally` is **per-construct** (it fires when its `try` exits); `defer`
   is **per-block** (it fires when the block that registered it exits — at
-  the top level of a function body, that is function exit). Leaving both at
-  once runs the deferred bodies first, then the `finally`. The whole order,
+  the top level of a function body, that is function exit). When one exit leaves
+  several blocks, the innermost finishes first: a `defer` written around the
+  `try` runs after the `finally`. The whole order,
   arena destructors included, is one table in
   [Memory model → What runs at an exit](../memory/memory.md#what-runs-at-an-exit-in-order).
 

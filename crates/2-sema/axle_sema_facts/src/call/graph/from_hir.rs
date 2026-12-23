@@ -364,6 +364,13 @@ impl HirVisit for EdgeScan<'_> {
             }
             return;
         }
+        // What an exit runs once it is out of a `try` raises past its clauses.
+        if let HirStmtKind::LeaveTry(outside) = &s.kind {
+            let left = self.frames.pop();
+            walk_hir_block(self, outside);
+            self.frames.extend(left);
+            return;
+        }
         // `super(args)` is the one constructor call that is neither a `Call`
         // expression nor an allocation: it is a statement, and the default
         // descent visits only its arguments. The base ctor it runs is already

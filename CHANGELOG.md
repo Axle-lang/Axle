@@ -39,6 +39,7 @@ under **Breaking**.
 - **A store into a buffer parameter needs `mut`.** A vector `store` / `storeCompressed` and a word store such as `setU32BE` write the buffer they are handed, as `buf[i] = x` does: a parameter they write is declared `mut`, or the function is refused with **E0283**. Migration: add `mut` to the parameter and to the argument at each call.
 - **`--target-features` refuses an entry that LLVM used to skip with a warning.** An entry with no sign (`avx2`), with a name the target does not define (`avx512`, `AVX2`), with whitespace around it (`+avx2, +fma`), a doubled sign, an empty entry or an empty value stops the build. Migration: write each entry as `+name` or `-name` in the target's lowercase spelling, separated by a single comma, and drop the entries the target has no feature for. The diagnostic offers the features an entry may have meant (`+avx512` offers `+avx512f`, `+avx512bw`, …) and tells an entry without its sign (`avx2`) to write `+avx2`.
 - **`--target-cpu` takes a processor, not a feature.** A CPU feature (`avx512`, `+avx2`), an empty value, or a value holding spaces or commas is refused with a diagnostic. Migration: pass features to `--target-features`.
+- **On a `return`, a `finally` runs before a `defer` written around its `try`.** The innermost block now finishes first whichever way it is left, as it already did at a normal end and on an exception; a `return` ran the `defer` first, so the `finally` met what the `defer` had already closed. Migration: a `defer` that must run before the `finally` moves inside the `try`.
 
 ### Changed
 
@@ -54,6 +55,12 @@ under **Breaking**.
 
 ### Fixed
 
+- **A `finally` reads live values on every way out.** On a `return`, a `break` or a `continue`, what is declared around the `try` was released before the `finally` ran, which then read freed memory. It is released after it, as on an exception.
+- **A `finally` or a `defer` that throws on a `return` leaves the function once.** The exception went back into the `try` being left: its `catch` could take it, or the same `finally` ran again without end.
+- **A `finally` or a `defer` that takes over an exit releases what that exit held**: the exception in flight when it returns, the object the `return` had made when it throws, and every `defer` registered before it still runs.
+- **A variable declared in a `defer` or a `finally` is released.** What such a block allocated for itself was kept on some exits until the program ended.
+- **A lock taken inside a `try` is released before its `finally` on a `return` too**, as when the block completes.
+- **A `close()` written under a condition in a `finally` no longer counts for every path.** `E0511` accepted it on a `return`, though the resource stayed open when the condition was false.
 - **`continue` and `break` work in the arm of a `match`.** A `for (x of xs)` whose only `continue` sat in an arm never moved to the next element and never ended, and a `match` that jumps away in one arm and yields a value in the others was refused.
 - **Two diagnostics and two hover texts say `T | null`, the way the language writes a nullable type.** The hints of a `null` pattern on a non-nullable value and of `??` on a non-nullable left side, and the hover of `if` and `??`, named the internal `Nullable<T>` form, which does not parse.
 - **A constructor that reads a field before writing it no longer sees stray memory.** `self.count = self.count + 1` as the first use of a field relied on the object being zeroed, and the zeroing was skipped when every field was written. Such a constructor keeps the zeroing.

@@ -2,11 +2,11 @@
 //! top-down.
 //!
 //! A back end keeps several stacks of things an abrupt exit owes: a lock to
-//! unlock, a buffer to free, a `finally` body to run. Each exit leaves only the
+//! unlock, a buffer to free, a caught object to release. Each exit leaves only the
 //! constructs registered *after* the target scope was entered, so it releases
 //! the entries above a depth snapshot and spares the ones below. Written by hand
 //! per stack, the arithmetic — "nothing when the stack is not above the floor",
-//! "innermost first", "stop once the block ends" — is re-derived at every
+//! "innermost first" — is re-derived at every
 //! stack, and one copy that reads the order the wrong way round is a lock
 //! released out of order with nothing red.
 //!
@@ -16,7 +16,7 @@
 //! [`Pending::detach_above`] removes them) and released against the context
 //! afterwards ([`Pending::run_top_down`]). A *detached* entry is gone from the
 //! stack while it runs, so an exit emitted from inside it sees only the entries
-//! below the floor: the re-entrancy bound a `finally` that itself returns
+//! below the floor: the bound an exit written outside the construct it leaves
 //! needs. [`Pending::reattach`] puts them back.
 //!
 //! R-09: entries and the context are the caller's own types; nothing here names
@@ -38,25 +38,6 @@ impl Floor {
     /// The line under every entry: an unwind against it releases the whole
     /// stack.
     pub const BOTTOM: Self = Self { depth: 0 };
-}
-
-/// What ends a [`Pending::run_top_down`] before its entries do.
-pub enum Termination<C> {
-    /// Release every entry, whatever the context looks like after each one.
-    Ignore,
-    /// Release none once the predicate holds, checked before each entry
-    /// including the first: an entry that ended the block supersedes the ones
-    /// still waiting, whose emission after a terminator would be refused.
-    StopWhen(fn(&C) -> bool),
-}
-
-impl<C> Termination<C> {
-    fn has_ended(&self, context: &C) -> bool {
-        match self {
-            Self::Ignore => false,
-            Self::StopWhen(ended) => ended(context),
-        }
-    }
 }
 
 /// The entries of one stack that lie above a [`Floor`], oldest first, waiting
@@ -113,18 +94,13 @@ impl<T> Pending<T> {
     /// Release every entry, newest first, through `release`.
     ///
     /// The first error ends the walk and is returned; the entries after it are
-    /// not released. `termination` decides whether the walk also ends early
-    /// once the context says so.
+    /// not released.
     pub fn run_top_down<C, E>(
         &self,
         context: &mut C,
-        termination: Termination<C>,
         mut release: impl FnMut(&mut C, &T) -> Result<(), E>,
     ) -> Result<(), E> {
         for entry in self.entries.iter().rev() {
-            if termination.has_ended(context) {
-                break;
-            }
             release(context, entry)?;
         }
         Ok(())

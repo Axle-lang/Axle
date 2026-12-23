@@ -68,9 +68,8 @@ pub(super) fn exec_loop_body(ctx: &RangeCtx, run: impl FnOnce() -> Env) -> BodyE
     }
 }
 
-/// Run `run` with a fresh jump frame and return what it recorded. A `finally`
-/// uses this to intercept the jumps that leave through it.
-pub(super) fn collect_jumps(ctx: &RangeCtx, run: impl FnOnce() -> Env) -> (Env, PendingJumps) {
+/// Run `run` with a fresh jump frame and return what it recorded.
+fn collect_jumps(ctx: &RangeCtx, run: impl FnOnce() -> Env) -> (Env, PendingJumps) {
     ctx.jump_frames.borrow_mut().open(());
     let out = run();
     let frame = ctx.jump_frames.borrow_mut().close().expect(
@@ -85,25 +84,6 @@ pub(super) fn record_jump(ctx: &RangeCtx, jump: Jump, env: &Env) {
         // A jump outside every loop is refused by the `break` / `continue`
         // check; the kernel leaves its frames untouched, so nothing is lost.
         Recorded::InLoop | Recorded::OutsideEveryLoop => {}
-    }
-}
-
-/// Hand the jumps a `finally` intercepted to the enclosing frame, each after
-/// `finally` has run on it: a jump that leaves a `try` runs the `finally` on
-/// its way out.
-pub(super) fn forward_through_finally(
-    ctx: &RangeCtx,
-    jumps: PendingJumps,
-    mut finally: impl FnMut(Env) -> Env,
-) {
-    for (jump, state) in [
-        (Jump::Continue, jumps.continued),
-        (Jump::Break, jumps.broken),
-    ] {
-        if let Some(state) = state {
-            let after = finally(state);
-            record_jump(ctx, jump, &after);
-        }
     }
 }
 
@@ -183,22 +163,5 @@ mod tests {
             Interval::range(1, 9)
         );
         assert!(ctx.jump_frames.borrow().innermost().is_none());
-    }
-
-    #[test]
-    fn test_forward_through_finally_applies_finally_before_recording() {
-        let ctx = RangeCtx::for_test(HashSet::new());
-        let exit = exec_loop_body(&ctx, || {
-            let (fall_through, jumps) = collect_jumps(&ctx, || {
-                record_jump(&ctx, Jump::Continue, &env_with(&ctx, 1));
-                env_with(&ctx, 1)
-            });
-            forward_through_finally(&ctx, jumps, |_| env_with(&ctx, 100));
-            fall_through
-        });
-        assert_eq!(
-            env_get(&exit.next_step, &ctx, LocalId::new(0)),
-            Interval::range(1, 100)
-        );
     }
 }

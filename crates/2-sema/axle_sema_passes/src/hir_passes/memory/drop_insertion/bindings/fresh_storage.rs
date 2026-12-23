@@ -30,12 +30,9 @@ pub(in super::super) enum FreshStorage<'e> {
     /// The result of a call whose callee provably hands it over.
     HandedOverCall,
     /// Storage that cannot be proven to be the binding's alone. The reason is
-    /// the refusal as data: it names the shape a later widening would start
-    /// from, and the tests hold each kind to its own.
-    NotFresh {
-        #[cfg_attr(not(test), allow(dead_code))]
-        reason: NotFreshReason,
-    },
+    /// the refusal as data: a reader that knows how a kind is released without
+    /// this proof decides from it.
+    NotFresh { reason: NotFreshReason },
 }
 
 /// The shape of a fresh allocation.

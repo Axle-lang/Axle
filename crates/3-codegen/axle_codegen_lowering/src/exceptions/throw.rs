@@ -100,13 +100,6 @@ impl<'ctx, 'hir> Thrown<'ctx, 'hir> {
         cg: &mut ProgramCodegen<'ctx, '_>,
         scope: TryScope<'ctx>,
     ) -> Result<(), CodegenError> {
-        // A throw leaving a catch body abandons a construct whose scope is already
-        // popped, so its dispatch blocks cannot reach the `finally`; a no-op in
-        // the try body itself.
-        cg.emit_finallies_above_depth(scope.finally_depth)?;
-        if cg.current_block_is_terminated() {
-            return Ok(());
-        }
         cg.emit_cleanups_above_depth(scope.cleanup_depth)?;
         // The handlers of this `try` are abandoned, so their caught objects are
         // released; a rethrow pushed no owner, and a throw routed to a `try`
@@ -122,18 +115,13 @@ impl<'ctx, 'hir> Thrown<'ctx, 'hir> {
         scope.receive(cg, exception)
     }
 
-    /// Leaves the frame: no `try` encloses the throw. Every active `finally`
-    /// runs, then the cleanups flush as in `lower_return` (an uncaught throw
-    /// still releases a `synchronized` lock).
+    /// Leaves the frame: no `try` encloses the throw. The cleanups flush as in
+    /// `lower_return` (an uncaught throw still releases a `synchronized` lock).
     ///
     /// A stdlib exception goes out by name: its `TypeId` in this compilation
     /// differs from the stdlib build's, so only the name identifies it to a user
     /// `catch`.
     fn abort(&self, cg: &mut ProgramCodegen<'ctx, '_>) -> Result<(), CodegenError> {
-        cg.emit_finallies_above_depth(0)?;
-        if cg.current_block_is_terminated() {
-            return Ok(());
-        }
         steps::emit(cg)?;
         match self
             .class_id

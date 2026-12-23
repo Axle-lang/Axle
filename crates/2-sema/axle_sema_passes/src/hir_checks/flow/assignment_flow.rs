@@ -262,7 +262,7 @@ impl<F: AssignmentFacts> HirVisit for AssignmentFlow<F> {
                 self.visit_expr(&s.lock);
                 self.visit_scope(&s.body);
             }
-            HirStmtKind::Block(block) => self.visit_scope(block),
+            HirStmtKind::Block(block) | HirStmtKind::LeaveTry(block) => self.visit_scope(block),
             HirStmtKind::SuperCall(call) => {
                 for arg in &call.args {
                     self.visit_expr(arg);

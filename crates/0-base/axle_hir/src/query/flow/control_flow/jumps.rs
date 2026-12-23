@@ -103,7 +103,7 @@ impl HirStmt {
             HirStmtKind::Break | HirStmtKind::Continue => true,
 
             // A nested block leaves iff its own tail leaves.
-            HirStmtKind::Block(b) => b.leaves_join(),
+            HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => b.leaves_join(),
 
             // An `if` leaves only when *every* arm leaves (then + else / else-if).
             HirStmtKind::If(i) => {

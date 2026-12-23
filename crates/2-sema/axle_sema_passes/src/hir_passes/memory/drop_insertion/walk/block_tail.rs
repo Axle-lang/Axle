@@ -32,7 +32,7 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::HirStmtRewrite;
 
-use super::terminates;
+use super::exit_chain::ExitChain;
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitEdge};
 
@@ -247,7 +247,7 @@ impl Walker<'_> {
         block: &mut HirBlock,
         rewritten: &mut Vec<HirStmt>,
     ) {
-        if rewritten.last().is_some_and(terminates::stmt_exits) {
+        if rewritten.last().is_some_and(HirStmt::leaves_join) {
             self.pop_block_frame();
             return;
         }
@@ -256,12 +256,12 @@ impl Walker<'_> {
         let after_store = mem::take(&mut self.store_epilogue);
         if self.tail_must_run_first(block) || !after_store.is_empty() {
             self.stamp_tail_throw(block);
-            let entries = self.pop_block_frame();
-            self.hoist_result_past_decs(block, entries, after_store, rewritten);
+            self.hoist_result_past_decs(block, after_store, rewritten);
+            self.pop_block_frame();
         } else {
-            let entries = self.pop_block_frame();
+            self.fall_out(self.block_chain(&HashSet::new()), block.span, rewritten);
+            self.pop_block_frame();
             self.stamp_tail_throw(block);
-            self.push_entries(rewritten, entries, block.span);
         }
     }
 
@@ -289,31 +289,22 @@ impl Walker<'_> {
     }
 
     /// Pop the frame this block pushed.
-    fn pop_block_frame(&mut self) -> Vec<CleanupEntry> {
-        match self.exits.close() {
-            Ok(entries) => entries,
-            Err(_) => {
-                self.report_drift();
-                Vec::new()
-            }
+    fn pop_block_frame(&mut self) {
+        if self.exits.close().is_err() {
+            self.report_drift();
         }
     }
 
-    /// Emit `entries` in exit order, up to the first that leaves the block.
-    fn push_entries(&mut self, out: &mut Vec<HirStmt>, entries: Vec<CleanupEntry>, span: Span) {
-        let ordered: Vec<CleanupEntry> = entries.into_iter().rev().collect();
-        for entry in self.batch(ordered, ExitEdge::Normal) {
-            if self.push_entry(out, entry, span) {
-                break;
-            }
-        }
+    /// What falling out of the innermost block runs, sparing the bindings of
+    /// `spared`.
+    fn block_chain(&self, spared: &HashSet<LocalId>) -> ExitChain {
+        ExitChain::sparing(self.exits.leaving_block(), spared, ExitEdge::Normal)
     }
 
-    /// Compute the block's value ahead of `entries`, then emit them.
+    /// Compute the block's value ahead of what its frame owes, then run that.
     fn hoist_result_past_decs(
         &mut self,
         block: &mut HirBlock,
-        entries: Vec<CleanupEntry>,
         after_store: Vec<HirStmt>,
         rewritten: &mut Vec<HirStmt>,
     ) {
@@ -324,9 +315,9 @@ impl Walker<'_> {
             let span = result.span;
             rewritten.push(HirStmt::new(HirStmtKind::Expression(*result), span));
             rewritten.extend(after_store);
-            self.push_entries(rewritten, entries, block.span);
+            self.fall_out(self.block_chain(&HashSet::new()), block.span, rewritten);
         } else {
-            self.hoist_value_into_temp(block, *result, entries, after_store, rewritten);
+            self.hoist_value_into_temp(block, *result, after_store, rewritten);
         }
     }
 
@@ -336,7 +327,6 @@ impl Walker<'_> {
         &mut self,
         block: &mut HirBlock,
         result: HirExpr,
-        entries: Vec<CleanupEntry>,
         after_store: Vec<HirStmt>,
         rewritten: &mut Vec<HirStmt>,
     ) {
@@ -345,14 +335,7 @@ impl Walker<'_> {
         let (tmp, decl) = self.hoist_into_temp(result, block.span);
         rewritten.push(decl);
         rewritten.extend(after_store);
-        let released = entries
-            .into_iter()
-            .filter(|e| {
-                !e.released_local()
-                    .is_some_and(|local| kept.contains(&local))
-            })
-            .collect();
-        self.push_entries(rewritten, released, block.span);
+        self.fall_out(self.block_chain(&kept), block.span, rewritten);
         block.result = Some(Box::new(self.build_expr(
             block.span,
             ty,

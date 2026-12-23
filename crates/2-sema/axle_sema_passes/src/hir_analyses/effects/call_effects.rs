@@ -38,7 +38,7 @@ use axle_hir_core::verdict::{CallerBuffers, ErrorMask, ErrorRanks, Rethrow};
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
-use axle_hir::stmt::{HirCatchClause, HirStmt, HirStmtKind, HirTryCatchStmt};
+use axle_hir::stmt::{HirBlock, HirCatchClause, HirStmt, HirStmtKind, HirTryCatchStmt};
 use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_stmt_mut, HirVisitMut};
 
 use super::call_effects_tables::{catch_ranks, handle_ctors, inherited_ctors};
@@ -200,6 +200,7 @@ impl CallEffectPass<'_> {
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::ArrayFill { .. }
             | HirStmtKind::ArrayCopy { .. }
             | HirStmtKind::ArrayMove { .. }
@@ -317,6 +318,14 @@ impl CallEffectPass<'_> {
         }
     }
 
+    /// Walk what an exit runs once it is out of the innermost `try`: that
+    /// `try`'s clauses receive nothing it raises.
+    fn visit_outside_try(&mut self, outside: &mut HirBlock) {
+        let left = self.frames.pop();
+        self.visit_block(outside);
+        self.frames.extend(left);
+    }
+
     /// What a call through `target` can let out. A target this pass cannot read a
     /// body for (a vtable slot, a link-time import, an Axle function value) is
     /// the unnamed escape; an intrinsic and a bare C address raise nothing, the
@@ -349,6 +358,10 @@ impl HirVisitMut for CallEffectPass<'_> {
         }
         if let HirStmtKind::TryCatch(tc) = &mut stmt.kind {
             self.visit_try_catch(tc);
+            return;
+        }
+        if let HirStmtKind::LeaveTry(outside) = &mut stmt.kind {
+            self.visit_outside_try(outside);
             return;
         }
         walk_hir_stmt_mut(self, stmt);

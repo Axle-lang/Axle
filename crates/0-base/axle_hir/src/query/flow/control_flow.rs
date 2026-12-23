@@ -86,7 +86,7 @@ impl HirStmt {
     pub fn terminates(&self, tail: TailExpression) -> bool {
         match &self.kind {
             HirStmtKind::Return(_) | HirStmtKind::Throw(_) => true,
-            HirStmtKind::Block(b) => b.terminates(tail),
+            HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => b.terminates(tail),
             HirStmtKind::If(i) => {
                 let then_ok = i.then_block.terminates(tail);
                 let else_ok = match i.else_branch() {
@@ -171,6 +171,7 @@ impl HirStmt {
             | HirStmtKind::ForLoop(_)
             | HirStmtKind::ForOf(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::TryCatch(_)

@@ -1,0 +1,140 @@
+// EXPECTED_EXIT: 0
+// A `return` computes its value, then a `finally` or a `defer` raises: nobody
+// receives the value, so it is released there, once. When the cleanup completes,
+// the caller owns the value as usual.
+//
+// One function per kind of value; each release is written in a log.
+
+exception Boom {}
+
+class Log {
+    pub text : string;
+    constructor() { self.text = ""; }
+    pub fn add(mut self, entry : string) : void { self.text = self.text + entry + " "; }
+}
+
+class Node {
+    pub v : i32;
+    log : Shared<Log>;
+    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    drop() { self.log.add("-" + self.v); }
+}
+
+class Box {
+    pub inner : Node;
+    constructor(own inner : Node) { self.inner = inner; }
+}
+
+struct Pair { left : Node; right : Node; }
+
+enum Held { One(Node), None }
+
+fn raise(at : i32) : void ! Boom { if (at > 0) { throw Boom(); } }
+
+fn make(v : i32, log : Shared<Log>) : Node { return new Node(v, log); }
+
+fn maybe(v : i32, log : Shared<Log>) : Node | null {
+    if (v > 100) { return null; }
+    return new Node(v, log);
+}
+
+fn read(n : Node) : i32 { return n.v; }
+
+fn object(at : i32, log : Shared<Log>) : Node ! Boom {
+    try { return new Node(1, log); } finally { raise(at); }
+}
+
+fn call_result(at : i32, log : Shared<Log>) : Node ! Boom {
+    defer raise(at);
+    return make(2, log);
+}
+
+fn nullable(at : i32, log : Shared<Log>) : Node | null ! Boom {
+    try { return maybe(3, log); } finally { raise(at); }
+}
+
+fn structure(at : i32, log : Shared<Log>) : Pair ! Boom {
+    defer raise(at);
+    return Pair { left: new Node(4, log), right: new Node(5, log) };
+}
+
+fn enumeration(at : i32, log : Shared<Log>) : Held ! Boom {
+    try { return Held::One(new Node(6, log)); } finally { raise(at); }
+}
+
+fn counted(at : i32, log : Shared<Log>) : Shared<Node> ! Boom {
+    defer raise(at);
+    return share new Node(7, log);
+}
+
+/// The binding owes the release already: the value read from it adds none.
+fn counted_name(at : i32, log : Shared<Log>) : Shared<Node> ! Boom {
+    let named : Shared<Node> = share new Node(8, log);
+    defer raise(at);
+    return named;
+}
+
+fn struct_name(at : i32, log : Shared<Log>) : Pair ! Boom {
+    let named = Pair { left: new Node(9, log), right: new Node(10, log) };
+    try { return named; } finally { raise(at); }
+}
+
+/// The box takes the local, so the box alone releases it.
+fn taken_by_the_value(at : i32, log : Shared<Log>) : Box ! Boom {
+    try {
+        let inner = new Node(11, log);
+        return new Box(own inner);
+    } finally {
+        raise(at);
+    }
+}
+
+/// The local is only read: it and the value are two objects.
+fn read_by_the_value(at : i32, log : Shared<Log>) : Node ! Boom {
+    let around = new Node(12, log);
+    defer raise(at);
+    return new Node(read(around) + 1, log);
+}
+
+fn array(at : i32) : i32[] ! Boom {
+    try { return new i32[at + 3]; } finally { raise(at); }
+}
+
+fn text(at : i32) : string ! Boom {
+    defer raise(at);
+    return "text " + at;
+}
+
+fn run(at : i32, log : Shared<Log>) : i32 {
+    var caught : i32 = 0;
+    try { let r = object(at, log); } catch e : Boom { caught = caught + 1; }
+    try { let r = call_result(at, log); } catch e : Boom { caught = caught + 1; }
+    try { let r = nullable(at, log); } catch e : Boom { caught = caught + 1; }
+    try { let r = structure(at, log); } catch e : Boom { caught = caught + 1; }
+    try { let r = enumeration(at, log); } catch e : Boom { caught = caught + 1; }
+    try { let r = counted(at, log); } catch e : Boom { caught = caught + 1; }
+    try { let r = counted_name(at, log); } catch e : Boom { caught = caught + 1; }
+    try { let r = struct_name(at, log); } catch e : Boom { caught = caught + 1; }
+    try { let r = taken_by_the_value(at, log); } catch e : Boom { caught = caught + 1; }
+    try { let r = read_by_the_value(at, log); } catch e : Boom { caught = caught + 1; }
+    try { let r = array(at); } catch e : Boom { caught = caught + 1; }
+    try { let r = text(at); } catch e : Boom { caught = caught + 1; }
+    return caught;
+}
+
+fn main() : i32 {
+    for (at of 0..3) {
+        let log : Shared<Log> = share new Log();
+        let caught = run(at, log);
+        if (caught != (at == 0 ? 0 : 12)) { return 1; }
+        // Every node once; the fields of a struct, then the last pair, go last first.
+        let want = at == 0
+            ? "-1 -2 -3 -5 -4 -6 -7 -8 -10 -9 -11 -12 -13 "
+            : "-1 -2 -3 -5 -4 -6 -7 -8 -10 -9 -11 -13 -12 ";
+        if (log.text != want) {
+            println("" + at + "\n  got  " + log.text + "\n  want " + want);
+            return 2;
+        }
+    }
+    return 0;
+}

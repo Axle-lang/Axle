@@ -16,9 +16,9 @@ use axle_hir_core::ids::LocalId;
 
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirThrowStmt};
 
-use super::exit_value::ExitChain;
+use super::exit_chain::ExitChain;
 use super::walker::Walker;
-use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitEdge};
+use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
 use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 
@@ -51,11 +51,17 @@ impl Walker<'_> {
         let raised = Raised::from_thrown_class(throw.thrown_class);
         let ThrowExit { chain, withheld } = self.throw_exit(&referenced, &raised);
         let order = chain.value_order(self.value_reach(&throw.value));
-        throw.value = self.leave_with(throw.value, chain, order, span, out);
+        let value = throw.value.clone();
         // What sits below the floor is owed only once the exception has left
         // every handler and `finally` of this frame behind.
         throw.set_withheld(self.withheld_throw_decs(withheld, &referenced, span));
-        out.push(HirStmt::new(HirStmtKind::Throw(throw), span));
+        let throwing = |thrown| {
+            HirStmtKind::Throw(HirThrowStmt {
+                value: thrown,
+                ..throw
+            })
+        };
+        self.leave_with(value, order, chain, throwing, span, out);
     }
 
     /// What a `throw` raising `raised` owes, sparing the bindings of `skip`.
@@ -67,7 +73,7 @@ impl Walker<'_> {
     fn throw_exit(&self, skip: &HashSet<LocalId>, raised: &Raised) -> ThrowExit {
         let raise = self.raise_of(raised);
         ThrowExit {
-            chain: ExitChain::sparing(raise.released, skip, ExitEdge::Raising),
+            chain: ExitChain::raising(raise.released, skip),
             withheld: raise.withheld,
         }
     }
@@ -85,8 +91,8 @@ mod tests {
     use axle_hir::stmt::HirVariableDecl;
 
     use super::*;
-    use crate::hir_passes::memory::drop_insertion::test_support::Fixture;
-    use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, TryFrame};
+    use crate::hir_passes::memory::drop_insertion::test_support::{empty_finally, Fixture};
+    use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 
     /// The owned binding live at the `throw`.
     const OWNED: LocalId = LocalId::new(5);
@@ -156,11 +162,13 @@ mod tests {
                 Owner::InScope => w.register_cleanup(OWNED),
                 Owner::BeforeTheTry => {
                     w.register_cleanup(OWNED);
-                    w.exits.enter_handler(TryFrame::open(&[], Finally::Present));
+                    w.exits
+                        .enter_handler(TryFrame::open(&[], Some(&empty_finally())));
                     w.exits.open().expect("a serial is available");
                 }
                 Owner::InsideTheTry => {
-                    w.exits.enter_handler(TryFrame::open(&[], Finally::Present));
+                    w.exits
+                        .enter_handler(TryFrame::open(&[], Some(&empty_finally())));
                     w.exits.open().expect("a serial is available");
                     w.register_cleanup(OWNED);
                 }
@@ -284,7 +292,8 @@ mod tests {
             let mut w = fx.walker();
             w.local_tys
                 .insert(OWNED, HirType::HeapShared(Box::new(HirType::I32)));
-            w.exits.enter_handler(TryFrame::open(&[], Finally::Present));
+            w.exits
+                .enter_handler(TryFrame::open(&[], Some(&empty_finally())));
             w.exits.open().expect("a serial is available");
             w.register_cleanup(OWNED);
             w.handle_throw(throw_of_an_allocation(), sp(), &mut out);

@@ -7,9 +7,9 @@
 //! still holds its pre-`try` value; the entry states here are the pre-`try`
 //! environment with everything else forgotten.
 //!
-//! Entry: `env` is the state before the `try`. Exit: the state after the whole
-//! statement on the fall-through path, with every loop jump out of it already
-//! handed to the enclosing loop.
+//! Entry: `env` is the state before the `try`, and a jump out of the statement
+//! carries its own copy of the `finally`. Exit: the state after the whole
+//! statement on the fall-through path.
 
 use std::collections::HashSet;
 
@@ -20,7 +20,6 @@ use axle_hir::stmt::HirTryCatchStmt;
 
 use crate::hir_analyses::range::env::{env_set, join_env, Env};
 use crate::hir_analyses::range::interp::exec_block;
-use crate::hir_analyses::range::jumps::{collect_jumps, forward_through_finally};
 use crate::hir_analyses::range::{RangeCtx, RangeMode};
 
 /// Interpret a `try` / `catch` / `finally`.
@@ -30,11 +29,9 @@ use crate::hir_analyses::range::{RangeCtx, RangeMode};
 /// other may hold anything. A handler therefore starts from the pre-`try`
 /// environment with the block's written locals forgotten.
 ///
-/// The same reasoning over the handlers too covers every way into the `finally`
-/// — fall-through, an exception nothing catches, a `return`, a loop jump — so
-/// the `finally` is stamped under that state joined with the fall-through one,
-/// and each loop jump reaches its target only after the `finally` has run on
-/// it.
+/// The same reasoning over the handlers too covers an exception nothing
+/// catches, the other way into the `finally`: it is stamped under that state
+/// joined with the fall-through one.
 pub(super) fn exec_try_catch(
     ctx: &RangeCtx,
     tc: &mut HirTryCatchStmt,
@@ -43,25 +40,18 @@ pub(super) fn exec_try_catch(
 ) -> Env {
     let mut written = tc.try_block.binding_writes().locals;
     let thrown = forget(ctx, &env, &written);
-    let (merged, jumps) = collect_jumps(ctx, || {
-        let mut merged = exec_block(ctx, &mut tc.try_block, env.clone(), mode);
-        for clause in &mut tc.catches {
-            let handled = exec_block(ctx, &mut clause.body, thrown.clone(), mode);
-            merged = join_env(&merged, &handled);
-        }
-        merged
-    });
+    let mut merged = exec_block(ctx, &mut tc.try_block, env.clone(), mode);
+    for clause in &mut tc.catches {
+        let handled = exec_block(ctx, &mut clause.body, thrown.clone(), mode);
+        merged = join_env(&merged, &handled);
+    }
     let Some(finally) = &mut tc.finally_block else {
-        forward_through_finally(ctx, jumps, |state| state);
         return merged;
     };
     for clause in &tc.catches {
         written.extend(clause.body.binding_writes().locals);
     }
     let escaped = forget(ctx, &env, &written);
-    forward_through_finally(ctx, jumps, |state| {
-        exec_block(ctx, finally, state, RangeMode::Measure)
-    });
     let _ = exec_block(ctx, finally, join_env(&merged, &escaped), mode);
     exec_block(ctx, finally, merged, RangeMode::Measure)
 }

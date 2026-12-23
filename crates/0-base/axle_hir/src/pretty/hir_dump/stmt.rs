@@ -303,13 +303,8 @@ impl StatementWriter<'_> {
                 );
             }
             HirStmtKind::SuperCall(s) => self.super_call(s, indent),
-            HirStmtKind::Block(b) => {
-                write_indent(self.out, indent);
-                self.out.push_str("{\n");
-                self.write_block(b, indent + 2);
-                write_indent(self.out, indent);
-                self.out.push_str("}\n");
-            }
+            HirStmtKind::Block(b) => self.braced("", b, indent),
+            HirStmtKind::LeaveTry(b) => self.braced("leave_try ", b, indent),
             HirStmtKind::ArrayFill(s) => {
                 write_indent(self.out, indent);
                 let _ = writeln!(
@@ -379,6 +374,16 @@ impl StatementWriter<'_> {
             .collect();
         self.out.push_str(&args.join(", "));
         self.out.push_str(");\n");
+    }
+
+    /// `<head>{ … }`
+    fn braced(&mut self, head: &str, block: &HirBlock, indent: usize) {
+        write_indent(self.out, indent);
+        self.out.push_str(head);
+        self.out.push_str("{\n");
+        self.write_block(block, indent + 2);
+        write_indent(self.out, indent);
+        self.out.push_str("}\n");
     }
 
     fn try_catch(&mut self, t: &HirTryCatchStmt, indent: usize) {

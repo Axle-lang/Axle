@@ -101,11 +101,16 @@ of a multi-catch union must derive from `Exception` (E0001).
   exception (message included) for the next handler up.
 - `finally` is **per-construct** (it fires when its `try` exits); `defer` is
   **per-block** (it fires when the block that registered it exits — at the top
-  level of a function body, that is function exit). Leaving both at once runs
-  the deferred bodies **first**: they are HIR statements `drop_insertion` placed
-  ahead of the terminator, while the `finally` is a step of the exit chain the
-  terminator begins. Pinned by
-  `tests/samples/compile_pass/control_flow/defer_runs_before_a_finally_it_leaves.axle`.
+  level of a function body, that is function exit). One exit that leaves
+  several blocks finishes the **innermost first**: a `defer` written inside the
+  `try`, then the `finally`, then a `defer` written around the `try`. A normal
+  end, a `return`, a jump and an exception all follow it. Pinned by
+  `tests/samples/compile_pass/control_flow/finally_runs_before_the_defer_around_it.axle`.
+- A `finally` or a `defer` that leaves by itself (`return`, `break`, `throw`)
+  **replaces** the exit it was running for, and what that exit held is
+  released: the exception in flight, or the object the `return` had made.
+  Pinned by
+  `tests/samples/compile_pass/exceptions/cleanup_that_leaves_replaces_the_exit_it_interrupts.axle`.
 - A checked `throw` *inside* a `finally` sits outside the protected region:
   it must be listed in the enclosing `!` error set or caught by an
   enclosing handler (E0005 otherwise).

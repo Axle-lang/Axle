@@ -17,6 +17,8 @@
 //! closing, so this order and the release ledger say the same thing about who
 //! releases what.
 
+use std::collections::HashSet;
+
 use axle_hir_core::ids::LocalId;
 
 use axle_hir::stmt::HirStmt;
@@ -72,6 +74,12 @@ impl CleanupEntry {
             | CleanupEntry::ReleaseOnRaise(local) => Some(*local),
             CleanupEntry::Defer(_) | CleanupEntry::ReleaseWrittenField(_) => None,
         }
+    }
+
+    /// `true` when this entry releases one of `locals`.
+    pub(in super::super) fn releases_one_of(&self, locals: &HashSet<LocalId>) -> bool {
+        self.released_local()
+            .is_some_and(|local| locals.contains(&local))
     }
 
     /// `true` for the body of a source `defer`: user code, which the chain it

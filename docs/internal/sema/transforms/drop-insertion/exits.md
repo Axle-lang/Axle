@@ -7,7 +7,7 @@ filed on the [ledger](ledger.md); this page covers the walk that emits them.
 
 ## A call that never returns is an exit with no edge
 
-`walk/terminates.rs::stmt_exits` asks `HirStmt::terminates`, which counts a
+`finalize_block_tail` asks `HirStmt::leaves_join`, which counts a
 statement call stamped `CallReturn::NeverReturns` (`exit`, `panicMsg`, the panic
 helpers). Unlike `Return` and `Throw`, nothing flushes the scope's cleanups
 before such a call, and nothing needs to: the process ends there. So no
@@ -31,8 +31,8 @@ list, and never slices the stack itself. See
 
 | Query on `ExitFrames` | Asked at | Answers |
 |---|---|---|
-| `leaving_body` | `return` | every open frame, innermost first, each frame's entries newest first |
-| `leaving_loop` | `break`, `continue` | the frames opened since the innermost loop was entered; an error when no loop is open |
+| `leaving_body` | `return` | every open frame, innermost first, each frame's entries newest first, cut by a `Step::LeaveHandler` at each `try` the exit crosses |
+| `leaving_loop` | `break`, `continue` | the same steps for the frames opened since the innermost loop was entered; an error when no loop is open |
 | `raising` | a throwing site (a call, an allocation, an `await`, a launch) | the releases down to the floor of the innermost `try` that receives the raised class, and one `WithheldLevel` per enclosing `try`, innermost first |
 | `close` | the end of a block | pops the block's frame, so later exits are not offered the block's entries |
 
@@ -47,6 +47,42 @@ Two drift checks sit on this stack. `walk_loop_body` reports a loop region the
 walk left open; a frame operation the kernel refuses is reported as
 `drop_insertion_scope_imbalance` (`Walker::report_drift`), and nothing is released
 from a slice that does not exist.
+
+## An exit that crosses a `try`
+
+An `ExitChain` (`walk/exit_chain.rs`) holds the steps of one exit, and
+`Walker::leave` writes them. What runs once the exit is out of a `try` is nested in
+a `LeaveTry` statement, the terminator innermost:
+
+```text
+ let a = …;                        LeaveTry {
+ try {                    return     [finally]        ← outside the try: what it
+   let b = …;            ────────►   release(a)          raises goes to the try around
+   return x;             release(b)  return x
+ } finally { … }                   }
+```
+
+The locals of the body go first, then the `finally`, then what surrounds the `try`,
+so a `finally` reads every binding declared around it. A `defer` around the `try`
+runs after the `finally`: the innermost block finishes first, as at a normal end.
+
+- **A release raises nothing**, so a chain with no user code left writes no
+  `LeaveTry`: where a release sits against a `try` cannot be told.
+- **User code is copied per exit.** `walk/cleanup_copy.rs` walks a deferred body or a
+  `finally` at each exit that runs it, with the frames taken out to where it runs and
+  with fresh node ids. What the copy owes when it raises, or when it leaves by itself,
+  is what *that* exit has not released yet.
+- **A chain stops at user code that always leaves**: nothing after it is reached.
+- **What the exit passed over is owed by the code that interrupts it.** A binding the
+  returned value aliases is left alive by the exit; a cleanup that raises abandons the
+  value, so its edge releases that binding. The value itself, once bound to a
+  temporary, is filed the same way for as long as the exit is being written
+  (`Walker::leave_with`).
+
+Guards: `exceptions/a_finally_reads_what_its_exit_releases_after_it.axle`,
+`exceptions/cleanup_that_leaves_replaces_the_exit_it_interrupts.axle` and
+`exceptions/value_abandoned_by_a_raising_cleanup_is_released.axle` under
+`tests/samples/compile_pass/`; `walk/exit_chain_tests.rs` reads each exit as one line.
 
 ## What an exit keeps
 
@@ -210,7 +246,7 @@ and of where a raise from the value goes (`ValueReach`, read by
 | The chain holds | A raise from the value goes | The value |
 |---|---|---|
 | nothing | anywhere | stays in the terminator: no temporary is paid |
-| a `defer` body | anywhere | runs first: the body is user code, and `return x` would report what it wrote |
+| a `defer` body or a `finally` | anywhere | runs first: that is user code, and `return x` would report what it wrote. A literal stays: it reads nothing |
 | a release | into a `try` or `finally` of this frame | runs first: the handler reads the bindings the chain releases, so they must still be alive |
 | a release | out of the frame, or nowhere | stays in the terminator |
 
@@ -231,8 +267,9 @@ temporary. `return f(x)` stays a call in the terminator, keeps the `tail` qualif
 released before the call, not after it returns.
 
 A value bound first sits in a temporary read under the value's own span. The
-temporary holds no release: a `return` hands it to the caller, a `throw` to the
-exception.
+temporary owes nothing at the exit: a `return` hands it to the caller, a `throw` to the
+exception. While user code of the chain is still to run it does owe a release, on the
+edges where that code abandons it.
 
 The chain is what this exit runs, so a binding below the floor of a `try` that
 receives the `throw` does not count. A `throw mk()` whose only live owner was

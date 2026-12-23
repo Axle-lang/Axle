@@ -21,7 +21,7 @@ use axle_ast::statement::{
 };
 use axle_ast::types::AxleType;
 use axle_hir::expr::HirExpr;
-use axle_hir::stmt::{HirCatchClause, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirBlock, HirCatchClause, HirStmt, HirStmtKind, HirTryCatchStmt};
 
 use super::block;
 use crate::error::SemanticError;
@@ -111,6 +111,10 @@ fn is_constructible_type(ctx: &LowerCtx, name: &str) -> bool {
 
 /// Lower `try { … } catch … finally { … }`.
 ///
+/// A site with both a `catch` and a `finally` becomes two: `try { try { … }
+/// catch … } finally { … }`. The `finally` then guards its handlers exactly as
+/// it guards the body, and whatever crosses it reads one shape.
+///
 /// Flips the exception flag for the reason [`throw`] gives. The `finally`
 /// block is a scoped block like the try block: `block::convert` pushes its own
 /// frame, so its bindings stay confined to it.
@@ -125,15 +129,25 @@ pub(crate) fn try_catch(
     let try_hir = block::convert_as_statement(ctx, try_block);
     let hir_catches = catches.iter().map(|c| lower_catch(ctx, c)).collect();
     let finally_block = finally.map(|fb| block::convert_as_statement(ctx, fb));
-    HirStmt::new(
-        HirStmtKind::TryCatch(axle_hir::stmt::HirTryCatchStmt {
-            try_block: try_hir,
-            catches: hir_catches,
-            finally_block,
-            rethrow: Default::default(),
-        }),
-        span,
-    )
+    let site = |try_block, catches, finally_block| {
+        HirStmt::new(
+            HirStmtKind::TryCatch(HirTryCatchStmt {
+                try_block,
+                catches,
+                finally_block,
+                rethrow: Default::default(),
+            }),
+            span,
+        )
+    };
+    match (catches.is_empty(), finally_block) {
+        (false, Some(finally)) => {
+            let handled = site(try_hir, hir_catches, None);
+            let guarded = HirBlock::new(vec![handled], span);
+            site(guarded, Vec::new(), Some(finally))
+        }
+        (true, finally) | (false, finally @ None) => site(try_hir, hir_catches, finally),
+    }
 }
 
 /// Desugar `try (r : T = init; …) { body }` into the resource bindings, one
@@ -418,20 +432,32 @@ mod tests {
         assert!(!codes.contains(&ErrorCode::E0001), "{codes:?}");
     }
 
+    /// The `try … catch` a `try … finally` guards.
+    fn handled_under_finally(guarded: &HirTryCatchStmt) -> &HirTryCatchStmt {
+        match guarded.try_block.stmts.as_slice() {
+            [HirStmt {
+                kind: HirStmtKind::TryCatch(handled),
+                ..
+            }] => handled,
+            other => panic!("expected one guarded try, got {other:?}"),
+        }
+    }
+
     /// Empty arms still lower every part: one catch clause carrying its bound name,
     /// and a finally block present although it holds nothing.
     #[test]
     fn test_try_catch_finally_with_empty_arms_lowers_each_part() {
         let program = empty_arms_program();
-        let HirStmtKind::TryCatch(stmt) = &first_statement(&program, "main").kind else {
+        let HirStmtKind::TryCatch(guarded) = &first_statement(&program, "main").kind else {
             panic!("expected a try statement");
         };
-        assert_eq!(stmt.catches.len(), 1);
-        assert_eq!(stmt.catches[0].variable_name, "e");
         assert!(
-            stmt.finally_block.is_some(),
+            guarded.finally_block.is_some(),
             "an empty finally is still a block"
         );
+        let handled = handled_under_finally(guarded);
+        assert_eq!(handled.catches.len(), 1);
+        assert_eq!(handled.catches[0].variable_name, "e");
     }
 
     /// A caught exception that never leaves its handler is owned by that handler, so
@@ -439,11 +465,12 @@ mod tests {
     #[test]
     fn test_catch_binding_that_does_not_escape_is_owned_by_the_handler() {
         let program = empty_arms_program();
-        let HirStmtKind::TryCatch(stmt) = &first_statement(&program, "main").kind else {
+        let HirStmtKind::TryCatch(guarded) = &first_statement(&program, "main").kind else {
             panic!("expected a try statement");
         };
+        let handled = handled_under_finally(guarded);
         assert!(
-            stmt.catches.first().is_some_and(|c| c.binding_owned),
+            handled.catches.first().is_some_and(|c| c.binding_owned),
             "a binding no statement carries out of the handler is owned"
         );
     }
@@ -542,7 +569,7 @@ mod tests {
     }
 
     #[test]
-    fn test_try_catch_with_a_finally_lowers_the_block() {
+    fn test_try_catch_with_a_finally_nests_the_catch_inside_the_finally() {
         let mut ctx = LowerCtx::new();
         let catch = catch_of_error();
         let finally = AstBlock::empty(sp());
@@ -553,14 +580,17 @@ mod tests {
             Some(&finally),
             sp(),
         );
-        let HirStmtKind::TryCatch(axle_hir::stmt::HirTryCatchStmt { finally_block, .. }) = s.kind
-        else {
+        let HirStmtKind::TryCatch(guarded) = &s.kind else {
             panic!("expected a try-catch statement");
         };
+        assert!(guarded.finally_block.is_some());
         assert!(
-            finally_block.is_some(),
-            "a present `finally` block must be lowered onto the HIR"
+            guarded.catches.is_empty(),
+            "the `finally` guards the handler, so the handler is inside it"
         );
+        let handled = handled_under_finally(guarded);
+        assert_eq!(handled.catches.len(), 1);
+        assert!(handled.finally_block.is_none());
     }
 
     #[test]

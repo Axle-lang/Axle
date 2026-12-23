@@ -29,7 +29,7 @@ use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
 use axle_sema_ownership::exits::ExitFrames;
 
 use super::carried_fields::NamedFieldStores;
-use super::walker::{BlockPosition, Walker};
+use super::walker::{BlockPosition, Unwinding, Walker};
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
 use crate::hir_passes::memory::drop_insertion::bindings::borrow_alias;
@@ -235,6 +235,8 @@ impl<'a> Walker<'a> {
             drop_flags,
             departures,
             decisions: SiteDecisions::default(),
+            decisions_of_copies: SiteDecisions::default(),
+            unwinding: Unwinding::NotStarted,
             departing,
             departure_watch: DepartureWatch::default(),
             handed_on: HashSet::new(),

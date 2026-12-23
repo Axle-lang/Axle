@@ -4,9 +4,10 @@
 //!
 //! The walk runs after `drop_insertion`, which spliced the body of every
 //! `defer` — and so every `try (…)` resource's `close()` — into each exit of
-//! the frame that registered it. A `return`, a `break`, a `continue` and the
-//! end of a block therefore already carry the releases they owe, and the walk
-//! only reads them. A `Defer` that still stands is read where it is written.
+//! the frame that registered it, and the body of every `finally` into each exit
+//! that crosses its `try`. A `return`, a `break`, a `continue` and the end of a
+//! block therefore already carry the releases they owe, and the walk only reads
+//! them. A `Defer` that still stands is read where it is written.
 //!
 //! The points a resource's life ends at: a `return` (every open frame), a
 //! `break` / `continue` (the frames inside the loop), and the end of the block
@@ -21,9 +22,6 @@
 //! the block had released everything it releases, so a `close()` written after
 //! a call that may throw is not refused. `try (…)` is the form that covers that
 //! case.
-//!
-//! A `finally` runs at exits the HIR does not splice it into, so its releases
-//! count, unconditionally, at every exit of the `try` it belongs to.
 
 mod expressions;
 mod loops;
@@ -53,8 +51,6 @@ pub(super) struct Walk<'a> {
     /// The resources each open block declared, innermost last.
     frames: Vec<Vec<Resource>>,
     loops: LoopJumps<Path, LoopFloors>,
-    /// The releases of each enclosing `finally`, innermost last.
-    finally_releases: Vec<Vec<Resource>>,
     unreleased: HashSet<Resource>,
 }
 
@@ -68,7 +64,6 @@ impl<'a> Walk<'a> {
             path: Path::entry(),
             frames: Vec::new(),
             loops: LoopJumps::default(),
-            finally_releases: Vec::new(),
             unreleased: HashSet::new(),
         }
     }
@@ -129,24 +124,12 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// The current path with the releases of every `finally` entered at or
-    /// above `handler_floor` applied: what the exit sees once they have run.
-    fn path_after_finally(&self, handler_floor: usize) -> Path {
-        let mut view = self.path.clone();
-        for releases in self.finally_releases.iter().skip(handler_floor) {
-            for resource in releases {
-                view.release(*resource);
-            }
-        }
-        view
-    }
-
-    /// Records every resource `view` still holds among the frames at or above
+    /// Records every resource the path still holds among the frames at or above
     /// `frame_floor`: an exit that leaves them behind leaks them.
-    fn report_held(&mut self, view: &Path, frame_floor: usize) {
+    fn report_held(&mut self, frame_floor: usize) {
         for frame in self.frames.iter().skip(frame_floor) {
             for resource in frame {
-                if view.holds(*resource) {
+                if self.path.holds(*resource) {
                     self.unreleased.insert(*resource);
                 }
             }
@@ -154,8 +137,7 @@ impl<'a> Walk<'a> {
     }
 
     fn leave_function(&mut self) {
-        let view = self.path_after_finally(0);
-        self.report_held(&view, 0);
+        self.report_held(0);
         self.path.diverge();
     }
 
@@ -224,7 +206,7 @@ impl<'a> Walk<'a> {
                     self.hand_over(handed);
                 }
             }
-            HirStmtKind::Block(inner) => self.block(inner),
+            HirStmtKind::Block(inner) | HirStmtKind::LeaveTry(inner) => self.block(inner),
             HirStmtKind::Free(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::ReclaimSlot { .. }
@@ -264,28 +246,17 @@ impl<'a> Walk<'a> {
     /// makes applied.
     fn try_catch(&mut self, protected: &HirTryCatchStmt) {
         let released_in_try = self.flat_releases_in(&protected.try_block);
-        let released_in_finally = protected
-            .finally_block
-            .as_ref()
-            .map(|finally_block| self.flat_releases_in(finally_block));
         let mut after_every_release = self.path.clone();
         for resource in &released_in_try {
             after_every_release.release(*resource);
         }
         let handler_entry = ProtectedBlock::after_every_release(after_every_release);
-        let guarded_by_finally = released_in_finally.is_some();
-        if let Some(releases) = released_in_finally {
-            self.finally_releases.push(releases);
-        }
         self.block(&protected.try_block);
         let mut joined = self.path.clone();
         for clause in &protected.catches {
             self.path = handler_entry.clone();
             self.block(&clause.body);
             joined = joined.join(&self.path);
-        }
-        if guarded_by_finally {
-            self.finally_releases.pop();
         }
         self.path = joined;
         if let Some(finally_block) = &protected.finally_block {

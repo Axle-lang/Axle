@@ -26,34 +26,32 @@ fall-through has no cleanup to run.
 `break` and `continue` run the body's registered frames above the loop's own
 floors, in this order:
 
-1. `finally` bodies above `finally_depth`. A `finally` that exits abruptly seals
-   the block and ends the transfer (`current_block_is_terminated`).
-2. `synchronized` unlocks above `cleanup_depth`.
-3. Owned FFI-string frees above `ffi_string_depth`.
-4. Caught-exception objects above `caught_exception_depth`, so a loop nested in
+1. `synchronized` unlocks above `cleanup_depth`.
+2. Owned FFI-string frees above `ffi_string_depth`.
+3. Caught-exception objects above `caught_exception_depth`, so a loop nested in
    a handler does not release the handler's object.
-5. The per-iteration arena scope exit (`emit_arena_scope_exit`): the finalizer
+4. The per-iteration arena scope exit (`emit_arena_scope_exit`): the finalizer
    teardowns, then the rewind to `arena_mark`. It fires only when sema stamped
    `HirLoopMeta::arena_per_iteration`.
-6. The branch to the target.
+5. The branch to the target.
 
-The four depth snapshots are taken once, in `push_loop_context`, so only what the
-loop body registered is released.
+The three depth snapshots are taken once, in `push_loop_context`, so only what the
+loop body registered is released. The `finally` of a `try` the jump leaves is already
+in the HIR ahead of it, in a `LeaveTry`
+([catch and finally](catch-and-finally.md#finally)).
 
 ## The function exit
 
 `emit_function_exit` is the one door every clean exit passes through:
 
 1. A block already terminated returns at once.
-2. Active `finally` bodies run (`emit_finallies_above_depth(0)`). A `finally`
-   that returns or throws supersedes the rest.
-3. The shared list, `cleanup::steps::emit`:
+2. The shared list, `cleanup::steps::emit`:
    `synchronized` unlocks, owned FFI-string frees, caught-exception objects
    (floor `0`), per-function arena rewind.
-4. The profiler exit hook. It is empty outside profiling builds, and runs after
+3. The profiler exit hook. It is empty outside profiling builds, and runs after
    the cleanups because they are this function's cost.
-5. Every alloca lifetime end registered during the body (`lifetime_slots` is taken).
-6. The terminator. A `void` signature always ends in `ret void`, and a value
+4. Every alloca lifetime end registered during the body (`lifetime_slots` is taken).
+5. The terminator. A `void` signature always ends in `ret void`, and a value
    handed to it is dropped. In `main` the terminator is `__axle_exit(code)`
    instead of `ret`, because returning from `main` enters the C runtime's exit
    sequence, which can block on Windows. The code must be an `i32`. A function
@@ -68,9 +66,6 @@ return / tail / fall-through
         ▼
  terminated? ──yes──► done
         │ no
-        ▼
- finally bodies (depth 0) ──abrupt──► done
-        │
         ▼
  cleanup::steps::emit      synchronized unlock
    (shared with throw)  →  FFI-string frees
