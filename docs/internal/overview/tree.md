@@ -414,9 +414,9 @@ src/
     member_keys.rs                           242
     temporaries.rs                           217
     visibility.rs                             29
-  ops/                                       394  (3 files)
+  ops/                                       399  (3 files)
     mod.rs                                     8
-    operators.rs                             358
+    operators.rs                             363
     update.rs                                 28
   stamp/                                     528  (3 files)
     mod.rs                                   131
@@ -591,7 +591,7 @@ src/
     type_id_rewrite.rs                       353
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1172  [test]
-  expr/                                     7774  (55 files)
+  expr/                                     7798  (55 files)
     kind.rs                                  472
     mod.rs                                    77
     node.rs                                   64
@@ -640,10 +640,10 @@ src/
       projection_root.rs                      64
       store_shape.rs                          83
       writes.rs                              250
-    values/                                 1522  (11 files)
+    values/                                 1546  (11 files)
       branching.rs                            40
       effect.rs                              147
-      evaluation.rs                          265
+      evaluation.rs                          289
       float_width.rs                         133
       mod.rs                                  15
       operand_nullability.rs                 239
@@ -741,7 +741,7 @@ src/
         trait_edges.rs                       126
         trait_queries.rs                     117
         trait_slot.rs                        113
-  query/                                    4044  (46 files)
+  query/                                    4090  (46 files)
     mod.rs                                    37
     classes/                                 268  (3 files)
       exception_coverage.rs                  118
@@ -765,9 +765,9 @@ src/
       guard_sites.rs                         116
       indexed_accesses.rs                    183
       mod.rs                                   7
-    locals/                                  667  (5 files)
+    locals/                                  713  (5 files)
       binders.rs                             101
-      local_collect.rs                       376
+      local_collect.rs                       422
       local_mentions.rs                       58
       mod.rs                                   7
       param_copies.rs                        125

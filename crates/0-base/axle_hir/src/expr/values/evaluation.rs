@@ -57,6 +57,30 @@ impl HirExpr {
         self.is_repeatable_operand_under(ArithOverflow::PLAIN_OPERATOR)
     }
 
+    /// `true` for a value nobody can tell was evaluated later than it is
+    /// written: a constant, a name, the address of a name, the payload view of a
+    /// named handle, and arithmetic over those that cannot trap.
+    ///
+    /// A call acts, an index can throw and a field can be written meanwhile: all
+    /// are refused. The answer holds only while no pointer reaches the names it
+    /// reads, which is a fact of the function and not of the expression.
+    pub fn is_inert_operand(&self) -> bool {
+        if let HirExprKind::AddrOf(place) = &self.kind {
+            return place.is_binding_place();
+        }
+        if let HirExprKind::Cast(cast) = &self.kind {
+            if cast.kind.is_shared_payload() {
+                return cast.expr.is_binding_place();
+            }
+        }
+        // Constants the trivial leaves leave out.
+        let is_constant = matches!(
+            self.kind,
+            HirExprKind::StringLiteral(_) | HirExprKind::NullLiteral | HirExprKind::Global(_)
+        );
+        is_constant || self.is_repeatable_operand()
+    }
+
     /// [`Self::is_repeatable_operand`] under an explicit `policy` rather than
     /// the language's.
     pub fn is_repeatable_operand_under(&self, policy: PlainOverflow) -> bool {
@@ -266,7 +290,7 @@ impl HirArithBinary {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, StringId, TypeId};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{
@@ -493,6 +517,40 @@ mod tests {
             !sum.is_repeatable_operand(),
             "the memory read is what separates a moved value from a copied one"
         );
+    }
+
+    #[test]
+    fn test_is_inert_operand_accepts_constants_names_and_their_addresses() {
+        for inert in [
+            expr(HirExprKind::IntLiteral(3)),
+            expr(HirExprKind::BoolLiteral(true)),
+            expr(HirExprKind::StringLiteral(StringId::new(0))),
+            expr(HirExprKind::NullLiteral),
+            expr(HirExprKind::SelfExpr),
+            local(),
+            expr(HirExprKind::AddrOf(Box::new(local()))),
+            expr(HirExprKind::AddrOf(Box::new(field_of(local())))),
+            cast(CastKind::SharedPayload, local()),
+            cast(CastKind::IntWidening, local()),
+        ] {
+            assert!(inert.is_inert_operand(), "{inert:?}");
+        }
+    }
+
+    #[test]
+    fn test_is_inert_operand_refuses_what_acts_traps_or_reads_memory() {
+        let call = || builtin_call(axle_common::abi::fn_name::STRING_CLONE, local());
+        for acting in [
+            call(),
+            field_of(local()),
+            expr(HirExprKind::AddrOf(Box::new(call()))),
+            cast(CastKind::SharedPayload, call()),
+            cast(CastKind::IntWidening, call()),
+            cast(CastKind::CheckedIntNarrowing, local()),
+            arith(ArithOp::Div, DivGuard::Checked, local(), local()),
+        ] {
+            assert!(!acting.is_inert_operand(), "{acting:?}");
+        }
     }
 
     #[test]

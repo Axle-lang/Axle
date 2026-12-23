@@ -226,6 +226,11 @@ pub enum CastKind {
 }
 
 impl CastKind {
+    /// `true` for a cast that reads a `Shared<T>` handle as its payload.
+    pub fn is_shared_payload(self) -> bool {
+        matches!(self, CastKind::SharedPayload | CastKind::SharedArrayPayload)
+    }
+
     /// `true` for a cast that can abort the program.
     ///
     /// A cast is otherwise a pure value conversion, which is what lets

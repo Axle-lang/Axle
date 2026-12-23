@@ -1293,7 +1293,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              73796  (421 files)
+  hir_passes/                              73784  (421 files)
     config.rs                                286
     mod.rs                                    63
     temp_local.rs                            140
@@ -1438,13 +1438,13 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                43118  (256 files)
+    memory/                                43106  (256 files)
       alias_pair_journal.rs                   89
-      arg_owner.rs                           132
+      arg_owner.rs                           126
       exception_message.rs                   325
       materialize_temps.rs                   336
       mod.rs                                  29
-      own_arg_temps.rs                       321
+      own_arg_temps.rs                       271
       param_rc_convention.rs                 376
       payload_binder_move.rs                 434
       ptr_offset.rs                          261
@@ -1681,8 +1681,8 @@ src/
             launches.rs                      235
             mod.rs                           227
             tests.rs                         377  [test]
-      own_arg_temps/                         333  (1 files)
-        operands.rs                          333
+      own_arg_temps/                         377  (1 files)
+        operands.rs                          377
       rebound_shared_params/                   0  (1 files)
         tests.rs                             310  [test]
       refcount_balance/                       83  (1 files)
@@ -1924,8 +1924,8 @@ src/
       mod.rs                                   8
       rc.rs                                  410
       strings.rs                             120
-  place/                                    1687  (10 files)
-    addr_taken.rs                            115
+  place/                                    1679  (10 files)
+    addr_taken.rs                            107
     counts.rs                                202
     escape.rs                                265
     index.rs                                 199

@@ -1,0 +1,101 @@
+// EXPECTED_EXIT: 0
+// Operands are read from left to right. A later operand that assigns a name leaves
+// the value an earlier one read, when that later operand also builds an object the
+// caller has to release.
+//
+// exit codes:
+//  1 — an argument, before a call that assigns it
+//  2 — the left side of an addition
+//  3 — the index of a store
+//  4 — a char
+//  5, 6 — a float, a bool
+//  7 — a name inside an arithmetic operand
+//  8 — the target of a compound store
+//  9 — two names assigned by two later operands
+// 10 — an assignment nested in the argument of a nested call
+// 11 — a constructor argument
+// 12 — a method argument
+// 13 — every turn of a loop
+// 14 — a name no later operand assigns
+class Node {
+    pub n : i32;
+    constructor(v : i32) { self.n = v; }
+}
+
+class Pair {
+    pub left : i32;
+    pub right : i32;
+    constructor(a : i32, node : Node) {
+        self.left = a;
+        self.right = node.n;
+    }
+    pub fn mix(self, a : i32, node : Node) : i32 { return self.left + a * 100 + node.n; }
+}
+
+fn make(v : i32) : Node { return new Node(v); }
+fn copyOf(node : Node) : Node { return new Node(node.n); }
+fn mix(a : i32, node : Node) : i32 { return a * 100 + node.n; }
+fn mixThree(a : i32, left : Node, b : i32, right : Node) : i32 {
+    return a * 1000 + left.n * 100 + b * 10 + right.n;
+}
+fn mixFloat(a : f64, node : Node) : f64 { return a + (node.n as f64); }
+fn pick(first : bool, node : Node) : i32 {
+    if (first) { return node.n; }
+    return 0 - node.n;
+}
+
+fn code(letter : char, node : Node) : i32 { return (letter as i32) + node.n; }
+
+fn main() : i32 {
+    var a : i32 = 1;
+    if (mix(a, make(a = 5)) != 105 || a != 5) { return 1; }
+
+    var b : i32 = 1;
+    if (b + mix(0, make(b = 5)) != 6) { return 2; }
+
+    var slots : i32[] = [0, 0, 0];
+    var i : i32 = 0;
+    slots[i] = mix(0, make(i = 2));
+    if (slots[0] != 2 || slots[2] != 0) { return 3; }
+
+    var letter : char = 'a';
+    if (code(letter, make((letter = 'z') as i32)) != 219) { return 4; }
+
+    var f : f64 = 0.5;
+    if (mixFloat(f, make((f = 8.0) as i32)) != 8.5) { return 5; }
+
+    var flag : bool = true;
+    var seen : i32 = pick(flag, make((flag = false) ? 1 : 2));
+    if (seen != 2) { return 6; }
+
+    var c : i32 = 1;
+    if (mix(c * 2 + 1, make(c = 5)) != 305) { return 7; }
+
+    var d : i32 = 1;
+    d += mix(0, make(d = 5));
+    if (d != 6) { return 8; }
+
+    var x : i32 = 1;
+    var y : i32 = 2;
+    if (mixThree(x, make(x = 3), y, make(y = 4)) != 1324) { return 9; }
+
+    var g : i32 = 1;
+    if (mix(g, copyOf(make(g = 5))) != 105) { return 10; }
+
+    var h : i32 = 1;
+    let pair : Pair = new Pair(h, make(h = 5));
+    if (pair.left != 1 || pair.right != 5) { return 11; }
+
+    var k : i32 = 1;
+    if (pair.mix(k, make(k = 5)) != 106) { return 12; }
+
+    var total : i32 = 0;
+    var turn : i32 = 0;
+    while (turn < 4) { total += mix(turn, make(turn = turn + 1)); }
+    if (total != 610) { return 13; }
+
+    var kept : i32 = 7;
+    var other : i32 = 1;
+    if (mix(kept, make(other = 5)) != 705 || other != 5) { return 14; }
+    return 0;
+}

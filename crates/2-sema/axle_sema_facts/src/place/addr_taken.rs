@@ -23,8 +23,8 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId};
 
-use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, RootBinding};
-use axle_hir::query::Probe;
+use axle_hir::expr::{ExprWrite, HirExpr, RootBinding};
+use axle_hir::query::BindingWrites;
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
@@ -54,25 +54,17 @@ impl AddressTaken {
         }
     }
 
+    /// Whether `operand` can be evaluated after what the source runs behind it,
+    /// whose stores are `later`, without the program seeing it: an inert value
+    /// ([`HirExpr::is_inert_operand`]) that reads no name `later` writes and
+    /// none a pointer reaches.
+    pub fn moves_unseen(&self, operand: &HirExpr, later: &BindingWrites) -> bool {
+        operand.is_inert_operand() && !self.is_read_by(operand) && !later.is_read_by(operand)
+    }
+
     /// Whether evaluating `expr` reads the value of a binding of this set.
-    ///
-    /// The address of a binding (`&x`) reads no value, so it is skipped: it is
-    /// the very expression that put `x` in the set.
     pub fn is_read_by(&self, expr: &HirExpr) -> bool {
-        expr.any_expr(|node| {
-            if let HirExprKind::AddrOf(place) = &node.kind {
-                if place.is_binding_place() {
-                    return Probe::Skip;
-                }
-            }
-            let reads_taken_local = node
-                .reads_local()
-                .is_some_and(|local| self.locals.contains(&local));
-            let reads_taken_param = node
-                .reads_param()
-                .is_some_and(|param| self.params.contains(&param));
-            Probe::found_when(reads_taken_local || reads_taken_param)
-        })
+        !self.is_empty() && expr.reads_binding_where(|root| self.holds(root))
     }
 }
 
@@ -119,6 +111,7 @@ mod tests {
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 
+    use axle_hir::expr::HirExprKind;
     use axle_hir::stmt::{HirStmt, HirStmtKind};
 
     use super::*;
@@ -164,6 +157,32 @@ mod tests {
         assert!(!taken.is_read_by(&addr_of(local())));
         let other = expr(HirExprKind::Local(LocalId::new(4)), HirType::I32);
         assert!(!taken.is_read_by(&other));
+    }
+
+    #[test]
+    fn test_moves_unseen_refuses_a_name_a_pointer_reaches_and_a_memory_read() {
+        let local = |id| expr(HirExprKind::Local(LocalId::new(id)), HirType::I32);
+        let taken = collect(&block(vec![expr_stmt(addr_of(local(3)))]));
+        let nothing = BindingWrites::default();
+        assert!(!taken.moves_unseen(&local(3), &nothing));
+        assert!(taken.moves_unseen(&addr_of(local(3)), &nothing));
+        assert!(taken.moves_unseen(&local(4), &nothing));
+        let through = expr(HirExprKind::Deref(Box::new(local(4))), HirType::I32);
+        assert!(!taken.moves_unseen(&through, &nothing));
+    }
+
+    #[test]
+    fn test_moves_unseen_refuses_a_name_a_later_operand_writes() {
+        const WRITTEN: LocalId = LocalId::new(3);
+        let read = |id| expr(HirExprKind::Local(id), HirType::I32);
+        let later = BindingWrites {
+            locals: HashSet::from([WRITTEN]),
+            ..Default::default()
+        };
+        let taken = AddressTaken::default();
+        assert!(!taken.moves_unseen(&read(WRITTEN), &later));
+        assert!(taken.moves_unseen(&read(LocalId::new(4)), &later));
+        assert!(taken.moves_unseen(&addr_of(read(WRITTEN)), &later));
     }
 
     #[test]

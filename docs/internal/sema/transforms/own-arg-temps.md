@@ -51,7 +51,8 @@ evaluated them.
 A lifted argument lands ahead of every operand left behind. So it is lifted only while
 each operand before it is either:
 
-- **inert** (`is_inert`: a storage read, a constant, or an integer width change of one), or
+- **inert** (`HirExpr::is_inert_operand`: a name, a constant, or arithmetic over those that
+  cannot trap), or
 - a plain scalar that is itself moved into a temp to keep its place.
 
 `peek(new A()) + peek(new B())` becomes `let a = new A(); let first = peek(a);
@@ -60,8 +61,15 @@ let b = new B();` and the expression `first + peek(b)`.
 An acting operand that is not a plain scalar (an object, a handle) cannot be copied into a
 temp without a second owner. So it closes the walk: what follows it leaks.
 
-A read of a binding whose address is taken somewhere in the function is an acting operand
-too, since a lifted call can write it through the pointer.
+A read of a name is an acting operand when what follows can change the name. That is so in
+two cases:
+
+- a later operand writes it: `f(x, make(x = 5))` hands `f` the `x` read before the store
+  (`BindingWrites::after_each`);
+- its address is taken somewhere in the function, since a lifted call can write it through
+  the pointer (`AddressTaken`).
+
+`AddressTaken::moves_unseen` asks both.
 
 The receiver's handle and an indirect call's callee expression are evaluated
 with the call and obey the same rule: a handle read out of an index or a call
@@ -76,11 +84,18 @@ side effect is a miscompile, a leak a missed optimisation.
 |---|---|
 | the right side of `&&` and `||`, both arms of `?:` | they run only on some paths; hoisting a `new` out of them runs it on a path that must not |
 | a `while`, `do … while` or `for` condition | it runs every iteration, where a declaration ahead of the loop runs once |
-| a value stored through a pointer, or into a field or an element whose place is computed by something that acts | the place is evaluated after the value |
+| an object or a handle stored where the place must be found first | it would leave the inner block with an owner of its own to settle |
 | an index, a `match`, and every shape whose operand order the walk does not model | the order is unproved |
 
-A value stored into a name, or into a field or an element of one, is walked, and
-so is the value of a compound store into a name whose address is not taken.
+## The value of a store
+
+| The place | Where the names are made | Example |
+|---|---|---|
+| nothing tells when it is found: a name, or a field or an element of one, that neither the value nor a pointer writes | ahead of the statement | `n = f(make())` |
+| it must be found first: its index or its own value is written by the value, or finding it acts | in a block that stands for the value | `d += f(make(d = 5))` becomes `d += { let t = make(d = 5); let r = f(t); r }` |
+
+The block keeps the source order and still gives the release a name. It is made only for a
+value that holds no pointer.
 
 ## Receivers
 

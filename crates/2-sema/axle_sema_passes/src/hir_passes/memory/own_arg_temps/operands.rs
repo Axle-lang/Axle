@@ -25,12 +25,13 @@
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
-use axle_hir::stmt::HirStmt;
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::query::BindingWrites;
+use axle_hir::stmt::{HirBlock, HirStmt};
 
 use axle_sema_facts::place::addr_taken::AddressTaken;
 
-use super::{is_inert, ArgsOwner, Binder};
+use super::{ArgsOwner, Binder};
 
 /// One operand of an ordered sequence.
 struct Operand<'e> {
@@ -63,17 +64,16 @@ enum Residue {
 }
 
 impl Residue {
-    /// What `operand` leaves behind. A read of a binding whose address is taken
-    /// is never inert: a call lifted ahead of it can write the binding through
-    /// the pointer, so the read must keep its place (spilled when it is a
-    /// scalar, pinning the walk otherwise).
-    fn of(operand: &HirExpr, address_taken: &AddressTaken) -> Residue {
-        let inert = is_inert(operand) || operand.is_repeatable_operand();
-        if inert && !address_taken.is_read_by(operand) {
+    /// What `operand` leaves behind, `later` being what the operands after it
+    /// write. A read of such a binding, or of one whose address is taken, is
+    /// never inert: a value lifted ahead of it can write the binding, so the
+    /// read must keep its place (spilled when it is a scalar, pinning the walk
+    /// otherwise).
+    fn of(operand: &HirExpr, address_taken: &AddressTaken, later: &BindingWrites) -> Residue {
+        if address_taken.moves_unseen(operand, later) {
             return Residue::Inert;
         }
-        let ty = &operand.ty;
-        match ty.is_numeric() || ty.is_bool() || *ty == HirType::Char {
+        match operand.ty.holds_no_pointer() {
             true => Residue::Spillable,
             false => Residue::Pinned,
         }
@@ -85,28 +85,71 @@ impl Binder<'_> {
     /// lifted ahead of the store runs before nothing it could observe: a name,
     /// or a field or an element of a name at an index that is itself inert.
     ///
-    /// A name whose address is taken is not inert: the lifted call can write it
-    /// through the pointer. Only a place the store reads first is asked about
-    /// its own name (`x += f()` reads `x`, `x = f()` does not); a field or an
-    /// element always reads its receiver, which is asked the same way.
-    fn place_is_inert(&self, target: &HirLValue, read: TargetRead) -> bool {
-        let unwritten_name =
-            |name: &HirExpr| name.is_binding_place() && !self.address_taken.is_read_by(name);
+    /// A name whose address is taken, or that the value writes (`later`), is not
+    /// inert: the lifted call can change it. Only a place the store reads first is
+    /// asked about its own name (`x += f()` reads `x`, `x = f()` does not); a
+    /// field or an element always reads its receiver, which is asked the same way.
+    fn place_is_inert(&self, target: &HirLValue, read: TargetRead, later: &BindingWrites) -> bool {
+        let keeps_its_value = |name: RootBinding| match read {
+            TargetRead::Written => true,
+            TargetRead::ReadThenWritten => !self.address_taken.holds(name) && !later.contains(name),
+        };
+        let unwritten_name = |name: &HirExpr| {
+            name.is_binding_place()
+                && !self.address_taken.is_read_by(name)
+                && !later.is_read_by(name)
+        };
         match target {
-            HirLValue::Local(local) => match read {
-                TargetRead::Written => true,
-                TargetRead::ReadThenWritten => !self.address_taken.locals.contains(local),
-            },
-            HirLValue::Param(param) => match read {
-                TargetRead::Written => true,
-                TargetRead::ReadThenWritten => !self.address_taken.params.contains(param),
-            },
+            HirLValue::Local(local) => keeps_its_value(RootBinding::Local(*local)),
+            HirLValue::Param(param) => keeps_its_value(RootBinding::Param(*param)),
             HirLValue::Field { receiver, .. } => unwritten_name(receiver),
             HirLValue::Index { receiver, idx, .. } => {
-                unwritten_name(receiver) && is_inert(idx) && !self.address_taken.is_read_by(idx)
+                unwritten_name(receiver) && self.address_taken.moves_unseen(idx, later)
             }
             HirLValue::Deref(_) | HirLValue::Error => false,
         }
+    }
+
+    /// Lift what the value of a store owes: ahead of the statement when nothing
+    /// tells that the place is found later, inside the value otherwise.
+    fn lift_stored_value(
+        &mut self,
+        target: &HirLValue,
+        read: TargetRead,
+        value: &mut HirExpr,
+    ) -> Vec<HirStmt> {
+        match self.place_is_inert(target, read, &value.binding_writes()) {
+            true => self.lift_operand(value),
+            false => {
+                self.name_inside(value);
+                Vec::new()
+            }
+        }
+    }
+
+    /// Name what `value` owes in a block that stands for it, so the names are
+    /// made where the value is computed: `d += { let node = make(d = 5); mix(node) }`.
+    ///
+    /// Only a value that holds no pointer: any other would leave the block with an
+    /// owner of its own to settle.
+    fn name_inside(&mut self, value: &mut HirExpr) {
+        if !value.ty.holds_no_pointer() || value.ty == HirType::Unit {
+            return;
+        }
+        let mut stmts = self.lift_operand(value);
+        if stmts.is_empty() {
+            return;
+        }
+        stmts.push(self.bind_to_temp(value, naming::own_tail_temp));
+        let (span, ty) = (value.span, value.ty.clone());
+        let mut block = HirBlock::new(stmts, span);
+        block.result = Some(Box::new(value.clone()));
+        *value = HirExpr::new(
+            self.ids.fresh(),
+            span,
+            ty,
+            HirExprKind::Block(Box::new(block)),
+        );
     }
 
     /// Lift the owed arguments of a call or allocation, in argument order.
@@ -178,15 +221,11 @@ impl Binder<'_> {
             HirExprKind::Field(f) | HirExprKind::SafeField(f) => {
                 self.name_field_receiver(&mut f.receiver)
             }
-            HirExprKind::Assign(a) => match self.place_is_inert(&a.target, TargetRead::Written) {
-                true => self.lift_operand(&mut a.value),
-                false => Vec::new(),
-            },
+            HirExprKind::Assign(a) => {
+                self.lift_stored_value(&a.target, TargetRead::Written, &mut a.value)
+            }
             HirExprKind::Compound(c) => {
-                match self.place_is_inert(&c.target, TargetRead::ReadThenWritten) {
-                    true => self.lift_operand(&mut c.value),
-                    false => Vec::new(),
-                }
+                self.lift_stored_value(&c.target, TargetRead::ReadThenWritten, &mut c.value)
             }
 
             // Shapes whose operand order or conditionality this walk does not
@@ -252,7 +291,12 @@ impl Binder<'_> {
     fn lift_in_order<'e>(&mut self, operands: Vec<Operand<'e>>) -> Vec<HirStmt> {
         let mut decls = Vec::new();
         let mut acting_before: Vec<&'e mut HirExpr> = Vec::new();
-        for (index, Operand { expr, handed_to }) in operands.into_iter().enumerate() {
+        let later = BindingWrites::after_each(
+            operands.iter().map(|operand| &*operand.expr),
+            BindingWrites::default(),
+        );
+        for (index, (operand, later)) in operands.into_iter().zip(later).enumerate() {
+            let Operand { expr, handed_to } = operand;
             let lifted = self.lift_at(expr, handed_to, index);
             if !lifted.is_empty() {
                 for acting in acting_before.drain(..) {
@@ -260,7 +304,7 @@ impl Binder<'_> {
                 }
                 decls.extend(lifted);
             }
-            match Residue::of(expr, self.address_taken) {
+            match Residue::of(expr, self.address_taken, &later) {
                 Residue::Inert => {}
                 Residue::Spillable => acting_before.push(expr),
                 Residue::Pinned => break,

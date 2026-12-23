@@ -6,7 +6,6 @@
 //! argument. Exit: a yes or no per argument — the pass decides nothing about
 //! ownership itself, only whether a value without a name needs one.
 
-use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -93,11 +92,6 @@ impl ArgsOwner {
     }
 }
 
-/// Whether a cast projects a `Shared<T>` handle to its payload.
-pub(super) fn is_payload_cast(kind: CastKind) -> bool {
-    matches!(kind, CastKind::SharedPayload | CastKind::SharedArrayPayload)
-}
-
 /// Whether the expression's value already has an owner — a place the program
 /// holds it under, or a view of one.
 ///
@@ -115,7 +109,7 @@ pub(super) fn is_payload_cast(kind: CastKind) -> bool {
 /// reads, is `h`'s, and naming it would file a second release beside `h`'s own.
 fn has_an_owner(e: &HirExpr) -> bool {
     match &e.kind {
-        HirExprKind::Cast(c) => is_payload_cast(c.kind) || has_an_owner(&c.expr),
+        HirExprKind::Cast(c) => c.kind.is_shared_payload() || has_an_owner(&c.expr),
         HirExprKind::AddrOf(place) => has_an_owner(place),
         kind => matches!(
             kind,

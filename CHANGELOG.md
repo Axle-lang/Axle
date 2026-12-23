@@ -61,6 +61,7 @@ under **Breaking**.
 - **A variable declared in a `defer` or a `finally` is released.** What such a block allocated for itself was kept on some exits until the program ended.
 - **A lock taken inside a `try` is released before its `finally` on a `return` too**, as when the block completes.
 - **A `close()` written under a condition in a `finally` no longer counts for every path.** `E0511` accepted it on a `return`, though the resource stayed open when the condition was false.
+- **An argument keeps the value it read when a later one assigns the variable.** `f(x, make(x = 5))` handed `f` the new `x` when `make` returns an object. The same held for the left side of an operator, the target of `+=` and the index of a store.
 - **`continue` and `break` work in the arm of a `match`.** A `for (x of xs)` whose only `continue` sat in an arm never moved to the next element and never ended, and a `match` that jumps away in one arm and yields a value in the others was refused.
 - **Two diagnostics and two hover texts say `T | null`, the way the language writes a nullable type.** The hints of a `null` pattern on a non-nullable value and of `??` on a non-nullable left side, and the hover of `if` and `??`, named the internal `Nullable<T>` form, which does not parse.
 - **A constructor that reads a field before writing it no longer sees stray memory.** `self.count = self.count + 1` as the first use of a field relied on the object being zeroed, and the zeroing was skipped when every field was written. Such a constructor keeps the zeroing.
