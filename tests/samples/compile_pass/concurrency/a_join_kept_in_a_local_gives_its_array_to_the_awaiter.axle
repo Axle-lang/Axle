@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// The array a join answers with is the awaiter's to release, whether the join
+// is awaited where it is written, from a local, from a copy of that local or
+// with a deadline.
+//
+// exit codes: 1 — scalar children, 2 — text children
+
+fn number(n : i32) : i32 {
+    sleep(1);
+    return n;
+}
+
+fn text(n : i32) : string {
+    sleep(1);
+    return "n" + n;
+}
+
+fn numbers() : i32 {
+    let kept : Future<i32[]> = Future::all([ spawn number(1), spawn number(2) ]);
+    let first : i32[] = await kept;
+    let named : Future<i32[]> = Future::all([ spawn number(3), spawn number(4) ]);
+    let copied : Future<i32[]> = named;
+    let second : i32[] = await copied.timeout(60_000);
+    return first[0] + first[1] + second[0] + second[1];
+}
+
+fn texts() : i32 {
+    let kept : Future<string[]> = Future::all([ spawn text(1), spawn text(22) ]);
+    let got : string[] = await kept;
+    return got[0].length + got[1].length;
+}
+
+fn main() : i32 {
+    if (numbers() != 10 || (await spawn numbers()) != 10) { return 1; }
+    if (texts() != 5 || (await spawn texts()) != 5) { return 2; }
+    return 0;
+}

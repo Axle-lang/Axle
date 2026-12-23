@@ -146,6 +146,45 @@ fn main() : i32 {{ return consume(spawn fresh(3)) - 3; }}
     assert!(!awaited_is_owned(&consumer("g"), "consume"));
 }
 
+/// The result array of a join is minted by the join, so it is the awaiter's even
+/// where its children are scalars nothing hands over, whichever local kept the
+/// handle and with a deadline or without.
+#[test]
+fn test_awaited_values_join_kept_in_a_local_is_owned() {
+    for wait in ["await j", "await k", "await k.timeout(1000)"] {
+        let body = format!(
+            "fn tick() : i32 {{ return 1; }}
+fn consume() : i32 {{
+    var j : Future<i32[]> = Future::all([ spawn tick(), spawn tick() ]);
+    var k : Future<i32[]> = j;
+    var got : i32[] = {wait};
+    return got[0];
+}}
+fn main() : i32 {{ return consume() - 1; }}
+"
+        );
+        assert!(awaited_is_owned(&body, "consume"), "{wait}");
+    }
+}
+
+/// A local that held a join and then a parameter's handle may hold an array
+/// somebody else releases.
+#[test]
+fn test_awaited_values_join_local_rewritten_from_a_parameter_is_not_owned() {
+    assert!(!awaited_is_owned(
+        "fn tick() : i32 { return 1; }
+fn consume(g : Future<i32[]>, pick : bool) : i32 {
+    var j : Future<i32[]> = Future::all([ spawn tick() ]);
+    if (pick) { j = g; }
+    var got : i32[] = await j;
+    return got[0];
+}
+fn main() : i32 { return consume(Future::all([ spawn tick() ]), false) - 1; }
+",
+        "consume",
+    ));
+}
+
 /// The predicate the frame and the caller must read the same way: which result
 /// shapes may name an argument's storage.
 #[test]

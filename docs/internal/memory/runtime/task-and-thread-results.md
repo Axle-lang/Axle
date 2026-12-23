@@ -78,6 +78,21 @@ The fact rides on `CalleeVerdicts`, attached by `with_future_field_launches` whe
 and its caller must agree: `drop_insertion`'s program facts and the escape handover, which
 both read it through `AwaitedValues`. Other readers keep the older answer, a leak.
 
+## The array a join answers with
+
+The join mints that array as it narrows its children, so the buffer is the awaiter's whatever
+the children return. `AwaitedValues::awaited_owned` says so for a join awaited where it is
+written and for one kept in a local that never holds another handle, copies included. A local
+also written from a parameter or a field is not followed.
+
+The slots are a second question: they are the awaiter's only when every child hands its value
+over (`AwaitedValues::join_slots_owned`).
+
+| What holds | Guard |
+|---|---|
+| each way to keep and await a join releases what it answers with | `compile_pass/concurrency/a_join_kept_in_a_local_gives_its_array_to_the_awaiter.axle` |
+| a local that may hold somebody else's join is not trusted | `test_awaited_values_join_local_rewritten_from_a_parameter_is_not_owned` |
+
 ## The value a `Thread` entry returns
 
 `join()` yields nothing, so no consumer narrows the value. The launch thunk releases

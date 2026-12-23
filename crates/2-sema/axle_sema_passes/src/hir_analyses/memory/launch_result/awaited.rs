@@ -32,6 +32,8 @@ pub(crate) struct AwaitedValues<'a> {
     proofs: ResultProofs<'a>,
     /// Locals every value of which is such a handle, or an array of them.
     proven: HashSet<LocalId>,
+    /// Locals every value of which is the handle of a join.
+    joins: HashSet<LocalId>,
 }
 
 impl<'a> AwaitedValues<'a> {
@@ -40,14 +42,17 @@ impl<'a> AwaitedValues<'a> {
         Self {
             proofs,
             proven: HashSet::new(),
+            joins: HashSet::new(),
         }
     }
 
     /// Follow every handle-carrying local of `f`.
     pub(crate) fn of(f: &HirFunction, proofs: ResultProofs<'a>) -> Self {
+        let writes = Writes::of(f, proofs);
         Self {
             proofs,
-            proven: Writes::of(f, proofs).proven_locals(),
+            proven: writes.proven_locals(),
+            joins: writes.join_locals(),
         }
     }
 
@@ -72,26 +77,53 @@ impl<'a> AwaitedValues<'a> {
     pub(crate) fn awaited_owned(&self, value: &HirExpr) -> bool {
         value
             .awaited_future()
-            .is_some_and(|future| joined(future).is_some() || self.hands_over(future))
+            .is_some_and(|future| self.is_join(future) || self.hands_over(future))
     }
 
-    /// `true` when `value` awaits a join minted at the site and every child it
-    /// joins hands its value over, so each slot of the result is the
-    /// awaiter's.
+    /// `true` when `value` awaits a join and every child it joins hands its value
+    /// over, so each slot of the result is the awaiter's.
     pub(crate) fn join_slots_owned(&self, value: &HirExpr) -> bool {
         value
             .awaited_future()
-            .and_then(joined)
-            .is_some_and(|futures| self.hands_over(futures))
+            .is_some_and(|future| self.is_join(future) && self.hands_over(future))
+    }
+
+    /// `true` when `future` is the handle of a join, minted here or kept in a
+    /// local that holds nothing else.
+    fn is_join(&self, future: &HirExpr) -> bool {
+        match JoinSource::of(future) {
+            JoinSource::Minted => true,
+            JoinSource::Copied(local) => self.joins.contains(&local),
+            JoinSource::Unknown => false,
+        }
     }
 }
 
-/// The futures array of the join `future` mints right here.
-fn joined(future: &HirExpr) -> Option<&HirExpr> {
-    let HirExprKind::JoinCreate(join) = &future.peel_transparent().kind else {
-        return None;
-    };
-    Some(&join.futures)
+/// Where a value read as the handle of a join comes from.
+enum JoinSource {
+    /// A `Future::all` written there.
+    Minted,
+    /// Whatever this local holds.
+    Copied(LocalId),
+    /// Anything else: a launch, a parameter, a field.
+    Unknown,
+}
+
+impl JoinSource {
+    #[allow(clippy::wildcard_enum_match_arm)] // every other form may be any handle
+    fn of(handle: &HirExpr) -> Self {
+        match &handle.peel_transparent().kind {
+            HirExprKind::JoinCreate(_) => Self::Minted,
+            HirExprKind::Local(local) => Self::Copied(*local),
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// What one write puts in a local.
+struct Write {
+    handles: HandleSources,
+    join: JoinSource,
 }
 
 /// `true` for an array whose elements are handles, at any depth.
@@ -107,7 +139,7 @@ fn is_handle_array(ty: &HirType) -> bool {
 struct Writes<'a> {
     proofs: ResultProofs<'a>,
     handle_arrays: HashSet<LocalId>,
-    sources: HashMap<LocalId, Vec<HandleSources>>,
+    by_local: HashMap<LocalId, Vec<Write>>,
     /// Locals written where no write is recorded: an address taken, a capture, a
     /// compound store, an argument a `mut` parameter may write back through, and
     /// an array of handles that is more than indexed, measured or joined.
@@ -125,7 +157,7 @@ impl<'a> Writes<'a> {
                 .filter(|local| is_handle_array(&local.ty))
                 .map(|local| local.id)
                 .collect(),
-            sources: HashMap::new(),
+            by_local: HashMap::new(),
             poisoned: addr_taken::collect(&f.body).locals,
         };
         walk_hir_function(&mut writes, f);
@@ -138,26 +170,50 @@ impl<'a> Writes<'a> {
     /// writes does: the launches it names are proven, and so are the locals it
     /// reads.
     fn proven_locals(&self) -> HashSet<LocalId> {
-        let followed = self.sources.keys().copied();
+        self.locals_where_every_write(|local, write, system| {
+            if !write.handles.launches_proven {
+                system.refute(local);
+            }
+            for read in &write.handles.locals {
+                system.require(local, *read);
+            }
+        })
+    }
+
+    /// The locals that only ever hold the handle of a join.
+    fn join_locals(&self) -> HashSet<LocalId> {
+        self.locals_where_every_write(|local, write, system| match write.join {
+            JoinSource::Minted => {}
+            JoinSource::Copied(from) => system.require(local, from),
+            JoinSource::Unknown => system.refute(local),
+        })
+    }
+
+    /// The locals the scan sees every write of, and none of whose writes
+    /// `constrain` refutes, directly or through a local it requires.
+    fn locals_where_every_write(
+        &self,
+        constrain: impl Fn(LocalId, &Write, &mut KeyedRequirements<LocalId>),
+    ) -> HashSet<LocalId> {
+        let followed = self.by_local.keys().copied();
         let mut system =
             KeyedRequirements::over(followed.filter(|local| !self.poisoned.contains(local)));
-        for (local, writes) in &self.sources {
+        for (local, writes) in &self.by_local {
             for write in writes {
-                if !write.launches_proven {
-                    system.refute(*local);
-                }
-                for read in &write.locals {
-                    system.require(*local, *read);
-                }
+                constrain(*local, write, &mut system);
             }
         }
         system.holding()
     }
 
     fn record(&mut self, local: LocalId, value: &HirExpr) {
-        let mut sources = HandleSources::default();
-        self.proofs.summarise(value, &mut sources);
-        self.sources.entry(local).or_default().push(sources);
+        let mut handles = HandleSources::default();
+        self.proofs.summarise(value, &mut handles);
+        let join = JoinSource::of(value);
+        self.by_local
+            .entry(local)
+            .or_default()
+            .push(Write { handles, join });
     }
 
     /// The handle array a bare read names, when it names one.
