@@ -83,10 +83,9 @@ An `await` that stays inline does not park its own machine. It keeps its native
 stack frame while it drives the loop. Other machines still progress, but this
 one is pinned until its handle resolves.
 
-Inline is the shape of every await the segmenter does not split: one in value
-position (a ternary branch, a match arm, a short-circuit operand), which
-`normalize` leaves un-hoisted to keep evaluation order, and every one of a `try`
-whose handler waits. A handler owns the exception it caught, and codegen releases
+Inline is the shape of every await the segmenter does not split: one in a `match`
+guard or a compound assignment's value, which `normalize` does not descend, and
+every one of a `try` whose handler waits. A handler owns the exception it caught, and codegen releases
 it after the handler's last statement: a wait inside would put the statements that
 still read it in a later arm.
 

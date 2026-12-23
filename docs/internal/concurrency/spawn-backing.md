@@ -104,7 +104,7 @@ It asks two questions of the finished machine.
 ### Why a wait inside a segment needs a stack
 
 **One thing takes the stack back: a wait inside a segment.** An `await` the
-segmenter leaves inline (a ternary arm, the right of a `&&`), with a deadline or
+segmenter leaves inline (a `match` guard, a `catch`), with a deadline or
 without, waits where it stands. On a task's stack that parks the task. On
 a carrier's stack it would drive the loop from inside a resume, which takes the
 next launch, which waits in turn: the nesting would grow with the number of
@@ -119,9 +119,9 @@ launches.
 | `BetweenSegments` | every wait returns from the resume |
 | `InsideASegment` | some wait does not return from the resume |
 
-A wait is inside a segment when the segmenter left it inline. Two cases are the usual ones: an `await` in a ternary arm, and the right operand of `&&` or `||`. A `.timeout(ms)` follows the same rule as a plain `await`.
+A wait is inside a segment when the segmenter left it inline. Two cases are the usual ones: an `await` in a `match` guard, and one in a `catch`. A choice that waits in a branch is opened into `if`s and cut. A `.timeout(ms)` follows the same rule as a plain `await`.
 
-The guard for the ternary case is `test_machine_lowering_await_in_ternary_stays_inline`, and for the logic case `test_normalize_await_in_a_logic_right_operand_stays_inline`.
+The guard for the `match` case is `test_waiting_choices_a_guard_that_waits_keeps_its_stack`.
 
 ### Question B: does the machine call a machine that waits inside a segment?
 
@@ -136,7 +136,7 @@ A `spawn` in the body does not count. Only a call does.
 | Machine | Question A | Question B | Stamp |
 |---|---|---|---|
 | waits only where it was cut | `BetweenSegments` | no callee needs a stack | `Coroutine` |
-| waits in a ternary arm | `InsideASegment` | | `Task` |
+| waits in a `match` guard | `InsideASegment` | | `Task` |
 | calls, at any depth, a machine that holds an inline wait | `BetweenSegments` | yes | `Task` |
 | only spawns such a machine | `BetweenSegments` | no | `Coroutine`, because the launch has a stack of its own |
 

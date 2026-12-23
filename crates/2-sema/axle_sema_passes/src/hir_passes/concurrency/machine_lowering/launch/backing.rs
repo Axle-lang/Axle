@@ -1,10 +1,11 @@
 //! Which spawned machines run without a stack of their own.
 //!
 //! A machine waits by returning from its resume, and then needs no stack. Two
-//! waits do not: an `await` the segmenter left inline — a ternary arm, the
-//! right of a `&&`, a handler. On a task's stack such a wait parks the task. On a carrier's stack it drives the loop from inside a
-//! resume, which takes another launch, which waits in turn, and the nesting
-//! grows with the number of launches. So a machine that holds one keeps its
+//! waits do not: an `await` the segmenter left inline — a `match` guard, a
+//! handler. On a task's stack such a wait parks the task. On
+//! a carrier's stack it drives the loop from inside a resume, which takes
+//! another launch, which waits in turn, and the nesting grows with the number of
+//! launches. So a machine that holds one keeps its
 //! stack, and so does every machine that can run one on its own: a machine
 //! it calls runs its first segment there and is resumed by the same round.
 //!
@@ -14,8 +15,7 @@
 //! resumes. A graph that cannot be built, and a machine this run did not
 //! lower, keep the stack.
 //!
-//! Entry: every machine built, their call sites still plain calls, and E0767
-//! checked: no machine calls a plain frame that waits. Exit: every `spawn`
+//! Entry: every machine built, their call sites still plain calls. Exit: every `spawn`
 //! of a machine that qualifies is stamped [`SpawnRuntime::Coroutine`].
 
 use std::collections::{HashMap, HashSet};
@@ -96,8 +96,7 @@ impl HirVisit for InlineWaits<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        self.found |=
-            expr.suspension_point() == SuspensionKind::LeavesFrame && !self.is_guarded(expr);
+        self.found |= expr.leaves_frame() && !self.is_guarded(expr);
         walk_hir_expr(self, expr);
     }
 }
@@ -177,12 +176,12 @@ mod tests {
     const PROGRAM: &str = "use std::lang::TimeoutException;\n\
         fn tick() : i32 { sleep(1); return 1; }\n\
         fn cut() : i32 { return tick(); }\n\
-        fn inline_wait(b : bool) : i32 { var r : i32 = b ? tick() : 0; return r; }\n\
-        fn calls_inline_wait() : i32 { return inline_wait(true); }\n\
-        fn spawns_inline_wait() : i32 { return await spawn inline_wait(true); }\n\
+        fn inline_wait(b : i32) : i32 { return match b { k if tick() > 0 => k, _ => 0 }; }\n\
+        fn calls_inline_wait() : i32 { return inline_wait(1); }\n\
+        fn spawns_inline_wait() : i32 { return await spawn inline_wait(1); }\n\
         fn gives_up() : i32 { let f : Future<i32> = spawn tick(); return await f.timeout(5); }\n\
         fn main() : i32 {\n\
-          return (await spawn cut()) + (await spawn inline_wait(true))\n\
+          return (await spawn cut()) + (await spawn inline_wait(1))\n\
             + (await spawn calls_inline_wait()) + (await spawn spawns_inline_wait());\n\
         }\n";
 
@@ -233,7 +232,7 @@ mod tests {
         );
     }
 
-    /// A wait left in a ternary arm would drive the loop from inside a resume,
+    /// A wait left in a guard would drive the loop from inside a resume,
     /// in the machine that holds it and in one that calls it.
     #[test]
     fn test_spawn_of_a_machine_that_waits_inside_a_segment_keeps_its_stack() {

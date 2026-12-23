@@ -24,8 +24,6 @@ use axle_diagnostics::Span;
 
 use axle_hir::stmt::{HirCatchClause, HirStmt, HirTryCatchStmt};
 
-use crate::hir_passes::concurrency::machine_lowering::waits::extract::stmt_contains_await;
-
 use super::{Exit, Segmenter};
 
 /// The arms one `try` covers, and what catches a raise in any of them.
@@ -66,7 +64,7 @@ impl Segmenter<'_> {
 /// caught until its last statement, which a wait inside it would put in another
 /// arm; a `finally` would run at each suspension.
 pub(super) fn is_cuttable(protected: &HirTryCatchStmt) -> bool {
-    let waits = |stmts: &[HirStmt]| stmts.iter().any(stmt_contains_await);
+    let waits = |stmts: &[HirStmt]| stmts.iter().any(HirStmt::holds_an_await);
     protected.finally_block.is_none() && protected.catches.iter().all(|c| !waits(&c.body.stmts))
 }
 

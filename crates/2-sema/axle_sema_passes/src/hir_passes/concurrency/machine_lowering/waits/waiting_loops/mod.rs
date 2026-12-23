@@ -46,12 +46,10 @@ use axle_hir::program::{HirFunction, HirLocal, NodeIdAllocator};
 use axle_hir::stmt::{
     HirBlock, HirDoWhileStmt, HirForLoopStmt, HirStmt, HirStmtKind, HirVariableDecl, HirWhileStmt,
 };
-use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
+use axle_hir::visitor::{walk_hir_block_mut, HirStmtRewrite, HirVisitMut};
 
 use crate::hir_passes::concurrency::machine_lowering::synth;
-use crate::hir_passes::concurrency::machine_lowering::waits::extract::{
-    only_if, stmt_contains_await,
-};
+use crate::hir_passes::concurrency::machine_lowering::waits::extract::only_if;
 use crate::hir_passes::LocalMinter;
 
 /// Give every waiting loop of `f` the shape `segments` cuts.
@@ -61,7 +59,7 @@ pub(in super::super) fn run(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
         minter: LocalMinter::for_function(f),
         counters: Vec::new(),
     };
-    loops.rewrite_block(&mut f.body);
+    loops.visit_block(&mut f.body);
     let counters = loops.counters;
     loops.minter.commit_to(f);
     adopt(counters, f);
@@ -90,9 +88,19 @@ impl NodeBuilder for WaitingLoops<'_> {
     }
 }
 
+impl HirVisitMut for WaitingLoops<'_> {
+    /// Inner blocks first, the arms of a `match` and the blocks used as a value
+    /// among them: once `normalize` opens those, their loops are cut too.
+    fn visit_block(&mut self, block: &mut HirBlock) {
+        walk_hir_block_mut(self, block);
+        self.rewrite_block(block);
+    }
+}
+
+/// The loops of one statement list, whose inner blocks are already rewritten.
 impl HirStmtRewrite for WaitingLoops<'_> {
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
-        if !stmt_contains_await(&stmt) {
+        if !stmt.holds_an_await() {
             out.push(stmt);
             return;
         }
@@ -102,7 +110,7 @@ impl HirStmtRewrite for WaitingLoops<'_> {
             HirStmtKind::DoWhile(w) => self.rewrite_do_while(w, span, out),
             HirStmtKind::ForLoop(l) => self.rewrite_for(l, span, out),
             HirStmtKind::ForOf(l) => self.rewrite_for_of(l, span, out),
-            kind => walk_stmt_rewrite(self, HirStmt::new(kind, stmt.span), out),
+            kind => out.push(HirStmt::new(kind, stmt.span)),
         }
     }
 }
@@ -134,7 +142,7 @@ impl WaitingLoops<'_> {
         self.endless(head, l.body, span, out);
     }
 
-    /// `while (true) { head; body }`, the loops inside `body` rewritten too.
+    /// `while (true) { head; body }`.
     fn endless(
         &mut self,
         mut head: Vec<HirStmt>,
@@ -142,7 +150,6 @@ impl WaitingLoops<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) {
-        self.rewrite_block(&mut body);
         head.append(&mut body.stmts);
         body.stmts = head;
         let always = self.boolean(true, span);

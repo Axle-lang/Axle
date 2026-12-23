@@ -36,7 +36,8 @@ impl Probe {
     }
 }
 
-/// The walk behind [`HirBlock::any_node`] and [`HirExpr::any_expr`].
+/// The walk behind [`HirBlock::any_node`], [`HirStmt::any_expr`] and
+/// [`HirExpr::any_expr`].
 struct Search<OnStmt, OnExpr> {
     on_stmt: OnStmt,
     on_expr: OnExpr,
@@ -92,6 +93,20 @@ impl HirBlock {
     /// walked through.
     pub fn any_expr(&self, on_expr: impl FnMut(&HirExpr) -> Probe) -> bool {
         self.any_node(|_| Probe::Descend, on_expr)
+    }
+}
+
+impl HirStmt {
+    /// Whether `on_expr` answers [`Probe::Found`] on any expression of this
+    /// statement, nested statements included.
+    pub fn any_expr(&self, on_expr: impl FnMut(&HirExpr) -> Probe) -> bool {
+        let mut search = Search {
+            on_stmt: |_: &HirStmt| Probe::Descend,
+            on_expr,
+            found: false,
+        };
+        search.visit_stmt(self);
+        search.found
     }
 }
 

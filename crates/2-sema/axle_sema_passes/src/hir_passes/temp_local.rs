@@ -111,6 +111,17 @@ impl LocalMinter {
         id
     }
 
+    /// Mint the name a pattern binds in place of `binder`, whose value is copied
+    /// from it. The payload is taken out of the enum where the pattern binds, so
+    /// that stamp goes to the new name; `binder` keeps the releases it owes.
+    pub(crate) fn fresh_binder_for(&mut self, binder: &HirLocal) -> LocalId {
+        let id = self.fresh(|_| binder.name.clone(), binder.ty.clone(), binder.span);
+        if let Some(minted) = self.minted.last_mut() {
+            minted.set_binder_owns_payload(binder.binder_owns_payload);
+        }
+        id
+    }
+
     /// Re-stamp the role of a local this minter minted, when a later fact of
     /// the walk changes what the local is for. A local it did not mint is left
     /// as it is.

@@ -32,7 +32,7 @@ const CORPUS: [&str; 24] = [
     "tests/samples/compile_pass/concurrency/thread_create_then_run_then_join.axle",
     "tests/samples/compile_pass/concurrency/task_awaits_a_task.axle",
     "tests/samples/compile_pass/concurrency/spawn_waiting_worker.axle",
-    "tests/samples/compile_pass/concurrency/spawn_of_a_ternary_wait_keeps_its_stack.axle",
+    "tests/samples/compile_pass/concurrency/spawn_of_a_guard_wait_keeps_its_stack.axle",
     "tests/samples/compile_pass/concurrency/future_all_basic.axle",
     "tests/samples/compile_pass/concurrency/future_is_alive.axle",
     "tests/samples/compile_pass/concurrency/timeout_on_a_spawned_task_expires_and_the_task_runs_on.axle",

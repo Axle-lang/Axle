@@ -68,8 +68,8 @@ Three questions, three pages:
 ## A drive loop nested inside a resume
 
 A drive loop can be reached from inside a coroutine resume: an `await` in a
-ternary arm stays inline in the machine's body rather than becoming a state. Two independent mechanisms keep the enclosing machine's
-park dependency intact across such a nested drive:
+`match` guard stays inline in the machine's body rather than becoming a state.
+Two independent mechanisms keep the enclosing machine's park dependency intact across such a nested drive:
 
 1. **The switch trades the running task's own `RESUMING` / `PARK_DEP`** with
    the thread's cells, so a task is entered under its own scheduler state —
@@ -127,29 +127,8 @@ Key invariants:
 - A final `return <expr>` with `__state = DONE` signals completion; the
   value is widened to `i64` by the same convention the spawn thunk uses.
 
-Nine sub-modules plus `mod`, which orchestrates them:
-
-- `normalize` — hoists every `await` into its own `let __awN = await …;`
-  statement, the segmenter's single suspension shape.
-- `frame` — synthesises the `__MachineFrame$f` struct: `__state` at field 0,
-  then the params, the hoisted locals, and one `__pend_k` per await site.
-- `rewrite` — `RefRewriter` turns every `Local` / `Param` into a frame-field
-  access, the reads a raising node's own unwind edge holds included, and
-  prefixes every `Return` with the `__state = DONE` store.
-- `release_nulling` — after the rewrite, names the frame fields the machine
-  owns (the descriptor a teardown walks) and splices a null store after each
-  of their releases.
-- `frame_release` — which release each frame field takes at teardown
-  (`FieldRelease::preferred`).
-- `flag_classes` — which frame fields a drop flag guards the release of, and
-  which fields one payload may sit in at once.
-- `departure_hoist` — clears a departing value's slots at the statement it
-  leaves at, so a raise inside that statement finds them already clear.
-- `extract` — the pure statement analysis that recognises the suspension shape
-  and mints the `return;` terminators.
-- `segments` — splits the statement stream at the await sites and assembles
-  the `while(true) { if (__state == k) … }` dispatch machine, including the
-  join arms an `if` with awaits in its branches needs.
+The sub-modules, one job each, are listed in
+[`machine-lowering.md`](../sema/transforms/machine-lowering.md).
 
 A segmenter / frame-builder drift (an unappendable pend slot, an await
 handle that is neither a coroutine-backed nor a stackful-backed one, an empty

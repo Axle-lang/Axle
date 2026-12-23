@@ -8,7 +8,7 @@
 //!
 //! Entry: one body, read-only. Exit: the reason its frame keeps a stack.
 
-use axle_hir_core::verdict::{ProtectedScope, ShapeBlocker, StackReason, SuspensionKind};
+use axle_hir_core::verdict::{ProtectedScope, ShapeBlocker, StackReason};
 
 use axle_hir::expr::HirExpr;
 use axle_hir::program::HirProgram;
@@ -132,7 +132,7 @@ impl HirVisit for UncuttableWait<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if expr.suspension_point() == SuspensionKind::LeavesFrame {
+        if expr.leaves_frame() {
             self.note(self.shape_here().map(StackReason::UntransformableShape));
         }
         let site = self.waits.expression_wait(self.program, self.traits, expr);

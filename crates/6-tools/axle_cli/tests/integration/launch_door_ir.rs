@@ -27,9 +27,9 @@ const SPAWN_WAITING: &str = "tests/samples/compile_pass/concurrency/spawn_waitin
 const SPAWN_PLAIN_MACHINE: &str = "tests/samples/compile_pass/concurrency/spawn_plain_machine.axle";
 /// `spawn sleep(ms)`, a native the reactor's timers answer.
 const SPAWN_SLEEP: &str = "tests/samples/compile_pass/concurrency/spawn_sleep_is_a_timer.axle";
-/// `spawn fn(...)` of a function that waits inside a ternary arm.
+/// `spawn fn(...)` of a function that waits in a `match` guard.
 const SPAWN_INLINE_WAIT: &str =
-    "tests/samples/compile_pass/concurrency/spawn_of_a_ternary_wait_keeps_its_stack.axle";
+    "tests/samples/compile_pass/concurrency/spawn_of_a_guard_wait_keeps_its_stack.axle";
 /// A machine that spawns a function which never waits, and awaits it.
 const MACHINE_AWAITS_A_TASK: &str =
     "tests/samples/compile_pass/concurrency/task_awaits_a_task.axle";

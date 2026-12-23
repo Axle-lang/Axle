@@ -90,9 +90,9 @@ pub(super) fn place_operands_mut(target: &mut HirLValue) -> Vec<&mut HirExpr> {
 
 /// The operands of `e` that always run, in the order they run.
 ///
-/// An operand evaluated only on some paths is left out with the whole node:
-/// moving a wait out of it would run the wait on every path. Every
-/// [`HirExprKind`] is named, so a new kind that can hold a wait is placed here
+/// An operand evaluated only on some paths is left out: moving a wait out of it
+/// would run the wait on every path, so [`super::waiting_choices`] opens the node
+/// instead. Every [`HirExprKind`] is named, so a new kind that can hold a wait is placed here
 /// before the workspace compiles.
 pub(super) fn eager_operands_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
     match &mut e.kind {
@@ -132,14 +132,12 @@ pub(super) fn eager_operands_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
         HirExprKind::Await(a) => vec![&mut a.future],
         HirExprKind::AwaitTimeout(at) => vec![&mut at.future, &mut at.deadline],
 
-        // Lazy / short-circuit operands keep an await in place: hoisting would
-        // run the future unconditionally and change evaluation, while codegen
-        // lowers it inline and preserves the short-circuit.
-        HirExprKind::LogicBinary(_)
-        | HirExprKind::NullCoalesce(_)
-        | HirExprKind::Ternary(_)
-        | HirExprKind::Match(_)
-        | HirExprKind::MatchType(_) => Vec::new(),
+        // A choice evaluates what it chooses on, then one of its branches.
+        HirExprKind::LogicBinary(b) => vec![&mut b.lhs],
+        HirExprKind::NullCoalesce(n) => vec![&mut n.lhs],
+        HirExprKind::Ternary(c) => vec![&mut c.cond],
+        HirExprKind::Match(m) => vec![&mut m.scrutinee],
+        HirExprKind::MatchType(_) => Vec::new(),
 
         // Leaves — no sub-expression to descend into.
         HirExprKind::IntLiteral(_)
@@ -207,9 +205,7 @@ mod tests {
 
     use axle_sema_facts::place::addr_taken;
 
-    use super::super::super::test_hir::{
-        assign, bool_expr, call_expr, expr, expr_stmt, int_expr, sp,
-    };
+    use super::super::super::test_hir::{assign, call_expr, expr, expr_stmt, int_expr, sp};
     use super::*;
 
     const HELD: LocalId = LocalId::new(1);
@@ -312,14 +308,15 @@ mod tests {
     }
 
     #[test]
-    fn test_eager_operands_of_a_ternary_are_none() {
+    fn test_eager_operands_of_a_ternary_leave_its_branches_out() {
+        const CONDITION: i128 = 3;
         let choice = HirConditional {
-            cond: Box::new(bool_expr(true)),
+            cond: Box::new(int_expr(CONDITION)),
             then_expr: Box::new(int_expr(1)),
             else_expr: Box::new(int_expr(2)),
         };
         let mut choice = expr(HirExprKind::Ternary(choice), HirType::I32);
-        assert!(eager_operands_mut(&mut choice).is_empty());
+        assert_eq!(ints(eager_operands_mut(&mut choice)), [CONDITION]);
     }
 
     fn ints(operands: Vec<&mut HirExpr>) -> Vec<i128> {

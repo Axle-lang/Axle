@@ -501,16 +501,10 @@ fn test_machine_lowering_add_pend_slot_contiguous_indices() {
     assert_eq!(idx1, idx0 + 1, "pend slots must be contiguous");
 }
 
-/// An `await` in a value position — here a ternary branch — is NOT
-/// hoisted by `normalize` (it would break short-circuit / evaluation
-/// order). It stays inline, reaches `lower_compound::other =>`, and is
-/// kept verbatim. It therefore creates NO `__pend` slot: only
-/// segmented (statement-position) awaits do.
+/// A wait in a ternary branch is cut like any other: `pick` gets one pend slot
+/// for it, and the branch it was written in still guards it.
 #[test]
-fn test_machine_lowering_await_in_ternary_stays_inline() {
-    // `cond ? (await fetch(3)) : 0` is the only await in `pick` — it is
-    // in value position, so it must remain an inline `Await` with no
-    // pend slot allocated for it.
+fn test_machine_lowering_await_in_ternary_is_cut() {
     let src = r#"
 fn fetch(k : i32) : i32 {
 sleep(0);
@@ -527,27 +521,16 @@ return await spawn pick(true);
 }
 "#;
     let p = analyze_code(src).expect("must analyze");
-    let dump = pretty::pretty_hir(&p);
-    // The inline await survives in `pick`.
-    assert!(dump.contains("await"), "inline await lost:\n{}", dump);
-    // No machine frame in the program carries a __pend slot — the only
-    // awaits are `pick`'s inline ternary await and `fetch`'s segmented
-    // `sleep`. `fetch` segments its sleep (one pend), but
-    // `pick`'s ternary await must NOT add one of its own.
     let pick = user_fn(&p, &naming::machine_clone_name("pick"));
     let tid = pick.machine_frame().expect("the clone is a machine");
     let HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
         panic!("frame must be a Struct");
     };
-    let pend_in_pick = fields
+    let pends = fields
         .iter()
         .filter(|f| f.name.starts_with("__pend"))
         .count();
-    assert_eq!(
-        pend_in_pick, 0,
-        "ternary inline await must NOT allocate a pend slot in pick: {:?}",
-        fields
-    );
+    assert_eq!(pends, 1, "{fields:?}");
 }
 
 /// `await f(await g())` — the nested inner await is hoisted *before*

@@ -5,13 +5,11 @@
 //! dispatch builder stays focused on the state machine itself.
 
 use axle_diagnostics::Span;
-use axle_hir_core::verdict::SuspensionKind;
 
 use axle_hir::expr::{
     HirAssignExpr, HirAwait, HirAwaitTimeout, HirExpr, HirExprKind, HirLValue, UnwindEdge,
 };
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 /// A bare `return;` node. The suspend yield, the re-entry guard's early
 /// yield, the machine's fall-off terminator, and the dispatch fallback
@@ -24,7 +22,7 @@ pub(super) fn return_none(span: Span) -> HirStmt {
 /// `<wait>;` with no target.
 pub(super) struct Suspension {
     pub(super) target: Option<HirLValue>,
-    pub(super) wait: Wait,
+    pub(super) wait: AwaitSite,
 }
 
 /// `await <future>`, or `await <future>.timeout(ms)` with the deadline it ends at.
@@ -32,7 +30,7 @@ pub(super) struct Suspension {
 /// `unwind` is the edge `drop_insertion` stamped on the node. It moves to the
 /// re-entry minted in its place, or the locals it names would leak when the
 /// awaited work throws.
-pub(super) struct Wait {
+pub(super) struct AwaitSite {
     pub(super) future: HirExpr,
     pub(super) deadline: Option<HirExpr>,
     pub(super) unwind: UnwindEdge,
@@ -53,7 +51,7 @@ impl Suspension {
 
     fn of_expr(expr: HirExpr) -> Result<Self, Box<HirExpr>> {
         match expr.kind {
-            HirExprKind::Assign(HirAssignExpr { target, value }) => match Wait::of(*value) {
+            HirExprKind::Assign(HirAssignExpr { target, value }) => match AwaitSite::of(*value) {
                 Ok(wait) => Ok(Suspension {
                     target: Some(target),
                     wait,
@@ -64,18 +62,18 @@ impl Suspension {
                 })),
             },
             kind => {
-                let wait = Wait::of(HirExpr { kind, ..expr })?;
+                let wait = AwaitSite::of(HirExpr { kind, ..expr })?;
                 Ok(Suspension { target: None, wait })
             }
         }
     }
 }
 
-impl Wait {
+impl AwaitSite {
     /// Take `expr` apart as a wait, or give it back untouched.
     fn of(expr: HirExpr) -> Result<Self, Box<HirExpr>> {
         match expr.kind {
-            HirExprKind::Await(HirAwait { future, unwind }) => Ok(Wait {
+            HirExprKind::Await(HirAwait { future, unwind }) => Ok(AwaitSite {
                 future: *future,
                 deadline: None,
                 unwind,
@@ -84,7 +82,7 @@ impl Wait {
                 future,
                 deadline,
                 unwind,
-            }) => Ok(Wait {
+            }) => Ok(AwaitSite {
                 future: *future,
                 deadline: Some(*deadline),
                 unwind,
@@ -92,22 +90,6 @@ impl Wait {
             kind => Err(Box::new(HirExpr { kind, ..expr })),
         }
     }
-}
-
-/// `true` when a wait lives anywhere inside the statement.
-pub(super) fn stmt_contains_await(stmt: &HirStmt) -> bool {
-    struct WaitFinder {
-        found: bool,
-    }
-    impl HirVisit for WaitFinder {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            self.found |= e.suspension_point() == SuspensionKind::LeavesFrame;
-            walk_hir_expr(self, e);
-        }
-    }
-    let mut finder = WaitFinder { found: false };
-    walk_hir_stmt(&mut finder, stmt);
-    finder.found
 }
 
 /// `if (condition) { stmts }`
@@ -239,20 +221,18 @@ mod tests {
     }
 
     #[test]
-    fn test_stmt_contains_await_detects_a_timed_wait() {
-        assert!(stmt_contains_await(&expr_stmt(timed_wait())));
+    fn test_holds_an_await_detects_a_timed_wait() {
+        assert!(expr_stmt(timed_wait()).holds_an_await());
     }
 
     #[test]
-    fn test_stmt_contains_await_detects_nested_await() {
-        assert!(stmt_contains_await(&expr_stmt(await_of(future_call(
-            AWAITED
-        )))));
+    fn test_holds_an_await_detects_nested_await() {
+        assert!(expr_stmt(await_of(future_call(AWAITED))).holds_an_await());
     }
 
     #[test]
-    fn test_stmt_contains_await_false_for_plain_statement() {
+    fn test_holds_an_await_false_for_plain_statement() {
         let plain = expr_stmt(int_expr(PLAIN));
-        assert!(!stmt_contains_await(&plain));
+        assert!(!plain.holds_an_await());
     }
 }

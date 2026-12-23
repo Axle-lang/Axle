@@ -1292,10 +1292,10 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              76214  (447 files)
+  hir_passes/                              76815  (450 files)
     config.rs                                295
     mod.rs                                    64
-    temp_local.rs                            140
+    temp_local.rs                            151
     write_effects.rs                         241
     branch_outline/                          425  (5 files)
       extract.rs                             135
@@ -1303,7 +1303,7 @@ src/
       pass.rs                                 64
       region.rs                              193
       tests.rs                               604  [test]
-    concurrency/                            5060  (36 files)
+    concurrency/                            5650  (39 files)
       lent_arguments.rs                       61
       mod.rs                                   9
       native_launch.rs                        68
@@ -1314,12 +1314,12 @@ src/
         retarget.rs                           66
         tests.rs                             211  [test]
         waiting_teardowns.rs                 128
-      machine_lowering/                     4311  (27 files)
+      machine_lowering/                     4901  (30 files)
         machine.rs                           220
         mod.rs                               113
         test_hir.rs                           83  [test]
         test_programs.rs                      44  [test]
-        tests.rs                            1330  [test]
+        tests.rs                            1313  [test]
         frame/                              1911  (8 files)
           departure_hoist.rs                 251
           flag_classes.rs                    307
@@ -1333,20 +1333,24 @@ src/
           backing.rs                         168
           call_sites.rs                      137
           mod.rs                               6
-        waits/                              1756  (11 files)
-          extract.rs                         124
-          mod.rs                              12
-          normalize.rs                       278
-          operand_order.rs                   197
+        waits/                              2346  (14 files)
+          extract.rs                         138
+          mod.rs                              14
+          normalize.rs                       379
+          operand_order.rs                   195
           segments/                          778  (5 files)
             dispatch.rs                      160
             loops.rs                          89
             mod.rs                           284
             protected.rs                      72
             suspension.rs                    173
-          waiting_loops/                     367  (2 files)
+          waiting_choices/                   466  (3 files)
+            by_pattern.rs                    205
+            mod.rs                           261
+            tests.rs                         157  [test]
+          waiting_loops/                     376  (2 files)
             for_of.rs                        147
-            mod.rs                           220
+            mod.rs                           229
     dispatch/                               3983  (21 files)
       bound_dispatch.rs                      249
       mod.rs                                  12

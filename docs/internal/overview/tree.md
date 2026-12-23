@@ -409,12 +409,12 @@ src/
   ids.rs                                     419
   lib.rs                                      36
   naming.rs                                   64
-  naming/                                    843  (6 files)
+  naming/                                    849  (6 files)
     handles.rs                               137
     iteration.rs                              74
     lang_names.rs                            108
     member_keys.rs                           242
-    temporaries.rs                           253
+    temporaries.rs                           259
     visibility.rs                             29
   ops/                                       399  (3 files)
     mod.rs                                     8
@@ -583,7 +583,7 @@ src/
 ```
 src/
   lib.rs                                      69
-  pattern.rs                                 183
+  pattern.rs                                 219
   suspension.rs                              151
   build/                                     956  (8 files)
     id_refresh.rs                            124

@@ -145,6 +145,12 @@ pub fn machine_operand_temp_name(id: u32) -> String {
     format!("__op_{}", id)
 }
 
+/// Temporary minted by await normalisation for what a choice that waits yields,
+/// or for which of its arms runs (`let __ch_N; if (c) { __ch_N = a; } …`).
+pub fn machine_choice_temp_name(id: u32) -> String {
+    format!("__ch_{}", id)
+}
+
 /// Flag minted by machine lowering for a loop that waits: false until the loop
 /// has run one turn (`let __lpN = false;`).
 pub fn machine_loop_turned_name(id: u32) -> String {
@@ -277,6 +283,7 @@ mod tests {
             string_temp_name(4),
             machine_await_temp_name(4),
             machine_operand_temp_name(4),
+            machine_choice_temp_name(4),
             machine_loop_turned_name(4),
             machine_departure_temp_name(4),
             owned_param_binding_name("xs"),

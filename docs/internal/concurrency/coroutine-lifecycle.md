@@ -95,7 +95,7 @@ The pass runs four steps per machine. Full detail is in [`machine-lowering.md`](
 
 | Step | Does | Source |
 |---|---|---|
-| `normalize` | Hoists each `await` into its own `__pend_k` slot, except where evaluation order forbids (a ternary arm, the right of `&&`). | `…/machine_lowering/waits/normalize.rs` |
+| `normalize` | Gives each `await` a statement of its own; a choice that waits (a ternary, `&&`, a `match`) becomes `if`s first. | `…/machine_lowering/waits/normalize.rs` |
 | `frame` | Lays out the frame struct. | `…/machine_lowering/frame/layout.rs` |
 | `rewrite` | Rewrites every local and parameter into the frame. | `…/machine_lowering/` |
 | `segments` | Cuts the body at each suspension point. Each re-entry opens with a guard. | `…/machine_lowering/waits/segments/mod.rs` |

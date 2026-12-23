@@ -98,11 +98,12 @@ Rewritten, the counter is a local, and the frame has a field for it. `lo..=hi`
 leaves on `i == hi` before it steps, since `hi` may be the last value of its type.
 An array and a held range are loops over a range written in place by now.
 
-A loop that does not wait is left as written.
+A loop that does not wait is left as written. One inside a `match` arm or a block used
+as a value is rewritten too: `normalize` opens those.
 
 ### 2. `normalize`
 
-Two jobs.
+Three jobs.
 
 **(a) Statement-position trailing expressions.** The body builder parks a
 block's trailing expression in `block.result` (`hir_builder/stmt/block.rs`).
@@ -115,17 +116,53 @@ position, where the value is discarded. Block-*expressions* keep their result.
 decls / bare exprs / assigns are already the normal form and stay put. After
 this pass the only **segmented** suspension shape is `<slot> = await <fut>`.
 
-The hoist descends *unconditional* positions only. `eager_operands_mut`
-(`operand_order.rs`) deliberately does **not** enter `match` arms or
-short-circuit operands (`&&` / `||` / `??`), because hoisting an await out of a
-conditionally-evaluated arm would evaluate it unconditionally and break the
-short-circuit.
+The hoist descends *unconditional* positions only (`eager_operands_mut` in
+`operand_order.rs`): moving a wait out of a branch would run it on every path.
 
-An await left inside such an arm is lowered **inline**, driving the loop where
-the chosen arm runs and preserving the selection. It is pinned by
-`compile_pass/concurrency/wait_in_match.axle`. A `Compound` value, a block
-expression and a `spawn` operand are lowered inline too;
-`wait_in_compound_value.axle` pins the spellable one.
+**(c) Open the choices that wait.** A choice one of whose branches waits becomes the
+`if`s it means (`waiting_choices`), and those are normalised in turn, so a choice inside
+a choice is opened too.
+
+```text
+let x = c ? a : b;    let x;  if (c) { x = a; } else { x = b; }
+
+f(a && b)             let __ch_1;
+                      if (a) { __ch_1 = b; } else { __ch_1 = false; }
+                      f(__ch_1)
+
+let x = a ?? b;       let x;  let __op_1 = a;
+                      if (__op_1 == null) { x = b; } else { x = __op_1; }
+
+let x = { s; v };     let x;  s;  x = v;
+```
+
+A `match` picks its arm, then runs it. An arm that does not wait runs where it is picked;
+the names of one that waits are copied out of the pattern:
+
+```text
+let x = match v {           let x;
+    Got::Some(n) => a,      let __ch_1 = match v {
+    _ => b,                     Got::Some(n') => { n = n'; 0 },
+};                              _ => { x = b; 1 },
+                            };
+                            if (__ch_1 == 0) { x = a; }
+```
+
+- A choice that does not wait is left as written.
+- A declared or assigned local receives the value itself. Any other position gets a
+  temporary, `__ch_N`. It owns nothing: the releases are already filed, and the value
+  keeps the consumer it had.
+- The scrutinee is evaluated once, by the picking `match`.
+
+**What still waits inline**: a wait in a `match` guard, in a `Compound` value, in a `catch`.
+A guard runs while the arm is being picked, where no statement can stand. Such an await
+drives the loop where it stands.
+
+| What holds | Guard |
+|---|---|
+| every shape in every position, and inside every other, launches without a stack | `waiting_choices/tests.rs` |
+| a task and a direct call compute the same thing and release what they allocate | `compile_pass/concurrency/a_choice_that_waits_runs_only_its_branch.axle` |
+| a guard that waits keeps its stack | `compile_pass/concurrency/spawn_of_a_guard_wait_keeps_its_stack.axle` |
 
 **What is written before a wait runs before it.** Hoisting an await moves it
 ahead of its host statement, so the operands the source evaluates first are
@@ -174,14 +211,13 @@ fields P+1..=P+L every body local but those a pattern binds
 fields P+L+1..   __pend_k, one Future<T> handle slot per segmented await
 ```
 
-An `await` in a value position (a ternary branch, a `match` arm, a
-short-circuit operand) is not segmented. It stays inline and gets no pend slot.
-The test `test_machine_lowering_await_in_ternary_stays_inline` pins this.
+An `await` left inline is not segmented and gets no pend slot. One in a branch of a
+choice is cut like any other: `test_machine_lowering_await_in_ternary_is_cut`.
 
 **A name a pattern binds stays a local of the resume function.** The construct that binds
 it, a `for-of` or a `match` arm, stores it itself, so a frame field would be read and
-never written. It needs none: no wait is cut inside an arm, and a `for-of` that waits has
-become a `while` with a declared counter before the frame is laid out.
+never written. It needs none: an arm that waits was moved out of its `match`, its names
+copied to locals no pattern binds, and a `for-of` that waits has become a `while` with a declared counter before the frame is laid out.
 `HirBlock::locals_bound_by_patterns` names them. A `catch` variable does cross waits, so it
 keeps its field and carries the index (`HirCatchClause::frame_field`). Guard:
 `compile_pass/concurrency/a_launched_function_binds_the_names_of_its_patterns.axle`.
@@ -193,6 +229,10 @@ becomes a frame field access through the sole `__frame` parameter.
 
 - `let x = init` becomes a field store.
 - Every `return e` is prefixed with the `__state = MACHINE_STATE_DONE` store.
+- `DropEnumPayload` and `DropClosureEnv` release a value where it is stored and name no
+  expression: their `ReleasedStorage` is renamed from the local to its field
+  (`FrameLayout::storage_of`). Guard:
+  `compile_pass/concurrency/a_task_releases_in_place_what_its_frame_keeps.axle`.
 
 #### The receiver
 
@@ -229,10 +269,6 @@ that keeps the set's `CleanupSetId`
 `while(true) { if (__state == k) {arm k} else if … }`.
 
 #### Suspension arm
-- `DropEnumPayload` and `DropClosureEnv` release a value where it is stored and name no
-  expression: their `ReleasedStorage` is renamed from the local to its field
-  (`FrameLayout::storage_of`). Guard:
-  `compile_pass/concurrency/a_task_releases_in_place_what_its_frame_keeps.axle`.
 
 `frame.__pend_j = <fut>; __state = next; return;`
 
@@ -525,7 +561,7 @@ Every synthesised node carries
 |---|---|---|
 | An owned `T[]` a coroutine resolves to and nobody awaits | a discarded array **result** leaks | a new `SlotDropKind` arm and the runtime release (see [`machine-exceptions.md`](machine-exceptions.md#limits--uncabled)) |
 | `DropOwnedObject` without a class, `RefcountDec` without a class, enum payloads | no descriptor entry: the body's own releases are the only ones | `frame_release::FrameSlots::released_slot` |
-| `await` in a lazy operand, or in a position the hoist does not descend | not hoisted, not segmented; drives the loop inline | the segmenter, if lazy operands were split into arms |
+| `await` in a position the hoist does not descend | not hoisted, not segmented; drives the loop inline | `eager_operands_mut`, or `waiting_choices` for a `match` guard |
 | A result that may alias another owner's storage, that nobody awaits | `machine_result_drop` is `None`, so it leaks | the alias proof in `launch_result`, once a fresh-value proof exists |
 
 Notes on the rows above.
@@ -538,11 +574,8 @@ result, has no array arm.
 **Releases with no class.** `frame_release::FrameSlots::released_slot` gives no
 entry for them, so the teardown has nothing to run.
 
-**Lazy and undescended awaits.** The lazy operands are a ternary branch, a
-`match` arm and `&&` / `||` / `??`. The undescended positions are an assignment
-target index, a `Compound` value, a block expression and a `spawn` operand. Such
-an await holds the native stack frame until it resolves, and the
-assignment/compound shapes are pinned by samples.
+**Undescended awaits.** The positions are a `match` guard, a `Compound` value and
+a `spawn` operand. Such an await holds the native stack frame until it resolves.
 
 **Aliasing result.** The leak is deliberate: freeing the result would be a
 second free.

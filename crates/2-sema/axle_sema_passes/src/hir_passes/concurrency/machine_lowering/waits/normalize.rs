@@ -7,20 +7,22 @@
 //! ```
 //!
 //! and every use site reads `__awN`. What the source evaluates before a hoisted
-//! await still runs before it ([`super::operand_order`]). Lazy operands
-//! (ternary, `match`, `&&`/`||`/`??`) and the positions the walk does not
-//! descend (a `Compound` value, a block expression, a `spawn` operand) keep
-//! their await inline; codegen lowers those shapes, and the samples under
-//! `tests/samples/compile_pass/concurrency/` pin them.
+//! await still runs before it ([`super::operand_order`]). A choice one of whose
+//! branches waits becomes the `if`s it means ([`super::waiting_choices`]), and
+//! they are normalised in turn. The positions the walk does not descend (a
+//! `Compound` value, a `match` guard, a `spawn` operand) keep their await inline,
+//! where codegen lowers it.
 
 use std::mem;
 
 use axle_common::Mutability;
-use axle_hir_core::naming::{machine_await_temp_name, machine_operand_temp_name};
-use axle_hir_core::verdict::SuspensionKind;
+use axle_hir_core::naming::{
+    machine_await_temp_name, machine_choice_temp_name, machine_operand_temp_name,
+};
+use axle_hir_core::ty::HirType;
 
 use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind};
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, NodeIdAllocator};
 use axle_hir::query::BindingWrites;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
@@ -33,6 +35,7 @@ use crate::hir_passes::LocalMinter;
 
 use super::super::synth;
 use super::operand_order::{eager_operands_mut, place_operands_mut, BeforeAWait};
+use super::waiting_choices::{ArmBinders, Choices, Slot, Yield};
 
 /// Hoist every await in `f`'s body into its own declaration
 /// statement, registering the `__awN` temporaries in `f.locals`.
@@ -54,6 +57,7 @@ pub(in super::super) fn run(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
         ids,
         minter: LocalMinter::for_function(f),
         address_taken,
+        binders: ArmBinders::of(f),
     };
     hoister.rewrite_block(&mut f.body);
     hoister.minter.commit_to(f);
@@ -66,6 +70,8 @@ struct Hoister<'a> {
     minter: LocalMinter,
     /// The names a wait can write through a pointer.
     address_taken: AddressTaken,
+    /// The names the `match` arms of the body bind.
+    binders: ArmBinders,
 }
 
 /// What a statement evaluates after a list of operands.
@@ -109,7 +115,10 @@ impl HirStmtRewrite for Hoister<'_> {
         visitor::walk_block_rewrite(self, block);
     }
 
-    fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
+    fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        let Some(mut stmt) = self.open_choice_of(stmt, out) else {
+            return;
+        };
         // Hoist awaits out of this statement's expressions FIRST so
         // the prepended declarations land before it; then descend
         // into nested blocks via the default walker.
@@ -167,11 +176,100 @@ impl HirStmtRewrite for Hoister<'_> {
 }
 
 impl Hoister<'_> {
+    /// Open the choice that waits `stmt` is made of, when it is one: a value
+    /// declared, assigned to a local or dropped. Any other statement is given
+    /// back.
+    fn open_choice_of(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) -> Option<HirStmt> {
+        let span = stmt.span;
+        match stmt.kind {
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local,
+                name,
+                ty,
+                init: Some(choice),
+                mutability,
+            }) if choice.awaits_in_a_branch() => {
+                let slot = Slot {
+                    local,
+                    ty: choice.ty.clone(),
+                };
+                let unset = HirVariableDecl {
+                    local,
+                    name,
+                    ty,
+                    init: None,
+                    mutability,
+                };
+                out.push(HirStmt::new(HirStmtKind::VariableDecl(unset), span));
+                self.open(choice, Yield::Into(slot), out);
+                None
+            }
+            HirStmtKind::Expression(e) => self
+                .open_choice_in(e, out)
+                .map(|e| HirStmt::new(HirStmtKind::Expression(e), span)),
+            kind => Some(HirStmt::new(kind, span)),
+        }
+    }
+
+    /// [`Self::open_choice_of`] for the expression of a statement.
+    fn open_choice_in(&mut self, e: HirExpr, out: &mut Vec<HirStmt>) -> Option<HirExpr> {
+        if e.awaits_in_a_branch() {
+            self.open(e, Yield::Dropped, out);
+            return None;
+        }
+        match e.kind {
+            HirExprKind::Assign(HirAssignExpr {
+                target: HirLValue::Local(local),
+                value,
+            }) if value.awaits_in_a_branch() => {
+                let slot = Slot {
+                    local,
+                    ty: value.ty.clone(),
+                };
+                self.open(*value, Yield::Into(slot), out);
+                None
+            }
+            kind => Some(HirExpr { kind, ..e }),
+        }
+    }
+
+    /// Put the statements `choice` means on `out`, their own waits hoisted.
+    fn open(&mut self, choice: HirExpr, into: Yield, out: &mut Vec<HirStmt>) {
+        let mut choices = Choices {
+            ids: self.ids,
+            minter: &mut self.minter,
+            binders: &self.binders,
+            out: Vec::new(),
+        };
+        choices.open(choice, &into);
+        for stmt in choices.out {
+            self.rewrite_stmt(stmt, out);
+        }
+    }
+
+    /// Open the choice `e` ahead of its statement, and read there what it yields.
+    fn yield_ahead(&mut self, e: &mut HirExpr, out: &mut Vec<HirStmt>) {
+        let span = synth(e.span);
+        let ty = e.ty.clone();
+        if ty == HirType::Unit {
+            let nothing = HirExprKind::Block(Box::new(HirBlock::new(Vec::new(), span)));
+            let nothing = self.build_expr(span, ty, nothing);
+            self.open(mem::replace(e, nothing), Yield::Dropped, out);
+            return;
+        }
+        let local = self
+            .minter
+            .fresh(|id| machine_choice_temp_name(id.0), ty.clone(), span);
+        let read = self.build_expr(span, ty.clone(), HirExprKind::Local(local));
+        let choice = mem::replace(e, read);
+        self.open(choice, Yield::Into(Slot { local, ty }), out);
+    }
+
     /// [`Self::hoist_in_expr`] for the position of a statement's value, where
     /// `let r = await fut;`, `x = await fut;` and a bare `await fut;` are already
     /// the normal form: only awaits nested INSIDE the future are hoisted.
     fn hoist_keeping_top_await(&mut self, e: &mut HirExpr, out: &mut Vec<HirStmt>) {
-        match is_wait(e) {
+        match e.leaves_frame() {
             true => self.hoist_operands(e, out),
             false => self.hoist_in_expr(e, out),
         }
@@ -181,8 +279,12 @@ impl Hoister<'_> {
     /// `Local(__awN)` read, pushing the hoisted `let __awN = await <fut>;` onto
     /// `out`. The waits its operands hold land ahead of it.
     fn hoist_in_expr(&mut self, e: &mut HirExpr, out: &mut Vec<HirStmt>) {
+        if e.awaits_in_a_branch() {
+            self.yield_ahead(e, out);
+            return;
+        }
         self.hoist_operands(e, out);
-        if is_wait(e) {
+        if e.leaves_frame() {
             self.name(e, machine_await_temp_name, out);
         }
     }
@@ -266,14 +368,12 @@ impl Hoister<'_> {
     }
 }
 
-/// Whether evaluating `e` always goes through a wait the segmenter cuts at.
+/// Whether `e` is taken ahead of its statement, whole or in part, because it
+/// waits.
 fn holds_an_eager_wait(e: &mut HirExpr) -> bool {
-    is_wait(e) || eager_operands_mut(e).into_iter().any(holds_an_eager_wait)
-}
-
-/// Whether `e` is a wait the segmenter cuts at.
-fn is_wait(e: &HirExpr) -> bool {
-    e.suspension_point() == SuspensionKind::LeavesFrame
+    e.leaves_frame()
+        || e.awaits_in_a_branch()
+        || eager_operands_mut(e).into_iter().any(holds_an_eager_wait)
 }
 
 #[cfg(test)]
@@ -416,10 +516,19 @@ mod tests {
         ));
     }
 
-    /// The right operand of `&&` runs only when the left one holds, so its await
-    /// is not hoisted above the short-circuit.
+    /// The two sides of the `if` a choice became.
+    fn sides(stmt: &HirStmt) -> [&[HirStmt]; 2] {
+        let HirStmtKind::If(choice) = &stmt.kind else {
+            panic!("a choice that waits is an `if`: {stmt:?}");
+        };
+        let otherwise = choice.else_block().expect("a choice has two sides");
+        [&choice.then_block.stmts, &otherwise.stmts]
+    }
+
+    /// The right operand of `&&` runs only when the left one holds, so its wait
+    /// goes to that side alone.
     #[test]
-    fn test_normalize_await_in_a_logic_right_operand_stays_inline() {
+    fn test_normalize_await_in_a_logic_right_operand_waits_on_its_side() {
         let logic = expr(
             HirExprKind::LogicBinary(HirLogicBinary {
                 op: LogicOp::And,
@@ -430,27 +539,16 @@ mod tests {
         );
         let mut f = machine_with(vec![expr_stmt(logic)]);
         normalize_body(&mut f);
-        assert_eq!(
-            f.body.stmts.len(),
-            1,
-            "no temporary is declared for the guarded operand"
-        );
-        let HirStmtKind::Expression(e) = &f.body.stmts[0].kind else {
-            panic!("the statement stays");
-        };
-        let HirExprKind::LogicBinary(logic) = &e.kind else {
-            panic!("the logic node stays");
-        };
-        assert!(
-            matches!(logic.rhs.kind, HirExprKind::Await(_)),
-            "the operand keeps its await"
-        );
+        assert_eq!(f.body.stmts.len(), 1, "{:?}", f.body.stmts);
+        let [held, not_held] = sides(&f.body.stmts[0]);
+        assert!(held.iter().any(HirStmt::holds_an_await));
+        assert!(!not_held.iter().any(HirStmt::holds_an_await));
     }
 
-    /// A conditional evaluates one branch, so an await in a branch is not
-    /// hoisted above the choice.
+    /// `let r = true ? await g() : 0;` declares `r` first, and each side stores
+    /// into it.
     #[test]
-    fn test_normalize_await_in_a_ternary_branch_stays_inline() {
+    fn test_normalize_await_in_a_ternary_branch_stores_from_its_side() {
         let ternary = expr(
             HirExprKind::Ternary(HirConditional {
                 cond: Box::new(bool_expr(true)),
@@ -471,7 +569,30 @@ mod tests {
         );
         let mut f = machine_with(vec![decl]);
         normalize_body(&mut f);
-        assert_eq!(f.body.stmts.len(), 1, "{:?}", f.body.stmts);
+        assert_eq!(f.body.stmts.len(), 2, "{:?}", f.body.stmts);
+        assert!(matches!(
+            &f.body.stmts[0].kind,
+            HirStmtKind::VariableDecl(declared) if declared.init.is_none()
+        ));
+        for side in sides(&f.body.stmts[1]) {
+            let [store] = side else {
+                panic!("a side is one store: {side:?}");
+            };
+            let HirStmtKind::Expression(store) = &store.kind else {
+                panic!("a side stores its value: {store:?}");
+            };
+            assert!(matches!(
+                &store.kind,
+                HirExprKind::Assign(HirAssignExpr {
+                    target: HirLValue::Local(local),
+                    ..
+                }) if *local == LocalId::new(0)
+            ));
+        }
+        assert!(
+            f.locals.is_empty(),
+            "no slot stands between `r` and its value"
+        );
     }
 
     /// A returned await is hoisted, and the return reads the temporary.

@@ -20,7 +20,7 @@ use axle_hir::expr::{
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use crate::hir_passes::concurrency::machine_lowering::waits::extract::{
-    only_if, return_none, Suspension, Wait,
+    only_if, return_none, AwaitSite, Suspension,
 };
 
 use super::Segmenter;
@@ -53,7 +53,7 @@ impl Segmenter<'_> {
         next
     }
 
-    fn slots_for(&mut self, wait: &Wait) -> Option<WaitSlots> {
+    fn slots_for(&mut self, wait: &AwaitSite) -> Option<WaitSlots> {
         let span = self.span;
         let handle_ty = wait.future.ty.clone();
         let pend = self
@@ -312,6 +312,8 @@ mod tests {
             "var r : i32 = 0; r = await (spawn tick(n)).timeout(5); return r;",
             "return 1 + await (spawn tick(n)).timeout(5) * 2;",
             "return await (spawn tick(n)).timeout(tick(5));",
+            "return n > 0 ? await (spawn tick(n)).timeout(5) : 0;",
+            "return n > 0 && await (spawn tick(n)).timeout(5) > 0 ? 1 : 0;",
             "if (n > 0) { return await (spawn tick(n)).timeout(5); } return 0;",
             "if (await (spawn tick(n)).timeout(5) == 1) { return 1; } return 0;",
             "var r : i32 = 0; for (i of 0..n) { r = r + await (spawn tick(i)).timeout(5); } return r;",
@@ -321,15 +323,5 @@ mod tests {
             let program = spawning(PRELUDE, body);
             assert!(needs_no_stack(&program), "{body}");
         }
-    }
-
-    /// An operand that may not run is not cut, with a deadline or without.
-    #[test]
-    fn test_suspension_a_bounded_wait_in_a_ternary_keeps_its_stack() {
-        let program = spawning(
-            PRELUDE,
-            "return n > 0 ? await (spawn tick(n)).timeout(5) : 0;",
-        );
-        assert!(!needs_no_stack(&program));
     }
 }

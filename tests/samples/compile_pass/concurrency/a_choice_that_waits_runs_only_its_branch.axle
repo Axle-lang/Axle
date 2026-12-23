@@ -1,0 +1,158 @@
+// EXPECTED_EXIT: 0
+// A ternary, `&&`, `||`, `??`, a `match` or a block that waits in a branch runs
+// that branch alone, whether its function is called or launched, and what the
+// branch made is released once.
+//
+// exit codes: the number of the first shape whose call or launch is wrong
+
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+enum Got {
+    One(i32),
+    Two(i32, i32),
+    Text(string),
+    None,
+}
+
+fn tick(n : i32) : i32 {
+    sleep(1);
+    return n;
+}
+
+fn yes(n : i32) : bool {
+    sleep(1);
+    return n > 0;
+}
+
+fn word(n : i32) : string {
+    sleep(1);
+    return "word ${n}";
+}
+
+fn node(n : i32) : Node {
+    sleep(1);
+    return new Node(n);
+}
+
+fn maybe(n : i32) : i32 | null {
+    if (n > 0) {
+        return n;
+    }
+    return null;
+}
+
+fn got(n : i32) : Got {
+    return match n {
+        1 => Got::One(10),
+        2 => Got::Two(20, 3),
+        3 => Got::Text("text ${n}"),
+        _ => Got::None,
+    };
+}
+
+fn ternary(n : i32) : i32 {
+    let r : i32 = n > 0 ? tick(n) : -1;
+    return r;
+}
+
+fn logic(n : i32) : i32 {
+    var r : i32 = 0;
+    if (n > 1 && yes(n)) {
+        r = r + 1;
+    }
+    if (n > 1 || yes(n)) {
+        r = r + 2;
+    }
+    return r;
+}
+
+fn coalesce(n : i32) : i32 {
+    return (maybe(n) ?? tick(7)) + (maybe(n - 1) ?? tick(100));
+}
+
+fn arms(n : i32) : i32 {
+    return match got(n) {
+        Got::One(a) => a + tick(1),
+        Got::Two(a, b) => tick(a) * tick(b),
+        Got::Text(s) => {
+            sleep(1);
+            return s.length as i32;
+        },
+        Got::None => 5,
+    };
+}
+
+fn guarded(n : i32) : i32 {
+    return match n {
+        k if k > 2 => tick(k) * k,
+        k if k > 0 => k,
+        _ => tick(-3),
+    };
+}
+
+fn strings(n : i32) : i32 {
+    let s : string = n > 1 ? word(n) : "short ${n}";
+    return s.length as i32;
+}
+
+fn objects(n : i32) : i32 {
+    let kept : Node = n > 1 ? node(n) : node(40);
+    return kept.v;
+}
+
+fn nested(n : i32) : i32 {
+    return n > 0 ? (n > 1 && yes(n) ? match n { 2 => tick(22), _ => tick(33) } : tick(11)) : 0;
+}
+
+fn looped(n : i32) : i32 {
+    var s : i32 = 0;
+    for (i of 0..6) {
+        match i {
+            1 => { continue; },
+            4 => { break; },
+            _ => { for (j of 0..n) { s = s + tick(j + 1); } },
+        }
+        s = s + (i > 1 ? tick(100) : 0);
+    }
+    return s;
+}
+
+fn check(at : i32, called : i32, launched : i32, expected : i32) : void {
+    if (called != expected || launched != expected) {
+        exit(at);
+    }
+}
+
+fn main() : i32 {
+    check(1, ternary(4), await spawn ternary(4), 4);
+    check(2, ternary(0), await spawn ternary(0), -1);
+    check(3, logic(2), await spawn logic(2), 3);
+    check(4, logic(1), await spawn logic(1), 2);
+    check(5, logic(0), await spawn logic(0), 0);
+    check(6, coalesce(3), await spawn coalesce(3), 5);
+    check(7, coalesce(1), await spawn coalesce(1), 101);
+    check(8, coalesce(0), await spawn coalesce(0), 107);
+    check(9, arms(1), await spawn arms(1), 11);
+    check(10, arms(2), await spawn arms(2), 60);
+    check(11, arms(3), await spawn arms(3), 6);
+    check(12, arms(4), await spawn arms(4), 5);
+    check(13, guarded(3), await spawn guarded(3), 9);
+    check(14, guarded(2), await spawn guarded(2), 2);
+    check(15, guarded(0), await spawn guarded(0), -3);
+    check(16, strings(2), await spawn strings(2), 6);
+    check(17, strings(1), await spawn strings(1), 7);
+    check(18, objects(2), await spawn objects(2), 2);
+    check(19, objects(1), await spawn objects(1), 40);
+    check(20, nested(0), await spawn nested(0), 0);
+    check(21, nested(1), await spawn nested(1), 11);
+    check(22, nested(2), await spawn nested(2), 22);
+    check(23, nested(3), await spawn nested(3), 33);
+    check(24, looped(2), await spawn looped(2), 209);
+    return 0;
+}

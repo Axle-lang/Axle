@@ -13,7 +13,8 @@
 
 use axle_hir_core::verdict::SuspensionKind;
 
-use crate::expr::{HirExpr, HirExprKind};
+use crate::expr::{HirExpr, HirExprKind, HirMatch};
+use crate::query::Probe;
 use crate::stmt::{HirStmt, HirStmtKind};
 
 impl HirExpr {
@@ -103,7 +104,56 @@ impl HirExpr {
     }
 }
 
+impl HirExpr {
+    /// Whether this expression, on its own, gives its frame up: an `await`, with
+    /// a deadline or without.
+    pub fn leaves_frame(&self) -> bool {
+        self.suspension_point() == SuspensionKind::LeavesFrame
+    }
+
+    /// Whether an `await` is written anywhere in this expression, itself
+    /// included.
+    pub fn holds_an_await(&self) -> bool {
+        self.any_expr(|e| Probe::found_when(e.leaves_frame()))
+    }
+
+    /// Whether this is a choice that awaits in a part it may not run, or a block
+    /// used as a value that awaits anywhere.
+    ///
+    /// Every other kind runs all its operands, so an `await` in one can be taken
+    /// ahead of it; here that would run the wait on every path.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn awaits_in_a_branch(&self) -> bool {
+        match &self.kind {
+            HirExprKind::Ternary(c) => c.then_expr.holds_an_await() || c.else_expr.holds_an_await(),
+            HirExprKind::LogicBinary(b) => b.rhs.holds_an_await(),
+            HirExprKind::NullCoalesce(n) => n.rhs.holds_an_await(),
+            HirExprKind::Match(m) => m.awaits_in_an_arm(),
+            HirExprKind::Block(b) => {
+                b.stmts.iter().any(HirStmt::holds_an_await)
+                    || b.result.as_deref().is_some_and(HirExpr::holds_an_await)
+            }
+            _ => false,
+        }
+    }
+}
+
+impl HirMatch {
+    /// Whether an arm awaits, and no guard does: a guard runs while the arm is
+    /// being picked, where no statement can stand.
+    fn awaits_in_an_arm(&self) -> bool {
+        let mut guards = self.arms.iter().filter_map(|arm| arm.guard.as_ref());
+        let a_guard_awaits = guards.any(HirExpr::holds_an_await);
+        !a_guard_awaits && self.arms.iter().any(|arm| arm.body.holds_an_await())
+    }
+}
+
 impl HirStmt {
+    /// Whether an `await` is written anywhere in this statement.
+    pub fn holds_an_await(&self) -> bool {
+        self.any_expr(|e| Probe::found_when(e.leaves_frame()))
+    }
+
     /// One statement form parks its frame: `synchronized`. Every other form is
     /// a container, a transfer or a cleanup, whose contents the asking walk
     /// descends into. `OwnsItsOwnFrame` is expression-only.
@@ -153,11 +203,16 @@ impl HirStmt {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ops::LogicOp;
     use axle_hir_core::verdict::MonitorExclusion;
 
     use super::*;
-    use crate::expr::{HirAwait, HirAwaitTimeout, HirSpawn, UnwindEdge};
-    use crate::stmt::HirSynchronizedStmt;
+    use crate::expr::{
+        HirAwait, HirAwaitTimeout, HirConditional, HirLogicBinary, HirMatchArm, HirNullCoalesce,
+        HirSpawn, UnwindEdge,
+    };
+    use crate::pattern::HirPattern;
+    use crate::stmt::{HirBlock, HirSynchronizedStmt};
 
     fn await_expr() -> HirExpr {
         let future = HirExpr::new(
@@ -286,5 +341,114 @@ mod tests {
             SuspensionKind::DoesNotSuspend,
             "a container is classified on its own form; the walk descends into it"
         );
+    }
+
+    fn read() -> HirExpr {
+        expr(HirExprKind::Local(LocalId::new(0)))
+    }
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(9),
+            Span::dummy(),
+            axle_hir_core::ty::HirType::I32,
+            kind,
+        )
+    }
+
+    fn ternary(cond: HirExpr, then_expr: HirExpr, else_expr: HirExpr) -> HirExpr {
+        expr(HirExprKind::Ternary(HirConditional {
+            cond: Box::new(cond),
+            then_expr: Box::new(then_expr),
+            else_expr: Box::new(else_expr),
+        }))
+    }
+
+    fn logic(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        expr(HirExprKind::LogicBinary(HirLogicBinary {
+            op: LogicOp::And,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        }))
+    }
+
+    fn coalesce(lhs: HirExpr, rhs: HirExpr) -> HirExpr {
+        expr(HirExprKind::NullCoalesce(HirNullCoalesce {
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+            branchless: false,
+        }))
+    }
+
+    fn match_of(scrutinee: HirExpr, guard: Option<HirExpr>, body: HirExpr) -> HirExpr {
+        expr(HirExprKind::Match(HirMatch {
+            scrutinee: Box::new(scrutinee),
+            arms: vec![HirMatchArm {
+                pattern: HirPattern::Wildcard,
+                guard,
+                body,
+                span: Span::dummy(),
+            }],
+        }))
+    }
+
+    fn block(stmts: Vec<HirStmt>, result: Option<HirExpr>) -> HirExpr {
+        let mut block = HirBlock::new(stmts, Span::dummy());
+        block.result = result.map(Box::new);
+        expr(HirExprKind::Block(Box::new(block)))
+    }
+
+    fn statement(e: HirExpr) -> HirStmt {
+        HirStmt::new(HirStmtKind::Expression(e), Span::dummy())
+    }
+
+    #[test]
+    fn test_awaits_in_a_branch_sees_every_part_a_choice_may_skip() {
+        for (what, choice) in [
+            ("then", ternary(read(), await_expr(), read())),
+            ("else", ternary(read(), read(), timeout_expr())),
+            ("right of `&&`", logic(read(), await_expr())),
+            ("right of `??`", coalesce(read(), await_expr())),
+            ("arm", match_of(read(), None, await_expr())),
+            (
+                "block statement",
+                block(vec![statement(await_expr())], None),
+            ),
+            ("block tail", block(Vec::new(), Some(await_expr()))),
+            (
+                "nested",
+                ternary(read(), logic(read(), await_expr()), read()),
+            ),
+        ] {
+            assert!(choice.awaits_in_a_branch(), "{what}");
+        }
+    }
+
+    /// What a choice always runs is an operand, taken ahead of it.
+    #[test]
+    fn test_awaits_in_a_branch_ignores_the_part_that_always_runs() {
+        for (what, choice) in [
+            ("condition", ternary(await_expr(), read(), read())),
+            ("left of `&&`", logic(await_expr(), read())),
+            ("left of `??`", coalesce(await_expr(), read())),
+            ("scrutinee", match_of(await_expr(), None, read())),
+            ("the await itself", await_expr()),
+        ] {
+            assert!(!choice.awaits_in_a_branch(), "{what}");
+            assert!(choice.holds_an_await(), "{what}");
+        }
+    }
+
+    #[test]
+    fn test_awaits_in_a_branch_of_a_match_whose_guard_awaits_is_false() {
+        let choice = match_of(read(), Some(await_expr()), await_expr());
+        assert!(!choice.awaits_in_a_branch());
+    }
+
+    #[test]
+    fn test_holds_an_await_of_a_statement_reads_its_whole_subtree() {
+        let deep = ternary(read(), read(), await_expr());
+        assert!(statement(deep).holds_an_await());
+        assert!(!statement(read()).holds_an_await());
     }
 }

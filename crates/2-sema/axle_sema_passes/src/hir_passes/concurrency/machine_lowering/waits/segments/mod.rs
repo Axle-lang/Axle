@@ -42,9 +42,7 @@ use axle_sema_kernel::graph::cfg::CfgGraph;
 use crate::error::SemanticError;
 use crate::hir_passes::concurrency::machine_lowering::frame::layout::FrameLayout;
 use crate::hir_passes::concurrency::machine_lowering::frame::rewrite::RefRewriter;
-use crate::hir_passes::concurrency::machine_lowering::waits::extract::{
-    return_none, stmt_contains_await, Suspension,
-};
+use crate::hir_passes::concurrency::machine_lowering::waits::extract::{return_none, Suspension};
 use crate::hir_passes::concurrency::machine_lowering::{synth, PASS_NAME};
 
 use protected::ProtectedArms;
@@ -203,7 +201,7 @@ impl<'a> Segmenter<'a> {
         for stmt in stmts {
             match Suspension::of(stmt) {
                 Ok(suspension) => cur = self.emit_suspension(cur, suspension),
-                Err(stmt) if stmt_contains_await(&stmt) => {
+                Err(stmt) if stmt.holds_an_await() => {
                     cur = self.lower_compound(*stmt, cur);
                 }
                 Err(stmt) => self.arms[cur].push(*stmt),
