@@ -152,7 +152,10 @@ impl OwnershipFacts {
         let index = fid as usize;
         ArgumentHolders {
             callee: self.parameter_outlives_call(index, i),
-            coroutine_frame: self.is_machine.get(index).copied().unwrap_or(true),
+            coroutine_frame: self
+                .machine_forms
+                .get(index)
+                .is_none_or(|form| form.is_machine()),
             container: matches!(
                 self.container_move.get(index).and_then(|p| p.get(i)),
                 Some(ContainerMove::Consumes)
@@ -290,6 +293,7 @@ impl OwnershipFacts {
 mod tests {
     use axle_hir_core::ids::{FunctionId, TypeId};
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
+    use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::program::HirProgram;
 
@@ -381,7 +385,7 @@ fn main() : i32 { return 0; }
     fn test_retains_arg_async_joins_a_slot_over_an_async_declarer() {
         let (program, mut facts) = facts_of(SLOT);
         let body = function_index(&program, "tap");
-        facts.is_machine[body] = true;
+        facts.machine_forms[body] = MachineForm::Unlowered;
         let slot = tap_slot(&program);
         assert!(facts.retains_arg_or_frames_it(&slot, 0));
         assert!(

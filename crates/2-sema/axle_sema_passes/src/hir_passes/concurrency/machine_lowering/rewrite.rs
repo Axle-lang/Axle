@@ -201,6 +201,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::naming::MACHINE_FRAME_PARAM_ID;
+    use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::program::{HirFunction, HirProgram};
 
@@ -218,7 +219,7 @@ mod tests {
         let mut p = HirProgram::new();
         p.push_function(HirFunction {
             name: "f".to_string(),
-            is_machine: true,
+            machine: MachineForm::Unlowered,
             body: HirBlock::new(Vec::new(), sp()),
             span: sp(),
             ..Default::default()
@@ -322,7 +323,7 @@ mod tests {
         let mut p = HirProgram::new();
         p.push_function(HirFunction {
             name: "f".to_string(),
-            is_machine: true,
+            machine: MachineForm::Unlowered,
             locals: vec![axle_hir::program::HirLocal {
                 id: LocalId::new(0),
                 name: "r".to_string(),

@@ -89,7 +89,7 @@ fn candidate_slots(program: &HirProgram) -> HashSet<FieldSlot> {
     let frames: HashSet<TypeId> = program
         .functions
         .iter()
-        .filter_map(|f| f.machine_frame)
+        .filter_map(|f| f.machine_frame())
         .collect();
     let inherited_len = |id: TypeId| program.type_def(id).declared_fields().len();
     let mut slots = HashSet::new();

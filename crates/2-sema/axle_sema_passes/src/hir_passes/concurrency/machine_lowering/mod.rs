@@ -13,7 +13,7 @@
 //!
 //! Exit invariant: a machine's sole parameter is its heap frame, its body is
 //! the `while(true)` dispatch machine, `effective_return_type` is `I64` (the
-//! resume ABI), `machine_frame` carries the frame `TypeId`, no claim about the
+//! resume ABI), `machine` carries the frame `TypeId`, no claim about the
 //! declared return survives on `returns_fresh_alloc`, and no plain `Call` to a
 //! machine remains anywhere in the program — in a body or in the
 //! unwind-cleanup list a raising node replays. A `spawn` of a machine that can
@@ -24,7 +24,7 @@
 //! The pass leans on three precedents: `self_tail_call` (structural
 //! body rewrite + id minting), `synth_destructors` (post-freeze type
 //! synthesis), and the spawn thunk's i64 widen conventions (read by
-//! codegen off `machine_frame` / `effective_return_type`).
+//! codegen off `machine_frame()` / `effective_return_type`).
 mod call_sites;
 mod departure_hoist;
 mod extract;
@@ -43,6 +43,7 @@ mod tests;
 use std::collections::HashMap;
 
 use axle_diagnostics::{Span, SyntheticReason};
+use axle_hir_core::verdict::MachineForm;
 
 use axle_hir::program::HirProgram;
 
@@ -66,7 +67,7 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
         .functions
         .iter()
         .enumerate()
-        .filter(|(_, f)| f.is_machine && !f.is_native && f.machine_frame.is_none())
+        .filter(|(_, f)| f.machine == MachineForm::Unlowered && !f.is_native)
         .map(|(i, _)| i)
         .collect();
     let Some(&first) = targets.first() else {

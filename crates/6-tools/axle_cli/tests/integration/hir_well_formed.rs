@@ -119,9 +119,9 @@ fn check_receiver_is_declared(f: &axle_hir::program::HirFunction) -> Option<Stri
     // the owning class — the method table is addressed by slot and wants
     // that — so the declaration outlives the parameter it named. Every late
     // reader of `receiver_param` already excludes this shape on
-    // `machine_frame.is_some()`, which is the property that makes the stale
+    // `machine_frame().is_some()`, which is the property that makes the stale
     // declaration harmless rather than merely unnoticed.
-    if f.machine_frame.is_some() {
+    if f.machine_frame().is_some() {
         return None;
     }
     let spelled = f

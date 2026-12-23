@@ -46,7 +46,7 @@ pub(super) fn machine_frames(program: &HirProgram) -> HashSet<TypeId> {
     program
         .functions
         .iter()
-        .filter_map(|f| f.machine_frame)
+        .filter_map(|f| f.machine_frame())
         .collect()
 }
 

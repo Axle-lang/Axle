@@ -29,7 +29,7 @@ pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldSlot, TypeId> {
     let frames: HashSet<TypeId> = program
         .functions
         .iter()
-        .filter_map(|f| f.machine_frame)
+        .filter_map(|f| f.machine_frame())
         .collect();
     let hierarchical = hierarchical_classes(program);
     let mut out = HashMap::new();

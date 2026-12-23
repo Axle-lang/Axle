@@ -229,6 +229,7 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::program::{HirFunction, HirLocal, HirParameter};
     use axle_hir::stmt::HirBlock;
@@ -246,7 +247,7 @@ mod tests {
         let mut p = HirProgram::new();
         p.push_function(HirFunction {
             name: "f".to_string(),
-            is_machine: true,
+            machine: MachineForm::Unlowered,
             params: vec![HirParameter {
                 id: ParamId::new(0),
                 name: "x".to_string(),

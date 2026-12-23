@@ -120,7 +120,7 @@ fn joined_launches(
     let origins = OriginMap::build(body, OriginVariants::HeapOnly, cx.tables.ownership);
     let candidates = Candidates {
         objects: allocation_candidates(&survey, &origins, beyond),
-        reassigned: match function.is_machine {
+        reassigned: match function.is_machine() {
             true => Vec::new(),
             false => reassigned_candidates(&survey, &rebound),
         },

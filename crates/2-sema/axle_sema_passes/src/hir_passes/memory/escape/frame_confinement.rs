@@ -225,7 +225,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
     use axle_hir_core::ty::{ArraySize, HirType};
-    use axle_hir_core::verdict::{HirAllocStrategy, HirFunctionKind, HirLenSource};
+    use axle_hir_core::verdict::{HirAllocStrategy, HirFunctionKind, HirLenSource, MachineForm};
 
     use axle_hir::expr::{HirExpr, HirIndexExpr, HirNewArray};
     use axle_hir::program::HirFunction;
@@ -560,7 +560,7 @@ mod tests {
     #[test]
     fn test_stamp_declines_a_machine_body() {
         let mut f = function_of(vec![declare(malloc(HirType::I64, SLOTS)), use_element()]);
-        f.is_machine = true;
+        f.set_machine(MachineForm::Unlowered);
         assert_eq!(stamped(f), FrameConfinement::Escapes);
     }
 

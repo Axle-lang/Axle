@@ -743,7 +743,7 @@ use axle_hir::program::HirFunction;
 use axle_hir_core::ids::TypeId;
 
 pub fn machine_frame(f: &HirFunction) -> Option<TypeId> {
-    f.machine_frame
+    f.machine_frame()
 }
 "#,
     )]);
@@ -764,7 +764,7 @@ use axle_hir::program::HirFunction;
 use axle_hir_core::ids::TypeId;
 
 pub fn machine_frame(f: &HirFunction) -> Option<TypeId> {
-    f.machine_frame
+    f.machine_frame()
 }
 "#,
     )]);

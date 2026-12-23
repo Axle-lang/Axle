@@ -7,13 +7,13 @@
 
 use std::collections::BTreeMap;
 
-use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::ids::ParamId;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
-    CalleeWrites, ErrorMask, FrameArrayDrop, FrameFieldDrop, PointerNullability, Reach,
-    ReturnPointerClaim, SlotDropKind, TraitReleaseBody, Wait,
+    CalleeWrites, ErrorMask, FrameArrayDrop, FrameFieldDrop, MachineForm, PointerNullability,
+    Reach, ReturnPointerClaim, SlotDropKind, TraitReleaseBody, Wait,
 };
 
 use crate::program::model::function::HirFunction;
@@ -106,11 +106,10 @@ impl HirFunction {
         self.return_nullability = return_nullability;
     }
 
-    /// Stamp [`Self::machine_frame`] — the fact's one write door.
-    /// `hir_passes::machine_lowering` concludes it when it replaces the body with
-    /// the resume state machine over this frame type.
-    pub fn set_machine_frame(&mut self, machine_frame: Option<TypeId>) {
-        self.machine_frame = machine_frame;
+    /// Stamp [`Self::machine`] — the fact's one write door, for the pass that
+    /// cuts a machine and the one that lowers it.
+    pub fn set_machine(&mut self, machine: MachineForm) {
+        self.machine = machine;
     }
 
     /// Stamp [`Self::effective_return_type`] outside the `main` promotion rule.

@@ -124,7 +124,7 @@ impl PartialHandOffBinder<'_> {
     /// Bind every parameter of `f` the module documentation admits, minting
     /// the initialisers' node ids from `ids`.
     pub(in super::super) fn bind_in(&self, f: &mut HirFunction, ids: &mut NodeIdAllocator) {
-        if f.is_machine {
+        if f.is_machine() {
             return;
         }
         let bound: Vec<HirParameter> = self

@@ -218,7 +218,7 @@ fn write_function(
     if f.is_native {
         out.push_str("native ");
     }
-    if f.is_machine {
+    if f.is_machine() {
         out.push_str("machine ");
     }
     let _ = writeln!(out, "{} {{", f.name);

@@ -33,8 +33,7 @@ impl HirFunction {
     pub fn windows_are_kept(&self, address: FunctionAddress) -> bool {
         self.is_window_judged_body()
             && self.reachable_only_by_direct_calls(address)
-            && !self.is_machine
-            && self.machine_frame.is_none()
+            && !self.is_machine()
     }
 
     /// Stamp [`Self::result_window`] — the fact's one write door.
@@ -47,7 +46,7 @@ impl HirFunction {
 #[cfg(test)]
 mod tests {
     use axle_common::abi::fn_name;
-    use axle_hir_core::verdict::Reach;
+    use axle_hir_core::verdict::{MachineForm, Reach};
 
     use super::*;
 
@@ -92,7 +91,7 @@ mod tests {
     #[test]
     fn test_windows_are_not_kept_for_an_async_or_an_unreached_function() {
         let coroutine = HirFunction {
-            is_machine: true,
+            machine: MachineForm::Unlowered,
             ..kept()
         };
         let unreached = HirFunction {

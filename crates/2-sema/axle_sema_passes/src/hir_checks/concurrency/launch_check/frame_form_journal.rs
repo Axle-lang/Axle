@@ -21,7 +21,7 @@ const PASS: &str = "launch_check";
 
 /// File the frame form of `f`.
 pub(super) fn file(program: &HirProgram, frames: &SuspendingFrames, f: &HirFunction) {
-    if f.is_machine {
+    if f.is_machine() {
         return;
     }
     let (outcome, words) = match frames.frame_form(f.id) {

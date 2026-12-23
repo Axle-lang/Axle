@@ -274,6 +274,7 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::{ArithOp, LogicOp};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::expr::{
         HirArithBinary, HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirConditional,
@@ -414,7 +415,7 @@ mod tests {
         HirFunction {
             id: FunctionId::new(0),
             name: "f".to_string(),
-            is_machine: true,
+            machine: MachineForm::Unlowered,
             body: HirBlock::new(stmts, sp()),
             span: sp(),
             ..Default::default()

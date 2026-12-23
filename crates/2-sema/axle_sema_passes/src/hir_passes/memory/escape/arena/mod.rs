@@ -105,7 +105,7 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::stamp::Reason;
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::{HirAllocStrategy, HirFunctionKind};
+    use axle_hir_core::verdict::{HirAllocStrategy, HirFunctionKind, MachineForm};
 
     use axle_hir::expr::{HirAllocation, HirExpr, HirExprKind, HirSpawn};
     use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
@@ -380,7 +380,7 @@ mod tests {
             kind: HirFunctionKind::Free,
             id: FunctionId::new(1),
             name: "fetch".into(),
-            is_machine: true,
+            machine: MachineForm::Unlowered,
             params: vec![HirParameter {
                 id: ParamId::new(0),
                 name: "p".into(),

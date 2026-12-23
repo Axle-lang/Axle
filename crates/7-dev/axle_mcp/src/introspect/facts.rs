@@ -60,7 +60,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
     let HirFunction {
         name,
         kind,
-        is_machine,
+        machine,
         is_native,
         c_export,
         escapes,
@@ -98,7 +98,6 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         expanded_size,
         nonneg_locals,
         closure_env,
-        machine_frame,
         frame_drops,
         frame_array_drops,
         machine_result_drop,
@@ -126,7 +125,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
     let mut record = json!({
         "name": name,
         "kind": kind_tag(kind),
-        "is_machine": is_machine,
+        "machine": format!("{machine:?}"),
         "is_native": is_native,
         "c_export": c_export,
         "may_throw": f.may_throw(),
@@ -155,7 +154,6 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         "expanded_size": expanded_size,
         "nonneg_locals": nonneg_locals.len(),
         "closure_env": format!("{closure_env:?}"),
-        "machine_frame": format!("{machine_frame:?}"),
         "frame_drops": format!("{frame_drops:?}"),
         "frame_array_drops": format!("{frame_array_drops:?}"),
         "machine_result_drop": format!("{machine_result_drop:?}"),

@@ -286,14 +286,14 @@ weak-aware free. That is the safe default.
 A program-level stamp: `HirProgram::address_taken: HashSet<FunctionId>`. It holds
 the functions referenced **other than as the callee of a direct call**, which codegen
 must keep on the C calling convention. It runs after `trait_dispatch_rows` (which
-fills the dispatch table) and after the machine lowering that stamps `machine_frame`.
+fills the dispatch table) and after the machine lowering that makes the resume functions.
 It unions three indirect-reference edges that the current HIR surface admits:
 
 - every `FunctionId` in a `trait_dispatch_rows` slot. Trait dispatch selects the
   concrete body by the receiver's `__type_id` and calls it `ccc`;
 - every `spawn` target (the walked `Spawn` inner call or `new Class` constructor).
   The synthesised `__axle_spawn_thunk_*` calls it `ccc`;
-- every machine resume function (`machine_frame.is_some()`). It is driven only through the
+- every machine resume function (`MachineForm::Resume`). It is driven only through the
   runtime's `axle_coro_create` function pointer.
 
 The calling-convention verdict reads this set; codegen does not.

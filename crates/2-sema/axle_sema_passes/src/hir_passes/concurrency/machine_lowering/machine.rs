@@ -14,7 +14,9 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::{MACHINE_FRAME_PARAM_ID, MACHINE_FRAME_PARAM_NAME};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{FrameArrayDrop, FrameFieldDrop, LaunchJoins, SlotDropKind};
+use axle_hir_core::verdict::{
+    FrameArrayDrop, FrameFieldDrop, LaunchJoins, MachineForm, SlotDropKind,
+};
 
 use axle_hir::program::{HirFunction, HirParameter, HirProgram, NodeIdAllocator};
 use axle_hir::stmt::HirBlock;
@@ -189,7 +191,7 @@ fn become_resume(f: &mut HirFunction, machine: HirBlock, frame: TypeId, span: Sp
     // resume code in its place: kept, it puts `noalias` on an `i64`, which LLVM
     // rejects. `drop_insertion` read it before this pass ran.
     f.withdraw_returns_fresh_alloc();
-    f.set_machine_frame(Some(frame));
+    f.set_machine(MachineForm::Resume { frame });
 }
 
 /// `true` when the value `f` resolves to is its awaiter's to release — the

@@ -76,11 +76,7 @@ pub fn raises_into_a_handler(program: &HirProgram, facts: &OwnershipFacts, expr:
 /// machine frame or a body carried across from another build — the stdlib's
 /// lenient `!` sets live there — so those answer `true`.
 pub fn callee_may_raise(callee: &HirFunction) -> bool {
-    !callee.throws.is_empty()
-        || callee.is_native
-        || callee.is_machine
-        || callee.machine_frame.is_some()
-        || callee.carried_body
+    !callee.throws.is_empty() || callee.is_native || callee.is_machine() || callee.carried_body
 }
 
 /// Whether evaluating `expr` can leave the frame before it yields its value —
@@ -634,6 +630,8 @@ mod tests {
 
 #[cfg(test)]
 mod raise_tests {
+    use axle_hir_core::verdict::MachineForm;
+
     use super::*;
     use crate::test_support::analyze_code;
 
@@ -662,7 +660,7 @@ mod raise_tests {
         native.is_native = true;
         assert!(callee_may_raise(&native));
         let mut suspended = function_of(&hir, "main");
-        suspended.is_machine = true;
+        suspended.set_machine(MachineForm::Unlowered);
         assert!(callee_may_raise(&suspended));
         let mut carried = function_of(&hir, "main");
         carried.carried_body = true;

@@ -68,7 +68,7 @@ Three rewrites run before any check. They decide what the checks and the machine
 | `machine_clone` | `…/concurrency/machine_clone/mod.rs` | A plain function that a `spawn` runs and whose frame form is `Machine` gets a clone named `f$machine`. The natural body stays as written. | `test_machine_clone_spawned_sleeper_runs_its_machine` |
 | `lent_arguments` | `…/concurrency/lent_arguments.rs` | Settles who releases a borrowed argument: `CallerKeeps` for an `await` or a `spawn`, `FrameTakesOver` otherwise. | `test_lent_arguments_awaited_in_place_stay_with_the_caller` in the same file |
 
-The clone carries `HirFunction::is_machine`, and every later stage asks that field.
+The clone carries `HirFunction::machine` (`MachineForm::Unlowered`), and every later stage asks that field.
 
 ## 3. The checks
 

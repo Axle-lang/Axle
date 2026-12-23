@@ -1715,3 +1715,15 @@ every `HirExprKind` declared after `AsyncBlock` takes the index one below.
 **What the mis-decode would have cost:** a blob a 101 reader produced would read the removed flag as
 `is_variadic` on every function type, and decode each later expression kind as its neighbour.
 `PINNED_SCHEMA_VERSION` moves with it.
+
+## 103 — one field says whether a function is a machine
+
+**What changed:** `HirFunction` holds `machine: MachineForm` where it held `is_machine: bool`, and
+its `machine_frame: Option<TypeId>` is gone: the frame is inside `MachineForm::Resume`.
+
+**Why the bytes move:** a `bool` becomes an enum index, with a type id behind the `Resume` one, and
+every field after the old `machine_frame` moves up by one `Option`.
+
+**What the mis-decode would have cost:** a blob a 102 reader produced would read the missing
+`machine_frame` out of `frame_drops` and shift every field behind it, releases included.
+`PINNED_SCHEMA_VERSION` moves with it.

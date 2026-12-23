@@ -72,7 +72,7 @@ pub const CORO_FRAME_DROP_ENTRY_LAYOUT_DRIFT: &str =
 
 /// A catch clause carried a `frame_field` stamp (its binding was promoted
 /// to the coroutine frame by machine lowering) but the enclosing function
-/// exposes no `machine_frame` — the two must agree, since only a machine
+/// has no machine frame — the two must agree, since only a machine
 /// resume machine has a frame to store the caught exception into.
 pub const CATCH_FRAME_FIELD_OUTSIDE_A_MACHINE: &str =
     "catch binding stamped with a frame field, but the enclosing function has no \

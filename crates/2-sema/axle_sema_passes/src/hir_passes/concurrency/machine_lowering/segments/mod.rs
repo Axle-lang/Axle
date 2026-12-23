@@ -413,6 +413,7 @@ impl<'a> Segmenter<'a> {
 mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
     use axle_hir_core::naming::MACHINE_STATE_FIELD_INDEX;
+    use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::expr::{HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget};
     use axle_hir::program::{HirFunction, HirTypeDef};
@@ -441,7 +442,7 @@ mod tests {
         p.push_function(HirFunction {
             id: FunctionId::new(0),
             name: "f".to_string(),
-            is_machine: true,
+            machine: MachineForm::Unlowered,
             return_type: HirType::I32,
             body: HirBlock::new(Vec::new(), sp()),
             span: sp(),

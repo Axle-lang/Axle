@@ -9,15 +9,15 @@
 use std::collections::{BTreeMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{CrateId, FunctionId, LocalId, ParamId, TypeId};
+use axle_hir_core::ids::{CrateId, FunctionId, LocalId, ParamId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::tables::intrinsics::IntrinsicLowering;
 use axle_hir_core::ty::{HirType, SlotWindow};
 use axle_hir_core::verdict::{
     CallConvention, FailureRecord, FpMode, FrameArrayDrop, FrameFieldDrop, Heat, HirFunctionKind,
-    InlineHint, InlineRequest, PointerNullability, Reach, ResultAlias, Retention, SelfAbiKind,
-    SlotDropKind, UnwindOwner, UpsertRole, Wait,
+    InlineHint, InlineRequest, MachineForm, PointerNullability, Reach, ResultAlias, Retention,
+    SelfAbiKind, SlotDropKind, UnwindOwner, UpsertRole, Wait,
 };
 
 use crate::expr::ClosureEnvLayout;
@@ -76,9 +76,11 @@ pub struct HirFunction {
     /// so it survives the internalisation every ordinary function undergoes.
     #[serde(default)]
     pub c_export: bool,
-    /// The body is to be compiled as a state machine. Sema stamps it on the
-    /// clone it cuts; no source spelling sets it.
-    pub is_machine: bool,
+    /// Whether the body is compiled as a state machine. Written through
+    /// [`Self::set_machine`]: `machine_clone` marks the clone it cuts, and
+    /// `machine_lowering` turns that clone into a resume function. No source
+    /// spelling sets it.
+    pub machine: MachineForm,
     pub is_native: bool,
     /// Source-declared visibility, materialised once from the member-naming
     /// convention (`__`-prefixed simple name is `Private`) by the
@@ -300,12 +302,6 @@ pub struct HirFunction {
     /// Written through [`Self::set_atomic_lowering`] from
     /// [`AtomicLowering::for_symbol`]; `None` keeps the call path.
     pub atomic_lowering: Option<AtomicLowering>,
-    /// `Some(frame TypeId)` once machine lowering rewrote the body into a coroutine
-    /// state machine: the sole parameter is the heap frame pointer and the LLVM
-    /// signature is `i64 (ptr)`. [`Self::is_machine`] says the body is to be a
-    /// machine; this says it has been rewritten into one, which codegen
-    /// dispatches on.
-    pub machine_frame: Option<TypeId>,
     /// Every coroutine-frame field this frame is the last owner of, with the
     /// release each needs. Written by machine lowering from the locals it hoisted;
     /// codegen turns it into the descriptor the runtime walks on every teardown

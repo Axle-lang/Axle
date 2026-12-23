@@ -24,7 +24,7 @@ use std::collections::{HashMap, HashSet};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{CleanupSetId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::PointerNullability;
+use axle_hir_core::verdict::{MachineForm, PointerNullability};
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::UnwindCleanups;
@@ -263,11 +263,11 @@ pub(in super::super) struct Walker<'a> {
     /// `handles::abandoned::abandoned_future_handles` before the walk
     /// rewrites the body.
     pub(in super::super) abandoned_futures: HashSet<LocalId>,
-    /// Whether the body is a machine's. Its locals become coroutine-frame
+    /// How the body is compiled. A machine's locals become coroutine-frame
     /// fields after this pass, which rewrites the lists a raising site carries;
     /// a list built here for the scopes below a `try` floor would name storage
     /// that rewrite does not reach.
-    pub(in super::super) in_machine_body: bool,
+    pub(in super::super) machine: MachineForm,
     /// The launch handles whose only reads are stores into a place, and the
     /// stores the walk has cleared. Each store is followed by a statement
     /// clearing the local, so the exit cancel reaches only a handle still owned

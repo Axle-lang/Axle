@@ -57,7 +57,7 @@ impl HirFunction {
     /// other name ever sees the value the caller passed. The receiver is never
     /// one.
     pub fn copies_standing_for_their_parameter(&self) -> HashMap<ParamId, LocalId> {
-        if self.is_machine {
+        if self.is_machine() {
             return HashMap::new();
         }
         let overwritten = self.body.binding_writes().locals;

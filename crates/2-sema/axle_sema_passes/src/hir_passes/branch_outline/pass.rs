@@ -56,8 +56,7 @@ fn is_candidate(f: &HirFunction) -> bool {
     folds
         && !f.is_kept_out_of_line()
         && !f.is_native
-        && !f.is_machine
-        && f.machine_frame.is_none()
+        && !f.is_machine()
         && !f.is_template_body
         && !f.carried_body
         && !f.uses_arena

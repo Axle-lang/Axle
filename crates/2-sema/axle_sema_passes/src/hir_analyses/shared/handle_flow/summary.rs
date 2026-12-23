@@ -28,7 +28,7 @@ pub(super) fn param_consumption(program: &HirProgram) -> ParamSummaries {
     let none = ParamSummaries::new();
     program
         .iter_user_functions()
-        .filter(|f| !f.is_machine)
+        .filter(|f| !f.is_machine())
         .filter_map(|f| {
             let handles = Handles::of(f);
             let tracked: Vec<(usize, Binding)> = f

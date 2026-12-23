@@ -81,13 +81,13 @@ fn frames_reaching(
         .functions
         .iter()
         .enumerate()
-        .filter(|(position, f)| !f.is_machine && holds(f, *position))
+        .filter(|(position, f)| !f.is_machine() && holds(f, *position))
         .filter_map(|(position, _)| u32::try_from(position).ok());
     let is_plain = |node: u32| {
         program
             .functions
             .get(node as usize)
-            .is_some_and(|f| !f.is_machine)
+            .is_some_and(|f| !f.is_machine())
     };
     graph
         .reaching_through(holders, is_plain)
@@ -101,7 +101,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{BuiltinId, HirNodeId, ImportId, LocalId, TypeId};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::{FrameForm, StackReason, Wait};
+    use axle_hir_core::verdict::{FrameForm, MachineForm, StackReason, Wait};
 
     use axle_hir::expr::{
         HirAllocation, HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn,
@@ -178,7 +178,7 @@ mod tests {
 
     fn machine(natural: HirFunction) -> HirFunction {
         HirFunction {
-            is_machine: true,
+            machine: MachineForm::Unlowered,
             ..natural
         }
     }

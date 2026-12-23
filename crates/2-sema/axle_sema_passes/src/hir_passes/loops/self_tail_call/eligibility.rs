@@ -21,7 +21,7 @@ pub(super) fn is_eligible(f: &HirFunction) -> bool {
     matches!(
         f.kind,
         HirFunctionKind::Free | HirFunctionKind::StaticMethod { .. }
-    ) && !f.is_machine
+    ) && !f.is_machine()
         && f.body.result.is_none()
         && f.params.iter().all(is_tre_shadowable)
         && f.body.terminates(TailExpression::Exits)

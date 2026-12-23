@@ -115,7 +115,7 @@ struct Verdict {
 /// The tier itself, with no recording — kept apart so the decision reads as one
 /// expression and the journal cannot change it.
 fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSizes) -> Verdict {
-    if f.is_native || f.is_machine {
+    if f.is_native || f.is_machine() {
         return Verdict {
             hint: InlineHint::None,
             applied: None,
@@ -174,7 +174,7 @@ fn verdict(f: &HirFunction, unfoldable: &HashSet<FunctionId>, sizes: &ExpandedSi
 /// Reached only where [`verdict`] records no rule: a native or machine, a
 /// body an annotation keeps out of line, or one too large for either tier.
 fn decline_blocker(f: &HirFunction) -> Blocker {
-    if f.is_native || f.is_machine {
+    if f.is_native || f.is_machine() {
         Blocker::BodyNotAnalysable
     } else if f.heat == Heat::Cold {
         Blocker::DeclaredCold
@@ -223,7 +223,7 @@ pub(in crate::hir_analyses) fn folds_into_caller(
     unfoldable: &HashSet<FunctionId>,
 ) -> bool {
     if f.is_native
-        || f.is_machine
+        || f.is_machine()
         || f.uses_arena
         || f.is_kept_out_of_line()
         || unfoldable.contains(&f.id)

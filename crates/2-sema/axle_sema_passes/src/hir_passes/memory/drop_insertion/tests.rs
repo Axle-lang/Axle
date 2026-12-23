@@ -20,7 +20,9 @@ use axle_hir_core::ids::{CleanupSetId, FunctionId, HirNodeId, LocalId, ParamId, 
 use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{AccessBytes, AllocEscape, ArrayElementCleanup, HirAllocStrategy};
+use axle_hir_core::verdict::{
+    AccessBytes, AllocEscape, ArrayElementCleanup, HirAllocStrategy, MachineForm,
+};
 
 use axle_hir::expr::{
     HirAllocation, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirMatch,
@@ -1240,7 +1242,7 @@ fn test_machine_confined_heap_alloc_registers_scope_exit_cleanup() {
     );
     let f = HirFunction {
         name: "f".into(),
-        is_machine: true,
+        machine: MachineForm::Unlowered,
         return_type: HirType::Unit,
         body: HirBlock::new(vec![decl], sp()),
         locals: vec![HirLocal {

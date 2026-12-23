@@ -165,7 +165,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// The logical return type when the current function is a machine resume
-    /// machine (sema stamped `machine_frame`), whose valued returns widen to the
+    /// machine (sema stamped its frame), whose valued returns widen to the
     /// i64 machine ABI.
     fn machine_resume_logical_ty(&self) -> Option<HirType> {
         let f = self.current_fn()?;

@@ -429,6 +429,8 @@ impl HirVisit for EdgeScan<'_> {
 mod tests {
     use std::collections::HashMap;
 
+    use axle_hir_core::verdict::MachineForm;
+
     use super::*;
     use crate::call::trait_rows::TraitRows;
     use crate::test_support::analyze_code;
@@ -722,7 +724,7 @@ fn launches() : i32 { return await spawn work(3); }
 ";
         let mut hir = analyze_code(src).expect("the guard program must compile");
         let work = node(&hir, "work");
-        hir.functions[work].is_machine = true;
+        hir.functions[work].set_machine(MachineForm::Unlowered);
         let runs_work = |semantics: EdgeSemantics, caller: &str| {
             let sites = build(&hir, semantics, TraitPolicy::Opaque).expect("the graph must build");
             sites.graph.succ()[node(&hir, caller)].contains(&work)

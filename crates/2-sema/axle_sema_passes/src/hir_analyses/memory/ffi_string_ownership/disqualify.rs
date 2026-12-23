@@ -13,6 +13,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::verdict::MachineForm;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
@@ -45,7 +46,7 @@ pub(super) fn disqualified_locals(
                 retains_arg: &|target, index| facts.moves_string_into_callee(target, index),
             },
         ),
-        is_machine: f.is_machine,
+        machine: f.machine,
         still_released_here: HashSet::new(),
         withdrawn: HashSet::new(),
     };
@@ -60,9 +61,9 @@ struct Disqualifier<'a> {
     /// Which locals leave the frame, so that a candidate stored into an
     /// aggregate leaves it only when the aggregate does.
     escapes: FrameEscapes,
-    /// Whether the frame's teardown descriptor owns the releases, in place of a
-    /// free at the function's exit.
-    is_machine: bool,
+    /// How the body is compiled: a machine's teardown descriptor owns the
+    /// releases, in place of a free at the function's exit.
+    machine: MachineForm,
     /// The expressions that keep an operand this frame still releases:
     ///
     /// - a struct literal bound to a local that stays in the frame;
@@ -156,7 +157,7 @@ impl HirVisit for Disqualifier<'_> {
             self.visit_binding(decl);
         }
         if let HirStmtKind::Throw(throw) = &stmt.kind {
-            if self.is_machine && throw.value.allocation_args().is_some() {
+            if self.machine.is_machine() && throw.value.allocation_args().is_some() {
                 self.still_released_here.insert(throw.value.id);
             }
         }

@@ -73,7 +73,7 @@ impl EdgeSemantics {
         match self {
             EdgeSemantics::EverySite | EdgeSemantics::CallerStack => true,
             EdgeSemantics::CallerFrameOnly => {
-                !program.try_function(fid).is_some_and(|f| f.is_machine)
+                !program.try_function(fid).is_some_and(|f| f.is_machine())
             }
         }
     }

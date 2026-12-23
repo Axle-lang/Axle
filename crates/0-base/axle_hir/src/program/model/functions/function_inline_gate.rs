@@ -22,7 +22,7 @@ impl HirFunction {
     /// `true` when a call to this function may leave it other than by
     /// returning: it declares an exception, or it is a coroutine that suspends.
     pub fn may_raise_or_suspend(&self) -> bool {
-        !self.throws.is_empty() || self.is_machine
+        !self.throws.is_empty() || self.is_machine()
     }
 
     /// `true` for a function that must keep its own body: a cold path split out
@@ -49,7 +49,7 @@ impl HirFunction {
     /// refcount decision to desynchronise.
     pub fn may_be_copied_into_call_site(&self) -> bool {
         !self.is_native
-            && !self.is_machine
+            && !self.is_machine()
             && self.reach == Reach::Reached
             && !self.is_kept_out_of_line()
     }

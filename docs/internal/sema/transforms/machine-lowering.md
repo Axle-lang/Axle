@@ -38,7 +38,7 @@ checks therefore see the natural body, and the later stages see the final
 machine.
 
 What it cuts is the clone `hir_passes::machine_clone` made of a spawned function
-whose frame can be a machine. The pass finds it by `HirFunction::is_machine`
+whose frame can be a machine. The pass finds it by `MachineForm::Unlowered`
 ([`machine-clone.md`](../../concurrency/machine-clone.md)).
 
 ### The checks see the natural body
@@ -225,7 +225,7 @@ since the frame, not the exit sweep, is its releaser. See
 | params | `__frame : HeapOwned<User(frame_tid)>` | the sole parameter is the frame |
 | `return_type` | stays the logical `T` | callers still type `Future<T>` |
 | `effective_return_type` | `I64` | the resume ABI (the `main`-promotion hook) |
-| `machine_frame` | `Some(frame_tid)` | the field codegen dispatches on |
+| `machine` | `MachineForm::Resume { frame }` | the field codegen dispatches on |
 | `returns_fresh_alloc` | back to its conservative `false` | see below |
 
 `returns_fresh_alloc` is the freshness proof giving way with the returns it was
@@ -238,7 +238,7 @@ Nothing is lost at the caller: `drop_insertion` runs before this pass and has
 already read the proof.
 
 `HirFunction::promote_main_signature`, re-run over every function by the later
-`main_signature` analysis, keys on `machine_frame.is_some()` to keep the `I64`.
+`main_signature` analysis, keys on `machine_frame().is_some()` to keep the `I64`.
 Without that the promoter would reset it to the logical `T`, declaring an
 `i64`-returning body as `T` (runs at `-O0` by eax/rax overlap, fails LLVM ISel
 at `-O>=1`).

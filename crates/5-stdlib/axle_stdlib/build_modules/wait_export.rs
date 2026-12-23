@@ -45,7 +45,7 @@ pub(crate) type CompiledModule = (String, HirProgram, ModuleThrows, ModuleRungs)
 /// to reach. A machine never does — calling it mints a handle, and its
 /// waits are its awaiter's.
 fn exported_wait(frames: &SuspendingFrames, f: &HirFunction) -> Wait {
-    if f.is_machine {
+    if f.is_machine() {
         return Wait::Returns;
     }
     match (f.wait, frames.suspends(f.id)) {

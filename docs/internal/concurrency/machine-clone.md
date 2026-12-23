@@ -36,7 +36,7 @@ check and every other transform but `native_launch`, only when code is emitted.
 3. **Retarget.** Each pooled `spawn` of a cloned function names the clone.
    The launch keeps its node and its runtime.
 
-The clone carries `HirFunction::is_machine`, which only this pass sets. Drop
+The clone carries `MachineForm::Unlowered`, which only this pass sets. Drop
 insertion reads it to release by the frame, and `machine_lowering` cuts it.
 The natural body is untouched, and a direct call keeps it. A `spawn` of the
 clone runs on the backing [`spawn-backing.md`](spawn-backing.md) picks.

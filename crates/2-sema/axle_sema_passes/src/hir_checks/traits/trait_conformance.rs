@@ -264,7 +264,7 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
     use axle_hir_core::naming;
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::HirFunctionKind;
+    use axle_hir_core::verdict::{HirFunctionKind, MachineForm};
 
     use axle_hir::program::{HirParameter, HirTraitMethod};
     use axle_hir::stmt::HirBlock;
@@ -904,7 +904,7 @@ mod tests {
             vec![contract("read", vec![], HirType::I32)],
         ));
         let mut read_fn = method_fn("Mem", "read", vec![], HirType::I32);
-        read_fn.is_machine = true;
+        read_fn.set_machine(MachineForm::Unlowered);
         let read = p.push_function(read_fn);
         p.push_type(class("Mem", vec![reader], vec![read]));
         let mut errors = Vec::new();

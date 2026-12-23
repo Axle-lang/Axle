@@ -138,7 +138,7 @@ fn mints_owned_future(program: &HirProgram, f: &HirFunction) -> bool {
 /// A bodiless declaration and a lowered coroutine (whose machine returns resume
 /// codes) are not asked.
 fn never_returns_a_value(f: &HirFunction) -> bool {
-    if f.is_native || f.machine_frame.is_some() || f.body.stmts.is_empty() {
+    if f.is_native || f.machine_frame().is_some() || f.body.stmts.is_empty() {
         return false;
     }
     let hands_a_value_back = f.body.any_node(

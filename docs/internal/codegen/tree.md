@@ -383,7 +383,7 @@ src/
     tests.rs                                 559  [test]
     thunk.rs                                 323
     thunk_cache.rs                            85
-  ctx/                                      3180  (25 files)
+  ctx/                                      3181  (25 files)
     cleanup_chain.rs                         125
     compile_passes.rs                         94
     emit_fn_ctx.rs                            62
@@ -396,7 +396,7 @@ src/
     module_target.rs                          28
     program_codegen.rs                       158
     program_codegen_tests.rs                 321
-    resolve.rs                               200
+    resolve.rs                               201
     runtime_decl.rs                          110
     scope_stacks.rs                          379
     synth_state.rs                            31
@@ -644,7 +644,7 @@ src/
     place.rs                                 199
     program.rs                               100
     program_tests.rs                         220
-    tests.rs                                 319  [test]
+    tests.rs                                 321  [test]
     class/                                  1429  (8 files)
       hierarchy.rs                           131
       hierarchy_tests.rs                     588

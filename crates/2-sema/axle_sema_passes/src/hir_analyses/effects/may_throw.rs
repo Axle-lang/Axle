@@ -199,7 +199,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
 
 /// Whether the signature is the only account of what `f` raises.
 fn declares_only_by_signature(f: &HirFunction) -> bool {
-    f.is_native || f.is_machine
+    f.is_native || f.is_machine()
 }
 
 /// The taints a body carries beyond its calls and its `throw`s: the verbs that
@@ -363,6 +363,7 @@ mod tests {
     use axle_hir_core::ids::{HirNodeId, ImportId, LocalId, TypeId};
     use axle_hir_core::naming::ctor_of;
     use axle_hir_core::ty::{FnAbi, FunctionSig, HirType};
+    use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
     use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
@@ -463,7 +464,7 @@ mod tests {
     fn test_may_throw_machine_declaring_throws_is_in_set() {
         let mut p = HirProgram::new();
         let mut f = dummy_fn("throwy", empty_block(), vec![HirType::User(TypeId::new(1))]);
-        f.is_machine = true;
+        f.set_machine(MachineForm::Unlowered);
         p.push_function(f);
         compute(&mut p);
         assert_eq!(throwing(&p).len(), 1);

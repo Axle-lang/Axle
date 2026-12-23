@@ -57,10 +57,10 @@ fn test_machine_clone_spawned_sleeper_runs_its_machine_clone() {
     ));
     let clone_name = naming::machine_clone_name("nap");
     let clone = function(&program, &clone_name).expect("the spawned sleeper has a clone");
-    assert!(clone.is_machine, "the clone is a machine");
+    assert!(clone.is_machine(), "the clone is a machine");
     let natural = function(&program, "nap").expect("the natural body stays");
     assert!(
-        !natural.is_machine,
+        !natural.is_machine(),
         "the natural body stays a plain function"
     );
     let awaits = natural

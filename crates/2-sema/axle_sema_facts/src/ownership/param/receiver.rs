@@ -132,5 +132,5 @@ impl CaptureWalk<FunctionId> for ReceiverWalk<'_> {
 /// does not show, and a machine is a resume function whose receiver is a
 /// frame field.
 fn is_analysable_constructor(f: &HirFunction) -> bool {
-    f.is_constructor() && f.holds_a_body() && !f.is_machine && f.machine_frame.is_none()
+    f.is_constructor() && f.holds_a_body() && !f.is_machine()
 }

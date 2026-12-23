@@ -157,7 +157,7 @@ impl<Visit: FnMut(&HirExpr)> HirVisit for ReturnValues<Visit> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::HirAllocStrategy;
+    use axle_hir_core::verdict::{HirAllocStrategy, MachineForm};
 
     use super::*;
     use crate::expr::HirExprKind;
@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn test_returns_only_new_scalar_buffers_an_async_function_does_not_qualify() {
         let f = HirFunction {
-            is_machine: true,
+            machine: MachineForm::Unlowered,
             ..buffer_func(vec![ret(array_literal(1))], None)
         };
         assert!(!f.returns_only_new_scalar_buffers());

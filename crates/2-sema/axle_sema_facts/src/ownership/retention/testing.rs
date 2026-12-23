@@ -51,7 +51,7 @@ impl OwnershipFacts {
             param_declared,
             method_fids,
             store_away: Vec::new(),
-            is_machine: Vec::new(),
+            machine_forms: Vec::new(),
             container_move: Vec::new(),
             value_types: Vec::new(),
             inert_value_types: Vec::new(),

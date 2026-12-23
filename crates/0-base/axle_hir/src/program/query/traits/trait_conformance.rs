@@ -59,7 +59,7 @@ impl TraitBinding<'_> {
         // A machine lowers to the resume ABI `i64 (ptr)` while the call site is
         // typed from the contract, so dynamic dispatch would hand the machine the
         // user's arguments.
-        if func.is_machine {
+        if func.is_machine() {
             return false;
         }
         let user_params: Vec<&HirParameter> = func.params.iter().skip(SELF_PARAM_SLOTS).collect();

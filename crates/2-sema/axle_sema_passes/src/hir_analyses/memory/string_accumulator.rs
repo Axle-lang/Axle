@@ -68,7 +68,7 @@ pub(crate) fn call_only_reads(
 /// The accumulators of `f`. A machine is left alone: its locals move onto
 /// a coroutine frame, and a release would follow a slot this scan never saw.
 pub(crate) fn accumulator_locals(f: &HirFunction, callees: &dyn StringCallees) -> HashSet<LocalId> {
-    if f.is_machine || f.machine_frame.is_some() || f.carried_body {
+    if f.is_machine() || f.carried_body {
         return HashSet::new();
     }
     let mut scan = Scan {

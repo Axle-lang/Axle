@@ -12,7 +12,7 @@
 //! describes.
 //!
 //! It carries the raw tables (`param_ownership`, `param_declared`, `method_fids`,
-//! `is_machine`, `container_move`) plus the predicate *variants* each consumer needs,
+//! `machine_forms`, `container_move`) plus the predicate *variants* each consumer needs,
 //! which genuinely differ (escape also reads the `container_move` move-in edge; the
 //! owned-string pass refuses every trait slot), so the shared part is
 //! tables and resolution, not one verdict.
@@ -28,7 +28,7 @@
 
 use axle_common::OwnershipKind;
 use axle_hir_core::ids::{FunctionId, LocalId};
-use axle_hir_core::verdict::{BodyKeep, ContainerMove, ResultAlias, Retention};
+use axle_hir_core::verdict::{BodyKeep, ContainerMove, MachineForm, ResultAlias, Retention};
 
 use axle_hir::expr::{HirCallTarget, HirExpr};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -59,9 +59,9 @@ pub struct OwnershipFacts {
     /// [`axle_hir::program::HirTypeDef::method_slots`] names, so a struct or enum method resolves
     /// here exactly as `HirProgram::resolve_call_fid` resolves it.
     method_fids: Vec<Vec<u32>>,
-    /// `is_machine` by `FunctionId.0` — a machine callee heap-frames every
+    /// `machine` by `FunctionId.0` — a machine callee heap-frames every
     /// argument regardless of the declared convention.
-    is_machine: Vec<bool>,
+    machine_forms: Vec<MachineForm>,
     /// `container_move` disposition by `FunctionId.0` → param index. A `Consumes`
     /// param moves its argument into an owned container slot, so it outlives the
     /// call and a `HeapAlloc` passed there stays heap-resident. Stamped by the
@@ -151,7 +151,7 @@ impl OwnershipFacts {
             .collect();
         let trait_rows = TraitRows::of(program);
         let store_away = store_away::build(program, &trait_rows);
-        let is_machine = program.functions.iter().map(|f| f.is_machine).collect();
+        let machine_forms = program.functions.iter().map(|f| f.machine).collect();
         let receivers = program
             .functions
             .iter()
@@ -177,7 +177,7 @@ impl OwnershipFacts {
             param_ownership,
             param_declared,
             method_fids,
-            is_machine,
+            machine_forms,
             container_move,
             store_away,
             value_types,

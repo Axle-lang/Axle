@@ -68,7 +68,7 @@ impl ResumeWaits {
         match waits.get(&f.id) {
             Some(ResumeWaits::InsideASegment) => true,
             Some(ResumeWaits::BetweenSegments) => false,
-            None => f.is_machine && !f.is_native,
+            None => f.is_machine() && !f.is_native,
         }
     }
 }
@@ -169,6 +169,7 @@ impl HirVisitMut for LaunchStamper<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::naming::machine_clone_name;
+    use axle_hir_core::verdict::MachineForm;
 
     use super::*;
     use crate::tests::analyze_code;
@@ -252,7 +253,7 @@ mod tests {
     #[test]
     fn test_may_be_inside_doubts_an_unread_machine_and_not_a_native() {
         let unread = HirFunction {
-            is_machine: true,
+            machine: MachineForm::Unlowered,
             ..HirFunction::default()
         };
         let native = HirFunction {

@@ -80,7 +80,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         // A foreign body (native FFI) could write through or capture any
         // argument; a machine takes its frame as its one parameter.
         // Both are unanalysable here — leave the bits false (conservative).
-        if f.is_native || f.is_machine || f.machine_frame.is_some() {
+        if f.is_native || f.is_machine() {
             continue;
         }
 

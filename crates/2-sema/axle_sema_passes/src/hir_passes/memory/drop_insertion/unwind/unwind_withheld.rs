@@ -19,6 +19,7 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::MachineForm;
 
 use axle_hir::expr::WithheldLevel;
 
@@ -32,9 +33,9 @@ impl Walker<'_> {
     /// this pass, and a list naming them would address storage that no longer
     /// exists.
     fn replayable(&self, withheld: Vec<Vec<CleanupEntry>>) -> Vec<Vec<CleanupEntry>> {
-        match self.in_machine_body {
-            true => Vec::new(),
-            false => withheld,
+        match self.machine {
+            MachineForm::Plain => withheld,
+            MachineForm::Unlowered | MachineForm::Resume { .. } => Vec::new(),
         }
     }
 

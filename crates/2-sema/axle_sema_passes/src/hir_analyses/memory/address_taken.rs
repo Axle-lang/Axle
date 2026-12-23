@@ -2,7 +2,7 @@
 //! **other than as the callee of a direct call**.
 //!
 //! Entry: a whole [`HirProgram`] (after `trait_dispatch_rows` has filled the
-//! dispatch table and machine lowering has stamped `machine_frame`). Exit:
+//! dispatch table and machine lowering has made its resume functions). Exit:
 //! [`HirProgram::address_taken`] — the set of [`FunctionId`]s codegen
 //! must keep on the C calling convention.
 //!
@@ -70,7 +70,7 @@ fn collect(program: &HirProgram) -> HashSet<FunctionId> {
     // coroutine machine, invoked only through the runtime's
     // `axle_coro_create` function pointer, never a direct call.
     for f in &program.functions {
-        if f.is_machine || f.machine_frame.is_some() {
+        if f.is_machine() {
             scanner.taken.insert(f.id);
         }
     }
@@ -209,6 +209,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
     use axle_hir::program::{HirFunction, HirProgram};
@@ -255,7 +256,9 @@ mod tests {
         // A machine resume function is driven only through the runtime.
         let mut p = HirProgram::new();
         let mut f = leaf_fn(0, "fetch");
-        f.machine_frame = Some(TypeId::new(3));
+        f.set_machine(MachineForm::Resume {
+            frame: TypeId::new(3),
+        });
         p.push_function(f);
         run(&mut p);
         assert!(p.address_taken.contains(&FunctionId::new(0)));
@@ -467,12 +470,12 @@ mod tests {
     }
 
     /// A machine is driven by the runtime whether or not the frame has
-    /// been stamped yet, so the `is_machine` flag alone takes its address.
+    /// been stamped yet, so being a machine alone takes its address.
     #[test]
     fn test_address_taken_async_flag_without_a_frame_is_taken() {
         let mut p = HirProgram::new();
         let mut f = leaf_fn(0, "fetch");
-        f.is_machine = true;
+        f.set_machine(MachineForm::Unlowered);
         p.push_function(f);
         run(&mut p);
         assert!(p.address_taken.contains(&FunctionId::new(0)));

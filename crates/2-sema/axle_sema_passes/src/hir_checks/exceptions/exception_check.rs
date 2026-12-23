@@ -264,7 +264,9 @@ impl<'a> ExceptionVisitor<'a> {
     }
 
     fn is_machine(&self, fid: FunctionId) -> bool {
-        self.program.try_function(fid).is_some_and(|f| f.is_machine)
+        self.program
+            .try_function(fid)
+            .is_some_and(|f| f.is_machine())
     }
 
     /// Charge, at the verb consuming `handle`, the `!` sets of the launches

@@ -133,7 +133,9 @@ mod tests {
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ops::{ArithOp, CompoundOp};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::{AccessBytes, CtorDisposition, HirAllocStrategy, HirFunctionKind};
+    use axle_hir_core::verdict::{
+        AccessBytes, CtorDisposition, HirAllocStrategy, HirFunctionKind, MachineForm,
+    };
 
     use axle_hir::expr::{HirAllocation, HirAssignExpr, HirCompoundExpr};
     use axle_hir::program::{HirField, HirFunction, HirLocal, HirParameter, HirTypeDef};
@@ -514,7 +516,7 @@ mod tests {
     #[test]
     fn test_machine_body_container_children_stay_heap() {
         let mut prog = program_with(vec![field_store(0, 11), field_store(1, 12)], false);
-        prog.functions[0].is_machine = true;
+        prog.functions[0].set_machine(MachineForm::Unlowered);
         promote_owned_children_to_stack(&mut prog);
         assert_eq!(child_store_kinds(&prog), vec!["heap", "heap"]);
         assert!(elided_locals(&prog).is_empty());

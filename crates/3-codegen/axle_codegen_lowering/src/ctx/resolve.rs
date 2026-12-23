@@ -16,6 +16,7 @@ use axle_codegen_llvm_kernel::types::StructRepr;
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use crate::read;
 use crate::slot::{LocalSlot, ParamSlot};
 
 /// Hints for [`ProgramCodegen::resolve_local`] / [`ProgramCodegen::resolve_param`],
@@ -97,13 +98,13 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// layout and the live frame pointer (`MACHINE_FRAME_PARAM_ID`) — for a lowerer
     /// that must address a frame field synthesised outside the HIR body
     /// (the catch-binding store). Fails when the enclosing function carries
-    /// no `machine_frame`, which is a sema/codegen drift, not a user error.
+    /// no machine frame, which is a sema/codegen drift, not a user error.
     pub(crate) fn current_machine_frame(
         &mut self,
     ) -> Result<(StructRepr<'ctx>, Pointer<'ctx>), CodegenError> {
         let frame_tid = self
             .current_fn()
-            .and_then(|f| f.machine_frame)
+            .and_then(read::function::machine_frame)
             .ok_or_else(|| internal_err(msg::CATCH_FRAME_FIELD_OUTSIDE_A_MACHINE))?;
         let frame_ty = self.resolve_struct_type(frame_tid)?;
         let raw = self

@@ -64,7 +64,7 @@ impl Walker<'_> {
     /// frame this walk owns: a machine moves its parameters into a
     /// coroutine frame, and a receiver is never assigned.
     pub(super) fn bind_caller_owned_params(&mut self, f: &HirFunction, entry: &mut EntryBindings) {
-        if f.is_machine {
+        if f.is_machine() {
             return;
         }
         let written = f.body.binding_writes();

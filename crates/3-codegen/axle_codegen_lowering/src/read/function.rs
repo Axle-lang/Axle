@@ -130,7 +130,7 @@ pub(crate) fn is_promoted_entry(f: &HirFunction) -> bool {
 /// presence is what marks the uniform i64 machine ABI — whose logical value is
 /// [`return_type`].
 pub(crate) fn machine_frame(f: &HirFunction) -> Option<TypeId> {
-    f.machine_frame
+    f.machine_frame()
 }
 
 /// The frame fields a machine resume machine is the last owner of, each with the
@@ -335,7 +335,7 @@ pub(crate) fn termination<'hir>(
 mod tests {
     use axle_hir_core::ids::{ParamId, TypeId};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::SelfAbiKind;
+    use axle_hir_core::verdict::{MachineForm, SelfAbiKind};
 
     use axle_hir::program::{HirFunction, HirParameter};
 
@@ -436,7 +436,9 @@ mod tests {
     fn test_machine_frame_reads_the_stamped_frame_type() {
         let f = HirFunction {
             name: "f".into(),
-            machine_frame: Some(TypeId::new(3)),
+            machine: MachineForm::Resume {
+                frame: TypeId::new(3),
+            },
             ..Default::default()
         };
         assert_eq!(machine_frame(&f), Some(TypeId::new(3)));

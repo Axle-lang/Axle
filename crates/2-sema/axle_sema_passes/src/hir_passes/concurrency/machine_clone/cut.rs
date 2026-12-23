@@ -7,7 +7,7 @@
 //! which already returns one. The `await` takes the call's place, its id and
 //! its type; the call moves under it with a fresh id.
 //!
-//! Entry: a natural function the plan clones. Exit: its clone, marked `is_machine`,
+//! Entry: a natural function the plan clones. Exit: its clone, marked `MachineForm::Unlowered`,
 //! private, not yet in the function table.
 
 use std::mem;
@@ -15,6 +15,7 @@ use std::mem;
 use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir_core::naming::{self, Visibility};
 use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::MachineForm;
 
 use axle_hir::build::id_refresh::refresh_block_ids;
 use axle_hir::expr::{HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, UnwindEdge};
@@ -42,7 +43,7 @@ impl Cutter<'_> {
     pub(super) fn clone_of(&self, natural: &HirFunction, ids: &mut NodeIdAllocator) -> HirFunction {
         let mut clone = natural.clone();
         clone.name = naming::machine_clone_name(&natural.name);
-        clone.is_machine = true;
+        clone.set_machine(MachineForm::Unlowered);
         clone.c_export = false;
         clone.visibility = Visibility::Private;
         refresh_block_ids(&mut clone.body, ids);

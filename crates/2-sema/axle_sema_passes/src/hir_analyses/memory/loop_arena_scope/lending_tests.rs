@@ -9,7 +9,7 @@ use axle_common::{DataInit, Mutability, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{ArenaId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{AccessBytes, ContainerMove, HirAllocStrategy};
+use axle_hir_core::verdict::{AccessBytes, ContainerMove, HirAllocStrategy, MachineForm};
 
 use axle_hir::expr::{
     HirArenaAllocation, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
@@ -236,7 +236,7 @@ fn test_arena_value_passed_to_an_own_parameter_disqualifies() {
 #[test]
 fn test_arena_value_lent_to_an_async_callee_disqualifies() {
     let deferred = HirFunction {
-        is_machine: true,
+        machine: MachineForm::Unlowered,
         ..callee(object_param(0, OwnershipKind::Borrowed))
     };
     assert!(!loop_calling(vec![deferred], first_callee(), HirType::Unit));

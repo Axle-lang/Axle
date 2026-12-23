@@ -61,6 +61,7 @@ impl QuietCallees {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::program::HirFunction;
 
@@ -75,7 +76,7 @@ mod tests {
             ..HirFunction::default()
         });
         let suspending = program.push_function(HirFunction {
-            is_machine: true,
+            machine: MachineForm::Unlowered,
             ..HirFunction::default()
         });
         (program, [plain, throwing, suspending])

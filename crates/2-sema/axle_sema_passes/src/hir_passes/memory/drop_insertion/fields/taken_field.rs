@@ -116,7 +116,7 @@ impl TakenFields {
         f: &HirFunction,
         types: &[(TypeId, HirTypeDef)],
     ) -> Self {
-        if f.is_machine {
+        if f.is_machine() {
             return TakenFields::default();
         }
         let mut census = Census::default();

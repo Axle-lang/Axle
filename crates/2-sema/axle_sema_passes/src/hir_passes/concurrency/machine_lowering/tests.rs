@@ -9,7 +9,7 @@ use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::naming::{self, MACHINE_FRAME_PARAM_ID};
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
-use axle_hir_core::verdict::SlotDropKind;
+use axle_hir_core::verdict::{MachineForm, SlotDropKind};
 
 use axle_hir::expr::{HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef, NodeIdAllocator};
@@ -92,7 +92,7 @@ fn two_fn_program() -> HirProgram {
     p.push_function(HirFunction {
         id: FunctionId::new(0),
         name: "f".to_string(),
-        is_machine: true,
+        machine: MachineForm::Unlowered,
         params: vec![HirParameter {
             id: ParamId::new(0),
             name: "x".to_string(),
@@ -114,7 +114,7 @@ fn two_fn_program() -> HirProgram {
     p.push_function(HirFunction {
         id: FunctionId::new(1),
         name: "g".to_string(),
-        is_machine: true,
+        machine: MachineForm::Unlowered,
         return_type: HirType::I32,
         body: HirBlock::new(
             vec![HirStmt::new(
@@ -169,7 +169,7 @@ fn test_machine_lowering_machine_shape_and_signature() {
     let mut p = two_fn_program();
     run(&mut p, &mut Vec::new());
     let f = &p.functions[0];
-    assert!(f.machine_frame.is_some(), "frame stamped");
+    assert!(f.machine_frame().is_some(), "frame stamped");
     assert_eq!(f.effective_return_type, HirType::I64);
     assert_eq!(f.params.len(), 1, "sole frame param");
     assert_eq!(f.body.stmts.len(), 1, "one while(true)");
@@ -199,7 +199,7 @@ fn test_machine_lowering_call_site_becomes_coro_create() {
 fn test_machine_lowering_frame_struct_layout() {
     let mut p = two_fn_program();
     run(&mut p, &mut Vec::new());
-    let tid = p.functions[0].machine_frame.expect("frame");
+    let tid = p.functions[0].machine_frame().expect("frame");
     let HirTypeDef::Struct { name, fields, .. } = p.type_def(tid) else {
         panic!("frame must be a struct");
     };
@@ -344,11 +344,11 @@ return a;
 #[test]
 fn test_machine_lowering_sync_fn_untouched() {
     let mut p = two_fn_program();
-    p.functions[0].is_machine = false;
+    p.functions[0].set_machine(MachineForm::Plain);
     // Only g is machine now; f's body keeps its Call → CoroCreate
     // rewrite (it calls g) but is not itself a machine.
     run(&mut p, &mut Vec::new());
-    assert!(p.functions[0].machine_frame.is_none());
+    assert!(p.functions[0].machine_frame().is_none());
     let s = scan(&p.functions[0].body);
     assert_eq!(s.coro_creates, 1);
     assert!(s.locals > 0, "sync body keeps its locals");
@@ -374,7 +374,7 @@ fn test_machine_lowering_add_pend_slot_pushes_field() {
     let mut p = two_fn_program();
     run(&mut p, &mut Vec::new());
     let tid = p.functions[0]
-        .machine_frame
+        .machine_frame()
         .expect("machine frame must be stamped");
     let HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
         panic!("frame must be a Struct")
@@ -471,7 +471,7 @@ fn test_machine_lowering_add_pend_slot_contiguous_indices() {
     p.functions[0].body = HirBlock::new(vec![decl0, decl1, ret], sp());
     run(&mut p, &mut Vec::new());
     let tid = p.functions[0]
-        .machine_frame
+        .machine_frame()
         .expect("machine frame must be stamped");
     let HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
         panic!("frame must be a Struct")
@@ -535,7 +535,7 @@ return await spawn pick(true);
     // `sleep`. `fetch` segments its sleep (one pend), but
     // `pick`'s ternary await must NOT add one of its own.
     let pick = user_fn(&p, &naming::machine_clone_name("pick"));
-    let tid = pick.machine_frame.expect("the clone is a machine");
+    let tid = pick.machine_frame().expect("the clone is a machine");
     let HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
         panic!("frame must be a Struct");
     };
@@ -612,7 +612,7 @@ fn test_machine_lowering_nested_await_hoist_order() {
     p.push_function(HirFunction {
         id: FunctionId::new(0),
         name: "f".to_string(),
-        is_machine: true,
+        machine: MachineForm::Unlowered,
         return_type: HirType::I32,
         body: HirBlock::new(vec![ret], sp()),
         span: sp(),
@@ -621,7 +621,7 @@ fn test_machine_lowering_nested_await_hoist_order() {
     p.push_function(HirFunction {
         id: FunctionId::new(1),
         name: "g".to_string(),
-        is_machine: true,
+        machine: MachineForm::Unlowered,
         return_type: HirType::I32,
         body: HirBlock::new(vec![], sp()),
         span: sp(),
@@ -630,7 +630,7 @@ fn test_machine_lowering_nested_await_hoist_order() {
     p.push_function(HirFunction {
         id: FunctionId::new(2),
         name: "wrap".to_string(),
-        is_machine: true,
+        machine: MachineForm::Unlowered,
         params: vec![HirParameter {
             id: ParamId::new(0),
             name: "x".to_string(),
@@ -721,7 +721,7 @@ try {
     for name in ["outer", "safe"] {
         let f = user_fn(&p, &naming::machine_clone_name(name));
         let tid = f
-            .machine_frame
+            .machine_frame()
             .unwrap_or_else(|| panic!("{name} is machine"));
         let HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
             panic!("frame must be a Struct");
@@ -841,7 +841,7 @@ fn test_machine_lowering_owned_string_field_recorded() {
     p.push_function(HirFunction {
         id: FunctionId::new(0),
         name: "f".to_string(),
-        is_machine: true,
+        machine: MachineForm::Unlowered,
         return_type: HirType::I32,
         locals: vec![
             axle_hir::program::HirLocal {
@@ -870,7 +870,7 @@ fn test_machine_lowering_owned_string_field_recorded() {
     p.push_function(HirFunction {
         id: FunctionId::new(1),
         name: "g".to_string(),
-        is_machine: true,
+        machine: MachineForm::Unlowered,
         return_type: HirType::I32,
         body: HirBlock::new(vec![], sp()),
         span: sp(),
@@ -897,7 +897,7 @@ fn test_machine_lowering_owned_string_field_recorded() {
         "the one owned-string local must be recorded: {:?}",
         f.frame_drops
     );
-    let tid = f.machine_frame.expect("f is machine");
+    let tid = f.machine_frame().expect("f is machine");
     let HirTypeDef::Struct { fields, .. } = p.type_def(tid) else {
         panic!("frame must be a Struct");
     };
@@ -943,7 +943,7 @@ return 0;
     let machine_ids: HashSet<FunctionId> = p
         .functions
         .iter()
-        .filter(|f| f.is_machine)
+        .filter(|f| f.is_machine())
         .map(|f| f.id)
         .collect();
     assert!(!machine_ids.is_empty(), "the fixture must hold a machine");
@@ -1026,7 +1026,7 @@ return 0;
 /// The `__pend` slot names of the named function's machine's frame, in layout order.
 fn pend_slot_names(p: &HirProgram, function: &str) -> Vec<String> {
     let frame_ty = user_fn(p, &naming::machine_clone_name(function))
-        .machine_frame
+        .machine_frame()
         .expect("the function is lowered to a machine");
     let HirTypeDef::Struct { fields, .. } = p.type_def(frame_ty) else {
         panic!("a coroutine frame is a struct");

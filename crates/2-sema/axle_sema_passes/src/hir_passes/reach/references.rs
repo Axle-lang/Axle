@@ -46,7 +46,7 @@ impl BodyReferences {
         function.throws.iter().for_each(|ty| self.note_type(ty));
         self.note_type(&function.return_type);
         self.types.extend(function.kind.class());
-        self.types.extend(function.machine_frame);
+        self.types.extend(function.machine_frame());
     }
 
     fn note_type(&mut self, ty: &HirType) {

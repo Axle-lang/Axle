@@ -6,6 +6,7 @@ mod frame_form;
 mod launch;
 mod launch_joins;
 mod loop_unroll;
+mod machine_form;
 mod monitor;
 mod rethrow;
 mod suspension;
@@ -17,6 +18,7 @@ pub use frame_form::{FrameForm, ProtectedScope, ShapeBlocker, StackReason, Unawa
 pub use launch::{LentArguments, SpawnResult, SpawnRuntime};
 pub use launch_joins::LaunchJoins;
 pub use loop_unroll::LoopUnrollDirective;
+pub use machine_form::MachineForm;
 pub use monitor::MonitorExclusion;
 pub use rethrow::Rethrow;
 pub use suspension::SuspensionKind;

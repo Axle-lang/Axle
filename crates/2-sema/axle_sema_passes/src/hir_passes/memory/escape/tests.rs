@@ -7,7 +7,7 @@ use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
     AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirFunctionKind, HirLenSource,
-    IndexSignedness,
+    IndexSignedness, MachineForm,
 };
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirSpawn};
@@ -375,7 +375,7 @@ fn call_arg_to_machine_borrowed_param_stays_heap_alloc() {
         kind: HirFunctionKind::Free,
         id: FunctionId::new(1),
         name: "fetch".into(),
-        is_machine: true,
+        machine: MachineForm::Unlowered,
         params: vec![HirParameter {
             id: ParamId::new(0),
             name: "p".into(),
@@ -1379,7 +1379,7 @@ fn test_escape_machine_body_is_not_promoted() {
         kind: HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: "f".into(),
-        is_machine: true,
+        machine: MachineForm::Unlowered,
         body: HirBlock::new(
             vec![HirStmt::new(
                 HirStmtKind::Expression(heap_node(74, ty)),

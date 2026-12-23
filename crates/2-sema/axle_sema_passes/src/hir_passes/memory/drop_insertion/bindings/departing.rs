@@ -94,7 +94,7 @@ pub(in super::super) struct DepartingLocals {
 impl DepartingLocals {
     /// The candidates of `f`.
     pub(in super::super) fn of(f: &HirFunction, inputs: DepartingInputs<'_>) -> Self {
-        if f.is_machine {
+        if f.is_machine() {
             return Self::default();
         }
         let mut scan = CandidateScan {

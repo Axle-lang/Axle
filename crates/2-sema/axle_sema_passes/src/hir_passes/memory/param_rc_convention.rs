@@ -70,8 +70,7 @@ pub fn run(program: &mut HirProgram) {
         // coroutine machine that heap-frames every argument; a carried
         // stdlib body already carries its refcount statements. None is
         // analysable here — leave every parameter on the `Consumes` floor.
-        let analysable =
-            !(f.is_native || f.is_machine || f.machine_frame.is_some() || f.carried_body);
+        let analysable = !(f.is_native || f.is_machine() || f.carried_body);
         let self_id = f.receiver_param().map(|id| id.0);
         let captured = if analysable {
             captured_params(&f.body, self_id)
@@ -382,7 +381,7 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::AccessBytes;
+    use axle_hir_core::verdict::{AccessBytes, MachineForm};
 
     use axle_hir::expr::{
         HirAssignExpr, HirCallExpr, HirCastExpr, HirFieldExpr, HirIndexExpr, HirLValue, HirSpawn,
@@ -931,7 +930,7 @@ mod tests {
     #[test]
     fn test_stamp_machine_callee_param_is_consumes() {
         let mut prog = program_calling_callee(read_only_body(), param_read(0));
-        prog.functions[0].is_machine = true;
+        prog.functions[0].set_machine(MachineForm::Unlowered);
         run(&mut prog);
         assert_eq!(
             prog.functions[0].params[0].rc_convention,
