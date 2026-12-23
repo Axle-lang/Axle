@@ -68,12 +68,12 @@ pub fn coro_frame_drop_duplicate_field(field: u32) -> String {
 /// (`FRAME_DROP_*`), so a teardown would read the wrong bytes.
 pub const CORO_FRAME_DROP_ENTRY_LAYOUT_DRIFT: &str =
     "coro_create: the frame-drop descriptor entry does not match the runtime's \
-     ASYNC_FRAME_DROP stride and field offsets";
+     FRAME_DROP_* stride and field offsets";
 
 /// A catch clause carried a `frame_field` stamp (its binding was promoted
 /// to the coroutine frame by machine lowering) but the enclosing function
-/// has no machine frame — the two must agree, since only a machine
-/// resume machine has a frame to store the caught exception into.
+/// has no machine frame — the two must agree, since only a resume
+/// function has a frame to store the caught exception into.
 pub const CATCH_FRAME_FIELD_OUTSIDE_A_MACHINE: &str =
     "catch binding stamped with a frame field, but the enclosing function has no \
      machine frame — sema's machine lowering and codegen have drifted";

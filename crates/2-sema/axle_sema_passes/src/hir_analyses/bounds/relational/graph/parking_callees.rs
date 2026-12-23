@@ -4,7 +4,7 @@
 //! While a frame is parked another task holding the object through a `Shared`
 //! may rebind any of its fields, so a relation over a field cannot outlive a call
 //! that parks, whatever the call was handed. The fact is the suspension fixpoint
-//! `axle_sema_facts` already derives for E0767 — a native's `@wait(parks)`, an
+//! `axle_sema_facts` derives for the frame forms — a native's `@wait(parks)`, an
 //! `await` on the frame, or a call to either, transitively — read once per
 //! program rather than re-derived here.
 //!
@@ -36,8 +36,8 @@ pub(crate) struct ParkingCallees {
 impl ParkingCallees {
     /// Derive the set from the suspension fixpoint over `program`.
     ///
-    /// Trait slots are expanded over the declarer rows the way the E0767
-    /// check expands them, so a body that parks behind a trait call is found.
+    /// Trait slots are expanded over the declarer rows, so a body that parks
+    /// behind a trait call is found.
     pub(crate) fn of(program: &HirProgram) -> Self {
         let rows = TraitRows::of(program);
         let ids = program.functions.iter().map(|f| f.id);

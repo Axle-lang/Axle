@@ -1,8 +1,8 @@
 //! Whether an expression holds code that runs apart from the statement that
 //! holds it.
 //!
-//! A closure or a lambda runs when it is called, a machine block when it is
-//! awaited, a launch on its task, a coroutine or a join when it is resumed. A
+//! A closure runs when it is called, a launch on its task, a coroutine or a join
+//! when it is resumed. A
 //! question asked of the statement — "is a flag set before this operand leaves",
 //! "is this access reached on every turn of the loop" — has no answer inside
 //! such a node, and every reader skips it the same way.

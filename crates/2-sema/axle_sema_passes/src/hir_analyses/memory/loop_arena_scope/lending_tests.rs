@@ -234,7 +234,7 @@ fn test_arena_value_passed_to_an_own_parameter_disqualifies() {
 /// A machine callee moves every argument into its coroutine frame, whatever
 /// the declared convention says: the frame outlives the iteration.
 #[test]
-fn test_arena_value_lent_to_an_async_callee_disqualifies() {
+fn test_arena_value_lent_to_a_machine_disqualifies() {
     let deferred = HirFunction {
         machine: MachineForm::Unlowered,
         ..callee(object_param(0, OwnershipKind::Borrowed))

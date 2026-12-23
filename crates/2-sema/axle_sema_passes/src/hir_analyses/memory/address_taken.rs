@@ -252,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn test_address_taken_async_resume_is_taken() {
+    fn test_address_taken_resume_function_is_taken() {
         // A machine resume function is driven only through the runtime.
         let mut p = HirProgram::new();
         let mut f = leaf_fn(0, "fetch");
@@ -472,7 +472,7 @@ mod tests {
     /// A machine is driven by the runtime whether or not the frame has
     /// been stamped yet, so being a machine alone takes its address.
     #[test]
-    fn test_address_taken_async_flag_without_a_frame_is_taken() {
+    fn test_address_taken_machine_without_a_frame_is_taken() {
         let mut p = HirProgram::new();
         let mut f = leaf_fn(0, "fetch");
         f.set_machine(MachineForm::Unlowered);

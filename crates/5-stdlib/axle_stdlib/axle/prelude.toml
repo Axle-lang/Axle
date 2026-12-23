@@ -99,8 +99,8 @@ ParseException                = "std/lang"
 #   Path
 #       → `use std::io::path::Path;`
 #   Future
-#       (a built-in type wrapper — `spawn` and a machine` call
-#       both mint Future<T>; no `use` needed)
+#       (a built-in type wrapper: `spawn` and `Future::all`
+#       mint one; no `use` needed)
 
 # Classes the compiler treats as built-in.
 #

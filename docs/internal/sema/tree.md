@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50923  (299 files)
+  hir_builder/                             50921  (299 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -397,7 +397,7 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  22136  (136 files)
+    expr/                                  22134  (136 files)
       layout_query.rs                        161
       mod.rs                                 393
       tests.rs                               328  [test]
@@ -442,12 +442,12 @@ src/
         type_ops_tests.rs                    441
         unary.rs                             176
         window_store.rs                      135
-      ctrl/                                 2192  (10 files)
+      ctrl/                                 2190  (10 files)
         catch_expr.rs                        227
         lambda.rs                            310
         lambda_capture.rs                    227
         match_type.rs                        141
-        mod.rs                                98
+        mod.rs                                96
         match_expr/                         1189  (5 files)
           exhaustive.rs                      268
           mod.rs                             320
@@ -718,7 +718,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52194  (393 files)
+  hir_analyses/                            52193  (393 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -1091,7 +1091,7 @@ src/
         journal.rs                            53
         journal_tests.rs                     224  [test]
         verdict.rs                            66
-    memory/                                 7138  (60 files)
+    memory/                                 7137  (60 files)
       abandoned_release.rs                    92
       address_taken.rs                       206
       array_count_check_downgrade.rs         180
@@ -1132,7 +1132,7 @@ src/
         proofs.rs                            366
         release.rs                            75
         tests.rs                             177  [test]
-      loop_arena_scope/                     1184  (12 files)
+      loop_arena_scope/                     1183  (12 files)
         checker.rs                           261
         journal.rs                            54
         journal_tests.rs                     220  [test]
@@ -1141,7 +1141,7 @@ src/
         origin.rs                            355
         route.rs                              60
         run.rs                                63
-        scopes.rs                            165
+        scopes.rs                            164
         tests.rs                             699  [test]
         verdict.rs                           112
         verdict_tests.rs                     213  [test]
@@ -1828,18 +1828,18 @@ src/
   assignability/                             630  (2 files)
     mod.rs                                   324
     rules.rs                                 306
-  error/                                    5202  (31 files)
+  error/                                    5203  (31 files)
     code.rs                                  476
     code_wire.rs                              62
     diag.rs                                  207
     mod.rs                                    25
-    msg/                                    4432  (27 files)
+    msg/                                    4433  (27 files)
       access.rs                              264
       annotation.rs                          245
       arith.rs                               155
       bounded.rs                              94
       bounds.rs                               56
-      concurrency.rs                         149
+      concurrency.rs                         150
       conversion.rs                           49
       exception.rs                           137
       flow.rs                                438

@@ -71,7 +71,7 @@ impl FateTables<'_> {
 
     /// The walk a `Thread` entry's discarded result is owed: its `T[]` buffer,
     /// its struct's destructor, its stdlib handle's `__release` — none of which
-    /// an `SlotDropKind` names — or an owned object the entry got from its
+    /// a `SlotDropKind` names — or an owned object the entry got from its
     /// caller through an `own` parameter and handed back.
     ///
     /// Kept only when the entry is proven to hand its caller ownership of the

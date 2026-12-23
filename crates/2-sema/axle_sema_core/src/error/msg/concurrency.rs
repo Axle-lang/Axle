@@ -18,7 +18,8 @@
 //!   through an entry the runtime already released.
 //! - **E0719** — the wrong consuming verb, both ways: `.join()` on a
 //!   `Future<T>`, `await` on a `Thread`.
-//! - **E0728** — `await` on something that is not a `Future<T>`.
+//! - **E0728** — `await` on something that is not a `Future<T>`, and a
+//!   `.timeout(ms)` nothing awaits.
 //! - **E0729** — a handle payload with no defined `i64` transport out of the
 //!   task, and a `Future<T>` handle handed into another one.
 
@@ -55,7 +56,7 @@ impl SemanticError {
         await_non_future(found: &str) = E0728,
         "`await` needs a `Future<T>`, but this value is a `{found}`",
         label = "not a future",
-        hint = "Only `spawn` yields a `Future<T>`. A value that is already resolved needs no `await`."
+        hint = "`spawn` and `Future::all` yield a `Future<T>`. A value that is already there needs no `await`."
     );
 
     def_error!(

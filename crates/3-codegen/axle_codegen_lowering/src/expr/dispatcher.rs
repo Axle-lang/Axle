@@ -196,9 +196,6 @@ fn lower_kind<'ctx, 'hir>(
         // was skipped.
         HirExprKind::MatchType(_) => Err(internal_err(msg::MATCH_TYPE_REACHED_CODEGEN)),
 
-        // Sema hoists a non-capturing lambda to a top-level function and rewrites
-        // it to `FnValue`; a surviving `Lambda` was rejected.
-
         // The fat `{ code, null_env }` struct; `fn_value` builds the env-leading
         // code pointer, with an adapter for a bare named fn.
         HirExprKind::FnValue(fid) => fn_value::lower(cg, *fid, &expr.ty),

@@ -258,8 +258,8 @@ that a function calling one waits. See
 
 An accept loop is an ordinary loop: `while (true) { let c = await
 srv.acceptAsync(); spawn serve(c); }`. In `main` it drives the event loop between
-two connections. In a spawned function it keeps a stack, because a wait inside a
-loop has no cut point ([`spawn-backing.md`](spawn-backing.md)).
+two connections. In a spawned function each turn is a cut like any other, so the
+loop waits without a stack ([`spawn-backing.md`](spawn-backing.md)).
 
 ---
 

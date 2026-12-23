@@ -38,7 +38,7 @@ pub(super) fn launch<'ctx>(
     door: SpawnDoor,
 ) -> Result<Value<'ctx>, CodegenError> {
     let site = match target.kind {
-        SpawnKind::MachineOnAStack(site) => site,
+        SpawnKind::Machine(site) => site,
         SpawnKind::Function(_) | SpawnKind::Constructor(_) => {
             return Err(internal_err(msg::SPAWN_WITHOUT_A_STACK_NEEDS_A_MACHINE));
         }

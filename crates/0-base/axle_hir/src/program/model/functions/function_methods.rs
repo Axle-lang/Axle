@@ -356,7 +356,7 @@ mod promote_signature_tests {
     use super::*;
 
     #[test]
-    fn test_promote_main_signature_async_resume_stays_i64() {
+    fn test_promote_main_signature_resume_function_stays_i64() {
         // The machine-lowering transform set the i64 resume ABI; this
         // analysis runs after it and must not promote it back to the
         // logical `T` (the -O>=1 "Cannot emit physreg copy" regression).

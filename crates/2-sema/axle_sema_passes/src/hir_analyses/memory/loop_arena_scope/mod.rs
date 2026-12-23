@@ -24,8 +24,8 @@
 //!      machine, moved into a container, unresolved, a trait slot one
 //!      declarer of which keeps it), or the call's value is not a
 //!      number, `bool`, `char` or `void` and so may name it,
-//!    - a launch operand, a coroutine-frame argument, or readable from a
-//!      machine block (each runs past the iteration),
+//!    - a launch operand or a coroutine-frame argument (each runs past the
+//!      iteration),
 //!    - embedded in an aggregate / behind `&` / laundered through a cast.
 //!
 //!    An "arena value" is detected by **origin**, not by the `ArenaRef`

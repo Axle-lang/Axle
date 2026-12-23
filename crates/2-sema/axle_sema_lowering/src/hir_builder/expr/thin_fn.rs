@@ -34,7 +34,7 @@
 //!   as any other's;
 //! * it **can throw** — the unwind would cross a frame the foreign caller
 //!   owns, which has no landing pad for it;
-//! * it is machine — the body is a state machine, not something a
+//! * it is a machine — the body is a state machine, not something a
 //!   caller can invoke and wait on.
 //!
 //! One code (E0748), three messages. Told only "this cannot be a C

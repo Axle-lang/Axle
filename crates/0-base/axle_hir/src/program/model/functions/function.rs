@@ -421,7 +421,7 @@ pub struct HirFunction {
     /// sees what its Rust body waits on; carried across the stdlib metadata for
     /// every function the stdlib build found parking, since a user compilation
     /// receives those bodiless. `axle_sema_facts`' frame-suspension fact seeds from
-    /// it, which is what makes a machine reaching one E0767.
+    /// it, and answers whether a caller runs as a machine or keeps a stack.
     #[serde(default)]
     pub wait: Wait,
     /// What a call to this function may write in memory its caller can see,

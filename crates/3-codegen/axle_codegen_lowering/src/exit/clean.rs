@@ -176,7 +176,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Whether the current function is declared `void` and returns through
     /// `ret void`: a value handed to it (`return bump();`, a self-call sema left
     /// in `Return` position) is a call evaluated for its effect and has nothing
-    /// to give back. A machine resume machine is excluded, it answers through the
+    /// to give back. A resume function is excluded, it answers through the
     /// uniform i64 ABI.
     fn signature_returns_nothing(&self) -> bool {
         let Some(f) = self.current_fn() else {

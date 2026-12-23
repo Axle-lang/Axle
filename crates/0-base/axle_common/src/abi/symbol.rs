@@ -543,7 +543,7 @@ pub const RAISE_TIMEOUT: &str = "axle_raise_timeout";
 /// coroutine's suspensions, at the join's creation.
 ///
 /// It takes ownership of the `Future<T>[]` buffer, and `elem_kind` /
-/// `elem_dtor` is the element's release pair (an `SLOT_DROP_*` discriminant
+/// `elem_dtor` is the element's release pair (a `SLOT_DROP_*` discriminant
 /// and a class destructor), the shape [`CORO_CREATE`] takes for a result.
 /// Paired with [`JOIN_FINISH`], which reclaims it on a terminal step.
 pub const JOIN_BEGIN: &str = "axle_join_begin";

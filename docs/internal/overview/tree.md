@@ -844,11 +844,11 @@ src/
     mod.rs                                     7
     module_paths.rs                           74
     queries.rs                               353
-  schema/                                    905  (6 files)
+  schema/                                    904  (6 files)
     class_export.rs                          261
     container.rs                             165
     exports.rs                               124
-    function_export.rs                       233
+    function_export.rs                       232
     mod.rs                                    49
     type_ref.rs                               73
 ```

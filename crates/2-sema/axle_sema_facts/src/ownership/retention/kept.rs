@@ -40,7 +40,7 @@ pub struct ArgumentHolders {
     /// The callee's parameter is `own`, or its body parks it past the call, or
     /// the callee is not resolved.
     pub callee: bool,
-    /// The callee is machine: its arguments live in the frame the caller's
+    /// The callee is a machine: its arguments live in the frame the caller's
     /// `Future` owns.
     pub coroutine_frame: bool,
     /// The parameter is a move-in slot of an owned container.
@@ -379,10 +379,10 @@ fn main() : i32 { return 0; }
         );
     }
 
-    /// One declarer that is machine moves its arguments into a coroutine
+    /// One declarer that is a machine moves its arguments into a coroutine
     /// frame, whichever body the slot runs.
     #[test]
-    fn test_retains_arg_async_joins_a_slot_over_an_async_declarer() {
+    fn test_retains_arg_or_frames_it_joins_a_slot_over_a_machine_declarer() {
         let (program, mut facts) = facts_of(SLOT);
         let body = function_index(&program, "tap");
         facts.machine_forms[body] = MachineForm::Unlowered;

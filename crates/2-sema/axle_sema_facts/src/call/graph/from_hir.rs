@@ -713,7 +713,7 @@ fn scoped() : i64 {
     /// machine calls are already coroutine creations, and the relation is read
     /// before that.
     #[test]
-    fn test_build_reads_an_async_callee_as_an_edge_only_under_caller_stack() {
+    fn test_build_reads_a_machine_callee_as_an_edge_only_under_caller_stack() {
         let src = "fn work(n : i32) : i32 {
     var sum : i32 = 0;
     for (i of 0..n) { sum = sum + i; }

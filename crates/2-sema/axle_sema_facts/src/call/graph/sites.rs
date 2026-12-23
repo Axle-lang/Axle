@@ -1,8 +1,8 @@
 //! What a call-graph build is asked and what it returns.
 //!
 //! Entry: nothing — these are the vocabulary of [`crate::call::from_hir::build`].
-//! Exit: the policy a caller states ([`TraitPolicy`], [`EdgeSemantics`]), the
-//! relation they draw ([`EdgeSemantics`]), and the product ([`CallSites`]).
+//! Exit: the policy a caller states ([`TraitPolicy`], and [`EdgeSemantics`] for
+//! the relation it wants drawn) and the product ([`CallSites`]).
 //!
 //! Apart from the walk because a consumer that only names a policy or reads a
 //! site should not have to open the code that visits bodies.

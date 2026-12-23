@@ -40,8 +40,7 @@ keep codegen from inventing a symbol. This crate re-exports none of it.
 
 `suspension.rs` is the one classification the node kinds carry themselves —
 `HirExpr::suspension_point` answers whether the expression gives the evaluating
-frame up (`await`), hands its callee a frame of its own (`spawn`), is a body none
-of which runs here, or none of these, and
+frame up (`await`), hands its callee a frame of its own (`spawn`), or neither, and
 `HirStmt::suspension_point` the same for the one statement form that parks
 (`synchronized`) — so every consumer of that question reads a total match over
 the node's own kind rather than re-deciding which variants suspend. That the two

@@ -136,7 +136,7 @@ fn emit_thunk<'ctx, 'hir>(
     block.free_detached(cg)?;
 
     let produced = match kind {
-        SpawnKind::MachineOnAStack(site) => {
+        SpawnKind::Machine(site) => {
             // Registered on THIS task's carrier, whose task table and reactor
             // are its own; the scheduler's teardown frees the frame.
             let target_args = unpacked

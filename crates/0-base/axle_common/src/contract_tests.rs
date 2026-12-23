@@ -744,7 +744,7 @@ mod protocol_sentinels {
     /// The coroutine word-0 protocol: `START` and `DONE` are distinct, and the
     /// suspension states (`1..=N`) never collide with either terminal state.
     #[test]
-    fn test_async_state_words_are_distinct_terminals() {
+    fn test_machine_state_words_are_distinct_terminals() {
         assert_eq!(abi::MACHINE_STATE_START, 0);
         assert_eq!(abi::MACHINE_STATE_DONE, -1);
         assert_ne!(abi::MACHINE_STATE_START, abi::MACHINE_STATE_DONE);

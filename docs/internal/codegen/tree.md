@@ -455,13 +455,13 @@ src/
     mod.rs                                    16
     termination.rs                            38
     tests.rs                                 148  [test]
-  expr/                                     4669  (28 files)
+  expr/                                     4666  (28 files)
     args.rs                                  363
     args_tests.rs                            382
     calls.rs                                 358
     casts.rs                                 340
     control.rs                               205
-    dispatcher.rs                            218
+    dispatcher.rs                            215
     fn_value.rs                              143
     int_width.rs                              48
     layout_query.rs                           69

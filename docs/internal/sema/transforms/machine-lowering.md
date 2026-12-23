@@ -123,9 +123,9 @@ short-circuit.
 
 An await left inside such an arm is lowered **inline**, driving the loop where
 the chosen arm runs and preserving the selection. It is pinned by
-`compile_pass/concurrency/await_in_match.axle`. A `Compound` value, a block
+`compile_pass/concurrency/wait_in_match.axle`. A `Compound` value, a block
 expression and a `spawn` operand are lowered inline too;
-`await_in_compound_value.axle` pins the spellable one.
+`wait_in_compound_value.axle` pins the spellable one.
 
 **What is written before a wait runs before it.** Hoisting an await moves it
 ahead of its host statement, so the operands the source evaluates first are
@@ -159,7 +159,7 @@ any other. A name given here owns nothing: the operand keeps the consumer it had
 | a task and a direct call run every shape in the same order | `compile_pass/concurrency/what_is_written_before_a_wait_runs_before_it.axle` |
 | the order at every depth, and no name where none is needed | `normalize.rs`, tests `test_normalize_*_before_a_wait_*` and `test_normalize_nested_operands_keep_the_source_order` |
 | an operand keeps the value it read when a later one assigns the name | `compile_pass/concurrency/an_operand_is_read_before_a_wait_assigns_it.axle` |
-| the store lands at the index the wait resolved to | `compile_pass/concurrency/await_in_assign_index_target.axle` |
+| the store lands at the index the wait resolved to | `compile_pass/concurrency/wait_in_assign_index_target.axle` |
 
 ### 3. `frame`
 

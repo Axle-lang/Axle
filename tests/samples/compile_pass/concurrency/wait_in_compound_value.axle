@@ -1,0 +1,17 @@
+// EXPECTED_EXIT: 0
+// A wait in the value of a compound assignment: the operand is added once the
+// wait is over.
+fn four() : i32 {
+    sleep(0);
+    return 4;
+}
+
+fn add() : i32 {
+    var x : i32 = 1;
+    x += four();
+    return x - 5;
+}
+
+fn main() : i32 {
+    return await spawn add();
+}

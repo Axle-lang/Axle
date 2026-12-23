@@ -4,9 +4,9 @@
 //! A consumer receives the stdlib bodiless, so this build is the only place a
 //! body can be read: an Axle-bodied wrapper around a parking native declares
 //! nothing, and only its body says it parks. The derivation is the one
-//! `async_check` runs on a user program (`axle_sema_facts::call::suspending`),
-//! under the same trait policy — **expanded** through the dispatch rows — so a
-//! stdlib body exports `Parks` exactly where a user body would be refused.
+//! a user program gets (`axle_sema_facts::call::suspending`), under the same trait
+//! policy — **expanded** through the dispatch rows — so a stdlib body exports
+//! `Parks` exactly where the same body, written by a user, would wait.
 //!
 //! The rule is [`exported_wait`]: the declaration, raised to `Parks` by what a
 //! body reaches. The runtime build exports `runtime/lang`'s waits as the

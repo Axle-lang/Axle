@@ -62,7 +62,7 @@ The table lists every way a frame keeps a stack. Each row is one variant of `Sta
 | `UntransformableShape` | `ParksOnAMonitor` | Enters a `synchronized` block, whose monitor has no suspend form. | `test_frame_form_journal_names_why_each_function_keeps_a_stack` |
 | `ReachesAnUnnameableCall` | none | Reaches a call through a function value, or into an imported body whose wait cannot be seen. | `test_frame_form_call_through_a_function_value_needs_a_stack` |
 | `CallsABodyThatNeedsAStack(f)` | none | Calls a body that keeps a stack. The callee is named in the reason. | `test_frame_form_caller_of_a_stack_body_needs_one_and_names_it` |
-| `WaitsThroughAnUnawaitableCall` | `Method` | Waits through a value type's method, whose receiver is an address in the calling frame. | `test_frame_form_wait_through_a_value_method_needs_a_stack` |
+| `WaitsThroughAnUnawaitableCall` | `BorrowsCallersValue` | Waits through a callee handed the address of a value in the calling frame: a value type's method, or a function with a `mut` struct parameter. | `test_frame_form_wait_through_a_value_method_needs_a_stack` |
 | `WaitsThroughAnUnawaitableCall` | `TraitSlot` | Waits through a trait call, which dispatches at run time. | `test_frame_form_journal_names_why_each_function_keeps_a_stack` |
 | `WaitsThroughAnUnawaitableCall` | `Constructor` | Waits through a constructor, which runs in an allocation. | `test_frame_form_journal_names_why_each_function_keeps_a_stack` |
 | `WaitsThroughAnUnawaitableCall` | `Teardown` | Waits in a destructor or a release that a scope exit runs. | `test_frame_form_journal_names_why_each_function_keeps_a_stack` |
@@ -206,7 +206,7 @@ Three ways, in order of cost.
 | a wait in an arm keeps the task | `test_spawn_of_a_machine_waiting_in_an_arm_drives_it_on_a_task` | `launch_door_ir.rs` |
 | a plain `spawn` takes the task door | `test_a_plain_spawn_takes_the_task_door` | `launch_door_ir.rs` |
 | a spawn inside a coroutine takes the task door | `test_a_spawn_inside_a_coroutine_takes_the_task_door` | `launch_door_ir.rs` |
-| a spawned sleeper runs its machine | `test_machine_clone_spawned_sleeper_runs_its_async_clone` | `machine_clone/tests.rs` |
+| a spawned sleeper runs its machine | `test_machine_clone_spawned_sleeper_runs_its_machine_clone` | `machine_clone/tests.rs` |
 | a function never spawned has no clone | `test_machine_clone_function_never_spawned_has_no_clone` | `machine_clone/tests.rs` |
 | a spawned native has its timer, not a body | `test_native_launch_spawned_sleep_is_its_timer` | `native_launch.rs` |
 | a native with no form is refused | `test_native_launch_native_without_a_form_is_refused` | `native_launch.rs` |

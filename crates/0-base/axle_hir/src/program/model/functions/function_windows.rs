@@ -89,7 +89,7 @@ mod tests {
     }
 
     #[test]
-    fn test_windows_are_not_kept_for_an_async_or_an_unreached_function() {
+    fn test_windows_are_not_kept_for_a_machine_or_an_unreached_function() {
         let coroutine = HirFunction {
             machine: MachineForm::Unlowered,
             ..kept()

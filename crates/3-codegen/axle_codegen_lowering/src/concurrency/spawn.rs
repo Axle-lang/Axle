@@ -46,10 +46,10 @@ pub(super) enum SpawnKind<'ctx> {
     /// `spawn new Class(args)` — allocate the class struct inside the thunk,
     /// run the constructor, then widen `self` to `i64` for the handle.
     Constructor(ConstructorLaunch<'ctx>),
-    /// A spawned machine (a `CoroCreate` after machine lowering) that keeps a
-    /// stack — the thunk builds its frame from the unpacked args and drives it;
-    /// its already-widened `i64` result is the handle value.
-    MachineOnAStack(MachineSite),
+    /// A spawned machine (a `CoroCreate` after machine lowering). On a stack, the
+    /// thunk builds its frame from the unpacked args and drives it; on none, the
+    /// launch builds the frame and the carriers resume it.
+    Machine(MachineSite),
 }
 
 impl<'ctx> SpawnKind<'ctx> {
@@ -58,7 +58,7 @@ impl<'ctx> SpawnKind<'ctx> {
         match self {
             Self::Function(target) => ThunkTarget::Function(*target),
             Self::Constructor(launch) => ThunkTarget::Constructor(launch.ctor, launch.class_id),
-            Self::MachineOnAStack(site) => ThunkTarget::MachineOnAStack(*site),
+            Self::Machine(site) => ThunkTarget::MachineOnAStack(*site),
         }
     }
 }
@@ -172,7 +172,7 @@ pub(super) struct SpawnTarget<'a, 'ctx> {
     pub(super) args: SpawnArgsPlan<'a, 'ctx>,
 }
 
-/// Resolve what a `spawn <expr>` runs on a task stack.
+/// Resolve what a `spawn <expr>` runs.
 ///
 /// Four shapes reach codegen:
 ///
@@ -220,7 +220,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
         // A spawned machine: machine lowering rewrote the inner call to a
         // `CoroCreate`, and the thunk drives it on the task's stack.
         HirExprKind::CoroCreate(cc) => Ok(SpawnTarget {
-            kind: SpawnKind::MachineOnAStack(MachineSite::of(cc)),
+            kind: SpawnKind::Machine(MachineSite::of(cc)),
             target_ty: &inner.ty,
             args: SpawnArgsPlan::of(cg, spawn, &cc.args)?,
         }),

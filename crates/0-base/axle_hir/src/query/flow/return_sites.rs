@@ -304,7 +304,7 @@ mod tests {
     /// A machine hands its caller a coroutine frame that may still read the
     /// operands, whatever its body returns.
     #[test]
-    fn test_returns_only_new_scalar_buffers_an_async_function_does_not_qualify() {
+    fn test_returns_only_new_scalar_buffers_a_machine_does_not_qualify() {
         let f = HirFunction {
             machine: MachineForm::Unlowered,
             ..buffer_func(vec![ret(array_literal(1))], None)

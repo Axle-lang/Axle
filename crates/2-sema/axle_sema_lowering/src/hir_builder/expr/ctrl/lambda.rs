@@ -389,7 +389,7 @@ mod tests {
     // Regression: lambdas must carry a real
     // `Function(sig)` type, not `Unit`.
     #[test]
-    fn non_async_lambda_has_function_type() {
+    fn lambda_has_function_type() {
         let mut ctx = LowerCtx::new();
         let body_expr = Expression::new(ExpressionKind::IntLiteral(0), sp(), NodeId::new(0));
         let body = LambdaBody::Expression(Box::new(body_expr));

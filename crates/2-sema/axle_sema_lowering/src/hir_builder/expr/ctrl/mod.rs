@@ -1,8 +1,6 @@
-//! Control-flow expressions: block / ternary /
-//! match / lambda. The match + lambda lowerings live in
-//! dedicated sub-modules below ; the block / ternary /
-//! machine-block triple stays inline because all three share the
-//! `HirConditional` / block-expression machinery.
+//! Control-flow expressions: block, ternary, `match`, lambda. The last two have
+//! a sub-module each; the block and the ternary share the block-expression
+//! machinery and stay here.
 //!
 //! Both `c ? a : b` and a value-position `if` lower here to
 //! `HirExprKind::Ternary`; there is no expression-level `If` variant.

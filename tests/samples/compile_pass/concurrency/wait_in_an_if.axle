@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// Awaits inside if/else branches: each branch suspends on its own
+// Waits inside if/else branches: each branch suspends on its own
 // continuation arm, then both join. The post-if statements run in
 // the join state with the branch result in the frame.
 //

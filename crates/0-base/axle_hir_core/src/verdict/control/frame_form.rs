@@ -73,7 +73,7 @@ pub enum ShapeBlocker {
 }
 
 /// A scope whose cleanup runs at its exit, and so would replay at every
-/// suspension of a machine — the construct E0722 names.
+/// suspension of a machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProtectedScope {
     /// A `try` carrying a `finally` block.

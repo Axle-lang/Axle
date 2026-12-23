@@ -123,7 +123,7 @@ pub(crate) fn is_promoted_entry(f: &HirFunction) -> bool {
     f.is_program_entry() && matches!(return_type(f), HirType::Unit)
 }
 
-/// The coroutine frame type of a machine resume machine, or `None` for an
+/// The coroutine frame type of a resume function, or `None` for an
 /// ordinary function.
 ///
 /// Sema's `machine_lowering` stamps it on the resume function it mints, and its
@@ -133,7 +133,7 @@ pub(crate) fn machine_frame(f: &HirFunction) -> Option<TypeId> {
     f.machine_frame()
 }
 
-/// The frame fields a machine resume machine is the last owner of, each with the
+/// The frame fields a resume function is the last owner of, each with the
 /// release it needs.
 ///
 /// Stamped by `machine_lowering`, which is also what nulls each at the release the
@@ -421,7 +421,7 @@ mod tests {
         assert!(matches!(return_type(&f), HirType::Unit));
     }
 
-    /// An ordinary function is not a machine resume machine.
+    /// An ordinary function is no resume function.
     #[test]
     fn test_machine_frame_of_an_ordinary_function_is_none() {
         let f = HirFunction {

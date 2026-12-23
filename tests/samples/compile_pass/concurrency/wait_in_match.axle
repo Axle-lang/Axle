@@ -1,0 +1,20 @@
+// EXPECTED_EXIT: 6
+// A wait inside a `match` arm (at the top level of a waiting body).
+// Only the selected arm waits: pick(1) -> fetch(3) -> 6.
+
+fn fetch(k : i32) : i32 {
+    sleep(1);
+    return k * 2;
+}
+
+fn pick(sel : i32) : i32 {
+    let r : i32 = match sel {
+        1 => fetch(3),
+        _ => 99,
+    };
+    return r;
+}
+
+fn main() : i32 {
+    return await spawn pick(1);
+}

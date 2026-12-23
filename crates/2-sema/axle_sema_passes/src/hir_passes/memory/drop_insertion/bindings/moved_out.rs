@@ -45,8 +45,8 @@ pub(in super::super) struct MovedLocals {
     pub(in super::super) rebindable: HashSet<LocalId>,
     /// The locals that leave **only** through doors the walk can mark
     /// (`bindings::departure_doors`), each in code the walk reads in place: on
-    /// a spine or off it, but never inside a deferred body, a closure, a
-    /// machine block or a launch. A drop flag can mark every such departure
+    /// a spine or off it, but never inside a deferred body, a closure or
+    /// a launch. A drop flag can mark every such departure
     /// where it happens (`bindings::flag_in_place`). A `share` operand is one
     /// of these doors though its name is not in [`Self::all`]: the transition
     /// withholds it, and a flag answers for that too.

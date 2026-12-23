@@ -32,7 +32,7 @@ two mechanisms:
 
 - **The completion path.** `drop_insertion::walk::decl::register_owned_object_cleanup`
   registers a scope-exit cleanup for a bare `new T()` that stayed `HeapAlloc`
-  inside an `is_async` body. Escape's stack-promotion, whose absence that shape
+  inside a machine's body. Escape's stack-promotion, whose absence that shape
   would normally signal as "already escaped", never runs there at all — see
   [`../sema/transforms/machine-lowering.md`](../sema/transforms/machine-lowering.md).
 - **The unwind path.** `machine_lowering::rewrite` redirects the reads a raising
