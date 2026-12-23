@@ -28,8 +28,6 @@
 //! its type. A path to a binding is read where it is written, at each use; a
 //! computed range is evaluated once into a `$for_range_value` binding.
 
-use std::collections::HashSet;
-
 use axle_common::{NodeId, VectorizeHint};
 use axle_diagnostics::Span;
 use axle_hir_core::naming;
@@ -87,7 +85,8 @@ impl RangeValueSite<'_> {
             let counted = synth.counted_loop(self, &held);
             let diagnosed = ctx.errors.len();
             lowered.extend(convert_statement_seq(ctx, &counted));
-            drop_repeated_diagnostics(&mut ctx.errors, diagnosed);
+            // The body is lowered once per arm, so its mistakes are found twice.
+            SemanticError::drop_repeats(&mut ctx.errors, diagnosed);
             lowered
         });
         HirStmt::new(
@@ -107,19 +106,6 @@ impl RangeValueSite<'_> {
         let local = held.register_nameable(ctx);
         held.declaration(local, Some(iterable))
     }
-}
-
-/// Keep the first of every diagnostic raised from `first` on. The body is
-/// lowered once per arm, so a mistake in it is found twice, at one span, with one
-/// message: the author wrote it once and reads it once.
-fn drop_repeated_diagnostics(errors: &mut Vec<SemanticError>, first: usize) {
-    let mut seen = HashSet::new();
-    let raised = errors.split_off(first);
-    errors.extend(
-        raised
-            .into_iter()
-            .filter(|e| seen.insert((e.code, e.span, e.message.clone()))),
-    );
 }
 
 /// Builds the synthetic AST. Every node carries the loop's own span, so a

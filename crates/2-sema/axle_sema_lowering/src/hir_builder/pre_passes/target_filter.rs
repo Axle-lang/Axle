@@ -47,7 +47,7 @@ use axle_ast::declaration::{Annotation, AnnotationArg, ClassMember, Declaration,
 use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::program::Program;
 
-use crate::hir_builder::annotation::{dedup_repeated, methods, TARGET};
+use crate::hir_builder::annotation::{methods, TARGET};
 use crate::SemanticError;
 
 /// Drop every declaration `facts` does not select.
@@ -73,14 +73,14 @@ pub(crate) fn apply<'a>(
     for decl in &mut filtered.declarations {
         retain_members(decl, &mut selection);
     }
-    dedup_repeated(&mut selection.errors);
+    SemanticError::drop_repeats(&mut selection.errors, 0);
     (Cow::Owned(filtered), selection.errors)
 }
 
 /// One selection run: the target and the diagnostics so far.
 ///
 /// A member of an `extern` block carries the block's annotations ahead of its
-/// own, so one malformed `@target` is met once per member; [`dedup_repeated`]
+/// own, so one malformed `@target` is met once per member; [`SemanticError::drop_repeats`]
 /// makes those meetings one diagnostic.
 struct Selection<'f> {
     facts: &'f TargetFacts,

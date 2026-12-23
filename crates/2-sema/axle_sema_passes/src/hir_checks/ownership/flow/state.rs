@@ -20,7 +20,6 @@ use super::dependents::Dependents;
 use super::field_chain::FieldChain;
 
 pub(super) use super::binding_state::{BindingKey, BindingState};
-use crate::error::SemanticError;
 
 /// Strict upward steps one binding makes in the join order: absent to present,
 /// owned to borrowed, borrowed to maybe-consumed, maybe-consumed to
@@ -257,30 +256,6 @@ pub(super) fn seed_params(params: &[HirParameter], state: &mut State) {
         };
         state.set(BindingKey::Param(p.id), s);
     }
-}
-
-/// Dedupe `errors[from..]` by `(code, span, message)`, preserving the
-/// first occurrence. Used after the loop fixpoint so a diagnostic
-/// emitted on every iteration only reaches the user once; the message is in the
-/// key so two bindings refused at one call span both reach the user.
-pub(super) fn dedupe_errors_from(errors: &mut Vec<SemanticError>, from: usize) {
-    if from >= errors.len() {
-        return;
-    }
-    let mut seen = HashSet::new();
-    let mut write = from;
-    for read in from..errors.len() {
-        let key = (
-            errors[read].code,
-            errors[read].span,
-            errors[read].message.clone(),
-        );
-        if seen.insert(key) {
-            errors.swap(write, read);
-            write += 1;
-        }
-    }
-    errors.truncate(write);
 }
 
 #[cfg(test)]
@@ -620,34 +595,6 @@ mod tests {
             state.get(BindingKey::Param(ParamId::new(2))),
             Some(BindingState::LiveBorrow)
         );
-    }
-
-    /// Two reports of one misuse at one span collapse to one; a third at another
-    /// span survives, so the dedupe cannot swallow a second site.
-    #[test]
-    fn test_dedupe_errors_collapses_identical_reports_and_keeps_a_distinct_span() {
-        let mut errors = vec![
-            SemanticError::no_main_function(at(0)),
-            SemanticError::no_main_function(at(0)),
-            SemanticError::no_main_function(at(5)),
-        ];
-        dedupe_errors_from(&mut errors, 0);
-        assert_eq!(errors.len(), 2);
-        assert_eq!(errors[1].span, at(5));
-    }
-
-    /// Only the diagnostics the walk of one function produced are deduplicated:
-    /// the prefix an earlier function left in the sink is not touched.
-    #[test]
-    fn test_dedupe_errors_from_leaves_the_prefix_before_the_mark_alone() {
-        let mut errors = vec![
-            SemanticError::no_main_function(at(9)),
-            SemanticError::no_main_function(at(0)),
-            SemanticError::no_main_function(at(0)),
-        ];
-        dedupe_errors_from(&mut errors, 1);
-        assert_eq!(errors.len(), 2);
-        assert_eq!(errors[0].span, at(9));
     }
 
     fn at(start: u32) -> Span {

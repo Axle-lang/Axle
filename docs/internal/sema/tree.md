@@ -363,17 +363,17 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50976  (299 files)
+  hir_builder/                             50947  (299 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
     rebound.rs                               122
     scope.rs                                 191
-    annotation/                              660  (7 files)
+    annotation/                              645  (7 files)
       binding.rs                              41
       members.rs                              85
-      mod.rs                                  64
-      report.rs                              113
+      mod.rs                                  63
+      report.rs                               99
       resolve.rs                              83
       site.rs                                 97
       vocabulary.rs                          177
@@ -643,7 +643,7 @@ src/
           mod.rs                             259
           rewrite.rs                         399
           verify.rs                          175
-    stmt/                                   3114  (19 files)
+    stmt/                                   3100  (19 files)
       block.rs                               161
       defer.rs                                17
       destructure.rs                         169
@@ -658,11 +658,11 @@ src/
       super_call.rs                          189
       synchronized.rs                        104
       var_decl.rs                            312
-      loops/                                 940  (5 files)
+      loops/                                 926  (5 files)
         for_of_array.rs                      208
         for_of_iteration.rs                  280
         for_of_protocol.rs                   154
-        for_of_range_value.rs                198
+        for_of_range_value.rs                184
         synthetic.rs                         100
     synthesis/                               550  (2 files)
       mod.rs                                 276
@@ -1180,7 +1180,7 @@ src/
         walk/                                301  (2 files)
           alias.rs                           128
           control.rs                         173
-  hir_checks/                              14102  (95 files)
+  hir_checks/                              14077  (95 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
@@ -1235,7 +1235,7 @@ src/
       definite_assignment/                   254  (2 files)
         collect.rs                           147
         mod.rs                               107
-    ownership/                              6929  (33 files)
+    ownership/                              6904  (33 files)
       borrow_escape.rs                       333
       closeable_check.rs                     234
       launch_borrow.rs                       175
@@ -1254,7 +1254,7 @@ src/
         flow/                                315  (2 files)
           expressions.rs                     165
           loops.rs                           150
-      flow/                                 3745  (17 files)
+      flow/                                 3720  (17 files)
         binders.rs                           219
         binding_state.rs                     216
         dependents.rs                        222
@@ -1264,7 +1264,7 @@ src/
         field_aliases.rs                     166
         field_chain.rs                        87
         mod.rs                               172
-        state.rs                             285
+        state.rs                             260
         tracker.rs                           295
         transfers.rs                         409
         transition_right.rs                  209
@@ -1802,10 +1802,10 @@ src/
   assignability/                             630  (2 files)
     mod.rs                                   324
     rules.rs                                 306
-  error/                                    5355  (31 files)
+  error/                                    5369  (31 files)
     code.rs                                  488
     code_wire.rs                              62
-    diag.rs                                  193
+    diag.rs                                  207
     mod.rs                                    25
     msg/                                    4587  (27 files)
       access.rs                              264

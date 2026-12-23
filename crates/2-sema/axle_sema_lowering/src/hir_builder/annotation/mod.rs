@@ -58,7 +58,6 @@ mod vocabulary;
 
 pub use binding::DeclaredBinding;
 pub(crate) use members::{field_annotations, methods};
-pub(crate) use report::dedup_repeated;
 pub(crate) use resolve::{axis, check, read};
 pub(crate) use site::Site;
 pub(crate) use vocabulary::{Vocabulary, FLOAT, HEAT, INLINE, LAYOUT, LINK, TARGET, UPSERT, WAIT};
