@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 42
+// An unbounded channel always has room, so its `send` never waits and a task may
+// call it without giving up its place.
+//
+// exit codes:
+//  1  — the value received is not the one the machine sent
+//  42 — the machine sent without leaving its frame, and the value arrived
+use std::concurrent::UnboundedChannel;
+
+fn produce(ch : UnboundedChannel) : i32 ! InterruptedException {
+    sleep(1);
+    ch.send(42);
+    return 0;
+}
+
+fn main() : i32 ! InterruptedException {
+    let ch : UnboundedChannel = new UnboundedChannel();
+    await spawn produce(ch);
+    let got : i32 = ch.receive();
+    if (got != 42) { return 1; }
+    return got;
+}

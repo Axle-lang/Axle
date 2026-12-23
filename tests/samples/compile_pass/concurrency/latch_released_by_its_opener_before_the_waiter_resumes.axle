@@ -12,7 +12,6 @@
 // exit codes:
 //  1  — the waiter passed a latch that was never opened
 //  10 — the waiter passed once the latch was open
-use std::concurrent::Async;
 use std::concurrent::AtomicI32;
 use std::concurrent::CountDownLatch;
 
@@ -27,9 +26,9 @@ fn openGate(parked : AtomicI32, opened : AtomicI32) : Future<i32> ! InterruptedE
     let latch : CountDownLatch = new CountDownLatch(1);
     let w : Future<i32> = spawn waiter(latch, parked, opened);
     while (parked.get() == 0) {
-        await Async::sleep(1);
+        sleep(1);
     }
-    await Async::sleep(10);
+    sleep(10);
     opened.set(1);
     latch.countDown();
     return w;

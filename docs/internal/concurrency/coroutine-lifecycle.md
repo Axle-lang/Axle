@@ -60,7 +60,7 @@ fn main() : i32 {
 
 The call `nap(1)` is the `CoroCreate` of the stages below. The snippet checks as written.
 
-**Guard.** `tests/samples/compile_pass/concurrency/async_awaits_future.axle`, the sample the codegen IR tests call directly.
+**Guard.** `tests/samples/compile_pass/concurrency/task_awaits_a_task.axle`, the sample the codegen IR tests call directly.
 
 ## 2. Pre-check rows
 

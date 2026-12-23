@@ -2,7 +2,7 @@
 //! may name it, read off a program the real front end produced.
 //!
 //! The end-to-end sample
-//! `concurrency/async_fn_returning_a_view_of_its_argument_releases_both.axle`
+//! `concurrency/waiting_function_returning_a_view_of_its_argument_releases_both.axle`
 //! counts allocations at run time; counting the releases the pass emitted is
 //! the observation that names which door lost the release.
 

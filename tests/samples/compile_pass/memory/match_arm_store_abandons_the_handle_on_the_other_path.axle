@@ -20,7 +20,7 @@
 //  2 — the stored handle did not yield its task's value
 //  3 — the abandoned result was destroyed again after the second path ran
 //  4 — the stored path's result was destroyed more than once
-use std::concurrent::{Async, UnboundedChannel};
+use std::concurrent::UnboundedChannel;
 
 class Counter {
     pub(file) hits : i32;
@@ -85,7 +85,7 @@ fn main() : i32 ! InterruptedException {
     first.send(7);
     var waited : i32 = 0;
     while (abandoned.hits == 0 && waited < 5000) {
-        await Async::sleep(1);
+        sleep(1);
         waited = waited + 1;
     }
     if (abandoned.hits != 1) {

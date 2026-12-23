@@ -6,7 +6,6 @@
 // exit codes:
 //  1 — the writer never got the lock once the reader left
 //  5 — the reader re-entered, released both holds, and the writer went
-use std::concurrent::Async;
 use std::concurrent::AtomicI32;
 use std::concurrent::ReadWriteLock;
 use std::concurrent::UnboundedChannel;
@@ -35,13 +34,13 @@ fn main() : i32 ! InterruptedException, IllegalStateException {
     let wrote : AtomicI32 = new AtomicI32(0);
     let r : Future<i32> = spawn reader(rw, gate, inside);
     while (inside.get() == 0) {
-        await Async::sleep(1);
+        sleep(1);
     }
     let w : Future<i32> = spawn writer(rw, wrote);
     // A read refused to a frame that holds none means the writer is in line.
     while (rw.tryReadLock()) {
         rw.readUnlock();
-        await Async::sleep(1);
+        sleep(1);
     }
     gate.send(5);
     let v : i32 = await r;

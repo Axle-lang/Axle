@@ -21,17 +21,18 @@ const THREAD_RUN: &str = "tests/samples/compile_pass/concurrency/thread_two_bodi
 /// `Thread::create(f, args…)` — the thread is prepared and started by `run()`.
 const THREAD_CREATED: &str =
     "tests/samples/compile_pass/concurrency/thread_create_then_run_then_join.axle";
-/// `spawn asyncFn(...)` of a machine whose every wait is a cut.
-const SPAWN_ASYNC: &str = "tests/samples/compile_pass/concurrency/spawn_async_worker.axle";
+/// `spawn fn(...)` of one function that waits, its result an `i32`.
+const SPAWN_WAITING: &str = "tests/samples/compile_pass/concurrency/spawn_waiting_worker.axle";
 /// `spawn fn(...)` of plain functions the compiler runs as machines.
 const SPAWN_PLAIN_MACHINE: &str = "tests/samples/compile_pass/concurrency/spawn_plain_machine.axle";
 /// `spawn sleep(ms)`, a native the reactor's timers answer.
 const SPAWN_SLEEP: &str = "tests/samples/compile_pass/concurrency/spawn_sleep_is_a_timer.axle";
-/// `spawn asyncFn(...)` of a machine that waits inside a ternary arm.
+/// `spawn fn(...)` of a function that waits inside a ternary arm.
 const SPAWN_INLINE_WAIT: &str =
     "tests/samples/compile_pass/concurrency/spawn_of_a_ternary_wait_keeps_its_stack.axle";
-/// A plain `async fn` called directly, awaited from a frame that is not a task.
-const ASYNC_CALLED: &str = "tests/samples/compile_pass/concurrency/async_awaits_future.axle";
+/// A machine that spawns a function which never waits, and awaits it.
+const MACHINE_AWAITS_A_TASK: &str =
+    "tests/samples/compile_pass/concurrency/task_awaits_a_task.axle";
 
 /// `spawn fn(…)` mints a stackful task, never an OS thread: only a task parks
 /// its carrier, and only a task's value waits in a slot a `.timeout` may give
@@ -122,18 +123,18 @@ fn test_thread_create_prepares_without_starting() {
     );
 }
 
-/// `spawn asyncFn(…)` of a machine that waits only where it was cut launches
+/// `spawn f(…)` of a machine that waits only where it was cut launches
 /// the machine itself: a frame, no thunk and no task block. The body never runs
 /// on the launching stack, so the call's own create-and-start must not appear.
 #[test]
 fn test_spawn_of_a_machine_launches_it_without_a_stack() {
-    let ir = raw_ir(SPAWN_ASYNC);
+    let ir = raw_ir(SPAWN_WAITING);
     let main = function_body(&ir, "main");
     let launches = call_sites(main, "@axle_coro_launch(");
     assert_eq!(
         launches.len(),
         1,
-        "`spawn asyncFn()` must launch the machine:\n{main}"
+        "`spawn f()` must launch the machine:\n{main}"
     );
     assert!(
         call_sites(main, "@axle_task_spawn_releasing(").is_empty(),
@@ -223,23 +224,25 @@ fn test_spawn_of_a_native_with_a_suspend_form_is_that_form() {
     }
 }
 
-/// A plain `async fn` called directly is created lazily by its caller and
-/// awaited through the shared door — the frame `main` holds is not a task, so
-/// nothing is parked.
+/// A machine that calls another function that waits starts the callee's machine
+/// itself: the call is no launch, and neither side gets a stack.
 #[test]
-fn test_a_directly_called_async_fn_is_created_and_awaited() {
-    let ir = raw_ir(ASYNC_CALLED);
-    let main = function_body(&ir, "main");
-    assert_eq!(
-        call_sites(main, "@axle_coro_create(").len(),
-        1,
-        "the caller must create the coroutine:\n{main}"
-    );
-    assert_eq!(
-        call_sites(main, "@axle_await(").len(),
-        1,
-        "the caller must consume the handle through the shared door:\n{main}"
-    );
+fn test_a_waiting_call_inside_a_machine_starts_the_callee_in_place() {
+    let ir = raw_ir(SPAWN_PLAIN_MACHINE);
+    let machine = function_body(&ir, "chain$machine");
+    for door in ["@axle_coro_create(", "@axle_coro_start(", "@axle_await("] {
+        assert_eq!(
+            call_sites(machine, door).len(),
+            2,
+            "each of the two naps must go through `{door}`:\n{machine}"
+        );
+    }
+    for launch in ["@axle_coro_launch(", "@axle_task_spawn_releasing("] {
+        assert!(
+            call_sites(machine, launch).is_empty(),
+            "a plain call was launched through `{launch}`:\n{machine}"
+        );
+    }
 }
 
 /// Inside a coroutine, an await is guarded by the non-driving readiness peek
@@ -247,8 +250,8 @@ fn test_a_directly_called_async_fn_is_created_and_awaited() {
 /// from a running machine deadlocks, so the machine yields instead.
 #[test]
 fn test_an_await_inside_a_coroutine_is_guarded_by_a_readiness_peek() {
-    let ir = raw_ir(ASYNC_CALLED);
-    let machine = function_body(&ir, "orchestrate");
+    let ir = raw_ir(MACHINE_AWAITS_A_TASK);
+    let machine = function_body(&ir, "orchestrate$machine");
     assert!(
         !call_sites(machine, "@axle_coro_is_done(").is_empty(),
         "the re-entry guard must be a non-driving peek:\n{machine}"
@@ -268,8 +271,8 @@ fn test_an_await_inside_a_coroutine_is_guarded_by_a_readiness_peek() {
 /// is.
 #[test]
 fn test_a_spawn_inside_a_coroutine_takes_the_task_door() {
-    let ir = raw_ir(ASYNC_CALLED);
-    let machine = function_body(&ir, "orchestrate");
+    let ir = raw_ir(MACHINE_AWAITS_A_TASK);
+    let machine = function_body(&ir, "orchestrate$machine");
     assert_eq!(
         call_sites(machine, "@axle_task_spawn_releasing(").len(),
         1,

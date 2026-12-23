@@ -40,8 +40,8 @@ two mechanisms:
   carries that edge onto the freshly-minted re-entry `Await` — so the node's
   stamped unwind snapshot, which the throw path re-runs, frees it too.
 
-Guards: `tests/samples/compile_pass/memory/owned_local_freed_across_async_completion.axle`
-and `owned_local_freed_on_async_internal_unwind.axle`.
+Guards: `tests/samples/compile_pass/memory/owned_local_freed_across_a_wait.axle`
+and `owned_local_freed_when_a_wait_throws.axle`.
 
 ## A frame's owned fields are released on every teardown path, cancel included
 
@@ -151,8 +151,8 @@ own (`frame_release::FieldRelease::preferred`).
   neither is filed, and a third entry does not revive the field.
 - Entries are gathered layout first, body second, then the own-parameter drops.
 
-Guards: `tests/samples/compile_pass/concurrency/async_cancel_releases_array_frame_field.axle`,
-`tests/samples/compile_pass/concurrency/async_frame_array_released_by_hand_on_one_path.axle`.
+Guards: `tests/samples/compile_pass/concurrency/timeout_releases_an_array_frame_field.axle`,
+`tests/samples/compile_pass/concurrency/task_array_released_by_hand_on_one_path.axle`.
 
 ### A field handed to a `throw`
 
@@ -165,13 +165,13 @@ reads the temp, so the exception stays whole — and the descriptor keeps its
 entry for the paths that do not throw and for a cancel. The FFI-string
 analysis keeps an `async` body's candidate flagged for the same reason: the
 frame owns the release, not a function-exit free.
-Guard: `tests/samples/compile_pass/concurrency/async_frame_string_thrown_other_path_released.axle`.
+Guard: `tests/samples/compile_pass/concurrency/task_string_thrown_other_path_released.axle`.
 
 Guards:
-`tests/samples/compile_pass/memory/owned_local_freed_across_async_completion.axle`,
-`owned_local_freed_on_async_internal_unwind.axle`,
-`concurrency/async_cancel_releases_owned_frame_field.axle`,
-`concurrency/async_frame_field_returned_on_one_path_is_released_once.axle`,
+`tests/samples/compile_pass/memory/owned_local_freed_across_a_wait.axle`,
+`owned_local_freed_when_a_wait_throws.axle`,
+`concurrency/timeout_releases_an_owned_frame_field.axle`,
+`concurrency/task_local_returned_on_one_path_is_released_once.axle`,
 `axle_cli`'s `coro_frame_drop_hir`, and the `teardown_coro_frame` unit tests.
 
 ## Limits / Uncabled

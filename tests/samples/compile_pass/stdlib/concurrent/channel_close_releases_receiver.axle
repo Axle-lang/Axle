@@ -8,7 +8,6 @@
 //   1 — the parked receive answered a value instead of the closed error
 //   2 — a send after close() was accepted
 //   3 — the consumer worker failed
-use std::concurrent::Async;
 use std::concurrent::AtomicBoolean;
 use std::concurrent::UnboundedChannel;
 
@@ -28,9 +27,9 @@ fn main() : i32 ! InterruptedException, IOException {
     let ready : AtomicBoolean = new AtomicBoolean(false);
     let c : Future<i32> = spawn consumer(ch, ready);
     while (!ready.get()) {
-        await Async::sleep(1);
+        sleep(1);
     }
-    await Async::sleep(20);
+    sleep(20);
     ch.close();
     let got : i32 = await c;
     if (got == 1) { return 1; }

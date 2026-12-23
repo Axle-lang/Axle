@@ -35,8 +35,8 @@ struct Pair {
     b : i32;
 }
 
-async fn make(x : i32) : Pair {
-    await Async::sleep(1);
+fn make(x : i32) : Pair {
+    sleep(1);
     return Pair { a: x, b: x + 1 };
 }
 
@@ -51,7 +51,7 @@ fn main() : i32 {
         i = i + 1;
     }
 
-    let pairs : Pair[] = await Future::all([ make(10), make(20), make(30) ]);
+    let pairs : Pair[] = await Future::all([ spawn make(10), spawn make(20), spawn make(30) ]);
     if (pairs[0].a + pairs[1].a + pairs[2].a != 60) { return 1; }
     if (pairs[0].b + pairs[1].b + pairs[2].b != 63) { return 2; }
     if (acc + prev.id != 6) { return 3; }

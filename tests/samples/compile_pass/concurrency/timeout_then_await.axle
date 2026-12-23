@@ -1,0 +1,27 @@
+// EXPECTED_EXIT: 42
+// `.timeout(ms)` at the top of a waiting body produces a value that is
+// then live across a *later* real `await`. The timeout is lowered inline
+// (not segmented), so its result is an ordinary local — and the
+// ref-rewriter must promote it into the task frame so it survives
+// the suspension. Exercises C1's "inline timeout, frame-promoted result"
+// path end to end.
+
+fn quick() : i32 {
+    sleep(1);
+    return 10;
+}
+
+fn slow() : i32 {
+    sleep(2);
+    return 32;
+}
+
+fn combined() : i32 {
+    let a : i32 = await (spawn quick()).timeout(2000); // inline timeout -> 10
+    let b : i32 = slow();          // real suspension: a must survive it
+    return a + b;                        // 42 iff `a` was frame-promoted
+}
+
+fn main() : i32 {
+    return await spawn combined();
+}

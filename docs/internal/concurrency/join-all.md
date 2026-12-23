@@ -455,7 +455,7 @@ its own distinct E0739.
   codegen stores the unwound pointer into that frame
   slot (not a per-resume entry alloca a suspension would drop). The binding
   therefore survives an `await` inside the handler. Covered by
-  `compile_pass/concurrency/async_catch_reads_exception_field.axle`.
+  `compile_pass/concurrency/catch_in_a_waiting_body_reads_the_exception.axle`.
 - **Handle-buffer double-consume** — if a user *also* awaits an individual
   element of the source array after passing it to `Future::all`, that
   double-consumes the element future at run time. Not statically caught

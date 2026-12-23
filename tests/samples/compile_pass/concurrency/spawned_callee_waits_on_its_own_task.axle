@@ -1,0 +1,24 @@
+// EXPECTED_EXIT: 7
+// A task spawns a function whose own callee waits: the chain `mid` → `helper`
+// parks its own task, not the one that spawned it.
+
+fn helper(k : i32) : i32 {
+    sleep(1);
+    return k + 5;
+}
+
+fn mid(k : i32) : i32 {
+    return helper(k);
+}
+
+fn outer(k : i32) : i32 {
+    let t : Future<i32> = spawn mid(k);
+    let v : i32 = await t;
+    return v;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = spawn outer(2);
+    let n : i32 = await f;
+    return n;
+}

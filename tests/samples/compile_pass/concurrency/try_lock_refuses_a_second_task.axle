@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// Two tasks are two lock holders, whichever thread runs them. The first takes the
+// lock with `tryLock`, which does not wait, and keeps it across a wait; the second
+// tries while the first still holds it, and must be refused.
+//
+// exit codes:
+//  1 — both entered the lock
+//  2 — neither did
+use std::concurrent::ReentrantLock;
+
+fn enter(lock : ReentrantLock, holdMs : i64) : i32 ! IllegalStateException {
+    if (!lock.tryLock()) {
+        return 0;
+    }
+    sleep(holdMs);
+    lock.unlock();
+    return 1;
+}
+
+fn main() : i32 ! IllegalStateException {
+    let lock : ReentrantLock = new ReentrantLock();
+    let first : Future<i32> = spawn enter(lock, 200);
+    let second : Future<i32> = spawn enter(lock, 200);
+    let entered : i32 = await first + await second;
+    if (entered > 1) {
+        return 1;
+    }
+    if (entered < 1) {
+        return 2;
+    }
+    return 0;
+}

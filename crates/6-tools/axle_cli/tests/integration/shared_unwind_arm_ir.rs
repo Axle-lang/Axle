@@ -21,7 +21,7 @@ use super::support::{emit_ir_raw, workspace_root};
 
 /// An async client that owns one `Socket` and makes several raising calls
 /// through it — one release, several unwind edges.
-const ONE_SOCKET: &str = "tests/samples/compile_pass/concurrency/async_connect_hostname.axle";
+const ONE_SOCKET: &str = "tests/samples/compile_pass/concurrency/connect_hostname.axle";
 
 const RELEASE: &str = "call void @__axle_stdlib_net_Socket___release";
 

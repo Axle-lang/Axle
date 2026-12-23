@@ -235,7 +235,7 @@ class HttpClient {
      *
      * Static, and that is load-bearing: an instance form would make the
      * call site synthesise a receiver the shim has no slot for.
-     * `async_http_static_dispatch.axle` locks the dispatch. The task
+     * `http_static_dispatch.axle` locks the dispatch. The task
      * carries the body as text rather than the response, because the
      * response owns a buffer and crossing a thread with it needs an
      * ownership answer this shortcut does not have.

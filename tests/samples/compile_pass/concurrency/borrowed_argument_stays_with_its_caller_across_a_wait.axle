@@ -9,7 +9,7 @@
 //  2 — that object was not destroyed exactly once
 //  3 — an object read after its task was awaited was misread
 //  4 — that object was not destroyed exactly once
-//  5 — an `async fn` awaited twice over one object misread it
+//  5 — a function that waits awaited twice over one object misread it
 //  6 — that object was not destroyed exactly once
 //  7 — two tasks over one object misread it
 //  8 — that object was not destroyed exactly once
@@ -49,13 +49,13 @@ fn readAfter(o : Obj, ms : i64) : i32 {
     return o.v;
 }
 
-async fn readAsync(o : Obj, ms : i64) : i32 {
-    await Async::sleep(ms);
+fn readAsync(o : Obj, ms : i64) : i32 {
+    sleep(ms);
     return o.v;
 }
 
-async fn readOnAStack(o : Obj, wait : bool) : i32 {
-    let extra : i32 = wait ? (await readAsync(o, 1)) : 0;
+fn readOnAStack(o : Obj, wait : bool) : i32 {
+    let extra : i32 = wait ? (readAsync(o, 1)) : 0;
     return o.v + extra;
 }
 
@@ -97,8 +97,8 @@ fn readBack(ctr : Shared<Counter>) : i32 {
 
 fn awaitedTwice(ctr : Shared<Counter>) : i32 {
     let o : Obj = new Obj(7, ctr);
-    let first : i32 = await readAsync(o, 1);
-    let second : i32 = await readAsync(o, 1);
+    let first : i32 = await spawn readAsync(o, 1);
+    let second : i32 = await spawn readAsync(o, 1);
     return first + second + o.v;
 }
 

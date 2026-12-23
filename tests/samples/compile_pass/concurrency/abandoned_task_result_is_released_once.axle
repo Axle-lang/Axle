@@ -20,7 +20,7 @@
 //  1 — the launching function did not return
 //  2 — the task did not run on to its end
 //  3 — the abandoned value was not destroyed exactly once
-use std::concurrent::{Async, UnboundedChannel};
+use std::concurrent::UnboundedChannel;
 
 class Counter {
     pub(file) hits : i32;
@@ -75,7 +75,7 @@ fn main() : i32 ! InterruptedException {
     if (done.receive() != 7) { return 2; }
     var waited : i32 = 0;
     while (ctr.hits == 0 && waited < 5000) {
-        await Async::sleep(1);
+        sleep(1);
         waited = waited + 1;
     }
     if (ctr.hits != 1) { return 3; }

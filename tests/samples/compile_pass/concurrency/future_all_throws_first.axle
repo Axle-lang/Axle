@@ -5,14 +5,14 @@
 // proving the join drives every child to completion before deciding.
 //
 // The catch sits in `main`, reading the caught exception's `message` at a
-// synchronous call site. The same read from inside an async fn body is also
-// supported (see `async_catch_reads_exception_field.axle`); here `main`
+// synchronous call site. The same read from inside a waiting body is also
+// supported (see `catch_in_a_waiting_body_reads_the_exception.axle`); here `main`
 // keeps the join's array-order semantics the sole thing under test.
 
 use std::lang::IllegalStateException;
 
-async fn failer(id : i32, delay : i32) : i32 ! IllegalStateException {
-    await Async::sleep(delay);
+fn failer(id : i32, delay : i32) : i32 ! IllegalStateException {
+    sleep(delay);
     if (id == 0) {
         throw IllegalStateException("first-by-order");
     } else {
@@ -22,7 +22,7 @@ async fn failer(id : i32, delay : i32) : i32 ! IllegalStateException {
 
 fn main() : i32 {
     try {
-        let jobs : Future<i32>[] = [ failer(0, 15), failer(1, 1) ];
+        let jobs : Future<i32>[] = [ spawn failer(0, 15), spawn failer(1, 1) ];
         let r : i32[] = await Future::all(jobs);
         return 1; // unreachable — one of the two always throws
     } catch e : IllegalStateException {

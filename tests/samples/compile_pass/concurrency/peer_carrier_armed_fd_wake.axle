@@ -13,7 +13,6 @@
 //  3 — IOException escaped the harness
 // (no exit code on the defect: the program hangs at `await server`)
 
-use std::concurrent::Async;
 use std::net::ServerSocket;
 use std::net::Socket;
 
@@ -44,7 +43,7 @@ fn main() : i32 {
         // The peer must have switched the task in and armed its fd before the
         // dial below, or the eager accept attempt would complete inline and the
         // park would never be reached — which is a different path entirely.
-        await Async::sleep(20);
+        sleep(20);
 
         let dialer : Socket = new Socket("127.0.0.1", port);
         await dialer.connectAsync();

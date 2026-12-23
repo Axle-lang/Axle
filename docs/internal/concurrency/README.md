@@ -205,21 +205,20 @@ nothing — so the worker releases it itself (see
 
 ### The two backings compose
 
-- **`spawn` of an `async fn`** is supported: the thunk drives that
-  coroutine on its *own* carrier's table and reactor — the ones belonging
-  to the thread the task runs on — then hands the widened result back
-  through the `Future<T>`. This is the thread-per-core shape — N loops, no
-  shared scheduler state. Guard:
-  `tests/samples/compile_pass/concurrency/spawn_async_worker.axle`.
-- **`spawn` + `await` inside an `async fn`** is supported: the `Future<T>`
+- **`spawn` of a function that waits** runs on its *own* carrier's table and
+  reactor — the ones belonging to the thread the task runs on — then hands the
+  widened result back through the `Future<T>`. This is the thread-per-core
+  shape — N loops, no shared scheduler state. Guard:
+  `tests/samples/compile_pass/concurrency/spawn_waiting_worker.axle`.
+- **`spawn` + `await` inside a machine** is supported: the `Future<T>`
   handle sits in a `__pend` slot and the re-entry consumes it through the
   same `axle_await` door. Its readiness guard keeps the machine
   parked on the handle until the task settles; the carrier's round advances
   the coroutine and the local tasks of its own table, and a task the frame
   lent to the peer reports back through this carrier's inbox. Guard:
-  `async_awaits_future.axle`; the four dependency kinds braided together
+  `task_awaits_a_task.axle`; the four dependency kinds braided together
   (timer, awaited spawned task, socket IO, awaited recursion) in
-  `async_four_worlds.axle`.
+  `event_loop_four_waits.axle`.
 
 ### What a `spawn` costs, and where it runs
 
@@ -262,12 +261,12 @@ E0721 / E0722 gate the **body of an `async fn`** only
 builds its walker with `in_async_body: f.is_async`). A loop
 containing an `await` in an ordinary function — `main` fanning in over
 an array of futures, say — compiles and runs: see the two `for` loops in
-`async_four_worlds.axle`.
+`event_loop_four_waits.axle`.
 
 Inside an `async fn`, `while (true) { let c = await srv.acceptAsync(); }`
 does not compile (E0721). The shape the samples use instead is **awaited
 recursion**: await one accept, handle it, then await a recursive call for the
-next connection (`async_many_clients_one_thread.axle`).
+next connection (`event_loop_many_clients.axle`).
 
 Every open recursion level keeps its coroutine frame alive until its callee
 resolves. An accept recursion with no base case therefore holds one live frame

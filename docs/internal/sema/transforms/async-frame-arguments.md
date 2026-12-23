@@ -121,7 +121,7 @@ caller that releases are therefore not two releases of one thing.
 
 Guard: `axle_cli`'s `handle_release_hir` holds both halves on the benchmark's
 `batch()`/`handle()` split, and
-`compile_pass/concurrency/async_socket_moved_into_handler.axle` runs the shape
+`compile_pass/concurrency/socket_moved_into_handler.axle` runs the shape
 end to end.
 
 ## See also

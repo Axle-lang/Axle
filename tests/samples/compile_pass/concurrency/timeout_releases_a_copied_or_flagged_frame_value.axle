@@ -1,0 +1,130 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A task releases each object its frame holds once, also when a drop flag or a
+// copy between two names guards the release, and a member stored into after the
+// wait, on every path or under a branch, parts from the value it was copied from.
+// It holds whether the caller takes the result or stops waiting for it.
+//
+// exit codes:
+//  1..5, 7 — a shape completed with the wrong value
+//  6    — an expired wait did not raise TimeoutException
+
+use std::concurrent::AtomicI32;
+
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+/// Wait until the tasks whose handle was given up have all ended.
+fn untilAll(ended : AtomicI32, expected : i32) : void {
+    while (ended.get() < expected) { sleep(1); }
+    // The last one still has its locals to release.
+    sleep(50);
+}
+
+fn eat(own n : Node) : i32 { return n.v; }
+
+fn plain(c : i32, naps : i64, ended : AtomicI32) : i32 {
+    let a = new Node(c);
+    sleep(naps);
+    ended.incrementAndGet();
+    return a.v;
+}
+
+fn pure_copy(c : i32, naps : i64, ended : AtomicI32) : i32 {
+    let a = new Node(c);
+    let b = a;
+    sleep(naps);
+    ended.incrementAndGet();
+    return a.v + b.v;
+}
+
+fn copied(c : i32, naps : i64, ended : AtomicI32) : i32 {
+    let a = new Node(c);
+    let b = a;
+    sleep(naps);
+    ended.incrementAndGet();
+    if (c > 5) {
+        return eat(own b);
+    }
+    return a.v;
+}
+
+fn stored_after(c : i32, naps : i64, ended : AtomicI32) : i32 {
+    var a = new Node(c);
+    let b = a;
+    sleep(naps);
+    ended.incrementAndGet();
+    a = new Node(2);
+    if (c > 5) {
+        return a.v + eat(own b);
+    }
+    return a.v;
+}
+
+fn stored_on_branch(c : i32, naps : i64, ended : AtomicI32) : i32 {
+    var a = new Node(c);
+    let b = a;
+    sleep(naps);
+    ended.incrementAndGet();
+    if (c > 1) {
+        a = new Node(2);
+    }
+    if (c > 5) {
+        return a.v + eat(own b);
+    }
+    return a.v;
+}
+
+fn moved_on_branch(c : i32, naps : i64, ended : AtomicI32) : i32 {
+    let a = new Node(c);
+    if (c > 5) {
+        eat(own a);
+    }
+    sleep(naps);
+    ended.incrementAndGet();
+    return c;
+}
+
+fn completes(ended : AtomicI32) : i32 {
+    for (c of [1, 9]) {
+        if ((await spawn plain(c, 1, ended)) != c) { return 1; }
+        if ((await spawn pure_copy(c, 1, ended)) != c + c) { return 2; }
+        if ((await spawn copied(c, 1, ended)) != c) { return 3; }
+        let stored = await spawn stored_after(c, 1, ended);
+        if ((c > 5 && stored != 2 + c) || (c <= 5 && stored != 2)) { return 4; }
+        if ((await spawn moved_on_branch(c, 1, ended)) != c) { return 5; }
+        let branch = await spawn stored_on_branch(c, 1, ended);
+        if ((c > 5 && branch != 2 + c) || (c <= 5 && branch != c)) { return 7; }
+    }
+    return 0;
+}
+
+fn giveUp(f : Future<i32>) : i32 {
+    try {
+        let never = await f.timeout(1);
+        return 6;
+    } catch t : TimeoutException {
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    let ended : AtomicI32 = new AtomicI32(0);
+    let done = completes(ended);
+    if (done != 0) { return done; }
+    for (i of 0..64) {
+        let c = (i % 2) * 8 + 1;
+        var wrong = giveUp(spawn plain(c, 200, ended));
+        wrong = wrong + giveUp(spawn pure_copy(c, 200, ended));
+        wrong = wrong + giveUp(spawn copied(c, 200, ended));
+        wrong = wrong + giveUp(spawn stored_after(c, 200, ended));
+        wrong = wrong + giveUp(spawn stored_on_branch(c, 200, ended));
+        wrong = wrong + giveUp(spawn moved_on_branch(c, 200, ended));
+        if (wrong != 0) { return 6; }
+    }
+    // Six shapes, twice to completion and once per given-up handle.
+    untilAll(ended, 6 * 2 + 6 * 64);
+    return 0;
+}

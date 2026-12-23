@@ -16,8 +16,8 @@
 //     read rather than assumed.
 //
 // exit codes:
-//   1 — the record did not reach the wire on the async path
-//   2 — the async body did not come back
+//   1 — the record did not reach the wire through a `…Async` verb
+//   2 — the waiting body did not come back
 //   3 — the record did not reach the wire through the chain
 //   4 — a header written after `applying` did not replace the record's
 //   5 — a header written before `applying` was not replaced by it
@@ -46,7 +46,7 @@ fn main() : i32 ! IOException, IllegalArgumentException {
     srv.bind();
     let url : string = "http://127.0.0.1:" + srv.getLocalPort().toString() + "/x";
 
-    // The async path: the record crosses onto the worker with the call.
+    // The waiting path: the record crosses onto the worker with the call.
     let server : Future<string> = spawn capture(srv);
     let fetched : Future<string> =
         HttpClient::getAsync(url, RequestOptions { contentType: "application/json" });

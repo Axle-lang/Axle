@@ -33,7 +33,7 @@ consuming door `axle_await` dispatches on the entry kind at run time:
 | `Stackful` | the carrier's task half |
 
 So an `async fn` may `spawn` a task and `await` it across a suspension
-(`async_awaits_future.axle`):
+(`task_awaits_a_task.axle`):
 
 - the re-entry's readiness guard keeps the machine parked on the `Future<T>`
   handle until the task settles;
@@ -88,7 +88,7 @@ park dependency intact across such a nested drive:
 the literal canonical server shape —
 `while (true) { let c = await listener.acceptAsync(); }` — does not compile
 inside an `async fn`. In an ordinary function it does: `main` may loop over
-an array of futures and `await` each one, as `async_four_worlds.axle` does
+an array of futures and `await` each one, as `event_loop_four_waits.axle` does
 twice.
 
 The idiom the shipped async servers use is **awaited recursion**: an
@@ -103,7 +103,7 @@ resolves, so an unbounded server (no base case, ever-running, the real
 for the process lifetime — a real resource-growth concern for a long-running
 service, not just a style preference. It is unverified at scale: no
 long-running `compile_pass` sample exists, only a bounded `n = 50` load
-test (`tests/samples/compile_pass/concurrency/async_many_clients_one_thread.axle`).
+test (`tests/samples/compile_pass/concurrency/event_loop_many_clients.axle`).
 
 ---
 

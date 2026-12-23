@@ -93,16 +93,16 @@ would evaluate it unconditionally and break the short-circuit.
 
 An await left inside such an arm is lowered **inline**, driving the loop where
 the chosen arm runs and preserving the selection. It is pinned by
-`compile_pass/concurrency/async_await_in_match.axle`.
+`compile_pass/concurrency/await_in_match.axle`.
 
 Other positions `child_exprs_mut` does not descend also reach the machine
 inline, and codegen lowers them there: an assignment target's index or
 receiver, a `Compound` value, a block expression, a `spawn` operand. The two
 spellable ones are pinned end to end:
 
-- `async_await_in_assign_index_target.axle`: the store lands at the index the
+- `await_in_assign_index_target.axle`: the store lands at the index the
   future resolved to;
-- `async_await_in_compound_value.axle`: the operand is added once the future
+- `await_in_compound_value.axle`: the operand is added once the future
   resolves.
 
 Hoisting an await ahead of its host statement also moves it ahead of the host's
@@ -145,7 +145,7 @@ like any other. The body spells reading it `HirExprKind::SelfExpr`, not
 
 Left unmapped, `self.field` reads off the frame pointer. The method builds,
 links, runs, and answers with the frame's own bytes
-(`async_instance_method_receiver.axle`).
+(`waiting_method_receiver.axle`).
 
 #### The unwind edges
 
@@ -288,7 +288,7 @@ where a plain `Call` would hand `i64 resume(frame*)` the user's arguments.
 statements replayed at once and the withheld ones owed after a `finally`.
 `test_async_lowering_unwind_lists_hold_no_plain_call_to_an_async_fn` asserts no
 plain call to an async fn survives in any of them
-(`tests/samples/compile_pass/concurrency/async_defer_call_is_coro_create.axle`
+(`tests/samples/compile_pass/concurrency/defer_calls_a_waiting_function.axle`
 runs the shape).
 
 #### How a callee is named
@@ -307,7 +307,7 @@ built from the classes' method tables before it takes `&mut` on the functions.
 Recognising only the id leaves a method call as a plain `Call` to a function whose
 signature is `i64 resume(frame*)`, still carrying the user's arguments. That is IR that
 fails LLVM verification with *Call parameter type does not match function
-signature* (`async_static_method_coro_create.axle`).
+signature* (`waiting_static_method.axle`).
 
 The arguments travel verbatim in both shapes. An instance method's receiver is
 `args[0]` on both sides, matching the frame's first promoted field.
@@ -351,7 +351,7 @@ Once the loop runs, the scheduler behaves as follows:
   round-robin. The re-entry guards make pending-blocked machines yield
   instantly, so N machines interleave on ONE thread. Every sleeper is armed
   before the first deadline fires, so the population completes in one timer
-  period, not one wait each (pinned by `async_thousand_one_thread.axle`).
+  period, not one wait each (pinned by `event_loop_thousand_timers.axle`).
 - **A finished machine** parks its result (or its captured in-flight exception,
   re-stashed at consumption) in a `Done` entry; its frame is freed at
   completion.

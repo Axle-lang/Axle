@@ -1,7 +1,7 @@
 //! Which scope releases a handle-class local passed to an `async` callee, read
 //! off a program the real front end produced.
 //!
-//! The end-to-end sample `concurrency/async_socket_moved_into_handler.axle`
+//! The end-to-end sample `concurrency/socket_moved_into_handler.axle`
 //! exits 0 whichever scope releases, and a missing release shows only as RSS:
 //! counting the statements the pass emitted is the observation that separates
 //! the answers.

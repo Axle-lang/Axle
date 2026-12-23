@@ -23,11 +23,11 @@ use super::support::{emit_hir, emit_ir_raw, workspace_root};
 const RELEASE: &str = "drop_owned";
 
 const SAMPLE: &str =
-    "tests/samples/compile_pass/concurrency/async_cancel_releases_owned_frame_field.axle";
+    "tests/samples/compile_pass/concurrency/timeout_releases_an_owned_frame_field.axle";
 
 /// A coroutine whose frame holds an owned `T[]` across a suspension.
 const ARRAY_SAMPLE: &str =
-    "tests/samples/compile_pass/concurrency/async_cancel_releases_array_frame_field.axle";
+    "tests/samples/compile_pass/concurrency/timeout_releases_an_array_frame_field.axle";
 
 /// A join cancelled by `.timeout`; its frame's one owned slot is the collector.
 const JOIN_SAMPLE: &str = "tests/samples/compile_pass/concurrency/future_all_timeout_cancel.axle";
@@ -69,7 +69,7 @@ fn released_field(line: &str) -> &str {
 /// landing in that window frees it twice.
 #[test]
 fn test_a_released_frame_field_is_nulled_at_the_release() {
-    let body = coroutine_body(SAMPLE, "async holds");
+    let body = coroutine_body(SAMPLE, "async holds$machine");
     let lines: Vec<&str> = body.lines().map(str::trim).collect();
 
     let releases: Vec<usize> = lines
@@ -117,7 +117,7 @@ fn test_the_owned_frame_field_reaches_the_teardown_descriptor() {
 /// completion path from freeing the buffer a second time.
 #[test]
 fn test_a_released_array_frame_field_is_nulled_at_the_release() {
-    let body = coroutine_body(ARRAY_SAMPLE, "async holds");
+    let body = coroutine_body(ARRAY_SAMPLE, "async holds$machine");
     let lines: Vec<&str> = body.lines().map(str::trim).collect();
     let releases: Vec<usize> = lines
         .iter()

@@ -1,7 +1,8 @@
 // EXPECTED_EXIT: 0
 // A spawned plain function that waits only through `sleep` and through
-// another such function runs as a state machine: the compiler gives it an
-// `async` clone and the `spawn` runs the clone. The results, the exception
+// another such function runs as a state machine: the compiler cuts a
+// second copy of the body at its waits and the `spawn` runs that copy. The
+// results, the exception
 // raised after a wait, and a direct call on `main`'s own stack (which keeps
 // the natural body) must read exactly as they would on a stack of its own.
 //

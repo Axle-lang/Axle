@@ -328,7 +328,7 @@ A graph that cannot be built is reported as the internal **E0001**
 
 | Code | State | Why it cannot fire / where it would plug in |
 |---|---|---|
-| E0724 | retired; the number is held in `error::code::ErrorCode` for wire stability | nothing emits it: `spawn` of an `async fn` is supported. A body that waits only where it was cut is launched as a frame with no stack (`axle_coro_launch`). A body that waits inside a segment gets a stack: the thunk builds the coroutine on the task's own stack, registers it in that task's carrier table and reactor, and drives it with `axle_coro_await`. See [`spawn-backing`](/docs/internal/concurrency/spawn-backing.md). The unit test `test_async_check_spawn_async_fn_is_allowed` asserts the code does not fire, and the runtime contract is `tests/samples/compile_pass/concurrency/spawn_async_worker.axle` |
+| E0724 | retired; the number is held in `error::code::ErrorCode` for wire stability | nothing emits it: `spawn` of an `async fn` is supported. A body that waits only where it was cut is launched as a frame with no stack (`axle_coro_launch`). A body that waits inside a segment gets a stack: the thunk builds the coroutine on the task's own stack, registers it in that task's carrier table and reactor, and drives it with `axle_coro_await`. See [`spawn-backing`](/docs/internal/concurrency/spawn-backing.md). The unit test `test_async_check_spawn_async_fn_is_allowed` asserts the code does not fire, and the runtime contract is `tests/samples/compile_pass/concurrency/spawn_waiting_worker.axle` |
 
 ## See also
 
