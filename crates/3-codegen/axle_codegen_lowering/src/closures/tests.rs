@@ -12,7 +12,7 @@ use axle_hir::expr::{
     HirExprKind,
 };
 use axle_hir::program::{HirFunction, HirParameter, HirProgram};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, ReleasedStorage};
 
 use axle_codegen_llvm_kernel::ir::Context;
 
@@ -216,7 +216,7 @@ fn test_env_capture_loads_its_field_from_the_trailing_environment_parameter() {
 fn drop_env_program(tier: EnvTier) -> HirProgram {
     let release = HirStmt::new(
         HirStmtKind::DropClosureEnv {
-            env_local: LocalId::new(0),
+            storage: ReleasedStorage::Local(LocalId::new(0)),
             tier,
             field_tys: vec![],
             owned_fields: vec![],

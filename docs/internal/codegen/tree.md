@@ -347,10 +347,10 @@ src/
       lower.rs                               113
       mod.rs                                  22
       stream.rs                               66
-  closures/                                  291  (6 files)
+  closures/                                  297  (6 files)
     capture.rs                                59
     create.rs                                 85
-    drop_env.rs                               88
+    drop_env.rs                               94
     env_layout.rs                             29
     mod.rs                                    30
     tests.rs                                 249  [test]
@@ -389,7 +389,7 @@ src/
       spawn_door.rs                           70
       thunk.rs                               319
       thunk_key.rs                            56
-  ctx/                                      3253  (26 files)
+  ctx/                                      3274  (26 files)
     cleanup_chain.rs                         125
     compile_passes.rs                         94
     emit_fn_ctx.rs                            62
@@ -402,7 +402,7 @@ src/
     module_target.rs                          28
     program_codegen.rs                       158
     program_codegen_tests.rs                 321
-    resolve.rs                               201
+    resolve.rs                               222
     runtime_decl.rs                          110
     scope_stacks.rs                          379
     shared_functions.rs                       70
@@ -441,8 +441,8 @@ src/
         mod.rs                                43
         tests.rs                             162  [test]
         types.rs                             103
-  exceptions/                               1646  (14 files)
-    caught_object.rs                         124
+  exceptions/                               1634  (14 files)
+    caught_object.rs                         112
     dispatch.rs                              275
     exit_release.rs                          136
     finally.rs                               107
@@ -462,7 +462,7 @@ src/
     mod.rs                                    16
     termination.rs                            38
     tests.rs                                 148  [test]
-  expr/                                     4666  (28 files)
+  expr/                                     4670  (28 files)
     args.rs                                  363
     args_tests.rs                            382
     calls.rs                                 358
@@ -473,7 +473,7 @@ src/
     int_width.rs                              48
     layout_query.rs                           69
     logic.rs                                  47
-    match_enum.rs                            176
+    match_enum.rs                            180
     match_expr.rs                            206
     match_pattern.rs                         428
     mod.rs                                    40
@@ -641,14 +641,14 @@ src/
         mod.rs                                39
         plan.rs                              124
         tree.rs                              389
-  read/                                     2475  (18 files)
+  read/                                     2472  (18 files)
     function.rs                              333
     layout.rs                                 43
     local.rs                                  43
     memory.rs                                 30
     mod.rs                                    36
     parameter.rs                              42
-    place.rs                                 199
+    place.rs                                 196
     program.rs                               100
     program_tests.rs                         220
     tests.rs                                 321  [test]

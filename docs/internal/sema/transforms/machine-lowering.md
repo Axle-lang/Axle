@@ -229,6 +229,10 @@ that keeps the set's `CleanupSetId`
 `while(true) { if (__state == k) {arm k} else if … }`.
 
 #### Suspension arm
+- `DropEnumPayload` and `DropClosureEnv` release a value where it is stored and name no
+  expression: their `ReleasedStorage` is renamed from the local to its field
+  (`FrameLayout::storage_of`). Guard:
+  `compile_pass/concurrency/a_task_releases_in_place_what_its_frame_keeps.axle`.
 
 `frame.__pend_j = <fut>; __state = next; return;`
 

@@ -662,16 +662,16 @@ src/
     invariants.rs                            216
     mod.rs                                    26
     node_id_uniqueness.rs                     67
-  pretty/                                   1717  (8 files)
+  pretty/                                   1728  (8 files)
     mod.rs                                   193
-    hir_dump/                               1524  (7 files)
+    hir_dump/                               1535  (7 files)
       decisions.rs                           102
       expr.rs                                345
       forms.rs                               248
       loops.rs                                90
       mod.rs                                 275
       ops.rs                                  45
-      stmt.rs                                419
+      stmt.rs                                430
   program/                                  7406  (60 files)
     analyses_run.rs                          150
     doors.rs                                 197
@@ -801,10 +801,10 @@ src/
       raw_gather.rs                           60
       raw_reader.rs                          167
       vector_lanes.rs                         35
-  stmt/                                     2071  (18 files)
+  stmt/                                     2105  (19 files)
     block.rs                                  91
     bulk_array.rs                             86
-    kind.rs                                  343
+    kind.rs                                  345
     mod.rs                                   129
     select_diamond.rs                        182
     effects/                                 334  (5 files)
@@ -818,11 +818,12 @@ src/
       inclusive_step.rs                       49
       loops.rs                               151
       mod.rs                                   7
-    payloads/                                581  (4 files)
+    payloads/                                613  (5 files)
       arrays.rs                              110
       control.rs                             260
       loops.rs                               197
-      mod.rs                                  14
+      mod.rs                                  16
+      release.rs                              30
   visitor/                                  1362  (6 files)
     mod.rs                                    23
     rewrite.rs                               357

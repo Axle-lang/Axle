@@ -14,7 +14,7 @@ use axle_hir_core::verdict::{
 use super::*;
 use crate::expr::HirExprKind;
 use crate::expr::{Capture, CaptureMode, CaptureSource, EnvTier, OwnedEnvField};
-use crate::stmt::{FillByte, HirBlock};
+use crate::stmt::{FillByte, HirBlock, ReleasedStorage};
 
 fn tid(n: u32) -> TypeId {
     TypeId::new(n)
@@ -358,7 +358,7 @@ fn test_rewrite_retargets_trait_object_element_cleanup() {
 fn test_rewrite_retargets_drop_enum_payload_enum_ty() {
     let mut stmt = HirStmt::new(
         HirStmtKind::DropEnumPayload {
-            local: LocalId::new(0),
+            storage: ReleasedStorage::Local(LocalId::new(0)),
             enum_ty: tid(3),
         },
         Span::dummy(),
@@ -550,7 +550,7 @@ fn test_rewrite_retargets_drop_closure_env_field_tys_and_owned_class() {
     // path GEPs the wrong layout / destructs the wrong class.
     let mut stmt = HirStmt::new(
         HirStmtKind::DropClosureEnv {
-            env_local: LocalId::new(0),
+            storage: ReleasedStorage::Local(LocalId::new(0)),
             tier: EnvTier::Heap,
             field_tys: vec![HirType::User(tid(3)), HirType::I32],
             owned_fields: vec![

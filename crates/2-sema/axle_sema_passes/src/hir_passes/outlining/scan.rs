@@ -21,7 +21,7 @@ use axle_hir::expr::{
     ExprWrite, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, RootBinding,
 };
 use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::stmt::{HirForPattern, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirForPattern, HirStmt, HirStmtKind, ReleasedStorage};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use super::refusal::RunRefusal;
@@ -352,12 +352,13 @@ impl HirVisit for Scan<'_> {
                 }
                 HirForPattern::Destructure(locals) => self.declared.extend(locals.iter().copied()),
             },
-            HirStmtKind::DropEnumPayload { local, .. } => {
-                self.direct_locals.insert(*local);
-            }
-            HirStmtKind::DropClosureEnv { env_local, .. } => {
-                self.direct_locals.insert(*env_local);
-            }
+            HirStmtKind::DropEnumPayload { storage, .. }
+            | HirStmtKind::DropClosureEnv { storage, .. } => match storage {
+                ReleasedStorage::Local(local) => {
+                    self.direct_locals.insert(*local);
+                }
+                ReleasedStorage::FrameField(_) => self.refuse(RunRefusal::BoundToTheFrame),
+            },
             // A statement that leaves the region, unwinds from it, or names
             // something the new function would not have.
             HirStmtKind::Return(_) | HirStmtKind::Throw(_) => {

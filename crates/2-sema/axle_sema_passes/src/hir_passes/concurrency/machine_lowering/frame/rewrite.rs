@@ -4,8 +4,9 @@
 //!
 //! Runs on the *original* (post-drop-insertion) body BEFORE the
 //! segmenter splits it: the cleanup statements inserted by
-//! drop_insertion all carry `HirExpr` operands, so this uniform
-//! expression rewrite transports them onto the frame for free.
+//! drop_insertion carry `HirExpr` operands, so this uniform expression
+//! rewrite transports them onto the frame for free. The two that release a
+//! value in place carry a `ReleasedStorage`, renamed beside it.
 
 use axle_common::abi::MACHINE_STATE_DONE;
 use axle_diagnostics::Span;
@@ -95,6 +96,13 @@ impl RefRewriter<'_> {
             let ret = HirStmt::new(HirStmtKind::Return(value), span);
             stmt.kind = HirStmtKind::Block(HirBlock::new(vec![done, ret], span));
             return;
+        }
+        // A release in place names its storage and no expression, so the walk
+        // below would leave it on the local the frame replaced.
+        if let HirStmtKind::DropEnumPayload { storage, .. }
+        | HirStmtKind::DropClosureEnv { storage, .. } = &mut stmt.kind
+        {
+            *storage = self.layout.storage_of(*storage);
         }
         walk_hir_stmt_mut(self, stmt);
     }
@@ -204,11 +212,12 @@ impl HirVisitMut for RefRewriter<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::naming::MACHINE_FRAME_PARAM_ID;
     use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::program::{HirFunction, HirProgram};
+    use axle_hir::stmt::ReleasedStorage;
 
     use super::*;
     use crate::hir_passes::concurrency::machine_lowering::frame::layout::build_for;
@@ -342,6 +351,40 @@ mod tests {
         });
         let layout = build_for(&mut p, 0, sp());
         (p, layout)
+    }
+
+    /// A release in place names no expression, so the walk that redirects the
+    /// reads leaves it on a slot the frame replaced.
+    #[test]
+    fn test_a_release_in_place_follows_its_local_onto_the_frame() {
+        const HELD: LocalId = LocalId(0);
+        const ENUM: TypeId = TypeId(1);
+        let (_p, layout) = machine_frame_with_one_local();
+        let release = HirStmtKind::DropEnumPayload {
+            storage: ReleasedStorage::Local(HELD),
+            enum_ty: ENUM,
+        };
+        let mut body = HirBlock::new(vec![HirStmt::new(release, sp())], sp());
+        let mut ids = NodeIdAllocator::new(0);
+        RefRewriter {
+            layout: &layout,
+            ids: &mut ids,
+            current_span: sp(),
+        }
+        .run(&mut body);
+
+        let HirStmtKind::DropEnumPayload { storage, .. } = &body.stmts[0].kind else {
+            panic!("the release is still an enum release");
+        };
+        assert_eq!(*storage, ReleasedStorage::FrameField(layout.locals[&HELD]));
+    }
+
+    #[test]
+    fn test_a_release_in_place_of_a_pattern_binder_keeps_its_slot() {
+        const BINDER: LocalId = LocalId(9);
+        let (_p, layout) = machine_frame_with_one_local();
+        let slot = ReleasedStorage::Local(BINDER);
+        assert_eq!(layout.storage_of(slot), slot);
     }
 
     /// An `await` whose unwind edge replays a read of `local` — the shape

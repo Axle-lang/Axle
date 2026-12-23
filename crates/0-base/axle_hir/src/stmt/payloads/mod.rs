@@ -8,7 +8,9 @@
 mod arrays;
 mod control;
 mod loops;
+mod release;
 
 pub use arrays::*;
 pub use control::*;
 pub use loops::*;
+pub use release::*;

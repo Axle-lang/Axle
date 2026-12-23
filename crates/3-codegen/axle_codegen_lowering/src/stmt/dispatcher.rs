@@ -123,15 +123,15 @@ pub(crate) fn lower<'ctx, 'hir>(
             has_header,
             free_size,
         } => free_stmt::lower_drop_array(cg, ptr, ArrayHeader::from_stamp(*has_header), *free_size),
-        HirStmtKind::DropEnumPayload { local, enum_ty } => {
-            drop_enum::lower_drop_enum_payload(cg, *local, *enum_ty)
+        HirStmtKind::DropEnumPayload { storage, enum_ty } => {
+            drop_enum::lower_drop_enum_payload(cg, *storage, *enum_ty)
         }
         HirStmtKind::DropClosureEnv {
-            env_local,
+            storage,
             tier,
             field_tys,
             owned_fields,
-        } => closures::lower_drop_closure_env(cg, *env_local, *tier, field_tys, owned_fields),
+        } => closures::lower_drop_closure_env(cg, *storage, *tier, field_tys, owned_fields),
 
         HirStmtKind::TryCatch(try_catch) => exceptions::lower_try_catch(cg, try_catch),
         HirStmtKind::Synchronized(axle_hir::stmt::HirSynchronizedStmt {

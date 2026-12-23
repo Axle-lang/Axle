@@ -12,7 +12,7 @@ use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, LastDrop};
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{EnvTier, HirExprKind};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind, ReleasedStorage};
 
 use super::carried_fields::StructPlace;
 use super::walker::Walker;
@@ -59,7 +59,7 @@ impl Walker<'_> {
             if self.tables.owning_enums.contains(enum_id) {
                 return HirStmt::new(
                     HirStmtKind::DropEnumPayload {
-                        local: snapshot,
+                        storage: ReleasedStorage::Local(snapshot),
                         enum_ty: *enum_id,
                     },
                     span,
@@ -75,7 +75,7 @@ impl Walker<'_> {
             let (field_tys, owned_fields) = (layout.field_tys, layout.owned_fields);
             return HirStmt::new(
                 HirStmtKind::DropClosureEnv {
-                    env_local: snapshot,
+                    storage: ReleasedStorage::Local(snapshot),
                     tier: EnvTier::Heap,
                     field_tys,
                     owned_fields,

@@ -8,9 +8,10 @@ use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::naming::MACHINE_FRAME_PARAM_ID;
 
 use axle_hir::program::HirTypeDef;
+use axle_hir::stmt::ReleasedStorage;
 
 use axle_codegen_llvm_kernel::downcast;
-use axle_codegen_llvm_kernel::ir::{Function, Pointer};
+use axle_codegen_llvm_kernel::ir::{Addr, Function, Pointer};
 use axle_codegen_llvm_kernel::types::StructRepr;
 
 use super::ProgramCodegen;
@@ -112,6 +113,26 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .read(self.ir(), labels::LL_CORO_FRAME_PTR)?;
         let frame_ptr = downcast::expect_ptr(raw, msg::MACHINE_FRAME_PARAMETER_IS_A_POINTER)?;
         Ok((frame_ty, frame_ptr))
+    }
+
+    /// The address of field `index` of the frame of the machine being resumed,
+    /// for a value the HIR body names by its index and not by an expression.
+    pub(crate) fn frame_field_addr(&mut self, index: u32) -> Result<Addr<'ctx>, CodegenError> {
+        let (frame_ty, frame) = self.current_machine_frame()?;
+        Ok(self
+            .ir()
+            .struct_gep(frame_ty, frame, index, &labels::ll_field_gep(index))?)
+    }
+
+    /// The address a release in place reads its value at.
+    pub(crate) fn released_storage(
+        &mut self,
+        storage: ReleasedStorage,
+    ) -> Result<Addr<'ctx>, CodegenError> {
+        match storage {
+            ReleasedStorage::Local(local) => self.resolve_local(local, ctx_hint::LOAD)?.as_alloca(),
+            ReleasedStorage::FrameField(index) => self.frame_field_addr(index),
+        }
     }
 
     /// The LLVM `Function` of a top-level `FunctionId`, read through

@@ -21,7 +21,7 @@ use axle_hir_core::verdict::{
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
 use axle_hir::program::{HirTypeDef, NodeIdAllocator};
-use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl, ReleasedStorage};
 
 use crate::hir_passes::LocalMinter;
 
@@ -335,8 +335,11 @@ fn enum_payload_release(
         }),
         span,
     );
-    let release = HirStmt::new(HirStmtKind::DropEnumPayload { local, enum_ty }, span);
-    vec![declaration, release]
+    let release = HirStmtKind::DropEnumPayload {
+        storage: ReleasedStorage::Local(local),
+        enum_ty,
+    };
+    vec![declaration, HirStmt::new(release, span)]
 }
 
 /// The cleanup statement for one owned field's value, read through `field_expr`: the
@@ -427,7 +430,7 @@ pub(crate) fn field_cleanup_stmt_over(
         FieldCleanup::EnumPayload(enum_ty) => match field_expr.reads_local() {
             Some(local) => HirStmt::new(
                 HirStmtKind::DropEnumPayload {
-                    local,
+                    storage: ReleasedStorage::Local(local),
                     enum_ty: *enum_ty,
                 },
                 span,
@@ -740,8 +743,8 @@ mod tests {
         assert!(
             matches!(
                 &release.kind,
-                HirStmtKind::DropEnumPayload { local, enum_ty }
-                    if *local == copy.local && *enum_ty == TypeId::new(0)
+                HirStmtKind::DropEnumPayload { storage, enum_ty }
+                    if storage.local() == Some(copy.local) && *enum_ty == TypeId::new(0)
             ),
             "the drop is keyed on the copy and the enum"
         );

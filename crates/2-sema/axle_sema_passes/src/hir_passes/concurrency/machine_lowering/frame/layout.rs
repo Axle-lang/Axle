@@ -28,6 +28,7 @@ use axle_hir_core::verdict::{FrameFieldDrop, SlotClaim, SlotDropKind};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirField, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::stmt::ReleasedStorage;
 
 /// Field-index map for one frame: where each rewritten reference
 /// lands. Pend slots are appended on demand by the segmenter.
@@ -58,6 +59,15 @@ pub(in super::super) struct FrameLayout {
 }
 
 impl FrameLayout {
+    /// Where a release in place finds its value once the locals are on the
+    /// frame. A local a pattern binds has no field and keeps its slot.
+    pub(super) fn storage_of(&self, storage: ReleasedStorage) -> ReleasedStorage {
+        storage
+            .local()
+            .and_then(|local| self.locals.get(&local))
+            .map_or(storage, |&field| ReleasedStorage::FrameField(field))
+    }
+
     /// Whether `handle` reads one of this frame's pend slots: the handle of an
     /// await the segmenter split the body at, whose consume sits behind a
     /// readiness guard.

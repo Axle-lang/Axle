@@ -1751,3 +1751,13 @@ where it held the handle alone. `HirAwaitTimeout::millis` is `deadline`, and hol
 **What the mis-decode would have cost:** a blob a 104 reader produced would read the byte after the
 handle as that `Option`, and its `timeout` would take a delay for an instant long past.
 `PINNED_SCHEMA_VERSION` moves with it.
+
+## 106 — a release in place names its storage
+
+**What changed:** `DropEnumPayload` and `DropClosureEnv` hold a `ReleasedStorage`, a local or a field
+of a machine's frame, where they held a local.
+
+**Why the bytes move:** the local is preceded by the index of the storage's variant.
+
+**What the mis-decode would have cost:** a blob a 105 reader produced would read the local's id as
+that index, and refuse the blob or name another local. `PINNED_SCHEMA_VERSION` moves with it.

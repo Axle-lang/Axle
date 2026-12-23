@@ -7,6 +7,7 @@ use axle_hir_core::verdict::ArrayElementCleanup;
 use crate::program::HirProgram;
 use crate::stmt::{
     HirBlock, HirIfStmt, HirStmt, HirStmtKind, HirSuperCall, HirTryCatchStmt, HirVariableDecl,
+    ReleasedStorage,
 };
 
 use super::expr::expr_to_str;
@@ -256,16 +257,17 @@ impl StatementWriter<'_> {
                     if *nullable { " [nullable]" } else { "" }
                 );
             }
-            HirStmtKind::DropEnumPayload { local, enum_ty } => {
+            HirStmtKind::DropEnumPayload { storage, enum_ty } => {
                 write_indent(self.out, indent);
                 let _ = writeln!(
                     self.out,
-                    "drop_enum[enum#{}](local#{});",
-                    enum_ty.0, local.0
+                    "drop_enum[enum#{}]({});",
+                    enum_ty.0,
+                    storage_to_str(*storage)
                 );
             }
             HirStmtKind::DropClosureEnv {
-                env_local,
+                storage,
                 tier,
                 owned_fields,
                 ..
@@ -274,8 +276,10 @@ impl StatementWriter<'_> {
                 let owned: Vec<u32> = owned_fields.iter().map(|f| f.index).collect();
                 let _ = writeln!(
                     self.out,
-                    "drop_closure_env[{:?}](local#{}) owned={:?};",
-                    tier, env_local.0, owned
+                    "drop_closure_env[{:?}]({}) owned={:?};",
+                    tier,
+                    storage_to_str(*storage),
+                    owned
                 );
             }
             HirStmtKind::DropArray {
@@ -408,6 +412,13 @@ impl StatementWriter<'_> {
         }
         write_indent(self.out, indent);
         self.out.push_str("}\n");
+    }
+}
+
+fn storage_to_str(storage: ReleasedStorage) -> String {
+    match storage {
+        ReleasedStorage::Local(local) => format!("local#{}", local.0),
+        ReleasedStorage::FrameField(index) => format!("frame.field#{index}"),
     }
 }
 

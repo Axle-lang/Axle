@@ -58,13 +58,7 @@ pub(super) fn emit_caught_exception_free<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let raw = match owner.frame_field {
         Some(field_idx) => {
-            let (frame_ty, frame_ptr) = cg.current_machine_frame()?;
-            let slot = cg.ir().struct_gep(
-                frame_ty,
-                frame_ptr,
-                field_idx,
-                &labels::ll_field_gep(field_idx),
-            )?;
+            let slot = cg.frame_field_addr(field_idx)?;
             cg.ir().load_at(slot, labels::LL_TRY_VALUE_LOAD)?
         }
         None => cg
@@ -95,13 +89,7 @@ pub(super) fn bind_caught_exception<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     match catch.frame_field {
         Some(field_idx) => {
-            let (frame_ty, frame_ptr) = cg.current_machine_frame()?;
-            let slot = cg.ir().struct_gep(
-                frame_ty,
-                frame_ptr,
-                field_idx,
-                &labels::ll_field_gep(field_idx),
-            )?;
+            let slot = cg.frame_field_addr(field_idx)?;
             cg.ir().store_at(slot, bound)?;
         }
         None => {

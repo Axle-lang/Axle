@@ -291,7 +291,9 @@ mod tests {
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
     use axle_hir::program::HirFunction;
-    use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirWhileStmt};
+    use axle_hir::stmt::{
+        HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirWhileStmt, ReleasedStorage,
+    };
 
     use super::*;
 
@@ -618,7 +620,7 @@ mod tests {
     #[test]
     fn test_nofree_drop_enum_payload_stmt_is_not_stamped() {
         let stmt = HirStmtKind::DropEnumPayload {
-            local: LocalId::new(0),
+            storage: ReleasedStorage::Local(LocalId::new(0)),
             enum_ty: TypeId::new(1),
         };
         let mut p = program_of(vec![body_with(HirStmt::new(stmt, sp()))]);

@@ -1292,7 +1292,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              76192  (447 files)
+  hir_passes/                              76214  (447 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            140
@@ -1303,7 +1303,7 @@ src/
       pass.rs                                 64
       region.rs                              193
       tests.rs                               604  [test]
-    concurrency/                            5042  (36 files)
+    concurrency/                            5060  (36 files)
       lent_arguments.rs                       61
       mod.rs                                   9
       native_launch.rs                        68
@@ -1314,21 +1314,21 @@ src/
         retarget.rs                           66
         tests.rs                             211  [test]
         waiting_teardowns.rs                 128
-      machine_lowering/                     4293  (27 files)
+      machine_lowering/                     4311  (27 files)
         machine.rs                           220
         mod.rs                               113
         test_hir.rs                           83  [test]
         test_programs.rs                      44  [test]
         tests.rs                            1330  [test]
-        frame/                              1893  (8 files)
+        frame/                              1911  (8 files)
           departure_hoist.rs                 251
           flag_classes.rs                    307
-          layout.rs                          259
+          layout.rs                          269
           mod.rs                              15
           rebound_strings.rs                  93
           release.rs                         366
           release_nulling.rs                 399
-          rewrite.rs                         203
+          rewrite.rs                         211
         launch/                              311  (3 files)
           backing.rs                         168
           call_sites.rs                      137
@@ -1466,7 +1466,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                43468  (258 files)
+    memory/                                43473  (258 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           126
       exception_message.rs                   325
@@ -1732,11 +1732,11 @@ src/
       string_array_release/                  617  (2 files)
         disqualify.rs                        408
         mod.rs                               209
-      synth_destructors/                    2961  (13 files)
-        enum_teardown.rs                     268
+      synth_destructors/                    2966  (13 files)
+        enum_teardown.rs                     270
         enum_teardown_tests.rs               264
         explicit_tail.rs                     263
-        field_cleanup.rs                     439
+        field_cleanup.rs                     442
         field_payloads.rs                     34
         mod.rs                               193
         owned_string_fields.rs               350
@@ -1787,19 +1787,19 @@ src/
         narrow.rs                            298
         three_way.rs                         132
         vector.rs                             84
-    outlining/                               658  (4 files)
+    outlining/                               659  (4 files)
       capture.rs                             195
       mod.rs                                  10
       refusal.rs                              42
-      scan.rs                                411
+      scan.rs                                412
     reach/                                   549  (5 files)
       mod.rs                                 127
       reached.rs                             211
       references.rs                           78
       tests.rs                                96  [test]
       type_edges.rs                          133
-    redundancy/                              963  (5 files)
-      dce.rs                                 162
+    redundancy/                              961  (5 files)
+      dce.rs                                 160
       mod.rs                                   5
       cse/                                   796  (3 files)
         key.rs                               295

@@ -12,9 +12,9 @@
 //! dispatcher stays a routing table and the lowerer that acts on the answer is
 //! the one that asks the question.
 //!
-//! [`local_storage`] unpacks the one shape a lowerer cannot address otherwise:
-//! the storage a `match` scrutinee names. Nothing is derived — the stamp that
-//! asked for it names the binder, not the place.
+//! [`is_a_binding`] holds a `match` scrutinee to the shapes a stamped payload
+//! move was proved on. Nothing is derived — the stamp that asked for it names
+//! the binder, not the place.
 //!
 //! [`receiver_form`] unpacks the place an indexed, measured or written receiver
 //! names, for the address resolution in `mem/index/receiver.rs`. The form is the
@@ -31,17 +31,14 @@ use super::class;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::ProgramCodegen;
 
-/// The local a `match` scrutinee names, when it is a bare `Local` — the
-/// storage a stamped payload-binder move has to clear.
+/// Whether a `match` scrutinee is a binding: a bare local, or the frame field
+/// that keeps one in a machine. Its storage is what a stamped payload-binder
+/// move clears.
 ///
-/// `None` for every other shape. The sema stamp that asks for this covers only
-/// a local, so a miss alongside a stamped binder is a compiler fault the caller
-/// reports rather than a shape to fall back on.
-pub(crate) fn local_storage(expr: &HirExpr) -> Option<LocalId> {
-    match &expr.kind {
-        HirExprKind::Local(id) => Some(*id),
-        _ => None,
-    }
+/// The sema stamp that asks for this covers only a local, so another shape
+/// beside a stamped binder is a compiler fault the caller reports.
+pub(crate) fn is_a_binding(expr: &HirExpr) -> bool {
+    matches!(expr.kind, HirExprKind::Local(_) | HirExprKind::Field(_))
 }
 
 /// The parameter an argument reads whole, when it is a bare `Param`.

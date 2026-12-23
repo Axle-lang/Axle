@@ -61,7 +61,9 @@ fn surviving_teardowns(program: &HirProgram) -> usize {
                 .stmts
                 .iter()
                 .filter(|stmt| match &stmt.kind {
-                    HirStmtKind::DropEnumPayload { local, .. } => copies.contains(local),
+                    HirStmtKind::DropEnumPayload { storage, .. } => {
+                        storage.local().is_some_and(|copy| copies.contains(&copy))
+                    }
                     _ => false,
                 })
                 .count()
