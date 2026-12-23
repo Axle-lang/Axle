@@ -5,7 +5,7 @@
 //!
 //! Entry: the function as the blocking checks left it. Exit: its body is the
 //! dispatch machine and its machine stamps describe the frame; its call sites
-//! are still plain calls, rewritten afterwards by [`super::call_sites`].
+//! are still plain calls, rewritten afterwards by [`super::launch::call_sites`].
 
 use std::collections::HashSet;
 use std::mem;
@@ -24,15 +24,15 @@ use axle_hir::stmt::HirBlock;
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
 
-use super::departure_hoist::DepartureFacts;
-use super::flag_classes::FlagClasses;
-use super::frame::FrameLayout;
-use super::frame_release::{FieldRelease, FrameSlots};
-use super::launch_backing::ResumeWaits;
-use super::release_nulling::{ReleasedFields, ThrownFields};
-use super::{
-    frame, normalize, rebound_strings, release_nulling, rewrite, segments, synth, waiting_loops,
-};
+use super::frame::departure_hoist::DepartureFacts;
+use super::frame::flag_classes::FlagClasses;
+use super::frame::layout::FrameLayout;
+use super::frame::release::{FieldRelease, FrameSlots};
+use super::frame::release_nulling::{ReleasedFields, ThrownFields};
+use super::frame::{layout, rebound_strings, release_nulling, rewrite};
+use super::launch::backing::ResumeWaits;
+use super::synth;
+use super::waits::{normalize, segments, waiting_loops};
 
 /// What the rewrite of one machine leaves its call sites to know.
 pub(super) struct LoweredMachine {
@@ -66,7 +66,7 @@ pub(super) fn lower_one(
     rebound_strings::run(&mut program.functions[idx], ids);
 
     // 2. Frame class: __state + params + locals (+ pend slots later).
-    let mut layout = frame::build_for(program, idx, span);
+    let mut layout = layout::build_for(program, idx, span);
 
     // 3. Local/Param → frame field; `let` → field store; `return e`
     //    → DONE store + return. The rewrite also reaches the unwind-cleanup

@@ -45,7 +45,7 @@ pub const SHARED_TRANSITION_NON_CLASS_LEAKED_PAST_SEMA: &str =
      `expr::dispatch::calls::intrinsics::shared_call` refuses it \
      with E0039";
 
-// ── `spawn` lowering — see `concurrency::spawn` (E0710-E0713).
+// ── `spawn` lowering — see `concurrency::launch::spawn` (E0710-E0713).
 
 pub const SPAWN_HANDLE_CLASS_METHOD_LEAKED_PAST_SEMA: &str =
     "internal: spawn on stdlib handle-class method reached codegen — sema E0711 should have rejected it";

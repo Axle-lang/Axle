@@ -64,7 +64,7 @@ tables, one per answer. The rule is
 
 - **The layout is `axle_common::abi`'s `FRAME_DROP_*`**, stated there
   because both sides read the same bytes with no type between them.
-- **One builder lays it out**, `concurrency/drop_table.rs`, for the coroutine
+- **One builder lays it out**, `concurrency/frame/drop_table.rs`, for the coroutine
   and the join alike. Its `SlotRelease` is the one place an entry's kind is
   spelled: `Value(SlotDropKind)` for a coroutine's fields, `Array(ArrayRelease)`
   for an owned `T[]`, `JoinCollector` for the join's slot. The runtime never
@@ -75,7 +75,7 @@ tables, one per answer. The rule is
   list, and a slot claimed by both would be released twice on every teardown
   path.
 - **An owned `T[]` is `SLOT_DROP_ARRAY`, and its destructor word is a function
-  codegen emits** (`concurrency/array_drop.rs`, named by
+  codegen emits** (`concurrency/frame/array_drop.rs`, named by
   `symbol::array_drop_thunk_name`). The runtime has no primitive for an array:
   the element walk and the buffer's header and allocator tier depend on the
   element type and on the evidence the body's release was chosen under. Sema

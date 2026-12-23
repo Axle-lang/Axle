@@ -124,7 +124,7 @@ impl ArrayRelease {
 ///
 /// An enum rather than the `i64` that crosses the ABI (CONV-015), spelled once
 /// at the crossing. A frame field's kind is the release `drop_insertion` chose
-/// for it (`machine_lowering::release_nulling` reads it off that statement); a
+/// for it (`machine_lowering::frame::release_nulling` reads it off that statement); a
 /// value's kind is [`Self::of_value`]'s reading of its type. A payload with no
 /// runtime counterpart — a `T[]`'s header-bearing buffer — gets no kind rather
 /// than a wrong one: a leak on cancel, never a double free. An array that is a

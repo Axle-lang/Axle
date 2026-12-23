@@ -9,7 +9,7 @@
 //! Four passes touch that list: `hir_passes::drop_insertion` writes it,
 //! `hir_passes::machine_lowering` redirects the `Local` reads inside it onto frame
 //! fields, `hir_analyses::thread_locality` stamps the atomicity of the refcount
-//! statements inside it, and `hir_passes::machine_lowering::release_nulling` nulls
+//! statements inside it, and `hir_passes::machine_lowering::frame::release_nulling` nulls
 //! the frame field a release inside it frees. Each needs the same answer to
 //! "which nodes carry one, and where", and a pass that answered with a shorter
 //! list would leave a site's replay list holding dissolved locals, a mismatched

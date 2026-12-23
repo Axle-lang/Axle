@@ -197,7 +197,7 @@ pub(crate) fn await_timeout<'ctx, 'hir>(
 }
 
 /// Convert the `i64` returned by the await entry into a `target_ty` value: the
-/// inverse of `super::thunk::widen_value_to_i64` by construction, both reading
+/// inverse of `super::launch::thunk::widen_value_to_i64` by construction, both reading
 /// the encoding `abi64_map` derives and the kernel's two projections of it.
 /// `pub(super)` so the symmetry tests in `super::tests` can drive the pair.
 pub(super) fn narrow_i64_to_hir_type<'ctx, 'hir>(
@@ -223,7 +223,7 @@ pub(super) fn narrow_i64_to_hir_type<'ctx, 'hir>(
         .narrow_from_abi64(raw, encoding, labels::LL_AWAIT_ABI64)?)
 }
 
-/// Inverse of `super::thunk::box_composite_result`: load the value out of the
+/// Inverse of `super::launch::thunk::box_composite_result`: load the value out of the
 /// box the `i64` addresses and free it, by the size its
 /// `axle_spawn_args_alloc` used.
 fn unbox_composite_result<'ctx, 'hir>(

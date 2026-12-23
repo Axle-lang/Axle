@@ -96,7 +96,7 @@ cuttable by one and cut otherwise by the other.
 
 ## Step 2: the launch backing
 
-Step 2 runs on a `spawn` whose target is a machine. The pass is `launch_backing` in `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/launch_backing.rs`.
+Step 2 runs on a `spawn` whose target is a machine. The pass is `launch_backing` in `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/launch/backing.rs`.
 
 It asks two questions of the finished machine.
 

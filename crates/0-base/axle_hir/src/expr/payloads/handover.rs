@@ -47,6 +47,20 @@ pub enum ArgHandover {
 }
 
 impl ArgHandover {
+    /// Whether the task releases the argument's own slot once its target
+    /// returned.
+    ///
+    /// A [`Self::RootTransferred`] argument answers `false`: it stays a borrow,
+    /// and the release is its root's, handed over in a slot of its own.
+    pub fn owes_a_release(&self) -> bool {
+        match self {
+            ArgHandover::CoOwned { .. } | ArgHandover::Transferred(_) => true,
+            ArgHandover::Lent | ArgHandover::Abandoned | ArgHandover::RootTransferred { .. } => {
+                false
+            }
+        }
+    }
+
     /// How the argument's own value leaves the launching frame: the task
     /// releases it (`Launch`), or nothing does because the handle is left open
     /// (`Leaks`). `None` when the frame keeps it: lent, co-owned, or a

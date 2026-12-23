@@ -16,7 +16,7 @@ args are evaluated in the caller, packed, and the thunk built by
 `thunk::build_thunk` for the identical `SpawnKind`. Only that section's step 3 entry differs
 — `axle_task_spawn_releasing`, `axle_thread_spawn`, `axle_thread_create` — and
 `SpawnDoor::of` reads which one off the stamp, together with whether the door
-takes a result's release pair (`DoorRelease`); the node's shape does not say,
+takes a result's release pair (`WorkerResult`); the node's shape does not say,
 and must not be asked (CONV-001). A `Thread` launch also carries
 `SpawnResult::Discarded`, which `HirSpawn::launch` seeds for an OS-thread
 runtime and sema's `thread_result_release` analysis refines with the release
@@ -48,7 +48,7 @@ release them — and there is none. The runtime cannot give them back by itself:
 only codegen knows the block's size and what each field owes.
 
 So every door takes, as its last argument, a **reclaim function**
-(`concurrency/refused_launch.rs`), `__axle_spawn_reclaim_N(ptr block)`: the
+(`concurrency/launch/refused_launch.rs`), `__axle_spawn_reclaim_N(ptr block)`: the
 worker thunk with its target taken out. It unpacks the block, frees it, and
 releases the arguments, so a refused launch releases exactly what a launch
 whose target returned at once would have. The door calls it on every path
@@ -65,7 +65,7 @@ where it refuses, before it raises (`LaunchReclaim::refuse` in the runtime's
   (`UnstartedThread`), so that later refusal gives the block back too.
 - **A launch that packs nothing passes null.** It handed nothing over.
 - **One body releases the arguments.** The thunk and the reclaim both call
-  `__axle_spawn_release_N(args…)` (`concurrency/handed_release.rs`): one
+  `__axle_spawn_release_N(args…)` (`concurrency/launch/handed_release.rs`): one
   parameter per argument, `release_handed` inside. Emitted in each caller, the
   element walk and destructor calls of a transferred value would sit in the
   module twice and could drift apart. It is `noinline` for the same reason —
@@ -75,12 +75,12 @@ where it refuses, before it raises (`LaunchReclaim::refuse` in the runtime's
   a call.
 - **Both are functions of the argument block's shape alone** (field types,
   argument types, handovers), so every launch of that shape shares one of each
-  (`LaunchReclaims`, `HandedReleases`). The reclaim is `cold` and `noinline`,
+  (`SharedFunctions`, the table every function emitted once per key goes through). The reclaim is `cold` and `noinline`,
   and both are emitted under a fresh state like the thunk: their releases are
   the detached ones, and the launching frame's arena cursor is not theirs to
   leave out of step.
 - **The block has one type.** It is packed, unpacked and freed through
-  `concurrency/args_block.rs`, so the launch site, the thunk and the reclaim
+  `concurrency/launch/args_block.rs`, so the launch site, the thunk and the reclaim
   cannot disagree on its layout or on the size its free names.
 
 A thread prepared by `Thread::create` and never run is not covered: its entry

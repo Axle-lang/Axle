@@ -186,7 +186,7 @@ thread's teardown.
 
 **Unverified:** the release that pairs a coroutine frame with the pool. The
 codegen emissions of `axle_spawn_args_free` are the argument-block free shared
-by the thunk and the reclaim function (`concurrency/args_block.rs`), and the
+by the thunk and the reclaim function (`concurrency/launch/args_block.rs`), and the
 composite-result unbox (`concurrency/await_op.rs`).
 
 ## `mem/stats/alloc_stats.rs` — counting stand-ins

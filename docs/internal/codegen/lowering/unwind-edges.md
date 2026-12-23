@@ -113,7 +113,7 @@ Two more sites take the same path:
   stack or arena allocation, and a constructor run over a parent's sub-object,
   release nothing. The constructor's arguments are evaluated before the block is
   obtained, so an argument that raises owes nothing.
-- **A `spawn`.** The lowerer (`concurrency/spawn.rs`) hands the node's own
+- **A `spawn`.** The lowerer (`concurrency/launch/spawn.rs`) hands the node's own
   unwind edge into the same check, and the unwind pass counts a spawn alongside
   a throwing call: the task door and the `Thread::run` door raise
   `IllegalStateException` when the platform refuses the task its stack or

@@ -25,8 +25,8 @@ use axle_codegen_llvm_kernel::widths::Abi64Encoding;
 
 use super::abi64_map::abi64_encoding_of;
 use super::await_op::narrow_i64_to_hir_type;
-use super::join_create::join_create;
-use super::thunk::widen_value_to_i64;
+use super::join::create::join_create;
+use super::launch::thunk::widen_value_to_i64;
 use crate::{compile_hir_to_module, labels, CodegenOptions, ProgramCodegen};
 
 /// Bare `ProgramCodegen` over `hir`, with the builder positioned in a

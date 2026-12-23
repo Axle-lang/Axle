@@ -117,7 +117,7 @@ awaiter: await re-raises ──▶ outer try/catch?  yes → catch
 ```
 
 **Which fields the teardown owns** is read off the releases the body already
-carries. `machine_lowering::release_nulling` walks the body and its unwind lists.
+carries. `machine_lowering::frame::release_nulling` walks the body and its unwind lists.
 `frame_release::FrameSlots::released_slot` maps each release statement that
 reads a frame field to an entry:
 
@@ -185,7 +185,7 @@ and the machine is launched on a stack.
 
 As in [`machine-lowering.md`](machine-lowering.md), the transform runs after
 `drop_insertion`, between the blocking checks and the post-check transforms. The
-segmenter (`machine_lowering/segments`) splits an `if`, a loop and a `try`, flattens a
+segmenter (`machine_lowering/waits/segments`) splits an `if`, a loop and a `try`, flattens a
 plain block, and keeps any other compound statement verbatim.
 
 The escape analysis still stamps a machine, because `drop_insertion` needs

@@ -1876,7 +1876,7 @@ pub fn cache(p: PointerValue) -> SsaId {
 #[test]
 fn test_a_hand_declared_helper_function_is_rejected() {
     let t = tree_at(&[(
-        &cg("concurrency/thunk.rs"),
+        &cg("concurrency/launch/thunk.rs"),
         r#"
 use inkwell::module::Linkage;
 
@@ -1899,7 +1899,7 @@ pub fn build(cg: &mut Cg) -> Result<FunctionValue, E> {
 #[test]
 fn test_opening_a_synth_fn_is_accepted() {
     let t = tree_at(&[(
-        &cg("concurrency/thunk.rs"),
+        &cg("concurrency/launch/thunk.rs"),
         r#"
 
 pub fn build(cg: &mut Cg) -> Result<FunctionValue, E> {

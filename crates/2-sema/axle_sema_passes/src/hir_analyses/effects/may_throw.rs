@@ -208,7 +208,7 @@ fn declares_only_by_signature(f: &HirFunction) -> bool {
 /// `await` / `.timeout(ms)` re-raise a dynamically chosen exception on the
 /// awaiting thread, which the awaited fn's own `throws` names; `spawn` /
 /// `Thread::run` raises the platform's refusal at the launch door, which
-/// nothing names and codegen polls (`concurrency/spawn.rs`).
+/// nothing names and codegen polls (`concurrency/launch/spawn.rs`).
 ///
 /// Only the second is [`LocalThrow::Unattested`]: it is what a `catch` around a call
 /// to this function cannot have covered, so the caller still answers for it.

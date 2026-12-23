@@ -310,7 +310,7 @@ pub struct HirFunction {
     /// The cancel path is why it exists: a frame torn down mid-suspend never
     /// reaches the in-body releases. On the paths that do run them the same
     /// descriptor frees nothing, because a release nulls its slot
-    /// (`machine_lowering::release_nulling`) and every primitive is null-safe.
+    /// (`machine_lowering::frame::release_nulling`) and every primitive is null-safe.
     #[serde(default)]
     pub frame_drops: Vec<FrameFieldDrop>,
     /// How a resolved result this machine produced is released when a cancel

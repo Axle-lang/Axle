@@ -78,7 +78,7 @@ shape.
 arm naming a `HirExprKind` / `HirStmtKind` variant outside the whitelist, asked
 of the matched variants rather than of the scrutinee's spelling. Whitelist:
 `expr/dispatcher.rs`,
-`stmt/dispatcher.rs`, `assignment/mod.rs`, `concurrency/spawn.rs`,
+`stmt/dispatcher.rs`, `assignment/mod.rs`, `concurrency/launch/spawn.rs`,
 `loops/range/compare.rs`, `expr/args.rs`, `read/place.rs`.
 
 ### CONV-003 — Dispatchers are exhaustive (no premature `_` arm)
@@ -323,7 +323,7 @@ struct `XxxPlan` / `XxxSpec` / `XxxLayout`.
 
 **Why**: the named group documents the cohesion and removes inversion.
 
-**✅**: `SpawnArgsPlan` (`concurrency/spawn.rs`), `SpawnArgsLayout`,
+**✅**: `SpawnArgsPlan` (`concurrency/launch/spawn.rs`), `SpawnArgsLayout`,
 `TryCatchLayout`, `LinkRequest`.
 
 **❌**: threading 5 spawn-layout fields positionally through `spawn_expr` →

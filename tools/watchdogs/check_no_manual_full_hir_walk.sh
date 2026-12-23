@@ -105,7 +105,7 @@ ALLOWLIST=(
     # Exhaustive release classification (CONV-003): `released_field` names
     # every statement kind to decide whether a field release is visible,
     # and descends nothing.
-    'crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/release_nulling.rs'
+    'crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/frame/release_nulling.rs'
     # Flow-sensitive local reclaim: the descent is `axle_sema_facts::cfg::descent`;
     # the two matches name which statement forms the pass admits and what a
     # leaf does to the slot lattice, and descend nothing.

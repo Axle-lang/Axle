@@ -644,7 +644,7 @@ fn test_machine_lowering_nested_await_hoist_order() {
     });
     // Drive only the normalize step on f so we can read the hoisted
     // `__aw` declaration order directly off the body.
-    normalize::run(&mut p.functions[0], &mut ids);
+    super::waits::normalize::run(&mut p.functions[0], &mut ids);
 
     // Collect the `__aw` temp declarations in body order.
     let mut aw_ids: Vec<u32> = Vec::new();

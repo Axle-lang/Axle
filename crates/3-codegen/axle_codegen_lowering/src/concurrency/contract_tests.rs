@@ -34,11 +34,11 @@ use axle_codegen_llvm_kernel::types::{FloatBits, IntRepr, Packing, Repr};
 use axle_codegen_llvm_kernel::widths::{Abi64Encoding, SignFill};
 
 use super::abi64_map::abi64_encoding_of;
-use super::args_plan::{lower_arg_types, SpawnArgsPlan};
 use super::await_op::narrow_i64_to_hir_type;
-use super::spawn_args_layout::SpawnArgsLayout;
-use super::spawn_door::SpawnDoor;
-use super::thunk::widen_value_to_i64;
+use super::launch::args_plan::{lower_arg_types, SpawnArgsPlan};
+use super::launch::spawn_args_layout::SpawnArgsLayout;
+use super::launch::spawn_door::SpawnDoor;
+use super::launch::thunk::widen_value_to_i64;
 use crate::{labels, CodegenOptions, ProgramCodegen};
 
 /// A bare `ProgramCodegen` over `hir`, with no probe function declared yet.

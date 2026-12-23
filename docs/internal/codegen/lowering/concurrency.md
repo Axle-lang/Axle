@@ -84,7 +84,7 @@ argument the frame releases at its scope exit would be released under the
 task, so every argument carries an `ArgHandover`, stamped on the `Spawn` node
 by the escape pass (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/handover/fate.rs`) and read by two
 consumers: `drop_insertion`, which withholds the frame's release of what the
-task takes (`moved_out`), and codegen (`concurrency/handover.rs`), which
+task takes (`moved_out`), and codegen (`concurrency/launch/handover.rs`), which
 raises and releases. One stamp, so the frame and the worker cannot disagree
 about who releases.
 
@@ -110,7 +110,7 @@ the object as `Lent`.
 One plan per launch fixes the block's slot order: the target's arguments first,
 then each root the launch hands over, read in the same order by the thunk, the
 reclaim of a refused launch and the handed release. The plan is built in
-`concurrency/args_plan.rs` (`SpawnArgsPlan`, `RootSlot`), so the three cannot
+`concurrency/launch/args_plan.rs` (`SpawnArgsPlan`, `RootSlot`), so the three cannot
 disagree on a slot.
 
 Which way each refusal runs:
@@ -161,13 +161,15 @@ spilled to a slot of the thunk's own entry block first.
 
 ### One thunk per launch shape
 
-`thunk_cache.rs` keys each thunk on what its body is a function of: the
+`launch/thunk_key.rs` keys each thunk on what its body is a function of: the
 target, the result's fate, the argument block's field types, each argument's
 type and each argument's handover. Two launch sites agreeing on all of them
 share one body; two that differ in any — a lent argument and a handed one —
 get two, since one body would release a lent value or leak a handed one.
 
-The thunk is emitted under a per-function `EmitState` of its own
+`ProgramCodegen::shared_function` finds the body for the key or emits it, and
+the releases, the reclaims and the array drops of a frame go through the same
+door. It emits under a per-function `EmitState` of its own
 (`ProgramCodegen::emit_under_fresh_state` swaps it in and restores the
 launching frame's after; the join-resume machine and the closure adapter ride
 the same door — [`state-carriers.md`](../pipeline/state-carriers.md)): the
@@ -193,7 +195,7 @@ that function's values from inside this one.
   (null when none). The runtime decodes it through `ResultDrop::of_task` and
   runs it when the abandoned outcome settles.
 - An OS-thread launch never reaches a handle, so its door takes no pair
-  (`DoorRelease::NotOwed`).
+  (`WorkerResult::StaysInTheWorker`).
 
 **A handle that dies with its frame.**
 
@@ -258,7 +260,7 @@ instead. Every other encoding goes straight through `widen_value_to_i64`. Whethe
 needed is the projection's answer, never the type's shape: a stdlib handle
 class is a `User` type whose value already *is* the `i64` registry handle.
 
-#### The discarded value's release — `concurrency/discard.rs`
+#### The discarded value's release — `concurrency/launch/discard.rs`
 
 It emits the release directly, with the three primitives the runtime's
 discarded-coroutine-result release reaches:

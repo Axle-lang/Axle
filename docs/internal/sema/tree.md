@@ -1292,7 +1292,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              76171  (444 files)
+  hir_passes/                              76201  (447 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            140
@@ -1303,7 +1303,7 @@ src/
       pass.rs                                 64
       region.rs                              193
       tests.rs                               604  [test]
-    concurrency/                            5012  (33 files)
+    concurrency/                            5042  (36 files)
       lent_arguments.rs                       61
       mod.rs                                   9
       native_launch.rs                        68
@@ -1314,33 +1314,39 @@ src/
         retarget.rs                           66
         tests.rs                             211  [test]
         waiting_teardowns.rs                 128
-      machine_lowering/                     4263  (24 files)
-        call_sites.rs                        137
-        departure_hoist.rs                   251
-        extract.rs                           124
-        flag_classes.rs                      307
-        frame.rs                             259
-        frame_release.rs                     366
-        launch_backing.rs                    168
+      machine_lowering/                     4293  (27 files)
         machine.rs                           220
-        mod.rs                               123
-        normalize.rs                         278
-        operand_order.rs                     197
-        rebound_strings.rs                    93
-        release_nulling.rs                   399
-        rewrite.rs                           198
+        mod.rs                               113
         test_hir.rs                           83  [test]
         test_programs.rs                      44  [test]
         tests.rs                            1330  [test]
-        segments/                            778  (5 files)
-          dispatch.rs                        160
-          loops.rs                            89
-          mod.rs                             284
-          protected.rs                        72
-          suspension.rs                      173
-        waiting_loops/                       365  (2 files)
-          for_of.rs                          147
-          mod.rs                             218
+        frame/                              1893  (8 files)
+          departure_hoist.rs                 251
+          flag_classes.rs                    307
+          layout.rs                          259
+          mod.rs                              15
+          rebound_strings.rs                  93
+          release.rs                         366
+          release_nulling.rs                 399
+          rewrite.rs                         203
+        launch/                              311  (3 files)
+          backing.rs                         168
+          call_sites.rs                      137
+          mod.rs                               6
+        waits/                              1756  (11 files)
+          extract.rs                         124
+          mod.rs                              12
+          normalize.rs                       278
+          operand_order.rs                   197
+          segments/                          778  (5 files)
+            dispatch.rs                      160
+            loops.rs                          89
+            mod.rs                           284
+            protected.rs                      72
+            suspension.rs                    173
+          waiting_loops/                     367  (2 files)
+            for_of.rs                        147
+            mod.rs                           220
     dispatch/                               3983  (21 files)
       bound_dispatch.rs                      249
       mod.rs                                  12

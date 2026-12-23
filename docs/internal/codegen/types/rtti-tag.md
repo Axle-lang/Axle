@@ -31,7 +31,7 @@ struct / enum / coroutine frame                                             no s
 `stamp_tag` (the write, `types/rtti_tag.rs`) and `tag_pointer` (the read,
 `expr/rtti.rs`) both go through them. The write sites are `alloc::heap::construct_into`
 (a direct `new`, through `construct_into`) and the spawn thunk in
-`concurrency/constructor_launch.rs`. The read sites are `expr::rtti::type_check` and trait
+`concurrency/launch/constructor_launch.rs`. The read sites are `expr::rtti::type_check` and trait
 dispatch (`expr/trait_dispatch.rs`). Trait-typed owned values are released by the
 same tag dispatch (`alloc/trait_drop.rs`).
 

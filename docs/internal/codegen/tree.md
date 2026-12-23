@@ -354,36 +354,42 @@ src/
     env_layout.rs                             29
     mod.rs                                    30
     tests.rs                                 249  [test]
-  concurrency/                              4042  (28 files)
+  concurrency/                              3902  (31 files)
     abi64_map.rs                             111
-    args_block.rs                            118
-    args_plan.rs                             185
-    array_drop.rs                            112
     await_op.rs                              248
-    constructor_launch.rs                    104
     contract_tests.rs                        986  [test]
-    coro_create.rs                           200
-    discard.rs                               234
-    discard_tests.rs                         365
-    drop_table.rs                            254
-    handed_release.rs                        143
-    handover.rs                              151
-    handover_tests.rs                        588  [test]
-    join_create.rs                           165
-    join_narrow.rs                           109
-    join_resume.rs                           308
-    machine_launch.rs                         99
-    mod.rs                                    72
+    mod.rs                                    51
     raw_alloc.rs                              24
-    refused_launch.rs                        150
-    result_release.rs                         27
-    spawn.rs                                 338
-    spawn_args_layout.rs                      45
-    spawn_door.rs                             75
     tests.rs                                 559  [test]
-    thunk.rs                                 325
-    thunk_cache.rs                            80
-  ctx/                                      3181  (25 files)
+    frame/                                   581  (5 files)
+      array_drop.rs                           84
+      coro_create.rs                         199
+      drop_table.rs                          252
+      mod.rs                                  10
+      result_release.rs                       36
+    join/                                    585  (4 files)
+      create.rs                              160
+      mod.rs                                   8
+      narrow.rs                              109
+      resume.rs                              308
+    launch/                                 2302  (16 files)
+      args_block.rs                          118
+      args_plan.rs                           181
+      constructor_launch.rs                  104
+      discard.rs                             234
+      discard_tests.rs                       365
+      handed_release.rs                       95
+      handover.rs                            151
+      handover_tests.rs                      588  [test]
+      machine_launch.rs                       85
+      mod.rs                                  23
+      refused_launch.rs                      110
+      spawn.rs                               343
+      spawn_args_layout.rs                    48
+      spawn_door.rs                           70
+      thunk.rs                               319
+      thunk_key.rs                            56
+  ctx/                                      3253  (26 files)
     cleanup_chain.rs                         125
     compile_passes.rs                         94
     emit_fn_ctx.rs                            62
@@ -391,14 +397,15 @@ src/
     layout_oracle.rs                          70
     llvm_helpers.rs                          317
     local_index.rs                            92
-    mod.rs                                    55
-    module_cg.rs                             166
+    mod.rs                                    56
+    module_cg.rs                             167
     module_target.rs                          28
     program_codegen.rs                       158
     program_codegen_tests.rs                 321
     resolve.rs                               201
     runtime_decl.rs                          110
     scope_stacks.rs                          379
+    shared_functions.rs                       70
     synth_state.rs                            31
     cache/                                   623  (6 files)
       block_cache_state.rs                   163

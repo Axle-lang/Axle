@@ -87,9 +87,9 @@ serialised program cannot keep a stale release.
 
 | File | Phase |
 |---|---|
-| `concurrency/join_create.rs` | the entry lowering and the frame build |
-| `concurrency/join_resume.rs` | the state machine — `build_join_resume` |
-| `concurrency/join_narrow.rs` | the result-conversion walk (below) |
+| `concurrency/join/create.rs` | the entry lowering and the frame build |
+| `concurrency/join/resume.rs` | the state machine — `build_join_resume` |
+| `concurrency/join/narrow.rs` | the result-conversion walk (below) |
 
 `join_create` does three things, in order:
 
@@ -440,7 +440,7 @@ its own distinct E0739.
   run on, and what they settle is released rather than filed.
 - **Catching inside a machine and reading a field off the caught
   value** (e.g. `e.message`) is fully supported. The catch binding is a
-  body local, so `machine_lowering::rewrite` promotes it to a coroutine-frame
+  body local, so `machine_lowering::frame::rewrite` promotes it to a coroutine-frame
   field and redirects every read of it to that slot; because the
   caught-exception store is synthesised by codegen *outside* the HIR body,
   the rewrite stamps the field index on `HirCatchClause.frame_field` and

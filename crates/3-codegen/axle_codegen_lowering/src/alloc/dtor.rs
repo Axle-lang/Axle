@@ -4,8 +4,8 @@
 //! (`stmt/cleanup.rs`), an array-slot or displaced-container walk
 //! (`alloc/array_free.rs`), the last strong drop of a `Shared<T>`
 //! (`alloc/refcount/`), the runtime's cancel descriptor for a machine
-//! result (`concurrency/coro_create.rs`), and a spawn thunk's release of a
-//! `Thread` entry's discarded result (`concurrency/discard.rs`). Each emits
+//! result (`concurrency/frame/coro_create.rs`), and a spawn thunk's release of a
+//! `Thread` entry's discarded result (`concurrency/launch/discard.rs`). Each emits
 //! `<class>::__dtor(ptr)` with the same operand and the same label, and the
 //! two-step behind it — read the registry, resolve the id, decide what an
 //! absent entry means — is written once here rather than at each of the five.

@@ -95,10 +95,10 @@ The pass runs four steps per machine. Full detail is in [`machine-lowering.md`](
 
 | Step | Does | Source |
 |---|---|---|
-| `normalize` | Hoists each `await` into its own `__pend_k` slot, except where evaluation order forbids (a ternary arm, the right of `&&`). | `…/machine_lowering/normalize.rs` |
-| `frame` | Lays out the frame struct. | `…/machine_lowering/frame.rs` |
+| `normalize` | Hoists each `await` into its own `__pend_k` slot, except where evaluation order forbids (a ternary arm, the right of `&&`). | `…/machine_lowering/waits/normalize.rs` |
+| `frame` | Lays out the frame struct. | `…/machine_lowering/frame/layout.rs` |
 | `rewrite` | Rewrites every local and parameter into the frame. | `…/machine_lowering/` |
-| `segments` | Cuts the body at each suspension point. Each re-entry opens with a guard. | `…/machine_lowering/segments/mod.rs` |
+| `segments` | Cuts the body at each suspension point. Each re-entry opens with a guard. | `…/machine_lowering/waits/segments/mod.rs` |
 
 ### The frame layout
 
@@ -129,13 +129,13 @@ A machine whose dependency is still pending yields at once to the event loop. A 
 
 A machine that awaits another names it in a call, which becomes `CoroCreate`. Codegen builds and starts its frame, described in stage 6.
 
-Guard: `test_lower_stmts_reentry_arm_opens_on_the_pending_guard` in `…/machine_lowering/segments/mod.rs`.
+Guard: `test_lower_stmts_reentry_arm_opens_on_the_pending_guard` in `…/machine_lowering/waits/segments/mod.rs`.
 
 ## 5. The backing verdict
 
 `launch_backing` reads the finished machine and stamps `SpawnRuntime::Coroutine` or leaves `SpawnRuntime::Task`. The rule is on [`spawn-backing.md`](spawn-backing.md).
 
-Guard: `test_spawn_of_a_machine_that_waits_between_segments_has_no_stack` in `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/launch_backing.rs`.
+Guard: `test_spawn_of_a_machine_that_waits_between_segments_has_no_stack` in `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/launch/backing.rs`.
 
 ## 6. Codegen: the frame and the calls
 
@@ -145,10 +145,10 @@ Guard: `test_spawn_of_a_machine_that_waits_between_segments_has_no_stack` in `cr
 
 | Piece | Source | Does |
 |---|---|---|
-| `coro_create` | `crates/3-codegen/axle_codegen_lowering/src/concurrency/coro_create.rs` | Evaluates the arguments, allocates the frame, moves the arguments in. |
+| `coro_create` | `crates/3-codegen/axle_codegen_lowering/src/concurrency/frame/coro_create.rs` | Evaluates the arguments, allocates the frame, moves the arguments in. |
 | `start_coroutine` | same file | Calls `axle_coro_create`, then `axle_coro_start`. Returns the `i64` handle. |
-| drop table | `…/concurrency/drop_table.rs` | Builds the teardown descriptor. It keeps only the slots this creation owes. |
-| `spawn_door` | `…/concurrency/spawn_door.rs` | Maps `Coroutine` to `axle_coro_launch` with no thunk. |
+| drop table | `…/concurrency/frame/drop_table.rs` | Builds the teardown descriptor. It keeps only the slots this creation owes. |
+| `spawn_door` | `…/concurrency/launch/spawn_door.rs` | Maps `Coroutine` to `axle_coro_launch` with no thunk. |
 
 Two runtime calls build a coroutine:
 

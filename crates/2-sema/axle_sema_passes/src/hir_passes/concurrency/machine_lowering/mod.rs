@@ -17,7 +17,7 @@
 //! declared return survives on `returns_fresh_alloc`, and no plain `Call` to a
 //! machine remains anywhere in the program — in a body or in the
 //! unwind-cleanup list a raising node replays. A `spawn` of a machine that can
-//! run without a stack says so ([`launch_backing`]). A trait contract cannot be
+//! run without a stack says so ([`launch::backing`]). A trait contract cannot be
 //! machine, so a machine implementation of a trait method is refused by trait
 //! conformance before this pass runs.
 //!
@@ -25,27 +25,17 @@
 //! body rewrite + id minting), `synth_destructors` (post-freeze type
 //! synthesis), and the spawn thunk's i64 widen conventions (read by
 //! codegen off `machine_frame()` / `effective_return_type`).
-mod call_sites;
-mod departure_hoist;
-mod extract;
-mod flag_classes;
 mod frame;
-mod frame_release;
-mod launch_backing;
+mod launch;
 mod machine;
-mod normalize;
-mod operand_order;
-mod rebound_strings;
-mod release_nulling;
-mod rewrite;
-mod segments;
+mod waits;
+
 #[cfg(test)]
 mod test_hir;
 #[cfg(test)]
 mod test_programs;
 #[cfg(test)]
 mod tests;
-mod waiting_loops;
 
 use std::collections::HashMap;
 
@@ -56,8 +46,8 @@ use axle_hir::program::HirProgram;
 
 use crate::error::SemanticError;
 
-use call_sites::{CallSites, MachineFrames};
-use launch_backing::StacklessMachines;
+use launch::backing::StacklessMachines;
+use launch::call_sites::{CallSites, MachineFrames};
 
 /// The pass a drift diagnostic names.
 const PASS_NAME: &str = "machine_lowering";

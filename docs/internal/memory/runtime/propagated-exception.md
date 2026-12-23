@@ -25,7 +25,7 @@ Related: [`destructors.md`](destructors.md) (index), [`unwind-floor.md`](unwind-
 | a throwing call | `CallEffect::site` | `exceptions/post_call_check.rs` | the owned locals live at the call |
 | a constructor-invoking allocation (`HeapAlloc`, `StackAlloc`, `ArenaAlloc`, `SharedAlloc`) | the allocation node's `UnwindEdge` | `call_ctor` passes the node's edge | the locals live at `new C(…)` |
 | an `await` or `await … timeout` | the `Await` / `AwaitTimeout` node's `UnwindEdge` | `concurrency/await_op.rs` | an owned local live across the await |
-| a launch the platform refuses (`spawn`, `Thread::run`) | the `Spawn` node's `UnwindEdge` | `concurrency/spawn.rs` | an owned local live across the launch |
+| a launch the platform refuses (`spawn`, `Thread::run`) | the `Spawn` node's `UnwindEdge` | `concurrency/launch/spawn.rs` | an owned local live across the launch |
 
 The edge rides the node, so it survives a clone that a node-id-keyed table would not.
 The `Thread::create` door raises nothing, so its edge is never taken.
@@ -194,7 +194,7 @@ is left alone, since those reads yield a view of the buffer. Guard:
 
 A body that is a machine stamps no withheld levels. Its locals become fields of
 the coroutine frame afterwards, and the pre-lowering stamps refer to locals that no
-longer exist. When a suspension sits inside the machine, `machine_lowering::rewrite`
+longer exist. When a suspension sits inside the machine, `machine_lowering::frame::rewrite`
 rewrites the edge's statements onto frame fields, and the segmenter hands the source
 `await`'s edge to the re-entry node that codegen's post-call check reaches. Without
 both halves the cleanup is either orphaned (a leak) or runs against a stale local (a

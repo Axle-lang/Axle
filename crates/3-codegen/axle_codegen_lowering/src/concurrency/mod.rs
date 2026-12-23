@@ -3,7 +3,7 @@
 //! One `i64` handle ABI: a launch's result crosses the handle's single slot
 //! (`abi64_map` decides how each type rides it), and the arguments cross in a
 //! heap struct of any shape. A result nothing consumes — a `Thread`'s — never
-//! enters the slot: the worker releases it in place ([`discard`]).
+//! enters the slot: the worker releases it in place ([`launch::discard`]).
 //!
 //! **Arguments cross eagerly.** Each is evaluated at the spawn site, before the
 //! thread starts, into a fresh heap `ArgsStruct_N`; the thunk walks the same
@@ -28,45 +28,24 @@
 //! leaks into the module path.
 
 mod abi64_map;
-mod args_block;
-mod args_plan;
-mod array_drop;
 mod await_op;
-mod constructor_launch;
-mod coro_create;
-mod discard;
-mod drop_table;
-mod handed_release;
-mod handover;
-mod join_create;
-mod join_narrow;
-mod join_resume;
-mod machine_launch;
+mod frame;
+mod join;
+mod launch;
 mod raw_alloc;
-mod refused_launch;
-mod result_release;
-mod spawn;
-mod spawn_args_layout;
-mod spawn_door;
-mod thunk;
-mod thunk_cache;
 
 #[cfg(test)]
 mod contract_tests;
 #[cfg(test)]
-mod handover_tests;
-#[cfg(test)]
 mod tests;
 
-pub(crate) use array_drop::ArrayDropThunks;
 pub(super) use await_op::await_expr;
 pub(super) use await_op::await_timeout;
 pub(super) use await_op::handle_is_alive;
 pub(super) use await_op::wait_is_over;
-pub(super) use coro_create::coro_create;
-pub(crate) use handed_release::HandedReleases;
-pub(super) use join_create::join_create;
-pub(crate) use refused_launch::LaunchReclaims;
-pub(super) use spawn::spawn_expr;
-pub(crate) use thunk::widen_value_to_i64;
-pub(crate) use thunk_cache::SpawnThunks;
+pub(super) use frame::coro_create::coro_create;
+pub(super) use join::create::join_create;
+pub(crate) use launch::args_plan::ArgsShape;
+pub(super) use launch::spawn::spawn_expr;
+pub(crate) use launch::thunk::widen_value_to_i64;
+pub(crate) use launch::thunk_key::ThunkKey;

@@ -19,10 +19,10 @@
 //! - a **`trait_dispatch_rows` slot** — `expr/trait_dispatch.rs` selects the
 //!   concrete body by the receiver's `__type_id` and calls it with `ccc`;
 //! - a **`spawn` thunk** — the synthesised `__axle_spawn_thunk_*` calls
-//!   its target with `ccc` (`concurrency/thunk.rs`);
+//!   its target with `ccc` (`concurrency/launch/thunk.rs`);
 //! - a **machine resume** — registered as a function pointer with
 //!   `axle_coro_create` and driven by the runtime with `ccc`
-//!   (`concurrency/coro_create.rs`);
+//!   (`concurrency/frame/coro_create.rs`);
 //! - a **function value** — a bare named-function value (`let f = foo;`)
 //!   or a lambda hoisted to a top-level function, both reached at a call
 //!   site through the uniform fat-pointer ABI with `ccc`. A `FnValue` /

@@ -126,7 +126,7 @@ A door that refuses the task calls it before it raises, so a refused launch
 leaks no argument block.
 
 The thunk's body depends on the target shape, which codegen reads off the
-spawned call in `resolve_target` (`axle_codegen_lowering/src/concurrency/spawn.rs`): a plain
+spawned call in `resolve_target` (`axle_codegen_lowering/src/concurrency/launch/spawn.rs`): a plain
 `Function` call, a `Constructor` (`ConstructorLaunch::emit` — malloc,
 memset, RTTI tag, ctor), or a `MachineOnAStack`. This is the one place a spawn's shape is
 unpacked; the door itself comes from the stamp above, not from this shape. The last is a
@@ -137,7 +137,7 @@ created) and `axle_coro_await`s it there before returning.
 What the thunk does with the target's value is the node's stamped
 `HirSpawn::result`: a **handed** value (`SpawnResult::Handed`, every `spawn`)
 rides the slot as below, and a **discarded** one (`SpawnResult::Discarded`, a
-`Thread` entry) is released on the worker (`concurrency/discard.rs`) and the
+`Thread` entry) is released on the worker (`concurrency/launch/discard.rs`) and the
 slot answers `0`.
 
 Handed values are widened to `i64` by the thunk
@@ -160,7 +160,7 @@ for the LLVM IR shape.
 
 **A throwing constructor frees its object.** When the spawn target is a
 constructor (`spawn new Class(…)`), the thunk's `ConstructorLaunch::emit`
-(`axle_codegen_lowering/src/concurrency/constructor_launch.rs`) mallocs the receiver `self_ptr`, stamps
+(`axle_codegen_lowering/src/concurrency/launch/constructor_launch.rs`) mallocs the receiver `self_ptr`, stamps
 its RTTI tag and calls the ctor. A ctor that may throw is followed by an exception poll whose raised
 edge frees `self_ptr`: the `HeapOwned(User)` result rides the `i64` slot as a
 plain pointer, the consumer's poll drops the handle unread, and nothing else
@@ -191,7 +191,7 @@ retired.
 raises `IllegalStateException` on four refusals — the platform refusing the
 fault handler a task stack needs, refusing the stack, a stack too small for the
 first frame, or a task table being destroyed. Codegen
-polls the exception slot right after the call (`concurrency/spawn.rs`), so the
+polls the exception slot right after the call (`concurrency/launch/spawn.rs`), so the
 raise reaches the `catch` around the `spawn` and not the next polled call.
 
 ### A `join` re-raises what the body threw

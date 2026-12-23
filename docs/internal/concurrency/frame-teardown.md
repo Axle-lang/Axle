@@ -35,7 +35,7 @@ two mechanisms:
   inside a machine's body. Escape's stack-promotion, whose absence that shape
   would normally signal as "already escaped", never runs there at all — see
   [`../sema/transforms/machine-lowering.md`](../sema/transforms/machine-lowering.md).
-- **The unwind path.** `machine_lowering::rewrite` redirects the reads a raising
+- **The unwind path.** `machine_lowering::frame::rewrite` redirects the reads a raising
   node's own unwind edge holds onto the frame, and `segments::suspension`
   carries that edge onto the freshly-minted re-entry `Await` — so the node's
   stamped unwind snapshot, which the throw path re-runs, frees it too.
@@ -61,14 +61,14 @@ Three disjoint facts make a field an entry:
 
 | Source | How it is found |
 |---|---|
-| a release in the body — `drop_insertion`'s verdict that this scope is the last owner: a string, an owned object, a `Shared<T>` or an owned `T[]` (`FreeArray` / `DropArray`) | `machine_lowering::release_nulling`, which **nulls the slot at each release**, in the body and in the unwind edge a raising node carries alike |
+| a release in the body — `drop_insertion`'s verdict that this scope is the last owner: a string, an owned object, a `Shared<T>` or an owned `T[]` (`FreeArray` / `DropArray`) | `machine_lowering::frame::release_nulling`, which **nulls the slot at each release**, in the body and in the unwind edge a raising node carries alike |
 | an `owns_ffi_string` local — no scope exit releases it, the frame being its last releaser | the layout records it directly |
 | an owned object received as an argument | `FrameLayout::moved_in_param_drops`; a borrowed one counts only where the creation gives it up ([who releases a moved-in argument](../sema/transforms/machine-frame-arguments.md#who-releases-a-moved-in-argument)) |
 
 ### A string bound again on each turn
 
 The teardown runs once, and a loop binds an `owns_ffi_string` local once per turn.
-`machine_lowering::rebound_strings` therefore frees the slot ahead of each binding
+`machine_lowering::frame::rebound_strings` therefore frees the slot ahead of each binding
 a loop repeats, so a turn gives back the buffer of the one before it. The slot is
 null on the first turn, and the last turn's buffer is the teardown's.
 

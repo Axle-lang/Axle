@@ -482,7 +482,7 @@ sweep re-reads null.
 **Machine frames.** In a machine the flagged locals become coroutine-frame fields,
 recorded on `HirFunction::frame_drops`. The runtime's `teardown_coro_frame`
 releases them on the completion, exception and cancel paths. The frame is the sole
-releaser of such a string: nothing in the body frees it. So `machine_lowering::release_nulling`,
+releaser of such a string: nothing in the body frees it. So `machine_lowering::frame::release_nulling`,
 whose evidence is a release statement in the body, cannot find it, and the flag has to
 carry it. A local handed to a `throw` on one path keeps the flag for the same reason.
 `machine_lowering` clears the slot as the throw hands the buffer to the exception
