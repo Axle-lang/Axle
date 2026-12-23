@@ -110,3 +110,8 @@ around it (`make();`), and its result is named too.
 The temp is given the argument's own type and span, so the release filed against
 it has the same shape the analysis files for a `let`-bound value: the point is
 naming, not changing what the teardown does.
+
+## See also
+
+- [`drop-insertion/ledger.md`](drop-insertion/ledger.md) — where the release of the named temporary is filed.
+- [`../../memory/runtime/destructors.md`](../../memory/runtime/destructors.md) — what that release runs.

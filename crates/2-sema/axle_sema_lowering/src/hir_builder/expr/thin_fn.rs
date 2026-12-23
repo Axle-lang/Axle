@@ -95,7 +95,7 @@ pub(crate) fn adopt_thin_fn_type(
     // parameter's signature, so it arrives already *typed* thin — handed the
     // type, not earning it. Shortcutting would let a two-word value into a
     // one-word slot with nothing left to notice.
-    if matches!(expr.kind, HirExprKind::Lambda(_) | HirExprKind::Closure(_)) {
+    if matches!(expr.kind, HirExprKind::Closure(_)) {
         ctx.err(SemanticError::not_a_c_function_pointer_captures(expr.span));
         return Adoption::Refused;
     }

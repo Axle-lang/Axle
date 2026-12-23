@@ -44,7 +44,7 @@ by providing the methods.
 | Reads as | *is a thing* | *can do a thing* |
 
 Trait declaration, default bodies, and `Trait` live in the
-[OOP recipe](../recipes/oop.md#traits); this page uses traits as **bounds**
+[Traits in classes](../recipes/traits-in-classes.md); this page uses traits as **bounds**
 on generics.
 
 ### Static vs dynamic dispatch — and the vtable
@@ -476,7 +476,7 @@ The rules:
 The trait may be written with its module path (`fn geo::Shape::v`); it is
 matched by its last segment.
 
-See [OOP → impl blocks](../recipes/oop.md#impl-blocks-a-trait-for-a-type-declared-elsewhere)
+See [Traits in classes → impl blocks](../recipes/traits-in-classes.md#impl-blocks-a-trait-for-a-type-declared-elsewhere)
 for the box path into a trait slot.
 
 ## Conditional methods — `when T is Bound`

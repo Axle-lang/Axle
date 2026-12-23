@@ -145,7 +145,7 @@ pub(in crate::hir_passes) fn peel_escape_receiver(
 ///
 /// Run by the pass tables after the full HIR is built.
 /// Splits `program` so `stdlib_handle_classes` can be borrowed
-/// while function / lambda bodies are iterated mutably.
+/// while function bodies are iterated mutably.
 /// **Mandatory.** Stamp every allocation and closure with whether it outlives
 /// the scope that made it ([`axle_hir_core::verdict::AllocEscape`]).
 ///
@@ -166,7 +166,6 @@ pub(crate) fn stamp_escapes(program: &mut HirProgram) {
     {
         let HirProgram {
             functions,
-            lambdas,
             stdlib_handle_teardowns,
             types,
             ..
@@ -181,15 +180,6 @@ pub(crate) fn stamp_escapes(program: &mut HirProgram) {
             let sets = collect_escaped_block(body, calls, &torn_down);
             EscapeStamper::new(sets).visit_block(&mut function.body);
         }
-        let none_taken = TakenFields::default();
-        for lambda in lambdas.iter_mut() {
-            let body = EscapeBody {
-                block: &lambda.body,
-                taken: &none_taken,
-            };
-            let sets = collect_escaped_block(body, calls, &torn_down);
-            EscapeStamper::new(sets).visit_block(&mut lambda.body);
-        }
     }
     handover::stamp_handovers(program, &facts, &torn_down, &results);
     stamp_frame_confinement(program);
@@ -201,7 +191,6 @@ pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
     {
         let HirProgram {
             functions,
-            lambdas,
             stdlib_handle_classes,
             ..
         } = &mut *program;
@@ -212,9 +201,6 @@ pub(crate) fn promote_stack_allocations(program: &mut HirProgram) {
         // refusals.
         for function in functions.iter_mut().filter(|f| f.is_rewritable_body()) {
             StackPromoter::new(stdlib_handle_classes).visit_block(&mut function.body);
-        }
-        for lambda in lambdas.iter_mut() {
-            StackPromoter::new(stdlib_handle_classes).visit_block(&mut lambda.body);
         }
     }
 

@@ -29,9 +29,9 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{FunctionId, HirNodeId};
 
-use axle_hir::program::{HirFunction, HirLambda, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirIfStmt, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_function, walk_hir_lambda, walk_hir_stmt, HirVisit};
+use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 
 use verdict::{BranchSite, BranchVerdict, LoopResidency};
 
@@ -40,7 +40,7 @@ mod journal;
 mod journal_tests;
 mod verdict;
 
-/// Stamp every user function and lambda body of `program`.
+/// Stamp every function of `program`.
 pub(crate) fn run(program: &mut HirProgram) {
     let mut collector = UnpredictableIfs::default();
     collector.visit_program(program);
@@ -52,7 +52,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 #[derive(Default)]
 struct UnpredictableIfs {
     loop_depth: u32,
-    /// The function being walked; none inside a lambda body.
+    /// The function being walked.
     function: Option<FunctionId>,
     stamped: HashSet<HirNodeId>,
 }
@@ -62,17 +62,6 @@ impl HirVisit for UnpredictableIfs {
         self.function = Some(function.id);
         walk_hir_function(self, function);
         self.function = None;
-    }
-
-    fn visit_lambda(&mut self, lambda: &HirLambda) {
-        // A lambda body runs when it is called, not where it is written: the
-        // loops around its definition say nothing about its own iterations,
-        // and its verdicts belong to no named function.
-        let enclosing_depth = std::mem::take(&mut self.loop_depth);
-        let enclosing_function = self.function.take();
-        walk_hir_lambda(self, lambda);
-        self.loop_depth = enclosing_depth;
-        self.function = enclosing_function;
     }
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {

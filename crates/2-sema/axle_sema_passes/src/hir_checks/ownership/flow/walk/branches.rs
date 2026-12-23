@@ -18,7 +18,7 @@ use axle_sema_kernel::dataflow::loop_cycle::{CycleVerdict, TurnBound};
 use super::expr::walk_expr;
 use super::walk_block;
 use crate::error::SemanticError;
-use crate::hir_checks::ownership::flow::state::{dedupe_errors_from, State};
+use crate::hir_checks::ownership::flow::state::State;
 use crate::hir_checks::ownership::flow::tracker::Tracker;
 use crate::hir_checks::ownership::loop_size::LoopSize;
 
@@ -138,7 +138,7 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopParts<'_>, stat
                 cycle.body.span,
             ));
             *state = unsettled.entry;
-            dedupe_errors_from(t.errors, errors_before);
+            SemanticError::drop_repeats(t.errors, errors_before);
             return;
         }
     };
@@ -157,7 +157,7 @@ pub(super) fn walk_loop_fixpoint(t: &mut Tracker<'_>, cycle: LoopParts<'_>, stat
         exit = exit.meet(broken);
     }
     *state = exit;
-    dedupe_errors_from(t.errors, errors_before);
+    SemanticError::drop_repeats(t.errors, errors_before);
 }
 
 /// Recursively gather every `LocalId` introduced by a

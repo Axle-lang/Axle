@@ -41,14 +41,6 @@ pub(super) struct ForbiddenLocals {
     /// closure captures stays optimisable even when the body builds an
     /// unrelated closure.
     lambda_captured: HashSet<LocalId>,
-    /// `true` when an opaque `HirExprKind::Lambda` — a function value with
-    /// no materialised capture set — was seen. Such a node carries no
-    /// capture information (its body lives out-of-line in
-    /// `HirProgram.lambdas`), so the walker cannot tell which locals it
-    /// might reach and falls back to the conservative blanket
-    /// disqualification of every local (the un-optimised phi-shuffle path,
-    /// iso-semantic).
-    opaque_lambda: bool,
 }
 
 impl ForbiddenLocals {
@@ -56,7 +48,6 @@ impl ForbiddenLocals {
         let mut s = ForbiddenLocals {
             forbidden: HashSet::new(),
             lambda_captured: HashSet::new(),
-            opaque_lambda: false,
         };
         s.visit_block(body);
         s
@@ -66,7 +57,7 @@ impl ForbiddenLocals {
         // An opaque lambda disqualifies every local (no capture set to narrow
         // with); otherwise only a captured local is, its out-of-line body able
         // to reset the flag unseen under reference capture.
-        self.opaque_lambda || self.lambda_captured.contains(&id) || self.forbidden.contains(&id)
+        self.lambda_captured.contains(&id) || self.forbidden.contains(&id)
     }
 
     /// Test-only constructor: build the set directly from id lists.
@@ -75,7 +66,6 @@ impl ForbiddenLocals {
         let mut s = ForbiddenLocals {
             forbidden: HashSet::new(),
             lambda_captured: HashSet::new(),
-            opaque_lambda: false,
         };
         for id in false_assigned.iter().chain(addr_taken.iter()) {
             s.forbidden.insert(LocalId::new(*id));
@@ -108,14 +98,6 @@ impl HirVisit for ForbiddenLocals {
                 if let HirExprKind::Local(id) = &inner.kind {
                     self.forbidden.insert(*id);
                 }
-                walk_hir_expr(self, expr);
-            }
-            // An opaque lambda carries no capture set, so this walk cannot tell
-            // which locals its out-of-line body reaches — disqualify the whole
-            // function defensively (see `opaque_lambda`). A `Closure` does carry
-            // one and falls through to the capture-routing walk below.
-            HirExprKind::Lambda(_) => {
-                self.opaque_lambda = true;
                 walk_hir_expr(self, expr);
             }
             _ => walk_hir_expr(self, expr),

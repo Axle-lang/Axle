@@ -11,6 +11,6 @@ mod type_defs;
 mod value_types;
 
 pub use bindings::binding;
-pub use functions::{analysis_doors, annotation_value, function, lambda};
+pub use functions::{analysis_doors, annotation_value, function};
 pub use type_defs::{dispatch_tables, owned_children, type_def};
 pub use value_types::object_address;

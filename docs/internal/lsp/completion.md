@@ -204,6 +204,7 @@ Every context in the table is implemented. Two points constrain them:
 - `crates/6-tools/axle_lsp/src/completion/`: implementation.
 - [`semantic-tokens.md`](semantic-tokens.md): sibling handler with the same span-resolution philosophy.
 - [`vscode-extension.md`](vscode-extension.md): the client-side snippet filter.
+- [`project-model.md`](project-model.md) — where the local modules offered after `use` come from.
 
 ## Limits / Uncabled
 

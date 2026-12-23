@@ -80,15 +80,13 @@ sites are all known.
 
 1. **Sealed callees.** `SealedCallees` (`interproc/sealed_callees.rs`) answers
    whether a function's call sites are all recorded. The program must be
-   first-order: no `Indirect` or `TraitMethod` call anywhere, **including in a
-   lambda body**. Lambda bodies live outside the function table, so a walk over
-   functions alone would call a program first-order while a dynamic call sits in
-   a lambda. Such a call reaches its callee through a dispatch the call-site scan
+   first-order: no `Indirect` or `TraitMethod` call anywhere, a lambda's own function
+   included. Such a call reaches its callee through a dispatch the call-site scan
    does not see.
 2. **Every call is recorded.** A function reachable as a value, an override, a
    trait slot, or an exported C symbol is not sealed. Neither is a function
    called by an unrecorded body (a shape the CFG builder refuses, an async frame,
-   a carried generic body) or by a lambda. An unrecorded body contributes no call
+   a carried generic body). An unrecorded body contributes no call
    site, so "every recorded site proves it" would be true of a strict subset of
    the callers.
 3. **Every site proves something.** A call site the harvest never reached

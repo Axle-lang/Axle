@@ -27,7 +27,7 @@ caller describes a shape                 graph::build::StructuredBuilder
 
 | Module | Answers |
 |---|---|
-| `graph::cfg::CfgGraph` | the predecessor accumulator a builder fills |
+| `graph::cfg::CfgGraph` | the predecessor accumulator a builder fills; over a call graph, `reaching` (every node that can reach a seed) and `reaching_through` (the same walk, entering only the nodes a predicate admits) |
 | `graph::structured::StructuredCfg` | loop frames, jump targets, exits — the bookkeeping `if` / `while` / `break` / `continue` / `return` always needs |
 | `graph::build::StructuredBuilder` | drives both: a caller describes the *shape* of a construct and never a node number |
 | `graph::build::BuiltCfg` | the finished graph handed to the solvers |
@@ -41,10 +41,32 @@ caller describes a shape                 graph::build::StructuredBuilder
 | Engine | Kernel guarantees | Caller must guarantee | Consumers |
 |---|---|---|---|
 | `BuiltCfg` | every predecessor id in range; a node exists only if control reaches it; every cycle passes a header (`widen_at`); `seeds` records where control enters | nothing: the builder is the only writer | `solve_forward`, `forward_dataflow_widened`, `axle_sema_facts::cfg::descent`, `bounds_redundancy`, `loop_bounds_hoist` |
+| `CfgGraph::reaching` | every node with a path to a seed, seeds included; an id no node carries reaches nothing; `#[must_use]` | the seed ids are the graph's own node numbers | `suspending/derive.rs` (who parks, who cannot be named), `effects/nofree.rs` (who may free) |
+| `CfgGraph::reaching_through` | as `reaching`, but a node the predicate refuses is left out, and so is whatever reaches a seed only through it; a seed is taken as given; `#[must_use]` | the predicate is a pure function of the node id | none in sema or codegen |
 | `DomTree` | Cooper–Harvey–Kennedy idoms; the entry has no idom; an unreachable block is dominated only by itself | predecessor lists built from one graph (`BuiltCfg::dominators`) | `bounds_redundancy::run` |
 | `PostDomTree` | dominance on the reversed graph, one virtual exit behind all real ones | the exit list is the function's real exits | `loop_bounds_hoist::unconditional` |
 | `DomFrontier` | Cytron-style frontiers, `O(edges + |DF|)` | the tree and the predecessor lists come from the same graph | none in sema or codegen |
 | `LoopForest` | natural loop bodies; a retreating edge whose target does not dominate its source is reported, never made a loop | the same as `DomFrontier` | none in sema or codegen |
+
+## `CfgGraph::reaching` — who can reach a seed
+
+`CfgGraph` stores predecessors. Read backwards from a seed set, it answers
+"whoever can end up calling a seed". The call graph uses it that way.
+
+```text
+  calls     k ──► h ──► g ──► f        seed: f, which waits
+
+  reaching({f})  =  { f, g, h, k }      (every caller, transitively)
+
+  reaching_through({f}, admits)  with  admits(g) = false
+  =  { f }             h and k reach f only through g: left out too
+```
+
+- `reaching` admits every node. The seeds are taken as given.
+- `reaching_through` is the same walk with a gate on the callers. It answers
+  "which callers, through plain callers only, reach a seed": the gate is what
+  stops a caller that is already an `async fn` from being counted as a
+  plain waiter.
 
 ## `BuiltCfg` — three properties, all from one writer
 

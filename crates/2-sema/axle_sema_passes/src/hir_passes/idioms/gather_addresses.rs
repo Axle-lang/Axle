@@ -37,10 +37,6 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     for function in program.iter_rewritable_functions_mut() {
         pass.visit_block(&mut function.body);
     }
-
-    for lambda in &mut program.lambdas {
-        pass.visit_block(&mut lambda.body);
-    }
 }
 
 struct GatherAddresses<'r> {

@@ -74,14 +74,6 @@ pub(crate) fn all_call_sites_discharge(
         d.body = Some(&m.body);
         d.block(&m.body, &[]);
     }
-    for l in scope.program.lambdas.iter() {
-        // A lambda body is a call site like any other, and it lives outside
-        // `functions` — missing it would call an incomplete set complete.
-        d.receiver = None;
-        d.reassigned = Term::reassigned_in(&l.body);
-        d.body = Some(&l.body);
-        d.block(&l.body, &[]);
-    }
     d.found && d.all_ok
 }
 

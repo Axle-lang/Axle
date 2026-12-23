@@ -49,6 +49,8 @@ as a wrong exit code or a segfault, not as a failing assertion.
 - Tests green against behaviour you removed — an archive from before a toolchain bump. The four are separate targets, so a partial rebuild leaves a mixed, still-linkable set.
 - Phantom undefined symbol or declare-only after a stdlib edit — the CLI embeds the stdlib bitcode at build time: rebuild `-p axle_cli`, not just `-p axle_stdlib`.
 - A stale `deps/` copy of the runtime archive is searched before the fresh one, so the integration test can link an old runtime.
+- An `axle_rt_*` link failure — a stale runtime staticlib: `cargo build -p axle_runtime`.
+- "Only one failure" — `cargo test` stops at the first failing crate: `--no-fail-fast` before trusting the count.
 - The MCP server runs the **release** binary: a debug rebuild leaves it answering with the previous compiler.
 
 ## Shipped libraries are a different build

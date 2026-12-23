@@ -52,9 +52,19 @@ Lifecycle of one allocation:
 - [`philosophy.md`](philosophy.md) explains why there is no GC and no borrow
   checker.
 - [`tiers/`](tiers/) has one page per tier (stack, heap, huge-alloc, arena,
-  shared-refcount), an overview, and `dynamic-arrays.md` for `new T[n]` buffers.
-- [`ownership/`](ownership/) covers the keywords, escape analysis, the flow
-  lattice (E0501 to E0506) and the `own` to `Shared<T>` transitions.
+  shared-refcount), an overview, and four pages for `new T[n]` buffers:
+  [`dynamic-arrays.md`](tiers/dynamic-arrays.md) for the shapes,
+  [`element-cleanup-walk.md`](tiers/element-cleanup-walk.md) for the elements,
+  [`parameter-buffer-release.md`](tiers/parameter-buffer-release.md) for a
+  buffer a parameter names, and
+  [`inline-array-stores.md`](tiers/inline-array-stores.md) for a `T[N]` stored
+  into a slot.
+- [`ownership/`](ownership/) covers the keywords, the flow lattice (E0501 to
+  E0506) and the `own` to `Shared<T>` transitions. Escape analysis has four
+  pages: [the stack](ownership/escape-analysis.md),
+  [the arena](ownership/arena-promotion.md),
+  [what a callee keeps](ownership/call-retention.md) and
+  [what a call's result owns](ownership/fresh-call-results.md).
   [`ownership/aggregates.md`](ownership/aggregates.md) is the specification of
   how a struct, an array or an object is owned, lent and shared; its header
   marks which part is code.

@@ -1667,3 +1667,12 @@ which is wider, so every field that follows it in an `ArrayRepeat` shifts.
 `strategy` as the high bytes of the fill verdict and every later field one position out: a wrong
 allocation tier, a wrong `headered` stamp and a wrong count proof on every generic array in a
 carried stdlib body. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 99 — a lambda is always a function
+
+**What changed:** the `Lambda` variant leaves `HirExprKind`, with the table of bodies it indexed.
+
+**Why the bytes move:** every `HirExprKind` declared after `Lambda` takes the index one below.
+
+**What the mis-decode would have cost:** a blob a 98 reader produced would decode a function value,
+a closure and every later kind as its neighbour. `PINNED_SCHEMA_VERSION` moves with it.

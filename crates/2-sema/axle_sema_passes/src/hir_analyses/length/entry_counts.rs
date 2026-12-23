@@ -28,9 +28,9 @@ use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::HirFunctionKind;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 
 use axle_sema_decisions::{record, Decision, Outcome, Subject};
 use axle_sema_facts::place::counts::{BufferCount, BufferCounts};
@@ -81,20 +81,12 @@ pub(crate) fn run(program: &mut HirProgram) {
         return;
     }
 
-    let mut sites = SiteCollector::new(&eligible);
-    sites.collect(program);
-    let SiteCollector {
-        sites, unlisted, ..
-    } = sites;
-
+    let sites = SiteCollector::sites_of(program, &eligible);
     let callers = CallerCounts::of(program, &sites);
     let mut grants: HashMap<FunctionId, BTreeMap<ParamId, u64>> = HashMap::new();
     loop {
         let mut changed = false;
         for f in program.iter_user_functions() {
-            if !eligible.contains(&f.id) || unlisted.contains(&f.id) {
-                continue;
-            }
             let Some(site_list) = sites.get(&f.id) else {
                 continue;
             };
@@ -161,35 +153,38 @@ fn array_parameters(f: &HirFunction) -> Vec<ArrayParam> {
         .collect()
 }
 
-/// Every call into an eligible function, and the eligible functions some call
-/// reached from a body this pass cannot read the arguments of.
+/// Collects the calls one body makes into eligible functions.
 struct SiteCollector<'a> {
-    eligible: &'a HashSet<FunctionId>,
-    sites: HashMap<FunctionId, Vec<Site>>,
-    unlisted: HashSet<FunctionId>,
-    caller: Option<FunctionId>,
+    caller: FunctionId,
+    sites: &'a mut HashMap<FunctionId, Vec<Site>>,
 }
 
-impl<'a> SiteCollector<'a> {
-    fn new(eligible: &'a HashSet<FunctionId>) -> Self {
-        Self {
-            eligible,
-            sites: eligible.iter().map(|fid| (*fid, Vec::new())).collect(),
-            unlisted: HashSet::new(),
-            caller: None,
+impl SiteCollector<'_> {
+    /// Every call of `program` into an `eligible` function, by callee.
+    fn sites_of(
+        program: &HirProgram,
+        eligible: &HashSet<FunctionId>,
+    ) -> HashMap<FunctionId, Vec<Site>> {
+        let mut sites = eligible.iter().map(|fid| (*fid, Vec::new())).collect();
+        for f in &program.functions {
+            let mut collector = SiteCollector {
+                caller: f.id,
+                sites: &mut sites,
+            };
+            walk_hir_function(&mut collector, f);
         }
+        sites
     }
 
-    fn collect(&mut self, program: &HirProgram) {
-        for f in &program.functions {
-            self.caller = Some(f.id);
-            walk_hir_function(self, f);
-        }
-        // A lambda body names its captures through a table this pass does not
-        // read, so a call from one grants nothing.
-        self.caller = None;
-        for lambda in &program.lambdas {
-            walk_hir_lambda(self, lambda);
+    fn collect(&mut self, call: &HirCallExpr) {
+        let HirCallTarget::Function(callee) = &call.target else {
+            return;
+        };
+        if let Some(sites) = self.sites.get_mut(callee) {
+            sites.push(Site {
+                caller: self.caller,
+                arguments: call.args.iter().map(Argument::of).collect(),
+            });
         }
     }
 }
@@ -197,19 +192,7 @@ impl<'a> SiteCollector<'a> {
 impl HirVisit for SiteCollector<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Call(call) = &expr.kind {
-            if let HirCallTarget::Function(callee) = &call.target {
-                if self.eligible.contains(callee) {
-                    match self.caller {
-                        Some(caller) => self.sites.entry(*callee).or_default().push(Site {
-                            caller,
-                            arguments: call.args.iter().map(Argument::of).collect(),
-                        }),
-                        None => {
-                            self.unlisted.insert(*callee);
-                        }
-                    }
-                }
-            }
+            self.collect(call);
         }
         walk_hir_expr(self, expr);
     }

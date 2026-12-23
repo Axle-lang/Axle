@@ -250,7 +250,7 @@ impl FieldBarrierScan<'_> {
     fn is_barrier(&self, kind: &HirExprKind) -> bool {
         match kind {
             HirExprKind::Call(call) => self.call_may_rebind_field(call),
-            HirExprKind::Lambda(_) | HirExprKind::Closure(_) | HirExprKind::AddrOf(_) => true,
+            HirExprKind::Closure(_) | HirExprKind::AddrOf(_) => true,
             // Every other kind is a barrier only if it hands control to another
             // task; the classifier above decides that, and is exhaustive.
             other => other.hands_off_to_another_task(),

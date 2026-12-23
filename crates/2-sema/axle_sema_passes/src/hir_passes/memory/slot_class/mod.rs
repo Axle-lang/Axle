@@ -1,5 +1,5 @@
 //! Phase 2 pass — annotate `HirParameter.slot_class` and
-//! `HirLocal.slot_class` on every function and lambda body.
+//! `HirLocal.slot_class` on every function body.
 //!
 //! Codegen consults the annotation to pick between `Direct` (LLVM
 //! SSA value, no alloca) and `Alloca` (entry-block alloca, mem2reg-
@@ -32,12 +32,12 @@ use std::collections::HashSet;
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::verdict::SlotClass;
 
-use axle_hir::program::{HirFunction, HirLambda, HirLocal, HirParameter, HirProgram};
+use axle_hir::program::{HirFunction, HirLocal, HirParameter, HirProgram};
 use axle_hir::visitor::HirVisit;
 
 use mutation_visitor::MutationVisitor;
 
-/// Walk every function and lambda body, downgrade params and locals that are
+/// Walk every function body, downgrade params and locals that are
 /// **not** mutated and **not** address-taken from the default
 /// [`SlotClass::Alloca`] to [`SlotClass::Direct`].
 ///
@@ -50,9 +50,6 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
         annotate_function(f);
     }
-    for l in &mut program.lambdas {
-        annotate_lambda(l);
-    }
 }
 
 /// Classify the params and locals of one function from what its body mutates.
@@ -61,14 +58,6 @@ fn annotate_function(f: &mut HirFunction) {
     mutations.visit_block(&f.body);
     apply_params(&mut f.params, &mutations.params_mutated);
     apply_locals(&mut f.locals, &mutations.locals_mutated);
-}
-
-/// Classify the params of one lambda; `HirLambda` carries no `locals` Vec, so
-/// there are no locals to classify.
-fn annotate_lambda(l: &mut HirLambda) {
-    let mut mutations = MutationVisitor::default();
-    mutations.visit_block(&l.body);
-    apply_params(&mut l.params, &mutations.params_mutated);
 }
 
 fn apply_params(params: &mut [HirParameter], mutated: &HashSet<ParamId>) {

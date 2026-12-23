@@ -2,11 +2,9 @@
 //! fill loop that writes every cell, and stamp the declaration so the
 //! allocation skips its zeroing.
 
-use axle_hir::program::{HirFunction, HirLambda, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt};
-use axle_hir::visitor::{
-    walk_hir_block_mut, walk_hir_function_mut, walk_hir_lambda_mut, HirVisitMut,
-};
+use axle_hir::visitor::{walk_hir_block_mut, walk_hir_function_mut, HirVisitMut};
 
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
@@ -41,11 +39,6 @@ impl HirVisitMut for UnzeroedAllocPass {
     fn visit_function(&mut self, function: &mut HirFunction) {
         self.addr_taken = addr_taken::collect(&function.body);
         walk_hir_function_mut(self, function);
-    }
-
-    fn visit_lambda(&mut self, lambda: &mut HirLambda) {
-        self.addr_taken = addr_taken::collect(&lambda.body);
-        walk_hir_lambda_mut(self, lambda);
     }
 
     fn visit_block(&mut self, block: &mut HirBlock) {

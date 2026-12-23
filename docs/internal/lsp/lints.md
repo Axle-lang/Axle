@@ -43,7 +43,7 @@ A `let` is never a candidate for `axle.unused-var`, because it is already the bi
 
 `lints::collect(hir, source)` walks each user `HirFunction` whose span lies in `source`, and skips synthetic constructors and destructors (`naming::is_synthetic_function`). For each function, a `Usage` visitor (an `HirVisit` implementation) gathers:
 
-- **`locals` and `params`**: the ids read or written anywhere in the body. Assignment targets count as uses, so a binding that is only written is not flagged. The visitor also descends into the bodies of lambdas the function spawns. Lambdas live on `HirProgram.lambdas`, not inline in the expression tree, so the walk must enter them explicitly.
+- **`locals` and `params`**: the ids read or written anywhere in the body. Assignment targets count as uses, so a binding that is only written is not flagged. A lambda is a function of its own in the HIR: the binding it captures counts as used where the closure is built.
 - **`var_locals`**: the ids introduced by a `var` declaration.
 
 Then the lints apply:
@@ -82,6 +82,7 @@ Tests: `crates/6-tools/axle_lsp/tests/lints.rs`, plus `diagnostics_exact.rs` for
 - [`capabilities.md`](capabilities.md): the diagnostics and codeAction rows.
 - [`../errors/README.md`](../errors/README.md): why these two are not sema warnings.
 - [`identifier-spans.md`](identifier-spans.md): the spans the lints report.
+- [`project-model.md`](project-model.md) — the unit a file is analysed in, siblings included.
 
 ## Limits / Uncabled
 

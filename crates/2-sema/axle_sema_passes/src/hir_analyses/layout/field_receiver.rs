@@ -33,9 +33,6 @@ pub(crate) fn run(program: &mut HirProgram) {
     for function in program.functions.iter_mut() {
         stamper.visit_block(&mut function.body);
     }
-    for lambda in program.lambdas.iter_mut() {
-        stamper.visit_block(&mut lambda.body);
-    }
 }
 
 struct ReceiverStorageStamper {

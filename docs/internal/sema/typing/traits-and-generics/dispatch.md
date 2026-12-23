@@ -235,6 +235,7 @@ declarer set (`trait_impl_closure`).
 - [`traits.md`](traits.md) — trait declaration, default bodies, and conformance
 - [`generics.md`](generics.md) — bounds checking
 - [`../assignability.md`](../assignability.md) — the subtyping relation traits ride on
+- [`../../lowering/method-call-dispatch.md`](../../lowering/method-call-dispatch.md) — where a trait receiver sits in the dispatch order.
 
 ## Limits / Uncabled
 

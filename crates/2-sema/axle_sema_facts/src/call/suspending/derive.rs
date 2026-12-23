@@ -11,7 +11,6 @@ use axle_hir_core::ids::FunctionId;
 
 use axle_hir::program::HirProgram;
 
-use axle_sema_kernel::dataflow;
 use axle_sema_kernel::graph::cfg::CfgError;
 
 use crate::call::from_hir::{self, EdgeSemantics, TraitPolicy};
@@ -64,16 +63,10 @@ pub fn derive_with_known_parks(
     // Node **positions** throughout, never `FunctionId.0`: the two coincide only
     // by dense minting, and mixing them would not panic — it would answer about
     // another function. Ids come back off the payloads at the end.
-    let callers = sites.graph.preds();
-    let callers_of = |node: u32| -> Vec<u32> {
-        callers
-            .get(node as usize)
-            .map_or(Vec::new(), |callers| positions(callers.iter().copied()))
-    };
     // Both sets travel the same edges: a frame is reached the same way whether
     // what it holds is an `await` or a call the compiler cannot name.
-    let reaches = dataflow::propagate(seeds, &callers_of);
-    let unnameable_reaches = dataflow::propagate(unnameable_seeds, &callers_of);
+    let reaches = sites.graph.reaching(seeds);
+    let unnameable_reaches = sites.graph.reaching(unnameable_seeds);
     let ids_of = |reached: &HashSet<u32>| -> HashSet<FunctionId> {
         let nodes = sites.graph.nodes();
         reached

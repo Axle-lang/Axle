@@ -147,6 +147,7 @@ ones a reader of this page is most likely to go looking for:
   `check_pass_is_scheduled.sh` holds to a schedule row
 - [`../overview/crate-layout.md`](crate-layout.md) — the layers
   `check_layers.sh` and `check_layer_declaration.sh` descend
+- [`test-suite.md`](test-suite.md) — where a gate stops and a test starts.
 
 ## Limits / Uncabled
 

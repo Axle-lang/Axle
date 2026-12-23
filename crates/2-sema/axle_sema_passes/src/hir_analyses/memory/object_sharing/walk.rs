@@ -8,7 +8,7 @@ use axle_hir_core::verdict::SharingSite;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 
 use axle_sema_ownership::sharing::{Sharing, Source};
 
@@ -27,22 +27,12 @@ pub(super) fn file_stores(
     for function in program.functions.iter().filter(|f| f.is_rewritable_body()) {
         let mut walker = StoreWalker {
             program,
-            values: Some(StoredValues::of(function, callees)),
-            function: Some(function.id),
+            values: StoredValues::of(function, callees),
+            function: function.id,
             ledger: &mut ledger,
             united: &mut united,
         };
         walk_hir_function(&mut walker, function);
-    }
-    for lambda in &program.lambdas {
-        let mut walker = StoreWalker {
-            program,
-            values: None,
-            function: None,
-            ledger: &mut ledger,
-            united: &mut united,
-        };
-        walk_hir_lambda(&mut walker, lambda);
     }
     ledger.close()
 }
@@ -81,10 +71,8 @@ impl Held {
 
 struct StoreWalker<'a> {
     program: &'a HirProgram,
-    /// `None` in a lambda body, where nothing about the stored values is
-    /// known and every one is read as a second holder.
-    values: Option<StoredValues<'a>>,
-    function: Option<FunctionId>,
+    values: StoredValues<'a>,
+    function: FunctionId,
     ledger: &'a mut Ledger,
     united: &'a mut HashSet<TypeId>,
 }
@@ -107,16 +95,13 @@ impl StoreWalker<'_> {
                 id
             }
         };
-        let source = match &self.values {
-            Some(values) => values.source_of(&store.value),
-            None => Source::Place(OwningPlace::Unproven),
-        };
+        let source = self.values.source_of(&store.value);
         let kind = match &source {
             Source::Place(place) => place.witness_kind(),
             Source::Fresh | Source::Moved => OwningPlace::Unproven.witness_kind(),
         };
         let site = SharingSite {
-            function: self.function,
+            function: Some(self.function),
             node: Some(assign.id),
             kind,
             stored: family,

@@ -27,8 +27,10 @@
 //! [`preds()`](CfgGraph::preds) view feeds
 //! [`crate::dataflow::forward_dataflow_widened`] directly.
 
+use std::collections::HashSet;
 use std::fmt::{self, Display, Formatter};
 
+use crate::dataflow;
 use crate::graph::dominators::invert;
 
 /// A predecessor-graph accumulator with a per-node payload `N`.
@@ -163,6 +165,35 @@ impl<N> CfgGraph<N> {
         invert(&self.preds, self.preds.len())
     }
 
+    /// Every node with a path to one of `seeds`, the seeds included: over a
+    /// call graph, whoever can end up calling a seed.
+    #[must_use]
+    pub fn reaching(&self, seeds: impl IntoIterator<Item = u32>) -> HashSet<u32> {
+        self.reaching_through(seeds, |_| true)
+    }
+
+    /// [`Self::reaching`], where the walk enters only the nodes `admits`
+    /// accepts. A refused node is left out and so is whatever reaches a seed
+    /// through it alone; a seed is taken as given.
+    ///
+    /// An id no node carries has no predecessor, so it reaches nothing.
+    #[must_use]
+    pub fn reaching_through(
+        &self,
+        seeds: impl IntoIterator<Item = u32>,
+        admits: impl Fn(u32) -> bool,
+    ) -> HashSet<u32> {
+        dataflow::propagate(seeds, |node| {
+            self.preds
+                .get(node as usize)
+                .into_iter()
+                .flatten()
+                .filter_map(|&pred| u32::try_from(pred).ok())
+                .filter(|&pred| admits(pred))
+                .collect::<Vec<u32>>()
+        })
+    }
+
     /// The per-node payloads, index-aligned with [`preds`](Self::preds).
     pub fn nodes(&self) -> &[N] {
         &self.nodes
@@ -192,6 +223,40 @@ mod tests {
         let g: CfgGraph<()> = CfgGraph::new();
         assert_eq!(g.node_count(), 0);
         assert!(g.preds().is_empty());
+    }
+
+    /// `0 → 1 → 2`, `3 → 2`, and `4` on its own.
+    fn two_roads_to_one_node() -> CfgGraph<()> {
+        let mut g = CfgGraph::new();
+        let first = g.push((), &[]).expect("no predecessors");
+        let middle = g.push((), &[first]).expect("pushed");
+        let target = g.push((), &[middle]).expect("pushed");
+        let other = g.push((), &[]).expect("no predecessors");
+        g.push((), &[]).expect("no predecessors");
+        g.add_edge(other, target).expect("both ends pushed");
+        g
+    }
+
+    #[test]
+    fn test_reaching_takes_every_road_to_a_seed_and_the_seed() {
+        let g = two_roads_to_one_node();
+        assert_eq!(g.reaching([2]), HashSet::from([0, 1, 2, 3]));
+        assert_eq!(g.reaching([4]), HashSet::from([4]));
+        assert!(g.reaching([]).is_empty());
+    }
+
+    #[test]
+    fn test_reaching_through_a_refused_node_stops_the_road_behind_it() {
+        let g = two_roads_to_one_node();
+        assert_eq!(
+            g.reaching_through([2], |node| node != 1),
+            HashSet::from([2, 3])
+        );
+    }
+
+    #[test]
+    fn test_reaching_an_unknown_seed_reaches_nothing_else() {
+        assert_eq!(two_roads_to_one_node().reaching([9]), HashSet::from([9]));
     }
 
     #[test]

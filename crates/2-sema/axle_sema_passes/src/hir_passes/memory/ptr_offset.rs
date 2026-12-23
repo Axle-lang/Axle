@@ -59,7 +59,7 @@ use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 /// Rewrite every foldable pointer-offset round trip across the program's
-/// function and lambda bodies.
+/// function bodies.
 pub(crate) fn run(program: &mut HirProgram) {
     let mut ids = program.take_node_id_allocator();
     {

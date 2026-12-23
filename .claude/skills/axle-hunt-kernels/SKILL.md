@@ -19,7 +19,7 @@ and `axle_codegen_kernel/src/{scoped_cache, dense_map, unwind, builtins}`.
 
 ## Read first
 
-- @docs/internal/overview/kernels.md and each page of @docs/internal/overview/kernels/ — scheduler, dataflow, graph, induction, domains, annotations, ir-builder.
+- @docs/internal/overview/kernels.md and each page of @docs/internal/overview/kernels/ — scheduler, dataflow, graph, induction, domains, annotations, ir-builder, ir-regions, ir-emission.
 - @docs/internal/overview/crate-layout.md — rule **R-09** (purity) and `tools/watchdogs/check_l0_purity.sh`.
 - `axle-guide-kernel` — when the right fix is to move a mechanism *into* a kernel.
 

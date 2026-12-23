@@ -19,7 +19,9 @@ shape of the language and the style every recipe assumes.
 | Recipe | What you'll learn |
 |---|---|
 | [Collections](./collections.md) | `ArrayList`, `HashMap`, `HashSet`, fixed arrays, iteration patterns |
-| [Object-oriented programming](./oop.md) | classes, inheritance, traits, generics, `is` / `as` |
+| [Object-oriented programming](./oop.md) | classes, inheritance, constructors, generics, `drop()` |
+| [Traits in classes](./traits-in-classes.md) | contracts, default bodies, `impl` blocks, `when T is Bound` |
+| [Runtime type tests](./runtime-type-tests.md) | `is`, `!is`, the `as` downcast |
 | [Files and I/O](./io-files.md) | `Path`, `File`, `BufferedReader` / `BufferedWriter`, `Scanner`, in-memory streams |
 | [Strings and text](./strings-text.md) | the `string` surface, `StringBuilder`, parsing, JSON, CSV, regex, encodings, hashes, UUIDs, semantic versions, escaping |
 | [Numeric and time](./numeric-time.md) | primitive methods, `math::`, `Random`, `LocalDateTime`, durations |

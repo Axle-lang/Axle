@@ -1,4 +1,4 @@
-# Class invariants and positivity
+# Class invariants
 
 ## What, why, how
 
@@ -35,6 +35,8 @@ It works in three steps:
 A candidate is kept only if it survives the whole set. Dropping one can break
 another that depended on it, so the set is refined until it is stable. That is
 the greatest fixpoint.
+
+Two tiers are built on this one. [`positivity.md`](positivity.md) proves the `cap >= 1` floor the write path needs, and [`arraylist-size-cap.md`](arraylist-size-cap.md) closes `len <= cap` for a growing container.
 
 ## Class invariants — `invariant/`
 
@@ -218,143 +220,6 @@ verifier uses it to select the bodies it checks, and `external_write` uses it to
 decide which writers count as checked. A method nobody verifies therefore cannot
 also become an invisible writer.
 
-## The positivity tier (write path) — `positivity.rs`
-
-The SwissTable **read** path proves `cap >= 1` locally. `get` and `containsKey`
-probe under `while (probed < self.cap)`, and `probed >= 0` gives `cap >= 1`, hence
-`mask == cap - 1 >= 0`.
-
-The **write** path (`put`, `__insertRaw`, `HashSet.add`) probes under
-`while (true)` with no capacity guard. So `cap >= 1` must be a **class invariant**.
-The per-method verifier drops it, because the only rebind, `__rehashInto(newCap)`,
-sets `cap = newCap` from an unconstrained parameter.
-
-`positivity_invariants` recovers it with an assume-guarantee fixpoint **with
-argument preconditions**. It assumes `cap >= 1`, then discharges at every call
-site that the argument bound to the rebinding parameter is itself `>= 1`.
-
-- `positivity_discharge.rs` enumerates the call sites (`all_call_sites_discharge`).
-- `positivity.rs` owns the fixpoint and the `>= 1` proof (`expr_ge_one`).
-- The constructor is the unconditional base case.
-
-Only `cap >= 1` is produced. `mask >= 0` follows from it together with the
-verified `mask == cap − 1`.
-
-### A literal argument arrives under a cast
-
-Sema spells a method argument literal as a **widening cast**, so `__regrow(64)`
-reaches the discharge as `64 as i64`. Left in place, that `Cast` makes the
-argument unprovable. `cap >= 1` would then never be published, and every masked
-index in the class would keep its check.
-
-`expr_ge_one` therefore peels the cast with `HirExpr::peel_widening_int_casts`
-before matching. The peel applies only when the inner type fits the outer one:
-
-| Cast | Peeled? | Why |
-|---|---|---|
-| `64 as i64` (`i32` → `i64`) | yes | the value and its ordering are unchanged |
-| `u64 as i64` | no | every value above `i64::MAX` changes |
-| `300 as i8` (narrowing) | no | the value can wrap negative |
-
-A refused peel only drops the proof. It costs a check and never drops a real one,
-which is the safe direction for a lower bound that authorises a masked index.
-Guarded by `relational_growcast_ir` against
-`relational_growcast_{literal_covered,unprovable_uncovered}`. Those two samples
-differ only in the argument's spelling.
-
-### A mask copied into a local counts
-
-`close_masks` expects the AND's operand to be `self.<field>` syntactically. A
-container often writes `let m = self.mask; … h & m` instead. Either operand is a
-candidate, since `X & M` lies in `[0, M]` for any `X` once `M >= 0`. The copy's
-equality edge (`m == self.mask`, seeded by `seed`) carries the floor across. The
-same edge is killed by a rebind of the field, so a stale alias severs the chain
-rather than outliving it. Without the alias, the masked access keeps its check.
-
-### A factor decided in a local counts
-
-`HashMap.put` grows by `self.__rehashInto(self.cap * factor)`, where `factor` is a
-local that a preceding `if` sets to 4 below a size threshold and to 2 above it.
-Read as a literal shape, that product is unproven. The consequence is total:
-`cap` loses its floor, `mask == cap − 1` bounds nothing, and every masked index in
-the class keeps a check.
-
-`positivity_local::every_written_value` closes this. A local is `>= 1` when
-**every** value the body can store into it is. The test is flow-insensitive by
-construction, so no ordering of the writes can break the floor. The search depth
-is bounded by `MAX_LOCAL_HOPS` (`1`).
-
-The analysis declines, and leaves the field unproven, whenever the stored values
-cannot be enumerated from the body alone:
-
-- the local's address is taken (`&x` opens a store channel the sweep cannot see);
-- its value is mutated in place (`+=`, `++`);
-- it is captured into a closure environment, or a lambda is present at all, since
-  both bodies live outside the block;
-- it has no initialised declaration.
-
-Taking the address and capturing are refused **structurally**, not by reasoning
-about which capture modes exist. Guarded by `relational_growfactor_ir` against
-`relational_growfactor_local_{covered,zero}`. In the control sample the
-`factor = 0` branch is unreachable at runtime. The pair therefore separates what
-can be proven, never what is computed.
-
-### The enabling contract — every incoming edge is a listed one
-
-The discharge is sound only if **every** call into the rebinding setter is
-enumerated. That is a property of the program's call graph, not of the method's
-name. `hir_analyses::shared::enumerated_calls` answers it: a final binary in
-view, no descendant re-declaring the name, no trait slot the method fills, and no
-`FnValue`, closure or `address_taken` entry naming it. `rebind_keeps_positive`
-(`positivity.rs`) bails unless that holds. `positivity_discharge` then scans
-**every** function and lambda in the program, not only the class's own methods.
-
-A scanned `Method { class, method }` call is resolved back to its callee through
-`HirProgram::resolve_method`, the one reading of the method tables. It answers
-for every method-bearing definition: class, exception, struct and enum. A
-resolution that covered only classes would make the calls declared on the other
-kinds invisible. A hidden call is the dangerous direction here. `check_call`
-lowers `all_ok` only for the sites it sees, so a hidden call passing `0` would
-leave the `>= 1` floor certified while the bounds check it discharges stays gone.
-
-Consequently, a public grow helper reached only from inside its own class
-(`StrMap.rehashInto(self.cap * 2)`) discharges. A setter with one listable call
-that passes `0` does not. The `__`-privacy convention is a sufficient condition
-for "every call is enumerated", not a necessary one. Requiring it would cost every
-user-written container its floor, so the enumerated call graph is the test
-instead. Guarded by `relational_positivity_public_setter_{covered,uncovered}`,
-whose two samples differ only in the argument one call site passes. The four
-exclusion reasons are covered by `tests::enumerated_calls`.
-
-Privacy is a **stamped HIR field**, not a re-parse of the name.
-`HirFunction::visibility` is materialised once at build time from the member name
-by `Visibility::of_member_name` (a `__`-prefixed simple name gives `Private`), and
-`is_private()` reads it. This is the rule that sema stamps and analyses read a
-field (CONV-001), as `HirField::visibility` already does.
-
-The convention is enforced at the ladder itself. An unmarked method belongs to its
-class, so an external `map.__rehashInto(0)` is refused with E0004. A widening
-marker on a `__` name is refused too. Those two rules keep the stamped field and
-the rung one answer. Without the field or the gate, the positivity tier would be
-unsound.
-
-### Reading what the engine decided — `AXLE_REL_TRACE=1`
-
-The trace reports every stage that can silently give nothing:
-
-| Line | Says |
-|---|---|
-| `inv T<class> <stage>: n -> m` | how many invariant edges survived each stage: constructor inference, the assume-guarantee verify, positivity, the external-write retraction, and the address-escape retraction |
-| `inv T<class> cand <edge>` / `inv T<class> publish <edge>` | the raw edges in and out. A count alone cannot say whether the one edge an access needs is among them |
-| `inv T<class> positivity seeds=… kept=…` | the fields offered as `>= 1`, and those that survived. An empty `kept` disables every masked-index elision in the class, while the relational counts still look healthy |
-| `bounds <fn> #seq n<node> … upper= lower= => ELIDED/kept` | the decision at each access, by half. A missing length relation and a missing floor on the index are different bugs with opposite fixes |
-| `bounds <fn> #seq n<node> no lifted state` | the access the solver never reached, so no obligation was posed |
-
-The bounds decision is asked through `axle_sema_kernel::bounds::verdict` rather
-than `discharge`. `discharge` is `verdict(..).proven()`, so the two answer the
-same question. `verdict` keeps the reason that the boolean drops, at no cost to
-the decision.
-
 ## Soundness discipline
 
 Eliding a guard whose bound is not proven is an out-of-bounds access. So every
@@ -418,7 +283,7 @@ escaped pointer (`*p = …`) would otherwise change the term behind the guard.
 `n <= recv.size()` a callee assumes at entry (see
 [interprocedural.md](interprocedural.md)) holds only when:
 
-- the callee is sealed (`relational::sealed_callees`): `main` is present, and there
+- the callee is sealed (`relational::interproc::sealed_callees`): `main` is present, and there
   is no `HirCallTarget::Indirect` or `TraitMethod` call anywhere. A trait call
   resolves through a vtable to the same callee yet escapes the call-site scan, so
   an un-enumerated caller could pass a violating `n`;
@@ -548,172 +413,18 @@ never-more-permissive direction is guarded by
 `test_is_nonneg_is_never_more_permissive_than_the_strict_reference` and
 `test_is_nonneg_never_proves_a_wrapping_op_over_unbounded_nonnegs`.
 
-## The `ArrayList` `size <= cap` tier — verified *and* consumed
-
-`ArrayList`'s `data[self.len]` and `data[i]` accesses rest on `len <= cap`, a
-relation between two **mutable** fields. A pure difference-bound domain cannot
-close it. `ArrayList` doubles its capacity (`cap = cap * 2`), and a
-multiplication's result differs from the old value by `cap`, which is a variable,
-not a constant. So no invariant that involves `cap` survives the grow.
-
-Closing it needs a **grow transfer validated across methods**. At a call
-`self.__m(self.F * k)` where the helper `__m` rebinds `F` from that parameter,
-and the pre-state proves `F >= 1`, every `t <= F` becomes `t < F'`, since
-`F' = F * k >= F + 1`. The transfer excludes the fields `__m` also rebinds, such as
-`data.length' == cap'`, which must not become `<` or the state is poisoned.
-
-Every question "does this body rebind `F`?" in the three tiers goes through one
-shared walk, `container::field_write`:
-
-- the grow-helper recognition (`grow.rs`);
-- the positivity fixpoint's `field_stays_positive` (`positivity.rs`);
-- the grow-precondition taint (`grow_precondition.rs`).
-
-`for_each_self_field_write` walks a whole body, and `SelfFieldWrites` serves a
-consumer that taints per statement or arm. The walk counts every store form:
-`=`, `op=`, and `++` / `--`, classified once by `write()` in
-`axle_hir/src/expr/places/writes.rs`. It applies through `self`, through a proven
-self-alias (`let r = self; r.F = …`), through any bare local or parameter, and through
-a field path (`h.ring.F = …`); each may be an unseen alias or another instance whose
-invariant is assumed. The
-receiver test is the one `rebound_fields` applies.
-
-A recognition that read only `self.F = …` would accept
-`self.cap = newCap; self.cap -= 1;` as a clean `cap' == newCap` helper, and then
-assert `t < cap'` on a body that stores `newCap - 1`. That is a false bound. The
-shared walk refuses it, and an aliased rebind counts as a write too. Guarded by the
-`relational_rebind_ir` IR test, which pairs `relational_rebind_compound_{covered,uncovered}`,
-and by the `grow::tests` unit cases for a compound and a `--` rebind.
-
-The transfer is one of five pieces:
-
-1. **Grow transfer** — described above. It is sound only when it excludes the
-   fields the helper also rebinds.
-2. **Widening candidate** — `field_edges` also emits `hi <= lo` (`c = 0`), so the
-   loose `len <= cap` becomes a candidate. The tight `len <= cap - 8` from the
-   constructor is the one `add` breaks.
-
-   > **Unverified:** that `field_edges` emits the `hi <= lo` widening candidate. The
-   > candidate query was located, but the emission line was not read.
-
-   Both entry-seed sites **tighten** (take the minimum) rather than `Dbc::set`. An
-   overwriting seed would let a looser `mask <= cap` replace a tighter
-   `mask <= cap - 1` by arrival order, which would silently break every read-path
-   query.
-3. **Field-only bound shift** — a self-referential `self.len = self.len + 1` shifts
-   `len`'s bounds by `+1` (`len < cap` becomes `len + 1 <= cap`), instead of
-   killing them. The shift must be **field-only**. A *local* loop counter
-   (`pos = pos + 1` under `while (true)`) would shift-loosen forever and never
-   converge. Such a counter needs no shift, since non-negativity and the guard
-   already bound it.
-4. **`len <= newCap` precondition discharge for `__growTo`**
-   (`container/grow_precondition.rs`). `__growTo` sets `cap = newCap` from an
-   unconstrained parameter. It re-establishes `len <= cap` at exit only under the
-   precondition `len <= newCap`, because its copy loop `data[i] = old[i]`, with
-   `i < len`, writes into the `new T[newCap]` buffer.
-
-   The precondition is assumed at entry only when **every** call site discharges
-   `len <= arg`. There are two patterns:
-
-   - **scaled**: `arg = self.cap * k` (`add`) gives `len <= cap <= cap * k`, with
-     `cap` positive;
-   - **guarded**: `arg = q` under `if (q > self.cap)` (`reserve`) gives
-     `len <= cap < q`.
-
-   `discharges` requires `seen == ok`. `seen` counts every call to the target, and
-   `ok` counts the calls positively discharged. A call the walk cannot reach
-   therefore fails the whole discharge.
-
-   **Visibility gate.** The discharge trusts that the class's own methods are the
-   complete call-site set. That holds only for a **private** helper, whose rung
-   forbids external calls. So `invariant/verify.rs` assumes the precondition only when
-   `f.is_private()` is true, reading the stamped `HirFunction::visibility` field and
-   never the name. A public method with the grow-helper shape can be called from
-   outside with an arbitrary `newCap`. For example, `v.growTo(0)` would shrink the
-   buffer under the live length. Its precondition cannot be verified, so it is
-   dropped: a kept check, never a wrong elision. This mirrors the positivity tier's
-   gate.
-
-   Guarded by `test_grow_precondition_verifies_len_le_cap_{for_add_only_vector,with_guarded_reserve}`
-   and the end-to-end pair `relational_grow_precondition_{covered,uncovered}`, which
-   differ between a private and a public helper.
-5. **Guard-aware positivity for `reserve`.** The guarded pattern of piece 4 needs
-   it. `all_call_sites_discharge` (`positivity.rs`) accepts an argument `q` that is
-   dominated by `q > self.<positive field>`, since `q > cap >= 0` gives `q >= 1`.
-   So `reserve`'s unconstrained `capacity` keeps `cap >= 1`.
-
-   **Soundness gate:** Axle permits reassigning a non-`mut` parameter. Both guarded
-   discharges therefore drop a guard whose term is reassigned in the method
-   (`Term::reassigned_in`, read off `HirBlock::binding_writes`). Otherwise the
-   guard would prove `q_old > cap`, not the value passed. Guarded by `test_grow_precondition_rejects_reassigned_guard_term`.
-
-**End to end.** Piece 4 verifies `len <= cap`, and the consumption side elides the
-check. `Term::named_by` and `len_term_of` carry the self-rooted `Field(i)` and
-`FieldLen(i)` terms, together with their place-rooted `PlaceField` and
-`PlaceFieldLen` generalisations. A guard `i < self.len`, or `i < arr.count` on a
-parameter or local, seeds `i − Field(len) ≤ −1`. The kernel `close_over` composes
-that through the verified `Field(len) ≤ FieldLen(data)` invariant into
-`i − FieldLen(data) ≤ −1`. So `self.data[i]`, recorded with `FieldLen(data)` as its
-length key, loses its check.
-
-Guarded by `relational_bound_ir::relational_class_invariant_elides_field_backed_array_index`,
-and by the sample pairs `relational_{fieldlen,placefield,placefield_local}_*`. The
-covered sample elides, and the control without an upper guard keeps the trap.
-
-### Where the tier stops: the constructor decides
-
-The whole chain rests on `cap >= 1`, and the constructor must establish it. A
-literal capacity (`self.cap = 8`) gives it directly. A capacity taken as a
-parameter does not, and there the checks are **kept, correctly**. A class that
-stores `self.cap = c` without a guard really is out of bounds at `new C(0)`:
-`put` sees `len >= cap`, grows to `0 * 2`, and stores into a zero-length buffer.
-The runtime guard catches it, and that is exactly the guard the analysis must not
-drop.
-
-A class that clamps its own capacity (`if (n < 1) { n = 1; }`) carries the
-invariant through the parameter. It then elides everything the literal spelling
-does, including the rehash copy loop `oldKeys[s]` under `s < oldCap`. That bound
-exists only as `oldCap == cap == keys.length == oldKeys.length`, across a rebind
-of **both** fields it was captured from. This shape needs no separate mechanism.
-`seed.rs`'s array-alias length equality supplies the last link, and
-`eliminate_key` with `Payload::projects` materialises the retired relations before
-the rebind kills them.
-
-The seed is gated on the value's **type denoting a buffer**
-(`HirType::peel_array().is_some() || peel_pointer().is_some()`), never on the
-array spelling. A grow helper writes its new buffer through a local, and
-`let nd : i8[] = new i8[n]` lowers that local to `i8*`. A test on the spelling
-would pass for the constructor's direct `self.data = new T[…]` and fail for every
-rebind that goes through a temporary, which is the shape every grow helper has.
-Losing the seed there costs the whole class invariant. With no edge tying
-`FieldLen(data)` to the new capacity, the exit carries no relation, and every
-candidate that names either term is withdrawn.
-
-The seed is sound because the two names denote one buffer at the moment of the
-bind. Each side's length is killed independently when its own name is rebound.
-`self.data = new T[…]` drops `FieldLen(data)` and leaves `Len(oldData)`, which is
-correct: `oldData` still points at the old buffer.
-
-Guarded by `relational_ctor_capacity_{covered,uncovered}` and
-`relational_bound_ir::relational_ctor_capacity_positivity_carries_through_a_constructor_parameter`.
-Both samples are compiled and run by the integration corpus. The control's
-surviving traps are the expected result.
-
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
 | Seeding `count >= 0` from `new T[count]` | sound (the emitted allocation aborts on a negative count), but not landed: it moves no check in the corpus, because the chain needs `>= 1`, not `>= 0` | `invariant/invariant_solve.rs` seeding, next to the array-alias length equality in `graph/seed.rs` |
 | Static-array lengths for a class with a base | not built: the class is skipped because its field indices are the flattened layout's | `invariant/static_lengths.rs`, once the flattened indices are mapped back to the declaring class |
-| Field-write visibility on the `lvalue.rs` write path | **Unverified** whether the write path reaches the same check | `hir_builder/expr/access_grp/lvalue.rs` |
-| Public grow helper whose callers cannot be listed | the precondition is not assumed: the guard is kept, never elided wrongly | `container/grow_precondition.rs`, private-helper gate |
-| A factor decided across more than one local binding | not proven: the search is bounded to one hop | `container/positivity.rs`, `MAX_LOCAL_HOPS` |
 | Same-class `async`, `native` or generic-template mutator | skipped by the verifier and counted as an external writer | `FieldWrites::externally_written_fields` in `invariant/external_write.rs` |
-
-> **Unverified:** the `AXLE_REL_TRACE` line formats were not checked against the trace writer.
 
 ## See also
 
+- [`positivity.md`](positivity.md) — the `cap >= 1` floor, the write-path tier that extends this engine with argument preconditions
+- [`arraylist-size-cap.md`](arraylist-size-cap.md) — the `len <= cap` tier, the consumer that needs the floor in its grow transfer
 - [domain.md](domain.md) — the difference-bound kernel
 - [dataflow.md](dataflow.md) — the CFG and transfer
 - [interprocedural.md](interprocedural.md) — whole-program fixpoint

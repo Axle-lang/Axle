@@ -286,6 +286,8 @@ Axle has a structural advantage: the static ownership system (`HeapOwned<T>`, `H
 - [`attrs-fn.md`](attrs-fn.md) — function-level attributes (`attrs/inline_hint.rs`, `functions/declare.rs`)
 - [`attrs-param.md`](attrs-param.md) — parameter attributes (`attrs/param_attrs/`)
 - [`metadata.md`](metadata.md) — `!node` metadata catalogue (`metadata/*.rs`)
+- [`tbaa.md`](tbaa.md) — which access may carry a `!tbaa` tag; [`tbaa-struct-path.md`](tbaa-struct-path.md) — the tag of a user field
+- [`branch-weights.md`](branch-weights.md) — `!prof` weights and the `!unpredictable` hint
 - [`lifetime-fn.md`](lifetime-fn.md) — `@llvm.lifetime.*` intrinsics (`intrinsics/lifetime.rs`)
 - [`runtime-attrs.md`](runtime-attrs.md) — runtime-fn attribute bundles (`attrs/runtime_attrs/`)
 - [`const-div.md`](const-div.md) — constant-divisor strength reduction + division-guard elision (`ops/const_div.rs`, `ops/arith.rs`)

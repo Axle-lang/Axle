@@ -120,6 +120,7 @@ State of every protocol method `axle_lsp` advertises (or could). The advertised 
 - [`semantic-tokens.md`](semantic-tokens.md) — token type catalogue
 - [`completion.md`](completion.md) — context detection details
 - `crates/6-tools/axle_lsp/README.md` — module map
+- [`project-model.md`](project-model.md) — how the server finds the files of a multi-file project.
 
 ## Limits / Uncabled
 

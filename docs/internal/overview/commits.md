@@ -141,6 +141,8 @@ repair, not a failure: it is cheaper than reading a history nobody can revert.
 - [`../../rules/CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md) — `CONV-035`, the doc duty of a change
 - [`watchdogs.md`](watchdogs.md) — the gates a commit must leave green
 - [`../../skills/axle-guide-commit/SKILL.md`](/.claude/skills/axle-guide-commit/SKILL.md) — the same procedure as a task-shaped entry
+- [`releases.md`](releases.md) — the name, the tag and the changelog entry a release carries.
+- [`test-suite.md`](test-suite.md) — which suite proves the change a commit makes.
 
 ## Limits / Uncabled
 

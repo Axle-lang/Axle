@@ -41,7 +41,7 @@ only effect is on `-O0` emission is build comfort, not a missing fact.
 - @docs/internal/sema/analyses/relational.md — the same, reasoning between variables rather than per value.
 - @docs/internal/codegen/optimization/overview.md — the annotation catalogue the adjustments below feed.
 - @docs/internal/codegen/optimization/attrs-fn.md — what each function attribute buys, and which sema analysis computes it.
-- @docs/internal/codegen/optimization/metadata.md — `!range`, `!nonnull`, `!tbaa`, branch weights, loop metadata.
+- @docs/internal/codegen/optimization/metadata.md — `!range`, `!nonnull`, loop metadata; @docs/internal/codegen/optimization/tbaa.md and @docs/internal/codegen/optimization/branch-weights.md for the alias tags and the branch weights.
 
 ## The four tiers are a tax
 
@@ -50,6 +50,7 @@ compiler picks the tier; the question is whether it picked the lowest one.
 
 - @docs/internal/memory/tiers/overview.md — the tiers side by side, and the tier decision as a stamped HIR variant.
 - @docs/internal/memory/ownership/escape-analysis.md — the analysis that decides which `new T(...)` can live on the stack.
+- @docs/internal/memory/ownership/arena-promotion.md — the analysis that moves an escaping allocation from the heap to the arena.
 - @docs/internal/memory/runtime/allocator-routing.md — sema decides the tier, codegen reaches the symbol.
 - @docs/internal/memory/tiers/arena.md, @docs/internal/memory/tiers/shared-refcount.md — the two tiers a promotion usually targets, and what each costs.
 

@@ -290,7 +290,7 @@ impl<'p> Scan<'p> {
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_) => self.refuse(RunRefusal::Suspends),
-            HirExprKind::Lambda(_) | HirExprKind::Closure(_) | HirExprKind::EnvCapture(_) => {
+            HirExprKind::Closure(_) | HirExprKind::EnvCapture(_) => {
                 self.refuse(RunRefusal::CapturesAnEnvironment)
             }
             HirExprKind::Error => self.refuse(RunRefusal::Malformed),

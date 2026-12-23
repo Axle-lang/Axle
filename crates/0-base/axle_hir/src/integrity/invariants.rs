@@ -13,7 +13,7 @@ use axle_hir_core::ty::HirType;
 use crate::expr::{HirExpr, HirExprKind};
 use crate::program::{HirProgram, HirTypeDef};
 use crate::stmt::{HirStmt, HirStmtKind};
-use crate::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, walk_hir_stmt, HirVisit};
+use crate::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 
 impl HirProgram {
     /// Verify structural invariants in debug builds.
@@ -31,23 +31,6 @@ impl HirProgram {
                 f.id.0 as usize, i,
                 "FunctionId({}) at index {} — function IDs must be dense",
                 f.id.0, i
-            );
-        }
-        for (i, l) in self.lambdas.iter().enumerate() {
-            assert_eq!(
-                l.id.0 as usize, i,
-                "LambdaId({}) at index {} — lambda IDs must be dense",
-                l.id.0, i
-            );
-            // A lambda that is not `async` is hoisted into a `HirFunction`, so
-            // the only body left here is one sema refuses (E0700). That is
-            // what lets every pass that stamps or checks per function leave
-            // `lambdas` unread: a body listed here and accepted would run
-            // with none of their verdicts.
-            assert!(
-                l.is_async,
-                "LambdaId({}) is not async yet was not hoisted into a function",
-                l.id.0
             );
         }
         for (i, (type_id, _)) in self.types.iter().enumerate() {
@@ -143,23 +126,16 @@ impl HirProgram {
         }
     }
 
-    /// The first error placeholder in a body codegen emits, in function order
-    /// and then lambda order.
+    /// The first error placeholder in a body codegen emits, in function order.
     ///
     /// A template body is skipped: `match type` parks an `Error` placeholder on
     /// an `unsupported` arm there, and codegen never emits the body, so the
     /// placeholder is never read.
     fn first_error_placeholder(&self) -> Option<ErrorPlaceholder> {
-        let in_functions = self
-            .functions
+        self.functions
             .iter()
             .filter(|f| !f.is_template_body)
-            .find_map(|f| placeholder_in(&f.name, |finder| walk_hir_function(finder, f)));
-        in_functions.or_else(|| {
-            self.lambdas
-                .iter()
-                .find_map(|l| placeholder_in("<lambda>", |finder| walk_hir_lambda(finder, l)))
-        })
+            .find_map(|f| placeholder_in(&f.name, |finder| walk_hir_function(finder, f)))
     }
 }
 
@@ -241,11 +217,10 @@ fn assert_ty_no_error(ty: &HirType, label: impl FnOnce() -> String) {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LambdaId};
+    use axle_hir_core::ids::HirNodeId;
 
     use super::*;
     use crate::program::HirFunction;
-    use crate::program::HirLambda;
     use crate::stmt::HirBlock;
 
     fn span() -> Span {
@@ -271,33 +246,6 @@ mod tests {
             ..Default::default()
         });
         program
-    }
-
-    fn program_with_lambda(is_async: bool, stmts: Vec<HirStmt>) -> HirProgram {
-        let mut program = HirProgram::new();
-        program.push_lambda(HirLambda {
-            id: LambdaId::new(0),
-            params: Vec::new(),
-            return_type: HirType::Unit,
-            body: HirBlock::new(stmts, span()),
-            is_async,
-            span: span(),
-        });
-        program
-    }
-
-    /// The one kind of lambda sema leaves listed is the async one it refuses.
-    #[test]
-    fn test_assert_well_formed_accepts_an_async_lambda() {
-        program_with_lambda(true, Vec::new()).assert_well_formed();
-    }
-
-    /// A non-async lambda still listed means the hoisting missed it, and the
-    /// body would run with none of the per-function verdicts.
-    #[test]
-    #[should_panic(expected = "was not hoisted into a function")]
-    fn test_assert_well_formed_refuses_a_non_async_lambda() {
-        program_with_lambda(false, Vec::new()).assert_well_formed();
     }
 
     #[test]
@@ -335,13 +283,6 @@ mod tests {
     fn test_assert_bodies_hold_no_placeholder_refuses_an_error_statement() {
         let stmt = HirStmt::new(HirStmtKind::Error, span());
         program_with_body(vec![stmt], false).assert_bodies_hold_no_placeholder();
-    }
-
-    #[test]
-    #[should_panic(expected = "an expression typed `HirType::Error` in `<lambda>`")]
-    fn test_assert_bodies_hold_no_placeholder_refuses_an_error_type_in_a_lambda_body() {
-        let stmts = vec![expr_stmt(int_expr(HirType::Error))];
-        program_with_lambda(true, stmts).assert_bodies_hold_no_placeholder();
     }
 
     /// `match type` keeps an `Error` placeholder in a template body, which

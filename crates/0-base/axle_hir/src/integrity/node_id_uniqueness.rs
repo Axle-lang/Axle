@@ -29,7 +29,7 @@ use crate::visitor::HirVisit;
 /// # Scope
 ///
 /// The expression trees [`HirVisit::visit_program`] reaches — every function
-/// body and every lambda body. That is the whole of the id space the
+/// body. That is the whole of the id space the
 /// id-keyed analyses stamp into and codegen reads back from. Statements carry
 /// no node id, so they contribute nothing to it; a global's initialiser and a
 /// field default are outside the walker's documented reach and outside this
@@ -68,13 +68,12 @@ impl HirVisit for IdCensus {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::LambdaId;
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use super::*;
     use crate::expr::{HirArithBinary, HirExprKind};
-    use crate::program::{HirFunction, HirLambda};
+    use crate::program::HirFunction;
     use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     fn literal(id: u32) -> HirExpr {
@@ -149,23 +148,6 @@ mod tests {
         body.result = Some(Box::new(literal(7)));
         let p = program_with(body);
         assert_eq!(duplicate_node_ids(&p), vec![HirNodeId::new(7)]);
-    }
-
-    /// Uniqueness is program-wide, not per-body: a lambda body and a function
-    /// body draw from one id space, and the tables keyed by it cannot tell
-    /// which body a node came from.
-    #[test]
-    fn test_duplicate_node_ids_crosses_function_and_lambda_bodies() {
-        let mut p = program_with(body_of(literal(11)));
-        p.push_lambda(HirLambda {
-            id: LambdaId::new(0),
-            params: Vec::new(),
-            return_type: HirType::I64,
-            body: body_of(literal(11)),
-            is_async: false,
-            span: Span::dummy(),
-        });
-        assert_eq!(duplicate_node_ids(&p), vec![HirNodeId::new(11)]);
     }
 
     /// Several collisions are all reported, ascending — an audit gets the

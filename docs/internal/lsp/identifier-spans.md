@@ -106,6 +106,7 @@ Sema already sees these spans at lowering time, so recording them there costs a 
 - `crates/0-base/axle_hir/src/expr/payloads/`: field definitions, one file per payload family.
 - `crates/0-base/axle_hir/src/program/model/type_defs/type_def.rs`: the `HirTypeDef` shape.
 - `crates/0-base/axle_hir/src/program/query/queries.rs`: the helpers.
+- [`../frontend/parse-errors.md`](../frontend/parse-errors.md) — the spans a parse error carries, and how the parser recovers.
 
 ## Limits / Uncabled
 

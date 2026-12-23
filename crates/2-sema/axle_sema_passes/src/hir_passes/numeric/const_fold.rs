@@ -30,7 +30,7 @@ use axle_common::Mutability;
 use axle_hir_core::ids::{GlobalId, LocalId};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirConstValue, HirFunction, HirLambda, HirProgram};
+use axle_hir::program::{HirConstValue, HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{self, HirVisitMut};
 
@@ -262,11 +262,6 @@ impl HirVisitMut for ConstFolder {
     fn visit_function(&mut self, function: &mut HirFunction) {
         self.enter_body(&function.body);
         visitor::walk_hir_function_mut(self, function);
-    }
-
-    fn visit_lambda(&mut self, lambda: &mut HirLambda) {
-        self.enter_body(&lambda.body);
-        visitor::walk_hir_lambda_mut(self, lambda);
     }
 
     fn visit_stmt(&mut self, stmt: &mut HirStmt) {

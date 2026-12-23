@@ -477,7 +477,7 @@ releases a `string` with itself:
   tail, an array element.
 
 The details are in
-[`../../codegen/lowering/exceptions.md`](../../codegen/lowering/exceptions.md#who-owns-the-message).
+[`../../codegen/lowering/catch-and-finally.md`](../../codegen/lowering/catch-and-finally.md#who-owns-the-message).
 
 **A slot of an owned array.** A third leaving value is a `string` slot returned
 out of an array the frame owns. Such an array is one of, each never rebound:

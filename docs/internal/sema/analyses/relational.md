@@ -91,7 +91,9 @@ Details of three rows:
 |---|---|
 | [domain.md](relational/domain.md) | The sparse difference-bound kernel, the Axle→kernel vocabulary mapping (`Term`, `KeyMap`, `decompose`), and the kernel's primitive transfers |
 | [dataflow.md](relational/dataflow.md) | The CFG, forward must-dataflow transfer, the field closure (`KeyClosure`) / `close_masks` / `close_selections` / `close_clamps` / `close_products`, the fault-elision bridge, and width stamping |
-| [invariants.md](relational/invariants.md) | Class-invariant inference and verification, the positivity tier for container grow methods, the `ArrayList` grow transfer, and soundness discipline |
+| [invariants.md](relational/invariants.md) | Class-invariant inference and verification, field privacy as the enabling contract, and soundness discipline |
+| [positivity.md](relational/positivity.md) | The `cap >= 1` floor of a container, assumed at entry and discharged at every call that rebinds the field |
+| [arraylist-size-cap.md](relational/arraylist-size-cap.md) | `len <= cap` of a growing `ArrayList`: the grow transfer, its precondition, and where the tier stops |
 | [interprocedural.md](relational/interprocedural.md) | Entry facts, the dijkstra wall that motivated the whole-program fixpoint, and what the co-inductive engine proves |
 | [limits.md](relational/limits.md) | Where composition succeeds but the local engine cannot, what requires data invariants, and why an alias oracle does not pay here |
 

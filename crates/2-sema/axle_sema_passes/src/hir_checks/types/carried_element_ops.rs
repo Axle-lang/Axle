@@ -150,14 +150,6 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         };
         walk_hir_block(&mut sites, &f.body);
     }
-    for lambda in &program.lambdas {
-        let mut sites = UserCalls {
-            program,
-            reasons: &reasons,
-            errors,
-        };
-        walk_hir_block(&mut sites, &lambda.body);
-    }
 }
 
 /// The user call sites that reach a tainted carried body.

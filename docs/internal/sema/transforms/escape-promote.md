@@ -362,7 +362,7 @@ private to its frame.
 it rewrites the kind to `StackAlloc`. A stdlib handle class is skipped, because
 its value is a registry handle and not a struct. The `HirAllocation` payload,
 including the stamp, is carried over unchanged, so the verdict stays readable
-after the rewrite. The pass visits the rewritable bodies and every lambda.
+after the rewrite. The pass visits the rewritable bodies.
 
 ## Limits
 
@@ -373,6 +373,7 @@ The limits are listed in the Limits / Uncabled section at the end of this page.
 - [`../../memory/ownership/escape-analysis.md`](../../memory/ownership/escape-analysis.md): the concept
 - [`../../memory/tiers/stack.md`](../../memory/tiers/stack.md): the stack tier
 - [`slot-class.md`](slot-class.md): the storage class that follows the promotion
+- [`factory-inline.md`](factory-inline.md) — the row that turns a factory call into an allocation this pass can judge.
 
 ## Limits / Uncabled
 

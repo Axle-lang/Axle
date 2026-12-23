@@ -7,6 +7,7 @@
 //! text, runtime-computed type names, etc.) stay hand-written in their themed
 //! `msg/*.rs` module.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -121,6 +122,19 @@ impl SemanticError {
         self.data = data;
         self
     }
+
+    /// Keep the first of each diagnostic of `errors[from..]` said twice: same
+    /// code, same span, same words. Two faults met at one span differ in their
+    /// words, and both stay.
+    pub fn drop_repeats(errors: &mut Vec<Self>, from: usize) {
+        let mut seen = HashSet::new();
+        let recent = errors.split_off(from.min(errors.len()));
+        errors.extend(
+            recent
+                .into_iter()
+                .filter(|e| seen.insert((e.code, e.span, e.message.clone()))),
+        );
+    }
 }
 
 impl fmt::Display for SemanticError {
@@ -196,6 +210,53 @@ mod tests {
     use axle_diagnostics::Span;
 
     use super::*;
+
+    fn here() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn there() -> Span {
+        Span::new(5, 6)
+    }
+
+    fn reported(message: &str, span: Span) -> SemanticError {
+        SemanticError::new(ErrorCode::E0001, message, span)
+    }
+
+    #[test]
+    fn test_drop_repeats_keeps_one_of_each_and_the_order_they_came_in() {
+        let mut errors = vec![
+            reported("a", here()),
+            reported("b", here()),
+            reported("a", here()),
+            reported("a", there()),
+        ];
+        SemanticError::drop_repeats(&mut errors, 0);
+        let left: Vec<_> = errors
+            .iter()
+            .map(|e| (e.message.as_str(), e.span))
+            .collect();
+        assert_eq!(left, [("a", here()), ("b", here()), ("a", there())]);
+    }
+
+    #[test]
+    fn test_drop_repeats_leaves_what_came_before_the_mark_alone() {
+        let mut errors = vec![
+            reported("a", here()),
+            reported("a", here()),
+            reported("a", here()),
+            reported("a", here()),
+        ];
+        SemanticError::drop_repeats(&mut errors, 2);
+        assert_eq!(errors.len(), 3, "two before the mark, one of the two after");
+    }
+
+    #[test]
+    fn test_drop_repeats_from_past_the_end_changes_nothing() {
+        let mut errors = vec![reported("a", here())];
+        SemanticError::drop_repeats(&mut errors, 4);
+        assert_eq!(errors.len(), 1);
+    }
 
     #[test]
     fn test_display_renders_code_message_then_hint() {

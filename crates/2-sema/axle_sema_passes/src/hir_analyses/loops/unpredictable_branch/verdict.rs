@@ -13,9 +13,9 @@ use axle_hir::stmt::{HirIfStmt, SelectVerdict};
 /// Whether a loop encloses the `if` being weighed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum LoopResidency {
-    /// At least one loop of the enclosing function or lambda body encloses it.
+    /// At least one loop of the enclosing function encloses it.
     InLoop,
-    /// No loop of the enclosing function or lambda body encloses it.
+    /// No loop of the enclosing function encloses it.
     OutsideLoops,
 }
 

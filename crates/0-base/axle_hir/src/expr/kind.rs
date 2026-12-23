@@ -1,7 +1,7 @@
 //! `HirExprKind` — the expression catalogue: one variant per form sema
 //! produces and codegen dispatches on.
 
-use axle_hir_core::ids::{FunctionId, GlobalId, LambdaId, LocalId, ParamId, StringId, TypeId};
+use axle_hir_core::ids::{FunctionId, GlobalId, LocalId, ParamId, StringId, TypeId};
 use axle_hir_core::verdict::RefcountAtomicity;
 
 use crate::stmt::HirBlock;
@@ -422,13 +422,7 @@ pub enum HirExprKind {
     /// re-derived by codegen (CONV-001).
     JoinCreate(HirJoinCreate),
 
-    // === Lambdas ===
-    /// Lambda body lives on `HirProgram.lambdas[id]`. A non-capturing
-    /// lambda is hoisted to a top-level `HirFunction` by
-    /// `hir_builder::expr::ctrl::lambda` and this node is rewritten to
-    /// [`HirExprKind::FnValue`]; a `Lambda` surviving into a function body
-    /// is a capturing/rejected one and never reaches codegen.
-    Lambda(LambdaId),
+    // === Function values ===
     /// A first-class function value: the address of a top-level function
     /// (a hoisted non-capturing lambda, or a named function referenced as a
     /// value). Typed `HirType::Function(sig)`. Codegen lowers it to the

@@ -150,7 +150,6 @@ fn defers_evaluation(kind: &HirExprKind) -> bool {
         // rides `walk_hir_stmt_mut` — so a producer inside one is hoisted within
         // *its* block, where a scope-exit free is what frees it.
         HirExprKind::Block(_)
-        | HirExprKind::Lambda(_)
         | HirExprKind::Closure(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::EnvCapture(_)

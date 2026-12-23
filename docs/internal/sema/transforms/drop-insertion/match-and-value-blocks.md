@@ -161,3 +161,4 @@ This page carries no limits row of its own. The index's
 - [`ledger.md`](ledger.md): the filing door the binder's release goes through.
 - [`unwind.md`](unwind.md): the unwind lists of a raising arm.
 - [`../drop-insertion.md`](../drop-insertion.md): the index.
+- [`../../lowering/match-lowering.md`](../../lowering/match-lowering.md) — how the arms and binders this page cleans up are built.

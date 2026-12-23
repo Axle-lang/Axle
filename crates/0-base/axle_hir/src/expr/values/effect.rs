@@ -138,7 +138,6 @@ impl HirExprKind {
             | HirExprKind::UpgradeWeak(_)
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
-            | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::Closure(_)
             | HirExprKind::EnvCapture(_)

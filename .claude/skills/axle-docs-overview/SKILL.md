@@ -36,9 +36,15 @@ Canonical companions: `ARCHITECTURE.md` (pipeline, 39 crates, L0–L4, R-01…R-
 - @docs/internal/overview/kernels/domains.md — the abstract domains: the interval lattice, the difference-bound constraints, the bounds oracle.
 - @docs/internal/overview/kernels/graph.md — control-flow graphs and the dominance oracle over caller-minted node ids.
 - @docs/internal/overview/kernels/ir-builder.md — the guarded LLVM construction kernel `axle_codegen` builds its lowerers on.
+- @docs/internal/overview/kernels/ir-regions.md — the control-flow shapes: how each one opens, seals, and what it refuses.
+- @docs/internal/overview/kernels/ir-emission.md — calls, metadata, attributes, the target machine and the write to a file.
+- @docs/internal/overview/kernels/codegen-core.md — `axle_codegen_kernel`: the back-end mechanisms that name neither Axle nor LLVM (scoped caches, the dense id map, the release walk above a floor).
+- @docs/internal/overview/kernels/vectorize.md — whether a counted loop becomes lanes, answered with a plan or the one reason it stays scalar.
 - @docs/internal/sema/ownership-engine.md — exactly-once release: the ledger that makes a double free unrepresentable at L0.
 
 ## Keeping the repo honest
 
 - @docs/internal/overview/doc-integrity.md — what keeps this tree true: CONV-035, `axle_doccheck` (links, anchors, backticked paths, `file.rs:120` citations, closed-namespace names) and the mesh/coverage readings.
+- @docs/internal/overview/doctrine.md — why a green check is a claim: the rules for a test, a gate, an analysis or a removal, each with the bug behind it.
+- @docs/internal/overview/writing-docs.md — how a page is written.
 - @docs/internal/overview/watchdogs.md — every gate under `tools/watchdogs/`, what each holds, and the harness that proves each still looks for something.

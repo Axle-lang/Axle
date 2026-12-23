@@ -53,10 +53,6 @@ pub fn assert_hir_well_formed(hir: &HirProgram) {
         walker.enter(!f.is_template_body);
         axle_hir::visitor::walk_hir_function(&mut walker, f);
     }
-    for lambda in &hir.lambdas {
-        walker.enter(true);
-        axle_hir::visitor::walk_hir_lambda(&mut walker, lambda);
-    }
 }
 
 /// `true` when `ty` is or wraps `HirType::Error`.

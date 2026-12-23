@@ -18,7 +18,7 @@ changed only where they make a bug easier to see or harder to introduce.
 
 ## Read first
 
-- @CLAUDE.md §1 and §7 — the non-negotiable rules and the doctrine *a green check is a claim, not a fact*.
+- @CLAUDE.md §1 and §7 — the non-negotiable rules and the doctrine *a green check is a claim, not a fact*; the bug behind each line is in @docs/internal/overview/doctrine.md.
 - @.claude/rules/CONVENTIONS.md — CONV-001…044 and G-1…G-7: the constitution every fix must satisfy.
 - @docs/internal/overview/pipeline.md and @docs/internal/overview/crate-layout.md — the map, so a finding is placed in the right layer.
 - @docs/internal/overview/doc-integrity.md — a page that contradicts the code is a bug in one of them: settle which, fix that one.

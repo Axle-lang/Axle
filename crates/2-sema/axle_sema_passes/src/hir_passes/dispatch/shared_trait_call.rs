@@ -95,10 +95,6 @@ pub(crate) fn run(program: &mut HirProgram) {
         sites.visit_block(&f.body);
     }
 
-    for lambda in &program.lambdas {
-        sites.visit_block(&lambda.body);
-    }
-
     if sites.keys.is_empty() {
         return;
     }
@@ -140,13 +136,6 @@ pub(crate) fn run(program: &mut HirProgram) {
         .visit_block(&mut f.body);
     }
 
-    for lambda in &mut program.lambdas {
-        ToDispatcher {
-            dispatchers: &dispatchers,
-            dispatchable: &dispatchable,
-        }
-        .visit_block(&mut lambda.body);
-    }
     program.restore_node_id_allocator(ids);
     program.trait_call_dispatchers = dispatchers;
 }

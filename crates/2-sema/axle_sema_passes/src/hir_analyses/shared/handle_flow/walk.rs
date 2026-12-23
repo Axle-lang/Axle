@@ -377,7 +377,6 @@ impl HirVisit for DoubleConsume<'_> {
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
             | HirExprKind::CoroCreate(_)
-            | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::Closure(_)
             | HirExprKind::EnvCapture(_)

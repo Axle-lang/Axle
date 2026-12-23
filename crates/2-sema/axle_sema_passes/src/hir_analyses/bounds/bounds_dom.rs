@@ -236,7 +236,6 @@ impl DomElision {
             | HirExprKind::StringLiteral(_)
             | HirExprKind::NullLiteral
             | HirExprKind::ScopedPath { .. }
-            | HirExprKind::Lambda(_)
             | HirExprKind::Error => return,
             HirExprKind::Index(i) => {
                 self.process_expr(seen, &mut i.receiver);

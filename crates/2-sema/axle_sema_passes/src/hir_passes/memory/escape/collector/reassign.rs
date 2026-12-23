@@ -280,7 +280,6 @@ fn collect_reassign_sources(
         | HirExprKind::AwaitTimeout(_)
         | HirExprKind::CoroCreate(_)
         | HirExprKind::JoinCreate(_)
-        | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::EnvCapture(_)
         | HirExprKind::Prefetch(_)

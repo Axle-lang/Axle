@@ -97,14 +97,6 @@ pub fn pretty_hir_with(program: &HirProgram, detail: DumpDetail) -> String {
         out.push_str("  ],\n");
     }
 
-    if !program.lambdas.is_empty() {
-        out.push_str("  lambdas: [\n");
-        for lam in program.lambdas.iter() {
-            write_lambda(&mut out, program, detail, lam);
-        }
-        out.push_str("  ],\n");
-    }
-
     if !program.strings.is_empty() {
         out.push_str("  strings: [\n");
         for (i, s) in program.strings.iter().enumerate() {
@@ -277,47 +269,6 @@ fn write_function(
             detail,
         }
         .write_block(&f.body, 8);
-    }
-    out.push_str("    },\n");
-}
-
-fn write_lambda(
-    out: &mut String,
-    program: &HirProgram,
-    detail: DumpDetail,
-    lam: &crate::program::HirLambda,
-) {
-    let _ = write!(out, "    LambdaId({}): ", lam.id.0);
-    if lam.is_async {
-        out.push_str("async ");
-    }
-    out.push_str("{\n");
-    let params: Vec<String> = lam
-        .params
-        .iter()
-        .map(|p| {
-            format!(
-                "{}: {} ({:?})",
-                p.name,
-                pretty_type(&program.types, &p.ty),
-                p.ownership
-            )
-        })
-        .collect();
-    let _ = writeln!(out, "      params: [{}]", params.join(", "));
-    let _ = writeln!(
-        out,
-        "      returns: {}",
-        pretty_type(&program.types, &lam.return_type)
-    );
-    if !lam.body.stmts.is_empty() || lam.body.result.is_some() {
-        out.push_str("      body:\n");
-        StatementWriter {
-            out,
-            program,
-            detail,
-        }
-        .write_block(&lam.body, 8);
     }
     out.push_str("    },\n");
 }

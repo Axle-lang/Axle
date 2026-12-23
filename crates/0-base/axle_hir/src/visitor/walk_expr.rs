@@ -21,7 +21,6 @@ pub fn walk_hir_expr<V: HirVisit + ?Sized>(v: &mut V, expr: &HirExpr) {
         | HirExprKind::Param(_)
         | HirExprKind::Global(_)
         | HirExprKind::SelfExpr
-        | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::EnvCapture(_)
         | HirExprKind::ScopedPath { .. }

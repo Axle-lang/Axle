@@ -8,11 +8,8 @@
 //! normal compilation, where `checks::unsupported_features` rejects the
 //! same shapes with a pointed `E07xx` diagnostic.
 
-// ── "Unlowered HIR variant leaked past sema" markers (E0700-E0705).
+// ── "Unlowered HIR variant leaked past sema" markers.
 
-pub const LAMBDA_LEAKED_PAST_SEMA: &str =
-    "HirExprKind::Lambda reached codegen — sema's `checks::unsupported_features` \
-     should have rejected with E0700";
 pub const ASYNC_BLOCK_LEAKED_PAST_SEMA: &str =
     "HirExprKind::AsyncBlock reached codegen — sema's `checks::unsupported_features` \
      should have rejected with E0701";

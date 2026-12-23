@@ -6,10 +6,10 @@ use std::collections::HashSet;
 
 use axle_common::abi::symbol_dispatch;
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{FunctionId, LambdaId, MethodId, StringId, TypeId};
+use axle_hir_core::ids::{FunctionId, MethodId, StringId, TypeId};
 use axle_hir_core::naming;
 
-use crate::program::{HirFunction, HirLambda, HirProgram, HirTypeDef, TraitDefaultImpl};
+use crate::program::{HirFunction, HirProgram, HirTypeDef, TraitDefaultImpl};
 
 use super::trait_queries::{class_declares_trait, collect_trait_closure};
 
@@ -105,14 +105,6 @@ impl HirProgram {
             .get_mut(id.0 as usize)
             .expect("TypeId is always minted from this program's push_type")
             .1
-    }
-
-    /// Look up a lambda body by id. Panics on out-of-range ids because
-    /// ids are always minted from the program itself.
-    pub fn lambda(&self, id: LambdaId) -> &HirLambda {
-        self.lambdas
-            .get(id.0 as usize)
-            .expect("LambdaId is always minted from this program's push_lambda")
     }
 
     /// Look up an interned string by id. Panics on out-of-range ids

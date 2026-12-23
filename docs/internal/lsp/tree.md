@@ -107,7 +107,7 @@ src/
   code_actions.rs                             45
   diagnostics.rs                             212
   hover.rs                                   352
-  inlay_hints.rs                             364
+  inlay_hints.rs                             322
   lib.rs                                      79
   bin/                                        22  (1 files)
     axle-lsp.rs                               22
@@ -133,8 +133,8 @@ src/
     scoped.rs                                166
     snippets.rs                              216
     type_ref.rs                               55
-  diagnostics/                               172  (1 files)
-    lints.rs                                 172
+  diagnostics/                               163  (1 files)
+    lints.rs                                 163
   formatting/                                519  (6 files)
     config.rs                                 28
     edits.rs                                 128
@@ -142,14 +142,14 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    1393  (8 files)
+  hover/                                    1392  (8 files)
     arguments.rs                              85
     doc_comments.rs                          210
     doc_tags.rs                              125
     hover_docs.rs                            232
     hover_import.rs                          275
     hover_keyword.rs                         149
-    kinds.rs                                 144
+    kinds.rs                                 143
     render.rs                                173
   inlay_hints/                               162  (1 files)
     anchors.rs                               162
@@ -177,9 +177,9 @@ src/
     mod.rs                                     8
     selection.rs                              90
     workspace_symbols.rs                     156
-  semantic_tokens/                          1343  (8 files)
+  semantic_tokens/                          1336  (8 files)
     bindings.rs                               79
-    collector.rs                             226
+    collector.rs                             219
     decls.rs                                 322
     encode.rs                                 80
     exprs.rs                                  55

@@ -53,7 +53,7 @@ Readers over the emitted IR (a basic block, a function body, a symbol's call sit
 6. A rule about the text or the tree → a lint pass if it is about code, a watchdog with an accepting and a rejecting fixture if it is about text.
 7. A speed property → an IR-floor row ratcheted in the same change.
 
-A test is not trusted until it has been **seen red** without the fix.
+A test is not trusted until it has been **seen red** without the fix; [`doctrine.md`](doctrine.md) gives the bug behind that rule and its neighbours.
 
 ## Prerequisites that make a green run meaningful
 

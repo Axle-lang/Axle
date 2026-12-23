@@ -129,7 +129,7 @@ impl<F: FnMut(&HirExpr) -> bool> HirVisit for Walk<F> {
                     self.withdraw();
                 }
             }
-            // A closure's body hangs off the lambda table, not this block, so a write
+            // A closure's body is another function's, so a write
             // to the local from inside it is invisible. Any capture is therefore
             // opaque, whatever its `CaptureMode` — keying on the mode would rest on
             // `Borrow` being unimplemented and go quietly wrong the day it lands.
@@ -141,10 +141,6 @@ impl<F: FnMut(&HirExpr) -> bool> HirVisit for Walk<F> {
                     self.withdraw();
                 }
             }
-            // A `Lambda` names a body in the lambda table with no capture list to
-            // consult, so declining on *any* lambda in the block is coarse and costs
-            // nothing real, and keeps the sweep's claim self-contained.
-            HirExprKind::Lambda(_) => self.withdraw(),
             // Every other kind stores no value into a local; the guarded arms above
             // fall here when their target is a different local. Enumerated rather
             // than wildcarded so a newly added variant cannot take the no-op arm in

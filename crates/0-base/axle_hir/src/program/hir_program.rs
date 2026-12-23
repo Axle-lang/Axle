@@ -25,7 +25,6 @@ use super::model::dispatch_tables::{
     ImplMethod, TraitBoxRow, TraitDefaultImpl, TraitEdgeArgs, WhenMethod,
 };
 use super::model::function::HirFunction;
-use super::model::lambda::HirLambda;
 use super::model::type_def::{HirGlobal, HirTypeDef};
 use super::query::trait_call_arms::TraitCallSlot;
 use super::AnalysesRun;
@@ -59,7 +58,6 @@ pub struct HirProgram {
     /// [`Self::is_inert_value_type`] that is a double free. Filled by
     /// [`Self::reserve_type`], emptied by [`Self::set_type`].
     pub reserved_types: HashSet<TypeId>,
-    pub lambdas: Vec<HirLambda>,
     /// Top-level `let` / `const` bindings, addressed by [`axle_hir_core::ids::GlobalId`].
     pub globals: Vec<HirGlobal>,
     /// Interned string literals addressed by `StringId`.

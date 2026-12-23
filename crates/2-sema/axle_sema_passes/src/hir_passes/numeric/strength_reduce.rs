@@ -44,10 +44,8 @@ use axle_hir_core::ty::ScalarSignedness;
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirBitBinary, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirLambda, HirProgram, NodeIdAllocator};
-use axle_hir::visitor::{
-    walk_hir_expr_mut, walk_hir_function_mut, walk_hir_lambda_mut, HirVisitMut,
-};
+use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
+use axle_hir::visitor::{walk_hir_expr_mut, walk_hir_function_mut, HirVisitMut};
 
 use crate::hir_analyses::relational::{proven_nonneg_locals, NonnegPremise};
 
@@ -68,8 +66,7 @@ pub(in crate::hir_passes) fn run(program: &mut HirProgram) {
 struct StrengthReducer<'a> {
     ids: &'a mut NodeIdAllocator,
     /// Locals provably ≥ 0 on every run of the body currently being walked, recomputed
-    /// per function / lambda by [`Self::visit_function`] /
-    /// [`Self::visit_lambda`]. A `Div`/`Mod` by a power of two whose
+    /// per function by [`Self::visit_function`]. A `Div`/`Mod` by a power of two whose
     /// dividend is in this set drops to `>>>` / `&` (the round-toward-zero
     /// bias is unnecessary once the dividend is known non-negative). Empty
     /// outside any body.
@@ -89,11 +86,6 @@ impl HirVisitMut for StrengthReducer<'_> {
         // could wrongly prove a same-numbered local ≥ 0.
         self.nonneg = proven_nonneg_locals(&function.body, NonnegPremise::ValuesOnly);
         walk_hir_function_mut(self, function);
-    }
-
-    fn visit_lambda(&mut self, lambda: &mut HirLambda) {
-        self.nonneg = proven_nonneg_locals(&lambda.body, NonnegPremise::ValuesOnly);
-        walk_hir_lambda_mut(self, lambda);
     }
 
     fn visit_expr(&mut self, expr: &mut HirExpr) {

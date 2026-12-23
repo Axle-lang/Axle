@@ -88,7 +88,7 @@ For a **local** or a **parameter**, `memory::describe` renders a block headed **
 | Mutation | a write-target walk over the enclosing function's body | reassigned, or never reassigned |
 | Slot | the `slot_class` stamp | kept in a register (`Direct`), or addressable (`Alloca`) |
 
-The mutation walk does not enter lambda bodies: those live on `HirProgram.lambdas` rather than inline in the function body, so a write made inside a lambda does not count here.
+The mutation walk does not enter lambda bodies: a lambda is a function of its own in the HIR, so a write made inside a lambda does not count here.
 
 The storage line reads the type. The memory block describes the binding; it does not decide anything for codegen.
 

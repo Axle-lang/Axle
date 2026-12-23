@@ -358,8 +358,8 @@ impl Walker<'_> {
 /// Used by [`Walker::stamp_throwing_calls`] to stamp the unwind-cleanup
 /// snapshot on each raising site.
 ///
-/// Descends through every expression node and block, but not a lambda: its body
-/// raises into its own frame, so [`HirExprKind::Lambda`] is a leaf.
+/// Descends through every expression node and block. A lambda is a function of its
+/// own by then, so its body is not among them.
 ///
 /// Over-collection is harmless: an extra stamp is read only on a throwing
 /// call's unwind edge, and at worst carries an outer-scope cleanup list (a

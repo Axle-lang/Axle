@@ -98,8 +98,8 @@ pub fn callee_may_raise(callee: &HirFunction) -> bool {
 ///
 /// A `throw` written inside `expr` needs no spelling of its own: the exception
 /// it raises is constructed at the throw site, so the walk meets a raising node
-/// on the way through. A lambda body is not walked — it is hoisted and raises
-/// into its own frame, so [`HirExprKind::Lambda`] is a leaf of the walk.
+/// on the way through. A lambda is a function of its own by then,
+/// named by a value that raises nothing.
 ///
 /// Errs towards `true`. A raising site the subtree reaches only behind a
 /// condition that is false still reports `true` — the safe direction, where a
@@ -301,7 +301,6 @@ fn carrier(kind: &HirExprKind) -> Carrier<'_> {
         | HirExprKind::HandleIsAlive(_)
         | HirExprKind::CoroCreate(_)
         | HirExprKind::JoinCreate(_)
-        | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::Closure(_)
         | HirExprKind::EnvCapture(_)
@@ -378,7 +377,6 @@ fn carrier_mut(kind: &mut HirExprKind) -> CarrierMut<'_> {
         | HirExprKind::HandleIsAlive(_)
         | HirExprKind::CoroCreate(_)
         | HirExprKind::JoinCreate(_)
-        | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::Closure(_)
         | HirExprKind::EnvCapture(_)

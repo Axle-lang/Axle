@@ -1433,42 +1433,6 @@ own subset.
 
 ---
 
-## §426 — `program.lambdas` is a dead table in prod, and seventeen consumers plus four doc pages hang facts on it
-
-The builder hoists **every** lambda (capturing or not) into
-`program.functions` via `LambdaFunction::hoist`; `push_lambda` is called only
-by tests, so `program.lambdas` is therefore **always empty** in prod, and
-`HirExprKind::Lambda` is never emitted (codegen: `LAMBDA_LEAKED_PAST_SEMA`).
-Yet seventeen sema files walk the table (`return_widening`,
-`dce`, `array_idioms`, `slot_class`, `bound_dispatch`, `field_len/scan`,
-`hir_dump`, …), comments assert the false (« a body left on
-`HirProgram.lambdas` would be skipped » — an impossible scenario), and four
-`docs/internal` pages repeat the premise (`lsp/hover.md`, `lsp/lints.md`,
-`sema/analyses/lowering-stamps.md`, `sema/analyses/lowering-stamps/bounds-and-length.md`).
-Two doc intros carry the other face of the same premise (§432).
-
-**Where** : `crates/0-base/axle_hir/src/program/doors.rs` (`push_lambda`), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/ctrl/lambda.rs` (`LambdaFunction::hoist`), the 17 consumers (`git grep 'program.lambdas\|\.lambdas()' crates/2-sema`).
-
-**Repro** : `program.lambdas.is_empty()` is true post-build, for any
-program with a lambda.
-
-**What blocks** : the danger is not the vestige, it is the unwritten carrying
-invariant — « every lambda is hoisted into a non-native function, so covered
-by the ~40 functions-only passes » exists nowhere as a contract. A
-future non-hoisted lambda (async-lambda, capture by reference) would be
-silently skipped by every functions-only analysis while the
-seventeen walks of the table give false confidence.
-
-**Guard** : remove the table and the variant (the clean kill); otherwise a
-post-build invariant "`lambdas` empty" in `axle_hir::integrity` (`invariants.rs`),
-and the correction of the four doc pages in the same commit.
-
-**Size** : M.
-
-**Depends on** : §432 (the doc intros carried by the same premise).
-
----
-
 ## §449 — `loop_bounds_hoist` is declared `StampPass` « never adds » but rewrites `check` and retargets `call.target`
 
 The row is built by `analysis!` with the empty invalidation set
@@ -1560,7 +1524,7 @@ the `destroys` mechanism already exists for transforms.
 
 ## #glm — GLM audit (2026-11-01)
 
-*The entries verified since (`§397`, `§398`, `§399`, `§426`) have joined
+*The entries verified since (`§397`, `§398`, `§399`) have joined
 the body of the file and keep their `§`; the two pieces not
 replayed remain here.*
 
@@ -3415,4 +3379,21 @@ Each of these is correct today only because the one caller does the right thing 
 - `HirProgram::serves_trait_application` compares a trait reference with its own arguments only and does not follow the supertrait edges that `closure_args_of` follows. Guard: a compile_pass sample passing a `Relay<i32>` where a `Source<i32>` is expected.
 
 **Where**: the files named on each line.
+**Size**: M
+
+### §1187 — `Walker::for_function` derives every fact of `drop_insertion` in one body 🟡
+
+Off-sprint: it belongs to no workstream, and nothing waits for it.
+
+`Walker::for_function` computes some thirty facts in a row, then spells the whole `Walker` literal. What makes it hard to change is not its length but what it leaves unsaid:
+
+- **The order is a contract nobody states.** `moved_out` and `flaggable_moves` are extended by `withheld_through_results` after they are built, and `ReclaimInputs`, `DropFlags` and `DepartingLocals` must read them only after that. Moving a line compiles and changes which releases are withheld.
+- **Independent families are interleaved**: departures and drop flags, reclaim of a displaced value, array elements, `Shared` aliases and net-zero pairs, handles and futures. Each has its own inputs and its own fields on the walker.
+- **Frozen facts and walk state share one flat struct.** The module header says every field is frozen but those the walk maintains; no type says which is which.
+
+**Fix**: one struct per family, built by its own associated function from the body and the tables, in the module that owns the question (`reclaim/`, `elements/`, `bindings/`…). The departure family builds its extended sets in one step, so the partial ones have no name to be read by. `Walker` holds the families beside one struct for the walk's own state, and `for_function` only assembles them. One commit per family, no behaviour change.
+
+**Guard**: a unit test per family, on its own constructor: for departures, a value taken along through a call's result is withheld and gets no reclaim site. The HIR of the `compile_pass` corpus after `drop_insertion` is identical before and after each commit.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/walk/{for_function,walker}.rs`.
+**Docs**: `docs/internal/sema/ownership-engine.md`, `docs/internal/sema/transforms/drop-insertion/drop-flags.md`.
 **Size**: M

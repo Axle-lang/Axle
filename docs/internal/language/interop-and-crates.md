@@ -175,7 +175,7 @@ member for another target. A member's own `@target` narrows the block's —
 `Selection::holds` requires every `@target` a declaration carries — and, being
 on a different layer, is not the same annotation written twice. Both
 `target_filter` and `annotation_check` report a malformed block annotation once,
-not once per member it was copied onto (`annotation::dedup_repeated`: the same
+not once per member it was copied onto (`SemanticError::drop_repeats`: the same
 span and message is one finding).
 
 The link line is derived from what survives that selection, once:

@@ -257,7 +257,6 @@ pub(super) fn for_each_spine_node(expr: &HirExpr, visit: &mut impl FnMut(&HirExp
         | HirExprKind::AwaitTimeout(_)
         | HirExprKind::CoroCreate(_)
         | HirExprKind::JoinCreate(_)
-        | HirExprKind::Lambda(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::Closure(_)
         | HirExprKind::EnvCapture(_)

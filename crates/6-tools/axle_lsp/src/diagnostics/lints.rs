@@ -48,14 +48,13 @@ pub fn collect(hir: &HirProgram, source: SourceId) -> Vec<Lint> {
         if f.span.source() != source || naming::is_synthetic_function(&f.name) {
             continue;
         }
-        lint_function(hir, f, source, &mut out);
+        lint_function(f, source, &mut out);
     }
     out
 }
 
-fn lint_function(hir: &HirProgram, f: &HirFunction, source: SourceId, out: &mut Vec<Lint>) {
+fn lint_function(f: &HirFunction, source: SourceId, out: &mut Vec<Lint>) {
     let mut usage = Usage {
-        hir,
         locals: HashSet::new(),
         params: HashSet::new(),
         var_locals: HashSet::new(),
@@ -115,11 +114,8 @@ fn skip_name(name: &str) -> bool {
     name.starts_with('_') || naming::is_internal(name) || name == naming::SELF_PARAM_NAME
 }
 
-/// References gathered from one function body (including the bodies of
-/// the lambdas it spawns — they live on `HirProgram.lambdas`, not inline
-/// in the expression tree, so the walker descends into them explicitly).
-struct Usage<'a> {
-    hir: &'a HirProgram,
+/// References gathered from one function body.
+struct Usage {
     /// Local ids that are read or written anywhere.
     locals: HashSet<u32>,
     /// Param ids that are read or written anywhere.
@@ -128,7 +124,7 @@ struct Usage<'a> {
     var_locals: HashSet<u32>,
 }
 
-impl HirVisit for Usage<'_> {
+impl HirVisit for Usage {
     fn visit_stmt(&mut self, s: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &s.kind {
             if d.mutability == Mutability::Mutable {
@@ -145,11 +141,6 @@ impl HirVisit for Usage<'_> {
             }
             HirExprKind::Param(id) => {
                 self.params.insert(id.0);
-            }
-            HirExprKind::Lambda(id) => {
-                if let Some(l) = self.hir.lambdas.get(id.0 as usize) {
-                    axle_hir::visitor::walk_hir_lambda(self, l);
-                }
             }
             _ => {}
         }

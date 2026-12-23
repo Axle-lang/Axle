@@ -98,3 +98,8 @@ runs before the tag exists, so a refused release leaves nothing to delete.
 The tag message itself is not checked: it is prose. It is what the release page
 shows, so it is written for readers. A tag with no message body, such as the one
 a manual run creates, falls back to the changelog section of the version.
+
+## See also
+
+- [`commits.md`](commits.md) — how the branch behind a release is cut into commits.
+- [`test-suite.md`](test-suite.md) — what must be green before a tag.

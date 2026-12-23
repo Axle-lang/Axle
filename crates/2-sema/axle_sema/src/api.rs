@@ -456,7 +456,6 @@ mod tests {
         let hir = build_hir_with_opts(&ast, opts).expect("empty program should not error");
         assert!(hir.functions.is_empty());
         assert!(hir.types.is_empty());
-        assert!(hir.lambdas.is_empty());
     }
 
     #[test]

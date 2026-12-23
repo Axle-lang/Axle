@@ -198,7 +198,6 @@ impl HirVisit for SpawnScanner<'_> {
             | K::AwaitTimeout(_)
             | K::CoroCreate(_)
             | K::JoinCreate(_)
-            | K::Lambda(_)
             | K::EnvCapture(_)
             | K::Error => {}
         }

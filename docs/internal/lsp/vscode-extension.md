@@ -246,6 +246,7 @@ Not done:
 - [`semantic-tokens.md`](semantic-tokens.md): the token legend that `contributes.semanticTokenScopes` and the two themes map.
 - [`capabilities.md`](capabilities.md): which LSP methods the server answers.
 - `editors/vscode/README.md`: user-facing setup and customisation.
+- [`jetbrains-extension.md`](jetbrains-extension.md) — the other client of the same server, and where the two differ.
 
 ## Limits / Uncabled
 

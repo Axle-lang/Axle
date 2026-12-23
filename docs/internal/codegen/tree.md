@@ -240,8 +240,8 @@ Three things a reader might expect a gate to enforce, and the honest boundary:
   its only reader, so no module can `push` past the door's `assert!(!frozen)`.
 
 And one asymmetry of the error model: variants sema already rejects reach
-`expr/stubs.rs` or a dispatcher arm as an `internal_err` (unreachable in a
-sema-clean compile), while a genuinely unsupported shape that slips through
+a dispatcher arm that answers `internal_err` (unreachable in a sema-clean
+compile), while a genuinely unsupported shape that slips through
 returns `CodegenError::Unsupported`, capped by the `unsupported-ratchet`
 watchdog. Every path is explicit; none is silent.
 
@@ -316,8 +316,8 @@ src/
       dec.rs                                 319
       inc.rs                                 103
       mod.rs                                  49
-  assignment/                               1100  (10 files)
-    addr_of.rs                               142
+  assignment/                               1099  (10 files)
+    addr_of.rs                               141
     after_store.rs                           203
     assign.rs                                313
     deref.rs                                  34
@@ -354,7 +354,7 @@ src/
     env_layout.rs                             29
     mod.rs                                    30
     tests.rs                                 249  [test]
-  concurrency/                              3898  (25 files)
+  concurrency/                              3897  (25 files)
     abi64_map.rs                             111
     args_block.rs                            118
     args_plan.rs                             158
@@ -374,7 +374,7 @@ src/
     mod.rs                                    69
     raw_alloc.rs                              24
     refused_launch.rs                        150
-    spawn.rs                                 335
+    spawn.rs                                 334
     spawn_args_layout.rs                      45
     spawn_door.rs                             87
     tests.rs                                 559  [test]
@@ -408,17 +408,17 @@ src/
       dispatch.rs                             36
       mod.rs                                  49
       steps.rs                               121
-  error/                                    2207  (20 files)
+  error/                                    2204  (20 files)
     codegen_error.rs                          64
     constructors.rs                           51
     ir_error.rs                               30
     mod.rs                                    21
     tests.rs                                 138  [test]
-    msg/                                    2041  (15 files)
+    msg/                                    2038  (15 files)
       builtin.rs                             295
       cast.rs                                 41
       exception.rs                            94
-      gate_violations.rs                      84
+      gate_violations.rs                      81
       layout.rs                               98
       mod.rs                                  43
       runtime.rs                             147
@@ -451,13 +451,13 @@ src/
     mod.rs                                    16
     termination.rs                            38
     tests.rs                                 148  [test]
-  expr/                                     4700  (29 files)
+  expr/                                     4691  (29 files)
     args.rs                                  363
     args_tests.rs                            382
     calls.rs                                 358
     casts.rs                                 340
     control.rs                               205
-    dispatcher.rs                            220
+    dispatcher.rs                            219
     fn_value.rs                              143
     int_width.rs                              48
     layout_query.rs                           69
@@ -473,7 +473,7 @@ src/
     range_value.rs                           137
     rtti.rs                                  136
     strings.rs                               109
-    stubs.rs                                  28
+    stubs.rs                                  20
     super_call.rs                             40
     trait_dispatch.rs                        154
     leaves/                                  349  (5 files)
@@ -631,14 +631,14 @@ src/
         mod.rs                                39
         plan.rs                              124
         tree.rs                              389
-  read/                                     2477  (18 files)
+  read/                                     2476  (18 files)
     function.rs                              333
     layout.rs                                 43
     local.rs                                  43
     memory.rs                                 30
     mod.rs                                    36
     parameter.rs                              42
-    place.rs                                 201
+    place.rs                                 200
     program.rs                               100
     program_tests.rs                         220
     tests.rs                                 319  [test]

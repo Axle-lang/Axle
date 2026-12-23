@@ -42,13 +42,13 @@ pub(crate) fn check(ast: &Program, vocabulary: Vocabulary) -> Vec<SemanticError>
             errors.extend(annotation::check(fields, Site::Field, vocabulary));
         }
     }
-    annotation::dedup_repeated(&mut errors);
+    SemanticError::drop_repeats(&mut errors, 0);
     errors
 }
 
 /// The refusals a declaration's own annotation list earns — split in two for
 /// a block member, whose block layer is met once per member and reported once
-/// by [`annotation::dedup_repeated`].
+/// by [`SemanticError::drop_repeats`].
 fn check_declaration(decl: &Declaration, vocabulary: Vocabulary) -> Vec<SemanticError> {
     let block_layer = match &decl.kind {
         DeclarationKind::Function(f) => f

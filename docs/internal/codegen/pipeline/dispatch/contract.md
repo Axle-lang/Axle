@@ -13,8 +13,7 @@ Variants reaching codegen without a runtime lowering are handled as data, never
 `_ => panic!()`:
 
 - **Variants sema rejects upstream** return an `internal_err` — unreachable in
-  a sema-clean compile. `AsyncBlock` → E0701 (`expr/stubs.rs::async_block`),
-  `Lambda` → E0700, `NestedItem::Type` → E0705. `try (r : T = …) { … }`
+  a sema-clean compile: `NestedItem::Type` → E0705. `try (r : T = …) { … }`
   contributes no arm at all: it is desugared while lowering to a `let` plus
   `defer` block, so the HIR holds no statement kind for it and there is nothing
   for the dispatcher to reject.

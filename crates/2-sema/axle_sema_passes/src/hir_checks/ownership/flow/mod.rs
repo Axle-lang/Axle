@@ -147,7 +147,7 @@ pub(super) fn check_function(
     // One place read twice at one span (a hand-built or lowered body can repeat
     // one) is one misuse: the loop fixpoint already dedupes its rounds, and the
     // walk itself can meet the same dead binding twice at a shared span.
-    state::dedupe_errors_from(errors, from);
+    SemanticError::drop_repeats(errors, from);
 }
 
 /// [`check_function`] with the facts derived from `program`, which is what
@@ -228,7 +228,7 @@ mod tests {
     /// `walk_loop_fixpoint` runs the cycle up to 8 times. Without
     /// dedup, every iteration re-emits the same `(code, span)`
     /// diagnostic — the user sees 8 copies of one E0506. After
-    /// `dedupe_errors_from`, exactly one diagnostic must reach the
+    /// `SemanticError::drop_repeats`, exactly one diagnostic must reach the
     /// caller.
     #[test]
     fn loop_fixpoint_emits_each_diagnostic_once() {

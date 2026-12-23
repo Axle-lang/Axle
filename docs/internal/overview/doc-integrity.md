@@ -215,6 +215,7 @@ is the only state worth acting on.
   same apparatus applied to the code.
 - [`../../rules/CONVENTIONS.md`](/.claude/rules/CONVENTIONS.md) — CONV-035 and
   CONV-036 in full.
+- [`writing-docs.md`](writing-docs.md) — how a page is written; this page covers how it is kept true.
 
 ## Limits / Uncabled
 

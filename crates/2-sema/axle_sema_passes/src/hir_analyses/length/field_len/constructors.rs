@@ -5,8 +5,8 @@
 //! The enumeration is the safety argument. A site the walk misses leaves a
 //! smaller real buffer under a larger assumed count, the one direction that
 //! un-guards an overrun, so every site must be here and constant or the field
-//! is not folded. The function and lambda tables are the whole program because
-//! a global's initialiser is a constant, never an expression tree.
+//! is not folded. The function table is the whole program because a
+//! global's initialiser is a constant, never an expression tree.
 //!
 //! One constructor per class is the second premise. A construction site does
 //! not name the constructor it calls, and a `ParamId` is per-function, so a
@@ -155,8 +155,7 @@ impl HirVisit for UsedParams {
 }
 
 /// Every construction of every wanted class — one entry per allocation node,
-/// its arguments in source order. The walk rides [`HirVisit::visit_program`], so
-/// it covers the lambda table beside the function table.
+/// its arguments in source order.
 struct Sites<'a> {
     globals: &'a [HirGlobal],
     /// The classes a field is keyed for. A site of any other class is not

@@ -239,7 +239,6 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
             | HirExprKind::AwaitTimeout(_)
-            | HirExprKind::Lambda(_)
             | HirExprKind::EnvCapture(_)
             | HirExprKind::Error => {}
         }

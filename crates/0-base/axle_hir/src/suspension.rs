@@ -96,7 +96,6 @@ impl HirExpr {
             | HirExprKind::HandleIsAlive(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_)
-            | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::Closure(_)
             | HirExprKind::EnvCapture(_)

@@ -85,137 +85,9 @@ The literal is deposited too, though `n >= 0` looks impossible to get wrong. Wha
 call site gets wrong is its *surroundings*: whether a widening cast is peeled first. Through
 the reader, the peel stays a premise the caller states, and the question has one answer.
 
-### Second output: `nonneg_values` → `assume` + unsigned div/rem
+The converged interval also feeds the `nonneg_values` table, which codegen reads as `assume`s and unsigned div/rem: see [`nonneg-values.md`](nonneg-values.md).
 
-**The converged interval also feeds `HirProgram::nonneg_values: HashMap<HirNodeId, Interval>`**
-(rebuilt each compile, not serialised). It carries the **full proven interval**, not a sign
-flag: a masked index (`i & 1023`) or a `for`-of induction proves a finite `hi`, not just
-`lo >= 0`.
-
-On the stamping round, `eval` records a node at the positions a consumer reads:
-
-| Recorded at | When | Read by | Effect |
-|---|---|---|---|
-| a `Call` **argument** | its interval is `>= 0` and its type is integer | `expr/args.rs` | `assume(arg >= lo)`, plus `assume(arg <= hi)` when `hi` is finite (not `POS_INF`) |
-| a `Div` / `Mod` **divisor** | its own interval is `>= 0` | `positive_range` | the signed guard is dropped when the interval proves `>= 1` |
-| a `Div` / `Mod` **dividend** | its own interval is `>= 0` | — | recorded beside the divisor; the unsigned form is chosen from the two operand claims stamped on the node (`DivFacts`), which need *both* |
-| an **element count** (`new T[n]`) | its interval is `>= 0` | `array_count_check_downgrade` | the count check is downgraded |
-| an **index** (`a[i]`, `a[i] = v`) and a **range bound** (`lo`, `hi` of `lo..hi`) | its interval is `>= 0` | later passes by node id | the fact is on the node; `index_signedness` runs before `range`, so it cannot read it |
-
-Details of the rows:
-
-- **Argument.** The interval is stamped clamped to the argument type's window
-  (`ProvenRange::clamped_to`): `[0, 300]` for a `u8` is `[0, 255]`, so the kernel never meets
-  a bound its width cannot hold. The `assume`s are compared in the argument type's own
-  signedness and width through `FnBuilder::assume_int_in_range`; a `u8` proven `[0, 255]`
-  states nothing, since that is the type.
-- **Divisor.** The recorded **bounds** are read one pass later: `positive_range` reads the
-  divisor entry's interval and drops the signed div/mod UB guard when it proves `>= 1`. The entry
-  is filed whenever the divisor is proven, whatever the dividend is: `let d = (k & 7) + 1; x / d`
-  loses its guard for an `x` of unknown sign.
-
-**The `assume` is what a dynamic accessor needs.** Once LLVM inlines a body like
-`ArrayList.get` (which returns `T | null` and guards `if (index < 0 || index >= len)`):
-
-1. `assume(index >= lo)`, dominating the call, folds the `index < 0` half.
-2. A tight enough `assume(index <= hi)` also discharges the `index >= len` half.
-3. Either way, the guard, the `T | null` box and the coalescing `select` of a `get(i) ?? d`
-   collapse to a bare load.
-
-LLVM cannot recover this on its own: it does not widen a loop-carried LCG, so the
-non-negativity of `seed = (seed*k) % M`, and of `seed % size` used as an index, has to be
-handed to it. The unsigned div/rem is the value-equivalent shorter form when both operands are
-`>= 0`: `seed % 100000` converts, `seed % size64` does not (its divisor is an unproven runtime
-`size`).
-
-**Both are default-safe by omission**, like the `Elided` stamp. An empty `nonneg_values` emits
-no `assume` and keeps the signed form. The map stores only what was proven: no entry, or
-`hi == POS_INF` when only the sign was reached, and codegen never widens a recorded bound.
-
-#### Filter: `assume_utility` — only where a guard reads it
-
-**An argument's `assume`s are withheld when the callee never reads the parameter as a bound.**
-`range` records every non-negative integer argument, so `add(list, value)`'s stored element gets
-the same two `assume`s as `get(index)`. For a parameter the callee never compares, indexes or
-divides with, that is two `icmp`s and two `llvm.assume`s per call with no consumer, reaching
-ISel at `-O1` (whose canonicalisation has no `assume` consumer).
-
-`hir_analyses::assume_utility` runs after `nonneg_params` (the last writer of `nonneg_values`)
-and narrows each inert argument's own range: its `CallSiteFacts::arg_ranges` entry goes
-`Proven` → `ProvenButInert`. Codegen's `announce_arg_range`
-(`crates/3-codegen/axle_codegen_lowering/src/expr/args.rs`) announces only `Proven`.
-
-The inert state is a variant of `axle_hir_core::verdict::ProvenRange`, not a second table filtering the first.
-A reader holding the node then tells "nothing was proved" from "proved and deliberately not
-announced", and the verdict keeps one representation, positional on the call, with no
-`HirNodeId` key to collide.
-
-| Module | Question it settles |
-|---|---|
-| `verdict` | what one body does with its own parameters (copies into locals followed by `ParamAliases`) |
-| `tested` | which caller parameter reaches which callee position, saturated with the kernel's `propagate` |
-| `filter` | reads the resulting `ParamUses` table at each call and narrows the inert ranges |
-| `mod.rs` | the pass entry |
-
-**A local is a copy of a parameter only while nothing writes it.** `let m = n; if (m < 5)`
-consumes `n`; `var n = start; while (n > 1) { n = n / 2; }` does not consume `start`. A local
-assigned, updated in place or address-taken anywhere in the body is no alias at all (the relation
-is flow-insensitive), which errs towards withholding for a copy read before its first write.
-
-**The verdict is three-valued** (`verdict::ParamUse`):
-
-| Verdict | When | `assume` |
-|---|---|---|
-| `Consumes` | compared against a constant, indexed or divided with, sizing a loop or an allocation — directly or through a callee | kept |
-| `Unknown` | a callee with no statically known body, a forwarding edge that could not be recorded, a body with nothing to read | kept |
-| `Inert` | only stored, returned or computed over with wrapping arithmetic, and every call it reaches is resolved and inert | withheld |
-
-`Consumes` outranks `Unknown`, which outranks `Inert`: a parameter forwarded to a consumer and
-to an unreadable callee is consumed.
-
-**The fact is about the callee's parameter, not the argument's shape.** Two recognisers look
-like they answer it and must not be used:
-
-| Recogniser | Why it does not fit |
-|---|---|
-| `relational::fault::fault_summary` | only summarises a function whose *leading* statement is `if (P) { return null }` / `if (P) { throw … }` |
-| `HirAccessor::BoundedRead` | demands the exact `i < 0 || i >= self.<field>` shape |
-
-The sample pinning these `assume`s as load-bearing, `optimize/nonneg_interval_upper_bound.axle`,
-calls a function returning `i32` that faults with `return -1`, tests against a literal and
-indexes nothing. Neither recogniser sees it. The criterion is the weaker one: the parameter
-appears in a comparison, an index or a divisor position, directly or forwarded to a call
-position that does.
-
-The forwarding half is a least fixpoint over `(function, parameter)` nodes —
-`axle_sema_facts::call::param_index::ParamIndex`, the flattening `ownership::param::store_away`
-saturates over, driven by the kernel's `dataflow::propagate` — so each node settles once rather
-than the program being re-walked per round.
-
-**Which way conservative runs.** The stamp is *negative*: only a proven-inert argument loses its
-announcement. A withheld fact costs a bounds elision and a slower binary, never a failure, and
-nothing reports it; an un-run pass reproduces the emit-everything behaviour exactly.
-
-Every unresolved callee keeps its `assume`:
-
-| Callee | Why the `assume` stays |
-|---|---|
-| indirect, trait-dispatched, builtin | no single body to read |
-| constructor | `HirProgram::resolve_call_fid` declines it: `direct_uses` indexes a ctor's parameters against its own body, while an allocation's arguments are shifted by the implicit receiver, so a ctor row would compare argument `i` against parameter `i` and withhold on a misaligned row |
-| native | beyond "no body": the `assume` dominates the *caller's* code after the call, where loop-trip reasoning and later guards on the same SSA value read it, so "the callee never reads the parameter" says nothing about those readers. No list of natives, and no `is_native` shortcut, belongs here |
-
-Guard: `optimize/assume_only_where_a_guard_reads_it.axle`,
-`optimize/assume_kept_through_a_forwarding_wrapper.axle` and
-`optimize/assume_withheld_for_a_copy_that_is_reassigned.axle`, through
-`crates/6-tools/axle_cli/tests/integration/assume_utility_ir.rs`. They pin both directions: two
-calls differing only in what the callee does with the parameter, the real
-`StringBuilder.appendI32` wrapper forwarding to a comparing callee, and a callee whose parameter
-only seeds a reassigned local.
-
-Guard: the unit tests in `crates/2-sema/axle_sema_passes/src/hir_analyses/arithmetic/assume_utility/tests.rs`,
-one per `Unknown` path.
-
-### Third output: `loop_guard_ranges` → `short_trip`
+### `loop_guard_ranges` → `short_trip`
 
 **For every `while` whose guard is a pure integer comparison, the operand intervals are filed**
 in `HirProgram::loop_guard_ranges: HashMap<HirNodeId, HirLoopGuardRanges>` (rebuilt each compile,
@@ -301,7 +173,7 @@ Split across the `range/` submodules:
 | `carry.rs` | writes a converged interval onto the node that carries it (`Div` / `Mod` operand, call argument, narrowing cast), on the `Stamp` round only |
 | `loop_guard.rs` | the operand intervals of a `while` guard, at loop entry and at the converged head, filed through `RangeCtx::mark_loop_guard` |
 | `place.rs` | `maybe_elide`: writes `Elided` on an index site whose `HirLenSource` is a constant the interval fits |
-| `sealed_tables/` | the element interval of every table only its own name reaches — see [below](#element-intervals-of-sealed-tables); held in `RangeCtx::element_ranges` |
+| `sealed_tables/` | the element interval of every table only its own name reaches — see [`sealed-tables.md`](sealed-tables.md); held in `RangeCtx::element_ranges` |
 
 What `RangeCtx` (`mod.rs`) holds per function:
 
@@ -403,8 +275,8 @@ through every embedded write.** Axle assignments, `++` and compound ops are expr
 | `x % C` (literal `C`) | `rem_const` |
 | `x & maskLit` | `and_mask` |
 | `Cast` | `int_cast` of `axle_sema_facts::int::transfers`, shared with `eval_pure` (rule below); `eval` also stamps the `narrowing_fit` witness on `IntTruncation`, the verdict being the kernel's `value_verdict` over the target's window (`carry::narrowing_fit`); `T::from` / `T::clamp` carry the same witness, stamped at lowering from the same verdict (`CastKind::is_range_tested` names the kinds a fit can drop the test of) |
-| `Index` | descends into receiver and index, then (in `RangeMode::Stamp`) `maybe_elide`: if the access's `HirLenSource` is `Const(N)` and the index interval `fits_index(N)`, it writes `Elided`. The read's value is ⊤, except for a cell of a [sealed table](#element-intervals-of-sealed-tables), whose join over its writers is kept when it fits the type the read is typed at |
-| `Call` | descends into the arguments, then reads the callee's [conditional return summary](#conditional-return-summaries). A call stamped as a signed `min` / `max` (`CallEffect::int_extremum`, written where the primitive method is resolved) returns one of its arguments: its value is `Interval::min_with` / `max_with` over theirs and no summary is read, so `x.min(7)` on an unbounded `x` is `(-∞, 7]` |
+| `Index` | descends into receiver and index, then (in `RangeMode::Stamp`) `maybe_elide`: if the access's `HirLenSource` is `Const(N)` and the index interval `fits_index(N)`, it writes `Elided`. The read's value is ⊤, except for a cell of a [sealed table](sealed-tables.md), whose join over its writers is kept when it fits the type the read is typed at |
+| `Call` | descends into the arguments, then reads the callee's [conditional return summary](return-summaries.md). A call stamped as a signed `min` / `max` (`CallEffect::int_extremum`, written where the primitive method is resolved) returns one of its arguments: its value is `Interval::min_with` / `max_with` over theirs and no summary is read, so `x.min(7)` on an unbounded `x` is `(-∞, 7]` |
 | containers (`*Alloc`, `StructInit`, …) | descend to reach nested index sites; ⊤ as their own value |
 
 **The cast rule reads the two integer kinds, not the cast kind's name**, through
@@ -478,247 +350,12 @@ loop-control range assumption. It mirrors the demotion in
 
 ---
 
-## Element intervals of sealed tables
+## Tables and callees the interpreter reads
 
-**`count[table[i]]` is in bounds when every cell of `table` is below `count.length`.** For a
-local `table` whose only writer is `table[i] = (x >> 30) & 3`, that is a fact about the
-**program**, not about any loop: each cell holds what the initializer put there or one of the
-stored values, so their join bounds any read of any cell, whatever order the stores run in.
-`sealed_tables` computes that join once per function, before the interpretation starts, and the
-`Index` read transfer returns it.
+**Two reads reach beyond the local environment.** An `Index` read of a sealed table takes that table's join over its writers, and a `Call` takes the callee's conditional return summary.
 
-### Sealed
-
-**A table qualifies when it is declared once, with known cells, and every occurrence is
-sanctioned.** Declared exactly once, in this function, over an integer element type, by an
-initializer of one of three forms:
-
-| Initializer | What the cells hold before the first store |
-|---|---|
-| `T[n](v)` | `v` in every cell |
-| a literal naming every cell | the literal's elements |
-| `T[n](v)` with `fill_elision` | nothing: either `unzeroed_alloc` proved a later loop writes every cell before any read, or `array_idioms::calloc_elision` found an exhaustive non-zero `ArrayFill` right after the allocation, so a cell only ever holds a stored value |
-
-Every occurrence of the local anywhere in the body is one of four positions:
-
-| Position | Why it is harmless |
-|---|---|
-| `t[i]` read | reads a cell |
-| `t.length` | reads the count |
-| `t[i] = v` | the one write whose value is known — joined into the table |
-| the compiler's release (`Free`, `FreeArray`, `DropArray`, `DropOwnedObject`) | ends the life, reads no cell |
-
-**The check is a count, not a catalogue of bad uses.** All occurrences of the local are tallied,
-the occurrences in those four positions are tallied again, and the table is sealed when the two
-agree. A use nobody listed is an occurrence nobody sanctioned, and unseals by construction:
-
-- a call argument, a `return`, a cast to a raw pointer, a spread, a `for-of` source;
-- a whole-table assignment;
-- the destination or source of an `ArrayFill` / `ArrayCopy` / `ArrayMove` idiom;
-- a vector builtin's buffer, a `NewArray` `supersedes` source.
-
-Three uses are not occurrences of the local and are named:
-
-| Use | Why it unseals |
-|---|---|
-| a closure capture | the closure is a second writer |
-| `&t[i]` | the local sits in a sanctioned position, but the address opens a write channel |
-| a compound / `++` update of a cell | its result depends on the old cell, so it cannot be joined |
-
-A lambda that was never hoisted is code this pass cannot read, and unseals every table of its
-function. A `new T[n]` is a table when it starts from known contents: a zeroed one joins the
-constant `0` with its stores, an unzeroed one is the join of its stores alone (an elided-fill
-table), and one that supersedes a buffer is not a table, since its cells hold the replaced
-buffer's contents.
-
-### The element interval
-
-**It is the kernel's join with the width discipline, over the initializer and every store**
-([domains](../../../overview/kernels/domains.md#storage-cells)). An elided-fill table has no
-initializer contribution: its interval is the join of its stores alone
-(`Interval::stored_contents`), and a table nothing writes has no entry. An entry equal to the
-element type's window says nothing and is not kept.
-
-Each store value, and the initializer, is evaluated by the ordinary evaluator
-(`sealed_tables/unbound.rs`, one copy per value) under an **environment that holds only the loop
-counters the store sits inside**: a `for x of lo..hi` counter the body does not write keeps its
-induction interval, so `t[i] = i` stores `[lo, hi)`. Any other local contributes the whole
-window: wider than any flow-sensitive answer, and therefore sound wherever the store runs. A
-counter read outside its loop, or written in its body, is unbounded.
-
-A store that reads a table (`t[i] = t[j] + 1`) reads it as ⊤ for the same reason, which widens
-that table to its window. One pass is enough, because no table's interval feeds another's.
-
-### A table that reads itself
-
-**A recurrence's interval is checked, not derived.** `ways[a] = (ways[a] + ways[a - c]) % M` —
-the dynamic-programming recurrence — stores a value computed from the table's own cells, which
-the rule above reads as ⊤. `sealed_tables/inductive.rs` proposes an interval `C` and keeps it
-when:
-
-1. the cells start inside `C`;
-2. every store, evaluated with each cell read as `C` and confined to the cell width, lands
-   inside `C` again.
-
-Each cell holds the initial contents or a stored value, and a stored value is computed from cells
-already in `C`. So `C` holds at every moment, whatever the order, count or reachability of the
-stores.
-
-The proposals are the magnitudes the body pins values to — the widening ladder's `% C` and
-`& mask` rungs (`RangeCtx::widen_thresholds`) — as `[0, m]` then `[-m, m]`, smallest first, at
-most `PROPOSAL_LIMIT` magnitudes. Only a sealed table whose first-pass join said nothing and
-whose stores read one of its cells is tried.
-
-Checking rather than trusting has two consequences:
-
-- the non-negative form is refused when a cell can start negative, or when the sum of two cells
-  can wrap the cell type (the wrapped sum is negative; a signed remainder is below the modulus in
-  magnitude whatever it divides, so only the symmetric form survives);
-- a body with no modulus proposes nothing, and a store that climbs (`t[i] = t[j] + 1`) is
-  inductive at no proposal.
-
-What it buys is the unsigned remainder. With the cells in `[0, M - 1]` the dividend
-`ways[a] + ways[a - c]` is non-negative, both operands of the `%` are recorded, and codegen emits
-`urem` instead of the signed multiply-high sequence — a 128-bit product a `<2 x i64>` vector has
-no instruction for.
-
-Guard: `optimize/modular_table_recurrence_proven.axle` and its control
-`optimize/modular_table_recurrence_negative_keeps_signed_rem.axle`, through
-`crates/6-tools/axle_cli/tests/integration/modular_table_rem_ir.rs`.
-
-Guard: the recurrence tests in
-`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/range/sealed_tables/tests.rs`.
-
-### Window and direction
-
-**One writer, read-only after.** `sealed_tables::element_ranges` is called from the one place a
-`RangeCtx` is built (`interpret_function`), so the interprocedural re-run recomputes it under its
-own parameter seeds. The result is complete before the first expression is evaluated.
-
-It is not a stamp on the HIR: nothing downstream reads it, and the facts it enables reach codegen
-as the existing `Elided` policy and `nonneg_values` entries.
-
-**Which way conservative runs.** A table that fails to seal reads ⊤, the pre-existing answer, so
-every failure costs an elision and none costs safety.
-
-Guard: the unit tests in
-`crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/range/sealed_tables/tests.rs`, one per unsealing
-use.
-
-Guard: `optimize/array_element_range_covered.axle` with its two controls
-`array_element_range_uncovered_escapes.axle` and `array_element_range_uncovered_wide_store.axle`,
-whose runtime halves exit through the trap a wrong elision would remove
-(`array_element_range_ir`).
-
----
-
-## Conditional return summaries
-
-**`super::return_summary` publishes, per function, `HirReturnBound { premise, result }`**: what
-the return value is proven to be **given** an interval its integer parameters stay within.
-`eval`'s `Call` arm checks the premise against the intervals that site proved; one integer
-argument outside it and the result is ⊤.
-
-The result is also confined to the call's own integer type: an interval the type could not hold
-would wrap on the way out, so it reads ⊤.
-
-**Why conditional.** An unconditional interval for a mixer is ⊤ and says nothing.
-`(s * 48271) % M` is non-negative only when `s` is (a signed `%` takes the dividend's sign), and
-the product fits only when `s` has a ceiling. The premise carries both halves: the callee assumes
-it, the caller proves it.
-
-**What it unblocks is a cycle.** `s = mix(s, …)` in a caller's loop feeds the argument from the
-callee's own return. With the `Call` read as ⊤, the local is unbounded from the second iteration
-on, the join over the callee's call sites is never complete, and its parameter is seeded at no
-number of tours.
-
-### The join covers both return carriers
-
-**A function returns through `HirStmtKind::Return(Some(e))` and through the body's tail in
-`HirBlock::result`.** Lowering puts any trailing expression statement in the tail, because the
-AST carries no "had a semicolon" flag. The tail is not a `HirStmt`, so a statement walk never
-reaches it.
-
-A producer walking statements joins over a **proper subset** of the returns while believing it
-has them all. That is a false summary, not a weak one: `if (x < 0) { return 0; }` followed by a
-tail `x + 3` publishes `[0, 0]`, and a caller indexing with the result drops a bounds check on an
-out-of-bounds access.
-
-So the set comes from `axle_hir::query::return_sites`, which both the recorder
-(`interp::exec_function_body`) and the consumer ask, and a `debug_assert` in `interpret_function`
-holds the two to the same list.
-
-Guard: `return_summary_tail_ir` over `return_summary_tail_{covered,unproven}.axle`, whose halves
-fail in opposite directions without it.
-
-### Methods
-
-**A class method is summarised like a free function** — a summary is keyed by the `FunctionId`
-that runs — and read through the `(class, method)` slot a `Method` call names (`CalleeSummaries`,
-built from `HirProgram::method_functions` because the interpreter holds the bodies mutably). It
-is sound for three reasons:
-
-| Reason | Why |
-|---|---|
-| dispatch on a class is static ([`../../typing/type-narrowing.md`](../../typing/type-narrowing.md)) | a slot is one body whatever the receiver's runtime class, and no override runs in its place; `(class, method)` is one `FunctionId` after monomorphisation, and a template body (`type_params`, `is_template_body`) is never summarised |
-| a `TraitMethod` or `Indirect` callee selects its body at run time | `named_function` answers `None` and the call reads ⊤ |
-| the receiver is no integer parameter | it takes part in neither the premise nor the derivation; a field it holds reads ⊤ in the body, so a result depending on one is not bounded and not published |
-
-### Which summary is published
-
-**An unconditional summary beats a conditional one, on containment only.** When the body proves a
-result under premise ⊤ and that result lies inside what the modulus ladder proved, the summary is
-published with premise ⊤. A `wrap` folding any integer into `[0, C-1]` has to answer for the
-negative argument its caller holds, which the `[0, +inf)` premise of the ladder refuses.
-
-The containment condition matters: a mixer `(s * a) % M` is `[0, M-1]` for a non-negative seed and
-`[-(M-1), M-1]` for any, and replacing the first by the second would lose the sign a caller's
-loop carries across its back edge.
-
-**A parameter the body writes is not seeded.** A seed describes the parameter on entry, a `Param`
-read answers it for the whole body, and the interpreter tracks writes of locals only. Source
-code never re-binds a parameter (E0004): a body evolving one copies it, `var left = v;`, and the copy
-is a local the interpreter tracks through every write. A pass may still write a parameter in the
-HIR, so `collect_rewritten_params` drops every parameter the body assigns, updates or takes the
-address of — in `interpret_function`, so the premise probe, the interprocedural seed and the
-intraprocedural pass share it.
-
-Guard: `optimize/param_copy_rewritten_return_keeps_trap.axle` (a copy stepped past the range the
-caller proved) against
-`param_read_only_return_needs_no_trap.axle`, and `remainder_method_index_needs_no_trap.axle`
-against `remainder_method_unbounded_index_keeps_trap.axle`, through
-`crates/6-tools/axle_cli/tests/integration/return_summary_ir.rs`.
-
-Guard: the sema-level halves (same-named methods of two classes, recursion, the conditional
-mixer) in `crates/2-sema/axle_sema/tests/pipeline/method_return_summary.rs`.
-
-**The first summary.** `nonneg_params`' tour derives a summary even when it has no seed to apply
-and no summary to consume; otherwise a program whose only interprocedural fact is a return bound
-would never publish one.
-
-**The premise candidates come from the body's own modulus ladder** — the rungs the widening
-section uses — largest first, capped, with `[0, +inf)` last for a body with no modulus. Nothing
-is published until the body **reproduces** the premise (`result ⊑ premise`): that
-assume-guarantee step lets a caller's own loop fixpoint carry the bound across an iteration.
-Recursion needs no special case: a callee with no summary yet reads ⊤, a cycle's return join is
-therefore ⊤, and ⊤ is never published.
-
-### Derived again only when a callee moved
-
-**A summary depends on the body and on the summaries of the functions it calls by name, and on
-nothing else.** `ReturnSummaries` derives each function under a `CalleeSummaries` restricted to
-those callees (`hir_analyses/shared/callee_lists.rs` names them, once per run) and remembers the
-table it derived from. A later tour finding every named callee's summary unchanged skips the
-function, since the answer would be the same.
-
-Two facts hold this:
-
-- the derivation interprets a throwaway clone of the body;
-- the `Elided` stamps the re-interpretation of the real body writes are never read back for an
-  interval.
-
-A missed invalidation would cost precision, never soundness: each published summary is a true
-premise-to-result claim on its own, and a looser one is not a false one.
+- The element interval of a table no other name can write: [`sealed-tables.md`](sealed-tables.md).
+- The premise-to-result summary of a function, published for its callers: [`return-summaries.md`](return-summaries.md).
 
 ---
 
@@ -824,7 +461,7 @@ trap removed), so the analysis is conservative by construction. Six guarantees c
 
 6. **A cell interval is claimed only for a table no one else can write.** The `Index` read
    returns a join over writers, sound exactly when those are all the writers there are. The tally
-   in [sealed tables](#element-intervals-of-sealed-tables) makes that a property of the whole body
+   in [sealed tables](sealed-tables.md) makes that a property of the whole body
    rather than of the uses someone thought to forbid: a new way to name the local is an
    unsanctioned occurrence, and a new expression variant must be classified (the match is
    exhaustive).
@@ -836,8 +473,6 @@ trap removed), so the analysis is conservative by construction. Six guarantees c
 | Item | State | Where it would plug in |
 |---|---|---|
 | Runtime-length `T[]` index | not reached by this interpreter ([soundness](#soundness) point 5) | `loop_bounds_hoist`, [`relational`](../relational.md) |
-| Callee with no statically known body | verdict `Unknown`: its `assume` is kept, so no elision is gained | `arithmetic/assume_utility/verdict.rs` `direct_uses` |
-| Table with an unsanctioned use | unsealed, so every read is ⊤ | `bounds/range/sealed_tables/mod.rs` sanctioned positions |
 
 ---
 
@@ -849,4 +484,7 @@ trap removed), so the analysis is conservative by construction. Six guarantees c
 - [`../relational.md`](../relational.md) — the relational bounds engine that closes what range cannot
 - [`../lowering-stamps.md`](../lowering-stamps.md) — sibling per-node stamps
 - [`../../../overview/crate-layout.md`](../../../overview/crate-layout.md) — the kernel
+- [`nonneg-values.md`](nonneg-values.md) — the `nonneg_values` table this pass fills and codegen reads
+- [`sealed-tables.md`](sealed-tables.md) — the element interval of a table only its own name reaches
+- [`return-summaries.md`](return-summaries.md) — the premise and result each function publishes for its callers
 - [../value-range.md](../value-range.md) — parent index

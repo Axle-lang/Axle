@@ -54,6 +54,7 @@ under **Breaking**.
 
 ### Fixed
 
+- **Two diagnostics and two hover texts say `T | null`, the way the language writes a nullable type.** The hints of a `null` pattern on a non-nullable value and of `??` on a non-nullable left side, and the hover of `if` and `??`, named the internal `Nullable<T>` form, which does not parse.
 - **A constructor that reads a field before writing it no longer sees stray memory.** `self.count = self.count + 1` as the first use of a field relied on the object being zeroed, and the zeroing was skipped when every field was written. Such a constructor keeps the zeroing.
 - **`MIN % -1` stops the program at every optimisation level.** The minimum of an integer type taken modulo `-1` has no quotient, so the program stops with "integer division: divisor is zero, or MIN / -1 overflows"; an optimised build used to fold a constant one to `0` and carry on, so the outcome changed with `-O`.
 - `--target-features -avx2` takes a value that starts with `-` instead of reading it as an option.

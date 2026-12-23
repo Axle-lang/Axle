@@ -137,9 +137,6 @@ call to the same trap symbol. A HIR row that counted only reads would sit beside
 an IR row that counted both. The two would be incomparable by exactly the number
 of indexed stores, with nothing in either row to say so.
 
-For the same reason the HIR walk covers the lambda table as well as the function
-table: a lambda body is emitted like any other function.
-
 **An event counter reads call sites, not declarations.** `bounds_traps`,
 `allocations` and `exception_polls` count what the body *does*.
 

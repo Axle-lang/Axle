@@ -175,7 +175,7 @@ fn update_writes_only(
 mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ops::UnaryOp;
     use axle_hir_core::ty::HirType;
 
@@ -685,24 +685,6 @@ mod tests {
         assert!(
             !f.contains(LocalId::new(0)),
             "an uncaptured flag stays optimisable despite the closure"
-        );
-    }
-
-    /// An opaque `Lambda` (no materialised capture set) falls back to the
-    /// conservative blanket disqualification: every local is forbidden.
-    #[test]
-    fn test_forbidden_locals_opaque_lambda_disqualifies_every_local() {
-        let lambda = HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            HirType::Unit,
-            HirExprKind::Lambda(LambdaId::new(0)),
-        );
-        let body = HirBlock::new(vec![expr_stmt(lambda)], sp());
-        let f = ForbiddenLocals::scan(&body);
-        assert!(
-            f.contains(LocalId::new(0)) && f.contains(LocalId::new(42)),
-            "an opaque lambda must fall back to forbidding every local"
         );
     }
 

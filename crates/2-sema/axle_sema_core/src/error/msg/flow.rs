@@ -144,9 +144,8 @@ impl SemanticError {
         null_pattern_on_non_nullable(scrutinee_ty: &str) = E0001,
         "`null` pattern cannot match a value of type `{scrutinee_ty}` — \
          the scrutinee is non-null by default",
-        hint = "Declare the scrutinee as `T | null` (the explicit \
-                `Nullable<T>` form) so a `null` arm is reachable, or \
-                drop the arm if the binding can never be null."
+        hint = "Declare the scrutinee as `T | null` so a `null` arm is \
+                reachable, or drop the arm if the binding can never be null."
     );
 
     def_error!(
@@ -357,7 +356,7 @@ impl SemanticError {
         null_coalesce_lhs_not_nullable(found: &str) = E0001,
         "`??` left-hand side must be a nullable / pointer-like type, got `{found}`",
         hint = "`??` returns the right-hand expression when the left \
-                is null. Wrap the left in `Nullable<T>` or use a \
+                is null. Declare the left as `T | null`, or use a \
                 conditional if the value can never be null."
     );
 
@@ -435,4 +434,27 @@ impl SemanticError {
                 (`for (i of 0..10) {{ … }}`) instead of a floating-point \
                 one."
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_diagnostics::Span;
+
+    use super::*;
+
+    /// The language writes a nullable type `T | null`; a hint naming the
+    /// internal `Nullable<T>` sends the reader to a spelling that does not parse.
+    #[test]
+    fn test_null_hints_name_the_written_form_not_the_internal_one() {
+        let span = Span::new(0, 1);
+        let hints = [
+            SemanticError::null_pattern_on_non_nullable("i32", span).hint,
+            SemanticError::null_coalesce_lhs_not_nullable("i32", span).hint,
+        ];
+        for hint in hints {
+            let hint = hint.expect("both null diagnostics carry a hint");
+            assert!(hint.contains("T | null"), "{hint}");
+            assert!(!hint.contains("Nullable<"), "{hint}");
+        }
+    }
 }

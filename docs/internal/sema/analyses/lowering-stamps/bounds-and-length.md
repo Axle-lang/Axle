@@ -240,7 +240,7 @@ against declines with `NoRecognisedLengthAccessor`.
 
 | Reads | Writes | Tier |
 |---|---|---|
-| every user function body in the program, and every lambda body | `len_source` on a field-rooted access, `Header` → `Const(n)` | `Optimise` |
+| every user function body in the program | `len_source` on a field-rooted access, `Header` → `Const(n)` | `Optimise` |
 
 The count it folds is a property of the **class**, not of an instance. A field
 whose every assignment in the whole program allocates the same compile-time count
@@ -287,9 +287,8 @@ Three premises, each with a fail-closed disqualifier.
 
 **Premise 1: every write is seen.**
 
-- **How it is held:** a walk of `program.functions` **and** `program.lambdas`
-  (an expression names a lambda body only by its id), over the program the scan
-  is given: the whole program for a user build, one module for a stdlib build.
+- **How it is held:** a walk of `program.functions`, where a lambda is a function like
+  any other, over the program the scan is given: the whole program for a user build, one module for a stdlib build.
 - Under a stdlib build only a `Private` field is keyed, since a `pub` one can be
   written from a module the scan never sees.
 - **What breaks it:** a stdlib class with a `pub` array field, excluded by
@@ -459,7 +458,6 @@ new; grants only grow, so it ends.
 | every site passes the same count | the parameter reads `Const(n)` through the door above |
 | sites disagree | no grant, the `Header` read stays |
 | an argument the pass cannot name (a call result, a field) | no grant |
-| a call from a lambda body | the callee is unlisted, no grant |
 
 A callee that copies the parameter into a local and re-binds that local reads
 the local's own count, never the parameter's grant. Refusing costs a header

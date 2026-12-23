@@ -214,7 +214,6 @@ impl Checker<'_> {
             | HirExprKind::MatchType(_)
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::Compound(_)
-            | HirExprKind::Lambda(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::Closure(_)
             | HirExprKind::EnvCapture(_) => None,

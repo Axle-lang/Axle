@@ -27,6 +27,7 @@ type, scope, overload, ownership and exception decision originates in
 ## Project and client
 
 - @docs/internal/lsp/project-model.md — multi-file projects resolved by `axle_project`.
+- @docs/internal/lsp/jetbrains-extension.md — the thin JetBrains client under `editors/jetbrains/`: file type, fallback colouring, settings, run configurations.
 - @docs/internal/lsp/vscode-extension.md — the reference client under `editors/vscode/` and its contribution points.
 
 ## Related

@@ -84,8 +84,7 @@ pub(super) struct CaptureScanResult {
 
 /// Scan a lambda body for the enclosing bindings it touches. A `Local` /
 /// `Param` whose id is below the pre-lambda high-water mark belongs to an
-/// enclosing scope. A nested lambda is a leaf (`FnValue` / `Closure` /
-/// `Lambda`), so this scan never descends into another lambda's body.
+/// enclosing scope. A nested lambda is a leaf (`FnValue` / `Closure`), so this scan never descends into another lambda's body.
 pub(super) fn scan_captures(body: &HirBlock, outer: OuterBindings) -> CaptureScanResult {
     let mut scan = CaptureScan {
         outer,

@@ -305,8 +305,7 @@ impl HirVisit for BeyondUse<'_> {
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_)
-            | HirExprKind::Closure(_)
-            | HirExprKind::Lambda(_) => self.found = true,
+            | HirExprKind::Closure(_) => self.found = true,
             HirExprKind::Field(field) | HirExprKind::SafeField(field)
                 if self.names_it(&field.receiver) && expr.ty.names_no_storage() => {}
             HirExprKind::Index(index)

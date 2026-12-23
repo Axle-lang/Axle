@@ -18,8 +18,7 @@ impl HirExprKind {
     /// `true` when the node's code runs at another time than its statement.
     pub fn runs_apart_from_its_statement(&self) -> bool {
         match self {
-            HirExprKind::Lambda(_)
-            | HirExprKind::Closure(_)
+            HirExprKind::Closure(_)
             | HirExprKind::AsyncBlock(_)
             | HirExprKind::Spawn(_)
             | HirExprKind::CoroCreate(_)

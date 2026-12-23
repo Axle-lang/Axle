@@ -113,7 +113,7 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("ptr", "A raw, unmanaged pointer tier — no ownership, no automatic free. Dereferencing one is only allowed inside `unsafe`."),
     ("readonly", "Marks a field that may be assigned only in the constructor and never reassigned afterwards."),
     // — Control flow —
-    ("if", "Conditional. The branch condition is a `bool`; `if (x != null)` additionally narrows a `Nullable<T>` to `T` inside the branch."),
+    ("if", "Conditional. The branch condition is a `bool`; `if (x != null)` additionally narrows a `T | null` to `T` inside the branch."),
     ("else", "The alternative branch of an `if`."),
     ("match", "Pattern match over an enum, integer, or type. Arms use `=>`; the compiler checks exhaustiveness."),
     ("for", "Range / collection loop: `for (i of 0..n) { ... }`."),
@@ -137,7 +137,7 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     // — Operators —
     ("as", "Explicit type cast: `x as i32`. Numeric conversions truncate / extend; an invalid cast is a compile error."),
     ("is", "Runtime type test: `x is Cat` is `true` when `x`'s dynamic type is `Cat`, and narrows `x` to `Cat` where the result is used."),
-    ("??", "Null-coalescing: `a ?? b` evaluates to `a` when it is non-null, otherwise `b`. Unwraps a `Nullable<T>` to `T`."),
+    ("??", "Null-coalescing: `a ?? b` evaluates to `a` when it is non-null, otherwise `b`. Unwraps a `T | null` to `T`."),
     ("?.", "Safe field / method access: `a?.f` yields `null` when `a` is null instead of faulting, propagating `Nullable`."),
     ("..", "Exclusive range `lo..hi` (upper bound excluded); `..=` includes it. Used by `for` and slicing."),
     ("..=", "Inclusive range `lo..=hi` — both bounds included."),

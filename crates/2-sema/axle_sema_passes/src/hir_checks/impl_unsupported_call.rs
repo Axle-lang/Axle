@@ -25,7 +25,7 @@ use axle_hir_core::ty::HirType;
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::pretty;
 use axle_hir::program::{HirProgram, HirTypeDef};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
@@ -47,14 +47,6 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         };
         walk_hir_function(&mut calls, f);
     });
-    for lambda in &program.lambdas {
-        let mut calls = UnsupportedCalls {
-            program,
-            dispatchers: &dispatchers,
-            errors,
-        };
-        walk_hir_lambda(&mut calls, lambda);
-    }
 }
 
 struct UnsupportedCalls<'a> {

@@ -366,10 +366,8 @@ only. See [concurrency lowering](../../codegen/lowering/concurrency.md#the-frame
 
 Both are `#[serde(skip)]`: their writers rewrite them on every compilation,
 carried bodies included, before either reader runs. No accepted body is left
-unstamped: a lambda that is not `async` is hoisted into a function before the
-escape row runs, and an `async` one is refused (E0700) and never compiles.
-`HirProgram::assert_well_formed` holds that every entry of
-`HirProgram::lambdas` is async. `HirSpawn::arg_handover` still reads `Lent` past
+unstamped: a lambda is hoisted into a function by the lowering,
+so the escape row meets it like any other body. `HirSpawn::arg_handover` still reads `Lent` past
 the end of the vector, the safe answer for a node nothing stamped. The rule
 behind each handover is
 [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md#the-task-owns-its-arguments-for-its-whole-run).

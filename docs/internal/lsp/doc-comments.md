@@ -115,6 +115,7 @@ A function export name is bare (`println`) for a free function, but mangled `Cla
 - `crates/1-frontend/axle_lexer/src/doc_scan.rs`: the shared recovery primitive.
 - `crates/5-stdlib/axle_stdlib/build_modules/doc_index.rs`: build-time stdlib binding.
 - `crates/7-dev/axle_doc/README.md`: the standalone API-reference generator, the other consumer of `scan_doc_blocks`.
+- [`../fmt/ast-trivia.md`](../fmt/ast-trivia.md) — how the formatter recovers the same comments from the source.
 
 ## Limits / Uncabled
 

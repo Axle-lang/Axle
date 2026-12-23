@@ -84,7 +84,6 @@ impl HirProgram {
             // empty everywhere a fingerprint is taken. Hashing it would hash the
             // constant it is by then.
             reserved_types: _,
-            lambdas: _,
             globals,
             strings,
             // Derived from `strings`: an entry here exists because one exists

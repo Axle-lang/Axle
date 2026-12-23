@@ -21,7 +21,7 @@
 //!
 //! Towards `false`: a function that is not sealed receives no entry fact, which costs
 //! the elision it would have enabled and never removes a guard. A program that is not
-//! first-order (an indirect or trait-dispatched call anywhere, a lambda body included)
+//! first-order (an indirect or trait-dispatched call anywhere)
 //! seals nothing, so the interprocedural tier stands down as one piece rather than
 //! function by function.
 //!
@@ -48,7 +48,7 @@ use axle_hir_core::stamp::Reason;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_lambda, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
@@ -165,7 +165,7 @@ fn verdict(
         (
             Outcome::Declined(Blocker::CallerNotRecorded),
             "a caller's body is not one the solve records — an unmodelled shape, an async \
-             frame, a carried generic, or a lambda body",
+             frame, or a carried generic",
         )
     } else {
         (
@@ -190,9 +190,8 @@ fn file(function: FunctionId, outcome: Outcome, detail: &'static str, scope: &'s
     });
 }
 
-/// A first-order executable: a `main` exists and no call anywhere — in a
-/// function body or a lambda body — is indirect or trait-dispatched, so the
-/// program's call graph is the one its direct calls draw.
+/// A first-order executable: a `main` exists and no call anywhere is
+/// indirect or trait-dispatched, so the program's call graph is the one its direct calls draw.
 fn is_first_order(program: &HirProgram) -> bool {
     if !program.iter_user_functions().any(|f| f.is_program_entry()) {
         return false;
@@ -200,13 +199,6 @@ fn is_first_order(program: &HirProgram) -> bool {
     let mut scan = DispatchScan { dynamic: false };
     for f in program.iter_user_functions() {
         walk_hir_function(&mut scan, f);
-    }
-    // Lambda bodies live outside `functions`, and the HIR walker treats a
-    // `Lambda` node as a leaf, so their calls are reachable only from here: a
-    // walk of the user functions alone would call a program first-order while an
-    // indirect or trait-dispatched call sits in a lambda body.
-    for lambda in &program.lambdas {
-        walk_hir_lambda(&mut scan, lambda);
     }
     !scan.dynamic
 }
@@ -230,8 +222,7 @@ impl HirVisit for DispatchScan {
     }
 }
 
-/// Every function directly called from a body the consumer does not record, and from
-/// every lambda body (no consumer records those).
+/// Every function directly called from a body the consumer does not record.
 ///
 /// A template body is skipped: it is emitted by no one, and its monomorphised
 /// instances carry the same calls as bodies of their own.
@@ -256,9 +247,6 @@ fn callees_of_unrecorded_bodies(
             walk_hir_function(&mut scan, f);
         }
     }
-    for lambda in &program.lambdas {
-        walk_hir_lambda(&mut scan, lambda);
-    }
     scan.out
 }
 
@@ -281,11 +269,11 @@ impl HirVisit for CalleeScan<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LambdaId, LocalId};
+    use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::{CallEffect, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
-    use axle_hir::program::{HirFunction, HirLambda, HirProgram};
+    use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::{Blocker, Outcome, Reason, RecordedCallers, SealedCallees};
@@ -314,14 +302,10 @@ mod tests {
         )
     }
 
-    /// An indirect call reachable only from a lambda body leaves the world
-    /// looking first-order when only the user functions are walked, so a function
-    /// it may reach is sealed on a call-site list that never listed the lambda.
-    /// The lambda-only caller must stand the whole tier down. Without the walk
-    /// over `program.lambdas` the world reads first-order and `permits(g)` is
-    /// true — the fail-open.
+    /// An indirect call may reach any function, so no list of call sites is
+    /// complete and nothing is sealed.
     #[test]
-    fn test_indirect_call_in_a_lambda_body_unseals_the_world() {
+    fn test_build_an_indirect_call_unseals_the_world() {
         let mut program = HirProgram::new();
         let g = program.push_function(HirFunction {
             name: "g".into(),
@@ -330,28 +314,15 @@ mod tests {
         });
         program.push_function(HirFunction {
             name: "main".into(),
-            body: HirBlock::new(Vec::new(), Span::dummy()),
-            ..Default::default()
-        });
-        program.push_lambda(HirLambda {
-            id: LambdaId::new(0),
-            params: Vec::new(),
-            return_type: HirType::Unit,
             body: body_with(indirect_call()),
-            is_async: false,
-            span: Span::dummy(),
+            ..Default::default()
         });
 
         let table = MethodTable::build(&program);
         let sealed = SealedCallees::build(&program, &table, RecordedCallers::EveryBody);
-        assert!(
-            !sealed.is_first_order(),
-            "an indirect call in a lambda body makes the world not first-order"
-        );
-        assert!(
-            !sealed.permits(g),
-            "a function an unenumerated lambda call may reach must not be sealed"
-        );
+
+        assert!(!sealed.is_first_order());
+        assert!(!sealed.permits(g));
     }
 
     /// The gate's verdict is filed under the relational pass name, anchored on

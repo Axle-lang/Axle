@@ -393,30 +393,6 @@ impl ImportId {
     }
 }
 
-/// Identifier of a lambda expression's body. Bodies are stored
-/// separately on `HirProgram` so a `Lambda` expression
-/// stays Copy-friendly.
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct LambdaId(pub u32);
-
-impl LambdaId {
-    pub const fn new(id: u32) -> Self {
-        Self(id)
-    }
-}
-
 /// Identifier of a top-level `let` / `const` global variable. Used
 /// by `HirExprKind::Global`. The numeric value is the
 /// index into the naming table populated by `preregister_ids`.

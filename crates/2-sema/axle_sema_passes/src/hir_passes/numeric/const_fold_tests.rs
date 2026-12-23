@@ -3,7 +3,7 @@
 //! scenarios that stress them together.
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{FunctionId, HirNodeId, LambdaId, LocalId, ParamId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CompoundOp, IncDecOp, UnaryOp};
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{FillElision, HirFunctionKind, SlotClass};
@@ -12,7 +12,7 @@ use axle_hir::expr::{
     HirArithBinary, HirAssignExpr, HirBitBinary, HirCastExpr, HirCompoundExpr, HirIncDecExpr,
     HirLValue, HirUnaryExpr,
 };
-use axle_hir::program::{HirGlobal, HirLambda, HirLocal};
+use axle_hir::program::{HirGlobal, HirLocal};
 use axle_hir::stmt::HirVariableDecl;
 
 use super::*;
@@ -1574,43 +1574,6 @@ fn test_substitute_does_not_carry_a_constant_into_the_next_function() {
 
     assert!(matches!(returned(&program, 0), HirExprKind::IntLiteral(5)));
     assert!(matches!(returned(&program, 1), HirExprKind::Local(_)));
-}
-
-/// A lambda is its own scope: it reads none of its enclosing function's
-/// constants, and folds the ones it declares itself.
-#[test]
-fn test_substitute_keeps_a_lambda_apart_from_its_enclosing_function() {
-    let mut program = program_of(vec![function_of(vec![
-        declare(0, HirType::I32, lit(FIVE), Mutability::Immutable),
-        ret(local_at(0, HirType::I32)),
-    ])]);
-    let lambda_body = |stmts: Vec<HirStmt>| HirLambda {
-        id: LambdaId(0),
-        params: Vec::new(),
-        return_type: HirType::I32,
-        body: HirBlock::new(stmts, Span::dummy()),
-        is_async: false,
-        span: Span::dummy(),
-    };
-    program
-        .lambdas
-        .push(lambda_body(vec![ret(local_at(0, HirType::I32))]));
-    program.lambdas.push(lambda_body(vec![
-        declare(1, HirType::I32, lit(SEVEN), Mutability::Immutable),
-        ret(local_at(1, HirType::I32)),
-    ]));
-    substitute_all(&mut program);
-
-    let lambda_result = |index: usize| {
-        let HirStmtKind::Return(Some(value)) =
-            &program.lambdas[index].body.stmts.last().unwrap().kind
-        else {
-            panic!("a lambda ends in a return");
-        };
-        value.kind.clone()
-    };
-    assert!(matches!(lambda_result(0), HirExprKind::Local(_)));
-    assert!(matches!(lambda_result(1), HirExprKind::IntLiteral(7)));
 }
 
 #[test]
