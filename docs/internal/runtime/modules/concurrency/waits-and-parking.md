@@ -155,7 +155,7 @@ between the registration and the carrier's filing of the block back.
 The task table is thread-local, so a wake runs against the *waking* thread's
 table: a send or a receive made on another thread misses the row of a task
 parked on this one. The miss is **posted** rather than dropped: the waiter in the
-channel's queue is `Waiter::Task { handle, home }`, and `home` is the inbox of
+channel's queue is `Waiter::Handle { handle, home }`, and `home` is the inbox of
 the thread that parked the task, taken when it registered. `wake_task_homed`
 applies the wake locally when the row is here and otherwise posts it to `home`,
 whose drain makes the task runnable once it has switched out and its row exists.
@@ -194,7 +194,7 @@ awaiter's, when it took the task back. A miss in this thread's own table is
 therefore not a failed wake but a wake owed elsewhere.
 
 - **The waiter names the thread.** A task registering on a `WaitList` records the
-  inbox of the thread it is parked on (`Waiter::Task { handle, home }`,
+  inbox of the thread it is parked on (`Waiter::Handle { handle, home }`,
   `inbox::current_inbox()` at registration). A block that has run never moves, so
   the inbox is right for as long as the wait lasts, and nothing is looked up at
   wake time.
@@ -288,12 +288,77 @@ exactly as `await` is:
   release wakes the entry by nudging the inbox, so a frame sees a release as it
   happens; `waiting` on the inbox keeps the park on the inbox rather than on a
   tick — and counts a parked task's wait the same way.
+- **a coroutine** has neither a stack to park nor a loop to run: its resume
+  calls `poll_or_park`, which looks once and, on not-yet, registers the
+  coroutine's handle (`Waiter::Handle`, the same entry a task makes) and tells
+  the resume to yield parked on the list (`PARKED_ON_WAIT_LIST` in `PARK_DEP`).
+  The release wakes the handle, and the next resume calls the door again, which
+  takes the entry off the list once the primitive is ready.
+
+The coroutine's wait is the task's loop cut across resumes:
+
+```
+  resume ──► poll_or_park ──► ready ──► entry removed, value
+                 │
+                 └─► not yet ──► entry pushed, yield
+                                     │
+  round files the yield ◄────────────┘
+     row: Listing::Listed, counted on the inbox
+                                     │
+  release ──► Waiter::Handle woken ──► row runnable ──► resume
+```
+
+Two facts on the coroutine's row carry the wait between resumes:
+
+| Field | Set when | Cleared when | Read by |
+|---|---|---|---|
+| `owed_wake: WhileRunning` | a wake reaches the row while its machine runs | the settle that files the resume | the settle, which makes the row runnable whatever the resume answered |
+| `listing: Listed` | the settle files a yield parked on a list | the settle of a resume that yields or ends without that park | the cancel doors, which abandon the row; its count, which keeps the idle park on the inbox |
+
+`Listed` means *may be* registered. A wake pops the entry without telling the
+row, so the row stays `Listed` until the resume that follows looks again — the
+side a cancel must err on.
+
+**A wake to a running machine is kept on its row.** The runnable queue is
+drained with every running machine skipped, and a round nested in a resume (an
+inline await) drains it while the outer batch is still out. A wake pushed for a
+running machine could be thrown away there before the outer settle, and a
+machine parked on a list would sleep with its release spent.
+
+**A cancel abandons a coroutine that may be on a list.** Torn down, it would
+leave its entry on the list, and a release that wakes one waiter would spend
+that wake on it while the others stay parked. It is given up on like a task
+(`TaskTable::abandon`): the handle reads as consumed, and the machine runs to
+its end on the release's wake.
+
+`TaskTable::cannot_be_stopped` decides it for a row at rest, and
+`ResumeOutcome::cannot_be_stopped` for a cancel that landed while the round
+held the machine: a yield parked on a list, or a machine taken for the pass and
+never resumed whose row is `Listed`.
+
+**Every wait-list primitive has a `poll_*` form**, the door a state machine's
+resume calls. From a coroutine it registers and answers `Poll::Pending`, and
+the resume yields to call it again once a release wakes it. From any other
+frame it waits in place, as the blocking verb does, so the form is correct
+wherever it is called.
+
+| Primitive | Blocking verb | Suspend form | Woken by |
+|---|---|---|---|
+| `TaskSemaphore` | `acquire` | `poll_acquire` | `release`, `close` |
+| `TaskLatch` | `wait` | `poll_wait` | the count-down that reaches zero, `close` |
+| `TaskLock` | `lock` | `poll_lock` | `unlock`, `close` |
+| `TaskRwLock` | `read`, `write` | `poll_read`, `poll_write` | the release that admits it, `close` |
+| `Channel` | `recv`, `send` | `poll_recv`, `poll_send` | a send or a receive that makes room, `close` |
+
+A suspend form does not spin: the carrier a resume runs on is the one the
+other machines of its thread need. `poll_send` keeps its value while it
+waits, so the value is still the caller's to offer again.
 
 | File | What it is |
 |---|---|
-| `drive.rs` | `wait_until` / `wait_until_deadline` over a primitive's `Mutex`, its predicate and the list a waiter registers on; `wait_until_spinning`, the locks' bounded spin before that wait |
+| `drive.rs` | `wait_until` / `wait_until_deadline` over a primitive's `Mutex`, its predicate and the list a waiter registers on; `wait_until_spinning`, the locks' bounded spin before that wait; `poll_or_park`, a coroutine's look-and-register |
 | `closed.rs` | `Closed`, the answer of a wait whose primitive was released, `Openness`, a primitive's open/shut state, and `or_closed`, the one rule that a satisfied wait outranks the closure |
-| `holder.rs` | `Holder`: who holds or waits — a task by its handle, a plain frame by its thread |
+| `holder.rs` | `Holder`: who holds or waits — a coroutine or a task by its handle, a plain frame by its thread |
 | `list.rs` | `WaitList` and the `wake` / `wake_all` that release it after the lock is dropped |
 | `lock.rs` | `TaskLock` — re-entrant, task-owned; what `synchronized` and `ReentrantLock` are |
 | `rwlock.rs`, `semaphore.rs`, `latch.rs` | `TaskRwLock`, `TaskSemaphore`, `TaskLatch` |
@@ -341,12 +406,33 @@ with no read hold is refused, rather than spending another reader's hold and
 letting a writer in beside it. A holder that already reads takes another read
 hold past a writer in line, which would otherwise wait on that very hold.
 
-**Ownership is the task's, not the thread's.** Keying a lock's owner on the
-thread would make two tasks of one carrier the same owner, so the second would
-walk into a critical section the first is parked in. A coroutine resumed on a
-thread shares the thread's `Holder::Frame`, which is sound only because no
-coroutine reaches a primitive: every one is declared `@wait(parks)`, and
-entering `synchronized` is refused alike in an `async fn` (E0767).
+The writers in line are a set of holders, not a count. A coroutine looks
+again at every resume, and each look must find the place it already holds
+rather than take a second one; a look that answers — the hold, or the close —
+takes the writer out of line.
+
+**Ownership is the task's or the coroutine's, not the thread's.** Keying a
+lock's owner on the thread would make two tasks of one carrier the same owner,
+so the second would walk into a critical section the first is parked in.
+
+Two coroutines of one thread are the same case. A coroutine reaches a primitive
+through every verb that does not wait — `tryLock`, `unlock`, `tryAcquire` — and
+keeps what it took across an `await`, so it is `Holder::Coro`, by its handle,
+read off `RESUMING`. The coroutine comes first: its first segment runs on its
+caller's stack, a task's included, and what it takes there is its own.
+
+**A coroutine's holds are counted.** `Holder::took_hold` and `Holder::let_go`
+mark the first hold and the last release a holder makes on one primitive — a
+lock, a read hold, the write hold — and for a coroutine they keep a per-thread
+count by handle (`coroutine_holds_a_primitive`). A cancel reads it: a
+coroutine that holds a primitive is abandoned like a task, since a teardown
+would leave the primitive held by nobody alive. A coroutine never leaves its
+thread, so the thread's count is the whole of it.
+
+The round drops a machine's count when it finishes, whether its row is then
+filed or torn down (`forget_coroutine_holds`). A machine that ends holding a
+lock leaves it held by nobody, which no count repairs, and a count kept past
+its handle would make a later machine under that handle read as a holder.
 
 A timed wait registers on the primitive from either frame, and the predicate and
 the deadline are read in one critical section, so "ran out of time" is never

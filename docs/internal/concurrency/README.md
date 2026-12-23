@@ -55,7 +55,7 @@ the work depends on the backing:
 
 | Backing | On expiry |
 |---|---|
-| coroutine | cancelled |
+| coroutine | cancelled, unless it may be registered on a primitive's wait list or holds a lock or a read-write hold: then **abandoned** like a task, since a teardown would leave the entry on the list or the lock held by nobody alive ([`waits-and-parking.md`](../runtime/modules/concurrency/waits-and-parking.md)) |
 | spawned task | **abandoned**: it cannot be stopped from outside — it owns a stack and may hold a lock — so it runs on to its end, and the outcome it settles is released rather than filed ([`handle-space.md`](handle-space.md)) |
 
 The runtime's timeout wait also raises `IllegalStateException` for an OS-thread

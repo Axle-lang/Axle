@@ -58,6 +58,11 @@
 //! cascade the address removes, so at O1 and O2 the module only carries the copy;
 //! at O3 the copy is gone and the run time does not move.
 //!
+//! `idle_tasks` keeps the guard on `parked[i]` in the loop that awaits each
+//! handle: the relation between `i` and the array's length, which proves the
+//! filling loop, is dropped at the `await`, although the array is a local no
+//! other task can rebind. Without the wait the same read is proven.
+//!
 //! `arena_micro` records the cost of one tier per slot: `prev` is reassigned
 //! from a loop it outlives, so the value it is declared with stays off the
 //! stack as well, and that first `Node` is an arena bump with its fast and slow
@@ -130,6 +135,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "hashmap_string_owned", o1: Level { traps: 1, instructions: 779 }, o2: Level { traps: 1, instructions: 684 } },
     Budget { bench: "hashset_intensive", o1: Level { traps: 0, instructions: 534 }, o2: Level { traps: 0, instructions: 466 } },
     Budget { bench: "hit_record", o1: Level { traps: 0, instructions: 455 }, o2: Level { traps: 0, instructions: 356 } },
+    Budget { bench: "idle_tasks", o1: Level { traps: 1, instructions: 153 }, o2: Level { traps: 1, instructions: 132 } },
     Budget { bench: "int_format", o1: Level { traps: 5, instructions: 182 }, o2: Level { traps: 5, instructions: 179 } },
     Budget { bench: "licm_hoist", o1: Level { traps: 0, instructions: 18 }, o2: Level { traps: 0, instructions: 49 } },
     Budget { bench: "lru_cache", o1: Level { traps: 7, instructions: 657 }, o2: Level { traps: 7, instructions: 568 } },

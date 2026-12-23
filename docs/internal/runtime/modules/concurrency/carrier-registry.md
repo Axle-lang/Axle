@@ -41,7 +41,7 @@ with the handles a process mints.
 
 **Which carrier holds a borrowed block** is decided later, when the injector
 hands it over, so it cannot ride the handle and is not kept at all: a waiter
-names the inbox of the thread that parks it (`Waiter::Task { handle, home }`),
+names the inbox of the thread that parks it (`Waiter::Handle { handle, home }`),
 and a block that has run never moves.
 
 `HandleOwner`:

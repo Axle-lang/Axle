@@ -1,6 +1,6 @@
-//! The wakes a parked stackful task is owed by something that never writes a
-//! row of this table: a deadline of its own, a timer, an offload or an OS thread
-//! finishing.
+//! The wakes a parked task or coroutine is owed by something that never writes
+//! a row of this table: a deadline of its own, a timer, an offload or an OS
+//! thread finishing.
 //!
 //! A dependency that settles through [`TaskTable::insert_done`] wakes its
 //! waiters from there. These do not: a timer is ready the moment the clock
@@ -76,9 +76,12 @@ impl TaskTable {
             let mut entry = self.task_deadlines.first_entry()?;
             let deadline = *entry.key();
             let map = &self.map;
-            entry
-                .get_mut()
-                .retain(|task| matches!(map.get(task), Some(TaskEntry::Stackful(_))));
+            entry.get_mut().retain(|waiter| {
+                matches!(
+                    map.get(waiter),
+                    Some(TaskEntry::Stackful(_) | TaskEntry::Coro(_))
+                )
+            });
             if !entry.get().is_empty() {
                 return Some(deadline);
             }

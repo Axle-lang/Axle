@@ -183,6 +183,10 @@
     "category": "Concurrency",
     "blurb": "50,000 spawn/await round trips, one task at a time, each body three arithmetic operations — so the number is the hand-off itself: publish, park, a carrier takes it, the result is routed home, resume. Latency-bound by construction; the difference between AXLE_CARRIERS=1 and the machine default is what a second carrier buys on that round trip."
   },
+  "idle_tasks": {
+    "category": "Concurrency",
+    "blurb": "A hundred thousand spawned tasks parked on a timer at the same moment, then collected — what a waiting task costs. Run by hand under `axle bench` and read the peak memory against the task count: a task that keeps a stack of its own pays its committed pages while it waits."
+  },
   "crew_fanout": {
     "category": "Concurrency",
     "blurb": "A standing crew of eleven workers and the caller, woken and collected through two semaphores — the per-frame fan-out of a worker pool. Run by hand: it prints a matrix per variant (Thread::run crew, spawned crew) and its `check` mode is the manual guard for the crew wait paths, timed on a quiet machine rather than a shared runner."

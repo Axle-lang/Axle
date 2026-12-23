@@ -7,7 +7,7 @@ use crate::sync::Mutex;
 
 use super::closed::{or_closed, Openness};
 use super::list::{self, WaitList};
-use super::{wait_until, wait_until_deadline, Closed, Poll};
+use super::{poll_or_park, wait_until, wait_until_deadline, Closed, Poll};
 
 /// A counter that only goes down: `count_down` takes one off, and a wait ends
 /// once it reaches zero — for every waiter at once.
@@ -73,6 +73,13 @@ impl TaskLatch {
     /// Wait until the count reaches zero; [`Closed`] if the latch closed first.
     pub fn wait(&self) -> Result<(), Closed> {
         wait_until(&self.state, |s| &mut s.waiters, LatchState::open)
+    }
+
+    /// Pass the latch if it is open, or answer that the caller has to wait.
+    ///
+    /// The suspend form of [`TaskLatch::wait`].
+    pub fn poll_wait(&self) -> Poll<Result<(), Closed>> {
+        poll_or_park(&self.state, |s| &mut s.waiters, LatchState::open)
     }
 
     /// Wait until the count reaches zero or `timeout` passes: `true` when the

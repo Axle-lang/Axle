@@ -11,7 +11,7 @@ use crate::spawn_args::axle_spawn_args_free;
 use crate::task_table::TaskEntry;
 use crate::thread::{file_into_tasks, with_tasks};
 
-use super::types::{self, CoroTask, PARK_DEP, RESUMING};
+use super::types::{self, CoroTask, Listing, OwedWake, PARK_DEP, RESUMING};
 
 /// Register a coroutine and return its `Future<T>` handle. Registering runs
 /// nothing: the call site follows it with [`axle_coro_start`], and every later
@@ -71,8 +71,9 @@ pub unsafe extern "C" fn axle_coro_create(
                 frame_drop_count,
                 result_drop,
                 running: false,
-                blocked_on: None,
                 cancel_requested: false,
+                owed_wake: OwedWake::None,
+                listing: Listing::Unlisted,
             },
         )
     });

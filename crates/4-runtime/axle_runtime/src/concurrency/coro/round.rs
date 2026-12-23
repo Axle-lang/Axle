@@ -4,16 +4,20 @@
 //! table borrow, through the scheduler's [`advance_io_round`] and
 //! [`capture_pending`] so the two halves cannot diverge.
 
+use core::mem;
+
 use axle_common::abi::ASYNC_STATE_DONE;
 
-use crate::coro::types::ResultDrop;
+use crate::coro::types::{Listing, OwedWake, ResultDrop};
 use crate::coro::{self, CoroTask, StashedException};
 use crate::coro_scheduler::{advance_io_round, capture_pending};
+use crate::inbox;
 use crate::os_time::Monotonic;
-use crate::resume_cells::CANCEL_REQUESTS;
+use crate::resume_cells::{CANCEL_REQUESTS, NO_DEPENDENCY, PARKED_ON_WAIT_LIST};
 use crate::spawn_args::teardown_coro_frame;
 use crate::task_table::{RunnableCoro, TaskEntry, TaskTable};
 use crate::thread::{file_into_tasks, release_abandoned, with_tasks};
+use crate::wait;
 
 /// One resumed coroutine's settlement, computed with the table released
 /// during the resume loop and applied once the whole pass is drained. Both
@@ -44,6 +48,30 @@ enum StateWord {
 }
 
 impl ResumeOutcome {
+    /// Whether a cancel that reached machine `id` while the round held it must
+    /// give it up rather than stop it: it yielded parked on a wait list or
+    /// holding a primitive, or — never resumed in this pass — its row says it
+    /// may be registered on one. A finished machine owns nothing a teardown
+    /// would lose.
+    fn cannot_be_stopped(&self, table: &TaskTable, id: i64) -> bool {
+        match self {
+            Self::Done { .. } => false,
+            Self::Yielded { park_dep, .. } => {
+                *park_dep == PARKED_ON_WAIT_LIST || wait::coroutine_holds_a_primitive(id)
+            }
+            Self::Cancelled => table.cannot_be_stopped(id),
+        }
+    }
+
+    /// Drop the holds count of a machine that finished, whichever way its row
+    /// is then filed or torn down ([`wait::forget_coroutine_holds`]).
+    fn forget_holds_once_finished(&self, id: i64) {
+        match self {
+            Self::Done { .. } => wait::forget_coroutine_holds(id),
+            Self::Yielded { .. } | Self::Cancelled => {}
+        }
+    }
+
     /// Whether the resume counts toward the round's progress signal.
     fn made_progress(&self) -> bool {
         match self {
@@ -62,10 +90,11 @@ impl ResumeOutcome {
 /// instantly-resolved awaits into one call.
 ///
 /// A pass that advances **nothing** ends the round even with machines still
-/// runnable: one blocked on a passive dependency (timer / thread / offload)
-/// stays runnable by design, and draining until empty would spin instead of
-/// letting the driver sleep to the nearest deadline. E0721 (no await in loops)
-/// bounds genuine progress, so a productive pass always terminates.
+/// runnable: a machine woken to look at an answer that has not moved — a
+/// spurious wake, a wake owed while it ran — yields unchanged, and draining
+/// until empty would spin instead of letting the driver sleep to the nearest
+/// deadline. E0721 (no await in loops) bounds genuine progress, so a
+/// productive pass always terminates.
 ///
 /// Each pass resumes its batch with the table released (a resume re-enters it
 /// through `axle_coro_is_done`), then settles every outcome under one borrow.
@@ -171,7 +200,7 @@ fn resume_one(coro: RunnableCoro) -> ResumeOutcome {
     let prev_resuming = coro::RESUMING.with(|r| r.get());
     let prev_park_dep = coro::PARK_DEP.with(|d| d.get());
     coro::RESUMING.with(|r| r.set(id));
-    coro::PARK_DEP.with(|d| d.set(0));
+    coro::PARK_DEP.with(|d| d.set(NO_DEPENDENCY));
     // A resume function raises through the exception slot and never unwinds:
     // codegen emits no landing pad, and an `extern "C"` function that panicked
     // aborts at its own boundary.
@@ -244,9 +273,14 @@ fn settle_pass(
     let mut cancelled: Vec<CancelledRelease> = Vec::new();
     file_into_tasks(|table| {
         for (id, outcome) in outcomes {
+            outcome.forget_holds_once_finished(id);
             if cancel_check == CancelCheck::Check
                 && matches!(table.get(&id), Some(TaskEntry::Coro(c)) if c.cancel_requested)
             {
+                if outcome.cannot_be_stopped(table, id) {
+                    give_up(table, id, outcome);
+                    continue;
+                }
                 // The check above matched this row as a coroutine's.
                 if let Some(TaskEntry::Coro(task)) = table.remove(&id) {
                     cancelled.push(CancelledRelease::of(task, outcome));
@@ -257,6 +291,27 @@ fn settle_pass(
         }
     });
     cancelled
+}
+
+/// File a machine whose cancel must give it up rather than stop it, then
+/// abandon it: it runs to its end with nobody waiting, like a task.
+fn give_up(table: &mut TaskTable, id: i64, outcome: ResumeOutcome) {
+    if let Some(TaskEntry::Coro(c)) = table.get_mut(&id) {
+        c.cancel_requested = false;
+    }
+    match outcome {
+        // Taken for this pass and never resumed: back to the queue it left.
+        ResumeOutcome::Cancelled => {
+            if let Some(TaskEntry::Coro(c)) = table.get_mut(&id) {
+                c.running = false;
+            }
+            table.mark_runnable(id);
+        }
+        ResumeOutcome::Done { .. } | ResumeOutcome::Yielded { .. } => {
+            file_outcome(table, id, outcome)
+        }
+    }
+    table.abandon(id);
 }
 
 /// File one outcome whose row carries no cancel request.
@@ -270,20 +325,30 @@ fn file_outcome(table: &mut TaskTable, id: i64, outcome: ResumeOutcome) {
         // Reached only for a request, which the caller has already taken off
         // the table.
         ResumeOutcome::Cancelled => {}
-        ResumeOutcome::Yielded { park_dep, .. } => {
-            // Park on the dependency the re-entry guard found pending, or
-            // re-queue as runnable when the machine advanced.
-            let blocked_on = if park_dep != 0 {
-                table.park(id, park_dep)
-            } else {
-                table.mark_runnable(id);
-                None
-            };
-            if let Some(TaskEntry::Coro(c)) = table.get_mut(&id) {
-                c.running = false;
-                c.blocked_on = blocked_on;
-            }
-        }
+        ResumeOutcome::Yielded { park_dep, .. } => file_yield(table, id, park_dep),
+    }
+}
+
+/// File a machine that yielded: parked on the dependency its re-entry guard
+/// found pending, on the wait list its resume registered it on, or runnable
+/// when it advanced with nothing to wait for. A wake that reached the row while
+/// it ran makes it runnable whatever it answered.
+fn file_yield(table: &mut TaskTable, id: i64, park_dep: i64) {
+    let Some(TaskEntry::Coro(c)) = table.get_mut(&id) else {
+        return;
+    };
+    c.running = false;
+    c.listing = match (park_dep, mem::replace(&mut c.listing, Listing::Unlisted)) {
+        (PARKED_ON_WAIT_LIST, listed @ Listing::Listed { .. }) => listed,
+        (PARKED_ON_WAIT_LIST, Listing::Unlisted) => Listing::Listed {
+            _counted: inbox::current_inbox().waiting(),
+        },
+        (_, Listing::Listed { .. } | Listing::Unlisted) => Listing::Unlisted,
+    };
+    match (mem::replace(&mut c.owed_wake, OwedWake::None), park_dep) {
+        (OwedWake::WhileRunning, _) | (OwedWake::None, NO_DEPENDENCY) => table.mark_runnable(id),
+        (OwedWake::None, PARKED_ON_WAIT_LIST) => {}
+        (OwedWake::None, dep) => table.park(id, dep),
     }
 }
 

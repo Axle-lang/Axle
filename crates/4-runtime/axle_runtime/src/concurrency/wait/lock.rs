@@ -5,7 +5,7 @@ use crate::sync::{current_tid, Mutex};
 
 use super::closed::{or_closed, Openness};
 use super::list::{self, WaitList, Waiter};
-use super::{wait_until_spinning, Closed, Holder, Poll};
+use super::{poll_or_park, wait_until_spinning, Closed, Holder, Poll};
 
 /// A re-entrant lock owned by a [`Holder`].
 ///
@@ -68,6 +68,19 @@ impl TaskLock {
         )
     }
 
+    /// Take the lock, or answer that the caller has to wait for it.
+    ///
+    /// The suspend form of [`TaskLock::lock`]. A resume does not spin: the
+    /// carrier it runs on is the one the other machines of its thread need.
+    pub fn poll_lock(&self) -> Poll<Result<(), Closed>> {
+        let me = Holder::current();
+        poll_or_park(
+            &self.state,
+            |s| &mut s.waiters,
+            |s| or_closed(s.take(me), s.closed),
+        )
+    }
+
     /// End every wait that has not been satisfied, now and from here on.
     /// Idempotent: the waiters are woken by the first call alone, and they find
     /// the lock closed when they look again.
@@ -113,6 +126,7 @@ impl TaskLock {
             return Ok(None);
         }
         state.owner = None;
+        me.let_go();
         Ok(state.waiters.pop())
     }
 
@@ -138,6 +152,7 @@ impl LockState {
     fn take(&mut self, me: Holder) -> Poll<()> {
         match self.owner {
             None => {
+                me.took_hold();
                 self.owner = Some(me);
                 self.owner_thread = current_tid();
                 self.depth = 1;

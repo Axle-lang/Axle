@@ -172,7 +172,9 @@ pub(crate) fn consume_or_raise(handle: i64) -> Option<i64> {
 ///
 /// A coroutine the round holds has its frame out with the resume loop, so the
 /// request is recorded on its row and the round honours it
-/// ([`crate::coro_round`]).
+/// ([`crate::coro_round`]). A coroutine parked on a primitive's wait list is
+/// abandoned like a task: its registration stays on the list until the release
+/// that wakes it, which a teardown would make it miss.
 ///
 /// The release `match` has no wildcard: a variant with no arm would be a leak
 /// nobody wrote.
@@ -198,6 +200,10 @@ pub unsafe extern "C" fn axle_coro_cancel(handle: i64) {
             // The row stays for the outcome the task still settles; abandoning
             // it turns that outcome into a release.
             Some(TaskEntry::Stackful(_)) | Some(TaskEntry::OnLoan) => {
+                table.abandon(handle);
+                None
+            }
+            Some(TaskEntry::Coro(_)) if table.cannot_be_stopped(handle) => {
                 table.abandon(handle);
                 None
             }

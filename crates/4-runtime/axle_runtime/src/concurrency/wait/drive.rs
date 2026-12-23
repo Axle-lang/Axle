@@ -1,11 +1,13 @@
 //! The wait itself: a task parks on the primitive's list, a plain frame
 //! registers its thread's inbox on the list and drives its thread's loop
-//! between two looks at the predicate.
+//! between two looks at the predicate, and a coroutine registers its handle and
+//! yields, looking again at its next resume.
 
 use crate::carrier::run_step;
 use crate::coro_scheduler::{park_idle, park_idle_until};
 use crate::inbox;
 use crate::os_time::Monotonic;
+use crate::resume_cells::{NOT_RESUMING, PARKED_ON_WAIT_LIST, PARK_DEP, RESUMING};
 use crate::sync::Mutex;
 use crate::task::tcb::current_task_handle;
 use crate::task_side::park_waiting;
@@ -14,8 +16,9 @@ use crate::thread::file_into_tasks;
 use super::list::Waiter;
 use super::WaitList;
 
-/// One answer of a primitive's predicate.
-pub(crate) enum Poll<T> {
+/// One answer of a primitive's predicate, and of a `poll_*` wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Poll<T> {
     /// The wait is over, with this value.
     Ready(T),
     /// Not yet.
@@ -47,7 +50,7 @@ pub(crate) fn wait_until<S, T>(
             // Counted on the inbox the release posts its wake to, so the thread
             // that idles with this task parked waits there and not on a tick.
             let _counted = home.waiting();
-            let me = Waiter::Task {
+            let me = Waiter::Handle {
                 handle,
                 home: home.clone(),
             };
@@ -67,6 +70,49 @@ pub(crate) fn wait_until<S, T>(
                     park_idle();
                 }
             })
+        }
+    }
+}
+
+/// The wait of a coroutine's resume: one look at `poll` under `state`'s lock,
+/// and on not-yet the coroutine registered on `waiters` in the same critical
+/// section, its resume told to yield parked there ([`PARKED_ON_WAIT_LIST`]).
+///
+/// A resume cannot park its stack, so the loop of [`wait_registered`] is split
+/// across resumes: the release's wake makes the coroutine runnable, and its
+/// next resume calls here again, which takes it off the list once ready — a
+/// resume that came for another reason must not leave its entry to spend a
+/// wake owed to someone else. The look and the registration are still one
+/// critical section, so no release falls between them.
+///
+/// A frame that is no coroutine's resume has nothing to yield to: it waits in
+/// place through [`wait_until`], and the answer is always ready.
+///
+/// The one door behind every primitive's `poll_*` form — the verb a state
+/// machine calls where its natural body calls the waiting one.
+pub(crate) fn poll_or_park<S, T>(
+    state: &Mutex<S>,
+    waiters: fn(&mut S) -> &mut WaitList,
+    mut poll: impl FnMut(&mut S) -> Poll<T>,
+) -> Poll<T> {
+    let handle = match RESUMING.with(|resuming| resuming.get()) {
+        NOT_RESUMING => return Poll::Ready(wait_until(state, waiters, poll)),
+        coroutine => coroutine,
+    };
+    let me = Waiter::Handle {
+        handle,
+        home: inbox::current_inbox(),
+    };
+    let mut guard = state.lock();
+    match poll(&mut *guard) {
+        Poll::Ready(value) => {
+            waiters(&mut guard).remove(&me);
+            Poll::Ready(value)
+        }
+        Poll::Pending => {
+            waiters(&mut guard).push(&me);
+            PARK_DEP.with(|dependency| dependency.set(PARKED_ON_WAIT_LIST));
+            Poll::Pending
         }
     }
 }
@@ -155,7 +201,7 @@ pub(crate) fn wait_until_deadline<S, T>(
         Some(handle) => {
             let home = inbox::current_inbox();
             let _counted = home.waiting();
-            let me = Waiter::Task {
+            let me = Waiter::Handle {
                 handle,
                 home: home.clone(),
             };

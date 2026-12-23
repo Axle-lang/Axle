@@ -1,0 +1,36 @@
+// EXPECTED_EXIT: 0
+// Two coroutines of one thread are two lock holders. The first takes the lock
+// with `tryLock`, which does not wait, and keeps it across an `await`; the
+// second, whose first segment runs at its call while the first is suspended,
+// must be refused. Read as their thread, both would own the lock at once.
+//
+// The order needs no timing: an `async fn` runs up to its first wait at the
+// call, so `second`'s `tryLock` runs while `first` is parked on its timer.
+//
+// exit codes:
+//  1 — both coroutines entered the lock
+//  2 — neither did
+use std::concurrent::{ Async, ReentrantLock };
+
+async fn enter(lock : ReentrantLock, holdMs : i64) : i32 ! IllegalStateException {
+    if (!lock.tryLock()) {
+        return 0;
+    }
+    await Async::sleep(holdMs);
+    lock.unlock();
+    return 1;
+}
+
+fn main() : i32 ! IllegalStateException {
+    let lock : ReentrantLock = new ReentrantLock();
+    let first : Future<i32> = enter(lock, 20);
+    let second : Future<i32> = enter(lock, 20);
+    let entered : i32 = await first + await second;
+    if (entered > 1) {
+        return 1;
+    }
+    if (entered < 1) {
+        return 2;
+    }
+    return 0;
+}

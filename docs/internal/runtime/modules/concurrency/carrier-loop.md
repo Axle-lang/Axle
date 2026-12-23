@@ -277,7 +277,7 @@ consumption is the correctness check, never a precise-removal invariant. The
 | `park_waiting` | files a suspended block back with **no queue entry at all**, for a dependency this table holds no row for: the primitive that keeps the waiter is what makes it runnable again, through `wake_handle` |
 | `insert_coro`, `insert_stackful`, `insert_io`, `insert_timer`, `insert_plain` | add entries. `insert_plain` is a no-scheduling-index entry — `Thread` / `Offload` / `Handoff` |
 | `insert_settled`, `insert_done` | transition an entry to `Done`, waking its waiters — or, for an abandoned task, hand its outcome to the deferred release |
-| `park_stackful` | file a parked task back against its dependency: a waiter edge, a deadline wake, or a settle watch; `false` when the dependency already has an answer and the task stays runnable |
+| `park_stackful`, `park` | file a parked task, or a yielded coroutine, back against its dependency through the one classification both share (`owe_wake_on`): a waiter edge, a deadline wake, or a settle watch; queued to look now only when the dependency already has an answer |
 | `take_stackful` | removes and returns the next runnable block, so it is absent from the map for as long as the carrier runs it |
 
 **There is no IO index**: "which fds fired" is answered by `io_poller`, and the

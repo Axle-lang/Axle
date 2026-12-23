@@ -1293,7 +1293,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              73784  (421 files)
+  hir_passes/                              73805  (424 files)
     config.rs                                286
     mod.rs                                    63
     temp_local.rs                            140
@@ -1304,18 +1304,21 @@ src/
       pass.rs                                 65
       region.rs                              193
       tests.rs                               604  [test]
-    concurrency/                            3042  (12 files)
+    concurrency/                            3063  (15 files)
       mod.rs                                   4
-      async_lowering/                       3038  (11 files)
+      async_lowering/                       3059  (14 files)
+        call_sites.rs                        146
         departure_hoist.rs                   272
         extract.rs                           100
         flag_classes.rs                      353
         frame.rs                             195
         frame_release.rs                     312
-        mod.rs                               374
+        machine.rs                           159
+        mod.rs                                90
         normalize.rs                         274
         release_nulling.rs                   433
         rewrite.rs                           236
+        tests.rs                            1159  [test]
         segments/                            489  (2 files)
           dispatch.rs                         96
           mod.rs                             393

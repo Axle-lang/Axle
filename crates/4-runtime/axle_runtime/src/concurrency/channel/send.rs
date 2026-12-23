@@ -5,7 +5,7 @@
 //! longest-parked receive.
 
 use crate::channel::state::{Channel, Queued};
-use crate::wait::{self, wait_until, Poll, Waiter};
+use crate::wait::{self, poll_or_park, wait_until, Poll, Waiter};
 
 /// What a send that waits answered.
 ///
@@ -48,6 +48,26 @@ impl Channel {
         // Woken after the lock, never under it — see `recv`.
         wait::wake(receiver);
         outcome
+    }
+
+    /// Put `value` at the back of the queue, or answer that the caller has to
+    /// wait for room.
+    ///
+    /// The suspend form of [`Channel::send`]. A pending answer leaves the value
+    /// the caller's, to offer again once a receive or the close wakes it.
+    pub fn poll_send(&self, value: i64) -> Poll<SendOutcome> {
+        let offered = poll_or_park(
+            &self.queued,
+            |queued| &mut queued.send_waiters,
+            |queued| self.offer(queued, value),
+        );
+        match offered {
+            Poll::Ready((outcome, receiver)) => {
+                wait::wake(receiver);
+                Poll::Ready(outcome)
+            }
+            Poll::Pending => Poll::Pending,
+        }
     }
 
     /// Put `value` at the back of the queue if it fits right now.

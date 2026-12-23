@@ -26,7 +26,7 @@ but the two behave differently:
 | Starts running | at the call, in the caller, up to its first wait | at once, on a carrier |
 | If the thread never enters the loop | stops at its first wait | runs to its end anyway |
 | Frame | heap frame, moved by the state machine | its own stack |
-| Cancelled by `.timeout(ms)` | yes | no: the caller stops waiting |
+| Cancelled by `.timeout(ms)` | yes, unless it holds a lock: then it runs on to its `unlock` | no: the caller stops waiting |
 
 ```axle
 async fn greet(name : string) : string {
@@ -285,7 +285,10 @@ bounds the wait and `await` is the word that waits. Written without `await`,
 it is refused (**E0728**). If the handle resolves in time, you get its value. If the deadline passes, `TimeoutException`
 is thrown and the handle is spent. The work itself differs by backing: a
 coroutine is cancelled, while a `spawn`ed task is never stopped. The caller
-stops waiting, the task runs to its end, and its value is dropped.
+stops waiting, the task runs to its end, and its value is dropped. A coroutine
+that holds a lock — taken with `tryLock` and kept across an `await` — is
+treated like a task: cancelling it would leave the lock held forever, so it runs
+on to its `unlock` and its value is dropped.
 
 ```axle
 fn slowSum(n : i32) : i32 {

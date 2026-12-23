@@ -3,7 +3,7 @@
 
 use core::mem;
 use core::ptr;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -1021,5 +1021,71 @@ fn test_create_a_too_small_frame_is_released_on_refusal() {
         let again = axle_spawn_args_alloc(SHORT_FRAME_BYTES);
         assert_eq!(again, frame, "the refused frame was not released");
         spawn_args::axle_spawn_args_free(again, SHORT_FRAME_BYTES);
+    }
+}
+
+/// How many times [`sleeps_on_a_timer`] has been resumed.
+static TIMER_SLEEPER_RESUMES: AtomicUsize = AtomicUsize::new(0);
+
+/// The milliseconds [`sleeps_on_a_timer`] waits: long beside the rounds the
+/// test drives meanwhile.
+const SLEEPER_MS: i64 = 200;
+
+/// The rounds driven while the sleeper's timer has not fired.
+const ROUNDS_BEFORE_THE_DEADLINE: usize = 32;
+
+/// The frame of [`sleeps_on_a_timer`]: the state, then the timer handle.
+const SLEEPER_FRAME_WORDS: i64 = 2;
+
+/// The state [`sleeps_on_a_timer`] waits in once its timer exists.
+const SLEEPER_ON_ITS_TIMER: i64 = 1;
+
+/// A machine that waits on a timer of its own, counting its resumes.
+extern "C" fn sleeps_on_a_timer(frame: *mut u8) -> i64 {
+    TIMER_SLEEPER_RESUMES.fetch_add(1, Ordering::SeqCst);
+    // SAFETY: a two-word frame: the state, then the timer handle.
+    unsafe {
+        let state = frame as *mut i64;
+        let timer = (frame as *mut i64).add(1);
+        if *state == ASYNC_STATE_START {
+            *timer = axle_timer_create(SLEEPER_MS);
+            *state = SLEEPER_ON_ITS_TIMER;
+        }
+        if !axle_coro_is_done(*timer) {
+            return 0;
+        }
+        axle_coro_await(*timer);
+        *state = ASYNC_STATE_DONE;
+        1
+    }
+}
+
+/// A machine parked on a timer is resumed by its deadline, not by every round
+/// of the loop in between: the round asks only what something moved.
+#[test]
+fn test_a_coroutine_parked_on_a_timer_is_not_resumed_before_its_deadline() {
+    let _guard = serialize();
+    TIMER_SLEEPER_RESUMES.store(0, Ordering::SeqCst);
+    // SAFETY: a fresh two-word frame, owned by the table.
+    unsafe {
+        let handle = axle_coro_create(
+            sleeps_on_a_timer,
+            fresh_frame(SLEEPER_FRAME_WORDS),
+            SLEEPER_FRAME_WORDS * mem::size_of::<i64>() as i64,
+            ptr::null(),
+            0,
+            0,
+            None,
+        );
+        axle_coro_start(handle);
+        for _ in 0..ROUNDS_BEFORE_THE_DEADLINE {
+            crate::coro_round::run_one_round();
+        }
+        let resumed_before = TIMER_SLEEPER_RESUMES.load(Ordering::SeqCst);
+        assert_eq!(
+            resumed_before, 1,
+            "only the first segment ran before the deadline"
+        );
+        assert_eq!(axle_coro_await(handle), 1);
     }
 }

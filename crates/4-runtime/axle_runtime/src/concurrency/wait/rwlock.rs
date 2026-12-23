@@ -1,13 +1,13 @@
 //! A read-write lock whose waits park the task rather than the thread.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::hash::FxBuildHasher;
 use crate::sync::{current_tid, Mutex};
 
 use super::closed::{or_closed, Openness};
 use super::list::{self, WaitList, Waiter};
-use super::{wait_until_spinning, Closed, Holder, NotHeld, Poll};
+use super::{poll_or_park, wait_until_spinning, Closed, Holder, NotHeld, Poll};
 
 /// Many readers or one writer, and a writer in line stops the next reader.
 ///
@@ -45,8 +45,10 @@ struct RwState {
     /// The thread the writer took the lock on, read the way
     /// [`super::TaskLock`] reads its owner's.
     writer_thread: u64,
-    /// Writers that found the lock taken and have not had it yet.
-    writers_waiting: u32,
+    /// Writers that found the lock taken and have not had it yet. A set of
+    /// holders rather than a count: a coroutine asks again at every resume,
+    /// and each ask must find its place, not take a second one.
+    writers_in_line: HashSet<Holder, FxBuildHasher>,
     closed: Openness,
     read_waiters: WaitList,
     write_waiters: WaitList,
@@ -79,26 +81,36 @@ impl TaskRwLock {
     /// without the lock — closed — gives its place back.
     pub fn write(&self) -> Result<(), Closed> {
         let me = Holder::current();
-        let mut in_line = false;
         wait_until_spinning(
             &self.state,
             |s| &mut s.write_waiters,
             RwState::holder_runs_elsewhere,
-            |s| {
-                let verdict = or_closed(s.take_write(me), s.closed);
-                match verdict {
-                    Poll::Pending if !in_line => {
-                        s.writers_waiting = s.writers_waiting.saturating_add(1);
-                        in_line = true;
-                    }
-                    Poll::Ready(_) if in_line => {
-                        s.writers_waiting = s.writers_waiting.saturating_sub(1);
-                        in_line = false;
-                    }
-                    Poll::Pending | Poll::Ready(_) => {}
-                }
-                verdict
-            },
+            |s| s.take_write_in_line(me),
+        )
+    }
+
+    /// Take a read hold, or answer that the caller has to wait for one.
+    ///
+    /// The suspend form of [`TaskRwLock::read`].
+    pub fn poll_read(&self) -> Poll<Result<(), Closed>> {
+        let me = Holder::current();
+        poll_or_park(
+            &self.state,
+            |s| &mut s.read_waiters,
+            |s| or_closed(s.take_read(me), s.closed),
+        )
+    }
+
+    /// Take the write hold, or answer that the caller has to wait for it.
+    ///
+    /// The suspend form of [`TaskRwLock::write`]. A writer refused keeps one
+    /// place in line across resumes.
+    pub fn poll_write(&self) -> Poll<Result<(), Closed>> {
+        let me = Holder::current();
+        poll_or_park(
+            &self.state,
+            |s| &mut s.write_waiters,
+            |s| s.take_write_in_line(me),
         )
     }
 
@@ -162,6 +174,7 @@ impl TaskRwLock {
                 return Err(NotHeld);
             }
             state.writer = None;
+            me.let_go();
             state.admitted_after_write()
         };
         list::wake(writer);
@@ -189,7 +202,7 @@ impl RwState {
             readers: HashMap::with_hasher(FxBuildHasher::new()),
             writer: None,
             writer_thread: 0,
-            writers_waiting: 0,
+            writers_in_line: HashSet::with_hasher(FxBuildHasher::new()),
             closed: Openness::Open,
             read_waiters: WaitList::new(),
             write_waiters: WaitList::new(),
@@ -206,9 +219,10 @@ impl RwState {
             hold.count = count;
             return Poll::Ready(());
         }
-        if self.writer.is_some() || self.writers_waiting > 0 {
+        if self.writer.is_some() || !self.writers_in_line.is_empty() {
             return Poll::Pending;
         }
+        me.took_hold();
         self.readers.insert(
             me,
             ReadHold {
@@ -219,8 +233,25 @@ impl RwState {
         Poll::Ready(())
     }
 
+    /// A writer's look, standing it in line while it is refused and taking it
+    /// out once it has an answer — the hold, or the close. Idempotent per
+    /// holder, so a look repeated at every resume keeps one place.
+    fn take_write_in_line(&mut self, me: Holder) -> Poll<Result<(), Closed>> {
+        let verdict = or_closed(self.take_write(me), self.closed);
+        match verdict {
+            Poll::Pending => {
+                self.writers_in_line.insert(me);
+            }
+            Poll::Ready(_) => {
+                self.writers_in_line.remove(&me);
+            }
+        }
+        verdict
+    }
+
     fn take_write(&mut self, me: Holder) -> Poll<()> {
         if self.writer.is_none() && self.readers.is_empty() {
+            me.took_hold();
             self.writer = Some(me);
             self.writer_thread = current_tid();
             Poll::Ready(())
@@ -239,6 +270,7 @@ impl RwState {
             hold.count -= 1;
         } else {
             self.readers.remove(&me);
+            me.let_go();
         }
         Ok(())
     }
@@ -248,7 +280,7 @@ impl RwState {
     /// spinning rather than registered, in which case it takes the lock itself
     /// and nobody is owed a wake.
     fn admitted_after_write(&mut self) -> (Option<Waiter>, VecDeque<Waiter>) {
-        if self.writers_waiting > 0 {
+        if !self.writers_in_line.is_empty() {
             (self.write_waiters.pop(), VecDeque::new())
         } else {
             (None, self.read_waiters.drain())
@@ -270,11 +302,33 @@ impl RwState {
 mod tests {
     use super::*;
 
+    /// The writer the tests stand in line.
+    const WRITER_IN_LINE: i64 = 99;
+
+    /// A writer refused twice keeps one place in line, and its hold takes it
+    /// out: the second look of a coroutine's resume must not count it again.
+    #[test]
+    fn test_take_write_in_line_keeps_one_place_per_writer() {
+        let mut state = RwState::new();
+        let reader = Holder::Task(1);
+        let writer = Holder::Coro(2);
+        assert!(matches!(state.take_read(reader), Poll::Ready(())));
+        assert!(matches!(state.take_write_in_line(writer), Poll::Pending));
+        assert!(matches!(state.take_write_in_line(writer), Poll::Pending));
+        assert_eq!(state.writers_in_line.len(), 1);
+        assert_eq!(state.release_read(reader), Ok(()));
+        assert!(matches!(
+            state.take_write_in_line(writer),
+            Poll::Ready(Ok(()))
+        ));
+        assert!(state.writers_in_line.is_empty());
+    }
+
     #[test]
     fn test_take_read_writer_in_line_is_pending() {
         let mut state = RwState::new();
         assert!(matches!(state.take_read(Holder::Task(1)), Poll::Ready(())));
-        state.writers_waiting = 1;
+        state.writers_in_line.insert(Holder::Task(WRITER_IN_LINE));
         assert!(matches!(state.take_read(Holder::Task(2)), Poll::Pending));
         assert_eq!(state.readers.len(), 1, "a refused read takes no hold");
     }
@@ -294,7 +348,7 @@ mod tests {
         let mut state = RwState::new();
         let reader = Holder::Task(1);
         assert!(matches!(state.take_read(reader), Poll::Ready(())));
-        state.writers_waiting = 1;
+        state.writers_in_line.insert(Holder::Task(WRITER_IN_LINE));
         assert!(matches!(state.take_read(reader), Poll::Ready(())));
         assert_eq!(state.release_read(reader), Ok(()));
         assert_eq!(state.release_read(reader), Ok(()));
@@ -318,16 +372,16 @@ mod tests {
         let mut state = RwState::new();
         state.read_waiters.push(&test_task(10));
         state.write_waiters.push(&test_task(20));
-        state.writers_waiting = 1;
+        state.writers_in_line.insert(Holder::Task(WRITER_IN_LINE));
         let (writer, readers) = state.admitted_after_write();
-        assert!(matches!(writer, Some(Waiter::Task { handle: 20, .. })));
+        assert!(matches!(writer, Some(Waiter::Handle { handle: 20, .. })));
         assert!(readers.is_empty());
         assert_eq!(state.read_waiters.len(), 1, "the reader stays registered");
     }
 
     /// A task waiter whose home is a fresh inbox: the lists under test never wake it.
     fn test_task(handle: i64) -> Waiter {
-        Waiter::Task {
+        Waiter::Handle {
             handle,
             home: std::sync::Arc::new(crate::inbox::CarrierInbox::new()),
         }

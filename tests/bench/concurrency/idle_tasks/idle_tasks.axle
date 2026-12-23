@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// Idle tasks — what a parked task costs while it waits: N tasks are spawned,
+// each parks on a timer at once, and the caller collects them all. The time is
+// the scheduler's; the number that matters is the peak memory `axle bench`
+// reports, since every task is alive at the same moment.
+//
+//   idle_tasks              DEFAULT_TASKS tasks
+//   idle_tasks <n>          n tasks
+//
+// A task that keeps a stack of its own pays that stack's committed pages for
+// as long as it waits; a task the compiler runs as a state machine pays its
+// frame alone. Read the peak against the task count to see which one ran.
+
+use std::lang::{ IndexOutOfBoundsException, ParseException };
+use std::sys::process::{ argAt };
+
+const DEFAULT_TASKS : i32 = 100000;
+const NAP_MS : i64 = 300;
+
+fn nap(ms : i64) : i32 {
+    sleep(ms);
+    return 1;
+}
+
+fn tasks() : i32 {
+    try {
+        return argAt(1).toI64() as i32;
+    } catch e : IndexOutOfBoundsException {
+        return DEFAULT_TASKS;
+    } catch e : ParseException {
+        return DEFAULT_TASKS;
+    }
+}
+
+fn main() : i32 {
+    let n : i32 = tasks();
+    let parked : Future<i32>[] = new Future<i32>[n];
+    for (i of 0..n) {
+        parked[i] = spawn nap(NAP_MS);
+    }
+    var woken : i32 = 0;
+    for (i of 0..n) {
+        woken = woken + await parked[i];
+    }
+    if (woken != n) {
+        return 1;
+    }
+    return 0;
+}

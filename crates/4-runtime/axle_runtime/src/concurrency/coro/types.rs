@@ -16,6 +16,8 @@ use core::time::Duration;
 
 use axle_common::abi;
 
+use crate::inbox::Waiting;
+
 pub(crate) use crate::exception::StashedException;
 pub(crate) use crate::result_drop::ResultDrop;
 pub(crate) use crate::resume_cells::{PARK_DEP, RESUMING};
@@ -118,9 +120,42 @@ pub(crate) struct CoroTask {
     /// request when it settles the machine, or before it resumes one the batch
     /// had not reached.
     pub(crate) cancel_requested: bool,
-    /// Dependency this machine is parked on (the handle its last re-entry
-    /// guard found not done). `None` = runnable.
-    pub(crate) blocked_on: Option<i64>,
+    /// A wake that reached the row while the machine ran.
+    pub(crate) owed_wake: OwedWake,
+    /// Whether the machine may be registered on a primitive's wait list.
+    pub(crate) listing: Listing,
+}
+
+/// A wake kept on a coroutine's row because it reached the row while the
+/// machine ran.
+///
+/// The runnable queue is drained with every running machine skipped, and a
+/// round nested in a resume (an inline await driving the carrier) drains it
+/// while a machine of the outer batch is still out, so a wake pushed there for
+/// a running machine can be thrown away before the outer settle. The settle
+/// honours the one kept here: the machine is made runnable whatever its resume
+/// answered, and looks again.
+pub(crate) enum OwedWake {
+    None,
+    WhileRunning,
+}
+
+/// Whether a coroutine may be registered on a primitive's wait list.
+///
+/// Set when the round files a yield its resume parked on a list, and cleared
+/// only when a later resume yields or finishes without that park — the resume
+/// that found the primitive ready took the entry off. A wake pops the entry
+/// without telling the row, so `Listed` means *may be* registered, which is
+/// the side a cancel must err on: a machine torn down with its entry on the
+/// list leaves a release to spend its one wake on nobody.
+pub(crate) enum Listing {
+    Unlisted,
+    /// Counted on the thread's inbox meanwhile, so the idle park waits there
+    /// for the release's wake rather than on a tick.
+    Listed {
+        /// Held for its drop, which uncounts the wait.
+        _counted: Waiting,
+    },
 }
 
 // SAFETY: the task table hands each `CoroTask` to exactly one consumer —

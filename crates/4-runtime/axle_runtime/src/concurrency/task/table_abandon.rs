@@ -1,18 +1,24 @@
-//! A stackful task whose awaiter stopped waiting for it.
+//! A task whose awaiter stopped waiting for it.
 //!
 //! A `.timeout` that expires gives up on the handle, not on the task: the task
 //! owns a stack and may hold a lock, so nothing can stop it from outside, and
-//! it runs on to its end. What changes is who owns its outcome — nobody — so
-//! the row is hidden from every consuming and peeking verb at once, and the
-//! outcome the task eventually settles is released instead of filed.
+//! it runs on to its end. A coroutine is given up on the same way while it
+//! may be registered on a primitive's wait list — torn down, it would leave
+//! its entry there for a release to spend its one wake on — or while it holds
+//! a primitive, which a teardown would leave held by nobody alive.
+//!
+//! What changes is who owns its outcome — nobody — so the row is hidden from
+//! every consuming and peeking verb at once, and the outcome the task
+//! eventually settles is released instead of filed.
 //!
 //! Entry: [`crate::coro::consume::axle_coro_cancel`] on a handle whose row is
-//! a live task. Exit: the task's outcome reaches [`TaskTable::insert_done`],
-//! which diverts it here; the next round of the loop releases it with the table
+//! a live task, or a coroutine that may be listed or holds a primitive. Exit:
+//! the outcome reaches [`TaskTable::insert_done`], which diverts it here; the next round of the loop releases it with the table
 //! borrow dropped ([`TaskTable::take_released_later`]).
 
-use crate::coro::types::ResultDrop;
+use crate::coro::types::{Listing, ResultDrop};
 use crate::coro::StashedException;
+use crate::wait;
 
 use super::{TaskEntry, TaskTable};
 
@@ -45,13 +51,30 @@ impl AbandonedOutcome {
 }
 
 impl TaskTable {
-    /// Stop waiting on `handle`. `true` when it names a task still running or
-    /// parked — a block here, or one a peer holds — which is now abandoned.
+    /// Whether a cancel must give `handle` up rather than stop it: a task, here
+    /// or on loan, or a coroutine that may be registered on a wait list or
+    /// holds a primitive.
+    pub(crate) fn cannot_be_stopped(&self, handle: i64) -> bool {
+        match self.map.get(&handle) {
+            Some(TaskEntry::Stackful(_)) | Some(TaskEntry::OnLoan) => true,
+            Some(TaskEntry::Coro(coroutine)) => {
+                matches!(coroutine.listing, Listing::Listed { .. })
+                    || wait::coroutine_holds_a_primitive(handle)
+            }
+            Some(TaskEntry::Thread(_))
+            | Some(TaskEntry::Done { .. })
+            | Some(TaskEntry::Timer { .. })
+            | Some(TaskEntry::Io(_))
+            | Some(TaskEntry::Offload(_))
+            | Some(TaskEntry::Handoff { .. })
+            | None => false,
+        }
+    }
+
+    /// Stop waiting on `handle`. `true` when [`Self::cannot_be_stopped`] holds
+    /// for it, and it is now abandoned.
     pub(crate) fn abandon(&mut self, handle: i64) -> bool {
-        let live = matches!(
-            self.map.get(&handle),
-            Some(TaskEntry::Stackful(_)) | Some(TaskEntry::OnLoan)
-        );
+        let live = self.cannot_be_stopped(handle);
         if live {
             self.abandoned.insert(handle);
         }

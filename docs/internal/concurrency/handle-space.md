@@ -87,7 +87,7 @@ speak for its own rows:
 | `HeldElsewhere` / `Absent` | *this table cannot make the task runnable* — the thread that parked it can, and the waiter names it |
 
 For the last row, a waiter carries the inbox of the thread that parked it
-(`Waiter::Task { handle, home }`), and `wake_task_homed` posts the wake there
+(`Waiter::Handle { handle, home }`), and `wake_task_homed` posts the wake there
 ([`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md)). It
 is applied by that thread's drain — once, by the thread holding the block. A
 block that has run never moves, so the inbox stays right for as long as the
@@ -289,28 +289,33 @@ would hang. Push on every live transition; never rely on precise removal.
 
 ## `park` and waiter wakeup
 
-When a re-entry guard at a suspension point returns `PARK_DEP ≠ 0`:
+When a re-entry guard at a suspension point leaves a handle in `PARK_DEP` (not
+`NO_DEPENDENCY`, nor `PARKED_ON_WAIT_LIST`, the wait-list park of
+[`waits-and-parking.md`](../runtime/modules/concurrency/waits-and-parking.md)):
 
 1. `coro_round::run_one_round` calls `table.park(coro_id, dep_id)`.
 2. If `dep` is a `Coro`, `Io`, `Stackful`, `Handoff` or `OnLoan` (active, no
-   passive readiness signal), `coro_id` is pushed into `waiters[dep_id]` and `park` returns
-   `Some(dep)` — the `blocked_on` the caller stamps on the `CoroTask`.
+   passive readiness signal), `coro_id` is pushed into `waiters[dep_id]`.
 3. When `dep` resolves (`insert_done` / `insert_settled` / `remove`),
    `wake_waiters(dep_id)` moves every waiter back to the runnable queue of its
    own kind.
-4. Otherwise — a `Timer`, `Thread` or `Offload` dep, a `Done` one, or one
-   already gone —
-   `park` pushes the coro straight back onto `runnable` and returns `None`,
-   so it re-checks its passively-ready dependency each round.
+4. A `Timer` dep also owes the coroutine its deadline (`wake_at`), and a
+   `Thread` or `Offload` dep a settle watch (`wake_when_settled`): neither
+   writes this table when it resolves, so the coroutine is woken by the round
+   that sees the answer move, never resumed to re-read it.
+5. A `Done` dep, or one already gone, is an answer: the coroutine goes
+   straight back onto `runnable`.
 
-A **stackful** task parks through `park_stackful`, which differs on exactly the
-passive dependencies:
+A **stackful** task parks through `park_stackful`, and both parks classify the
+dependency through one method, `TaskTable::owe_wake_on`. They differ only in the
+queue a look-now goes to:
 
-| Dependency | `park_stackful` | Answers |
+| Dependency | Owed | Look now |
 |---|---|---|
-| `Timer` | records the waiter edge *and* a deadline wake (`wake_at`) — the edge because a timer cancelled before it fires is removed, and the removal is what wakes the task to find it gone | `true`: the task waits |
-| `Thread`, `Offload` | registers it on the settle watch | `true`: the task waits |
-| one that already has an answer — `Done`, or absent, which the re-check turns into a raise | puts the task back on `runnable_stackful` | `false` |
+| `Coro`, `Io`, `Stackful`, `Handoff`, `OnLoan` | the waiter edge | — |
+| `Timer` | the waiter edge *and* a deadline wake (`wake_at`) — the edge because a timer cancelled before it fires is removed, and the removal is what wakes the waiter to find it gone | — |
+| `Thread`, `Offload` | the settle watch | — |
+| `Done`, or absent, which the look turns into a raise | — | `runnable` for a coroutine, `runnable_stackful` for a task, and `park_stackful` answers `false` |
 
 The answer is how the carrier tells "made progress" from "nothing can move
 until something else runs".

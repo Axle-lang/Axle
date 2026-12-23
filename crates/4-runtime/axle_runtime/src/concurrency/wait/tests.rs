@@ -9,6 +9,8 @@ use core::time::Duration;
 use crate::carrier::{axle_await, axle_task_spawn, run_step};
 use crate::channel::{Channel, Received, SendAttempt};
 
+use crate::resume_cells::RESUMING;
+
 use super::*;
 
 /// Spawn `entry` with `arg` on this thread's carrier.
@@ -449,7 +451,7 @@ fn test_holder_names_the_task_not_the_thread() {
                 SEEN.store(handle, Ordering::SeqCst);
                 handle
             }
-            Holder::Frame(_) => -1,
+            Holder::Coro(_) | Holder::Frame(_) => -1,
         }
     }
 
@@ -460,6 +462,75 @@ fn test_holder_names_the_task_not_the_thread() {
         handle,
         "a task is held by its own handle"
     );
+}
+
+/// Two coroutines resumed on one thread are two holders: a lock the first takes
+/// and keeps across a wait refuses the second, and only the first may release
+/// it. Reddens when a coroutine is read as its thread's frame.
+#[test]
+fn test_holder_tells_two_coroutines_of_one_thread_apart() {
+    const FIRST: i64 = 11;
+    const SECOND: i64 = 12;
+    let lock = TaskLock::new();
+    let resumed_as = |coroutine: i64| RESUMING.with(|r| r.replace(coroutine));
+
+    let outside = resumed_as(FIRST);
+    assert_eq!(Holder::current(), Holder::Coro(FIRST));
+    assert!(
+        lock.try_lock(),
+        "a free lock is taken by the first coroutine"
+    );
+
+    resumed_as(SECOND);
+    assert_eq!(Holder::current(), Holder::Coro(SECOND));
+    let second_took = lock.try_lock();
+    let second_released = lock.release().is_ok();
+
+    resumed_as(FIRST);
+    let first_released = lock.release().is_ok();
+    resumed_as(outside);
+
+    assert!(
+        !second_took,
+        "the second coroutine must not enter a lock the first holds"
+    );
+    assert!(!second_released, "only the holder may release the lock");
+    assert!(first_released, "the first coroutine releases what it took");
+    assert!(!lock.is_locked());
+}
+
+/// A coroutine's holds are counted per primitive, not per re-entry: the count
+/// drops with the last release of each lock and each read or write hold.
+#[test]
+fn test_coroutine_holds_count_primitives_not_re_entries() {
+    const COROUTINE: i64 = 21;
+    let lock = TaskLock::new();
+    let rw = TaskRwLock::new();
+    let outside = RESUMING.with(|r| r.replace(COROUTINE));
+
+    assert!(lock.try_lock());
+    assert!(lock.try_lock(), "a re-entry");
+    assert!(rw.try_read());
+    assert!(lock.unlock().is_ok());
+    let holds_after_one_release = coroutine_holds_a_primitive(COROUTINE);
+    assert!(lock.unlock().is_ok());
+    let holds_after_the_lock = coroutine_holds_a_primitive(COROUTINE);
+    assert!(rw.read_unlock().is_ok());
+    let holds_after_the_read = coroutine_holds_a_primitive(COROUTINE);
+    assert!(rw.try_write());
+    let holds_the_write = coroutine_holds_a_primitive(COROUTINE);
+    assert!(rw.write_unlock().is_ok());
+    let holds_at_the_end = coroutine_holds_a_primitive(COROUTINE);
+    RESUMING.with(|r| r.set(outside));
+
+    assert!(
+        holds_after_one_release,
+        "a re-entry released keeps the hold"
+    );
+    assert!(holds_after_the_lock, "the read hold is still held");
+    assert!(!holds_after_the_read);
+    assert!(holds_the_write);
+    assert!(!holds_at_the_end);
 }
 
 /// A task joining an OS thread does not hold its carrier: the thread's body

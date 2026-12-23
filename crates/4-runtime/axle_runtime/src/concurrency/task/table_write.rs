@@ -8,7 +8,7 @@
 //! precise removal.
 
 use super::{AbandonedOutcome, RunnableCoro, TaskEntry, TaskTable, UnstartedThread};
-use crate::coro::types::ResultDrop;
+use crate::coro::types::{OwedWake, ResultDrop};
 use crate::coro::{CoroTask, IoPollable, StashedException};
 use crate::os_time::Monotonic;
 use crate::task::tcb::TaskControlBlock;
@@ -28,6 +28,14 @@ pub(crate) enum WakeOutcome {
     HeldElsewhere,
     /// No row of this table names the handle.
     Absent,
+}
+
+/// What a park arranged for its waiter.
+enum DependencyWake {
+    /// The dependency, its deadline or its watch will wake the waiter.
+    Owed,
+    /// The dependency has answered: the waiter is queued to look now.
+    LookNow,
 }
 
 impl TaskTable {
@@ -98,32 +106,48 @@ impl TaskTable {
         dep: i64,
     ) -> bool {
         self.map.insert(handle, TaskEntry::Stackful(block));
+        match self.owe_wake_on(dep, handle) {
+            DependencyWake::Owed => true,
+            DependencyWake::LookNow => {
+                self.runnable_stackful.push_back(handle);
+                false
+            }
+        }
+    }
+
+    /// Arrange for `waiter` — a task or a coroutine parked on `dep` — to be
+    /// woken once `dep` has an answer for it, the one classification both
+    /// parks share.
+    ///
+    /// A dependency that settles through this table wakes its waiters when it
+    /// does; a timer is also owed its deadline, since a timer cancelled before
+    /// it fires is removed and the removal is the edge that wakes; an offload or
+    /// an OS thread publishes from another thread, so its waiter is watched
+    /// (`wake_when_settled`). None of them leaves the waiter queued, which would
+    /// resume it every round to re-read an answer nothing has moved. A settled
+    /// or absent dependency is an answer already: the waiter must look now.
+    #[must_use]
+    fn owe_wake_on(&mut self, dep: i64, waiter: i64) -> DependencyWake {
         match self.map.get(&dep) {
             Some(TaskEntry::Coro(_))
             | Some(TaskEntry::Io(_))
             | Some(TaskEntry::Stackful(_))
             | Some(TaskEntry::Handoff { .. })
             | Some(TaskEntry::OnLoan) => {
-                self.waiters.entry(dep).or_default().push(handle);
-                true
+                self.waiters.entry(dep).or_default().push(waiter);
+                DependencyWake::Owed
             }
-            // The edge as well as the deadline: a timer cancelled before it
-            // fires is removed, and the removal is what wakes the task to find
-            // it gone.
             Some(TaskEntry::Timer { deadline }) => {
                 let deadline = *deadline;
-                self.waiters.entry(dep).or_default().push(handle);
-                self.wake_at(deadline, handle);
-                true
+                self.waiters.entry(dep).or_default().push(waiter);
+                self.wake_at(deadline, waiter);
+                DependencyWake::Owed
             }
             Some(TaskEntry::Thread(_)) | Some(TaskEntry::Offload(_)) => {
-                self.wake_when_settled(dep, handle);
-                true
+                self.wake_when_settled(dep, waiter);
+                DependencyWake::Owed
             }
-            Some(TaskEntry::Done { .. }) | None => {
-                self.runnable_stackful.push_back(handle);
-                false
-            }
+            Some(TaskEntry::Done { .. }) | None => DependencyWake::LookNow,
         }
     }
 
@@ -253,30 +277,13 @@ impl TaskTable {
         }
     }
 
-    /// Park coroutine `coro` on dependency `dep`. A `Coro`/`Io`/`Stackful` dep
-    /// parks it (recorded as a waiter, skipped until the dep resolves); a
-    /// passively-ready dep (timer / thread / offload — no mutation marks it
-    /// done) keeps it runnable so it re-checks each round. Returns the
-    /// `blocked_on` to stamp on the `CoroTask`.
-    pub(crate) fn park(&mut self, coro: i64, dep: i64) -> Option<i64> {
-        match self.map.get(&dep) {
-            Some(TaskEntry::Coro(_))
-            | Some(TaskEntry::Io(_))
-            | Some(TaskEntry::Stackful(_))
-            | Some(TaskEntry::Handoff { .. })
-            | Some(TaskEntry::OnLoan) => {
-                self.waiters.entry(dep).or_default().push(coro);
-                Some(dep)
-            }
-            // Passive, already-resolved, or absent: stay runnable and re-check.
-            Some(TaskEntry::Thread(_))
-            | Some(TaskEntry::Done { .. })
-            | Some(TaskEntry::Timer { .. })
-            | Some(TaskEntry::Offload(_))
-            | None => {
-                self.runnable.push_back(coro);
-                None
-            }
+    /// Park coroutine `coro` on dependency `dep`, woken by what `dep` owes it
+    /// ([`Self::owe_wake_on`]), or runnable at once when `dep` has already
+    /// answered.
+    pub(crate) fn park(&mut self, coro: i64, dep: i64) {
+        match self.owe_wake_on(dep, coro) {
+            DependencyWake::Owed => {}
+            DependencyWake::LookNow => self.runnable.push_back(coro),
         }
     }
 
@@ -296,7 +303,7 @@ impl TaskTable {
     /// [`crate::thread::wake_task_homed`] posts the wake to the inbox the waiter
     /// named.
     pub(crate) fn wake_handle(&mut self, handle: i64) -> WakeOutcome {
-        match self.map.get(&handle) {
+        match self.map.get_mut(&handle) {
             Some(TaskEntry::Stackful(_)) => {
                 self.runnable_stackful.push_back(handle);
                 WakeOutcome::Applied
@@ -304,6 +311,10 @@ impl TaskTable {
             // The block is on the carrier running the task: the wake must be
             // carried there.
             Some(TaskEntry::OnLoan) => WakeOutcome::HeldElsewhere,
+            Some(TaskEntry::Coro(c)) if c.running => {
+                c.owed_wake = OwedWake::WhileRunning;
+                WakeOutcome::Applied
+            }
             Some(TaskEntry::Thread(_))
             | Some(TaskEntry::Coro(_))
             | Some(TaskEntry::Done { .. })
@@ -333,11 +344,18 @@ impl TaskTable {
 
     /// Take the one coroutine `id` for its first segment, marking it running.
     /// `None` for anything else — a row that is not a coroutine, or one already
-    /// running. The id stays in the runnable queue: the next drain skips it
-    /// while it runs, and a settled row is no longer a coroutine there.
+    /// running.
+    ///
+    /// The id `axle_coro_create` queued leaves the runnable queue with it: left
+    /// there, the next round would resume a machine its first segment parked,
+    /// once, to re-read an answer nothing has moved.
     pub(crate) fn take_runnable_coro(&mut self, id: i64) -> Option<RunnableCoro> {
         match self.map.get_mut(&id) {
-            Some(TaskEntry::Coro(c)) if !c.running => Some(RunnableCoro::taking(id, c)),
+            Some(TaskEntry::Coro(c)) if !c.running => {
+                let coro = RunnableCoro::taking(id, c);
+                self.unqueue(id);
+                Some(coro)
+            }
             Some(
                 TaskEntry::Coro(_)
                 | TaskEntry::Thread(_)
@@ -350,6 +368,17 @@ impl TaskTable {
                 | TaskEntry::OnLoan,
             )
             | None => None,
+        }
+    }
+
+    /// Drop `id` from the runnable queue: from its back, where the create that
+    /// queued it put it, or from wherever a create nested in between left it.
+    fn unqueue(&mut self, id: i64) {
+        match self.runnable.back() {
+            Some(&last) if last == id => {
+                self.runnable.pop_back();
+            }
+            Some(_) | None => self.runnable.retain(|&queued| queued != id),
         }
     }
 
@@ -385,7 +414,7 @@ impl TaskTable {
 mod tests {
     use std::ptr;
 
-    use crate::coro::types::ResultDrop;
+    use crate::coro::types::{Listing, OwedWake, ResultDrop};
     use crate::coro::CoroTask;
     use crate::os_time::Monotonic;
     use crate::task_table::{RunnableCoro, TaskEntry, TaskTable};
@@ -417,7 +446,8 @@ mod tests {
                 result_drop: ResultDrop::None,
                 running: false,
                 cancel_requested: false,
-                blocked_on: None,
+                owed_wake: OwedWake::None,
+                listing: Listing::Unlisted,
             },
         );
         // A settled row queued anyway, and a handle this table never held: the

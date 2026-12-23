@@ -35,6 +35,13 @@ One cooperative **event loop per thread**, split into focused sub-modules.
 | `wait/sleep.rs` | `sleep_in_task`, the one task-side sleep — a timer awaited, which the program's own `sleep` (`ffi::__axle_sleep`) reaches |
 | `coro/create.rs` | `axle_coro_create(resume, frame, size, frame_drops, frame_drop_count, result_kind, result_dtor)` (registers a state machine, ownership of the frame transfers to the table), `axle_timer_create`, `axle_coro_is_done` (non-driving peek; an absent handle — unknown, consumed, abandoned, the running task's own, or no table — answers ready so the consume raises; records a `PARK_DEP` when seen not ready during a resume) |
 
+**What a coroutine can wait on.** A handle — a timer, another coroutine or
+task, an OS thread, an offload, a socket — through the peek and the park on
+its dependency, woken by what the dependency owes it, never re-read each
+round. Every wait-list primitive, through its `poll_*` form
+([`waits-and-parking.md`](waits-and-parking.md)). A `synchronized` key has no
+such form: a coroutine that contends one waits in place.
+
 ### A cancel that lands on a coroutine the round holds
 
 `take_runnable_tasks` marks the whole batch `running` before any member

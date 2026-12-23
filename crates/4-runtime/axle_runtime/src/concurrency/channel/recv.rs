@@ -8,7 +8,7 @@
 //! `send.rs`.
 
 use crate::channel::state::{Channel, Queued};
-use crate::wait::{self, wait_until, Poll, Waiter};
+use crate::wait::{self, poll_or_park, wait_until, Poll, Waiter};
 
 /// What a receive answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +49,25 @@ impl Channel {
         // table, and the woken task takes this lock again on its way back in.
         wait::wake(freed);
         answer
+    }
+
+    /// Take the value at the head of the queue, or answer that the caller has
+    /// to wait for one.
+    ///
+    /// The suspend form of [`Channel::recv`]; a send or the close wakes it.
+    pub fn poll_recv(&self) -> Poll<Received> {
+        let looked = poll_or_park(
+            &self.queued,
+            |queued| &mut queued.recv_waiters,
+            |queued| self.take(queued),
+        );
+        match looked {
+            Poll::Ready((answer, freed)) => {
+                wait::wake(freed);
+                Poll::Ready(answer)
+            }
+            Poll::Pending => Poll::Pending,
+        }
     }
 
     /// Take the value at the head of the queue if one is there, without waiting.
