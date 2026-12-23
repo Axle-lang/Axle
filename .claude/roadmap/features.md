@@ -71,7 +71,7 @@
 | `§15.1` | Exception capture `!` postfix + `Result<T, E>` / `Option<T>` | — | Exceptions and errors |
 | `§257` | An exception wrap loses the cause, and nothing converts at propagation | — | Exceptions and errors |
 | `§301` | « Bug-adjacent » error families require a declaration | — | Exceptions and errors |
-| `§117` | A blocking file read or write holds the carrier | 🟠 | Concurrency, async and I/O |
+| `§117` | A FIFO's open or close and a destructor's flush hold the carrier | 🟠 | Concurrency, async and I/O |
 | `§130` | A `Thread` that is not joined keeps its registry slot forever | 🟠 | Concurrency, async and I/O |
 | `§86` | `axle_mutex_destroy` has no producer | 🟢 | Concurrency, async and I/O |
 | `§139` | The offload pool has a ceiling: beyond it, the blocking spellings queue up there | 🟢 | Concurrency, async and I/O |
@@ -2013,51 +2013,30 @@ valves (§257).
 
 Tasks, async, reactor, streams and offload pools: what blocks a carrier, what leaks a registry slot, what is missing from streams.
 
-### §117 — A blocking file read or write holds the carrier 🟠
+### §117 — A FIFO's open or close and a destructor's flush hold the carrier 🟠
 
-**What the runtime owns parks.** Channel, `synchronized`, `ReentrantLock`,
-`ReadWriteLock`, `Semaphore`, `CountDownLatch`, `Thread.join`, the four blocking entry points
-of `std/net`, the synchronous name resolution, the prelude's `sleep(ms)` (a timer of the
-carrier, `wait::sleep_in_task`) and `Process.waitFor` (`blocking::offload_or`): a task
-enrols on the queue of the primitive (`concurrency/wait/`), on a timer, or hands its system
-call back to the offload pool, and gives up its carrier. All are declared `@wait(parks)`,
-so an `async fn` that reaches them is E0767.
-
-**What remains is the file**: a blocking file read or write (`FileInputStream`,
-`BufferedReader`, the writes of `std/io`). In the body of a task it holds the **carrier**
-until its return, so no other task of that carrier progresses, and a program where the
-sister task is the one that would end the wait freezes. It routes like the network —
-`blocker::hand_off_blocking` — and then receives `@wait(parks)`. What holds it back: the
-caller's buffer, which a task unmounted in the middle of a wait could free under the worker;
-the network pays a copy today for the same reason.
+**What remains is the file's edges**: opening or closing a FIFO, and the flush a
+destructor makes. In the body of a task each holds the **carrier** until it
+returns, so no other task of that carrier progresses, and a program where the
+sister task is the one that would end the wait freezes. A read, a write or a
+`flush` call routes through the offload pool (`blocking::call_or`) and parks.
 
 `Condition.waitFor` / `waitForMillis` is a trait with no declarer: without a queue beneath
 it, a `signal` would be lost between the release of the lock and the parking; it stays
 refusable as long as the lock/condition pair is not addressable.
 
-**Repro**: two tasks on one carrier (`AXLE_CARRIERS=1`), one that reads a named FIFO (or
-`stdin`) in blocking mode, the other that writes to it → the second never runs as long as the
-first waits. **Missing guard**: this sample, red without the routing of the file.
+**Repro**: two tasks on one carrier (`AXLE_CARRIERS=1`), one that opens a named FIFO
+for reading, the other that opens it for writing → the second never runs as long as the
+first waits. **Missing guard**: this sample, red without the routing of the open.
 
-**Two tasks of a carrier that want the same socket** still have no sample:
-`test_input_stream_read_into_releases_the_socket_lock_while_parked`
-(`crates/5-stdlib/axle_stdlib/native/net/stream.rs`) reads the ordering on an ordinary OS
-thread, where `may_run_in_place` answers true.
-
-**Where**: `crates/4-runtime/axle_runtime/src/concurrency/blocker/handoff.rs`
-(`hand_off_blocking`), `crates/4-runtime/axle_runtime/src/concurrency/wait/drive.rs`
-(`sleep_in_task`), `crates/5-stdlib/axle_stdlib/native/net/blocking.rs` (`offload_or`),
-`crates/5-stdlib/axle_stdlib/native/net/stream.rs` (reference test on the socket).
+**Where**: `crates/5-stdlib/axle_stdlib/axle/io/io.axle`,
+`crates/5-stdlib/axle_stdlib/native/io/io.rs`,
+`crates/5-stdlib/axle_stdlib/native/net/blocking.rs` (`call_or`).
 **Docs**: `docs/internal/concurrency/` (parking, `@wait(parks)`, offload).
-**Repro**: two tasks on one carrier (`AXLE_CARRIERS=1`); the first reads a FIFO
-in blocking mode, the second writes to it: the second does not progress.
-**What blocks**: the routing of file reads and writes to
-`hand_off_blocking` (with `@wait(parks)`), and the protection of the caller's buffer.
-`Condition.waitFor` remains refusable as long as the lock/condition pair is not addressable.
-**Guard**: the FIFO sample described above, red without the routing of the file.
+**Guard**: the FIFO sample described above, red without the routing of the open.
 **Size**: M.
 **Severity**: 🟠.
-**Depends on**: `§89` (asynchronous file streams); `§139` (offload pool).
+**Depends on**: `§139` (offload pool).
 
 ### §130 — A `Thread` that is not joined keeps its registry slot forever 🟠
 
@@ -2141,12 +2120,12 @@ wired the day a user `Mutex<T>` API arrives.
 
 ### §139 — The offload pool has a ceiling: beyond it, blocking spellings queue up 🟢
 
-**The fd path consumes no worker**: `acceptAsync` arms the reactor on the descriptor and the task parks. What takes a worker is a **blocking** spelling — `accept()`, `connect()`, a read, a write without `Async`, a name resolution — and it holds it until the kernel hands control back. The pool grows by one worker when a job finds none free (`coro/offload/pool.rs`), and a surplus worker left idle retires.
+**The fd path consumes no worker**: a launched `accept` arms the reactor on the descriptor and the task parks. What takes a worker is a **blocking** spelling — `accept()`, `connect()`, a read or a write made on a stack, a name resolution — and it holds it until the kernel hands control back. The pool grows by one worker when a job finds none free (`coro/offload/pool.rs`), and a surplus worker left idle retires.
 
-**What remains is the ceiling** `OFFLOAD_POOL_MAX`: beyond that many blocking calls the kernel does not return — as many `accept()`s without a client — the next job queues and is served only when a worker frees up, which may never happen. `dnsResolveAsync` goes through the same queue.
+**What remains is the ceiling** `OFFLOAD_POOL_MAX`: beyond that many blocking calls the kernel does not return — as many `accept()`s without a client — the next job queues and is served only when a worker frees up, which may never happen. A launched `dnsResolve` goes through the same queue.
 
 **Repro**: `OFFLOAD_POOL_MAX + 1` tasks, each on its own `ServerSocket` with a blocking `accept()` and no client → the last one is never served.
-**Guard that would be missing**: a pool-occupancy counter exposed by the runtime, read by a sample after a bounded delay — a queue that grows without draining, rather than a timeout indistinguishable from a legitimate block. A program that serves more blocking peers than the ceiling must give an `…Async` task to each connection.
+**Guard that would be missing**: a pool-occupancy counter exposed by the runtime, read by a sample after a bounded delay — a queue that grows without draining, rather than a timeout indistinguishable from a legitimate block. A program that serves more blocking peers than the ceiling must give each connection a launched function that needs no stack.
 
 **Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/pool.rs`
 (`OFFLOAD_POOL_MAX`, growth at the line that assigns workers),
@@ -2195,7 +2174,7 @@ The single-channel exception model is landed: a bare `try`/`catch`
 catches across an `await` (E0722 narrowed), and `Future.timeout(ms)`
 throws `TimeoutException` on expiry — the only timeout form (no
 value-on-expiry `orElseTimeout`). Docs:
-[`transforms/async-exceptions.md`](../../docs/internal/sema/transforms/async-exceptions.md).
+[`transforms/machine-exceptions.md`](../../docs/internal/sema/transforms/machine-exceptions.md).
 Open follow-ups:
 
 - **`Future.catch(handler)` combinator** (requested). A NodeJS-style
@@ -2207,7 +2186,7 @@ Open follow-ups:
   capturing closure cannot do (E0734, §3.5). The idiom is `try`/`catch`
   around the `await` / `.timeout()`.
 - **Where (`Future.catch`)**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/intrinsics/task_methods.rs` (`concurrency_method_call`) only handles `timeout` and `isAlive`.
-- **Docs**: `docs/internal/concurrency/` (handles, `Future<T>`), `transforms/async-exceptions.md` (link in the entry).
+- **Docs**: `docs/internal/concurrency/` (handles, `Future<T>`), `transforms/machine-exceptions.md` (link in the entry).
 - **What blocks**: a handler that captures must stay alive across the `await` that the combinator performs — E0734 (§3.5).
 - **Guard**: a `compile_pass` `future.catch(...)` without capture, a `compile_fail` for a capturing handler.
 - **Size**: M.
@@ -2227,7 +2206,7 @@ Open follow-ups:
 The two-backing surface is shipped: `spawn` → `Future<T>` (`await` /
 `.isAlive()`), `async fn` → `Future<T>` (same two), `Thread` → `Thread`
 (`.join()` / `.isAlive()`), real coroutine
-state machines (`hir_passes/concurrency/async_lowering`, runtime pump in
+state machines (`hir_passes/concurrency/machine_lowering`, runtime pump in
 `coro/`). Remaining, in rough order of value:
 
 - **Reactor refinements.** The event loop waits on the OS event queue
@@ -2265,21 +2244,21 @@ state machines (`hir_passes/concurrency/async_lowering`, runtime pump in
   still yields back to the event loop and costs a full extra round before
   state_n+1 can consume the result. Root cause: the codegen always emits
   "call IO, transition to state N+1, return" — it never checks "is the
-  IO already done? if so, continue inline". Fix: in `async_lowering`, if
+  IO already done? if so, continue inline". Fix: in `machine_lowering`, if
   the IO future handle points to a Done entry at the re-entry guard site,
   elide the yield and fall through to the consuming state. This would
   reduce `await`-overhead from 2 rounds to 0 for instantly-resolved IOs,
   the dominant cost in the HTTP bench (3 IOs per request × 2 rounds = 6
   event-loop rounds that could be 0). Tracked because it requires a
   sema+codegen change, not a runtime change.
-  - **Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs` (`register_io_eager`: the single inline attempt already in place on the runtime side), `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/async_lowering/` (the yield at state N+1).
+  - **Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs` (`register_io_eager`: the single inline attempt already in place on the runtime side), `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/` (the yield at state N+1).
   - **Docs**: `docs/internal/concurrency/io-reactor.md` (“Registration”), `docs/internal/concurrency/` (async lowering).
   - **What blocks**: the runtime half exists; what remains is the re-entry guard in the state machine (“IO already Done → continue without yield”), which is a sema+codegen decision.
   - **Guard**: a `compile_pass` of an `await` on a ready socket, with a count of event-loop rounds.
   - **Size**: M.
-  - **Depends on**: `async_lowering`.
-  - > **To reconfirm:** the exact meaning of “`register_io_eager` is not enough”; the state guard was not seen in `async_lowering`.
-- **Liveness-minimised frames** — `async_lowering/frame.rs` hoists
+  - **Depends on**: `machine_lowering`.
+  - > **To reconfirm:** the exact meaning of “`register_io_eager` is not enough”; the state guard was not seen in `machine_lowering`.
+- **Liveness-minimised frames** — `machine_lowering/frame/layout.rs` hoists
   every local; a first-use..last-use vs await-position interval walk
   shrinks the frame (trait ready: `frame_resident` set).
 - **Cancellation / drop of an unconsumed handle** — a never-consumed handle
@@ -2294,12 +2273,12 @@ state machines (`hir_passes/concurrency/async_lowering`, runtime pump in
   closure-capture infrastructure (§3.5).
 - **Codegen contract hardening** (no current defect): sema could stamp the
   peeled `result_ty` on the spawn payload so `spawn.rs` reads a field
-  instead of matching `Future<T>`; `lower_async` shares the
+  instead of matching `Future<T>`; `machine_lowering` shares the
   `inline_trivial` flag with inlining (a dedicated flag would decouple
   them).
 
-- **Where (15.4, remaining bullets)**: `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/async_lowering/` (`frame.rs`: all locals hoisted, “`frame_resident`” not found); `crates/4-runtime/axle_runtime/src/concurrency/coro/` (reactor, `TaskTable`, `Poller`); `crates/2-sema/axle_sema_passes/src/hir_checks/` (`may_throw`, E0721 / E0722).
-- **Docs**: `docs/internal/concurrency/` (`io-reactor.md`, handles, `Future<T>`), `docs/internal/sema/transforms/async-exceptions.md`.
+- **Where (15.4, remaining bullets)**: `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/` (`frame.rs`: all locals hoisted, “`frame_resident`” not found); `crates/4-runtime/axle_runtime/src/concurrency/coro/` (reactor, `TaskTable`, `Poller`); `crates/2-sema/axle_sema_passes/src/hir_checks/` (`may_throw`, E0721 / E0722).
+- **Docs**: `docs/internal/concurrency/` (`io-reactor.md`, handles, `Future<T>`), `docs/internal/sema/transforms/machine-exceptions.md`.
 - **What blocks**: (1) multi-loop reactor: `SO_REUSEPORT` or a hand-off channel, not built; (2) E0721 / E0722: suspension CFG, not built; (3) async recursion without a base case: TRE-style frame reuse, not built; (4) no work-stealing: an architecture decision for the carrier (`carrier_registry`); (5) `await` in lazy operands: `normalize` does not hoist through short-circuit positions; (6) minimal-liveness frames: not built; (7) never-consumed handle: leak of frame / result / `Thread` row (refers to §280 and §130); (8) `may_throw` over-approximated by the `await`: residual = `StashedException`; (9) spawn contract form: `Future<T>` matched instead of a field.
 - **Guard**: one test per bullet (`compile_pass` / `compile_fail` E0721, E0722; a test of `may_throw`).
 - **Size**: (1) M; (2) L; (3) M; (4) L (decision); (5) M; (6) M; (7) M; (8) S; (9) S.
@@ -2435,10 +2414,10 @@ The "no language extension needed" tranche is fully migrated:
 `core/{ascii,bits,bytes,checks,util}`, `text/{checksum,version,escape,
 hashing,encoding}`, `io/path` (over the `axle_rt_*` fs shims) are pure
 `.axle` with no `native/` directory — `std/io` is pure Axle over
-`std/ffi/libc/fs` plus the `axle_libc_stdin` runtime shim. Async
-socket IO (`Socket.connectAsync/readAsync/writeAsync`, `ServerSocket.
-acceptAsync`) lives in `native/net/async_io.rs`; there is no async
-*file* IO (`readFileAsync` / `writeFileAsync` are not implemented).
+`std/ffi/libc/fs` plus the `axle_libc_stdin` runtime shim. The socket
+waits (`Socket.connect` / `read` / `write`, `ServerSocket.accept`) live in
+`native/net/{connect,socket_wait,server_socket}.rs`; no *file* wait has a
+suspend form (`readFileAsync` / `writeFileAsync` are not implemented).
 Remaining native surface (195 `#[axle_native]` exports across 22 files) and why:
 
 - `native/concurrent/` (locks, channels, atomics, latch, `Async` facade) —
@@ -2476,7 +2455,7 @@ Migration recipe (per module, when unblocked): re-implement in
 `native/*.rs` file, verify `build.rs::validate_coherence`, run the
 module's compile_pass samples.
 
-- **Where**: `crates/5-stdlib/axle_stdlib/native/` (`numeric/`, `sys/`, `system/log.rs`, `net/async_io.rs` verified present), `crates/5-stdlib/axle_stdlib/axle/`.
+- **Where**: `crates/5-stdlib/axle_stdlib/native/` (`numeric/`, `sys/`, `system/log.rs`, `net/socket_wait.rs` verified present), `crates/5-stdlib/axle_stdlib/axle/`.
 - **Docs**: `docs/internal/stdlib/` (pages per module), `docs/internal/stdlib/concurrent.md`.
 - **What blocks**: `numeric/random`, `sys/*`, `system/log` wait on the syscall layer (`numeric/math` is pure Axle but for a four-line constructor factory, §1045) (§3.4); the rest is declared permanently native (§15.6).
 - **Guard**: `check_staticlib_set_is_complete.sh` and the `compile_pass` samples of the migrated module.

@@ -159,7 +159,7 @@ through a failure at link time.
 
 ## §589 — `async fn` has no single-threaded event loop 🟡
 
-Lowering an `async fn` into a state machine is in sema (`async_lowering`), so it is plausible in wasm.
+Lowering an `async fn` into a state machine is in sema (`machine_lowering`), so it is plausible in wasm.
 But the coroutine runtime assumes carrier threads
 (`crates/4-runtime/axle_runtime/src/concurrency/carrier/`, with a pool, a registry and a scheduler per thread)
 and an I/O reactor.
