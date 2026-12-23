@@ -50,7 +50,7 @@ impl Segmenter<'_> {
         self.record_edge(from, to);
     }
 
-    fn state_store_at(&mut self, arm: usize) -> HirStmt {
+    pub(super) fn state_store_at(&mut self, arm: usize) -> HirStmt {
         let span = self.span;
         self.rewriter().state_store(arm as i128, span)
     }
@@ -82,10 +82,7 @@ impl HirVisitMut for LoopJumps<'_, '_> {
         match &stmt.kind {
             HirStmtKind::Break => stmt.kind = self.jump_to(self.after, stmt.span),
             HirStmtKind::Continue => stmt.kind = self.jump_to(self.header, stmt.span),
-            HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::ForOf(_) => {}
+            _ if stmt.kind.as_loop().is_some() => {}
             _ => walk_hir_stmt_mut(self, stmt),
         }
     }

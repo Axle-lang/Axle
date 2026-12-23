@@ -1292,7 +1292,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              75818  (439 files)
+  hir_passes/                              75972  (440 files)
     config.rs                                312
     mod.rs                                    64
     temp_local.rs                            140
@@ -1303,7 +1303,7 @@ src/
       pass.rs                                 64
       region.rs                              193
       tests.rs                               604  [test]
-    concurrency/                            4613  (28 files)
+    concurrency/                            4767  (29 files)
       lent_arguments.rs                       61
       mod.rs                                   9
       native_launch.rs                        74
@@ -1314,7 +1314,7 @@ src/
         retarget.rs                           66
         tests.rs                             211  [test]
         waiting_teardowns.rs                 128
-      machine_lowering/                     3842  (19 files)
+      machine_lowering/                     3996  (20 files)
         call_sites.rs                        148
         departure_hoist.rs                   251
         extract.rs                           100
@@ -1329,10 +1329,11 @@ src/
         release_nulling.rs                   399
         rewrite.rs                           198
         tests.rs                            1337  [test]
-        segments/                            589  (3 files)
-          dispatch.rs                         86
-          loops.rs                            92
-          mod.rs                             411
+        segments/                            743  (4 files)
+          dispatch.rs                        160
+          loops.rs                            89
+          mod.rs                             422
+          protected.rs                        72
         waiting_loops/                       387  (2 files)
           for_of.rs                          147
           mod.rs                             240

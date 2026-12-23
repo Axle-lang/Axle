@@ -325,7 +325,7 @@ the locals live across the await instead of leaking them (codegen polls via
 `emit_polled_unwind_check` in `exceptions/post_call_check.rs`, called from
 `await_op.rs`).
 
-A bare `try`/`catch` around an `await` catches it inline. See
+A `try`/`catch` around an `await` catches it in the resume that consumes it. See
 [`../sema/transforms/machine-exceptions.md`](../sema/transforms/machine-exceptions.md).
 
 ---

@@ -237,6 +237,12 @@ The loop ends its arm. Its header is an arm, and what follows the loop is anothe
   store and a `continue` of the dispatch loop.
 - A jump of a loop nested inside it belongs to that loop and is left alone.
 
+#### A `try` whose body waits
+
+The `try` ends its arm, and the arms of its body are gathered under one `try`
+inside the dispatch: [`machine-exceptions.md`](machine-exceptions.md) has the shape
+and what keeps it whole.
+
 Bare scope blocks flatten (post-drop-insertion braces carry no semantics).
 
 ### Frame teardown ownership (`release_nulling`)

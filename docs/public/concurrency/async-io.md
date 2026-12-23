@@ -177,9 +177,9 @@ fn main() : i32 ! IOException {
 }
 ```
 
-Its waits are inside a `try`, so each client's task keeps
-[a stack of its own](./tasks.md#what-a-stack-costs) for the length of the
-session.
+A session spends its life waiting, and
+[needs no stack](./coroutines.md#which-bodies-need-no-stack) to do it: the task
+of a silent client holds only what the body keeps.
 
 ---
 

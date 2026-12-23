@@ -6,8 +6,8 @@
 // a value across the suspension is torn down exactly once.
 //
 // The resume function re-establishes the catch dispatch block on every
-// entry, so the inline await's post-call poll routes the throw to the
-// catch within one invocation — no extra machine state.
+// entry, so the throw an await brings back is routed to the catch by the
+// resume that consumes it.
 
 exception Boom {}
 

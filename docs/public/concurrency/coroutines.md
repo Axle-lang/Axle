@@ -106,6 +106,8 @@ carrier until it is done.
 | calls `sleep(ms)` or `await`s a future, in statement position | no | the body can pause there |
 | calls a function or a class method that does only that, in statement position | no | the callee pauses in the same way |
 | waits inside a loop | no | the body goes back to the head of the loop |
+| waits inside a `try` that has only `catch`es | no | each part of the body runs under the same `catch`es |
+| waits inside a `catch` | yes | the handler holds the exception until its end |
 | waits inside `defer`, `synchronized`, or a `try` with a `finally` | yes | the cleanup would run at each pause |
 | takes a lock, or receives from a channel | yes | that wait has no cut point |
 | waits in a ternary arm, or on the right of `&&` or `\|\|` | yes | the wait is inside a value |

@@ -27,43 +27,42 @@ The static half agrees. `exception_check` charges a
 call. See
 [`../checks/exception-and-return.md`](../checks/exception-and-return.md#a-launched-callee-raises-where-its-handle-is-consumed).
 
-## Why it needs no extra machine state
+## One `try` around the arms of its body
 
-The machine is a flat `while (true) { if (__state == k) {arm k} … }`. A naive
-reading says a `catch` in a later arm cannot see a throw raised in an earlier
-one. It can, because of one structural fact:
-
-> **An `await` inside a `try`/`catch` is not segmented.** It stays inline in its
-> arm. The inline `await` lowers to `axle_await`, and whether that call parks or
-> drives depends on who calls it (see below). Either way it returns the value,
-> or re-stashes the awaited handle's exception into this thread's slot.
-
-The throw surfaces at the inline `await`'s post-call unwind check, the same poll
-that every may-throw call gets (`emit_post_call_unwind_check`). That check asks
-the frame's scope stacks for the innermost try (`innermost_try()`), and
-`lower_try_catch` has opened that scope around the body
-(`emit_try_body_with_scope`). So the throw routes into the catch dispatch
-(`route_into_try_scope`), is matched by its runtime type, and the handler runs,
-all in the **same resume invocation**.
+The machine is a flat `while (true) { if (__state == k) {arm k} … }`, so a `try`
+written around three waits would be left behind at the first one. `segments`
+gathers the arms the body was cut into under one `try`, inside the dispatch:
 
 ```text
-resume invocation
-  arm k:  try {
-            x = await fetch(id)   ── axle_await ──▶ handle fails
-                                                    │ re-stash exception
-            ◀── post-call poll  ◀───────────────────┘
-            │ innermost_try() = this try's scope
-            ▼
-          dispatch: IOException? ──▶ catch body ──▶ return -1
-          }
+while (true) {
+  if (__state == 0) { …; __state = 1; }
+  else if (1 <= __state && __state < 4) {
+    try {
+      if (__state == 1) { frame.__pend = risky(n); __state = 2; return; }
+      else if (__state == 2) { frame.r = await frame.__pend; … }
+      else …
+    } catch e : Boom { __state = 4; …handler… }
+  }
+  else if (__state == 4) { …what follows the try… }
+}
 ```
 
-The resume function re-establishes the catch block on every entry, because the
-block is part of the function body and is dispatched by `__state`. So the catch
-is always present when the in-`try` arm runs. No `__handler` word, no `__exc`
-slot and no state routing are needed. The existing synchronous exception path
-already spans the suspension, because the suspension is hidden inside a call the
-try-scope encloses.
+- **Each resume enters the scope again**, because the `try` is part of the
+  resume function. No `__handler` word and no `__exc` slot are needed.
+- **The handlers are written once.** A body cut in ten arms has the same
+  `catch`es as one cut in two.
+- **A handler moves the machine first.** `__state` names what follows the `try`
+  before the handler's first statement, so a `return`, a `break` or a `continue`
+  written there has the last word.
+- **A suspension crosses the `try` freely.** It is a `return`, and nothing runs at
+  the exit of a `try` that has no `finally`.
+- **A `try` inside a `try`** has its arms among the outer one's, so its link sits
+  in the outer dispatch and a raise it does not catch goes on outward.
+
+The raise itself is an ordinary one. The consume `await frame.__pend` re-stashes
+the task's exception, and the post-call poll every may-throw call gets
+(`emit_post_call_unwind_check`) runs the node's cleanups and routes to the
+innermost `try` (`route_into_try_scope`).
 
 ### Park or drive
 
@@ -82,15 +81,14 @@ launched on a task's stack, so that `await` parks the task.
 
 An `await` that stays inline does not park its own machine. It keeps its native
 stack frame while it drives the loop. Other machines still progress, but this
-one is pinned until its handle resolves. Native-stack depth grows with `try`
-nesting, not with the number of suspensions.
+one is pinned until its handle resolves.
 
-Inline is the shape of every await the segmenter does not split: one inside a
-`try`, and one in value position (a ternary branch, a match arm, a
-short-circuit operand), which `normalize` leaves un-hoisted to keep evaluation
-order. An await at statement level, or inside an `if` or a plain block, is
-segmented, so the machine parks normally. Only an inline await trades
-cooperative parking for the zero-cost catch.
+Inline is the shape of every await the segmenter does not split: one in value
+position (a ternary branch, a match arm, a short-circuit operand), which
+`normalize` leaves un-hoisted to keep evaluation order, and every one of a `try`
+whose handler waits. A handler owns the exception it caught, and codegen releases
+it after the handler's last statement: a wait inside would put the statements that
+still read it in a later arm.
 
 ## Uncaught throw — propagation
 
@@ -180,17 +178,15 @@ never cloned: its task keeps a stack
 ([`spawn-backing.md`](../../concurrency/spawn-backing.md#why-a-frame-keeps-a-stack)).
 A `try (r : T = …)` resource's close is a `defer`, so it is one of them.
 
-A bare `try`/`catch` is not: its waits stay inline, and the machine is launched on
-a stack.
+A `try`/`catch` is not, and is cut. When its handler waits, its waits stay inline
+and the machine is launched on a stack.
 
 ## Pipeline position
 
 As in [`machine-lowering.md`](machine-lowering.md), the transform runs after
 `drop_insertion`, between the blocking checks and the post-check transforms. The
-segmenter (`machine_lowering/segments`) leaves the in-`try` await inline. Its
-`lower_compound` splits an `if` and flattens a plain block, and keeps any other
-compound statement verbatim. A `try` is such a statement, so its interior awaits
-never split.
+segmenter (`machine_lowering/segments`) splits an `if`, a loop and a `try`, flattens a
+plain block, and keeps any other compound statement verbatim.
 
 The escape analysis still stamps a machine, because `drop_insertion` needs
 the answer, but the promotion to the stack or the arena skips it: no try-scoped

@@ -15,11 +15,13 @@
 //! inlines up to its first suspension (or transitions straight to the
 //! join state when it has none), branch continuations are their own arms
 //! ending in a join transition, and the post-`if` statements become the
-//! join arm. A loop is cut the same way ([`loops`]). A transition is a bare `__state = j` store — the arm falls
+//! join arm. A loop is cut the same way ([`loops`]), and so is the body of a
+//! `try` ([`protected`]). A transition is a bare `__state = j` store — the arm falls
 //! out of the else-if chain and the `while(true)` re-dispatches.
 
 mod dispatch;
 mod loops;
+mod protected;
 
 use std::mem;
 
@@ -44,6 +46,8 @@ use crate::hir_passes::concurrency::machine_lowering::extract::{
 use crate::hir_passes::concurrency::machine_lowering::frame::FrameLayout;
 use crate::hir_passes::concurrency::machine_lowering::rewrite::RefRewriter;
 use crate::hir_passes::concurrency::machine_lowering::{synth, PASS_NAME};
+
+use protected::ProtectedArms;
 
 /// Build the machine from the rewritten statement stream.
 ///
@@ -105,6 +109,8 @@ struct Segmenter<'a> {
     program: &'a mut HirProgram,
     ids: &'a mut NodeIdAllocator,
     arms: Vec<Vec<HirStmt>>,
+    /// The `try`s cut so far, an inner one ahead of the one around it.
+    protected: Vec<ProtectedArms>,
     span: Span,
     /// The arm predecessor graph: `graph.preds()[k]` lists every arm a
     /// `__state = k` store transitions *from*. Node indices are index-paired
@@ -141,6 +147,7 @@ impl<'a> Segmenter<'a> {
             program,
             ids,
             arms: vec![Vec::new()],
+            protected: Vec::new(),
             span,
             graph,
             errors,
@@ -346,7 +353,7 @@ impl<'a> Segmenter<'a> {
         }
     }
 
-    /// An `if`, a loop or a bare block whose interior suspends. Branch prefixes
+    /// An `if`, a loop, a `try` or a bare block whose interior suspends. Branch prefixes
     /// inline into `cur`; continuations become arms transitioning to
     /// a fresh join arm, which the caller continues in.
     fn lower_compound(&mut self, stmt: HirStmt, cur: usize) -> usize {
@@ -382,6 +389,10 @@ impl<'a> Segmenter<'a> {
             HirStmtKind::Block(b) => self.lower_stmts(b.stmts, cur, Exit::Fallthrough),
 
             HirStmtKind::While(turning) => self.lower_loop(turning, cur),
+
+            HirStmtKind::TryCatch(tc) if protected::is_cuttable(&tc) => {
+                self.lower_try(tc, stmt.span, cur)
+            }
 
             // Any other compound holds its await(s) in
             // value position (ternary branch, match arm, short-circuit
