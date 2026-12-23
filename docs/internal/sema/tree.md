@@ -1999,8 +1999,8 @@ The derivations several pass families read. Its membership rule is on its
 src/
   lib.rs                                      43
   recorder.rs                                 48
-  blocker/                                  1460  (5 files)
-    all.rs                                   174
+  blocker/                                  1456  (5 files)
+    all.rs                                   170
     classify.rs                              197
     kind.rs                                  615
     mod.rs                                     9
