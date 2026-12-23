@@ -24,45 +24,10 @@ use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor;
 
-use super::scope::{CleanupEntry, ExitEdge};
-use crate::hir_passes::memory::drop_insertion::walk::terminates;
+use super::scope::CleanupEntry;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 impl Walker<'_> {
-    /// The one door an exit batch passes through before it is emitted: read the
-    /// batch's release order into `ruled_out`, then hand the batch back.
-    ///
-    /// Every emitter of a batch goes through here, [`Self::mark_release_order`]
-    /// has no other caller, and `mk_dec_stmt` reads what that left — so the
-    /// answer describes the batch being emitted and never an earlier one. A
-    /// caller that looped over its entries directly would read whichever batch
-    /// was emitted last, and a release wrongly held `RuledOut` emits no free at
-    /// all: the object leaks, and nothing goes red.
-    ///
-    /// The batch holds the entries that run on `edge` and no others: an entry
-    /// owed at raising exits only never reaches a normal exit, and one owed at
-    /// normal exits only never reaches a raise, whatever list the caller
-    /// collected.
-    ///
-    /// The batch is cut after the first `defer` that leaves the frame, which is
-    /// where the emitter stops ([`Self::push_entry`]). A co-owner whose release
-    /// sits past that cut is never emitted, so counting it would rule out a
-    /// release that is then the last one run.
-    pub(in super::super) fn batch(
-        &mut self,
-        mut entries: Vec<CleanupEntry>,
-        edge: ExitEdge,
-    ) -> Vec<CleanupEntry> {
-        entries.retain(|entry| entry.exit_paths().runs_on(edge));
-        let reached = entries
-            .iter()
-            .position(|e| matches!(e, CleanupEntry::Defer(body) if terminates::stmt_exits(body)))
-            .map_or(entries.len(), |at| at + 1);
-        entries.truncate(reached);
-        self.mark_release_order(&entries);
-        entries
-    }
-
     /// The identity of the cleanup list `entries` produces, for the sites that
     /// replay it.
     ///
@@ -100,28 +65,31 @@ impl Walker<'_> {
     ///
     /// Two bindings that alias one `Shared<T>` allocation each hold a share, so
     /// the count is at least two at the first of their releases and only the
-    /// last of them can reach zero. The batch is emitted in the order
-    /// [`Self::batch`] returns and a popped frame is emitted whole —
-    /// nothing can withdraw an entry once the frame is gone — so "released
-    /// later in this batch" is exactly "its share is still counted here".
+    /// last of them can reach zero. An exit is written whole, in the order of
+    /// `entries`, so "released later in this batch" is exactly "its share is
+    /// still counted here".
+    ///
+    /// Read once per exit, right before it is written: `mk_dec_stmt` reads what
+    /// this left, and a release wrongly held `RuledOut` emits no free at all,
+    /// so the object leaks and nothing goes red.
     ///
     /// The answer is per batch rather than per function, which is what keeps it
     /// sound: a release the *enclosing* frames still hold is not counted, so a
     /// site this leaves `Possible` may still be a last drop and never misses
     /// one.
-    pub(super) fn mark_release_order(&mut self, entries: &[CleanupEntry]) {
+    pub(in super::super) fn mark_release_order<'e>(
+        &mut self,
+        entries: impl Iterator<Item = &'e CleanupEntry>,
+    ) {
+        let released: Vec<LocalId> = entries.filter_map(CleanupEntry::released_local).collect();
         let mut last_of_root: HashMap<LocalId, usize> = HashMap::new();
-        for (i, entry) in entries.iter().enumerate() {
-            if let Some(local) = entry.released_local() {
-                last_of_root.insert(self.release_root(local), i);
-            }
+        for (i, local) in released.iter().enumerate() {
+            last_of_root.insert(self.release_root(*local), i);
         }
         self.ruled_out.clear();
-        for (i, entry) in entries.iter().enumerate() {
-            if let Some(local) = entry.released_local() {
-                if last_of_root.get(&self.release_root(local)) != Some(&i) {
-                    self.ruled_out.insert(local);
-                }
+        for (i, local) in released.into_iter().enumerate() {
+            if last_of_root.get(&self.release_root(local)) != Some(&i) {
+                self.ruled_out.insert(local);
             }
         }
     }
@@ -213,8 +181,12 @@ mod tests {
 
     use axle_hir::expr::HirExpr;
 
+    use axle_sema_ownership::exits::Step;
+
     use super::*;
+    use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitEdge;
     use crate::hir_passes::memory::drop_insertion::test_support::Fixture;
+    use crate::hir_passes::memory::drop_insertion::walk::exit_chain::ExitChain;
 
     fn release(id: u32) -> CleanupEntry {
         CleanupEntry::Release(LocalId::new(id))
@@ -225,6 +197,19 @@ mod tests {
             HirStmtKind::Return(None),
             Span::new(0, 1),
         )))
+    }
+
+    /// Read the release order of an exit running `entries`, and hand back what
+    /// it runs.
+    fn exit_of(
+        w: &mut Walker<'_>,
+        entries: Vec<CleanupEntry>,
+        edge: ExitEdge,
+    ) -> Vec<CleanupEntry> {
+        let steps = entries.into_iter().map(Step::Run).collect();
+        let chain = ExitChain::sparing(steps, &HashSet::new(), edge);
+        w.mark_release_order(chain.entries());
+        chain.entries().cloned().collect()
     }
 
     /// `a` aliases `b`, so `a`'s release is ruled out whenever `b`'s follows it.
@@ -240,7 +225,7 @@ mod tests {
     fn test_batch_rules_out_a_release_a_co_owner_follows() {
         let mut fx = Fixture::new();
         let mut w = aliasing_walker(&mut fx);
-        w.batch(vec![release(0), release(1)], ExitEdge::Normal);
+        exit_of(&mut w, vec![release(0), release(1)], ExitEdge::Normal);
         assert!(w.ruled_out.contains(&LocalId::new(0)));
     }
 
@@ -250,7 +235,8 @@ mod tests {
     fn test_batch_does_not_count_a_co_owner_past_a_leaving_defer() {
         let mut fx = Fixture::new();
         let mut w = aliasing_walker(&mut fx);
-        let emitted = w.batch(
+        let emitted = exit_of(
+            &mut w,
             vec![release(0), returning_defer(), release(1)],
             ExitEdge::Normal,
         );
@@ -285,7 +271,11 @@ mod tests {
         let mut w = Fixture::walker(&mut fx);
         w.shared_roots.insert(LocalId::new(0), LocalId::new(1));
         w.shared_roots.insert(LocalId::new(1), LocalId::new(2));
-        w.batch(vec![release(0), release(1), release(2)], ExitEdge::Normal);
+        exit_of(
+            &mut w,
+            vec![release(0), release(1), release(2)],
+            ExitEdge::Normal,
+        );
         assert!(w.ruled_out.contains(&LocalId::new(0)));
         assert!(w.ruled_out.contains(&LocalId::new(1)));
         assert!(
@@ -300,7 +290,7 @@ mod tests {
     fn test_batch_rules_out_nothing_when_no_releases_share_an_allocation() {
         let mut fx = Fixture::new();
         let mut w = Fixture::walker(&mut fx);
-        w.batch(vec![release(0), release(1)], ExitEdge::Normal);
+        exit_of(&mut w, vec![release(0), release(1)], ExitEdge::Normal);
         assert!(w.ruled_out.is_empty());
     }
 
@@ -311,7 +301,7 @@ mod tests {
         let mut fx = Fixture::new();
         let mut w = Fixture::walker(&mut fx);
         w.shared_roots.insert(LocalId::new(1), LocalId::new(0));
-        w.batch(vec![release(1), release(0)], ExitEdge::Normal);
+        exit_of(&mut w, vec![release(1), release(0)], ExitEdge::Normal);
         assert!(w.ruled_out.contains(&LocalId::new(1)));
         assert!(
             !w.ruled_out.contains(&LocalId::new(0)),
@@ -325,7 +315,8 @@ mod tests {
     fn test_batch_does_not_cut_at_a_defer_that_falls_through() {
         let mut fx = Fixture::new();
         let mut w = aliasing_walker(&mut fx);
-        let emitted = w.batch(
+        let emitted = exit_of(
+            &mut w,
             vec![release(0), falls_through_defer(), release(1)],
             ExitEdge::Normal,
         );
@@ -339,9 +330,9 @@ mod tests {
     fn test_batch_clears_the_verdict_of_an_earlier_batch() {
         let mut fx = Fixture::new();
         let mut w = aliasing_walker(&mut fx);
-        w.batch(vec![release(0), release(1)], ExitEdge::Normal);
+        exit_of(&mut w, vec![release(0), release(1)], ExitEdge::Normal);
         assert!(w.ruled_out.contains(&LocalId::new(0)));
-        w.batch(vec![release(0)], ExitEdge::Normal);
+        exit_of(&mut w, vec![release(0)], ExitEdge::Normal);
         assert!(
             w.ruled_out.is_empty(),
             "a stale verdict would strip the release of its test"
@@ -354,7 +345,7 @@ mod tests {
     fn test_batch_leaves_an_alias_released_alone_unruled() {
         let mut fx = Fixture::new();
         let mut w = aliasing_walker(&mut fx);
-        w.batch(vec![release(0)], ExitEdge::Normal);
+        exit_of(&mut w, vec![release(0)], ExitEdge::Normal);
         assert!(w.ruled_out.is_empty());
     }
 
@@ -418,7 +409,7 @@ mod tests {
     fn test_batch_cuts_at_a_leaving_defer_at_the_head() {
         let mut fx = Fixture::new();
         let mut w = Fixture::walker(&mut fx);
-        let emitted = w.batch(vec![leaving_defer(), release(0)], ExitEdge::Normal);
+        let emitted = exit_of(&mut w, vec![leaving_defer(), release(0)], ExitEdge::Normal);
         assert_eq!(emitted.len(), 1, "the batch ends at the leaving defer");
         assert!(w.ruled_out.is_empty());
     }
@@ -439,8 +430,8 @@ mod tests {
         let mut w = Fixture::walker(&mut fx);
         let after_tasks = CleanupEntry::ReleaseAfterTasks(LocalId::new(2));
         let entries = || vec![release(0), field_release(), after_tasks.clone()];
-        let normal = w.batch(entries(), ExitEdge::Normal);
-        let raising = w.batch(entries(), ExitEdge::Raising);
+        let normal = exit_of(&mut w, entries(), ExitEdge::Normal);
+        let raising = exit_of(&mut w, entries(), ExitEdge::Raising);
         let kinds = |batch: &[CleanupEntry]| -> Vec<bool> {
             batch
                 .iter()

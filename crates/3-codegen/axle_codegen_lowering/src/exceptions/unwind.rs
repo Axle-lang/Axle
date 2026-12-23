@@ -58,10 +58,10 @@ pub(crate) fn emit_unwind_terminator(cg: &mut ProgramCodegen) -> Result<(), Code
 /// The cleanup chain, then the failure handed out of the frame by
 /// [`emit_failure_exit`]: the propagation path with no try-scope active.
 ///
-/// The caller takes the exception into SSA *before* running any active
-/// `finally` (so a call inside a `finally` cannot re-observe a pending
-/// exception); the runtime thread-local is therefore clear here and the
-/// `(value, class_id)` pair is all that is left of the failure.
+/// The caller takes the exception into SSA *before* running any release (so a
+/// call inside a destructor cannot re-observe a pending exception); the runtime
+/// thread-local is therefore clear here and the `(value, class_id)` pair is all
+/// that is left of the failure.
 pub(super) fn emit_unwind_propagation<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     value: Pointer<'ctx>,
@@ -103,7 +103,7 @@ pub(super) fn emit_failure_exit<'ctx>(
 /// `synchronized` enclosing the rethrown try is still pending and would leak.
 ///
 /// `releases` are the exit releases of the sites routed into the `try` being
-/// left. Each owes one level here, replayed after the `finally` above; the rest
+/// left. Each owes one level here, replayed after its `finally`; the rest
 /// travels with the exception to the scope that receives it.
 pub(super) fn rethrow_exception<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
@@ -111,14 +111,8 @@ pub(super) fn rethrow_exception<'ctx, 'hir>(
     mut releases: Vec<ExitRelease>,
 ) -> Result<(), CodegenError> {
     let target_scope = cg.state.scopes.innermost_try();
-    // A `try` nested in a catch body of `try … finally` leaves a construct whose
-    // scope is already popped, so the dispatch blocks cannot reach its `finally`.
-    cg.emit_finallies_above_depth(target_scope.map_or(0, |scope| scope.finally_depth))?;
-    if cg.current_block_is_terminated() {
-        return Ok(());
-    }
     // The exception leaves this `try`, so what its site withheld from the
-    // handlers of this `try` is owed here, after the `finally` bodies above.
+    // handlers of this `try` is owed here, its `finally` having run.
     let owed = OwedAtTry::leaving_try(&mut releases);
     cg.emit_exit_release(exception.exit_release, &owed)?;
     let Some(outer) = target_scope else {

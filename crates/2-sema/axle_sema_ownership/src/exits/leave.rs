@@ -5,6 +5,7 @@
 //! first and last registration first, taken from the one slice of the stack
 //! that way out leaves.
 
+use std::iter;
 use std::ops::Range;
 
 use super::fault::{ExitFault, Region};
@@ -34,6 +35,18 @@ pub struct Raise<E> {
     /// level, since `released` already covers its frames. Empty altogether when
     /// no handler receives the exception.
     pub withheld: Vec<Vec<E>>,
+}
+
+/// One step of a way out, in the order the exit takes them.
+#[must_use]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step<E, H> {
+    /// An entry the exit runs. What it raises is still for the innermost handler
+    /// no earlier step left.
+    Run(E),
+    /// The exit is out of this handler's protected body: what a later step
+    /// raises is no longer this handler's to receive.
+    LeaveHandler(H),
 }
 
 impl<E, H> ExitFrames<E, H> {
@@ -117,6 +130,104 @@ fn floor_below(floors: &[usize], level: usize) -> usize {
         .unwrap_or(0)
 }
 
+/// How far a walk outwards goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// To the end of the innermost block.
+    Block,
+    /// Out of the body of the innermost loop.
+    Loop,
+    /// Out of the whole body.
+    Body,
+}
+
+impl<E, H> ExitFrames<E, H> {
+    /// Take the next step out of the body, off the stack: what is left is what an
+    /// exit taken from there still has to run. `None` once everything is left.
+    pub fn step_out(&mut self) -> Option<Step<E, H>> {
+        self.step_within(Reach::Body)
+    }
+
+    /// Take steps out until `reached` accepts one, and hand back every step
+    /// taken, that one last. The whole stack is left when none is accepted.
+    pub fn step_out_to(&mut self, reached: impl Fn(&Step<E, H>) -> bool) -> Vec<Step<E, H>> {
+        let mut taken = Vec::new();
+        while let Some(step) = self.step_out() {
+            let arrived = reached(&step);
+            taken.push(step);
+            if arrived {
+                break;
+            }
+        }
+        taken
+    }
+
+    /// The next step, or `None` where `reach` stops.
+    fn step_within(&mut self, reach: Reach) -> Option<Step<E, H>> {
+        loop {
+            let depth = self.frames.len();
+            match self.regions.last() {
+                Some(Region::Handler) if self.innermost_handler_floor() == Some(depth) => {
+                    self.regions.pop();
+                    return self
+                        .handlers
+                        .pop()
+                        .map(|handler| Step::LeaveHandler(handler.receives));
+                }
+                Some(Region::Loop) if self.loops.last() == Some(&depth) => {
+                    if reach == Reach::Loop {
+                        return None;
+                    }
+                    self.regions.pop();
+                    self.loops.pop();
+                }
+                Some(_) | None => {
+                    if let Some(entry) = self.frames.last_mut()?.entries.pop() {
+                        return Some(Step::Run(entry));
+                    }
+                    self.frames.pop();
+                    if reach == Reach::Block {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+
+    fn innermost_handler_floor(&self) -> Option<usize> {
+        self.handlers.last().map(|handler| handler.floor)
+    }
+}
+
+impl<E: Clone, H: Clone> ExitFrames<E, H> {
+    /// What a `return` runs: every open frame, leaving every handler.
+    pub fn leaving_body(&self) -> Vec<Step<E, H>> {
+        self.steps(Reach::Body)
+    }
+
+    /// What falling out of the innermost block runs: its own frame.
+    pub fn leaving_block(&self) -> Vec<Step<E, H>> {
+        self.steps(Reach::Block)
+    }
+
+    /// What a jump out of the innermost loop runs: the frames its body opened,
+    /// leaving the handlers entered inside it.
+    pub fn leaving_loop(&self) -> Result<Vec<Step<E, H>>, ExitFault> {
+        match self.loops.is_empty() {
+            true => Err(ExitFault::RegionNotEntered {
+                region: Region::Loop,
+            }),
+            false => Ok(self.steps(Reach::Loop)),
+        }
+    }
+
+    /// The steps as far as `reach`, the stack left as it is.
+    fn steps(&self, reach: Reach) -> Vec<Step<E, H>> {
+        let mut walked = self.clone();
+        iter::from_fn(|| walked.step_within(reach)).collect()
+    }
+}
+
 impl<E: Clone, H> ExitFrames<E, H> {
     /// The entries of the frames in `range`, in the order they run on an exit.
     ///
@@ -134,24 +245,6 @@ impl<E: Clone, H> ExitFrames<E, H> {
             .collect()
     }
 
-    /// What a `return` runs: every open frame.
-    #[must_use]
-    pub fn leaving_body(&self) -> Vec<E> {
-        self.run_order(0..self.frames.len())
-    }
-
-    /// What a jump out of the innermost loop runs: the frames its body opened.
-    pub fn leaving_loop(&self) -> Result<Vec<E>, ExitFault> {
-        let floor = self
-            .loops
-            .last()
-            .copied()
-            .ok_or(ExitFault::RegionNotEntered {
-                region: Region::Loop,
-            })?;
-        Ok(self.run_order(floor..self.frames.len()))
-    }
-
     /// What a site raising an exception owes, given which handlers receive it.
     ///
     /// The innermost handler `receives` accepts wins: on the path where it
@@ -164,7 +257,7 @@ impl<E: Clone, H> ExitFrames<E, H> {
             .rposition(|handler| receives(&handler.receives));
         let Some(receiving) = receiving else {
             return Raise {
-                released: self.leaving_body(),
+                released: self.run_order(0..self.frames.len()),
                 withheld: Vec::new(),
             };
         };

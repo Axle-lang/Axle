@@ -289,7 +289,7 @@ mod tests {
 #[cfg(test)]
 mod statement_position_tests {
     use axle_hir::program::HirProgram;
-    use axle_hir::stmt::{HirBlock, HirElse, HirStmtKind};
+    use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 
     use crate::tests::{analyze_code_recovering, user_fn};
 
@@ -365,8 +365,15 @@ mod statement_position_tests {
         let HirStmtKind::TryCatch(guarded) = main_statement(&program, 0) else {
             panic!("expected a try");
         };
-        assert_tail_is_a_statement(&guarded.try_block, "try");
-        assert_tail_is_a_statement(&guarded.catches[0].body, "catch");
+        let [HirStmt {
+            kind: HirStmtKind::TryCatch(handled),
+            ..
+        }] = guarded.try_block.stmts.as_slice()
+        else {
+            panic!("the handler is guarded by the finally");
+        };
+        assert_tail_is_a_statement(&handled.try_block, "try");
+        assert_tail_is_a_statement(&handled.catches[0].body, "catch");
         let Some(finally) = &guarded.finally_block else {
             panic!("expected a finally block");
         };

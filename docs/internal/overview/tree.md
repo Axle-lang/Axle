@@ -414,9 +414,9 @@ src/
     member_keys.rs                           242
     temporaries.rs                           217
     visibility.rs                             29
-  ops/                                       394  (3 files)
+  ops/                                       399  (3 files)
     mod.rs                                     8
-    operators.rs                             358
+    operators.rs                             363
     update.rs                                 28
   stamp/                                     528  (3 files)
     mod.rs                                   131
@@ -580,18 +580,18 @@ src/
 src/
   lib.rs                                      69
   pattern.rs                                 183
-  suspension.rs                              153
-  build/                                     937  (8 files)
-    id_refresh.rs                            119
+  suspension.rs                              154
+  build/                                     943  (8 files)
+    id_refresh.rs                            124
     implicit_cast.rs                          73
     mod.rs                                    22
     node_builder.rs                           69
     param_rename.rs                          104
     splice.rs                                198
-    type_id_rewrite.rs                       352
+    type_id_rewrite.rs                       353
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1172  [test]
-  expr/                                     7774  (55 files)
+  expr/                                     7798  (55 files)
     kind.rs                                  472
     mod.rs                                    77
     node.rs                                   64
@@ -640,10 +640,10 @@ src/
       projection_root.rs                      64
       store_shape.rs                          83
       writes.rs                              250
-    values/                                 1522  (11 files)
+    values/                                 1546  (11 files)
       branching.rs                            40
       effect.rs                              147
-      evaluation.rs                          265
+      evaluation.rs                          289
       float_width.rs                         133
       mod.rs                                  15
       operand_nullability.rs                 239
@@ -658,16 +658,16 @@ src/
     invariants.rs                            216
     mod.rs                                    26
     node_id_uniqueness.rs                     67
-  pretty/                                   1711  (8 files)
+  pretty/                                   1716  (8 files)
     mod.rs                                   193
-    hir_dump/                               1518  (7 files)
+    hir_dump/                               1523  (7 files)
       decisions.rs                           102
       expr.rs                                344
       forms.rs                               248
       loops.rs                                90
       mod.rs                                 275
       ops.rs                                  45
-      stmt.rs                                414
+      stmt.rs                                419
   program/                                  7357  (60 files)
     analyses_run.rs                          150
     doors.rs                                 197
@@ -741,15 +741,15 @@ src/
         trait_edges.rs                       126
         trait_queries.rs                     117
         trait_slot.rs                        113
-  query/                                    4046  (46 files)
+  query/                                    4090  (46 files)
     mod.rs                                    37
     classes/                                 268  (3 files)
       exception_coverage.rs                  118
       mod.rs                                   5
       type_relations.rs                      145
-    flow/                                   1045  (11 files)
+    flow/                                   1043  (11 files)
       call_result.rs                          60
-      control_flow.rs                        303
+      control_flow.rs                        302
       loop_presence.rs                        33
       mod.rs                                  12
       probes.rs                               52
@@ -757,17 +757,17 @@ src/
       search.rs                              111
       statement_count.rs                      31
       trip_count.rs                           55
-      control_flow/                          233  (2 files)
-        jumps.rs                             233
-        tests.rs                             731  [test]
+      control_flow/                          232  (2 files)
+        jumps.rs                             232
+        tests.rs                             785  [test]
     inventory/                               382  (4 files)
       emitted_bodies.rs                       76
       guard_sites.rs                         116
       indexed_accesses.rs                    183
       mod.rs                                   7
-    locals/                                  667  (5 files)
+    locals/                                  713  (5 files)
       binders.rs                             101
-      local_collect.rs                       376
+      local_collect.rs                       422
       local_mentions.rs                       58
       mod.rs                                   7
       param_copies.rs                        125
@@ -797,31 +797,31 @@ src/
       raw_gather.rs                           60
       raw_reader.rs                          167
       vector_lanes.rs                         35
-  stmt/                                     2041  (18 files)
+  stmt/                                     2062  (18 files)
     block.rs                                  91
-    bulk_array.rs                             85
-    kind.rs                                  333
+    bulk_array.rs                             86
+    kind.rs                                  343
     mod.rs                                   129
     select_diamond.rs                        182
-    effects/                                 329  (5 files)
+    effects/                                 334  (5 files)
       mod.rs                                   8
-      once_evaluated.rs                       56
-      released_object.rs                     108
-      scope_state.rs                          53
-      side_effect.rs                         104
-    iteration/                               324  (4 files)
+      once_evaluated.rs                       57
+      released_object.rs                     110
+      scope_state.rs                          54
+      side_effect.rs                         105
+    iteration/                               325  (4 files)
       bounds_precheck.rs                     118
       inclusive_step.rs                       49
-      loops.rs                               150
+      loops.rs                               151
       mod.rs                                   7
-    payloads/                                568  (4 files)
+    payloads/                                572  (4 files)
       arrays.rs                              110
-      control.rs                             247
+      control.rs                             251
       loops.rs                               197
       mod.rs                                  14
-  visitor/                                  1328  (6 files)
+  visitor/                                  1329  (6 files)
     mod.rs                                    23
-    rewrite.rs                               356
+    rewrite.rs                               357
     visit.rs                                 283
     visit_mut.rs                             273
     walk_expr.rs                             196
@@ -1003,14 +1003,14 @@ src/
 src/
   builtins.rs                                167
   dense_map.rs                               102
-  lib.rs                                      56
+  lib.rs                                      55
   scoped_cache.rs                            262
-  unwind.rs                                  132
-  tests/                                     668  (4 files)  [test]
+  unwind.rs                                  108
+  tests/                                     607  (4 files)  [test]
     dense_and_scoped_edges.rs                 88
     mod.rs                                     6
     scoped_cache.rs                          309
-    unwind.rs                                265
+    unwind.rs                                204
 ```
 
 `axle_codegen_llvm_kernel`:

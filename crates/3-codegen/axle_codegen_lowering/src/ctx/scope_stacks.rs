@@ -1,5 +1,5 @@
 //! The per-function scope stacks and the frames they hold: loops, `try` scopes,
-//! `finally` bodies, cleanups, caught-exception owners — and, beside each open
+//! cleanups, caught-exception owners — and, beside each open
 //! `try`, the exit releases its raising sites registered.
 //!
 //! Empty on entry and exit of every function; [`ScopeStacks::assert_clean`] holds
@@ -12,6 +12,7 @@ use std::num::NonZeroU32;
 use axle_hir::expr::WithheldLevel;
 use axle_hir::stmt::HirStmt;
 
+use axle_codegen_kernel::unwinding::{Floor, Pending};
 use axle_codegen_llvm_kernel::ir::{Addr, Block, Int, Pointer};
 
 use super::emit_state::{CaughtExceptionOwner, Cleanup, LoopContext};
@@ -24,7 +25,7 @@ use crate::optimization::lifetime::LifetimeSlot;
 /// between branching into a dispatch block and aborting through the runtime;
 /// the dispatch itself is documented in `exceptions/`.
 ///
-/// [`Self::cleanup_depth`], [`Self::finally_depth`] and
+/// [`Self::cleanup_depth`], [`Self::loop_depth`] and
 /// [`Self::caught_exception_depth`] are floors taken as the scope is pushed: a
 /// throw routed *to* this scope runs the frames registered strictly above them,
 /// and the constructs it is entering keep their own for their own exit.
@@ -45,10 +46,9 @@ pub(crate) struct TryScope<'ctx> {
     /// Floor for `emit_cleanups_above_depth`: an enclosing `synchronized` unlocks
     /// at its own exit, not at every routed throw.
     pub(crate) cleanup_depth: usize,
-    /// Floor for `emit_finallies_above_depth`, taken *after* this construct's
-    /// own `finally` frame: a throw escaping a catch body runs the constructs
-    /// being abandoned, not this one's.
-    pub(crate) finally_depth: usize,
+    /// How many loops were open around the `try`: a jump written outside it, on
+    /// the way out of the body, targets one of those.
+    pub(crate) loop_depth: usize,
     /// Floor for `emit_caught_exception_frees_above_depth`: a routed throw
     /// abandons the handlers pushed *inside* the body and releases their
     /// objects; an enclosing handler's sits at or below and keeps its owner.
@@ -135,13 +135,26 @@ impl ExitRelease {
     }
 }
 
+/// A `try` and what was entered inside it, off the stacks while an exit that
+/// leaves it is lowered.
+#[must_use = "the code after the exit is still inside the `try`: `step_back_into_try`"]
+pub(crate) struct LeftTry<'ctx> {
+    scope: TryScope<'ctx>,
+    exit_releases: Vec<ExitRelease>,
+    loops: Pending<LoopContext<'ctx>>,
+    /// The locks taken in the body, which the exit releases.
+    pub(crate) cleanups: Pending<Cleanup<'ctx>>,
+    /// The objects of the handlers the exit abandons.
+    pub(crate) caught_exceptions: Pending<CaughtExceptionOwner<'ctx>>,
+}
+
 /// Per-function scope stacks, reset by `ProgramCodegen::reset_per_function_state`.
 /// Every push has a matching pop and `emit_body` exits with every stack empty,
 /// which `assert_clean` checks.
 ///
 /// A pop with no push has no such check: it surfaces on the pop itself. Every
-/// pop goes through a typed door (`pop_loop`, `close_try`, `pop_finally`,
-/// `pop_cleanup`, `pop_caught_exception_owner`) naming its stack in an
+/// pop goes through a typed door (`pop_loop`, `close_try`, `pop_cleanup`,
+/// `pop_caught_exception_owner`) naming its stack in an
 /// `Internal` error, since a bare `Vec::pop`'s `None` reads downstream as a
 /// fact never established, not as a fault.
 #[derive(Default)]
@@ -151,14 +164,8 @@ pub(crate) struct ScopeStacks<'ctx> {
     /// The `try` scopes being lowered: [`Self::open_try`], [`Self::close_try`],
     /// [`Self::innermost_try`].
     try_catch_stack: Vec<TryScope<'ctx>>,
-    /// The `finally` bodies of the try-constructs being lowered, cloned from the
-    /// HIR since `EmitState` is `'ctx`-only. Every abrupt exit consults it
-    /// through `emit_finallies_above_depth`. `exceptions::finally::ActiveFinally`
-    /// pushes and pops it, popping before the normal-completion and rethrow
-    /// paths lower the body: those two own a continuation and never read it.
-    pub(crate) finally_stack: Vec<axle_hir::stmt::HirBlock>,
     /// Cleanups run on `return` / `throw`.
-    pub(crate) cleanup_stack: Vec<Vec<Cleanup<'ctx>>>,
+    pub(crate) cleanup_stack: Vec<Cleanup<'ctx>>,
     /// Caught-exception objects owned by the open `catch` handlers, innermost
     /// last. Swept on the exits that abandon a handler without passing its
     /// object on (clean exits and throw edges), each against a floor so a `try`
@@ -195,6 +202,35 @@ impl<'ctx> ScopeStacks<'ctx> {
     pub(crate) fn close_try(&mut self) -> Result<Vec<ExitRelease>, CodegenError> {
         pop_or_underflow(&mut self.try_catch_stack, "try_catch_stack", "try body")?;
         pop_or_underflow(&mut self.exit_releases, "exit_releases", "try body")
+    }
+
+    /// Take the innermost `try` and everything entered inside it off the stacks,
+    /// so that what is lowered next is code of the construct around it. Owed
+    /// back through [`Self::step_back_into_try`].
+    pub(crate) fn step_out_of_try(&mut self) -> Result<LeftTry<'ctx>, CodegenError> {
+        let scope = pop_or_underflow(&mut self.try_catch_stack, "try_catch_stack", "try exit")?;
+        let exit_releases = pop_or_underflow(&mut self.exit_releases, "exit_releases", "try exit")?;
+        let above = |depth| Floor { depth };
+        Ok(LeftTry {
+            exit_releases,
+            loops: Pending::detach_above(&mut self.loop_stack, above(scope.loop_depth)),
+            cleanups: Pending::detach_above(&mut self.cleanup_stack, above(scope.cleanup_depth)),
+            caught_exceptions: Pending::detach_above(
+                &mut self.caught_exception_owners,
+                above(scope.caught_exception_depth),
+            ),
+            scope,
+        })
+    }
+
+    /// Go on inside the `try` that [`Self::step_out_of_try`] took off.
+    pub(crate) fn step_back_into_try(&mut self, left: LeftTry<'ctx>) {
+        self.try_catch_stack.push(left.scope);
+        self.exit_releases.push(left.exit_releases);
+        left.loops.reattach(&mut self.loop_stack);
+        left.cleanups.reattach(&mut self.cleanup_stack);
+        left.caught_exceptions
+            .reattach(&mut self.caught_exception_owners);
     }
 
     /// The innermost open `try` scope, `None` outside every `try`.
@@ -261,7 +297,6 @@ impl<'ctx> ScopeStacks<'ctx> {
         let Self {
             loop_stack,
             try_catch_stack,
-            finally_stack,
             cleanup_stack,
             caught_exception_owners,
             // Function-scoped, not block-scoped: a body with several `return`
@@ -286,13 +321,8 @@ impl<'ctx> ScopeStacks<'ctx> {
             try_catch_stack.len(),
         );
         assert!(
-            finally_stack.is_empty(),
-            "finally_stack leaked across functions: {} frame(s) still pending",
-            finally_stack.len(),
-        );
-        assert!(
             cleanup_stack.is_empty(),
-            "cleanup_stack leaked across functions: {} frame(s) still pending",
+            "cleanup_stack leaked across functions: {} cleanup(s) still pending",
             cleanup_stack.len(),
         );
         assert!(
@@ -314,14 +344,8 @@ impl<'ctx> ScopeStacks<'ctx> {
         pop_or_underflow(&mut self.loop_stack, "loop_stack", "loop body")
     }
 
-    /// Pop the innermost `finally` frame, the other half of
-    /// `ActiveFinally::push`.
-    pub(crate) fn pop_finally(&mut self) -> Result<axle_hir::stmt::HirBlock, CodegenError> {
-        pop_or_underflow(&mut self.finally_stack, "finally_stack", "finally block")
-    }
-
-    /// Pop the innermost cleanup frame; `lower_synchronized` owns both sides.
-    pub(crate) fn pop_cleanup(&mut self) -> Result<Vec<Cleanup<'ctx>>, CodegenError> {
+    /// Pop the innermost cleanup; `lower_synchronized` owns both sides.
+    pub(crate) fn pop_cleanup(&mut self) -> Result<Cleanup<'ctx>, CodegenError> {
         pop_or_underflow(
             &mut self.cleanup_stack,
             "cleanup_stack",
@@ -360,21 +384,23 @@ mod tests {
     use axle_diagnostics::Span;
 
     use axle_hir::expr::WithheldLevel;
-    use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+    use axle_hir::program::HirProgram;
+    use axle_hir::stmt::{HirStmt, HirStmtKind};
+    use axle_hir_exports::StdlibMetadata;
 
-    use super::{internal_err, msg, ExitReleaseId, ScopeStacks};
+    use axle_codegen_llvm_kernel::calls::FnParams;
+    use axle_codegen_llvm_kernel::ir::{Addr, Block, Context};
 
-    /// The nominal path of a typed pop door: a frame that was pushed comes back.
-    /// `finally_stack` carries a plain `HirBlock`, so the door is exercised
-    /// without an LLVM context.
-    #[test]
-    fn test_pop_finally_returns_the_pushed_frame() {
-        let mut stacks = ScopeStacks::default();
-        stacks.finally_stack.push(HirBlock::empty(Span::dummy()));
-        let popped = stacks
-            .pop_finally()
-            .expect("a pushed finally frame must pop");
-        assert!(popped.stmts.is_empty());
+    use super::{internal_err, msg, ExitReleaseId, ScopeStacks, TryScope};
+    use crate::ctx::Cleanup;
+    use crate::labels;
+    use crate::{CodegenOptions, ProgramCodegen};
+
+    /// Where the scopes of a test stand: a block to jump to and a slot to write.
+    #[derive(Clone, Copy)]
+    struct Anchor<'ctx> {
+        block: Block<'ctx>,
+        slot: Addr<'ctx>,
     }
 
     /// The error path the entry exists for: a pop with no frame names the stack
@@ -386,7 +412,7 @@ mod tests {
         let empty = [
             ("loop_stack", stacks.pop_loop().err()),
             ("try_catch_stack", stacks.close_try().err()),
-            ("finally_stack", stacks.pop_finally().err()),
+            ("try_catch_stack", stacks.step_out_of_try().err()),
             ("cleanup_stack", stacks.pop_cleanup().err()),
             (
                 "caught_exception_owners",
@@ -400,6 +426,81 @@ mod tests {
                 "the error must name the `{stack}` it underflowed; got: {err}"
             );
         }
+    }
+
+    /// A `try` opened over the stacks as they stand.
+    fn open_try<'ctx>(cg: &mut ProgramCodegen<'ctx, '_>, at: Anchor<'ctx>) {
+        let scopes = &mut cg.state.scopes;
+        let scope = TryScope {
+            value_slot: at.slot,
+            class_slot: at.slot,
+            exit_release_slot: at.slot,
+            dispatch_bb: at.block,
+            cleanup_depth: scopes.cleanup_stack.len(),
+            loop_depth: scopes.loop_stack.len(),
+            caught_exception_depth: scopes.caught_exception_owners.len(),
+        };
+        scopes.open_try(scope);
+    }
+
+    /// One lock taken and one loop entered.
+    fn enter_lock_and_loop<'ctx>(cg: &mut ProgramCodegen<'ctx, '_>, at: Anchor<'ctx>) {
+        let lock = cg.pointer_type().const_null();
+        cg.state
+            .scopes
+            .cleanup_stack
+            .push(Cleanup::MutexUnlock(lock));
+        cg.push_loop_context(at.block, at.block, None, None);
+    }
+
+    /// `(tries, loops, cleanups)` on the stacks.
+    fn depths(stacks: &ScopeStacks<'_>) -> (usize, usize, usize) {
+        (
+            stacks.try_catch_stack.len(),
+            stacks.loop_stack.len(),
+            stacks.cleanup_stack.len(),
+        )
+    }
+
+    /// Out of a `try`, the stacks hold what was open around it and nothing its
+    /// body entered: a jump lowered there targets the loop around the `try`, and
+    /// an exit releases the body's lock once. Back in, all of it is open again.
+    #[test]
+    fn test_step_out_of_try_hides_what_the_body_entered_and_puts_it_back() {
+        let context = Context::new();
+        let hir = HirProgram::new();
+        let mut cg = ProgramCodegen::new_with_opts(
+            &context,
+            "t",
+            StdlibMetadata::empty(),
+            &hir,
+            CodegenOptions::default(),
+        )
+        .expect("an empty program sets up");
+        let host_ty = FnParams::new().fn_type_void(context.types());
+        let host = cg.mcg.module.declare_function("host", host_ty, None);
+        let block = cg.ir().append_in(host, labels::LL_ENTRY_BB);
+        cg.ir().position(block);
+        let slot = cg
+            .entry_slot(cg.pointer_type().into(), labels::LL_STACK_ALLOC)
+            .expect("the host has an entry block");
+        let at = Anchor { block, slot };
+
+        enter_lock_and_loop(&mut cg, at);
+        open_try(&mut cg, at);
+        enter_lock_and_loop(&mut cg, at);
+        open_try(&mut cg, at);
+        enter_lock_and_loop(&mut cg, at);
+
+        let inner = cg.state.scopes.step_out_of_try().expect("a try is open");
+        assert_eq!(depths(&cg.state.scopes), (1, 2, 2));
+        let outer = cg.state.scopes.step_out_of_try().expect("a try is open");
+        assert_eq!(depths(&cg.state.scopes), (0, 1, 1));
+
+        cg.state.scopes.step_back_into_try(outer);
+        assert_eq!(depths(&cg.state.scopes), (1, 2, 2));
+        cg.state.scopes.step_back_into_try(inner);
+        assert_eq!(depths(&cg.state.scopes), (2, 3, 3));
     }
 
     /// What a site under one `try` owes when its exception leaves it.

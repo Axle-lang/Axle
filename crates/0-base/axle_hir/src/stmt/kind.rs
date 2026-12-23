@@ -54,6 +54,16 @@ pub enum HirStmtKind {
     /// `continue;`.
     Continue,
 
+    /// Leaves the innermost `try` whose protected body encloses this statement,
+    /// then runs the block, which never falls through: it ends in the `return`,
+    /// `break`, `continue` or `throw` that was leaving.
+    ///
+    /// Written by `drop_insertion` where such an exit still has user code to run
+    /// once it is out: the `finally` of that `try`, or a `defer` registered
+    /// around it. The block sits in the body it leaves, so what it reads is what
+    /// the exit saw, but no handler of that `try` receives what it raises.
+    LeaveTry(HirBlock),
+
     /// `throw expr;`.
     Throw(HirThrowStmt),
 

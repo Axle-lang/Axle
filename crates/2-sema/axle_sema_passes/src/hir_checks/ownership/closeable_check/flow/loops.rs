@@ -33,13 +33,11 @@ use super::{Path, Walk};
 /// would pass.
 const INTRODUCING_STEPS: usize = 1;
 
-/// Where a loop's frames and handlers start: a jump out of it must release what
+/// Where a loop's frames start: a jump out of it must release what
 /// the loop opened above these and nothing below.
 pub(super) struct LoopFloors {
     /// Frames at or above this index were opened inside the loop.
     frame_floor: usize,
-    /// Handlers at or above this index were entered inside the loop.
-    handler_floor: usize,
 }
 
 impl Walk<'_> {
@@ -48,7 +46,6 @@ impl Walk<'_> {
     pub(super) fn looping(&mut self, shape: LoopParts<'_>) {
         self.loops.open(LoopFloors {
             frame_floor: self.frames.len(),
-            handler_floor: self.finally_releases.len(),
         });
         let entry = self.path.clone();
         let bound = self.loop_turn_bound();
@@ -138,10 +135,8 @@ impl Walk<'_> {
             return;
         };
         let frame_floor = target.payload.frame_floor;
-        let handler_floor = target.payload.handler_floor;
-        let view = self.path_after_finally(handler_floor);
-        self.report_held(&view, frame_floor);
-        match self.loops.record(jump, view) {
+        self.report_held(frame_floor);
+        match self.loops.record(jump, self.path.clone()) {
             // `innermost` answered above, so the jump has a loop to leave.
             Recorded::InLoop | Recorded::OutsideEveryLoop => {}
         }

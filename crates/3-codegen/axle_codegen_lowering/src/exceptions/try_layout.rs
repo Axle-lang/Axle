@@ -53,7 +53,7 @@ impl<'ctx> TryCatchLayout<'ctx> {
     ///
     /// The `finally` block is read for its presence alone: a site that carries
     /// one also gets the shared normal-completion block that
-    /// [`super::finally::RunnableFinally`] fills.
+    /// [`super::finally::SiteFinally`] fills.
     pub(super) fn allocate<'hir>(
         cg: &mut ProgramCodegen<'ctx, 'hir>,
         function: Function<'ctx>,

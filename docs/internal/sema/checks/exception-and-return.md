@@ -131,7 +131,9 @@ A `finally` block is walked **after** the enclosing try's catch frame
 is popped: the finally runs outside the protected region, so a
 `throw` (or a call to a throwing callee) inside it must be covered by an
 **outer** catch or the function's own `!` error set — otherwise it is
-**E0005**, exactly as if it sat after the whole `try`/`catch`.
+**E0005**, exactly as if it sat after the whole `try`/`catch`. A copy of the
+block at an exit sits in a `LeaveTry`, which is walked the same way: outside the
+`try` it leaves, inside every one around.
 
 ```axle
 fn readFile(path : string) : string {

@@ -165,7 +165,7 @@ pub(super) fn exec_stmt(ctx: &RangeCtx, stmt: &mut HirStmt, mut env: Env, mode: 
             }
             env
         }
-        HirStmtKind::Block(b) => exec_block(ctx, b, env, mode),
+        HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => exec_block(ctx, b, env, mode),
         HirStmtKind::Defer(inner) => {
             // A deferred statement runs at scope exit, reading whatever the locals
             // hold *then*, so the environment captured here is stale — an index

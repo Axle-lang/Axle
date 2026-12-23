@@ -22,7 +22,7 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{
     CleanupEntry, ExitPaths, ScopeSerial,
 };
-use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, TryFrame};
+use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 
 impl Walker<'_> {
     /// Push a binding onto the innermost cleanup scope, or record a
@@ -70,10 +70,8 @@ impl Walker<'_> {
     /// (`unwind::unwind_reach`). The catches and the finally are not inside
     /// the try they belong to, and see the enclosing frames.
     fn rewrite_try_catch(&mut self, tc: &mut HirTryCatchStmt) {
-        self.exits.enter_handler(TryFrame::open(
-            &tc.catches,
-            Finally::of(tc.finally_block.as_ref()),
-        ));
+        let entered = TryFrame::open(&tc.catches, tc.finally_block.as_ref());
+        self.exits.enter_handler(entered);
         self.rewrite_block(&mut tc.try_block);
         if self.exits.leave_handler().is_err() {
             self.report_drift();
@@ -89,10 +87,11 @@ impl Walker<'_> {
     /// Take over a source `defer` and push its body onto the innermost
     /// cleanup scope, at the position the source registered it.
     ///
-    /// The pass owns the schedule from here on: the body is emitted by the
-    /// exit emitters, LIFO among the releases of the same frame, so a
-    /// `defer b.close()` written under `let b` runs while `b` is still
-    /// whole. Codegen sees no `Defer` statement at all.
+    /// The pass owns the schedule from here on: each exit writes a copy of the
+    /// body, walked where that exit runs it (`walk::cleanup_copy`), LIFO among
+    /// the releases of the same frame, so a `defer b.close()` written under
+    /// `let b` runs while `b` is still whole. Codegen sees no `Defer` statement
+    /// at all.
     fn register_defer(&mut self, body: HirStmt) {
         let body = self.lower_deferred_drops(body);
         if self
@@ -104,7 +103,6 @@ impl Walker<'_> {
         }
     }
 
-    /// `true` when the block that serial names is still on the stack.
     /// The block the walk is inside — the innermost open frame.
     ///
     /// [`ScopeSerial::NONE_OPEN`] when the stack is empty, which no correct walk
@@ -113,6 +111,7 @@ impl Walker<'_> {
         self.exits.innermost().unwrap_or(ScopeSerial::NONE_OPEN)
     }
 
+    /// `true` when the block that serial names is still on the stack.
     pub(in super::super) fn scope_is_open(&self, serial: ScopeSerial) -> bool {
         self.exits.is_open(serial)
     }
@@ -224,20 +223,16 @@ impl Walker<'_> {
                 out.push(HirStmt::new(HirStmtKind::ForOf(s), span));
             }
             // A `defer` is a registration, not an instruction: it emits nothing
-            // here and its body is scheduled onto the current frame. The walk
-            // that re-emitted this statement never entered the body, so its
-            // ownership is unchanged.
+            // here and its body is scheduled onto the current frame.
             HirStmtKind::Defer(body) => self.register_defer(*body),
             HirStmtKind::Break => {
                 self.mark_hand_releases_jumped();
-                self.emit_loop_exit_decs(out, span);
-                out.push(HirStmt::new(HirStmtKind::Break, span));
+                self.leave_loop_by(HirStmtKind::Break, span, out);
             }
             HirStmtKind::Free(ptr) => self.free_stmt(ptr, span, out),
             HirStmtKind::Continue => {
                 self.mark_hand_releases_jumped();
-                self.emit_loop_exit_decs(out, span);
-                out.push(HirStmt::new(HirStmtKind::Continue, span));
+                self.leave_loop_by(HirStmtKind::Continue, span, out);
             }
             HirStmtKind::TryCatch(mut tc) => {
                 self.settle_finally_drops(&tc, span, out);
@@ -250,6 +245,7 @@ impl Walker<'_> {
             mut other @ (HirStmtKind::Expression(_)
             | HirStmtKind::If(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)

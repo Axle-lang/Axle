@@ -41,7 +41,7 @@ pub(super) fn contains_heavy_inner_loop(body: &HirBlock) -> bool {
                     || i.else_block().map(block).unwrap_or(false)
                     || i.else_if().map(stmt).unwrap_or(false)
             }
-            HirStmtKind::Block(b) => block(b),
+            HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => block(b),
             // Variants this detector does not descend into: a loop nested inside a
             // `TryCatch` / `Synchronized` / `Defer` body is not counted, so the outer
             // loop is not declared heavy and `Disable` is withheld — unrolling stays on.

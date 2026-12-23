@@ -88,6 +88,20 @@ impl BlockPosition {
     }
 }
 
+/// Whether the code being walked is replayed by an unwind edge.
+///
+/// A raise there replaces the exception in flight, and its own edge releases
+/// what is still owned without running the deferred bodies left: a list that
+/// carried them would carry, for each of their raising sites, the bodies left
+/// after those, and double with every `defer` of the frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Unwinding {
+    /// The code runs where control reaches it.
+    NotStarted,
+    /// The code is part of the list an edge replays.
+    Underway,
+}
+
 pub(in super::super) struct Walker<'a> {
     /// The program-wide tables the pass computed once: the facts every body
     /// is read against, borrowed here rather than copied field by field.
@@ -153,9 +167,8 @@ pub(in super::super) struct Walker<'a> {
     pub(in super::super) shared_roots: HashMap<LocalId, LocalId>,
     /// The releases of the batch being emitted that cannot be the one that
     /// frees their object, because a co-owner's release follows them in the
-    /// same batch. Refilled per batch by [`Self::mark_release_order`], which
-    /// [`Self::batch`] is the only caller of — so the set always describes the
-    /// batch being emitted and never an earlier one.
+    /// same batch. Refilled by [`Self::mark_release_order`] as each exit is
+    /// written, so the set describes that exit and never an earlier one.
     pub(in super::super) ruled_out: HashSet<LocalId>,
     /// The identity of each unwind cleanup list already interned for this
     /// function — keyed by the releases it is built from, so two sites with the
@@ -212,6 +225,11 @@ pub(in super::super) struct Walker<'a> {
     /// The decision of each allocation site the walk has reached, filed where
     /// the site's binding is declared.
     pub(in super::super) decisions: SiteDecisions,
+    /// What the copies of the deferred and `finally` bodies decided for their
+    /// sites: the only decision of a site no fall-through reaches.
+    pub(in super::super) decisions_of_copies: SiteDecisions,
+    /// Whether the code being walked runs on an unwind edge.
+    pub(super) unwinding: Unwinding,
     /// The fresh bindings the frame owns until they leave their block
     /// (`bindings::departing`), read at their declaration.
     pub(in super::super) departing: DepartingLocals,

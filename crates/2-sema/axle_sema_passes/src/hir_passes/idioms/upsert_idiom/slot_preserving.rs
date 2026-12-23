@@ -159,7 +159,8 @@ fn stmt_is_preserving(kind: &HirStmtKind) -> bool {
         | HirStmtKind::ForOf(_)
         | HirStmtKind::Break
         | HirStmtKind::Continue
-        | HirStmtKind::Block(_) => true,
+        | HirStmtKind::Block(_)
+        | HirStmtKind::LeaveTry(_) => true,
         // Every teardown releases a buffer an index may address. An unwinding
         // statement runs those teardowns on a path this walk does not follow,
         // and the remainder either moves array storage or is not a shape this

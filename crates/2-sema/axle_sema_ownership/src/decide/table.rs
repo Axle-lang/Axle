@@ -46,6 +46,14 @@ impl<S: Ord + Clone, L, T, F> DecisionTable<S, L, T, F> {
         }
     }
 
+    /// Take over the decisions `others` holds for the sites nothing here
+    /// decided. A site decided on both sides keeps the decision filed here.
+    pub fn adopt_missing(&mut self, others: Self) {
+        for (site, decision) in others.decisions {
+            self.decisions.entry(site).or_insert(decision);
+        }
+    }
+
     /// The decision filed for `site`, if any.
     pub fn get(&self, site: &S) -> Option<&Decision<L, T, F>> {
         self.decisions.get(site)

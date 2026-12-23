@@ -146,7 +146,7 @@ impl DomElision {
             // A nested block is straight-line: its statements continue the
             // enclosing region, and what they prove still dominates what
             // follows the block.
-            HirStmtKind::Block(b) => {
+            HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => {
                 self.process_block(seen, b);
                 return;
             }

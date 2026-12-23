@@ -52,6 +52,7 @@ The module is re-exported to the rest of the crate as `dispatch_stmt`.
 | `ReclaimSlot { place, cleanup }` | `mem` | `reclaim_slot::lower` |
 | `DropClosureEnv { … }` | `closures` | `lower_drop_closure_env` |
 | `TryCatch(…)` | `exceptions` | `lower_try_catch` |
+| `LeaveTry(…)` | `exceptions` | `lower_leave_try` |
 | `Synchronized(…)` | `synchronized` | `lower_synchronized` |
 | `Defer(inner)` | — | `internal_err` (`DEFER_LEAKED_PAST_SEMA`): sema's `drop_insertion` takes the deferred body over before codegen |
 | `SuperCall(sc)` | `super_call` | `lower_super_call` |

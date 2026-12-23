@@ -13,8 +13,8 @@ pub mod splice;
 pub mod type_id_rewrite;
 
 pub use id_refresh::{
-    refresh_block_ids, refresh_stmt_ids, refresh_stmt_ids_mapped, refresh_subtree_ids,
-    refresh_subtree_ids_mapped, NodeIdRemap,
+    refresh_block_ids, refresh_block_ids_mapped, refresh_stmt_ids, refresh_stmt_ids_mapped,
+    refresh_subtree_ids, refresh_subtree_ids_mapped, NodeIdRemap,
 };
 pub use node_builder::NodeBuilder;
 pub use param_rename::ParamRename;

@@ -4,6 +4,7 @@ use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, TypeId};
 
 use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::pattern::Pattern as AstPattern;
+use axle_ast::statement::{Block, Statement, StatementKind};
 use axle_ast::NodeId;
 use axle_hir::program::{HirConstValue, HirGlobal, HirTypeDef};
 
@@ -39,7 +40,6 @@ fn match_with_one_arm_takes_that_arm_type() {
 
 /// `{}` — an empty arm body. It yields, and what it yields is unit.
 fn empty_arm(on: i128) -> MatchArm {
-    use axle_ast::statement::Block;
     MatchArm {
         pattern: AstPattern::Literal(int(on)),
         guard: None,
@@ -78,26 +78,34 @@ fn match_with_a_value_less_arm_yields_nothing() {
     );
 }
 
-/// `{ return 42; }` — an arm that exits. Its body reads `Unit` because a
-/// block that exits has no value to be typed by.
-fn returning_arm(on: i128) -> MatchArm {
-    use axle_ast::statement::{Block, Statement, StatementKind};
+/// `{ <statement> }` as the body of the arm that matches `on`.
+fn arm_of_one(on: i128, statement: StatementKind) -> MatchArm {
+    let block = Block {
+        statements: vec![Statement::new(statement, sp(), NodeId::new(0))],
+        span: sp(),
+    };
     MatchArm {
         pattern: AstPattern::Literal(int(on)),
         guard: None,
-        body: Expression::new(
-            ExpressionKind::Block(Block {
-                statements: vec![Statement::new(
-                    StatementKind::Return(Some(int(42))),
-                    sp(),
-                    NodeId::new(0),
-                )],
-                span: sp(),
-            }),
-            sp(),
-            NodeId::new(0),
-        ),
+        body: Expression::new(ExpressionKind::Block(block), sp(), NodeId::new(0)),
         span: sp(),
+    }
+}
+
+/// `{ return 42; }` — an arm that exits. Its body reads `Unit` because a
+/// block that exits has no value to be typed by.
+fn returning_arm(on: i128) -> MatchArm {
+    arm_of_one(on, StatementKind::Return(Some(int(42))))
+}
+
+/// An arm that jumps to the loop around the match hands it no value either.
+#[test]
+fn test_match_type_is_not_taken_from_an_arm_that_jumps_away() {
+    for jump in [StatementKind::Break, StatementKind::Continue] {
+        let mut ctx = LowerCtx::new();
+        let arms = [arm_of_one(1, jump), yielding_arm(7)];
+        let e = check(&mut ctx, &int(1), &arms, sp());
+        assert_eq!(e.ty, HirType::I32);
     }
 }
 

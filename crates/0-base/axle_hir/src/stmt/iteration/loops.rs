@@ -54,6 +54,7 @@ macro_rules! not_a_loop {
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)

@@ -384,6 +384,7 @@ impl HirVisit for ParamAccessWalk {
             | S::DropClosureEnv { .. }
             | S::SuperCall(_)
             | S::Block(_)
+            | S::LeaveTry(_)
             | S::NestedItem(_)
             | S::Error => walk_hir_stmt(self, stmt),
         }

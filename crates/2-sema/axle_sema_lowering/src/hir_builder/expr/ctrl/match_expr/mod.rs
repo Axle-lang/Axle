@@ -78,9 +78,9 @@ pub(crate) fn check(
         .collect();
     adopt_literal_widths_across(&mut hir_arms);
     // The result type is the first arm that both **yields** and is not already
-    // diagnosed: a diverging arm contributes no type, and an `Error` first arm
+    // diagnosed: an arm that leaves contributes no type, and an `Error` first arm
     // must not poison the match with cascaded mismatches.
-    let yields = |a: &HirMatchArm| !a.body.diverges();
+    let yields = |a: &HirMatchArm| !a.body.leaves_join();
     let first_ty = hir_arms
         .iter()
         .filter(|a| yields(a))
@@ -109,7 +109,7 @@ pub(crate) fn check(
         numeric_arms_join(&hir_arms, first_ty)
     };
     // All yielding arms must share a compatible type — the match collapses to
-    // one slot. A diverging arm is exempt for the same reason it does not
+    // one slot. An arm that leaves is exempt for the same reason it does not
     // decide the type; a match that yields nothing is exempt as a whole.
     if !yields_nothing {
         // The first yielding arm gave the match its type; it is not compared
@@ -126,7 +126,7 @@ pub(crate) fn check(
     // Every yielding arm is brought to the match's type in the tree, so the
     // arms reach the one slot at one width without the emitter converting any.
     if !yields_nothing {
-        for arm in hir_arms.iter_mut().filter(|arm| !arm.body.diverges()) {
+        for arm in hir_arms.iter_mut().filter(|arm| !arm.body.leaves_join()) {
             arm.body.widen_into(ctx.node_ids(), &ty);
         }
     }
@@ -145,11 +145,11 @@ pub(crate) fn check(
 /// Let a bare constant arm take the width of a typed numeric arm, pair by pair,
 /// as the two branches of a ternary do, so `match k { 0 => x, _ => 255 }` with
 /// `x : u8` yields a `u8`. A literal beside a signed arm keeps its own type, and
-/// a diverging arm contributes no type to meet.
+/// an arm that leaves contributes no type to meet.
 fn adopt_literal_widths_across(arms: &mut [HirMatchArm]) {
     let mut bodies: Vec<&mut HirExpr> = arms
         .iter_mut()
-        .filter(|arm| !arm.body.diverges() && arm.body.ty.is_numeric())
+        .filter(|arm| !arm.body.leaves_join() && arm.body.ty.is_numeric())
         .map(|arm| &mut arm.body)
         .collect();
     let mut remaining = bodies.as_mut_slice();
@@ -170,7 +170,7 @@ fn numeric_arms_join(arms: &[HirMatchArm], first: HirType) -> HirType {
         return first;
     }
     let mut joined = first;
-    for arm in arms.iter().filter(|arm| !arm.body.diverges()) {
+    for arm in arms.iter().filter(|arm| !arm.body.leaves_join()) {
         if !arm.body.ty.is_numeric() {
             continue;
         }

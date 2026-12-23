@@ -20,9 +20,9 @@ pub(crate) const LOCAL_INDEX_NONE: u32 = u32::MAX;
 /// Break/continue targets for the currently-enclosing loop.
 ///
 /// The depth fields record how deep each stack stood as the loop was pushed
-/// (`cleanup_stack`, `owned_ffi_strings`, `finally_stack`,
-/// `caught_exception_owners`): `break` and `continue` run every frame the body
-/// registered above its floor, and leave the enclosing scope's own.
+/// (`cleanup_stack`, `owned_ffi_strings`, `caught_exception_owners`): `break`
+/// and `continue` run every entry the body registered above its floor, and leave
+/// the enclosing scope's own.
 #[derive(Clone, Copy)]
 pub(crate) struct LoopContext<'ctx> {
     pub(crate) continue_block: Block<'ctx>,
@@ -30,8 +30,6 @@ pub(crate) struct LoopContext<'ctx> {
     /// Floor for `emit_cleanups_above_depth`.
     pub(crate) cleanup_depth: usize,
     pub(crate) ffi_string_depth: usize,
-    /// Floor for `emit_finallies_above_depth`.
-    pub(crate) finally_depth: usize,
     /// Floor for `emit_caught_exception_frees_above_depth`: a `break` /
     /// `continue` whose target lies *inside* a catch handler stays inside that
     /// handler, so its caught object is not released.

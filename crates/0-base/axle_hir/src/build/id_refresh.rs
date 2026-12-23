@@ -108,13 +108,18 @@ pub fn refresh_stmt_ids(stmt: &mut HirStmt, ids: &mut NodeIdAllocator) {
 /// concrete argument list, where every instance would otherwise carry the
 /// template's own ids and therefore collide with the template and with every
 /// sibling instance.
-///
-/// No `_mapped` sibling: a freshly cloned body is a key in none of the
-/// `HirNodeId`-keyed tables, so there is no entry to carry over, and offering the
-/// remap would suggest there is.
+/// The clone lands unstamped in every id-keyed table; use
+/// [`refresh_block_ids_mapped`] when a fact must follow it.
 pub fn refresh_block_ids(block: &mut HirBlock, ids: &mut NodeIdAllocator) {
+    refresh_block_ids_mapped(block, ids);
+}
+
+/// [`refresh_block_ids`], handing back the `original → fresh` [`NodeIdRemap`]
+/// for a caller that stamped facts on the block before renewing its ids.
+pub fn refresh_block_ids_mapped(block: &mut HirBlock, ids: &mut NodeIdAllocator) -> NodeIdRemap {
     let mut refresh = Refresh::new(ids);
     refresh.visit_block(block);
+    refresh.remap
 }
 
 #[cfg(test)]
@@ -211,6 +216,20 @@ mod tests {
         let remap = refresh_stmt_ids_mapped(&mut stmt, &mut ids);
         assert_eq!(remap.len(), 5, "every expression under the nested block");
         assert_eq!(ids.high_water(), 205);
+    }
+
+    /// A copied block numbers its statements and its result: a copy sharing an id
+    /// with the original would share the facts filed under it.
+    #[test]
+    fn test_refresh_block_ids_mapped_covers_the_statements_and_the_result() {
+        let inner = HirStmt::new(HirStmtKind::Expression(nested()), Span::dummy());
+        let mut block = HirBlock::new(vec![inner], Span::dummy());
+        block.result = Some(Box::new(literal(9)));
+
+        let mut ids = NodeIdAllocator::new(500);
+        let remap = refresh_block_ids_mapped(&mut block, &mut ids);
+        assert_eq!(remap.len(), 6, "five nodes in the statement, one result");
+        assert_eq!(ids.high_water(), 506);
     }
 
     /// A source tree that already violates uniqueness cannot be repaired by

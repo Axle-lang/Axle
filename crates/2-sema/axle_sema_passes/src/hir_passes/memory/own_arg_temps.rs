@@ -25,7 +25,7 @@ use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
-use super::arg_owner::{is_payload_cast, ArgsOwner, CtorArgument};
+use super::arg_owner::{ArgsOwner, CtorArgument};
 use crate::hir_passes::LocalMinter;
 
 /// Bind every owned rvalue argument of a root-position call.
@@ -179,7 +179,7 @@ impl Binder<'_> {
     /// The handle under a payload cast, when `arg` is one.
     fn payload_handle(arg: &mut HirExpr) -> Option<&mut HirExpr> {
         match &mut arg.kind {
-            HirExprKind::Cast(cast) if is_payload_cast(cast.kind) => Some(&mut cast.expr),
+            HirExprKind::Cast(cast) if cast.kind.is_shared_payload() => Some(&mut cast.expr),
             _ => None,
         }
     }
@@ -269,56 +269,6 @@ impl HirStmtRewrite for Binder<'_> {
     }
 }
 
-/// Whether an argument left in place, and so evaluated *after* a later one that
-/// was hoisted, cannot be observed to have moved.
-///
-/// A read of storage and a constant are the two shapes that qualify: neither
-/// writes, allocates, calls or throws, so nothing can tell which side of the
-/// hoisted value they ran on. Everything else is refused without looking
-/// closer — a call is the obvious case, but an index can throw and a field can
-/// hang off a call, and this pass has no business proving otherwise when the
-/// cost of being wrong is a reordered program and the cost of being
-/// conservative is the leak that was already there.
-///
-/// A read of a binding whose address is taken is not inert either: the lifted
-/// call can write it through the pointer (`Residue::of` decides, with the
-/// function's address-taken set).
-///
-/// A hoisted argument becomes a `Local` read, so hoisting one keeps the prefix
-/// inert and a run of owned arguments lifts whole. A payload projection adds
-/// nothing to its operand: it is as inert as the handle it reads, so a method on
-/// a `Shared` receiver that is a plain name does not close the door on its own
-/// arguments, while one read out of an index or a call does.
-fn is_inert(e: &HirExpr) -> bool {
-    // The address of a name, or of a field down a chain of names, is computed
-    // from storage nothing else writes while the arguments evaluate.
-    if let HirExprKind::AddrOf(place) = &e.kind {
-        return place.is_binding_place();
-    }
-    if let HirExprKind::Cast(c) = &e.kind {
-        if is_payload_cast(c.kind) {
-            return c.expr.is_binding_place();
-        }
-        // An integer width change of an operand that can neither trap nor act
-        // (`0 as i64`, the literal a parameter of another width receives) does
-        // no work a reordering could expose.
-        return e.is_repeatable_operand();
-    }
-    matches!(
-        e.kind,
-        HirExprKind::IntLiteral(_)
-            | HirExprKind::FloatLiteral(_)
-            | HirExprKind::BoolLiteral(_)
-            | HirExprKind::CharLiteral(_)
-            | HirExprKind::StringLiteral(_)
-            | HirExprKind::NullLiteral
-            | HirExprKind::Local(_)
-            | HirExprKind::Param(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::SelfExpr
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
@@ -402,10 +352,13 @@ mod tests {
         let lent = |inner: HirExpr| node(HirExprKind::AddrOf(Box::new(inner)), pointer.clone());
         let held = lent(node(HirExprKind::Local(LocalId::new(0)), HirType::I64));
         assert!(!ArgsOwner::Call.owes_release_for(&held));
-        assert!(is_inert(&held), "the address of a name moves past nothing");
+        assert!(
+            held.is_inert_operand(),
+            "the address of a name moves past nothing"
+        );
         let temporary = lent(a_call(Vec::new(), HirType::I64));
         assert!(ArgsOwner::Call.owes_release_for(&temporary));
-        assert!(!is_inert(&temporary));
+        assert!(!temporary.is_inert_operand());
     }
 
     /// And the other half: an unowned type is not this pass's business, name
@@ -416,41 +369,6 @@ mod tests {
     }
 
     // ── the order rule ───────────────────────────────────────────────────
-
-    /// A read of storage and a constant are the two shapes a hoisted value may
-    /// pass: nothing can tell which side of it they ran on.
-    #[test]
-    fn test_is_inert_accepts_a_read_and_a_constant() {
-        for kind in [
-            HirExprKind::Local(LocalId::new(0)),
-            HirExprKind::Param(ParamId::new(0)),
-            HirExprKind::SelfExpr,
-            HirExprKind::IntLiteral(3),
-            HirExprKind::BoolLiteral(true),
-            HirExprKind::NullLiteral,
-        ] {
-            assert!(is_inert(&node(kind, HirType::I64)));
-        }
-    }
-
-    /// A call is the shape that made this rule necessary — and an index is
-    /// refused with it, since a bounds failure is an effect with a position.
-    #[test]
-    fn test_is_inert_refuses_a_call_and_an_index() {
-        assert!(!is_inert(&a_call(Vec::new(), HirType::I64)));
-        let indexed = node(
-            HirExprKind::Index(axle_hir::expr::HirIndexExpr {
-                receiver: Box::new(node(HirExprKind::Local(LocalId::new(0)), owned_ty())),
-                idx: Box::new(node(HirExprKind::IntLiteral(0), HirType::I64)),
-                idx_signedness: Default::default(),
-                check: Default::default(),
-                len_source: Default::default(),
-                bytes: AccessBytes::default(),
-            }),
-            HirType::I64,
-        );
-        assert!(!is_inert(&indexed));
-    }
 
     /// `h as Holder`, the non-null view of a nullable binding, is the
     /// binding's: naming it would file a second release beside `h`'s own.
@@ -677,14 +595,52 @@ mod tests {
         assert_eq!(lift(&mut store).len(), 1);
     }
 
+    /// The names made in the block that stands for the value of `store`.
+    fn named_inside(store: &HirExpr) -> usize {
+        let value = match &store.kind {
+            HirExprKind::Assign(a) => &a.value,
+            HirExprKind::Compound(c) => &c.value,
+            other => panic!("not a store: {other:?}"),
+        };
+        match &value.kind {
+            HirExprKind::Block(block) => {
+                let result = block.result.as_deref().and_then(HirExpr::reads_local);
+                assert!(result.is_some(), "the block yields the name of the value");
+                block.stmts.len() - 1
+            }
+            _ => 0,
+        }
+    }
+
     /// `other().n = make().size`: computing the place calls `other`, which a
-    /// lifted `make()` would run before.
+    /// lifted `make()` would run before, so the name is made inside the value.
     #[test]
-    fn test_lift_operand_declines_the_value_stored_into_a_field_of_a_call() {
+    fn test_lift_operand_names_inside_the_value_stored_into_a_field_of_a_call() {
         let place = field_place(a_call(Vec::new(), object_ty()));
         let read = field_of(a_call(Vec::new(), object_ty()));
         let mut store = assign_to(place, read);
         assert!(lift(&mut store).is_empty());
+        assert_eq!(named_inside(&store), 1);
+    }
+
+    /// `other().n = make()`: an object leaving a block would need an owner there,
+    /// so the value is left whole.
+    #[test]
+    fn test_lift_operand_leaves_an_owning_value_stored_into_a_field_of_a_call() {
+        let place = field_place(a_call(Vec::new(), object_ty()));
+        let value = a_call(vec![a_call(Vec::new(), object_ty())], object_ty());
+        let mut store = assign_to(place, value);
+        assert!(lift(&mut store).is_empty());
+        assert_eq!(named_inside(&store), 0);
+    }
+
+    /// `other().n = 1`: a value that owes nothing gets no block.
+    #[test]
+    fn test_lift_operand_makes_no_block_for_a_value_that_owes_nothing() {
+        let place = field_place(a_call(Vec::new(), object_ty()));
+        let mut store = assign_to(place, node(HirExprKind::IntLiteral(1), HirType::I32));
+        assert!(lift(&mut store).is_empty());
+        assert_eq!(named_inside(&store), 0);
     }
 
     fn compound_into(target: HirLValue, value: HirExpr) -> HirExpr {
@@ -709,9 +665,10 @@ mod tests {
     }
 
     /// The same store over a name whose address is taken: the lifted call
-    /// could write `n` through the pointer before the store reads it.
+    /// could write `n` through the pointer before the store reads it, so the name
+    /// is made inside the value.
     #[test]
-    fn test_lift_operand_declines_a_compound_store_into_an_address_taken_name() {
+    fn test_lift_operand_names_inside_a_compound_store_into_an_address_taken_name() {
         let read = field_of(a_call(Vec::new(), object_ty()));
         let mut store = compound_into(HirLValue::Local(LocalId::new(0)), read);
         let taken = AddressTaken {
@@ -719,6 +676,7 @@ mod tests {
             params: std::collections::HashSet::new(),
         };
         assert!(lift_with(&mut store, &taken).is_empty());
+        assert_eq!(named_inside(&store), 1);
     }
 
     /// The temporaries `own_arg_temps` declared at the top of `function`.
@@ -833,54 +791,6 @@ fn main() : i32 { return chain() - 3; }
             other => node(other, HirType::I32),
         };
         assert!(bind(&mut call).is_empty());
-    }
-
-    fn cast_to_i64(kind: CastKind, operand: HirExpr) -> HirExpr {
-        node(
-            HirExprKind::Cast(axle_hir::expr::HirCastExpr {
-                expr: Box::new(operand),
-                to: HirType::I64,
-                kind,
-                narrowing_fit: Default::default(),
-                signedness: Default::default(),
-            }),
-            HirType::I64,
-        )
-    }
-
-    /// A literal handed to a parameter of another width arrives as `0 as i64`.
-    /// The widening does no work, so it must not close the door on the owned
-    /// argument that follows it: that argument's temporary would otherwise
-    /// never be released.
-    #[test]
-    fn test_is_inert_accepts_an_integer_width_change_of_a_constant() {
-        let literal = node(HirExprKind::IntLiteral(0), HirType::I32);
-        assert!(is_inert(&cast_to_i64(CastKind::IntWidening, literal)));
-        let named = node(HirExprKind::Local(LocalId::new(0)), HirType::I32);
-        assert!(is_inert(&cast_to_i64(CastKind::IntTruncation, named)));
-    }
-
-    /// A cast stays inert only while it can neither trap nor act: a checked
-    /// narrowing aborts on an operand that does not fit, and a cast over a call
-    /// carries the call's effect.
-    #[test]
-    fn test_is_inert_refuses_a_cast_that_can_trap_or_act() {
-        let literal = node(HirExprKind::IntLiteral(0), HirType::I64);
-        assert!(!is_inert(&cast_to_i64(
-            CastKind::CheckedIntNarrowing,
-            literal
-        )));
-        let call = a_call(Vec::new(), HirType::I32);
-        assert!(!is_inert(&cast_to_i64(CastKind::IntWidening, call)));
-    }
-
-    /// A payload view is exactly as inert as the handle under it.
-    #[test]
-    fn test_is_inert_follows_the_payload_cast_operand() {
-        let named = payload_of(node(HirExprKind::Local(LocalId::new(0)), shared_ty()));
-        assert!(is_inert(&named));
-        assert!(!is_inert(&payload_of(indexed_handle())));
-        assert!(!is_inert(&payload_of(a_call(Vec::new(), shared_ty()))));
     }
 
     /// An indirect call whose callee expression is a call pins the order.

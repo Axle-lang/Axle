@@ -42,6 +42,7 @@ macro_rules! stmt_kinds_without_row {
             | ::axle_hir::stmt::HirStmtKind::DropClosureEnv { .. }
             | ::axle_hir::stmt::HirStmtKind::SuperCall(_)
             | ::axle_hir::stmt::HirStmtKind::Block(_)
+            | ::axle_hir::stmt::HirStmtKind::LeaveTry(_)
             | ::axle_hir::stmt::HirStmtKind::ArrayFill(_)
             | ::axle_hir::stmt::HirStmtKind::ArrayCopy(_)
             | ::axle_hir::stmt::HirStmtKind::ArrayMove(_)

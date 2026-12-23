@@ -148,6 +148,7 @@ pub(crate) fn stmt_kind_writes_memory(kind: &HirStmtKind) -> bool {
         | HirStmtKind::TryCatch(_)
         | HirStmtKind::Defer(_)
         | HirStmtKind::Block(_)
+        | HirStmtKind::LeaveTry(_)
         | HirStmtKind::NestedItem(_) => false,
     }
 }

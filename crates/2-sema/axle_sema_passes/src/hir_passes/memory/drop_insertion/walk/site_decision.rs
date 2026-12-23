@@ -222,6 +222,8 @@ impl Walker<'_> {
         sites: &AllocationSites,
         stores: &StoreSites,
     ) {
+        let of_copies = mem::take(&mut self.decisions_of_copies);
+        self.decisions.adopt_missing(of_copies);
         for site in sites.iter() {
             if self.decisions.get(site.id).is_some() {
                 continue;

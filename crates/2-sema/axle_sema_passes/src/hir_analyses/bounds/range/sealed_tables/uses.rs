@@ -277,6 +277,7 @@ fn released_table(kind: &HirStmtKind) -> Option<LocalId> {
         | HirStmtKind::DropClosureEnv { .. }
         | HirStmtKind::SuperCall(_)
         | HirStmtKind::Block(_)
+        | HirStmtKind::LeaveTry(_)
         | HirStmtKind::ArrayFill(_)
         | HirStmtKind::ArrayCopy(_)
         | HirStmtKind::ArrayMove(_)

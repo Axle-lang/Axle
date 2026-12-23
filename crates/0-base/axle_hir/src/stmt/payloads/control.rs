@@ -136,14 +136,18 @@ pub enum HirElseRef<'a> {
     ElseIf(&'a HirStmt),
 }
 
-/// `try { try_block } catch e : T { body } … finally { body }` payload.
+/// `try { try_block } catch e : T { body } …` or `try { try_block } finally
+/// { body }`: a source `try` with both is lowered to the first inside the
+/// second.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirTryCatchStmt {
     pub try_block: HirBlock,
     pub catches: Vec<HirCatchClause>,
-    /// Optional `finally` block — codegen emits it on every exit path
-    /// (normal completion, each catch handler, and the rethrow/unwind
-    /// path when no catch matches).
+    /// Runs where the body completes and where an exception leaves it. A
+    /// `return`, `break` or `continue` that crosses the `try` runs its own copy,
+    /// which `drop_insertion` writes under a [`HirStmtKind::LeaveTry`].
+    ///
+    /// [`HirStmtKind::LeaveTry`]: crate::stmt::HirStmtKind::LeaveTry
     pub finally_block: Option<HirBlock>,
     /// Whether the dispatch chain can fall through every clause — written
     /// through [`Self::set_rethrow`] by `hir_analyses::call_effects` alone.

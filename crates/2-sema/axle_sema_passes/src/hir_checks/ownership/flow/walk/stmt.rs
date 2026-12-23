@@ -111,7 +111,7 @@ pub(super) fn walk_stmt(t: &mut Tracker<'_>, stmt: &HirStmt, state: &mut State) 
         // transport that hands its elements on is a consume the next turn's
         // evaluation sees.
         HirStmtKind::ForOf(fo) => walk_loop_fixpoint(t, LoopParts::of_for_of(fo), state),
-        HirStmtKind::Block(b) => walk_block(t, b, state),
+        HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => walk_block(t, b, state),
 
         // Idiom-rewritten loops walk their constituent expressions
         // exactly the way the original `for-of` arms do — there's no

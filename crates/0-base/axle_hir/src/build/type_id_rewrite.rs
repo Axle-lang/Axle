@@ -306,6 +306,7 @@ impl HirVisitMut for HirTypeIdRewrite<'_> {
             | HirStmtKind::CancelFutureHandle { .. }
             | HirStmtKind::DropArray { .. }
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error => {}
         }

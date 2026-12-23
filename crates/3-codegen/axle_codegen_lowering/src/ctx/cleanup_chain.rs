@@ -13,14 +13,14 @@
 
 use axle_common::abi::symbol;
 
-use axle_codegen_kernel::unwinding::{Floor, Pending, Termination};
+use axle_codegen_kernel::unwinding::{Floor, Pending};
 use axle_codegen_llvm_kernel::ir::{Addr, Block, Int};
 
 use super::{cleanup, ProgramCodegen};
 use crate::error::CodegenError;
 use crate::labels;
 use crate::runtime::call_builder::RuntimeCall;
-use crate::{dispatch_stmt, LoopContext};
+use crate::LoopContext;
 
 impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Emit every pending [`Cleanup`] before a function-exit terminator, top to
@@ -29,18 +29,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// emission.
     pub(crate) fn emit_pending_cleanups(&mut self) -> Result<(), CodegenError> {
         self.emit_cleanups_above_depth(0)
-    }
-
-    /// The [`Cleanup`] entries pending across every frame, snapshotted at
-    /// try-scope push so unwind paths emit only those registered *inside* the
-    /// try body.
-    pub(crate) fn current_cleanup_depth(&self) -> usize {
-        self.state
-            .scopes
-            .cleanup_stack
-            .iter()
-            .map(|f| f.len())
-            .sum()
     }
 
     /// Emit the pending cleanups **strictly above** `target_depth`, those
@@ -55,14 +43,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         // `Cleanup` is `Copy`: lifting copies out avoids the borrow
         // `emit_cleanup(self, …)` would otherwise hold on the stack.
         let pending = Pending::above(
-            self.state.scopes.cleanup_stack.iter().flatten().copied(),
+            self.state.scopes.cleanup_stack.iter().copied(),
             Floor {
                 depth: target_depth,
             },
         );
-        pending.run_top_down(self, Termination::Ignore, |cg, cleanup| {
-            cleanup::emit_cleanup(cg, *cleanup)
-        })
+        pending.run_top_down(self, |cg, cleanup| cleanup::emit_cleanup(cg, *cleanup))
     }
 
     /// Free one owned-`AxleString` slot: load the buffer, hand it to the
@@ -102,15 +88,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             self.state.scopes.owned_ffi_strings.iter().copied(),
             Floor { depth: floor },
         );
-        pending.run_top_down(self, Termination::Ignore, |cg, alloca| {
-            cg.free_owned_ffi_slot(*alloca)
-        })
-    }
-
-    /// The active `finally` frames, snapshotted at loop / try-scope entry so an
-    /// abrupt exit fires only the bodies of the constructs it leaves.
-    pub(crate) fn current_finally_depth(&self) -> usize {
-        self.state.scopes.finally_stack.len()
+        pending.run_top_down(self, |cg, alloca| cg.free_owned_ffi_slot(*alloca))
     }
 
     /// Snapshot the unwind depths and push a [`LoopContext`]. Both loop engines
@@ -129,45 +107,19 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         arena_mark: Option<Int<'ctx>>,
         arena_finalizer_mark: Option<Int<'ctx>>,
     ) -> usize {
-        let cleanup_depth = self.current_cleanup_depth();
+        let cleanup_depth = self.state.scopes.cleanup_stack.len();
         let ffi_string_depth = self.state.scopes.owned_ffi_strings.len();
-        let finally_depth = self.current_finally_depth();
         let caught_exception_depth = self.state.scopes.caught_exception_owners.len();
         self.state.scopes.loop_stack.push(LoopContext {
             continue_block,
             break_block,
             cleanup_depth,
             ffi_string_depth,
-            finally_depth,
             caught_exception_depth,
             arena_mark,
             arena_finalizer_mark,
         });
         ffi_string_depth
-    }
-
-    /// Emit the `finally` body of every try-construct strictly above `floor`,
-    /// innermost-first, before an abrupt transfer (`return` / `break` /
-    /// `continue` / `throw` out of a catch body). The normal-completion and
-    /// rethrow paths lower the body through
-    /// `exceptions::finally::RunnableFinally` instead.
-    ///
-    /// The frames are detached during the emission, so a `return` / `throw`
-    /// *inside* a `finally` sees only the constructs below `floor`: no
-    /// unbounded recursion on `try { return } finally { return }`, and a
-    /// `finally` that exits abruptly supersedes the in-flight transfer, the
-    /// remaining finallies and the caller's terminator being skipped by the
-    /// `current_block_is_terminated` guard.
-    pub(crate) fn emit_finallies_above_depth(&mut self, floor: usize) -> Result<(), CodegenError> {
-        let detached =
-            Pending::detach_above(&mut self.state.scopes.finally_stack, Floor { depth: floor });
-        let result = detached.run_top_down(
-            self,
-            Termination::StopWhen(ProgramCodegen::current_block_is_terminated),
-            |cg, body| dispatch_stmt::lower_block(cg, body),
-        );
-        detached.reattach(&mut self.state.scopes.finally_stack);
-        result
     }
 }
 

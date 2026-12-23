@@ -1,6 +1,6 @@
 //! What each way out of a body runs, and what the stack refuses.
 
-use super::{ExitFault, ExitFrames, FrameSerial, Raise, Region};
+use super::{ExitFault, ExitFrames, FrameSerial, Raise, Region, Step};
 
 /// Entries are named by the block and position that registered them.
 type Frames = ExitFrames<&'static str, u8>;
@@ -16,6 +16,22 @@ fn open(frames: &mut Frames) -> FrameSerial {
 
 fn register(frames: &mut Frames, entry: &'static str) {
     frames.register(entry).expect("a frame is open");
+}
+
+/// The steps of a way out that leaves no handler.
+fn runs(entries: &[&'static str]) -> Vec<Step<&'static str, u8>> {
+    entries.iter().copied().map(Step::Run).collect()
+}
+
+/// The entries of a way out, whichever handlers it leaves.
+fn entries_of(way_out: Vec<Step<&'static str, u8>>) -> Vec<&'static str> {
+    way_out
+        .into_iter()
+        .filter_map(|step| match step {
+            Step::Run(entry) => Some(entry),
+            Step::LeaveHandler(_) => None,
+        })
+        .collect()
 }
 
 /// `outer { a, b; inner { c } }`, with the walk inside `inner`.
@@ -121,7 +137,7 @@ fn test_retract_reaches_every_open_frame_and_counts() {
     let mut frames = two_nested_blocks();
     register(&mut frames, "a");
     assert_eq!(frames.retract(|entry| *entry == "a"), 2);
-    assert_eq!(frames.leaving_body(), vec!["c", "b"]);
+    assert_eq!(frames.leaving_body(), runs(&["c", "b"]));
     assert_eq!(frames.retract(|entry| *entry == "absent"), 0);
 }
 
@@ -139,12 +155,180 @@ fn test_entries_reads_outermost_first_in_registration_order() {
 #[test]
 fn test_leaving_body_runs_every_frame_innermost_and_last_first() {
     let frames = two_nested_blocks();
-    assert_eq!(frames.leaving_body(), vec!["c", "b", "a"]);
+    assert_eq!(frames.leaving_body(), runs(&["c", "b", "a"]));
 }
 
 #[test]
 fn test_leaving_body_with_nothing_open_runs_nothing() {
-    assert!(Frames::new().leaving_body().is_empty());
+    assert_eq!(Frames::new().leaving_body(), runs(&[]));
+}
+
+/// Each handler cuts the way out where its protected body starts: what is
+/// registered inside runs before the exit is out of it, the rest after.
+#[test]
+fn test_leaving_body_is_cut_at_each_handler_innermost_first() {
+    let frames = two_nested_handlers(UNCAUGHT);
+    assert_eq!(
+        frames.leaving_body(),
+        vec![
+            Step::Run("inner_body"),
+            Step::LeaveHandler(UNCAUGHT),
+            Step::Run("outer_body"),
+            Step::LeaveHandler(CAUGHT),
+            Step::Run("before"),
+        ]
+    );
+}
+
+/// A handler whose body owes nothing is still left: its own cleanup runs there.
+#[test]
+fn test_leaving_body_names_a_handler_whose_body_owes_nothing() {
+    let mut frames = Frames::new();
+    open(&mut frames);
+    register(&mut frames, "before");
+    frames.enter_handler(CAUGHT);
+    open(&mut frames);
+    assert_eq!(
+        frames.leaving_body(),
+        vec![Step::LeaveHandler(CAUGHT), Step::Run("before")]
+    );
+}
+
+/// `try { loop { try { <jump> } } }`: the jump is out of the handler entered
+/// inside the loop, never of the one around it.
+#[test]
+fn test_leaving_loop_leaves_only_the_handlers_entered_inside_it() {
+    let mut frames = Frames::new();
+    open(&mut frames);
+    frames.enter_handler(UNCAUGHT);
+    open(&mut frames);
+    register(&mut frames, "around_the_loop");
+    frames.enter_loop();
+    open(&mut frames);
+    register(&mut frames, "in_the_turn");
+    frames.enter_handler(CAUGHT);
+    open(&mut frames);
+    register(&mut frames, "in_the_try");
+    assert_eq!(
+        frames.leaving_loop(),
+        Ok(vec![
+            Step::Run("in_the_try"),
+            Step::LeaveHandler(CAUGHT),
+            Step::Run("in_the_turn"),
+        ])
+    );
+}
+
+/// `loop { try { loop { <jump> } } }`: the inner loop's jump leaves no handler.
+#[test]
+fn test_leaving_loop_inside_a_handler_leaves_no_handler() {
+    let mut frames = Frames::new();
+    frames.enter_loop();
+    open(&mut frames);
+    frames.enter_handler(CAUGHT);
+    open(&mut frames);
+    register(&mut frames, "in_the_try");
+    frames.enter_loop();
+    open(&mut frames);
+    register(&mut frames, "in_the_turn");
+    assert_eq!(frames.leaving_loop(), Ok(runs(&["in_the_turn"])));
+}
+
+/// A way out names every open entry once, whatever cuts it.
+#[test]
+fn test_leaving_body_names_every_entry_once() {
+    let frames = two_nested_handlers(CAUGHT);
+    let mut expected: Vec<&str> = frames.entries().copied().collect();
+    expected.reverse();
+    assert_eq!(entries_of(frames.leaving_body()), expected);
+}
+
+/// Falling out of a block runs that block's entries, whatever is around it.
+#[test]
+fn test_leaving_block_runs_the_innermost_frame_only() {
+    let mut frames = two_nested_blocks();
+    register(&mut frames, "d");
+    assert_eq!(frames.leaving_block(), runs(&["d", "c"]));
+    assert!(Frames::new().leaving_block().is_empty());
+}
+
+/// A block that owes nothing does not hand over what the block around it owes.
+#[test]
+fn test_leaving_block_that_owes_nothing_runs_nothing() {
+    let mut frames = two_nested_blocks();
+    open(&mut frames);
+    assert!(frames.leaving_block().is_empty());
+}
+
+/// Asking for a way out changes nothing: the walk goes on inside the block.
+#[test]
+fn test_a_way_out_leaves_the_stack_as_it_was() {
+    let mut frames = two_nested_handlers(UNCAUGHT);
+    frames.enter_loop();
+    open(&mut frames);
+    register(&mut frames, "in_the_turn");
+    let before = frames.leaving_body();
+    let _ = frames.leaving_loop().expect("a loop is entered");
+    let _ = frames.leaving_block();
+    assert_eq!(frames.leaving_body(), before);
+}
+
+/// After each step, the stack holds what an exit taken from there still runs:
+/// the property a cleanup that itself leaves the body relies on.
+#[test]
+fn test_step_out_leaves_the_rest_of_the_way_out() {
+    let mut frames = two_nested_handlers(UNCAUGHT);
+    frames.enter_loop();
+    open(&mut frames);
+    register(&mut frames, "in_the_turn");
+    let mut expected = frames.leaving_body();
+    while let Some(step) = frames.step_out() {
+        assert_eq!(step, expected.remove(0));
+        assert_eq!(frames.leaving_body(), expected);
+    }
+    assert!(expected.is_empty());
+    assert!(frames.is_settled(), "every loop and handler was left too");
+}
+
+/// A block opened half way out closes like any other, and the way out goes on.
+#[test]
+fn test_step_out_lets_a_cleanup_open_its_own_block() {
+    let mut frames = two_nested_handlers(UNCAUGHT);
+    let _ = frames.step_out_to(|step| *step == Step::LeaveHandler(UNCAUGHT));
+    open(&mut frames);
+    register(&mut frames, "of_the_cleanup");
+    assert_eq!(frames.leaving_block(), runs(&["of_the_cleanup"]));
+    assert_eq!(frames.close(), Ok(vec!["of_the_cleanup"]));
+    assert_eq!(
+        entries_of(frames.leaving_body()),
+        vec!["outer_body", "before"]
+    );
+}
+
+/// The steps passed over are handed back, the one asked for last.
+#[test]
+fn test_step_out_to_hands_back_what_it_passed() {
+    let mut frames = two_nested_handlers(UNCAUGHT);
+    assert_eq!(
+        frames.step_out_to(|step| *step == Step::Run("outer_body")),
+        vec![
+            Step::Run("inner_body"),
+            Step::LeaveHandler(UNCAUGHT),
+            Step::Run("outer_body"),
+        ]
+    );
+    assert_eq!(
+        frames.leaving_body(),
+        vec![Step::LeaveHandler(CAUGHT), Step::Run("before")]
+    );
+}
+
+#[test]
+fn test_step_out_to_a_step_nothing_holds_leaves_everything() {
+    let mut frames = two_nested_blocks();
+    let passed = frames.step_out_to(|step| *step == Step::Run("absent"));
+    assert_eq!(passed, runs(&["c", "b", "a"]));
+    assert!(frames.is_settled());
 }
 
 #[test]
@@ -157,7 +341,7 @@ fn test_leaving_loop_runs_only_what_the_body_opened() {
     register(&mut frames, "in_body");
     open(&mut frames);
     register(&mut frames, "in_branch");
-    assert_eq!(frames.leaving_loop(), Ok(vec!["in_branch", "in_body"]));
+    assert_eq!(frames.leaving_loop(), Ok(runs(&["in_branch", "in_body"])));
 }
 
 #[test]
@@ -169,10 +353,10 @@ fn test_leaving_loop_reads_the_innermost_loop() {
     frames.enter_loop();
     open(&mut frames);
     register(&mut frames, "inner_body");
-    assert_eq!(frames.leaving_loop(), Ok(vec!["inner_body"]));
+    assert_eq!(frames.leaving_loop(), Ok(runs(&["inner_body"])));
     frames.close().expect("the inner body closes");
     frames.leave_loop().expect("the inner loop is left");
-    assert_eq!(frames.leaving_loop(), Ok(vec!["outer_body"]));
+    assert_eq!(frames.leaving_loop(), Ok(runs(&["outer_body"])));
 }
 
 #[test]
@@ -639,7 +823,14 @@ fn test_leaving_loop_runs_the_frames_its_body_opened_across_a_handler_inside_it(
     frames.enter_handler(CAUGHT);
     open(&mut frames);
     register(&mut frames, "b");
-    assert_eq!(frames.leaving_loop(), Ok(vec!["b", "a"]));
+    assert_eq!(
+        frames.leaving_loop(),
+        Ok(vec![
+            Step::Run("b"),
+            Step::LeaveHandler(CAUGHT),
+            Step::Run("a")
+        ])
+    );
 }
 
 #[test]
@@ -659,7 +850,7 @@ fn test_leaving_body_inside_a_loop_still_runs_the_frames_outside_it() {
     frames.enter_loop();
     open(&mut frames);
     register(&mut frames, "inner");
-    assert_eq!(frames.leaving_body(), vec!["inner", "outer"]);
+    assert_eq!(frames.leaving_body(), runs(&["inner", "outer"]));
 }
 
 #[test]

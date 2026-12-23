@@ -23,7 +23,7 @@ Every exit of the registering block emits its frame in reverse registration orde
 | Exit of the block | Deferred bodies run |
 |---|---|
 | fall-through | yes |
-| `return` | yes, before the function's own exit chain |
+| `return` | yes, after the `finally` of each `try` nested in this block, and before the function's own exit chain |
 | `throw` | yes, on the way out |
 | `break`, `continue` leaving the block | yes |
 
@@ -34,6 +34,9 @@ fn process(path : string) {
     if (error) { return; }           // close() called here
 }                                     // close() called here
 ```
+
+The innermost block finishes first, whichever way out is taken: a `defer` inside a
+`try` runs before the `finally`, one around the `try` runs after it.
 
 A `defer` inside a nested block (`if`, `for`, a bare `{ … }`) fires at the end of
 that block. Inside a loop body it fires once per iteration.

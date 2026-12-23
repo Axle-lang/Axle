@@ -704,26 +704,23 @@ branch.
 
 ### What runs at an exit, in order
 
-Four mechanisms clean up when control leaves a scope. When one exit leaves
-several of them, they run in this order:
+Four mechanisms clean up when control leaves a scope. They run in this
+order:
 
 | Order | What runs | When it is registered | Rule inside the row |
 |---|---|---|---|
-| 1 | `defer` bodies and the release of the block's own locals | at the `defer`, or at the declaration | one list, newest first: a `defer` written under a declaration runs before that binding is released |
-| 2 | the `finally` of each `try` the exit leaves | at the `try` | innermost first |
-| 3 | the destructors of the objects the arena holds | at the allocation | newest first |
-| 4 | the arena's memory is reclaimed | at function entry, or at the start of a loop iteration | once, after row 3 |
+| 1 | `defer` bodies, the release of each block's own locals, and the `finally` of each `try` the exit leaves | at the `defer`, at the declaration, or at the `try` | one list, newest first: a `defer` written under a declaration runs before that binding is released, and a `finally` runs after what its `try` declared |
+| 2 | the destructors of the objects the arena holds | at the allocation | newest first |
+| 3 | the arena's memory is reclaimed | at function entry, or at the start of a loop iteration | once, after row 2 |
 
-Row 3 comes before row 4 because a destructor reads an object that lives in the
-memory row 4 gives back. A `defer` has already run by then, so it may still use
+Row 2 comes before row 3 because a destructor reads an object that lives in the
+memory row 3 gives back. A `defer` has already run by then, so it may still use
 arena objects.
 
-Rows 1 and 2 meet when a `defer` and a `try` are both left at once: the
-deferred bodies run first, then the `finally`
-([`finally` and `defer`](../errors/error-handling.md#finally)). The one
-exception is the locals declared before the outermost `try` when an exception
-leaves the function: they are released after every `finally`, so a `finally`
-can still read them.
+The innermost block finishes first, so a `finally` can read everything declared
+around its `try`, and a `defer` written around the `try` runs after it. That is
+the order of a `return`, a `break`, an exception and a normal end alike
+([`finally` and `defer`](../errors/error-handling.md#finally)).
 
 ---
 

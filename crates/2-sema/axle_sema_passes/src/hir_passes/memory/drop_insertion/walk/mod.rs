@@ -10,9 +10,13 @@ pub(super) mod callee_results;
 pub(super) mod carried_fields;
 #[cfg(test)]
 mod carried_fields_tests;
+pub(super) mod cleanup_copy;
 pub(super) mod decl;
 pub(super) mod element_store;
 pub(super) mod emit_dec;
+pub(super) mod exit_chain;
+#[cfg(test)]
+mod exit_chain_tests;
 pub(super) mod exit_retention;
 pub(super) mod exit_value;
 pub(super) mod first_store;
@@ -22,7 +26,6 @@ pub(super) mod return_exit;
 pub(super) mod rewrite;
 pub(super) mod site_decision;
 pub(super) mod stmt;
-pub(super) mod terminates;
 pub(super) mod throw_exit;
 pub(super) mod walker;
 pub(super) mod walker_ops;

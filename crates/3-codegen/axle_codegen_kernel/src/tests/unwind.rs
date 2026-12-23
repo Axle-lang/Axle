@@ -1,16 +1,14 @@
 //! [`Pending`] coverage — which entries lie above a floor, the order they are
-//! released in, the termination policy, and the re-entrancy a detached set
-//! gives.
+//! released in, and the re-entrancy a detached set gives.
 
-use crate::unwinding::{Floor, Pending, Termination};
+use crate::unwinding::{Floor, Pending};
 
-/// A stand-in for the caller's whole context: the stack it owns, the order the
-/// entries were released in, and whether the "block" has ended.
+/// A stand-in for the caller's whole context: the stack it owns and the order
+/// the entries were released in.
 #[derive(Default)]
 struct Context {
     stack: Vec<u32>,
     released: Vec<u32>,
-    ended: bool,
 }
 
 const BOTTOM_TO_TOP: [u32; 4] = [10, 20, 30, 40];
@@ -22,10 +20,6 @@ fn floor(depth: usize) -> Floor {
 fn release_all(context: &mut Context, entry: &u32) -> Result<(), String> {
     context.released.push(*entry);
     Ok(())
-}
-
-fn block_has_ended(context: &Context) -> bool {
-    context.ended
 }
 
 #[test]
@@ -59,7 +53,7 @@ fn test_pending_above_the_bottom_releases_every_entry_newest_first() {
     let mut context = Context::default();
 
     pending
-        .run_top_down(&mut context, Termination::Ignore, release_all)
+        .run_top_down(&mut context, release_all)
         .expect("release_all never fails");
 
     assert_eq!(context.released, vec![40, 30, 20, 10]);
@@ -71,7 +65,7 @@ fn test_pending_above_a_middle_floor_spares_the_entries_below() {
     let mut context = Context::default();
 
     pending
-        .run_top_down(&mut context, Termination::Ignore, release_all)
+        .run_top_down(&mut context, release_all)
         .expect("release_all never fails");
 
     assert_eq!(context.released, vec![40, 30]);
@@ -87,7 +81,7 @@ fn test_pending_above_flattened_frames_counts_entries_not_frames() {
     let pending = Pending::above(frames.iter().flatten().copied(), floor(1));
     let mut context = Context::default();
     pending
-        .run_top_down(&mut context, Termination::Ignore, release_all)
+        .run_top_down(&mut context, release_all)
         .expect("release_all never fails");
 
     assert_eq!(context.released, vec![5, 4, 3, 2]);
@@ -108,7 +102,7 @@ fn test_pending_run_stops_at_the_first_error_and_returns_it() {
     let pending = Pending::above(BOTTOM_TO_TOP, Floor::BOTTOM);
     let mut context = Context::default();
 
-    let outcome = pending.run_top_down(&mut context, Termination::Ignore, |context, entry| {
+    let outcome = pending.run_top_down(&mut context, |context, entry| {
         context.released.push(*entry);
         if *entry == 30 {
             return Err(format!("refused {entry}"));
@@ -122,60 +116,6 @@ fn test_pending_run_stops_at_the_first_error_and_returns_it() {
         vec![40, 30],
         "the entries below the failing one are not released"
     );
-}
-
-#[test]
-fn test_termination_ignore_releases_every_entry_even_once_the_block_ended() {
-    let pending = Pending::above(BOTTOM_TO_TOP, Floor::BOTTOM);
-    let mut context = Context {
-        ended: true,
-        ..Context::default()
-    };
-
-    pending
-        .run_top_down(&mut context, Termination::Ignore, release_all)
-        .expect("release_all never fails");
-
-    assert_eq!(context.released, vec![40, 30, 20, 10]);
-}
-
-#[test]
-fn test_termination_stop_when_checks_before_the_first_entry() {
-    let pending = Pending::above(BOTTOM_TO_TOP, Floor::BOTTOM);
-    let mut context = Context {
-        ended: true,
-        ..Context::default()
-    };
-
-    pending
-        .run_top_down(
-            &mut context,
-            Termination::StopWhen(block_has_ended),
-            release_all,
-        )
-        .expect("release_all never fails");
-
-    assert!(context.released.is_empty());
-}
-
-#[test]
-fn test_termination_stop_when_skips_the_entries_after_the_one_that_ended_the_block() {
-    let pending = Pending::above(BOTTOM_TO_TOP, Floor::BOTTOM);
-    let mut context = Context::default();
-
-    pending
-        .run_top_down(
-            &mut context,
-            Termination::StopWhen(block_has_ended),
-            |context, entry| {
-                context.released.push(*entry);
-                context.ended = *entry == 30;
-                Ok::<(), String>(())
-            },
-        )
-        .expect("the release never fails");
-
-    assert_eq!(context.released, vec![40, 30]);
 }
 
 #[test]
@@ -212,8 +152,9 @@ fn test_pending_detach_above_the_length_exactly_detaches_nothing() {
 }
 
 /// The reason to detach: an unwind started from inside a released entry (a
-/// `finally` that itself returns) finds only what lies below the floor, so it
-/// neither re-releases the entry it runs in nor the ones waiting above.
+/// jump written outside the construct it leaves) finds only what lies below the
+/// floor, so it neither re-releases the entry it runs in nor the ones waiting
+/// above.
 #[test]
 fn test_detached_entries_are_invisible_to_an_unwind_started_from_inside_one() {
     let mut context = Context {
@@ -222,11 +163,11 @@ fn test_detached_entries_are_invisible_to_an_unwind_started_from_inside_one() {
     };
 
     let outer = Pending::detach_above(&mut context.stack, floor(1));
-    let outcome = outer.run_top_down(&mut context, Termination::Ignore, |context, entry| {
+    let outcome = outer.run_top_down(&mut context, |context, entry| {
         context.released.push(*entry);
         if *entry == 30 {
             let inner = Pending::detach_above(&mut context.stack, Floor::BOTTOM);
-            inner.run_top_down(context, Termination::Ignore, |context, nested| {
+            inner.run_top_down(context, |context, nested| {
                 context.released.push(*nested * 100);
                 Ok::<(), String>(())
             })?;
@@ -255,9 +196,7 @@ fn test_reattach_after_a_failed_run_restores_the_whole_stack() {
     };
 
     let detached = Pending::detach_above(&mut context.stack, floor(1));
-    let outcome = detached.run_top_down(&mut context, Termination::Ignore, |_, _| {
-        Err::<(), &str>("refused")
-    });
+    let outcome = detached.run_top_down(&mut context, |_, _| Err::<(), &str>("refused"));
     detached.reattach(&mut context.stack);
 
     assert_eq!(outcome, Err("refused"));

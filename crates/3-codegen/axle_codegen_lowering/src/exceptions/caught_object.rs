@@ -9,7 +9,7 @@ use axle_common::abi::symbol;
 
 use axle_hir::stmt::HirCatchClause;
 
-use axle_codegen_kernel::unwinding::{Floor, Pending, Termination};
+use axle_codegen_kernel::unwinding::{Floor, Pending};
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Value;
 
@@ -39,9 +39,7 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
             self.state.scopes.caught_exception_owners.iter().copied(),
             Floor { depth: floor },
         );
-        pending.run_top_down(self, Termination::Ignore, |cg, owner| {
-            emit_caught_exception_free(cg, *owner)
-        })
+        pending.run_top_down(self, |cg, owner| emit_caught_exception_free(cg, *owner))
     }
 }
 

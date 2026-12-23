@@ -122,6 +122,13 @@ impl<'a> HirVisit for ExceptionVisitor<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
             HirStmtKind::TryCatch(tc) => self.visit_try_catch(tc),
+            // What an exit runs once it is out of a `try` is not covered by the
+            // clauses it left.
+            HirStmtKind::LeaveTry(outside) => {
+                let left = self.catch_stack.pop();
+                walk_hir_block(self, outside);
+                self.catch_stack.extend(left);
+            }
             HirStmtKind::Throw(t) => {
                 self.check_throw(&t.value);
                 walk_hir_stmt(self, stmt);

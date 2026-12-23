@@ -125,6 +125,7 @@ impl<'a> CandidatePart<'a> {
             | HirStmtKind::TryCatch(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error => None,
         }

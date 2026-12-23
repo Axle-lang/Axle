@@ -390,6 +390,10 @@ slicing away from the consumer.
   exception class is.
 - **Order.** Every answer lists entries innermost frame first and last
   registration first — the order they run.
+- **`leaving_body` and `leaving_loop`** answer in `Step`s: `Run(entry)`, and
+  `LeaveHandler(h)` at each handler the exit crosses, placed after what its body owed.
+  What follows such a step runs out of the handler, which is where the consumer puts
+  its `finally`.
 - **`raising`** finds the innermost handler the predicate accepts. `released`
   is every frame from that handler's floor. `withheld` is the rest, cut at the
   handler floors: one level per enclosing handler, innermost first, each the

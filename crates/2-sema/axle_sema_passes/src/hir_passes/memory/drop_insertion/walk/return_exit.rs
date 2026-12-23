@@ -10,16 +10,19 @@
 use std::collections::HashSet;
 
 use axle_diagnostics::Span;
+use axle_hir_core::ids::LocalId;
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use super::carried_fields::StructPlace;
+use super::exit_chain::ExitChain;
 use super::exit_value::ValueOrder;
 use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::elements::taken_element::TakenElement;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitEdge;
 use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::PASS_NAME;
 
@@ -56,36 +59,51 @@ impl Walker<'_> {
                     && !collect_locals(&e).is_empty() =>
             {
                 let chain = self.return_chain(&HashSet::new());
-                let value = self.leave_with(e, chain, ValueOrder::BeforeChain, span, out);
-                out.push(HirStmt::new(HirStmtKind::Return(Some(value)), span));
+                self.return_value(e, ValueOrder::BeforeChain, chain, span, out);
             }
             Some(e) => {
                 // Locals that may alias the value (everything except a
                 // scratch passed borrowed into the returned call, which
                 // E0513 forbids the callee from handing back).
                 let escaping = self.kept_at_return(&e);
-                let value = match self.reads_freeable_owning_binding(&e, &escaping) {
+                match self.reads_freeable_owning_binding(&e, &escaping) {
                     // A freeable scratch hides in the value: hoist the value,
                     // free every owning binding except the ones it aliases.
                     true => {
                         let chain = self.return_chain(&escaping);
-                        self.leave_with(e, chain, ValueOrder::BeforeChain, span, out)
+                        self.return_value(e, ValueOrder::BeforeChain, chain, span, out);
                     }
                     // Every read may alias the result, so every read is
                     // spared; the chain decides whether the value runs first.
                     false => {
                         let chain = self.return_chain(&self.read_at_exit(&e));
                         let order = chain.value_order(self.value_reach(&e));
-                        self.leave_with(e, chain, order, span, out)
+                        self.return_value(e, order, chain, span, out);
                     }
-                };
-                out.push(HirStmt::new(HirStmtKind::Return(Some(value)), span));
+                }
             }
             None => {
-                self.emit_exit_decs(out, &HashSet::new(), span);
-                out.push(HirStmt::new(HirStmtKind::Return(None), span));
+                let chain = self.return_chain(&HashSet::new());
+                self.leave(chain, HirStmtKind::Return(None), span, out);
             }
         }
+    }
+
+    /// What a `return` runs: every open frame, sparing the bindings of `spared`.
+    pub(super) fn return_chain(&self, spared: &HashSet<LocalId>) -> ExitChain {
+        ExitChain::sparing(self.exits.leaving_body(), spared, ExitEdge::Normal)
+    }
+
+    fn return_value(
+        &mut self,
+        value: HirExpr,
+        order: ValueOrder,
+        chain: ExitChain,
+        span: Span,
+        out: &mut Vec<HirStmt>,
+    ) {
+        let returning = |carried| HirStmtKind::Return(Some(carried));
+        self.leave_with(value, order, chain, returning, span, out);
     }
 
     /// `return arr[i]` out of an array whose teardown walks its slots: bind
@@ -159,8 +177,8 @@ mod tests {
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
-    use crate::hir_passes::memory::drop_insertion::test_support::Fixture;
-    use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, TryFrame};
+    use crate::hir_passes::memory::drop_insertion::test_support::{empty_finally, Fixture};
+    use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 
     /// The owned binding live at the `return`.
     const OWNED: LocalId = LocalId::new(5);
@@ -224,7 +242,8 @@ mod tests {
                 Around::Owner => w.register_cleanup(OWNED),
                 Around::OwnerUnderReceivingTry => {
                     w.register_cleanup(OWNED);
-                    w.exits.enter_handler(TryFrame::open(&[], Finally::Present));
+                    w.exits
+                        .enter_handler(TryFrame::open(&[], Some(&empty_finally())));
                     w.exits.open().expect("a serial is available");
                 }
                 Around::PendingDefer => {
@@ -277,11 +296,6 @@ mod tests {
         }
     }
 
-    fn evaluates_the_call(stmt: &HirStmt) -> bool {
-        evaluates_the_call_into_a_temp(stmt)
-            || matches!(&stmt.kind, HirStmtKind::Return(Some(value)) if value.id == CALL)
-    }
-
     fn evaluates_the_call_into_a_temp(stmt: &HirStmt) -> bool {
         matches!(&stmt.kind,
             HirStmtKind::VariableDecl(HirVariableDecl { init: Some(init), .. }) if init.id == CALL)
@@ -331,11 +345,20 @@ mod tests {
             vec![OWNED],
             "the binding is owed once the raise leaves the try, so it must still be live"
         );
-        let call_at = out.iter().position(evaluates_the_call);
-        let release_at = out.iter().position(|s| released_local(s) == Some(OWNED));
+        let [value, HirStmt {
+            kind: HirStmtKind::LeaveTry(outside),
+            ..
+        }] = out.as_slice()
+        else {
+            panic!("the value, then the exit outside the try, got {out:?}");
+        };
+        assert!(evaluates_the_call_into_a_temp(value), "got {out:?}");
         assert!(
-            matches!((call_at, release_at), (Some(call), Some(release)) if call < release),
-            "the call must be evaluated before the binding is released, got {out:?}"
+            outside
+                .stmts
+                .iter()
+                .any(|s| released_local(s) == Some(OWNED)),
+            "the binding declared around the try is released outside it, got {out:?}"
         );
         assert!(!is_the_call_returned_in_place(&out), "got {out:?}");
     }

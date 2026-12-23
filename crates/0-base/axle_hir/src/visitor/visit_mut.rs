@@ -187,7 +187,7 @@ pub fn walk_hir_stmt_mut<V: HirVisitMut + ?Sized>(v: &mut V, stmt: &mut HirStmt)
                 v.visit_expr(a);
             }
         }
-        HirStmtKind::Block(b) => v.visit_block(b),
+        HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => v.visit_block(b),
         HirStmtKind::ArrayFill(af) => {
             v.visit_expr(&mut af.dst);
             v.visit_expr(&mut af.range.lo);

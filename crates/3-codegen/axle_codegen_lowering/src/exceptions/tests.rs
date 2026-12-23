@@ -22,7 +22,7 @@ use axle_codegen_llvm_kernel::ir::Context;
 use crate::compile_hir_to_module;
 use crate::error::{msg, CodegenError};
 use crate::labels;
-use crate::test_support::fn_from_stmts;
+use crate::test_support::{block_text, fn_from_stmts, function_body};
 
 fn sp() -> Span {
     Span::dummy()
@@ -475,28 +475,32 @@ fn frees_outside_rethrow_blocks(ir: &str) -> usize {
     frees
 }
 
-/// A polled unwind with no enclosing try-scope but an active `finally`
-/// must (1) take the exception into SSA — clearing the runtime
-/// thread-local — BEFORE the finally body runs, so a call inside the
-/// finally cannot re-observe the in-flight exception, and (2) re-arm it
-/// via `__axle_throw` AFTER the finally, so the caller's poll still
-/// sees it. The catch body is exactly that spot: its try-scope is
-/// popped while the finally frame is still active.
+/// A polled unwind out of a handler guarded by a `finally` must (1) take the
+/// exception into SSA — clearing the runtime thread-local — BEFORE the finally
+/// body runs, so a call inside the finally cannot re-observe the in-flight
+/// exception, and (2) re-arm it via `__axle_throw` AFTER the finally, so the
+/// caller's poll still sees it.
 #[test]
-fn test_post_call_unwind_no_try_scope_clears_exception_before_finally() {
+fn test_post_call_unwind_out_of_a_handler_clears_exception_before_finally() {
     // thrower() is marked may-throw (its call site keeps the poll); fin_marker()
-    // is non-throwing (the finally-body marker). Compiled: `try {} catch e: E
-    // { thrower(); } finally { fin_marker(); } return 0;`
+    // is non-throwing (the finally-body marker). Compiled: `try { try {} catch e: E
+    // { thrower(); } } finally { fin_marker(); } return 0;`
     let mut hir = HirProgram::new();
     let thrower = hir.push_function(unit_fn("thrower"));
     hir.push_function(unit_fn("fin_marker"));
     hir.functions[thrower.0 as usize].set_escapes(ErrorMask::unnamed());
-    let try_stmt = HirTryCatchStmt {
+    let handled = HirTryCatchStmt {
         try_block: block(vec![]),
         catches: vec![catch_clause(
             owned_class_ty(1),
             block(vec![expr_stmt(unit_call(0))]),
         )],
+        finally_block: None,
+        rethrow: Default::default(),
+    };
+    let try_stmt = HirTryCatchStmt {
+        try_block: block(vec![HirStmt::new(HirStmtKind::TryCatch(handled), sp())]),
+        catches: vec![],
         finally_block: Some(block(vec![expr_stmt(unit_call(1))])),
         rethrow: Default::default(),
     };
@@ -511,25 +515,22 @@ fn test_post_call_unwind_no_try_scope_clears_exception_before_finally() {
     module.verify().expect("emitted IR must verify");
     let ir = module.ir_text();
 
-    // Scope the ordering assertions to the unwind path. The label
-    // *definition* (`post_call.unwind:`, with the colon) starts the
-    // block, and the check's two blocks are appended after every other
-    // block of `f`, so everything past this point belongs to it — the
-    // rethrow-tail / normal-path copies of the finally print earlier.
-    let unwind_label = format!("{}:", labels::LL_POST_CALL_UNWIND);
-    let unwind_at = ir.find(&unwind_label).unwrap_or_else(|| {
-        panic!("the may-throw call must emit a `{unwind_label}` block — IR:\n{ir}")
-    });
-    let tail = &ir[unwind_at..];
-    let read_at = pos_of(tail, symbol::CURRENT_EXCEPTION_CLASS_ID, &ir);
-    let clear_at = pos_of(tail, symbol::TAKE_EXCEPTION, &ir);
-    let finally_at = pos_of(tail, "@fin_marker", &ir);
-    let rearm_at = pos_of(tail, symbol::THROW, &ir);
+    // The unwind block takes the exception and hands it to the dispatch of the
+    // `finally`'s `try`; the rethrow block runs the body, then re-arms.
+    let f = function_body(&ir, "f");
+    let unwind = block_text(&f, labels::LL_POST_CALL_UNWIND);
+    pos_of(&unwind, symbol::CURRENT_EXCEPTION_CLASS_ID, &ir);
+    pos_of(&unwind, symbol::TAKE_EXCEPTION, &ir);
     assert!(
-        read_at < finally_at && clear_at < finally_at,
-        "the exception must be taken into SSA (thread-local cleared) BEFORE \
-         the finally body runs — IR:\n{ir}"
+        !unwind.contains("@fin_marker"),
+        "the finally runs once the exception is out of the thread-local — IR:\n{ir}"
     );
+    let rethrow = f
+        .split("\n\n")
+        .find(|text| text.starts_with(labels::LL_TRY_RETHROW) && text.contains("@fin_marker"))
+        .unwrap_or_else(|| panic!("no rethrow block runs the finally — IR:\n{ir}"));
+    let finally_at = pos_of(rethrow, "@fin_marker", &ir);
+    let rearm_at = pos_of(rethrow, symbol::THROW, &ir);
     assert!(
         finally_at < rearm_at,
         "the exception must be re-armed via __axle_throw AFTER the finally \
@@ -879,17 +880,6 @@ fn test_post_call_levels_that_miss_a_try_are_refused() {
         compile_hir_to_module(&scene.hir, &ctx, "t").is_err(),
         "one level under two open `try` scopes must not compile"
     );
-}
-
-/// The instructions of the block labelled `label`, up to the blank line that
-/// ends it.
-fn block_text<'a>(ir: &'a str, label: &str) -> &'a str {
-    let header = format!("{label}:");
-    let start = ir
-        .find(&header)
-        .unwrap_or_else(|| panic!("expected a block `{header}` in the IR:\n{ir}"));
-    let body = &ir[start + header.len()..];
-    &body[..body.find("\n\n").unwrap_or(body.len())]
 }
 
 /// The `finally` of the `try` an exception leaves the frame through runs in the

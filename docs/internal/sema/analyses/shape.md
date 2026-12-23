@@ -112,10 +112,10 @@ of the file.
 
 Walks every `for-of` body and stamps a single bool:
 `has_outer_continue` (true when the body contains a `continue` whose
-target is this loop). The walk traverses nested `if`, `try` (body, catches,
-`finally`), `synchronized`, `defer` and plain blocks, and does **not** enter
-nested loops, which swallow their own `continue`. The statement match is
-exhaustive, so a new statement kind forces a decision there. Stored on
+target is this loop). The question is `HirBlock::can_continue` of `axle_hir`,
+which rides the canonical walk: a `continue` is found wherever a statement can
+sit, the arm of a `match` or an operand of a call included. A nested loop
+swallows the jumps of its body, and none written in its header. Stored on
 `HirForOfStmt.has_outer_continue`.
 
 Codegen consumes the flag in `axle_codegen_lowering/src/loops/range/blocks.rs`, through `RangeLoopPlan::body_has_outer_continue`:

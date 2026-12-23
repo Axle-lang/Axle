@@ -166,7 +166,7 @@ Split across the `range/` submodules:
 | `shifted.rs` | reads `local ± offset <cmp> expr` for `narrow.rs`: moves the other side across a bounded offset, and only when the held intervals prove the sum or difference cannot wrap |
 | `remainder.rs` | `x - (x / d) * d` over one integer type with `x`, `d` pure leaves reads as `x % d`; `arith_binary` is the arithmetic transfer both evaluators call |
 | `try_catch.rs` | the states a `try` statement's handlers and `finally` start from (`exec_try_catch`) |
-| `jumps.rs` | where `break` and `continue` send the environment: one jump frame per loop body (and per `try` with a `finally`), joined per target |
+| `jumps.rs` | where `break` and `continue` send the environment: one jump frame per loop body, joined per target |
 | `eval.rs` | the expression evaluator (`eval`) — threads embedded writes, stamps index sites |
 | `eval_pure.rs` | the read-only evaluator for range bounds, loop-guard RHS and the stored values of a sealed table (no embedded write); a cell of a sealed table reads its element interval, as in `eval` |
 | `collect.rs` | the per-body scans: `collect_poisoned` (address-taken locals, demoted to ⊤), `collect_rewritten_params` (parameters the body writes or whose address it takes, dropped from the seeds), `collect_widen_thresholds` (the ladder, see [widening](#fixpoint-with-threshold-widening)) |
@@ -245,9 +245,8 @@ The three `continue` rows are one mechanism: `exec_loop_body` returns the body's
 joined with every `continue` as `next_step`, and `loop_exec.rs` evaluates the update (`for`) or the
 guard (`do-while`) on that state.
 
-A `try` with a `finally` opens a frame of its own. A jump that leaves it runs the `finally`
-first, so the frame's jumps are replayed through the `finally` body (unstamped) and only then
-handed to the enclosing loop's frame.
+A jump that leaves a `try` with a `finally` runs its copy of it first. The copy is a statement
+ahead of the jump (`LeaveTry`), so the ordinary walk reads it and stamps it like any other.
 
 The env still flows past the jump to the next statement, which cannot be reached from it: a wider
 state there, never a wrong one. The frames close the other direction. Left on the fall-through

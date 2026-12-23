@@ -380,11 +380,11 @@ src/
     tests.rs                                 559  [test]
     thunk.rs                                 436
     thunk_cache.rs                            90
-  ctx/                                      3238  (25 files)
-    cleanup_chain.rs                         173
+  ctx/                                      3180  (25 files)
+    cleanup_chain.rs                         125
     compile_passes.rs                         94
     emit_fn_ctx.rs                            62
-    emit_state.rs                            146
+    emit_state.rs                            144
     layout_oracle.rs                          70
     llvm_helpers.rs                          317
     local_index.rs                            92
@@ -392,10 +392,10 @@ src/
     module_cg.rs                             166
     module_target.rs                          28
     program_codegen.rs                       158
-    program_codegen_tests.rs                 352
+    program_codegen_tests.rs                 321
     resolve.rs                               200
     runtime_decl.rs                          110
-    scope_stacks.rs                          355
+    scope_stacks.rs                          379
     synth_state.rs                            31
     cache/                                   623  (6 files)
       block_cache_state.rs                   163
@@ -404,10 +404,10 @@ src/
       cache_api_addresses.rs                 113
       cache_keys.rs                          110
       mod.rs                                  25
-    cleanup/                                 206  (3 files)
+    cleanup/                                 205  (3 files)
       dispatch.rs                             36
       mod.rs                                  49
-      steps.rs                               121
+      steps.rs                               120
   error/                                    2204  (20 files)
     codegen_error.rs                          64
     constructors.rs                           51
@@ -431,22 +431,23 @@ src/
         mod.rs                                43
         tests.rs                             162  [test]
         types.rs                             103
-  exceptions/                               1676  (13 files)
-    caught_object.rs                         126
+  exceptions/                               1646  (14 files)
+    caught_object.rs                         124
     dispatch.rs                              275
     exit_release.rs                          136
-    finally.rs                               136
-    mod.rs                                    42
+    finally.rs                               107
+    leave_try.rs                              42
+    mod.rs                                    44
     post_call_check.rs                       223
-    tests.rs                                1283  [test]
-    throw.rs                                 199
-    try_catch.rs                              52
+    tests.rs                                1273  [test]
+    throw.rs                                 187
+    try_catch.rs                              45
     try_layout.rs                            104
-    unwind.rs                                137
-    unwind_arm.rs                             99
-    unwind_route.rs                          147
-  exit/                                      447  (5 files)
-    clean.rs                                 212
+    unwind.rs                                131
+    unwind_arm.rs                             93
+    unwind_route.rs                          135
+  exit/                                      440  (5 files)
+    clean.rs                                 205
     failure.rs                               181
     mod.rs                                    16
     termination.rs                            38
@@ -660,15 +661,15 @@ src/
     shared_state.rs                           41
     slot.rs                                   81
     spill.rs                                  24
-  stmt/                                     1587  (10 files)
-    break_continue.rs                         89
+  stmt/                                     1579  (10 files)
+    break_continue.rs                         82
     cleanup.rs                               124
-    dispatcher.rs                            164
+    dispatcher.rs                            165
     drop_enum.rs                             287
     if_stmt.rs                               168
     mod.rs                                    22
     return_stmt.rs                            30
-    synchronized.rs                           80
+    synchronized.rs                           78
     tests.rs                                 460
     var_decl.rs                              163
   types/                                    2903  (11 files)

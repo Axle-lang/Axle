@@ -43,7 +43,7 @@ use crate::hir_passes::synth_destructors::field_cleanup::{
 };
 
 /// What one constructor owes the fields it writes, and what it has filed.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(in super::super) struct WrittenFields {
     /// The class the constructor builds; `None` outside a constructor.
     class: Option<TypeId>,

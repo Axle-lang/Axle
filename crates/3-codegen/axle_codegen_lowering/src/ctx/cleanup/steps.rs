@@ -9,9 +9,8 @@
 //! their orders equal.
 //!
 //! A **loop edge** (`break` / `continue`, `stmt/break_continue.rs`) is a third
-//! exit. It does not consume this list — its floors are the loop's, and it owes
-//! the loop's `finally` blocks before anything else — but it runs the same
-//! steps in the same order afterwards, and its comment names this list as the
+//! exit. It does not consume this list — its floors are the loop's — but it runs
+//! the same steps in the same order, and its comment names this list as the
 //! order's owner. A step added here must be emitted there in the same position.
 //!
 //! # Why the steps are data
@@ -92,7 +91,7 @@ fn emit_pending_cleanups(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {
 }
 
 fn no_pending_cleanups(cg: &ProgramCodegen) -> bool {
-    cg.current_cleanup_depth() == 0
+    cg.state.scopes.cleanup_stack.is_empty()
 }
 
 fn emit_owned_ffi_strings(cg: &mut ProgramCodegen) -> Result<(), CodegenError> {

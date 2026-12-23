@@ -74,6 +74,7 @@ pub(crate) fn lower<'ctx, 'hir>(
         HirStmtKind::Continue => break_continue::lower_continue(cg),
 
         HirStmtKind::Block(b) => lower_block(cg, b),
+        HirStmtKind::LeaveTry(outside) => exceptions::lower_leave_try(cg, outside),
 
         HirStmtKind::ForLoop(fl) => loops::lower_for_loop(cg, fl),
 

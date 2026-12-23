@@ -52,18 +52,11 @@ entry instead of a vector grown to its value.
 
 ## `unwind` — releasing an abrupt exit's debts down to a floor
 
-A back end keeps stacks of what an abrupt exit owes — a lock, a buffer, a `finally` body — and each exit leaves only the entries registered after its target scope. `Floor` is the depth snapshot. `Pending` holds the entries above it and releases them newest first.
+A back end keeps stacks of what an abrupt exit owes — a lock, a buffer, a caught object — and each exit leaves only the entries registered after its target scope. `Floor` is the depth snapshot. `Pending` holds the entries above it and releases them newest first.
 
 The walk is split from the stack because releasing needs the caller's whole context mutably, and that context owns the stack. Entries are lifted out first: `Pending::above` copies them and `Pending::detach_above` removes them. They are then released against the context.
 
-A detached set is the re-entrancy bound. While it runs, an exit emitted from inside an entry sees only what lies below the floor, so a `finally` that itself returns cannot release itself again. `reattach` puts the set back, on the error arm too.
-
-`Termination` is the policy as data:
-
-| Variant | Behaviour |
-|---|---|
-| `Ignore` | releases every entry |
-| `StopWhen` | ends the walk once the context reports the block ended, checked before each entry, because an entry that ended the block supersedes the rest |
+A detached set is the re-entrancy bound. While it runs, an exit emitted from inside an entry sees only what lies below the floor, so an entry cannot release itself again. `reattach` puts the set back, on the error arm too.
 
 A floor at or past the length is an empty `Pending`. The first error ends the walk and is returned.
 

@@ -77,6 +77,7 @@ pub struct Moved {
 }
 
 /// Union–find over caller names, collapsing every alias onto one backing.
+#[derive(Debug, Clone)]
 pub struct Backings<K> {
     /// `parent[i]` — the next hop toward `i`'s root; `parent[i] == i` at a root.
     parent: Vec<usize>,

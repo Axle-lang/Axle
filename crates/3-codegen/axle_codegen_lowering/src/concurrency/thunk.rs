@@ -14,7 +14,7 @@
 //! `FunctionId.0` index pass 3 relies on; thunks stay outside it.
 //!
 //! **Why the return is not routed through `emit_function_exit`**: `EmitState`
-//! (cleanup, finally and arena stacks) belongs to the *outer* function holding
+//! (cleanup, try and arena stacks) belongs to the *outer* function holding
 //! the `spawn`, and its synchronized cleanups would otherwise be emitted inside
 //! a thunk running in an execution context of its own. The thunk owns no
 //! cleanup frame, try-scope or arena, so a bare return is the right shape and

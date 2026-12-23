@@ -678,6 +678,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1133` | Starting an OS thread that nobody joins, and joining several, have no written spelling | [`features.md`](features.md) |
 | `§1134` | The low-level surface stops at `ptr<T>`: no layout annotation, no alignment annotation, no masked value type | [`features.md`](features.md) |
 | `§1130` | A `while (i <= n)` whose `n` the call sites bound is runtime-unrolled with a remainder: the ceiling `short_trip` proves arrives after `loop_unroll` decided | [`perf.md`](perf.md) |
+| `§1210` | A named object is leaked when a cleanup raises over its `return` | [`bugs.md`](bugs.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

@@ -207,6 +207,7 @@ impl HirVisit for Offences<'_> {
             | HirStmtKind::DropClosureEnv { .. }
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error => {}
         }

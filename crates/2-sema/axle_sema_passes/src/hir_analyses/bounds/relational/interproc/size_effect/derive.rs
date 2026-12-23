@@ -166,6 +166,7 @@ impl<'a> Ctx<'a> {
             | HirStmtKind::Synchronized(_)
             | HirStmtKind::Defer(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::Free(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::ReclaimSlot { .. }

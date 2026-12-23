@@ -2,9 +2,8 @@
 //!
 //! Every clean function-exit path (explicit `return`, implicit tail expression,
 //! and the fallback terminator when a body falls off the end) reaches the one
-//! door [`ProgramCodegen::emit_function_exit`]: the `finally` bodies being
-//! left, then the ordered chain in [`cleanup::steps`], the same list the throw
-//! path runs, then the terminator.
+//! door [`ProgramCodegen::emit_function_exit`]: the ordered chain in
+//! [`cleanup::steps`], the same list the throw path runs, then the terminator.
 //!
 //! ### Why one funnel
 //!
@@ -15,8 +14,9 @@
 //!
 //! ### What is deliberately outside
 //!
-//! A source `defer` is not a step here (drop insertion owns its schedule and has
-//! already written the body into the HIR, LIFO with the scope's releases), and
+//! A source `defer` and a `finally` are not steps here (drop insertion owns their
+//! schedule and has already written each body into the HIR, in order with the
+//! scopes' releases), and
 //! neither `Throw` nor `unreachable` is in [`ExitReason`]: LLVM already treats
 //! them as an escape. The chain's order and both exclusions are in the
 //! control-flow page.
@@ -61,13 +61,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     ) -> Result<(), CodegenError> {
         // A sealed block must not take another terminator; a nested early exit
         // inside a control-flow tail can slip past the callers' own gate.
-        if self.current_block_is_terminated() {
-            return Ok(());
-        }
-
-        // A `return` inside `try { … } finally { … }` runs the finally on its way
-        // out; a finally that itself returns / throws supersedes this return.
-        self.emit_finallies_above_depth(0)?;
         if self.current_block_is_terminated() {
             return Ok(());
         }

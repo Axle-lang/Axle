@@ -261,6 +261,11 @@ exits has no value to be typed by; measuring the match against it types
 tail-expression router then declines to route the value, and the function runs
 off its own end.
 
+An arm that jumps to the loop around the match, `4 => { break; }`, contributes none
+either: the question asked of an arm is `HirExpr::leaves_join`, which counts the jumps
+beside the exits. The function goes on after such an arm, so `diverges` alone would
+type the whole match `Unit`.
+
 Every
 later arm is then checked assignable to that type
 (`AssignContext::MatchArm`); an incompatible arm fires `match_arm_mismatch`

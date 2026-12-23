@@ -1,0 +1,219 @@
+// EXPECTED_EXIT: 0
+// A `finally` and a `defer` run before the releases of everything declared
+// around them, whichever way the block is left: a `return`, a `break`, a
+// `continue`, an exception or its end. What was declared inside the `try` is
+// gone by then.
+//
+// Each case writes what it saw into a log, in order, and compares the whole
+// log: a release that runs early, late or twice changes it. A wrong log is
+// printed beside the one expected, and the exit code counts them.
+
+exception Boom {}
+
+class Log {
+    pub text : string;
+    constructor() { self.text = ""; }
+    pub fn add(mut self, entry : string) : void { self.text = self.text + entry + " "; }
+}
+
+/// An object whose release is written in the log.
+class Node {
+    pub name : string;
+    log : Shared<Log>;
+    constructor(name : string, log : Shared<Log>) { self.name = name; self.log = log; }
+    drop() { self.log.add("-" + self.name); }
+}
+
+struct Pair { left : Node; right : Node; }
+
+enum Held { One(Node), None }
+
+fn raise() : void ! Boom { throw Boom(); }
+
+fn on_return(mut log : Shared<Log>, early : bool) : i32 {
+    let around = new Node("around", log);
+    try {
+        let inside = new Node("inside", log);
+        if (early) { return 1; }
+        log.add("body");
+    } finally {
+        log.add("finally:" + around.name);
+    }
+    log.add("after");
+    return 0;
+}
+
+fn on_jumps(mut log : Shared<Log>) : i32 {
+    var turns : i32 = 0;
+    for (i of 0..4) {
+        let around = new Node("a" + i, log);
+        try {
+            let inside = new Node("i" + i, log);
+            if (i == 1) { continue; }
+            if (i == 2) { break; }
+            turns = turns + 1;
+        } finally {
+            log.add("f:" + around.name);
+        }
+    }
+    return turns;
+}
+
+fn on_raise(mut log : Shared<Log>) : i32 ! Boom {
+    let around = new Node("around", log);
+    try {
+        let inside = new Node("inside", log);
+        raise();
+    } finally {
+        log.add("finally:" + around.name);
+    }
+    return 0;
+}
+
+fn through_two(mut log : Shared<Log>) : i32 {
+    let first = new Node("1", log);
+    try {
+        let second = new Node("2", log);
+        try {
+            let third = new Node("3", log);
+            return third.name.length as i32;
+        } finally {
+            log.add("inner:" + second.name);
+        }
+    } finally {
+        log.add("outer:" + first.name);
+    }
+}
+
+fn from_a_catch(mut log : Shared<Log>) : i32 {
+    let around = new Node("around", log);
+    try {
+        raise();
+    } catch e : Boom {
+        let inside = new Node("inside", log);
+        return 5;
+    } finally {
+        log.add("finally:" + around.name);
+    }
+    return 0;
+}
+
+fn arrays(mut log : Shared<Log>) : i32 {
+    let numbers = new i32[3];
+    numbers[1] = 7;
+    try {
+        let more = new i32[2];
+        more[0] = 4;
+        return more[0];
+    } finally {
+        log.add("n:" + numbers[1]);
+    }
+}
+
+fn structs(mut log : Shared<Log>) : i32 {
+    let pair = Pair { left: new Node("l", log), right: new Node("r", log) };
+    try {
+        return 2;
+    } finally {
+        log.add("pair:" + pair.left.name + pair.right.name);
+    }
+}
+
+fn enums(mut log : Shared<Log>) : i32 {
+    let held : Held = Held::One(new Node("e", log));
+    try {
+        return 3;
+    } finally {
+        match (held) {
+            Held::One(node) => log.add("held:" + node.name),
+            Held::None => log.add("none"),
+        }
+    }
+}
+
+fn shared(mut log : Shared<Log>) : i32 {
+    let counted : Shared<Node> = share new Node("s", log);
+    try {
+        let again = counted;
+        return 4;
+    } finally {
+        log.add("shared:" + counted.name);
+    }
+}
+
+/// The `finally` of the block being left runs first, then the `defer`
+/// registered around it.
+fn defers(mut log : Shared<Log>) : i32 {
+    let around = new Node("around", log);
+    defer log.add("defer:" + around.name);
+    try {
+        defer log.add("inside");
+        return 6;
+    } finally {
+        log.add("finally:" + around.name);
+    }
+}
+
+fn under_a_lock(mut log : Shared<Log>) : i32 {
+    let lock : Shared<Log> = share new Log();
+    let around = new Node("around", log);
+    try {
+        synchronized (lock) {
+            return 8;
+        }
+    } finally {
+        log.add("finally:" + around.name);
+    }
+}
+
+fn check(name : string, got : string, want : string) : i32 {
+    if (got == want) { return 0; }
+    println(name + "\n  got  " + got + "\n  want " + want);
+    return 1;
+}
+
+fn main() : i32 {
+    var wrong : i32 = 0;
+
+    let ret : Shared<Log> = share new Log();
+    ret.add("" + on_return(mut ret, true));
+    ret.add("" + on_return(mut ret, false));
+    wrong = wrong + check("return", ret.text,
+        "-inside finally:around -around 1 body -inside finally:around after -around 0 ");
+
+    let jumps : Shared<Log> = share new Log();
+    jumps.add("" + on_jumps(mut jumps));
+    wrong = wrong + check("jumps", jumps.text,
+        "-i0 f:a0 -a0 -i1 f:a1 -a1 -i2 f:a2 -a2 1 ");
+
+    let raised : Shared<Log> = share new Log();
+    try { on_raise(mut raised); } catch e : Boom { raised.add("caught"); }
+    wrong = wrong + check("raise", raised.text, "-inside finally:around -around caught ");
+
+    let two : Shared<Log> = share new Log();
+    two.add("" + through_two(mut two));
+    wrong = wrong + check("two", two.text, "-3 inner:2 -2 outer:1 -1 1 ");
+
+    let handler : Shared<Log> = share new Log();
+    handler.add("" + from_a_catch(mut handler));
+    wrong = wrong + check("catch", handler.text, "-inside finally:around -around 5 ");
+
+    let values : Shared<Log> = share new Log();
+    values.add("" + arrays(mut values));
+    values.add("" + structs(mut values));
+    values.add("" + enums(mut values));
+    values.add("" + shared(mut values));
+    wrong = wrong + check("values", values.text,
+        "n:7 4 pair:lr -r -l 2 held:e -e 3 shared:s -s 4 ");
+
+    let deferred : Shared<Log> = share new Log();
+    deferred.add("" + defers(mut deferred));
+    wrong = wrong + check("defers", deferred.text,
+        "inside finally:around defer:around -around 6 ");
+
+    let locked : Shared<Log> = share new Log();
+    locked.add("" + under_a_lock(mut locked));
+    wrong = wrong + check("lock", locked.text, "finally:around -around 8 ");
+
+    return wrong;
+}

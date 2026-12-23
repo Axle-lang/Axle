@@ -18,6 +18,7 @@ use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind, UnwindCleanups};
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef, NodeIdAllocator};
+use axle_hir::stmt::HirBlock;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
@@ -70,6 +71,11 @@ pub(super) struct Fixture {
     fresh_arrays: FreshArrayProducers,
     owned_arrays: OwnedArrayProducers,
     callees: CalleeVerdicts,
+}
+
+/// A `finally` that runs nothing.
+pub(super) fn empty_finally() -> HirBlock {
+    HirBlock::new(Vec::new(), Span::new(0, 1))
 }
 
 impl Fixture {

@@ -49,20 +49,18 @@ pub(crate) fn lower_synchronized<'ctx, 'hir>(
     cg.state
         .scopes
         .cleanup_stack
-        .push(vec![Cleanup::MutexUnlock(lock_ptr)]);
+        .push(Cleanup::MutexUnlock(lock_ptr));
     let body_result = dispatch_stmt::lower_block(cg, body);
 
     // An empty stack means the body popped a frame it does not own; the typed
     // door reports it, where skipping the unlock would leak the mutex.
-    let frame = cg.state.scopes.pop_cleanup()?;
+    let unlock = cg.state.scopes.pop_cleanup()?;
     body_result?;
 
     // A terminated body already released the lock through
     // `emit_pending_cleanups`; only the fall-through path unlocks here.
     if !cg.current_block_is_terminated() {
-        for cleanup in frame.iter().rev() {
-            emit_cleanup(cg, *cleanup)?;
-        }
+        emit_cleanup(cg, unlock)?;
     }
     Ok(())
 }

@@ -109,7 +109,7 @@ impl Lower<'_> {
                 self.expr(&mut sy.lock, &base);
                 self.statement_block(&mut sy.body, &base);
             }
-            HirStmtKind::Block(b) => self.statement_block(b, guards),
+            HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => self.statement_block(b, guards),
             HirStmtKind::Defer(inner) => {
                 // A `defer`red statement runs at scope exit, reordered past
                 // everything after it — no dominating guard holds inside it.

@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use axle_hir_core::ids::{LocalId, ParamId};
 
 use crate::expr::{CaptureSource, HirExpr, HirExprKind, RootBinding, WriteReach};
+use crate::query::Probe;
 use crate::stmt::{HirBlock, HirStmt};
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
@@ -334,6 +335,24 @@ impl HirExpr {
     }
 }
 
+impl HirExpr {
+    /// Whether evaluating this expression reads the value of a binding `admits`
+    /// accepts. The address of a binding (`&x`) reads no value, so it is
+    /// skipped.
+    pub fn reads_binding_where(&self, admits: impl Fn(RootBinding) -> bool) -> bool {
+        self.any_expr(|node| {
+            if let HirExprKind::AddrOf(place) = &node.kind {
+                if place.is_binding_place() {
+                    return Probe::Skip;
+                }
+            }
+            let local = node.reads_local().map(RootBinding::Local);
+            let param = node.reads_param().map(RootBinding::Param);
+            Probe::found_when(local.or(param).is_some_and(&admits))
+        })
+    }
+}
+
 impl HirVisit for BindingWrites {
     fn visit_expr(&mut self, expr: &HirExpr) {
         record_binding_write(expr, &mut self.locals, &mut self.params);
@@ -343,7 +362,7 @@ impl HirVisit for BindingWrites {
 
 /// The bindings a body reassigns or takes the address of
 /// ([`HirBlock::binding_writes`]).
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct BindingWrites {
     /// Locals reassigned or address-taken.
     pub locals: HashSet<LocalId>,
@@ -368,6 +387,33 @@ impl BindingWrites {
         local.or(param).is_some_and(|root| self.contains(root))
     }
 
+    /// Whether evaluating `expr` reads a binding written here.
+    pub fn is_read_by(&self, expr: &HirExpr) -> bool {
+        !self.is_empty() && expr.reads_binding_where(|root| self.contains(root))
+    }
+
+    /// For each of `operands`, evaluated in this order, what is written once it
+    /// has been: by the operands after it, then by `beyond`.
+    ///
+    /// What asks is a rewrite that moves a later operand ahead: an operand left
+    /// behind may only read what none of these writes.
+    pub fn after_each<'e>(
+        operands: impl DoubleEndedIterator<Item = &'e HirExpr>,
+        beyond: BindingWrites,
+    ) -> Vec<BindingWrites> {
+        let mut written = beyond;
+        let mut after: Vec<BindingWrites> = operands
+            .rev()
+            .map(|operand| {
+                let once_it_ran = written.clone();
+                written.visit_expr(operand);
+                once_it_ran
+            })
+            .collect();
+        after.reverse();
+        after
+    }
+
     /// `true` when nothing is written.
     pub fn is_empty(&self) -> bool {
         self.locals.is_empty() && self.params.is_empty()
@@ -378,11 +424,12 @@ impl BindingWrites {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ops::UnaryOp;
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::expr::HirFieldExpr;
     use crate::expr::{HirAssignExpr, HirLValue};
+    use crate::expr::{HirFieldExpr, HirUnaryExpr};
     use crate::stmt::HirStmtKind;
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
@@ -538,5 +585,78 @@ mod tests {
     fn value_escapes_block_unrelated_local_does_not_escape() {
         let body = block_with(expr(1, HirExprKind::Local(LocalId::new(9))));
         assert!(!value_escapes_block(&body, LocalId::new(7)));
+    }
+
+    /// Every kind of operand that reads, writes or lends one of two names.
+    fn operand_alphabet() -> Vec<HirExpr> {
+        const A: LocalId = LocalId::new(7);
+        const P: ParamId = ParamId::new(3);
+        let lent = |of| expr(20, HirExprKind::AddrOf(Box::new(of)));
+        let twice = |e: HirExpr| {
+            expr(
+                21,
+                HirExprKind::Unary(HirUnaryExpr {
+                    op: UnaryOp::Neg,
+                    operand: Box::new(e),
+                    exactness: Default::default(),
+                }),
+            )
+        };
+        vec![
+            expr(10, HirExprKind::IntLiteral(1)),
+            expr(11, HirExprKind::Local(A)),
+            expr(12, HirExprKind::Param(P)),
+            assign(HirLValue::Local(A)),
+            assign(HirLValue::Param(P)),
+            lent(expr(13, HirExprKind::Local(A))),
+            lent(expr(14, HirExprKind::Param(P))),
+            twice(assign(HirLValue::Local(A))),
+        ]
+    }
+
+    fn written_by_all<'e>(operands: impl Iterator<Item = &'e HirExpr>) -> BindingWrites {
+        let mut written = BindingWrites::default();
+        for operand in operands {
+            let own = operand.binding_writes();
+            written.locals.extend(own.locals);
+            written.params.extend(own.params);
+        }
+        written
+    }
+
+    /// Over every triple of operands and every set written beyond them, each
+    /// answer is the union of what the operands after it write, and what is
+    /// beyond.
+    #[test]
+    fn test_after_each_is_the_union_of_what_follows_for_every_triple() {
+        const BEYOND: LocalId = LocalId::new(99);
+        let alphabet = operand_alphabet();
+        for beyond in [HashSet::new(), HashSet::from([BEYOND])] {
+            for (i, j, k) in triples(alphabet.len()) {
+                let operands = [&alphabet[i], &alphabet[j], &alphabet[k]];
+                let past = BindingWrites {
+                    locals: beyond.clone(),
+                    ..Default::default()
+                };
+                let after = BindingWrites::after_each(operands.into_iter(), past);
+                assert_eq!(after.len(), operands.len());
+                for (at, found) in after.iter().enumerate() {
+                    let mut expected = written_by_all(operands[at + 1..].iter().copied());
+                    expected.locals.extend(beyond.iter().copied());
+                    assert_eq!(found.locals, expected.locals, "{at} of {i} {j} {k}");
+                    assert_eq!(found.params, expected.params, "{at} of {i} {j} {k}");
+                }
+            }
+        }
+    }
+
+    fn triples(len: usize) -> impl Iterator<Item = (usize, usize, usize)> {
+        (0..len).flat_map(move |i| (0..len).flat_map(move |j| (0..len).map(move |k| (i, j, k))))
+    }
+
+    #[test]
+    fn test_after_each_of_no_operand_is_empty() {
+        let after = BindingWrites::after_each([].into_iter(), BindingWrites::default());
+        assert!(after.is_empty());
     }
 }

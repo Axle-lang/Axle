@@ -90,7 +90,9 @@ fn walk_stmt(
                 None => {}
             }
         }
-        HirStmtKind::Block(b) => walk_iteration_scopes(b, visible, scopes),
+        HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => {
+            walk_iteration_scopes(b, visible, scopes)
+        }
         HirStmtKind::TryCatch(tc) => {
             walk_iteration_scopes(&mut tc.try_block, visible, scopes);
             for c in tc.catches.iter_mut() {

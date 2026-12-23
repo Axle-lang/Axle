@@ -304,7 +304,7 @@ fn collect_block_decls(stmt: &HirStmt, out: &mut HashSet<LocalId>) {
         HirStmtKind::VariableDecl(decl) => {
             out.insert(decl.local);
         }
-        HirStmtKind::Block(b) => collect_body_locals(b, out),
+        HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => collect_body_locals(b, out),
         HirStmtKind::If(i) => {
             collect_body_locals(&i.then_block, out);
             if let Some(b) = i.else_block() {

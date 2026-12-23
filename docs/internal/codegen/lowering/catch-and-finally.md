@@ -180,33 +180,30 @@ arm.
 ## `finally`
 
 `try { B } catch … finally { F }` runs `F` on **every** path out of
-the construct. Codegen splits those paths in two:
+the construct:
 
 - **Normal completion** — the try-body fall-through and each catch
   handler's fall-through branch to one shared `try.finally` block (in
   place of `try.exit`); it runs `F`, then branches to `try.exit`.
 - **Abrupt / rethrow** — the no-catch rethrow tail runs `F` inline
   (the pending exception is held in the slots, so it survives) then
-  propagates; and every `return` / `break` / `continue` / a `throw`
-  escaping a *catch* body runs `F` inline via
-  `ProgramCodegen::emit_finallies_above_depth` before the transfer.
+  propagates.
+- **A jump out** — `return`, `break` and `continue` reach codegen with their copy of
+  `F` already written: sema places it in a `LeaveTry` statement
+  ([exits](../../sema/transforms/drop-insertion/exits.md#an-exit-that-crosses-a-try)),
+  and codegen adds nothing.
 
-The active `finally` bodies live on `ScopeStacks`' `finally_stack`
-(cloned from the HIR — the scope stacks are `'ctx`-only). `TryScope` and
-`LoopContext` each snapshot the stack depth so an abrupt exit runs
-only the `finally` of the constructs it actually leaves. The walk is the
-core's `unwinding::Pending`, shared with the cleanup, owned-FFI-string and
-caught-object sweeps: those three copy the entries above their floor and
-release them newest first whatever the block looks like, while the `finally`
-walk is the one with `Termination::StopWhen(current_block_is_terminated)`, so
-it stops at the first body that ends the block.
+`try B catch C finally F` is lowered as `try { try B catch C } finally F`, so a
+`throw` out of a handler reaches `F` by the ordinary dispatch and `F` never needs a
+second mechanism.
 
-The helper
-detaches the frames it runs (restoring them after) so a `return` /
-`throw` *inside* `F` cannot re-enter the same frame — this bounds
-recursion on `try { return } finally { return }` and gives the
-**supersede** rule: once `F` exits abruptly the block is terminated
-and the original transfer is dropped.
+**`LeaveTry`** (`exceptions/leave_try.rs`) lowers what follows it as code of the
+construct around the `try`. `ScopeStacks::step_out_of_try` takes the innermost
+`TryScope`, and the locks and caught objects entered since it opened, off the stacks;
+those are released, the block is lowered, and `step_back_into_try` puts everything
+back for the code after the exit. A raise inside the block therefore finds the `try`
+around, and a `return` inside `F` cannot run `F` again. Once `F` leaves by itself the
+block is terminated, and the exit it was running for is dropped.
 
 A `throw` inside `F` is **not** covered by the enclosing try's own
 catches (it runs outside the protected region) — sema's

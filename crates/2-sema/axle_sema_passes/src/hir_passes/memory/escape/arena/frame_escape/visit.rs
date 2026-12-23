@@ -97,6 +97,7 @@ impl HirVisit for FrameWalker<'_> {
             | HirStmtKind::ForLoop(_)
             | HirStmtKind::ForOf(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)

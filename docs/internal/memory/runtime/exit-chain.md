@@ -27,18 +27,18 @@ return / tail value / fall-through of the body
   HIR, placed by sema before the terminator:
       scope releases of this frame's locals   (drop_insertion, LIFO with defers)
       deferred bodies                          (defer, interleaved with the releases)
+      LeaveTry { finally, then the rest }      (one per try the exit crosses)
         │
         ▼
   codegen, emit_function_exit (exit/clean.rs):
-      1. finally bodies being left             (emit_finallies_above_depth(0))
-      2. cleanup::steps::emit, in this order:
+      1. cleanup::steps::emit, in this order:
            emit_pending_cleanups               synchronized unlocks, MutexDestroy
            emit_owned_ffi_string_frees         libc buffers behind AxleStrings
            emit_caught_exception_frees         objects of the handlers being left (floor 0)
            emit_arena_rewind_if_used           rewind to the frame's mark
-      3. profiler exit hook                    empty outside profiling builds
-      4. alloca lifetime end, per slot
-      5. terminator: ret v | ret void | __axle_exit(code) in main
+      2. profiler exit hook                    empty outside profiling builds
+      3. alloca lifetime end, per slot
+      4. terminator: ret v | ret void | __axle_exit(code) in main
 ```
 
 An unwind exit (a `throw` or a propagated exception) runs the same
@@ -53,16 +53,19 @@ emits anything cannot disagree with the emission.
 
 | Step | What runs | Emitted by |
 |---|---|---|
-| `finally` bodies | the `finally` of every `try` the exit leaves | `ctx::cleanup`, `exit/clean.rs` |
 | `emit_pending_cleanups` | `synchronized` unlock and `MutexDestroy` for each open frame | codegen, [`synchronized`](../../codegen/runtime-interface/synchronized.md) |
 | `emit_owned_ffi_string_frees` | `axle_string_free` of owned C-buffer strings | codegen |
 | `emit_caught_exception_frees` | the object of each handler being left | codegen; floor 0 on a clean exit |
 | `emit_arena_rewind_if_used` | `axle_arena_reset_to_mark` to the frame's mark, draining finalizers | codegen, [`../tiers/arena.md`](../tiers/arena.md) |
-| scope releases and deferred bodies | HIR statements before the terminator | sema, `hir_passes::memory::drop_insertion` |
+| scope releases, deferred bodies and the `finally` of each `try` crossed | HIR statements before the terminator | sema, `hir_passes::memory::drop_insertion` |
 
 A `synchronized` block contributes to the chain only when its exclusion is
 observable. A block sema proved vacuous (its monitor is a frame-local object nothing
 else can name) emits no lock and pushes nothing.
+
+Leaving a `try` runs the unlocks and the caught objects entered since it opened, ahead
+of its `finally` (`exceptions/leave_try.rs`): a `synchronized` inside the `try` is
+unlocked when the `finally` runs, as it is where the body completes.
 
 `break` and `continue` follow the same chain, bounded to the frame of the enclosing
 loop. A `defer drop p;` runs before a `synchronized` unlock that encloses it, because

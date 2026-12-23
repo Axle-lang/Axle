@@ -40,10 +40,9 @@ pub mod caches {
 /// A [`Floor`](unwinding::Floor) is a depth snapshot of a LIFO stack;
 /// [`Pending`](unwinding::Pending) lifts the entries above it off the stack and
 /// releases them newest first, either as copies or detached so an exit emitted
-/// from inside one sees only what lies below. [`Termination`](unwinding::Termination)
-/// says whether the walk ends once the block does.
+/// from inside one sees only what lies below.
 pub mod unwinding {
-    pub use crate::unwind::{Floor, Pending, Termination};
+    pub use crate::unwind::{Floor, Pending};
 }
 
 /// Routing a builtin id to the lowering registered for it.

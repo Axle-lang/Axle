@@ -65,6 +65,7 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirStmtKind::DoWhile(_)
             | HirStmtKind::ForOf(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)

@@ -172,7 +172,9 @@ impl<D: Descend> Descent<'_, D> {
             HirStmtKind::ForLoop(s) => self.for_loop(s, entry),
             HirStmtKind::ForOf(s) => self.while_loop(&s.iterable, &s.body, entry),
             HirStmtKind::TryCatch(s) => self.try_catch(s, entry),
-            HirStmtKind::Block(b) => self.block(b, entry),
+            // Every handler hangs off the entry of its `try`, so a raise in what an exit
+            // runs outside one adds no edge of its own.
+            HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => self.block(b, entry),
             HirStmtKind::Synchronized(s) => self.synchronized(s, entry),
             HirStmtKind::Break => self.wire(&entry, Shape::Jump(Jump::Break)),
             HirStmtKind::Continue => self.wire(&entry, Shape::Jump(Jump::Continue)),
@@ -444,6 +446,10 @@ mod tests {
         cfg.preds().iter().position(|p| p.len() >= 2)
     }
 
+    fn last_join(cfg: &BuiltCfg<bool>) -> Option<usize> {
+        cfg.preds().iter().rposition(|p| p.len() >= 2)
+    }
+
     /// Straight-line code is a chain: each node's only predecessor is the one
     /// before it, and the first has none.
     #[test]
@@ -575,7 +581,9 @@ mod tests {
             "fn boom(a : i64) : i64 ! IllegalStateException {\n    if (a < 0) {\n        throw IllegalStateException(\"neg\");\n    }\n    return a;\n}\nfn probe(a : i64) : i64 {\n    var r : i64 = a;\n    try {\n        r = boom(a);\n    } catch e : IllegalStateException {\n        r = 0;\n    } finally {\n        r = r + 5;\n    }\n    return r;\n}\n",
         )
         .expect("modellable");
-        let join = first_join(&cfg).expect("both paths join");
+        // The handler is guarded too: its own join comes first, then the one the
+        // `finally` follows, which an exception no clause takes also reaches.
+        let join = last_join(&cfg).expect("both paths join");
         let exit = cfg.node_count() - 1;
         assert!(exit > join, "the finally follows the join");
         assert!(

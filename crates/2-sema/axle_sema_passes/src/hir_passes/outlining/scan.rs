@@ -390,7 +390,8 @@ impl HirVisit for Scan<'_> {
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropTraitObject { .. }
             | HirStmtKind::DropArray { .. }
-            | HirStmtKind::Block(_) => {}
+            | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_) => {}
             // A bulk store writes its destination as surely as `d[i] = x` does,
             // though the destination is an expression the walk reads.
             HirStmtKind::ArrayFill(fill) => self.record_store(fill.dst.root_binding(), Rebinds::No),

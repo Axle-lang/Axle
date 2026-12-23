@@ -59,7 +59,9 @@ impl Cfg<'_> {
                 let payload = self.take_payload();
                 self.wire(&entry, Shape::Terminator { payload })
             }
-            HirStmtKind::Block(block) => self.build_block(block, entry, update),
+            HirStmtKind::Block(block) | HirStmtKind::LeaveTry(block) => {
+                self.build_block(block, entry, update)
+            }
             HirStmtKind::If(branch) => self.build_if(branch, entry, update),
             HirStmtKind::While(looped) => self.build_while(looped, entry),
             HirStmtKind::ForLoop(looped) => self.build_for(looped, entry, update),

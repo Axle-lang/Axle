@@ -160,6 +160,7 @@ impl Descend for Effects<'_> {
             | HirStmtKind::DoWhile(_)
             | HirStmtKind::ForOf(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::Break
             | HirStmtKind::Continue
             // A bulk copy or fill reads and writes through its buffers and
@@ -245,6 +246,7 @@ impl Effects<'_> {
             | HirStmtKind::ForLoop(_)
             | HirStmtKind::ForOf(_)
             | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
             | HirStmtKind::Break
             | HirStmtKind::Continue
             | HirStmtKind::TryCatch(_)

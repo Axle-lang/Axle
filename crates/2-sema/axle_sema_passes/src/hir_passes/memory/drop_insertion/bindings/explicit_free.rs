@@ -116,9 +116,10 @@ impl Walker<'_> {
     /// Settle, ahead of a `try`, each `drop local` written directly in its
     /// `finally` whose local the pre-walk left to this walk.
     ///
-    /// The `finally` runs on every way out of the `try`, after the exit chain
-    /// of a `return` inside it, so the local's scope release must be gone
-    /// before the `try` body is walked: withdrawn, or its flag set. An exit
+    /// The `finally` runs on every way out of the `try`, and the exit that
+    /// copies it releases the local right behind that copy. The local's scope
+    /// release must be gone before the `try` body is walked: withdrawn, or its
+    /// flag set. An exit
     /// taken before the `try` still releases the local. The drop itself is
     /// lowered where the walk meets it, inside the `finally`.
     pub(in super::super) fn settle_finally_drops(

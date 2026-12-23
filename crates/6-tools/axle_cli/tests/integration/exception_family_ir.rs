@@ -98,11 +98,9 @@ fn test_return_inside_a_try_runs_the_finally_before_it_leaves() {
 /// A `return` inside a catch body abandons the construct too, so the `finally`
 /// runs on that edge before the `ret`.
 ///
-/// Sema folds the `finally`'s `x + 100` to the constant `107` on this edge, so the
-/// witness is the semantic outcome, not the arithmetic: `run` stores `107` (the
-/// `finally` ran) and returns `7` (the return value was read before it). A
-/// `finally` skipped on the catch's `return` edge leaves no `store i32 107` at all
-/// — the try-tail stores live in the separate `try.rethrow` block.
+/// `return x` reads `x` before the `finally` adds to it, so the handler holds the
+/// value in a temp, runs `x + 100`, and returns the temp. Asked of the handler's own
+/// block: the normal completion runs its copy in a block of its own.
 ///
 /// The same body proves the other half: `run` answers its own `Boom`, so nothing
 /// leaves it and it must not be declared as a function that carries a failure —
@@ -119,18 +117,16 @@ fn test_return_inside_a_catch_runs_the_finally_before_it_leaves() {
         !declaration.contains("{ i64, i32 }"),
         "`run` answers its own `Boom`, so its signature carries no failure:\n{declaration}"
     );
-    let finally = run.find("store i32 107").unwrap_or_else(|| {
-        panic!(
-            "`run`'s `finally` never ran on the catch's `return` edge — no \
-             `store i32 107`:\n{run}"
-        )
-    });
-    let ret = return_offset(run, "i32 7")
-        .unwrap_or_else(|| panic!("`run` must return the catch body's 7:\n{run}"));
+    let handler = block_named(run, "try.handler.0");
+    let at = |needle: &str| {
+        handler
+            .find(needle)
+            .unwrap_or_else(|| panic!("the handler holds no `{needle}`:\n{run}"))
+    };
+    let (kept, finally, ret) = (at("store i32 7, ptr %__ret"), at(", 100"), at("ret i32 %"));
     assert!(
-        finally < ret,
-        "the `finally` must run before the `return` leaves the catch, leaving the \
-         return value at 7:\n{run}"
+        kept < finally && finally < ret,
+        "the value is read, then the `finally` runs, then the `return` leaves:\n{run}"
     );
 }
 

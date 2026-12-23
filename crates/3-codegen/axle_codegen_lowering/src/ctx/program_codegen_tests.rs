@@ -11,6 +11,7 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_codegen_llvm_kernel::calls::FnParams;
 
 use super::*;
+use crate::ctx::Cleanup;
 
 /// Build a bare `ProgramCodegen` over an empty `HirProgram` —
 /// enough to exercise the module-level `declare_runtime`
@@ -289,34 +290,6 @@ fn test_declare_shaped_fn_divergent_signature_is_rejected() {
     );
 }
 
-/// `current_cleanup_depth` / `current_finally_depth` sum the pending
-/// frames. Built by hand on `cg.state.scopes` so the depth arithmetic
-/// the unwind routing relies on is locked without a full LLVM body.
-#[test]
-fn test_current_depths_sum_pending_frames() {
-    let context = Context::new();
-    let hir = HirProgram::default();
-    let mut cg = fresh(&context, &hir);
-
-    assert_eq!(cg.current_cleanup_depth(), 0);
-    assert_eq!(cg.current_finally_depth(), 0);
-
-    // Two finally frames → finally depth 2.
-    cg.state
-        .scopes
-        .finally_stack
-        .push(HirBlock::new(vec![], Span::dummy()));
-    cg.state
-        .scopes
-        .finally_stack
-        .push(HirBlock::new(vec![], Span::dummy()));
-    assert_eq!(cg.current_finally_depth(), 2);
-
-    // An empty cleanup frame contributes 0 entries.
-    cg.state.scopes.cleanup_stack.push(vec![]);
-    assert_eq!(cg.current_cleanup_depth(), 0);
-}
-
 /// `reset_per_function_state` clears the function-scoped stacks that
 /// `assert_clean` deliberately exempts (`owned_ffi_strings`,
 /// `lifetime_slots`) so no state leaks from function N into N+1.
@@ -328,12 +301,8 @@ fn test_reset_clears_function_scoped_stacks() {
     let hir = HirProgram::default();
     let mut cg = fresh(&context, &hir);
 
-    // Populate an exempt function-scoped stack plus an asserted one
-    // so the reset covers both categories.
-    cg.state
-        .scopes
-        .finally_stack
-        .push(HirBlock::new(vec![], Span::dummy()));
+    let lock = Cleanup::MutexUnlock(cg.pointer_type().const_null());
+    cg.state.scopes.cleanup_stack.push(lock);
 
     cg.reset_per_function_state();
 
@@ -346,7 +315,7 @@ fn test_reset_clears_function_scoped_stacks() {
         "reset must clear lifetime_slots"
     );
     assert!(
-        cg.state.scopes.finally_stack.is_empty(),
-        "reset must clear finally_stack"
+        cg.state.scopes.cleanup_stack.is_empty(),
+        "reset must clear cleanup_stack"
     );
 }

@@ -8,6 +8,7 @@
 //! and the owning-type predicates stay in [`super`].
 
 use std::collections::HashSet;
+use std::mem;
 
 use axle_common::Mutability;
 use axle_diagnostics::Span;
@@ -15,7 +16,6 @@ use axle_hir_core::ids::{CleanupSetId, HirNodeId, LocalId};
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::build;
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, UnwindCleanups};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr, HirStmtRewrite, HirVisit};
@@ -24,9 +24,8 @@ use axle_sema_facts::cfg::unwind;
 
 use axle_sema_ownership::exits::Raise;
 
-use super::exit_value::ExitChain;
-use super::terminates;
-use super::walker::Walker;
+use super::exit_chain::ExitChain;
+use super::walker::{Unwinding, Walker};
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ExitEdge};
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
@@ -72,88 +71,6 @@ impl Walker<'_> {
         raise
     }
 
-    /// Emit `entries` in the order given, until one leaves the function.
-    pub(super) fn emit_entries(
-        &mut self,
-        out: &mut Vec<HirStmt>,
-        entries: Vec<CleanupEntry>,
-        edge: ExitEdge,
-        span: Span,
-    ) {
-        for entry in self.batch(entries, edge) {
-            if self.push_entry(out, entry, span) {
-                return;
-            }
-        }
-    }
-
-    /// Append one frame entry to `out` and report whether it left the
-    /// function.
-    ///
-    /// A deferred body may itself be a `return` / `throw` / `break`. It
-    /// supersedes everything registered before it — an exit taken from
-    /// inside the exit chain is still an exit — so the emitter stops there
-    /// rather than trailing statements no path can reach.
-    pub(super) fn push_entry(
-        &mut self,
-        out: &mut Vec<HirStmt>,
-        entry: CleanupEntry,
-        span: Span,
-    ) -> bool {
-        match entry {
-            CleanupEntry::Release(local)
-            | CleanupEntry::ReleaseAfterTasks(local)
-            | CleanupEntry::ReleaseOnRaise(local) => {
-                let dec = self.mk_dec_stmt(local, span);
-                // The one door every exit, jump and unwind edge emits a release
-                // through, so a name handed on some paths reads its flag at all of
-                // them.
-                let dec = self.guarded_by_drop_flag(local, dec, span);
-                out.push(dec);
-                false
-            }
-            CleanupEntry::Defer(body) => {
-                let mut body = *body;
-                // One registration, one copy per exit it reaches. Each copy
-                // takes fresh node ids: a fact keyed by `HirNodeId` must name
-                // one statement, and two copies sharing an id would have the
-                // same entry answer for both.
-                build::refresh_stmt_ids(&mut body, self.ids);
-                let exits = terminates::stmt_exits(&body);
-                out.push(body);
-                exits
-            }
-            CleanupEntry::ReleaseWrittenField(mut release) => {
-                // One template, one copy per unwind edge: each copy takes
-                // fresh node ids so a fact keyed by `HirNodeId` names one
-                // statement.
-                for stmt in &mut release {
-                    build::refresh_stmt_ids(stmt, self.ids);
-                }
-                out.extend(release);
-                false
-            }
-        }
-    }
-
-    /// Emit decs for every owning binding in scope, LIFO, skipping any
-    /// the exit expression still reads — decrementing a binding the caller
-    /// is about to read would free its storage while it's still live.
-    pub(super) fn emit_exit_decs(
-        &mut self,
-        out: &mut Vec<HirStmt>,
-        skip: &HashSet<LocalId>,
-        span: Span,
-    ) {
-        let chain = self.return_chain(skip);
-        self.emit_chain(out, chain, span);
-    }
-
-    /// What a `return` runs: every open frame, sparing the bindings of `skip`.
-    pub(super) fn return_chain(&self, skip: &HashSet<LocalId>) -> ExitChain {
-        ExitChain::sparing(self.exits.leaving_body(), skip, ExitEdge::Normal)
-    }
-
     /// The scope-exit cleanups active at a site raising `raised`, down to the
     /// floor of the `try` that receives it, built rather than emitted. Codegen
     /// replays them on the post-call unwind edge, which either dispatches into
@@ -169,6 +86,9 @@ impl Walker<'_> {
     fn active_unwind_decs(&mut self, raised: &Raised, span: Span, ran: &ExitChain) -> ActiveUnwind {
         let mut raise = self.raise_of(raised);
         raise.released.retain(|entry| !ran.has_run(entry));
+        if self.unwinding == Unwinding::Underway {
+            raise.released.retain(|entry| !entry.is_deferred_body());
+        }
         let set = self.cleanup_set_of(&raise.released);
         ActiveUnwind {
             stmts: self.release_batch(raise.released, span),
@@ -225,16 +145,17 @@ impl Walker<'_> {
         }
     }
 
-    /// The statements that release `entries` in order, up to the first that
-    /// leaves the function.
+    /// The statements an unwind edge replays for `entries`, up to the first
+    /// deferred body that leaves the function.
     pub(in super::super) fn release_batch(
         &mut self,
         entries: Vec<CleanupEntry>,
         span: Span,
     ) -> Vec<HirStmt> {
-        let mut out = Vec::new();
-        self.emit_entries(&mut out, entries, ExitEdge::Raising, span);
-        out
+        let around = mem::replace(&mut self.unwinding, Unwinding::Underway);
+        let replayed = self.replayed(ExitChain::raising(entries, &HashSet::new()), span);
+        self.unwinding = around;
+        replayed
     }
 
     /// What a collected site can raise: a call's callee declares it, and every
@@ -262,21 +183,17 @@ impl Walker<'_> {
         }
     }
 
-    /// Emit decs for every binding registered inside the enclosing
-    /// loop body before a `Break` / `Continue` branches out. The
-    /// floor is the scope depth recorded by `walk_loop_body` at
-    /// loop entry ; bindings declared in outer scopes are released
-    /// by their own scope's fall-through or by the function-exit
-    /// chain on `Return` / `Throw`.
+    /// Write a `break` or a `continue`: what the loop's body registered runs
+    /// ahead of it. A binding declared outside the loop is released where its
+    /// own block is left.
     ///
     /// A jump with no loop around it releases nothing and reports nothing
     /// here: `flow::check` runs after this pass and refuses it for the user
     /// (E0008), so a drift report would put an internal error beside theirs.
-    pub(super) fn emit_loop_exit_decs(&mut self, out: &mut Vec<HirStmt>, span: Span) {
-        let Ok(entries) = self.exits.leaving_loop() else {
-            return;
-        };
-        self.emit_entries(out, entries, ExitEdge::Normal, span);
+    pub(super) fn leave_loop_by(&mut self, jump: HirStmtKind, span: Span, out: &mut Vec<HirStmt>) {
+        let steps = self.exits.leaving_loop().unwrap_or_default();
+        let chain = ExitChain::sparing(steps, &HashSet::new(), ExitEdge::Normal);
+        self.leave(chain, jump, span, out);
     }
 
     /// Mint a fresh local of type `ty`, registering it for append to the
@@ -301,21 +218,26 @@ impl Walker<'_> {
         init: HirExpr,
         span: Span,
     ) -> (LocalId, HirStmt) {
+        let decl = self.temp_holding(init, span);
+        (
+            decl.local,
+            HirStmt::new(HirStmtKind::VariableDecl(decl), span),
+        )
+    }
+
+    /// The declaration of a fresh temp bound to `init`, for a caller that still
+    /// has to file what the temp owes.
+    pub(super) fn temp_holding(&mut self, init: HirExpr, span: Span) -> HirVariableDecl {
         let ty = init.ty.clone();
-        let tmp = self.fresh_local(ty.clone(), span);
-        // The same convention `fresh_local` minted the temp under.
-        let name = ret_temp_name(tmp);
-        let decl = HirStmt::new(
-            HirStmtKind::VariableDecl(HirVariableDecl {
-                local: tmp,
-                name,
-                ty,
-                init: Some(init),
-                mutability: Mutability::Mutable,
-            }),
-            span,
-        );
-        (tmp, decl)
+        let local = self.fresh_local(ty.clone(), span);
+        HirVariableDecl {
+            local,
+            // The same convention `fresh_local` minted the temp under.
+            name: ret_temp_name(local),
+            ty,
+            init: Some(init),
+            mutability: Mutability::Mutable,
+        }
     }
 
     /// `true` when at least one owning binding is registered for
@@ -409,8 +331,8 @@ mod tests {
     use axle_hir::stmt::HirCatchClause;
 
     use super::*;
-    use crate::hir_passes::memory::drop_insertion::test_support::Fixture;
-    use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::{Finally, TryFrame};
+    use crate::hir_passes::memory::drop_insertion::test_support::{empty_finally, Fixture};
+    use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
     use crate::hir_passes::memory::drop_insertion::walk::exit_value::{ValueOrder, ValueReach};
 
     fn sp() -> Span {
@@ -569,7 +491,7 @@ mod tests {
     fn try_with_finally(entered_at: usize) -> TryAt {
         TryAt {
             entered_at,
-            frame: TryFrame::open(&[], Finally::Present),
+            frame: TryFrame::open(&[], Some(&empty_finally())),
         }
     }
 
@@ -720,7 +642,7 @@ mod tests {
         fx.declared_throws = vec![Raised::Declared(vec![RAISED])];
         let narrow_try = TryAt {
             entered_at: 1,
-            frame: TryFrame::open(&[catch_clause(CAUGHT)], Finally::Absent),
+            frame: TryFrame::open(&[catch_clause(CAUGHT)], None),
         };
         let mut w = three_scopes_under(&mut fx, vec![narrow_try]);
         w.stamp_throwing_calls(&call_expr(7), sp());
@@ -849,8 +771,8 @@ mod tests {
             vec![vec![LocalId::new(0), LocalId::new(1), LocalId::new(2)]],
             shared_locals(3),
         );
-        let entries = w.exits.leaving_body();
-        let stmts = w.release_batch(entries, sp());
+        let raise = w.exits.raising(|_| false);
+        let stmts = w.release_batch(raise.released, sp());
         assert_eq!(
             released_locals(&stmts),
             vec![LocalId::new(2), LocalId::new(1), LocalId::new(0)]
@@ -869,7 +791,9 @@ mod tests {
         );
         let skip: HashSet<LocalId> = [LocalId::new(1)].into_iter().collect();
         let mut out = Vec::new();
-        w.emit_exit_decs(&mut out, &skip, sp());
+        let chain = w.return_chain(&skip);
+        w.leave(chain, HirStmtKind::Return(None), sp(), &mut out);
+        out.pop();
         assert_eq!(
             released_locals(&out),
             vec![LocalId::new(2), LocalId::new(0)]
@@ -887,7 +811,9 @@ mod tests {
             shared_locals(2),
         );
         let mut out = Vec::new();
-        w.emit_exit_decs(&mut out, &HashSet::new(), sp());
+        let chain = w.return_chain(&HashSet::new());
+        w.leave(chain, HirStmtKind::Return(None), sp(), &mut out);
+        out.pop();
         assert_eq!(
             released_locals(&out),
             vec![LocalId::new(1), LocalId::new(0)]
@@ -907,7 +833,8 @@ mod tests {
         w.exits.open().expect("a serial is available");
         w.register_cleanup(LocalId::new(1));
         let mut out = Vec::new();
-        w.emit_loop_exit_decs(&mut out, sp());
+        w.leave_loop_by(HirStmtKind::Break, sp(), &mut out);
+        out.pop();
         assert_eq!(released_locals(&out), vec![LocalId::new(1)]);
     }
 
@@ -923,7 +850,8 @@ mod tests {
         w.exits.enter_loop();
         w.exits.open().expect("a serial is available");
         let mut out = Vec::new();
-        w.emit_loop_exit_decs(&mut out, sp());
+        w.leave_loop_by(HirStmtKind::Break, sp(), &mut out);
+        out.pop();
         assert!(
             out.is_empty(),
             "the outer owner belongs to the function's exit"
@@ -937,7 +865,8 @@ mod tests {
         let mut fx = Fixture::new();
         let mut w = walker_with(&mut fx, vec![vec![LocalId::new(0)]], shared_locals(1));
         let mut out = Vec::new();
-        w.emit_loop_exit_decs(&mut out, sp());
+        w.leave_loop_by(HirStmtKind::Break, sp(), &mut out);
+        out.pop();
         assert!(out.is_empty());
     }
 
@@ -956,7 +885,8 @@ mod tests {
         w.exits.open().expect("a serial is available");
         w.register_cleanup(LocalId::new(2));
         let mut out = Vec::new();
-        w.emit_loop_exit_decs(&mut out, sp());
+        w.leave_loop_by(HirStmtKind::Break, sp(), &mut out);
+        out.pop();
         assert_eq!(released_locals(&out), vec![LocalId::new(2)]);
     }
 
@@ -972,7 +902,9 @@ mod tests {
         );
         let skip: HashSet<LocalId> = [LocalId::new(0), LocalId::new(1)].into_iter().collect();
         let mut out = Vec::new();
-        w.emit_exit_decs(&mut out, &skip, sp());
+        let chain = w.return_chain(&skip);
+        w.leave(chain, HirStmtKind::Return(None), sp(), &mut out);
+        out.pop();
         assert!(out.is_empty());
     }
 
@@ -1018,7 +950,9 @@ mod tests {
             .register(CleanupEntry::Defer(Box::new(marker_stmt())))
             .expect("a frame is open");
         let mut out = Vec::new();
-        w.emit_exit_decs(&mut out, &HashSet::new(), sp());
+        let chain = w.return_chain(&HashSet::new());
+        w.leave(chain, HirStmtKind::Return(None), sp(), &mut out);
+        out.pop();
         assert!(out.first().is_some_and(is_marker));
         assert_eq!(released_locals(&out), vec![LocalId::new(0)]);
     }
@@ -1034,7 +968,9 @@ mod tests {
             .expect("a frame is open");
         w.register_cleanup(LocalId::new(0));
         let mut out = Vec::new();
-        w.emit_exit_decs(&mut out, &HashSet::new(), sp());
+        let chain = w.return_chain(&HashSet::new());
+        w.leave(chain, HirStmtKind::Return(None), sp(), &mut out);
+        out.pop();
         assert_eq!(released_locals(&out), vec![LocalId::new(0)]);
         assert!(out.last().is_some_and(is_marker));
     }

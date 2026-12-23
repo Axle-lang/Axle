@@ -30,3 +30,21 @@ fn test_decision_table_close_lists_unproven_and_missing() {
     assert_eq!(closed.acquired(), &[3]);
     assert!(!closed.is_empty());
 }
+
+/// A decision filed on both sides keeps the one filed here, and a site only the
+/// other table decided is no longer missing.
+#[test]
+fn test_adopt_missing_takes_new_sites_and_keeps_its_own() {
+    let mut table: DecisionTable<u32, &str, &str, u32> = DecisionTable::new();
+    let mut others = DecisionTable::new();
+    let own = decide(&site(Escape::Confined, vec![]));
+    let other = decide(&site(Escape::Escapes, vec![always(DepartureKind::Launch)]));
+    assert_eq!(table.file(1, own.clone()), Filed::Accepted);
+    assert_eq!(others.file(1, other.clone()), Filed::Accepted);
+    assert_eq!(others.file(2, other.clone()), Filed::Accepted);
+
+    table.adopt_missing(others);
+
+    assert_eq!(table.get(&1), Some(&own));
+    assert_eq!(table.get(&2), Some(&other));
+}

@@ -164,8 +164,7 @@ whose slot is emptied into the record at once.
 `(value_ptr, class_id)` into the active try-scope's slots (when one
 is on the stack, through `TryScope::receive`) and branches to its dispatch BB.
 
-When no try-scope is on the stack, `lower_throw` first runs every active `finally`
-(`emit_finallies_above_depth(0)`) then the `cleanup::steps::emit` cleanup
+When no try-scope is on the stack, `lower_throw` runs the `cleanup::steps::emit` cleanup
 chain, then takes the runtime path `__axle_throw(value, class_id)` — it
 stashes the exception and the function returns; an unhandled exception
 that reaches `main` aborts via `axle_unhandled_exception`.

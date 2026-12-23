@@ -36,4 +36,4 @@ mod tests;
 
 pub use fault::{ExitFault, Region};
 pub use frames::{ExitFrames, FrameSerial};
-pub use leave::Raise;
+pub use leave::{Raise, Step};

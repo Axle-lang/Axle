@@ -1676,3 +1676,14 @@ carried stdlib body. `PINNED_SCHEMA_VERSION` moves with it.
 
 **What the mis-decode would have cost:** a blob a 98 reader produced would decode a function value,
 a closure and every later kind as its neighbour. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 100 — an exit says where it leaves a `try`
+
+**What changed:** `HirStmtKind` gains `LeaveTry(HirBlock)`: the rest of an exit, run
+as code of the construct around the `try` it leaves. A source `try … catch … finally` is one
+`TryCatch` inside another, and none carries both a clause and a `finally`.
+
+**Why the bytes move:** the index of every variant declared after `LeaveTry` moves up by one.
+
+**What the mis-decode would have cost:** a blob a 99 reader produced would read a release as the
+variant before it. `PINNED_SCHEMA_VERSION` moves with it.
