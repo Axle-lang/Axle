@@ -211,7 +211,7 @@ impl FateTables<'_> {
     ///
     /// Asked of the type, not of the argument's shape, because a handle is an
     /// `i64` index whatever expression produced it.
-    fn is_handle(&self, ty: &HirType) -> bool {
+    pub(super) fn is_handle(&self, ty: &HirType) -> bool {
         ty.sole_owned_class_id()
             .is_some_and(|id| self.handles.contains(&id))
     }

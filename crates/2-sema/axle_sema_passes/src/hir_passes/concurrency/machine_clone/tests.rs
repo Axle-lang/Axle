@@ -181,3 +181,19 @@ fn test_machine_clone_spawned_method_runs_its_clone() {
         assert!(spawns_a_coroutine_of(&program, &clone.name));
     }
 }
+
+/// The awaiter reads the object through the result, so the task cannot release
+/// the holder built in its launch: the program compiles, and nobody does.
+#[test]
+fn test_machine_clone_result_naming_a_fresh_argument_compiles() {
+    let program = lowered(
+        "class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+class Holder { pub node : Node; constructor(own node : Node) { self.node = node; } }
+fn view(h : Holder) : Node { sleep(1); return h.node; }
+fn main() : i32 { let n : Node = await spawn view(new Holder(new Node(3))); return n.v; }",
+    );
+    assert!(spawns_a_coroutine_of(
+        &program,
+        &naming::machine_clone_name("view")
+    ));
+}

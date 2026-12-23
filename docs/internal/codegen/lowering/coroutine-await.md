@@ -275,7 +275,8 @@ The proof is the pending-obligations engine
 (`axle_sema_kernel::dataflow::pending`), fed by
 `escape/handover/joined_tasks`: each launch that is the whole initialiser of a
 `let f = spawn …` opens an obligation, and a plain `await f` that is evaluated on
-every path through its statement settles it. The object qualifies when no
+every path through its statement settles it. `await spawn …` opens none: the task
+has ended when the expression has a value. The object qualifies when no
 normal exit finds any of its obligations open and none was opened again while
 open.
 
@@ -288,16 +289,50 @@ open.
 
 | Refused outright | Why |
 |---|---|
-| a body with `try`/`catch` | the handler's state is not in the graph |
-| a launch that is not a `let`'s whole initialiser, or an OS thread | nothing to await by name |
+| a body with a `finally` | it also runs on the way out of a `return` or an uncaught raise, two paths the graph has no edge for |
+| a launch neither awaited on the spot nor a `let`'s whole initialiser, or an OS thread | nothing to await by name |
 | a launch whose task keeps the argument that carries the value, or whose result may name one | someone else releases it |
 | a launch through an alias of the object | its task is not among the obligations |
+
+A handler is entered from each point of its `try` that can raise, with what is
+pending there (`cfg::descent`, `HandlerWiring::FromEveryRaise`):
+
+| What raises | What the handler finds pending |
+|---|---|
+| a launch | nothing of its own: a refused launch left no task |
+| an `await` alone in its statement | nothing of its own: the task has ended |
+| an `await` beside another raising call | its task, since the call may raise first |
+| anything else | what was pending before it |
+
+A raise reaches the enclosing handlers too, because which one catches it depends
+on its class. So an `await` in the `try` is enough when nothing raises ahead of
+it; otherwise the handler has to await as well.
 
 The release is filed as `CleanupEntry::ReleaseAfterTasks`, which a normal exit
 runs and an unwind edge or a `throw` does not (`Walker::raise_of` is the one
 place every raise reads its entries from). A throw between the launch and the
 join therefore leaks the object and frees it under no running task — memory-safe,
 unbalanced.
+
+### A stdlib handle
+
+A handle given to a task is left open by default: its slot is an index the task
+reads, and nothing says when the task is done with it. The same proof closes it.
+When every launch on the one name of a handle is joined at every normal exit,
+`joined_tasks` lends it (`ArgHandover::Lent` in place of `Abandoned`) and stamps
+`HirLocal::launch_joins`, and `drop_insertion` files its close behind the awaits,
+at normal exits only. A handle a second name is bound to is refused: a launch on
+that name is not among the obligations.
+
+### In a machine
+
+A body that will run as a machine gets the same proof, since the escape passes
+read it before it is cut at its waits. Its frame is torn down when the body
+raises or is abandoned, and a task may still be reading what it was lent. So
+`async_lowering` leaves every local stamped `AwaitedAtEveryNormalExit` out of the
+teardown's list: the body's own exits release it, a raise leaks it. A displaced
+value is not covered there, because the temporary that would keep it has no
+stamp.
 
 ### A value a reassignment displaces
 
@@ -322,7 +357,7 @@ behind the awaits, at normal exits only.
 |---|---|
 | a store in a nested block or a loop | an exit may be reached around the snapshot |
 | `s = c` from another name | the value is shared, not the local's alone |
-| a body with `try`/`catch`, a raise before the await | no proof, or an unwind edge that skips the entry |
+| a body with a `finally`, a raise that leaves the body before the await | no proof, or an unwind edge that skips the entry |
 
 ## See also
 

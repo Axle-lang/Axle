@@ -347,6 +347,9 @@ pub(in super::super) struct Walker<'a> {
     /// (`reclaim::local_reclaim::eligible_after_tasks`). Such a store files the
     /// displaced value's release for the exits, behind the awaits.
     pub(in super::super) reclaim_after_tasks: HashSet<LocalId>,
+    /// The locals whose launches the frame awaits on every normal exit
+    /// (`HirLocal::launch_joins`): what one holds is released behind the awaits.
+    pub(in super::super) joined_locals: HashSet<LocalId>,
     /// The `match` payload binders a stamped partial move gave the payload to
     /// ([`HirLocal::binder_owns_payload`](axle_hir::program::HirLocal::binder_owns_payload)):
     /// their union slot was cleared when the arm body started, so the binder is

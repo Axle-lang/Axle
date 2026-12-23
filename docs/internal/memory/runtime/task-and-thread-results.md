@@ -24,7 +24,8 @@ A launch argument is not a borrow for the length of a call. The task:
 - co-owns a `Shared<T>`;
 - takes over an owned value, a `string` included, that the frame never names again.
   The worker runs the release the scope would have run;
-- leaves a stdlib handle open.
+- leaves a stdlib handle open; the frame closes it when it awaits every task it
+  lent it to ([the proof](../../codegen/lowering/coroutine-await.md#a-stdlib-handle)).
 
 A task whose target may hand part of an argument back takes over none of it: the
 worker would release the argument under the value the task resolved to. The rule

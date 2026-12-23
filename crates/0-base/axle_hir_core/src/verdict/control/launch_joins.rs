@@ -9,7 +9,7 @@ pub enum LaunchJoins {
     #[default]
     Unproven,
     /// Every launch that reads the local is a pooled task that only borrows its
-    /// arguments, and a plain `await` of its future runs on every path to a
-    /// normal exit. A path that raises is not covered.
+    /// arguments or leaves them open, and a plain `await` of its future runs on
+    /// every path to a normal exit. A path that raises is not covered.
     AwaitedAtEveryNormalExit,
 }

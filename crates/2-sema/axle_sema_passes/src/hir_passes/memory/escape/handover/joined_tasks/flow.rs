@@ -5,10 +5,9 @@
 //! them. Exit: a graph whose nodes carry those effects, or none when the body
 //! has control flow the engine would misread.
 //!
-//! What is refused is exactly what a may-analysis cannot see: a `try`/`catch`
-//! wires its handler from the try's entry and from nothing inside it, so a
-//! launch inside the protected block would never reach the handler's state.
-//! Everything else the descent models adds edges, never removes one.
+//! A handler is entered from each point of its `try` that can raise, with what
+//! is pending there: a launch that raises was refused and left no task, and a
+//! lone `await` that raises has seen its task end.
 
 use std::collections::HashMap;
 
@@ -18,7 +17,8 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
-use axle_sema_facts::cfg::descent::{Descend, Part};
+use axle_sema_facts::cfg::descent::{Descend, HandlerWiring, Part, RaisePoint};
+use axle_sema_facts::cfg::unwind::carries_unwind_edge;
 use axle_sema_kernel::dataflow::pending::{ExitKind, ObligationEffect, ObligationId};
 
 /// What one node opens, settles, and how it leaves the body.
@@ -91,6 +91,23 @@ impl JoinEffects<'_> {
 
 impl Descend for JoinEffects<'_> {
     type Node = NodeEffect;
+    const HANDLERS: HandlerWiring = HandlerWiring::FromEveryRaise;
+
+    fn raises(&mut self, part: Part<'_>) -> RaisePoint {
+        let raising = RaisingSites::of(part);
+        if raising == 0 {
+            return RaisePoint::Nowhere;
+        }
+        let effect = self.node(part);
+        let launches = !effect.opened.is_empty();
+        let awaits = !effect.settled.is_empty();
+        match launches || (awaits && raising > 1) {
+            // The task exists once nothing is left to raise, and a second
+            // raising site may run ahead of the `await`.
+            true => RaisePoint::BeforeItsEffect,
+            false => RaisePoint::AfterItsEffect,
+        }
+    }
 
     fn node(&mut self, part: Part<'_>) -> NodeEffect {
         match part {
@@ -116,9 +133,35 @@ impl Descend for JoinEffects<'_> {
             },
         }
     }
+}
 
-    fn admits(&mut self, stmt: &HirStmt) -> bool {
-        !matches!(stmt.kind, HirStmtKind::TryCatch(_))
+/// Counts the points of one node that can raise.
+struct RaisingSites {
+    count: usize,
+}
+
+impl RaisingSites {
+    fn of(part: Part<'_>) -> usize {
+        let mut sites = RaisingSites { count: 0 };
+        match part {
+            Part::Stmt(stmt) => {
+                // Neither is an expression, and both raise by themselves.
+                if let HirStmtKind::Throw(_) | HirStmtKind::SuperCall(_) = &stmt.kind {
+                    sites.count += 1;
+                }
+                sites.visit_stmt(stmt);
+            }
+            Part::Expr(expr) | Part::Tail(expr) => sites.visit_expr(expr),
+            Part::Synthetic => {}
+        }
+        sites.count
+    }
+}
+
+impl HirVisit for RaisingSites {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        self.count += usize::from(carries_unwind_edge(expr));
+        walk_hir_expr(self, expr);
     }
 }
 

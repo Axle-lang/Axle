@@ -257,8 +257,8 @@ Each point below is an invariant the memory subsystem keeps end to end.
     target keeps nothing of it: the block carries the root and the worker
     releases it after the target returns. Otherwise the root is lent
     ([conditions](../codegen/lowering/concurrency.md#the-task-owns-its-arguments-for-its-whole-run));
-  - a stdlib handle is left open;
-  - anything else stays with the frame. An object the frame launches tasks on
+  - a stdlib handle is left open, unless the frame awaits its tasks;
+  - anything else stays with the frame. An object or a handle the frame launches tasks on
     and awaits on every path to a normal exit is released by the frame after the
     awaits (`AllocEscape::EscapesToJoinedTasks`); a path that raises leaves it
     unreleased.

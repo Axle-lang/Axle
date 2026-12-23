@@ -97,7 +97,8 @@ about who releases.
 | either of the two rows above, when the target may return a value naming storage an argument owns (`fn child(h : Holder) : Node { return h.n; }` — a value result not proven to hand its caller ownership) | `Lent` | releases at its scope exit, after its own `await` | nothing — releasing the argument would release the field the task resolved to |
 | an `own` parameter of the launching function whose only appearance in the body is this launch, outside a loop (a `Trait` one included) | `Transferred(release)` | withholds its release, as it does for any `own` parameter handed on | runs that release: an object's dtor + `free`, a `Trait` value's tag dispatch (`HandedRelease::Trait`, the same `trait_drop::release` door a scope exit calls) |
 | an argument that is a chain of field reads (`j.ds`, `b.job.ds`) out of a local bound to a `new T()` that escaped, every owner on the chain a class or struct, the local named once, by this launch, with nothing between its declaration and the launch naming it, and the target neither keeping the argument nor returning a value that may name it | `RootTransferred { root, release }` | files nothing: an escaped allocation has no scope-exit release | runs the root's release (dtor + `free`, which takes the field with it) once the target returns |
-| a stdlib handle the frame names | `Abandoned` | stops closing it | nothing |
+| a stdlib handle the frame names, every task it is lent to awaited | `Lent` | closes it after the awaits, at normal exits ([the proof](coroutine-await.md#a-stdlib-handle)) | nothing |
+| any other stdlib handle the frame names | `Abandoned` | stops closing it | nothing |
 | a value the target keeps (`own`, a parameter it stores, a constructor argument it parks), or anything else | `Lent` | unchanged | nothing |
 
 A launch whose target returns a `string` takes the object over when that
@@ -133,8 +134,8 @@ Which way each refusal runs:
   the stamp, since the launch is refused (**E0509**,
   `hir_checks/ownership/launch_borrow.rs`).
 - **`Abandoned` leaks** the handle's registry entry. A handle is an `i64`
-  index any number of tasks may name and nothing counts them, so no release
-  point is provably the last.
+  index any number of tasks may name and nothing counts them, so without the
+  awaits no release point is provably the last.
 - **A `string` local's scope-exit free is withheld whenever it is a launch
   argument**, handed or lent: that release is `ffi_string_ownership`'s, which
   runs after this stamp, so it refuses the free to every `string` a launch

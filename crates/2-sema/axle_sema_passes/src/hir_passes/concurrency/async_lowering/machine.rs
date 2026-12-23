@@ -12,7 +12,7 @@ use std::mem;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::{ASYNC_FRAME_PARAM_ID, ASYNC_FRAME_PARAM_NAME};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
+use axle_hir_core::verdict::{AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, LaunchJoins};
 
 use axle_hir::program::{HirFunction, HirParameter, HirProgram, NodeIdAllocator};
 
@@ -94,7 +94,14 @@ pub(super) fn lower_one(
     }
     .clear_in(&mut body, ids, &mut program.functions[idx]);
     let handed_on = release_nulling::handed_on_fields(&body, slots, &flags, &copies, &departures);
-    released.retain_fields(|field| !handed_on.contains(&field));
+    // The teardown runs when the body raises or is abandoned, where a task may
+    // still read what the body lent it: such a value is released by the body's
+    // own exits or by nobody.
+    let lent_to_tasks = layout.fields_of(
+        &program.functions[idx]
+            .locals_stamped(|local| local.launch_joins == LaunchJoins::AwaitedAtEveryNormalExit),
+    );
+    released.retain_fields(|field| !handed_on.contains(&field) && !lent_to_tasks.contains(&field));
 
     // The layout's fields have no release in the body to find.
     let mut frame_drops = mem::take(&mut layout.sole_owned_fields);

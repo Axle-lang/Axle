@@ -40,7 +40,8 @@ pub enum ArgHandover {
         release: HandedRelease,
     },
     /// A stdlib handle the launching frame stops closing: an `i64` box address any
-    /// number of tasks may name, with no count to say when the last one is done.
+    /// number of tasks may name, with no count to say when the last one is done
+    /// and no proof that the frame awaits them all.
     /// Left open rather than closed under a task still using it.
     Abandoned,
 }

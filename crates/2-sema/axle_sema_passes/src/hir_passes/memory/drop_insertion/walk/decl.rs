@@ -40,6 +40,7 @@ use crate::hir_analyses::alloc_routing::{
 };
 use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::FlagIntent;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 use crate::hir_passes::memory::drop_insertion::PASS_NAME;
 
 impl Walker<'_> {
@@ -193,7 +194,12 @@ impl Walker<'_> {
         // `own` param, a store, a return) is the withheld case.
         if let HirType::User(handle_id) = &decl.ty {
             if self.tables.handle_teardowns.contains_key(handle_id) {
-                self.file_release(decl.local, decl.init.as_ref(), ReleasePlan::ByType);
+                // A task may still read the slot where a raise skips its await.
+                let exits = match self.joined_locals.contains(&decl.local) {
+                    true => ExitPaths::NormalExitsOnly,
+                    false => ExitPaths::EveryExit,
+                };
+                self.file_release_on(decl.local, decl.init.as_ref(), ReleasePlan::ByType, exits);
                 out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
                 return;
             }

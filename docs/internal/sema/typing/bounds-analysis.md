@@ -282,7 +282,7 @@ premises make the two agree:
 
 1. **The window is drawn from accesses that run on every iteration.**
    - The test is post-dominance of the loop body's entry, answered on the graph the
-     shared descent builds (`crates/2-sema/axle_sema_facts/src/cfg/descent.rs`) with
+     shared descent builds (`crates/2-sema/axle_sema_facts/src/cfg/descent/mod.rs`) with
      the kernel's `PostDomTree` (`loop_bounds_hoist::unconditional`).
    - A body that can be left early (`return`, `throw`, a `break` or `continue` of
      its own) has no such access, and a level whose body can be left early carries

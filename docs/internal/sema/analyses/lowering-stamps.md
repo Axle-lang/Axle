@@ -303,9 +303,10 @@ every release of a launch's value reads:
   `string`;
 - the strong count every `Shared`-returning call hands over.
 
-`None` covers an alias return such as `return p;`, a trait-slot or
-function-value entry, and an `async fn` entry (async lowering erased its proof
-with its signature). An owned object handed back from an `own` parameter is
+`None` covers an alias return such as `return p;` and a trait-slot or
+function-value entry. An entry that runs as a machine has no proof left on its
+signature; its own `HirFunction::async_result_drop`, stamped by async lowering
+from the same facts, is read instead. An owned object handed back from an `own` parameter is
 `None` here too — `returns_fresh_alloc` does not record it, since it licenses
 `noalias` — and is released through `result_release` below instead.
 
@@ -328,8 +329,8 @@ escape pass's handover stamp writes `HirSpawn::result_release`
 **Why a handle is not a `release_of` shape.**
 
 - `release_of` classifies **arguments**, and a handle argument must stay
-  `ArgHandover::Abandoned` (a slot the frame may still name) rather than
-  transfer.
+  `ArgHandover::Abandoned` (a slot the frame may still name), or `Lent` when
+  the frame awaits its tasks, rather than transfer.
 - A `Thread` entry's result is the different case: the worker built the index
   and is its last holder.
 - The stamp is written there rather than by `thread_result_release` because

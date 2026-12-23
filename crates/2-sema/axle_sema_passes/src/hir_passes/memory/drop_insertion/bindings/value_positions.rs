@@ -369,17 +369,16 @@ impl HirVisit for PositionScan<'_> {
                 let launched: &HirExpr = &spawn.call;
                 self.launched_calls.insert(ptr::from_ref(launched));
                 self.place(&spawn.call, ValuePosition::Departs(DepartureKind::Launch));
+                // A result that may name an argument keeps its storage in use
+                // after the task has ended.
+                let calls = self.facts.calls;
+                let named_by_the_result = calls.results.result_may_borrow_arguments(&spawn.call);
                 for (index, arg) in spawn.launch_args().iter().enumerate() {
                     let handover = spawn.arg_handover(index);
-                    let kept = self.facts.calls.keeps_argument(&spawn.call, index);
-                    match (handover.departure(), kept) {
-                        (Some(kind), _) => {
-                            self.place(arg, ValuePosition::Departs(kind));
-                        }
-                        (None, true) => {
-                            self.place(arg, ValuePosition::Departs(DepartureKind::Launch));
-                        }
-                        (None, false) => {}
+                    let kept = named_by_the_result || calls.keeps_argument(&spawn.call, index);
+                    let by_launch = kept.then_some(DepartureKind::Launch);
+                    if let Some(kind) = handover.departure().or(by_launch) {
+                        self.place(arg, ValuePosition::Departs(kind));
                     }
                 }
                 for (root, _) in spawn.handed_roots() {

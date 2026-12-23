@@ -80,7 +80,7 @@ fn while_plan() -> LoopPlan<Toy> {
 
 fn verdict_of(cfg: &BuiltCfg<Toy>, tasks: &[ObligationId]) -> PendingVerdict {
     let flow = solve_pending(cfg).expect("a small graph converges");
-    let owed = OpenObligations::of(tasks).expect("the ids fit the mask");
+    let owed = OpenObligations::of(tasks);
     flow.verdict(&owed)
 }
 
@@ -255,18 +255,55 @@ fn test_solve_pending_an_unwinding_exit_owes_nothing() {
     );
 }
 
-/// An obligation the mask cannot hold is a refusal, not a truncated answer.
+/// How many obligations a body opens says nothing about whether it settles them.
 #[test]
-fn test_solve_pending_more_obligations_than_the_mask_holds_is_refused() {
-    let too_wide = ObligationId(MAX_OBLIGATIONS as u32);
+fn test_solve_pending_many_obligations_each_settled_in_turn_is_settled() {
+    const LAUNCHES: u32 = 1000;
     let mut b = Builder::new();
-    let tail = leaf(&mut b, &Frontier::entry(), launch(too_wide));
+    let mut tail = Frontier::entry();
+    for task in (0..LAUNCHES).map(ObligationId) {
+        tail = leaf(&mut b, &tail, launch(task));
+        tail = leaf(&mut b, &tail, join(task));
+    }
+    assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
+    let cfg = b.finish();
+    let every: Vec<ObligationId> = (0..LAUNCHES).map(ObligationId).collect();
+    assert_eq!(verdict_of(&cfg, &every), PendingVerdict::SettledAtEveryExit);
+}
+
+/// The last of many is still followed: one left open is found.
+#[test]
+fn test_solve_pending_one_open_among_many_is_still_pending() {
+    const LAUNCHES: u32 = 1000;
+    let last = ObligationId(LAUNCHES - 1);
+    let mut b = Builder::new();
+    let mut tail = Frontier::entry();
+    for task in (0..LAUNCHES).map(ObligationId) {
+        tail = leaf(&mut b, &tail, launch(task));
+    }
+    for task in (0..LAUNCHES - 1).map(ObligationId) {
+        tail = leaf(&mut b, &tail, join(task));
+    }
     assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
     let cfg = b.finish();
     assert!(matches!(
-        solve_pending(&cfg),
-        Err(PendingRefusal::TooManyObligations { obligation }) if obligation == too_wide
+        verdict_of(&cfg, &[last]),
+        PendingVerdict::StillPendingAt { .. }
     ));
+}
+
+/// A point nothing is known about owes everything, settled or not.
+#[test]
+fn test_open_obligations_any_absorbs_every_set() {
+    let any = OpenObligations::Any;
+    let named = OpenObligations::of(&[TASK]);
+    let nothing = OpenObligations::bottom();
+    assert_eq!(any.union(&named), any);
+    assert_eq!(any.without(&named), any);
+    assert_eq!(named.common_with(&any), named);
+    assert!(any.intersects(&named));
+    assert!(!any.intersects(&nothing));
+    assert!(named.le(&any) && !any.le(&named));
 }
 
 /// A descending transfer is its own refusal. Reddens if it is folded into
@@ -301,15 +338,4 @@ fn test_pending_an_exit_with_no_solved_state_is_refused_not_read_as_settled() {
         PendingFlow::read(&cfg, &[]),
         Err(PendingRefusal::MissingExitState { node: 0 })
     ));
-}
-
-/// The widest id that fits is accepted: the cap is the mask's width, no less.
-#[test]
-fn test_solve_pending_the_last_obligation_the_mask_holds_is_accepted() {
-    let widest = ObligationId(MAX_OBLIGATIONS as u32 - 1);
-    let mut b = Builder::new();
-    let tail = leaf(&mut b, &Frontier::entry(), launch(widest));
-    assert_eq!(b.record_exits(&tail), ExitRecording::Recorded);
-    let cfg = b.finish();
-    assert!(solve_pending(&cfg).is_ok());
 }

@@ -21,8 +21,8 @@
 //! any launch in it is read.
 //!
 //! What no handover gives the task stays with the frame, and one case of that is
-//! the frame's to release: an object every task launched on which the frame
-//! awaits on every normal path ([`joined_tasks`]).
+//! the frame's to release: an object or a stdlib handle every task launched on
+//! which the frame awaits on every normal path ([`joined_tasks`]).
 //!
 //! [`entry`] gathers the tables, [`fate`] answers per argument, [`last_use`]
 //! per statement, [`stamp`] writes, and [`joined_tasks`] refines the allocation

@@ -26,10 +26,10 @@
 //!
 //! A **may**-analysis reads the same missing edge the other way: it asks what
 //! *could* have happened before a node, and an absent predecessor is a
-//! possibility it never considers. The `try`/`catch` shape is exactly that —
-//! the handler is reachable from the try's entry and from nothing inside it. A
-//! caller whose lattice climbs towards "unsafe" must refuse `try`/`catch`
-//! through [`Descend::admits`] rather than read this graph. Both callers do.
+//! possibility it never considers. Such a caller asks for
+//! [`HandlerWiring::FromEveryRaise`] and says, per node, where that node can
+//! raise ([`Descend::raises`]); one that does neither must refuse `try`/`catch`
+//! through [`Descend::admits`].
 //!
 //! # A refused construct bails the function
 //!
@@ -45,21 +45,25 @@
 //! second needs to know *which* guard arm a synthetic node is, and [`Part`] has
 //! only one opaque `Synthetic`.
 
+mod handlers;
+
 use axle_hir::expr::HirExpr;
 use axle_hir::stmt::{
     HirBlock, HirElse, HirForLoopStmt, HirIfStmt, HirStmt, HirStmtKind, HirSynchronizedStmt,
-    HirTryCatchStmt,
 };
 
 use axle_sema_kernel::graph::build::{
     BuiltCfg, ExitRecording, Frontier, Jump, LoopPlan, Shape, StructuredBuilder,
 };
 
+pub use handlers::{HandlerWiring, RaisePoint};
+
 /// What one graph node stands for in the source.
 ///
 /// The descent tells the caller this rather than handing it the enclosing
 /// statement, because a compound statement is spread over several nodes and
 /// only the descent knows which one is being filled.
+#[derive(Clone, Copy)]
 pub enum Part<'a> {
     /// A straight-line statement: everything it evaluates runs at this node,
     /// in source order.
@@ -82,6 +86,15 @@ pub trait Descend {
     /// The per-node payload.
     type Node;
 
+    /// How this caller's question reads the edge into a handler.
+    const HANDLERS: HandlerWiring = HandlerWiring::FromTheEntry;
+
+    /// Where the node standing for `part` can raise, asked only under
+    /// [`HandlerWiring::FromEveryRaise`].
+    fn raises(&mut self, _part: Part<'_>) -> RaisePoint {
+        RaisePoint::AfterItsEffect
+    }
+
     /// The payload for the node standing for `part`.
     fn node(&mut self, part: Part<'_>) -> Self::Node;
 
@@ -102,6 +115,7 @@ pub fn descend<D: Descend>(body: &HirBlock, d: &mut D) -> Option<BuiltCfg<D::Nod
     let mut run = Descent {
         builder: StructuredBuilder::new(),
         d,
+        open_tries: Vec::new(),
         bailed: false,
     };
     let tail = run.block(body, Frontier::entry());
@@ -111,6 +125,10 @@ pub fn descend<D: Descend>(body: &HirBlock, d: &mut D) -> Option<BuiltCfg<D::Nod
 struct Descent<'a, D: Descend> {
     builder: StructuredBuilder<D::Node>,
     d: &'a mut D,
+    /// Per `try` whose block is being built, innermost last, where control
+    /// leaves it by raising. A raise reaches every one of them: which handler
+    /// catches it depends on its class, which the graph does not model.
+    open_tries: Vec<Vec<Frontier>>,
     bailed: bool,
 }
 
@@ -140,6 +158,25 @@ impl<D: Descend> Descent<'_, D> {
         }
     }
 
+    /// Wire the node standing for `part` with `shape`, and note where it raises.
+    fn place(
+        &mut self,
+        part: Part<'_>,
+        entry: &Frontier,
+        shape: impl FnOnce(D::Node) -> Shape<D::Node>,
+    ) -> Frontier {
+        let raises = self.raises(part);
+        let payload = self.d.node(part);
+        let before = self.builder.node_count();
+        let after = self.wire(entry, shape(payload));
+        self.note_raise(raises, entry, before);
+        after
+    }
+
+    fn leaf(&mut self, part: Part<'_>, entry: &Frontier) -> Frontier {
+        self.place(part, entry, |payload| Shape::Leaf { payload })
+    }
+
     fn block(&mut self, block: &HirBlock, entry: Frontier) -> Frontier {
         let mut cur = entry;
         for stmt in &block.stmts {
@@ -154,8 +191,7 @@ impl<D: Descend> Descent<'_, D> {
         // does.
         if let Some(tail) = block.result.as_ref() {
             if !self.bailed {
-                let payload = self.d.node(Part::Tail(tail));
-                cur = self.wire(&cur, Shape::Leaf { payload });
+                cur = self.leaf(Part::Tail(tail), &cur);
             }
         }
         cur
@@ -172,15 +208,15 @@ impl<D: Descend> Descent<'_, D> {
             HirStmtKind::ForLoop(s) => self.for_loop(s, entry),
             HirStmtKind::ForOf(s) => self.while_loop(&s.iterable, &s.body, entry),
             HirStmtKind::TryCatch(s) => self.try_catch(s, entry),
-            // Every handler hangs off the entry of its `try`, so a raise in what an exit
-            // runs outside one adds no edge of its own.
-            HirStmtKind::Block(b) | HirStmtKind::LeaveTry(b) => self.block(b, entry),
+            HirStmtKind::Block(b) => self.block(b, entry),
+            HirStmtKind::LeaveTry(outside) => self.outside_try(outside, entry),
             HirStmtKind::Synchronized(s) => self.synchronized(s, entry),
             HirStmtKind::Break => self.wire(&entry, Shape::Jump(Jump::Break)),
             HirStmtKind::Continue => self.wire(&entry, Shape::Jump(Jump::Continue)),
             HirStmtKind::Return(_) | HirStmtKind::Throw(_) => {
-                let payload = self.d.node(Part::Stmt(stmt));
-                self.wire(&entry, Shape::Terminator { payload })
+                self.place(Part::Stmt(stmt), &entry, |payload| Shape::Terminator {
+                    payload,
+                })
             }
             // Straight-line: everything the statement evaluates runs here, in
             // source order, and control continues to the next node. The
@@ -205,10 +241,7 @@ impl<D: Descend> Descent<'_, D> {
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::NestedItem(_) => {
-                let payload = self.d.node(Part::Stmt(stmt));
-                self.wire(&entry, Shape::Leaf { payload })
-            }
+            | HirStmtKind::NestedItem(_) => self.leaf(Part::Stmt(stmt), &entry),
             // Control flow this descent does not model. `defer` runs its block
             // at every exit of the enclosing scope, and `try`-with-resources
             // wraps one in an implicit handler; wiring a `defer` as a leaf would
@@ -226,8 +259,7 @@ impl<D: Descend> Descent<'_, D> {
     /// before the body, and gets its own node so a caller can see what it
     /// reads. Acquiring the lock is a call, so control continues past it.
     fn synchronized(&mut self, s: &HirSynchronizedStmt, entry: Frontier) -> Frontier {
-        let payload = self.d.node(Part::Expr(&s.lock));
-        let after_lock = self.wire(&entry, Shape::Leaf { payload });
+        let after_lock = self.leaf(Part::Expr(&s.lock), &entry);
         if self.bailed {
             return Frontier::dead();
         }
@@ -235,11 +267,15 @@ impl<D: Descend> Descent<'_, D> {
     }
 
     fn branch(&mut self, s: &HirIfStmt, entry: Frontier) -> Frontier {
-        let cond = self.d.node(Part::Expr(&s.condition));
+        let part = Part::Expr(&s.condition);
+        let raises = self.raises(part);
+        let cond = self.d.node(part);
+        let node = self.builder.node_count();
         let arms = match self.builder.open_branch(&entry, cond) {
             Ok(arms) => arms,
             Err(_) => return self.bail(),
         };
+        self.note_raise(raises, &entry, node);
         let then_tail = self.block(&s.then_block, arms.then_arm);
         let else_tail = match &s.else_arm {
             Some(HirElse::Block(b)) => self.block(b, arms.else_arm),
@@ -271,8 +307,7 @@ impl<D: Descend> Descent<'_, D> {
     /// re-evaluated on entry to every iteration — the condition, or the
     /// iterable a `for-of` steps.
     fn while_loop(&mut self, test: &HirExpr, body: &HirBlock, entry: Frontier) -> Frontier {
-        let header = self.d.node(Part::Expr(test));
-        self.run_loop(header, entry, |run, from| run.block(body, from))
+        self.run_loop(Some(test), entry, |run, from| run.block(body, from))
     }
 
     /// `do { b } while (c)` — the body runs before the first test.
@@ -296,13 +331,7 @@ impl<D: Descend> Descent<'_, D> {
         if self.bailed {
             return Frontier::dead();
         }
-        // A `for (;;)` has no test to evaluate; the node is still there,
-        // because the loop still has a header the back edge closes on.
-        let header = match &s.condition {
-            Some(cond) => self.d.node(Part::Expr(cond)),
-            None => self.d.node(Part::Synthetic),
-        };
-        self.run_loop(header, after_init, |run, from| {
+        self.run_loop(s.condition.as_ref(), after_init, |run, from| {
             let tail = run.block(&s.body, from);
             if run.bailed {
                 return tail;
@@ -312,25 +341,37 @@ impl<D: Descend> Descent<'_, D> {
             // post-dominates where the latch does not, so its payload would show
             // a value it never evaluates.
             match &s.update {
-                Some(update) => {
-                    let payload = run.d.node(Part::Expr(update));
-                    run.wire(&tail, Shape::Leaf { payload })
-                }
+                Some(update) => run.leaf(Part::Expr(update), &tail),
                 None => tail,
             }
         })
     }
 
-    /// Open a loop, build its body, close the back edge.
-    fn run_loop<F>(&mut self, header: D::Node, entry: Frontier, body: F) -> Frontier
+    /// Open a loop over `test`, build its body, close the back edge. A
+    /// `for (;;)` has no test to evaluate; its node is still there, because the
+    /// loop still has a header the back edge closes on.
+    fn run_loop<F>(&mut self, test: Option<&HirExpr>, entry: Frontier, body: F) -> Frontier
     where
         F: FnOnce(&mut Self, Frontier) -> Frontier,
     {
+        let part = test.map_or(Part::Synthetic, Part::Expr);
+        let raises = match test {
+            Some(_) => self.raises(part),
+            None => RaisePoint::Nowhere,
+        };
+        if raises == RaisePoint::BeforeItsEffect {
+            // A header is also entered from the latch, which is not built yet:
+            // the state it raises with cannot be named here.
+            return self.bail();
+        }
+        let header = self.d.node(part);
         let plan = self.plan(header);
+        let node = self.builder.node_count();
         let opening = match self.builder.open_loop(&entry, plan) {
             Ok(o) => o,
             Err(_) => return self.bail(),
         };
+        self.note_raise(raises, &entry, node);
         let tail = body(self, opening.body);
         if self.bailed {
             return Frontier::dead();
@@ -338,54 +379,6 @@ impl<D: Descend> Descent<'_, D> {
         match self.builder.close_loop_with(opening.handle, &tail) {
             Ok(f) => f,
             Err(_) => self.bail(),
-        }
-    }
-
-    /// `try { p } catch { h } finally { f }`.
-    ///
-    /// The handler hangs off a synthetic test at the **entry** of the try, not
-    /// off its end. Control can leave the protected block at any point, so
-    /// wiring the handler after the try would say every statement in it runs
-    /// first — and a handler dominated by the try's body is exactly the claim
-    /// that licenses eliding a guard the throw skipped.
-    ///
-    /// `finally` follows the join, because it runs whichever path was taken.
-    fn try_catch(&mut self, s: &HirTryCatchStmt, entry: Frontier) -> Frontier {
-        let test = self.d.node(Part::Synthetic);
-        let arms = match self.builder.open_branch(&entry, test) {
-            Ok(arms) => arms,
-            Err(_) => return self.bail(),
-        };
-        let protected = self.block(&s.try_block, arms.then_arm);
-
-        // Every handler is reachable from the same point, and none from
-        // another: two catch clauses are alternatives, not a sequence.
-        let handler_entry = arms.else_arm;
-        let mut tails = vec![protected];
-        for catch in &s.catches {
-            if self.bailed {
-                return Frontier::dead();
-            }
-            let tail = self.block(&catch.body, handler_entry.clone());
-            tails.push(tail);
-        }
-        if s.catches.is_empty() {
-            // A bare `try`/`finally`: the exceptional path leaves the block
-            // without running a handler, and still reaches the finally.
-            tails.push(handler_entry);
-        }
-        if self.bailed {
-            return Frontier::dead();
-        }
-
-        let join = self.d.node(Part::Synthetic);
-        let joined = match self.builder.close_branch(&tails, join) {
-            Ok(f) => f,
-            Err(_) => return self.bail(),
-        };
-        match &s.finally_block {
-            Some(f) => self.block(f, joined),
-            None => joined,
         }
     }
 }
@@ -654,5 +647,151 @@ mod tests {
             "a bare block introduces no merge"
         );
         assert!(flat.node_count() >= 1);
+    }
+
+    /// A payload naming what a node stands for, over the wiring that enters a
+    /// handler from each raise. `raises` answers for every statement and test.
+    struct Raising {
+        point: RaisePoint,
+    }
+
+    impl Descend for Raising {
+        type Node = &'static str;
+        const HANDLERS: HandlerWiring = HandlerWiring::FromEveryRaise;
+
+        fn raises(&mut self, _part: Part<'_>) -> RaisePoint {
+            self.point
+        }
+
+        fn node(&mut self, part: Part<'_>) -> &'static str {
+            match part {
+                Part::Stmt(stmt) => match &stmt.kind {
+                    HirStmtKind::VariableDecl(_) => "let",
+                    HirStmtKind::Return(_) => "return",
+                    _ => "stmt",
+                },
+                Part::Expr(_) => "test",
+                Part::Tail(_) => "tail",
+                Part::Synthetic => "synthetic",
+            }
+        }
+    }
+
+    /// What enters the last `return` of `probe`, the handler's own, when every
+    /// node of the protected block raises at `point`.
+    fn handler_entered_from(src: &str, point: RaisePoint) -> Option<Vec<&'static str>> {
+        let hir = analyze_code(src).expect("the fixture must compile");
+        let f = hir
+            .functions
+            .iter()
+            .find(|f| f.name == "probe")
+            .expect("the fixture declares probe");
+        let cfg = descend(&f.body, &mut Raising { point })?;
+        let handler = cfg.nodes().iter().rposition(|node| *node == "return")?;
+        Some(
+            cfg.preds()[handler]
+                .iter()
+                .map(|&pred| cfg.nodes()[pred])
+                .collect(),
+        )
+    }
+
+    const RETURNING_TRY: &str = "fn boom(n : i64) : i64 ! RuntimeException {
+    if (n > 3) { throw RuntimeException(\"boom\"); }
+    return n;
+}
+fn probe(n : i64) : i64 {
+    try {
+        let x : i64 = boom(n);
+        return x;
+    } catch e : RuntimeException {
+        return 0 - n;
+    }
+}
+";
+
+    /// A raise that follows a node's effect enters the handler from the node; one
+    /// that precedes it enters from what came before, here the body's own entry
+    /// for the first statement and the `let` for the second.
+    #[test]
+    fn test_descend_enters_a_handler_from_each_raise() {
+        assert_eq!(
+            handler_entered_from(RETURNING_TRY, RaisePoint::AfterItsEffect),
+            Some(vec!["let", "return"])
+        );
+        assert_eq!(
+            handler_entered_from(RETURNING_TRY, RaisePoint::BeforeItsEffect),
+            Some(vec!["let"])
+        );
+    }
+
+    /// A block nothing raises in never enters its handler: the last `return` the
+    /// graph holds is the protected one.
+    #[test]
+    fn test_descend_builds_no_handler_for_a_block_that_cannot_raise() {
+        assert_eq!(
+            handler_entered_from(RETURNING_TRY, RaisePoint::Nowhere),
+            Some(vec!["let"])
+        );
+    }
+
+    /// A raise in an inner block may be of a class only the outer handler takes.
+    #[test]
+    fn test_descend_leads_an_inner_raise_to_the_outer_handler() {
+        let nested = "fn probe(n : i64) : i64 {
+    var r : i64 = 0;
+    try {
+        try {
+            let x : i64 = n / (n - 1);
+            return x;
+        } catch e : RuntimeException {
+            r = n;
+        }
+    } catch e : RuntimeException {
+        return 0 - n;
+    }
+    return r;
+}
+";
+        let hir = analyze_code(nested).expect("the fixture must compile");
+        let f = hir.functions.iter().find(|f| f.name == "probe");
+        let mut raising = Raising {
+            point: RaisePoint::AfterItsEffect,
+        };
+        let cfg = descend(&f.expect("probe").body, &mut raising).expect("a graph");
+        let returns: Vec<usize> = (0..cfg.node_count())
+            .filter(|&node| cfg.nodes()[node] == "return")
+            .collect();
+        let outer_handler = returns[1];
+        let entered: Vec<&str> = cfg.preds()[outer_handler]
+            .iter()
+            .map(|&pred| cfg.nodes()[pred])
+            .collect();
+        assert_eq!(entered, ["let", "return", "stmt"]);
+    }
+
+    /// Two paths through a `finally` have no edge here, so the body is refused.
+    #[test]
+    fn test_descend_refuses_a_finally_when_handlers_are_entered_from_each_raise() {
+        let src = "fn probe(n : i64) : i64 {
+    var r : i64 = n;
+    try { r = n / (n - 1); } catch e : RuntimeException { r = 0; } finally { r = r + 1; }
+    return r;
+}
+";
+        assert_eq!(handler_entered_from(src, RaisePoint::AfterItsEffect), None);
+    }
+
+    /// A loop test that raises before its effect is entered from a latch not
+    /// built yet: refused, never entered from half of its predecessors.
+    #[test]
+    fn test_descend_refuses_a_loop_test_that_raises_before_its_effect() {
+        let src = "fn probe(n : i64) : i64 {
+    var i : i64 = 0;
+    try { while (i < n) { i = i + 1; } } catch e : RuntimeException { return 0; }
+    return i;
+}
+";
+        assert_eq!(handler_entered_from(src, RaisePoint::BeforeItsEffect), None);
     }
 }

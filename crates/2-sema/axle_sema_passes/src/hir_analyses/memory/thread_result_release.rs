@@ -30,8 +30,10 @@
 //! - an alias return;
 //! - an `own` `string` parameter handed back, whose sole ownership no stamp
 //!   records (the escape pass's walk covers an object, not a string);
-//! - an entry reached through a trait slot or a function value;
-//! - an `async fn` entry, whose proof async lowering erased with its signature.
+//! - an entry reached through a trait slot or a function value.
+//!
+//! An entry that runs as a machine keeps no such proof on its signature: its own
+//! `async_result_drop`, stamped from the same facts, is read instead.
 //!
 //! # Why here
 //!
@@ -115,7 +117,13 @@ impl LaunchResultStamper<'_> {
     /// The release `spawn`'s value is owed by whoever ends up holding it alone:
     /// the kind its type needs, kept only when the entry is proven to hand that
     /// value's ownership to its caller.
+    ///
+    /// A machine carries the answer itself: async lowering settled it before the
+    /// signature that proves it became a resume code.
     fn transferred_release(&self, spawn: &HirSpawn) -> Option<AsyncDropKind> {
+        if let HirExprKind::CoroCreate(create) = &spawn.call.kind {
+            return self.program.try_function(create.resume)?.async_result_drop;
+        }
         let kind = AsyncDropKind::of_value(&spawn.call.ty, &self.program.stdlib_handle_classes)?;
         self.proofs.launched_hands_over(&spawn.call).then_some(kind)
     }
@@ -127,8 +135,9 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::LentArguments;
 
-    use axle_hir::expr::{HirCallExpr, HirCallTarget};
+    use axle_hir::expr::{HirCallExpr, HirCallTarget, HirCoroCreate};
     use axle_hir::program::HirFunction;
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
@@ -277,6 +286,37 @@ mod tests {
         );
         run(&mut program);
         assert_eq!(launch(&program).unclaimed_release, None);
+    }
+
+    /// A machine nobody waits for any more answers with the release its own
+    /// lowering stamped.
+    #[test]
+    fn test_thread_result_release_machine_value_follows_its_own_stamp() {
+        let released = |stamp: Option<AsyncDropKind>| {
+            let future = HirType::Future(Box::new(owned(TypeId::new(3))));
+            let machine = HirFunction {
+                async_result_drop: stamp,
+                ..Default::default()
+            };
+            let mut program = launching(future, machine, SpawnRuntime::Coroutine);
+            let HirStmtKind::Expression(expr) = &mut program.functions[1].body.stmts[0].kind else {
+                panic!("the launcher's body is the one launch statement");
+            };
+            let HirExprKind::Spawn(spawn) = &mut expr.kind else {
+                panic!("the statement is the launch");
+            };
+            spawn.call.kind = HirExprKind::CoroCreate(HirCoroCreate {
+                resume: FunctionId::new(0),
+                frame_type: TypeId::new(4),
+                args: Vec::new(),
+                lent_arguments: LentArguments::default(),
+            });
+            run(&mut program);
+            launch(&program).unclaimed_release
+        };
+        let object = Some(AsyncDropKind::Owned(Some(TypeId::new(3))));
+        assert_eq!(released(object), object);
+        assert_eq!(released(None), None);
     }
 
     /// An `async fn` entry types as `Future<T>`: the call says nothing about who

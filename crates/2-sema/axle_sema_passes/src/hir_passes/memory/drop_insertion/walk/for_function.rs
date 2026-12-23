@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{CallerElements, PointerNullability};
+use axle_hir_core::verdict::{CallerElements, LaunchJoins, PointerNullability};
 
 use axle_hir::expr::UnwindCleanups;
 use axle_hir::program::{HirFunction, NodeIdAllocator};
@@ -121,7 +121,9 @@ impl<'a> Walker<'a> {
         };
         let reclaim_locals = reclaim.eligible_reassigned_locals(f);
         let reclaim_flow_sites = reclaim.flow_extra_sites(f);
-        let reclaim_after_tasks = reclaim.eligible_after_tasks(f);
+        let joined_locals =
+            f.locals_stamped(|local| local.launch_joins == LaunchJoins::AwaitedAtEveryNormalExit);
+        let reclaim_after_tasks = reclaim.eligible_after_tasks(f, &joined_locals);
         let dropped_by_hand = DroppedLocals::in_body(&f.body);
         let withheld_by_text =
             withheld_by_name(f, &moved_out, retention.facts, tables.raw_index_fns);
@@ -260,6 +262,7 @@ impl<'a> Walker<'a> {
             unwind_stamps,
             reclaim_locals,
             reclaim_after_tasks,
+            joined_locals,
             string_accumulators: StringAccumulators::of(
                 f,
                 CalleeFacts {

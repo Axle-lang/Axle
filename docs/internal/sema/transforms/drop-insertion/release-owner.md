@@ -59,7 +59,8 @@ Notes on the rows:
   one.
 - **Escape verdict `Unproven`.** A departure the flag or the statement proved stands
   instead of the leak.
-- **Abandoned launch.** The handle is left open and nothing closes it
+- **Abandoned launch.** The handle is left open and nothing closes it. One whose
+  every task is awaited is lent instead, and decided `FrameAfterJoin`
   (`bindings/departure_kinds`).
 - **Stack object, or a branch the frame releases.** The arms keep their own decision,
   `FrameAfterJoin` for a joined arm.

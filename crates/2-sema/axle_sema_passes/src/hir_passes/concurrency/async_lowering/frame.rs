@@ -62,6 +62,14 @@ impl FrameLayout {
         }
     }
 
+    /// The frame fields that hold `locals`.
+    pub(super) fn fields_of(&self, locals: &HashSet<LocalId>) -> HashSet<u32> {
+        locals
+            .iter()
+            .filter_map(|local| self.locals.get(local).copied())
+            .collect()
+    }
+
     /// The drops for the arguments moved into this frame that the frame may
     /// have to release.
     ///

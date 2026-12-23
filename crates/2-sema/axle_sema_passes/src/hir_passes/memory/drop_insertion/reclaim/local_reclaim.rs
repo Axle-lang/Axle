@@ -33,7 +33,6 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
-use axle_hir_core::verdict::LaunchJoins;
 
 use axle_hir::program::HirFunction;
 use axle_hir::visitor::walk_hir_block;
@@ -130,19 +129,23 @@ impl<'a> ReclaimInputs<'a> {
         self.floor_of(&bindings, &scan, LaunchUse::Unlaunched)
     }
 
-    /// The reassigned locals whose launches are all joined
-    /// ([`LaunchJoins::AwaitedAtEveryNormalExit`]) and whose every store displaces
+    /// The reassigned locals of `joined`, whose launches are all awaited
+    /// ([`LaunchJoins::AwaitedAtEveryNormalExit`]), and whose every store displaces
     /// a value only the local holds: the floor with the launch reads not counted
     /// as escapes. Their displaced values are released after the awaits, never
     /// at the store, where a task may still read them.
-    pub(in super::super) fn eligible_after_tasks(self, f: &HirFunction) -> HashSet<LocalId> {
-        let joined =
-            f.locals_stamped(|local| local.launch_joins == LaunchJoins::AwaitedAtEveryNormalExit);
+    ///
+    /// [`LaunchJoins::AwaitedAtEveryNormalExit`]: axle_hir_core::verdict::LaunchJoins::AwaitedAtEveryNormalExit
+    pub(in super::super) fn eligible_after_tasks(
+        self,
+        f: &HirFunction,
+        joined: &HashSet<LocalId>,
+    ) -> HashSet<LocalId> {
         if joined.is_empty() {
             return HashSet::new();
         }
         let (reclaimable, scan) = self.scan(f, &[], joined.clone());
-        let candidates: HashSet<LocalId> = reclaimable.intersection(&joined).copied().collect();
+        let candidates: HashSet<LocalId> = reclaimable.intersection(joined).copied().collect();
         self.floor_of(&candidates, &scan, LaunchUse::JoinedLaunches)
     }
 

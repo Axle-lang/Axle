@@ -593,7 +593,7 @@ src/
     type_id_rewrite.rs                       353
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1175  [test]
-  expr/                                     7888  (55 files)
+  expr/                                     7889  (55 files)
     kind.rs                                  472
     mod.rs                                    77
     node.rs                                   64
@@ -619,14 +619,14 @@ src/
       realloc.rs                              70
       slot_fill.rs                            78
       storage_origin.rs                      148
-    payloads/                               1520  (12 files)
+    payloads/                               1521  (12 files)
       access.rs                              109
       alloc.rs                               321
       arena_finalizer.rs                      15
       call.rs                                 31
       concurrency.rs                         346
       control.rs                             124
-      handover.rs                             87
+      handover.rs                             88
       mod.rs                                  29
       operators.rs                           282
       tests.rs                               154  [test]
@@ -670,7 +670,7 @@ src/
       mod.rs                                 275
       ops.rs                                  45
       stmt.rs                                419
-  program/                                  7386  (60 files)
+  program/                                  7387  (60 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            274
@@ -687,10 +687,10 @@ src/
     mint/                                    121  (2 files)
       mod.rs                                   7
       node_id_alloc.rs                       114
-    model/                                  3563  (24 files)
+    model/                                  3564  (24 files)
       mod.rs                                  16
-      bindings/                              484  (4 files)
-        binding.rs                           258
+      bindings/                              485  (4 files)
+        binding.rs                           259
         binding_doors.rs                     139
         mod.rs                                 6
         param_rights.rs                       81
@@ -905,7 +905,7 @@ src/
     window.rs                                 76
     facts/                                     0  (1 files)
       tests.rs                               673  [test]
-  dataflow/                                 3248  (20 files)
+  dataflow/                                 3233  (20 files)
     conjunctive.rs                           136
     forward.rs                               332
     gfp.rs                                    93
@@ -918,10 +918,10 @@ src/
     must_assigned.rs                          84
     tests.rs                                 617  [test]
     transitive.rs                            123
-    pending/                                 421  (3 files)
-      mod.rs                                 315
-      obligations.rs                         106
-      tests.rs                               315  [test]
+    pending/                                 406  (3 files)
+      mod.rs                                 308
+      obligations.rs                          98
+      tests.rs                               341  [test]
     worklist/                                780  (5 files)
       forward.rs                             248
       mod.rs                                  72
