@@ -6,31 +6,33 @@
 //! let __awN : T = await <future-expr>;
 //! ```
 //!
-//! and every use site reads `__awN`. Lazy operands (ternary, `match`,
-//! `&&`/`||`/`??`) and the positions this walk does not descend (an
-//! assignment target's index or receiver, a `Compound` value, a block
-//! expression, a `spawn` operand) keep their await inline; codegen lowers those
-//! shapes, and the samples under `tests/samples/compile_pass/concurrency/` pin
-//! them.
+//! and every use site reads `__awN`. What the source evaluates before a hoisted
+//! await still runs before it ([`super::operand_order`]). Lazy operands
+//! (ternary, `match`, `&&`/`||`/`??`) and the positions the walk does not
+//! descend (a `Compound` value, a block expression, a `spawn` operand) keep
+//! their await inline; codegen lowers those shapes, and the samples under
+//! `tests/samples/compile_pass/concurrency/` pin them.
 
 use std::mem;
 
 use axle_common::Mutability;
-use axle_diagnostics::Span;
-use axle_hir_core::ids::LocalId;
-use axle_hir_core::naming::machine_await_temp_name;
-use axle_hir_core::ty::HirType;
+use axle_hir_core::naming::{machine_await_temp_name, machine_operand_temp_name};
 use axle_hir_core::verdict::SuspensionKind;
 
 use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind};
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, NodeIdAllocator};
+use axle_hir::query::BindingWrites;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor;
 use axle_hir::visitor::{walk_stmt_rewrite, HirStmtRewrite};
 
-use crate::hir_passes::concurrency::machine_lowering::synth;
+use axle_sema_facts::place::addr_taken::{self, AddressTaken};
+
 use crate::hir_passes::LocalMinter;
+
+use super::operand_order::{eager_operands_mut, place_operands_mut, BeforeAWait};
+use super::synth;
 
 /// Hoist every await in `f`'s body into its own declaration
 /// statement, registering the `__awN` temporaries in `f.locals`.
@@ -44,12 +46,14 @@ pub(super) fn run(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
             .stmts
             .push(HirStmt::new(HirStmtKind::Return(Some(*result)), span));
     }
+    let address_taken = addr_taken::collect(&f.body);
     // The minter seeds its checked id counter once (O(1) per fresh temp) and
     // buffers the `__awN` temporaries; they append onto `f.locals` after the
     // walk, so no live-table rescan happens per mint.
     let mut hoister = Hoister {
         ids,
         minter: LocalMinter::for_function(f),
+        address_taken,
     };
     hoister.rewrite_block(&mut f.body);
     hoister.minter.commit_to(f);
@@ -60,6 +64,27 @@ struct Hoister<'a> {
     /// Detached `__awN` minter (checked `LocalId` bump + buffer) — drained
     /// onto `f.locals` after the walk, so a hoist run stays O(n) in temps.
     minter: LocalMinter,
+    /// The names a wait can write through a pointer.
+    address_taken: AddressTaken,
+}
+
+/// What a statement evaluates after a list of operands.
+#[derive(Debug)]
+enum Next {
+    /// Something that waits, and writes these bindings on the way: the operands
+    /// must be computed ahead of it.
+    Waits(BindingWrites),
+    /// Nothing that waits.
+    Runs,
+}
+
+impl Next {
+    fn of(e: &mut HirExpr) -> Self {
+        match holds_an_eager_wait(e) {
+            true => Self::Waits(e.binding_writes()),
+            false => Self::Runs,
+        }
+    }
 }
 
 impl NodeBuilder for Hoister<'_> {
@@ -95,7 +120,7 @@ impl HirStmtRewrite for Hoister<'_> {
                 }
             }
             HirStmtKind::Expression(e) => match &mut e.kind {
-                HirExprKind::Assign(asg) => self.hoist_keeping_top_await(&mut asg.value, out),
+                HirExprKind::Assign(asg) => self.hoist_assignment(asg, out),
                 _ => self.hoist_keeping_top_await(e, out),
             },
             HirStmtKind::Return(Some(e)) => {
@@ -103,9 +128,39 @@ impl HirStmtRewrite for Hoister<'_> {
             }
             HirStmtKind::If(i) => self.hoist_in_expr(&mut i.condition, out),
             HirStmtKind::Throw(t) => self.hoist_in_expr(&mut t.value, out),
-            // `waiting_loops` left no wait in a loop's own test or step, and the
-            // remaining kinds carry no user expression.
-            _ => {}
+            // `waiting_loops` left no wait in a loop's own test or step. What
+            // else holds an expression keeps its wait inline.
+            HirStmtKind::Return(None)
+            | HirStmtKind::SuperCall(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
+            | HirStmtKind::TryCatch(_)
+            | HirStmtKind::Synchronized(_)
+            | HirStmtKind::Defer(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::Error => {}
         }
         walk_stmt_rewrite(self, stmt, out);
     }
@@ -127,37 +182,93 @@ impl Hoister<'_> {
     /// `out`. The waits its operands hold land ahead of it.
     fn hoist_in_expr(&mut self, e: &mut HirExpr, out: &mut Vec<HirStmt>) {
         self.hoist_operands(e, out);
-        if !is_wait(e) {
-            return;
+        if is_wait(e) {
+            self.name(e, machine_await_temp_name, out);
         }
-        let span = synth(e.span);
-        let local = self.fresh_local(&e.ty, span);
-        let wait = mem::replace(
-            e,
-            self.build_expr(span, e.ty.clone(), HirExprKind::Local(local)),
-        );
+    }
+
+    /// The place is found before the value is computed, as in a body that does
+    /// not wait.
+    fn hoist_assignment(&mut self, assign: &mut HirAssignExpr, out: &mut Vec<HirStmt>) {
+        let next = Next::of(&mut assign.value);
+        self.hoist_in_order(place_operands_mut(&mut assign.target), next, out);
+        self.hoist_keeping_top_await(&mut assign.value, out);
+    }
+
+    fn hoist_operands(&mut self, e: &mut HirExpr, out: &mut Vec<HirStmt>) {
+        self.hoist_in_order(eager_operands_mut(e), Next::Runs, out);
+    }
+
+    /// Hoist the waits of `operands`, which run in this order and before `next`,
+    /// each operand written before a wait being computed ahead of it.
+    fn hoist_in_order(
+        &mut self,
+        mut operands: Vec<&mut HirExpr>,
+        next: Next,
+        out: &mut Vec<HirStmt>,
+    ) {
+        let (before_a_wait, beyond) = match next {
+            Next::Waits(writes) => (operands.len(), writes),
+            Next::Runs => {
+                let last_wait = operands
+                    .iter_mut()
+                    .rposition(|operand| holds_an_eager_wait(operand));
+                (last_wait.unwrap_or(0), BindingWrites::default())
+            }
+        };
+        let later = BindingWrites::after_each(operands.iter().map(|e| &**e), beyond);
+        for (position, (operand, later)) in operands.into_iter().zip(later).enumerate() {
+            self.hoist_in_expr(operand, out);
+            if position < before_a_wait {
+                self.compute_ahead(operand, later, out);
+            }
+        }
+    }
+
+    /// Give `operand` what it needs to run before the wait that follows it, and
+    /// before the stores `later` that wait takes along.
+    fn compute_ahead(
+        &mut self,
+        operand: &mut HirExpr,
+        later: BindingWrites,
+        out: &mut Vec<HirStmt>,
+    ) {
+        match BeforeAWait::of(operand, &self.address_taken, &later) {
+            BeforeAWait::Stays => {}
+            BeforeAWait::Named => self.name(operand, machine_operand_temp_name, out),
+            BeforeAWait::OperandsNamed => {
+                let inner = eager_operands_mut(operand);
+                let later = BindingWrites::after_each(inner.iter().map(|e| &**e), later);
+                for (operand, later) in inner.into_iter().zip(later) {
+                    self.compute_ahead(operand, later, out);
+                }
+            }
+        }
+    }
+
+    /// Move `value` into a declaration of its own, and read it there.
+    fn name(&mut self, value: &mut HirExpr, name_of: fn(u32) -> String, out: &mut Vec<HirStmt>) {
+        let span = synth(value.span);
+        let ty = value.ty.clone();
+        let local = self.minter.fresh(|id| name_of(id.0), ty.clone(), span);
+        let read = self.build_expr(span, ty.clone(), HirExprKind::Local(local));
+        let init = mem::replace(value, read);
         out.push(HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local,
-                name: machine_await_temp_name(local.0),
-                ty: wait.ty.clone(),
-                init: Some(wait),
+                name: name_of(local.0),
+                ty,
+                init: Some(init),
                 mutability: Mutability::Mutable,
             }),
             span,
         ));
     }
+}
 
-    fn hoist_operands(&mut self, e: &mut HirExpr, out: &mut Vec<HirStmt>) {
-        for child in child_exprs_mut(e) {
-            self.hoist_in_expr(child, out);
-        }
-    }
-
-    fn fresh_local(&mut self, ty: &HirType, span: Span) -> LocalId {
-        self.minter
-            .fresh(|id| machine_await_temp_name(id.0), ty.clone(), span)
-    }
+/// Whether evaluating `e` always goes through a wait the segmenter cuts at.
+fn holds_an_eager_wait(e: &mut HirExpr) -> bool {
+    is_wait(e) || eager_operands_mut(e).into_iter().any(holds_an_eager_wait)
 }
 
 /// Whether `e` is a wait the segmenter cuts at.
@@ -165,255 +276,28 @@ fn is_wait(e: &HirExpr) -> bool {
     e.suspension_point() == SuspensionKind::LeavesFrame
 }
 
-/// Mutable children of an expression, for the hoist descent. The
-/// pass hoists awaits only out of the **eager** operand positions —
-/// the ones evaluated unconditionally before the host expression — so
-/// those are the arms that return children. Lazily-evaluated operands
-/// stay inline (hoisting would change evaluation order / run a future
-/// unconditionally); leaves carry no sub-expression.
-///
-/// Every [`HirExprKind`] is enumerated (no `_`): a new await-bearing variant
-/// must break this match's compilation rather than have its awaits silently
-/// escape the hoist (CONV-003/028 applied to the machine normaliser).
-fn child_exprs_mut(e: &mut HirExpr) -> Vec<&mut HirExpr> {
-    match &mut e.kind {
-        // The address is an ordinary child expression.
-        HirExprKind::Prefetch(inner) => vec![inner],
-
-        // Eager operands — descend so a nested await is hoisted ahead
-        // of the host expression.
-        HirExprKind::ArithBinary(b) => vec![&mut b.lhs, &mut b.rhs],
-        HirExprKind::CmpBinary(b) => vec![&mut b.lhs, &mut b.rhs],
-        HirExprKind::BitBinary(b) => vec![&mut b.lhs, &mut b.rhs],
-        HirExprKind::Unary(u) => vec![&mut u.operand],
-        HirExprKind::Cast(c) => vec![&mut c.expr],
-        HirExprKind::Call(c) => c.args.iter_mut().collect(),
-        HirExprKind::StringConcat { parts } => parts.iter_mut().collect(),
-        HirExprKind::Assign(a) => vec![&mut a.value],
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => vec![&mut f.receiver],
-        HirExprKind::Index(i) => vec![&mut i.receiver, &mut i.idx],
-        HirExprKind::TupleAccess { base, .. } => vec![base],
-        HirExprKind::TupleInit(els) | HirExprKind::ArrayInit(els) => els.iter_mut().collect(),
-        HirExprKind::HeapArrayInit { elements, .. } => elements.iter_mut().collect(),
-        HirExprKind::ArrayConcat { segments, .. } => segments
-            .iter_mut()
-            .map(|seg| match seg {
-                HirArraySegment::One(e) | HirArraySegment::Spread(e) => e,
-            })
-            .collect(),
-        HirExprKind::StructInit(s) => s.fields.iter_mut().map(|f| &mut f.value).collect(),
-
-        // A wait's own operands run before it does.
-        HirExprKind::Await(a) => vec![&mut a.future],
-        HirExprKind::AwaitTimeout(at) => vec![&mut at.future, &mut at.deadline],
-
-        // Lazy / short-circuit operands keep an await in place: hoisting would
-        // run the future unconditionally and change evaluation, while codegen
-        // lowers it inline and preserves the short-circuit.
-        HirExprKind::LogicBinary(_)
-        | HirExprKind::NullCoalesce(_)
-        | HirExprKind::Ternary(_)
-        | HirExprKind::Match(_)
-        | HirExprKind::MatchType(_) => Vec::new(),
-
-        // Leaves — no sub-expression to descend into.
-        HirExprKind::IntLiteral(_)
-        | HirExprKind::LayoutQuery(_)
-        | HirExprKind::FloatLiteral(_)
-        | HirExprKind::BoolLiteral(_)
-        | HirExprKind::CharLiteral(_)
-        | HirExprKind::StringLiteral(_)
-        | HirExprKind::NullLiteral
-        | HirExprKind::Local(_)
-        | HirExprKind::Param(_)
-        | HirExprKind::Global(_)
-        | HirExprKind::ScopedPath { .. }
-        | HirExprKind::SelfExpr
-        | HirExprKind::FnValue(_)
-        | HirExprKind::Closure(_)
-        | HirExprKind::EnvCapture(_)
-        | HirExprKind::Error => Vec::new(),
-
-        // Not await-hoisting sites: the synthesised memory / refcount nodes wrap
-        // a place, not a user operand; the allocation forms and the value forms
-        // are not hoisted; and the concurrency nodes belong to the suspension
-        // machinery.
-        HirExprKind::EnumCtor { .. }
-        | HirExprKind::RangeBinary(_)
-        | HirExprKind::Compound(_)
-        | HirExprKind::IncDec(_)
-        | HirExprKind::Deref(_)
-        | HirExprKind::ArrayLen(_)
-        | HirExprKind::AddrOf(_)
-        | HirExprKind::RefcountInc { .. }
-        | HirExprKind::RefcountDec { .. }
-        | HirExprKind::ShareOwned(_)
-        | HirExprKind::TryUnwrapShared(_)
-        | HirExprKind::Downgrade(_)
-        | HirExprKind::UpgradeWeak(_)
-        | HirExprKind::WeakDec(_)
-        | HirExprKind::TypeCheck(_)
-        | HirExprKind::StackAlloc(_)
-        | HirExprKind::ArenaAlloc(_)
-        | HirExprKind::HeapAlloc(_)
-        | HirExprKind::SharedAlloc(_)
-        | HirExprKind::NewArray(_)
-        | HirExprKind::ArrayRepeat { .. }
-        | HirExprKind::Block(_)
-        | HirExprKind::Spawn(_)
-        | HirExprKind::HandleIsDone(_)
-        | HirExprKind::HandleIsAlive(_)
-        | HirExprKind::CoroCreate(_)
-
-        // The futures buffer is a fresh `ArrayConcat`/array-literal built from
-        // plain `Future<T>`-returning calls — no await can occur inside it —
-        // so, like `CoroCreate`, it is opaque to the hoist descent.
-        | HirExprKind::JoinCreate(_) => Vec::new(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use axle_common::Mutability;
-    use axle_diagnostics::Span;
-    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
-    use axle_hir_core::ops::{ArithOp, LogicOp};
-    use axle_hir_core::ty::{HirType, ScalarSignedness};
+    use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+    use axle_hir_core::ops::LogicOp;
+    use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::expr::{
-        HirArithBinary, HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirConditional,
-        HirLValue, HirLogicBinary,
+        HirAwaitTimeout, HirCallTarget, HirConditional, HirFieldExpr, HirLValue, HirLogicBinary,
     };
     use axle_hir::stmt::{HirBlock, HirIfStmt, HirThrowStmt};
 
+    use super::super::test_hir::{
+        assign, await_of, bool_expr, call_expr, expr, expr_stmt, future_call, int_expr, sp,
+    };
     use super::*;
 
     const CALLER: u32 = 9;
     const FIRST_CALLEE: u32 = 1;
     const SECOND_CALLEE: u32 = 2;
     const SENTINEL: i128 = 7;
-
-    fn sp() -> Span {
-        Span::new(0, 1)
-    }
-
-    fn leaf() -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            HirType::I32,
-            HirExprKind::Local(LocalId::new(0)),
-        )
-    }
-
-    #[test]
-    fn test_child_exprs_mut_eager_binary_descends_both_operands() {
-        // An arithmetic binary evaluates both operands unconditionally, so
-        // a nested await in either must be hoisted ahead of it.
-        let mut e = HirExpr::new(
-            HirNodeId::new(1),
-            sp(),
-            HirType::I32,
-            HirExprKind::ArithBinary(HirArithBinary {
-                div: Default::default(),
-                op: ArithOp::Add,
-                lhs: Box::new(leaf()),
-                rhs: Box::new(leaf()),
-                unified_ty: HirType::I32,
-                signedness: ScalarSignedness::default(),
-                exactness: Default::default(),
-            }),
-        );
-        assert_eq!(
-            child_exprs_mut(&mut e).len(),
-            2,
-            "both eager operands are exposed as hoist sites"
-        );
-    }
-
-    #[test]
-    fn test_child_exprs_mut_lazy_ternary_yields_no_hoist_site() {
-        // A ternary evaluates only the taken branch; hoisting a branch await
-        // would run the future unconditionally and change evaluation order.
-        let mut e = HirExpr::new(
-            HirNodeId::new(1),
-            sp(),
-            HirType::I32,
-            HirExprKind::Ternary(HirConditional {
-                cond: Box::new(leaf()),
-                then_expr: Box::new(leaf()),
-                else_expr: Box::new(leaf()),
-            }),
-        );
-        assert!(
-            child_exprs_mut(&mut e).is_empty(),
-            "a lazily-evaluated ternary exposes no operand to hoisting"
-        );
-    }
-
-    #[test]
-    fn test_child_exprs_mut_leaf_has_no_children() {
-        let mut e = leaf();
-        assert!(
-            child_exprs_mut(&mut e).is_empty(),
-            "a leaf carries no sub-expression to descend into"
-        );
-    }
-
-    fn int_expr(value: i128) -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            HirType::I32,
-            HirExprKind::IntLiteral(value),
-        )
-    }
-
-    fn bool_expr(value: bool) -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            HirType::Bool,
-            HirExprKind::BoolLiteral(value),
-        )
-    }
-
-    /// A call to function `fid` with `args`, typed `ty`.
-    fn call_expr(fid: u32, args: Vec<HirExpr>, ty: HirType) -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            ty,
-            HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Function(FunctionId::new(fid)),
-                args,
-                callee_span: sp(),
-                effect: Default::default(),
-            }),
-        )
-    }
-
-    /// `g()` typed as the `Future<i32>` an `await` consumes.
-    fn future_call(fid: u32) -> HirExpr {
-        call_expr(fid, Vec::new(), HirType::Future(Box::new(HirType::I32)))
-    }
-
-    fn await_of(future: HirExpr) -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            HirType::I32,
-            HirExprKind::Await(HirAwait {
-                future: Box::new(future),
-                unwind: Default::default(),
-            }),
-        )
-    }
-
-    fn expr_stmt(expr: HirExpr) -> HirStmt {
-        HirStmt::new(HirStmtKind::Expression(expr), sp())
-    }
 
     /// A machine whose body is `stmts`.
     fn machine_with(stmts: Vec<HirStmt>) -> HirFunction {
@@ -536,15 +420,13 @@ mod tests {
     /// is not hoisted above the short-circuit.
     #[test]
     fn test_normalize_await_in_a_logic_right_operand_stays_inline() {
-        let logic = HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            HirType::Bool,
+        let logic = expr(
             HirExprKind::LogicBinary(HirLogicBinary {
                 op: LogicOp::And,
                 lhs: Box::new(bool_expr(true)),
                 rhs: Box::new(await_of(future_call(FIRST_CALLEE))),
             }),
+            HirType::Bool,
         );
         let mut f = machine_with(vec![expr_stmt(logic)]);
         normalize_body(&mut f);
@@ -569,15 +451,13 @@ mod tests {
     /// hoisted above the choice.
     #[test]
     fn test_normalize_await_in_a_ternary_branch_stays_inline() {
-        let ternary = HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            HirType::I32,
+        let ternary = expr(
             HirExprKind::Ternary(HirConditional {
                 cond: Box::new(bool_expr(true)),
                 then_expr: Box::new(await_of(future_call(FIRST_CALLEE))),
                 else_expr: Box::new(int_expr(0)),
             }),
+            HirType::I32,
         );
         let decl = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
@@ -623,15 +503,7 @@ mod tests {
             vec![await_of(future_call(SECOND_CALLEE))],
             HirType::Future(Box::new(HirType::I32)),
         ));
-        let assign = HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            HirType::Unit,
-            HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(0)),
-                value: Box::new(outer),
-            }),
-        );
+        let assign = assign(HirLValue::Local(LocalId::new(0)), outer);
         let mut f = machine_with(vec![expr_stmt(assign)]);
         normalize_body(&mut f);
         assert_eq!(f.body.stmts.len(), 2, "{:?}", f.body.stmts);
@@ -649,6 +521,59 @@ mod tests {
             matches!(a.value.kind, HirExprKind::Await(_)),
             "the outer await remains the assigned value"
         );
+    }
+
+    /// `await f.timeout(ms)`, both operands given.
+    fn timed_wait_of(future: HirExpr, deadline: HirExpr) -> HirExpr {
+        expr(
+            HirExprKind::AwaitTimeout(HirAwaitTimeout {
+                future: Box::new(future),
+                deadline: Box::new(deadline),
+                unwind: Default::default(),
+            }),
+            HirType::I32,
+        )
+    }
+
+    /// A bounded wait is cut like a plain one, so it gets a statement of its own.
+    #[test]
+    fn test_normalize_a_bounded_wait_in_a_call_argument_is_hoisted() {
+        let wait = timed_wait_of(future_call(FIRST_CALLEE), int_expr(SENTINEL));
+        let call = call_expr(CALLER, vec![wait], HirType::I32);
+        let mut f = machine_with(vec![expr_stmt(call)]);
+        normalize_body(&mut f);
+        assert_eq!(f.body.stmts.len(), 2, "{:?}", f.body.stmts);
+        let HirStmtKind::VariableDecl(decl) = &f.body.stmts[0].kind else {
+            panic!("the wait is declared ahead of the call");
+        };
+        assert!(matches!(
+            decl.init.as_ref().map(|init| &init.kind),
+            Some(HirExprKind::AwaitTimeout(_))
+        ));
+    }
+
+    /// In statement position it is already the normal form; a wait inside its
+    /// deadline still comes first, behind the launch it bounds.
+    #[test]
+    fn test_normalize_a_bounded_wait_stays_behind_the_wait_in_its_deadline() {
+        let wait = timed_wait_of(
+            future_call(FIRST_CALLEE),
+            await_of(future_call(SECOND_CALLEE)),
+        );
+        let mut f = machine_with(vec![expr_stmt(wait)]);
+        normalize_body(&mut f);
+        assert_eq!(f.body.stmts.len(), 3, "{:?}", f.body.stmts);
+        assert_eq!(
+            hoisted_callee(&f.body.stmts[1]),
+            Some(FunctionId::new(SECOND_CALLEE))
+        );
+        let HirStmtKind::Expression(kept) = &f.body.stmts[2].kind else {
+            panic!("the bounded wait stays a statement");
+        };
+        let HirExprKind::AwaitTimeout(wait) = &kept.kind else {
+            panic!("the statement is still the wait");
+        };
+        assert!(matches!(wait.deadline.kind, HirExprKind::Local(_)));
     }
 
     /// `let r = await g();` is already the normal form: the declaration keeps its
@@ -677,28 +602,143 @@ mod tests {
         ));
     }
 
-    /// An await inside an assignment target is not hoisted: the target is not one
-    /// of the eager positions the descent walks, so it stays where codegen lowers it.
+    // ── what is written before a wait ────────────────────────────────────
+
+    /// The function each declaration ahead of the last statement calls, through
+    /// the `await` that waits for it.
+    fn order_of_calls(f: &HirFunction) -> Vec<u32> {
+        let (_, ahead) = f.body.stmts.split_last().expect("the statement stays");
+        ahead
+            .iter()
+            .map(|stmt| {
+                let HirStmtKind::VariableDecl(decl) = &stmt.kind else {
+                    panic!("only declarations are put ahead: {stmt:?}");
+                };
+                let value = decl.init.as_ref().expect("a temporary is initialised");
+                let computed = match &value.kind {
+                    HirExprKind::Await(wait) => &wait.future,
+                    _ => value,
+                };
+                match &computed.kind {
+                    HirExprKind::Call(call) => match call.target {
+                        HirCallTarget::Function(fid) => fid.0,
+                        _ => panic!("the fixture calls functions"),
+                    },
+                    _ => panic!("a name is given to a call: {computed:?}"),
+                }
+            })
+            .collect()
+    }
+
+    fn acts(fid: u32) -> HirExpr {
+        call_expr(fid, Vec::new(), HirType::I32)
+    }
+
+    fn waits(fid: u32) -> HirExpr {
+        await_of(future_call(fid))
+    }
+
+    fn normalized(e: HirExpr) -> HirFunction {
+        let mut f = machine_with(vec![expr_stmt(e)]);
+        normalize_body(&mut f);
+        f
+    }
+
+    /// `h(a(), await b(), c())`: `a` runs ahead of the wait, `c` stays behind it.
     #[test]
-    fn test_normalize_await_in_an_assignment_target_stays_inline() {
-        let target = HirLValue::Field {
-            receiver: Box::new(await_of(future_call(FIRST_CALLEE))),
+    fn test_normalize_an_acting_operand_before_a_wait_runs_before_it() {
+        let f = normalized(call_expr(
+            CALLER,
+            vec![acts(1), waits(2), acts(3)],
+            HirType::I32,
+        ));
+        assert_eq!(order_of_calls(&f), [1, 2]);
+    }
+
+    /// `h(a(), h(b(), await c()), await d())`: the source order at every depth.
+    #[test]
+    fn test_normalize_nested_operands_keep_the_source_order() {
+        let inner = call_expr(CALLER, vec![acts(2), waits(3)], HirType::I32);
+        let f = normalized(call_expr(
+            CALLER,
+            vec![acts(1), inner, waits(4)],
+            HirType::I32,
+        ));
+        assert_eq!(order_of_calls(&f), [1, 2, 3, CALLER, 4]);
+    }
+
+    /// A constant and a name nobody writes are read where they are used.
+    #[test]
+    fn test_normalize_an_inert_operand_before_a_wait_gets_no_name() {
+        let named = expr(HirExprKind::Local(LocalId::new(0)), HirType::I32);
+        let f = normalized(call_expr(
+            CALLER,
+            vec![int_expr(SENTINEL), named, waits(1)],
+            HirType::I32,
+        ));
+        assert_eq!(order_of_calls(&f), [1]);
+    }
+
+    /// Nothing waits after it, so it needs no name.
+    #[test]
+    fn test_normalize_an_operand_after_the_last_wait_gets_no_name() {
+        let f = normalized(call_expr(CALLER, vec![waits(1), acts(2)], HirType::I32));
+        assert_eq!(order_of_calls(&f), [1]);
+    }
+
+    /// The future of a bounded wait is launched before its deadline is computed.
+    #[test]
+    fn test_normalize_a_bounded_wait_launches_before_its_deadline_waits() {
+        let f = normalized(timed_wait_of(future_call(1), waits(2)));
+        assert_eq!(order_of_calls(&f), [1, 2]);
+    }
+
+    fn field_of(receiver: HirExpr) -> HirLValue {
+        HirLValue::Field {
+            receiver: Box::new(receiver),
             index: 0,
             origin: TypeId::new(CALLER),
             bytes: Default::default(),
+        }
+    }
+
+    /// `a().field = await b();`: the place is found first, and the store keeps
+    /// the wait as its value.
+    #[test]
+    fn test_normalize_the_place_of_a_store_is_found_before_its_value_waits() {
+        let f = normalized(assign(field_of(acts(1)), waits(2)));
+        assert_eq!(order_of_calls(&f), [1]);
+        let HirStmtKind::Expression(store) = &f.body.stmts[1].kind else {
+            panic!("the store stays");
         };
-        let assign = HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            HirType::Unit,
-            HirExprKind::Assign(HirAssignExpr {
-                target,
-                value: Box::new(int_expr(1)),
-            }),
-        );
-        let mut f = machine_with(vec![expr_stmt(assign)]);
-        normalize_body(&mut f);
-        assert_eq!(f.body.stmts.len(), 1, "{:?}", f.body.stmts);
+        let HirExprKind::Assign(store) = &store.kind else {
+            panic!("the statement is still the store");
+        };
+        assert!(matches!(store.value.kind, HirExprKind::Await(_)));
+    }
+
+    /// `(await a()).field = 1;`: a wait in the place is cut like any other.
+    #[test]
+    fn test_normalize_a_wait_in_the_place_of_a_store_is_hoisted() {
+        let f = normalized(assign(field_of(waits(1)), int_expr(SENTINEL)));
+        assert_eq!(order_of_calls(&f), [1]);
+    }
+
+    /// `h(x.text, await b())`: a place that is no scalar stays the place, and
+    /// what finds it runs first.
+    #[test]
+    fn test_normalize_a_place_before_a_wait_keeps_its_place() {
+        let place = HirFieldExpr::new(Box::new(acts(1)), 0, TypeId::new(CALLER));
+        let text = expr(HirExprKind::Field(place), HirType::String);
+        let f = normalized(call_expr(CALLER, vec![text, waits(2)], HirType::I32));
+        assert_eq!(order_of_calls(&f), [1, 2]);
+        let HirStmtKind::Expression(host) = &f.body.stmts[2].kind else {
+            panic!("the call stays");
+        };
+        let HirExprKind::Call(host) = &host.kind else {
+            panic!("the statement is still the call");
+        };
+        assert!(matches!(host.args[0].kind, HirExprKind::Field(_)));
     }
 
     /// An `if` condition's await is hoisted above the `if`, so the branch tests

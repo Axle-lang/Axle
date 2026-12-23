@@ -1292,7 +1292,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              75960  (443 files)
+  hir_passes/                              76171  (444 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            140
@@ -1303,7 +1303,7 @@ src/
       pass.rs                                 64
       region.rs                              193
       tests.rs                               604  [test]
-    concurrency/                            4801  (32 files)
+    concurrency/                            5012  (33 files)
       lent_arguments.rs                       61
       mod.rs                                   9
       native_launch.rs                        68
@@ -1314,17 +1314,18 @@ src/
         retarget.rs                           66
         tests.rs                             211  [test]
         waiting_teardowns.rs                 128
-      machine_lowering/                     4052  (23 files)
+      machine_lowering/                     4263  (24 files)
         call_sites.rs                        137
         departure_hoist.rs                   251
         extract.rs                           124
         flag_classes.rs                      307
-        frame.rs                             250
+        frame.rs                             259
         frame_release.rs                     366
         launch_backing.rs                    168
         machine.rs                           220
-        mod.rs                               122
-        normalize.rs                         274
+        mod.rs                               123
+        normalize.rs                         278
+        operand_order.rs                     197
         rebound_strings.rs                    93
         release_nulling.rs                   399
         rewrite.rs                           198

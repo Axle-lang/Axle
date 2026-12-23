@@ -107,7 +107,7 @@ The frame is one struct, and its word 0 is read by the runtime without knowing t
 ```text
  field 0              __state : i64          MACHINE_STATE_START = 0, DONE stored before the final return
  fields 1..=P         the parameters, moved in by CoroCreate
- fields P+1..=P+L     every body local
+ fields P+1..=P+L     every body local but those a pattern binds
  fields P+L+1..       __pend_k, one per await site
 ```
 

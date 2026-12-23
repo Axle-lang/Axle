@@ -409,12 +409,12 @@ src/
   ids.rs                                     419
   lib.rs                                      36
   naming.rs                                   64
-  naming/                                    837  (6 files)
+  naming/                                    843  (6 files)
     handles.rs                               137
     iteration.rs                              74
     lang_names.rs                            108
     member_keys.rs                           242
-    temporaries.rs                           247
+    temporaries.rs                           253
     visibility.rs                             29
   ops/                                       399  (3 files)
     mod.rs                                     8
@@ -745,7 +745,7 @@ src/
         trait_edges.rs                       126
         trait_queries.rs                     117
         trait_slot.rs                        113
-  query/                                    4108  (46 files)
+  query/                                    4132  (46 files)
     mod.rs                                    37
     classes/                                 271  (3 files)
       exception_coverage.rs                  121
@@ -769,8 +769,8 @@ src/
       guard_sites.rs                         116
       indexed_accesses.rs                    183
       mod.rs                                   7
-    locals/                                  712  (5 files)
-      binders.rs                             101
+    locals/                                  736  (5 files)
+      binders.rs                             125
       local_collect.rs                       421
       local_mentions.rs                       58
       mod.rs                                   7

@@ -34,6 +34,7 @@ mod frame_release;
 mod launch_backing;
 mod machine;
 mod normalize;
+mod operand_order;
 mod rebound_strings;
 mod release_nulling;
 mod rewrite;

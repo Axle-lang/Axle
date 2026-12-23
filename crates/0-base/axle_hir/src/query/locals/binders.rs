@@ -25,11 +25,21 @@ use crate::visitor::{
 impl HirBlock {
     /// Every local this block binds, at any depth.
     pub fn locals_bound_within(&self) -> HashSet<LocalId> {
-        let mut binders = Binders {
-            locals: HashSet::new(),
-        };
-        walk_hir_block(&mut binders, self);
-        binders.locals
+        let Binders {
+            declared,
+            by_pattern,
+        } = Binders::of(self);
+        declared.into_iter().chain(by_pattern).collect()
+    }
+
+    /// The locals a `for-of` pattern or a `match` arm's pattern binds, at any
+    /// depth.
+    ///
+    /// The construct stores each one as it binds it, and the name lives for one
+    /// turn or one arm. No statement of the body writes it, so a pass that moves
+    /// locals to other storage finds no store to move with it.
+    pub fn locals_bound_by_patterns(&self) -> HashSet<LocalId> {
+        Binders::of(self).by_pattern
     }
 
     /// The locals this block declares, at any depth, with a buffer of scalars
@@ -73,29 +83,130 @@ impl HirForPattern {
     }
 }
 
+/// The walk behind [`HirBlock::locals_bound_within`], by who stores the name.
+#[derive(Default)]
 struct Binders {
-    locals: HashSet<LocalId>,
+    /// Bound by a `let` or a `catch` clause.
+    declared: HashSet<LocalId>,
+    /// Bound by a `for-of` or a `match` arm's pattern.
+    by_pattern: HashSet<LocalId>,
+}
+
+impl Binders {
+    fn of(block: &HirBlock) -> Self {
+        let mut binders = Self::default();
+        walk_hir_block(&mut binders, block);
+        binders
+    }
 }
 
 impl HirVisit for Binders {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-            self.locals.insert(decl.local);
+            self.declared.insert(decl.local);
         }
         walk_hir_stmt(self, stmt);
     }
 
     fn visit_for_pattern(&mut self, pattern: &HirForPattern) {
-        self.locals.extend(pattern.locals().iter().copied());
+        self.by_pattern.extend(pattern.locals().iter().copied());
     }
 
     fn visit_match_arm(&mut self, arm: &HirMatchArm) {
-        self.locals.extend(arm.pattern.bound_locals());
+        self.by_pattern.extend(arm.pattern.bound_locals());
         walk_hir_match_arm(self, arm);
     }
 
     fn visit_catch_clause(&mut self, clause: &HirCatchClause) {
-        self.locals.insert(clause.variable);
+        self.declared.insert(clause.variable);
         walk_hir_catch_clause(self, clause);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_common::Mutability;
+    use axle_diagnostics::Span;
+    use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ty::HirType;
+
+    use crate::expr::HirExprKind;
+    use crate::expr::HirMatch;
+    use crate::pattern::HirPattern;
+    use crate::stmt::{HirForOfStmt, HirVariableDecl};
+
+    use super::*;
+
+    const DECLARED: LocalId = LocalId::new(1);
+    const TURN: LocalId = LocalId::new(2);
+    const ARM: LocalId = LocalId::new(3);
+
+    fn sp() -> Span {
+        Span::new(0, 1)
+    }
+
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), HirType::I32, kind)
+    }
+
+    fn declaration() -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::VariableDecl(HirVariableDecl {
+                local: DECLARED,
+                name: "declared".to_string(),
+                ty: HirType::I32,
+                init: None,
+                mutability: Mutability::Mutable,
+            }),
+            sp(),
+        )
+    }
+
+    /// A `for-of` that binds [`TURN`] around `body`.
+    fn loop_around(body: Vec<HirStmt>) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(TURN),
+                iterable: expr(HirExprKind::IntLiteral(1)),
+                body: HirBlock::new(body, sp()),
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            sp(),
+        )
+    }
+
+    /// A `match` whose one arm binds [`ARM`].
+    fn choice() -> HirStmt {
+        let arm = HirMatchArm {
+            pattern: HirPattern::Binding(ARM),
+            guard: None,
+            body: expr(HirExprKind::Local(ARM)),
+            span: sp(),
+        };
+        let choice = HirMatch {
+            scrutinee: Box::new(expr(HirExprKind::IntLiteral(1))),
+            arms: vec![arm],
+        };
+        HirStmt::new(
+            HirStmtKind::Expression(expr(HirExprKind::Match(choice))),
+            sp(),
+        )
+    }
+
+    #[test]
+    fn test_locals_bound_by_patterns_leaves_out_what_a_let_declares() {
+        let body = HirBlock::new(vec![loop_around(vec![declaration(), choice()])], sp());
+        assert_eq!(body.locals_bound_by_patterns(), HashSet::from([TURN, ARM]));
+    }
+
+    #[test]
+    fn test_locals_bound_within_counts_every_binder() {
+        let body = HirBlock::new(vec![loop_around(vec![declaration(), choice()])], sp());
+        assert_eq!(
+            body.locals_bound_within(),
+            HashSet::from([DECLARED, TURN, ARM])
+        );
     }
 }

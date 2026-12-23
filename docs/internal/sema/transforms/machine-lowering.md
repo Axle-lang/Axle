@@ -115,30 +115,51 @@ position, where the value is discarded. Block-*expressions* keep their result.
 decls / bare exprs / assigns are already the normal form and stay put. After
 this pass the only **segmented** suspension shape is `<slot> = await <fut>`.
 
-The hoist descends *unconditional* positions only. `child_exprs_mut`
-deliberately does **not** enter `match` arms or short-circuit operands (`&&` /
-`||` / `??`), because hoisting an await out of a conditionally-evaluated arm
-would evaluate it unconditionally and break the short-circuit.
+The hoist descends *unconditional* positions only. `eager_operands_mut`
+(`operand_order.rs`) deliberately does **not** enter `match` arms or
+short-circuit operands (`&&` / `||` / `??`), because hoisting an await out of a
+conditionally-evaluated arm would evaluate it unconditionally and break the
+short-circuit.
 
 An await left inside such an arm is lowered **inline**, driving the loop where
 the chosen arm runs and preserving the selection. It is pinned by
-`compile_pass/concurrency/await_in_match.axle`.
+`compile_pass/concurrency/await_in_match.axle`. A `Compound` value, a block
+expression and a `spawn` operand are lowered inline too;
+`await_in_compound_value.axle` pins the spellable one.
 
-Other positions `child_exprs_mut` does not descend also reach the machine
-inline, and codegen lowers them there: an assignment target's index or
-receiver, a `Compound` value, a block expression, a `spawn` operand. The two
-spellable ones are pinned end to end:
+**What is written before a wait runs before it.** Hoisting an await moves it
+ahead of its host statement, so the operands the source evaluates first are
+computed ahead of it as well, in source order:
 
-- `await_in_assign_index_target.axle`: the store lands at the index the
-  future resolved to;
-- `await_in_compound_value.axle`: the operand is added once the future
-  resolves.
+```text
+first() + await second   =>   let __op_1 = first();
+                              let __aw_2 = await second;
+                              __op_1 + __aw_2
+```
 
-Hoisting an await ahead of its host statement also moves it ahead of the host's
-remaining operands: in `g() + await f`, `f` resolves before `g()` runs.
+`BeforeAWait::of` says what one operand needs:
 
-That reordering is the evaluation-order trade the single suspension shape costs. A
-program whose operands have order-sensitive side effects around an await observes it.
+| The operand | What happens to it |
+|---|---|
+| a constant, a name no pointer reaches and no later operand assigns (`AddressTaken::moves_unseen`) | nothing: no one can tell it ran later |
+| a place that is not a scalar, an aggregate, a text built from parts | it keeps its place, its own operands are computed ahead |
+| storage of one resume (`StackAlloc`, `ArenaAlloc`) | nothing: a name would carry it past the resume |
+| anything else (a call, a scalar read from memory, a division, a name assigned later: `f(x, g(x = 5))`) | a name, `__op_N` |
+
+What the later operands assign is `BindingWrites::after_each`, computed once over the
+list. `own_arg_temps` lifts arguments ahead of a call under the same question, so the
+two passes cannot disagree on which operand may be left behind.
+
+The place of a store is found before its value is computed, so the operands of an
+assignment's target obey the same rule, and a wait inside the target is cut like
+any other. A name given here owns nothing: the operand keeps the consumer it had.
+
+| What holds | Guard |
+|---|---|
+| a task and a direct call run every shape in the same order | `compile_pass/concurrency/what_is_written_before_a_wait_runs_before_it.axle` |
+| the order at every depth, and no name where none is needed | `normalize.rs`, tests `test_normalize_*_before_a_wait_*` and `test_normalize_nested_operands_keep_the_source_order` |
+| an operand keeps the value it read when a later one assigns the name | `compile_pass/concurrency/an_operand_is_read_before_a_wait_assigns_it.axle` |
+| the store lands at the index the wait resolved to | `compile_pass/concurrency/await_in_assign_index_target.axle` |
 
 ### 3. `frame`
 
@@ -148,14 +169,22 @@ program whose operands have order-sensitive side effects around an await observe
 ```text
 field 0          __state : i64    ← the event loop reads ONLY this word
 fields 1..=P     the parameters, moved in by CoroCreate
-fields P+1..=P+L every body local (all hoisted; no liveness
-                 minimisation)
+fields P+1..=P+L every body local but those a pattern binds
+                 (no liveness minimisation)
 fields P+L+1..   __pend_k, one Future<T> handle slot per segmented await
 ```
 
 An `await` in a value position (a ternary branch, a `match` arm, a
 short-circuit operand) is not segmented. It stays inline and gets no pend slot.
 The test `test_machine_lowering_await_in_ternary_stays_inline` pins this.
+
+**A name a pattern binds stays a local of the resume function.** The construct that binds
+it, a `for-of` or a `match` arm, stores it itself, so a frame field would be read and
+never written. It needs none: no wait is cut inside an arm, and a `for-of` that waits has
+become a `while` with a declared counter before the frame is laid out.
+`HirBlock::locals_bound_by_patterns` names them. A `catch` variable does cross waits, so it
+keeps its field and carries the index (`HirCatchClause::frame_field`). Guard:
+`compile_pass/concurrency/a_launched_function_binds_the_names_of_its_patterns.axle`.
 
 ### 4. `rewrite` (`RefRewriter`)
 
@@ -214,6 +243,9 @@ that keeps the set's `CleanupSetId`
    (`HirExprKind::HandleIsDone` → `axle_coro_is_done`, a non-driving peek on the
    *readiness* question). A machine whose dependency is pending yields right
    back to the event loop.
+   For a wait with a deadline the guard is
+   `!is_done(frame.__pend_j, until frame.__deadline_j)`, over a second slot the
+   suspend filled beside the handle.
 2. Then `<slot> = await frame.__pend_j; …continuation…`. It is instant by
    construction, and reaches the one `axle_await` door: the node carries no
    static backing choice, and the runtime dispatches on the pend handle's entry
@@ -230,9 +262,6 @@ The `if` ends its arm.
 
 #### A loop that waits
 
-   For a wait with a deadline the guard is
-   `!is_done(frame.__pend_j, until frame.__deadline_j)`, over a second slot the
-   suspend filled beside the handle.
 The loop ends its arm. Its header is an arm, and what follows the loop is another.
 
 - The last arm of a turn transitions back to the header.

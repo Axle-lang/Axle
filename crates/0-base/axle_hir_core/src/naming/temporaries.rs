@@ -139,6 +139,12 @@ pub fn machine_await_temp_name(id: u32) -> String {
     format!("__aw_{}", id)
 }
 
+/// Temporary minted by await normalisation for an operand written before a wait
+/// (`let __op_N = first();` in `first() + await second`).
+pub fn machine_operand_temp_name(id: u32) -> String {
+    format!("__op_{}", id)
+}
+
 /// Flag minted by machine lowering for a loop that waits: false until the loop
 /// has run one turn (`let __lpN = false;`).
 pub fn machine_loop_turned_name(id: u32) -> String {
@@ -270,6 +276,7 @@ mod tests {
             field_release_temp(local),
             string_temp_name(4),
             machine_await_temp_name(4),
+            machine_operand_temp_name(4),
             machine_loop_turned_name(4),
             machine_departure_temp_name(4),
             owned_param_binding_name("xs"),

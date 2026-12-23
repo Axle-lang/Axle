@@ -6,10 +6,14 @@
 //! ```text
 //! field 0                __state : i64
 //! fields 1..=P           the function's parameters, moved in by CoroCreate
-//! fields P+1..=P+L       every body local
+//! fields P+1..=P+L       every body local but those a pattern binds
 //! fields P+L+1..         per await site: __pend_k (the inner handle), then
 //!                        __deadline_k when the wait has one
 //! ```
+//!
+//! A name a `for-of` or a `match` arm binds stays a local of the resume
+//! function: the construct stores it itself, and no wait is cut inside an arm or
+//! a loop that is still a `for-of`, so the name never has to outlive a resume.
 
 use std::collections::{HashMap, HashSet};
 
@@ -201,7 +205,12 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
     }
     let mut locals = HashMap::new();
     let mut sole_owned_fields = Vec::new();
-    for l in &f.locals {
+    let bound_by_patterns = f.body.locals_bound_by_patterns();
+    for l in f
+        .locals
+        .iter()
+        .filter(|l| !bound_by_patterns.contains(&l.id))
+    {
         let field_index = fields.len() as u32;
         locals.insert(l.id, field_index);
         if l.owns_ffi_string {
@@ -251,10 +260,11 @@ pub(super) fn build_for(program: &mut HirProgram, idx: usize, span: Span) -> Fra
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::program::{HirFunction, HirLocal, HirParameter};
-    use axle_hir::stmt::HirBlock;
+    use axle_hir::stmt::{HirBlock, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind};
 
     use super::*;
 
@@ -307,6 +317,46 @@ mod tests {
         assert_eq!(layout.params.get(&ParamId::new(0)), Some(&1));
         assert_eq!(layout.locals.get(&LocalId::new(0)), Some(&2));
         assert_eq!(layout.next_index, 3, "pend slots grow from past the locals");
+    }
+
+    /// A `for-of` over nothing in particular, which stores `x` itself.
+    fn loop_that_binds(x: LocalId) -> HirStmt {
+        HirStmt::new(
+            HirStmtKind::ForOf(HirForOfStmt {
+                pattern: HirForPattern::Identifier(x),
+                iterable: HirExpr::new(
+                    HirNodeId::new(0),
+                    sp(),
+                    HirType::I32,
+                    HirExprKind::IntLiteral(1),
+                ),
+                body: HirBlock::new(Vec::new(), sp()),
+                bounds_prechecks: Vec::new(),
+                has_outer_continue: false,
+                meta: Default::default(),
+            }),
+            sp(),
+        )
+    }
+
+    #[test]
+    fn test_build_for_a_name_a_pattern_binds_is_no_field() {
+        const BOUND: LocalId = LocalId::new(1);
+        let mut p = program_with_a_machine();
+        let f = &mut p.functions[0];
+        f.locals.push(HirLocal {
+            id: BOUND,
+            name: "x".to_string(),
+            ty: HirType::I32,
+            span: sp(),
+            ..HirLocal::default()
+        });
+        f.body.stmts.push(loop_that_binds(BOUND));
+
+        let layout = build_for(&mut p, 0, sp());
+
+        assert_eq!(layout.locals.get(&BOUND), None);
+        assert_eq!(layout.locals.get(&LocalId::new(0)), Some(&2));
     }
 
     #[test]

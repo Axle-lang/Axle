@@ -1,0 +1,130 @@
+// EXPECTED_EXIT: 0
+// A function that waits evaluates its operands in the order they are written,
+// called directly or run by a task. Each shape below records the order its
+// operands ran in; the task's machine must record the one the call does.
+class Log {
+    pub trace : i32;
+    pub cells : i32[];
+
+    constructor() {
+        self.trace = 0;
+        self.cells = [0, 0, 0, 0, 0];
+    }
+
+    pub fn mark(mut self, n : i32) : i32 {
+        self.trace = self.trace * 10 + n;
+        return n;
+    }
+
+    pub fn itself(mut self, n : i32) : i32[] {
+        self.mark(n);
+        return self.cells;
+    }
+}
+
+fn waits(mut log : Log, n : i32) : i32 {
+    sleep(1);
+    return log.mark(n);
+}
+
+fn three(a : i32, b : i32, c : i32) : i32 {
+    return a * 100 + b * 10 + c;
+}
+
+fn inASum(mut log : Log) : i32 {
+    log.mark(1) + waits(mut log, 2);
+    return log.trace;
+}
+
+fn inEveryOperand(mut log : Log) : i32 {
+    let r : i32 = (log.mark(1) + waits(mut log, 2)) * (log.mark(3) + waits(mut log, 4));
+    return log.trace * 100 + r;
+}
+
+fn inACall(mut log : Log) : i32 {
+    let r : i32 = three(log.mark(1), waits(mut log, 2), log.mark(3));
+    return log.trace * 1000 + r;
+}
+
+fn inATest(mut log : Log) : i32 {
+    if (log.mark(1) < waits(mut log, 2)) {
+        return log.trace;
+    }
+    return 0;
+}
+
+fn inATuple(mut log : Log) : i32 {
+    let pair : (i32, i32) = (log.mark(1), waits(mut log, 2));
+    return log.trace * 100 + pair.0 * 10 + pair.1;
+}
+
+fn inAText(mut log : Log) : i32 {
+    let text : string = "a" + log.mark(1).toString() + waits(mut log, 2).toString();
+    return text == "a12" ? log.trace : 0;
+}
+
+// The field is read before the wait writes it.
+fn readsAField(mut log : Log) : i32 {
+    log.mark(1);
+    return log.trace * 1000 + waits(mut log, 2);
+}
+
+// The place of a store is found before its value is computed.
+fn findsThePlace(mut log : Log) : i32 {
+    log.cells[log.mark(1)] = waits(mut log, 2);
+    return log.trace * 10 + log.cells[1];
+}
+
+// A wait in the place itself is one more operand of the store.
+fn waitsInThePlace(mut log : Log) : i32 {
+    log.cells[waits(mut log, 3)] = log.mark(4);
+    return log.trace * 10 + log.cells[3];
+}
+
+fn divides(mut log : Log, by : i32) : i32 ! ArithmeticException {
+    if (by == 0) {
+        throw ArithmeticException("nothing to divide by");
+    }
+    return log.mark(8) / by;
+}
+
+// An operand that throws keeps the wait after it from running.
+fn throwsFirst(mut log : Log) : i32 {
+    try {
+        log.mark(1);
+        return divides(mut log, 0) + waits(mut log, 2);
+    } catch e : ArithmeticException {
+        return log.trace;
+    }
+}
+
+fn agree(name : string, called : i32, spawned : i32, expected : i32) : i32 {
+    if (called == expected && spawned == expected) {
+        return 0;
+    }
+    println(name + ": called " + called.toString() + ", spawned " + spawned.toString());
+    return 1;
+}
+
+fn main() : i32 {
+    let a : Log[] = [
+        new Log(), new Log(), new Log(), new Log(), new Log(),
+        new Log(), new Log(), new Log(), new Log(), new Log()
+    ];
+    let b : Log[] = [
+        new Log(), new Log(), new Log(), new Log(), new Log(),
+        new Log(), new Log(), new Log(), new Log(), new Log()
+    ];
+    var wrong : i32 = 0;
+    wrong += agree("sum", inASum(mut a[0]), await spawn inASum(mut b[0]), 12);
+    wrong += agree("every", inEveryOperand(mut a[1]), await spawn inEveryOperand(mut b[1]), 123421);
+    wrong += agree("call", inACall(mut a[2]), await spawn inACall(mut b[2]), 123123);
+    wrong += agree("test", inATest(mut a[3]), await spawn inATest(mut b[3]), 12);
+    wrong += agree("tuple", inATuple(mut a[4]), await spawn inATuple(mut b[4]), 1212);
+    wrong += agree("text", inAText(mut a[5]), await spawn inAText(mut b[5]), 12);
+    wrong += agree("field", readsAField(mut a[6]), await spawn readsAField(mut b[6]), 1002);
+    wrong += agree("place", findsThePlace(mut a[7]), await spawn findsThePlace(mut b[7]), 122);
+    wrong += agree("wait in place", waitsInThePlace(mut a[8]), await spawn waitsInThePlace(mut b[8]), 344);
+    wrong += agree("throw", throwsFirst(mut a[9]), await spawn throwsFirst(mut b[9]), 1);
+    return wrong;
+}
