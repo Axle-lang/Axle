@@ -1,17 +1,19 @@
 //! A re-entrant lock whose owner is the running task — what `synchronized` and
 //! `ReentrantLock` are.
 
+use crate::coro::Holder;
 use crate::sync::{current_tid, Mutex};
 
 use super::closed::{or_closed, Openness};
 use super::list::{self, WaitList, Waiter};
-use super::{poll_or_park, wait_until_spinning, Closed, Holder, Poll};
+use super::{poll_or_park, wait_until_spinning, Closed, Poll};
 
 /// A re-entrant lock owned by a [`Holder`].
 ///
-/// Re-entrant for its owner — the same task, or the same plain frame, may take
-/// it again and must release it as many times — and exclusive against every
-/// other holder, a sibling task on the same thread included. A contended
+/// Re-entrant for its owner — the same task, on a stack or not, with every
+/// function it calls, or the same plain frame — which may take it again and must
+/// release it as many times. Exclusive against every other holder, a sibling
+/// task on the same thread included. A contended
 /// acquire spins briefly while the owner runs on another thread, then parks a
 /// task or drives a plain frame's loop (see the parent module), so the owner
 /// can always run to its release.

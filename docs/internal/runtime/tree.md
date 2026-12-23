@@ -155,7 +155,7 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             18658  (132 files)
+  concurrency/                             18688  (132 files)
     frame_pool.rs                            196
     refusal.rs                               210
     result_drop.rs                           127
@@ -186,23 +186,24 @@ src/
       send.rs                                105
       state.rs                               138
       tests.rs                               419  [test]
-    coro/                                   4339  (25 files)
+    coro/                                   4406  (26 files)
       consume.rs                             239
-      create.rs                              188
+      create.rs                              189
       deadline_tests.rs                      212  [test]
+      holder.rs                               53
       idle_park.rs                           176
       io.rs                                  111
       io_abandon.rs                          334
       io_poller.rs                           362
       io_poller_contract_tests.rs            792
       join.rs                                340
-      mod.rs                                  77
+      mod.rs                                  80
       round.rs                               177
       scheduler.rs                            40
       settlement.rs                          144
       task_wait_tests.rs                     247  [test]
       tests.rs                              1067  [test]
-      types.rs                               288
+      types.rs                               298
       offload/                               710  (4 files)
         gate.rs                               54
         mod.rs                               119
@@ -280,9 +281,9 @@ src/
       table_wake.rs                          151
       table_write.rs                         412
       tcb.rs                                 396
-    thread/                                 1405  (12 files)
+    thread/                                 1406  (12 files)
       finish.rs                              126
-      mod.rs                                  65
+      mod.rs                                  66
       os_pair.rs                             266
       os_sys_unix.rs                          90
       os_sys_windows.rs                      109
@@ -293,20 +294,19 @@ src/
       tests.rs                               116  [test]
       thread_names.rs                         35
       wake.rs                                 38
-    wait/                                   1322  (13 files)
+    wait/                                   1284  (12 files)
       closed.rs                               47
       drive.rs                               258
-      holder.rs                               39
       latch.rs                               117
       list.rs                                190
-      lock.rs                                176
-      mod.rs                                  66
+      lock.rs                                178
+      mod.rs                                  64
       park_tests.rs                          345  [test]
-      poll_form_tests.rs                     287  [test]
-      rwlock.rs                              295
+      poll_form_tests.rs                     317  [test]
+      rwlock.rs                              296
       semaphore.rs                           109
       sleep.rs                                25
-      tests.rs                               733  [test]
+      tests.rs                               813  [test]
   exception/                                1423  (10 files)
     context.rs                                38
     free.rs                                   88

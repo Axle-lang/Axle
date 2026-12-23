@@ -108,7 +108,7 @@ fn file_outcome(
                 };
                 Some((owner, loan))
             }
-            Some(CoroOrigin::Spawned(RunOrigin::Owned) | CoroOrigin::Called) | None => {
+            Some(CoroOrigin::Spawned(RunOrigin::Owned) | CoroOrigin::Called { .. }) | None => {
                 table.insert_done(id, result, exception, result_drop);
                 None
             }

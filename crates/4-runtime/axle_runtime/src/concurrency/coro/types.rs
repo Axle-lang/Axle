@@ -17,6 +17,7 @@ use core::time::Duration;
 
 use axle_common::abi;
 
+use crate::coro::holder::Holder;
 use crate::handle_bind::RunOrigin;
 use crate::inbox::Waiting;
 use crate::refusal::{self, Door, LaunchReclaim, Refusal};
@@ -185,8 +186,9 @@ impl CoroFrame {
 /// Who asked for a coroutine to run, and so who answers for its end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CoroOrigin {
-    /// A call: the caller ran the first segment and holds the handle.
-    Called,
+    /// A call: the caller ran the first segment and holds the handle. What the
+    /// machine takes, it takes as `caller`, whose wait it is part of.
+    Called { caller: Holder },
     /// A `spawn`: it runs to its end like any task, whatever its awaiter does,
     /// and its outcome is owed to the thread that holds the handle's row.
     Spawned(RunOrigin),
@@ -198,7 +200,15 @@ impl CoroOrigin {
     pub(crate) fn is_spawned(self) -> bool {
         match self {
             CoroOrigin::Spawned(_) => true,
-            CoroOrigin::Called => false,
+            CoroOrigin::Called { .. } => false,
+        }
+    }
+
+    /// The holder a called coroutine acts for; a spawned one acts for itself.
+    pub(crate) fn caller(self) -> Option<Holder> {
+        match self {
+            CoroOrigin::Called { caller } => Some(caller),
+            CoroOrigin::Spawned(_) => None,
         }
     }
 }

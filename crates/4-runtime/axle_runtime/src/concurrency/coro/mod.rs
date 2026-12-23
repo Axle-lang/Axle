@@ -38,6 +38,7 @@
 //! | Module | Contents |
 //! |---|---|
 //! | [`create`] | `axle_coro_create`, `axle_timer_create`, `axle_deadline`, `is_settled`, the re-entry guards `axle_coro_is_done` / `axle_coro_is_done_by` |
+//! | [`holder`] | `Holder`, who a lock is taken by: a task, a spawned coroutine or a plain frame |
 //! | [`types`] | `CoroTask`, `ResultDrop`, `SlotDrop`, `THREAD_POLL_TICK`; re-exports `StashedException` and `RESUMING`/`PARK_DEP` from below |
 //! | [`io`] | `IoPollable`, `PollInterest`, `RawSocketHandle`, `register_io*` |
 //! | [`offload`] | `OffloadOutcome`, `register_offload`, the elastic worker pool |
@@ -46,6 +47,7 @@
 
 pub(crate) mod consume;
 pub(crate) mod create;
+mod holder;
 pub(crate) mod io;
 pub(crate) mod join;
 pub(crate) mod offload;
@@ -53,8 +55,9 @@ pub(crate) mod types;
 
 // ── Public re-exports (stdlib + tests reach these on the `coro::` path) ──
 
-pub use io::{register_io, register_io_eager, IoPollable, PollInterest, RawSocketHandle};
 /// Runtime-internal: `crate::task_table::TaskEntry::Offload` names it from
+pub(crate) use holder::Holder;
+pub use io::{register_io, register_io_eager, IoPollable, PollInterest, RawSocketHandle};
 /// outside `coro`.
 pub(crate) use offload::OffloadSlot;
 pub use offload::{has_pending, pool_is_started, register_offload, OffloadOutcome};

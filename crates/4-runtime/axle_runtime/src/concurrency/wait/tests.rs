@@ -8,8 +8,12 @@ use core::time::Duration;
 
 use crate::carrier::{axle_await, axle_task_spawn, run_step};
 use crate::channel::{Channel, Received, SendAttempt};
+use crate::coro::consume::axle_coro_cancel;
+use crate::coro::create::axle_coro_create;
+use crate::coro::Holder;
 
 use crate::resume_cells::RESUMING;
+use crate::spawn_args::axle_spawn_args_alloc;
 
 use super::*;
 
@@ -497,6 +501,82 @@ fn test_holder_tells_two_coroutines_of_one_thread_apart() {
     assert!(!second_released, "only the holder may release the lock");
     assert!(first_released, "the first coroutine releases what it took");
     assert!(!lock.is_locked());
+}
+
+/// Run `body` as the frame `coroutine` resumes, and give the thread back.
+fn resumed_as<R>(coroutine: i64, body: impl FnOnce() -> R) -> R {
+    let outside = RESUMING.with(|r| r.replace(coroutine));
+    let answer = body();
+    RESUMING.with(|r| r.set(outside));
+    answer
+}
+
+/// A machine the current frame calls, which nothing resumes here.
+fn called_machine() -> i64 {
+    const STATE_WORD: i64 = 8;
+
+    extern "C" fn never_resumed(_frame: *mut u8) -> i64 {
+        0
+    }
+
+    // SAFETY: the block is one state word, zeroed, handed over to the machine.
+    unsafe {
+        let frame = axle_spawn_args_alloc(STATE_WORD);
+        frame.cast::<i64>().write(0);
+        axle_coro_create(
+            never_resumed,
+            frame,
+            STATE_WORD,
+            core::ptr::null(),
+            0,
+            0,
+            None,
+        )
+    }
+}
+
+/// A function called by a coroutine is the same holder, however deep the call:
+/// it re-enters the lock its caller holds and may release it. Reddens when each
+/// machine is a holder of its own.
+#[test]
+fn test_holder_of_a_called_coroutine_is_its_callers() {
+    const SPAWNED: i64 = 21;
+    let lock = TaskLock::new();
+    let (called, deeper) = resumed_as(SPAWNED, || {
+        assert!(lock.try_lock());
+        let called = called_machine();
+        (called, resumed_as(called, called_machine))
+    });
+
+    let reentered = resumed_as(called, || {
+        assert_eq!(Holder::current(), Holder::Coro(SPAWNED));
+        lock.try_lock()
+    });
+    let released = resumed_as(deeper, || {
+        assert_eq!(Holder::current(), Holder::Coro(SPAWNED));
+        lock.release().is_ok() && lock.release().is_ok()
+    });
+
+    // SAFETY: both handles were minted above on this thread.
+    unsafe {
+        axle_coro_cancel(deeper);
+        axle_coro_cancel(called);
+    }
+    assert!(reentered, "a callee re-enters its caller's lock");
+    assert!(released, "a callee releases what its caller took");
+    assert!(!lock.is_locked());
+}
+
+/// Called from a plain frame, a machine acts as that frame's thread.
+#[test]
+fn test_holder_of_a_coroutine_called_by_a_plain_frame_is_the_frame() {
+    let frame = Holder::current();
+    let called = called_machine();
+    let holder = resumed_as(called, Holder::current);
+    // SAFETY: the handle was minted above on this thread.
+    unsafe { axle_coro_cancel(called) };
+    assert!(matches!(frame, Holder::Frame(_)));
+    assert_eq!(holder, frame);
 }
 
 /// A task joining an OS thread does not hold its carrier: the thread's body

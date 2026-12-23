@@ -25,7 +25,7 @@
 //! than a park and a cross-thread wake would.
 //!
 //! The identity a primitive records as its holder follows the same split —
-//! [`Holder::current`]: a coroutine or a task is its handle, a plain frame its
+//! [`Holder::current`](crate::coro::Holder::current): a coroutine or a task is its handle, a plain frame its
 //! thread. Keying ownership on the thread alone would make two tasks of one
 //! carrier, or two coroutines of one thread, the same owner, so the second would
 //! walk into a critical section the first is parked in.
@@ -36,7 +36,6 @@
 
 mod closed;
 mod drive;
-mod holder;
 mod latch;
 mod list;
 mod lock;
@@ -61,6 +60,5 @@ pub use drive::Poll;
 
 // The machinery the primitives are built from, not a surface a caller holds.
 pub(crate) use drive::{poll_or_park, wait_until, wait_until_deadline, wait_until_spinning};
-pub(crate) use holder::Holder;
 pub(crate) use list::{wake, wake_all, WaitList, Waiter};
 pub(crate) use sleep::sleep_in_task;

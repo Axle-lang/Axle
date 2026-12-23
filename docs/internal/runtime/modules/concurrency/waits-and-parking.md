@@ -357,7 +357,7 @@ waits, so the value is still the caller's to offer again.
 |---|---|
 | `drive.rs` | `wait_until` / `wait_until_deadline` over a primitive's `Mutex`, its predicate and the list a waiter registers on; `wait_until_spinning`, the locks' bounded spin before that wait; `poll_or_park`, a coroutine's look-and-register |
 | `closed.rs` | `Closed`, the answer of a wait whose primitive was released, `Openness`, a primitive's open/shut state, and `or_closed`, the one rule that a satisfied wait outranks the closure |
-| `holder.rs` | `Holder`: who holds or waits — a coroutine or a task by its handle, a plain frame by its thread |
+| `../coro/holder.rs` | `Holder`: who holds or waits — a spawned coroutine or a task by its handle, a called one as its caller, a plain frame by its thread |
 | `list.rs` | `WaitList` and the `wake` / `wake_all` that release it after the lock is dropped |
 | `lock.rs` | `TaskLock` — re-entrant, task-owned; what `synchronized` and `ReentrantLock` are |
 | `rwlock.rs`, `semaphore.rs`, `latch.rs` | `TaskRwLock`, `TaskSemaphore`, `TaskLatch` |
@@ -414,11 +414,18 @@ takes the writer out of line.
 lock's owner on the thread would make two tasks of one carrier the same owner,
 so the second would walk into a critical section the first is parked in.
 
-Two coroutines of one thread are the same case. A coroutine reaches a primitive
+Two spawned coroutines of one thread are the same case. A coroutine reaches a primitive
 through every verb that does not wait — `tryLock`, `unlock`, `tryAcquire` — and
 keeps what it took across an `await`, so it is `Holder::Coro`, by its handle,
 read off `RESUMING`. The coroutine comes first: its first segment runs on its
 caller's stack, a task's included, and what it takes there is its own.
+
+**A called coroutine is not a holder.** A function that waits is a coroutine of
+its own when its caller is one, and it is still one task's work: it re-enters the
+lock its caller holds, and releases it for its caller. `axle_coro_create` records
+the calling frame's holder (`CoroOrigin::Called`), and `Holder::current` answers
+that one while the callee runs. A chain of calls therefore acts as the one
+`spawn`, task or frame it started from.
 
 A machine that ends holding a lock leaves it held by nobody.
 

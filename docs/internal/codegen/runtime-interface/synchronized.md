@@ -99,7 +99,7 @@ which `crates/4-runtime/axle_runtime/src/lib.rs` mounts as `pub(crate) mod mutex
 one `Arc<wait::TaskLock>` in the registry.
 
 **The lock is re-entrant, and its owner is the running task** — or, outside
-any task, the thread's own frame (`wait::Holder`). The owner re-acquires it
+any task, the thread's own frame (`coro::Holder`). The owner re-acquires it
 without deadlocking against itself: `TaskLock` records the owner and a depth,
 `lock` by the owner bumps the depth, `unlock` decrements it, and the lock is
 released only when the depth drops back to zero. Another holder — a sibling

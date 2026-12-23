@@ -11,7 +11,7 @@ use core::ptr;
 
 use axle_common::abi::{MACHINE_STATE_DONE, MACHINE_STATE_START};
 
-use crate::carrier::axle_coro_await;
+use crate::carrier::{axle_coro_await, axle_coro_launch};
 use crate::channel::{Channel, Received, SendOutcome};
 use crate::coro::consume::axle_coro_cancel;
 use crate::coro::create::axle_coro_create;
@@ -58,20 +58,29 @@ extern "C" fn waits_on_its_look(frame: *mut u8) -> i64 {
     }
 }
 
-/// A started coroutine running `look`, at rest after its first look.
-fn machine_on(look: Look) -> i64 {
-    let frame_bytes = (FRAME_WORDS * mem::size_of::<i64>()) as i64;
-    // SAFETY: a fresh frame of the size the machine reads, handed to the
-    // table, which owns and frees it; the handle is started at once on the
-    // thread that created it.
+/// The size of a machine's frame, in bytes.
+const FRAME_BYTES: i64 = (FRAME_WORDS * mem::size_of::<i64>()) as i64;
+
+/// A frame of [`FRAME_BYTES`] for a machine that has not run, carrying `look`.
+fn frame_carrying(look: Look) -> *mut u8 {
+    // SAFETY: a fresh block of the size of the two words written.
     unsafe {
-        let frame = axle_spawn_args_alloc(frame_bytes);
+        let frame = axle_spawn_args_alloc(FRAME_BYTES);
         *(frame as *mut i64) = MACHINE_STATE_START;
         *(frame as *mut i64).add(LOOK_WORD) = look as usize as i64;
+        frame
+    }
+}
+
+/// A coroutine this frame calls, running `look`, at rest after its first look.
+fn machine_on(look: Look) -> i64 {
+    // SAFETY: the table takes the frame, which it owns and frees; the handle is
+    // started at once on the thread that created it.
+    unsafe {
         let handle = axle_coro_create(
             waits_on_its_look,
-            frame,
-            frame_bytes,
+            frame_carrying(look),
+            FRAME_BYTES,
             ptr::null(),
             0,
             0,
@@ -80,6 +89,27 @@ fn machine_on(look: Look) -> i64 {
         axle_coro_start(handle);
         handle
     }
+}
+
+/// A coroutine this frame spawns, a holder of its own, at rest after its first
+/// look.
+fn spawned_machine_on(look: Look) -> i64 {
+    // SAFETY: as `machine_on`; no argument is owed a release.
+    let handle = unsafe {
+        axle_coro_launch(
+            waits_on_its_look,
+            frame_carrying(look),
+            FRAME_BYTES,
+            ptr::null(),
+            0,
+            0,
+            None,
+            ptr::null_mut(),
+            None,
+        )
+    };
+    run_one_round();
+    handle
 }
 
 fn parked_on_a_wait_list(handle: i64) -> bool {
@@ -163,7 +193,7 @@ fn takes_and_releases_the_lock() -> Poll<()> {
 #[test]
 fn test_poll_lock_parks_a_coroutine_while_the_thread_holds_the_lock() {
     assert!(LOCK.try_lock(), "the test's frame takes the lock first");
-    let handle = machine_on(takes_and_releases_the_lock);
+    let handle = spawned_machine_on(takes_and_releases_the_lock);
     assert!(
         parked_on_a_wait_list(handle),
         "the coroutine is not the frame"

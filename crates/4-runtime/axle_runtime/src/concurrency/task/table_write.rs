@@ -420,6 +420,7 @@ mod tests {
     use crate::task_table::{RunnableCoro, TaskEntry, TaskTable};
 
     /// A resume function the tests never call: they drain frames, not run them.
+    use crate::handle_bind::RunOrigin;
     extern "C" fn never_resumed(_frame: *mut u8) -> i64 {
         0
     }
@@ -447,7 +448,11 @@ mod tests {
         let mut table = TaskTable::default();
         table.insert_coro(
             LIVE,
-            CoroTask::unstarted(NO_FRAME, CoroOrigin::Called, ResultDrop::None),
+            CoroTask::unstarted(
+                NO_FRAME,
+                CoroOrigin::Spawned(RunOrigin::Owned),
+                ResultDrop::None,
+            ),
         );
         // A settled row queued anyway, and a handle this table never held: the
         // over-complete queue offers both, and the drain must skip them.

@@ -189,7 +189,7 @@ pass synthesises `MutexDestroy`).
 plus three things built on them: a one-shot (`sync/primitives/oneshot.rs`), the
 first-use gate every lazily built process-wide value sits behind
 (`sync/primitives/publish_once.rs`, below), and the one thread identity a plain
-frame's `wait::Holder` is keyed on (`sync/platform/thread_id.rs`).
+frame's `coro::Holder` is keyed on (`sync/platform/thread_id.rs`).
 
 They guard the runtime's own state for the few instructions a critical section
 of it lasts. A wait a program makes is `concurrency/wait/`'s, never one of

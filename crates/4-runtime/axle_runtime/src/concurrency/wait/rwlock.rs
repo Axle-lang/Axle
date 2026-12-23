@@ -2,12 +2,13 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use crate::coro::Holder;
 use crate::hash::FxBuildHasher;
 use crate::sync::{current_tid, Mutex};
 
 use super::closed::{or_closed, Openness};
 use super::list::{self, WaitList, Waiter};
-use super::{poll_or_park, wait_until_spinning, Closed, Holder, NotHeld, Poll};
+use super::{poll_or_park, wait_until_spinning, Closed, NotHeld, Poll};
 
 /// Many readers or one writer, and a writer in line stops the next reader.
 ///

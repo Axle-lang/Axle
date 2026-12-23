@@ -11,6 +11,7 @@ use crate::resume_cells::NOT_RESUMING;
 use crate::task_table::TaskEntry;
 use crate::thread::{file_into_tasks, with_tasks};
 
+use super::holder::Holder;
 use super::types::{self, CoroFrame, CoroOrigin, CoroTask, HandedArguments, PARK_DEP, RESUMING};
 
 /// Register a coroutine and return its `Future<T>` handle. Registering runs
@@ -60,13 +61,13 @@ pub unsafe extern "C" fn axle_coro_create(
     // The value door: a frame slot decodes through `SlotDrop`, which wraps this
     // same classification, so a result and a slot's value share one rule.
     let result_drop = types::ResultDrop::from_abi(result_kind, result_dtor);
+    // Read before the table is borrowed: the caller may be a coroutine, whose
+    // own holder is a row of that table.
+    let origin = CoroOrigin::Called {
+        caller: Holder::current(),
+    };
     let id = mint_handle(HandleOwner::current());
-    file_into_tasks(|t| {
-        t.insert_coro(
-            id,
-            CoroTask::unstarted(frame, CoroOrigin::Called, result_drop),
-        )
-    });
+    file_into_tasks(|t| t.insert_coro(id, CoroTask::unstarted(frame, origin, result_drop)));
     id
 }
 
