@@ -11,7 +11,7 @@ presets that build them.
   ─────────────────────────    ─────────────────────────────   ────────────────────────
   build at -O1 and above    →  PipelineConfig::full()               every transform
   build at -O0             →  PipelineConfig::floor()              Lower-tier only
-  LSP (inline_trivial off)  →  PipelineConfig::for_lsp()            full set minus 17,
+  LSP (editor destination) →  PipelineConfig::for_lsp()            full set minus 17,
                                                                     ConstOnly lets
 ```
 
@@ -21,8 +21,11 @@ Callers shape the pipeline through [`AnalyzeOptions`](../README.md), not by cons
 
 | Caller | Entry | Result |
 |---|---|---|
-| Editor | `AnalyzeOptions::for_lsp(meta)` | sets `TrivialInlining::Disabled` (and `EntryPoint::Optional`); `RunRequest::emits_code()` (which is `trivial_inlining.is_enabled()`) selects `PipelineConfig::for_lsp()` |
-| CLI | `AnalyzeOptions::for_user()` / `with_stdlib(meta)` | `TrivialInlining::Enabled` → `PipelineConfig::full()`, or `PipelineConfig::floor()` when the level runs no optional transform |
+| Editor | `AnalyzeOptions::for_lsp(meta)` | sets `HirDestination::Editor`, `TrivialInlining::Disabled` and `EntryPoint::Optional`; the destination selects `PipelineConfig::for_lsp()` and leaves the HIR uncut by `machine_lowering` |
+| CLI | `AnalyzeOptions::for_user()` / `with_stdlib(meta)` | `HirDestination::Codegen` → `PipelineConfig::full()`, or `PipelineConfig::floor()` when the level runs no optional transform |
+
+`TrivialInlining` is an optimisation choice only: `Disabled` drops
+`inline_trivial` and nothing else.
 
 ## `TransformsToggle`
 
@@ -138,7 +141,7 @@ from it — *do the optional transforms run* — and picks `PipelineConfig::full
 `PipelineConfig::floor()`, which pre-fill `transforms` with `TransformsToggle::all()`
 or `TransformsToggle::floor()`. The CLI derives that bit from
 `OptLevel::enables_hir_transforms()`, threaded through
-`AnalyzeOptions::optional_passes` → `LowerCtx`.
+`AnalyzeOptions::optional_passes` → `RunRequest`.
 
 | Preset | Description |
 |---|---|
@@ -200,5 +203,5 @@ Beside these, `for_lsp()` also sets `lets = LetPropagation::ConstOnly`. A `let` 
 
 - [`overview.md`](overview.md) — full pipeline
 - [`../transforms/overview.md`](../transforms/overview.md) — each transform detail
-- [`../../lsp/README.md`](../../lsp/README.md) — LSP-side architecture + how the preset selection happens via `with_trivial_inlining(TrivialInlining::Disabled)`
+- [`../../lsp/README.md`](../../lsp/README.md) — LSP-side architecture and the preset the server analyses with
 - `crates/6-tools/axle_lsp/README.md` — module map

@@ -5,13 +5,12 @@
 //! pass pipeline (which gates its tables on them). Each is a value, never a
 //! positional `bool`.
 
-/// Whether the trivial-function inliner, and every other rewrite that reshapes
-/// HIR for codegen's benefit, runs.
+/// Whether the trivial-function inliner runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrivialInlining {
-    /// Compilation: calls are replaced by their substituted bodies.
+    /// Calls are replaced by their substituted bodies.
     Enabled,
-    /// Editor analysis: `Call` shapes survive for hover and signature help.
+    /// `Call` shapes survive.
     Disabled,
 }
 
@@ -19,6 +18,23 @@ impl TrivialInlining {
     /// Whether the inliner runs.
     pub fn is_enabled(self) -> bool {
         self == Self::Enabled
+    }
+}
+
+/// Who reads the HIR the run produces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HirDestination {
+    /// Code is emitted from it: it is rewritten into the shapes codegen lowers.
+    Codegen,
+    /// An editor resolves source positions on it: it keeps the shapes and spans
+    /// the user wrote.
+    Editor,
+}
+
+impl HirDestination {
+    /// Whether code is emitted from the HIR.
+    pub fn emits_code(self) -> bool {
+        self == Self::Codegen
     }
 }
 

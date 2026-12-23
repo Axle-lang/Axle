@@ -17,7 +17,9 @@ use axle_ast::program::Program;
 use axle_hir::program::HirProgram;
 use axle_hir_exports::StdlibMetadata;
 
-use axle_sema_core::options::{EntryPoint, OptionalPasses, TrivialInlining, UnreachedBodies};
+use axle_sema_core::options::{
+    EntryPoint, HirDestination, OptionalPasses, TrivialInlining, UnreachedBodies,
+};
 use axle_sema_lowering::lowering::{
     self, link_libs, CrateFront, DeclaredBindings, Lowering, LoweringOptions,
 };
@@ -70,10 +72,12 @@ pub struct AnalyzeOptions<'a> {
     /// on their bare names, which is what a single-module compilation wants.
     pub module_path: Option<&'a str>,
     /// Whether the trivial-function inliner runs. Disabled by the editor
-    /// paths, where the user's `Call` shape matters more than performance:
-    /// the inliner substitutes bodies, which would hide the callee from hover
-    /// and signature help.
+    /// paths: the inliner substitutes bodies, which would hide the callee from
+    /// hover and signature help.
     pub trivial_inlining: TrivialInlining,
+
+    /// Who reads the HIR: codegen by default, an editor on the LSP presets.
+    pub destination: HirDestination,
 
     /// What the code this build emits can execute: the lane widths sema plans
     /// loops to, the `@vectorize(width: N)` ceiling (E0292) and whether a
@@ -151,6 +155,7 @@ impl<'a> Default for AnalyzeOptions<'a> {
             is_stdlib_module: false,
             module_path: None,
             trivial_inlining: TrivialInlining::Enabled,
+            destination: HirDestination::Codegen,
             simd_capabilities: axle_common::SimdCapabilities::baseline(),
             entry_point: EntryPoint::Required,
             profiler: None,
@@ -252,17 +257,17 @@ impl<'a> AnalyzeOptions<'a> {
         self
     }
 
-    /// Editor analysis path: user program against the real stdlib
-    /// metadata, but with the optimisation-oriented relaxations the LSP
-    /// needs in one place. The trivial-function inliner is off (so
-    /// `Call` shapes survive for hover / signature-help / goto) and the
-    /// missing-`main` check is off (an in-progress buffer naturally
-    /// lacks an entry point). The single source of truth for the LSP
-    /// preset — handlers call this instead of chaining the toggles.
+    /// Editor analysis path: a user program against the real stdlib metadata,
+    /// bound for an editor. Trivial functions are not inlined, so `Call` shapes
+    /// survive for hover, signature help and goto, and a missing `main` is not
+    /// an error, since an in-progress buffer often has none.
     pub fn for_lsp(meta: &'a StdlibMetadata) -> Self {
-        Self::with_stdlib(meta)
-            .with_trivial_inlining(TrivialInlining::Disabled)
-            .with_entry_point(EntryPoint::Optional)
+        Self {
+            destination: HirDestination::Editor,
+            trivial_inlining: TrivialInlining::Disabled,
+            entry_point: EntryPoint::Optional,
+            ..Self::with_stdlib(meta)
+        }
     }
 
     /// Like [`Self::for_lsp`], for a document the editor opened inside the
@@ -279,13 +284,6 @@ impl<'a> AnalyzeOptions<'a> {
     /// path sets this; every other caller leaves it `None`.
     pub fn with_profiler(mut self, profiler: &'a axle_common::Profiler) -> Self {
         self.profiler = Some(profiler);
-        self
-    }
-
-    /// Builder-style choice for the trivial-function inliner; the editor
-    /// disables it so `Call` shapes survive into the analysis result.
-    pub fn with_trivial_inlining(mut self, inlining: TrivialInlining) -> Self {
-        self.trivial_inlining = inlining;
         self
     }
 
@@ -322,6 +320,7 @@ impl AnalyzeOptions<'_> {
             is_stdlib_module: self.is_stdlib_module,
             unreached_bodies: self.unreached_bodies,
             trivial_inlining: self.trivial_inlining,
+            destination: self.destination,
             optional_passes: self.optional_passes,
             simd_capabilities: self.simd_capabilities,
             disabled_transforms: self.disabled_transforms.to_vec(),

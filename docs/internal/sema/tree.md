@@ -346,8 +346,8 @@ then subdirectories.
 
 ```
 src/
-  api.rs                                     443
-  lib.rs                                      75
+  api.rs                                     442
+  lib.rs                                      77
   driver/                                    134  (2 files)
     mod.rs                                     7
     orchestrate.rs                           127
@@ -1796,10 +1796,10 @@ src/
     mod.rs                                    39
     report.rs                                 34
     watch.rs                                  92
-  pipeline/                                  825  (4 files)
+  pipeline/                                  822  (4 files)
     checks_schedule.rs                       390
     mod.rs                                    16
-    program_run.rs                           330
+    program_run.rs                           327
     whole_order.rs                            89
 ```
 
@@ -1811,7 +1811,7 @@ What the lowering and the passes both read. Its membership rule is on its
 ```
 src/
   lib.rs                                      28
-  options.rs                                  87
+  options.rs                                 103
   transform.rs                               287
   assignability/                             630  (2 files)
     mod.rs                                   324

@@ -40,11 +40,12 @@ pub fn analyze_workspace(
 | Kind | Names |
 |---|---|
 | Constructors | `for_user`, `for_stdlib`, `with_stdlib(meta)`, `for_stdlib_with(meta)`, `for_lsp(meta)`, `for_lsp_stdlib(meta)` |
-| Builder-style choices | `with_trivial_inlining(TrivialInlining)`, `with_entry_point(EntryPoint)`, `in_module(&str)`, `with_profiler(&Profiler)` |
+| Builder-style choices | `with_entry_point(EntryPoint)`, `in_module(&str)`, `with_profiler(&Profiler)` |
 
 | Field | Note |
 |---|---|
 | `stdlib_meta`, `is_stdlib_module`, `module_path`, `trivial_inlining`, `entry_point` | |
+| `destination: HirDestination` | `Codegen` by default; `Editor`, set by the LSP presets, keeps the source shapes and spans |
 | `optional_passes` | the `-O0` floor: the optional `Optimise` transforms are skipped at `OptionalPasses::Floor` |
 | `simd_capabilities: SimdCapabilities` | what the emitted code executes, from the CLI's target / CPU / feature pair; the baseline by default (tests, editor) |
 | `profiler: Option<&Profiler>` | borrowed, set only on `axle build --verbose` |
@@ -55,10 +56,9 @@ Callers never reach into `hir_builder`: everything goes through
 | Caller | Preset | What it sets |
 |---|---|---|
 | the CLI | `for_user` / `with_stdlib` | |
-| the LSP | `for_lsp(meta)` | `TrivialInlining::Disabled`, which preserves the original `Call` shapes hover / signature-help / goto-def need, and `EntryPoint::Optional`, so `main`-less snippets do not flood diagnostics |
+| the LSP | `for_lsp(meta)` | `HirDestination::Editor` and `TrivialInlining::Disabled`, which preserve the original `Call` shapes hover / signature-help / goto-def need, and `EntryPoint::Optional`, so `main`-less snippets do not flood diagnostics |
 
-The `TrivialInlining::Disabled` signal routes the driver to
-`PipelineConfig::for_lsp()`.
+`HirDestination::Editor` routes the driver to `PipelineConfig::for_lsp()`.
 
 ## Navigation
 
@@ -300,7 +300,7 @@ Entry-point flavours of `AnalyzeOptions`:
 - `for_stdlib` — building stdlib modules themselves; relaxes `E0014` for implicit exception classes; makes the entry point optional.
 - `with_stdlib(meta)` — user program against an externally-supplied stdlib (production CLI / LSP path after `OnceLock` deserialisation).
 - `for_stdlib_with(meta)` — stdlib `.axle` source compiled against externally-supplied metadata (e.g. when stdlib classes extend types declared in `axle_runtime/axle/lang.axle`).
-- `for_lsp(meta)` — editor preset: `with_stdlib(meta)` with trivial inlining disabled and the entry point optional, so the orchestrator selects `PipelineConfig::for_lsp()` and IDE queries see the user's original expression shapes.
+- `for_lsp(meta)` — editor preset: `with_stdlib(meta)` with the HIR bound for an editor, trivial inlining disabled and the entry point optional, so the orchestrator selects `PipelineConfig::for_lsp()` and IDE queries see the user's original expression shapes.
 - `for_lsp_stdlib(meta)` — `for_lsp(meta)` with `is_stdlib_module` on, for a document inside the stdlib's own source tree: it is held to the stdlib's rules, its annotation vocabulary (`@wait`) included.
 
 ## Read-only analyses

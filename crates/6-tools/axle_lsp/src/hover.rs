@@ -460,9 +460,8 @@ fn main() : i32 {
         );
     }
 
-    /// `await Future::all(list)` — the facade spelling wrapped in an
-    /// explicit `await` (see `future_all_facade.axle`). Unlike the `await
-    /// all` sugar (see the next test), the inner call's own span is
+    /// `await Future::all(list)` — the facade spelling wrapped in an explicit
+    /// `await` (see `future_all_facade.axle`). The inner call's own span is
     /// strictly narrower than the wrapping `Await`'s, so hovering inside
     /// `Future::all(list)` reaches the nested `JoinCreate` node.
     #[test]
