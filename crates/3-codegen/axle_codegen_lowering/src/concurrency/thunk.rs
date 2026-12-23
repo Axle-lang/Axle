@@ -174,8 +174,10 @@ fn emit_thunk<'ctx, 'hir>(
 
         // Nothing narrows a discarded result, so the slot carries the
         // conventional zero a `void` target leaves there.
-        ResultFate::Discarded { release, walked } => {
-            discard::release_discarded(cg, produced, release, walked.as_ref())?;
+        ResultFate::Discarded(owed) => {
+            if let Some(owed) = owed {
+                discard::release_discarded(cg, produced, &owed)?;
+            }
             i64_ty.const_zero()
         }
     };

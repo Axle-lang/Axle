@@ -62,9 +62,9 @@ pub(crate) fn build_join_create(
     if matches!(operand.ty, HirType::Error) {
         return ctx.make_error(span, HirType::Unit);
     }
-    let elem = match operand.ty.array_element() {
-        Some(HirType::Future(inner)) => (**inner).clone(),
-        _ => {
+    let elem = match operand.ty.array_element().and_then(HirType::future_value) {
+        Some(value) => value.clone(),
+        None => {
             let found = ctx.pretty_type(&operand.ty);
             ctx.err(SemanticError::future_all_operand_not_future_array(
                 &found, span,

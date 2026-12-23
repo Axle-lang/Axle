@@ -81,13 +81,13 @@ The node's `HirSpawn::result` is `SpawnResult::Discarded`.
   caller ownership of the value (a fresh object, an owned `string`, a `Shared`
   strong count).
 - **Shapes `SlotDropKind` cannot name.** A `T[]`, a destructor-bearing struct
-  or a stdlib handle. `HirSpawn::result_release` names them instead, stamped by
+  or a stdlib handle. `DiscardedRelease::Walked` names them instead, stamped by
   the escape pass. The worker walks the buffer, runs the destructor, or calls the
   handle class's native `__release` (an `i64` registry index, so not a `free` of
   the value).
 - **An owned object returned at least partly by handing back an `own`
   parameter.** The entry's caller is the sole owner, but no fresh allocation
-  backs every path, so `returns_fresh_alloc` is `false`. `result_release` names
+  backs every path, so `returns_fresh_alloc` is `false`. `Walked` names
   the release.
 - **Arguments.** The worker releases an `own` parameter of the launching
   function that the launch is the only use of (`HandedRelease`: object,

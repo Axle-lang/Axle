@@ -311,9 +311,9 @@ impl<'a> Segmenter<'a> {
 
         // Only a sema-typed `Await` reaches here; any other type is a drift,
         // reported (E0001) on a well-formed `Unit` path rather than miscompiled.
-        let result_ty = match &handle_ty {
-            HirType::Future(t) => (**t).clone(),
-            _ => {
+        let result_ty = match handle_ty.future_value() {
+            Some(value) => value.clone(),
+            None => {
                 self.report_drift("an awaited handle is not typed Future<T>");
                 HirType::Unit
             }

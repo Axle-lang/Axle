@@ -23,7 +23,8 @@
 use axle_common::abi::symbol;
 use axle_common::IntBits;
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::verdict::SlotDropKind;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{DiscardedRelease, HandedRelease, SlotDropKind};
 
 use axle_hir::expr::ArgHandover;
 
@@ -37,7 +38,7 @@ use axle_codegen_llvm_kernel::regions::{
 
 use super::handover::{self, HandedArg};
 use super::thunk::ThunkValue;
-use super::thunk_cache::WalkedRelease;
+use super::thunk_cache::OwedRelease;
 use crate::alloc::array_free::{emit_dtor_then_free, FreeDoor};
 use crate::alloc::dtor;
 use crate::error::{msg, CodegenError};
@@ -46,19 +47,16 @@ use crate::labels;
 use crate::runtime::returned;
 use crate::ProgramCodegen;
 
-/// Release `value` through `release`, or through `walked` for a shape no kind
-/// names, or emit nothing when neither is stamped or the target was `void`.
-/// Sema stamps at most one; the kind wins if both ever arrive.
+/// Release `value` the one way sema stamped, or emit nothing when the target was
+/// `void`.
 pub(super) fn release_discarded<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: ThunkValue<'ctx>,
-    release: Option<SlotDropKind>,
-    walked: Option<&WalkedRelease>,
+    owed: &OwedRelease,
 ) -> Result<(), CodegenError> {
-    match (release, walked) {
-        (Some(release), _) => release_by_kind(cg, value, release),
-        (None, Some(walked)) => release_walked(cg, value, walked),
-        (None, None) => Ok(()),
+    match &owed.release {
+        DiscardedRelease::Slot(kind) => release_by_kind(cg, value, *kind),
+        DiscardedRelease::Walked(walk) => release_walked(cg, value, walk, &owed.ty),
     }
 }
 
@@ -72,12 +70,13 @@ pub(super) fn release_discarded<'ctx, 'hir>(
 fn release_walked<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     value: ThunkValue<'ctx>,
-    walked: &WalkedRelease,
+    walk: &HandedRelease,
+    ty: &HirType,
 ) -> Result<(), CodegenError> {
     let ThunkValue::Native(Some(value)) = value else {
         return Ok(());
     };
-    let repr = cg.mcg.type_mapper.map(&walked.ty)?;
+    let repr = cg.mcg.type_mapper.map(ty)?;
     let raised = post_call_check::poll_raised(cg)?;
     let guard = CondGuard::open(
         &cg.ir(),
@@ -92,10 +91,10 @@ fn release_walked<'ctx, 'hir>(
     let result = HandedArg {
         handover: &kept,
         value,
-        ty: &walked.ty,
+        ty,
         repr,
     };
-    handover::release_one(cg, labels::LL_THUNK_RESULT_SLOT, &result, &walked.release)?;
+    handover::release_one(cg, labels::LL_THUNK_RESULT_SLOT, &result, walk)?;
     guard.close(&cg.ir())?;
     Ok(())
 }

@@ -103,7 +103,7 @@ The launch builds the machine's frame itself and hands it over:
 - **The frame is the one a direct call builds** (`BuiltCoroFrame` in
   `coro_create.rs`, shared by both). Only the entry differs: no
   `axle_coro_start` follows, so nothing of the body runs here.
-- **The result pair is the task door's**, `HirSpawn::unclaimed_release`.
+- **The result pair is the task door's**, read through `SpawnResult::unclaimed`.
 - **The last two are null unless an argument is owed a release.** When one is,
   the arguments are packed a second time in an argument block, and the runtime
   calls the launch's reclaim on it once the machine is over. It is the function

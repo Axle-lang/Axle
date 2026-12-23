@@ -1727,3 +1727,16 @@ every field after the old `machine_frame` moves up by one `Option`.
 **What the mis-decode would have cost:** a blob a 102 reader produced would read the missing
 `machine_frame` out of `frame_drops` and shift every field behind it, releases included.
 `PINNED_SCHEMA_VERSION` moves with it.
+
+## 104 — a launch's result carries its one release
+
+**What changed:** `SpawnResult::Handed` holds `unclaimed: Option<SlotDropKind>`, and
+`SpawnResult::Discarded` holds an `Option<DiscardedRelease>` (`Slot` or `Walked`) where it held an
+`Option<SlotDropKind>`. The unserialised `unclaimed_release` and `result_release` are gone.
+
+**Why the bytes move:** a handed result is followed by an `Option`, and a discarded one by the index
+of the release's shape.
+
+**What the mis-decode would have cost:** a blob a 103 reader produced would read the byte after
+`Handed` as the new `Option`, and misplace every node behind the launch. `PINNED_SCHEMA_VERSION`
+moves with it.

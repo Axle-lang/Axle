@@ -54,7 +54,7 @@ pub(super) fn launch<'ctx>(
     let frame = BuiltCoroFrame::build(cg, site, &machine_args)?;
 
     let (result_kind, result_dtor) =
-        result_release::result_release_args(cg, spawn.unclaimed_release)?;
+        result_release::result_release_args(cg, spawn.result.unclaimed())?;
     let handle = RuntimeCall::new(cg, door.symbol)
         .arg(frame.resume)
         .arg(frame.base)

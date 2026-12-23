@@ -99,7 +99,7 @@ the release pair of the task's result — an `SLOT_DROP_*` discriminant and a
 class destructor, the shape `axle_coro_create` takes — run on a result nobody
 consumes (a `.timeout` that gave up, a handle dropped unawaited). Sema names a
 release only for a target proven to hand its caller ownership of the value
-(`HirSpawn::unclaimed_release`); for any other the pair says none, and the
+(`SpawnResult::Handed { unclaimed }`); for any other the pair says none, and the
 result is left to whoever owns it. `reclaim` is what the entry calls on `arg` when the platform refuses the task, null for a launch with no argument. `axle_task_spawn(entry, arg)` is the same
 spawn naming no release, whose unconsumed owned result leaks; nothing the
 compiler emits calls it.

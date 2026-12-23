@@ -718,7 +718,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52203  (393 files)
+  hir_analyses/                            52198  (393 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -1091,7 +1091,7 @@ src/
         journal.rs                            53
         journal_tests.rs                     224  [test]
         verdict.rs                            66
-    memory/                                 7132  (60 files)
+    memory/                                 7127  (60 files)
       abandoned_release.rs                    92
       address_taken.rs                       206
       array_count_check_downgrade.rs         180
@@ -1105,7 +1105,7 @@ src/
       returns_owned_string.rs                268
       shared_weak_usage.rs                    93
       string_accumulator.rs                  242
-      thread_result_release.rs               128
+      thread_result_release.rs               130
       zero_init.rs                           104
       alloc_routing/                         824  (9 files)
         fill_tier.rs                          29
@@ -1126,10 +1126,10 @@ src/
         facts.rs                              86
         mod.rs                                56
         run.rs                                33
-      launch_result/                         952  (5 files)
+      launch_result/                         945  (5 files)
         awaited.rs                           326
         future_fields.rs                     178
-        proofs.rs                            373
+        proofs.rs                            366
         release.rs                            75
         tests.rs                             177  [test]
       loop_arena_scope/                     1184  (12 files)
@@ -1292,7 +1292,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              75237  (435 files)
+  hir_passes/                              75234  (435 files)
     config.rs                                312
     mod.rs                                    64
     temp_local.rs                            140
@@ -1450,7 +1450,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                43510  (258 files)
+    memory/                                43507  (258 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           126
       exception_message.rs                   325
@@ -1647,7 +1647,7 @@ src/
           throw_exit.rs                       81
           walker.rs                          391
           walker_ops.rs                      319
-      escape/                               6160  (42 files)
+      escape/                               6157  (42 files)
         conditional_tests.rs                 240  [test]
         escaping_allocations.rs               53
         frame_confinement.rs                 221
@@ -1681,15 +1681,15 @@ src/
           mod.rs                             286
           reassign.rs                        287
           walk.rs                            291
-        handover/                           2139  (12 files)
+        handover/                           2136  (12 files)
           appearances.rs                     309
           binding.rs                          73
           entry.rs                           176
           fate.rs                            227
           last_use.rs                        255
           mod.rs                              41
-          stamp.rs                           120
-          tests.rs                           708  [test]
+          stamp.rs                           117
+          tests.rs                           715  [test]
           joined_tasks/                      938  (4 files)
             flow.rs                          264
             launches.rs                      335

@@ -437,7 +437,7 @@ src/
       query.rs                               141
       table.rs                               387
       tests.rs                               189  [test]
-  ty/                                       4456  (34 files)
+  ty/                                       4472  (34 files)
     mod.rs                                   318
     render.rs                                 83
     tuple.rs                                 189
@@ -471,12 +471,12 @@ src/
       layout_repr.rs                          64
       mod.rs                                   8
       nullable.rs                             40
-    wrappers/                                886  (6 files)
+    wrappers/                                902  (6 files)
       element_peel.rs                        127
       indexable.rs                           100
       leaves.rs                              167
       mod.rs                                   9
-      peel.rs                                351
+      peel.rs                                367
       user_id.rs                             132
   vector/                                    882  (5 files)
     mod.rs                                    13
@@ -484,7 +484,7 @@ src/
     result.rs                                 64
     shape.rs                                 314
     spelling.rs                               77
-  verdict/                                  5199  (78 files)
+  verdict/                                  5226  (78 files)
     mod.rs                                   109
     abi/                                     419  (8 files)
       mod.rs                                  17
@@ -517,11 +517,11 @@ src/
       definition.rs                          228
       mod.rs                                  10
       upsert.rs                               88
-    control/                                 500  (12 files)
+    control/                                 527  (12 files)
       branch_predictability.rs                20
       cold_arm.rs                             29
       frame_form.rs                           97
-      launch.rs                              106
+      launch.rs                              133
       launch_joins.rs                         15
       loop_unroll.rs                          48
       machine_form.rs                         42
@@ -595,7 +595,7 @@ src/
     type_id_rewrite.rs                       352
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1175  [test]
-  expr/                                     7952  (55 files)
+  expr/                                     7913  (55 files)
     kind.rs                                  471
     mod.rs                                    77
     node.rs                                   64
@@ -621,17 +621,17 @@ src/
       realloc.rs                              70
       slot_fill.rs                            78
       storage_origin.rs                      147
-    payloads/                               1510  (12 files)
+    payloads/                               1471  (12 files)
       access.rs                              109
       alloc.rs                               321
       arena_finalizer.rs                      15
       call.rs                                 31
-      concurrency.rs                         335
+      concurrency.rs                         296
       control.rs                             124
       handover.rs                             88
       mod.rs                                  29
       operators.rs                           282
-      tests.rs                               154  [test]
+      tests.rs                               159  [test]
       type_ops.rs                            137
       window_check.rs                         39
     places/                                  834  (9 files)

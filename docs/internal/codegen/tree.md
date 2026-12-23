@@ -354,7 +354,7 @@ src/
     env_layout.rs                             29
     mod.rs                                    30
     tests.rs                                 249  [test]
-  concurrency/                              4048  (28 files)
+  concurrency/                              4037  (28 files)
     abi64_map.rs                             111
     args_block.rs                            118
     args_plan.rs                             185
@@ -363,12 +363,12 @@ src/
     constructor_launch.rs                    104
     contract_tests.rs                        986  [test]
     coro_create.rs                           200
-    discard.rs                               235
-    discard_tests.rs                         368
+    discard.rs                               234
+    discard_tests.rs                         365
     drop_table.rs                            254
     handed_release.rs                        143
     handover.rs                              151
-    handover_tests.rs                        584  [test]
+    handover_tests.rs                        588  [test]
     join_create.rs                           165
     join_narrow.rs                           109
     join_resume.rs                           308
@@ -377,12 +377,12 @@ src/
     raw_alloc.rs                              24
     refused_launch.rs                        150
     result_release.rs                         27
-    spawn.rs                                 342
+    spawn.rs                                 338
     spawn_args_layout.rs                      45
     spawn_door.rs                             75
     tests.rs                                 559  [test]
-    thunk.rs                                 323
-    thunk_cache.rs                            85
+    thunk.rs                                 325
+    thunk_cache.rs                            80
   ctx/                                      3181  (25 files)
     cleanup_chain.rs                         125
     compile_passes.rs                         94

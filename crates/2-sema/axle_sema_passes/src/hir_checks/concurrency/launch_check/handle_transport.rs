@@ -49,7 +49,7 @@ impl HandleTransport<'_> {
     /// consumer, and each operand it carries into the task. A `Thread` entry's
     /// result is released on the worker and crosses no slot.
     fn check_launch(&mut self, launch: &HirSpawn, expr: &HirExpr) {
-        if let HirType::Future(result) = &expr.ty {
+        if let Some(result) = expr.ty.future_value() {
             self.check_portable(&launch.runtime.verb(), result, expr.span);
         }
         self.refuse_handles_handed_over(launch);

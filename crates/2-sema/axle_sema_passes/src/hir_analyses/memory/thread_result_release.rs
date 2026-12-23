@@ -2,17 +2,17 @@
 //! worker and the runtime transcribe it instead of classifying the value
 //! themselves (CONV-001). Two stamps, one proof:
 //!
-//! - a `Thread` entry's value — the `Some` half of `SpawnResult::Discarded`.
-//!   `join()` hands nothing back, so the worker is the last place that holds
-//!   it;
-//! - a task's value — `HirSpawn::unclaimed_release`. A `.timeout` that gave up
-//!   on the handle leaves the value to the runtime when the task settles.
+//! - a `Thread` entry's value — `DiscardedRelease::Slot`. `join()` hands nothing
+//!   back, so the worker is the last place that holds it;
+//! - a task's value — the `unclaimed` half of `SpawnResult::Handed`. A
+//!   `.timeout` that gave up on the handle leaves the value to the runtime when
+//!   the task settles.
 //!
 //! A thread's `T[]` or struct result, which no `SlotDropKind` names, is
-//! stamped beside the argument handovers instead (`HirSpawn::result_release`,
-//! written by the escape pass), and so is an owned object the entry handed back
-//! from an `own` parameter: the sole-owner verdict for those returns lives in
-//! that pass's tables, not in a `returns_fresh_alloc` stamp.
+//! stamped beside the argument handovers instead (`DiscardedRelease::Walked`,
+//! written by the escape pass and kept here), and so is an owned object the
+//! entry handed back from an `own` parameter: the sole-owner verdict for those
+//! returns lives in that pass's tables, not in a `returns_fresh_alloc` stamp.
 //!
 //! Whether either may be released is a question of **ownership**, not of type:
 //! an entry typed `: Payload` or `: string` may hand back an object its caller
@@ -48,7 +48,7 @@
 
 use std::mem;
 
-use axle_hir_core::verdict::{SlotDropKind, SpawnResult, SpawnRuntime};
+use axle_hir_core::verdict::{DiscardedRelease, SlotDropKind, SpawnResult};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::HirProgram;
@@ -89,25 +89,27 @@ struct LaunchResultStamper<'a> {
 impl HirVisitMut for LaunchResultStamper<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         if let HirExprKind::Spawn(spawn) = &mut expr.kind {
-            let release = self.transferred_release(spawn);
-            match spawn.runtime {
-                SpawnRuntime::Task | SpawnRuntime::Coroutine => {
-                    spawn.set_unclaimed_release(release)
-                }
-                SpawnRuntime::OsThread | SpawnRuntime::OsThreadCreated => {
-                    spawn.set_unclaimed_release(None);
-                }
-            }
-            match spawn.result {
-                SpawnResult::Handed => {}
-                SpawnResult::Discarded(_) => spawn.set_result(SpawnResult::Discarded(release)),
-            }
+            spawn.set_result(self.settled_result(spawn));
         }
         walk_hir_expr_mut(self, expr);
     }
 }
 
 impl LaunchResultStamper<'_> {
+    /// `spawn`'s fate with its release filled in. A walk the escape pass named
+    /// stays: it is a shape no [`SlotDropKind`] covers.
+    fn settled_result(&self, spawn: &HirSpawn) -> SpawnResult {
+        match &spawn.result {
+            SpawnResult::Handed { .. } => SpawnResult::Handed {
+                unclaimed: self.transferred_release(spawn),
+            },
+            walked @ SpawnResult::Discarded(Some(DiscardedRelease::Walked(_))) => walked.clone(),
+            SpawnResult::Discarded(Some(DiscardedRelease::Slot(_)) | None) => {
+                SpawnResult::Discarded(self.transferred_release(spawn).map(DiscardedRelease::Slot))
+            }
+        }
+    }
+
     /// The release `spawn`'s value is owed by whoever ends up holding it alone:
     /// the kind its type needs, kept only when the entry is proven to hand that
     /// value's ownership to its caller.
@@ -132,7 +134,7 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::LentArguments;
+    use axle_hir_core::verdict::{ArrayElementCleanup, HandedRelease, LentArguments, SpawnRuntime};
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirCoroCreate};
     use axle_hir::program::HirFunction;
@@ -195,6 +197,22 @@ mod tests {
         spawn
     }
 
+    /// A thread's value released through the primitive `kind` names.
+    fn discarded(kind: SlotDropKind) -> SpawnResult {
+        SpawnResult::Discarded(Some(DiscardedRelease::Slot(kind)))
+    }
+
+    /// The program's one launch, to stamp by hand.
+    fn launch_mut(program: &mut HirProgram) -> &mut HirSpawn {
+        let HirStmtKind::Expression(expr) = &mut program.functions[1].body.stmts[0].kind else {
+            panic!("the launcher's body is the one launch statement");
+        };
+        let HirExprKind::Spawn(spawn) = &mut expr.kind else {
+            panic!("the statement is the launch");
+        };
+        spawn
+    }
+
     fn fresh_factory() -> HirFunction {
         HirFunction {
             returns_fresh_alloc: Stamped::new(
@@ -216,7 +234,7 @@ mod tests {
         run(&mut program);
         assert_eq!(
             launch(&program).result,
-            SpawnResult::Discarded(Some(SlotDropKind::Owned(Some(class))))
+            discarded(SlotDropKind::Owned(Some(class)))
         );
     }
 
@@ -250,10 +268,7 @@ mod tests {
         };
         let mut minted = launching(HirType::String, owning, SpawnRuntime::OsThread);
         run(&mut minted);
-        assert_eq!(
-            launch(&minted).result,
-            SpawnResult::Discarded(Some(SlotDropKind::String))
-        );
+        assert_eq!(launch(&minted).result, discarded(SlotDropKind::String));
     }
 
     /// A task's value is handed to its `await`, never released by the worker:
@@ -264,10 +279,11 @@ mod tests {
         let class = TypeId::new(3);
         let mut program = launching(owned(class), fresh_factory(), SpawnRuntime::Task);
         run(&mut program);
-        assert_eq!(launch(&program).result, SpawnResult::Handed);
         assert_eq!(
-            launch(&program).unclaimed_release,
-            Some(SlotDropKind::Owned(Some(class)))
+            launch(&program).result,
+            SpawnResult::Handed {
+                unclaimed: Some(SlotDropKind::Owned(Some(class)))
+            }
         );
     }
 
@@ -282,7 +298,10 @@ mod tests {
             SpawnRuntime::Task,
         );
         run(&mut program);
-        assert_eq!(launch(&program).unclaimed_release, None);
+        assert_eq!(
+            launch(&program).result,
+            SpawnResult::Handed { unclaimed: None }
+        );
     }
 
     /// A machine nobody waits for any more answers with the release its own
@@ -296,20 +315,14 @@ mod tests {
                 ..Default::default()
             };
             let mut program = launching(future, machine, SpawnRuntime::Coroutine);
-            let HirStmtKind::Expression(expr) = &mut program.functions[1].body.stmts[0].kind else {
-                panic!("the launcher's body is the one launch statement");
-            };
-            let HirExprKind::Spawn(spawn) = &mut expr.kind else {
-                panic!("the statement is the launch");
-            };
-            spawn.call.kind = HirExprKind::CoroCreate(HirCoroCreate {
+            launch_mut(&mut program).call.kind = HirExprKind::CoroCreate(HirCoroCreate {
                 resume: FunctionId::new(0),
                 frame_type: TypeId::new(4),
                 args: Vec::new(),
                 lent_arguments: LentArguments::default(),
             });
             run(&mut program);
-            launch(&program).unclaimed_release
+            launch(&program).result.unclaimed()
         };
         let object = Some(SlotDropKind::Owned(Some(TypeId::new(3))));
         assert_eq!(released(object), object);
@@ -324,5 +337,45 @@ mod tests {
         let mut program = launching(future, fresh_factory(), SpawnRuntime::OsThread);
         run(&mut program);
         assert_eq!(launch(&program).result, SpawnResult::Discarded(None));
+    }
+
+    /// The walk the escape pass named survives, even over an entry whose fresh
+    /// object a primitive could release: one release, not two.
+    #[test]
+    fn test_thread_result_release_keeps_the_walk_the_escape_pass_named() {
+        let walk = SpawnResult::Discarded(Some(DiscardedRelease::Walked(HandedRelease::Array(
+            ArrayElementCleanup::None,
+        ))));
+        let entry = fresh_factory();
+        let mut program = launching(owned(TypeId::new(3)), entry, SpawnRuntime::OsThread);
+        launch_mut(&mut program).set_result(walk.clone());
+        run(&mut program);
+        assert_eq!(launch(&program).result, walk);
+    }
+
+    /// A release left on the node by an earlier compilation is decided again,
+    /// never trusted: here the entry proves nothing any more.
+    #[test]
+    fn test_thread_result_release_a_stale_release_does_not_survive() {
+        let stale = SlotDropKind::Owned(Some(TypeId::new(3)));
+        for (runtime, carried, settled) in [
+            (
+                SpawnRuntime::OsThread,
+                discarded(stale),
+                SpawnResult::Discarded(None),
+            ),
+            (
+                SpawnRuntime::Task,
+                SpawnResult::Handed {
+                    unclaimed: Some(stale),
+                },
+                SpawnResult::Handed { unclaimed: None },
+            ),
+        ] {
+            let mut program = launching(owned(TypeId::new(3)), HirFunction::default(), runtime);
+            launch_mut(&mut program).set_result(carried);
+            run(&mut program);
+            assert_eq!(launch(&program).result, settled, "{runtime:?}");
+        }
     }
 }

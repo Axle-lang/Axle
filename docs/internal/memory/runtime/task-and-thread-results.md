@@ -52,7 +52,7 @@ still releases, and every release site below refuses it.
 | an awaited `string` (`ffi_string_ownership`) | the same proof, or a bodiless `Future<string>` shim |
 | the array an `await Future::all(..)` produces (`elem_ownership`) | its buffer always; its objects and strings when every child is a proven launch |
 | an awaited value handed on to a second task (escape handover) | the same proof as the `let` |
-| a value nobody consumes, such as a handle a `.timeout` gave up on (`HirSpawn::unclaimed_release`, read by the runtime) | the target's stamped proof (`hir_analyses::thread_result_release`) |
+| a value nobody consumes, such as a handle a `.timeout` gave up on (`SpawnResult::Handed { unclaimed }`, read by the runtime) | the target's stamped proof (`hir_analyses::thread_result_release`) |
 | a child a cancelled join will not hand on (`HirJoinCreate::elem_drop`) | every child is a proven launch (`HirJoinCreate::collected`, stamped by `drop_insertion` and read by `join_release`) |
 
 Each refusal is a leak: the value stays with whoever made it, or with nobody. It is
@@ -90,7 +90,7 @@ it on the worker right after the target returns. The release is stamped as
 | an owned object | its class destructor, then `free`, under a null guard (`alloc::array_free::emit_dtor_then_free` with `FreeDoor::Detached`, through `discard::drop_owned`) |
 | a `Shared<T>` | `axle_refcount_decrement`; on the last drop, the destructor and `axle_shared_free` |
 | a `string` | `axle_string_free` |
-| a dynamic `T[]` | the element walk, then the buffer (`HirSpawn::result_release`), behind the exception flag |
+| a dynamic `T[]` | the element walk, then the buffer (`DiscardedRelease::Walked`), behind the exception flag |
 | a struct with a destructor | the destructor over a spill of the returned value, behind the exception flag |
 | an owned object the entry took through `own` and handed back | its class destructor, then `free` (`HandedRelease::Object`), behind the exception flag |
 

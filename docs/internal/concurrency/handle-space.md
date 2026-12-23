@@ -169,7 +169,7 @@ from the release pair its spawn passed (`axle_task_spawn_releasing`, an
 `axle_coro_create` takes), which the block carries to wherever the task
 finishes and a loan carries home. Codegen launches every `spawn` through
 `axle_task_spawn_releasing` or `axle_coro_launch`, with the pair sema stamped on the node
-(`HirSpawn::unclaimed_release`) — a release only for a target proven to hand
+(`SpawnResult::Handed { unclaimed }`) — a release only for a target proven to hand
 its caller ownership of the value, none for one that may return an alias its
 holder still owns. A spawn naming no release (that pair, or `axle_task_spawn`)
 leaks its owned result, never frees it twice.

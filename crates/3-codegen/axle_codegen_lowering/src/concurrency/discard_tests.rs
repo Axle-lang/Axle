@@ -5,7 +5,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
-    ArrayElementCleanup, HandedRelease, SlotDropKind, SpawnResult, SpawnRuntime,
+    ArrayElementCleanup, DiscardedRelease, HandedRelease, SlotDropKind, SpawnResult, SpawnRuntime,
 };
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
@@ -64,6 +64,11 @@ fn one_param(ty: HirType) -> HirParameter {
     }
 }
 
+/// A discarded value released through the primitive `kind` names.
+fn released_by(kind: SlotDropKind) -> SpawnResult {
+    SpawnResult::Discarded(Some(DiscardedRelease::Slot(kind)))
+}
+
 fn read_param(ty: HirType) -> HirExpr {
     HirExpr::new(
         HirNodeId::new(0),
@@ -77,21 +82,10 @@ fn read_param(ty: HirType) -> HirExpr {
 /// launches `worker(p)` through `runtime` with `result` stamped, then
 /// compile the program.
 fn compile_launch(
-    hir: HirProgram,
-    ty: HirType,
-    runtime: SpawnRuntime,
-    result: SpawnResult,
-) -> Result<String, Vec<CodegenError>> {
-    compile_launch_walking(hir, ty, runtime, result, None)
-}
-
-/// [`compile_launch`] with the node's `result_release` stamped as `walked`.
-fn compile_launch_walking(
     mut hir: HirProgram,
     ty: HirType,
     runtime: SpawnRuntime,
     result: SpawnResult,
-    walked: Option<HandedRelease>,
 ) -> Result<String, Vec<CodegenError>> {
     let mut worker = fn_from_stmts(
         "worker",
@@ -116,7 +110,6 @@ fn compile_launch_walking(
     );
     let mut spawn = HirSpawn::launch(Box::new(call), runtime);
     spawn.set_result(result);
-    spawn.set_result_release(walked);
     let launch = HirExpr::new(
         HirNodeId::new(0),
         sp(),
@@ -170,7 +163,7 @@ fn owned(cell: TypeId) -> HirType {
 #[test]
 fn test_discarded_owned_result_is_destructed_and_freed_in_the_thunk() {
     let (hir, cell) = program_with_cell();
-    let release = SpawnResult::Discarded(Some(SlotDropKind::Owned(Some(cell))));
+    let release = released_by(SlotDropKind::Owned(Some(cell)));
     let body = compile_launch(hir, owned(cell), SpawnRuntime::OsThread, release)
         .expect("a discarded owned result must compile");
     assert!(
@@ -192,7 +185,7 @@ fn test_discarded_owned_result_is_destructed_and_freed_in_the_thunk() {
 #[test]
 fn test_discarded_release_reads_null_when_the_target_raised() {
     let (hir, cell) = program_with_cell();
-    let release = SpawnResult::Discarded(Some(SlotDropKind::Owned(Some(cell))));
+    let release = released_by(SlotDropKind::Owned(Some(cell)));
     let body = compile_launch(hir, owned(cell), SpawnRuntime::OsThread, release)
         .expect("a discarded owned result must compile");
     assert!(
@@ -237,8 +230,13 @@ fn line_with(body: &str, wanted: impl Fn(&str) -> bool) -> Option<&str> {
 #[test]
 fn test_handed_owned_result_is_widened_not_released() {
     let (hir, cell) = program_with_cell();
-    let body = compile_launch(hir, owned(cell), SpawnRuntime::Task, SpawnResult::Handed)
-        .expect("a handed owned result must compile");
+    let body = compile_launch(
+        hir,
+        owned(cell),
+        SpawnRuntime::Task,
+        SpawnResult::Handed { unclaimed: None },
+    )
+    .expect("a handed owned result must compile");
     assert!(
         !body.contains("ret i64 0"),
         "a handed-on object crosses the slot as its address, not as zero:\n{body}"
@@ -273,7 +271,7 @@ fn test_discarded_result_without_a_release_is_left_alone() {
 fn test_discarded_shared_result_drops_its_strong_reference() {
     let (hir, cell) = program_with_cell();
     let shared = HirType::HeapShared(Box::new(HirType::User(cell)));
-    let release = SpawnResult::Discarded(Some(SlotDropKind::Shared(Some(cell))));
+    let release = released_by(SlotDropKind::Shared(Some(cell)));
     let body = compile_launch(hir, shared, SpawnRuntime::OsThread, release)
         .expect("a discarded shared result must compile");
     for callee in [symbol::REFCOUNT_DECREMENT, symbol::SHARED_FREE] {
@@ -292,7 +290,7 @@ fn test_discarded_shared_result_drops_its_strong_reference() {
 #[test]
 fn test_discarded_string_result_is_freed() {
     let (hir, _) = program_with_cell();
-    let release = SpawnResult::Discarded(Some(SlotDropKind::String));
+    let release = released_by(SlotDropKind::String);
     let body = compile_launch(hir, HirType::String, SpawnRuntime::OsThread, release)
         .expect("a discarded string result must compile");
     assert!(
@@ -311,13 +309,12 @@ fn test_discarded_array_result_is_freed_behind_the_exception_flag() {
         elem: Box::new(HirType::I32),
         size: ArraySize::Dynamic,
     };
-    let walked = HandedRelease::Array(ArrayElementCleanup::None);
-    let body = compile_launch_walking(
+    let walked = DiscardedRelease::Walked(HandedRelease::Array(ArrayElementCleanup::None));
+    let body = compile_launch(
         hir,
         array,
         SpawnRuntime::OsThread,
-        SpawnResult::Discarded(None),
-        Some(walked),
+        SpawnResult::Discarded(Some(walked)),
     )
     .expect("a walked array result must compile");
     let poll = body
@@ -361,7 +358,7 @@ fn test_discarded_array_result_without_a_walk_is_left_alone() {
 #[test]
 fn test_release_stamped_on_a_scalar_is_a_typed_error() {
     let (hir, _) = program_with_cell();
-    let release = SpawnResult::Discarded(Some(SlotDropKind::String));
+    let release = released_by(SlotDropKind::String);
     let errs = compile_launch(hir, HirType::I32, SpawnRuntime::OsThread, release)
         .expect_err("a release on an i32 result must be refused");
     assert!(!errs.is_empty(), "the refusal must carry an error");

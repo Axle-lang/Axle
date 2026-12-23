@@ -4,7 +4,7 @@
 //! Both ride on the launch node, so a reader is an exhaustive `match`.
 
 use crate::naming;
-use crate::verdict::SlotDropKind;
+use crate::verdict::{HandedRelease, SlotDropKind};
 
 /// Which runtime a launch reaches. Total, so a codegen reader is an
 /// exhaustive `match` and a third runtime breaks compilation until it is
@@ -89,18 +89,63 @@ pub enum LentArguments {
 /// ever narrows, and an owned one would leak. The fate is stated here rather
 /// than read off [`SpawnRuntime`] by codegen, because what a discarded value
 /// needs released is a reading of its type only sema may make (CONV-001).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SpawnResult {
     /// Widened into the handle's slot for the consumer to narrow. The only fate
     /// that crosses the slot, so the only one E0729's portability gate reads.
-    #[default]
-    Handed,
-    /// Never consumed: the worker releases it in place, through the kind
-    /// [`SlotDropKind::of_value`] reads off the result type — when the entry
-    /// hands its caller ownership of the value. `None` is a value the worker
-    /// must leave alone: a scalar, a shape no primitive releases, or a value
-    /// the entry may have been handed rather than made (`return p;`), which
-    /// its launching frame still releases. Each leaks rather than releases
-    /// twice or through the wrong primitive.
-    Discarded(Option<SlotDropKind>),
+    Handed {
+        /// How the runtime releases the value when nobody consumes it: a handle
+        /// a `.timeout` gave up on, whose task settles later. `None` leaves it
+        /// alone, under the same rule as [`Self::Discarded`].
+        unclaimed: Option<SlotDropKind>,
+    },
+    /// Never consumed: the worker releases it in place, when the entry is proven
+    /// to hand its caller ownership of the value. `None` is a value the worker
+    /// must leave alone: a scalar, a shape nothing releases, or a value the
+    /// entry may have been handed rather than made (`return p;`), which its
+    /// launching frame still releases. Each leaks rather than releases twice or
+    /// through the wrong primitive.
+    Discarded(Option<DiscardedRelease>),
+}
+
+impl SpawnResult {
+    /// The release the runtime owes a handed value nobody consumes; `None` for a
+    /// discarded one, which never reaches a handle.
+    pub fn unclaimed(&self) -> Option<SlotDropKind> {
+        match self {
+            SpawnResult::Handed { unclaimed } => *unclaimed,
+            SpawnResult::Discarded(_) => None,
+        }
+    }
+}
+
+/// How the worker releases a value nobody will consume. One of the two, so a
+/// value released both ways cannot be written down.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum DiscardedRelease {
+    /// Through the runtime primitive [`SlotDropKind::of_value`] names.
+    Slot(SlotDropKind),
+    /// Through the release a transferred argument of that shape gets, for what
+    /// no primitive names: a `T[]`, a struct with a destructor, a stdlib handle,
+    /// or an object the entry took through `own` and handed back.
+    Walked(HandedRelease),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_unclaimed_answers_the_release_of_a_handed_value() {
+        for unclaimed in [None, Some(SlotDropKind::String)] {
+            assert_eq!(SpawnResult::Handed { unclaimed }.unclaimed(), unclaimed);
+        }
+    }
+
+    #[test]
+    fn test_unclaimed_of_a_discarded_value_is_none() {
+        let released = DiscardedRelease::Slot(SlotDropKind::String);
+        assert_eq!(SpawnResult::Discarded(Some(released)).unclaimed(), None);
+        assert_eq!(SpawnResult::Discarded(None).unclaimed(), None);
+    }
 }

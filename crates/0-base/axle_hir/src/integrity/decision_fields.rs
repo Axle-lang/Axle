@@ -340,8 +340,8 @@ mod tests {
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{
-        AccessBytes, CallReturn, HirLenSource, IndexSignedness, NarrowingFit, ProvenRange,
-        SlotDropKind, SpawnResult, SpawnRuntime,
+        AccessBytes, CallReturn, DiscardedRelease, HirLenSource, IndexSignedness, NarrowingFit,
+        ProvenRange, SlotDropKind, SpawnResult, SpawnRuntime,
     };
 
     use super::{for_each, Field};
@@ -446,7 +446,9 @@ mod tests {
             span: Span::dummy(),
         };
         let mut spawn = HirSpawn::launch(Box::new(call), SpawnRuntime::OsThread);
-        spawn.set_result(SpawnResult::Discarded(Some(SlotDropKind::String)));
+        spawn.set_result(SpawnResult::Discarded(Some(DiscardedRelease::Slot(
+            SlotDropKind::String,
+        ))));
         let e = HirExpr {
             id: HirNodeId(2),
             kind: HirExprKind::Spawn(spawn),

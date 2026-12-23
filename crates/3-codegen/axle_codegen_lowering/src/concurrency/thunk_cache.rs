@@ -12,7 +12,7 @@
 
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{HandedRelease, SlotDropKind};
+use axle_hir_core::verdict::DiscardedRelease;
 
 use axle_codegen_llvm_kernel::ir::Function;
 
@@ -37,20 +37,15 @@ pub(super) enum ResultFate {
     /// Widened into the slot as this type, for the consumer to narrow.
     Handed(HirType),
     /// Released in place, or left alone when there is no release.
-    Discarded {
-        /// The runtime-named release, when the value has one.
-        release: Option<SlotDropKind>,
-        /// The element walk or destructor the value needs instead.
-        walked: Option<WalkedRelease>,
-    },
+    Discarded(Option<OwedRelease>),
 }
 
-/// A discarded result's release that no [`SlotDropKind`] names, with the type
-/// that sizes it: a `T[]`'s free reads its element type, and the thunk's key
-/// must tell two arrays of different elements apart.
+/// The release a discarded result is owed, with the type that sizes it: a
+/// `T[]`'s free reads its element type, and the thunk's key must tell two arrays
+/// of different elements apart.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct WalkedRelease {
-    pub(super) release: HandedRelease,
+pub(super) struct OwedRelease {
+    pub(super) release: DiscardedRelease,
     /// The result's type.
     pub(super) ty: HirType,
 }

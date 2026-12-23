@@ -9,7 +9,7 @@ use axle_common::abi::{self, symbol};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{CountSource, HandedRelease, SlotDropKind, SpawnRuntime};
+use axle_hir_core::verdict::{CountSource, HandedRelease, SlotDropKind, SpawnResult, SpawnRuntime};
 
 use axle_hir::expr::{ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::{HirParameter, HirProgram, HirTypeDef};
@@ -125,7 +125,11 @@ fn compile_launches(mut hir: HirProgram, ty: HirType, launches: Vec<Launch>) -> 
             );
             let mut spawn = HirSpawn::launch(Box::new(call), launch.runtime);
             spawn.set_handover(vec![launch.handover]);
-            spawn.set_unclaimed_release(launch.unclaimed);
+            if launch.runtime.is_pooled() {
+                spawn.set_result(SpawnResult::Handed {
+                    unclaimed: launch.unclaimed,
+                });
+            }
             let node = HirExpr::new(
                 HirNodeId::new(0),
                 sp(),

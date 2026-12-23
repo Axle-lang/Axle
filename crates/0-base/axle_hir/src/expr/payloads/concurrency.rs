@@ -17,21 +17,20 @@ use super::handover::{ArgHandover, LENT};
 /// `call` is the target call (free function, method, or constructor), whose
 /// arguments are packed into the argument block the worker unpacks. `runtime`
 /// is stamped by `hir_builder` at construction, `result` seeded there and its
-/// release refined by a sema analysis that also writes `unclaimed_release`,
-/// `handover` written by the escape pass; codegen reads them and re-derives
-/// none from the callee's shape (CONV-001).
+/// release refined by sema, `handover` written by the escape pass; codegen reads
+/// them and re-derives none from the callee's shape (CONV-001).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirSpawn {
     pub call: Box<HirExpr>,
     #[serde(default)]
     pub runtime: SpawnRuntime,
-    /// What becomes of the call's value. [`Self::launch`] seeds the fate from
-    /// the runtime, so an OS-thread launch never defaults to a slot nothing
-    /// reads; the release a discarded value is owed is written through
-    /// [`Self::set_result`] by `hir_analyses::thread_result_release`, once
-    /// instantiation has settled the result type and the entry's ownership
-    /// facts are stamped.
-    #[serde(default)]
+    /// What becomes of the call's value, and who releases it when nobody
+    /// consumes it. [`Self::launch`] seeds the fate from the runtime, so an
+    /// OS-thread launch never defaults to a slot nothing reads. The release
+    /// inside is written through [`Self::set_result`], on every body of every
+    /// compilation: the escape pass names what only its own tables prove, then
+    /// `hir_analyses::thread_result_release` the rest, once instantiation has
+    /// settled the result type.
     pub result: SpawnResult,
     /// How each argument of `call` is kept alive for the task's run, by
     /// argument position; read through [`Self::arg_handover`], which answers
@@ -44,28 +43,6 @@ pub struct HirSpawn {
     /// compilation, carried ones included, before either reader runs.
     #[serde(skip)]
     pub handover: Vec<ArgHandover>,
-    /// How the runtime releases a task's value nobody consumes — a handle a
-    /// `.timeout` gave up on, whose task settles later. The kind
-    /// [`SlotDropKind::of_value`] reads off the task's result type, kept only
-    /// when the launched target is proven to hand its caller ownership of the
-    /// value — the proof [`SpawnResult::Discarded`]'s release is kept under.
-    /// `None` for a value with nothing to release, for a target that may
-    /// return an alias its real owner releases, and for every OS-thread
-    /// launch, whose value never reaches a handle. Written through
-    /// [`Self::set_unclaimed_release`] by `hir_analyses::thread_result_release`;
-    /// read by codegen, which hands it to the task door.
-    ///
-    /// Not persisted: the analysis rewrites it on every body of every
-    /// compilation before codegen reads it.
-    #[serde(skip)]
-    pub unclaimed_release: Option<SlotDropKind>,
-    /// The release a `Thread` entry's discarded value is owed when
-    /// [`Self::result`]'s [`SlotDropKind`] cannot name it, kept only for an entry
-    /// proven to hand its caller the value, written by
-    /// [`Self::set_result_release`] from the escape pass's handover stamp and not
-    /// persisted.
-    #[serde(skip)]
-    pub result_release: Option<HandedRelease>,
     /// The cleanups the frame's unwind edge must replay when the launch is
     /// refused — see [`UnwindEdge`]: the task and `Thread::run` doors
     /// raise `IllegalStateException` when the platform cannot give them a
@@ -97,7 +74,7 @@ impl HirSpawn {
     /// through [`Self::set_result`].
     pub fn launch(call: Box<HirExpr>, runtime: SpawnRuntime) -> Self {
         let result = match runtime {
-            SpawnRuntime::Task | SpawnRuntime::Coroutine => SpawnResult::Handed,
+            SpawnRuntime::Task | SpawnRuntime::Coroutine => SpawnResult::Handed { unclaimed: None },
             SpawnRuntime::OsThread | SpawnRuntime::OsThreadCreated => SpawnResult::Discarded(None),
         };
         Self {
@@ -105,8 +82,6 @@ impl HirSpawn {
             runtime,
             result,
             handover: Vec::new(),
-            unclaimed_release: None,
-            result_release: None,
             unwind: UnwindEdge::default(),
         }
     }
@@ -119,7 +94,8 @@ impl HirSpawn {
     }
 
     /// Conclude what becomes of the call's value — the one write door of
-    /// [`Self::result`] (CONV-040), called by `hir_analyses::thread_result_release`.
+    /// [`Self::result`] (CONV-040), called by the escape pass and by
+    /// `hir_analyses::thread_result_release`.
     pub fn set_result(&mut self, result: SpawnResult) {
         self.result = result;
     }
@@ -128,21 +104,6 @@ impl HirSpawn {
     /// write door of [`Self::handover`] (CONV-040), called by the escape pass.
     pub fn set_handover(&mut self, handover: Vec<ArgHandover>) {
         self.handover = handover;
-    }
-
-    /// Conclude how an unconsumed task value is released — the one write door
-    /// of [`Self::unclaimed_release`] (CONV-040), called by
-    /// `hir_analyses::thread_result_release`.
-    pub fn set_unclaimed_release(&mut self, release: Option<SlotDropKind>) {
-        self.unclaimed_release = release;
-    }
-
-    /// Conclude how a thread's discarded value is released when its
-    /// [`SlotDropKind`] cannot name the release — the one write door of
-    /// [`Self::result_release`] (CONV-040), called by the escape pass's
-    /// handover stamp.
-    pub fn set_result_release(&mut self, release: Option<HandedRelease>) {
-        self.result_release = release;
     }
 
     /// The handover of argument `index`: [`ArgHandover::Lent`] for a position

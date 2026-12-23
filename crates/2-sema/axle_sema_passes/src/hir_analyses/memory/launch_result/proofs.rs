@@ -34,10 +34,7 @@ use super::future_fields::FutureFieldLaunches;
 /// callee takes over, so reading it two ways frees one argument twice or leaks
 /// it forever.
 pub(crate) fn result_may_borrow_arguments(value_ty: &HirType, hands_over: bool) -> bool {
-    let value = match value_ty.peel_nullable() {
-        HirType::Future(inner) => inner.peel_nullable(),
-        other => other,
-    };
+    let value = value_ty.peel_nullable().awaited_value().peel_nullable();
     value.can_carry_storage() && !value.is_strong_refcounted() && !hands_over
 }
 
@@ -120,7 +117,7 @@ fn mints_owned_future(program: &HirProgram, f: &HirFunction) -> bool {
     if !f.is_native || !minted {
         return false;
     }
-    let HirType::Future(value) = f.return_type.peel_nullable() else {
+    let Some(value) = f.return_type.peel_nullable().future_value() else {
         return false;
     };
     let value = value.peel_nullable();
@@ -228,11 +225,7 @@ impl ResultProofs<'_> {
     pub(crate) fn launched_hands_over(&self, launched: &HirExpr) -> bool {
         match &launched.kind {
             HirExprKind::Call(call) => {
-                let value_ty = match launched.ty.peel_nullable() {
-                    HirType::Future(value) => value.as_ref(),
-                    other => other,
-                };
-                self.call_hands_over(&call.target, value_ty)
+                self.call_hands_over(&call.target, launched.ty.peel_nullable().awaited_value())
             }
             HirExprKind::CoroCreate(_) => false,
             // `spawn new T(args)`: the object is allocated by the launch.
@@ -265,11 +258,11 @@ impl ResultProofs<'_> {
                 out.launches_proven &=
                     spawn.runtime.is_pooled() && self.launched_hands_over(&spawn.call);
             }
-            HirExprKind::Call(call) => match leaf.ty.peel_nullable() {
-                HirType::Future(value) => {
+            HirExprKind::Call(call) => match leaf.ty.peel_nullable().future_value() {
+                Some(value) => {
                     out.launches_proven &= self.future_call_hands_over(&call.target, value);
                 }
-                _ => out.launches_proven = false,
+                None => out.launches_proven = false,
             },
             HirExprKind::JoinCreate(join) => self.summarise(&join.futures, out),
             HirExprKind::ArrayConcat { segments, .. } => {

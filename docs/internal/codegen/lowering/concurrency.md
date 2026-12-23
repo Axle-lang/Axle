@@ -183,7 +183,7 @@ that function's values from inside this one.
 
 - The task keeps running, and the value it settles with later has no consumer.
 - The task door is handed the release beside the thunk:
-  `HirSpawn::unclaimed_release`, the `SlotDropKind::of_value` of the task's
+  the `unclaimed` half of `SpawnResult::Handed`, the `SlotDropKind::of_value` of the task's
   result type, stamped by
   `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs`.
 - It is kept only when the target is proven to hand its caller ownership of
@@ -236,16 +236,17 @@ consumes the task narrows it against the same `T` the coroutine widened.
 | `Handed` (every `spawn`) | a native value goes through `widen_call_result`; a coroutine's `i64` is the slot as it is |
 | `Discarded(release)` (a `Thread` entry — `join` yields nothing) | `discard::release_discarded` releases it on the worker and the slot answers `i64 0`; see below |
 
-Where `release` cannot name the shape (a `T[]`, a struct with a destructor, or
-a stdlib handle):
+The release is a `DiscardedRelease`: `Slot(kind)` for a runtime primitive, below,
+or `Walked(release)` for a shape no primitive names (a `T[]`, a struct with a
+destructor, a stdlib handle). A walk:
 
-- `HirSpawn::result_release` releases it through `release_one`, behind the
-  `axle_has_exception()` flag, since a struct is a by-value aggregate with no
-  pointer to replace by null when the target raised.
+- goes through `release_one`, behind the `axle_has_exception()` flag, since a
+  struct is a by-value aggregate with no pointer to replace by null when the
+  target raised.
 - A `T[]` and a struct get the code a transferred argument of that shape gets.
 - A handle gets a call to the class's native `__release`, not a `free` of the
   `i64` index it is.
-- The thunk cache key carries both.
+- The thunk cache key carries the release and the type that sizes it.
 
 `widen_call_result` boxes a result whose `Abi64Encoding` projection says it
 needs a box — a `Tuple`, an `Array`, a non-handle `User` — through
@@ -291,14 +292,14 @@ its caller ownership of that value. Stamped `None` instead:
 - a shape no release is stamped for — a tuple with owned fields.
 
 A `Thread` entry's `T[]`, destructor-bearing struct or stdlib handle result is
-released by the walk `HirSpawn::result_release` stamps (below), and so is an owned
+released by the walk `DiscardedRelease::Walked` names, and so is an owned
 object the entry took through `own` and handed back; a task's is not.
 A handle's release is not a `free`: its value is an `i64` registry index, so the
 walk carries a `HandedRelease::Handle` and the worker calls the class's native
 `__release` — the same call `drop_insertion` stamps at a handle local's scope
 exit — rather than freeing a number. A handle stays uncovered as a shape
 `SlotDropKind` names (`of_value` refuses a handle class), which is why it rides
-`result_release` like a `T[]`.
+`Walked` like a `T[]`.
 
 Each leaks rather than frees storage another owner holds, or frees through the
 wrong primitive.

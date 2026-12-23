@@ -26,7 +26,7 @@ use super::machine_launch;
 use super::refused_launch::LaunchReclaims;
 use super::result_release;
 use super::spawn_door::{DoorEntry, DoorRelease, SpawnDoor};
-use super::thunk_cache::{ResultFate, ThunkTarget, WalkedRelease};
+use super::thunk_cache::{OwedRelease, ResultFate, ThunkTarget};
 use crate::concurrency::thunk::{self, ThunkPlan};
 use crate::error::{internal_err, msg, CodegenError};
 use crate::exceptions::emit_polled_unwind_check;
@@ -107,21 +107,17 @@ fn launch_thunk<'ctx, 'hir>(
         args: args_plan,
     } = target;
 
-    let result = match spawn.result {
+    let result = match &spawn.result {
         // A machine target types as `Future<T>` and is driven to its `T`
         // inside the worker, so the slot carries the peeled `T` — the type
         // the consuming `await` narrows by.
-        SpawnResult::Handed => ResultFate::Handed(HirType::clone(match target_ty {
-            HirType::Future(t) => t.as_ref(),
-            t => t,
-        })),
-        SpawnResult::Discarded(release) => ResultFate::Discarded {
-            release,
-            walked: spawn.result_release.as_ref().map(|walked| WalkedRelease {
-                release: walked.clone(),
+        SpawnResult::Handed { .. } => ResultFate::Handed(target_ty.awaited_value().clone()),
+        SpawnResult::Discarded(release) => {
+            ResultFate::Discarded(release.clone().map(|release| OwedRelease {
+                release,
                 ty: target_ty.clone(),
-            }),
-        },
+            }))
+        }
     };
 
     // Evaluate arguments at the spawn site (not inside the thunk) so
@@ -149,7 +145,7 @@ fn launch_thunk<'ctx, 'hir>(
     let release = match door.release {
         DoorRelease::Unclaimed => Some(result_release::result_release_args(
             cg,
-            spawn.unclaimed_release,
+            spawn.result.unclaimed(),
         )?),
         DoorRelease::NotOwed => None,
     };

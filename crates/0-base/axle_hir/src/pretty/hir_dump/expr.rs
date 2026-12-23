@@ -274,8 +274,8 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             out.push_str(&spawn.runtime.verb());
             out.push(' ');
             write_expr(out, program, &spawn.call);
-            match spawn.result {
-                SpawnResult::Handed => {}
+            match &spawn.result {
+                SpawnResult::Handed { .. } => {}
                 SpawnResult::Discarded(release) => {
                     let _ = write!(out, " [discarded, release {release:?}]");
                 }
@@ -387,15 +387,17 @@ mod tests {
     /// release the worker owes it; a handed value carries no fate marker.
     #[test]
     fn test_expr_to_str_spawn_renders_its_door_and_discarded_release() {
-        use axle_hir_core::verdict::{SlotDropKind, SpawnRuntime};
+        use axle_hir_core::verdict::{DiscardedRelease, SlotDropKind, SpawnRuntime};
 
         use crate::expr::HirSpawn;
         let call = || Box::new(expr(HirExprKind::IntLiteral(7)));
         let mut thread = HirSpawn::launch(call(), SpawnRuntime::OsThread);
-        thread.set_result(SpawnResult::Discarded(Some(SlotDropKind::String)));
+        thread.set_result(SpawnResult::Discarded(Some(DiscardedRelease::Slot(
+            SlotDropKind::String,
+        ))));
         let rendered = s(HirExprKind::Spawn(thread));
         assert!(
-            rendered.ends_with("7 [discarded, release Some(String)]"),
+            rendered.ends_with("7 [discarded, release Some(Slot(String))]"),
             "{rendered}"
         );
         assert_eq!(s(HirExprKind::Spawn(HirSpawn::task(call()))), "spawn 7");
