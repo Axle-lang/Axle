@@ -651,6 +651,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | [`bugs.md`](bugs.md) |
 | `§1103` | A redirect's absolute Location is read after the response that owned it is released | [`bugs.md`](bugs.md) |
 | `§1131` | A trait bound on a generic free function does not make the trait's methods callable | [`bugs.md`](bugs.md) |
+| `§1187` | `Walker::for_function` derives every fact of `drop_insertion` in one body | [`refactor.md`](refactor.md) |
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | [`tooling.md`](tooling.md) |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | [`tooling.md`](tooling.md) |
 | `§1095` | Build tools and base images are downloaded without an integrity check | [`tooling.md`](tooling.md) |

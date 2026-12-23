@@ -3380,3 +3380,20 @@ Each of these is correct today only because the one caller does the right thing 
 
 **Where**: the files named on each line.
 **Size**: M
+
+### §1187 — `Walker::for_function` derives every fact of `drop_insertion` in one body 🟡
+
+Off-sprint: it belongs to no workstream, and nothing waits for it.
+
+`Walker::for_function` computes some thirty facts in a row, then spells the whole `Walker` literal. What makes it hard to change is not its length but what it leaves unsaid:
+
+- **The order is a contract nobody states.** `moved_out` and `flaggable_moves` are extended by `withheld_through_results` after they are built, and `ReclaimInputs`, `DropFlags` and `DepartingLocals` must read them only after that. Moving a line compiles and changes which releases are withheld.
+- **Independent families are interleaved**: departures and drop flags, reclaim of a displaced value, array elements, `Shared` aliases and net-zero pairs, handles and futures. Each has its own inputs and its own fields on the walker.
+- **Frozen facts and walk state share one flat struct.** The module header says every field is frozen but those the walk maintains; no type says which is which.
+
+**Fix**: one struct per family, built by its own associated function from the body and the tables, in the module that owns the question (`reclaim/`, `elements/`, `bindings/`…). The departure family builds its extended sets in one step, so the partial ones have no name to be read by. `Walker` holds the families beside one struct for the walk's own state, and `for_function` only assembles them. One commit per family, no behaviour change.
+
+**Guard**: a unit test per family, on its own constructor: for departures, a value taken along through a call's result is withheld and gets no reclaim site. The HIR of the `compile_pass` corpus after `drop_insertion` is identical before and after each commit.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/walk/{for_function,walker}.rs`.
+**Docs**: `docs/internal/sema/ownership-engine.md`, `docs/internal/sema/transforms/drop-insertion/drop-flags.md`.
+**Size**: M
