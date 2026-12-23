@@ -1,0 +1,62 @@
+// EXPECTED_EXIT: 0
+// A `string` written again and again by a task releases each value it replaces,
+// once: across a wait, when the new value raises, and when nobody waits for the
+// task any more.
+
+exception Boom {}
+
+fn part(seed : string, i : i32) : string ! Boom {
+    sleep(1);
+    if (i == 2) { throw Boom(); }
+    return seed + i.toString();
+}
+
+fn grows(n : i32) : string {
+    var s : string = "s";
+    for (i of 0..n) { sleep(0); s = s + i.toString(); }
+    return s;
+}
+
+// The store of turn 2 raises: `last` keeps the value of turn 1.
+fn keepsTheLastGoodOne(n : i32) : string {
+    var last : string = "none";
+    for (i of 0..n) {
+        try { last = part("p", i); } catch e : Boom { last = last + "!"; }
+    }
+    return last + ".";
+}
+
+// The raise leaves the task while `s` holds a buffer of its own.
+fn raisesWhileHolding(n : i32) : string ! Boom {
+    var s : string = "a" + n.toString();
+    s = s + part("b", 1);
+    s = part(s, n);
+    return s;
+}
+
+fn outcome(n : i32) : i32 {
+    let f : Future<string> = spawn raisesWhileHolding(n);
+    try { return (await f).length; } catch e : Boom { return -1; }
+}
+
+fn slow(rounds : i32) : string {
+    var s : string = "s";
+    for (i of 0..rounds) { sleep(2); s = s + i.toString(); }
+    return s;
+}
+
+fn givesUp() : i32 {
+    let f : Future<string> = spawn slow(10);
+    try { return (await f.timeout(5)).length; } catch e : TimeoutException { return -7; }
+}
+
+fn main() : i32 {
+    if (grows(5) != "s01234" || (await spawn grows(5)) != "s01234") { return 1; }
+    if (keepsTheLastGoodOne(3) != "p1!." || (await spawn keepsTheLastGoodOne(3)) != "p1!.") { return 2; }
+    if ((await spawn keepsTheLastGoodOne(4)) != "p3.") { return 3; }
+    if (outcome(3) != 5 || outcome(2) != -1) { return 4; }
+    if (givesUp() != -7) { return 5; }
+    // The abandoned task goes on to its end and releases what it holds.
+    sleep(60);
+    return 0;
+}

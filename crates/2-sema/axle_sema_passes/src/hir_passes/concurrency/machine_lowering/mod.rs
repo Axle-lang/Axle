@@ -9,7 +9,7 @@
 //! `drop_insertion` already materialised the cleanup statements (their
 //! `HirExpr` operands travel through the frame rewrite verbatim), and only a
 //! body whose frame form is a machine is marked for this pass: one that waits
-//! in a loop or a protected scope keeps a stack.
+//! in a protected scope keeps a stack.
 //!
 //! Exit invariant: a machine's sole parameter is its heap frame, its body is
 //! the `while(true)` dispatch machine, `effective_return_type` is `I64` (the
@@ -34,11 +34,13 @@ mod frame_release;
 mod launch_backing;
 mod machine;
 mod normalize;
+mod rebound_strings;
 mod release_nulling;
 mod rewrite;
 mod segments;
 #[cfg(test)]
 mod tests;
+mod waiting_loops;
 
 use std::collections::HashMap;
 

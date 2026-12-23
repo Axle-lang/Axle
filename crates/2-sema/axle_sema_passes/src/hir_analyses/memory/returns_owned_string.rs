@@ -256,8 +256,9 @@ fn is_owning_producer(
         // A call whose resolved callee returns a fresh owned buffer — a
         // native shim or a proven owned-returning fn/method. Method-aware
         // through the shared resolver, in lock-step with
-        // `ffi_string_ownership` (else a `return T::toString(n)` leaks).
-        HirExprKind::Call(call) => callees.mints(&call.target),
+        // `ffi_string_ownership` (else a `return T::toString(n)` leaks). In a
+        // machine the call is the one it waits for.
+        HirExprKind::Call(_) | HirExprKind::Await(_) => callees.hands_over_a_string(expr),
         HirExprKind::Local(LocalId(id)) => holds_owned.contains(id),
         // An `own : string` parameter handed back unmodified: the caller
         // transferred its buffer in, so the result is the caller's to free.

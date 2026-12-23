@@ -58,9 +58,6 @@ fn blocker_of(reason: StackReason) -> Blocker {
 fn words_of(program: &HirProgram, reason: StackReason) -> String {
     match reason {
         StackReason::ParksWithoutASuspendForm => "it parks and has no suspend form".to_string(),
-        StackReason::UntransformableShape(ShapeBlocker::AwaitInLoop) => {
-            "it waits inside a loop".to_string()
-        }
         StackReason::UntransformableShape(ShapeBlocker::AwaitInProtectedScope(scope)) => {
             format!("it waits inside a `{scope}` block")
         }

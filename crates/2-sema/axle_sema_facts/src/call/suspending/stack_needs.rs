@@ -117,11 +117,16 @@ mod tests {
         fn waits() : i32 { return await spawn tick(); }\n\
         fn waits_through() : i32 { return waits(); }\n\
         fn loops() : i32 { var s : i32 = 0; for (i of 0..3) { s = s + await spawn tick(); } return s; }\n\
-        fn calls_loops() : i32 { return loops() + waits(); }\n\
+        fn calls_guarded() : i32 { return guarded() + waits(); }\n\
         fn guarded() : i32 { var r : i32 = 0; try { r = await spawn tick(); } finally { r = r + 1; } return r; }\n\
         fn sleeps() : i32 { sleep(1); return 1; }\n\
         fn sleeps_in_a_loop() : i32 { for (i of 0..3) { sleep(1); } return 1; }\n\
         fn naps_in_a_loop() : i32 { var s : i32 = 0; for (i of 0..3) { s = s + sleeps(); } return s; }\n\
+        fn whiles() : i32 { var i : i32 = 0; while (i < 3) { i = i + sleeps(); } return i; }\n\
+        fn whiles_in_the_test() : i32 { var i : i32 = 0; while (i < sleeps()) { i = i + 1; } return i; }\n\
+        fn does() : i32 { var i : i32 = 0; do { i = i + sleeps(); } while (i < 3); return i; }\n\
+        fn fors() : i32 { var s : i32 = 0; for (var i : i32 = 0; i < 3; i = i + sleeps()) { s = s + i; } return s; }\n\
+        fn for_of_in_a_while() : i32 { var i : i32 = 0; while (i < 3) { for (k of 0..2) { i = i + sleeps(); } } return i; }\n\
         fn sleeps_before_finally() : i32 { var r : i32 = 0; try { r = sleeps(); } finally { r = r + 1; } return r; }\n\
         fn spawns_in_a_loop() : i32 { for (i of 0..3) { let f : Future<i32> = spawn sleeps(); } return 1; }\n\
         class Napper { pub(file) n : i32; constructor() { self.n = 1; } pub(file) fn nap(self) : i32 { sleep(1); return self.n; } }\n\
@@ -176,14 +181,6 @@ mod tests {
     }
 
     #[test]
-    fn test_frame_form_await_in_a_loop_needs_a_stack() {
-        assert_eq!(
-            form_of("loops").1,
-            FrameForm::NeedsStack(StackReason::UntransformableShape(ShapeBlocker::AwaitInLoop))
-        );
-    }
-
-    #[test]
     fn test_frame_form_await_inside_try_finally_needs_a_stack() {
         assert_eq!(
             form_of("guarded").1,
@@ -197,8 +194,8 @@ mod tests {
     /// beside a callee that is a machine.
     #[test]
     fn test_frame_form_caller_of_a_stack_body_needs_one_and_names_it() {
-        let (hir, form) = form_of("calls_loops");
-        assert_eq!(name_of(&hir, form), "loops");
+        let (hir, form) = form_of("calls_guarded");
+        assert_eq!(name_of(&hir, form), "guarded");
     }
 
     /// A parking native with no suspend form keeps its caller on a stack.
@@ -215,15 +212,21 @@ mod tests {
         assert_eq!(form_of("sleeps").1, FrameForm::Machine);
     }
 
-    /// A call the machine would turn into an `await` is a wait like one: in a
-    /// loop it has no state to resume into, whether it names a native with a
-    /// twin or a body that is a machine.
+    /// A machine goes back to a loop's header, wherever in the loop it waits.
     #[test]
-    fn test_frame_form_call_that_waits_inside_a_loop_needs_a_stack() {
-        let in_a_loop =
-            FrameForm::NeedsStack(StackReason::UntransformableShape(ShapeBlocker::AwaitInLoop));
-        assert_eq!(form_of("sleeps_in_a_loop").1, in_a_loop);
-        assert_eq!(form_of("naps_in_a_loop").1, in_a_loop);
+    fn test_frame_form_wait_in_a_loop_is_a_machine() {
+        for name in [
+            "whiles",
+            "whiles_in_the_test",
+            "does",
+            "fors",
+            "loops",
+            "sleeps_in_a_loop",
+            "naps_in_a_loop",
+            "for_of_in_a_while",
+        ] {
+            assert_eq!(form_of(name).1, FrameForm::Machine, "{name}");
+        }
     }
 
     #[test]

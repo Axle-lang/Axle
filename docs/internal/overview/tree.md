@@ -409,12 +409,12 @@ src/
   ids.rs                                     419
   lib.rs                                      36
   naming.rs                                   63
-  naming/                                    822  (6 files)
+  naming/                                    828  (6 files)
     handles.rs                               133
     iteration.rs                              74
     lang_names.rs                            108
     member_keys.rs                           242
-    temporaries.rs                           236
+    temporaries.rs                           242
     visibility.rs                             29
   ops/                                       399  (3 files)
     mod.rs                                     8
@@ -484,7 +484,7 @@ src/
     result.rs                                 64
     shape.rs                                 314
     spelling.rs                               77
-  verdict/                                  5226  (78 files)
+  verdict/                                  5224  (78 files)
     mod.rs                                   109
     abi/                                     419  (8 files)
       mod.rs                                  17
@@ -517,10 +517,10 @@ src/
       definition.rs                          228
       mod.rs                                  10
       upsert.rs                               88
-    control/                                 527  (12 files)
+    control/                                 525  (12 files)
       branch_predictability.rs                20
       cold_arm.rs                             29
-      frame_form.rs                           97
+      frame_form.rs                           95
       launch.rs                              133
       launch_joins.rs                         15
       loop_unroll.rs                          48

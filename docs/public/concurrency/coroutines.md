@@ -105,7 +105,7 @@ carrier until it is done.
 |---|---|---|
 | calls `sleep(ms)` or `await`s a future, in statement position | no | the body can pause there |
 | calls a function or a class method that does only that, in statement position | no | the callee pauses in the same way |
-| waits inside a loop | yes | the body is not cut inside a loop |
+| waits inside a loop | no | the body goes back to the head of the loop |
 | waits inside `defer`, `synchronized`, or a `try` with a `finally` | yes | the cleanup would run at each pause |
 | takes a lock, or receives from a channel | yes | that wait has no cut point |
 | waits in a ternary arm, or on the right of `&&` or `\|\|` | yes | the wait is inside a value |
@@ -128,37 +128,42 @@ changes:
 
 ### Rewrite a body so it needs none
 
-This body waits inside a loop, so every spawn of it takes a stack:
+This body waits inside a `try` that has a `finally`, so every spawn of it takes a
+stack:
 
 ```axle
 fn poll(ms : i64) : i32 {
     var seen : i32 = 0;
-    while (seen < 3) {
+    try {
         sleep(ms);
+        seen = 1;
+    } finally {
         seen = seen + 1;
     }
     return seen;
 }
 
 fn main() : i32 {
-    return (await spawn poll(10)) - 3;
+    return (await spawn poll(10)) - 2;
 }
 ```
 
-Move the loop to the caller, and let the spawned function wait once:
+Wait before the `try`, and it needs none:
 
 ```axle
-fn napOnce(ms : i64) : i32 {
+fn poll(ms : i64) : i32 {
+    var seen : i32 = 0;
     sleep(ms);
-    return 1;
+    try {
+        seen = 1;
+    } finally {
+        seen = seen + 1;
+    }
+    return seen;
 }
 
 fn main() : i32 {
-    var total : i32 = 0;
-    for (i of 0..3) {
-        total = total + (await spawn napOnce(10));
-    }
-    return total - 3;
+    return (await spawn poll(10)) - 2;
 }
 ```
 

@@ -424,7 +424,7 @@ impl Blocker {
                 "wait through a verb that has a suspend form, or move the call into a body reached through `spawn`"
             }
             Blocker::WaitWhereAMachineCannotResume => {
-                "wait before the loop or the protected scope, and pass the value in"
+                "wait before the protected scope, and pass the value in"
             }
             Blocker::ReachesAnUnnameableCall => {
                 "call the function by name rather than through a function value"

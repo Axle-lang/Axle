@@ -1148,3 +1148,190 @@ return await spawn pick(true, 10);
         "the slots carry distinct names: {names:?}"
     );
 }
+
+/// The machine of `probe`, declared as `body`, once the whole pipeline ran.
+fn machine_of_probe(body: &str) -> HirFunction {
+    let source = format!(
+        "fn tick(n : i32) : i32 {{ sleep(1); return n; }}
+fn probe(n : i32) : i32 {{
+{body}
+}}
+fn main() : i32 {{ return await spawn probe(3); }}"
+    );
+    let hir = analyze_code(&source).expect("the fixture compiles");
+    let machine = user_fn(&hir, &naming::machine_clone_name("probe"));
+    assert!(machine.machine_frame().is_some(), "probe is cut");
+    machine.clone()
+}
+
+/// Counts the string releases of a body, and those whose slot the very next
+/// statement writes.
+#[derive(Default)]
+struct StringReleases {
+    count: usize,
+    cleared: usize,
+}
+
+impl HirVisit for StringReleases {
+    fn visit_block(&mut self, block: &HirBlock) {
+        let is_release = |stmt: &HirStmt| matches!(stmt.kind, HirStmtKind::StringFree(_));
+        self.count += block.stmts.iter().filter(|stmt| is_release(stmt)).count();
+        self.cleared += block
+            .stmts
+            .windows(2)
+            .filter(|pair| is_release(&pair[0]) && clears_a_slot(&pair[1]))
+            .count();
+        walk_hir_block(self, block);
+    }
+}
+
+fn clears_a_slot(stmt: &HirStmt) -> bool {
+    let HirStmtKind::Expression(store) = &stmt.kind else {
+        return false;
+    };
+    let HirExprKind::Assign(assign) = &store.kind else {
+        return false;
+    };
+    matches!(assign.value.kind, HirExprKind::NullLiteral)
+}
+
+fn string_releases(machine: &HirFunction) -> StringReleases {
+    let mut releases = StringReleases::default();
+    releases.visit_block(&machine.body);
+    releases
+}
+
+/// The entries of the teardown that release a string.
+fn strings_the_teardown_frees(machine: &HirFunction) -> usize {
+    machine
+        .frame_drops
+        .iter()
+        .filter(|drop| drop.kind == SlotDropKind::String)
+        .count()
+}
+
+/// Each turn frees and clears the slot before it binds, and the teardown still
+/// frees the last turn's: once each.
+#[test]
+fn test_machine_lowering_a_string_bound_each_turn_is_released_each_turn() {
+    let machine = machine_of_probe(
+        "var s : i32 = tick(1);
+         for (i of 0..n) { let t : string = i.toString(); s = s + t.length; }
+         return s;",
+    );
+    let releases = string_releases(&machine);
+    assert_eq!((releases.count, releases.cleared), (1, 1));
+    assert_eq!(strings_the_teardown_frees(&machine), 1);
+}
+
+/// Two strings of one turn, one of them in an inner loop: each has its own slot.
+#[test]
+fn test_machine_lowering_each_string_of_a_turn_has_its_own_release() {
+    let machine = machine_of_probe(
+        "var s : i32 = tick(1);
+         for (i of 0..n) {
+             let t : string = i.toString();
+             for (j of 0..n) { let u : string = j.toString(); s = s + u.length; }
+             s = s + t.length;
+         }
+         return s;",
+    );
+    let releases = string_releases(&machine);
+    assert_eq!((releases.count, releases.cleared), (2, 2));
+    assert_eq!(strings_the_teardown_frees(&machine), 2);
+}
+
+/// Bound once, the string is the teardown's alone.
+#[test]
+fn test_machine_lowering_a_string_bound_once_has_no_release_in_the_body() {
+    let machine = machine_of_probe(
+        "let t : string = n.toString();
+         return t.length + tick(1);",
+    );
+    assert_eq!(string_releases(&machine).count, 0);
+    assert_eq!(strings_the_teardown_frees(&machine), 1);
+}
+
+/// What is left of `probe`'s jumps once its machine is cut, for a loop `body`.
+struct Jumps {
+    breaks: usize,
+    whiles: usize,
+}
+
+impl HirVisit for Jumps {
+    #[allow(clippy::wildcard_enum_match_arm)]
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        match &stmt.kind {
+            HirStmtKind::Break => self.breaks += 1,
+            HirStmtKind::While(_) => self.whiles += 1,
+            _ => {}
+        }
+        visitor::walk_hir_stmt(self, stmt);
+    }
+}
+
+fn jumps_of_machine(body: &str) -> Jumps {
+    let mut jumps = Jumps {
+        breaks: 0,
+        whiles: 0,
+    };
+    jumps.visit_block(&machine_of_probe(body).body);
+    jumps
+}
+
+/// The dispatch loop is the only one left, and a `break` would leave it: every
+/// one the loop had is a move of the machine.
+#[test]
+fn test_machine_lowering_a_waiting_loop_dissolves_into_the_dispatch() {
+    for body in [
+        "var i : i32 = 0; while (i < n) { i = i + tick(1); if (i == 2) { break; } } return i;",
+        "var i : i32 = 0; do { i = i + tick(1); } while (i < n); return i;",
+        "var s : i32 = 0;
+         for (var i : i32 = 0; i < n; i = i + 1) { if (i == 1) { continue; } s = s + tick(i); }
+         return s;",
+        "var i : i32 = 0; while (i < tick(n)) { i = i + 1; } return i;",
+    ] {
+        let jumps = jumps_of_machine(body);
+        assert_eq!((jumps.whiles, jumps.breaks), (1, 0), "{body}");
+    }
+}
+
+/// A string bound on each turn of a loop that waits is given back by the next
+/// one, wherever in the turn the machine was cut.
+#[test]
+fn test_machine_lowering_a_waiting_loop_releases_the_string_of_each_turn() {
+    for body in [
+        "var i : i32 = 0;
+         while (i < n) { let t : string = i.toString(); i = i + tick(1) + t.length - t.length; }
+         return i;",
+        "var i : i32 = 0;
+         while (i < n) { i = i + tick(1); let t : string = i.toString(); if (t.length > 9) { continue; } }
+         return i;",
+        "var s : i32 = 0;
+         for (var i : i32 = 0; i < n; i = i + 1) {
+             if (i > 0) { let t : string = i.toString(); s = s + tick(t.length); }
+         }
+         return s;",
+    ] {
+        let machine = machine_of_probe(body);
+        let releases = string_releases(&machine);
+        assert_eq!((releases.count, releases.cleared), (1, 1), "{body}");
+        assert_eq!(strings_the_teardown_frees(&machine), 1, "{body}");
+    }
+}
+
+/// A loop that does not wait keeps its shape, and its `break`, inside the turn
+/// of one that does.
+#[test]
+fn test_machine_lowering_an_inner_loop_keeps_its_own_break() {
+    let jumps = jumps_of_machine(
+        "var s : i32 = 0;
+         while (s < n) {
+             var j : i32 = 0;
+             while (true) { j = j + 1; if (j == 2) { break; } }
+             s = s + tick(j);
+         }
+         return s;",
+    );
+    assert_eq!((jumps.whiles, jumps.breaks), (2, 1));
+}

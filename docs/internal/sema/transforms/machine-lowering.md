@@ -1,6 +1,6 @@
 # Machine lowering — a waiting body becomes a state machine
 
-`hir_passes/concurrency/machine_lowering/{mod,machine,call_sites,normalize,frame,frame_release,rewrite,extract,release_nulling,flag_classes,departure_hoist,launch_backing}.rs` and `segments/`
+`hir_passes/concurrency/machine_lowering/{mod,machine,call_sites,normalize,rebound_strings,frame,frame_release,rewrite,extract,release_nulling,flag_classes,departure_hoist,launch_backing}.rs`, `waiting_loops/` and `segments/`
 — the transform that cuts a machine clone at its waits.
 
 A machine must return to its caller at each `await` and resume later, so its locals
@@ -60,16 +60,47 @@ The rules for who releases an argument the frame holds are in
 decided by the frame form, on
 [`spawn-backing.md`](../../concurrency/spawn-backing.md#step-1-the-frame-form).
 
-## The four passes (per machine)
+## The five passes (per machine)
 
 | # | Pass | Job |
 |---|---|---|
-| 1 | `normalize` | give every await the one segmentable shape |
-| 2 | `frame` | synthesise the `__MachineFrame$<fn>` class |
-| 3 | `rewrite` | redirect every local, parameter and `self` reference onto the frame |
-| 4 | `segments` | split at suspensions and assemble the dispatch machine |
+| 1 | `waiting_loops` | give every loop that waits the one shape `segments` cuts |
+| 2 | `normalize` | give every await the one segmentable shape |
+| 3 | `frame` | synthesise the `__MachineFrame$<fn>` class |
+| 4 | `rewrite` | redirect every local, parameter and `self` reference onto the frame |
+| 5 | `segments` | split at suspensions and assemble the dispatch machine |
 
-### 1. `normalize`
+### 1. `waiting_loops`
+
+A loop that waits becomes a `while (true)`. Its test and its step become
+statements at the head of the turn, so `normalize` hoists a wait in either one
+like any other.
+
+```text
+while (c) { b }        while (true) { if (!c) { break; } b }
+
+for (i; c; u) { b }    i;  let __lp = false;
+                       while (true) { if (__lp) { u; } __lp = true;
+                                      if (!c) { break; } b }
+
+do { b } while (c)     let __lp = false;
+                       while (true) { if (__lp) { if (!c) { break; } } __lp = true;
+                                      b }
+
+for (i of lo..hi) { b }   the `for` above over `let i = lo; i < hi; i = i + 1`
+```
+
+What runs between two turns sits at the head of the next one. A `continue`
+therefore means "back to the header" in all of them, and still runs a step.
+
+A `for … of` keeps its counter in the loop itself, where only codegen sees it.
+Rewritten, the counter is a local, and the frame has a field for it. `lo..=hi`
+leaves on `i == hi` before it steps, since `hi` may be the last value of its type.
+An array and a held range are loops over a range written in place by now.
+
+A loop that does not wait is left as written.
+
+### 2. `normalize`
 
 Two jobs.
 
@@ -109,7 +140,7 @@ remaining operands: in `g() + await f`, `f` resolves before `g()` runs.
 That reordering is the evaluation-order trade the single suspension shape costs. A
 program whose operands have order-sensitive side effects around an await observes it.
 
-### 2. `frame`
+### 3. `frame`
 
 `frame` synthesises the `__MachineFrame$<fn>` class as a post-freeze append (the
 `synth_destructors` precedent).
@@ -126,7 +157,7 @@ An `await` in a value position (a ternary branch, a `match` arm, a
 short-circuit operand) is not segmented. It stays inline and gets no pend slot.
 The test `test_machine_lowering_await_in_ternary_stays_inline` pins this.
 
-### 3. `rewrite` (`RefRewriter`)
+### 4. `rewrite` (`RefRewriter`)
 
 Every `Local` / `Param` / `self` reference (expressions AND assignment lvalues)
 becomes a frame field access through the sole `__frame` parameter.
@@ -163,7 +194,7 @@ that keeps the set's `CleanupSetId`
 (`unwind::node_unwind_cleanups_mut_keeping_set`), and the same holds for
 `release_nulling`.
 
-### 4. `segments`
+### 5. `segments`
 
 `segments` splits the stream at suspensions and assembles
 `while(true) { if (__state == k) {arm k} else if … }`.
@@ -196,6 +227,15 @@ The `if` ends its arm.
 - Branch continuations are their own arms ending in a join transition
   (`__state = join`, fall out, the while re-dispatches).
 - The post-`if` statements become the join arm.
+
+#### A loop that waits
+
+The loop ends its arm. Its header is an arm, and what follows the loop is another.
+
+- The last arm of a turn transitions back to the header.
+- A `break` or a `continue` of that loop, at any depth of `if`, becomes a state
+  store and a `continue` of the dispatch loop.
+- A jump of a loop nested inside it belongs to that loop and is left alone.
 
 Bare scope blocks flatten (post-drop-insertion braces carry no semantics).
 

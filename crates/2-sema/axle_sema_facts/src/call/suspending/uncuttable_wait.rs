@@ -1,7 +1,7 @@
-//! The first wait of a body that a machine cannot be cut at: inside a loop, or
-//! inside a scope whose cleanup would replay at every suspension; at the entry
-//! of a `synchronized` block, whose monitor has no suspend form; or behind a
-//! call no `await` can stand in for.
+//! The first wait of a body that a machine cannot be cut at: inside a scope whose
+//! cleanup would replay at every suspension; at the entry of a `synchronized`
+//! block, whose monitor has no suspend form; or behind a call no `await` can
+//! stand in for.
 //!
 //! A `spawn`'s own call runs on the task's frame, so it is no wait of this one;
 //! its arguments are.
@@ -31,7 +31,6 @@ impl SuspendingFrames {
             frames: self,
             program,
             traits,
-            loops_open: 0,
             protected: None,
             first: None,
         };
@@ -44,7 +43,6 @@ struct UncuttableWait<'a> {
     frames: &'a SuspendingFrames,
     program: &'a HirProgram,
     traits: TraitPolicy<'a>,
-    loops_open: u32,
     /// The innermost protected construct, when inside one.
     protected: Option<ProtectedScope>,
     first: Option<StackReason>,
@@ -61,10 +59,7 @@ impl UncuttableWait<'_> {
     /// Why a machine cannot resume into an `await` written at the point being
     /// walked.
     fn shape_here(&self) -> Option<ShapeBlocker> {
-        match (self.loops_open, self.protected) {
-            (0, scope) => scope.map(ShapeBlocker::AwaitInProtectedScope),
-            (_, _) => Some(ShapeBlocker::AwaitInLoop),
-        }
+        self.protected.map(ShapeBlocker::AwaitInProtectedScope)
     }
 
     /// Keep `reason` unless an earlier wait already gave one.
@@ -89,18 +84,6 @@ impl HirVisit for UncuttableWait<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         self.note(self.reason_at(self.frames.statement_wait(stmt)));
         match &stmt.kind {
-            // The loop is the whole statement, not the cycle `LoopParts`
-            // describes: the segmenter keeps a loop statement in one arm, so a
-            // wait anywhere in it — the `for` init that runs once included —
-            // has no state to resume into.
-            HirStmtKind::While(_)
-            | HirStmtKind::DoWhile(_)
-            | HirStmtKind::ForLoop(_)
-            | HirStmtKind::ForOf(_) => {
-                self.loops_open += 1;
-                walk_hir_stmt(self, stmt);
-                self.loops_open -= 1;
-            }
             // Each resume re-establishes the catch block. A `finally` (or a
             // resource's `close()`) would replay.
             HirStmtKind::TryCatch(tc) if tc.finally_block.is_none() => walk_hir_stmt(self, stmt),
@@ -118,6 +101,10 @@ impl HirVisit for UncuttableWait<'_> {
             | HirStmtKind::Return(_)
             | HirStmtKind::Free(_)
             | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
             | HirStmtKind::Block(_)
             | HirStmtKind::LeaveTry(_)
             | HirStmtKind::ArrayFill(_)

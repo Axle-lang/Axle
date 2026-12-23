@@ -226,8 +226,8 @@ function has unmodelled control flow or a non-convergent solve
   a snapshot of the field, once the stores into the field are proven
   unique-owner moves
 
-**Item.** A string accumulator that is captured, launched, read in another
-shape, or sits in a machine
+**Item.** A string accumulator that is captured, launched or read in another
+shape
 
 - **State.** Left alone, so each superseded string leaks
 - **Where it would plug in.** the `string_accumulator` predicate, and a

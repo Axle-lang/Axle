@@ -1,0 +1,211 @@
+// EXPECTED_EXIT: 0
+// A loop that waits gives the same answer called directly and launched as a
+// task: where the wait sits, how the turn ends, and what a turn owns.
+
+class Cell {
+    pub(file) n : i32;
+    constructor(n : i32) { self.n = n; }
+}
+
+fn tick(n : i32) : i32 { sleep(1); return n; }
+
+fn tickOrRaise(n : i32) : i32 ! IllegalStateException {
+    sleep(1);
+    if (n == 2) { throw IllegalStateException("two"); }
+    return n;
+}
+
+fn inTheBody(n : i32) : i32 {
+    var s : i32 = 0;
+    var i : i32 = 0;
+    while (i < n) { s = s + tick(i); i = i + 1; }
+    return s * 100 + i;
+}
+
+fn inTheTest(n : i32) : i32 {
+    var i : i32 = 0;
+    while (i < tick(n)) { i = i + 1; }
+    return i;
+}
+
+fn inEveryPartOfAFor(n : i32) : i32 {
+    var s : i32 = 0;
+    for (var i : i32 = tick(1); i <= tick(n); i = i + tick(1)) { s = s + i; }
+    return s;
+}
+
+fn atTheEndOfADo(n : i32) : i32 {
+    var i : i32 = 0;
+    do { i = i + 1; } while (i < tick(n));
+    return i;
+}
+
+// `continue` before and after the wait still runs the step; `break` leaves
+// from three `if`s deep.
+fn jumps(n : i32) : i32 {
+    var s : i32 = 0;
+    for (var i : i32 = 0; i < 100; i = i + 1) {
+        if (i % 2 == 0) { continue; }
+        s = s + tick(i);
+        if (i % 3 == 0) { continue; }
+        if (i > 0) { if (s > 0) { if (i >= n) { break; } } }
+        s = s + 1000;
+    }
+    return s;
+}
+
+fn returnsFromATurn(n : i32) : i32 {
+    var i : i32 = 0;
+    while (true) {
+        i = i + tick(1);
+        if (i == n) { return i * 10; }
+    }
+}
+
+// The inner loop's jumps are its own, whichever of the two waits.
+fn nested(n : i32) : i32 {
+    var s : i32 = 0;
+    for (var i : i32 = 0; i < n; i = i + 1) {
+        var j : i32 = 0;
+        while (true) {
+            j = j + 1;
+            if (j == 2) { continue; }
+            if (j > 3) { break; }
+            s = s + 1;
+        }
+        s = s + tick(j);
+        for (var k : i32 = 0; k < 5; k = k + 1) {
+            if (k == 1) { continue; }
+            if (k == 3) { break; }
+            s = s + tick(10);
+        }
+    }
+    return s;
+}
+
+// Each turn owns a string, an object and an array, on every way out of it.
+fn ownsPerTurn(n : i32) : i32 {
+    var s : i32 = 0;
+    for (var i : i32 = 0; i < n; i = i + 1) {
+        let text : string = "turn " + i.toString();
+        let cell : Cell = new Cell(i);
+        let xs : i32[] = [i, i + 1];
+        if (i == 1) { continue; }
+        s = s + tick(cell.n) + text.length + xs[1];
+        if (i == 3) { break; }
+    }
+    return s;
+}
+
+fn sharesPerTurn(n : i32) : i32 {
+    var kept : Shared<Cell> = share new Cell(0);
+    for (var i : i32 = 1; i <= n; i = i + 1) {
+        let next : Shared<Cell> = share new Cell(kept.n + tick(i));
+        kept = next;
+    }
+    return kept.n;
+}
+
+fn raisesInATurn(n : i32) : i32 {
+    var s : i32 = 0;
+    for (var i : i32 = 0; i < n; i = i + 1) {
+        let cell : Cell = new Cell(i);
+        try { s = s + tickOrRaise(cell.n); } catch e : IllegalStateException { s = s + 50; }
+    }
+    return s;
+}
+
+fn raisesOutOfTheLoop(n : i32) : i32 ! IllegalStateException {
+    var s : i32 = 0;
+    for (var i : i32 = 0; i < n; i = i + 1) {
+        let text : string = "turn " + i.toString();
+        s = s + tickOrRaise(i) + text.length;
+    }
+    return s;
+}
+
+fn caught(n : i32) : i32 {
+    let f : Future<i32> = spawn raisesOutOfTheLoop(n);
+    try { return await f; } catch e : IllegalStateException { return 0 - 1; }
+}
+
+fn overARange(lo : i32, hi : i32) : i32 {
+    var s : i32 = 0;
+    for (i of lo..hi) {
+        if (i == 2) { continue; }
+        s = s * 10 + tick(i);
+        if (i == 5) { break; }
+    }
+    return s;
+}
+
+// The last value of the type is a turn like another, and the loop ends after it.
+fn toTheLastByte() : i32 {
+    var turns : i32 = 0;
+    for (b of 250 as u8..=255 as u8) { turns = turns + tick(1); }
+    return turns;
+}
+
+fn overAnArray(n : i32) : i32 {
+    let names : string[] = ["a", "bb", "ccc", n.toString()];
+    var s : i32 = 0;
+    for (name of names) {
+        let twice : string = name + name;
+        s = s * 10 + tick(twice.length);
+    }
+    return s;
+}
+
+// Three loops deep: the middle one does not wait and keeps its own counter.
+fn nestedRanges(n : i32) : i32 {
+    var s : i32 = 0;
+    for (i of 0..n) {
+        for (k of 0..3) { s = s + k; }
+        for (j of i..=n) { s = s + tick(j) * 10; }
+    }
+    return s;
+}
+
+// The bound waits, and is read once whatever the body does to its names.
+fn toABoundThatWaits(n : i32) : i32 {
+    var top : i32 = n;
+    var turns : i32 = 0;
+    for (i of tick(1)..=tick(top)) { top = top + 1; turns = turns + tick(1); }
+    return turns;
+}
+
+fn returnsFromARange(n : i32) : i32 {
+    for (i of 0..100) {
+        let cell : Cell = new Cell(i);
+        if (tick(cell.n) == n) { return i; }
+    }
+    return -1;
+}
+
+fn main() : i32 {
+    if (inTheBody(4) != 604 || (await spawn inTheBody(4)) != 604) { return 1; }
+    if ((await spawn inTheBody(0)) != 0) { return 2; }
+    if ((await spawn inTheBody(1)) != 1) { return 3; }
+    if (inTheTest(3) != 3 || (await spawn inTheTest(3)) != 3) { return 4; }
+    if (inEveryPartOfAFor(4) != 10 || (await spawn inEveryPartOfAFor(4)) != 10) { return 5; }
+    if (atTheEndOfADo(3) != 3 || (await spawn atTheEndOfADo(3)) != 3) { return 6; }
+    if ((await spawn atTheEndOfADo(0)) != 1) { return 7; }
+    if ((await spawn jumps(7)) != jumps(7)) { return 8; }
+    // i = 1, 3, 5, 7: 1 + 3 + 5 + 7, and 1000 after 1 and 5.
+    if (jumps(7) != 2016) { return 9; }
+    if ((await spawn returnsFromATurn(3)) != 30) { return 10; }
+    if (nested(2) != 52 || (await spawn nested(2)) != 52) { return 11; }
+    if ((await spawn ownsPerTurn(6)) != ownsPerTurn(6)) { return 12; }
+    if ((await spawn sharesPerTurn(4)) != 10) { return 13; }
+    if (raisesInATurn(4) != 54 || (await spawn raisesInATurn(4)) != 54) { return 14; }
+    if (caught(2) != 13 || caught(4) != -1) { return 15; }
+    if (overARange(0, 9) != 1345 || (await spawn overARange(0, 9)) != 1345) { return 16; }
+    if ((await spawn overARange(-2, 1)) != overARange(-2, 1)) { return 17; }
+    if ((await spawn overARange(3, 3)) != 0 || (await spawn overARange(5, 1)) != 0) { return 18; }
+    if (toTheLastByte() != 6 || (await spawn toTheLastByte()) != 6) { return 19; }
+    if (overAnArray(7) != 2462 || (await spawn overAnArray(7)) != 2462) { return 20; }
+    if (nestedRanges(2) != 66 || (await spawn nestedRanges(2)) != 66) { return 21; }
+    if (toABoundThatWaits(3) != 3 || (await spawn toABoundThatWaits(3)) != 3) { return 22; }
+    if ((await spawn returnsFromARange(4)) != 4) { return 23; }
+    return 0;
+}

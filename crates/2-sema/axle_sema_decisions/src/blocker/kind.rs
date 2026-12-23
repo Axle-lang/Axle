@@ -575,8 +575,8 @@ pub enum Blocker {
     /// A frame that waits parks in a call declared `@wait(parks)` that has no
     /// suspend form, so it keeps a stack of its own.
     ParksWithoutASuspendForm,
-    /// A frame waits where a state machine cannot resume: inside a loop, under
-    /// a scope whose cleanup would replay, or at a monitor's entry.
+    /// A frame waits where a state machine cannot resume: under a scope whose
+    /// cleanup would replay, or at a monitor's entry.
     WaitWhereAMachineCannotResume,
     /// A frame that waits reaches a call through a function value or into an
     /// imported body, which may wait in a way no machine form covers.

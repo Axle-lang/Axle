@@ -30,7 +30,9 @@ use super::frame::FrameLayout;
 use super::frame_release::{FieldRelease, FrameSlots};
 use super::launch_backing::ResumeWaits;
 use super::release_nulling::{ReleasedFields, ThrownFields};
-use super::{frame, normalize, release_nulling, rewrite, segments, synth};
+use super::{
+    frame, normalize, rebound_strings, release_nulling, rewrite, segments, synth, waiting_loops,
+};
 
 /// What the rewrite of one machine leaves its call sites to know.
 pub(super) struct LoweredMachine {
@@ -54,8 +56,14 @@ pub(super) fn lower_one(
     // frame takes its moved-in arguments over (step 3c).
     let result_hands_over = hands_result_over(&program.functions[idx]);
 
-    // 1. Every await becomes its own `let __awN = await fut;`.
+    // 1. Every loop that waits becomes a `while (true)`, then every await its
+    //    own `let __awN = await fut;`.
+    waiting_loops::run(&mut program.functions[idx], ids);
     normalize::run(&mut program.functions[idx], ids);
+
+    // 1b. A string only the frame releases, bound again by a loop, gives back
+    //     the turn before's, while the body still names its locals.
+    rebound_strings::run(&mut program.functions[idx], ids);
 
     // 2. Frame class: __state + params + locals (+ pend slots later).
     let mut layout = frame::build_for(program, idx, span);
@@ -78,7 +86,8 @@ pub(super) fn lower_one(
         handed_on,
     } = BodyReleases::file(&mut body, &layout, ids, &mut program.functions[idx]);
 
-    // The layout's fields have no release in the body to find.
+    // The layout's fields owe the teardown a release whatever the body does:
+    // one a loop binds again is released there for the turns before the last.
     let mut frame_drops = mem::take(&mut layout.sole_owned_fields);
     frame_drops.extend(released.values);
 

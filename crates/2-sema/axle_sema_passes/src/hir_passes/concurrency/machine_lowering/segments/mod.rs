@@ -15,10 +15,11 @@
 //! inlines up to its first suspension (or transitions straight to the
 //! join state when it has none), branch continuations are their own arms
 //! ending in a join transition, and the post-`if` statements become the
-//! join arm. A transition is a bare `__state = j` store — the arm falls
+//! join arm. A loop is cut the same way ([`loops`]). A transition is a bare `__state = j` store — the arm falls
 //! out of the else-if chain and the `while(true)` re-dispatches.
 
 mod dispatch;
+mod loops;
 
 use std::mem;
 
@@ -95,7 +96,7 @@ enum Exit {
     /// No store: the stream runs on into what follows it, the body's end or the
     /// statements after a bare block.
     Fallthrough,
-    /// An `if` branch — transition to the join arm.
+    /// An `if` branch or a loop's turn — transition to the join or header arm.
     Transition(usize),
 }
 
@@ -203,11 +204,8 @@ impl<'a> Segmenter<'a> {
                 Err(stmt) => self.arms[cur].push(*stmt),
             }
         }
-        if let Exit::Transition(join) = exit {
-            let span = self.span;
-            let store = self.rewriter().state_store(join as i128, span);
-            self.arms[cur].push(store);
-            self.record_edge(cur, join);
+        if let Exit::Transition(next) = exit {
+            self.go_to(cur, next);
         }
         cur
     }
@@ -348,7 +346,7 @@ impl<'a> Segmenter<'a> {
         }
     }
 
-    /// An `if` / bare block whose interior suspends. Branch prefixes
+    /// An `if`, a loop or a bare block whose interior suspends. Branch prefixes
     /// inline into `cur`; continuations become arms transitioning to
     /// a fresh join arm, which the caller continues in.
     fn lower_compound(&mut self, stmt: HirStmt, cur: usize) -> usize {
@@ -383,7 +381,9 @@ impl<'a> Segmenter<'a> {
             // statements), so the statements flatten into the stream.
             HirStmtKind::Block(b) => self.lower_stmts(b.stmts, cur, Exit::Fallthrough),
 
-            // A compound that is neither If nor Block holds its await(s) in
+            HirStmtKind::While(turning) => self.lower_loop(turning, cur),
+
+            // Any other compound holds its await(s) in
             // value position (ternary branch, match arm, short-circuit
             // operand): `normalize` leaves those un-hoisted to preserve
             // evaluation order, and codegen lowers them inline. Keep the

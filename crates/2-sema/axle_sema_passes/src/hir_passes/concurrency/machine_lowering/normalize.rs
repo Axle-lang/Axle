@@ -102,8 +102,8 @@ impl HirStmtRewrite for Hoister<'_> {
             }
             HirStmtKind::If(i) => self.hoist_in_expr(&mut i.condition, out),
             HirStmtKind::Throw(t) => self.hoist_in_expr(&mut t.value, out),
-            // A body that waits in a loop keeps a stack and is never cut, and
-            // the remaining kinds carry no user expression.
+            // `waiting_loops` left no wait in a loop's own test or step, and the
+            // remaining kinds carry no user expression.
             _ => {}
         }
         walk_stmt_rewrite(self, stmt, out);

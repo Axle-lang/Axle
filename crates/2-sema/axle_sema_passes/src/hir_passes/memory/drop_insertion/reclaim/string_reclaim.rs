@@ -189,6 +189,8 @@ impl Walker<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::naming;
+
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir::visitor::{walk_hir_stmt, HirVisit};
@@ -320,5 +322,75 @@ fn main() : i32 {
             0,
             "an accumulator another binding names must not be released"
         );
+    }
+
+    /// The string releases of the machine of `probe`, written as `body`, and
+    /// those of `probe` called directly.
+    fn frees_of_both_forms(body: &str) -> (usize, usize) {
+        let source = format!(
+            "exception Boom {{}}
+fn part(seed : string, n : i32) : string ! Boom {{
+    sleep(1);
+    if (n == 2) {{ throw Boom(); }}
+    return seed + \"x\";
+}}
+fn probe(seed : string, n : i32) : string {{ {body} }}
+fn main() : i32 {{
+    let direct : string = probe(\"a\", 1);
+    let launched : string = await spawn probe(\"a\", 1);
+    return direct.length - launched.length;
+}}
+"
+        );
+        let program = tests::analyze_code(&source).expect("the fixture compiles");
+        let machine = naming::machine_clone_name("probe");
+        (
+            string_frees(tests::user_fn(&program, &machine)),
+            string_frees(tests::user_fn(&program, "probe")),
+        )
+    }
+
+    /// A frame holds the accumulator across its waits, and each store still
+    /// releases what it displaces.
+    #[test]
+    fn test_string_accumulator_of_a_machine_releases_the_superseded_value() {
+        for body in [
+            "var s : string = seed + \"y\"; for (i of 0..n) { sleep(1); s = s + \"z\"; } return s;",
+            "var s : string = \"\"; for (i of 0..n) { try { s = part(seed, i); } catch e : Boom { } } return s;",
+            "var s : string = \"\"; try { s = part(seed, 1); s = part(seed, 2); } catch e : Boom { s = \"no\"; } return s;",
+            "var s : string = \"\"; if (n > 0) { sleep(1); s = s + seed; } return s + \"!\";",
+        ] {
+            let (machine, direct) = frees_of_both_forms(body);
+            assert!(machine >= 1, "nothing releases the old value: {body}");
+            assert_eq!(machine, direct, "the two forms disagree: {body}");
+        }
+    }
+
+    /// The refusals hold in a machine as they do elsewhere.
+    #[test]
+    fn test_string_accumulator_of_a_machine_another_name_reads_is_left_alone() {
+        let (machine, _) = frees_of_both_forms(
+            "var s : string = \"x\"; var t : string = s;
+             for (i of 0..n) { sleep(1); s = s + \"y\"; }
+             return t;",
+        );
+        assert_eq!(machine, 0);
+    }
+
+    /// `return part(…)` waits for the text and hands it on, so whoever awaits
+    /// the machine releases it as a direct caller would.
+    #[test]
+    fn test_string_of_a_machine_that_returns_an_awaited_call_is_its_awaiters() {
+        let source = "fn part(n : i32) : string { sleep(1); return n.toString(); }
+fn relay(n : i32) : string { return part(n); }
+fn main() : i32 { return (await spawn relay(1)).length - relay(1).length; }
+";
+        let program = tests::analyze_code(source).expect("the fixture compiles");
+        for name in ["relay".to_string(), naming::machine_clone_name("relay")] {
+            assert!(
+                tests::user_fn(&program, &name).returns_owned_string,
+                "{name} hands a fresh string over"
+            );
+        }
     }
 }

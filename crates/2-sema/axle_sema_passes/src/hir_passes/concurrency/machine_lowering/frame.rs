@@ -36,12 +36,13 @@ pub(super) struct FrameLayout {
     /// object. `None` for a free function or a static method.
     pub(super) self_param: Option<ParamId>,
     pub(super) locals: HashMap<LocalId, u32>,
-    /// The frame fields **nothing in the body releases**, so the teardown is
-    /// their sole releaser — the locals flagged `owns_ffi_string`.
+    /// The frame fields **no scope exit in the body releases**, so the teardown
+    /// is the last releaser of each — the locals flagged `owns_ffi_string`.
     ///
     /// Recorded here rather than found by [`super::release_nulling`], whose
-    /// evidence *is* a release statement. The two sources are disjoint and
-    /// unioned by `lower_one`.
+    /// evidence *is* a release statement. `lower_one` unions the two sources; a
+    /// field of both, which a loop binds again ([`super::rebound_strings`]), is
+    /// filed once.
     pub(super) sole_owned_fields: Vec<FrameFieldDrop>,
     /// The field index the first pend slot takes: every field from here on is
     /// one, since only the segmenter appends after the layout is built.

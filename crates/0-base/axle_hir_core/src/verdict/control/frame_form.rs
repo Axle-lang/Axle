@@ -64,10 +64,8 @@ pub enum UnawaitableCall {
 /// A wait the flat loop-and-dispatch machine cannot resume into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShapeBlocker {
-    /// A wait inside a structured loop, which the machine cannot re-enter: an
+    /// A wait inside a scope whose cleanup would run at every suspension: an
     /// `await`, or a call the machine would turn into one.
-    AwaitInLoop,
-    /// A wait inside a scope whose cleanup would run at every suspension.
     AwaitInProtectedScope(ProtectedScope),
     /// Entering `synchronized`, whose monitor has no suspend form: the frame
     /// parks while another holder owns it.

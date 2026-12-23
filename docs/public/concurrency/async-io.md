@@ -177,7 +177,7 @@ fn main() : i32 ! IOException {
 }
 ```
 
-Its waits are inside a loop, so each client's task keeps
+Its waits are inside a `try`, so each client's task keeps
 [a stack of its own](./tasks.md#what-a-stack-costs) for the length of the
 session.
 

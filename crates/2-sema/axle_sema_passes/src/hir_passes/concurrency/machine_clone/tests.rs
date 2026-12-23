@@ -80,12 +80,21 @@ fn test_machine_clone_function_never_spawned_has_no_clone() {
 }
 
 #[test]
-fn test_machine_clone_sleep_inside_a_loop_has_no_clone() {
+fn test_machine_clone_sleep_inside_a_for_of_has_a_clone() {
+    let program = lowered(
+        "fn naps(n : i32) : i32 { for (i of 0..n) { sleep(1); } return n; }\n\
+         fn main() : i32 { let f : Future<i32> = spawn naps(2); return await f; }",
+    );
+    assert!(function(&program, &naming::machine_clone_name("naps")).is_some());
+}
+
+#[test]
+fn test_machine_clone_sleep_inside_a_while_has_a_clone() {
     let program = lowered(
         "fn naps(n : i32) : i32 { var i : i32 = 0; while (i < n) { sleep(1); i = i + 1; } return i; }\n\
          fn main() : i32 { let f : Future<i32> = spawn naps(2); return await f; }",
     );
-    assert!(function(&program, &naming::machine_clone_name("naps")).is_none());
+    assert!(function(&program, &naming::machine_clone_name("naps")).is_some());
 }
 
 #[test]

@@ -43,6 +43,18 @@ pub(crate) trait StringCallees {
 
     /// `true` when argument `index` of a call through `target` is only read.
     fn only_reads(&self, target: &HirCallTarget, index: usize) -> bool;
+
+    /// `true` when `value` is the fresh `string` of a call. A machine waits for
+    /// the call it makes, and the text it lands is the one the callee returned.
+    fn hands_over_a_string(&self, value: &HirExpr) -> bool {
+        match &value.kind {
+            HirExprKind::Call(call) => self.mints(&call.target),
+            HirExprKind::Await(wait) => {
+                matches!(&wait.future.kind, HirExprKind::Call(call) if self.mints(&call.target))
+            }
+            _ => false,
+        }
+    }
 }
 
 /// `true` when argument `index` of a call through `target` is only read: a
@@ -65,10 +77,9 @@ pub(crate) fn call_only_reads(
         && !ownership.retains_arg_or_frames_it(target, index)
 }
 
-/// The accumulators of `f`. A machine is left alone: its locals move onto
-/// a coroutine frame, and a release would follow a slot this scan never saw.
+/// The accumulators of `f`.
 pub(crate) fn accumulator_locals(f: &HirFunction, callees: &dyn StringCallees) -> HashSet<LocalId> {
-    if f.is_machine() || f.carried_body {
+    if f.carried_body {
         return HashSet::new();
     }
     let mut scan = Scan {
@@ -148,8 +159,7 @@ impl Scan<'_> {
             HirExprKind::StringLiteral(_)
             | HirExprKind::StringConcat { .. }
             | HirExprKind::NullLiteral => true,
-            HirExprKind::Call(call) => self.callees.mints(&call.target),
-            _ => false,
+            _ => self.callees.hands_over_a_string(value.peel_nullable_wrap()),
         }
     }
 
