@@ -15,7 +15,7 @@
 //! instead of recursing through the body.
 
 use axle_hir::program::HirProgram;
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 
 /// Run the loop-shape analysis over every function body in
@@ -37,71 +37,9 @@ impl HirVisitMut for LoopShapeAnnotator {
         // for-loop buried in a tail-position block-expression diamond.
         walk_hir_stmt_mut(self, stmt);
         if let HirStmtKind::ForOf(fos) = &mut stmt.kind {
-            let outer = body_contains_outer_continue(&fos.body);
-            fos.set_has_outer_continue(outer);
+            let reaches_a_continue = fos.body.can_continue();
+            fos.set_has_outer_continue(reaches_a_continue);
         }
-    }
-}
-
-/// `true` when `block` reaches a `continue` that targets THIS loop
-/// (i.e. not a nested inner loop). Kept minimal — every nested
-/// `While` / `DoWhile` / `For*` swallows its own `continue`, so this
-/// does not recurse into them.
-fn body_contains_outer_continue(block: &HirBlock) -> bool {
-    block.stmts.iter().any(stmt_has_outer_continue)
-}
-
-fn stmt_has_outer_continue(stmt: &HirStmt) -> bool {
-    match &stmt.kind {
-        HirStmtKind::Continue => true,
-        HirStmtKind::Block(b) => body_contains_outer_continue(b),
-        HirStmtKind::If(i) => {
-            body_contains_outer_continue(&i.then_block)
-                || i.else_block().is_some_and(body_contains_outer_continue)
-                || i.else_if().is_some_and(stmt_has_outer_continue)
-        }
-        HirStmtKind::TryCatch(t) => {
-            body_contains_outer_continue(&t.try_block)
-                || t.catches
-                    .iter()
-                    .any(|c| body_contains_outer_continue(&c.body))
-                || t.finally_block
-                    .as_ref()
-                    .is_some_and(body_contains_outer_continue)
-        }
-        HirStmtKind::Synchronized(s) => body_contains_outer_continue(&s.body),
-        HirStmtKind::Defer(inner) => stmt_has_outer_continue(inner),
-        // Nested loops swallow their own `continue` — don't recurse.
-        HirStmtKind::While(_)
-        | HirStmtKind::DoWhile(_)
-        | HirStmtKind::ForLoop(_)
-        | HirStmtKind::ForOf(_) => false,
-        // Leaves — cannot reach a `continue`. Enumerated explicitly
-        // (no wildcard) so a new `HirStmtKind` forces a decision here.
-        HirStmtKind::VariableDecl(_)
-        | HirStmtKind::Expression(_)
-        | HirStmtKind::Return(_)
-        | HirStmtKind::Break
-        | HirStmtKind::Throw(_)
-        | HirStmtKind::Free(_)
-        | HirStmtKind::FreeArray { .. }
-        | HirStmtKind::ReclaimSlot { .. }
-        | HirStmtKind::StringFree(_)
-        | HirStmtKind::MutexDestroy(_)
-        | HirStmtKind::CloseStdlibHandle { .. }
-        | HirStmtKind::CancelFutureHandle { .. }
-        | HirStmtKind::StackDtor { .. }
-        | HirStmtKind::DropOwnedObject { .. }
-        | HirStmtKind::DropTraitObject { .. }
-        | HirStmtKind::DropEnumPayload { .. }
-        | HirStmtKind::DropArray { .. }
-        | HirStmtKind::DropClosureEnv { .. }
-        | HirStmtKind::SuperCall(_)
-        | HirStmtKind::ArrayFill(_)
-        | HirStmtKind::ArrayCopy(_)
-        | HirStmtKind::ArrayMove(_)
-        | HirStmtKind::NestedItem(_)
-        | HirStmtKind::Error => false,
     }
 }
 
@@ -111,9 +49,10 @@ mod tests {
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
 
-    use axle_hir::expr::{HirExpr, HirExprKind};
+    use axle_hir::expr::{HirExpr, HirExprKind, HirMatch, HirMatchArm};
+    use axle_hir::pattern::HirPattern;
     use axle_hir::stmt::{
-        HirDoWhileStmt, HirElse, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,
+        HirBlock, HirDoWhileStmt, HirElse, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt,
         HirWhileStmt,
     };
 
@@ -157,6 +96,28 @@ mod tests {
         // `for i of it { continue; }` — the continue targets THIS loop,
         // so codegen must get a dedicated update_bb to branch to.
         let body = block(vec![stmt(HirStmtKind::Continue)]);
+        assert!(annotated_flag(for_of(body)));
+    }
+
+    /// The arm of a `match` is an expression, and its `continue` needs the same
+    /// block to land on as one written as a statement.
+    #[test]
+    fn test_loop_shape_continue_in_a_match_arm_sets_has_outer_continue() {
+        let arm = HirMatchArm {
+            pattern: HirPattern::Wildcard,
+            guard: None,
+            body: expr(
+                HirType::Unit,
+                HirExprKind::Block(Box::new(block(vec![continue_stmt()]))),
+            ),
+            span: Span::dummy(),
+        };
+        let choice = HirMatch {
+            scrutinee: Box::new(bool_expr()),
+            arms: vec![arm],
+        };
+        let choice = expr(HirType::Unit, HirExprKind::Match(choice));
+        let body = block(vec![stmt(HirStmtKind::Expression(choice))]);
         assert!(annotated_flag(for_of(body)));
     }
 

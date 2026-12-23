@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// A `continue` or a `break` written in the arm of a `match` targets the loop
+// around it, whether the `match` stands alone or is an operand of a call.
+
+fn same(n : i32) : i32 { return n; }
+
+fn skips(upto : i32) : i32 {
+    var sum : i32 = 0;
+    for (i of 0..upto) {
+        match i {
+            1 => { continue; },
+            _ => { sum = sum + i; }
+        }
+    }
+    return sum;
+}
+
+fn skipsInsideACall(upto : i32) : i32 {
+    var sum : i32 = 0;
+    for (i of 0..upto) {
+        sum = sum + same(match i { 0 => 1, 2 => { continue; }, _ => 10 });
+    }
+    return sum;
+}
+
+fn leavesInsideACall() : i32 {
+    var sum : i32 = 0;
+    var i : i32 = 0;
+    while (true) {
+        sum = sum + same(match i { 0 => 1, 4 => { break; }, _ => 10 });
+        i = i + 1;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    if (skips(4) != 5) { return 1; }
+    if (skipsInsideACall(4) != 21) { return 2; }
+    if (leavesInsideACall() != 31) { return 3; }
+    return 0;
+}

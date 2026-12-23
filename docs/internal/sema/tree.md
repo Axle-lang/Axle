@@ -453,7 +453,7 @@ src/
           mod.rs                             320
           pattern_lower.rs                   448
           pattern_variant.rs                 153
-          tests.rs                           845  [test]
+          tests.rs                           853  [test]
       dispatch/                             7212  (57 files)
         concurrency.rs                       143
         mod.rs                                 6
@@ -718,7 +718,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52721  (393 files)
+  hir_analyses/                            52659  (393 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -1044,8 +1044,8 @@ src/
         tests.rs                             687  [test]
       len_source/                              0  (1 files)
         tests.rs                             578  [test]
-    loops/                                  4952  (38 files)
-      loop_shape.rs                          107
+    loops/                                  4890  (38 files)
+      loop_shape.rs                           45
       mod.rs                                  18
       short_trip.rs                          270
       trip_count.rs                          256

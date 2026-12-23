@@ -4,15 +4,34 @@
 
 use super::TailExpression;
 use crate::expr::{ControlFlowRef, HirExpr};
-use crate::stmt::{HirBlock, HirElseRef, HirStmt, HirStmtKind};
+use crate::stmt::{HirBlock, HirElseRef, HirLoop, HirStmt, HirStmtKind};
+use crate::visitor::{walk_hir_stmt, HirVisit};
 
 /// Which jumps out of a loop body a search counts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoopJump {
+#[derive(Clone, Copy, Debug)]
+enum LoopJump {
     /// Only `break`.
     Break,
+    /// Only `continue`.
+    Continue,
     /// `break` and `continue`.
     BreakOrContinue,
+}
+
+impl LoopJump {
+    fn counts_break(self) -> bool {
+        match self {
+            Self::Break | Self::BreakOrContinue => true,
+            Self::Continue => false,
+        }
+    }
+
+    fn counts_continue(self) -> bool {
+        match self {
+            Self::Continue | Self::BreakOrContinue => true,
+            Self::Break => false,
+        }
+    }
 }
 
 impl HirBlock {
@@ -51,13 +70,17 @@ impl HirBlock {
         self.can_jump(LoopJump::BreakOrContinue)
     }
 
-    pub(super) fn can_jump(&self, jumps: LoopJump) -> bool {
-        // Descend the tail `result` expression too, not only the statements: a `break`
-        // can sit in the block's trailing value position (`{ …; { break } }`). Its
-        // sibling `HirBlock::terminates` already threads `self.result`; dropping it here
-        // mis-classifies a loop whose only `break` is in tail position as divergent.
-        self.stmts.iter().any(|s| s.can_jump(jumps))
-            || self.result.as_deref().is_some_and(|e| e.can_jump(jumps))
+    /// `true` when this block contains a `continue` that targets the enclosing
+    /// loop, wherever a statement can sit: the arm of a `match`, the branch of
+    /// a ternary and the tail of a block as well as a plain statement.
+    pub fn can_continue(&self) -> bool {
+        self.can_jump(LoopJump::Continue)
+    }
+
+    fn can_jump(&self, jumps: LoopJump) -> bool {
+        let mut search = JumpSearch::of(jumps);
+        search.visit_block(self);
+        search.found
     }
 }
 
@@ -127,106 +150,82 @@ impl HirStmt {
             | HirStmtKind::Error => false,
         }
     }
+}
 
-    pub(super) fn can_jump(&self, jumps: LoopJump) -> bool {
-        match &self.kind {
-            HirStmtKind::Break => true,
-            HirStmtKind::Continue => jumps == LoopJump::BreakOrContinue,
-            HirStmtKind::Block(b) => b.can_jump(jumps),
-            HirStmtKind::If(i) => {
-                i.then_block.can_jump(jumps)
-                    || i.else_block().is_some_and(|b| b.can_jump(jumps))
-                    || i.else_if().is_some_and(|s| s.can_jump(jumps))
+impl HirExpr {
+    /// `true` when no path through this expression hands a value to what reads
+    /// it: each one leaves the function ([`HirExpr::diverges`]) or jumps to the
+    /// enclosing loop. An arm like that gives its `match` no value and no type.
+    pub fn leaves_join(&self) -> bool {
+        if self.diverges() {
+            return true;
+        }
+        match self.as_control_flow() {
+            Some(ControlFlowRef::Block(block)) => block.leaves_join(),
+            Some(ControlFlowRef::Match(choice)) => {
+                !choice.arms.is_empty() && choice.arms.iter().all(|arm| arm.body.leaves_join())
             }
-            HirStmtKind::TryCatch(tc) => {
-                tc.try_block.can_jump(jumps)
-                    || tc.catches.iter().any(|c| c.body.can_jump(jumps))
-                    || tc.finally_block.as_ref().is_some_and(|b| b.can_jump(jumps))
+            Some(ControlFlowRef::Ternary(choice)) => {
+                choice.then_expr.leaves_join() && choice.else_expr.leaves_join()
             }
-            HirStmtKind::Synchronized(s) => s.body.can_jump(jumps),
-            HirStmtKind::Defer(inner) => inner.can_jump(jumps),
-
-            // Statement-position expressions can carry a control-flow shape
-            // whose own statements include a `Break` (`let _ = { break; 0 };`).
-            HirStmtKind::Expression(e) => e.can_jump(jumps),
-            HirStmtKind::Return(Some(e)) => e.can_jump(jumps),
-            HirStmtKind::VariableDecl(v) => v.init.as_ref().is_some_and(|e| e.can_jump(jumps)),
-
-            // A nested loop's jump targets enclose its body alone: a jump in its
-            // body is its own, one written in its test, update or init leaves it
-            // toward the loop this search is about.
-            HirStmtKind::While(w) => w.condition.can_jump(jumps),
-            HirStmtKind::DoWhile(dw) => dw.condition.can_jump(jumps),
-            HirStmtKind::ForLoop(fl) => {
-                fl.init.as_deref().is_some_and(|s| s.can_jump(jumps))
-                    || fl.condition.as_ref().is_some_and(|c| c.can_jump(jumps))
-                    || fl.update.as_ref().is_some_and(|u| u.can_jump(jumps))
-            }
-            HirStmtKind::ForOf(fo) => fo.iterable.can_jump(jumps),
-
-            // Cannot reach a `break` / `continue` that targets this loop.
-            // Enumerated explicitly (no wildcard) so a new `HirStmtKind` forces a
-            // decision here.
-            HirStmtKind::Return(None)
-            | HirStmtKind::Throw(_)
-            | HirStmtKind::Free(_)
-            | HirStmtKind::FreeArray { .. }
-            | HirStmtKind::ReclaimSlot { .. }
-            | HirStmtKind::StringFree(_)
-            | HirStmtKind::MutexDestroy(_)
-            | HirStmtKind::CloseStdlibHandle { .. }
-            | HirStmtKind::CancelFutureHandle { .. }
-            | HirStmtKind::StackDtor { .. }
-            | HirStmtKind::DropOwnedObject { .. }
-            | HirStmtKind::DropTraitObject { .. }
-            | HirStmtKind::DropEnumPayload { .. }
-            | HirStmtKind::DropClosureEnv { .. }
-            | HirStmtKind::DropArray { .. }
-            | HirStmtKind::SuperCall(_)
-            | HirStmtKind::ArrayFill(_)
-            | HirStmtKind::ArrayCopy(_)
-            | HirStmtKind::ArrayMove(_)
-            | HirStmtKind::NestedItem(_)
-            | HirStmtKind::Error => false,
+            Some(ControlFlowRef::NullCoalesce(_) | ControlFlowRef::MatchType(_)) | None => false,
         }
     }
 }
 
-impl HirExpr {
-    /// `true` when `expr` carries a control-flow shape whose nested
-    /// statements contain a `break` reachable at the enclosing loop's nesting
-    /// level.
-    ///
-    /// Variant selection is routed through [`HirExpr::as_control_flow`] — the
-    /// single closed classifier of "control flow in value position" — and the
-    /// resulting [`ControlFlowRef`] is matched exhaustively (no wildcard). A
-    /// non-control-flow expression yields `None` and categorically cannot hold
-    /// a statement-level `break`, so it is `false`. This shares the classifier
-    /// with [`ControlFlowRef::for_each_branch`] (the escape/arena value-out
-    /// walk): adding a new control-flow variant breaks *both* matches at
-    /// compile time, so neither can silently regrow a blind spot (e.g. a
-    /// walk that skips `NullCoalesce`).
-    ///
-    /// The break-reachable positions are wider than the escape value-out set:
-    /// a `Block` descends into its statements (its tail is *not* a value-out
-    /// branch for escape, but a `break` can sit anywhere in its body), and a
-    /// `Match` arm's `guard` is searched as well as its `body`. These extra
-    /// positions are why this walk matches `ControlFlowRef` directly rather
-    /// than reusing `for_each_branch`.
-    pub(super) fn can_jump(&self, jumps: LoopJump) -> bool {
-        let Some(cf) = self.as_control_flow() else {
-            return false;
-        };
-        let go = |e: &HirExpr| e.can_jump(jumps);
-        match cf {
-            ControlFlowRef::Block(b) => b.can_jump(jumps),
-            ControlFlowRef::Ternary(c) => go(&c.then_expr) || go(&c.else_expr),
-            ControlFlowRef::Match(m) => m
-                .arms
-                .iter()
-                .any(|a| go(&a.body) || a.guard.as_ref().is_some_and(|g| g.can_jump(jumps))),
-            ControlFlowRef::NullCoalesce(nc) => go(&nc.lhs) || go(&nc.rhs),
-            ControlFlowRef::MatchType(m) => m.arms.iter().any(|a| go(&a.body)),
+/// The search for a jump that targets the loop around a body.
+///
+/// It rides the canonical walk, so a jump is found wherever a statement can
+/// sit, an operand of a call included. A nested loop swallows the jumps of its
+/// body and none of its header: a jump written in its test, update or init
+/// leaves it toward the loop the search is about.
+struct JumpSearch {
+    jumps: LoopJump,
+    found: bool,
+}
+
+impl JumpSearch {
+    fn of(jumps: LoopJump) -> Self {
+        Self {
+            jumps,
+            found: false,
+        }
+    }
+
+    fn visit_header(&mut self, nested: HirLoop<'_>) {
+        match nested {
+            HirLoop::While(w) => self.visit_expr(&w.condition),
+            HirLoop::DoWhile(dw) => self.visit_expr(&dw.condition),
+            HirLoop::ForOf(fo) => self.visit_expr(&fo.iterable),
+            HirLoop::For(fl) => {
+                if let Some(init) = &fl.init {
+                    self.visit_stmt(init);
+                }
+                if let Some(condition) = &fl.condition {
+                    self.visit_expr(condition);
+                }
+                if let Some(update) = &fl.update {
+                    self.visit_expr(update);
+                }
+            }
+        }
+    }
+}
+
+impl HirVisit for JumpSearch {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if self.found {
+            return;
+        }
+        if matches!(stmt.kind, HirStmtKind::Break) {
+            self.found = self.jumps.counts_break();
+        }
+        if matches!(stmt.kind, HirStmtKind::Continue) {
+            self.found = self.jumps.counts_continue();
+        }
+        match stmt.kind.as_loop() {
+            Some(nested) => self.visit_header(nested),
+            None => walk_hir_stmt(self, stmt),
         }
     }
 }
@@ -371,6 +370,12 @@ mod tests {
 
     /// A `continue` is a jump for the do-while question and not for the
     /// `break`-only one, because it returns to the loop head rather than leaving.
+    #[test]
+    fn test_block_can_continue_sees_a_continue_and_no_break() {
+        assert!(block(vec![stmt(HirStmtKind::Continue)]).can_continue());
+        assert!(!block(vec![break_stmt()]).can_continue());
+    }
+
     #[test]
     fn test_block_can_break_or_continue_sees_continue_where_break_does_not() {
         let body = block(vec![continue_stmt()]);

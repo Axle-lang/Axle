@@ -2,13 +2,14 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::CallReturn;
 
 use super::*;
 use crate::expr::{
-    CallEffect, HirCallExpr, HirCallTarget, HirConditional, HirExpr, HirExprKind, HirMatch,
-    HirMatchArm, HirNullCoalesce,
+    CallEffect, HirCallExpr, HirCallTarget, HirCastExpr, HirConditional, HirExpr, HirExprKind,
+    HirMatch, HirMatchArm, HirNullCoalesce,
 };
 use crate::pattern::HirPattern;
 use crate::stmt::{
@@ -259,44 +260,66 @@ fn conditional(then_e: HirExpr, else_e: HirExpr) -> HirConditional {
     }
 }
 
+/// Whether a `break` of the loop around it is found in `value`, written as the
+/// tail of the loop's body.
+fn can_break(value: HirExpr) -> bool {
+    let mut body = HirBlock::new(vec![], Span::dummy());
+    body.result = Some(Box::new(value));
+    body.can_break()
+}
+
 #[test]
 fn test_expr_can_break_plain_literal_is_false() {
-    assert!(!lit(0).can_jump(LoopJump::Break));
+    assert!(!can_break(lit(0)));
 }
 
 #[test]
 fn test_expr_can_break_block_with_break_is_true() {
-    assert!(block_with_break().can_jump(LoopJump::Break));
+    assert!(can_break(block_with_break()));
 }
 
 #[test]
 fn test_expr_can_break_block_without_break_is_false() {
     let block = HirBlock::new(vec![], Span::dummy());
-    assert!(!wrap(HirExprKind::Block(Box::new(block))).can_jump(LoopJump::Break));
+    assert!(!can_break(wrap(HirExprKind::Block(Box::new(block)))));
 }
 
 #[test]
 fn test_expr_can_break_ternary_then_branch_is_true() {
     let t = conditional(block_with_break(), lit(0));
-    assert!(wrap(HirExprKind::Ternary(t)).can_jump(LoopJump::Break));
+    assert!(can_break(wrap(HirExprKind::Ternary(t))));
 }
 
 #[test]
 fn test_expr_can_break_ternary_else_branch_is_true() {
     let c = conditional(lit(0), block_with_break());
-    assert!(wrap(HirExprKind::Ternary(c)).can_jump(LoopJump::Break));
+    assert!(can_break(wrap(HirExprKind::Ternary(c))));
 }
 
+/// The test of a ternary runs on every evaluation, and a jump written in it
+/// leaves the loop like any other.
 #[test]
-fn test_expr_can_break_conditional_cond_only_is_false() {
-    // The `cond` is evaluated unconditionally and is never reported as
-    // a break-bearing branch — only `then` / `else` are searched.
-    let c = HirConditional {
+fn test_expr_can_break_in_the_test_of_a_ternary_is_true() {
+    let choice = HirConditional {
         cond: Box::new(block_with_break()),
         then_expr: Box::new(lit(0)),
         else_expr: Box::new(lit(0)),
     };
-    assert!(!wrap(HirExprKind::Ternary(c)).can_jump(LoopJump::Break));
+    assert!(can_break(wrap(HirExprKind::Ternary(choice))));
+}
+
+/// An operand is no branch of its expression, and a jump written in one leaves
+/// the loop all the same.
+#[test]
+fn test_expr_can_break_in_an_operand_of_a_cast_is_true() {
+    let cast = HirCastExpr {
+        expr: Box::new(block_with_break()),
+        to: HirType::I64,
+        kind: CastKind::IntWidening,
+        narrowing_fit: Default::default(),
+        signedness: Default::default(),
+    };
+    assert!(can_break(wrap(HirExprKind::Cast(cast))));
 }
 
 #[test]
@@ -310,7 +333,7 @@ fn test_expr_can_break_match_arm_body_is_true() {
             span: Span::dummy(),
         }],
     };
-    assert!(wrap(HirExprKind::Match(m)).can_jump(LoopJump::Break));
+    assert!(can_break(wrap(HirExprKind::Match(m))));
 }
 
 #[test]
@@ -324,7 +347,7 @@ fn test_expr_can_break_match_arm_guard_is_true() {
             span: Span::dummy(),
         }],
     };
-    assert!(wrap(HirExprKind::Match(m)).can_jump(LoopJump::Break));
+    assert!(can_break(wrap(HirExprKind::Match(m))));
 }
 
 // A `break` inside either `??` operand must be seen: `NullCoalesce`
@@ -337,7 +360,7 @@ fn test_expr_can_break_null_coalesce_lhs_is_true() {
         rhs: Box::new(lit(0)),
         branchless: false,
     };
-    assert!(wrap(HirExprKind::NullCoalesce(nc)).can_jump(LoopJump::Break));
+    assert!(can_break(wrap(HirExprKind::NullCoalesce(nc))));
 }
 
 #[test]
@@ -347,7 +370,7 @@ fn test_expr_can_break_null_coalesce_rhs_is_true() {
         rhs: Box::new(block_with_break()),
         branchless: false,
     };
-    assert!(wrap(HirExprKind::NullCoalesce(nc)).can_jump(LoopJump::Break));
+    assert!(can_break(wrap(HirExprKind::NullCoalesce(nc))));
 }
 
 #[test]
@@ -357,7 +380,7 @@ fn test_expr_can_break_null_coalesce_no_break_is_false() {
         rhs: Box::new(lit(2)),
         branchless: false,
     };
-    assert!(!wrap(HirExprKind::NullCoalesce(nc)).can_jump(LoopJump::Break));
+    assert!(!can_break(wrap(HirExprKind::NullCoalesce(nc))));
 }
 
 // Integration through `HirBlock::can_break` — the bridge a `while (true)`
@@ -728,4 +751,35 @@ fn test_expr_diverges_match_without_arms_is_false() {
 fn test_expr_diverges_block_that_returns_is_true() {
     let body = wrap(HirExprKind::Block(Box::new(block_of(vec![return_stmt()]))));
     assert!(body.diverges());
+}
+
+fn arm(body: HirExpr) -> HirMatchArm {
+    HirMatchArm {
+        pattern: HirPattern::Wildcard,
+        guard: None,
+        body,
+        span: Span::dummy(),
+    }
+}
+
+fn choice_of(bodies: Vec<HirExpr>) -> HirExpr {
+    wrap(HirExprKind::Match(HirMatch {
+        scrutinee: Box::new(lit(0)),
+        arms: bodies.into_iter().map(arm).collect(),
+    }))
+}
+
+/// A block that breaks yields nothing to its reader, though the function goes on.
+#[test]
+fn test_expr_leaves_join_by_a_jump_without_diverging() {
+    let leaving = block_with_break();
+    assert!(leaving.leaves_join());
+    assert!(!leaving.diverges());
+}
+
+#[test]
+fn test_expr_match_leaves_join_only_when_every_arm_does() {
+    assert!(choice_of(vec![block_with_break(), block_with_break()]).leaves_join());
+    assert!(!choice_of(vec![block_with_break(), lit(1)]).leaves_join());
+    assert!(!choice_of(vec![]).leaves_join());
 }

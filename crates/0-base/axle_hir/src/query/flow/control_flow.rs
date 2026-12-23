@@ -26,8 +26,6 @@ mod jumps;
 #[cfg(test)]
 mod tests;
 
-pub use jumps::LoopJump;
-
 use crate::expr::{HirExpr, HirExprKind};
 use crate::stmt::{HirBlock, HirElseRef, HirStmt, HirStmtKind};
 
