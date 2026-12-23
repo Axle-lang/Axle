@@ -334,7 +334,7 @@ class Guard {
     constructor() { self.tag = 0; }
 }
 
-fn record_hit_locked(c : Shared<Cache>, lock : Shared<Guard>) : void {
+fn record_hit_locked(mut c : Shared<Cache>, lock : Shared<Guard>) : void {
     synchronized (lock) {
         c.hits = c.hits + 1;
     }

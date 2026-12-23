@@ -286,7 +286,7 @@ class Account {
     }
 }
 
-fn transfer(from : Shared<Account>, to : Shared<Account>, amount : i32) : void {
+fn transfer(mut from : Shared<Account>, mut to : Shared<Account>, amount : i32) : void {
     // Lock ordering by a stable key (the account id). Every caller takes the
     // two locks in the same order, so no pair of them can deadlock.
     if (from.id < to.id) {
