@@ -401,7 +401,11 @@ fn rateLimited() : void {
 until the delay elapses, so the other tasks of its carrier run meanwhile.
 Outside any task (in `main`, or in a `Thread::run` body) it pauses the calling
 thread. An `async fn` may not call it (**E0767**). An `async fn` waits on the
-timer its event loop interleaves instead: `await Async::sleep(ms)`. See
+timer its event loop interleaves instead: `await Async::sleep(ms)`.
+
+To run a timer beside other work, write `spawn sleep(ms)`: the result is a
+`Future<void>` that `await` settles when the delay ends. The
+[Concurrency recipes](./concurrency.md) show the pattern. See also
 [Tasks and async](../concurrency/tasks-and-async.md).
 
 For sub-millisecond delays, a `nanoTime` busy-wait is the only option. It is

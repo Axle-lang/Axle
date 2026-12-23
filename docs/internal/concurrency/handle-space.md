@@ -353,4 +353,5 @@ minting site in the runtime calls it; a site with no carrier to name passes
 - [`thread-world.md`](thread-world.md) — the `spawn` path over `TaskEntry::Stackful`
 - [`async-world.md`](async-world.md) — `TaskEntry::Coro/Done/Timer` path
 - [`io-reactor.md`](io-reactor.md) — `TaskEntry::Io/Offload` path
+- [`coroutine-lifecycle.md`](coroutine-lifecycle.md) — the `Coro` and `Done` rows, from creation to removal
 - `crates/4-runtime/axle_runtime/src/concurrency/task/table.rs` — implementation

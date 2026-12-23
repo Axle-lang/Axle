@@ -95,11 +95,13 @@ compiler does the optimisations a hand-tuned C version would.
 
   | Launch | Surface | Cost |
   |---|---|---|
-  | `spawn f(x)` | a stackful task — its own stack, switched into by hand | cheap, many per thread |
+  | `spawn f(x)` | a task: a stack of its own, or a state machine when the body needs no stack | cheap, many per thread |
   | `f(x)` where `f` is `async fn` | a coroutine state machine, run by the cooperative event loop | cheap, no thread of its own |
   | `Thread::run(f, args…)` | a real platform thread, waited on with `.join()` | a core of its own |
 
-  See [Tasks and async](./concurrency/tasks-and-async.md).
+  See [Tasks and async](./concurrency/tasks-and-async.md),
+  [Futures and `await`](./concurrency/futures.md) and
+  [How a coroutine works](./concurrency/coroutines.md).
 - **Familiar stdlib.** `ArrayList<T>`, `HashMap<K,V>`, `println`,
   `IOException` — the names you already know, in the
   [Standard library](./stdlib/overview.md).
@@ -139,11 +141,12 @@ that documents it.
   and the escape / refcount analyses that pick and free them.
 - **Vectorisation** — manual SIMD, `@vectorize` / `@unroll`, and
   the CPU dispatch that adapts one binary to the host.
-- **Concurrency** — the two surfaces behind one handle type, `Future<T>`:
-  the stackful task (`spawn`) and the coroutine (`async fn`), plus
-  `Thread::run` when the work wants a core of its own; the async I/O
-  they drive, and
-  the synchronisation primitives (locks, atomics, channels).
+- **Concurrency** — one handle type, `Future<T>`, behind two kinds of
+  work: a task started by `spawn`, which runs on a stack or as a coroutine,
+  and the coroutine behind `async fn`. `Thread::run` covers work that wants a
+  core of its own. The pages also cover the async I/O they drive, the
+  synchronisation primitives (locks, atomics, channels), and the
+  [Concurrency recipes](./recipes/concurrency.md).
 - **Errors and exceptions** — reading diagnostics, the checked
   exception model, and how `throw` / `catch` dispatch underneath.
 - **Interop (C / FFI)** — calling libc / OS APIs from Axle.

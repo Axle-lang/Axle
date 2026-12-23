@@ -64,7 +64,7 @@ The `TrivialInlining::Disabled` signal routes the driver to
 
 | Directory | Covers |
 |---|---|
-| [`pipeline/`](pipeline/) | staged orchestration, pre-passes, configuration |
+| [`pipeline/`](pipeline/) | [staged orchestration](pipeline/overview.md), [every step in order](pipeline/sequence.md), [the blocking checks](pipeline/blocking-checks.md), pre-passes, configuration |
 | [`lowering/`](lowering/) | AST→HIR contract; `LowerCtx`; type resolution; [match lowering](lowering/match-lowering.md); [method calls and member access](lowering/method-call-dispatch.md); stdlib class synthesis; [generic monomorphisation](lowering/stdlib-generic-monomorphisation.md); int eval; [`copy` and `own` on a struct](lowering/value-gestures.md) |
 | [`typing/`](typing/) | Assignability; nullable & type narrowing; bounds analysis; [traits & generics](typing/traits-and-generics.md) |
 | [`transforms/`](transforms/) | Pre-check & post-check rewrites; [overview](transforms/overview.md) lists every row of the two transform tables in order |

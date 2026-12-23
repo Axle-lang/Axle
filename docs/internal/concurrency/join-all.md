@@ -468,6 +468,7 @@ its own distinct E0739.
 ## 9. See also
 - [`../sema/transforms/array-spread-concat.md`](../sema/transforms/array-spread-concat.md)
   — array spread / concat, the `Future<T>[]` buffer substrate.
+- [`coroutine-lifecycle.md`](coroutine-lifecycle.md) — one coroutine from creation to teardown, the frame the collector uses.
 - [`async-world.md`](async-world.md) — the async execution model, `TaskEntry::Coro`,
   the scheduler's post-resume exception capture.
 - [`../sema/transforms/async-exceptions.md`](../sema/transforms/async-exceptions.md)

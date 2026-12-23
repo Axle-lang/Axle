@@ -249,7 +249,7 @@ coroutine to await. File work therefore runs in the task world: `spawn` a
 carrier. The task that made it holds that carrier thread until the read
 returns. Two such tasks that share a carrier read one after the other. Tasks
 the pool spreads over several carriers read side by side. `spawn` gives each
-read a frame of its own while it waits, but overlap is a property of the
+read a task of its own while it waits, but overlap is a property of the
 pool's placement, not a promise. Overlap for sockets comes from the reactor,
 which has an fd to watch.
 
@@ -607,6 +607,9 @@ The `async fn` placement errors and their workarounds are tabulated in
 ## See also
 
 - [Tasks and async](./tasks-and-async.md): the two-worlds overview
+- [Futures and `await`](./futures.md): the handle, its one verb, and `.timeout(ms)`
+- [How a coroutine works](./coroutines.md): why a waiting socket costs a heap frame
 - [Concurrency primitives](./concurrency-primitives.md): locks and channels
+- [Concurrency recipes](../recipes/concurrency.md): short programs for the common jobs
 - [Stdlib overview](../stdlib/overview.md): the `std::net`, `std::io` and `std::dns` surface
 - [Files and I/O](../recipes/io-files.md): the synchronous file recipes

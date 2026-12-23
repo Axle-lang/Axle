@@ -322,5 +322,7 @@ fn main() : i32 {
 ## See also
 
 - [Concurrency primitives](./concurrency-primitives.md): which waits park a task, and when a lock is needed
+- [Futures and `await`](./futures.md): the `await` that ends a task's wait on a `Future<T>`
+- [Concurrency recipes](../recipes/concurrency.md): channels, latches and semaphores in short programs
 - [Atomic cells lower to one instruction](../optimisations/atomics.md): what each atomic method emits
 - [Stdlib overview](../stdlib/overview.md): the `std::concurrent` surface

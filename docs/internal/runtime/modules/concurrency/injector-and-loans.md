@@ -36,7 +36,8 @@ since that look is what keeps a publish from being missed.
 Publish, take, the awaiter's take-back and the reclaim are one code for both.
 Once run, either belongs to the carrier that took it. A taker files a frame as
 a machine of its own table, with the origin that says whose row the handle is
-(`CoroOrigin::Spawned`), and runs its first segment at once.
+(`CoroOrigin::Spawned`). Its body starts when that carrier's loop first resumes
+it, never at the launch.
 
 #### The per-owner count
 

@@ -255,7 +255,7 @@ launch arguments read as borrows, so an allocation that also escapes for another
 reason never reaches the refinement. The allocation is the whole initialiser of a
 `let`, or every object arm of a `?:` / `match` / `??` initialiser of a never-rebound
 `let` (the other arms `null`); the arms are promoted together or not at all. See
-[`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md#the-frame-releases-after-it-awaits).
+[`../../codegen/lowering/coroutine-await.md`](../../codegen/lowering/coroutine-await.md#the-frame-releases-after-it-awaits).
 
 ### 2. `StackPromoter`
 

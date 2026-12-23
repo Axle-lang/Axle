@@ -1,6 +1,6 @@
 ---
 title: "The async world — a state machine the loop drives"
-description: "An `async fn` becomes a coroutine the cooperative event loop drives, so thousands of waits share one thread. How a coroutine works, a thousand timers on one thread, `Async::all`, HTTP fan-in, DNS, timeouts, and where an exception surfaces."
+description: "An `async fn` becomes a coroutine the cooperative event loop drives, so thousands of waits share one thread. How a coroutine works in summary, a thousand timers on one thread, `Async::all`, HTTP fan-in, DNS, timeouts, and where an exception surfaces."
 tags: ["concurrency", "async", "futures", "await", "reactor"]
 ---
 
@@ -11,21 +11,25 @@ into a small state machine. The cooperative event loop of the awaiting
 thread drives that machine, so thousands of pending waits share one OS
 thread.
 
+> **What this page covers:** the `async fn` coroutine in use, with `Async::all`,
+> HTTP fan-in, file work, DNS, timeouts and where an exception surfaces. The
+> mechanism is in [How a coroutine works](./coroutines.md). The one handle type
+> is in [Futures and await](./futures.md).
+
 ## How a coroutine works
 
 Calling an `async fn` **starts its work**. The body runs in the caller, up to
 the first `await` that has to wait, and the call then returns the handle. A body
 that never waits has finished by then, and its handle is already resolved. The
-rest of a body that did wait runs when the thread next enters the event loop.
+rest of a body that did wait runs when the event loop next drives it.
 
-This is where it differs from `spawn`. Both hand back the same `Future<T>`,
-but the two behave differently:
+This is where it differs from `spawn`. Both hand back the same `Future<T>`:
 
 | | `async fn` (coroutine) | `spawn f()` (task) |
 |---|---|---|
 | Starts running | at the call, in the caller, up to its first wait | at once, on a carrier |
 | If the thread never enters the loop | stops at its first wait | runs to its end anyway |
-| Frame | heap frame, moved by the state machine | its own stack, or a heap frame when [the body can do without](./tasks.md#a-body-that-only-waits-needs-no-stack) |
+| Frame | a heap frame that the state machine moves between waits | its own stack, or a heap frame when [the body can do without](./tasks.md#a-body-that-only-waits-needs-no-stack) |
 | Cancelled by `.timeout(ms)` | yes, unless it holds a lock: then it runs on to its `unlock` | no: the caller stops waiting |
 
 ```axle
@@ -43,40 +47,9 @@ fn main() : i32 {
 }
 ```
 
-At `Async::sleep` the machine saves `msg` into its heap frame and yields.
-
-The
-event loop then parks until that deadline. It parks in capped rounds, so it
-keeps driving other machines in the meantime.
-
-When the deadline passes, the
-machine resumes exactly where it stopped, and `msg` is still there.
-
-The compiler splits `greet` at its one `await` into a state machine. The
-locals live in a heap frame that outlives every suspension. A hidden state
-word records where to resume:
-
-```text
-  heap frame (survives the suspension)
-  ┌──────────────────────────────────────────────┐
-  │  __state : 1        msg : "Hello, world"     │
-  └──────────────────────────────────────────────┘
-         ▲                       │
-         │ resume dispatches     │ locals restored from the frame
-         │ on __state            ▼
-  ── state 0 ───────────────────────────────────────────────────
-     msg = "Hello, " + name
-     arm the 100 ms timer;  __state = 1;  yield ──► event loop
-  ── event loop drives other machines meanwhile ───────────────
-  ── state 1  (timer fired, scheduler resumes this machine) ──
-     return msg + "!"   ──►  Done("Hello, world!")
-```
-
-A plain function keeps its locals on the call stack and unwinds when it
-returns. A coroutine cannot do that, because it must pause and let the stack
-be used by other machines. Moving the locals into a heap frame is what lets
-it freeze and thaw. It is also why a suspended coroutine costs only its
-frame, not a whole thread stack.
+`greet` keeps `msg` in its heap frame across the sleep, and resumes after it
+with `msg` intact. The frame and the saved place in the body are shown step by
+step in [How a coroutine works](./coroutines.md#the-idea).
 
 ## A thousand concurrent timers on one thread
 
@@ -109,9 +82,9 @@ fires, and all 1000 complete together.
 
 ## Joining a set of futures: `Async::all`
 
-Awaiting futures one by one already runs them concurrently. Often, though,
-you want the whole set as a single value. `Async::all(futures)` joins a
-`Future<T>[]` into one `Future<T[]>`:
+Awaiting futures one by one already runs them concurrently. When you want the
+whole set as a single value, `Async::all(futures)` joins a `Future<T>[]` into
+one `Future<T[]>`:
 
 ```axle
 async fn fetch(id : i32) : i32 {
@@ -126,12 +99,11 @@ fn main() : i32 {
 }
 ```
 
-The results come back in **array order**, not completion order. Two
-properties matter:
+The results come back in **array order**, not completion order.
 
 - The joined handle is an ordinary `Future<T[]>`. `Async::all(futures)` mints
   it without awaiting anything. You can store it, pass it to another function,
-  return it, and `await` it later, exactly like the handle of any `async fn`.
+  return it, and `await` it later, like the handle of any `async fn`.
 - If several children throw, the one with the **lowest array index** wins,
   even when another failed sooner. Every child is still driven to a terminal
   state so its resources are released. The losing outcomes are discarded.
@@ -178,31 +150,29 @@ What this shape buys is the handle and the frame. Each check settles on its
 own `Future<bool>`, with a frame of its own. You do not thread four nested
 calls and their failures back by hand.
 
-`HttpClient::getAsync` is
-`spawn blockingGet(url)`: the blocking exchange, run as a spawned task and
-answered as a `Future<string>`. Each of that exchange's blocking steps parks
-its task while the kernel does the work, so the four round-trips are in
-flight together.
+`HttpClient::getAsync` is `spawn blockingGet(url)`: the blocking exchange, run
+as a spawned task and answered as a `Future<string>`. Each blocking step of
+that exchange parks its task while the kernel does the work, so the four
+round-trips can be in flight together.
 
 The four exchanges are spawned tasks, so the carrier pool spreads them like
 any other `spawn`. The kernel waits run on the offload pool.
 
-That pool keeps
-four workers and grows past them on demand: when a job arrives while every
-worker is busy, it starts another, up to a ceiling beyond which calls queue.
-The four round-trips therefore overlap.
+The pool that carries blocking work keeps four workers and grows past them on
+demand. When a job arrives while every worker is busy, it starts another, up to
+a ceiling beyond which calls queue.
 
-For a platform thread per exchange,
-see [The third backing](./tasks-and-async.md#the-third-backing--thread).
+For a platform thread per exchange, see
+[The third backing](./tasks-and-async.md#the-third-backing--thread).
 
 **A wait that only a sibling could end is the shape to check.** A task that
 parks (in `accept()`, on a channel, on an `await`) gives its carrier back, so
 the other tasks on that carrier can run. A task that holds its carrier does
 not.
 
-Holding waits are spin loops, polls of a flag that only a sibling can
-set, blocking calls into C that you wrote, and file reads or writes. A
-sibling queued behind one of them waits with it.
+Holding waits are spin loops, polls of a flag that only a sibling can set,
+blocking calls into C that you wrote, and file reads or writes. A sibling
+queued behind one of them waits with it.
 
 ## Files go to the task world, not the reactor
 
@@ -280,15 +250,20 @@ coroutine and let the event loop do other work. No thread is blocked.
 
 ## Timeouts
 
-`await h.timeout(ms)` is `await` with a deadline, on either backing: `.timeout(ms)`
-bounds the wait and `await` is the word that waits. Written without `await`,
-it is refused (**E0728**). If the handle resolves in time, you get its value. If the deadline passes, `TimeoutException`
-is thrown and the handle is spent. The work itself differs by backing: a
-coroutine is cancelled, while a `spawn`ed task is never stopped. The caller
-stops waiting, the task runs to its end, and its value is dropped. A coroutine
-that holds a lock — taken with `tryLock` and kept across an `await` — is
-treated like a task: cancelling it would leave the lock held forever, so it runs
-on to its `unlock` and its value is dropped.
+`await h.timeout(ms)` is `await` with a deadline, on either backing. `.timeout(ms)`
+bounds the wait, and `await` is the word that waits. Written without `await`,
+it is refused (**E0728**).
+
+If the handle resolves in time, you get its value. If the deadline passes,
+`TimeoutException` is thrown and the handle is spent. The work itself differs
+by backing:
+
+- A coroutine is cancelled.
+- A `spawn`ed task is never stopped. The caller stops waiting, the task runs
+  to its end, and its value is dropped.
+- A coroutine that holds a lock, taken with `tryLock` and kept across an
+  `await`, is treated like a task. Cancelling it would leave the lock held
+  forever, so it runs on to its `unlock` and its value is dropped.
 
 ```axle
 fn slowSum(n : i32) : i32 {
@@ -375,9 +350,11 @@ A handle that dies without being consumed loses the exception. `spawn boom(1);`
 as a statement, or a `let` the function never reads on some path, abandons the
 task, and the runtime discards whatever it raised. The compiler refuses it with
 **E0005** whenever the task's function declares an exception, whatever the
-caller catches or declares. A task whose function declares nothing is free to
-run unattended, so a background job that cannot throw needs no ceremony. A job
-that can throw catches inside its body, or its handle is awaited.
+caller catches or declares.
+
+A task whose function declares nothing is free to run unattended, so a
+background job that cannot throw needs no ceremony. A job that can throw
+catches inside its body, or its handle is awaited.
 
 A handle that leaves the function (returned, passed to another function,
 stored in a field) is consumed out of the function's sight. The function's own
@@ -430,9 +407,9 @@ async fn processRequest(raw : string) : string ! IOException {
 ```
 
 The other direction works too. You can `spawn` an `async fn`. The spawned task
-then drives that coroutine on its own carrier's loop and hands the result back
-through the `Future<T>`. The tasks are spread over the carrier pool like any
-other `spawn`:
+runs the coroutine on the loop of the carrier it lands on, and hands the result
+back through the `Future<T>`. The carriers belong to the pool and are shared by
+every task, so the jobs spread over them like any other `spawn`:
 
 ```axle
 async fn crunch(n : i32) : i32 {
@@ -443,7 +420,7 @@ async fn crunch(n : i32) : i32 {
 fn main() : i32 {
     var jobs : Future<i32>[4];
     for (i of 0..4) {
-        jobs[i] = spawn crunch(i);   // 4 tasks, 4 independent loops
+        jobs[i] = spawn crunch(i);   // 4 tasks, run on the pool's shared carriers
     }
     var total : i32 = 0;
     for (j of 0..4) {
@@ -453,9 +430,8 @@ fn main() : i32 {
 }
 ```
 
-A loop's tasks are private to the loop that minted them. Do not hand a
-`Future<T>` handle *itself* to another task. The compiler rejects the static
-cases as a non-portable handle payload (**E0729**).
+Do not hand a `Future<T>` handle *itself* to another task. The compiler
+rejects the static cases as a non-portable handle payload (**E0729**).
 
 ## Limits / Uncabled
 
@@ -469,7 +445,11 @@ cases as a non-portable handle payload (**E0729**).
 
 ## See also
 
+- [How a coroutine works](./coroutines.md): the frame, the state word, and what
+  keeps a spawned body off the stack
+- [Futures and await](./futures.md): the one handle type, its one verb and its rules
 - [Tasks and async](./tasks-and-async.md): the model behind the three backings, and how to pick one
 - [The task world](./tasks.md): the stackful backing, for a call that blocks
 - [Async I/O](./async-io.md): sockets, DNS and HTTP in depth
 - [Concurrency primitives](./concurrency-primitives.md): locks, channels, atomics, and when you need them
+- [Concurrency recipes](../recipes/concurrency.md): short programs for the common shapes

@@ -21,7 +21,7 @@ Two ways to start work share the `i64` handle space and the handle type
 
 | Way to mint | Handle | Consuming verb | Peeking verb | Backed by |
 |---|---|---|---|---|
-| `spawn fn(args)` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | stackful task on a pooled stack (`axle_task_*`) |
+| `spawn fn(args)` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | a task on a pooled stack (`axle_task_*`), or a coroutine frame when the body is a state machine ([`spawn-backing.md`](spawn-backing.md)) |
 | call an `async fn` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | per-thread cooperative event loop (`axle_coro_*`) |
 | `Thread` | `Thread` | `t.join()` | `t.isAlive()` | a platform thread (`axle_thread_await`) |
 
@@ -56,7 +56,7 @@ the work depends on the backing:
 | Backing | On expiry |
 |---|---|
 | coroutine | cancelled, unless it may be registered on a primitive's wait list or holds a lock or a read-write hold: then **abandoned** like a task, since a teardown would leave the entry on the list or the lock held by nobody alive ([`waits-and-parking.md`](../runtime/modules/concurrency/waits-and-parking.md)) |
-| spawned task | **abandoned**: it cannot be stopped from outside — it owns a stack and may hold a lock — so it runs on to its end, and the outcome it settles is released rather than filed ([`handle-space.md`](handle-space.md)) |
+| spawned task | **abandoned**: it cannot be stopped from outside, since it may hold a lock, so it runs on to its end, and the outcome it settles is released rather than filed ([`handle-space.md`](handle-space.md)) |
 
 The runtime's timeout wait also raises `IllegalStateException` for an OS-thread
 handle. User code cannot reach that case, because a `Thread` has no `.timeout`.
@@ -223,10 +223,12 @@ nothing — so the worker releases it itself (see
 
 ### What a `spawn` costs, and where it runs
 
-`spawn` costs a stack out of a carrier's pool — `DEFAULT_INITIAL_COMMIT_BYTES`
-committed against a `DEFAULT_RESERVED_BYTES` reservation grown on demand (by
-the OS on Windows, by the runtime's fault handler on unix) — so a task is
-affordable where a thread is not.
+`spawn` runs on one of two backings, and the compiler picks it. A task costs a
+stack out of a carrier's pool: `DEFAULT_INITIAL_COMMIT_BYTES` committed against a
+`DEFAULT_RESERVED_BYTES` reservation grown on demand (by the OS on Windows, by
+the runtime's fault handler on unix). A coroutine costs only its heap frame.
+The choice is on [`spawn-backing.md`](spawn-backing.md); the frame's whole path
+is on [`coroutine-lifecycle.md`](coroutine-lifecycle.md).
 
 A spawn goes to the pool: any carrier but the one that spawned it, unless no
 peer takes it within the reclaim grace. A task whose neighbour parks on an
@@ -286,6 +288,10 @@ accept shape inside an `async fn` whose live frames stay bounded is open work.
 | [`handle-space.md`](handle-space.md) | `TaskEntry`, per-thread `TaskTable`, the global handle counter, verb dispatch |
 | [`io-reactor.md`](io-reactor.md) | `IoPollable`, `PollInterest`, `io_poller`, the `native/net/sys` socket seam, offload workers |
 | [`join-all.md`](join-all.md) | `Async::all` — the storable join (`JoinCreate`, `axle_join_*`) |
+| [`spawn-backing.md`](spawn-backing.md) | How a `spawn` gets a stack or a frame: the decision tree, the stack reasons, the verdict on a program |
+| [`machine-clone.md`](machine-clone.md) | The second body of a spawned plain function, and a spawned `sleep` as a timer |
+| [`frame-teardown.md`](frame-teardown.md) | Who releases what a coroutine frame holds, on completion, raise and cancel |
+| [`coroutine-lifecycle.md`](coroutine-lifecycle.md) | One coroutine from its `async fn` call to its teardown: the frame, the round, the await, who frees what |
 
 The sema-side transforms are under
 [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)

@@ -1,6 +1,6 @@
 # Concurrency and closures
 
-The two concurrency backings (`spawn` → a stackful task, `async` → a coroutine state machine) behind one handle type, `Future<T>`; the `Thread` class for a unit of work that owns a platform thread; and the lambda surface, whose capture rules are what tie them together.
+The two concurrency backings (`spawn` → a task with a stack or a coroutine frame, chosen by the compiler; `async` → a coroutine state machine) behind one handle type, `Future<T>`; the `Thread` class for a unit of work that owns a platform thread; and the lambda surface, whose capture rules are what tie them together.
 
 **What it is.** The surface for running work concurrently and for anonymous functions. **Why it matters.** Both backings return the same handle type, so one verb (`await`) consumes either, and the capture rules are what keep a closure from outliving the frame it reads. **How to use it.** Use `spawn` or `async fn` for work that can overlap, `Thread` for a unit of work that needs its own OS thread, and a lambda for a short function value.
 
@@ -13,7 +13,7 @@ One handle type, two backings. The backing is a property of the handle, read at 
                      │
         ┌────────────┴─────────────┐
    spawn f(x)                  async fn f(x)
-   stackful task               coroutine state machine
+   task: stack or frame        coroutine state machine
    a stack from the carrier    a heap frame, driven by
    pool, switched into         the awaiting thread's loop
         │                          │
@@ -23,7 +23,7 @@ One handle type, two backings. The backing is a property of the handle, read at 
 ```
 
 ```axle
-// Stackful backing — spawn = a task on a stack out of the carrier's pool
+// Task backing — spawn = a task on a carrier's pool stack, or a frame when the body is a state machine
 let t1 : Future<i32> = spawn computeFn(42);
 let t2 : Future<i32> = spawn anotherFn(13);
 if (t1.isAlive()) { /* non-consuming peek */ }

@@ -1,21 +1,24 @@
 ---
-title: "The task world: a stack per job"
-description: "`spawn f(args)` mints a stackful task on a stack the runtime owns and hands back a Future<T>. What a spawn costs, how to read its result and peek at its liveness, how to stream from one task to another, and what may cross into it."
+title: "The task world: a stack or a saved state per job"
+description: "spawn f(args) starts a task and hands back a Future<T>. The task runs on a stack the runtime owns, or as a saved state when its waits can be cut. What each backing costs, how to peek at a task, how two tasks stream values, and what may cross into a task."
 tags: ["concurrency", "tasks", "spawn", "futures"]
 ---
 
-# The task world: a stack per job
+# The task world: a stack or a saved state per job
 
-`spawn f(args)` runs a function call as a **task**. The task gets a stack the
-runtime owns, unless the compiler can run its body
-[without one](#a-body-that-only-waits-needs-no-stack), and `spawn` hands back a
-`Future<T>` that you `await` for the result.
+`spawn f(args)` runs a function call as a **task**. It hands back a
+`Future<T>` that you `await` for the result. The task runs on a carrier of
+the process's pool, and it needs either a stack of its own or only a small
+saved state, depending on how its body waits.
 
-> **What this page covers:** what a spawn gives a job · what it costs · how
-> to read its result and check whether it is still running · how two tasks
-> stream values · what may cross into a task.
+> **What this page covers:** the two backings of `spawn` and how the compiler
+> picks one · what each costs · how to peek at a task · how two tasks stream
+> values · what may cross into a task.
+>
+> The handle, its verbs and its errors are on [Futures and `await`](./futures.md).
+> The model behind both backings is on [Tasks and async](./tasks-and-async.md).
 
-## Giving a job its own stack
+## Giving a job its own work
 
 ```axle
 fn compressFrame(index : i32) : string {
@@ -42,65 +45,64 @@ fn main() : i32 {
 }
 ```
 
-A task is a **stack**, and that is what the shape buys. A job whose frames are
-large, or whose recursion is deep, runs against its own reserve instead of
-growing the program's stack. A job that throws hands its exception back through
-the `await`.
-
-Each task is published to the carrier pool as it is spawned. A peer carrier can
-take it while `main` goes on spawning the next. `main` then collects the results
-in order, waiting at each `await` whose task has not finished.
+Each `spawn` is published to the carrier pool as it is made. A peer carrier
+can take it while `main` goes on spawning the next. `main` then collects the
+results in order, waiting at each `await` whose task has not finished.
 
 Nothing in `compressFrame` waits. A task that shares a carrier with another
-therefore runs to completion before that other one starts. Tasks of one carrier
-take turns only at a wait.
+therefore runs to completion before that other one starts. Tasks of one
+carrier take turns only at a wait.
 
-## What a spawn costs
+A job that throws hands its exception back through the `await`. See
+[Exceptions at the `await`](./futures.md#exceptions-at-the-await).
 
-Each `spawn` of a body that needs one takes a stack from the current thread's pool. The default shape is:
+## The two backings of `spawn`
 
-| Property | Value | Consequence |
+The source spells one form, `spawn f(args)`. The compiler gives the task one
+of two backings, and the program cannot choose between them.
+
+| Backing | The task holds | Chosen when |
 |---|---|---|
-| Reserved address space | 1 MiB | the ceiling for the task's recursion |
-| Committed at the top | 16 KiB | the resident cost of a task that has just started |
-| Growth | by the OS, on demand | pages are committed as the frames grow down into them |
+| **Stack** | a stack from the pool, switched into by hand | the body waits in a place the compiler cannot cut, or does not wait at all |
+| **Saved state** | one small heap block that holds its locals and where it stopped | every wait in the body can be cut: `sleep`, `await`, or a call to a function that waits the same way |
 
-Two consequences matter:
+The rule behind the table:
 
-- A `spawn` is cheap next to a thread, but it is **not free**. The reservation
-  is address space for as long as the task lives. The committed part stays
-  resident until the task finishes.
-- The reservation is also the **ceiling**. A recursion that reaches the bottom
-  of the 1 MiB reserve hits a guard page. The runtime then stops the process
-  with a diagnostic that names the task and the reserve size. That is a real
-  error you can read, not a write into a neighbour's memory.
-
-The pool keeps a few idle stacks per thread. It resets each one to its initial
-commit before handing it out again. A tight `spawn` / `await` loop therefore
-does not pay a syscall pair per task, and a shallow task never inherits a deep
-task's resident set.
+1. Look at each wait in the body, and at each call the body makes.
+2. If every wait is a cut point, the task is a saved state.
+3. Otherwise the task takes a stack.
 
 ```text
-  a stack reservation (1 MiB, grows downward)
-
-  high address
-  ┌───────────────────────────────┐
-  │  committed top (16 KiB)       │  ◄── frames of the task live here
-  ├───────────────────────────────┤
-  │  reserved, not yet committed  │  ◄── committed on demand as the stack grows
-  │                               │
-  ├───────────────────────────────┤
-  │  guard page (never committed) │  ◄── touching it aborts with a diagnostic
-  └───────────────────────────────┘
-  low address
+  spawn f(args)
+        │
+        ▼
+  does every wait in f sit at a point the compiler can cut?
+        │
+   ┌────┴──────────────────────────┐
+   │ yes                           │ no, or f never waits
+   ▼                               ▼
+  SAVED STATE                     STACK
+  one small heap block            a pooled stack
+  while the task waits            16 KiB committed on
+  no stack at all                 a 1 MiB reservation
 ```
 
-### A body that only waits needs no stack
+### What forces a stack
 
-A task that spends its life in `sleep`, or in an `await`, holds a stack only to
-remember where it was. When the compiler can cut the body at its waits, it runs
-the task as a saved state instead. The task then costs one small heap block
-while it waits, so a program can hold a hundred thousand of them.
+A body takes a stack when it waits in one of these places:
+
+- a lock, a channel, or a wait inside a loop;
+- a wait inside a ternary arm, or to the right of `&&` or `||`;
+- a `.timeout(ms)` inside the body;
+- a wait through a method, a trait call, a function value, a constructor, or a destructor.
+
+A body that never waits at all also takes a stack.
+
+A task that calls, at any depth, a function that waits inside a segment also
+takes a stack. A task that only spawns such a function does not: the spawned
+one gets its own backing.
+
+### A body that only waits needs no stack
 
 ```axle
 fn nap(ms : i64) : i32 {
@@ -121,11 +123,54 @@ fn main() : i32 {
 }
 ```
 
-Nothing in the source asks for it, and nothing but the memory tells the two
-apart. A body keeps its stack when it waits on something the compiler cannot
-cut at: a lock, a channel, a wait inside a loop, or `.timeout(ms)`.
+The thousand naps wait at once. Each one costs a small heap block while it
+sleeps, and no stack.
 
-## Check whether a task is still running
+Nothing in the source asks for either backing. The compiler reads the body and
+picks. If you need a particular shape, change the body, not the spawn.
+
+## What a stack costs
+
+A stack-backed task reserves address space for as long as it lives.
+
+| Property | Value | Consequence |
+|---|---|---|
+| Reserved address space | 1 MiB | the ceiling for the task's recursion |
+| Committed at the top | 16 KiB | the resident cost of a task that has just started |
+| Growth | by the OS, on demand | pages are committed as the frames grow down into them |
+
+Two consequences matter:
+
+- A stack is cheaper than a thread, but it is not free. The reservation stays
+  for as long as the task lives.
+- The reservation is the ceiling. A recursion that reaches the bottom of the
+  1 MiB reserve hits a guard page. The runtime then stops the process with a
+  diagnostic that names the task and the reserve size.
+
+The pool keeps a few idle stacks per thread, and it resets each one to its
+initial commit before handing it out again. A tight `spawn` / `await` loop
+does not pay a syscall pair per task, and a shallow task never inherits a deep
+task's resident set.
+
+```text
+  a stack reservation (1 MiB, grows downward)
+
+  high address
+  ┌───────────────────────────────┐
+  │  committed top (16 KiB)       │  ◄── frames of the task live here
+  ├───────────────────────────────┤
+  │  reserved, not yet committed  │  ◄── committed on demand as the stack grows
+  │                               │
+  ├───────────────────────────────┤
+  │  guard page (never committed) │  ◄── touching it aborts with a diagnostic
+  └───────────────────────────────┘
+  low address
+```
+
+A saved-state task has no stack to size. Its cost is the heap block, which is
+the size of the locals it keeps across its waits.
+
+## Peek at whether a task is still running
 
 ```axle
 fn work(n : i32) : i32 {
@@ -146,8 +191,7 @@ fn main() : i32 {
 ```
 
 `.isAlive()` is a **non-consuming** peek. It does not consume the handle, it
-does not block, and it advances nothing. It waits for no carrier to run the
-task.
+does not block, and it advances nothing.
 
 | Situation | Answer |
 |---|---|
@@ -157,9 +201,7 @@ task.
 
 Right after a `spawn`, the answer depends on whether a peer carrier has already
 run the task. So `.isAlive()` is a **hint**, never a synchronisation. The
-question it answers well is "would an `await` return immediately?" A task that a
-peer carrier has finished reads as finished as soon as its result has been sent
-back, even if the asking thread has not run anything since.
+question it answers well is "would an `await` return immediately?"
 
 > **Attention**: a `while (t.isAlive()) { ... }` loop that makes no wait of its
 > own keeps its carrier busy. A task on that same carrier never gets the turn
@@ -170,12 +212,12 @@ back, even if the asking thread has not run anything since.
 
 A channel carries values between tasks.
 
-Either side may reach the queue first.
-The one that finds the queue empty (or full, for a bounded channel) waits as a
-**task**, so the other stage runs and the wait ends.
+Either side may reach the queue first. The one that finds the queue empty (or
+full, for a bounded channel) waits as a **task**, so the other stage runs and
+the wait ends.
 
-Two stages on one carrier
-form a pipeline, not a handoff.
+Two stages on one carrier form a pipeline, not a handoff. Each stage runs
+until it has to wait, and the carrier switches between them at those waits.
 
 ```text
   producer task                  channel                  consumer task
@@ -221,18 +263,15 @@ Neither `await` is load-bearing. The consumer is spawned second, and its first
 `receive()` meets an empty queue. That wait suspends the task and hands the
 carrier to the producer, so the value arrives and the wait ends.
 
-The awaits
-collect the results. They do not make the pipeline work. Swap them and the same
-total comes out.
+The awaits collect the results. They do not make the pipeline work. Swap them
+and the same total comes out.
 
 The `-1` is a protocol that this program chose. It is not a language feature.
+A channel carries `i32`, so a stream that ends has to say so with a value that
+the payload never uses. This is the one thing a channel cannot carry for you.
 
-A
-channel carries `i32`, so a stream that ends has to say so with a value that the
-payload never uses. This is the one thing a channel cannot carry for you.
-
-A
-result of any other type comes back through `Future<T>`.
+A result of any other type comes back through `Future<T>`, as described in
+[Futures and `await`](./futures.md).
 
 ## What may cross into a task
 
@@ -263,6 +302,8 @@ fn start(h : Shared<Holder>) : Future<i64> { return spawn read(h); }
 fn start(own h : Holder) : Future<i64> { return spawn read(h); }
 ```
 
+These two lines are fragments: `Holder` and `read` come from your program.
+
 An `own` parameter is handed over when the launch is its only appearance in the
 function and is not inside a loop. Used again, it stays with your function, which
 then never frees it: a leak, never a second release.
@@ -282,14 +323,17 @@ well (**E0509**).
 | Feature | State | Detail / workaround |
 |---|---|---|
 | Cancelling a task from outside | Not provided | A task may hold a lock, so it cannot be stopped. `.timeout(ms)` gives up the handle, and the task runs on to its end |
-| Task recursion deeper than the reserve | Aborts the process | The 1 MiB reserve is the ceiling. Bound the recursion, or move the deep work to a `Thread::run` body |
+| Task recursion deeper than the reserve | Aborts the process | The 1 MiB reserve is the ceiling for a stack-backed task. Bound the recursion, or move the deep work to a `Thread::run` body |
 | `while (t.isAlive())` with no wait in the body | Starves the carrier | Put a wait in the loop, or `await` the handle |
 | A borrowed object (a non-`own` parameter, a field of `self`) handed to a `spawn`, `Thread::run` or `Thread::create` | Refused (**E0509**) | Take the parameter `own`, or hold it as a `Shared<T>` |
 | Capturing closure as the task body | Refused (**E0734**) | Pass the captured values as parameters |
 
 ## See also
 
-- [Tasks and async](./tasks-and-async.md): the model behind the three backings, and how to pick one
-- [The async world](./async.md): the coroutine backing, for waits that are readiness
+- [Futures and `await`](./futures.md): the handle, its verbs, timeouts, exceptions and the errors
+- [Tasks and async](./tasks-and-async.md): the model behind the two backings, and how to pick one
+- [The async world](./async.md): `async fn`, `Async::all` and the event loop
+- [Coroutines](./coroutines.md): how a saved-state task and an `async fn` are driven
+- [Concurrency recipes](../recipes/concurrency.md): complete programs that use `spawn`
 - [Concurrency primitives](./concurrency-primitives.md): locks, channels, atomics
 - [Async I/O](./async-io.md): sockets, DNS and HTTP

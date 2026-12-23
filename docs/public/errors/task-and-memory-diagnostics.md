@@ -103,9 +103,13 @@ async fn tick() : i32 {
 ```
 
 **Fix:** use the `…Async` form and `await` it (`await Async::sleep(10)`),
-reach the call through `spawn`, which gives it a task and a stack of its own,
+reach the call through `spawn`, which runs it in a task of its own,
 or move it out of the `async` body. A plain function — `main` included — may
 make any of these calls.
+
+The rule is about the stack under an `async fn`, so it does not change what a
+task may do. [How a coroutine works](../concurrency/coroutines.md) explains why
+an `async fn` has no stack of its own.
 
 The same code refuses **every call through a function value** in an `async
 fn` body — a lambda or a named function held in a variable, whether it

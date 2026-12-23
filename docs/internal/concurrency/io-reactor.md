@@ -460,6 +460,7 @@ receives it as a normal `string` value and frees it at scope exit.
 ## See also
 
 - [`async-world.md`](async-world.md) — event loop and scheduler
+- [`coroutine-lifecycle.md`](coroutine-lifecycle.md) — a coroutine waiting on an IO row, from creation to teardown
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Io` and `TaskEntry::Offload`
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/io.rs` — `IoPollable`, `register_io*`
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/` — `OffloadOutcome`, `register_offload`

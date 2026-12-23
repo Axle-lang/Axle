@@ -41,7 +41,7 @@ Not every `async fn` it cuts was written as one. A spawned plain function whose
 frame can be a machine has an `async` clone, cut by `hir_passes::machine_clone`
 at the very start of the program run, so this pass and every check before it
 read the clone as a source `async fn`
-([`async-world.md`](../../concurrency/async-world.md#the-machine-clone-a-second-body-for-a-spawned-plain-function)).
+([`machine-clone.md`](../../concurrency/machine-clone.md)).
 
 ### The checks see the natural body
 
@@ -57,232 +57,10 @@ A frame that runs to completion has already released everything its body owned.
 Each release nulls its field. So the frame's teardown descriptor (`async_frame_drops`)
 finds nothing left, and disposal releases the block alone. No frame destructor exists.
 
-### Who releases a moved-in argument
-
-An `own` parameter is the frame's. A borrowed one stays its caller's wherever the
-caller outlives the frame's last read, as for a call that does not wait: the
-caller may read the object again, lend it again, and releases it once.
-
-`hir_passes::concurrency::lent_arguments` settles this once per creation, as
-`LentArguments` on the call, before any other pass reads it:
-
-| The creation | `LentArguments` | Who releases a borrowed argument |
-|---|---|---|
-| `await f(o)`: the future is consumed where it is made | `CallerKeeps` | the caller |
-| `spawn f(o)`, `Thread::run(f, o)` | `CallerKeeps` | whoever the launch's `ArgHandover` names |
-| `let f = read(o);`, or a future returned or passed on | `FrameTakesOver` | the frame, which the caller may not outlive |
-
-Three readers take that one stamp, so an argument has one owner:
-
-1. the escape walk, which keeps a lent object off the stack without calling it
-   escaped;
-2. `CallMoves::argument_holders`, which withholds the caller's release only when
-   the frame takes over;
-3. `CoroCreate`, which carries it to codegen. The frame's table marks a borrowed
-   argument `SlotClaim::LentArgument`, and codegen leaves such an entry out under
-   `CallerKeeps`.
-
-An `await` of a block (`await { let o = new Obj(); read(o) }`) is not consumed in
-place: the block releases `o` before the wait.
-
-Guards: `tests/samples/compile_pass/concurrency/borrowed_argument_stays_with_its_caller_across_a_wait.axle`
-and `spawn_waiting_body_releases_its_arguments_once.axle`.
-
-Where the frame would take over, one more condition holds: the callee's result
-cannot name the argument. The frame's fields `1..=P` are *moved in* by
-`CoroCreate`, outlive the synchronous dispatch and are owned by the returned
-`Future<T>`.
-
-When the result can name the argument, the frame would release the object under
-the value it resolved to. `async fn a(h : Holder) : Node { await …; return h.n; }`
-is the case: it hands back an alias into `h`. Such an argument stays with the
-caller, which keeps and releases it.
-
-1. `drop_insertion` emits the argument's scope-exit teardown.
-2. `async_lowering` files no descriptor entry for it
-   (`FrameLayout::moved_in_param_drops` files the entries of the arguments the
-   frame keeps).
-
-The predicate `launch_result::result_may_borrow_arguments` decides, and both
-passes read it from the same call, so a field cannot be released twice.
-
-The release side takes it through the one door `CallMoves::argument_holders`,
-which strikes the coroutine frame from the holders when the creation leaves the
-argument with the caller, or the result may name it.
-
-`moved_out::collect_moved_out` and the departure positions (`value_positions`)
-both ask that door. The caller that withholds a release and the position that
-states a departure therefore never disagree.
-
-The escape walk asks the same door, for a call an `await` consumes where it is
-made. What it stamps on the argument's allocation is what `drop_insertion`
-decides the owner from, so the two read one answer:
-
-| The call | Argument's verdict | Why |
-|---|---|---|
-| `CallerKeeps`, a borrowed parameter | `OutlivesItsSlot`: the caller's, off the stack | the caller outlives the frame's last read; the frame holds its address across a suspension |
-| `CallerKeeps`, an `own` parameter | `Escapes` | the frame releases it |
-| future stored, returned, passed on or awaited later | `Escapes` | the frame may still read it after the caller's release |
-
-Read as `Escapes` where the frame is struck, the argument had no departure to
-leave by: the ownership kernel refused the site and nobody released it. The
-awaited value is followed back to the argument it names
-(`OriginMap::arguments_named_by` reads an `await` as its call), so
-`return await view(h)` still escapes `h`.
-
-The awaited value, which names the argument's storage, is a second name for it
-(`CalleeReturns::arguments_named_by` reads an `await` as its call). The
-caller's release of the argument is then the awaiter's too, and moving the
-value out moves the argument: a leak where the answer is unsure, never a second
-release.
-
-A fresh object built in the argument position is named ahead of the `await` by
-`own_arg_temps`, so the caller has a name to release it under.
-
-### Arguments copied into the frame, not moved
-
-Two kinds of argument are copied into the frame, not moved. For them
-`CallMoves::argument_holders` strikes the frame as well, leaving the narrower
-`retains_arg`.
-
-| Kind | Why it is a copy |
-|---|---|
-| strong-refcounted argument | co-owned; rides `refcount_balance`'s inc-per-alias |
-| **stdlib handle class** | an `i64` registry index: the frame captures the integer, the registration behind it gains no owner and the caller loses none |
-
-For a handle class the caller keeps its scope-exit `CloseStdlibHandle`.
-
-The question this settles is *which scope hands the slot back*, and the two
-wrong answers fail in opposite directions.
-
-| Wrong answer | Failure |
-|---|---|
-| the callee adopts the slot | use-after-free: the caller can go on using the handle after the coroutine has finished (`main` calling `srv.close()` after awaiting the acceptor that was passed `srv`) |
-| neither owns it (the capture read as a move) | leaks one registration per call, never released |
-
-`close()` is not that release. It shuts the resource down, the `Closeable`
-contract lets a program call it twice, and the registration is handed back
-exactly once by the compiler-stamped `__release`. A handler that closes and a
-caller that releases are therefore not two releases of one thing.
-
-Guard: `axle_cli`'s `handle_release_hir` holds both halves on the benchmark's
-`batch()`/`handle()` split, and
-`compile_pass/concurrency/async_socket_moved_into_handler.axle` runs the shape
-end to end.
-
-### Structural gates the machine cannot express
-
-`hir_checks/concurrency/async_check` rejects these shapes *before* the
-transform.
-
-| Code | Refused shape |
-|---|---|
-| E0721 | `await` in a loop |
-| E0722 | `await` in `defer` / `synchronized` / `try`-with-`finally` |
-| E0723 | async `main` |
-| E0725 | arena in async |
-| E0726 | async fn with no suspension |
-| E0767 | a direct call to an awaiting plain function, to a call target the compiler cannot name, or to a frame holding one; or `new T(…)` of a class whose constructor awaits |
-| E0729 | non-portable handle payload |
-
-A **bare `try`/`catch` is allowed**, see [`async-exceptions.md`](async-exceptions.md).
-Each gate except E0729 is scoped to an `async fn` body; E0729 applies to any
-body.
-
-`spawn` of an `async fn` is **not** gated. The spawn thunk builds the coroutine
-on the task's own stack and drives it with `axle_coro_await`, so the E0724 slot
-stays unused.
-
-### E0767: the async reach
-
-E0767 closes the indirection the two body shapes are blind to. A plain function
-may await: it is the body of a **stackful task**, driven from its own native
-frame.
-
-That frame is what `spawn` gives it (`spawn acceptOne(srv)`) and what the
-synchronous `main` frame is (`fetch()`, `oneRound(seed)`, and `main`'s own loop
-all await from a non-async frame). What has no defined frame is a **direct
-call** to such a function from an `async fn`'s machine: the callee's frame and
-the machine would share one stack with no suspend point between them.
-
-The fact is **transitive** and is derived once per compilation by
-`axle_sema_facts::call::suspending::derive`, a fixpoint over the calls a body
-makes in its own right. The distance between the machine and the suspension is
-therefore irrelevant: the fixpoint has already answered at the site, and the
-gate reads only the call sites the `async fn`'s own body writes.
-
-#### The seeds
-
-The seeds are the plain bodies whose own frame parks:
-
-- an `await` anywhere in the body, a `spawn`'s **arguments** included, since
-  those are evaluated on the spawning frame before the hand-off;
-- a `synchronized` entry, which waits for the monitor;
-- a native declared `@wait(parks)` (`HirFunction::wait`), which has no body to
-  read.
-
-The walk stops at an `async { }` block, whose `await` parks its own frame
-(`SuspensionKind::IsAnotherBody`), and so does the edge scan.
-
-#### The edges
-
-The edges are the caller edges built with `EdgeSemantics::CallerFrameOnly`,
-which drops two kinds of callee:
-
-- a `spawn`'s target: the task owns that frame, and reaching a suspending
-  function that way is the whole point of `spawn`;
-- an `async fn` callee: its suspension belongs to the `await` at *its* caller,
-  so its machine is never a frame a caller shares a stack with.
-
-It also adds one kind of callee no call expression names: the destructor or
-native release a teardown statement `drop_insertion` left in the body runs
-(`StackDtor`, `DropOwnedObject`, `CloseStdlibHandle`, a class `RefcountDec`),
-resolved through the class → destructor index.
-
-Those edges exist under this semantics only; `EverySite`, shared with
-`may_throw` and `nofree`, has none. They are why `async_check` requires
-`drop_insertion` (see
-[`../../errors/codes/concurrency.md`](../../errors/codes/concurrency.md)).
-
-#### Reading a call site
-
-A call site is read through `frame_reach`, which resolves the target's body the
-same way the edge scan does: a method to its own body, a trait slot to every
-declarer row. It answers:
-
-| Answer | When |
-|---|---|
-| `Suspends` | the resolved body parks |
-| `Clean` | it does not |
-| `UnnameableTarget` (refused) | the callee is one this program **cannot name** |
-| `UnnameableFrame` (refused) | the callee is named, but its own frame holds such a call |
-
-For `UnnameableTarget` (a function value, an imported body) whether the body
-behind it leaves the stack cannot be decided. A machine may not share a stack
-with a body it cannot vouch for.
-
-For `UnnameableFrame` the diagnostic names that callee rather than the site
-behind it.
-
-`UnnameableTarget` is read at the site itself. `UnnameableFrame` rides the
-**second set** the fixpoint carries beside the suspending one
-(`SuspendingFrames::frame_reaches_unnameable`). Neither touches
-`frame_suspension`, so an ordinary frame keeps the reading it wants: a call
-through a function value answers not-suspending there, which is what lets
-`main` make one.
-
-The per-site readers answer the question **the way the graph answers it**. A
-resolved callee's verdict is filtered through the same `shares_caller_frame`
-predicate the edge scan cuts with, so a call to an `async fn` reads
-`DoesNotSuspend` at the site exactly as it contributes no edge to the fixpoint.
-A reader that consulted the raw set instead would refuse `await someAsyncFn()`,
-the shape E0767's own hint prescribes.
-
-`new T(…)` is the same reach in another spelling. The walk sees an allocation
-where the construction happens, and `allocation_frame_reach` resolves the
-constructor from `HirExpr::allocation_ctor_type` (the SSOT of the allocation
-forms) and reads it through the same filter. An `ArenaAlloc` is excluded: that
-site is E0725's, and one site carries one diagnostic.
+The rules for who releases an argument the frame holds are in
+[`async-frame-arguments.md`](async-frame-arguments.md). The shapes the checks refuse,
+and the reach of E0767 that decides whether a call may share the stack, are in
+[`async-gates.md`](async-gates.md).
 
 ## The four passes (per async fn)
 
@@ -438,7 +216,7 @@ keeps the field off the descriptor outright.
 
 The FFI-string analysis keeps its flag on such a local for an `async` body,
 since the frame, not the exit sweep, is its releaser. See
-[`../../concurrency/async-world.md`](../../concurrency/async-world.md#frame-teardown).
+[`frame-teardown.md`](../../concurrency/frame-teardown.md).
 
 ### The signature mutates in place
 
@@ -482,10 +260,22 @@ the machine, and every machine that can run on its stack, waits only where it
 was cut. `ResumeWaits::of` answers the first half on the finished machine: a
 wait that is not the consume of one of the frame's pend slots is inline. The
 rule and its cost are in
-[`async-world.md`](../../concurrency/async-world.md#a-spawned-machine-runs-without-a-stack).
+[`spawn-backing.md`](../../concurrency/spawn-backing.md#step-2-the-launch-backing).
 
 The graph is read before the call-site walk, while a call still names its
-`async fn`, and the stamp is written after it.
+`async fn`, and the stamp is written after it. The callers that reach an inline
+wait are `CfgGraph::reaching` over the call graph
+([kernels/graph.md](../../overview/kernels/graph.md#cfggraphreaching--who-can-reach-a-seed)).
+
+The two outcomes, in a table:
+
+| The spawned machine | `SpawnRuntime` | Launch |
+|---|---|---|
+| waits only where it was cut, and calls no machine that waits inside a segment | `Coroutine` | `axle_coro_launch`, a frame and no stack |
+| holds a wait inside a segment, or calls one at any depth | `Task` | `axle_task_spawn_releasing`, a pooled stack |
+
+A machine that only *spawns* such a machine stays `Coroutine`: the inner
+spawn takes its own stack.
 
 #### The unwind-cleanup lists
 
@@ -649,6 +439,11 @@ Every synthesised node carries
 
 ## See also
 
+- [`../../concurrency/spawn-backing.md`](../../concurrency/spawn-backing.md) — the
+  `Coroutine` / `Task` choice this pass stamps, and why a wait inside a segment
+  takes a stack.
+- [`../../concurrency/coroutine-lifecycle.md`](../../concurrency/coroutine-lifecycle.md) —
+  the lowered machine from its creation to its teardown.
 - [`../../codegen/lowering/concurrency.md`](../../codegen/lowering/concurrency.md) —
   the CoroCreate / resume / verb-dispatch codegen half.
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/` — the event loop (`mod.rs` + `consume.rs`)
@@ -657,6 +452,8 @@ Every synthesised node carries
   `crates/4-runtime/axle_runtime/src/concurrency/carrier/drive.rs`.
 - [`tail-call-tre.md`](tail-call-tre.md) — the structural-rewrite precedent
   this pass is modelled on.
+- [`async-frame-arguments.md`](async-frame-arguments.md): who releases each argument the frame holds, the question the caller and the teardown share.
+- [`async-gates.md`](async-gates.md): the shapes `async_check` refuses before this pass, and the E0767 reach.
 
 ## Limits / Uncabled
 
@@ -665,7 +462,6 @@ Every synthesised node carries
 | An owned `T[]` a coroutine resolves to and nobody awaits | a discarded array **result** leaks | a new `AsyncDropKind` arm and the runtime release (see [`async-exceptions.md`](async-exceptions.md#limits--uncabled)) |
 | `DropOwnedObject` without a class, `RefcountDec` without a class, enum payloads | a cancel leaks them | `frame_release::FrameSlots::released_slot` |
 | `await` in a lazy operand, or in a position the hoist does not descend | not hoisted, not segmented; drives the loop inline | the segmenter, if lazy operands were split into arms |
-| `await` inside a loop, `defer` / `synchronized`, or a `try` with `finally` | rejected by E0721 / E0722; not modelled | a suspension-aware loop and scope model in the segmenter |
 | A result that may alias another owner's storage, cancelled after it resolved | `async_result_drop` is `None`, so it leaks | the alias proof in `launch_result`, once a fresh-value proof exists |
 
 Notes on the rows above.

@@ -27,13 +27,19 @@ carrier pool. A carrier runs **one task at a time**. There is no timer
 preemption and no time quantum: a task keeps its carrier until it gives way,
 and it gives way only at a wait.
 
-A `spawn` is filed on a **peer carrier**, another OS thread of the pool. The
-first spawn boots the pool. The task and the frame that spawned it therefore
-run at the same instant on two threads. A `spawn` made inside a task
-distributes the same way, on the same pool. The pool is sized from the
-machine: `cpus - 1`, never fewer than two and never more than 64. A program
-that spawns a thousand tasks spreads them over the cores it has, instead of
-queueing them onto one.
+A `spawn` is filed on a carrier of the pool: the spawning carrier's own table,
+or a **peer carrier**, another OS thread of the pool. The first spawn boots
+the pool. A peer that takes the task runs it at the same instant as the frame
+that spawned it, on two threads. A `spawn` made inside a task distributes the
+same way, on the same pool. The pool is sized from the machine: `cpus - 1`,
+never fewer than two and never more than 64. A program that spawns a thousand
+tasks spreads them over the cores it has, instead of queueing them onto one.
+
+A spawned task does not always get a stack. When every wait in the body is
+one the compiler can cut out of it, such as `sleep`, an `await`, or a call to
+a function that waits the same way, the task runs as a coroutine with a small
+heap frame instead. The carrier and the rules above still apply to it.
+[How a coroutine works](./coroutines.md) gives the details.
 
 ```text
   main (carrier 0)            peer carrier 1        peer carrier 2
@@ -464,7 +470,10 @@ the scheduler owns, and which still hold the carrier.
 ## See also
 
 - [The task world](./tasks.md): a stack per job, and what a `spawn` costs
+- [Futures and `await`](./futures.md): the handle and the verbs that consume it
+- [How a coroutine works](./coroutines.md): the state machine that needs no stack
 - [Channels, latches, semaphores and atomics](./concurrency-primitive-reference.md): the verb tables of the value-carrying and counting primitives
+- [Concurrency recipes](../recipes/concurrency.md): locks, channels and semaphores in short programs
 - [`Shared<T>` reference counting](../memory/shared.md): lifetimes
 - [Stdlib overview](../stdlib/overview.md): the `std::concurrent` surface
 - [Concept index](../language/concept-index.md): every concurrency primitive, cross-linked

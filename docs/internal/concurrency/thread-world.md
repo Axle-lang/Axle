@@ -1,7 +1,8 @@
 # The stackful backing — `spawn` / `Future<T>`
 
 **What.** `spawn`, the stackful backing of `Future<T>`: the call runs as a task on
-a stack the runtime owns.
+a stack the runtime owns. A `spawn` whose body can be a state machine takes the
+coroutine backing instead, which holds no stack ([`spawn-backing.md`](spawn-backing.md)).
 
 **Why.** A body that calls blocking code, or recurses deeply, needs a real stack that
 it can keep across a suspension.
@@ -16,7 +17,7 @@ what each door creates:
 | Source form | Stamp (`SpawnRuntime`) | Door | Creates | Handle consumed by |
 |---|---|---|---|---|
 | `spawn f(args)` | `Task` | `axle_task_spawn_releasing` | a stackful task on a carrier stack | `await t` |
-| `spawn f(args)`, `f` a machine that never waits inside a segment | `Coroutine` | `axle_coro_launch` | a state machine with no stack ([`async-world.md`](async-world.md#a-spawned-machine-runs-without-a-stack)) | `await t` |
+| `spawn f(args)`, `f` a machine that never waits inside a segment | `Coroutine` | `axle_coro_launch` | a state machine with no stack ([`spawn-backing.md`](spawn-backing.md#step-2-the-launch-backing)) | `await t` |
 | `Thread::run(f, args…)` | `OsThread` | `axle_thread_spawn` | an OS thread, started at once | `t.join()` |
 | `Thread::create(f, args…)` | `OsThreadCreated` | `axle_thread_create` | an OS thread prepared, started by `t.run()` | `t.join()` |
 
@@ -321,6 +322,8 @@ are those of a single map.
 ## See also
 
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Stackful` in the shared table
+- [`spawn-backing.md`](spawn-backing.md) — which `spawn` takes the stack
+- [`coroutine-lifecycle.md`](coroutine-lifecycle.md) — the frame path of a coroutine
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — thunk IR
 - [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510
 - [`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md) — `synchronized` block lowering

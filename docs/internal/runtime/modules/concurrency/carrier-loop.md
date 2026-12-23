@@ -236,8 +236,17 @@ otherwise runnable in this thread's table.
 
 - **The choice of who runs it is the task door's** (`spawn::lent_as`), so a
   burst of machines spreads as a burst of tasks does.
-- **A refusal tears the frame down**, which releases the arguments moved into it
-  and the block handed beside it, then raises and answers `0`.
+- **A refusal runs none of the body.** It tears the frame down, which releases
+  the arguments moved into it and the block handed beside it, then raises
+  `IllegalStateException` and answers `0`. Two refusals exist:
+
+  | Refusal | When |
+  |---|---|
+  | `FrameTooSmall` | the frame block is null, or shorter than its state word |
+  | `TaskTableDestroyed` | no table and no peer queue took the frame |
+
+- **A `FrameTooSmall` refusal is checked before any handle is minted**, so it
+  spends no sequence number.
 - **It counts as load.** The carrier that takes the machine holds it until it
   ends (`carrier_registry::note_finished`), as it does a stackful task.
 
@@ -305,6 +314,8 @@ not, which is the whole of what separates the two kinds — see
 
 ## See also
 
+- [`../../../concurrency/spawn-backing.md`](../../../concurrency/spawn-backing.md): which launch door a `spawn` reaches, `axle_coro_launch` or `axle_task_spawn_releasing`.
+- [`../../../concurrency/coroutine-lifecycle.md`](../../../concurrency/coroutine-lifecycle.md): a machine's run through this loop, from its first segment to its teardown.
 - [`stackful-tasks.md`](stackful-tasks.md): the stack and switch a task runs on.
 - [`carrier-registry.md`](carrier-registry.md): which carrier a handle belongs to, and the pool.
 - [`injector-and-loans.md`](injector-and-loans.md): how a task crosses to a peer carrier.

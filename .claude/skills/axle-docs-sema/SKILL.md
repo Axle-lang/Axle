@@ -19,6 +19,7 @@ workaround.
 
 | You ask | Open |
 |---|---|
+| Which pass runs when, and what does it require? | @docs/internal/sema/pipeline/sequence.md, then @docs/internal/sema/transforms/overview.md |
 | Which field is stamped by whom? | @docs/internal/sema/analyses/lowering-stamps.md |
 | Why was my value released twice, or not at all? | @docs/internal/sema/transforms/drop-insertion/release-owner.md, then @docs/internal/sema/transforms/drop-insertion/withholdings.md |
 | Why does a move under an `if` need a run-time flag? | @docs/internal/sema/transforms/drop-insertion/drop-flags.md |
@@ -35,6 +36,8 @@ workaround.
 ## Pipeline
 
 - @docs/internal/sema/pipeline/overview.md — `SemaPipeline` staged orchestration: what runs before lowering, before checks, after checks.
+- @docs/internal/sema/pipeline/sequence.md — every step in execution order, with the codes it may refuse with.
+- @docs/internal/sema/pipeline/blocking-checks.md — the rows of the blocking table, their `requires` edges, and which ones rewrite the HIR.
 - @docs/internal/sema/pipeline/pre-passes.md — the seven sequential AST walkers (preregister + lower-declarations) that remove declaration-order constraints.
 - @docs/internal/sema/pipeline/config.md — `TransformsToggle` / `PipelineConfig`, and which caller (CLI vs LSP vs opt level) gets which set.
 
@@ -132,6 +135,8 @@ workaround.
 - @docs/internal/sema/transforms/local-nullability.md — which bindings may hold a null their type denies.
 - @docs/internal/sema/transforms/reach.md — the bodies a program cannot reach, dropped before the passes walk them.
 - @docs/internal/sema/transforms/async-lowering.md — `async fn` → coroutine state machine (normalise, frame, rewrite, segments).
+- @docs/internal/sema/transforms/async-frame-arguments.md — who releases an argument a coroutine frame holds.
+- @docs/internal/sema/transforms/async-gates.md — the shapes and calls refused before the machine is built, and the E0767 reach.
 - @docs/internal/sema/transforms/async-exceptions.md — `try` / `catch` across a suspension point, and the single exception channel.
 
 ## Checks (diagnostics)

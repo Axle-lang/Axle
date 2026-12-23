@@ -441,12 +441,15 @@ whole-file case needs no `defer`.
 A file read blocks in the kernel, and it runs **on the carrier**: a task that
 reads holds that thread until the read returns. Reads `spawn`ed onto tasks
 that share a carrier run one after another. Reads spread over several carriers
-by the pool run side by side. `spawn` gives each read a frame of its own, but
+by the pool run side by side. `spawn` gives each read a task of its own, but
 the reads overlap only as far as the pool places them.
 
 A file has no readiness to report. There is no descriptor a `poll(2)` call can
 subscribe to, so unlike a socket it has no `await` form. Overlap for sockets
 comes from the reactor, see [Async I/O](../concurrency/async-io.md).
+
+For the full job of reading several files in parallel and joining the
+results, see [Concurrency recipes](./concurrency.md).
 
 ## Common pitfalls
 

@@ -372,7 +372,7 @@ A flag every set of which is written right before the statement the value leaves
 `drop`) is stamped `LocalRole::DepartureFlag`; any other set (a name given a value it does
 not own, a `finally` drop settled ahead of the `try`) stamps it `LocalRole::DropFlag`. The coroutine
 teardown clears a departure flag's slots where it is set, so the release it guards stays on the
-descriptor; the rules are in [`../../../concurrency/async-world.md`](../../../concurrency/async-world.md).
+descriptor; the rules are in [`../../../concurrency/frame-teardown.md`](../../../concurrency/frame-teardown.md).
 
 ### A field a struct literal carried
 
@@ -391,4 +391,4 @@ of `null`, never a release. The table of cases is in
 - [`ledger.md`](ledger.md): the filing door these flags guard.
 - [`reclaim.md`](reclaim.md): the reclaim of a reassigned local, which stands aside for a flagged name.
 - [`../../../memory/runtime/explicit-drop.md`](../../../memory/runtime/explicit-drop.md): the `drop` statement and the stores after it.
-- [`../../../concurrency/async-world.md`](../../../concurrency/async-world.md): the departure-flag teardown of a coroutine.
+- [`../../../concurrency/frame-teardown.md`](../../../concurrency/frame-teardown.md): the departure-flag teardown of a coroutine.

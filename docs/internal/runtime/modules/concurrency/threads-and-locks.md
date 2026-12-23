@@ -31,7 +31,7 @@ that does not exist.
   `axle_spawn_args_free` needs the `size` only that site holds, so every
   launch door takes the function that frees the block and releases what was
   handed over, and calls it before it raises (`LaunchReclaim::refuse`; see
-  [`../../../codegen/lowering/concurrency.md`](../../../codegen/lowering/concurrency.md#a-launch-the-door-refuses)).
+  [`../../../codegen/lowering/spawn-doors.md`](../../../codegen/lowering/spawn-doors.md#a-launch-the-door-refuses)).
   `axle_thread_create` files it with the prepared thread, so a refusal at
   `run()` gives the block back as well.
 

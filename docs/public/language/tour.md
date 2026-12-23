@@ -1573,15 +1573,15 @@ are distinguished by **what carries the suspended work**, not by
 threads versus coroutines.
 
 ```text
-            Future<T>   ┌── spawn f(args)  → a stack from the thread's pool
-                        │                    (task world, switched into by hand)
+            Future<T>   ┌── spawn f(args)  → a task: a stack from the pool,
+                        │                    or a state machine if the body needs no stack
                         └── async fn f()   → a state machine on the heap
                                              (async world, driven by the loop)
 
             Thread      ── a real platform thread, one per call
 ```
 
-### The task world — a stack you switch into
+### The task world — a task you spawn
 
 ```axle
 fn heavyWork(x : i32) : i32 { return x * 2; }
@@ -1601,18 +1601,22 @@ fn main() : i32 {
 }
 ```
 
-`spawn f(args)` takes a **function call** — never a block — and mints a
-stackful task: a stack taken from the thread's pool, switched into by hand.
+`spawn f(args)` takes a **function call** — never a block — and starts a
+task. The compiler picks how the task runs: on a stack of its own, switched
+into by hand, or as a small state machine when the body waits only where the
+compiler can cut it. The source is the same in both cases.
+
 It returns a `Future<T>`, consumed once with `await`, which waits for the task
 to end and hands back its result. `.isAlive()` peeks without consuming
 — and without advancing anything: it answers `true` while the task is still
-owed a result. A `spawn` is handed to a **peer carrier** — another OS thread
-of the pool the first spawn boots — so the task and the frame that spawned it
-can run at the same instant. That holds from a plain frame and from inside a
-task alike: the pool is sized to the machine, and a task that spawns publishes
-its children to it. A task yields to the other tasks of its carrier at an
-`await` and at any wait the runtime owns — a channel, a lock, a latch, a
-`Thread.join`, `sleep`, a blocking socket call.
+owed a result. A `spawn` is filed on a carrier of the pool: the spawning
+carrier, or a peer, another OS thread of the pool the first spawn boots. A peer
+that takes it runs the task at the same instant as the frame that spawned it.
+That holds from a plain frame and from inside a task alike: the pool is sized
+to the machine, and a task that spawns publishes its children to it. A task
+yields to the other tasks of its carrier at an `await` and at any wait the
+runtime owns — a channel, a lock, a latch, a `Thread.join`, `sleep`, a blocking
+socket call.
 
 ### The async world — a state machine the loop drives
 
@@ -1638,6 +1642,14 @@ Calling an `async fn` runs its body up to the first wait and returns a
 resolves. Nothing is blocked while it waits — the loop is free
 to advance every other pending coroutine.
 
+A timer is a `Future<void>` too. `spawn sleep(ms)` settles after the delay, and
+it runs no body, so it needs neither a stack nor a state machine. `await` it
+where the timer is needed, or give it a deadline with `await t.timeout(ms)`.
+
+[How a coroutine works](../concurrency/coroutines.md) explains the state machine,
+and [Futures and `await`](../concurrency/futures.md) covers the handle and its
+verbs.
+
 ### Reading the verb
 
 One verb consumes a `Future<T>` — `await` — and the backing that answers it is
@@ -1648,7 +1660,7 @@ whose verb blocks:
 
 | Handle | Mint | Consume | Also | Carried by |
 |---|---|---|---|---|
-| `Future<T>` | `spawn f(args)` | `await t` | `t.isAlive()` — non-driving peek · `await t.timeout(ms)` — bounded wait, returns `T` | A stack from the thread's pool |
+| `Future<T>` | `spawn f(args)` | `await t` | `t.isAlive()` — non-driving peek · `await t.timeout(ms)` — bounded wait, returns `T` | A stack from the pool, or a state machine when the body needs no stack |
 | `Future<T>` | call an `async fn` | `await t` | `t.isAlive()` · `await t.timeout(ms)` | A saved state machine on the heap |
 | `Thread` | `Thread::run(f, args…)`, or `Thread::create(f, args…)` then `t.run()` | `t.join()` | `t.isAlive()` | A real platform thread |
 
@@ -1669,8 +1681,8 @@ differ in how readily each gives the thread back: a coroutine suspends at every
 `await`, so thousands share one loop, while a stackful task yields at an
 `await` or a runtime-owned wait, so a spawned function that makes neither runs
 to completion with the carrier to itself. A `spawn` reaches a core beyond the
-frame it came from — a peer carrier runs it beside the frame that spawned it,
-and the pool is sized from the machine — while a `Thread` buys a platform
+frame it came from, because a peer carrier of the pool may run it beside the
+frame that spawned it, and the pool is sized from the machine. A `Thread` buys a platform
 thread, and a core, per call, which is why it is proportionate to that one job
 rather than a third task world. See
 [Tasks and async](../concurrency/tasks-and-async.md) for which surface a given

@@ -278,6 +278,8 @@ both doors alike.
 
 ## See also
 
+- [`../../../concurrency/coroutine-lifecycle.md`](../../../concurrency/coroutine-lifecycle.md): one coroutine from its source to its teardown, runtime steps included.
+- [`../../../concurrency/spawn-backing.md`](../../../concurrency/spawn-backing.md): why a `spawn` lands on a frame with no stack, and when it takes a stack.
 - [`carrier-loop.md`](carrier-loop.md): the step that runs `run_one_round` as its coroutine phase.
 - [`waits-and-parking.md`](waits-and-parking.md): the inbox a worker's completion lands on, and the waits a coroutine must not take.
 - [`limits.md`](limits.md): the offload pool's cap and the blocking-call limits.

@@ -308,14 +308,16 @@ only the 16-byte header (`strong`/`weak`/`size`) — reading or writing
 the object's own fields (`cache.hits`, and any other field) is an
 ordinary, unsynchronized memory access. An atomic counter says nothing
 about the object it counts. Two owners that mutate the same field need
-a lock of their own: a `spawn` files its task on another carrier of the
-pool, a second OS thread, so the task and the frame that spawned it
-race a field outright, while two tasks of one carrier lose an update
-across a suspension point instead. An owner on a thread of its own —
-the target of a `Thread::run`, an FFI callback — races it too. The
-compiler detects neither, and nothing on the `spawn` path inserts that lock: `record_hit` above is safe while
-a single owner is live, and needs one the moment a second can run
-against it.
+a lock of their own. A `spawn` files its task on a carrier of the pool,
+which may be a second OS thread, so the task and the frame that spawned
+it can race a field outright. Two tasks on one carrier lose an update
+across a suspension point instead.
+
+An owner on a thread of its own, such as the target of a `Thread::run`
+or an FFI callback, races it too. The compiler detects neither, and
+nothing on the `spawn` path inserts that lock. `record_hit` above is safe
+while a single owner is live, and needs one the moment a second can run
+against it. The carrier model is in [Concurrency primitives](../concurrency/concurrency-primitives.md).
 
 Read-only sharing — every participant only *reads* a field, as in the
 `lookup` example below — is fine as-is. The moment any participant

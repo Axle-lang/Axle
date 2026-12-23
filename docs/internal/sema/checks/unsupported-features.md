@@ -22,7 +22,7 @@ at the spawn-site span when codegen could not lower the target:
 
 | Code | Trigger |
 |---|---|
-| E0710 | `spawn` of a `#[axle_native]` function with no suspend form. One that has a form (`sleep`) is launched through it ([`async-world.md`](../../concurrency/async-world.md#a-spawned-native-is-its-suspend-form)) |
+| E0710 | `spawn` of a `#[axle_native]` function with no suspend form. One that has a form (`sleep`) is launched through it ([`machine-clone.md`](../../concurrency/machine-clone.md#a-spawned-native-is-its-suspend-form)) |
 | E0711 | `spawn` of a method on a stdlib handle class |
 | E0712 | `spawn new T(...)` where `T` is a stdlib handle class |
 | E0713 | `spawn` target is not a direct function / method call or `new ClassName(...)` (constructor / builtin / vector-builtin / lambda / import targets) |

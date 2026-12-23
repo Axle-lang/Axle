@@ -58,6 +58,11 @@ section covers it.
 | `Thread::run(f, args…)` (create + start) / `Thread::create(f, args…)` then `t.run()` / `.join()` / `.isAlive()` | [Tasks and async → The third backing](../concurrency/tasks-and-async.md#the-third-backing--thread) |
 | `Async::all` (join a `Future<T>[]`) | [The async world → Joining a set of futures](../concurrency/async.md#joining-a-set-of-futures-asyncall) |
 | `Async::sleep(ms)` (cooperative delay) | [The async world](../concurrency/async.md) |
+| Coroutine (the state machine behind an `async fn`, and behind a `spawn` that needs no stack) | [How a coroutine works](../concurrency/coroutines.md) · [The async world](../concurrency/async.md) |
+| Future (`Future<T>`, the one-shot handle on a result from `spawn`, `async fn` or `Async::all`) | [Futures and `await`](../concurrency/futures.md) · [Language tour → Reading the verb](./tour.md#reading-the-verb) |
+| `await` (the one verb that waits for a `Future<T>`) | [Futures and `await`](../concurrency/futures.md) · [Language tour → Concurrency](./tour.md#concurrency) |
+| `await t.timeout(ms)` (bounded wait; throws `TimeoutException` on expiry) | [Futures and `await`](../concurrency/futures.md) · [Async I/O → Timeouts](../concurrency/async-io.md#timeouts-on-any-async-io) |
+| Timer (`spawn sleep(ms)`, or `Async::sleep(ms)` inside an `async fn`) | [Concurrency recipes → A timer beside other work](../recipes/concurrency.md#a-timer-beside-other-work) · [Numeric and time](../recipes/numeric-time.md) |
 | `synchronized` block | [Conventions → Concurrency idioms](./conventions.md#concurrency-idioms) · [Concurrency primitives → When you actually need a lock](../concurrency/concurrency-primitives.md#when-you-actually-need-a-lock) |
 | `use` (module import) | [Language tour → Modules and imports](./tour.md#modules-and-imports) · [Conventions → Modules and use](./conventions.md#modules-and-use) |
 | `extern "C" fn` (import a symbol) | [FFI → extern "C" fn](../interop/ffi.md#extern-c-fn--link) |

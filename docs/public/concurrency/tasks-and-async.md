@@ -16,13 +16,17 @@ chooses it.
 > pick between them · the third backing, `Thread` · what the compiler refuses ·
 > how the runtime runs a task and a coroutine, and what neither can do.
 > Each backing in a full program has its own page:
-> [The task world](./tasks.md) and [The async world](./async.md).
+> [The task world](./tasks.md) and [The async world](./async.md). The handle
+> itself is on [Futures and `await`](./futures.md), the coroutine on
+> [Coroutines](./coroutines.md), and complete programs are in the
+> [concurrency recipes](../recipes/concurrency.md).
 
 ## Two worlds
 
-- **The task world**: `spawn f(args)` gives `Future<T>`. Work that blocks gets a
-  **stack of its own**, taken from a per-thread pool. The carrier switches into
-  that stack by hand.
+- **The task world**: `spawn f(args)` gives `Future<T>`. The task runs either
+  on **a stack of its own**, taken from a per-thread pool, or as a **saved
+  state** when its waits can be cut. The compiler picks; see
+  [the two backings of `spawn`](#the-two-backings-of-spawn).
 - **The async world**: `async fn` gives `Future<T>`. Work that is *waiting for
   readiness* gets a **saved state machine**, driven by a cooperative event loop,
   and no stack at all.
@@ -64,8 +68,8 @@ the waiting work need?"**
 
 - A call that blocks needs a stack of its own to sit on. A socket read in a
   hand-written loop, or a third-party library that owns its own control flow,
-  are examples. That is the task world. It is why a task is a real stack rather
-  than a saved frame.
+  are examples. That is the task world on a stack. It is why such a task is a
+  real stack rather than a saved frame.
 - A wait that can be expressed as *readiness* needs no stack. A socket the
   reactor watches, or a timer, is an example. One thread holds a whole population
   of state machines and advances each the moment its wait resolves. That is the
@@ -82,12 +86,27 @@ The two also differ in how readily they give the thread back.
 
 ## The two worlds in detail
 
-### Task world: a stack you switch into
+### Task world: a stack or a saved state
 
-`spawn f(args)` mints a **stackful task**. It takes a stack from the thread's
-pool, switches into that stack by hand, and returns a `Future<T>` handle. A
-**carrier**, one thread of the carrier pool, runs the task. Whichever carrier is
+`spawn f(args)` mints a **task**. A **carrier**, one thread of the carrier
+pool, runs it, and the call returns a `Future<T>` handle. Whichever carrier is
 free takes it.
+
+A task whose waits the compiler cannot cut takes a stack from the thread's pool
+and switches into it by hand. A task whose waits it can cut runs as a saved
+state, with no stack. The two backings are below.
+
+#### The two backings of `spawn`
+
+| | Stack | Saved state |
+|---|---|---|
+| Chosen when | a wait sits where the compiler cannot cut it (a lock, a channel, a wait in a loop, a wait in a ternary arm, a `.timeout(ms)`, a wait through a method or a function value), or the body never waits | every wait is a cut point: `sleep`, `await`, or a call to a function that waits the same way |
+| While it waits | its stack stays, with the task's frames on it | a small heap block holds its locals |
+| Cost | a 16 KiB committed top on a 1 MiB reservation | the heap block, sized by its locals |
+| Blocks the carrier | yes, if the wait is a blocking call the carrier cannot park | no: it parks, and the carrier runs its siblings |
+
+Full detail, with a walk-through of each shape, is in
+[The task world](./tasks.md#the-two-backings-of-spawn).
 
 The task runs whether or not anything awaits it. That is the one place where
 `spawn` and a call to an `async fn` differ. Both hand back the same
@@ -134,7 +153,7 @@ running meanwhile. These waits are: an `await`, a channel, a lock or
 and writes, and blocking name lookups. The syscall of those last ones runs on the
 worker pool.
 
-A task may also block. It has a real stack, so its frames survive the wait.
+A stack-backed task may also block. Its frames survive the wait.
 
 But
 what such a wait blocks is the **carrier**, the thread the task was switched
@@ -187,7 +206,7 @@ object that the argument still owns. You may read it, and its owner releases it.
 
 **Reach for it when** the work needs a frame it can block in. Examples are a
 file read, a third-party library, or a call shaped as "start it, do something
-else, collect it". You get a real stack for it, a handle you settle with
+else, collect it". You get a stack for it, a handle you settle with
 `await`, and a core other than the one you are on.
 
 ### Async world: a state machine the loop drives
@@ -231,8 +250,8 @@ call is waiting for.
 
 | Dimension | Task world (`spawn`) | Async world (`async fn`) | Thread (`Thread::run`) |
 |---|---|---|---|
-| The unit is | a stack, taken from a pool and switched into by hand | a coroutine state machine, driven by an event loop | a real OS thread, created by the runtime |
-| What it costs | a stack: a 16 KiB committed top on a 1 MiB reservation, grown on demand | a heap frame sized to its locals | a platform thread, with its kernel thread and stack |
+| The unit is | a stack from a pool, switched into by hand; or a saved state when the body needs no stack | a coroutine state machine, driven by an event loop | a real OS thread, created by the runtime |
+| What it costs | a stack (a 16 KiB committed top on a 1 MiB reservation, grown on demand), or a small heap block when there is no stack | a heap frame sized to its locals | a platform thread, with its kernel thread and stack |
 | Where it runs | a carrier (one OS thread). A `spawn`'s task runs on another carrier of the pool | the thread that drives the loop | whichever core the OS schedules it on |
 | Parallel across cores? | yes, across the pool. Each carrier is a core, sized from the machine | no | yes, one thread per call |
 | Blocking a call is | allowed. The call stalls this carrier, so every task on it waits too. It hangs if the call waits on one of them | **poison**: it stalls every coroutine on the loop | what the thread is for. It stalls that thread alone |
@@ -263,10 +282,10 @@ share the carrier, so it is on neither side of that dividing line. See
 
 | Situation | Backing |
 |---|---|
-| A blocking call with nothing else on the carrier waiting on it | `spawn`, stackful |
-| A file read (there is no async verb for files) | `spawn`, stackful |
-| A result you want to settle later, from a call that can throw | `spawn`, stackful |
-| `HttpClient::getAsync` (its body is a `spawn`ed blocking exchange) | `spawn`, stackful |
+| A blocking call with nothing else on the carrier waiting on it | `spawn` (a stack, when its body needs one) |
+| A file read (there is no async verb for files) | `spawn` (a stack, when its body needs one) |
+| A result you want to settle later, from a call that can throw | `spawn` (a stack, when its body needs one) |
+| `HttpClient::getAsync` (its body is a `spawn`ed blocking exchange) | `spawn` (a stack, when its body needs one) |
 | Waiting on readiness: sockets, DNS, timers | `async fn`, coroutine |
 | Thousands of concurrent connections | `async fn`, coroutine |
 | A core per call, rather than a share of the pool's carriers | `Thread::run(f, args...)`, platform thread |
@@ -461,6 +480,9 @@ back to the result type (truncation, bitcast or pointer cast, as needed).
 The first `spawn` boots the carrier pool. From then on, a tight `spawn` / `await`
 loop pays one allocator call per spawn for the argument block.
 
+A task that takes a saved state is launched through the coroutine door instead,
+and no stack is taken from the pool for it.
+
 ### Async world
 
 An `async fn` is rewritten into a flat state machine before codegen. Its locals
@@ -527,6 +549,9 @@ workarounds for each, are in [Restrictions](#restrictions).
 
 ## See also
 
+- [Futures and `await`](./futures.md): the handle, its verbs, timeouts, exceptions and the errors
+- [Coroutines](./coroutines.md): how an `async fn` becomes a state machine the loop drives
+- [Concurrency recipes](../recipes/concurrency.md): complete programs for each backing
 - [Concurrency primitives](./concurrency-primitives.md): locks, channels, atomics, and when you need them
 - [Async I/O](./async-io.md): sockets, DNS and HTTP in depth
 - [`Shared<T>`](../memory/shared.md): the tier that may cross a `spawn` site

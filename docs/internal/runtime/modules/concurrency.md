@@ -4,9 +4,15 @@
 a per-thread cooperative event loop:
 
 - a **coroutine** is a state machine and its heap frame. It backs an `async fn`,
-  and a `spawn` whose body waits only between two segments;
+  and a `spawn` whose body waits only where the compiler cut it;
 - a **stackful task** has a reserved stack the OS grows, switched to by hand. It
-  backs every other `spawn`.
+  backs a `spawn` whose body holds a wait inside a segment, and every other
+  `spawn` that needs a stack.
+
+Which backing a `spawn` gets is decided by the compiler, not written in the
+source: [`../../concurrency/spawn-backing.md`](../../concurrency/spawn-backing.md).
+The life of one coroutine, from its source to its teardown, is in
+[`../../concurrency/coroutine-lifecycle.md`](../../concurrency/coroutine-lifecycle.md).
 
 It also covers the OS threads behind `Thread`, the carrier pool that spreads tasks
 over threads, and the waits that park a task without holding its thread.

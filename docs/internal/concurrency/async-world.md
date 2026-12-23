@@ -54,137 +54,15 @@ happens rather than at the next park ceiling. A `t.join()` on a `Thread` body
 is the same wait, over the body's own finish state, for a frame and for a task
 alike.
 
-## Which frame can wait as a machine
+## A `spawn` of a body that waits
 
-A plain function whose own frame waits is a candidate for a state machine. The
-suspension fact (`axle_sema_facts::call::suspending`) answers its
-`FrameForm` on the natural body, over the same caller edges it already walks.
+Three questions, three pages:
 
-| `FrameForm` | when |
+| Question | Page |
 |---|---|
-| `RunsToCompletion` | nothing on the frame waits |
-| `Machine` | every wait has a machine form: an `await`, a call by name to a free function that is a machine, or a call to a parking native with a twin |
-| `NeedsStack(reason)` | the first reason below, found on the frame or climbed from a callee |
-
-| `StackReason` | the frame |
-|---|---|
-| `ParksWithoutASuspendForm` | is declared `@wait(parks)`, or learned to park from a module the build does not see, and the suspend-form table holds no form for it: a channel's `receive`, a lock's `lock` ([`concurrent.md`](../stdlib/concurrent.md)); `sleep` has one, its `Async.sleep` twin |
-| `UntransformableShape` | waits inside a loop, under a `defer`, a `synchronized` or a `try` with a `finally`, or enters `synchronized`; a call the machine would await counts as a wait |
-| `ReachesAnUnnameableCall` | reaches a call through a function value or into an imported body |
-| `CallsABodyThatNeedsAStack(callee)` | calls a body that needs one; the callee is named |
-| `WaitsThroughAnUnawaitableCall(call)` | reaches a wait through a method, a trait slot, a constructor or a teardown, none of which has a machine to await |
-
-The fixpoint is least and runs the safe way. Wrongly keeping a stack costs its
-memory; wrongly cutting a machine puts a native frame under a resume that
-cannot park. So every undecided case answers `NeedsStack`.
-
-The shapes come from one walk, `suspending::shape::untransformable_waits`. The
-`async fn` rules read the same walk: E0721 for a loop, E0722 for a protected
-scope, E0767 for a monitor's entry. The frame form reads it through
-`untransformable_waits_through`, which also counts each call a machine would
-turn into an `await`: `sleep(1)` in a loop is as uncuttable as an `await` there.
-
-Which call a machine awaits is one classification, `SuspendingFrames::call_wait`
-(`crates/2-sema/axle_sema_facts/src/call/suspending/call_wait.rs`): an `await` of the callee's own machine for a free
-function called by name, an `await` of the twin for a parking native, nothing
-for a call whose reach does not wait. The frame form and the machine clone both
-read it, so a body is never judged cuttable by one and cut otherwise by the
-other. An `async fn` is a machine by construction
-and stays outside the fixpoint.
-
-`async_check` files each verdict in the decision journal under the subject
-`frame form`. The machine clone below reads the fact; no lowering does.
-
-## The machine clone: a second body for a spawned plain function
-
-A plain function a `spawn` runs, whose frame form is `Machine`, gets a second
-body: an `async fn` the compiler writes, named `f$machine`
-(`naming::machine_clone_name`). The pass is
-`hir_passes::machine_clone`, and it opens the pre-check table, ahead of every
-check and every other transform but `native_launch`, only when code is emitted.
-
-```
- natural body f                     clone f$machine (is_async)
- ┌──────────────────────┐           ┌──────────────────────────────┐
- │ sleep(ms);           │  ──cut──► │ await Async::sleep(ms);      │
- │ let a = g(x);        │           │ let a = await g$machine(x);  │
- │ return a + 1;        │           │ return a + 1;                │
- └──────────────────────┘           └──────────────────────────────┘
- called on a stack                  run by `spawn f(...)`
-```
-
-1. **Plan.** The roots are the functions a pooled `spawn` names by id. A root
-   pulls in every free function its clone would await. A candidate whose
-   awaited callee has no clone is struck, until none is struck (a greatest
-   fixpoint).
-2. **Cut.** The natural body is copied with fresh node ids. Each call that
-   `call_wait` reads as awaitable becomes an `await`: of the callee's clone,
-   typed `Future<T>`, or of the parking native's twin. A spawn's own call is
-   left as it is.
-3. **Retarget.** Each pooled `spawn` of a cloned function names the clone.
-   The launch keeps its node and its runtime.
-
-The clone is an ordinary `async fn` from then on: drop insertion, the async
-checks and `async_lowering` treat it as they treat one written in the source.
-The natural body is untouched, and a direct call keeps it. A `spawn` of the
-clone is lowered as a `spawn` of any `async fn` is, on the backing the next
-section picks.
-
-What the plan declines keeps its stack, which costs memory and never
-correctness:
-
-| Declined | Why |
-|---|---|
-| a method, a native, `main`, an `async fn` | no slot for a second body, no body to copy, or already a machine |
-| a body with a lambda, an `async { }` block or an arena allocation | an `async fn` rule a plain body never had to meet |
-| every function, when a destructor may let another task run | the teardowns are inserted after this stage, so the frame form cannot see them yet |
-| every function, when the suspension fact cannot be built | nothing to read the frame form from |
-
-A diagnostic names a clone by its natural function
-(`naming::natural_function_name`). A fault of the shared body found in both is
-reported once.
-
-## A spawned native is its suspend form
-
-`spawn sleep(ms)` has no body to run. `hir_passes::native_launch` replaces the
-launch by a call of the native's twin (`axle_common::abi::suspend_form`), which
-returns the `Future` the source asked for: a timer row, with neither a stack nor
-a machine. It runs before the clones are cut, only when code is emitted. A
-native with no twin is E0710, asked of the same table.
-
-## A spawned machine runs without a stack
-
-A machine waits by returning from its resume, so a `spawn` of one needs no
-stack: its frame is all it keeps while it waits. The end of `async_lowering`
-stamps such a launch `SpawnRuntime::Coroutine`, and codegen launches the frame
-through `axle_coro_launch`.
-
-**One thing takes the stack back: a wait inside a segment.** An `await` the
-segmenter leaves inline (a ternary arm, the right of a `&&`) and every
-`.timeout(ms)` wait where they stand. On a task's stack that parks the task. On
-a carrier's stack it would drive the loop from inside a resume, which takes the
-next launch, which waits in turn: the nesting would grow with the number of
-launches.
-
-| The spawned machine… | Backing |
-|---|---|
-| waits only where it was cut | `Coroutine`: its frame |
-| holds a wait inside a segment | `Task`: a stack, whose thunk drives it |
-| calls, at any depth, a machine that holds one | `Task`: the callee's first segment runs on the caller's stack, and the same round resumes it |
-| only *spawns* such a machine | `Coroutine`: the launch has a stack of its own |
-
-The verdict is `launch_backing` in the lowering's folder. It reads the call
-graph under `EdgeSemantics::CallerStack` before the call sites become
-`CoroCreate`. A graph that cannot be built leaves every launch a `Task`.
-
-A launched machine differs from a called `async fn` in three ways:
-
-- **None of its body runs at the launch.** A call runs the first segment on the
-  caller's stack; a `spawn` hands the machine to whichever carrier takes it.
-- **It is abandoned, never cancelled.** Its handle may be given up, and the
-  machine runs on to its end, as a task with a stack does.
-- **It releases what the launch handed it.** With no thunk to do it after the
-  target returned, the frame's teardown calls the launch's reclaim last.
+| Does this `spawn` get a stack or a frame, and why? | [`spawn-backing.md`](spawn-backing.md) |
+| How does a plain function become a machine, and `spawn sleep(ms)` a timer? | [`machine-clone.md`](machine-clone.md) |
+| Who releases what the frame holds, on completion, raise and cancel? | [`frame-teardown.md`](frame-teardown.md) |
 
 ## A drive loop nested inside a resume
 
@@ -387,154 +265,9 @@ stays out of the runtime's dependency graph
 
 ### Frame teardown
 
-On completion, exception or cancel, the scheduler calls `CoroFrame::teardown`,
-which goes through `spawn_args::teardown_coro_frame`. It releases every owned
-field the codegen-emitted descriptor names (each slot by the `SlotDrop` its
-`kind` names), then returns the frame block to `frame_pool`. A launched
-machine's handed arguments are released after that. This is the SSOT for
-frame cleanup: it runs on every exit path, so an owned value built inside an
-`async fn` is never leaked.
-
-#### A heap-owned local live across a suspension
-
-It is freed on both the nominal completion path and the throw/unwind path, by
-two mechanisms:
-
-- **The completion path.** `drop_insertion::walk::decl::register_owned_object_cleanup`
-  registers a scope-exit cleanup for a bare `new T()` that stayed `HeapAlloc`
-  inside an `is_async` body. Escape's stack-promotion, whose absence that shape
-  would normally signal as "already escaped", never runs there at all — see
-  [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md).
-- **The unwind path.** `async_lowering::rewrite` redirects the reads a raising
-  node's own unwind edge holds onto the frame, and `segments::emit_suspension`
-  carries that edge onto the freshly-minted re-entry `Await` — so the node's
-  stamped unwind snapshot, which the throw path re-runs, frees it too.
-
-Guards: `tests/samples/compile_pass/memory/owned_local_freed_across_async_completion.axle`
-and `owned_local_freed_on_async_internal_unwind.axle`.
-
-#### A frame's owned fields are released on every teardown path, cancel included
-
-`HirFunction::async_frame_drops` names each field the coroutine is the last
-owner of, and the release it needs. Codegen turns it into the
-`{offset, kind, dtor}` descriptor `axle_coro_create` hands the runtime, and
-`teardown_coro_frame` walks it on completion, on an exception, and on
-`axle_coro_cancel` (a `.timeout(ms)` deadline, say).
-
-A frame torn down mid-suspend never reaches the drop statements in its
-state-machine arms — the machine simply stops — so that walk is the only thing
-that can free what it still holds.
-
-**Three disjoint facts make a field an entry:**
-
-| Source | How it is found |
-|---|---|
-| a release in the body — `drop_insertion`'s verdict that this scope is the last owner: a string, an owned object, a `Shared<T>` or an owned `T[]` (`FreeArray` / `DropArray`) | `async_lowering::release_nulling`, which **nulls the slot at each release**, in the body and in the unwind edge a raising node carries alike |
-| an `owns_ffi_string` local — no release in the body at all, the frame being its sole releaser | the layout records it directly |
-| an owned object received as an argument | `FrameLayout::moved_in_param_drops`; a borrowed one counts only where the creation gives it up ([who releases a moved-in argument](../sema/transforms/async-lowering.md#who-releases-a-moved-in-argument)) |
-
-**The null is what lets one descriptor serve every path.** A completed
-coroutine reaches the teardown with its released slots null, a cancelled one
-with its payloads in place, and every release primitive is null-safe. The
-unwind cleanups need it as much as the body: without it, a throw past a live
-owned local frees it and leaves the pointer for the teardown to free again.
-
-**A field handed on is kept off the descriptor.** A release is evidence for the
-paths that run it. A field the body also reads as a whole value — `return p` on
-one path, `drop` on the other — leaves the frame on a path with no release and
-no null, and an entry would have the teardown release what the caller now
-holds. `release_nulling::handed_on_fields` names every field read that way
-outside its releases (a projection `p.a` does not count), and those stay off
-the descriptor: a leak on cancel, never a double free. For a `T[]` field the
-projections are `buf[i]` and `buf.length`; a `for … of buf` or passing `buf` on
-reads it whole.
-
-**A copy between two frame fields widens the payload's component.** `q = p`
-puts one payload in two slots; a store of one frame field into another is not a
-hand-on, it links the two (`flag_classes::CopyComponents`, closed over chains,
-flow-insensitive). The descriptor then holds at most one entry per payload:
-
-| The component | What is filed |
-|---|---|
-| a member is read whole outside a placed departure | nothing of the component |
-| two released members share a guard (both unguarded, or one flag), one of them a member that can be an entry | nothing of the component |
-| two released members share a guard, both kept off by their flag (below) | each other released member: neither of the two reaches the descriptor (`FlagClasses::share_a_guard_among_entries`) |
-| one released member, or several under distinct flags | each released member; the others (a moved-in parameter the binding copied) stay off |
-
-A flag belongs to one value at a time, so releases under two distinct flags free
-two values. Two members under a `LocalRole::DropFlag` (a parted member's slot and
-the snapshot a store into it takes) hold that flag's value, never the value
-another member is released for under a flag of its own.
-
-A value's release must sit in one slot for its whole life, since the descriptor is
-fixed. `drop_insertion` therefore prefers parting to the split in an `async fn`: a
-member stored into after `let b = a;` parts from the value, which hands the
-value's release to a hidden name at the declaration, before any suspension
-([`drop-flags.md`](../sema/transforms/drop-insertion/drop-flags.md)). The snapshot a
-split takes at the store is a second slot the value moves to mid-life, so a member
-parting refuses (one that is dropped, for instance) keeps the split, and its value
-stays off the descriptor: a leak on cancel.
-
-**A departure clears the slots where the value leaves.** A flagged release
-(`if (!flag) { release frame.x }`) is filed only if each path that skips it also
-empties the slot. A flag `drop_insertion` stamped `LocalRole::DepartureFlag` is
-set right before the statement the value leaves at, so `departure_hoist` clears
-there: each slot of the value's component the statement reads is lifted into a
-temporary, every released slot the flag guards is nulled, and the statement
-runs on the temporaries, so a raise inside it finds the slots clear.
-
-| The flag | What is filed |
-|---|---|
-| a departure flag guarding one slot, its set followed by a statement reading the value whole | the release it guards |
-| a departure flag guarding several slots (an unwind edge before a store names the old slot) | nothing it guards |
-| a departure set followed by no read of the value (an `await` normalised in between) | nothing it guards |
-| a `LocalRole::DropFlag` (a set leaves a value the name does not own, or is chosen at run time, as where a parted member leaves) | nothing it guards |
-
-Every refusal is a leak on cancel, never a double free.
-
-**An owned `T[]` field is released by a function codegen emits for it.** The
-runtime has no primitive for an array (the element walk and the buffer's
-header and allocator tier are the compiler's), so the entry is
-`AsyncFrameArrayDrop` (the function's `async_array_drops`), carrying the body's own `FreeArray` / `DropArray`, and
-the descriptor's destructor word points at the emitted function
-(`ASYNC_DROP_ARRAY`). A result or a join element of array type stays
-unclassified: no statement in a frame says how its release was chosen.
-A field two statements release differently (a hand `drop` on one path, the scope's
-slot walk on another) is filed once, as the slot walk, when the hand `drop` is one
-the walk repeats: a buffer with a header and a tier that tracks no size. The walk
-then frees the same buffer from the same pointer and also releases what the slots
-own (`frame_release::FieldRelease::preferred`).
-
-- A headerless or size-tracked buffer is not covered by the walk, so neither
-  release is filed: a leak on cancel, never a buffer freed from the wrong pointer.
-- Two different kinds of value release on one field are not reconciled either:
-  neither is filed, and a third entry does not revive the field.
-- Entries are gathered layout first, body second, then the own-parameter drops.
-Guards: `tests/samples/compile_pass/concurrency/async_cancel_releases_array_frame_field.axle`,
-`tests/samples/compile_pass/concurrency/async_frame_array_released_by_hand_on_one_path.axle`.
-
-**A field handed to a `throw` is the exception's, and its slot is cleared —
-not omitted.** `throw E(field)` is the one hand-off the frame survives: the
-teardown still runs, so dropping the entry would leak the buffer on the path
-that returns instead. `release_nulling::ThrownFields::null_in` hoists the
-read into a temp and nulls the field after the exception is built — the throw
-reads the temp, so the exception stays whole — and the descriptor keeps its
-entry for the paths that do not throw and for a cancel. The FFI-string
-analysis keeps an `async` body's candidate flagged for the same reason: the
-frame owns the release, not a function-exit free.
-Guard: `tests/samples/compile_pass/concurrency/async_frame_string_thrown_other_path_released.axle`.
-
-**What still leaks on cancel.** A field gets an entry only when its release has
-a runtime counterpart. Two shapes do not: a `Trait` field, whose
-`DropTraitObject` release has no `AsyncDropKind` variant, and a buffer whose two
-releases disagree, which is neither filed (see above).
-
-Guards:
-`tests/samples/compile_pass/memory/owned_local_freed_across_async_completion.axle`,
-`owned_local_freed_on_async_internal_unwind.axle`,
-`concurrency/async_cancel_releases_owned_frame_field.axle`,
-`concurrency/async_frame_field_returned_on_one_path_is_released_once.axle`,
-`axle_cli`'s `coro_frame_drop_hir`, and the `teardown_coro_frame` unit tests.
+On completion, exception or cancel, `CoroFrame::teardown` releases every field
+the frame still owns, then the frame block. Which fields those are, and why one
+descriptor serves every path, is on [`frame-teardown.md`](frame-teardown.md).
 
 ---
 
@@ -683,6 +416,10 @@ deliberately never spells it.
 
 ## See also
 
+- [`spawn-backing.md`](spawn-backing.md) — which `spawn` takes a stack and which takes a frame
+- [`coroutine-lifecycle.md`](coroutine-lifecycle.md) — one coroutine from the `async fn` call to its teardown
+- [`machine-clone.md`](machine-clone.md) — the second body of a spawned plain function, and a spawned native
+- [`frame-teardown.md`](frame-teardown.md) — who releases what a frame holds
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Coro/Done/Timer/Io/Offload`
 - [`io-reactor.md`](io-reactor.md) — non-blocking IO integration
 - [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md) — state-machine transform
@@ -690,8 +427,10 @@ deliberately never spells it.
 
 ## Limits / Uncabled
 
+What a cancelled frame does not release is listed on
+[`frame-teardown.md`](frame-teardown.md#limits--uncabled); the shapes that keep a
+stack are on [`spawn-backing.md`](spawn-backing.md#why-a-frame-keeps-a-stack).
+
 | Item | State | Where it would plug in |
 |---|---|---|
-| Release of a headerless or size-tracked `T[]` buffer in a coroutine frame when the coroutine is cancelled | Not released. Two statements release the field differently, so neither is filed, and the buffer leaks on cancel. The frame's array entry (`AsyncFrameArrayDrop`) covers the other buffers. | Reconcile the two release kinds for one field, selected in `release_nulling`. |
-| Release of a `Trait` field in a coroutine frame when the coroutine is cancelled | Not released. `DropTraitObject` has no `AsyncDropKind` counterpart: the runtime has no primitive that dispatches on `__type_id`, so the field leaks on cancel (completion and exception release it through the body's own statement). | An `AsyncDropKind` variant carrying the trait, and a runtime dispatch — an ABI change in `SlotDrop::from_abi`. |
-| Frame fields handed on by a return on one path and dropped on another | Kept off the teardown descriptor, so they leak on cancel. The compiler never frees a value the caller now holds. | A handover that moves the field out before the frame is torn down, in `release_nulling`. |
+| An unbounded accept loop by awaited recursion | One live frame per connection served, for the life of the process | An `await` inside a loop of an `async fn`, refused today by E0721 |

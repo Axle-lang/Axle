@@ -47,6 +47,8 @@
 - [Tasks and async](./concurrency/tasks-and-async.md)
 - [The task world](./concurrency/tasks.md)
 - [The async world](./concurrency/async.md)
+- [How a coroutine works](./concurrency/coroutines.md)
+- [Futures and await](./concurrency/futures.md)
 - [Async I/O — sockets and HTTP](./concurrency/async-io.md)
 - [Concurrency primitives](./concurrency/concurrency-primitives.md)
 - [Channels, latches, semaphores and atomics](./concurrency/concurrency-primitive-reference.md)
@@ -75,6 +77,7 @@
 - [Strings and text](./recipes/strings-text.md)
 - [Numeric and time](./recipes/numeric-time.md)
 - [CLI tools and system](./recipes/cli-system.md)
+- [Concurrency recipes](./recipes/concurrency.md)
 
 # Compiler internals
 
