@@ -10,7 +10,7 @@
 //!
 //! A descriptor carries a **set** of waiters, not one: several futures may
 //! await one handle, and they need not await the same thing of it — a
-//! `readAsync` and a `writeAsync` share a connection. So the registration is
+//! `read` and a `write` share a connection. So the registration is
 //! one interest per descriptor, the **union** of its keys' directions
 //! ([`Interest`]), and it comes down only with its **last** key. Readiness is
 //! the only thing that ever attempts a pending IO future again, so a waiter no

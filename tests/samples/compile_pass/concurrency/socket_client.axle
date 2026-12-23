@@ -1,7 +1,6 @@
 // EXPECTED_EXIT: 0
-// Real sockets across both worlds: a spawned task accepts with the blocking
-// `accept()`, parking its task, while a waiting machine connects through
-// `connectAsync()`. The round
+// Real sockets between two launched functions: one waits in `accept()`, the
+// other in `connect()`. The round
 // trip is the TCP handshake itself; byte exchange is the http_loopback
 // samples' subject.
 //
@@ -22,7 +21,7 @@ fn connectClient(port : i32) : i32 ! IOException {
     sleep(1); // suspension → 2-state machine
     let staged : i32 = port;
     let s : Socket = new Socket("127.0.0.1", staged);
-    await s.connectAsync(); // real TCP handshake on the event loop
+    s.connect(); // real TCP handshake on the event loop
     var ok : i32 = 0;
     if (s.isConnected()) { ok = 1; }
     s.close();

@@ -3,8 +3,8 @@
 //! # Pipeline role
 //!
 //! The Rust half of the group. It carries exactly what the Axle side cannot:
-//! the socket seam, and the registry-backed objects the async futures are
-//! attached to. Everything that is arithmetic over bytes — reading an
+//! the socket seam, and the registry-backed objects a parked wait is attached
+//! to. Everything that is arithmetic over bytes — reading an
 //! address literal, framing an HTTP message, decoding text — is written in
 //! Axle instead, where it needs no shim at all.
 //!
@@ -13,11 +13,12 @@
 //! * [`socket`]        — `Socket` (TCP client)
 //! * [`server_socket`] — `ServerSocket` (TCP listener)
 //! * [`stream`]        — the byte streams over a connected socket
+//! * [`stream_wait`]   — how a read or a write on them waits
 //! * [`inet`]          — `InetAddress`
 //! * [`dns`]           — the resolver-backed DNS verbs
 //! * [`timeout`]       — the deadline every lookup is held to
-//! * [`async_io`]      — the socket futures the event loop drives
-//! * [`connect`]       — reaching a peer, blocking or in flight
+//! * [`socket_wait`]   — how `Socket.read` and `Socket.write` wait
+//! * [`connect`]       — reaching a peer, on a stack or without one
 //! * [`blocking`]      — routing a blocking socket call off the carrier
 //! * [`refusal`]       — the one wording of a refused socket operation
 //!
@@ -37,15 +38,17 @@
 //! panics.
 
 pub mod addr;
-pub mod async_io;
-mod async_ops;
 pub mod blocking;
 pub mod connect;
 pub mod dns;
 pub mod inet;
+#[cfg(test)]
+mod loopback;
 pub mod refusal;
 pub mod server_socket;
 pub mod socket;
+mod socket_wait;
 pub mod stream;
+mod stream_wait;
 pub mod sys;
 pub mod timeout;

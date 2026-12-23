@@ -252,7 +252,7 @@ once a class's owning layer is taken off each (`rules.rs::class_owning_layer_pee
 `Future<Socket*>` and `Future<Socket>` are one type. A class written as a type
 argument resolves to its owning pointer in a stdlib signature and to the bare
 class in a program's annotation, so without the peel
-`let f : Future<Socket> = srv.acceptAsync();` is refused with a type the
+`let f : Future<Socket> = spawn acceptFrom(srv);` is refused with a type the
 program never wrote. Nothing else is peeled: the payload is what `await` hands
 back, so a payload of another width or a subclass stays refused.
 

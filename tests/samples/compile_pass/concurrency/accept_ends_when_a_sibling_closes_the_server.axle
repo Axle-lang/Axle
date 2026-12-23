@@ -1,12 +1,11 @@
 // EXPECTED_EXIT: 0
-// A task awaits `acceptAsync()` on a listener no client ever dials, and a
-// sibling task closes the listener. The close reaches the parked accept on
-// whichever carrier armed it, and the awaiter catches an IOException instead of
+// A launched function waits in `accept()` on a listener no client ever dials,
+// and a sibling task closes the listener. The close reaches the parked accept
+// on whichever carrier armed it, and the task catches an IOException instead of
 // waiting for a connection that cannot come any more.
 //
 // The outcome does not depend on the schedule: a close that lands before the
-// accept is armed makes `acceptAsync()` itself raise, and the same catch takes
-// it.
+// accept is armed makes `accept()` raise at once, and the same catch takes it.
 //
 // exit codes:
 //  1 — the accept answered a connection nobody made
@@ -18,7 +17,7 @@ use std::net::Socket;
 fn acceptor(srv : ServerSocket, armed : AtomicI32) : i32 {
     armed.set(1);
     try {
-        let peer : Socket = await srv.acceptAsync();
+        let peer : Socket = srv.accept();
         peer.close();
         return 1;
     } catch e : IOException {

@@ -8,7 +8,7 @@
 //! through here instead, so it either answers within the deadline or reports
 //! a clean timeout.
 //!
-//! It bounds every lookup, synchronous or async. What waits for the answer is
+//! It bounds every lookup, on a stack or in a task. What waits for the answer is
 //! never a carrier: a worker ([`super::blocking`]) or an offload job. The
 //! deadline is enforced against the resolver thread, which the waiter can stop
 //! waiting for but nothing can stop.

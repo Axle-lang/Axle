@@ -112,6 +112,7 @@ mod tests {
 
     /// One body per answer the frame form gives, through the real front end.
     const PROGRAM: &str = "use std::concurrent::UnboundedChannel;\n\
+        use std::net::isReachable;\n\
         fn tick() : i32 { sleep(1); return 1; }\n\
         fn waits() : i32 { return await spawn tick(); }\n\
         fn waits_through() : i32 { return waits(); }\n\
@@ -137,6 +138,7 @@ mod tests {
         fn finds(n : i32) : Napper | null { sleep(1); if (n > 0) { return null; } return new Napper(); }\n\
         fn waits_for_a_nullable() : i32 { let p : Napper | null = finds(1); return 0; }\n\
         fn drains(ch : UnboundedChannel) : i32 ! InterruptedException { return ch.receive(); }\n\
+        fn probes() : bool { return isReachable(\"host\", 80, 5); }\n\
         fn pure() : i32 { return 2; }\n\
         fn through_a_value(f : () => i32) : i32 { return f(); }\n\
         fn main() : i32 { return 0; }\n";
@@ -197,6 +199,12 @@ mod tests {
     fn test_frame_form_caller_of_a_stack_body_needs_one_and_names_it() {
         let (hir, form) = form_of("calls_guarded");
         assert_eq!(name_of(&hir, form), "guarded");
+    }
+
+    /// A native that waits on a worker has a twin a machine awaits instead.
+    #[test]
+    fn test_frame_form_call_to_a_blocking_native_is_a_machine() {
+        assert_eq!(form_of("probes").1, FrameForm::Machine);
     }
 
     /// A primitive's wait goes through the twin its verb declares.

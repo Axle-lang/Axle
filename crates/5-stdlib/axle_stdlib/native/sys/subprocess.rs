@@ -23,9 +23,11 @@ use std::sync::Arc;
 
 use axle_common::lang::exception_name as exception_class_name;
 
+use axle_runtime::blocker::BlockingCall;
+use axle_runtime::coro;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_runtime::sync::Mutex;
-use axle_runtime::wait::TaskLatch;
+use axle_runtime::wait::{Poll, TaskLatch};
 use axle_stdlib_macros::axle_native;
 
 use crate::native::handles;
@@ -196,67 +198,111 @@ fn __axle_stdlib_process_Process_new() -> i64 {
     0
 }
 
-/// Wait for the child to exit and answer its status.
+/// The wait for the child to exit, and the status it ended with.
 ///
-/// The wait leaves the carrier ([`blocking`]): the child moves to the worker
-/// with the capture so far and comes back as a status and the full capture.
-/// The state's lock is never held across the park, so a sibling's `isAlive` or
-/// `exitValue` answers meanwhile, and a `destroy` ends the process through the
-/// state's [`Killer`], which the waiting worker does not hold.
+/// The child moves to the worker with the capture so far. The state's lock is
+/// never held across the wait, so a sibling's `isAlive` or `exitValue` answers
+/// meanwhile, and a `destroy` ends the process through the state's [`Killer`],
+/// which the worker does not hold.
+///
+/// The worker records the status itself, so whoever else waits on `exited` is
+/// answered even when the frame that took the child gave its own wait up.
+fn waiting_for_exit(
+    taken: TakenChild,
+) -> BlockingCall<impl FnOnce() -> i32 + Send + 'static, impl FnOnce(Option<i32>) -> i32> {
+    blocking::call_or(move || taken.wait(), NO_STATUS)
+}
+
+/// The child a `waitFor` took out of its process, to be waited for on a worker.
+/// Dropping it, waited for or not, opens the process's latch: a second `waitFor`
+/// is parked on it, and one left waiting for a status that never comes would
+/// never return.
+struct TakenChild {
+    process: SharedProcess,
+    child: Child,
+    output: Captured,
+}
+
+impl TakenChild {
+    /// Take the child out of `process`, `None` when another wait has it or had
+    /// it.
+    fn of(process: &SharedProcess) -> Option<Self> {
+        let mut state = process.lock();
+        let child = state.child.take()?;
+        state.waiting = Waiting::OnWorker;
+        Some(Self {
+            process: Arc::clone(process),
+            child,
+            output: mem::take(&mut state.output),
+        })
+    }
+
+    /// Wait for the exit, then record the status and what the child wrote.
+    fn wait(mut self) -> i32 {
+        let code = self.child.wait(&mut self.output);
+        let mut state = self.process.lock();
+        state.output = mem::take(&mut self.output);
+        state.exit_code = Some(code);
+        code
+    }
+}
+
+impl Drop for TakenChild {
+    fn drop(&mut self) {
+        let exited = {
+            let mut state = self.process.lock();
+            state.waiting = Waiting::Idle;
+            Arc::clone(&state.exited)
+        };
+        exited.count_down();
+    }
+}
+
+/// Wait for the child to exit and answer its status.
 ///
 /// A second `waitFor` while the first is parked waits for the first to record
 /// the status and answers it; after the exit it answers at once.
 #[axle_native]
 fn __axle_stdlib_process_Process_waitFor(handle: i64) -> i32 {
-    let Some(process) = handles::with::<SharedProcess, SharedProcess>(handle, Arc::clone) else {
+    let Some(process) = share_of(handle) else {
         return NO_STATUS;
     };
-    let taken = {
-        let mut state = process.lock();
-        let child = state.child.take();
-        if child.is_some() {
-            state.waiting = Waiting::OnWorker;
+    match TakenChild::of(&process) {
+        Some(taken) => waiting_for_exit(taken).wait(),
+        None => {
+            let exited = Arc::clone(&process.lock().exited);
+            // The latch is never closed, so the wait ends only by opening.
+            let _opened = exited.wait();
+            recorded_status(&process)
         }
-        child.map(|child| (child, mem::take(&mut state.output)))
-    };
-    let Some((mut child, mut output)) = taken else {
-        return status_once_recorded(&process);
-    };
-    // Dropping the child at the end of the job closes the pipes and reaps it;
-    // the captured bytes and the status outlive it in the state.
-    let waited = blocking::offload_or(
-        move || {
-            let code = child.wait(&mut output);
-            Some((code, output))
-        },
-        None,
-    );
-    let (code, exited) = {
-        let mut state = process.lock();
-        state.waiting = Waiting::Idle;
-        let code = match waited {
-            Some((code, output)) => {
-                state.output = output;
-                state.exit_code = Some(code);
-                code
-            }
-            None => NO_STATUS,
-        };
-        (code, Arc::clone(&state.exited))
-    };
-    // After the status is recorded, on every path: a second `waitFor` is
-    // parked on this, and one left waiting for a status that never comes would
-    // never return.
-    exited.count_down();
-    code
+    }
 }
 
-/// The status a `waitFor` that did not take the child answers: the one the
-/// waiter that did take it records, awaited without the state's lock.
-fn status_once_recorded(process: &SharedProcess) -> i32 {
-    let exited = Arc::clone(&process.lock().exited);
-    // The latch is never closed, so the wait ends only by opening.
-    let _opened = exited.wait();
+/// `waitFor`'s suspend form.
+#[axle_native]
+fn __axle_stdlib_process_Process___pollWaitFor(handle: i64) -> i64 {
+    let Some(process) = share_of(handle) else {
+        return coro::register_ready(i64::from(NO_STATUS));
+    };
+    match TakenChild::of(&process) {
+        Some(taken) => waiting_for_exit(taken).future(),
+        None => {
+            let exited = Arc::clone(&process.lock().exited);
+            coro::register_wait(move || match exited.poll_wait() {
+                Poll::Pending => None,
+                Poll::Ready(_opened) => Some(i64::from(recorded_status(&process))),
+            })
+        }
+    }
+}
+
+/// A share of the process behind `handle`, `None` for the null handle.
+fn share_of(handle: i64) -> Option<SharedProcess> {
+    handles::with::<SharedProcess, SharedProcess>(handle, Arc::clone)
+}
+
+/// The status the wait that took the child recorded.
+fn recorded_status(process: &SharedProcess) -> i32 {
     process.lock().exit_code.unwrap_or(NO_STATUS)
 }
 

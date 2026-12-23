@@ -155,16 +155,18 @@ src/
   strength_reduce.rs                         138
   test_support.rs                             18
   thread_teardown.rs                         101
-  concurrency/                             18860  (134 files)
+  concurrency/                             19017  (136 files)
     frame_pool.rs                            196
     refusal.rs                               210
     result_drop.rs                           127
     resume_cells.rs                           34
     shard.rs                                  40
     synchronized.rs                           65
-    blocker/                                 173  (3 files)
-      handoff.rs                             114
-      mod.rs                                  59
+    blocker/                                 330  (5 files)
+      call.rs                                168
+      call_tests.rs                          192  [test]
+      handoff.rs                              99
+      mod.rs                                  63
       tests.rs                               595  [test]
     carrier/                                1828  (13 files)
       deference.rs                           279
@@ -320,7 +322,7 @@ src/
     slot.rs                                  140
     stash.rs                                  82
     verbose.rs                                37
-  ffi/                                      5898  (38 files)
+  ffi/                                      5932  (38 files)
     contract_tests.rs                        167
     ffi.rs                                    97
     os_env.rs                                284
@@ -329,21 +331,21 @@ src/
     printf.rs                                373
     stdio_streams.rs                          83
     win32.rs                                  74
-    fs_shims/                               2368  (16 files)
+    fs_shims/                               2402  (16 files)
       abi.rs                                 193
-      mod.rs                                 164
+      mod.rs                                 175
       path.rs                                158
       tree.rs                                145
-      sys_unix/                              555  (3 files)
+      sys_unix/                              565  (3 files)
         mod.rs                               345
-        open.rs                               87
+        open.rs                               97
         process_path.rs                      123
-      sys_windows/                          1153  (9 files)
+      sys_windows/                          1166  (9 files)
         descend.rs                           171
-        ffi.rs                               191
+        ffi.rs                               192
         mod.rs                                50
         mutate.rs                             86
-        open.rs                              105
+        open.rs                              117
         process_path.rs                       84
         query.rs                             124
         walk.rs                               84

@@ -49,13 +49,13 @@ fn readAfter(o : Obj, ms : i64) : i32 {
     return o.v;
 }
 
-fn readAsync(o : Obj, ms : i64) : i32 {
+fn readLater(o : Obj, ms : i64) : i32 {
     sleep(ms);
     return o.v;
 }
 
 fn readOnAStack(o : Obj, wait : bool) : i32 {
-    let extra : i32 = wait ? (readAsync(o, 1)) : 0;
+    let extra : i32 = wait ? (readLater(o, 1)) : 0;
     return o.v + extra;
 }
 
@@ -97,8 +97,8 @@ fn readBack(ctr : Shared<Counter>) : i32 {
 
 fn awaitedTwice(ctr : Shared<Counter>) : i32 {
     let o : Obj = new Obj(7, ctr);
-    let first : i32 = await spawn readAsync(o, 1);
-    let second : i32 = await spawn readAsync(o, 1);
+    let first : i32 = await spawn readLater(o, 1);
+    let second : i32 = await spawn readLater(o, 1);
     return first + second + o.v;
 }
 

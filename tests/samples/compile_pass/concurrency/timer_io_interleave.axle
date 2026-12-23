@@ -18,9 +18,9 @@ use std::net::Socket;
 fn serveMany(srv : ServerSocket, n : i32) : i32 ! IOException, IllegalArgumentException {
     if (n == 0) { return 0; }
     sleep(1);                       // timer dependency
-    let peer : Socket = await srv.acceptAsync(); // IO dependency
-    let msg : string = await peer.readAsync(64);
-    await peer.writeAsync(msg);
+    let peer : Socket = srv.accept(); // IO dependency
+    let msg : string = peer.read(64);
+    peer.write(msg);
     peer.close();
     let rest : i32 = serveMany(srv, n - 1); // task dependency
     return rest + 1;
@@ -29,9 +29,9 @@ fn serveMany(srv : ServerSocket, n : i32) : i32 ! IOException, IllegalArgumentEx
 fn oneClient(port : i32) : i32 ! IOException, IllegalArgumentException {
     sleep(1); // timer dependency
     let s : Socket = new Socket("127.0.0.1", port);
-    await s.connectAsync();
-    await s.writeAsync("ping");
-    let reply : string = await s.readAsync(8);
+    s.connect();
+    s.write("ping");
+    let reply : string = s.read(8);
     s.close();
     if (reply.equals("ping")) { return 1; }
     return 0;

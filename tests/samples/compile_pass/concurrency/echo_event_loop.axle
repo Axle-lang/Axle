@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // THE waiting IO proof: a TCP echo round-trip where every operation —
-// accept, connect, read, write, on both sides — is a non-blocking IO
-// future driven by the event loop. Server task and client
+// accept, connect, read, write, on both sides — parks its task on
+// non-blocking IO driven by the event loop. Server task and client
 // task interleave on ONE thread; no OS thread is spawned at any
 // point. Real bytes cross a real socket.
 //
@@ -14,18 +14,18 @@ use std::net::ServerSocket;
 use std::net::Socket;
 
 fn serveOne(srv : ServerSocket) : i32 ! IOException, IllegalArgumentException {
-    let peer : Socket = await srv.acceptAsync();
-    let msg : string = await peer.readAsync(64);
-    await peer.writeAsync("echo:" + msg);
+    let peer : Socket = srv.accept();
+    let msg : string = peer.read(64);
+    peer.write("echo:" + msg);
     peer.close();
     return 1;
 }
 
 fn client(port : i32) : string ! IOException, IllegalArgumentException {
     let s : Socket = new Socket("127.0.0.1", port);
-    await s.connectAsync();
-    await s.writeAsync("ping");
-    let reply : string = await s.readAsync(64);
+    s.connect();
+    s.write("ping");
+    let reply : string = s.read(64);
     s.close();
     return reply;
 }
@@ -37,7 +37,7 @@ fn main() : i32 {
         let port : i32 = srv.getLocalPort();
 
         // Both tasks exist before either runs — the event loop
-        // interleaves them: the server parks in acceptAsync while
+        // interleaves them: the server parks in accept while
         // the client's connect handshake completes, and so on.
         let server : Future<i32> = spawn serveOne(srv);
         let echoed : Future<string> = spawn client(port);

@@ -21,7 +21,7 @@ use crate::stream::TlsStream;
 /// up; the stream's own lock is what a read or a write is taken under. A
 /// single lock over both would be held across the blocking socket call
 /// inside it, so every TLS connection in the process would take its turn —
-/// and `HttpClient::getAsync` exists to run exchanges at the same time. One
+/// and a program that spawns its requests runs exchanges at the same time. One
 /// slow server would stall every other fetch until its timeout, which reads
 /// at the call site as the network being down.
 type Registry = Mutex<HashMap<i64, Arc<Mutex<TlsStream>>>>;
@@ -150,8 +150,8 @@ mod tests {
     ///
     /// The property, not the timing: `f` blocks on a socket, so a registry
     /// still locked around it would make every TLS connection in the process
-    /// queue behind the slowest one — and `HttpClient::getAsync` spawns
-    /// exchanges precisely so they overlap. Asserted by asking whether the
+    /// queue behind the slowest one — and a program spawns its requests
+    /// precisely so they overlap. Asserted by asking whether the
     /// registry can be taken from inside `f`, which is deterministic where a
     /// two-thread timing test is not. The question is asked several times:
     /// the registry is the process's, so a neighbouring test may hold it for

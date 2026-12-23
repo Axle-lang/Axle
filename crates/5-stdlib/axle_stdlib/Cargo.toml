@@ -93,6 +93,6 @@ bincode.workspace = true
 inkwell.workspace = true
 
 # Non-blocking socket bootstrap (socket(2)/connect(2) EINPROGRESS) for
-# the async IO futures the event loop drives — unix-only cfg paths.
+# the socket waits the event loop drives — unix-only cfg paths.
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

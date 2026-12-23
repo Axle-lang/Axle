@@ -195,7 +195,7 @@ a worker beyond the four retires once idle. The task is parked meanwhile.
 | `.timeout(ms)` on a `Thread` | Not provided | Bound the work through a channel or a `Future` |
 | A file read that parks its task | Not provided | It holds the carrier. `spawn` one task per file |
 | A task's recursion | Bounded by its 1 MiB reservation | Reaching the end stops the process with a diagnostic |
-| The offload pool | Bounded at 256 workers | Past it, a blocking call queues. A server that keeps more idle connections than that uses the `...Async` reads, which hold no worker |
+| The offload pool | Bounded at 256 workers | Past it, a blocking call queues. A server that keeps more idle connections than that serves each in a spawned function that needs no stack, whose reads hold no worker |
 
 ## See also
 

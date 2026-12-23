@@ -455,8 +455,9 @@ architecture).
 
 ### `Io(Box<dyn IoPollable>)`
 
-Readiness-driven non-blocking socket ops: `connectAsync` / `acceptAsync` /
-`readAsync` / `writeAsync`, impls in `axle_stdlib/native/net/async_io.rs`.
+What a machine awaits in place of a socket verb: `connect` (`native/net/connect.rs`),
+`accept` (`server_socket.rs`), `read` and `write` (`socket_wait.rs`), and the byte
+streams (`stream_wait.rs`).
 
 - The fd is armed once on the thread's OS event queue (`io_poller`).
 - A round attempts only the handles the queue reported ready: the reactor
@@ -467,8 +468,8 @@ Readiness-driven non-blocking socket ops: `connectAsync` / `acceptAsync` /
 
 ### `Offload(Arc<OffloadSlot>)`
 
-Blocking work with no readiness fd (`dnsResolveAsync`, and a hostname
-`connectAsync`).
+Blocking work with no readiness fd: `dnsResolve`, a `connect` to a host name, and a
+socket wait under `setTimeoutMillis`.
 
 - It is queued to the elastic offload pool (`OFFLOAD_POOL_SIZE` workers kept,
   growing to `OFFLOAD_POOL_MAX`), each worker publishing into the job's slot.

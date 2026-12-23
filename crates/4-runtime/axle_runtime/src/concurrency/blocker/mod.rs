@@ -51,9 +51,13 @@
 //! Nothing below the door names it: the inbox, the pool and the carrier's loop
 //! are what it is built on.
 
+mod call;
 mod handoff;
 
 #[cfg(test)]
+mod call_tests;
+#[cfg(test)]
 mod tests;
 
+pub use call::{BlockingCall, FutureWord};
 pub use handoff::hand_off_blocking;

@@ -67,6 +67,18 @@ pub(in crate::fs_shims) fn open_file(path: &CPath, mode: OpenMode) -> *mut c_voi
     }
 }
 
+/// Whether the live `stream` reads a file on a disk.
+pub(in crate::fs_shims) fn is_regular_file(stream: *mut c_void) -> bool {
+    /// `GetFileType`'s answer for a file on a disk; a pipe and a console have
+    /// their own.
+    const FILE_TYPE_DISK: u32 = 1;
+
+    // SAFETY: `stream` is a live `FILE*`, so the CRT answers its descriptor and
+    // the object behind it; an object that is none is the invalid handle, whose
+    // type the system answers as unknown.
+    unsafe { ffi::GetFileType(_get_osfhandle(_fileno(stream)) as ffi::Handle) == FILE_TYPE_DISK }
+}
+
 /// Null when `stream` holds a directory, so no caller is handed one dressed as
 /// an open file.
 ///

@@ -35,7 +35,7 @@ pub(super) use descend::{
     unlink_child, DirHandle,
 };
 pub(super) use mutate::{create_dir, remove_empty_dir, remove_entry};
-pub(super) use open::open_file;
+pub(super) use open::{is_regular_file, open_file};
 pub(super) use process_path::{current_dir, current_exe, set_current_dir};
 pub(super) use query::{kind, link_kind, mtime_millis};
 

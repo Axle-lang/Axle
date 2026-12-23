@@ -73,7 +73,6 @@
 | `§301` | « Bug-adjacent » error families require a declaration | — | Exceptions and errors |
 | `§117` | A blocking file read or write holds the carrier | 🟠 | Concurrency, async and I/O |
 | `§130` | A `Thread` that is not joined keeps its registry slot forever | 🟠 | Concurrency, async and I/O |
-| `§89` | Asynchronous file streams (`readAsync` / `writeAsync`) | 🟡 | Concurrency, async and I/O |
 | `§86` | `axle_mutex_destroy` has no producer | 🟢 | Concurrency, async and I/O |
 | `§139` | The offload pool has a ceiling: beyond it, the blocking spellings queue up there | 🟢 | Concurrency, async and I/O |
 | `§5.13` | Socket streams are handles, and need not be | — | Concurrency, async and I/O |
@@ -2121,31 +2120,6 @@ an abandon symbol, or explicit acceptance and documentation.
 **Size**: M.
 **Severity**: 🟠.
 **Depends on**: none.
-
-### §89 — Asynchronous file streams (`readAsync` / `writeAsync`) 🟡
-
-`FileInputStream.readAsync` / `FileOutputStream.writeAsync`, returning a
-`Future<…>` resolved by the `Offload` worker on the model of `Socket.readAsync`.
-The architecture is settled — async lives on the concrete file streams, never
-on `File` — and nothing is written: neither the `.axle` methods nor the native shims.
-No commit in the history contains them.
-
-**What blocks**: a question to verify before writing the shim, not an observed defect. The network async path only passes scalars and
-strings to its instance `extern "C" fn`s; a file stream would have to pass
-an `i8[]` buffer, a shape this path has never exercised. The first step is a
-sample that passes an `i8[]` to an instance `extern "C" fn` of a handle class
-and reads the buffer back after the `Future` resolves.
-
-**Where**: `crates/5-stdlib/axle_stdlib/axle/net/net.axle` (the only existing `readAsync`,
-on the socket); no `FileInputStream.readAsync` / `FileOutputStream.writeAsync`
-in `crates/5-stdlib/axle_stdlib/axle/` (checked by search).
-**Docs**: `docs/internal/stdlib/` (file streams), `docs/internal/concurrency/` (offload).
-**Repro**: no async method on the file streams; `Socket.readAsync` is the model.
-**What blocks**: a question to verify before the shim (passing an `i8[]` to an instance `extern "C" fn`), not an observed defect.
-**Guard**: the sample described above (`i8[]` passed and read back after the `Future` resolves).
-**Size**: M.
-**Severity**: 🟡.
-**Depends on**: `§117` (blocking read that holds the carrier); `§139` (offload pool).
 
 ### §86 — `axle_mutex_destroy` has no producer 🟢
 

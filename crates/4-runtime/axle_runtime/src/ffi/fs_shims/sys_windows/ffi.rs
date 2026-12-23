@@ -168,6 +168,7 @@ extern "system" {
         flags: u32,
         template: Handle,
     ) -> Handle;
+    pub(super) fn GetFileType(file: Handle) -> u32;
     pub(super) fn GetFileInformationByHandle(
         file: Handle,
         info: *mut ByHandleFileInformation,

@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use axle_common::abi::suspend_form::{NativeWait, SuspendForm, PARKING_NATIVES};
+use axle_common::abi::suspend_form::PARKING_NATIVES;
 use axle_hir_core::verdict::Wait;
 
 use axle_hir_exports::{HirFunctionExport, HirTypeRef};
@@ -42,9 +42,7 @@ fn test_suspend_form_table_lists_exactly_the_parking_natives() {
 fn test_suspend_form_every_twin_takes_the_natives_parameters_and_returns_its_future() {
     let functions = stdlib_functions();
     for native in PARKING_NATIVES {
-        let NativeWait::Form(SuspendForm::AwaitTwin(twin)) = native.wait else {
-            continue;
-        };
+        let twin = native.twin;
         let parked = functions[native.name];
         let twin_fn = functions.get(twin).unwrap_or_else(|| {
             panic!("`{}`'s twin `{twin}` is not a stdlib function", native.name)

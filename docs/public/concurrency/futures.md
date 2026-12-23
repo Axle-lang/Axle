@@ -7,8 +7,7 @@ tags: ["concurrency", "futures", "await", "spawn", "timeout"]
 # Futures and `await`
 
 A `Future<T>` is a handle to a result that may not exist yet. You get one
-from `spawn`, or from a stdlib `...Async` verb. You consume it once, with
-`await`.
+from `spawn` or `Future::all`. You consume it once, with `await`.
 
 > **What this page covers:** how a future is made · its life from start to
 > consumption · every verb on the handle · what `await` does in a task
@@ -43,7 +42,6 @@ or a `Thread::run` boundary.
 | `spawn f(args)` | `Future<T>` | in a task, on a carrier of the pool |
 | `spawn sleep(ms)` | `Future<void>` | nowhere: it is a timer |
 | `Future::all(futures)` | `Future<T[]>` | nothing new: the children are the futures you already have |
-| a stdlib verb ending in `Async`, such as `HttpClient::getAsync(url)`, `dnsResolveAsync(host)` or `sock.readAsync(n)` | `Future<T>` | in the runtime, as the verb's own work |
 
 ```axle
 fn greet(name : string) : string {
@@ -302,7 +300,8 @@ The deadline stops the wait, never the work. The task runs to its end, and its
 result is released. A `Thread` has no `.timeout`.
 
 A task may hold a lock, so nothing stops it from outside. Make the task itself
-finish on a deadline, for example by waiting on a channel with its own timeout.
+finish on a deadline, for example by waiting on a
+`CountDownLatch` with `waitForMillis`.
 
 ## Who owns the arguments
 
@@ -395,5 +394,5 @@ The code ranges and what each family means are in
 - [How a task waits without a stack](./coroutines.md): the saved state, step by step
 - [Concurrency recipes](../recipes/concurrency.md): complete programs that use these verbs
 - [Concurrency primitives](./concurrency-primitives.md): locks, channels and atomics for the work a future runs
-- [Async I/O](./async-io.md): the `...Async` verbs on sockets, DNS and HTTP
+- [Async I/O](./async-io.md): the waits on sockets, DNS and HTTP
 - [Reading compiler errors](../errors/errors.md): every code in the table above, with its message

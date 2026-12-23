@@ -79,7 +79,7 @@ fn test_a_handle_passed_to_a_coroutine_is_released_by_the_caller() {
     );
 }
 
-/// `acceptAsync()` mints a fresh registry entry. The acquisition proof read
+/// `accept()` mints a fresh registry entry. The acquisition proof read
 /// the call's type for a bare `Socket` while a class return carries its `own`
 /// wrapper, so the handle it obtained was storage this body could not prove it
 /// held, and went unreleased.
@@ -94,7 +94,7 @@ fn test_a_handle_minted_by_a_native_call_is_released_by_its_scope() {
     );
     assert!(
         acceptor.contains(RELEASE),
-        "a handle minted by `acceptAsync()` is this scope's to hand back — \
+        "a handle minted by `accept()` is this scope's to hand back — \
          `acceptOne` was:\n{acceptor}"
     );
 }

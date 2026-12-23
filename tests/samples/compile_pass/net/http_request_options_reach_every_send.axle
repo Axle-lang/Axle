@@ -2,13 +2,13 @@
 // ALLOC_UNBALANCED: the http client leaves buffers unreleased
 // The option record is the same thing everywhere a request is sent.
 //
-// Three send paths exist — the short verb, the chain, and the two `…Async`
-// statics — and a record that reached only the first would make a caller
+// Three send paths exist — the short verb, the chain, and either of them in a
+// launched function — and a record that reached only the first would make a caller
 // choose between bounding a request and running it off-thread, which is the
 // request most worth bounding. So each half here checks the record against
 // the bytes a server receives, on a different path:
 //
-//   * `getAsync(url, opts)` — the record crosses onto a task and
+//   * a spawned `get(url, opts)` — the record crosses onto a task and
 //     still reaches the wire;
 //   * `request(url).applying(opts).header(…)` — the record and the chain are
 //     one surface, composable in either order, and the later word wins;
@@ -16,7 +16,7 @@
 //     read rather than assumed.
 //
 // exit codes:
-//   1 — the record did not reach the wire through a `…Async` verb
+//   1 — the record did not reach the wire from a launched function
 //   2 — the waiting body did not come back
 //   3 — the record did not reach the wire through the chain
 //   4 — a header written after `applying` did not replace the record's
@@ -41,15 +41,20 @@ fn capture(srv : ServerSocket) : string ! IOException {
     return text;
 }
 
+/** `GET url` under `opts`, answering the body. */
+fn fetch(url : string, opts : RequestOptions) : string ! IOException {
+    return new HttpClient().get(url, opts).body();
+}
+
 fn main() : i32 ! IOException, IllegalArgumentException {
     let srv : ServerSocket = new ServerSocket(0);
     srv.bind();
     let url : string = "http://127.0.0.1:" + srv.getLocalPort().toString() + "/x";
 
-    // The waiting path: the record crosses onto the worker with the call.
+    // The launched path: the record crosses onto the task with the call.
     let server : Future<string> = spawn capture(srv);
     let fetched : Future<string> =
-        HttpClient::getAsync(url, RequestOptions { contentType: "application/json" });
+        spawn fetch(url, RequestOptions { contentType: "application/json" });
     let body : string = await fetched;
     let sent : string = await server;
     if (!sent.contains("Content-Type: application/json")) { return 1; }

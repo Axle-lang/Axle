@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // A sibling task closes a socket at once, while another task is arming an
-// `acceptAsync()` (or a `readAsync()`) on it, round after round. Whichever
+// `accept()` (or a `read()`) on it, round after round. Whichever
 // comes first, the awaiter must end with an IOException: a close that lands
 // before the accept looks raises at the call, one that lands after it is
 // armed reaches the parked wait — and one that lands in between, before the
@@ -19,7 +19,7 @@ use std::net::Socket;
 
 fn acceptor(srv : ServerSocket) : i32 {
     try {
-        let peer : Socket = await srv.acceptAsync();
+        let peer : Socket = srv.accept();
         peer.close();
         return 1;
     } catch e : IOException {
@@ -34,7 +34,7 @@ fn closeServer(srv : ServerSocket) : i32 ! IOException {
 
 fn reader(s : Socket) : i32 {
     try {
-        let got : string = await s.readAsync(16);
+        let got : string = s.read(16);
         if (got.length == 0) {
             return 0;
         }

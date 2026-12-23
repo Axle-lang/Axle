@@ -1,13 +1,12 @@
 //! What each parking native of the standard library becomes inside a state
-//! machine: the suspend form a resume can wait through, or the reason it has
-//! none.
+//! machine: the twin a resume can wait through.
 //!
 //! A `@wait(parks)` native blocks the stack it runs on until something releases
 //! it. A machine has no stack to block, so it can wait on such a call only
 //! through another door that answers "ready" or "yield". This table is the one
-//! list of those doors. The frame form reads it: a call to a native with a form
-//! keeps its caller eligible for a machine, a call to one without makes the
-//! caller keep a stack.
+//! list of those doors. The frame form reads it: a call to a native it lists
+//! keeps its caller eligible for a machine, a call to any other makes the caller
+//! keep a stack.
 //!
 //! Keyed by the native's HIR name (`sleep`, `Semaphore.acquire`). Only the
 //! stdlib may write `@wait`, so the key cannot name a program's own function.
@@ -15,149 +14,154 @@
 //! native has a row, every row names one, and every twin exists with the
 //! native's parameters and a `Future` of its result.
 
-/// What a parking native turns into inside a state machine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NativeWait {
-    /// The native has a suspend form.
-    Form(SuspendForm),
-    /// The native has none, for this reason.
-    Lacks(MissingForm),
-}
-
-/// A door a machine can wait through in place of the parking call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SuspendForm {
-    /// `await` the named stdlib function, called with the same arguments; it
-    /// returns a `Future` of the native's result.
-    AwaitTwin(&'static str),
-}
-
-/// Why a parking native has no suspend form.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MissingForm {
-    /// The verb fills or drains a caller's buffer, which would have to stay
-    /// pinned across the suspension.
-    BufferHeldAcrossTheWait,
-    /// Nothing answers this wait without blocking a thread: it runs on a
-    /// thread of its own, or an offload no twin reaches.
-    NoTwin,
-}
-
-/// One parking native and what a machine makes of it.
+/// One parking native and the function a machine awaits in its place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ParkingNative {
     /// The native's HIR name: a free function's name, or `Class.member`.
     pub name: &'static str,
-    /// Its suspend form, or why it has none.
-    pub wait: NativeWait,
+    /// The HIR name of its twin: called with the same arguments, it returns a
+    /// `Future` of the native's result.
+    pub twin: &'static str,
 }
 
 /// Every parking native of the standard library.
 pub const PARKING_NATIVES: &[ParkingNative] = &[
     ParkingNative {
         name: "sleep",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("__timer")),
+        twin: "__timer",
     },
     ParkingNative {
         name: "Thread.join",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("Thread.__pollJoin")),
+        twin: "Thread.__pollJoin",
     },
     ParkingNative {
         name: "ReentrantLock.lock",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("ReentrantLock.__pollLock")),
+        twin: "ReentrantLock.__pollLock",
     },
     ParkingNative {
         name: "UnboundedChannel.receive",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("UnboundedChannel.__pollReceive")),
+        twin: "UnboundedChannel.__pollReceive",
     },
     ParkingNative {
         name: "BoundedChannel.send",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("BoundedChannel.__pollSend")),
+        twin: "BoundedChannel.__pollSend",
     },
     ParkingNative {
         name: "BoundedChannel.receive",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("BoundedChannel.__pollReceive")),
+        twin: "BoundedChannel.__pollReceive",
     },
     ParkingNative {
         name: "CountDownLatch.waitFor",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("CountDownLatch.__pollWaitFor")),
+        twin: "CountDownLatch.__pollWaitFor",
     },
     ParkingNative {
         name: "CountDownLatch.waitForMillis",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("CountDownLatch.__pollWaitForMillis")),
+        twin: "CountDownLatch.__pollWaitForMillis",
     },
     ParkingNative {
         name: "ReadWriteLock.readLock",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("ReadWriteLock.__pollReadLock")),
+        twin: "ReadWriteLock.__pollReadLock",
     },
     ParkingNative {
         name: "ReadWriteLock.writeLock",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("ReadWriteLock.__pollWriteLock")),
+        twin: "ReadWriteLock.__pollWriteLock",
     },
     ParkingNative {
         name: "Semaphore.acquire",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("Semaphore.__pollAcquire")),
+        twin: "Semaphore.__pollAcquire",
     },
     ParkingNative {
         name: "dnsResolve",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("dnsResolveAsync")),
+        twin: "__pollDnsResolve",
     },
     ParkingNative {
         name: "dnsResolveAny",
-        wait: NativeWait::Lacks(MissingForm::NoTwin),
+        twin: "__pollDnsResolveAny",
     },
     ParkingNative {
         name: "isReachable",
-        wait: NativeWait::Lacks(MissingForm::NoTwin),
+        twin: "__pollIsReachable",
     },
     ParkingNative {
         name: "streamReadInto",
-        wait: NativeWait::Lacks(MissingForm::BufferHeldAcrossTheWait),
+        twin: "__pollStreamReadInto",
     },
     ParkingNative {
         name: "streamWriteFrom",
-        wait: NativeWait::Lacks(MissingForm::BufferHeldAcrossTheWait),
+        twin: "__pollStreamWriteFrom",
     },
     ParkingNative {
         name: "Socket.connect",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("Socket.connectAsync")),
+        twin: "Socket.__pollConnect",
     },
     ParkingNative {
         name: "Socket.connectWithin",
-        wait: NativeWait::Lacks(MissingForm::NoTwin),
+        twin: "Socket.__pollConnectWithin",
+    },
+    ParkingNative {
+        name: "Socket.read",
+        twin: "Socket.__pollRead",
+    },
+    ParkingNative {
+        name: "Socket.write",
+        twin: "Socket.__pollWrite",
     },
     ParkingNative {
         name: "ServerSocket.accept",
-        wait: NativeWait::Form(SuspendForm::AwaitTwin("ServerSocket.acceptAsync")),
+        twin: "ServerSocket.__pollAccept",
     },
     ParkingNative {
         name: "InetAddress.getByName",
-        wait: NativeWait::Lacks(MissingForm::NoTwin),
+        twin: "InetAddress.__pollGetByName",
     },
     ParkingNative {
         name: "InetAddress.isReachable",
-        wait: NativeWait::Lacks(MissingForm::NoTwin),
+        twin: "InetAddress.__pollIsReachable",
     },
     ParkingNative {
         name: "Process.waitFor",
-        wait: NativeWait::Lacks(MissingForm::NoTwin),
+        twin: "Process.__pollWaitFor",
+    },
+    ParkingNative {
+        name: "__stdioReadByte",
+        twin: "__pollStdioReadByte",
+    },
+    ParkingNative {
+        name: "__stdioRead",
+        twin: "__pollStdioRead",
+    },
+    ParkingNative {
+        name: "__stdioReadLine",
+        twin: "__pollStdioReadLine",
+    },
+    ParkingNative {
+        name: "__stdioWrite",
+        twin: "__pollStdioWrite",
+    },
+    ParkingNative {
+        name: "__stdioWriteText",
+        twin: "__pollStdioWriteText",
+    },
+    ParkingNative {
+        name: "__stdioFlush",
+        twin: "__pollStdioFlush",
     },
 ];
 
-/// What a machine makes of the parking native `name`, `None` for a name the
-/// table does not hold — which the caller reads as "no form", the safe way.
-pub fn native_wait(name: &str) -> Option<NativeWait> {
+/// The twin a machine awaits in place of the parking native `name`, `None` for a
+/// name the table does not hold — whose caller then keeps a stack.
+pub fn twin_of(name: &str) -> Option<&'static str> {
     PARKING_NATIVES
         .iter()
         .find(|native| native.name == name)
-        .map(|native| native.wait)
+        .map(|native| native.twin)
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
 
-    use super::{native_wait, NativeWait, SuspendForm, PARKING_NATIVES};
+    use super::{twin_of, PARKING_NATIVES};
 
     #[test]
     fn test_parking_natives_no_name_is_listed_twice() {
@@ -166,15 +170,12 @@ mod tests {
     }
 
     #[test]
-    fn test_native_wait_sleep_awaits_the_timer_twin() {
-        assert_eq!(
-            native_wait("sleep"),
-            Some(NativeWait::Form(SuspendForm::AwaitTwin("__timer")))
-        );
+    fn test_twin_of_sleep_is_the_timer() {
+        assert_eq!(twin_of("sleep"), Some("__timer"));
     }
 
     #[test]
-    fn test_native_wait_unknown_name_has_no_row() {
-        assert_eq!(native_wait("println"), None);
+    fn test_twin_of_an_unknown_name_is_none() {
+        assert_eq!(twin_of("println"), None);
     }
 }

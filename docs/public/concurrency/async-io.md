@@ -1,30 +1,30 @@
 ---
 title: "Async I/O"
-description: "Non-blocking sockets, DNS and HTTP in Axle: the *Async verbs answer a Future<T> you await, driven by an epoll / kqueue / IOCP reactor on one thread, and the HTTP verbs that hand that same Future<T> to a spawned task instead."
+description: "Waiting on sockets, DNS and HTTP in Axle: the ordinary blocking verb parks only its task, a spawned function hands back a Future<T>, and an epoll / kqueue / IOCP reactor serves the socket waits on one thread."
 tags: ["futures", "io", "networking", "sockets"]
 ---
 
 # Async I/O
 
-The blocking verbs of `std::net` and `std::dns` park their task while they wait,
-so a `spawn`ed function can simply call them. Beside them, the network and DNS
-resources expose an `*Async` verb that returns a `Future<T>` directly. From the caller's side the API is the same whatever backs it:
-you `await` the handle, handle errors with `try` / `catch`, and compose it
-with other `Future<T>` handles.
+Every verb of `std::net` and `std::dns` that waits is written as an ordinary
+call. It parks its task while it waits, and in a function run by `spawn` it
+waits without a stack. To start several waits at once, `spawn` the functions
+that make them: each `spawn` answers a `Future<T>` you `await`, handle with
+`try` / `catch`, and compose with other handles.
 
-> **What this page covers:** the socket, DNS and HTTP `*Async` verbs · what
-> backs each one · timeouts and error handling across an `await` · what the
+> **What this page covers:** the socket, DNS and HTTP verbs that wait · what
+> backs each wait · timeouts and error handling across an `await` · what the
 > reactor cannot do (regular files) · the runtime mechanism under both.
 
 ## Two backings, neither blocks a thread
 
-Async I/O is served by two mechanisms. Both let the calling task
-park while the work is pending, and neither parks an OS thread on a
-single operation.
+A wait made in a spawned function is served by one of two mechanisms. Both let
+the task park while the work is pending, and neither parks an OS thread of the
+pool on a single operation.
 
 ```text
-  *Async verb on a socket              *Async verb on a DNS name / HTTP
-  ───────────────────────              ───────────────────────────────
+  a socket wait                        a name lookup
+  ─────────────                        ─────────────
   fd set non-blocking                  no fd exists the reactor can watch
         │                                      │
         ▼                                      ▼
@@ -40,10 +40,10 @@ single operation.
   fd is registered with the OS event queue: epoll on Linux, kqueue on
   macOS and the BSDs, IOCP on Windows. The event loop wakes the task
   the moment that fd is reported ready.
-- **Offload workers** (DNS, and a hostname `connectAsync`). No fd exists
-  that the reactor could watch, so the blocking call is queued to a pool of
-  OS worker threads. The event loop wakes the task when the job
-  publishes its result.
+- **Offload workers** (DNS, a connect to a hostname or under
+  `connectWithin`, and a read or write on a socket with `setTimeoutMillis`).
+  The blocking call is queued to a pool of OS worker threads. The event loop
+  wakes the task when the job publishes its result.
 
 The difference matters for scale. Reactor I/O handles thousands of
 simultaneous connections with no extra threads and no parked thread. Offload
@@ -51,12 +51,11 @@ work runs on a pool that keeps a few workers and grows past them on demand,
 so a burst of DNS lookups drains in waves, each wave a worker, rather than
 one lookup at a time.
 
-HTTP is a third case. `HttpClient::getAsync` and `postAsync` are written in
-Axle and run the blocking round-trip as a task started with `spawn`. They
-answer the same `Future<string>` (see [HTTP](#http) below).
+A wait made on a stack (in `main`, or in a task whose body keeps one) goes to a
+worker too.
 
-File I/O has no async verb. A regular file has no readiness to report, so
-there is no fd the reactor could watch. Hand file work to a spawned task and
+File I/O never goes to the reactor. A regular file has no readiness to report,
+so there is no fd to watch. Hand file work to a spawned task and
 `await` the result. See [Files](#files-use-a-task-not-the-reactor).
 
 ---
@@ -71,7 +70,7 @@ fn serve(port : i32) : void ! IOException {
     let srv : ServerSocket = new ServerSocket(port);
     srv.bind();
     while (true) {
-        let peer : Socket = await srv.acceptAsync();
+        let peer : Socket = srv.accept();
         spawn handleClient(peer);                     // one task per client
     }
 }
@@ -91,9 +90,9 @@ fn hangUp(peer : Socket) : void {
 
 fn handleClient(peer : Socket) : void {
     try {
-        let req  : string = await peer.readAsync(4096);
+        let req  : string = peer.read(4096);
         let resp : string = buildResponse(req);
-        await peer.writeAsync(resp);
+        peer.write(resp);
         hangUp(peer);
     } catch e : IOException | IllegalArgumentException {
         hangUp(peer);
@@ -106,30 +105,28 @@ fn main() : i32 ! IOException {
 }
 ```
 
-`acceptAsync`, `readAsync` and `writeAsync` integrate directly with the
-event loop's reactor. Each `await srv.acceptAsync()` drives the loop, which
-watches the server socket's fd and every client socket's fd at once. The
-moment any of them is ready, the matching task advances. No thread is
-blocked. Every client is its own task, and `handleClient` only waits at an
-`await`, so a waiting client [costs one small heap block](./coroutines.md).
+`accept`, `read` and `write` are served by the event loop's reactor, which
+watches the server socket's fd and every client socket's fd at once. The moment
+any of them is ready, the matching task advances. No thread is blocked. Every
+client is its own task, and a waiting client
+[costs one small heap block](./coroutines.md).
 
 ### Socket methods
 
 | Method | Returns | Throws | Notes |
 |---|---|---|---|
-| `connectAsync()` | `Future<void>` | `IOException` | TCP handshake; suspends until connected. An IP literal registers one I/O wait. A **hostname** resolves and connects on an offload worker |
-| `readAsync(max)` | `Future<string>` | `IOException`, `IllegalArgumentException` | Reads up to `max` bytes. Received bytes holding a NUL are refused with `IllegalArgumentException` rather than copied; use `readBytes` for binary data |
-| `writeAsync(data)` | `Future<void>` | `IOException` | Writes all bytes; suspends until drained |
-| `ServerSocket.acceptAsync()` | `Future<Socket>` | `IOException` | Accepts the next incoming connection |
+| `connect()` | `void` | `IOException` | TCP handshake; waits until connected. A **hostname** resolves and connects on an offload worker |
+| `read(max)` | `string` | `IOException`, `IllegalArgumentException` | Reads up to `max` bytes (1 MiB at most); `""` means the peer closed. Received bytes holding a NUL are refused with `IllegalArgumentException` rather than copied; use `readBytes` for binary data |
+| `write(data)` | `void` | `IOException` | Writes all bytes; waits until the send buffer took them |
+| `ServerSocket.accept()` | `Socket` | `IOException` | Accepts the next incoming connection |
 
-Each of these throws `IOException`, raised at the `await`; `readAsync` also
-throws `IllegalArgumentException` when the bytes it received hold a NUL, which
-an Axle `string` cannot carry. The blocking counterparts (`connect`,
-`readInto`, `writeFrom`, `accept`) are documented with the rest of the
-surface in the [stdlib overview](../stdlib/overview.md).
+A `close()` from another task ends a waiting call with an `IOException`. A
+socket that was never connected raises it at once. The rest of the surface
+(streams, timeouts) is documented in the
+[stdlib overview](../stdlib/overview.md).
 
-`Socket.close()` is synchronous and can itself raise `IOException`. Its
-signature is `void ! IOException`.
+`Socket.close()` can itself raise `IOException`. Its signature is
+`void ! IOException`.
 
 ### Echo server: a session that loops
 
@@ -151,10 +148,10 @@ fn hangUp(peer : Socket) : void {
 // failures.
 fn echoClient(peer : Socket) : void {
     try {
-        var msg : string = await peer.readAsync(1024);
+        var msg : string = peer.read(1024);
         while (msg.length > 0) {
-            await peer.writeAsync(msg);
-            msg = await peer.readAsync(1024);
+            peer.write(msg);
+            msg = peer.read(1024);
         }
     } catch e : IOException | IllegalArgumentException {
         // connection error: fall through to the close
@@ -166,7 +163,7 @@ fn echoServer(port : i32) : void ! IOException {
     let srv : ServerSocket = new ServerSocket(port);
     srv.bind();
     while (true) {
-        let peer : Socket = await srv.acceptAsync();
+        let peer : Socket = srv.accept();
         spawn echoClient(peer);
     }
 }
@@ -185,7 +182,7 @@ of a silent client holds only what the body keeps.
 
 ## Files: use a task, not the reactor
 
-There is no `File` `*Async` verb. A regular file is not a socket. It has no
+A `File` wait is not served by the reactor. A regular file is not a socket. It has no
 readiness to report, so there is no fd the reactor could watch. File work
 therefore runs in tasks: `spawn` one per file and `await` the results.
 
@@ -242,10 +239,11 @@ and [Tasks](./tasks.md).
 ## DNS
 
 A name lookup blocks for as long as the resolver takes, and it has no fd the
-reactor could watch. It therefore runs on the offload pool:
+reactor could watch. It therefore runs on the offload pool. `spawn` it to have
+several lookups in flight:
 
 ```axle
-use std::dns::dnsResolveAsync;
+use std::dns::dnsResolve;
 
 fn main() : i32 ! IOException {
     let hosts : string[] = [
@@ -257,7 +255,7 @@ fn main() : i32 ! IOException {
     // to the host count.
     var lookups : Future<string>[3];
     for (i of 0..3) {
-        lookups[i] = dnsResolveAsync(hosts[i]);   // all lookups queued now
+        lookups[i] = spawn dnsResolve(hosts[i]);   // all lookups queued now
     }
     for (j of 0..3) {
         let ip : string = await lookups[j];        // first IP, or "" on none
@@ -275,25 +273,25 @@ loop is parked, not spinning, the whole time.
 
 | Function | Returns | Throws | Notes |
 |---|---|---|---|
-| `dnsResolveAsync(host)` | `Future<string>` | `IOException` | First IP address, or `""` when the lookup has no result. Failures raise at the `await`. Import with `use std::dns::dnsResolveAsync;` |
-
-The synchronous `dnsResolve(host)` and `dnsResolveAny(host)` sit in the same
-module. They park their task until the answer is there.
+| `dnsResolve(host)` | `string` | `IOException` | First IP address, or `""` when the lookup has no result. `spawn` answers a `Future<string>` and failures raise at the `await` |
+| `dnsResolveAny(host)` | `bool` | none | Whether the name resolves at all |
 
 ---
 
 ## HTTP
 
-`HttpClient::getAsync` and `postAsync` run the full HTTP round-trip (connect,
-request, response) as a **spawned task**. They answer a `Future<string>` that
-you `await`:
+The HTTP verbs are ordinary calls that answer an `HttpResponse`. To run several
+requests at once, `spawn` a function that makes one:
 
 ```axle
 use std::net::HttpClient;
 
-// `! IOException`: starting the work with `getAsync` is itself a throwing
-// call (its signature declares it), so the call sites need the error set.
-// The per-request error at the `await` is handled by the `try`.
+fn fetch(url : string) : string ! IOException {
+    return new HttpClient().get(url).body();
+}
+
+// `! IOException`: spawning a throwing function carries its error set to the
+// caller. The per-request error at the `await` is handled by the `try`.
 fn main() : i32 ! IOException {
     let urls : string[] = [
         "https://api.service-a.com/data",
@@ -302,7 +300,7 @@ fn main() : i32 ! IOException {
     ];
     var pending : Future<string>[3];
     for (i of 0..3) {
-        pending[i] = HttpClient::getAsync(urls[i]);   // all three filed as tasks
+        pending[i] = spawn fetch(urls[i]);   // all three filed as tasks
     }
     var ok : i32 = 0;
     for (j of 0..3) {
@@ -317,35 +315,17 @@ fn main() : i32 ! IOException {
 }
 ```
 
-| Method | Returns | Notes |
-|---|---|---|
-| `HttpClient::getAsync(url)` | `Future<string>` | `GET`; the body as a string |
-| `HttpClient::getAsync(url, opts)` | `Future<string>` | `GET` under a `RequestOptions` record |
-| `HttpClient::postAsync(url, body)` | `Future<string>` | `POST` with a body |
-| `HttpClient::postAsync(url, body, opts)` | `Future<string>` | `POST` under a `RequestOptions` record |
+The task answers the body as text. The response owns its buffer, so it is read
+and released inside the task that made the request.
 
-These are static. Each body is `spawn` of a blocking helper, so the handle
-is stackful-backed. The helper is the same blocking exchange the synchronous
-path runs, filed as a task instead of called inline. Only the body is
-carried, as text. The response owns its buffer, and handing that buffer
-across a thread would need an ownership answer this shortcut does not give.
-
-**Three requests.** The exchange itself never awaits. Each of its blocking
-steps (the connect, the reads, the writes) leaves the carrier and parks the
-task while the kernel works. The three round-trips therefore overlap: while
-one task waits on the kernel, its carrier runs whatever else it holds.
-
-What the `Future<T>` adds is the handle. All three are filed before the first is
-awaited, so the code reads as "start three, settle three" rather than three
-nested calls. Each response is released where it is consumed.
+**Three requests.** Each blocking step of an exchange (the connect, the reads,
+the writes) parks the task while the kernel works. The three round-trips
+therefore overlap: while one task waits on the kernel, its carrier runs
+whatever else it holds.
 
 The overlap is not a guarantee of one core per request. The three are handed
 to the carrier pool and taken by whichever carriers are free. On a machine
 with spare cores each may parse on a thread of its own.
-
-A fourth and fifth exchange, however, share those threads with these. The waits also run one
-level lower, on the offload pool, which grows past its core workers on
-demand up to a ceiling. A call past that ceiling queues.
 
 A program whose wall-clock time is dominated by HTTP *processing*, rather
 than round-trips, wants a thread it does not share. Put each exchange on its
@@ -363,22 +343,27 @@ connects on all of them. A certificate the store does not vouch for raises
 
 ## Timeouts
 
-`.timeout(ms)` works on every `Future<T>` on this page, whichever backing it
-holds. What is left behind differs:
+`.timeout(ms)` works on every `Future<T>`. On the handle of a spawned call it
+bounds the **wait**, not the work: the caller stops waiting, and the call runs
+on to its own end with its result dropped. To end the work itself, set the
+deadline where the work is:
 
-| Backing | Verbs | On expiry |
-|---|---|---|
-| Socket wait | every `*Async` socket verb and `dnsResolveAsync` | the wait on the socket is **dropped**; nothing runs on |
-| Stackful (spawned task) | `HttpClient::getAsync` / `postAsync` | the caller stops **waiting**; the spawned exchange runs on to its own end and its result is dropped |
+| Wait | Deadline |
+|---|---|
+| Connect | `socket.connectWithin(ms)` |
+| Read and write | `socket.setTimeoutMillis(ms)`, set after connecting |
+| Accept | `close()` the listener from another task |
+| HTTP request | `HttpRequest.timeoutMillis(ms)` |
 
 ```axle
 use std::net::HttpClient;
-use std::dns::dnsResolveAsync;
+use std::dns::dnsResolve;
 
 fn reliableResolve(host : string) : string {
     try {
+        let lookup : Future<string> = spawn dnsResolve(host);
         // `.timeout(ms)` gives the `await` its deadline.
-        return await dnsResolveAsync(host).timeout(5000);
+        return await lookup.timeout(5000);
     } catch e : TimeoutException {
         return "";
     } catch e : IOException {
@@ -386,10 +371,8 @@ fn reliableResolve(host : string) : string {
     }
 }
 
-// HTTP carries its own deadline, set on the request rather than on the
-// wait. A `.timeout(ms)` on `getAsync`'s handle stops the wait but leaves
-// the exchange running. The request deadline ends the exchange itself, and
-// bounds a peer that accepts and then says nothing.
+// HTTP carries its own deadline, set on the request. It ends the exchange
+// itself, and bounds a peer that accepts and then says nothing.
 fn reliableFetch(url : string) : string {
     try {
         return HttpClient::request(url)
@@ -402,24 +385,26 @@ fn reliableFetch(url : string) : string {
 }
 ```
 
-When the deadline hits, `TimeoutException` is thrown and the handle is spent.
-A socket wait is dropped. A function runs on to its end. The same `try` / `catch`
-catches both timeout and I/O errors. For HTTP, the request deadline travels
-with the request and surfaces as `IOException`.
+When the deadline of a `.timeout(ms)` hits, `TimeoutException` is thrown and the
+handle is spent. A request deadline surfaces as `IOException`.
 
 ---
 
 ## Error handling
 
-An error of an `*Async` verb is raised at the `await`, so you handle it the same
-way as any other:
+What a spawned function raises arrives at the `await` of its handle:
 
 ```axle
 use std::net::HttpClient;
 
+fn fetch(url : string) : string ! IOException {
+    return new HttpClient().get(url).body();
+}
+
 fn safeGet(url : string) : string {
     try {
-        return await HttpClient::getAsync(url);
+        let pending : Future<string> = spawn fetch(url);
+        return await pending;
     } catch e : IOException {
         return "error: " + e.message;
     }
@@ -504,21 +489,17 @@ past the ceiling waits its turn.
 
 The calling task parks the instant
 the job is submitted and resumes once the slot is filled. Errors from the
-worker are raised on the consuming thread at the `await`, so
-`try { await op } catch` works as usual.
+worker are raised on the consuming thread, in the frame that waits, so
+`try` / `catch` around the call works as usual.
 
-The blocking verbs share this pool. A blocking socket call made from a task (a synchronous `connect`, `accept`, read or write) is queued to the same
-pool. It parks the task while it runs, which keeps the carrier free to run
-the tasks that share its thread.
+Socket calls made on a stack share this pool. A `connect`, `accept`, read or
+write made from such a frame is queued to it, and parks the task while it runs,
+which keeps the carrier free to run the tasks that share its thread.
 
-The two forms therefore compete for the same
-slots, and the ceiling applies to both.
-
-The runtime's own blocking submits are what reach this pool. They come from
-the stdlib's awaits (a name lookup, a hostname `connectAsync`), from the
-blocking socket verbs above, and from `Process.waitFor`. An ordinary blocking
-call in your own Axle code (a file read or write, a call into C) is not
-submitted. It holds the carrier it was made on.
+The stdlib's own blocking submits are what reach this pool: the lookups, the
+socket waits listed above and `Process.waitFor`. An ordinary blocking call in
+your own Axle code (a file read or write, a call into C) is not submitted. It
+holds the carrier it was made on.
 
 The pool starts on the first offload and is never torn down. A program that
 never offloads pays for no worker at all.
@@ -529,9 +510,9 @@ never offloads pays for no worker at all.
 
 | Feature | State | Detail / workaround |
 |---|---|---|
-| `*Async` verb for a regular file | Not provided | A file has no readiness for the reactor to watch. Use `spawn` and `await` (see [Files](#files-use-a-task-not-the-reactor)) |
-| `.timeout(ms)` on `HttpClient::getAsync` / `postAsync` | Stops the wait, not the exchange | The handle is a spawned task, and a task cannot be cancelled from outside. Set `HttpRequest.timeoutMillis(ms)` on the request to end the exchange itself |
-| Blocking socket waits | Hold an offload worker for as long as they wait | The pool holds at most 256 workers. Past that, later blocking calls (a write that would unblock a peer included) queue behind waits that may never end. Give each connection a `readAsync`, which waits on the reactor and holds no worker |
+| Reactor wait on a regular file | Not provided | A file has no readiness to watch. Use `spawn` and `await` (see [Files](#files-use-a-task-not-the-reactor)) |
+| `.timeout(ms)` on a spawned call | Stops the wait, not the work | A task cannot be cancelled from outside. Set the deadline on the socket or the request |
+| Socket waits made on a stack | Hold an offload worker for as long as they wait | The pool holds at most 256 workers. Past that, later blocking calls (a write that would unblock a peer included) queue behind waits that may never end. Give each connection a spawned function that needs no stack, whose waits hold no worker |
 
 ## See also
 

@@ -148,6 +148,11 @@ impl Sock {
         )
     }
 
+    /// Whether the owner bounded how long one read or write may wait.
+    pub(crate) fn has_wait_limit(&self) -> bool {
+        self.wait_limit_millis.load(Ordering::Acquire) > 0
+    }
+
     /// The handle, for the reactor to arm. Borrowed, never transferred: the
     /// `Sock` stays the owner and the registration never outlives it.
     pub(crate) fn raw(&self) -> RawSocketHandle {
@@ -192,7 +197,7 @@ impl Sock {
     }
 
     /// Start a non-blocking connect and answer the socket while it is still
-    /// in flight — the readiness-driven `connectAsync` path, which watches
+    /// in flight — the readiness-driven path of a launched `connect`, which watches
     /// the handle writable and then reads `SO_ERROR`.
     pub(crate) fn begin_connect(addr: &SocketAddr) -> SysResult<Sock> {
         let sock = Sock::open_for(addr)?;
@@ -277,8 +282,8 @@ impl Sock {
         Ok(())
     }
 
-    /// Whether the descriptor is in non-blocking mode — the mode the async
-    /// verbs switch it to, and the one in which a call can be tried in place.
+    /// Whether the descriptor is in non-blocking mode — the mode a launched
+    /// function's waits switch it to, and the one in which a call can be tried in place.
     pub(crate) fn is_nonblocking(&self) -> bool {
         self.nonblocking.load(Ordering::Acquire)
     }

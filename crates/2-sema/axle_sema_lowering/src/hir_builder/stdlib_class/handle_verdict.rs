@@ -128,9 +128,8 @@ fn inherits_throwable(ctx: &LowerCtx, class_export: &HirClassExport) -> bool {
 ///   `handle : i64` (`FileInputStream` holds its libc `FILE*` there)
 ///   while every method is a compiled Axle body.
 ///
-/// A `static extern "C" fn` is not evidence either: it takes no receiver
-/// (`HttpClient::getAsync`), so it says nothing about how an instance
-/// crosses the FFI.
+/// A `static extern "C" fn` is not evidence either: it takes no receiver,
+/// so it says nothing about how an instance crosses the FFI.
 fn declares_native_instance_method(
     ctx: &LowerCtx,
     module_path: &str,

@@ -29,8 +29,8 @@ const ROUND_TRIP_DEADLINE_MS : i32 = 4000;
 // Reads one request, echoes it back and records the connection as served.
 // Returns 1, so the fan-in over the handlers adds up to their count.
 fn serveConnection(conn : Socket, served : AtomicI32) : i32 ! IOException, IllegalArgumentException {
-    let request : string = await conn.readAsync(64);
-    await conn.writeAsync("echo:" + request);
+    let request : string = conn.read(64);
+    conn.write("echo:" + request);
     conn.close();
     served.incrementAndGet();
     return 1;
@@ -41,7 +41,7 @@ fn serveConnection(conn : Socket, served : AtomicI32) : i32 ! IOException, Illeg
 // it outlives the iteration that accepted it without a close underneath.
 fn acceptLoop(listener : ServerSocket, served : AtomicI32, n : i32) : i32 ! IOException, IllegalArgumentException {
     if (n == 0) { return 0; }
-    let conn : Socket = await listener.acceptAsync();
+    let conn : Socket = listener.accept();
     let handler : Future<i32> = spawn serveConnection(conn, served);
     let rest : i32 = acceptLoop(listener, served, n - 1);
     return (await handler) + rest;
@@ -50,9 +50,9 @@ fn acceptLoop(listener : ServerSocket, served : AtomicI32, n : i32) : i32 ! IOEx
 // One connection, one round trip, run as a task the caller drains.
 fn oneClient(port : i32, payload : string) : i32 ! IOException, IllegalArgumentException {
     let s : Socket = new Socket("127.0.0.1", port);
-    await s.connectAsync();
-    await s.writeAsync(payload);
-    let reply : string = await s.readAsync(64);
+    s.connect();
+    s.write(payload);
+    let reply : string = s.read(64);
     s.close();
     if (reply.equals("echo:" + payload)) { return 1; }
     return 0;

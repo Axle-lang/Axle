@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
 // A readiness wake on an armed fd must reach a task a peer carrier runs.
 //
-// The spawned task runs on a peer and arms `acceptAsync`'s fd on the peer's
+// The spawned task runs on a peer and arms `accept`'s fd on the peer's
 // own reactor, so the wake must arrive through the peer's idle park: when
 // `main` dials the port, a peer waiting on anything else is never told and the
 // program hangs at `await server`. Without the `spawn`, `main`'s frame would
@@ -17,7 +17,7 @@ use std::net::ServerSocket;
 use std::net::Socket;
 
 fn acceptRequest(srv : ServerSocket) : i32 ! IOException {
-    let peer : Socket = await srv.acceptAsync();
+    let peer : Socket = srv.accept();
     peer.close();
     return 1;
 }
@@ -46,7 +46,7 @@ fn main() : i32 {
         sleep(20);
 
         let dialer : Socket = new Socket("127.0.0.1", port);
-        await dialer.connectAsync();
+        dialer.connect();
         var connected : i32 = 0;
         if (dialer.isConnected()) { connected = 1; }
         if (connected != 1) { return 2; }

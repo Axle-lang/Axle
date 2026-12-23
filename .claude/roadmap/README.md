@@ -171,7 +171,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§84` | Enum modernisation: what still blocks | [`features.md`](features.md) |
 | `§86` | `axle_mutex_destroy` has no producer | [`features.md`](features.md) |
 | `§88` | Cross-platform codegen: the tests are thin | [`tooling.md`](tooling.md) |
-| `§89` | Asynchronous file streams (`readAsync` / `writeAsync`) | [`features.md`](features.md) |
 | `§94` | A foreign symbol linked twice, on both sides of a boundary | [`tooling.md`](tooling.md) |
 | `§95` | No measurement of heap drift over time | [`perf.md`](perf.md) |
 | `§108` | A handle whose index comes out as `i64` keeps its register slot | [`bugs.md`](bugs.md) |

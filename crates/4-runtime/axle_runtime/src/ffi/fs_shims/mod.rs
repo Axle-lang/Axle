@@ -17,6 +17,8 @@
 //! failure is a sentinel in the return value, never a panic, which at a C-ABI
 //! boundary would be undefined behaviour.
 
+use core::ffi::c_void;
+
 use axle_common::abi::runtime_ffi_symbol::code;
 
 /// Deepest directory nesting the recursive remove descends. The walk
@@ -139,6 +141,15 @@ impl Kind {
             Kind::Directory => code::PATH_IS_DIRECTORY,
         }
     }
+}
+
+/// Whether a read or a write on the open C stream `stream` may wait for
+/// somebody else: true for a pipe, a FIFO or a terminal, false for a file.
+///
+/// A stream whose kind cannot be read answers true: a call that did not need a
+/// worker costs a hand-off, one that did would hold its carrier.
+pub fn stream_may_wait(stream: *mut c_void) -> bool {
+    !stream.is_null() && !sys::is_regular_file(stream)
 }
 
 /// The `extern "C"` surface itself — every `axle_rt_*` entry point the

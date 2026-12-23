@@ -123,7 +123,7 @@ the one `std::sync::Mutex` in `mem/heap/mmap_registry.rs` and `Arc` in
 | `std::cell`, `std::ptr`, `std::mem`, `std::slice`, `std::str` | `core::` | `lazy_slot.rs`, `mem/heap/global_alloc.rs`, `ffi/marshal/mod.rs`, `exception/slot.rs` |
 | `std::alloc::{GlobalAlloc, Layout}` | `core::alloc` | `mem/heap/global_alloc.rs`, `mem/shared/shared_obj.rs` |
 | `std::ffi::{CStr, c_char, c_int, c_void}`, `std::os::raw` | `core::ffi` | `exception/native_throw.rs`, `ffi/printf.rs` |
-| `std::fmt`, `std::sync::atomic`, `std::time::Duration` | `core::` | `native/handles.rs`, `native/net/async_ops.rs`, `native/net/connect.rs` |
+| `std::fmt`, `std::sync::atomic`, `std::time::Duration` | `core::` | `native/handles.rs`, `native/net/socket_wait.rs`, `native/net/connect.rs` |
 | `std::mem::offset_of!` | `core::mem::offset_of!` | `exception/payload.rs` |
 | `std::sync::{Arc, Weak}` | `alloc::sync` | `native/concurrent/`, `native/net/`, `concurrency/synchronized/registry.rs` |
 | `std::collections::{BTreeMap, VecDeque}` | `alloc::collections` | `native/sys/sys.rs`, `concurrency/wait/list.rs` |

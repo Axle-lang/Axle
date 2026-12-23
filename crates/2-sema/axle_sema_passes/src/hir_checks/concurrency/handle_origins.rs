@@ -20,7 +20,7 @@
 //! A handle the frame did not mint — a parameter, a field read — carries
 //! nothing here: the frame that let it go answered for it. A call to a plain
 //! function returning a `Future` counts as minting it, its `!` set naming
-//! what the handle may raise (`HttpClient::getAsync … : Future<string> !
+//! what the handle may raise (`fn fetch(url) : Future<string> !
 //! IOException`); the call is charged at its own site as well, since a plain
 //! body may raise before it hands the handle over.
 //!

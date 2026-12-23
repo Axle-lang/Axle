@@ -104,13 +104,15 @@ carrier until it is done.
 | The body… | Keeps a stack? | Why |
 |---|---|---|
 | calls `sleep(ms)` or `await`s a future, with `.timeout(ms)` or without, in statement position | no | the body can pause there |
+| calls `dnsResolve(host)`, or `connect()` or `accept()` on a socket, in statement position | no | the network wait is one the body can pause at |
 | calls a function or a class method that does only that, in statement position | no | the callee pauses in the same way |
 | waits inside a loop | no | the body goes back to the head of the loop |
 | waits inside a `try` that has only `catch`es | no | each part of the body runs under the same `catch`es |
 | waits inside a `catch` | yes | the handler holds the exception until its end |
 | waits inside `defer`, `synchronized`, or a `try` with a `finally` | yes | the cleanup would run at each pause |
-| takes a lock, or receives from a channel | yes | that wait has no cut point |
-| waits in a ternary arm, or on the right of `&&` or `\|\|` | yes | the wait is inside a value |
+| takes a lock, receives from a channel, or reads a socket | no | the task waits without a stack until it is woken |
+| waits in a ternary, a `match` arm, or on the right of `&&`, `\|\|` or `??` | no | only the branch that runs pauses |
+| waits in a `match` guard | yes | the arm is still being chosen |
 | waits through a trait call, a function value, a constructor or a destructor | yes | only a call that names one function can be cut |
 | never waits | yes | there is nothing to cut, and the task runs straight to its end |
 

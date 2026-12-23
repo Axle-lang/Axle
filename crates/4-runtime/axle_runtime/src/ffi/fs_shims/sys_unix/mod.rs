@@ -19,7 +19,7 @@ use crate::fs_shims::Kind;
 mod open;
 mod process_path;
 
-pub(super) use open::open_file;
+pub(super) use open::{is_regular_file, open_file};
 pub(super) use process_path::{current_dir, current_exe, set_current_dir};
 
 /// Mode bits for a created directory, before the process umask narrows them.

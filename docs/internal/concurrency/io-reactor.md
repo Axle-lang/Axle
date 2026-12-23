@@ -20,10 +20,11 @@ Both produce an awaitable `Future<T>` handle and raise errors on the
 consuming thread at the `await`, so a failed operation surfaces as an
 exception at the point the program waits for it.
 
-> **Unverified:** that `try { await op } catch` behaves identically to the
-> sync verb. `tests/samples/compile_pass/concurrency/read_async_ends_when_a_sibling_closes_the_socket.axle`
-> pins the catch of an `IOException` raised by `readAsync`, but no sample pairs
-> the `…Async` form with its blocking verb.
+> **Unverified:** that a failed socket wait is caught the same way from a
+> machine as from a stack.
+> `tests/samples/compile_pass/concurrency/read_ends_when_a_sibling_closes_the_socket.axle`
+> pins the catch of an `IOException` raised by a parked `read`, but no sample
+> pairs it with the wait a stack makes.
 
 The two classes differ in what keeps them from blocking. A reactor operation
 only needs its descriptor to become ready, so the loop watches the descriptor.
@@ -32,7 +33,7 @@ An offload operation has no descriptor to watch, so a worker thread runs it.
 ```text
  task on carrier C                    OS event queue (one per thread)
  -----------------                    --------------------------------
- await readAsync(sock)
+ await __pollRead(sock)
    register_io_eager ── WouldBlock ─► arm(key, fd)   oneshot
    park on the handle                       │
                                             │ socket becomes readable
@@ -120,9 +121,9 @@ closed under them stranded. What the index saves is the
 only the one the word holds. Readiness is the only thing that re-attempts a
 pending `Io`, so a waiter no event names is one no round can advance.
 
-- Two tasks awaiting one socket (two `acceptAsync` on a listener, two
-  `readAsync` on a connection) are each told when it is ready.
-- A `readAsync` and a `writeAsync` sharing a connection do not steal each
+- Two tasks awaiting one socket (two `accept` on a listener, two
+  `read` on a connection) are each told when it is ready.
+- A `read` and a `write` sharing a connection do not steal each
   other's wake — which an interest taken from one direction alone would do: a
   read-only registration never names the writer, and a write-only one names a
   socket that is writable at every wait.
@@ -320,8 +321,8 @@ burst) and, for each ready handle:
      Each gets **a raise of its own**: `capture_done` drains the thread's
      exception slot on every call, so one raise shared by the set would be
      claimed by the first key and leave its siblings with a plain success — a
-     null `string` an awaiter dereferences for a `readAsync`, a silent "all
-     written" for a `writeAsync`.
+     null `string` an awaiter dereferences for a `read`, a silent "all
+     written" for a `write`.
 3. A second `with_tasks` borrow takes those forgotten keys out of the table, and
    they are settled `Done` — one raise-and-capture pair per key, outside the
    borrow that took them out.
@@ -406,7 +407,7 @@ and reading the verdict are both the stdlib's socket seam
 (`native/net/sys/sys_unix/`, `native/net/sys/sys_windows/`), which is where
 the per-OS spelling lives and the only place it does.
 
-A **hostname** `connectAsync` still resolves and connects on an offload
+A launched `connect` to a **hostname** resolves and connects on an offload
 worker, above that seam and platform-neutral, because a name lookup blocks for
 as long as a resolver takes and must not run on the event-loop thread. What
 distinguishes the two is a numeric-only lookup, which refuses a name outright
@@ -431,9 +432,8 @@ publishes the job's `OffloadOutcome` into. The scheduler polls
 `try_consume` takes the outcome from the slot and raises the error outcome on
 the consuming thread if `error.is_some()`.
 
-Used for: DNS resolution (`net/dns.rs`) and a **hostname** `Socket.connectAsync`
-(the `getaddrinfo` + connect run on the worker so the lookup never blocks the
-loop, `net/async_io.rs`) — the operations with no readiness fd. The
+Used for: the operations with no readiness fd, DNS resolution (`net/dns.rs`)
+and a **hostname** connect (`net/connect.rs`) among them. The
 stdlib's *blocking* natives reach the same pool through the other door: their
 helper in `native/net/blocking.rs` calls the runtime's
 `blocker::hand_off_blocking`, which files a `TaskEntry::Handoff` row and settles
@@ -466,8 +466,8 @@ receives it as a normal `string` value and frees it at scope exit.
 - `crates/4-runtime/axle_runtime/src/concurrency/coro/offload/` — `OffloadOutcome`, `register_offload`
 - `crates/5-stdlib/axle_stdlib/native/net/sys/mod.rs` — the socket seam
 - `crates/5-stdlib/axle_stdlib/native/net/connect.rs` — every way a `Socket`
-  reaches a peer; the pending `connectAsync` is the one the reactor drives
-- `crates/5-stdlib/axle_stdlib/native/net/async_io.rs` — `Socket.readAsync/writeAsync`
+  reaches a peer; a launched `connect` to a literal is the one the reactor drives
+- `crates/5-stdlib/axle_stdlib/native/net/socket_wait.rs` — `Socket.read` / `write`
 
 ## Limits / Uncabled
 
@@ -475,4 +475,4 @@ receives it as a normal `string` value and frees it at scope exit.
 |---|---|---|
 | Interrupting a running offload job | A cancelled offload future releases its result through the slot's `Drop`, but the worker stays inside its blocking syscall until the kernel returns. | A per-platform cancellable call in the stdlib natives, below `register_offload`. |
 | Moving a registration between carriers | A registration belongs to the carrier that armed it; only a close or abandon is posted across carriers. | `io_poller` and `coro/io_abandon.rs`, carrying the key in the mailbox notice. |
-| Equivalence of `try { await op } catch` with the sync verb | The catch of a `readAsync` is pinned by a sample; no sample compares it with the sync verb. | A sample pair in `tests/samples/` comparing the two forms. |
+| Equivalence of a catch in a machine and on a stack | The catch of a parked `read` is pinned by a sample; no sample compares it with the wait a stack makes. | A sample pair in `tests/samples/` comparing the two. |

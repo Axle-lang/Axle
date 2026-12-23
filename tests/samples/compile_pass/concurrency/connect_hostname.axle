@@ -1,7 +1,7 @@
 // EXPECTED_EXIT: 0
-// connectAsync to a HOSTNAME ("localhost", not an IP literal) takes the
-// offload resolve+connect path: getaddrinfo must not block the single
-// event-loop thread, so resolution AND connect run on an offload worker,
+// `connect()` in a launched function, to a HOSTNAME ("localhost", not an IP
+// literal), takes the resolve+connect path: getaddrinfo must not block the
+// event-loop thread, so resolution AND connect run on a worker,
 // then the stream is installed on the Socket handle. The resolver may
 // hand back IPv6 (::1) first; the connect falls back across every
 // resolved address until one reaches the IPv4 listener, like
@@ -23,7 +23,7 @@ fn acceptOne(srv : ServerSocket) : i32 ! IOException {
 fn connectClient(port : i32) : i32 ! IOException {
     sleep(1); // suspension before connect
     let s : Socket = new Socket("localhost", port);
-    await s.connectAsync(); // offload resolve + connect
+    s.connect(); // worker resolve + connect
     var ok : i32 = 0;
     if (s.isConnected()) { ok = 1; }
     s.close();

@@ -103,7 +103,7 @@ impl BlockingWait {
             }
             let chunk = data.get(sent..).unwrap_or(&[]);
             match send_raw(raw, chunk) {
-                Ok(0) => return Err(SysError::Os(sys::CONNECTION_RESET)),
+                Ok(0) => return Err(SysError::peer_gone()),
                 Ok(wrote) => {
                     sent = sent.saturating_add(wrote);
                     deadline = Deadline::start(self.limit);
@@ -179,7 +179,7 @@ mod tests {
         (client, peer)
     }
 
-    /// A blocking read on a descriptor an async verb made non-blocking waits
+    /// A blocking read on a descriptor a launched function's wait made non-blocking waits
     /// for the bytes instead of answering "would block" as a failure.
     #[test]
     fn test_blocking_recv_on_a_non_blocking_socket_waits_for_the_bytes() {

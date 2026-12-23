@@ -24,9 +24,9 @@ fn square(n : i32) : i32 {
 
 fn server(srv : ServerSocket, n : i32) : i32 ! IOException, IllegalArgumentException {
     if (n == 0) { return 0; }
-    let peer : Socket = await srv.acceptAsync(); // IO dependency
-    let msg : string = await peer.readAsync(32);
-    await peer.writeAsync(msg); // zero-copy echo
+    let peer : Socket = srv.accept(); // IO dependency
+    let msg : string = peer.read(32);
+    peer.write(msg); // zero-copy echo
     peer.close();
     let rest : i32 = server(srv, n - 1); // task dependency
     return rest + 1;
@@ -37,10 +37,10 @@ fn client(port : i32, id : i32) : i32 ! IOException, IllegalArgumentException {
     let t : Future<i32> = spawn square(id); // spawned task
     let n : i32 = await t;                // task dependency (suspension)
     let s : Socket = new Socket("127.0.0.1", port);
-    await s.connectAsync();            // IO dependency
+    s.connect();            // IO dependency
     let msg : string = i64ToString(n); // payload from the task result
-    await s.writeAsync(msg);
-    let reply : string = await s.readAsync(16);
+    s.write(msg);
+    let reply : string = s.read(16);
     s.close();
     if (reply.equals(msg)) { return 1; } // echoed our own id^2 back
     return 0;

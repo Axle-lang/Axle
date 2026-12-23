@@ -23,18 +23,18 @@ fn handle_closes(program: &HirProgram, function: &str) -> usize {
 const ACCEPTORS: &str = "use std::net::ServerSocket;\n\
      use std::net::Socket;\n\
      fn handle(peer : Socket) : i32 ! IOException, IllegalArgumentException {\n\
-         let msg : string = await peer.readAsync(64);\n\
+         let msg : string = peer.read(64);\n\
          peer.close();\n\
          return 1;\n\
      }\n\
      fn peek(peer : Socket) : i32 { return 1; }\n\
      fn acceptOne(srv : ServerSocket) : i32 ! IOException, IllegalArgumentException {\n\
-         let peer : Socket = await srv.acceptAsync();\n\
+         let peer : Socket = srv.accept();\n\
          let h : Future<i32> = spawn handle(peer);\n\
          return await h;\n\
      }\n\
      fn acceptAndPeek(srv : ServerSocket) : i32 ! IOException {\n\
-         let peer : Socket = await srv.acceptAsync();\n\
+         let peer : Socket = srv.accept();\n\
          return peek(peer);\n\
      }\n";
 

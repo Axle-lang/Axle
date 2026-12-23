@@ -9,7 +9,7 @@
 //! Entry: a site of a body, and the suspension fact. Exit: its answer; the
 //! program is unchanged.
 
-use axle_common::abi::suspend_form::{self, NativeWait, SuspendForm};
+use axle_common::abi::suspend_form;
 
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::verdict::{HirFunctionKind, UnawaitableCall};
@@ -199,8 +199,5 @@ pub fn cut_refusal(program: &HirProgram, f: &HirFunction) -> Option<UnawaitableC
 /// The twin a machine awaits in place of the parking native `f`, when the
 /// suspend-form table names one and this program carries it.
 pub fn twin_of(program: &HirProgram, f: &HirFunction) -> Option<FunctionId> {
-    match suspend_form::native_wait(&f.name)? {
-        NativeWait::Form(SuspendForm::AwaitTwin(twin)) => program.native_named(twin),
-        NativeWait::Lacks(_) => None,
-    }
+    program.native_named(suspend_form::twin_of(&f.name)?)
 }

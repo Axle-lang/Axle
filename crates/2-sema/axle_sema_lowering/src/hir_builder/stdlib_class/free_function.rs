@@ -5,7 +5,7 @@
 //! `self`; the stdlib's `HirFunctionExport.params` is used verbatim
 //! as the function's parameter list.
 
-use axle_common::abi::suspend_form::{self, NativeWait, SuspendForm};
+use axle_common::abi::suspend_form;
 use axle_common::abi::symbol_dispatch;
 use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
@@ -195,10 +195,7 @@ fn suspend_form_of(
     ctx: &LowerCtx,
     export: &HirFunctionExport,
 ) -> Option<(String, HirFunctionExport)> {
-    match suspend_form::native_wait(&export.name)? {
-        NativeWait::Form(SuspendForm::AwaitTwin(twin)) => exported(ctx, twin),
-        NativeWait::Lacks(_) => None,
-    }
+    exported(ctx, suspend_form::twin_of(&export.name)?)
 }
 
 /// The export every module's surface holds under `name`, with its module.

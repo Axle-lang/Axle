@@ -22,7 +22,7 @@ Every task shares the `i64` handle space and the handle type `Future<T>`. A
 | Way to mint | Handle | Consuming verb | Peeking verb | Backed by |
 |---|---|---|---|---|
 | `spawn fn(args)` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | a task on a pooled stack (`axle_task_*`), or a coroutine frame when the body is a state machine ([`spawn-backing.md`](spawn-backing.md)) |
-| `spawn sleep(ms)`, a stdlib `…Async` verb, `Future::all(xs)` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | a row of the event loop, with neither a stack nor a body of the program (`axle_coro_*`) |
+| `spawn sleep(ms)`, a spawned native such as `spawn dnsResolve(h)`, `Future::all(xs)` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | a row of the event loop, with neither a stack nor a body of the program (`axle_coro_*`) |
 | `Thread` | `Thread` | `t.join()` | `t.isAlive()` | a platform thread (`axle_thread_await`) |
 
 **One verb per handle kind.** `await` is the verb for a `Future<T>` and `.join()`
@@ -256,8 +256,8 @@ that a function calling one waits. See
 
 ### Accept loops
 
-An accept loop is an ordinary loop: `while (true) { let c = await
-srv.acceptAsync(); spawn serve(c); }`. In `main` it drives the event loop between
+An accept loop is an ordinary loop: `while (true) { let c = srv.accept();
+spawn serve(c); }`. In `main` it drives the event loop between
 two connections. In a spawned function each turn is a cut like any other, so the
 loop waits without a stack ([`spawn-backing.md`](spawn-backing.md)).
 

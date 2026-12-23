@@ -59,13 +59,13 @@ of the design that have no route in the code yet.
   an `accept` with no client, a read from a peer that says nothing — because
   enough of them hold every worker, and the next call, however short, queues
   behind calls that may never return. A task's blocking foreign call shares the
-  pool with the `…Async` offloads — one queue, one ceiling.
+  pool with the offloads a launched function awaits — one queue, one ceiling.
 - **A worker's job is not bounded in time, so a blocking call can hold a worker
   for as long as the kernel takes.** An `accept` with no peer, a `recv` with
   nothing arrived: the worker is inside the syscall and nothing preempts it.
   Growth keeps the next call from queueing behind such calls until the cap; past
   `OFFLOAD_POOL_MAX` blocked calls, a later one — a socket read, a name lookup
-  the `…Async` path offloads — queues behind them. The wait is bounded by the
+  a launched function offloads — queues behind them. The wait is bounded by the
   peer, never by the runtime, so a program that serves more concurrent blocking
   peers than the cap must give the connections a task each rather than a
   blocking call each.

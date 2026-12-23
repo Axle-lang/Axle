@@ -87,8 +87,7 @@ declares nothing. The unread-local half asks the question E0769 asks
 agree on which handles are lost. Samples:
 `compile_fail/concurrency/spawn_discarded_of_a_throwing_task_loses_its_exception.axle`,
 `spawn_handle_never_read_loses_its_exception.axle`,
-`handle_read_on_one_path_only_loses_its_exception.axle`,
-`async_call_dropped_loses_its_exception.axle`; passing twins
+`handle_read_on_one_path_only_loses_its_exception.axle`; passing twins
 `compile_pass/concurrency/dropped_task_that_declares_nothing_is_allowed.axle`
 and `task_exception_received_where_the_handle_is_awaited.axle`.
 
@@ -102,9 +101,9 @@ through an index, a tuple element, an array or tuple literal, a ternary, a
 `match`, a block's value and an `Future::all` join.
 
 - **A plain function returning a `Future`** counts as minting it, its `!`
-  set naming what the handle may raise — the stdlib's convention
-  (`HttpClient::getAsync(url) : Future<string> ! IOException`, whose body
-  `return spawn blockingGet(url)` is charged against that set). Its call is
+  set naming what the handle may raise
+  (`fn fetch(url) : Future<string> ! IOException`, whose body
+  `return spawn download(url)` is charged against that set). Its call is
   charged at its own site too, since a plain body may raise before it hands
   the handle over; consumed on the spot, the one charge stands.
 - **A handle the function did not mint** — a parameter, a field read, a

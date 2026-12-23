@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
 // Load proof: 50 echo clients + one server, every socket operation
-// an event-loop future, no platform thread. The server handles clients by
+// an event-loop wait, no platform thread. The server handles clients by
 // recursion, one level each, and the 50 clients progress concurrently while it
 // serialises its accepts.
 //
@@ -14,9 +14,9 @@ use std::net::Socket;
 
 fn serveMany(srv : ServerSocket, n : i32) : i32 ! IOException, IllegalArgumentException {
     if (n == 0) { return 0; }
-    let peer : Socket = await srv.acceptAsync();
-    let msg : string = await peer.readAsync(64);
-    await peer.writeAsync(msg);
+    let peer : Socket = srv.accept();
+    let msg : string = peer.read(64);
+    peer.write(msg);
     peer.close();
     let rest : i32 = serveMany(srv, n - 1);
     return rest + 1;
@@ -24,9 +24,9 @@ fn serveMany(srv : ServerSocket, n : i32) : i32 ! IOException, IllegalArgumentEx
 
 fn oneClient(port : i32) : i32 ! IOException, IllegalArgumentException {
     let s : Socket = new Socket("127.0.0.1", port);
-    await s.connectAsync();
-    await s.writeAsync("x");
-    let reply : string = await s.readAsync(8);
+    s.connect();
+    s.write("x");
+    let reply : string = s.read(8);
     s.close();
     if (reply.equals("x")) { return 1; }
     return 0;

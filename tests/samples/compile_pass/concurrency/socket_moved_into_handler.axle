@@ -25,8 +25,8 @@ use std::net::Socket;
 // Reads, echoes and closes `peer`, which it borrows: the registration stays
 // the acceptor's to release.
 fn handle(peer : Socket) : i32 ! IOException, IllegalArgumentException {
-    let msg : string = await peer.readAsync(64);
-    await peer.writeAsync("echo:" + msg);
+    let msg : string = peer.read(64);
+    peer.write("echo:" + msg);
     peer.close();
     return 1;
 }
@@ -35,16 +35,16 @@ fn handle(peer : Socket) : i32 ! IOException, IllegalArgumentException {
 // un-awaited Future — its frame holds a copy of the index — then suspends on
 // the collect await. It releases `peer` exactly once, at scope exit.
 fn acceptOne(srv : ServerSocket) : i32 ! IOException, IllegalArgumentException {
-    let peer : Socket = await srv.acceptAsync();
+    let peer : Socket = srv.accept();
     let h : Future<i32> = spawn handle(peer);
     return await h;
 }
 
 fn client(port : i32) : string ! IOException, IllegalArgumentException {
     let s : Socket = new Socket("127.0.0.1", port);
-    await s.connectAsync();
-    await s.writeAsync("ping");
-    let reply : string = await s.readAsync(64);
+    s.connect();
+    s.write("ping");
+    let reply : string = s.read(64);
     s.close();
     return reply;
 }

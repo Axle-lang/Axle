@@ -22,14 +22,8 @@ use std::lang::IOException;
 @wait(parks)
 extern "C" fn dnsResolve(host : string) : string ! IOException;
 
-/**
- * Async twin of `dnsResolve` — the lookup runs on a worker thread;
- * the future resolves to the first IP (`""` when none).
- * @param host  hostname or IP literal to resolve
- * @return a `Future<string>` that resolves to the first IP, or `""` on no result
- * @throws IOException on a resolver failure (raised at the await site)
- */
-extern "C" fn dnsResolveAsync(host : string) : Future<string> ! IOException;
+/** What a launched function awaits in place of `dnsResolve`; no source calls it. */
+extern "C" fn __pollDnsResolve(host : string) : Future<string> ! IOException;
 
 /**
  * Whether `host` resolves to at least one IP address.
@@ -38,6 +32,9 @@ extern "C" fn dnsResolveAsync(host : string) : Future<string> ! IOException;
  */
 @wait(parks)
 extern "C" fn dnsResolveAny(host : string) : bool;
+
+/** What a launched function awaits in place of `dnsResolveAny`; no source calls it. */
+extern "C" fn __pollDnsResolveAny(host : string) : Future<bool>;
 
 // ─── Reachability ──────────────────────────────────────────────
 
@@ -52,6 +49,9 @@ extern "C" fn dnsResolveAny(host : string) : bool;
  */
 @wait(parks)
 extern "C" fn isReachable(host : string, port : i32, timeoutMillis : i32) : bool;
+
+/** What a launched function awaits in place of `isReachable`; no source calls it. */
+extern "C" fn __pollIsReachable(host : string, port : i32, timeoutMillis : i32) : Future<bool>;
 
 // ─── IP-literal classification ─────────────────────────────────
 //

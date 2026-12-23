@@ -60,6 +60,91 @@ fn streamHandle(s : ptr) : i64 {
     }
 }
 
+// ─── Streams that wait ───────────────────────────────────────
+//
+// A regular file answers at once and is read in place. A pipe, a FIFO or a
+// terminal answers when somebody writes, so its calls hand the wait to a worker
+// and the other tasks run meanwhile. Each class asks which one it holds once,
+// when it takes the handle: `mayWait`.
+
+/** Whether a call on `stream` may wait for somebody else to write or read. */
+extern "C" fn __stdioMayWait(stream : i64) : bool;
+
+/** The next byte of `stream`, or -1 at its end. */
+@wait(parks)
+extern "C" fn __stdioReadByte(stream : i64) : i32;
+
+/** What a launched function awaits in place of `__stdioReadByte`; no source calls it. */
+extern "C" fn __pollStdioReadByte(stream : i64) : Future<i32>;
+
+/** Fill `buf` as far as `stream` goes, answering the count. */
+@wait(parks)
+extern "C" fn __stdioRead(stream : i64, buf : ptr, len : i64) : i64;
+
+/** What a launched function awaits in place of `__stdioRead`; no source calls it. */
+extern "C" fn __pollStdioRead(stream : i64, buf : ptr, len : i64) : Future<i64>;
+
+/** Fill `buf` up to and including the next '\n', answering the count. */
+@wait(parks)
+extern "C" fn __stdioReadLine(stream : i64, buf : ptr, len : i64) : i64;
+
+/** What a launched function awaits in place of `__stdioReadLine`; no source calls it. */
+extern "C" fn __pollStdioReadLine(stream : i64, buf : ptr, len : i64) : Future<i64>;
+
+/** Write `len` bytes, answering how many were taken. */
+@wait(parks)
+extern "C" fn __stdioWrite(stream : i64, buf : ptr, len : i64) : i64;
+
+/** What a launched function awaits in place of `__stdioWrite`; no source calls it. */
+extern "C" fn __pollStdioWrite(stream : i64, buf : ptr, len : i64) : Future<i64>;
+
+/** Write `text`, answering how many bytes were taken. */
+@wait(parks)
+extern "C" fn __stdioWriteText(stream : i64, text : string) : i64;
+
+/** What a launched function awaits in place of `__stdioWriteText`; no source calls it. */
+extern "C" fn __pollStdioWriteText(stream : i64, text : string) : Future<i64>;
+
+/** Flush `stream`; 0 when every byte was written. */
+@wait(parks)
+extern "C" fn __stdioFlush(stream : i64) : i32;
+
+/** What a launched function awaits in place of `__stdioFlush`; no source calls it. */
+extern "C" fn __pollStdioFlush(stream : i64) : Future<i32>;
+
+/** The next byte of the stream `handle`, or -1 at its end. */
+fn nextByteOf(handle : i64, mayWait : bool) : i32 {
+    if (mayWait) { return __stdioReadByte(handle); }
+    return fs::fgetc(asStream(handle));
+}
+
+/** Fill the `len` bytes at `address` as far as the stream goes. */
+fn readFrom(handle : i64, mayWait : bool, address : i64, len : i64) : i64 {
+    if (mayWait) { return __stdioRead(handle, asStream(address), len); }
+    return fs::fread(asStream(address), 1, len, asStream(handle));
+}
+
+/** Write the `len` bytes at `address`, answering how many were taken. */
+fn writeTo(handle : i64, mayWait : bool, address : i64, len : i64) : i64 {
+    if (mayWait) { return __stdioWrite(handle, asStream(address), len); }
+    return fs::fwrite(asStream(address), 1, len, asStream(handle));
+}
+
+/** Write `text` verbatim. */
+fn writeTextTo(handle : i64, mayWait : bool, text : string) : void {
+    if (mayWait) {
+        __stdioWriteText(handle, text);
+        return;
+    }
+    fs::fputs(text, asStream(handle));
+}
+
+/** Push the buffered bytes out; 0 when every one was written. */
+fn flushOf(handle : i64, mayWait : bool) : i32 {
+    if (mayWait) { return __stdioFlush(handle); }
+    return fs::fflush(asStream(handle));
+}
+
 /**
  * A byte count bounded to `[0, capacity]` — the range a stream may treat
  * as valid. A negative count reads as empty, and one past the buffer end
@@ -272,6 +357,7 @@ class File : Closeable {
  */
 class FileInputStream : InputStream {
     handle : i64; // FILE* held as i64; 0 once closed
+    mayWait : bool; // the handle is a pipe or a terminal, not a file
 
     /**
      * Open `path` for binary reading.
@@ -292,6 +378,7 @@ class FileInputStream : InputStream {
             }
             throw FileNotFoundException("FileInputStream: file not found");
         }
+        self.mayWait = __stdioMayWait(self.handle);
     }
 
     /**
@@ -313,7 +400,7 @@ class FileInputStream : InputStream {
      */
     pub fn read(self) : i32 ! IOException {
         if (self.handle == 0) { return fs::EOF(); }
-        return fs::fgetc(asStream(self.handle));
+        return nextByteOf(self.handle, self.mayWait);
     }
 
     /**
@@ -332,11 +419,9 @@ class FileInputStream : InputStream {
         if (!spanFits(buf, offset, len)) {
             throw IOException("FileInputStream.readBytes: window is outside the buffer");
         }
-        let dstAddr : i64 = bufferAddr(buf) + offset;
-        let stream : ptr = asStream(self.handle);
-        let got : i64 = fs::fread(asStream(dstAddr), 1, len, stream);
+        let got : i64 = readFrom(self.handle, self.mayWait, bufferAddr(buf) + offset, len);
         if (got <= 0) {
-            if (fs::feof(stream) != 0) {
+            if (fs::feof(asStream(self.handle)) != 0) {
                 return fs::EOF() as i64;
             }
             throw IOException("FileInputStream.readBytes: read error");
@@ -411,6 +496,7 @@ const OPEN_NOT_WRITABLE : i32 = -1;
  */
 class FileOutputStream : OutputStream {
     handle : i64; // FILE* held as i64; 0 once closed
+    mayWait : bool; // the handle is a pipe or a terminal, not a file
 
     /**
      * Open `path` for binary writing.
@@ -434,6 +520,7 @@ class FileOutputStream : OutputStream {
         if (self.handle == 0) {
             throw IOException("FileOutputStream: cannot open for writing");
         }
+        self.mayWait = __stdioMayWait(self.handle);
     }
 
     /**
@@ -453,6 +540,12 @@ class FileOutputStream : OutputStream {
     pub fn write(self, b : i32) : void ! IOException {
         if (self.handle == 0) {
             throw IOException("FileOutputStream.write: stream closed");
+        }
+        if (self.mayWait) {
+            let single : i8[] = new i8[1];
+            single[0] = b as i8;
+            self.writeBytes(single, 0, 1);
+            return;
         }
         if (fs::fputc(b, asStream(self.handle)) == fs::EOF()) {
             throw IOException("FileOutputStream.write: write failed");
@@ -474,8 +567,7 @@ class FileOutputStream : OutputStream {
         if (!spanFits(buf, offset, len)) {
             throw IOException("FileOutputStream.writeBytes: window is outside the buffer");
         }
-        let srcAddr : i64 = bufferAddr(buf) + offset;
-        let written : i64 = fs::fwrite(asStream(srcAddr), 1, len, asStream(self.handle));
+        let written : i64 = writeTo(self.handle, self.mayWait, bufferAddr(buf) + offset, len);
         if (written < len) {
             throw IOException("FileOutputStream.writeBytes: partial write");
         }
@@ -487,7 +579,7 @@ class FileOutputStream : OutputStream {
      */
     pub fn flush(self) : void ! IOException {
         if (self.handle != 0) {
-            if (fs::fflush(asStream(self.handle)) != 0) {
+            if (flushOf(self.handle, self.mayWait) != 0) {
                 throw IOException("FileOutputStream.flush: flush failed");
             }
         }
@@ -509,9 +601,8 @@ class FileOutputStream : OutputStream {
      */
     pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
-            let stream : ptr = asStream(self.handle);
-            let flushed : i32 = fs::fflush(stream);
-            let closed : i32 = fs::fclose(stream);
+            let flushed : i32 = flushOf(self.handle, self.mayWait);
+            let closed : i32 = fs::fclose(asStream(self.handle));
             self.handle = 0;
             if (flushed != 0 || closed != 0) {
                 throw IOException("FileOutputStream.close: buffered bytes were not written");
@@ -800,6 +891,7 @@ const READ_BLOCK_BYTES : i64 = 4096;
  */
 class BufferedReader : Closeable {
     handle : i64;
+    mayWait : bool; // the handle is a pipe or a terminal, not a file
     buf : i8[];
     pos : i64;
     filled : i64;
@@ -811,6 +903,7 @@ class BufferedReader : Closeable {
      */
     constructor(input : FileInputStream) {
         self.handle = input.handle;
+        self.mayWait = input.mayWait;
         input.handle = 0;
         self.buf = new i8[READ_BLOCK_BYTES];
         self.pos = 0;
@@ -828,6 +921,19 @@ class BufferedReader : Closeable {
     }
 
     /**
+     * Pull the next bytes into `buf`: a whole block from a file, one line from a
+     * pipe or a terminal, whose writer may wait for an answer to that line
+     * before it sends another.
+     */
+    fn __readBlock(self) : i64 {
+        let block : i64 = bufferAddr(self.buf);
+        if (self.mayWait) {
+            return __stdioReadLine(self.handle, asStream(block), READ_BLOCK_BYTES);
+        }
+        return fs::fread(asStream(block), 1, READ_BLOCK_BYTES, asStream(self.handle));
+    }
+
+    /**
      * Refill `buf` from the stream and answer how many bytes it now holds —
      * 0 once the stream is done, which is also what a short read answers. The
      * count is the answer rather than `self.filled` so the scanner places the
@@ -839,10 +945,7 @@ class BufferedReader : Closeable {
             self.filled = 0;
             return 0;
         }
-        // `asStream` is this file's one `i64 → ptr` crossing, used for a
-        // buffer address exactly as `FileInputStream.readBytes` uses it.
-        let got : i64 = fs::fread(
-            asStream(bufferAddr(self.buf)), 1, READ_BLOCK_BYTES, asStream(self.handle));
+        let got : i64 = self.__readBlock();
         self.pos = 0;
         self.filled = got;
         return got;
@@ -937,6 +1040,7 @@ class BufferedReader : Closeable {
  */
 class BufferedWriter : Closeable {
     handle : i64;
+    mayWait : bool; // the handle is a pipe or a terminal, not a file
 
     /**
      * Take ownership of `output`'s open handle. `output` is left inert
@@ -945,6 +1049,7 @@ class BufferedWriter : Closeable {
      */
     constructor(output : FileOutputStream) {
         self.handle = output.handle;
+        self.mayWait = output.mayWait;
         output.handle = 0;
     }
 
@@ -957,7 +1062,7 @@ class BufferedWriter : Closeable {
         if (self.handle == 0) {
             throw IOException("BufferedWriter.write: stream closed");
         }
-        fs::fputs(content, asStream(self.handle));
+        writeTextTo(self.handle, self.mayWait, content);
     }
 
     /**
@@ -969,9 +1074,8 @@ class BufferedWriter : Closeable {
         if (self.handle == 0) {
             throw IOException("BufferedWriter.writeLine: stream closed");
         }
-        let stream : ptr = asStream(self.handle);
-        fs::fputs(content, stream);
-        fs::fputs("\n", stream);
+        writeTextTo(self.handle, self.mayWait, content);
+        writeTextTo(self.handle, self.mayWait, "\n");
     }
 
     /**
@@ -980,7 +1084,7 @@ class BufferedWriter : Closeable {
      */
     pub fn flush(self) : void ! IOException {
         if (self.handle != 0) {
-            if (fs::fflush(asStream(self.handle)) != 0) {
+            if (flushOf(self.handle, self.mayWait) != 0) {
                 throw IOException("BufferedWriter.flush: flush failed");
             }
         }
@@ -1002,9 +1106,8 @@ class BufferedWriter : Closeable {
      */
     pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
-            let stream : ptr = asStream(self.handle);
-            let flushed : i32 = fs::fflush(stream);
-            let closed : i32 = fs::fclose(stream);
+            let flushed : i32 = flushOf(self.handle, self.mayWait);
+            let closed : i32 = fs::fclose(asStream(self.handle));
             self.handle = 0;
             if (flushed != 0 || closed != 0) {
                 throw IOException("BufferedWriter.close: buffered bytes were not written");
@@ -1020,6 +1123,7 @@ class BufferedWriter : Closeable {
  */
 class PrintWriter : Closeable {
     handle : i64;
+    mayWait : bool; // the handle is a pipe or a terminal, not a file
 
     /**
      * Take ownership of `output`'s open handle. `output` is left inert
@@ -1028,6 +1132,7 @@ class PrintWriter : Closeable {
      */
     constructor(output : FileOutputStream) {
         self.handle = output.handle;
+        self.mayWait = output.mayWait;
         output.handle = 0;
     }
 
@@ -1040,7 +1145,7 @@ class PrintWriter : Closeable {
         if (self.handle == 0) {
             throw IOException("PrintWriter.print: stream closed");
         }
-        fs::fputs(text, asStream(self.handle));
+        writeTextTo(self.handle, self.mayWait, text);
     }
 
     /**
@@ -1052,9 +1157,8 @@ class PrintWriter : Closeable {
         if (self.handle == 0) {
             throw IOException("PrintWriter.println: stream closed");
         }
-        let stream : ptr = asStream(self.handle);
-        fs::fputs(text, stream);
-        fs::fputs("\n", stream);
+        writeTextTo(self.handle, self.mayWait, text);
+        writeTextTo(self.handle, self.mayWait, "\n");
     }
 
     /**
@@ -1067,7 +1171,7 @@ class PrintWriter : Closeable {
         if (self.handle == 0) {
             throw IOException("PrintWriter.printf: stream closed");
         }
-        fs::fputs(format, asStream(self.handle));
+        writeTextTo(self.handle, self.mayWait, format);
     }
 
     /**
@@ -1076,7 +1180,7 @@ class PrintWriter : Closeable {
      */
     pub fn flush(self) : void ! IOException {
         if (self.handle != 0) {
-            if (fs::fflush(asStream(self.handle)) != 0) {
+            if (flushOf(self.handle, self.mayWait) != 0) {
                 throw IOException("PrintWriter.flush: flush failed");
             }
         }
@@ -1098,9 +1202,8 @@ class PrintWriter : Closeable {
      */
     pub fn close(mut self) : void ! IOException {
         if (self.handle != 0) {
-            let stream : ptr = asStream(self.handle);
-            let flushed : i32 = fs::fflush(stream);
-            let closed : i32 = fs::fclose(stream);
+            let flushed : i32 = flushOf(self.handle, self.mayWait);
+            let closed : i32 = fs::fclose(asStream(self.handle));
             self.handle = 0;
             if (flushed != 0 || closed != 0) {
                 throw IOException("PrintWriter.close: buffered bytes were not written");
@@ -1114,31 +1217,61 @@ class PrintWriter : Closeable {
 /**
  * Conventional stdin reader over the libc stdin `FILE*`. One Scanner
  * per program is the usual shape; the default ctor binds to the
- * process stdin handle. A one-byte pushback slot (`peeked`) lets
- * `hasNextLine` look ahead for EOF without consuming the byte the next
- * read must return.
+ * process stdin handle. The text arrives a line at a time into `buf`, of
+ * which `buf[pos .. filled)` is still unread; a line longer than the buffer
+ * takes several turns.
  */
 class Scanner : Closeable {
     handle : i64; // libc stdin FILE* as an integer address; 0 once closed
-    peeked : i32; // one-byte lookahead, or -1 when the slot is empty
+    mayWait : bool; // the handle is a pipe or a terminal, not a file
+    buf : i8[];
+    pos : i64;
+    filled : i64;
 
-    /** Bind to the process-wide stdin handle with an empty pushback. */
+    /** Bind to the process-wide stdin handle, with nothing read yet. */
     constructor() {
         self.handle = streamHandle(axle_libc_stdin());
-        self.peeked = -1;
+        self.mayWait = __stdioMayWait(self.handle);
+        self.buf = new i8[READ_BLOCK_BYTES];
+        self.pos = 0;
+        self.filled = 0;
     }
 
     /**
-     * Pull the next byte: the pushed-back byte if one is waiting, else a
-     * fresh `fgetc` from stdin. Returns -1 at end of stream.
+     * Whether a byte is unread, taking the next line from stdin when none is.
+     * No more than that line is taken: what follows it may not be there yet,
+     * and belongs to whoever reads stdin next.
      */
-    fn __nextByte(mut self) : i32 {
-        if (self.peeked >= 0) {
-            let b : i32 = self.peeked;
-            self.peeked = -1;
-            return b;
+    fn __hasByte(mut self) : bool {
+        if (self.pos < self.filled) { return true; }
+        self.pos = 0;
+        self.filled = self.__readLine();
+        return self.filled > 0;
+    }
+
+    /** The bytes of the next line, or of as much of it as `buf` holds. */
+    fn __readLine(mut self) : i64 {
+        let start : i64 = bufferAddr(self.buf);
+        if (self.mayWait) {
+            return __stdioReadLine(self.handle, asStream(start), READ_BLOCK_BYTES);
         }
-        return fs::fgetc(asStream(self.handle));
+        var count : i64 = 0;
+        while (count < READ_BLOCK_BYTES) {
+            let byte : i32 = fs::fgetc(asStream(self.handle));
+            if (byte < 0) { return count; }
+            self.buf[count] = byte as i8;
+            count = count + 1;
+            if (byte == 10) { return count; } // '\n'
+        }
+        return count;
+    }
+
+    /** Take the next byte 0..255, or -1 at end of stream. */
+    fn __nextByte(mut self) : i32 {
+        if (!self.__hasByte()) { return -1; }
+        let byte : i32 = (self.buf[self.pos] as i32) & 255;
+        self.pos = self.pos + 1;
+        return byte;
     }
 
     /**
@@ -1175,16 +1308,12 @@ class Scanner : Closeable {
     }
 
     /**
-     * Whether another line is available before EOF. Peeks one byte into
-     * the pushback slot so the following read still returns it.
+     * Whether another line is available before EOF. The line it finds is kept
+     * for the read that follows.
      */
     pub fn hasNextLine(mut self) : bool {
         if (self.handle == 0) { return false; }
-        if (self.peeked >= 0) { return true; }
-        let b : i32 = fs::fgetc(asStream(self.handle));
-        if (b < 0) { return false; }
-        self.peeked = b;
-        return true;
+        return self.__hasByte();
     }
 
     /**
@@ -1229,7 +1358,8 @@ class Scanner : Closeable {
      */
     pub fn close(mut self) : void ! IOException {
         self.handle = 0;
-        self.peeked = -1;
+        self.pos = 0;
+        self.filled = 0;
     }
 }
 

@@ -43,7 +43,7 @@ const ROUND_TRIP_DEADLINE_MS : i32 = 4000;
 // closed without sending, counted through `eofs` so the fan-in can tell them
 // apart.
 fn serve(conn : Socket, eofs : AtomicI32) : i32 ! IOException, IllegalArgumentException {
-    let msg : string = await conn.readAsync(READ_BOUND);
+    let msg : string = conn.read(READ_BOUND);
     if (msg.length == 0) {
         eofs.incrementAndGet();
         conn.close();
@@ -55,7 +55,7 @@ fn serve(conn : Socket, eofs : AtomicI32) : i32 ! IOException, IllegalArgumentEx
     // whole server down with one rude client, which is exactly what exit 6
     // would report.
     try {
-        await conn.writeAsync("echo:" + msg);
+        conn.write("echo:" + msg);
     } catch e : IOException {
     }
     conn.close();
@@ -69,7 +69,7 @@ fn serve(conn : Socket, eofs : AtomicI32) : i32 ! IOException, IllegalArgumentEx
 // `echoed` on the way back.
 fn acceptLoop(listener : ServerSocket, echoed : AtomicI32, eofs : AtomicI32, n : i32) : i32 ! IOException, IllegalArgumentException {
     if (n == 0) { return 0; }
-    let conn : Socket = await listener.acceptAsync();
+    let conn : Socket = listener.accept();
     let handler : Future<i32> = spawn serve(conn, eofs);
     let rest : i32 = acceptLoop(listener, echoed, eofs, n - 1);
     let served : i32 = await handler;
@@ -81,9 +81,9 @@ fn acceptLoop(listener : ServerSocket, echoed : AtomicI32, eofs : AtomicI32, n :
 // client's own payload should have produced.
 fn oneConversation(port : i32, payload : string, expected : string) : i32 ! IOException, IllegalArgumentException {
     let s : Socket = new Socket("127.0.0.1", port);
-    await s.connectAsync();
-    await s.writeAsync(payload);
-    let reply : string = await s.readAsync(REPLY_BOUND);
+    s.connect();
+    s.write(payload);
+    let reply : string = s.read(REPLY_BOUND);
     s.close();
     if (reply.equals(expected)) { return 1; }
     return 0;
@@ -93,7 +93,7 @@ fn oneConversation(port : i32, payload : string, expected : string) : i32 ! IOEx
 // read until the close turns into EOF.
 fn lateSilent(port : i32) : i32 ! IOException {
     let s : Socket = new Socket("127.0.0.1", port);
-    await s.connectAsync();
+    s.connect();
     sleep(100);
     s.close();
     return 1;
@@ -103,8 +103,8 @@ fn lateSilent(port : i32) : i32 ! IOException {
 // the time the handler answers.
 fn sendAndHangUp(port : i32) : i32 ! IOException {
     let s : Socket = new Socket("127.0.0.1", port);
-    await s.connectAsync();
-    await s.writeAsync("bye");
+    s.connect();
+    s.write("bye");
     s.close();
     return 1;
 }

@@ -73,7 +73,7 @@ stdlib coherence**.
 | `std/time` + `std/time/datetime`    | i64 millis arithmetic, `LocalDateTime`                                                                                                                                        |
 | `std/sys` + sub-modules             | OS info and target facts, `process`, `cli`, `env`, `sysinfo`                                                                                                                  |
 | `std/system/log`                    | logging — the one module under `system/`, which is a different path from `sys/`                                                                                               |
-| `std/concurrent`                    | `Thread`, `ReentrantLock`, `ReadWriteLock`, channels, atomics, latches, semaphores, the `Async` facade — every waiting verb declared `@wait(parks)` |
+| `std/concurrent`                    | `Thread`, `ReentrantLock`, `ReadWriteLock`, channels, atomics, latches, semaphores — every waiting verb declared `@wait(parks)` |
 | `std/net` + `std/net/dns`           | `Socket` / `ServerSocket` / `HttpClient` / `InetAddress` / `dns`                                                                                                              |
 | `std/collections`                   | Monomorphised `ArrayList<T>` / `HashSet<T>` / `HashMap<K, V>`                                                                                                                 |
 

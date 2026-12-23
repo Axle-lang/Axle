@@ -92,13 +92,12 @@ an in-body `try`/`catch`.
   by the same `try`/`catch`.
 - `Future::all(futures)` joins a `Future<T>[]` into one
   storable `Future<T[]>` (E0738 operand shape, E0739 arity).
-- The awaitable stdlib IO: `Socket.connectAsync` / `readAsync` / `writeAsync`
-  and `ServerSocket.acceptAsync` arm the OS event queue behind `io_poller`
-  (epoll / kqueue / event ports / IOCP); `dnsResolveAsync` runs on the
-  runtime's elastic offload worker pool.
-- HTTP is not among them: `HttpClient::getAsync` / `postAsync` are written in
-  Axle and `spawn` the exchange, answering a `Future<string>` whose `await` is
-  itself a suspension point.
+- The stdlib's waits are ordinary verbs, which a spawned function makes without
+  a stack. `Socket.connect` / `read` / `write` and `ServerSocket.accept` arm the
+  OS event queue behind `io_poller` (epoll / kqueue / event ports / IOCP);
+  `dnsResolve` runs on the runtime's elastic offload worker pool.
+- HTTP is written in Axle over those verbs: to overlap requests, `spawn` a
+  function that makes one.
 - File IO has no awaitable verbs. See the limits table at the end of this page.
 
 ## Modifier, signature or annotation

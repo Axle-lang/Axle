@@ -532,8 +532,7 @@ mod tests {
         assert_eq!(e0005_count(body), 2);
     }
 
-    /// A function declaring what its returned handle may raise is the
-    /// `HttpClient::getAsync` shape, and is clean.
+    /// A function that declares what its returned handle may raise is clean.
     #[test]
     fn test_exception_check_handle_returned_under_a_declared_set_is_clean() {
         let body = "fn task() : Future<i32> ! IllegalStateException {\n\

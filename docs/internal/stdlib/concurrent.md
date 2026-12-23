@@ -50,7 +50,7 @@ The atomic classes are the exception to the native hop: they are lowered in plac
 - **One error channel: exceptions.** A `throw` in a task re-raises at the awaiting site. A bare `try` / `catch` (no `finally`) around an `await` catches it in place (see `../sema/transforms/machine-exceptions.md`).
 - `await t.timeout(ms)` resolves to the value when the future finishes in time. On expiry it gives the future up and throws `TimeoutException`, which the same `try` / `catch` catches as any other throw. It waits on either backing. The work is never
   stopped: it runs on to its end, and its outcome is released rather than handed to anyone.
-- IO is awaitable: `Socket.connectAsync` / `readAsync` / `writeAsync`, `ServerSocket.acceptAsync` and `dnsResolveAsync` (see [`net.md`](net.md)). `HttpClient::getAsync` and `postAsync` are written in Axle and `spawn` the exchange, so they answer a `Future<string>` that you `await`. File IO has no awaitable verbs (see the Limits table).
+- IO waits are ordinary verbs: a spawned function calls `Socket.connect` / `read` / `write`, `ServerSocket.accept` or `dnsResolve` (see [`net.md`](net.md)) and parks its task, and `spawn` answers the `Future<T>` that overlaps several of them. A regular file is never served by the reactor (see the Limits table).
 
 ## Traits
 
@@ -89,16 +89,18 @@ A `send` or `receive` on a closed channel raises `InterruptedException`, the cla
 
 **Which verbs are `@wait(parks)`.** An unbounded channel's `send` never waits, so it is the one verb here not declared `@wait(parks)`. Every other waiting verb is declared so, which is how the compiler knows that a function calling one waits.
 
-**What a machine makes of each one.** A state machine has no stack to park, so it waits on a parking native only through a suspend form. The one list is `axle_common::abi::suspend_form::PARKING_NATIVES`: each `@wait(parks)` native of the stdlib has a row, with its form or the reason it has none.
+**What a machine makes of each one.** A state machine has no stack to park, so it waits on a parking native only through a suspend form. The one list is `axle_common::abi::suspend_form::PARKING_NATIVES`: each `@wait(parks)` native of the stdlib has a row naming its twin, the function a machine awaits in its place with the same arguments.
 
-| Form | Natives |
+| Natives | What the twin waits on |
 |---|---|
-| `AwaitTwin`: await the `Future` twin, same arguments | `sleep` → `__timer`, `dnsResolve` → `dnsResolveAsync`, `Socket.connect` → `Socket.connectAsync`, `ServerSocket.accept` → `ServerSocket.acceptAsync` |
-| `AwaitTwin`, over a row the machine looks at on each resume and the primitive's release wakes | the lock, read-write lock, semaphore, latch and channel verbs, `Thread.join`: each verb's `__poll…` twin |
-| none, `BufferHeldAcrossTheWait` | `streamReadInto`, `streamWriteFrom` |
-| none, `NoTwin` | `dnsResolveAny`, both `isReachable`, `Socket.connectWithin`, `InetAddress.getByName`, `Process.waitFor` |
+| the lock, read-write lock, semaphore, latch and channel verbs, `Thread.join` | a row the machine looks at on each resume; the primitive's release wakes it |
+| `sleep` | a timer |
+| `ServerSocket.accept`, `Socket.connect`, `streamReadInto`, `streamWriteFrom` | the event loop, when the socket is ready |
+| the reads, writes and flushes of a pipe or a terminal in `std/io`, `dnsResolve`, `dnsResolveAny`, both `isReachable`, `Socket.connectWithin`, `InetAddress.getByName`, `Process.waitFor` | a worker of the blocking pool, through one `BlockingCall` the verb and its twin share |
 
-A caller of a native with no form keeps a stack of its own ([`spawn-backing.md`](../concurrency/spawn-backing.md#step-1-the-frame-form)). A test reads the embedded metadata and holds the table to it: a new parking native, or a twin whose parameters or result drift, goes red.
+A stream read or write whose socket has a limit (`setTimeoutMillis`) waits on a worker, which counts it.
+
+A test reads the embedded metadata and holds the table to it: a new parking native, or a twin whose parameters or result drift, goes red.
 
 **The `try` verbs flatten the answer.** `trySend` answers `false` for a full channel and for a closed one alike. `tryReceive` answers `0` for both "nothing yet" and "nothing ever". A caller that needs the distinction calls `receive`, which raises on the closed one.
 

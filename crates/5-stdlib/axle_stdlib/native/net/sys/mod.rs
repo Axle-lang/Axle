@@ -4,7 +4,7 @@
 //! # Pipeline role
 //!
 //! Everything above this module (`socket`, `server_socket`, `stream`, `dns`,
-//! `inet`, `async_io`) speaks in [`Sock`] and [`super::addr::SocketAddr`] and
+//! `inet`, `socket_wait`) speaks in [`Sock`] and [`super::addr::SocketAddr`] and
 //! names no operating-system type at all. The owned socket itself is [`sock`];
 //! **the platform lives in the two `sys_*` folders and nowhere else**, the
 //! shape `axle_runtime::os_time` and `axle_runtime::sync` already follow, so
@@ -125,10 +125,16 @@ pub(crate) enum SysError {
 pub(crate) type SysResult<T> = Result<T, SysError>;
 
 impl SysError {
+    /// The error of a connection that stopped taking bytes: a send the kernel
+    /// accepted nothing of.
+    pub(crate) fn peer_gone() -> Self {
+        SysError::Os(sys::CONNECTION_RESET)
+    }
+
     /// Whether the operation would have blocked — the answer a non-blocking
     /// socket gives when it has nothing to do yet.
     ///
-    /// The direction matters: this is the one failure the async ops treat as
+    /// The direction matters: this is the one failure a parked operation treats as
     /// "come back later" rather than as an error, so a code wrongly reported
     /// here parks a future that will never be retried, and one wrongly
     /// withheld raises on a socket that is merely idle.
@@ -263,7 +269,7 @@ fn millis_of(wait: Duration) -> u32 {
 /// platform ranks them.
 ///
 /// `Lookup::NumericOnly` is what distinguishes an address literal from a name
-/// without touching the network — the question `connectAsync` asks before
+/// without touching the network — the question a launched `connect` asks before
 /// deciding whether it may run on the event-loop thread at all.
 pub(crate) fn resolve(host: &str, port: u16, mode: Lookup) -> SysResult<Vec<SocketAddr>> {
     // A NUL inside the text would truncate the name the resolver is asked

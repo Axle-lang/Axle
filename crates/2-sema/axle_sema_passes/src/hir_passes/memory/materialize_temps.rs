@@ -1,6 +1,6 @@
 //! Materialise owned-string temporaries into named bindings.
 //!
-//! A nested `string`-typed producer (`writeAsync(i64ToString(x) + "\n")`, `f(g())`,
+//! A nested `string`-typed producer (`s.write(i64ToString(x) + "\n")`, `f(g())`,
 //! `(await t).length`) hands over a fresh owned buffer that is never bound to a
 //! local, so the FFI-string ownership analysis — which flags only `let`-bound
 //! owned strings — has nothing to free. Each such value is hoisted into a

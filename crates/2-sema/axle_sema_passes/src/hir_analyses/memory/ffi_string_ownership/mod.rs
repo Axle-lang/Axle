@@ -188,11 +188,11 @@ mod tests {
         assert!(prog.functions[1].locals[0].owns_ffi_string);
     }
 
-    /// A bodiless `readAsync() : Future<string>` — the runtime mints the
+    /// A bodiless `__pollRead() : Future<string>` — the runtime mints the
     /// string its future resolves to. Pushed first, so it is `FunctionId(0)`.
     fn future_string_shim() -> HirFunction {
         dummy_fn(
-            "readAsync",
+            "__pollRead",
             HirBlock::new(vec![], sp()),
             true,
             HirType::Future(Box::new(HirType::String)),
@@ -217,7 +217,7 @@ mod tests {
         )
     }
 
-    /// `await readAsync()` — the shim at `FunctionId(0)`.
+    /// `await __pollRead()` — the shim at `FunctionId(0)`.
     fn await_str_expr() -> HirExpr {
         await_of(HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::Function(FunctionId::new(0)),
@@ -227,7 +227,7 @@ mod tests {
         }))
     }
 
-    /// `let s : String = await readAsync();` — never reassigned, never
+    /// `let s : String = await __pollRead();` — never reassigned, never
     /// returned. The runtime allocates the buffer and transfers it to the
     /// awaiter, so the scope owns it and MUST be flagged for the frame
     /// teardown free (else the awaited request/response string leaks one
@@ -684,7 +684,7 @@ mod tests {
         );
     }
 
-    /// A **native** method shim (`peer.writeAsync(body)`) has no Axle body,
+    /// A **native** method shim (`peer.write(body)`) has no Axle body,
     /// so its contract is its declared signature: a borrowed `string`
     /// parameter is only read, and the candidate stays flagged. The
     /// call-target spelling (`Method` vs `Function`) must not change the
@@ -699,7 +699,7 @@ mod tests {
             HirType::String,
         ));
         // fid 1: a native method taking (self, borrow string).
-        let mut shim = consumer_fn("writeAsync", OwnershipKind::Borrowed);
+        let mut shim = consumer_fn("write", OwnershipKind::Borrowed);
         shim.is_native = true;
         shim.params
             .insert(0, HirParameter::self_param(TypeId::new(0), sp()));
