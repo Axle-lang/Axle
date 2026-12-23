@@ -13,12 +13,13 @@
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
+use std::ptr;
 
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::LentArguments;
 
-use axle_hir::expr::{AggregateFlow, HirCallExpr, HirExpr, HirExprKind};
+use axle_hir::expr::{AggregateFlow, HirCallExpr, HirExpr, HirExprKind, HirSpawn};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
@@ -67,6 +68,9 @@ struct EscapeCollector<'a> {
     taken: &'a TakenFields,
     local_origins: &'a OriginMap<'a>,
     launches: LaunchArguments,
+    /// The launches awaited where they are made whose result may name an
+    /// argument, by address: their arguments stay with the frame.
+    awaited_views: HashSet<*const HirExpr>,
 }
 
 impl<'a> EscapeCollector<'a> {
@@ -186,6 +190,46 @@ impl<'a> EscapeCollector<'a> {
         match caller_keeps && nobody_holds {
             true => self.pinning_off_the_stack(|collector| collector.mark_if_heap(arg)),
             false => self.mark_if_heap(arg),
+        }
+    }
+
+    /// Note `future`, the operand of an `await`, when it launches a task whose
+    /// result may name an argument. The frame reads that result as the call's
+    /// own value, so what the value names is followed as for a plain call.
+    fn note_awaited_view(&mut self, future: &HirExpr) {
+        let future = future.peel_transparent();
+        let HirExprKind::Spawn(spawn) = &future.kind else {
+            return;
+        };
+        if self.calls.results.result_may_borrow_arguments(&spawn.call) {
+            self.awaited_views.insert(ptr::from_ref(future));
+        }
+    }
+
+    /// Escape what the task `launch` starts captures past the frame: the value
+    /// it runs on and each of its arguments, whichever form the launch takes.
+    fn mark_launch(&mut self, launch: &HirExpr, spawn: &HirSpawn) {
+        if self.launches == LaunchArguments::Ignored {
+            return;
+        }
+        if self.awaited_views.contains(&ptr::from_ref(launch)) {
+            return self.mark_awaited_view(spawn);
+        }
+        self.mark_if_heap(&spawn.call);
+        for arg in spawn.launch_args() {
+            self.mark_if_heap(arg);
+        }
+    }
+
+    /// Keep off the stack the arguments a task awaited on the spot reads: the
+    /// frame outlives the task and still releases them. One the callee keeps
+    /// escapes as from any call.
+    fn mark_awaited_view(&mut self, spawn: &HirSpawn) {
+        for (index, arg) in spawn.launch_args().iter().enumerate() {
+            match self.calls.argument_holders(&spawn.call, index).any() {
+                true => self.mark_if_heap(arg),
+                false => self.pinning_off_the_stack(|collector| collector.mark_if_heap(arg)),
+            }
         }
     }
 

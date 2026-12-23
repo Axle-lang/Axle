@@ -1,10 +1,10 @@
 //! Materialise owned-string temporaries into named bindings.
 //!
-//! A nested `string`-typed `Call` (`writeAsync(i64ToString(x) + "\n")`, `f(g())`)
-//! produces a fresh owned buffer that is never bound to a local, so the FFI-string
-//! ownership analysis — which flags only `let`-bound owned strings — has nothing
-//! to free. Each such call is hoisted into a synthetic `let __strtmpN = <call>;`
-//! before its statement, and the existing pipeline then treats it like any
+//! A nested `string`-typed producer (`writeAsync(i64ToString(x) + "\n")`, `f(g())`,
+//! `(await t).length`) hands over a fresh owned buffer that is never bound to a
+//! local, so the FFI-string ownership analysis — which flags only `let`-bound
+//! owned strings — has nothing to free. Each such value is hoisted into a
+//! synthetic `let __strtmpN = <producer>;` before its statement, and the existing pipeline then treats it like any
 //! owned-string local.
 //!
 //! It never *decides* ownership, only introduces bindings, and the downstream
@@ -218,6 +218,20 @@ fn defers_evaluation(kind: &HirExprKind) -> bool {
     }
 }
 
+/// Whether `expr` may hand a fresh `string` buffer to whoever reads it: the
+/// result of a call, the result a task leaves to its `await`, or a `+` chain,
+/// already one flat node by now.
+fn hands_over_a_string(expr: &HirExpr) -> bool {
+    let produces = matches!(
+        expr.kind,
+        HirExprKind::Call(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Await(_)
+            | HirExprKind::AwaitTimeout(_)
+    );
+    produces && matches!(expr.ty, HirType::String)
+}
+
 /// Descends an expression's eager operands, hoisting each nested owned-`string`
 /// producer. Separate from [`Rewriter`] so the statement-level duties
 /// (`visit_block`) and the expression descent do not share one `visit_expr`.
@@ -272,20 +286,13 @@ impl Hoister<'_> {
     }
 
     /// Replace `expr` with a read of a fresh `let __strtmpN = <expr>;` when it
-    /// is an owned-`string` producer — a `Call` (its result buffer) or a
-    /// `StringConcat` used as an operand. A `+` chain is already one flat
-    /// node by now, so only a concatenation nested under a call or another
-    /// expression is hoisted here.
+    /// is an owned-`string` producer ([`hands_over_a_string`]).
     ///
     /// `ffi_string_ownership` decides which of these temps actually own a buffer
     /// and get freed, so hoisting a non-owning call is harmless: it stays an
     /// unfreed temp, never double-freed.
     fn hoist(&mut self, expr: &mut HirExpr) {
-        let hoistable = matches!(
-            expr.kind,
-            HirExprKind::Call(_) | HirExprKind::StringConcat { .. }
-        );
-        if !matches!(expr.ty, HirType::String) || !hoistable {
+        if !hands_over_a_string(expr) {
             return;
         }
         let span = expr.span;
@@ -744,5 +751,82 @@ mod tests {
         p.functions[0].is_native = true;
         run(&mut p);
         assert_eq!(p.functions[0].body.stmts.len(), 1, "no temp is hoisted");
+    }
+
+    /// The names a `string` result carries through the whole pipeline, and how
+    /// many of them the frame frees.
+    mod through_the_pipeline {
+        use axle_hir_core::naming;
+
+        use axle_hir::program::HirFunction;
+
+        use crate::tests::{analyze_code, user_fn};
+
+        const PRELUDE: &str = "fn part(n : i32) : string { sleep(1); return n.toString(); }\n";
+
+        /// `probe`, a function of `n : i32` whose body is `body`.
+        fn probe(body: &str) -> HirFunction {
+            let source = format!(
+                "{PRELUDE}fn probe(n : i32) : i32 {{ {body} }}\n\
+                 fn main() : i32 {{ return await spawn probe(1); }}"
+            );
+            let hir = analyze_code(&source).expect("the fixture compiles");
+            user_fn(&hir, "probe").clone()
+        }
+
+        fn temporaries(f: &HirFunction) -> Vec<bool> {
+            f.locals
+                .iter()
+                .filter(|local| local.name == naming::string_temp_name(local.id.0))
+                .map(|local| local.owns_ffi_string)
+                .collect()
+        }
+
+        #[test]
+        fn test_materialize_temps_an_awaited_string_is_named_and_freed() {
+            for body in [
+                "return (await spawn part(n)).length;",
+                "return n + (await spawn part(n)).length;",
+                "if ((await spawn part(n)).length > 3) { return 1; } return 0;",
+                "let f : Future<string> = spawn part(n); return (await f).length;",
+            ] {
+                assert_eq!(temporaries(&probe(body)), [true], "{body}");
+            }
+        }
+
+        #[test]
+        fn test_materialize_temps_a_timed_wait_is_named_and_freed() {
+            let timed = "try { return (await (spawn part(n)).timeout(500)).length; }
+                catch e : TimeoutException { return 0; }";
+            assert_eq!(temporaries(&probe(timed)), [true]);
+        }
+
+        #[test]
+        fn test_materialize_temps_two_awaited_strings_have_a_name_each() {
+            let both = "return (await spawn part(n)).length + (await spawn part(n + 1)).length;";
+            assert_eq!(temporaries(&probe(both)), [true, true]);
+        }
+
+        /// The binding is the name: a second one would free the buffer twice.
+        #[test]
+        fn test_materialize_temps_an_awaited_string_already_bound_gains_no_name() {
+            let bound = "let t : string = await spawn part(n); return t.length;";
+            assert!(temporaries(&probe(bound)).is_empty());
+        }
+
+        /// The arm not taken must not wait.
+        #[test]
+        fn test_materialize_temps_an_await_in_a_ternary_arm_stays_there() {
+            let chosen = "return n > 0 ? (await spawn part(n)).length : 0;";
+            assert!(temporaries(&probe(chosen)).is_empty());
+        }
+
+        /// A task's result that is no string has nothing to free.
+        #[test]
+        fn test_materialize_temps_an_awaited_number_gains_no_name() {
+            let number =
+                "return n + await spawn twice(n); } fn twice(n : i32) : i32 { return n * 2;";
+            assert!(temporaries(&probe(number)).is_empty());
+        }
     }
 }

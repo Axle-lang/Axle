@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// Launching into a variable that already holds a task drops the only name of
+// that task. It runs on to its end, and the value it returns is released once:
+// whether the variable is never read, or awaited after the new launch.
+//
+// exit codes:
+//  1 — a displaced result was not released, in a function that reads no handle
+//  2 — a displaced result was not released, in a function that awaits the last
+//  3 — the awaited result was misread
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Payload {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, c : Shared<Counter>) {
+        self.v = v;
+        self.c = c;
+    }
+
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn make(v : i32, c : Shared<Counter>) : Payload {
+    sleep(1);
+    return new Payload(v, c);
+}
+
+fn neverRead(c : Shared<Counter>) {
+    var g : Future<Payload> = spawn make(1, c);
+    g = spawn make(2, c);
+}
+
+fn lastAwaited(c : Shared<Counter>) : i32 {
+    var g : Future<Payload> = spawn make(3, c);
+    g = spawn make(4, c);
+    let last : Payload = await g;
+    return last.v;
+}
+
+// The runtime releases an abandoned result when it settles the task, which
+// happens while this thread waits.
+fn waitForHits(c : Shared<Counter>, wanted : i32) : bool {
+    var waited : i32 = 0;
+    while (c.hits < wanted && waited < 5000) {
+        sleep(1);
+        waited = waited + 1;
+    }
+    return c.hits == wanted;
+}
+
+fn main() : i32 {
+    let unread : Shared<Counter> = share new Counter();
+    neverRead(unread);
+    if (!waitForHits(unread, 2)) { return 1; }
+
+    let awaited : Shared<Counter> = share new Counter();
+    if (lastAwaited(awaited) != 4) { return 3; }
+    if (!waitForHits(awaited, 2)) { return 2; }
+    return 0;
+}

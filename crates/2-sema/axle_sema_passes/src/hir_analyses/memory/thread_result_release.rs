@@ -55,9 +55,8 @@ use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
-use super::launch_result::{CalleeVerdicts, ResultProofs};
+use super::launch_result::{ResultFacts, ResultProofs};
 
 /// Stamp both releases on every launch in every function body.
 ///
@@ -66,13 +65,8 @@ use super::launch_result::{CalleeVerdicts, ResultProofs};
 /// never a body, so the detached slot is not observed.
 pub(crate) fn run(program: &mut HirProgram) {
     let ownership = OwnershipFacts::build(program);
-    let strings = OwnedStringProducers::build(program);
-    let callees = CalleeVerdicts::from_stamps(program);
-    let proofs = ResultProofs {
-        ownership: &ownership,
-        strings: &strings,
-        callees: &callees,
-    };
+    let results = ResultFacts::from_stamps(program);
+    let proofs = results.proofs(&ownership);
     for index in 0..program.functions.len() {
         let Some(function) = program.functions.get_mut(index) else {
             continue;

@@ -337,6 +337,8 @@ allocation sits in an escape position:
   holds in one tier, because the release differs per tier. A call result that may
   name one of its arguments (`OwnershipFacts::arguments_named_by_result`) counts as
   an alias of that argument; any other call result carries nothing to follow.
+  `await spawn f(x)` is such a call result (`HirExpr::produced_by_call`): the task
+  has ended, so what it returns names `x` as `f(x)` would.
 
 A borrowed or `mut` parameter does not cause an escape. The exception is a
 callee whose body parks the parameter somewhere that outlives the call. That

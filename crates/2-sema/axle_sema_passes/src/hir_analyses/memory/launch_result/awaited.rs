@@ -70,7 +70,8 @@ impl<'a> AwaitedValues<'a> {
     /// so its buffer is the awaiter's whatever the children were; whether its
     /// slots are is [`Self::join_slots_owned`]'s question.
     pub(crate) fn awaited_owned(&self, value: &HirExpr) -> bool {
-        awaited_future(value)
+        value
+            .awaited_future()
             .is_some_and(|future| joined(future).is_some() || self.hands_over(future))
     }
 
@@ -78,22 +79,11 @@ impl<'a> AwaitedValues<'a> {
     /// joins hands its value over, so each slot of the result is the
     /// awaiter's.
     pub(crate) fn join_slots_owned(&self, value: &HirExpr) -> bool {
-        awaited_future(value)
+        value
+            .awaited_future()
             .and_then(joined)
             .is_some_and(|futures| self.hands_over(futures))
     }
-}
-
-/// The handle an `await` or a `.timeout(ms)` consumes.
-pub(super) fn awaited_future(value: &HirExpr) -> Option<&HirExpr> {
-    let kind = &value.peel_transparent().kind;
-    if let HirExprKind::Await(awaited) = kind {
-        return Some(&awaited.future);
-    }
-    if let HirExprKind::AwaitTimeout(awaited) = kind {
-        return Some(&awaited.future);
-    }
-    None
 }
 
 /// The futures array of the join `future` mints right here.

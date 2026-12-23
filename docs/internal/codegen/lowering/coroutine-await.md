@@ -272,7 +272,8 @@ The proof is the pending-obligations engine
 `escape/handover/joined_tasks`: each launch that is the whole initialiser of a
 `let f = spawn …` opens an obligation, and a plain `await f` that is evaluated on
 every path through its statement settles it. `await spawn …` opens none: the task
-has ended when the expression has a value. The object qualifies when no
+has ended when the expression has a value, so its arguments are held like a plain
+call's: a result that may name one keeps that one alive with it. The object qualifies when no
 normal exit finds any of its obligations open and none was opened again while
 open.
 
@@ -287,7 +288,7 @@ open.
 |---|---|
 | a body with a `finally` | it also runs on the way out of a `return` or an uncaught raise, two paths the graph has no edge for |
 | a launch neither awaited on the spot nor a `let`'s whole initialiser, or an OS thread | nothing to await by name |
-| a launch whose task keeps the argument that carries the value, or whose result may name one | someone else releases it |
+| a launch whose task keeps the argument that carries the value, or a `let`-bound one whose result may name it | someone else releases it |
 | a launch through an alias of the object | its task is not among the obligations |
 
 A handler is entered from each point of its `try` that can raise, with what is

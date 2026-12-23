@@ -24,13 +24,14 @@ them. Two producers are off the ledger: `HeapShared<T>` (balanced, not once) and
 - **Emitted:** `emit_dec` builds a scope-exit `CancelFutureHandle` for the handle.
   Codegen lowers it to `axle_coro_cancel`, which abandons a live task so that its
   settled result is released, or releases a settled one outright.
+- **What mints a handle:** `HirExpr::is_launch`: a `spawn`, a direct call to a
+  machine, or a `Future::all`, whose row owns its children and gives them up with it.
 - **Handed over by a store:** a launch-minted handle whose only reads are
   statement-position stores into a place joins the set
-  (`handles::abandoned::HandleStoreScan::stores_by_handle`).
+  (`handles::abandoned::HandleStoreScan::handed_over_once`).
   - Each store is followed by `x = NO_TASK_HANDLE` (`axle_common::abi`, the value the
     runtime never mints), so the exit cancel reaches only a handle still owned here.
-  - A relaunch (`x = spawn …`) cancels the old handle first.
-  - The scan counts the stores and the walk counts the clearings (`HandleStores`).
+  - The scan names the handles stored once and the walk counts the clearings (`HandleStores`).
     A mismatch is one reported invariant break per handle, naming it, never a silent
     cancel under a surviving owner.
   - A store parked in a block's tail (`if (c) { g = h; }`) is lifted into the
@@ -42,6 +43,15 @@ them. Two producers are off the ledger: `HeapShared<T>` (balanced, not once) and
   - Not eligible: a handle stored more than once, a store deeper in a loop than the
     declaration, a store in a `defer` or a value-position block, a
     store into another local.
+- **Overwritten by a launch** (`x = spawn …`): the task `x` held loses its only name,
+  so the displaced handle is cancelled once the new launch has been evaluated.
+  - Eligible: a handle handed over by a store, as above, and one whose every write is
+    a launch and every read the operand of an `await`
+    (`handles::relaunched::RelaunchScan`). An `await` consumes the handle, so a cancel
+    after one finds no row.
+  - A copy, an argument, a capture or any other read may be a second owner: the
+    displaced task is left alone, which leaks its result and never cancels a task
+    another name awaits.
 - **Left alone:** a handle that any other path reads (awaited, returned, passed,
   stored) is absent from the set and left to that owner. It leaks where a path
   abandons it, instead of being cancelled under a surviving owner.

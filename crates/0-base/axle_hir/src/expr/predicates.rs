@@ -36,12 +36,12 @@ impl HirExpr {
         self.as_literal().is_some_and(LiteralRef::is_all_zero_bits)
     }
 
-    /// `true` for a launch: a `spawn`, or a direct call to a machine, either of
-    /// which mints a fresh task row nothing else names.
+    /// `true` for what mints a fresh task row nothing else names: a `spawn`, a
+    /// direct call to a machine, or a `Future::all`, whose row owns its children.
     pub fn is_launch(&self) -> bool {
         matches!(
             self.kind,
-            HirExprKind::Spawn(_) | HirExprKind::CoroCreate(_)
+            HirExprKind::Spawn(_) | HirExprKind::CoroCreate(_) | HirExprKind::JoinCreate(_)
         )
     }
 

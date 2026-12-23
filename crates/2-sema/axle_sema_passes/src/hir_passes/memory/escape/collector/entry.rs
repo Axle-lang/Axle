@@ -99,6 +99,7 @@ fn collect_escaped_block_with(
         taken: body.taken,
         local_origins: &local_origins,
         launches,
+        awaited_views: HashSet::new(),
     };
     collector.visit_block(body.block);
     let escapes = seal(SealPlan {

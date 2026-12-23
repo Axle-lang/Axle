@@ -18,7 +18,7 @@
 //!   per name; an assignment copy is left alone because the two names'
 //!   lifetimes are unordered;
 //! - the handles whose **only** reads are statement-position stores into a
-//!   place ([`HandleStoreScan::stores_by_handle`]). Those are cancelled at every
+//!   place ([`HandleStoreScan::handed_over_once`]). Those are cancelled at every
 //!   exit too, but the store clears the local, so the runtime cancel finds no
 //!   row on a path that gave the handle away and abandons the task on a path
 //!   that did not.
@@ -129,17 +129,16 @@ pub(super) struct HandleStoreScan {
 
 impl HandleStoreScan {
     /// The handle locals of `f` that are minted by a launch at their declaration
-    /// and read **only** by statement-position stores into a place, with the
-    /// number of stores of each.
+    /// and read **only** by one statement-position store into a place.
     ///
-    /// The count is the contract with the walk: every store counted here must
-    /// be one the walk clears the local after, and the walk checks the two
-    /// agree.
+    /// The set is the contract with the walk: the store of each handle named
+    /// here must be one the walk clears the local after, and the walk checks
+    /// that it did.
     ///
     /// A store in a position the walk never rewrites — a `defer` body, a machine
     /// block — or one whose block value is read, which the walk leaves in
     /// place, is read as an ordinary use, which disqualifies the local.
-    pub(super) fn stores_by_handle(f: &HirFunction) -> HashMap<LocalId, usize> {
+    pub(super) fn handed_over_once(f: &HirFunction) -> HashSet<LocalId> {
         let mut scan = Self::default();
         if f.body_yields_value() {
             scan.visit_value_block(&f.body);
@@ -152,12 +151,10 @@ impl HandleStoreScan {
             stores,
             ..
         } = scan;
-        let stores_of = |handle: &LocalId| stores.get(handle).copied().unwrap_or_default();
         launched
             .into_iter()
             .filter(|handle| !used_otherwise.contains(handle))
-            .filter(|handle| stores_of(handle) == STORES_OF_A_HAND_OVER)
-            .map(|handle| (handle, stores_of(&handle)))
+            .filter(|handle| stores.get(handle) == Some(&STORES_OF_A_HAND_OVER))
             .collect()
     }
 
@@ -496,7 +493,7 @@ fn main() : i32 {{ return 0; }}
 
     /// A `defer` body is scheduled, never walked: a store there cannot be
     /// followed by its clearing, so the handle is an ordinary use. A scan that
-    /// counted it would leave the audit with a store it never reached.
+    /// counted it would name a store the walk never reaches.
     #[test]
     fn test_handle_store_scan_store_in_a_defer_leaves_the_handle_alone() {
         let program = analysed(
@@ -529,7 +526,7 @@ fn main() : i32 {{ return 0; }}
         let f = function(&program, "idle");
         let local = local_named(f, "g");
         assert!(
-            !HandleStoreScan::stores_by_handle(f).contains_key(&local),
+            !HandleStoreScan::handed_over_once(f).contains(&local),
             "a handle no store hands over is not a hand-over"
         );
         assert_eq!(
@@ -586,10 +583,9 @@ fn main() : i32 {{ return 0; }}
     }
 
     /// A `Future<T>[]` drained in part: `fs[0]` is consumed and `fs[1]` is
-    /// abandoned. The release is registered per scalar local, so it cannot yet
+    /// abandoned. The release is registered per scalar local, so it cannot
     /// name one element of a buffer; the array is left alone, which leaks the
-    /// element instead of cancelling a handle an index may still read. Pinned
-    /// here so the per-element release flips this assertion when it lands.
+    /// element instead of cancelling a handle an index may still read.
     #[test]
     fn test_abandoned_handle_partly_drained_array_element_is_not_cancelled() {
         let program = analysed(
@@ -761,15 +757,14 @@ fn main() : i32 {{ return 0; }}
     /// A store parked in the tail of a braced `match` arm reached from a
     /// statement-position `match` is counted. The scan reads the arm's block in
     /// statement position — the same position the walk lifts the store under —
-    /// so the handle joins the store map and the exit cancel is owed it. Read as
+    /// so the handle joins the set and the exit cancel is owed it. Read as
     /// a value block, the store would be a plain read of the handle and the
     /// abandoned path would never release the task's result.
     #[test]
     fn test_handle_store_scan_counts_a_store_in_a_statement_match_arm_tail() {
         let f = body_with_the_store_in(MatchPosition::Statement);
-        assert_eq!(
-            HandleStoreScan::stores_by_handle(&f).get(&HANDLE).copied(),
-            Some(1),
+        assert!(
+            HandleStoreScan::handed_over_once(&f).contains(&HANDLE),
             "the arm-tail store hands the handle over exactly once"
         );
     }
@@ -782,7 +777,7 @@ fn main() : i32 {{ return 0; }}
     fn test_handle_store_scan_ignores_a_store_in_a_value_match_arm_tail() {
         let f = body_with_the_store_in(MatchPosition::Value);
         assert!(
-            !HandleStoreScan::stores_by_handle(&f).contains_key(&HANDLE),
+            !HandleStoreScan::handed_over_once(&f).contains(&HANDLE),
             "a store in a value-position arm is a read, not a hand-over"
         );
     }

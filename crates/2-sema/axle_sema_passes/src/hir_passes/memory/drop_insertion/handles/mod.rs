@@ -6,4 +6,5 @@
 //! over.
 
 pub(super) mod abandoned;
+mod relaunched;
 pub(super) mod stores;

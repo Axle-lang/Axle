@@ -23,6 +23,7 @@ use axle_hir_core::verdict::{AllocEscape, LaunchJoins, Reach};
 
 use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::HirFunction;
+use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::walk_hir_expr_mut;
 use axle_hir::visitor::HirVisitMut;
 
@@ -117,15 +118,30 @@ fn joined_launches(
     let rebound = body.binding_writes().locals;
     let survey = Survey::of(body, cx, &rebound);
     let origins = OriginMap::build(body, OriginVariants::HeapOnly, cx.tables.ownership);
-    let allocations = allocation_candidates(&survey, &origins, beyond);
-    let locals = match function.is_machine {
-        true => Vec::new(),
-        false => reassigned_candidates(&survey, &rebound),
+    let candidates = Candidates {
+        objects: allocation_candidates(&survey, &origins, beyond),
+        reassigned: match function.is_machine {
+            true => Vec::new(),
+            false => reassigned_candidates(&survey, &rebound),
+        },
+        handles: handle_candidates(&survey, beyond),
     };
-    let handles = handle_candidates(&survey, beyond);
-    if allocations.is_empty() && locals.is_empty() && handles.is_empty() {
+    if candidates.is_empty() {
         return JoinedLaunches::default();
     }
+    match solve_joins(body, &survey, &rebound) {
+        Some(flow) => candidates.settled_by(&flow),
+        None => JoinedLaunches::default(),
+    }
+}
+
+/// Which launches of `body` are still pending at each exit, or `None` for a body
+/// the engine refuses.
+fn solve_joins(
+    body: &HirBlock,
+    survey: &Survey,
+    rebound: &HashSet<LocalId>,
+) -> Option<PendingFlow> {
     let mut opened_by = HashMap::new();
     let mut settled_by_awaiting = HashMap::new();
     for launch in &survey.launches {
@@ -141,26 +157,40 @@ fn joined_launches(
         opened_by: &opened_by,
         settled_by_awaiting: &settled_by_awaiting,
     };
-    let Some(cfg) = descend(body, &mut effects) else {
-        return JoinedLaunches::default();
-    };
-    let Ok(flow) = solve_pending(&cfg) else {
-        return JoinedLaunches::default();
-    };
-    let held = settled(&flow, allocations);
-    let closed = settled(&flow, handles);
-    let handles: HashSet<LocalId> = closed.iter().map(|handle| handle.local).collect();
-    let mut locals: HashSet<LocalId> = settled(&flow, locals).into_iter().collect();
-    locals.extend(held.iter().map(|object| object.local));
-    locals.extend(&handles);
-    JoinedLaunches {
-        allocations: held
-            .into_iter()
-            .chain(closed)
-            .flat_map(|object| object.allocations)
-            .collect(),
-        locals,
-        handles,
+    let cfg = descend(body, &mut effects)?;
+    solve_pending(&cfg).ok()
+}
+
+/// What a body launches joinable tasks on, before the flow is asked whether
+/// every one of them is awaited.
+struct Candidates {
+    objects: Vec<Candidate<HeldObject>>,
+    reassigned: Vec<Candidate<LocalId>>,
+    handles: Vec<Candidate<HeldObject>>,
+}
+
+impl Candidates {
+    fn is_empty(&self) -> bool {
+        self.objects.is_empty() && self.reassigned.is_empty() && self.handles.is_empty()
+    }
+
+    /// The candidates whose launches `flow` finds awaited at every exit.
+    fn settled_by(self, flow: &PendingFlow) -> JoinedLaunches {
+        let objects = settled(flow, self.objects);
+        let closed = settled(flow, self.handles);
+        let handles: HashSet<LocalId> = closed.iter().map(|handle| handle.local).collect();
+        let mut locals: HashSet<LocalId> = settled(flow, self.reassigned).into_iter().collect();
+        locals.extend(objects.iter().map(|object| object.local));
+        locals.extend(&handles);
+        JoinedLaunches {
+            allocations: objects
+                .into_iter()
+                .chain(closed)
+                .flat_map(|object| object.allocations)
+                .collect(),
+            locals,
+            handles,
+        }
     }
 }
 

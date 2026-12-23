@@ -8,10 +8,8 @@ use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
-use super::awaited::awaited_future;
-use super::{result_may_borrow_arguments, AwaitedValues, CalleeVerdicts, ResultProofs};
+use super::{result_may_borrow_arguments, AwaitedValues, ResultFacts};
 use crate::tests;
 
 const PRELUDE: &str = "class Node {
@@ -34,7 +32,7 @@ fn first_awaited(stmts: &[HirStmt]) -> Option<HirExpr> {
         fn visit_stmt(&mut self, stmt: &HirStmt) {
             if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
                 if let Some(init) = decl.init.as_ref() {
-                    if self.0.is_none() && awaited_future(init).is_some() {
+                    if self.0.is_none() && init.awaited_future().is_some() {
                         self.0 = Some(init.clone());
                     }
                 }
@@ -51,13 +49,8 @@ fn first_awaited(stmts: &[HirStmt]) -> Option<HirExpr> {
 fn awaited_is_owned(body: &str, consumer: &str) -> bool {
     let program = tests::analyze_code_uninlined(&format!("{PRELUDE}{body}"));
     let ownership = OwnershipFacts::build(&program);
-    let strings = OwnedStringProducers::build(&program);
-    let callees = CalleeVerdicts::from_stamps(&program);
-    let proofs = ResultProofs {
-        ownership: &ownership,
-        strings: &strings,
-        callees: &callees,
-    };
+    let results = ResultFacts::from_stamps(&program);
+    let proofs = results.proofs(&ownership);
     let f = program
         .functions
         .iter()

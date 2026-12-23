@@ -73,7 +73,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 - **Answers.** what one body's names own, give away, alias, or hold behind a
   flag or a snapshot
 - **Files.** `borrow_alias`, `net_zero_alias`, `moved_out`, `call_moves`,
-  `value_positions`, `departure_kinds`, `departing`, `transferred`,
+  `value_positions`, `call_positions`, `departure_kinds`, `departing`, `transferred`,
   `own_params`, `caller_owned_params`, `surrendered_scrutinees`,
   `parked_locals`, `explicit_free`, `hand_release`, `sole_use_temps`,
   `fresh_storage`, `classify`, `reclaimable_ty`, `result_names`, `drop_flags`,

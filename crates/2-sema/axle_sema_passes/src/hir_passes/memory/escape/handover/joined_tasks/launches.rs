@@ -177,17 +177,28 @@ impl SurveyWalk<'_, '_> {
         }
     }
 
-    fn describe(&self, expr: &HirExpr, spawn: &HirSpawn) -> Launch {
+    /// Whether the result of a launch joined by `join` may keep an argument in
+    /// use where this walk cannot follow it. A result awaited on the spot is the
+    /// call's own value, which the escape walk already follows back to the
+    /// arguments it names.
+    fn result_hides_an_argument(&self, spawn: &HirSpawn, join: LaunchJoin) -> bool {
+        join != LaunchJoin::OnTheSpot
+            && self
+                .cx
+                .tables
+                .results
+                .result_may_borrow_arguments(&spawn.call)
+    }
+
+    /// What `spawn` names, how the frame waits for it, and what its task holds.
+    fn describe_launch(&self, expr: &HirExpr, spawn: &HirSpawn) -> Launch {
         let mut holds: HashMap<LocalId, TaskHold> = HashMap::new();
-        let result_may_name_an_argument = self
-            .cx
-            .tables
-            .results
-            .result_may_borrow_arguments(&spawn.call);
+        let join = self.join_of(expr, spawn);
+        let result_hides_an_argument = self.result_hides_an_argument(spawn, join);
         for (index, arg) in spawn.launch_args().iter().enumerate() {
             let mut read = NamedLocals::default();
             read.visit_expr(arg);
-            let hold = match result_may_name_an_argument {
+            let hold = match result_hides_an_argument {
                 true => TaskHold::Takes,
                 false => self.hold_on_argument(spawn, index),
             };
@@ -200,7 +211,7 @@ impl SurveyWalk<'_, '_> {
         Launch {
             node: expr.id,
             obligation: ObligationId(launched_before),
-            join: self.join_of(expr, spawn),
+            join,
             holds,
         }
     }
@@ -271,8 +282,8 @@ impl SurveyWalk<'_, '_> {
             obtained.kind,
             HirExprKind::HeapAlloc(_) | HirExprKind::Call(_) | HirExprKind::Await(_)
         );
-        let handle = self.cx.tables.is_handle(&init.ty);
-        if handle && obtained_here && !self.rebound.contains(&local) {
+        let is_handle = self.cx.tables.is_handle(&init.ty);
+        if is_handle && obtained_here && !self.rebound.contains(&local) {
             self.survey.handles.push((local, obtained.id));
         }
     }
@@ -301,7 +312,7 @@ impl HirVisit for SurveyWalk<'_, '_> {
             self.note_join(&awaited.future, LaunchJoin::OnTheSpot);
         }
         if let HirExprKind::Spawn(spawn) = &expr.kind {
-            let launch = self.describe(expr, spawn);
+            let launch = self.describe_launch(expr, spawn);
             self.survey.launches.push(launch);
         }
         walk_hir_expr(self, expr);

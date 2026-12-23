@@ -68,6 +68,7 @@ REGISTER_ALSO=(
     "${DOOR}"
     "drop_insertion/walk/stmt.rs"
     "drop_insertion/ledger/release/inherited.rs"
+    "drop_insertion/handles/stores.rs"
     "drop_insertion/walk/decl.rs"
     "${CLAIM_ALSO}"
     "${CLAIM_ALSO_PASSED}"

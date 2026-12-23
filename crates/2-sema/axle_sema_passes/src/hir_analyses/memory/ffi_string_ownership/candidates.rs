@@ -81,7 +81,8 @@ impl StringSources<'_> {
             HirExprKind::StringConcat { .. } => true,
             HirExprKind::Call(call) => self
                 .facts
-                .producers
+                .results
+                .strings
                 .call_returns_owned(&call.target, &self.facts.ownership),
             HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
                 matches!(expr.ty, HirType::String) && self.awaited.awaited_owned(expr)

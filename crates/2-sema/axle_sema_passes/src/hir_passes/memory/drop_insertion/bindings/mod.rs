@@ -7,6 +7,7 @@
 
 pub(super) mod borrow_alias;
 pub(super) mod call_moves;
+mod call_positions;
 pub(super) mod caller_owned_params;
 pub(super) mod classify;
 pub(super) mod departing;

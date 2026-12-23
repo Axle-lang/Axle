@@ -21,7 +21,6 @@ use axle_hir::program::{HirFunction, HirProgram, HirTypeDef, NodeIdAllocator};
 use axle_hir::stmt::HirBlock;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use super::elements::element_reclaim::FieldElementOwners;
 use super::elements::fresh_arrays::FreshArrayProducers;
@@ -37,7 +36,7 @@ use super::walk::exit_retention::ExitRetention;
 use super::walk::for_function::WalkSinks;
 use super::walk::walker::Walker;
 use crate::error::SemanticError;
-use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
+use crate::hir_analyses::memory::launch_result::ResultFacts;
 
 /// The program-level tables a bare [`Walker`] borrows, owned so a test can read
 /// what the walk wrote — its diagnostics, its unwind stamps — once the walker
@@ -67,10 +66,9 @@ pub(super) struct Fixture {
     /// What each function declares it throws, indexed by function id.
     pub(super) declared_throws: Vec<Raised>,
     types: Vec<(TypeId, HirTypeDef)>,
-    strings: OwnedStringProducers,
+    results: ResultFacts,
     fresh_arrays: FreshArrayProducers,
     owned_arrays: OwnedArrayProducers,
-    callees: CalleeVerdicts,
 }
 
 /// A `finally` that runs nothing.
@@ -103,10 +101,9 @@ impl Fixture {
             raw_index_fns: HashSet::new(),
             declared_throws: Vec::new(),
             types: Vec::new(),
-            strings: OwnedStringProducers::build(&HirProgram::new()),
+            results: ResultFacts::from_stamps(&HirProgram::new()),
             fresh_arrays: FreshArrayProducers::default(),
             owned_arrays: OwnedArrayProducers::default(),
-            callees: CalleeVerdicts::new(&HirProgram::new(), HashSet::new()),
         }
     }
 
@@ -133,7 +130,7 @@ impl Fixture {
             handle_classes: &self.handle_classes,
             exit_retention: ExitRetention {
                 facts: &self.facts,
-                strings: &self.strings,
+                strings: &self.results.strings,
                 fresh_arrays: &self.fresh_arrays,
                 owned_arrays: &self.owned_arrays,
             },
@@ -147,11 +144,7 @@ impl Fixture {
             types: &self.types,
             unminted_returns: &self.unminted_returns,
             handle_teardowns: &self.handle_teardowns,
-            results: ResultProofs {
-                ownership: &self.facts,
-                strings: &self.strings,
-                callees: &self.callees,
-            },
+            results: self.results.proofs(&self.facts),
         };
         Walker::for_function(
             f,

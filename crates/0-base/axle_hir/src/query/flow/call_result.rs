@@ -4,7 +4,7 @@
 //! and the type that value is read at, or `None` when the value is not a call's
 //! result.
 //!
-//! `await f(x)` is `f(x)`'s result read at the awaited type. The `Future`
+//! `await spawn f(x)` is `f(x)`'s result read at the awaited type. The `Future`
 //! handle's own type names no storage, so a question asked of the handle — which
 //! argument may this value name? — answers nothing, and the view the awaiter
 //! holds would read as a value of its own.
@@ -26,27 +26,46 @@ pub struct CallResult<'a> {
 impl HirExpr {
     /// The call whose result this expression's value is, seen through the
     /// wrappers that name the same value ([`HirExpr::peel_transparent`]) and
-    /// through an `await` of the call.
+    /// through an `await` of the call, launched there or not.
+    ///
+    /// A wait bounded by a `.timeout(ms)` answers `None`: once it expires the
+    /// call is still running, and may read what it was lent.
+    #[allow(clippy::wildcard_enum_match_arm)] // one form resumes with the result
     pub fn produced_by_call(&self) -> Option<CallResult<'_>> {
         let value = self.peel_transparent();
-        match value.awaited_future() {
-            Some(future) => future.as_call().map(|call| CallResult {
-                call,
-                read_at: &value.ty,
-            }),
-            None => value.as_call().map(|call| CallResult {
+        match &value.kind {
+            HirExprKind::Await(wait) => {
+                let future = wait.future.peel_transparent();
+                future.call_it_runs().map(|call| CallResult {
+                    call,
+                    read_at: &value.ty,
+                })
+            }
+            _ => value.as_call().map(|call| CallResult {
                 call,
                 read_at: &self.ty,
             }),
         }
     }
 
-    /// The future an `await` resumes with, through the wrappers that name it.
-    fn awaited_future(&self) -> Option<&HirExpr> {
-        let HirExprKind::Await(awaited) = &self.kind else {
-            return None;
+    /// The future this value waits for, with a deadline or without, through the
+    /// wrappers that name the value.
+    #[allow(clippy::wildcard_enum_match_arm)] // two forms wait, and no other
+    pub fn awaited_future(&self) -> Option<&HirExpr> {
+        match &self.peel_transparent().kind {
+            HirExprKind::Await(wait) => Some(&wait.future),
+            HirExprKind::AwaitTimeout(wait) => Some(&wait.future),
+            _ => None,
+        }
+    }
+
+    /// The call that settles this future: the one a `spawn` launches, or the
+    /// future's own.
+    fn call_it_runs(&self) -> Option<&HirCallExpr> {
+        let HirExprKind::Spawn(spawn) = &self.kind else {
+            return self.as_call();
         };
-        Some(awaited.future.peel_transparent())
+        spawn.call.as_call()
     }
 
     /// This node as a call.

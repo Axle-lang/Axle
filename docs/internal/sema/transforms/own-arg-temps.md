@@ -37,9 +37,12 @@ a statement's expression:
 - a bare expression statement, a `let` initialiser, a `return` operand, an `if`
   condition;
 - below those, the operands of arithmetic, comparison and bitwise operations, a
-  unary, a cast, the awaited call of an `await`, the receiver of a field read, the value of a store into a place
-  reached without acting, the arguments of a call, and the condition or left
-  side of `?:`, `&&` and `||`;
+  unary, a cast, the awaited call of an `await`, the receiver of a field read,
+  the value of a store into a place reached without acting, the arguments of a
+  call, and the condition or left side of `?:`, `&&` and `||`;
+- the arguments of an `await spawn f(new T())` whose result may name one of
+  them, asked at the awaited type; any other launch leaves a fresh argument to
+  its task;
 - a block's value is a root position too, but only a call standing alone there
   is lifted.
 

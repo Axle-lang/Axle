@@ -13,25 +13,23 @@ use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_facts::ownership::strings::OwnedStringProducers;
 use axle_sema_facts::place::escape::trivial_struct_types;
 
-use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
+use crate::hir_analyses::memory::launch_result::{ResultFacts, ResultProofs};
 
 /// The callee facts the candidate and disqualifier walks share.
 pub(crate) struct OwnedStringFacts {
-    /// The owned-buffer producer sets — native shims handing back a
+    /// What a call and a launch hand back, read off the stamps
+    /// `drop_insertion` left when it has run. Its `strings` are the
+    /// owned-buffer producer sets — native shims handing back a
     /// malloc-backed `AxleString`, and user functions proven to transfer their
     /// result. Held as the shared pair rather than rebuilt here: the two are
     /// only meaningful together and a local rebuild drops the exclusion that
     /// keeps a receiver-field return out (see
     /// [`axle_sema_facts::ownership::strings`]).
-    pub(super) producers: OwnedStringProducers,
+    pub(super) results: ResultFacts,
     /// Shared call-target resolution + per-parameter `own` lookup.
     pub(super) ownership: OwnershipFacts,
-    /// What a launch's proof reads for a value other than a `string` — read
-    /// off the stamps `drop_insertion` left, when it has run.
-    callees: CalleeVerdicts,
     /// Struct value types with no registered teardown. A value of one lives in
     /// its frame and releases nothing it holds, which is what lets a candidate
     /// stored into it stay freeable — the same fact the escape analysis reads.
@@ -42,9 +40,8 @@ impl OwnedStringFacts {
     /// Snapshot every callee fact this pass reads.
     pub(crate) fn build(program: &HirProgram) -> Self {
         Self {
-            producers: OwnedStringProducers::build(program),
+            results: ResultFacts::from_stamps(program),
             ownership: OwnershipFacts::build(program),
-            callees: CalleeVerdicts::from_stamps(program),
             trivial_structs: trivial_struct_types(program),
         }
     }
@@ -74,11 +71,7 @@ impl OwnedStringFacts {
 
     /// What decides whether an awaited value is the awaiter's.
     pub(super) fn result_proofs(&self) -> ResultProofs<'_> {
-        ResultProofs {
-            ownership: &self.ownership,
-            strings: &self.producers,
-            callees: &self.callees,
-        }
+        self.results.proofs(&self.ownership)
     }
 
     /// `true` when passing a candidate as argument `i` of `target` moves the

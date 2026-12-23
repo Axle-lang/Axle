@@ -240,8 +240,8 @@ Three things a reader might expect a gate to enforce, and the honest boundary:
   its only reader, so no module can `push` past the door's `assert!(!frozen)`.
 
 And one asymmetry of the error model: variants sema already rejects reach
-`expr/stubs.rs` or a dispatcher arm as an `internal_err` (unreachable in a
-sema-clean compile), while a genuinely unsupported shape that slips through
+a dispatcher arm that answers `internal_err` (unreachable in a sema-clean
+compile), while a genuinely unsupported shape that slips through
 returns `CodegenError::Unsupported`, capped by the `unsupported-ratchet`
 watchdog. Every path is explicit; none is silent.
 

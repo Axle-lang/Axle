@@ -12,8 +12,8 @@ use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{DeclaredNativeResult, HirFunction, HirProgram};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+use axle_hir::query::Probe;
+use axle_hir::stmt::HirStmtKind;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
@@ -141,24 +141,52 @@ fn never_returns_a_value(f: &HirFunction) -> bool {
     if f.is_native || f.machine_frame.is_some() || f.body.stmts.is_empty() {
         return false;
     }
-    if f.body.result.is_some() {
-        return false;
+    let hands_a_value_back = f.body.any_node(
+        |stmt| match matches!(stmt.kind, HirStmtKind::Return(Some(_))) {
+            true => Probe::Found,
+            false => Probe::Descend,
+        },
+        |_| Probe::Descend,
+    );
+    f.body.result.is_none() && !hands_a_value_back
+}
+
+/// The two callee tables a [`ResultProofs`] reads, for the pass that owns them.
+pub(crate) struct ResultFacts {
+    /// The callees proven to hand back a fresh `string`.
+    pub(crate) strings: OwnedStringProducers,
+    /// The per-callee verdicts for every other value.
+    pub(crate) callees: CalleeVerdicts,
+}
+
+impl ResultFacts {
+    /// The tables under the sole-owner set the calling pass proved.
+    pub(crate) fn proving(
+        program: &HirProgram,
+        ownership: &OwnershipFacts,
+        sole_owner: HashSet<u32>,
+    ) -> Self {
+        let strings = OwnedStringProducers::build(program);
+        let callees = CalleeVerdicts::new(program, sole_owner)
+            .with_future_field_launches(program, ownership, &strings);
+        Self { strings, callees }
     }
-    let mut scan = ValuedReturn::default();
-    scan.visit_block(&f.body);
-    !scan.found
-}
 
-/// Finds a `return` that carries a value.
-#[derive(Default)]
-struct ValuedReturn {
-    found: bool,
-}
+    /// The tables read off the stamps `drop_insertion` leaves, for a pass that
+    /// runs after it.
+    pub(crate) fn from_stamps(program: &HirProgram) -> Self {
+        Self {
+            strings: OwnedStringProducers::build(program),
+            callees: CalleeVerdicts::from_stamps(program),
+        }
+    }
 
-impl HirVisit for ValuedReturn {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        self.found |= matches!(stmt.kind, HirStmtKind::Return(Some(_)));
-        walk_hir_stmt(self, stmt);
+    pub(crate) fn proofs<'a>(&'a self, ownership: &'a OwnershipFacts) -> ResultProofs<'a> {
+        ResultProofs {
+            ownership,
+            strings: &self.strings,
+            callees: &self.callees,
+        }
     }
 }
 

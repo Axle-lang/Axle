@@ -39,16 +39,15 @@ use axle_hir_core::ty::HirType;
 use axle_hir::expr::{
     ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn, RootBinding,
 };
-use axle_hir::program::{HirFunction, HirLocal, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::{
-    result_may_borrow_arguments, CalleeVerdicts, ResultProofs,
+    result_may_borrow_arguments, ResultFacts, ResultProofs,
 };
 use crate::hir_checks::concurrency::handle_origins::{
     carries_handle, HandleOrigins, LaunchOrigins,
@@ -59,8 +58,7 @@ pub(super) struct LaunchFacts<'a> {
     ownership: &'a OwnershipFacts,
     /// The classes whose instances are a registry index, not storage.
     handle_classes: &'a HashSet<TypeId>,
-    strings: OwnedStringProducers,
-    callees: CalleeVerdicts,
+    results: ResultFacts,
 }
 
 impl<'a> LaunchFacts<'a> {
@@ -68,17 +66,12 @@ impl<'a> LaunchFacts<'a> {
         Self {
             ownership,
             handle_classes: &program.stdlib_handle_classes,
-            strings: OwnedStringProducers::build(program),
-            callees: CalleeVerdicts::from_stamps(program),
+            results: ResultFacts::from_stamps(program),
         }
     }
 
     fn proofs(&self) -> ResultProofs<'_> {
-        ResultProofs {
-            ownership: self.ownership,
-            strings: &self.strings,
-            callees: &self.callees,
-        }
+        self.results.proofs(self.ownership)
     }
 
     /// Whether argument `index` of `target`, of type `ty`, stays with the
@@ -226,16 +219,13 @@ impl LeavingHandles<'_> {
         }
     }
 
-    fn local(&self, id: LocalId) -> Option<&HirLocal> {
-        self.f.locals.iter().find(|l| l.id == id)
-    }
-
     fn local_span(&self, local: LocalId) -> Span {
-        self.local(local).map_or(self.f.span, |l| l.span)
+        self.f.local(local).map_or(self.f.span, |l| l.span)
     }
 
     fn local_name(&self, local: LocalId) -> String {
-        self.local(local)
+        self.f
+            .local(local)
             .map(|l| l.name.clone())
             .unwrap_or_else(|| naming::fallback_local_label(local.0))
     }
