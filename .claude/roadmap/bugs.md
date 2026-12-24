@@ -1175,6 +1175,7 @@ has been updated against the tree.*
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | 🟢 | `drop_insertion` |
 | `§1211` | A local filled by a stack object, then by a call in a loop, frees none of them | 🟠 | `escape` · `drop_insertion` |
 | `§1219` | An array literal kept in a local and returned is released by nobody | 🟠 | `sema · drop_insertion` |
+| `§1220` | An `https://` exchange blocks the carrier that runs its task | 🟠 | `stdlib · axle_tls` |
 
 ### Context of the file moves
 
@@ -2188,3 +2189,14 @@ does not read through that block.
 **Workaround**: return the literal directly.
 **Guard**: the program above frees as many blocks as it allocates, for elements that are a scalar, an object and a string.
 **Size**: to be measured.
+
+### §1220 — An `https://` exchange blocks the carrier that runs its task 🟠
+
+`__axle_tls_connect`, `__axle_tls_read` and `__axle_tls_write` block on a `TcpStream` in place, and their declarations in `axle/net/tls.axle` carry no `@wait(parks)`. A task that makes an `https://` request holds its carrier for the resolution, the handshake and every read, so the other tasks of that carrier stop. The same request over `http://` waits on a worker of the offload pool.
+
+**Repro**: on one carrier, `spawn` a request to an `https://` server that accepts and then says nothing, and a task that counts turns of `sleep(10)`. The count stands still until the request ends.
+**Where**: `crates/5-stdlib/axle_tls/src/stream.rs`, `crates/5-stdlib/axle_stdlib/axle/net/tls.axle`.
+**Fix**: hand the three calls to the offload pool the way the socket verbs do. `axle_tls` does not depend on the runtime, so the hand-off belongs to a native of `axle_stdlib` in front of it, or the TLS state machine is driven over the `Socket` verbs.
+**Workaround**: `Thread::run` for a long exchange.
+**Guard**: the program above, whose count goes on while the request waits.
+**Docs to update with it**: `docs/public/concurrency/sockets-dns-http.md` and `tasks-and-threads.md`.
