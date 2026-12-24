@@ -1174,6 +1174,7 @@ has been updated against the tree.*
 | `§1194` | An enum or a closure held by an abandoned task keeps what it owns | 🟢 | sema · frame teardown |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | 🟢 | `drop_insertion` |
 | `§1211` | A local filled by a stack object, then by a call in a loop, frees none of them | 🟠 | `escape` · `drop_insertion` |
+| `§1219` | An array literal kept in a local and returned is released by nobody | 🟠 | `sema · drop_insertion` |
 
 ### Context of the file moves
 
@@ -2162,3 +2163,28 @@ for the ones that follow.
 **Guard.** That program as a `compile_pass` sample, held to its allocation balance: a local
 a call stores into is not promoted, or its later values are released.
 **Size**: M
+
+### §1219 — An array literal kept in a local and returned is released by nobody 🟠
+
+`return [ new Node(1) ];` hands the array and its objects to the caller, which releases them. Naming the array first
+loses both: neither the callee nor the caller releases the buffer or what it holds.
+
+```axle
+class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+fn named() : Node[] {
+    let xs : Node[] = [ new Node(1) ];
+    return xs;
+}
+fn main() : i32 {
+    let got : Node[] = named();
+    return got[0].v - 1;
+}
+```
+
+With `--alloc-stats` at `-O 0`, the program allocates two blocks and frees none; written `return [ new Node(1) ];`, it
+frees both. The initialiser is a block that fills the buffer and names it, and the proof that a returned local is fresh
+does not read through that block.
+
+**Workaround**: return the literal directly.
+**Guard**: the program above frees as many blocks as it allocates, for elements that are a scalar, an object and a string.
+**Size**: to be measured.
