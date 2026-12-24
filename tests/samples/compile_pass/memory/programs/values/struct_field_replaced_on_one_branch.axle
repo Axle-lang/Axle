@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// A struct holding an object and an array has its object field replaced and its array field
+// replaced only on some turns. The fields not replaced on a turn must still be released once at the
+// struct's scope exit, and the displaced ones on replacement.
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log   : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+        self.v = -13;
+    }
+}
+
+struct Pack {
+    pub a   : Node;
+    pub buf : i32[];
+}
+
+fn fill(n : i32) : i32[] {
+    var b : i32[] = new i32[n];
+    for (i of 0..n) {
+        b[i] = i + n;
+    }
+    return b;
+}
+
+fn run(log : Shared<Log>, flag : bool, n : i32) : i32 {
+    var h : Pack = Pack { a: new Node(1, log), buf: fill(3) };
+    if (flag) {
+        h.a = new Node(2, log);
+        h.buf = fill(n);
+    }
+    return h.a.v * 100 + h.buf[0];
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    var total : i32 = 0;
+    for (t of 0..6) {
+        let r : i32 = run(log, t % 2 == 0, t + 2);
+        total = total + r;
+    }
+    // Flag turns (t = 0, 2, 4) give 2 * 100 + (t + 2); the others give 100 + 3.
+    if (total != 3 * 200 + 2 + 4 + 6 + 3 * 103) {
+        return 1;
+    }
+    // Nodes: one per call, plus one per flag turn; each released once.
+    if (log.n != 9) { return 2; }
+    return 0;
+}

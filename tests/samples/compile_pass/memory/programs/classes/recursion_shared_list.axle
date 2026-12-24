@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// A singly linked list of Shared cells built by a recursive function that returns a nullable
+// handle, summed by a second recursion. Each cell reports its own destruction to a shared log; once
+// every list is gone the log must count every cell exactly once.
+class Log {
+    pub n : i32 = 0;
+}
+
+class Cell {
+    pub v    : i32;
+    pub next : Shared<Cell> | null = null;
+    log      : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn buildList(n : i32, log : Shared<Log>) : Shared<Cell> | null {
+    if (n == 0) {
+        return null;
+    }
+    let c : Shared<Cell> = share new Cell(n, log);
+    c.next = buildList(n - 1, log);
+    return c;
+}
+
+fn sumList(c : Shared<Cell> | null) : i32 {
+    if (c == null) {
+        return 0;
+    }
+    let nx : Shared<Cell> | null = c.next;
+    return c.v + sumList(nx);
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    for (k of 0..5) {
+        let head : Shared<Cell> | null = buildList(3 + k, log);
+        let n : i32 = 3 + k;
+        if (sumList(head) != n * (n + 1) / 2) {
+            return 1;
+        }
+    }
+    if (log.n != 25) {
+        return 2;
+    }
+    return 0;
+}

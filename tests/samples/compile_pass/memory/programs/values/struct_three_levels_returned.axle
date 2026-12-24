@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// A struct with an array and a string is built at the bottom of a three-level call chain and handed
+// up through each return. Each level either returns it or reads it first; the buffer must reach the
+// top and be released there, once.
+struct Frame {
+    pub xs     : i64[];
+    pub name   : string;
+    pub weight : i64;
+}
+
+fn leaf(n : i64) : Frame {
+    var xs : i64[] = new i64[n];
+    for (i of 0..n) {
+        xs[i] = i * i;
+    }
+    return Frame { xs: xs, name: "leaf" + n.toString(), weight: n };
+}
+
+fn middle(n : i64) : Frame {
+    let f : Frame = leaf(n + 1);
+    if (f.weight < 0) {
+        return leaf(0);
+    }
+    return f;
+}
+
+fn top(n : i64) : Frame {
+    let f : Frame = middle(n);
+    return f;
+}
+
+fn main() : i32 {
+    var total : i64 = 0;
+    for (k of 0..25) {
+        let f : Frame = top(k as i64);
+        let last : i64 = f.xs[f.xs.length - 1];
+        total = total + last;
+        if (f.weight != k as i64 + 1) { return 1; }
+    }
+    return total as i32 - 4900;
+}

@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// A literal-index slot of an owned object array is dropped, refilled, and dropped again. The second
+// drop meets a slot that holds a fresh object; the sibling slots must still be released once.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[0] = v;
+    }
+
+    drop() {
+        self.v = -9;
+        self.buf[0] = -9;
+    }
+}
+
+fn fill(n : i64) : Cell[] {
+    var xs : Cell[] = new Cell[n];
+    var i : i64 = 0;
+    while (i < n) {
+        xs[i] = new Cell(i + 1, i + 2);
+        i = i + 1;
+    }
+    return xs;
+}
+
+fn scenario(n : i64) : i64 {
+    var xs : Cell[] = fill(n);
+    drop xs[0];
+    xs[0] = new Cell(50, n);
+    let first : i64 = xs[0].v;
+    drop xs[0];
+    xs[0] = new Cell(60, n);
+    return first + xs[0].v + xs[1].v + xs[n - 1].v;
+}
+
+fn main() : i32 {
+    var k : i64 = 3;
+    while (k < 7) {
+        let got : i64 = scenario(k);
+        let want : i64 = 50 + 60 + 2 + k;
+        if (got != want) {
+            return 31;
+        }
+        k = k + 1;
+    }
+    return 0;
+}

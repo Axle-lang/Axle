@@ -1,0 +1,72 @@
+// EXPECTED_EXIT: 0
+// A trait-typed local is rebound on every turn to an object of a different class, each owning an
+// array. The displaced object must be released by its own destructor, and the trait call must
+// dispatch to the class that is currently bound.
+trait Shape {
+    fn area(self) : i32;
+}
+
+class Square : Shape {
+    pub side : i32;
+    pub pad  : i32[];
+
+    constructor(side : i32) {
+        self.side = side;
+        self.pad = new i32[side as i64];
+    }
+
+    pub fn area(self) : i32 {
+        return self.side * self.side;
+    }
+
+    drop() {
+        self.side = -1;
+    }
+}
+
+class Strip : Shape {
+    pub w   : i32;
+    pub h   : i32;
+    pub pad : i32[];
+
+    constructor(w : i32, h : i32) {
+        self.w = w;
+        self.h = h;
+        self.pad = new i32[w as i64];
+    }
+
+    pub fn area(self) : i32 {
+        return self.w * self.h;
+    }
+
+    drop() {
+        self.w = -2;
+    }
+}
+
+fn pick(i : i32) : Shape {
+    if (i % 2 == 0) {
+        return new Square(i + 1);
+    }
+    return new Strip(i, 2);
+}
+
+fn main() : i32 {
+    var total : i32 = 0;
+    var cur : Shape = new Square(1);
+    for (i of 0..12) {
+        cur = pick(i);
+        total = total + cur.area();
+    }
+    let last : Shape = pick(7);
+    if (last.area() != 14) {
+        return 1;
+    }
+    if (cur.area() != 22) {
+        return 2;
+    }
+    if (total < 0) {
+        return 3;
+    }
+    return 0;
+}

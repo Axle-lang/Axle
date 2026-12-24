@@ -1,0 +1,42 @@
+// EXPECTED_EXIT: 0
+// Static methods take an owned object, return it modified, and chain through one another. Each
+// Counter owns an array sized from its own value; the caller's temporaries must each be released
+// once.
+class Counter {
+    pub n   : i32;
+    pub pad : i32[];
+
+    constructor(n : i32) {
+        self.n = n;
+        self.pad = new i32[n as i64 % 5 + 1];
+    }
+
+    pub static fn bump(own c : Counter) : Counter {
+        c.n = c.n + 1;
+        return c;
+    }
+
+    pub static fn twice(own c : Counter) : Counter {
+        let once : Counter = Counter::bump(own c);
+        return Counter::bump(own once);
+    }
+
+    drop() {
+        self.n = -1;
+    }
+}
+
+fn main() : i32 {
+    var sum : i32 = 0;
+    for (i of 0..10) {
+        let c : Counter = Counter::twice(new Counter(i));
+        if (c.n != i + 2) {
+            return 1;
+        }
+        sum = sum + c.n;
+    }
+    if (sum != 65) {
+        return 2;
+    }
+    return 0;
+}

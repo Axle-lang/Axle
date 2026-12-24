@@ -1,0 +1,72 @@
+// EXPECTED_EXIT: 0
+// Zero-length arrays of owned classes, strings and nested arrays, each replaced by a real buffer of
+// a turn-dependent size: no empty buffer may be walked, freed twice or indexed.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        self.v = -13;
+    }
+}
+
+fn zeroNodes(n : i64) : Node[] {
+    return new Node[n];
+}
+
+fn run(turn : i64) : i32 {
+    var nodes : Node[] = zeroNodes(0);
+    var words : string[] = new string[0];
+    var grid : i64[][] = new i64[][0];
+    let handles : Shared<Node>[] = new Shared<Node>[0];
+    if (nodes.length != 0 || words.length != 0 || grid.length != 0 || handles.length != 0) {
+        return 1;
+    }
+    for (i of 0..nodes.length) {
+        nodes[i] = new Node(9);
+    }
+    nodes = new Node[turn + 1];
+    for (i of 0..turn + 1) {
+        nodes[i] = new Node(i as i32);
+    }
+    words = new string[turn];
+    for (i of 0..turn) {
+        words[i] = "w" + i.toString();
+    }
+    grid = new i64[][turn];
+    for (i of 0..turn) {
+        grid[i] = new i64[0];
+    }
+    var total : i64 = 0;
+    for (i of 0..nodes.length) {
+        total = total + nodes[i].v;
+    }
+    if (total != turn * (turn + 1) / 2) {
+        return 2;
+    }
+    if (words.length != turn || grid.length != turn) {
+        return 3;
+    }
+    if (turn > 0) {
+        let last : i64 = turn - 1;
+        if (words[last] != "w" + last.toString()) {
+            return 4;
+        }
+        if (grid[last].length != 0) {
+            return 5;
+        }
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    for (t of 0..9) {
+        let bad : i32 = run(t);
+        if (bad != 0) {
+            return 10 + bad;
+        }
+    }
+    return 0;
+}

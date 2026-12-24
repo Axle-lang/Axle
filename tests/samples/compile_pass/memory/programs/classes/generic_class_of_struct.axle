@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// A generic class instantiated with a value struct that owns a string, and with a Shared handle to
+// a class. Each instantiation is its own layout: the struct's string is copied out by get and must
+// be released once per box.
+struct Pair {
+    k : i32;
+    s : string;
+}
+
+class Box<T> {
+    pub v : T;
+
+    constructor(own v : T) {
+        self.v = v;
+    }
+
+    pub fn get(self) : T {
+        return self.v;
+    }
+}
+
+class Node {
+    pub v   : i32;
+    pub pad : i32[];
+
+    constructor(v : i32) {
+        self.v = v;
+        self.pad = new i32[v as i64 + 1];
+    }
+
+    drop() {
+        self.v = -1;
+    }
+}
+
+fn main() : i32 {
+    var total : i32 = 0;
+    for (i of 0..8) {
+        let b : Box<Pair> = new Box<Pair>(Pair { k: i, s: "p" + i.toString() });
+        let p : Pair = b.get();
+        if (p.k != i) {
+            return 1;
+        }
+        if (p.s.length != 2) {
+            return 2;
+        }
+        total = total + p.k;
+        let c : Box<Shared<Node>> = new Box<Shared<Node>>(share new Node(i));
+        if (c.get().v != i) {
+            return 3;
+        }
+    }
+    if (total != 28) {
+        return 4;
+    }
+    return 0;
+}

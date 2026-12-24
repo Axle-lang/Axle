@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// A loop local is handed to an own callee on some turns and only read on the others. The callee
+// releases the object it was given, the scope exit releases the rest, and no turn releases the same
+// object twice.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        var i : i64 = 0;
+        while (i < n) {
+            self.buf[i] = v + i;
+            i = i + 1;
+        }
+    }
+
+    drop() {
+        self.v = -71;
+        self.buf[0] = -71;
+    }
+}
+
+fn eat(own c : Cell) : i64 {
+    return c.v * 2 + c.buf[c.buf.length - 1];
+}
+
+fn run(turns : i64) : i64 {
+    var total : i64 = 0;
+    var i : i64 = 0;
+    while (i < turns) {
+        var c : Cell = new Cell(i + 1, 2 + i);
+        if (i % 3 == 0) {
+            total = total + eat(own c);
+        } else {
+            total = total + c.v + c.buf[0];
+        }
+        i = i + 1;
+    }
+    return total;
+}
+
+fn model(turns : i64) : i64 {
+    var total : i64 = 0;
+    var i : i64 = 0;
+    while (i < turns) {
+        let v : i64 = i + 1;
+        let last : i64 = v + (i + 1);
+        if (i % 3 == 0) {
+            total = total + v * 2 + last;
+        } else {
+            total = total + v + v;
+        }
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    if (run(7) != model(7)) {
+        return 221;
+    }
+    if (run(10) != model(10)) {
+        return 222;
+    }
+    return 0;
+}

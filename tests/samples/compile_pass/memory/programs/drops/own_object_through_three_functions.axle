@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// An object built in a leaf function is returned through two more functions, one of them through a
+// named local. The outermost caller releases it once, explicitly, after reading it; the loop
+// repeats the shape.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[0] = v * 10;
+        self.buf[n - 1] = v * 10 + n - 1;
+    }
+
+    drop() {
+        self.v = -8;
+        self.buf[0] = -8;
+    }
+}
+
+fn leaf(v : i64, n : i64) : Cell {
+    return new Cell(v, n);
+}
+
+fn middle(v : i64, n : i64) : Cell {
+    let c : Cell = leaf(v + 1, n);
+    return c;
+}
+
+fn outer(v : i64, n : i64) : Cell {
+    var c : Cell = middle(v + 1, n);
+    c.v = c.v * 2;
+    return c;
+}
+
+fn main() : i32 {
+    var k : i64 = 0;
+    while (k < 5) {
+        let n : i64 = k + 3;
+        var c : Cell = outer(k, n);
+        let first : i64 = c.v + c.buf[0];
+        let last : i64 = c.buf[n - 1];
+        drop c;
+        if (first != 12 * k + 24) {
+            return 101;
+        }
+        if (last != 10 * (k + 2) + n - 1) {
+            return 102;
+        }
+        k = k + 1;
+    }
+    return 0;
+}

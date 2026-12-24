@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// A struct holds a Shared handle, a plain array and a string; it is copied, one copy then replaces
+// its Shared field. The handle count must track every live holder, so the guarded object is
+// destructed exactly once, when the last one goes.
+class Log {
+    pub n : i32 = 0;
+}
+
+class Guard {
+    pub v : i32;
+    log   : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+        self.v = -18;
+    }
+}
+
+struct Ticket {
+    pub guard : Shared<Guard>;
+    pub marks : i32[];
+    pub title : string;
+}
+
+fn issue(v : i32, log : Shared<Log>) : Ticket {
+    var marks : i32[] = new i32[v + 1];
+    for (i of 0..v + 1) {
+        marks[i] = v + i;
+    }
+    return Ticket { guard: share new Guard(v, log), marks: marks, title: "t" + v.toString() };
+}
+
+fn scenario(log : Shared<Log>, rounds : i32) : i32 {
+    var seen : i32 = 0;
+    for (r of 1..rounds + 1) {
+        let a : Ticket = issue(r, log);
+        var b = copy a;
+        b.guard = share new Guard(100 + r, log);
+        b.marks[0] = -1;
+        if (a.guard.v != r) { return 1; }
+        if (a.marks[0] != r) { return 2; }
+        if (b.guard.v != 100 + r) { return 3; }
+        seen = seen + a.title.length;
+    }
+    return seen;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let seen : i32 = scenario(log, 5);
+    if (seen != 2 * 5) { return 4; }
+    // Five issued guards and five replacement guards: all ten released once.
+    if (log.n != 10) { return 5; }
+    return 0;
+}

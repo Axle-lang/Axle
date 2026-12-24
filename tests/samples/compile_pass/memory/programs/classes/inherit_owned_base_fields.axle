@@ -1,0 +1,81 @@
+// EXPECTED_EXIT: 0
+// Three-level inheritance where each level owns storage. The super chain must hand over a fully
+// built base, and the base's field-level data must still read correctly after the derived classes
+// ran their own code.
+class Base {
+    pub label : string;
+    pub cells : i32[];
+
+    constructor(n : i32) {
+        self.label = "base" + n.toString();
+        self.cells = new i32[n as i64];
+        for (i of 0..n) {
+            self.cells[i as i64] = i + 1;
+        }
+    }
+
+    pub fn total(self) : i32 {
+        var s : i32 = 0;
+        for (i of 0..self.cells.length) {
+            s = s + self.cells[i];
+        }
+        return s;
+    }
+
+    drop() {
+        self.cells[0] = -1;
+        self.label = "dead";
+    }
+}
+
+class Middle extends Base {
+    pub extra : i32[];
+
+    constructor(n : i32) {
+        super(n);
+        self.extra = new i32[2];
+        self.extra[0] = n;
+    }
+
+    drop() {
+        self.extra[1] = -2;
+    }
+}
+
+class Leaf extends Middle {
+    pub note : string;
+
+    constructor(n : i32) {
+        super(n + 1);
+        self.note = "leaf" + (n * 2).toString();
+    }
+}
+
+fn make(n : i32) : Leaf {
+    return new Leaf(n);
+}
+
+fn main() : i32 {
+    var acc : i32 = 0;
+    for (k of 0..4) {
+        let lf : Leaf = make(k + 2);
+        let n : i32 = k + 3;
+        if (lf.total() != n * (n + 1) / 2) {
+            return 1;
+        }
+        if (lf.label != "base" + n.toString()) {
+            return 2;
+        }
+        if (lf.extra[0] != n) {
+            return 3;
+        }
+        if (lf.note != "leaf" + ((k + 2) * 2).toString()) {
+            return 4;
+        }
+        acc = acc + lf.total();
+    }
+    if (acc != 52) {
+        return 5;
+    }
+    return 0;
+}

@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// A function holds two owned objects, registers a defer that drops one, and returns from inside a
+// try whose finally drops the other. The returned value is computed before either release, and the
+// caller reads it after both releases have run.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[0] = v + 5;
+    }
+
+    drop() {
+        self.v = -161;
+        self.buf[0] = -161;
+    }
+}
+
+fn layered(k : i64, n : i64) : i64 {
+    var first : Cell = new Cell(k, n);
+    defer {
+        drop first;
+    }
+    var second : Cell = new Cell(k * 2, n + 1);
+    try {
+        if (k % 2 == 0) {
+            return first.v + second.buf[0];
+        }
+        return second.v + first.buf[0];
+    } finally {
+        drop second;
+    }
+    return -1;
+}
+
+fn main() : i32 {
+    var k : i64 = 0;
+    while (k < 7) {
+        let got : i64 = layered(k, 2 + k);
+        var want : i64 = 0;
+        if (k % 2 == 0) {
+            want = k + (k * 2 + 5);
+        } else {
+            want = k * 2 + (k + 5);
+        }
+        if (got != want) {
+            return 321;
+        }
+        k = k + 1;
+    }
+    return 0;
+}

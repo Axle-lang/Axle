@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// An object is aliased into a second name, the alias is dropped, and the original name is rebound
+// to a fresh object that is then given to an own callee. One release per object; the callee and the
+// scope exit must not both release the rebound object.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[n - 1] = v + 100;
+    }
+
+    drop() {
+        self.v = -121;
+        self.buf[0] = -121;
+    }
+}
+
+fn eat(own c : Cell) : i64 {
+    return c.v + c.buf[c.buf.length - 1];
+}
+
+fn turn(v : i64, n : i64) : i64 {
+    var a : Cell = new Cell(v, n);
+    let b : Cell = a;
+    let seen : i64 = b.v + b.buf[n - 1];
+    drop b;
+    a = new Cell(v + 1, n + 2);
+    let eaten : i64 = eat(own a);
+    return seen * 1000 + eaten;
+}
+
+fn main() : i32 {
+    var k : i64 = 0;
+    while (k < 5) {
+        let v : i64 = 2 + k;
+        let n : i64 = 1 + k;
+        let got : i64 = turn(v, n);
+        let seen : i64 = v + (v + 100);
+        let eaten : i64 = (v + 1) + (v + 1 + 100);
+        if (got != seen * 1000 + eaten) {
+            return 281;
+        }
+        k = k + 1;
+    }
+    return 0;
+}

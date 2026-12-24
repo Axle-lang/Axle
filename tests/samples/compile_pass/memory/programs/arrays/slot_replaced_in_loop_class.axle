@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// Owned-class slots overwritten in a loop: every store frees the object it displaces, and each
+// survivor must still read the value last stored.
+class Node {
+    pub v   : i32;
+    pub tag : i64;
+
+    constructor(v : i32, tag : i64) {
+        self.v = v;
+        self.tag = tag;
+    }
+    drop() {
+        self.v = -1;
+        self.tag = -1;
+    }
+}
+
+fn makeNodes(count : i64, base : i32) : Node[] {
+    var out : Node[] = new Node[count];
+    for (i of 0..count) {
+        out[i] = new Node(base + (i as i32), i * 10);
+    }
+    return out;
+}
+
+fn churn(turns : i64, size : i64) : i32 {
+    var slots : Node[] = makeNodes(size, 0);
+    var expect : i32[] = new i32[size];
+    for (i of 0..size) {
+        expect[i] = i as i32;
+    }
+    for (t of 0..turns) {
+        let k : i64 = (t * 7) % size;
+        slots[k] = new Node(1000 + (t as i32), t);
+        expect[k] = 1000 + (t as i32);
+        let j : i64 = (k + 1) % size;
+        slots[j] = new Node(2000 + (t as i32), t);
+        expect[j] = 2000 + (t as i32);
+    }
+    var mismatches : i32 = 0;
+    for (i of 0..size) {
+        if (slots[i].v != expect[i]) {
+            mismatches = mismatches + 1;
+        }
+    }
+    return mismatches;
+}
+
+fn main() : i32 {
+    for (round of 0..6) {
+        let bad : i32 = churn(50 + (round as i64) * 13, 5 + (round as i64));
+        if (bad != 0) {
+            return 10 + round;
+        }
+    }
+    return 0;
+}

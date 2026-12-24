@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// An array literal built from named Shared locals that stay alive afterwards: the literal co-owns
+// each object, so the locals must still read right after the literal dies.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        self.v = -4;
+    }
+}
+
+fn scenario(turn : i32) : i32 {
+    let a : Shared<Node> = share new Node(turn);
+    let b : Shared<Node> = share new Node(turn + 1);
+    let c : Shared<Node> = share new Node(turn + 2);
+    {
+        let lit : Shared<Node>[] = [a, b, c, a];
+        if (lit[3].v != turn) {
+            return 1;
+        }
+    }
+    if (a.v + b.v + c.v != 3 * turn + 3) {
+        return 2;
+    }
+    var keep : Shared<Node>[] = new Shared<Node>[2];
+    keep[0] = b;
+    keep[1] = c;
+    let lit2 : Shared<Node>[] = [keep[1], keep[0]];
+    if (lit2[0].v != turn + 2) {
+        return 3;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    var total : i32 = 0;
+    for (t of 0..25) {
+        let r : i32 = scenario(t);
+        if (r != 0) {
+            return 40 + r;
+        }
+        total = total + t;
+    }
+    if (total != 300) {
+        return 50;
+    }
+    return 0;
+}

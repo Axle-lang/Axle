@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// A Shared handle is copied into a loop, dropped on one turn before a break, and the originals
+// outlive the loop. The count the object carries at the end must match the live names; a count that
+// falls too early frees it under a name still reading it.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[n - 1] = v * 7;
+    }
+
+    drop() {
+        self.v = -151;
+        self.buf[0] = -151;
+    }
+}
+
+fn scan(stop : i64, n : i64) : i64 {
+    let origin : Shared<Cell> = share new Cell(3, n);
+    var sum : i64 = 0;
+    var i : i64 = 0;
+    while (i < 10) {
+        let copy : Shared<Cell> = origin;
+        sum = sum + copy.v + copy.buf[n - 1];
+        if (i == stop) {
+            break;
+        }
+        i = i + 1;
+    }
+    return sum * 100 + origin.v + origin.buf[n - 1];
+}
+
+fn main() : i32 {
+    var s : i64 = 0;
+    while (s < 5) {
+        let stop : i64 = s + 1;
+        let got : i64 = scan(stop, 2 + s);
+        let perTurn : i64 = 3 + 21;
+        let sum : i64 = (stop + 1) * perTurn;
+        if (got != sum * 100 + 3 + 21) {
+            return 311;
+        }
+        s = s + 1;
+    }
+    return 0;
+}

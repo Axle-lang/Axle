@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// Two Shared names over one object are created in a loop; one name is dropped while the other still
+// reads the object. The object must survive until its last name goes, and each reassignment must
+// release the object it displaces exactly once.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[n - 1] = v + n;
+    }
+
+    drop() {
+        self.v = -51;
+        self.buf[0] = -51;
+    }
+}
+
+fn make(v : i64, n : i64) : Shared<Cell> {
+    return share new Cell(v, n);
+}
+
+fn round(k : i64, n : i64) : i64 {
+    var a : Shared<Cell> = make(k, n);
+    let b : Shared<Cell> = a;
+    let mid : i64 = b.v + b.buf[n - 1];
+    a = make(k + 1, n + 1);
+    let c : Shared<Cell> = a;
+    return mid + c.v + c.buf[n];
+}
+
+fn main() : i32 {
+    var k : i64 = 0;
+    while (k < 40) {
+        let got : i64 = round(k, 2 + k % 3);
+        let n : i64 = 2 + k % 3;
+        let want : i64 = 4 * k + 2 * n + 3;
+        if (got != want) {
+            return 191;
+        }
+        k = k + 1;
+    }
+    return 0;
+}

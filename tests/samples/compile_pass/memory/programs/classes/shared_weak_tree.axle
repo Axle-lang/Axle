@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// A chain of nodes where each node owns the next strongly and points back to its predecessor
+// weakly. Dropping the head must release the whole chain once; the log counts one destructor run
+// per node.
+class Log {
+    pub n : i32 = 0;
+}
+
+class TNode {
+    pub id     : i32;
+    pub next   : Shared<TNode> | null = null;
+    pub parent : Weak<TNode> | null = null;
+    log        : Shared<Log>;
+
+    constructor(id : i32, log : Shared<Log>) {
+        self.id = id;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn chain(n : i32, log : Shared<Log>) : Shared<TNode> {
+    let head : Shared<TNode> = share new TNode(0, log);
+    var cur : Shared<TNode> = head;
+    for (i of 1..n) {
+        let c : Shared<TNode> = share new TNode(i, log);
+        c.parent = downgrade cur;
+        cur.next = c;
+        cur = c;
+    }
+    return head;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    var total : i32 = 0;
+    for (round of 0..5) {
+        let head : Shared<TNode> = chain(4 + round, log);
+        let kid : Shared<TNode> | null = head.next;
+        if (kid != null) {
+            total = total + kid.id;
+        }
+    }
+    if (total != 5) {
+        return 1;
+    }
+    if (log.n != 30) {
+        return 2;
+    }
+    return 0;
+}

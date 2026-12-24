@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// A string array grown by copying into a bigger buffer four times: each replaced buffer must
+// release its strings, and the copied strings must keep their values.
+fn grow(old : string[], newLen : i64) : string[] {
+    var bigger : string[] = new string[newLen];
+    for (i of 0..old.length) {
+        bigger[i] = old[i];
+    }
+    for (i of old.length..newLen) {
+        bigger[i] = "f" + i.toString();
+    }
+    return bigger;
+}
+
+fn run(steps : i64) : i32 {
+    var words : string[] = new string[2];
+    words[0] = "alpha";
+    words[1] = "beta";
+    for (s of 0..steps) {
+        words = grow(words, words.length * 2 + 1);
+    }
+    if (words[0] != "alpha") {
+        return 1;
+    }
+    if (words[1] != "beta") {
+        return 2;
+    }
+    let last : i64 = words.length - 1;
+    if (words[last] != "f" + last.toString()) {
+        return 3;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let a : i32 = run(4);
+    if (a != 0) {
+        return a;
+    }
+    let b : i32 = run(6);
+    if (b != 0) {
+        return 10 + b;
+    }
+    return 0;
+}

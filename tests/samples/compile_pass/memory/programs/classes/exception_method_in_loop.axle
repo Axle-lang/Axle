@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// A method throws on every third turn of a loop, while the loop body owns an object that must die
+// on both the normal and the thrown path. A finally block runs once per turn, so the finally count,
+// the skip count and the destructor count must agree.
+exception Skip extends RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Worker {
+    pub id  : i32;
+    pub buf : i32[];
+    log     : Shared<Log>;
+
+    constructor(id : i32, log : Shared<Log>) {
+        self.id = id;
+        self.log = log;
+        self.buf = new i32[id as i64 + 1];
+    }
+
+    pub fn step(self, turn : i32) : i32 ! Skip {
+        if (turn % 3 == 2) {
+            throw Skip("turn");
+        }
+        return self.id + turn;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    var ok : i32 = 0;
+    var skipped : i32 = 0;
+    var finals : i32 = 0;
+    for (turn of 0..10) {
+        let w : Worker = new Worker(turn, log);
+        try {
+            ok = ok + w.step(turn);
+        } catch e : Skip {
+            skipped = skipped + 1;
+        } finally {
+            finals = finals + 1;
+        }
+    }
+    if (ok != 60) {
+        return 1;
+    }
+    if (skipped != 3) {
+        return 2;
+    }
+    if (finals != 10) {
+        return 3;
+    }
+    if (log.n != 10) {
+        return 4;
+    }
+    return 0;
+}

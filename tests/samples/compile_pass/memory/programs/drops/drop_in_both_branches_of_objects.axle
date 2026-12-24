@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// An object local is dropped in both arms of an if, and a different object is then built by the arm
+// that was not taken. Exactly one release happens per turn; the reads come from the object that
+// survived each branch.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[n - 1] = v * 4;
+    }
+
+    drop() {
+        self.v = -101;
+        self.buf[0] = -101;
+    }
+}
+
+fn branchy(c : bool, v : i64, n : i64) : i64 {
+    var a : Cell = new Cell(v, n);
+    var other : i64 = 0;
+    if (c) {
+        other = a.buf[n - 1];
+        drop a;
+        a = new Cell(v + 1, n + 1);
+    } else {
+        other = a.v;
+        drop a;
+        a = new Cell(v + 2, n + 2);
+    }
+    return other + a.v + a.buf[a.buf.length - 1];
+}
+
+fn model(c : bool, v : i64, n : i64) : i64 {
+    if (c) {
+        return 4 * v + (v + 1) + 4 * (v + 1);
+    }
+    return v + (v + 2) + 4 * (v + 2);
+}
+
+fn main() : i32 {
+    var i : i64 = 0;
+    while (i < 8) {
+        let c : bool = i % 2 == 0;
+        if (branchy(c, i + 3, 2 + i) != model(c, i + 3, 2 + i)) {
+            return 261;
+        }
+        i = i + 1;
+    }
+    return 0;
+}

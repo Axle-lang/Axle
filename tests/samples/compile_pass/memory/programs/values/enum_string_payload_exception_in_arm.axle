@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// A match over an enum with a string payload calls a function that throws from one arm; the
+// caller's catch resumes with the enum still owned. The string built for the payload must be
+// released once whether the arm completes or the exception leaves it.
+exception Refused {
+    pub(file) code : i32;
+
+    constructor(c : i32) {
+        super("refused");
+        self.code = c;
+    }
+}
+
+enum Token {
+    Word(string),
+    Stop,
+}
+
+fn weigh_word(n : i32) : i32 ! Refused {
+    if (n > 6) {
+        throw Refused(n);
+    }
+    return n;
+}
+
+fn weigh(t : Token) : i32 ! Refused {
+    return match t {
+        Token::Word(s) => weigh_word(s.length),
+        Token::Stop => 0,
+    };
+}
+
+fn scenario(rounds : i32) : i32 {
+    var total : i32 = 0;
+    var refused : i32 = 0;
+    for (r of 0..rounds) {
+        let tok : Token = r % 2 == 0 ? Token::Word("ab" + r.toString()) : Token::Word("abcdefgh"
+            + r.toString());
+        try {
+            total = total + weigh(tok);
+            total = total + weigh(Token::Stop);
+        } catch e : Refused {
+            refused = refused + e.code;
+        }
+    }
+    return total * 100 + refused;
+}
+
+fn main() : i32 {
+    let got : i32 = scenario(6);
+    // Even rounds: "ab0", "ab2", "ab4" weigh 3 each. Odd rounds: "abcdefgh1", ... are 9 bytes and refuse with that length.
+    if (got != 900 + 27) { return got % 100 + 1; }
+    return 0;
+}

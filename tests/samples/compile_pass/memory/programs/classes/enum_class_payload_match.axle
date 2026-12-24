@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// An enum carrying an owned class object is built in a helper and taken apart by a match in its
+// caller, on two paths. The payload is moved out of the enum by the arm that binds it, so the
+// object must be released exactly once, whichever arm runs.
+class Node {
+    pub v   : i32;
+    pub pad : i32[];
+
+    constructor(v : i32) {
+        self.v = v;
+        self.pad = new i32[v as i64 + 1];
+    }
+
+    drop() {
+        self.v = -6;
+    }
+}
+
+enum Got {
+    Obj(Node),
+    Nothing,
+}
+
+fn make(i : i32) : Got {
+    if (i % 2 == 0) {
+        return Got::Obj(new Node(i));
+    }
+    return Got::Nothing;
+}
+
+fn take(g : Got) : i32 {
+    match g {
+        Got::Obj(n) => {
+            return n.v;
+        },
+        Got::Nothing => {
+            return -1;
+        },
+    }
+}
+
+fn main() : i32 {
+    var total : i32 = 0;
+    for (i of 0..10) {
+        let g : Got = make(i);
+        total = total + take(g);
+    }
+    if (total != 0 + 2 + 4 + 6 + 8 - 5) {
+        return 1;
+    }
+    return 0;
+}

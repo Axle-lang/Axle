@@ -1,0 +1,41 @@
+// EXPECTED_EXIT: 0
+// A nullable owned object is coalesced with a fresh fallback, then cleared, then coalesced again
+// inside a loop. The fallback is released when it is not chosen and the nullable owner when it is
+// cleared; each read sees the value chosen that turn.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[n - 1] = v + 1;
+    }
+
+    drop() {
+        self.v = -13;
+        self.buf[0] = -13;
+    }
+}
+
+fn take(m : Cell | null, n : i64) : i64 {
+    let x : Cell = m ?? new Cell(100, n);
+    return x.v + x.buf[n - 1];
+}
+
+fn main() : i32 {
+    var total : i64 = 0;
+    var i : i64 = 0;
+    while (i < 6) {
+        var slot : Cell | null = null;
+        if (i % 3 != 0) {
+            slot = new Cell(i, i + 2);
+        }
+        total = total + take(slot, i + 2);
+        i = i + 1;
+    }
+    if (total != 430) {
+        return 151;
+    }
+    return 0;
+}

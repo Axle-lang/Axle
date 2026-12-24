@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// String arrays joined by spread literals and by the plus operator in a loop: each joined array
+// must release its own copies while the sources stay readable.
+fn make(prefix : string, n : i64) : string[] {
+    var out : string[] = new string[n];
+    for (i of 0..n) {
+        out[i] = prefix + i.toString();
+    }
+    return out;
+}
+
+fn join(turn : i64) : i32 {
+    let left : string[] = make("L", 2 + turn % 3);
+    let right : string[] = make("R", 1 + turn % 2);
+    let spread : string[] = ["head", ...left, "mid", ...right, "tail"];
+    let plus : string[] = left + right;
+    if (spread.length != left.length + right.length + 3) {
+        return 1;
+    }
+    if (spread[0] != "head" || spread[spread.length - 1] != "tail") {
+        return 2;
+    }
+    if (plus.length != left.length + right.length) {
+        return 3;
+    }
+    if (left[0] != "L0") {
+        return 4;
+    }
+    if (plus[plus.length - 1] != "R" + (right.length - 1).toString()) {
+        return 5;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    for (t of 0..30) {
+        let bad : i32 = join(t);
+        if (bad != 0) {
+            return 60 + bad;
+        }
+    }
+    return 0;
+}

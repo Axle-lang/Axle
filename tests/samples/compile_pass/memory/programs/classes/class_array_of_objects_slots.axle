@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// A class owns an array of owned objects, and its slots are overwritten with fresh objects in a
+// loop. Each displaced object must be released by the slot store, and the destructor of the owner
+// must release what the slots still hold.
+class Slot {
+    pub id  : i32;
+    pub pad : i32[];
+
+    constructor(id : i32) {
+        self.id = id;
+        self.pad = new i32[id as i64 % 3 + 1];
+    }
+
+    drop() {
+        self.id = -4;
+    }
+}
+
+class Bank {
+    pub slots : Slot[];
+
+    constructor(n : i32) {
+        self.slots = new Slot[n as i64];
+        for (i of 0..n) {
+            self.slots[i as i64] = new Slot(i);
+        }
+    }
+
+    pub fn refill(mut self, round : i32) : void {
+        for (i of 0..self.slots.length) {
+            self.slots[i] = new Slot(round * 10 + i as i32);
+        }
+    }
+
+    pub fn sum(self) : i32 {
+        var s : i32 = 0;
+        for (i of 0..self.slots.length) {
+            s = s + self.slots[i].id;
+        }
+        return s;
+    }
+}
+
+fn main() : i32 {
+    var total : i32 = 0;
+    for (round of 0..6) {
+        let b : Bank = new Bank(5);
+        b.refill(round);
+        total = total + b.sum();
+    }
+    if (total != 810) {
+        return 1;
+    }
+    return 0;
+}

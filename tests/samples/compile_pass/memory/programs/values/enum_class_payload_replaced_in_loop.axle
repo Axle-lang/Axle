@@ -1,0 +1,62 @@
+// EXPECTED_EXIT: 0
+// An enum local whose payload is a poisoning class is overwritten on every turn of a loop,
+// including by the empty variant. Each displaced payload is released once, and the last one by the
+// enum's scope exit.
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log   : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+        self.v = -5;
+    }
+}
+
+enum Slot {
+    Empty,
+    Full(Node),
+}
+
+fn make(v : i32, log : Shared<Log>) : Slot {
+    return Slot::Full(new Node(v * 3, log));
+}
+
+fn scenario(log : Shared<Log>) : i32 {
+    var s : Slot = Slot::Empty;
+    var seen : i32 = 0;
+    for (t of 1..7) {
+        if (t % 3 == 0) {
+            s = Slot::Empty;
+        } else {
+            s = make(t, log);
+        }
+        match s {
+            Slot::Full(n) => {
+                seen = seen + n.v;
+            },
+            Slot::Empty => {
+                seen = seen + 1000;
+            },
+        }
+    }
+    return seen;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let seen : i32 = scenario(log);
+    // Full turns: t = 1,2,4,5 give 3,6,12,15; t = 3,6 are Empty (+1000 each).
+    if (seen != 2036) { return 1; }
+    // Payloads displaced: 4 of the 4 created are released once each.
+    if (log.n != 4) { return 2; }
+    return 0;
+}

@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// A ternary chooses between a fresh object and an object the caller keeps, and the result is bound
+// to a new name. The fresh arm must be released by its name, the kept arm must not be released by
+// the callee, and both values are read after the choice.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[0] = v * 10;
+    }
+
+    drop() {
+        self.v = -12;
+        self.buf[0] = -12;
+    }
+}
+
+fn pick(fresh : bool, keep : Cell, n : i64) : i64 {
+    let x : Cell = fresh ? new Cell(7, n) : keep;
+    return x.v + x.buf[0];
+}
+
+fn main() : i32 {
+    let kept : Cell = new Cell(3, 4);
+    var i : i64 = 0;
+    var sum : i64 = 0;
+    while (i < 6) {
+        let fresh : bool = i % 2 == 0;
+        sum = sum + pick(fresh, kept, 2 + i);
+        i = i + 1;
+    }
+    if (kept.v != 3) {
+        return 141;
+    }
+    if (kept.buf[0] != 30) {
+        return 142;
+    }
+    if (sum != 3 * 77 + 3 * 33) {
+        return 143;
+    }
+    return 0;
+}

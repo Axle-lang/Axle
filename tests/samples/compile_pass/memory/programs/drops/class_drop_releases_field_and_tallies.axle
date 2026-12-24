@@ -1,0 +1,58 @@
+// EXPECTED_EXIT: 0
+// A class drop() releases an owned field by hand and then records into a shared tally; a second
+// owner keeps its own field. The tally is read after both owners are gone, so every drop body must
+// run exactly once per object.
+class Inner {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[0] = v;
+    }
+
+    drop() {
+        self.v = -111;
+        self.buf[0] = -111;
+    }
+}
+
+class Tally {
+    pub n : i64;
+}
+
+class Owner {
+    pub inner : Inner;
+    pub keep  : Inner;
+    log       : Shared<Tally>;
+
+    constructor(v : i64, n : i64, log : Shared<Tally>) {
+        self.inner = new Inner(v, n);
+        self.keep = new Inner(v * 2, n + 1);
+        self.log = log;
+    }
+
+    drop() {
+        drop self.inner;
+        self.log.n = self.log.n * 10 + self.keep.v;
+    }
+}
+
+fn scenario(rounds : i64, log : Shared<Tally>) : void {
+    var i : i64 = 1;
+    while (i <= rounds) {
+        var o : Owner = new Owner(i, i + 1, log);
+        i = i + 1;
+    }
+}
+
+fn main() : i32 {
+    let log : Shared<Tally> = share new Tally();
+    log.n = 0;
+    scenario(3, log);
+    if (log.n != 246) {
+        return 271;
+    }
+    return 0;
+}

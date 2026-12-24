@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// A constructor raises after writing a field, in the middle of a loop, while a second object is
+// already alive in the same frame. The raising construction must not leak its block, the surviving
+// objects must be released once each, and the log counts destructor runs.
+exception Boom extends RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+class Log {
+    pub n : i32 = 0;
+}
+
+class Gauge {
+    pub level : i32;
+    pub pad   : i32[];
+    log       : Shared<Log>;
+
+    constructor(level : i32, log : Shared<Log>) ! Boom {
+        self.log = log;
+        self.level = level;
+        self.pad = new i32[level as i64 + 2];
+        if (level % 4 == 3) {
+            throw Boom("bad level");
+        }
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn scenario(log : Shared<Log>) : i32 ! Boom {
+    var caught : i32 = 0;
+    for (i of 0..12) {
+        let side : Gauge = new Gauge(4 * i, log);
+        try {
+            let g : Gauge = new Gauge(i, log);
+            if (g.level != i) {
+                return -1;
+            }
+        } catch e : Boom {
+            caught = caught + 1;
+        }
+        if (side.level != 4 * i) {
+            return -2;
+        }
+    }
+    return caught;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    var caught : i32 = 0;
+    try {
+        caught = scenario(log);
+    } catch e : Boom {
+        return 7;
+    }
+    if (caught != 3) {
+        return 1;
+    }
+    if (log.n != 21) {
+        return 2;
+    }
+    return 0;
+}

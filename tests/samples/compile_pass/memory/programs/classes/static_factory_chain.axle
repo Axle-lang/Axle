@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// Static factories whose results are chained through several instance methods, each returning self
+// or a fresh object that replaces the receiver. Every intermediate Box owns a string and an array;
+// the final read must see the last writer.
+class Box {
+    pub tag    : string;
+    pub weight : i32[];
+
+    constructor(tag : string, n : i32) {
+        self.tag = tag + "-" + n.toString();
+        self.weight = new i32[n as i64];
+        for (i of 0..n) {
+            self.weight[i as i64] = i;
+        }
+    }
+
+    pub static fn make(n : i32) : Box {
+        return new Box("make", n);
+    }
+
+    pub fn plus(mut self, k : i32) : Box {
+        self.weight[0] = self.weight[0] + k;
+        return self;
+    }
+
+    pub fn retag(self, s : string) : Box {
+        return new Box(s, 2);
+    }
+
+    pub fn first(self) : i32 {
+        return self.weight[0];
+    }
+
+    drop() {
+        self.tag = "poison";
+        self.weight[0] = -1;
+    }
+}
+
+fn main() : i32 {
+    var total : i32 = 0;
+    for (turn of 0..6) {
+        let b : Box = Box::make(turn + 3).plus(2).plus(5).retag("mid" + turn.toString()).plus(1);
+        total = total + b.first();
+        if (b.tag.length != 6) {
+            return 2;
+        }
+    }
+    if (total != 6) {
+        return 1;
+    }
+    return 0;
+}

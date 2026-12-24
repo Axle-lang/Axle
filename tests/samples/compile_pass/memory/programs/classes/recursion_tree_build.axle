@@ -1,0 +1,56 @@
+// EXPECTED_EXIT: 0
+// A binary tree built by recursion: each node owns its children through nullable owned fields.
+// Every turn builds a tree and sums it recursively; the whole tree must be released when its root
+// goes out of scope.
+class Tree {
+    pub v     : i32;
+    pub cells : i32[];
+    pub left  : Tree | null = null;
+    pub right : Tree | null = null;
+
+    constructor(v : i32) {
+        self.v = v;
+        self.cells = new i32[v as i64 % 3 + 1];
+    }
+
+    drop() {
+        self.v = -1;
+    }
+}
+
+fn build(depth : i32, v : i32) : Tree {
+    let t : Tree = new Tree(v);
+    if (depth > 0) {
+        t.left = build(depth - 1, 2 * v);
+        t.right = build(depth - 1, 2 * v + 1);
+    }
+    return t;
+}
+
+fn sumTree(t : Tree) : i64 {
+    var s : i64 = t.v as i64;
+    let l : Tree | null = t.left;
+    if (l != null) {
+        s = s + sumTree(l);
+    }
+    let r : Tree | null = t.right;
+    if (r != null) {
+        s = s + sumTree(r);
+    }
+    return s;
+}
+
+fn main() : i32 {
+    for (k of 0..6) {
+        let root : Tree = build(3, 1);
+        if (sumTree(root) != 120) {
+            return 1;
+        }
+        let small : Tree = build(2, 5 + k);
+        let r : i64 = (5 + k) as i64;
+        if (sumTree(small) != 21 * r + 7) {
+            return 2;
+        }
+    }
+    return 0;
+}

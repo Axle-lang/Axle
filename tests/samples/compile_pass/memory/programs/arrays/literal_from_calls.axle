@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// An array literal whose elements are call results, built in a loop and replaced each turn: every
+// call result must be owned by the literal and released with it.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        self.v = -3;
+    }
+}
+
+fn mk(v : i32) : Node {
+    return new Node(v);
+}
+
+fn shared(v : i32) : Shared<Node> {
+    return share new Node(v);
+}
+
+fn one(turn : i32) : i32 {
+    let owned : Node[] = [mk(turn), mk(turn + 1), mk(turn + 2)];
+    let handles : Shared<Node>[] = [shared(turn * 2), shared(turn * 2 + 1)];
+    if (owned.length != 3) {
+        return 1;
+    }
+    if (owned[0].v + owned[1].v + owned[2].v != 3 * turn + 3) {
+        return 2;
+    }
+    if (handles[1].v != turn * 2 + 1) {
+        return 3;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    for (t of 0..40) {
+        let bad : i32 = one(t as i32);
+        if (bad != 0) {
+            return 10 + bad;
+        }
+    }
+    return 0;
+}

@@ -1,0 +1,91 @@
+// EXPECTED_EXIT: 0
+// Scalar arrays of five widths grown by copying into fresh buffers several times; the prefix must
+// survive every copy and the tail must be the freshly written pattern.
+fn growI8(old : i8[], n : i64) : i8[] {
+    var b : i8[] = new i8[n];
+    for (i of 0..old.length) {
+        b[i] = old[i];
+    }
+    for (i of old.length..n) {
+        b[i] = (i % 100) as i8;
+    }
+    return b;
+}
+
+fn growI16(old : i16[], n : i64) : i16[] {
+    var b : i16[] = new i16[n];
+    for (i of 0..old.length) {
+        b[i] = old[i];
+    }
+    for (i of old.length..n) {
+        b[i] = (i * 300) as i16;
+    }
+    return b;
+}
+
+fn growI64(old : i64[], n : i64) : i64[] {
+    var b : i64[] = new i64[n];
+    for (i of 0..old.length) {
+        b[i] = old[i];
+    }
+    for (i of old.length..n) {
+        b[i] = i * 1000000007;
+    }
+    return b;
+}
+
+fn growF64(old : f64[], n : i64) : f64[] {
+    var b : f64[] = new f64[n];
+    for (i of 0..old.length) {
+        b[i] = old[i];
+    }
+    for (i of old.length..n) {
+        b[i] = (i as f64) * 0.5;
+    }
+    return b;
+}
+
+fn growBool(old : bool[], n : i64) : bool[] {
+    var b : bool[] = new bool[n];
+    for (i of 0..old.length) {
+        b[i] = old[i];
+    }
+    for (i of old.length..n) {
+        b[i] = (i % 2) == 1;
+    }
+    return b;
+}
+
+fn main() : i32 {
+    var a : i8[] = new i8[1];
+    var b : i16[] = new i16[1];
+    var c : i64[] = new i64[1];
+    var d : f64[] = new f64[1];
+    var e : bool[] = new bool[1];
+    a[0] = 7;
+    b[0] = -2;
+    c[0] = 9;
+    d[0] = 1.5;
+    e[0] = true;
+    for (k of 0..5) {
+        a = growI8(a, a.length * 3);
+        b = growI16(b, b.length * 2 + 1);
+        c = growI64(c, c.length * 2 + 2);
+        d = growF64(d, d.length * 2 + 1);
+        e = growBool(e, e.length * 2 + 1);
+    }
+    if (a[0] != 7) { return 1; }
+    if (b[0] != -2) { return 2; }
+    if (c[0] != 9) { return 3; }
+    if (d[0] != 1.5) { return 4; }
+    if (!e[0]) { return 5; }
+    let la : i64 = a.length;
+    if (a[la - 1] != ((la - 1) % 100) as i8) {
+        return 6;
+    }
+    let lc : i64 = c.length;
+    if (c[lc - 1] != (lc - 1) * 1000000007) {
+        return 7;
+    }
+    return 0;
+}

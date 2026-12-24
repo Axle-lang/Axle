@@ -1,0 +1,86 @@
+// EXPECTED_EXIT: 0
+// Two owned object locals are swapped through a temporary inside nested loops, with a continue and
+// a break between the swaps. Each swap leaves both objects owned by one name each; the accumulated
+// reads come from whichever name holds which object at that moment.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        var i : i64 = 0;
+        while (i < n) {
+            self.buf[i] = v * 10 + i;
+            i = i + 1;
+        }
+    }
+
+    drop() {
+        self.v = -99;
+        self.buf[0] = -99;
+    }
+}
+
+fn churn(rows : i64, cols : i64) : i64 {
+    var a : Cell = new Cell(1, cols);
+    var b : Cell = new Cell(2, cols + 1);
+    var acc : i64 = 0;
+    var i : i64 = 0;
+    while (i < rows) {
+        var j : i64 = 0;
+        while (j < cols) {
+            j = j + 1;
+            if (j == 2) {
+                continue;
+            }
+            let t : Cell = a;
+            a = b;
+            b = t;
+            acc = acc + a.v * 10 + b.v + a.buf[cols - 1];
+            if (j == cols) {
+                break;
+            }
+        }
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn churnModel(rows : i64, cols : i64) : i64 {
+    var va : i64 = 1;
+    var vb : i64 = 2;
+    var acc : i64 = 0;
+    var i : i64 = 0;
+    while (i < rows) {
+        var j : i64 = 0;
+        while (j < cols) {
+            j = j + 1;
+            if (j == 2) {
+                continue;
+            }
+            let t : i64 = va;
+            va = vb;
+            vb = t;
+            acc = acc + va * 10 + vb + (va * 10 + cols - 1);
+            if (j == cols) {
+                break;
+            }
+        }
+        i = i + 1;
+    }
+    return acc;
+}
+
+fn main() : i32 {
+    if (churn(3, 5) != churnModel(3, 5)) {
+        return 121;
+    }
+    if (churn(2, 4) != churnModel(2, 4)) {
+        return 122;
+    }
+    if (churn(4, 1) != churnModel(4, 1)) {
+        return 123;
+    }
+    return 0;
+}

@@ -1,0 +1,72 @@
+// EXPECTED_EXIT: 0
+// An enum carries a Weak handle; the owner dies in one turn and survives in the next, and a match
+// upgrades the handle each time. The block must be freed exactly once when its owner ends, and the
+// upgraded handle must be released on the live path.
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log   : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+        self.v = -20;
+    }
+}
+
+enum Peer {
+    Gone,
+    Linked(Weak<Node>),
+}
+
+fn link(v : i32, log : Shared<Log>, keep : bool) : Peer {
+    var out : Peer = Peer::Gone;
+    {
+        let owner : Shared<Node> = share new Node(v, log);
+        if (keep) {
+            out = Peer::Linked(downgrade owner);
+        }
+    }
+    return out;
+}
+
+fn read_peer(p : Peer) : i32 {
+    match p {
+        Peer::Linked(w) => {
+            let back = upgrade w;
+            if (back == null) {
+                return -1;
+            }
+            return back.v;
+        },
+        Peer::Gone => {
+            return -2;
+        },
+    }
+    return -3;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    var misses : i32 = 0;
+    for (i of 1..5) {
+        let p : Peer = link(i, log, i % 2 == 0);
+        let got : i32 = read_peer(p);
+        if (i % 2 == 0 && got != -1) {
+            misses = misses + 1;
+        }
+        if (i % 2 == 1 && got != -2) {
+            misses = misses + 1;
+        }
+    }
+    if (misses != 0) { return 1; }
+    if (log.n != 4) { return 2; }
+    return 0;
+}
