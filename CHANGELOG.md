@@ -124,6 +124,16 @@ under **Breaking**.
 - **A name that takes its own object on one path and somebody else's on another releases the right one.** `let x = c ? new Node(1) : theirs;`, `if (c) { x = theirs; }` or a `match` that yields either never released the object made here. Two forms released the lent one instead, which its owner then released again.
 - **A variable replaced by a call that reads it frees the object it had.** `o = copyOf(o)` kept both the old object and the new one. So did a variable that starts with a small inlined call and is then filled in a loop.
 - **An early `return` releases what a variable holds, even when the variable is written again further down.** In `var a = new Node(1); if (c) { return; } a = new Node(2);`, the first object stayed allocated when the function left by the `return`.
+- **A class with no field can be shared.** `share new Empty()` crashed on the first use of its handle.
+- **A `Matcher` stays usable after its `Pattern` is released.** It read the pattern's memory once the pattern was gone.
+- **An object checked against `null` and given with `own` is freed once.** After `if (found == null) { return; }`, `new Holder(own found)` left two owners and the program crashed.
+- **A `Shared` element read at an index that is a call is counted.** `return self.slots[next()];` handed out a reference nobody had counted, and the program stopped on a reference count error.
+- **`drop self.items[i]` frees the element once.** The array released it again with the object. Written outside the class (`drop held.items[0]`) or under a condition, it also stopped the release of every other element.
+- **An array field returned through a function outlives a store into the field.** `return same(self.data);` left the caller reading freed memory once the field was replaced. The array is now kept. The replaced arrays are not freed yet: they stay allocated until the program ends.
+- **Two variables can be swapped in a loop.** `let t = a; a = b; b = t;` in a loop body freed an array still in use, from the second turn.
+- **A lambda can call a method on a `Shared` it captured.** Each call lowered the reference count, and the object was freed too early.
+- **A struct returned by a function that also takes a `Shared` no longer frees the shared object as if it were the struct**, which crashed.
+- **An array put in a struct that is then stored or given away is freed once.** `let p = Pack { xs: xs }; shelf.kept = own p;` freed `xs` at the end of the function, while `shelf` still held it.
 - **A closure kept in a name before it is returned is released by whoever receives it.** `let add = (x) => x + k; return add;` kept what it captured until the program ended; only `return (x) => x + k;` gave it back.
 - **A `string` awaited without a name is released.** `(await spawn f(x)).length` left the text to nobody, so a loop over it grew without bound; only `let t = await spawn f(x);` gave it back.
 - **A `string` written again across a wait releases the text it replaces.** `s = s + x` in a function that waits kept every intermediate text until the program ended.
