@@ -44,6 +44,13 @@
 //! [`report`] needs no flag of its own: only a measured build reaches it, and
 //! a measured build always answers.
 //!
+//! # Freed blocks are filled
+//!
+//! A block the tracker knows is overwritten with [`crate::block_cache::freed_fill`]'s pattern
+//! before it goes back, at its requested size and never past what it holds, so a
+//! read through a stale pointer cannot pass for the old value. A block no shim
+//! handed out is never written, and a profiled run fills nothing.
+//!
 //! # What a counter is worth
 //!
 //! Counts, byte totals and the size histogram are exact. They are *not* a
@@ -52,17 +59,23 @@
 //! duration as the program's duration is the one misuse this module invites.
 
 mod module_release_count;
+mod released_fill;
+mod resize;
 
 use core::ffi::c_char;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use libc::c_void;
 
-use crate::alloc_track::{note_counted_string, take_counted_string, track_alloc, track_free};
+use crate::alloc_track::{
+    note_counted_string, take_counted_string, track_alloc, track_free, Returned,
+};
 use crate::marshal::PoolBlock;
 use crate::module_release::MODULE_RELEASES;
 use crate::{exception, memory, string_cache};
 use module_release_count::record_module_release;
+use released_fill::BlockExtent;
+pub use resize::{__axle_stats_buffer_realloc, __axle_stats_realloc};
 
 /// One bucket per power of two, `[2^i, 2^(i+1))`, plus bucket 0 for a
 /// zero-byte request. Sizes at or above `2^(BUCKETS-1)` land in the last
@@ -70,16 +83,16 @@ use module_release_count::record_module_release;
 /// there is *whether* such an allocation happened, not its exact width.
 const BUCKETS: usize = 32;
 
-/// Calls to an allocating shim (`malloc` / `calloc` / `realloc`).
+/// Blocks an allocating shim handed out (`malloc` / `calloc` / `realloc`). A
+/// request that came back empty is no block.
 pub(crate) static ALLOC_CALLS: AtomicU64 = AtomicU64::new(0);
 /// Bytes those calls asked for, before any allocator rounding.
 pub(crate) static ALLOC_BYTES: AtomicU64 = AtomicU64::new(0);
-/// Calls to the freeing shim, null pointers included (a `free(NULL)` is a real
-/// call the program made, and the gap between frees and allocs is the reading
-/// this counter exists for).
+/// Releases of blocks a shim handed out. A null pointer and a block no shim
+/// knows are left out, so neither can balance a leak.
 pub(crate) static FREE_CALLS: AtomicU64 = AtomicU64::new(0);
-/// Calls that went through `realloc` — counted apart because a growth that
-/// extends in place is the one allocation shape that costs no new block.
+/// Calls to a resizing shim, counted apart from the allocations and releases
+/// each of them also is.
 pub(crate) static REALLOC_CALLS: AtomicU64 = AtomicU64::new(0);
 /// Bytes returned through the one deallocator that is told a size
 /// (`__axle_runtime_huge_free`). Deliberately partial: `free` is handed a
@@ -119,6 +132,34 @@ impl SizeHistogram {
 
 pub(crate) static HISTOGRAM: SizeHistogram = SizeHistogram::new();
 
+/// Count and track the block at `ptr`, asked for as `size` bytes. A null `ptr`
+/// handed nothing out.
+fn note_block(ptr: *mut c_void, size: u64) {
+    if ptr.is_null() {
+        return;
+    }
+    note_alloc(size);
+    track_alloc(ptr, size);
+}
+
+/// Count and fill the block at `ptr` ahead of its release, when the tracker knows
+/// it. A second release of one block aborts here.
+///
+/// # Safety
+///
+/// `ptr` is null or a live block the caller releases right after, of the kind
+/// `extent` describes.
+unsafe fn retire_block(ptr: *mut c_void, extent: BlockExtent) {
+    let returned = track_free(ptr);
+    if returned.is_counted() {
+        note_free();
+    }
+    if let Returned::Known { bytes } = returned {
+        // SAFETY: the caller's contract; the tracker knows the block.
+        unsafe { extent.fill_released(ptr, bytes) };
+    }
+}
+
 /// Record one allocation of `size` bytes.
 ///
 /// Also installs the recorder the runtime's own releases of module-allocated
@@ -133,7 +174,7 @@ fn note_alloc(size: u64) {
 }
 
 /// Record one release, whatever shim performed it — `free`, one of the sized
-/// deallocators, or the old block a `realloc` handed back. One door, so the
+/// deallocators, or the old block a resize handed back. One door, so the
 /// counter cannot be updated by three of the four and forgotten by the
 /// fourth.
 fn note_free() {
@@ -148,9 +189,8 @@ fn note_free() {
 /// are `malloc`'s own.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_malloc(size: usize) -> *mut c_void {
-    note_alloc(size as u64);
     let p = libc::malloc(size);
-    track_alloc(p, size as u64);
+    note_block(p, size as u64);
     p
 }
 
@@ -164,38 +204,8 @@ pub unsafe extern "C" fn __axle_stats_malloc(size: usize) -> *mut c_void {
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_calloc(nmemb: usize, size: usize) -> *mut c_void {
     let bytes = (nmemb as u64).saturating_mul(size as u64);
-    note_alloc(bytes);
     let p = libc::calloc(nmemb, size);
-    track_alloc(p, bytes);
-    p
-}
-
-/// Counting stand-in for `realloc`.
-///
-/// The one shim counted on both sides: it is recorded as an allocation of
-/// `size` bytes (the byte counter carries the whole new block) *and* as a
-/// release of the old one. Without the second half, a program whose buffers
-/// only ever grow reports a shortfall that is not a leak, and the
-/// `allocs == frees` balance reading cannot hold for it. A growth the allocator
-/// extends in place still moves the block on the ledger, which is what the
-/// allocation side already assumed.
-///
-/// # Safety
-///
-/// Forwards to `libc::realloc` unchanged; the caller's obligations are
-/// `realloc`'s own.
-#[no_mangle]
-pub unsafe extern "C" fn __axle_stats_realloc(ptr: *mut c_void, size: usize) -> *mut c_void {
-    REALLOC_CALLS.fetch_add(1, Ordering::Relaxed);
-    note_alloc(size as u64);
-    note_free();
-    // Two movements, not one: the old block goes back and a new one comes
-    // out. Recorded in that order, and the old address is *not* reported as a
-    // double free when the allocator hands the same one back — the fresh
-    // `track_alloc` overwrites its tombstone.
-    track_free(ptr);
-    let p = libc::realloc(ptr, size);
-    track_alloc(p, size as u64);
+    note_block(p, bytes);
     p
 }
 
@@ -203,12 +213,12 @@ pub unsafe extern "C" fn __axle_stats_realloc(ptr: *mut c_void, size: usize) -> 
 ///
 /// # Safety
 ///
-/// Forwards to `libc::free` unchanged; the caller's obligations are `free`'s
-/// own.
+/// Fills the block, then forwards to `libc::free`; the caller's obligations are
+/// `free`'s own.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_free(ptr: *mut c_void) {
-    note_free();
-    track_free(ptr);
+    // SAFETY: `ptr` is null or a live libc block, released just below.
+    unsafe { retire_block(ptr, BlockExtent::Allocator) };
     libc::free(ptr);
 }
 
@@ -223,9 +233,8 @@ pub unsafe extern "C" fn __axle_stats_free(ptr: *mut c_void) {
 /// Forwards unchanged; the caller's obligations are the huge allocator's own.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_huge_alloc(size: usize) -> *mut c_void {
-    note_alloc(size as u64);
     let p = memory::__axle_runtime_huge_alloc(size);
-    track_alloc(p, size as u64);
+    note_block(p, size as u64);
     p
 }
 
@@ -237,9 +246,8 @@ pub unsafe extern "C" fn __axle_stats_huge_alloc(size: usize) -> *mut c_void {
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_huge_calloc(nmemb: usize, size: usize) -> *mut c_void {
     let bytes = (nmemb as u64).saturating_mul(size as u64);
-    note_alloc(bytes);
     let p = memory::__axle_runtime_huge_calloc(nmemb, size);
-    track_alloc(p, bytes);
+    note_block(p, bytes);
     p
 }
 
@@ -254,30 +262,12 @@ pub unsafe extern "C" fn __axle_stats_huge_calloc(nmemb: usize, size: usize) -> 
 /// Forwards unchanged; the caller's obligations are the huge deallocator's own.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_huge_free(ptr: *mut c_void, size: usize) {
-    note_free();
-    FREED_BYTES.fetch_add(size as u64, Ordering::Relaxed);
-    track_free(ptr);
+    if !ptr.is_null() {
+        FREED_BYTES.fetch_add(size as u64, Ordering::Relaxed);
+    }
+    // SAFETY: `ptr` is null or a live huge-tier block, released just below.
+    unsafe { retire_block(ptr, BlockExtent::Stated(size)) };
     memory::__axle_runtime_huge_free(ptr, size)
-}
-
-/// Counting stand-in for `__axle_runtime_buffer_realloc`.
-///
-/// Counted like [`__axle_stats_realloc`], both sides: the grow happens inside
-/// the staticlib, where the libc `realloc` redirect cannot reach it, so a
-/// program whose buffers only grow would otherwise read as never allocating.
-///
-/// # Safety
-///
-/// Forwards unchanged; the caller's obligations are the grow door's own.
-#[no_mangle]
-pub unsafe extern "C" fn __axle_stats_buffer_realloc(ptr: *mut c_void, size: usize) -> *mut c_void {
-    REALLOC_CALLS.fetch_add(1, Ordering::Relaxed);
-    note_alloc(size as u64);
-    note_free();
-    track_free(ptr);
-    let p = memory::__axle_runtime_buffer_realloc(ptr, size);
-    track_alloc(p, size as u64);
-    p
 }
 
 /// Counting stand-in for the string-buffer recycler's allocation.
@@ -292,10 +282,12 @@ pub unsafe extern "C" fn __axle_stats_buffer_realloc(ptr: *mut c_void, size: usi
 /// Forwards unchanged; the caller's obligations are the pool's own.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_string_pool_alloc(total: usize) -> *mut c_void {
-    note_alloc(total as u64);
     // SAFETY: forwarded verbatim.
     let base = unsafe { string_cache::axle_string_pool_alloc(total) };
-    note_counted_string(base);
+    if !base.is_null() {
+        note_alloc(total as u64);
+        note_counted_string(base, total);
+    }
     base as *mut c_void
 }
 
@@ -344,13 +336,16 @@ fn release_string_block(base: *mut u8, total: usize) {
     unsafe { string_cache::axle_string_pool_free(base, total) }
 }
 
-/// Count the release of the string buffer at `base`, when a counting shim
-/// handed it out. Reached through the module-release hook the recycler's
-/// release door reports to.
+/// Count and fill the string buffer at `base`, when a counting shim handed it
+/// out. Reached through the module-release hook the recycler's release door
+/// reports to, ahead of the recycler taking the buffer back.
 fn note_string_release(base: *mut u8, total: usize) {
-    if take_counted_string(base) {
+    if let Some(counted) = take_counted_string(base) {
         note_free();
         FREED_BYTES.fetch_add(total as u64, Ordering::Relaxed);
+        // SAFETY: the release door holds a live buffer of `total` bytes and has
+        // not yet written its free-list link.
+        unsafe { BlockExtent::Stated(total).fill_released(base.cast(), counted as u64) };
     }
 }
 
@@ -363,34 +358,32 @@ fn note_string_release(base: *mut u8, total: usize) {
 ///
 /// # Safety
 ///
-/// Forwards unchanged; the caller's obligations are the exception free's own.
+/// The caller's obligations are the exception free's own.
 #[no_mangle]
 pub unsafe extern "C" fn __axle_stats_exception_free(ptr: *mut u8) {
-    if exception::is_heap_exception(ptr) {
-        note_free();
-        track_free(ptr as *mut c_void);
+    // SAFETY: the caller's contract; the object is released once, by the
+    // counted `free`, after its message has been read.
+    unsafe {
+        exception::free_exception_through(ptr, |object| __axle_stats_free(object));
     }
-    // SAFETY: forwarded verbatim.
-    unsafe { exception::axle_exception_free(ptr) }
 }
+
+/// The release tests read deltas of the process-wide counters, so they run one
+/// at a time.
+#[cfg(test)]
+pub(crate) static SERIAL_COUNTER_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
     use axle_common::limits;
 
     use super::*;
-    use crate::alloc_track::FOREIGN_FREES;
+    use crate::alloc_track::{block_no_shim_saw, FOREIGN_FREES};
     use crate::marshal;
     use crate::module_release::ModuleRelease;
 
     /// The length word ahead of a string's bytes.
     const HEADER: usize = limits::STRING_HEADER_SIZE as usize;
-
-    /// The release tests read deltas of the process-wide counters, so they run
-    /// one at a time.
-    static SERIAL_COUNTER_TESTS: Mutex<()> = Mutex::new(());
 
     /// The banding, at the two edges that decide every other bucket: a size is
     /// counted under the power of two it reaches, not the one it fits in.
@@ -417,19 +410,91 @@ mod tests {
     /// block is then no longer live, so a repeat adds nothing.
     #[test]
     fn test_module_release_of_a_counted_block_counts_once() {
-        const FAKE_ADDRESS: usize = 0xA11C_0003_0000;
         let _serial = SERIAL_COUNTER_TESTS
             .lock()
             .expect("a failed test poisons only itself");
-        let block = FAKE_ADDRESS as *mut c_void;
-        track_alloc(block, 8);
+        // SAFETY: a counted block, released once after both reports of it.
+        unsafe {
+            let block = __axle_stats_malloc(8);
+            let before = FREE_CALLS.load(Ordering::Relaxed);
+
+            record_module_release(ModuleRelease::Block(block));
+            assert_eq!(FREE_CALLS.load(Ordering::Relaxed), before + 1);
+
+            record_module_release(ModuleRelease::Block(block));
+            assert_eq!(FREE_CALLS.load(Ordering::Relaxed), before + 1);
+            libc::free(block);
+        }
+    }
+
+    /// A release of a block no shim handed out is reported apart and left out of
+    /// the releases, so it cannot balance a leak; null is no release at all.
+    #[test]
+    fn test_free_of_an_unknown_block_or_null_counts_no_release() {
+        let _serial = SERIAL_COUNTER_TESTS
+            .lock()
+            .expect("a failed test poisons only itself");
         let before = FREE_CALLS.load(Ordering::Relaxed);
+        let foreign_before = FOREIGN_FREES.load(Ordering::Relaxed);
 
-        record_module_release(ModuleRelease::Block(block));
-        assert_eq!(FREE_CALLS.load(Ordering::Relaxed), before + 1);
+        // SAFETY: a plain libc block released once, and a null.
+        unsafe {
+            __axle_stats_free(block_no_shim_saw(8));
+            __axle_stats_free(core::ptr::null_mut());
+            __axle_stats_huge_free(core::ptr::null_mut(), 0);
+        }
 
-        record_module_release(ModuleRelease::Block(block));
-        assert_eq!(FREE_CALLS.load(Ordering::Relaxed), before + 1);
+        assert_eq!(FREE_CALLS.load(Ordering::Relaxed), before);
+        assert!(FOREIGN_FREES.load(Ordering::Relaxed) > foreign_before);
+    }
+
+    /// An allocation that came back empty hands nothing out, so the null it is
+    /// later released as balances with it.
+    #[test]
+    fn test_empty_allocation_is_not_counted() {
+        let _serial = SERIAL_COUNTER_TESTS
+            .lock()
+            .expect("a failed test poisons only itself");
+        let before = ALLOC_CALLS.load(Ordering::Relaxed);
+
+        // SAFETY: a zero-size request allocates nothing.
+        let empty = unsafe { __axle_stats_huge_alloc(0) };
+
+        assert!(empty.is_null());
+        assert_eq!(ALLOC_CALLS.load(Ordering::Relaxed), before);
+    }
+
+    /// The threads of the test below, and the blocks each cycles.
+    const THREADS: usize = 4;
+    const CYCLES: usize = 200;
+
+    /// Threads allocating and releasing together balance, with no block read as
+    /// a second release when the allocator hands an address from one to another.
+    #[test]
+    fn test_counted_blocks_cycled_across_threads_balance() {
+        let _serial = SERIAL_COUNTER_TESTS
+            .lock()
+            .expect("a failed test poisons only itself");
+        let allocs = ALLOC_CALLS.load(Ordering::Relaxed);
+        let frees = FREE_CALLS.load(Ordering::Relaxed);
+
+        let workers: Vec<_> = (0..THREADS)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    for size in 1..=CYCLES {
+                        // SAFETY: allocated and released here, once.
+                        unsafe { __axle_stats_free(__axle_stats_malloc(size)) };
+                    }
+                })
+            })
+            .collect();
+        for worker in workers {
+            worker.join().expect("a worker panicked");
+        }
+
+        let cycled = (THREADS * CYCLES) as u64;
+        assert_eq!(ALLOC_CALLS.load(Ordering::Relaxed), allocs + cycled);
+        assert_eq!(FREE_CALLS.load(Ordering::Relaxed), frees + cycled);
     }
 
     /// A block no shim counted out adds nothing on its way back, and is not read
@@ -521,13 +586,12 @@ mod tests {
     /// A sized release counts once and adds the bytes that came back.
     #[test]
     fn test_module_release_of_a_counted_sized_block_adds_its_bytes() {
-        const FAKE_ADDRESS: usize = 0xA11C_0005_0000;
         const BLOCK_BYTES: usize = 40;
         let _serial = SERIAL_COUNTER_TESTS
             .lock()
             .expect("a failed test poisons only itself");
-        let block = FAKE_ADDRESS as *mut c_void;
-        track_alloc(block, BLOCK_BYTES as u64);
+        // SAFETY: a counted block, released once below.
+        let block = unsafe { __axle_stats_malloc(BLOCK_BYTES) };
         let freed_before = FREED_BYTES.load(Ordering::Relaxed);
 
         record_module_release(ModuleRelease::SizedBlock {
@@ -536,5 +600,7 @@ mod tests {
         });
 
         assert!(FREED_BYTES.load(Ordering::Relaxed) >= freed_before + BLOCK_BYTES as u64);
+        // SAFETY: the report above released nothing.
+        unsafe { libc::free(block) };
     }
 }

@@ -54,6 +54,16 @@ pub(crate) fn is_heap_exception(ptr: *mut u8) -> bool {
 /// path also frees `ptr`. Its `message` is null or an owned string buffer, a
 /// literal included.
 pub(crate) unsafe fn free_exception(ptr: *mut u8) {
+    // SAFETY: the caller's contract; `object` is the libc block it vouches for.
+    unsafe { free_exception_through(ptr, |object| libc::free(object)) };
+}
+
+/// [`free_exception`], handing the object's block to `release` instead of
+/// `libc::free`: what a measured build counts it through.
+///
+/// # Safety
+/// As [`free_exception`]; `release` returns the block to libc exactly once.
+pub(crate) unsafe fn free_exception_through(ptr: *mut u8, release: impl FnOnce(*mut c_void)) {
     if !is_heap_exception(ptr) {
         return;
     }
@@ -66,7 +76,7 @@ pub(crate) unsafe fn free_exception(ptr: *mut u8) {
     // SAFETY: `ptr` is a `libc::malloc`'d class instance (codegen's
     // `emit_struct_malloc`) with no length header, freed exactly once under
     // the single-owner contract documented above.
-    unsafe { libc::free(ptr as *mut c_void) };
+    release(ptr as *mut c_void);
 }
 
 /// C-ABI: free the exception object a `catch (e)` binding consumed. Codegen

@@ -1,10 +1,12 @@
 //! The tally the `--alloc-stats` shims print on the way out of a measured
-//! process: one line of totals, an optional foreign-free line, and the
-//! size-band histogram.
+//! process: one line of totals, an optional foreign-free line, the size-band
+//! histogram, and the blocks still live.
 //!
 //! Entry invariant: the counters in [`crate::alloc_stats`] hold the run's
 //! counts. Exit: lines on stderr through the non-allocating diagnostic path,
 //! the keys spelled in `axle_common::abi::alloc_report`.
+
+mod live_blocks;
 
 use core::fmt::{self, Display, Formatter};
 use core::sync::atomic::Ordering;
@@ -52,8 +54,7 @@ pub fn report() {
     if foreign > 0 {
         // Named rather than folded into `frees`: a block returned through a
         // counted shim having never been handed out by one is a fact about
-        // *coverage*, not about the program's balance, and reading it as a
-        // double free is exactly the mistake this counter exists to prevent.
+        // *coverage*, not about the program's balance.
         diag::diag_eprint(format_args!(
             "{LINE_PREFIX}{}={foreign}",
             alloc_report::FOREIGN_FREES
@@ -68,6 +69,7 @@ pub fn report() {
         alloc_report::HISTOGRAM,
         Histogram
     ));
+    live_blocks::report();
 }
 
 /// One reading of the five counters — the report's first line.

@@ -225,6 +225,9 @@ mod word_access_tbaa_ir;
 #[path = "integration/alloc_stats.rs"]
 mod alloc_stats;
 
+#[path = "integration/alloc_stats_live.rs"]
+mod alloc_stats_live;
+
 #[path = "integration/realias_matrix.rs"]
 mod realias_matrix;
 

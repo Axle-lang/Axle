@@ -32,8 +32,14 @@ placement.**
 | `mem/recycle/string_cache.rs` | the string-buffer instance of the recycler | `axle_string_pool_alloc` / `_free` |
 | `concurrency/frame_pool.rs` | spawn-args and coroutine frames | `frame_pool::alloc` / `free` |
 | `mem/stats/alloc_stats.rs` | counting stand-ins, linked only under `--alloc-stats` | twelve `__axle_stats_*` shims |
-| `mem/stats/alloc_track.rs` | the address tracker behind the shims: double-free abort, per-call-path charge, counted-string membership | `track_alloc`, `track_free`, `take_live`, `note_counted_string` / `take_counted_string` |
+| `mem/stats/alloc_track.rs` | the address tracker behind the shims: double-free abort, per-call-path charge, size of each block still out | `track_alloc`, `track_free` (`Returned`), `take_live`, `live_bytes` |
+| `mem/stats/counted_strings.rs` | which string buffers the pool shim handed out, and at what size | `note_counted_string`, `take_counted_string` |
+| `mem/stats/shim_guard.rs` | the per-thread re-entrancy guard every tracker map takes | `outside_shim` |
+| `mem/stats/resize.rs` | the two counting stand-ins that resize a block | `__axle_stats_realloc`, `__axle_stats_buffer_realloc` |
+| `mem/stats/released_fill.rs` | filling a released block, bounded by what it holds | `BlockExtent` |
 | `mem/stats/alloc_report.rs` | the tally a measured process prints on exit | `report` |
+| `mem/stats/live_blocks.rs` | the listing of blocks still out at exit | `report` |
+| `mem/recycle/freed_fill.rs` | the freed-block pattern, shared with the recycler | `FREED_BYTE`, `fill_freed` |
 | `mem/stats/module_release.rs` | the door the runtime frees module-allocated blocks through, and the hook the string recycler reports every release to | `release_module_block`, `release_module_array`, `ModuleRelease::StringBlock` |
 | `mem/stats/module_release_count.rs` | the counting side of that door, installed by the shims as its hook | `record_module_release` |
 | `mem/stats/recorder_slot.rs` | the one-load hook slot both doors share: a fn pointer behind an `AtomicPtr`, null until a diagnostic build installs a recorder | `RecorderSlot<Event>` |
@@ -193,12 +199,73 @@ composite-result unbox (`concurrency/await_op.rs`).
 
 **Linked only when `axle build --alloc-stats` is on.**
 
+### What the tally counts
+
+A release counts only for a block a shim handed out.
+
+| Event | `allocs` | `frees` | Reported apart |
+|---|---|---|---|
+| a block handed out | +1 | | |
+| an allocation that came back empty | | | |
+| release of a known block | | +1 | |
+| release of null | | | |
+| release of a block no shim knows | | | `foreign_frees` |
+| second release of one block | | | abort, `DOUBLE FREE` |
+| resize of a known block | +1 | +1 | |
+| resize from null | +1 | | |
+| resize to zero | | +1 | |
+
+The tracker leaves no tombstone for an address it never saw.
+
+### Freed blocks are filled
+
+A known block is overwritten with `FREED_BYTE` before it goes back.
+
+| Release | Bound of the fill |
+|---|---|
+| libc block (`free`, a module release, a resize) | requested size, and never past the allocator's usable size |
+| huge tier | requested size, and never past the stated size |
+| string buffer | requested size, then the recycler writes its free-list link |
+
+```text
+  release of ptr
+      │
+      ▼
+  tracker: live?  ──no──▶  nothing written
+      │ yes
+      ▼
+  tombstone ─▶ fill ─▶ real release
+```
+
+- A resize of a known block always **moves** it (new block, copy, fill, release),
+  so every stale pointer reads the pattern. A failed allocation leaves the old
+  block live.
+- A profiled run fills nothing and resizes through the real door.
+- The fill cannot help once the allocator hands the address out again.
+- A build without `--alloc-stats` reaches none of this.
+
+### Blocks still live
+
+Printed after the histogram, only when a block is still out.
+
+```text
+axle-alloc-stats: live_blocks=<n> live_bytes=<n>
+axle-alloc-stats: live size=<n> count=<n> kind=block|string
+axle-alloc-stats: live_other groups=<n> live_blocks=<n> live_bytes=<n>
+```
+
+Groups are one size and one kind, largest holding first, bounded by
+`LIVE_GROUPS_SHOWN`. No allocation site is named: the redirect renames
+declarations, so no call site passes one.
+
+### The shims
+
 - twelve `__axle_stats_*` shims — the libc four, the huge trio, the buffer grow,
   the string-pool pair, the owned-string drop (`axle_string_free` reaches the
   recycler from inside the staticlib, so it is redirected itself), the exception
   free (a thrown object is a counted `malloc` that the runtime releases);
 - a string release is counted only for a buffer the string-pool shim handed out
-  (an address set in `alloc_track.rs`, apart from the double-free tracker because
+  (a map in `counted_strings.rs`, apart from the double-free tracker because
   the recycler reuses addresses). A string the runtime built inside the staticlib
   is counted at neither end, so the two ends of one block always share a mechanism;
 - a release the runtime makes itself of a block the module allocated is counted
@@ -219,7 +286,7 @@ composite-result unbox (`concurrency/await_op.rs`).
   the recycler reissues to a runtime-built string is never counted back;
 - feeding five atomic counters plus a 32-band power-of-two histogram of
   requested sizes;
-- printed at exit as two fixed-shape lines. `report` always answers in a
+- printed at exit as fixed-shape lines. `report` always answers in a
   measured build, a zero tally included — silence read as an unwired flag.
 
 See [`../../overview/introspection.md`](../../overview/introspection.md).

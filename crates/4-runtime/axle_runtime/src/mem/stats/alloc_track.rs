@@ -2,8 +2,8 @@
 //!
 //! Entry: every pointer a counting shim hands out or takes back. Exit: a
 //! double free stopped at the call that made it, a per-call-path memory
-//! charge, and the count of blocks that came back through a shim that never
-//! handed them out.
+//! charge, the size of each block still out, and the count of blocks that came
+//! back through a shim that never handed them out.
 //!
 //! Split from the counters it serves because the two are different kinds of
 //! thing: the counters are per-address atomics on the allocator's own path,
@@ -11,9 +11,11 @@
 //! mechanism is a diagnostic build and not a permanent one; the
 //! tracker is kept apart from the shims that call it.
 
-use core::cell::Cell;
+mod counted_strings;
+mod shim_guard;
+
 use core::sync::atomic::{AtomicU64, Ordering};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use libc::c_void;
 
@@ -21,6 +23,10 @@ use crate::hash::FxBuildHasher;
 use crate::shared_block_trace::SharedBlockTrace;
 use crate::sync::Mutex;
 use crate::{diag, profile};
+pub(crate) use counted_strings::{
+    for_each_counted_string, note_counted_string, take_counted_string,
+};
+use shim_guard::{outside_shim, outside_shim_value};
 
 /// Where a block came from: what it cost and which call path asked for it.
 ///
@@ -100,98 +106,37 @@ static TRACKED: Mutex<HashMap<usize, Slot, FxBuildHasher>> =
 /// Blocks returned through a shim that never handed them out.
 ///
 /// Not an error. The redirect covers the linked module, so a block the
-/// process allocated before it — or through a path it does not cover, a
-/// pooled string among them — comes back through a counted `free` having
-/// never been counted out. Reported as a number instead of guessed at.
+/// process allocated before it — or through a path it does not cover — comes
+/// back through a counted `free` having never been counted out. Reported as its
+/// own number and left out of the releases, which speak of known blocks only.
 pub(crate) static FOREIGN_FREES: AtomicU64 = AtomicU64::new(0);
 
-/// Base addresses of string buffers whose allocation a counting shim saw and
-/// whose release has not been seen yet.
-///
-/// A string release is counted only for a member: a buffer the runtime itself
-/// built (concatenation, `toString`, a native's result) was never counted out,
-/// so counting it back would put a release in the tally with no allocation
-/// behind it. Apart from [`TRACKED`] on purpose — the recycler hands the same
-/// address out again, and a tombstone kept for it would read the next
-/// legitimate release as a double one.
-///
-/// An entry leaves only through [`take_counted_string`], which the recycler's
-/// release door reaches on every string release, whichever runtime path made
-/// it.
-static COUNTED_STRINGS: Mutex<HashSet<usize, FxBuildHasher>> =
-    Mutex::new(HashSet::with_hasher(FxBuildHasher::new()));
-
-/// Record that the string buffer at `base` was allocated through a counting
-/// shim. A null `base` (the allocation failed) is not recorded.
-///
-/// Under the re-entrance guard of [`outside_shim`]: the set allocates when it
-/// grows, exactly as [`TRACKED`] does. A re-entrant call is the tracker's own
-/// bookkeeping and records nothing.
-pub(crate) fn note_counted_string(base: *mut u8) {
-    if base.is_null() {
-        return;
-    }
-    outside_shim_value(|| {
-        COUNTED_STRINGS.lock().insert(base as usize);
-    });
+/// What a release through a shim turned out to be.
+#[must_use]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Returned {
+    /// A block the tracker handed out, at the size it was asked for.
+    Known {
+        /// The requested size.
+        bytes: u64,
+    },
+    /// A null pointer: no block at all.
+    Nothing,
+    /// A block no shim handed out.
+    Foreign,
+    /// The tracker's own re-entrant bookkeeping, which it cannot look up.
+    #[default]
+    Unwatched,
 }
 
-/// Whether the string buffer at `base` was allocated through a counting shim,
-/// consuming the record: the answer is `true` once per allocation, so a release
-/// is counted once.
-///
-/// Under the same re-entrance guard as [`note_counted_string`]; a re-entrant
-/// call answers `false` and leaves the record in place.
-pub(crate) fn take_counted_string(base: *mut u8) -> bool {
-    outside_shim_value(|| COUNTED_STRINGS.lock().remove(&(base as usize)))
-}
-
-thread_local! {
-    /// Whether this thread is already inside a shim.
-    ///
-    /// The load-bearing guard. The shims sit on the allocator's path, and [`TRACKED`] allocates
-    /// when it grows — through Rust's global allocator, which calls
-    /// `libc::malloc`, which the redirect covers because it redirects the
-    /// *linked module* and not merely user code. An `insert` that grows would
-    /// re-enter the shim and take the same lock: a deadlock, in a diagnostic
-    /// build, somewhere nobody would look for one.
-    ///
-    /// `const` initialiser so the thread-local itself allocates nothing on
-    /// first touch — the same hazard one level down.
-    static IN_SHIM: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Run `f` unless this thread is already inside a shim.
-///
-/// The re-entrant call is *dropped*, not queued: it is the tracker's own
-/// bookkeeping allocation, which is not part of the program's memory
-/// behaviour and must not be counted as if it were.
-fn outside_shim(f: impl FnOnce()) {
-    outside_shim_value(f);
-}
-
-/// [`outside_shim`] for a body that answers: a re-entrant call yields the
-/// type's default (`false` for a membership answer, which counts nothing).
-fn outside_shim_value<R: Default>(f: impl FnOnce() -> R) -> R {
-    IN_SHIM.with(|flag| {
-        if flag.get() {
-            return R::default();
+impl Returned {
+    /// Whether the release belongs in the tally: only a block that was counted
+    /// on the way out, or one the tracker could not look up.
+    pub(crate) fn is_counted(self) -> bool {
+        match self {
+            Returned::Known { .. } | Returned::Unwatched => true,
+            Returned::Nothing | Returned::Foreign => false,
         }
-        flag.set(true);
-        let _inside = ShimExit { flag };
-        f()
-    })
-}
-
-/// Clears the re-entrancy flag when the body leaves, however it leaves: a body
-/// that unwound would otherwise keep the thread's tracker disabled for good.
-struct ShimExit<'a> {
-    flag: &'a Cell<bool>,
-}
-
-impl Drop for ShimExit<'_> {
-    fn drop(&mut self) {
-        self.flag.set(false);
     }
 }
 
@@ -216,22 +161,22 @@ pub(crate) fn track_alloc(ptr: *mut c_void, bytes: u64) {
 }
 
 /// Record that `ptr` was returned if a counting shim handed it out and has not
-/// seen it back, and answer whether it did.
+/// seen it back, and answer the size it was asked for when it did.
 ///
 /// For a release made outside the shims, which counts only a block they counted
 /// out. The test and the tombstone are one critical section, so two threads
 /// releasing the same block cannot both find it live. A block never handed out,
-/// or already returned, answers `false` and is left as it was: neither is a
+/// or already returned, answers `None` and is left as it was: neither is a
 /// foreign free nor a double one, since no shim took part.
 ///
 /// Lock order as in [`track_free`]: the call path is read before [`TRACKED`] is
 /// taken and the charge is returned after it is dropped, so the call tree's lock
 /// is never requested under the tracker's. Under the lock the slot is
 /// overwritten in place, which allocates nothing; the re-entrance guard is the
-/// one every tracker entry takes, and a re-entrant call answers `false`.
-pub(crate) fn take_live(ptr: *mut c_void) -> bool {
+/// one every tracker entry takes, and a re-entrant call answers `None`.
+pub(crate) fn take_live(ptr: *mut c_void) -> Option<u64> {
     if ptr.is_null() {
-        return false;
+        return None;
     }
     outside_shim_value(|| {
         let here = profile::current_path();
@@ -258,8 +203,28 @@ pub(crate) fn take_live(ptr: *mut c_void) -> bool {
         {
             charged.release(bytes);
         }
-        taken.is_some()
+        taken.map(|origin| origin.bytes)
     })
+}
+
+/// The size of the block at `ptr`, while a shim has it out.
+pub(crate) fn live_bytes(ptr: *mut c_void) -> Option<u64> {
+    outside_shim_value(|| match TRACKED.lock().get(&(ptr as usize)) {
+        Some(Slot::Live(origin)) => Some(origin.bytes),
+        Some(Slot::Freed { .. }) | None => None,
+    })
+}
+
+/// Show `visit` the size of every block a shim has out.
+pub(crate) fn for_each_live_block(mut visit: impl FnMut(u64)) {
+    outside_shim(|| {
+        for slot in TRACKED.lock().values() {
+            match slot {
+                Slot::Live(origin) => visit(origin.bytes),
+                Slot::Freed { .. } => {}
+            }
+        }
+    });
 }
 
 /// What the profiler installs to hear of a `Shared<T>` block the runtime's block
@@ -268,22 +233,26 @@ pub(crate) fn take_live(ptr: *mut c_void) -> bool {
 pub(crate) fn record_shared_block(trace: SharedBlockTrace) {
     match trace {
         SharedBlockTrace::HandedOut { base, bytes } => track_alloc(base.cast(), bytes as u64),
-        SharedBlockTrace::TakenBack { base } => track_free(base.cast()),
+        SharedBlockTrace::TakenBack { base } => {
+            // The tally never counts these blocks, so the answer has no reader.
+            let _ = track_free(base.cast());
+        }
     }
 }
 
-/// Record that `ptr` was returned, and abort if it was returned already.
+/// Record that `ptr` was returned, abort if it was returned already, and say
+/// what the release was.
 ///
 /// The abort is the point. A double free is undefined behaviour from the
 /// moment it happens, and what it does afterwards is the allocator's choice —
 /// glibc often notices and aborts with a message about its own internals,
 /// and often does not. Stopping here says which address, on the call that did
 /// it, before the heap is in a state nobody can read.
-pub(crate) fn track_free(ptr: *mut c_void) {
+pub(crate) fn track_free(ptr: *mut c_void) -> Returned {
     if ptr.is_null() {
-        return;
+        return Returned::Nothing;
     }
-    outside_shim(|| {
+    outside_shim_value(|| {
         let previous = mark_returned(ptr);
         // Returned to the node that asked for it, not to the one doing the
         // freeing: a buffer is usually released somewhere other than where it
@@ -297,17 +266,22 @@ pub(crate) fn track_free(ptr: *mut c_void) {
             charged.release(bytes);
         }
         match Release::of(previous) {
-            Release::Balanced => {}
+            Release::Balanced => Returned::Known {
+                bytes: previous.map_or(0, |slot| slot.origin().bytes),
+            },
             Release::Double => abort_double_free(ptr, previous),
             Release::Foreign => {
                 FOREIGN_FREES.fetch_add(1, Ordering::Relaxed);
+                Returned::Foreign
             }
         }
-    });
+    })
 }
 
 /// Tombstone `ptr` and answer what the tracker last saw there.
 ///
+/// An address the tracker never saw is left out: a tombstone for it would read
+/// the next release of whatever the allocator places there as a double free.
 /// A block returned twice keeps the call path of its *first* release, which is
 /// the one a double free has to name. The current path is read before the lock
 /// is taken, for the order [`track_alloc`] keeps: the call tree's lock is never
@@ -315,20 +289,15 @@ pub(crate) fn track_free(ptr: *mut c_void) {
 fn mark_returned(ptr: *mut c_void) -> Option<Slot> {
     let here = profile::current_path();
     let mut tracked = TRACKED.lock();
-    let previous = tracked.get(&(ptr as usize)).copied();
-    let tombstone = match previous {
-        Some(already_freed @ Slot::Freed { .. }) => already_freed,
-        Some(Slot::Live(origin)) => Slot::Freed {
+    let slot = tracked.get_mut(&(ptr as usize))?;
+    let previous = *slot;
+    if let Slot::Live(origin) = previous {
+        *slot = Slot::Freed {
             origin,
             freed_by: here,
-        },
-        None => Slot::Freed {
-            origin: Origin::UNPLACED,
-            freed_by: here,
-        },
-    };
-    tracked.insert(ptr as usize, tombstone);
-    previous
+        };
+    }
+    Some(previous)
 }
 
 /// Stop at the second release of a block, saying which block it was: its size
@@ -414,13 +383,38 @@ pub(crate) fn forget_for_test(ptr: *mut u8) {
     TRACKED.lock().remove(&(ptr as usize));
 }
 
+/// A libc block at an address no shim ever saw, for the tests of a foreign
+/// release.
+///
+/// The allocator hands the address of a returned block out again, and the
+/// tombstone there would make the release a double one. The addresses turned down
+/// are held until a fresh one comes, or the same one would come back.
+#[cfg(test)]
+pub(crate) fn block_no_shim_saw(size: usize) -> *mut c_void {
+    let mut turned_down = Vec::new();
+    let fresh = loop {
+        // SAFETY: a plain allocation, released below or by the caller.
+        let block = unsafe { libc::malloc(size) };
+        assert!(!block.is_null(), "out of memory");
+        if !TRACKED.lock().contains_key(&(block as usize)) {
+            break block;
+        }
+        turned_down.push(block);
+    };
+    for block in turned_down {
+        // SAFETY: allocated above, released once.
+        unsafe { libc::free(block) };
+    }
+    fresh
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
 
     use libc::c_void;
 
-    use super::{mark_returned, outside_shim, Origin, Release, Slot, TRACKED};
+    use super::{mark_returned, Origin, Release, Returned, Slot, TRACKED};
 
     /// A live block, with the fields the classification does not read.
     ///
@@ -437,14 +431,17 @@ mod tests {
     fn test_take_live_takes_a_handed_out_block_once() {
         const FAKE_ADDRESS: usize = 0xA11C_0002_0000;
         let block = FAKE_ADDRESS as *mut c_void;
-        assert!(!super::take_live(block));
-        assert!(!super::take_live(core::ptr::null_mut()));
+        assert_eq!(super::take_live(block), None);
+        assert_eq!(super::take_live(core::ptr::null_mut()), None);
         assert!(TRACKED.lock().get(&FAKE_ADDRESS).is_none());
 
         super::track_alloc(block, 8);
-        assert!(super::take_live(block));
-        assert!(
-            !super::take_live(block),
+        assert_eq!(super::live_bytes(block), Some(8));
+        assert_eq!(super::take_live(block), Some(8));
+        assert_eq!(super::live_bytes(block), None);
+        assert_eq!(
+            super::take_live(block),
+            None,
             "a second release finds a tombstone"
         );
         assert!(matches!(
@@ -496,45 +493,36 @@ mod tests {
         );
     }
 
-    /// The guard the tracker cannot work without: a shim that re-enters —
-    /// which is what the map's own growth allocation does — must be dropped,
-    /// not queued. Queued, it would take a lock this thread already holds.
+    /// A release says what it was: a block it handed out at its size, nothing
+    /// for null, and a block it never saw as foreign, leaving no tombstone, so
+    /// a later release of the same address is foreign again and not a double
+    /// free.
     #[test]
-    fn test_outside_shim_drops_a_re_entrant_call() {
-        let mut outer = 0;
-        let mut inner = 0;
-        outside_shim(|| {
-            outer += 1;
-            outside_shim(|| inner += 1);
-        });
-        assert_eq!(outer, 1);
-        assert_eq!(inner, 0, "the re-entrant call must not run");
+    fn test_track_free_tells_known_null_and_foreign_apart() {
+        let _serial = crate::alloc_stats::SERIAL_COUNTER_TESTS
+            .lock()
+            .expect("a failed test poisons only itself");
+        const FAKE_KNOWN: usize = 0xA11C_0105_0000;
+        const FAKE_FOREIGN: usize = 0xA11C_0106_0000;
+        let known = FAKE_KNOWN as *mut c_void;
+        let foreign = FAKE_FOREIGN as *mut c_void;
 
-        // And the flag is cleared on the way out, or every later call is lost.
-        let mut after = 0;
-        outside_shim(|| after += 1);
-        assert_eq!(after, 1);
+        super::track_alloc(known, 24);
+        assert_eq!(super::track_free(known), Returned::Known { bytes: 24 });
+        assert_eq!(super::track_free(core::ptr::null_mut()), Returned::Nothing);
+        assert_eq!(super::track_free(foreign), Returned::Foreign);
+        assert_eq!(super::track_free(foreign), Returned::Foreign);
+        assert!(TRACKED.lock().get(&FAKE_FOREIGN).is_none());
+        TRACKED.lock().remove(&FAKE_KNOWN);
     }
 
-    /// The string-membership set honours the same guard: a re-entrant take
-    /// answers `false` and leaves the record, and a re-entrant note records
-    /// nothing. Without the guard the inner take would consume the record.
+    /// Only a release of a counted or unwatched block belongs in the tally.
     #[test]
-    fn test_counted_string_set_drops_re_entrant_calls() {
-        const FAKE_BASE: usize = 0xA11C_0003_0000;
-        const FAKE_REENTRANT_BASE: usize = 0xA11C_0004_0000;
-        let base = FAKE_BASE as *mut u8;
-        let reentrant = FAKE_REENTRANT_BASE as *mut u8;
-
-        super::note_counted_string(base);
-        outside_shim(|| {
-            assert!(!super::take_counted_string(base));
-            super::note_counted_string(reentrant);
-        });
-        assert!(super::take_counted_string(base), "the record survived");
-        assert!(!super::take_counted_string(base), "taken once");
-        assert!(!super::take_counted_string(reentrant), "never recorded");
-        assert!(!super::take_counted_string(core::ptr::null_mut()));
+    fn test_returned_counts_only_known_and_unwatched() {
+        assert!(Returned::Known { bytes: 0 }.is_counted());
+        assert!(Returned::Unwatched.is_counted());
+        assert!(!Returned::Nothing.is_counted());
+        assert!(!Returned::Foreign.is_counted());
     }
 
     /// A tombstone keeps what a double free has to name: the block's size, and
@@ -558,16 +546,5 @@ mod tests {
         assert_eq!(Release::of(second), Release::Double);
         assert_eq!(second.map(|slot| slot.origin().bytes), Some(BLOCK_BYTES));
         TRACKED.lock().remove(&FAKE_ADDRESS);
-    }
-
-    /// A body that unwinds leaves the thread's tracker enabled: the flag is
-    /// cleared on the way out, not by the body's last statement.
-    #[test]
-    fn test_outside_shim_a_panicking_body_does_not_disable_the_tracker() {
-        let unwound = std::panic::catch_unwind(|| outside_shim(|| panic!("body failed")));
-        assert!(unwound.is_err());
-        let mut ran = false;
-        outside_shim(|| ran = true);
-        assert!(ran, "the flag stayed set after the body unwound");
     }
 }

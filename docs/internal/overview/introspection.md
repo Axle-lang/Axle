@@ -243,19 +243,21 @@ The report has a fixed format (the values below are placeholders):
 ```
 axle-alloc-stats: allocs=<n> bytes=<n> frees=<n> reallocs=<n> mean_bytes=<n> sized_freed_bytes=<n>
 axle-alloc-stats: hist <band_start>=<count> ...
+axle-alloc-stats: live_blocks=<n> live_bytes=<n>              only when a block is still out
+axle-alloc-stats: live size=<n> count=<n> kind=block|string   one per size, the largest holding first
+axle-alloc-stats: live_other groups=<n> live_blocks=<n> live_bytes=<n>   the groups past the listing's bound
 ```
 
-A `realloc` is counted on both sides — one block out, one block back — because
-it is recorded as an allocation of the whole new size: without the release
-half, a program whose buffers only ever grow reports a shortfall that is not a
-leak, and `allocs == frees`, the reading the marked corpus asserts per sample,
-could not hold for it.
+A release counts only for a block a shim handed out, so one that belongs to no
+counted allocation never hides a leak. What each event adds to the tally, how a
+freed block is filled and what the live listing groups are on one page:
+[what the tally counts](../runtime/modules/memory.md#what-the-tally-counts).
 
 Fixed shape, so a bench harness can parse it without the format becoming a
 negotiation: the prefix and every key are constants in
 `axle_common::abi::alloc_report`, which the runtime prints from and the
-integration tests parse with. A third line, `foreign_frees=N`, appears between
-the two only when a block was freed through the counted shim without having
+integration tests parse with. A line of its own, `foreign_frees=N`, appears between
+the first two only when a block was freed through the counted shim without having
 been handed out by one. The second is a histogram of *requested* sizes over
 32 power-of-two bands (`bucket(size) = 64 - size.leading_zeros()`, saturating at
 the last band); each entry is printed as `band_start=count` and only non-empty
@@ -268,7 +270,8 @@ there read as a flag that was never wired.
 
 One column is a floor rather than a total: `free` alone cannot recover the size
 it releases, so `sized_freed_bytes` counts only the ends that are sized (the
-huge tier's and the string pool's). `frees` itself is exact.
+huge tier's and the string pool's). `frees` is exact for the blocks the shims
+handed out.
 
 Three properties are deliberate:
 
