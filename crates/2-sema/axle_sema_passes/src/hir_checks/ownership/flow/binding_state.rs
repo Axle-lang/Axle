@@ -56,6 +56,42 @@ impl BindingKey {
         }
     }
 
+    /// Whether this key addresses a field place.
+    pub(super) fn is_field(&self) -> bool {
+        match self {
+            BindingKey::Field { .. } => true,
+            BindingKey::Local(_) | BindingKey::Param(_) | BindingKey::Element { .. } => false,
+        }
+    }
+
+    /// Whether this key addresses a field or a slot read out of `binding`.
+    pub(super) fn hangs_from(&self, binding: BindingKey) -> bool {
+        match self {
+            BindingKey::Field { root, .. } | BindingKey::Element { root, .. } => {
+                BindingKey::of_root(*root) == binding
+            }
+            BindingKey::Local(_) | BindingKey::Param(_) => false,
+        }
+    }
+
+    /// Whether this key addresses a field of the object the field `outer` holds.
+    pub(super) fn is_inside_field(&self, outer: BindingKey) -> bool {
+        match (self, outer) {
+            (
+                BindingKey::Field { root, chain },
+                BindingKey::Field {
+                    root: outer_root,
+                    chain: outer_chain,
+                },
+            ) => *root == outer_root && chain.is_strictly_inside(&outer_chain),
+            (BindingKey::Local(_) | BindingKey::Param(_) | BindingKey::Element { .. }, _)
+            | (
+                BindingKey::Field { .. },
+                BindingKey::Local(_) | BindingKey::Param(_) | BindingKey::Element { .. },
+            ) => false,
+        }
+    }
+
     /// Whether this key addresses a field read out of one of `locals`.
     pub(super) fn is_field_of(&self, locals: &[LocalId]) -> bool {
         matches!(self, BindingKey::Field { root, .. } if root.local().is_some_and(|id| locals.contains(&id)))
@@ -121,6 +157,17 @@ pub(super) enum BindingState {
 /// arm below answers with a state more permissive than either arm it met, and
 /// none resurrects a binding a path consumed.
 impl BindingState {
+    /// Whether a read of the binding is legal on every path.
+    pub(super) fn is_live(&self) -> bool {
+        match self {
+            BindingState::LiveOwned | BindingState::LiveBorrow => true,
+            BindingState::Consumed { .. }
+            | BindingState::Dropped { .. }
+            | BindingState::MaybeConsumed { .. }
+            | BindingState::MaybeDropped { .. } => false,
+        }
+    }
+
     pub(super) fn join(&self, other: &Self) -> Self {
         use BindingState::*;
         // Every arm keeps the earliest span present, so a fold over three

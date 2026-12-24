@@ -128,8 +128,7 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
             ..
         } => {
             if let Some(path) = field_path_of(receiver, *origin, *index) {
-                state.forget_fields_inside(path.root, &path.chain);
-                state.set(path.place, BindingState::LiveOwned);
+                state.refill_field(path.place);
             }
         }
 
@@ -205,7 +204,6 @@ pub(super) fn key_of(place: PlaceRef) -> Option<BindingKey> {
 #[derive(Clone, Copy)]
 pub(super) struct FieldPath {
     pub(super) root: RootBinding,
-    pub(super) chain: FieldChain,
     pub(super) place: BindingKey,
 }
 
@@ -215,7 +213,6 @@ pub(super) fn field_path_of(receiver: &HirExpr, owner: TypeId, index: u32) -> Op
     let (root, chain) = FieldChain::of(receiver, owner, index)?;
     Some(FieldPath {
         root,
-        chain,
         place: BindingKey::Field { root, chain },
     })
 }

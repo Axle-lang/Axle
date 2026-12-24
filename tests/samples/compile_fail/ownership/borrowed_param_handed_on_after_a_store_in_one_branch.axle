@@ -1,0 +1,26 @@
+// EXPECT_ERROR: E0504
+// Only one path gives `b` the lent object, and that path releases it twice.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v;
+}
+
+fn relay(p : Node, lent : bool) : i32 {
+    var b = new Node(1);
+    if (lent) {
+        b = p;
+    }
+    return eat(own b);
+}
+
+fn main() : i32 {
+    let a = new Node(3);
+    return relay(a, true);
+}

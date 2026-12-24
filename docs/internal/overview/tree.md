@@ -673,12 +673,12 @@ src/
       mod.rs                                 275
       ops.rs                                  45
       stmt.rs                                430
-  program/                                  7415  (60 files)
+  program/                                  7568  (62 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            274
     hir_program.rs                           448
-    mod.rs                                    54
+    mod.rs                                    55
     table_fingerprint.rs                     249
     facts/                                   325  (6 files)
       class_facts.rs                         122
@@ -719,9 +719,9 @@ src/
         mod.rs                                 6
         object_address.rs                    147
         value_type.rs                        425
-    query/                                  2014  (22 files)
+    query/                                  2166  (24 files)
       function_scan.rs                        40
-      mod.rs                                  18
+      mod.rs                                  19
       queries.rs                             373
       spelled_names.rs                        32
       bindings/                              162  (3 files)
@@ -746,6 +746,9 @@ src/
         trait_edges.rs                       126
         trait_queries.rs                     117
         trait_slot.rs                        113
+      zeroed_value/                          151  (2 files)
+        mod.rs                               151
+        tests.rs                             187  [test]
   query/                                    4219  (47 files)
     mod.rs                                    37
     classes/                                 286  (3 files)

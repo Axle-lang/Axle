@@ -34,7 +34,8 @@
 //!   the same double release. A binder that
 //!   `hir_passes::payload_binder_move` took over is exempt — sema cleared the
 //!   union slot and the binder owns the payload.
-//! - **E0504** — `own<T>` argument from a `LiveBorrow` binding.
+//! - **E0504** — `own<T>` argument from a borrowed parameter, or from any other
+//!   name of the object it lends (`let b = p; eat(own b)`).
 //! - **E0505** — conditional consume: one branch consumed, another did not, and
 //!   a later read merges into `MaybeConsumed`.
 //! - **E0506** — use after `drop x`, or a `drop x` that does not cover every
@@ -63,10 +64,10 @@
 //! charges the place its value came from, and the partial move a binder
 //! performs), [`binders`] (the `match` binders the scrutinee still releases,
 //! which no transfer may hand to a second owner), [`field_chain`] (the place a
-//! field read out of a binding is keyed by), [`field_aliases`] (locals that name
-//! a field's storage), [`element_views`] (loop variables that view a container's
-//! element), [`dependents`] (the names that read storage another name
-//! releases), [`explicit_drops`] (bindings released by hand with `drop`) and
+//! field read out of a binding is keyed by), [`element_views`] (loop variables
+//! that view a container's element), [`dependents`] (what each name denotes:
+//! another name's object, a field, or storage inside one),
+//! [`explicit_drops`] (bindings released by hand with `drop`) and
 //! [`transition_right`] (whether the function holds the release a `share` or
 //! an `unshare` hands over).
 
@@ -76,7 +77,6 @@ mod dependents;
 mod diagnostics;
 mod element_views;
 mod explicit_drops;
-mod field_aliases;
 mod field_chain;
 mod state;
 mod tracker;
@@ -131,7 +131,6 @@ pub(super) fn check_function(
         scrutinee_owned_binders: binders::ScrutineeOwnedBinders::collect(
             program, &f.body, &f.locals,
         ),
-        field_aliases: field_aliases::FieldAliases::collect(&f.body),
         explicit_drops: explicit_drops::ExplicitDrops::collect(&f.body),
         element_views: element_views::ElementViews::collect(&f.body),
         reported_partial_drops: HashSet::new(),

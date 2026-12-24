@@ -123,7 +123,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1190` | An atomic held by a class field is never freed | 🟠 | Requested by `cubecore` |
 | `§1192` | An `own` parameter returned on one path only is never freed on the other | 🟠 | Requested by `cubecore` |
 | `§1194` | An enum or a closure held by an abandoned task keeps what it owns | 🟢 | sema · frame teardown |
-| `§1198` | A borrowed object given away through another name is freed twice | 🔴 | sema · ownership checks |
 | `§1199` | A choice between two owners still leaks when it is returned, or held in an enum | 🟠 | sema · drop insertion |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | 🟢 | `drop_insertion` |
 | `§1201` | A field of type `B : Port` cannot be passed where a `Port` is expected | 🟠 | Requested by `cubecore` |
@@ -1513,7 +1512,7 @@ The fifteen suspicions of the re-read were probed (`axle build -O 0/-O 2 --alloc
 
 | Leak | Program | Measure | Cause and fix |
 |---|---|---|---|
-| an enum payload read from a field, then passed to an `own` constructor that `ctor_inline` splices, or stored by hand in a field | `let c : Slot = h.s; let o = new Other(c);`; `o.t = h.s;` | 1 allocation, 0 releases; `let c = h.s;` alone balances | the local naming a field is loaded at every hand-off that the flow control sees (`transfers.rs`, `charge_field_named_by`): `own` parameter, non-spliced constructor, storage that moves. But `ctor_inline` splices `new Other(c)` before the checks (a `Local` argument is a pure leaf) into `o.t = c`, and `Keep::of_stored_type` reads an enum with an owning payload as `Retained` (a copy): neither `c` nor `h.s` is loaded. `new Other(h.s)` is not spliced (a field read is not a pure leaf) and is refused by the allocation gate, which reads the declared `own`. Two gates, one verdict each. Fix: either `ctor_inline` refuses to splice an `own` parameter whose type owns a resource (as `factory_inline` refuses an `own`), or the storage gate loads the field source of an enum with an owning payload. Guard: a `compile_fail/ownership/` sample on `new Other(c)` expecting E0502, and the unit test of the same case in `field_aliases.rs` |
+| an enum payload read from a field, then passed to an `own` constructor that `ctor_inline` splices, or stored by hand in a field | `let c : Slot = h.s; let o = new Other(c);`; `o.t = h.s;` | 1 allocation, 0 releases; `let c = h.s;` alone balances | the local naming a field is loaded at every hand-off that the flow control sees (`transfers.rs`, `charge_fields_named_by`): `own` parameter, non-spliced constructor, storage that moves. But `ctor_inline` splices `new Other(c)` before the checks (a `Local` argument is a pure leaf) into `o.t = c`, and `Keep::of_stored_type` reads an enum with an owning payload as `Retained` (a copy): neither `c` nor `h.s` is loaded. `new Other(h.s)` is not spliced (a field read is not a pure leaf) and is refused by the allocation gate, which reads the declared `own`. Two gates, one verdict each. Fix: either `ctor_inline` refuses to splice an `own` parameter whose type owns a resource (as `factory_inline` refuses an `own`), or the storage gate loads the field source of an enum with an owning payload. Guard: a `compile_fail/ownership/` sample on `new Other(c)` expecting E0502, and a unit test of the same case in `flow/dependents/tests.rs` |
 | a raw pointer to an element stored in a field (`h.p = &xs[0] as ptr`) | probe a8, `stored`: `fn stored(mut h : Holder) : i32 { let xs : i32[] = [3, 4, 5, 6]; unsafe { h.p = &xs[0] as ptr; } return 0; }` | local: 2 allocations, 1 release, the array's of `stored`, and `h.p` dangles after the return. An `own` parameter in the same shape follows this path since `drop_insertion` reads `&p[i]` as a read of the place (it leaked before) | not a leak: an `unsafe` contract question. Exit retention and `borrow_alias` (`drop_insertion/walk/exit_retention.rs`, `drop_insertion/walk/decl.rs`) follow a pointer to a name or an exit, not to storage in a field or an element. To decide: either the `unsafe` contract says such a pointer does not outlive the owning function (`docs/public/interop/ffi.md` says so), or storing a pointer alias keeps the owner (a leak instead of a dangling pointer). Guard: the probe as a sample, under the decision taken |
 | an array of strings returned by a call then indexed on return | `let words : string[] = mk(n); return words[0];` | -O0: 1 allocation, 0 releases | `OwnedStringArrays::of` (`axle_sema_passes/src/hir_passes/memory/string_acquire/owned_arrays.rs`) does not seed a local initialised by a call; it would need the verdict that proves the callee returns an array of its own (`drop_insertion/elements/owned_array_producers.rs`) |
 | an element of an owned array concatenated on return | `let words : string[] = [...]; return "x" + words[0];` | -O0: 1 allocation, 0 releases | a concatenation returns a fresh buffer, but exit retention keeps the array whose element is read into the returned value |
@@ -3021,29 +3020,6 @@ end releases both.
 `FrameArrayDrop` shows the way, a release codegen emits as a function of its own.
 **Guard**: the resident size on a gradient of abandoned tasks: the runtime's releases are not counted by
 `--alloc-stats`.
-**Size**: M.
-
-### §1198 — A borrowed object given away through another name is freed twice 🔴
-
-`eat(own p)` of a borrowed parameter is refused (E0504), and `let b = t.x; eat(own b)` is refused (E0502). The
-same gift through a name the check does not follow back is accepted, and both owners release the object.
-**Repro**: each of these compiles, and the program dies on a double free:
-
-```axle
-class Node { pub n : i32; constructor(v : i32) { self.n = v; } drop() { println("drop ${self.n}"); } }
-class Holder { pub kept : Node; constructor(own kept : Node) { self.kept = kept; } }
-fn eat(own x : Node) : i32 { return x.n; }
-fn by_copy(p : Node) : i32 { let b = p; return eat(own b); }
-fn by_store(p : Node) : i32 { var b = new Node(1); b = p; return eat(own b); }
-fn by_field(h : Holder) : i32 { var b = new Node(1); b = h.kept; return eat(own b); }
-fn main() : i32 { let a = new Node(3); return by_copy(a) - 3; }
-```
-
-**Where**: `hir_checks/ownership/`: the state of a name says whether it was moved, not whose storage it holds.
-A store and a `let` copy have to carry the borrow to the name that receives it, on the paths that run them.
-**What blocks**: nothing; the refusal is the existing E0504 and E0502.
-**Guard**: one `compile_fail` sample per function above, and one `compile_pass` sample where the name is given
-an object of its own before it leaves.
 **Size**: M.
 
 ### §1199 — A choice between two owners still leaks when it is returned, or held in an enum 🟠

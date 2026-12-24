@@ -86,24 +86,43 @@ make it leave ([`escape-analysis.md`](../ownership/escape-analysis.md)).
 
 ## Aliases
 
-`let a = h.buf;` makes `a` a second name for the field's storage.
-`hir_checks::ownership::flow::field_aliases` lists the locals bound once to a field
-place (or to another such alias) and never re-pointed. An alias whose field the body
-stores into after binding it is excluded: `let old = h.buf; h.buf = fresh; drop old;`
-releases the storage the field held before the store, and the field's own release must
-not free it again. A store the alias follows does not exclude it. A `drop`
-through either spelling marks the other dead.
+One relation in the flow state, `hir_checks::ownership::flow::dependents`, says what each
+name denotes. It has two links:
 
-A **whole** binding is aliased the same way: `let b = a;` and `b = a;` name one object,
-and a field object read out of `h`, or the result of a getter that hands `a` or a field of
-it back (`ResultSources`), lives in the owner's storage. `hir_checks::ownership::flow::dependents`
-keeps those relations in the flow state: `drop a` marks every name that reads `a`'s storage
-dead (E0506 on its next read), `drop` of a name that is the same object marks the others
-dead too, and a rebinding of either name ends the relation, so a list pop
-(`let old = head; head = head.next; drop old;`) leaves `head` readable. A counted handle
-(`Shared<T>`, `Weak<T>`) states no relation: its release only lowers a count. An alias held
-through an element, a loop variable or a `match` binder, and the aliases of one field
-dropped by hand, are not followed; a missed diagnostic is the side that errs.
+```
+   let b = a;             let c = h.n;                 let e = xs[0];
+
+   ┌───┐  is   ┌───┐      ┌───┐  is   ┌─────┐          ┌───┐
+   │ b │◄─────►│ a │      │ c │◄─────►│ h.n │          │ e │
+   └───┘       └───┘      └─┬─┘       └─────┘          └─┬─┘
+                            │ inside                     │ inside
+                            ▼                            ▼
+                          ┌───┐                        ┌────┐
+                          │ h │                        │ xs │
+                          └───┘                        └────┘
+```
+
+A release reaches every name against the arrows: `drop a` ends `b`, `drop h` ends `c`,
+`drop h.n` ends `c`, and `drop c` ends `h.n` while `h` stays readable.
+
+| Written | Link stated |
+|---|---|
+| `let b = a;`, `b = a;`, a call that returns `a` itself (`ResultSources`) | `b` **is** `a` |
+| `let c = h.n;`, `c = h.n;` | `c` **is** the place `h.n`, **inside** `h` |
+| `let e = xs[0];`, a getter that returns a field | the name is **inside** the owner |
+| a counted handle (`Shared<T>`, `Weak<T>`) | none to a binding: its release only lowers a count |
+
+A name marked dead draws E0506 on its next read. The links follow the order of the code:
+
+| Written next | What changes |
+|---|---|
+| `b = other;` | `b` alone moves, so a list pop (`let old = head; head = head.next; drop old;`) leaves `head` readable |
+| `h.n = fresh;` | the place `h.n` alone moves: `drop c` no longer reaches the field |
+| the middle name of `a`, `t`, `b` is rebound or leaves its scope | `b` is still `a` |
+| two branches meet | the links of both |
+
+> **Limits.** An alias held through an element, a loop variable or a `match` binder is not
+> followed. A missed diagnostic is the side that errs, never a refused program.
 
 In `drop_insertion`, an alias of a field-reading local joins the field's reader group,
 so the clear store is found through any number of hops.

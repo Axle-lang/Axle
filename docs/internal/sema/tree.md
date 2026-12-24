@@ -1181,15 +1181,14 @@ src/
         walk/                                301  (2 files)
           alias.rs                           128
           control.rs                         173
-  hir_checks/                              13587  (95 files)
+  hir_checks/                              13605  (97 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
     impl_unsupported_call.rs                 124
     main_present.rs                           66
-    mod.rs                                    56
+    mod.rs                                    54
     unsupported_features.rs                  143
-    zero_init_owner.rs                        91
     concurrency/                            1411  (12 files)
       closure_capture.rs                     216
       double_await.rs                         27
@@ -1205,10 +1204,10 @@ src/
         kept_stack.rs                         75
         lent_launch.rs                       347
         tests.rs                             234  [test]
-    ctor_field_init/                         423  (5 files)
-      facts.rs                               144
-      fields.rs                               83
-      mod.rs                                  48
+    ctor_field_init/                         530  (5 files)
+      facts.rs                               201
+      fields.rs                              130
+      mod.rs                                  51
       no_constructor.rs                       56
       rules.rs                                92
     exceptions/                              698  (5 files)
@@ -1224,7 +1223,7 @@ src/
       extern_layout.rs                       225
       extern_layout_tests.rs                 159  [test]
       mod.rs                                  13
-    flow/                                   1127  (9 files)
+    flow/                                   1133  (9 files)
       assignment_flow.rs                     428
       bare_return.rs                          33
       bool_condition.rs                      130
@@ -1233,10 +1232,10 @@ src/
       reachable_return.rs                     37
       assignment_flow/                        81  (1 files)
         loops.rs                              81
-      definite_assignment/                   254  (2 files)
+      definite_assignment/                   260  (2 files)
         collect.rs                           147
-        mod.rs                               107
-    ownership/                              6852  (33 files)
+        mod.rs                               113
+    ownership/                              6850  (36 files)
       borrow_escape.rs                       333
       closeable_check.rs                     234
       launch_borrow.rs                       175
@@ -1244,7 +1243,7 @@ src/
       mod.rs                                  50
       mut_struct.rs                          159
       mutate.rs                              209
-      place_aliases.rs                       413
+      place_aliases.rs                       356
       projection.rs                           41
       receiver_move.rs                       245
       receiver_mut.rs                        243
@@ -1255,25 +1254,29 @@ src/
         flow/                                298  (2 files)
           expressions.rs                     153
           loops.rs                           145
-      flow/                                 3722  (17 files)
+      flow/                                 3777  (20 files)
         binders.rs                           219
-        binding_state.rs                     216
-        dependents.rs                        222
-        diagnostics.rs                       221
+        binding_state.rs                     263
+        diagnostics.rs                       218
         element_views.rs                     126
         explicit_drops.rs                     56
-        field_aliases.rs                     166
         field_chain.rs                        87
-        mod.rs                               172
-        state.rs                             260
-        tracker.rs                           295
-        transfers.rs                         409
+        mod.rs                               171
+        state.rs                             256
+        tracker.rs                           291
+        transfers.rs                         427
         transition_right.rs                  209
-        walk/                               1064  (4 files)
+        dependents/                          393  (5 files)
+          field_source_tests.rs              343  [test]
+          mod.rs                             247
+          source_tests.rs                    118  [test]
+          sources.rs                         146
+          tests.rs                           221  [test]
+        walk/                               1061  (4 files)
           branches.rs                        203
           expr.rs                            370
           mod.rs                             134
-          stmt.rs                            357
+          stmt.rs                            354
     traits/                                  958  (8 files)
       edge_arity.rs                          134
       mod.rs                                  21
@@ -1294,7 +1297,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              78665  (466 files)
+  hir_passes/                              78688  (466 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1474,7 +1477,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                45166  (272 files)
+    memory/                                45189  (272 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           127
       exception_message.rs                   325
@@ -1488,7 +1491,7 @@ src/
       refcount_balance.rs                    406
       result_alias.rs                        144
       retention.rs                            58
-      drop_insertion/                      29460  (177 files)
+      drop_insertion/                      29483  (177 files)
         awaited_tests.rs                     375  [test]
         driver.rs                            149
         exit_paths_tests.rs                  934  [test]
@@ -1496,12 +1499,12 @@ src/
         mod.rs                               101
         test_support.rs                      217  [test]
         tests.rs                            2053  [test]
-        bindings/                           8275  (47 files)
+        bindings/                           8298  (47 files)
           beyond_use.rs                      206
           borrow_alias.rs                     89
           call_moves.rs                      275
           call_positions.rs                   94
-          caller_owned_params.rs             192
+          caller_owned_params.rs             215
           classify.rs                        157
           departing.rs                       273
           departure_doors.rs                 348

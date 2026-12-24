@@ -40,7 +40,6 @@ use super::binders::ScrutineeOwnedBinders;
 use super::element_views::plain_binding;
 use super::element_views::ElementViews;
 use super::explicit_drops::ExplicitDrops;
-use super::field_aliases::FieldAliases;
 use super::state::{BindingKey, BindingState, State};
 use crate::error::SemanticError;
 
@@ -83,9 +82,6 @@ pub(super) struct Tracker<'a> {
     /// copy, so any position that transfers it creates a second releaser —
     /// reported by `transfers::charge_scrutinee_owned_binder`.
     pub(super) scrutinee_owned_binders: ScrutineeOwnedBinders,
-    /// The locals that are another name for a field's storage: a release or a
-    /// transfer through either spelling is one of the other.
-    pub(super) field_aliases: FieldAliases,
     /// Where each binding the function drops by hand is first dropped, which
     /// is the span a partial drop is reported at.
     pub(super) explicit_drops: ExplicitDrops,

@@ -1,0 +1,23 @@
+// EXPECT_ERROR: E0504
+// One branch of the value is the lent object.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v;
+}
+
+fn relay(p : Node, lent : bool) : i32 {
+    let b = lent ? p : new Node(1);
+    return eat(own b);
+}
+
+fn main() : i32 {
+    let a = new Node(3);
+    return relay(a, true);
+}

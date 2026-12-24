@@ -276,33 +276,21 @@ fn reject_escaping_binder(t: &mut Tracker<'_>, value: &HirExpr, span: Span, stat
     charge_scrutinee_owned_binder(t, BindingKey::Local(*id), span, state);
 }
 
-/// Charges a `drop target` to the place it releases: the binding itself and
-/// the field it aliases, a field of an object, or a slot of an array.
+/// Charges a `drop target` to the place it releases — the binding itself, a
+/// field of an object, or a slot of an array — and to every other name of it.
 fn charge_release(t: &mut Tracker<'_>, target: &HirExpr, span: Span, state: &mut State) {
     if let Some(key) = target.as_place().and_then(key_of) {
         reject_drop_of_borrowed_param(t, key, span);
         charge_scrutinee_owned_binder(t, key, span, state);
         state.set(key, BindingState::Dropped { at: span });
         end_dependents(t, key, span, state);
-        if let BindingKey::Local(id) = key {
-            if let Some(place) = t.field_aliases.place_of(id) {
-                // A local that holds a field read out of an object releases
-                // that field, so the right to do it is the object's.
-                if let BindingKey::Field { root, .. } = place {
-                    reject_drop_of_borrowed_param(t, BindingKey::of_root(root), span);
-                }
-                state.set(place, BindingState::Dropped { at: span });
-            }
-        }
     } else if let HirExprKind::Field(field) = &target.peel_transparent().kind {
         // A field is a place with its own liveness: the release is
         // charged to it, and the root's right to release is the root's.
         if let Some(path) = field_path_of(&field.receiver, field.origin, field.index) {
             reject_drop_of_borrowed_param(t, BindingKey::of_root(path.root), span);
             state.set(path.place, BindingState::Dropped { at: span });
-            for alias in t.field_aliases.locals_of(path.place) {
-                state.set(BindingKey::Local(alias), BindingState::Dropped { at: span });
-            }
+            end_dependents(t, path.place, span, state);
         }
     } else if let HirExprKind::Index(slot) = &target.peel_transparent().kind {
         // A slot belongs to its array: the right to release is the array's
@@ -319,21 +307,30 @@ fn charge_release(t: &mut Tracker<'_>, target: &HirExpr, span: Span, state: &mut
 }
 
 /// The names that read the storage a `drop` of `owner` released are dead too: a
-/// second name for the object (`let b = a;`), a field read out of it
-/// (`let b = h.n;`) and the result of a getter that hands either back.
+/// second name for the object (`let b = a;`), the field it was read out of, a
+/// field read out of it (`let b = h.n;`) and the result of a getter that hands
+/// either back.
 ///
-/// A parameter among them is a release of storage its caller still owns when it
-/// is only lent, as a `drop` of the parameter itself would be.
+/// A lent parameter among them is a release of storage its caller still owns, as
+/// a `drop` of the parameter itself would be, and so is a field of one.
 fn end_dependents(t: &mut Tracker<'_>, owner: BindingKey, span: Span, state: &mut State) {
+    let same_object = state.dependents.names_of(owner);
     for dependent in state.dependents.released_with(owner) {
-        if !matches!(
-            state.get(dependent),
-            Some(BindingState::LiveOwned | BindingState::LiveBorrow)
-        ) {
-            continue;
+        let (ends_here, holder) = match dependent {
+            // A field that only lives inside `owner` went with it, and its next
+            // read is reported at `owner`.
+            BindingKey::Field { root, .. } => {
+                (same_object.contains(&dependent), BindingKey::of_root(root))
+            }
+            BindingKey::Local(_) | BindingKey::Param(_) | BindingKey::Element { .. } => {
+                let live = state.get(dependent).is_some_and(|held| held.is_live());
+                (live, dependent)
+            }
+        };
+        if ends_here {
+            reject_drop_of_borrowed_param(t, holder, span);
+            state.set(dependent, BindingState::Dropped { at: span });
         }
-        reject_drop_of_borrowed_param(t, dependent, span);
-        state.set(dependent, BindingState::Dropped { at: span });
     }
 }
 

@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0504
+// The store makes `b` a name of the lent object, whatever it held before.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v;
+}
+
+fn relay(p : Node) : i32 {
+    var b = new Node(1);
+    b = p;
+    return eat(own b);
+}
+
+fn main() : i32 {
+    let a = new Node(3);
+    return relay(a);
+}

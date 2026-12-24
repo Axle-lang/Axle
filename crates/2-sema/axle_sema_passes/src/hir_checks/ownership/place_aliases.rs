@@ -1,17 +1,13 @@
 //! The one tracker of which locals name a place somebody else owns.
 //!
 //! `receiver_move` (a field of `self`), `launch_borrow` (a borrowed place handed
-//! to a task), `borrow_escape` (a borrowed parameter leaving the call) and the
-//! flow lattice's `field_aliases` (a local that is a second name for a field's
-//! storage) each walk a body in source order and bind a local to the place its
-//! value came from. The bookkeeping is decided here, once, and read two ways:
+//! to a task) and `borrow_escape` (a borrowed parameter leaving the call) each
+//! walk a body in source order and bind a local to the place its value came from.
+//! The bookkeeping is decided here, once, and read through
+//! [`PlaceAliases::places`]: every place the local *may* name now, so an escape
+//! through any of them is reported.
 //!
-//! | Reading | Asks | Errs toward |
-//! |---|---|---|
-//! | [`PlaceAliases::places`] | every place the local *may* name now | refusing: an escape through any of them is reported |
-//! | [`PlaceAliases::sole_place`] | which place *every* write so far bound it to | accepting: a release through it is not charged to the field |
-//!
-//! The may-reading is a **set** per local. A write on a path that cannot be
+//! That is a **set** per local. A write on a path that cannot be
 //! skipped replaces it; inside a conditional region — a branch, a loop body, a
 //! handler, a short-circuit operand, a match arm — the other path may still hold
 //! the old places, so the write adds to the set and a rebinding to anything else
@@ -40,12 +36,6 @@ use axle_sema_kernel::dataflow::loop_cycle::{CycleVerdict, TurnBound};
 use super::loop_size::LoopSize;
 use crate::error::{ErrorCode, SemanticError};
 
-/// Steps the writes of one local climb: unwritten, one place, ambiguous. A
-/// chain of locals copied into one another, each bound after it is read, needs
-/// one turn per link, so the bound grows with the loop and not with a fixed
-/// count.
-const WRITE_STEPS_PER_LOCAL: usize = 2;
-
 /// What a visitor must undo when it leaves a construct it entered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use = "a region entered and never left leaves every later rebinding conditional"]
@@ -58,23 +48,12 @@ pub(super) enum Region {
     Straight,
 }
 
-/// Every write to one local so far, as far as the place it names goes.
-#[derive(Debug, Clone, PartialEq)]
-enum Writes<V> {
-    /// Each write bound the local to this place.
-    Sole(V),
-    /// Two writes disagree, or one bound the local to something else.
-    Mixed,
-}
-
 /// What the tracker knows at one point of the walk: the state a loop turn
 /// starts from and hands on.
 #[derive(Debug, Clone, PartialEq)]
 struct Bindings<V> {
     /// The places each local may name now, without a repeat.
     current: HashMap<LocalId, Vec<V>>,
-    /// Every write each local has received.
-    writes: HashMap<LocalId, Writes<V>>,
 }
 
 impl<V: Clone + PartialEq> Bindings<V> {
@@ -87,16 +66,9 @@ impl<V: Clone + PartialEq> Bindings<V> {
     }
 
     /// The bindings a refused loop walk falls back to: the entry ones with every
-    /// place the walked turns bound added to its local, and every local they
-    /// wrote marked [`Writes::Mixed`].
-    ///
-    /// Both ends err toward refusing: a local names every place any turn gave
-    /// it, and no local is a sole alias, so a release through it is charged to
-    /// the place.
+    /// place the walked turns bound added to its local: a local names every place
+    /// any turn gave it, which errs toward refusing.
     fn ambiguous_after(mut entry: Bindings<V>, last: Bindings<V>) -> Bindings<V> {
-        for local in last.writes.keys() {
-            entry.writes.insert(*local, Writes::Mixed);
-        }
         for (local, places) in last.current {
             for place in places {
                 entry.add_place(local, place);
@@ -114,14 +86,12 @@ impl<V> Bindings<V> {
 
     /// Turns a loop of `nodes` statements and expressions can keep changing
     /// these bindings. Each node rebinds at most one local, so at most `nodes`
-    /// locals change; the places any of them can come to name are the ones held
-    /// at entry and the ones a node names, at most `nodes + place_count`; and
-    /// the writes of each add two steps (unwritten, one place, ambiguous). The
-    /// sets only grow and the writes only climb, so each turn that is not the
-    /// last takes one of these steps.
+    /// locals change, and the places any of them can come to name are the ones held
+    /// at entry and the ones a node names, at most `nodes + place_count`. The sets
+    /// only grow, so each turn that is not the last adds a place to one of them.
     fn ascent_steps(&self, nodes: usize) -> usize {
         let places = nodes.saturating_add(self.place_count());
-        nodes.saturating_mul(places.saturating_add(WRITE_STEPS_PER_LOCAL))
+        nodes.saturating_mul(places)
     }
 }
 
@@ -139,7 +109,6 @@ impl<V: Clone + PartialEq> PlaceAliases<V> {
         PlaceAliases {
             bindings: Bindings {
                 current: HashMap::new(),
-                writes: HashMap::new(),
             },
             conditional_depth: 0,
         }
@@ -167,41 +136,15 @@ impl<V: Clone + PartialEq> PlaceAliases<V> {
             .max(1)
     }
 
-    /// The place every write to `local` so far bound it to, `None` when it
-    /// received none or two that disagree.
-    pub(super) fn sole_place(&self, local: LocalId) -> Option<&V> {
-        match self.bindings.writes.get(&local) {
-            Some(Writes::Sole(place)) => Some(place),
-            Some(Writes::Mixed) | None => None,
-        }
-    }
-
-    /// Every local whose writes all bound it to one place, with that place.
-    pub(super) fn sole_places(&self) -> impl Iterator<Item = (LocalId, &V)> + '_ {
-        self.bindings
-            .writes
-            .iter()
-            .filter_map(|(local, writes)| match writes {
-                Writes::Sole(place) => Some((*local, place)),
-                Writes::Mixed => None,
-            })
-    }
-
     /// Records what `local` is bound to now: the `places` its value may be, none
     /// for a binding to anything else.
     ///
     /// On a path that cannot be skipped the write replaces what the local named
     /// (and none clears it). Under a conditional or a loop the other path may
-    /// still hold the old places, so the write only **adds**: the may-reading
-    /// there grows and never shrinks, which is also what lets a loop walk settle
-    /// over a finite set of places.
+    /// still hold the old places, so the write only **adds**: the set there grows
+    /// and never shrinks, which is also what lets a loop walk settle over a finite
+    /// set of places.
     pub(super) fn rebind(&mut self, local: LocalId, places: Vec<V>) {
-        let writes = match (self.bindings.writes.get(&local), places.as_slice()) {
-            (None, [place]) => Writes::Sole(place.clone()),
-            (Some(Writes::Sole(sole)), [place]) if sole == place => Writes::Sole(place.clone()),
-            _ => Writes::Mixed,
-        };
-        self.bindings.writes.insert(local, writes);
         match self.conditional_depth {
             0 => match places.is_empty() {
                 true => {
@@ -344,9 +287,9 @@ pub(super) trait AliasWalk: HirVisit + Sized {
     /// the missing one would be accepted. The bindings fall back to the entry
     /// ones with every local the loop wrote made ambiguous
     /// ([`Bindings::ambiguous_after`]), and a walk with a sink also reports a
-    /// typed internal error at the loop. The sets only grow and the writes only
-    /// climb, so a walk that meets the bound means the argument is wrong, which
-    /// is a compiler bug and is reported as one.
+    /// typed internal error at the loop. The sets only grow, so a walk that
+    /// meets the bound means the argument is wrong, which is a compiler bug and is
+    /// reported as one.
     fn walk_turns(&mut self, looping: &HirStmt) {
         let reported_before = self.diagnostics().map(|reported| reported.len());
         let entry = self.aliases().bindings.clone();
@@ -497,39 +440,10 @@ mod tests {
     }
 
     #[test]
-    fn test_place_aliases_a_write_of_two_places_is_never_a_sole_place() {
-        let mut aliases = PlaceAliases::new();
-        aliases.rebind(ALIAS, vec!["self.a".to_owned(), "self.b".to_owned()]);
-        assert_eq!(aliases.places(ALIAS), &["self.a", "self.b"]);
-        assert!(aliases.sole_place(ALIAS).is_none());
-    }
-
-    #[test]
     fn test_each_candidate_lists_each_distinct_name_once() {
         let names = ["x", "y", "x"];
         let found = each_candidate(4, |n| names.get(n).copied());
         assert_eq!(found, vec!["x", "y"]);
-    }
-
-    #[test]
-    fn test_place_aliases_sole_place_holds_while_every_write_agrees() {
-        let mut aliases = PlaceAliases::new();
-        aliases.rebind(ALIAS, place("h.buf"));
-        aliases.rebind(ALIAS, place("h.buf"));
-        assert_eq!(aliases.sole_place(ALIAS).map(String::as_str), Some("h.buf"));
-    }
-
-    #[test]
-    fn test_place_aliases_sole_place_is_lost_to_a_disagreeing_write() {
-        let mut aliases = PlaceAliases::new();
-        aliases.rebind(ALIAS, place("h.buf"));
-        let region = aliases.enter_stmt(&while_statement());
-        aliases.rebind(ALIAS, Vec::new());
-        aliases.leave(region);
-        assert!(aliases.sole_place(ALIAS).is_none());
-        aliases.rebind(ALIAS, place("h.buf"));
-        assert!(aliases.sole_place(ALIAS).is_none());
-        assert_eq!(aliases.sole_places().count(), 0);
     }
 
     #[test]

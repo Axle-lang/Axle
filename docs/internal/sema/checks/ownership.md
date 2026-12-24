@@ -313,17 +313,14 @@ follow is E0501, at the read. A transfer out of a field of `self` stays outside
 this lattice (no binding under `self`) and is refused by `receiver_move` as
 E0765.
 
-`receiver_move` (E0765), `launch_borrow` (E0509), `borrow_escape` (E0513) and
-the lattice's `flow/field_aliases.rs` follow the locals that name a place
-somebody else owns through one tracker, `ownership/place_aliases.rs`, read two
-ways:
+Two trackers follow the locals that name something somebody else owns:
 
-| Reading | Readers | Asks | Errs toward |
+| Tracker | Readers | Answers | Order of the code |
 |---|---|---|---|
-| may (`PlaceAliases::places`) | the three escape checks | every place the local may name here | refusing |
-| sole (`PlaceAliases::sole_place`) | `field_aliases` | which place every write so far bound it to | accepting |
+| `ownership/place_aliases.rs` (`PlaceAliases::places`) | `receiver_move` (E0765), `launch_borrow` (E0509), `borrow_escape` (E0513) | every place the local may name here | a store on one path only adds |
+| `flow/dependents/` | the lattice (E0502, E0504, E0506) | what the local denotes here: another name's object, a field, or storage inside one | part of the flow state, joined with it |
 
-A rebinding to anything else clears the may-reading only when it runs on every
+A rebinding to anything else clears those places only when it runs on every
 path: inside a branch, a loop body, a handler, a short-circuit operand or a match
 arm the alias stays, because the other path still holds it. That errs toward
 refusing — a local rebound on every arm keeps its alias past the join — and never

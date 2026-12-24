@@ -264,9 +264,16 @@ fn main() : i32 {
 
 Fix: give the new owner a copy, or move the object rather than one of its fields.
 
-**E0504.** An `own` parameter takes the buffer over from the caller. A caller that
-only borrowed the buffer cannot give it away. Fix: pass the owner, or change the
-parameter to `borrowed`.
+**E0504.** An `own` parameter takes the object over. A function that only borrowed it
+cannot give it away, under its own name or under another:
+
+| Refused | Accepted |
+|---|---|
+| `eat(own p)` | `look(p)` |
+| `let b = p; eat(own b)` | `var b = p; b = new Node(1); eat(own b)` |
+| `if (c) { b = p; } eat(own b)` | the same with `b` given its own object on every path |
+
+Fix: receive the parameter as `own`, or give the callee an object of its own.
 
 **E0506.** A binding, a field or an array slot read after `drop` has no storage; so has every other name for the same storage — `let b = a;`, `b = a;`, a field object read out of the dropped owner and the result of a getter that hands the dropped object back. A second `drop` of the same place is refused the same way. A `drop` that covers some paths only (`if (c) { drop a; }`) is refused too, where the binding leaves its scope: the `drop` withdraws the automatic release on every path, so the other path would leak. Release conditionally through a `T | null` local set to `null`.
 

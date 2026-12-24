@@ -1,0 +1,27 @@
+// EXPECT_ERROR: E0504
+// `t` goes out of scope with its block; what `b` was given through it does not.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v;
+}
+
+fn relay(p : Node) : i32 {
+    var b = new Node(1);
+    {
+        let t = p;
+        b = t;
+    }
+    return eat(own b);
+}
+
+fn main() : i32 {
+    let a = new Node(3);
+    return relay(a);
+}
