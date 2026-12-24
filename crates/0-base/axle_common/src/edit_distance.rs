@@ -54,6 +54,21 @@ pub fn closest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) ->
         .map(|(candidate, _)| candidate)
 }
 
+/// The shortest name [`intended`] completes: one letter begins too many names.
+const MIN_COMPLETED_LENGTH: usize = 2;
+
+/// The candidate the author of `name` meant: the [`closest`] one, else the
+/// shortest that `name` begins, as `len` begins `length`.
+pub fn intended<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let candidates: Vec<&'a str> = candidates.into_iter().collect();
+    closest(name, candidates.iter().copied()).or_else(|| {
+        candidates
+            .into_iter()
+            .filter(|candidate| name.len() >= MIN_COMPLETED_LENGTH && candidate.starts_with(name))
+            .min_by_key(|candidate| candidate.len())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,6 +95,17 @@ mod tests {
     #[test]
     fn test_typo_distance_refuses_an_edit_that_rewrites_most_of_a_short_name() {
         assert_eq!(typo_distance("test", "fast"), None);
+    }
+
+    #[test]
+    fn test_intended_completes_a_shortened_name() {
+        assert_eq!(intended("len", ["isEmpty", "length"]), Some("length"));
+        assert_eq!(intended("l", ["isEmpty", "length"]), None);
+    }
+
+    #[test]
+    fn test_intended_prefers_a_typo_to_a_completion() {
+        assert_eq!(intended("strin", ["stringify", "string"]), Some("string"));
     }
 
     #[test]

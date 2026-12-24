@@ -19,6 +19,7 @@
 
 mod cursor;
 mod recovery;
+mod skip;
 
 pub(crate) use recovery::Speculation;
 

@@ -223,7 +223,7 @@ fn test_expression_nesting_parentheses_are_bounded() {
 fn test_expression_nesting_generic_arguments_are_bounded_without_a_cascade() {
     let source = |n| body(&format!("let x : {} = 0;", wrapped("Box<", "i32", ">", n)));
     let error = refusal(&source(RUNAWAY));
-    assert!(error.message.contains("nesting is too deep"), "{error:#?}");
+    assert!(error.message.contains("nested too deeply"), "{error:#?}");
     assert!(main_still_returns(&source(RUNAWAY)));
     clean(&source(MAX_PARSE_DEPTH / 2));
 }
@@ -282,7 +282,7 @@ fn test_chain_bound_operators_are_bounded() {
         bounded(
             MAX_EXPRESSION_CHAIN,
             |n| chain("1", link, n),
-            "chain of operators, calls or suffixes is too long",
+            "chain of operators, calls or `[]` is too long",
         );
     }
 }
@@ -304,7 +304,7 @@ fn test_chain_bound_selectors_and_calls_are_bounded() {
         bounded(
             MAX_EXPRESSION_CHAIN,
             |n| chain("a", link, n),
-            "chain of operators, calls or suffixes is too long",
+            "chain of operators, calls or `[]` is too long",
         );
     }
 }
@@ -314,7 +314,7 @@ fn test_chain_bound_array_type_suffixes_are_bounded() {
     bounded(
         MAX_EXPRESSION_CHAIN,
         |n| body(&format!("let x : i32{} = 0;", "[]".repeat(n))),
-        "chain of operators, calls or suffixes is too long",
+        "chain of operators, calls or `[]` is too long",
     );
 }
 
@@ -350,7 +350,7 @@ fn test_chain_bound_array_allocation_element_suffixes_are_bounded() {
     bounded(
         MAX_EXPRESSION_CHAIN,
         |n| body(&format!("let x = new i32{}[1];", "[]".repeat(n))),
-        "chain of operators, calls or suffixes is too long",
+        "chain of operators, calls or `[]` is too long",
     );
 }
 

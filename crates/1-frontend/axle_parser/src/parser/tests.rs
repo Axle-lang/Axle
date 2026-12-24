@@ -5,9 +5,10 @@ use axle_ast::expression::{BinaryOp, ExpressionKind, LambdaBody};
 use axle_ast::Span;
 
 use axle_lexer::token::kw;
-use axle_lexer::{SpannedToken, Token};
+use axle_lexer::{tokenize, SpannedToken, Token};
 
 use super::Parser;
+use crate::error::ParseError;
 use crate::messages;
 use crate::operator::{
     compound_to_binary_op, infix_binding_power, postfix_binding_power, prefix_binding_power,
@@ -641,4 +642,61 @@ fn test_parse_tuple_index_too_large_points_at_the_literal() {
         &src[err.span.start() as usize..err.span.end() as usize],
         "4294967296"
     );
+}
+
+/// The errors `body` earns inside a function that is followed by another one.
+fn errors_in_body(body: &str) -> Vec<ParseError> {
+    let source = format!("fn first() : i32 {{ {body} return 0; }} fn last() : void {{ }}");
+    let (program, errors) = crate::parse_recovering(tokenize(&source).expect("lex"));
+    assert_eq!(program.declarations.len(), 2, "both functions stay: {body}");
+    errors
+}
+
+/// The rest of a refused statement is not read as statements of its own.
+#[test]
+fn test_malformed_statement_earns_one_error() {
+    for body in [
+        "let b = S { ...a, x: 3 };",
+        "let a = (1 + 2; let c = 3;",
+        "let a = f(1 2, { x: 3 }, 4);",
+        "retrun a;",
+        "i32 a = 3; let b = a;",
+    ] {
+        let errors = errors_in_body(body);
+        assert_eq!(errors.len(), 1, "{body}: {errors:?}");
+    }
+}
+
+#[test]
+fn test_misspelt_keyword_names_the_keyword() {
+    let errors = errors_in_body("retrun a;");
+    assert_eq!(errors[0].hint.as_deref(), Some("did you mean `return`?"));
+}
+
+#[test]
+fn test_declaration_without_let_shows_the_form_with_its_name() {
+    let errors = errors_in_body("i32 count = 3;");
+    let hint = errors[0].hint.as_deref().unwrap_or_default();
+    assert!(hint.contains("`let count : T = value`"), "{hint}");
+}
+
+#[test]
+fn test_parameter_type_before_its_name_shows_the_order() {
+    for (source, expected) in [
+        ("fn f(i32 a) : i32 { return a; }", "write `a : i32`"),
+        (
+            "fn f(a : i32, Point p) : i32 { return a; }",
+            "write `p : Point`",
+        ),
+    ] {
+        let errors = crate::parse(tokenize(source).expect("lex")).expect_err("refused");
+        assert_eq!(errors[0].hint.as_deref(), Some(expected));
+    }
+}
+
+#[test]
+fn test_where_clause_on_a_free_function_shows_the_bound_form() {
+    let source = "fn f<T>(x : T) : i32 where T : Area { return 1; }";
+    let errors = crate::parse(tokenize(source).expect("lex")).expect_err("refused");
+    assert_eq!(errors[0].message, "`where` clauses are not supported");
 }

@@ -28,7 +28,8 @@ class MyClass : Parent, Iface1, Iface2 {
 - Single inheritance + multiple traits
 - A constructor is named after its class — `class Box { Box(n : i32) { … } }`
   — and `new Box(n)` runs it (`new` is only the instantiation expression).
-  The word `constructor` does not exist, and the class header takes no
+  The word `constructor` does not exist, a constructor takes no `pub` nor `static`
+  (`new Box(…)` is allowed wherever `Box` is visible), and the class header takes no
   parameter list. A class may declare **several**;
   `new C(args)` selects one by **arity first, then argument type** — the
   candidate whose every parameter accepts the corresponding argument.

@@ -418,7 +418,7 @@ mod tests {
         let err = Parser::new(tokens)
             .parse_expression()
             .expect_err("unterminated interpolation must error");
-        assert_eq!(err.message, "Unterminated string interpolation");
+        assert_eq!(err.message, "this `${` has no closing `}`");
     }
 
     #[test]
@@ -428,8 +428,7 @@ mod tests {
             .parse_expression()
             .expect_err("a hole holding more than one expression must error");
         assert!(
-            err.message
-                .contains("after the expression in a `${…}` hole"),
+            err.message.contains("after the expression inside `${…}`"),
             "got: {}",
             err.message
         );
@@ -498,7 +497,7 @@ mod tests {
             .parse_expression()
             .expect_err("a backtick lexes to nothing in Axle");
         assert!(
-            err.message.contains("Unexpected character"),
+            err.message.contains("unexpected character"),
             "got: {}",
             err.message
         );

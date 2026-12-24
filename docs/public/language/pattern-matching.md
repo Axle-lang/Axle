@@ -513,7 +513,7 @@ fails to compile — the compiler becomes your checklist.
 
 | Feature | State | Detail / workaround |
 |---|---|---|
-| Float literal in pattern position (`1.5 => …`) | Not parsed: `1.5 =>` is a syntax error (*Expected pattern*) | Compare floats with an `if` chain, where the tolerance is written down |
+| Float literal in pattern position (`1.5 => …`) | Not parsed: `1.5 =>` is a syntax error (*expected a pattern*) | Compare floats with an `if` chain, where the tolerance is written down |
 | `const` of type `f64` (or a class type) in pattern position | Binds instead of comparing (the arm is irrefutable) | Compare with an `if`, or use an integer or `char` constant |
 | `Name { field: … }` on a value-type `struct` | Refused (**E0776**) | Read the fields directly: `if (p.x == 0)`. An empty pattern `Vec2 {}` is accepted and reads nothing |
 | Class pattern reading a computed property | Not supported | Only stored fields can be listed; a computed property has no slot for the pattern to load |

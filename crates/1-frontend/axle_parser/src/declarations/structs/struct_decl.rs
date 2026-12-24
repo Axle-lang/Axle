@@ -36,6 +36,7 @@ impl Parser {
         let mut methods = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
+            let start = self.pos;
             // Recover per member: a malformed field/method is recorded and
             // the body resyncs to the next member, so one stray token never
             // discards the whole struct. See `parse_class_body`.
@@ -47,7 +48,7 @@ impl Parser {
                     let resync = e.resynchronises();
                     self.add_error(e);
                     if resync {
-                        self.synchronize_in_type_body();
+                        self.skip_type_member_from(start);
                     }
                 }
             }

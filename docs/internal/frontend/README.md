@@ -104,9 +104,9 @@ The stop set names every declaration head, `exception` included. It reaches `imp
 
 Inside a block the same idea is local:
 
-- `synchronize_in_block` advances to the next statement start or to the block's own `}` **without consuming it**, because consuming the closer would discard the whole function body.
+- `synchronize_in_block` drops the rest of the refused statement, up to its `;`, the next statement start or the block's own `}`. That `}` is **not consumed**, because consuming the closer would discard the whole function body.
 - `expect_semicolon_recovering` records a missing `;` at the end of the statement just parsed and keeps going.
-- Inside a type body, `synchronize_in_type_body` resumes at the next member start and leaves the body's `}` in place.
+- Inside a type body, `skip_type_member_from` does the same for a member. Both close the brackets the construct has opened first, so what is left of a parameter list, a literal or a body is not read as something new.
 
 Every recovery step makes forward progress. A loop that can call a failing production without consuming a token is a defect.
 
