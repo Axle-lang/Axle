@@ -33,6 +33,9 @@ mod lookup;
 mod plan;
 mod vocab;
 
+#[cfg(test)]
+mod counted_argument_tests;
+
 pub(in super::super) use plan::{CarriedField, ReleasePlan};
 pub(in super::super) use vocab::{Backed, FieldReader, Withheld};
 
@@ -318,13 +321,30 @@ impl Walker<'_> {
     /// place `init` reads, or the one argument a call's result may be
     /// (`return self` hands the receiver back), so moving the binding moves
     /// that argument and the ledger cannot read it as a fresh owner.
+    ///
+    /// A counted argument is never that result: its handle is released through
+    /// its count, and a result joined to it would file the release of its own
+    /// type against the handle.
     fn backing_named_by(&self, init: &HirExpr) -> Option<Backed> {
         if let Some(src) = peel_to_backed(init, self.self_param) {
             return Some(src);
         }
         match self.callee_returns().arguments_named_by(init).as_slice() {
-            [argument] => peel_to_backed(argument, self.self_param),
+            [argument] => {
+                peel_to_backed(argument, self.self_param).filter(|name| !self.is_counted(name))
+            }
             _ => None,
+        }
+    }
+
+    /// `true` when `name` is a local holding one count of a `Shared<T>`.
+    fn is_counted(&self, name: &Backed) -> bool {
+        match name {
+            Backed::Local(local) => self
+                .local_tys
+                .get(local)
+                .is_some_and(|ty| ty.peel_nullable().is_strong_refcounted()),
+            Backed::Param(_) | Backed::Field(..) => false,
         }
     }
 

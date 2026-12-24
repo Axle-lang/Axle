@@ -7,6 +7,9 @@
 //! release is a missing drop and a release without its count an early or a
 //! second one; a double release aborts on the runtime's underflow guard.
 
+use axle_codegen::OptLevel;
+
+use super::alloc_stats::tally_at;
 use super::drop_support::assert_drop_count;
 
 #[test]
@@ -1335,5 +1338,39 @@ fn pick(s : Side, log : Shared<Log>) : Shared<Node> {
 }
 fn scenario(log : Shared<Log>) : void { let x = pick(Side::Left, log); let y = pick(Side::Right, log); }
 "#,
+    );
+}
+
+/// A struct built by a call that is also given a `Shared` log: the release of
+/// the result runs on the struct and never on the log, whose block is no
+/// `Pair`. The object `build` names is not released by its caller, so the
+/// program is held to its values and to releasing nothing twice.
+#[test]
+fn test_drop_struct_built_beside_a_shared_handle_never_frees_the_handle() {
+    const PROGRAM: &str = r#"
+class Log { pub base : i32; constructor(base : i32) { self.base = base; } }
+class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+struct Pair { pub left : Node; pub right : Node; }
+
+fn build(k : i32, log : Shared<Log>) : Pair {
+    let left = new Node(k + log.base);
+    return Pair { left: left, right: new Node(k) };
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log(1);
+    for (i of 0..9) {
+        let pair = build(i, log);
+        if (pair.left.v != i + 1) { return 1; }
+        if (pair.right.v != i) { return 2; }
+    }
+    return log.base - 1;
+}
+"#;
+    let tag = "struct_built_beside_a_shared_handle";
+    let (allocs, frees) = tally_at(PROGRAM, tag, OptLevel::O0);
+    assert!(
+        frees <= allocs,
+        "{tag}: {allocs} allocations against {frees} releases"
     );
 }
