@@ -22,7 +22,7 @@ impl Parser {
     pub fn parse_prefix(&mut self) -> Result<Expression, ParseError> {
         let start = self.current_span();
         match self.peek() {
-            &Token::IntLiteral(v) => self.parse_leaf(ExpressionKind::IntLiteral(v), start),
+            &Token::IntLiteral(v) => self.parse_leaf(ExpressionKind::IntLiteral(v.into()), start),
             &Token::FloatLiteral(v) => self.parse_leaf(ExpressionKind::FloatLiteral(v), start),
             &Token::CharLiteral(c) => self.parse_leaf(ExpressionKind::CharLiteral(c), start),
             Token::True => self.parse_leaf(ExpressionKind::BoolLiteral(true), start),

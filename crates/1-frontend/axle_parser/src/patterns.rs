@@ -89,7 +89,7 @@ impl Parser {
             }
             &Token::IntLiteral(v) => {
                 self.advance();
-                let start_expr = self.make_expr(ExpressionKind::IntLiteral(v), start);
+                let start_expr = self.make_expr(ExpressionKind::IntLiteral(v.into()), start);
                 // Check for range pattern: 1..10, 1..=10, or 1..MAX,
                 // 1..=MAX. The end bound now accepts identifiers as
                 // well as int literals — sema resolves the name and
@@ -172,7 +172,7 @@ impl Parser {
         match self.peek() {
             &Token::IntLiteral(v) => {
                 self.advance();
-                Ok(self.make_expr(ExpressionKind::IntLiteral(v), start))
+                Ok(self.make_expr(ExpressionKind::IntLiteral(v.into()), start))
             }
             &Token::CharLiteral(c) => {
                 self.advance();
@@ -182,7 +182,7 @@ impl Parser {
                 self.advance();
                 if let &Token::IntLiteral(v) = self.peek() {
                     self.advance();
-                    Ok(self.make_expr(ExpressionKind::IntLiteral(-v), start))
+                    Ok(self.make_expr(ExpressionKind::IntLiteral(-i128::from(v)), start))
                 } else {
                     Err(self.error("expected integer literal after `-` in range pattern"))
                 }

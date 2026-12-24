@@ -23,13 +23,6 @@ pub struct SpannedToken {
     pub span: Span,
 }
 
-impl SpannedToken {
-    /// `token`, written at `span`.
-    pub fn new(token: Token, span: Span) -> Self {
-        Self { token, span }
-    }
-}
-
 impl fmt::Display for SpannedToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} @ {}", self.token, self.span)
@@ -102,7 +95,7 @@ pub(crate) fn lex(source: &str, source_id: SourceId) -> (Lexed, Vec<LexError>) {
     };
     let comments = Comments::none_in(source_id);
     let mut lexer = lexer_at(source, first_byte_of_text(source), comments);
-    let mut tokens = Vec::new();
+    let mut tokens = Vec::with_capacity(source.len() / BYTES_PER_TOKEN);
     let mut errors = Vec::new();
 
     while let Some(result) = lexer.next() {
@@ -110,10 +103,16 @@ pub(crate) fn lex(source: &str, source_id: SourceId) -> (Lexed, Vec<LexError>) {
         match result {
             Ok(Token::NotIs) if goes_on_as_a_name(lexer.remainder()) => {
                 let name = start + NEGATION.len();
-                tokens.push(SpannedToken::new(Token::Not, span_of(start, name)));
+                tokens.push(SpannedToken {
+                    token: Token::Not,
+                    span: span_of(start, name),
+                });
                 lexer = lexer_at(source, name, lexer.extras);
             }
-            Ok(token) => tokens.push(SpannedToken::new(token, span_of(start, end))),
+            Ok(token) => tokens.push(SpannedToken {
+                token,
+                span: span_of(start, end),
+            }),
             Err(refusal) => {
                 let at = refusal.at.unwrap_or(start..end);
                 let message = refusal.reason.message(&source[at.clone()]);
@@ -122,11 +121,17 @@ pub(crate) fn lex(source: &str, source_id: SourceId) -> (Lexed, Vec<LexError>) {
         }
     }
 
-    let end = span_of(source.len(), source.len());
-    tokens.push(SpannedToken::new(Token::Eof, end));
+    tokens.push(SpannedToken {
+        token: Token::Eof,
+        span: span_of(source.len(), source.len()),
+    });
     let comments = lexer.extras.into_spans();
     (Lexed { tokens, comments }, errors)
 }
+
+/// How many bytes of source one token takes, white space and comments included,
+/// in dense code: the room to make for the tokens before reading them.
+const BYTES_PER_TOKEN: usize = 8;
 
 /// What stands before the name in `!isnew`.
 const NEGATION: &str = "!";
@@ -225,6 +230,6 @@ mod tests {
         // A bare `///` with no trailing text must lex to an empty
         // doc-comment payload, never panic on the prefix slice.
         let tokens = tokenize("///").expect("lex empty doc comment");
-        assert_eq!(tokens[0].token, Token::DocComment(String::new()));
+        assert_eq!(tokens[0].token, Token::DocComment("".into()));
     }
 }

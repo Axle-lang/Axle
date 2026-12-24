@@ -19,20 +19,18 @@ impl Parser {
         self.advance(); // consume .
 
         // `expr.0` / `expr.1` — a numeric selector is a tuple element
-        // access, not a named field. The lexer never produces a
-        // negative `IntLiteral` (a leading `-` is its own token), so
-        // the only invalid case here is an index too large for `u32`.
+        // access, not a named field.
         if let &Token::IntLiteral(n) = self.peek() {
             let index_span = self.current_span();
             self.advance();
             let span = start.merge(self.previous_span());
-            if !(0..=i128::from(u32::MAX)).contains(&n) {
+            let Ok(index) = u32::try_from(n) else {
                 return Err(self.error_at(messages::ERR_TUPLE_INDEX_TOO_LARGE, index_span));
-            }
+            };
             return Ok(self.make_expr(
                 ExpressionKind::TupleAccess {
                     object: Box::new(left),
-                    index: n as u32,
+                    index,
                 },
                 span,
             ));

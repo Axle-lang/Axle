@@ -9,6 +9,8 @@
 //! beside `>>>`, `>>` and `>`, and a generic close `Box<Box<i64>>` ends on `>>`,
 //! which the parser splits.
 
+use std::mem;
+
 use logos::Logos;
 
 use crate::literals::escape::Quote;
@@ -48,7 +50,7 @@ macro_rules! token_rules {
             #[regex(r"0[oO][0-7][0-7_]*", number::integer)]
             #[regex(r"[0-9][0-9_]*", number::integer)]
             #[regex(r"[0-9][0-9_]*[a-zA-Z][a-zA-Z0-9_]*", number::run_into_letters, priority = 1)]
-            IntLiteral(i128),
+            IntLiteral(u64),
 
             /// A number with a decimal point.
             #[regex(r"[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?", number::float)]
@@ -70,10 +72,10 @@ macro_rules! token_rules {
 
             /// The text of one `/// …` line.
             #[regex(r"///[^\n]*", doc_comment, allow_greedy = true)]
-            DocComment(String),
+            DocComment(Box<str>),
 
             /// A name.
-            #[regex(r"[a-zA-Z_][a-zA-Z0-9_]*", |lex| lex.slice().to_string(), priority = 1)]
+            #[regex(r"[a-zA-Z_][a-zA-Z0-9_]*", |lexer| lexer.slice().to_string(), priority = 1)]
             Identifier(String),
 
             /// The end of the source; the last token of every stream.
@@ -115,6 +117,10 @@ macro_rules! token_rules {
         const PRIMITIVE_TYPES: &[&str] = &[ $( $ty, )* ];
     };
 }
+
+/// A source holds tokens by the thousand, so a value that would widen them all
+/// is boxed. A name is not: the spare bits of its `String` hold the tag.
+const _: () = assert!(mem::size_of::<Token>() == mem::size_of::<String>());
 
 token_rules! {
     keywords {
@@ -367,7 +373,7 @@ mod tests {
 
     #[test]
     fn test_a_token_that_carries_a_value_has_no_fixed_spelling() {
-        assert_eq!(Token::Identifier("fn".into()).spelling(), None);
+        assert_eq!(Token::Identifier("fn".to_string()).spelling(), None);
         assert_eq!(Token::IntLiteral(1).spelling(), None);
         assert_eq!(Token::Eof.spelling(), None);
     }

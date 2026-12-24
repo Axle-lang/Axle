@@ -194,7 +194,7 @@ fn test_negative_numbers_are_tokens() {
 #[test]
 fn test_decimal_literal_spans_the_widest_integer_window() {
     let tokens = tokenize("18446744073709551615").unwrap();
-    assert_eq!(tokens[0].token, Token::IntLiteral(u64::MAX as i128));
+    assert_eq!(tokens[0].token, Token::IntLiteral(u64::MAX));
     assert!(
         tokenize("18446744073709551616").is_err(),
         "a literal past every integer window must be a lex error, never a \
@@ -214,7 +214,7 @@ fn test_every_radix_reaches_the_widest_integer_window() {
         let tokens = tokenize(src).unwrap();
         assert_eq!(
             tokens[0].token,
-            Token::IntLiteral(u64::MAX as i128),
+            Token::IntLiteral(u64::MAX),
             "{src} did not reach the widest window"
         );
     }
@@ -226,7 +226,7 @@ fn test_every_radix_reaches_the_widest_integer_window() {
 #[test]
 fn test_a_literal_past_the_signed_window_lexes_as_unsigned() {
     let tokens = tokenize("9223372036854775807").unwrap();
-    assert_eq!(tokens[0].token, Token::IntLiteral(i64::MAX as i128));
+    assert_eq!(tokens[0].token, Token::IntLiteral(i64::MAX as u64));
     let tokens = tokenize("9223372036854775808").unwrap();
-    assert_eq!(tokens[0].token, Token::IntLiteral(i64::MAX as i128 + 1));
+    assert_eq!(tokens[0].token, Token::IntLiteral(i64::MAX as u64 + 1));
 }

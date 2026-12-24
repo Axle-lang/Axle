@@ -59,7 +59,7 @@ impl Radix {
 /// The bound is `u64::MAX`, the widest value any integer type holds. Which type
 /// the number has, and whether it fits there, is sema's to say: the annotation
 /// it is assigned to decides. A leading `-` is an operator, not a digit.
-pub fn integer(lexer: &mut Lexer<Token>) -> Result<i128, Refusal> {
+pub fn integer(lexer: &mut Lexer<Token>) -> Result<u64, Refusal> {
     let number = lexer.slice();
     let radix = Radix::of(number);
     let base = radix.base();
@@ -70,7 +70,6 @@ pub fn integer(lexer: &mut Lexer<Token>) -> Result<i128, Refusal> {
             let digit = u64::from(digit.to_digit(base)?);
             value.checked_mul(u64::from(base))?.checked_add(digit)
         })
-        .map(i128::from)
         .ok_or_else(|| Reason::NumberOutOfRange.into())
 }
 

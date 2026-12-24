@@ -19,9 +19,9 @@ use crate::trivia::{CommentForm, Comments};
 const DOC_COMMENT_OPEN: &str = "///";
 
 /// The text of a `/// …` line.
-pub fn doc_comment(lexer: &mut Lexer<Token>) -> String {
+pub fn doc_comment(lexer: &mut Lexer<Token>) -> Box<str> {
     Comments::meet(lexer, CommentForm::Doc);
     let line = lexer.slice();
     let text = line.strip_prefix(DOC_COMMENT_OPEN).unwrap_or(line);
-    text.trim().to_string()
+    text.trim().into()
 }

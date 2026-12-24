@@ -237,16 +237,15 @@ impl Parser {
     /// fits in `u32` and is non-zero. Used for the `width:` and
     /// `@unroll(...)` arguments.
     fn expect_positive_int_literal(&mut self, msg: &str) -> Result<u32, ParseError> {
-        let v = match self.peek() {
-            &Token::IntLiteral(v) => v,
-            _ => return Err(self.error(msg)),
+        let &Token::IntLiteral(value) = self.peek() else {
+            return Err(self.error(msg));
         };
         let literal_span = self.current_span();
         self.advance();
-        if v <= 0 || v > u32::MAX as i128 {
-            return Err(self.error_at(msg, literal_span));
+        match u32::try_from(value) {
+            Ok(value) if value > 0 => Ok(value),
+            _ => Err(self.error_at(msg, literal_span)),
         }
-        Ok(v as u32)
     }
 
     /// Parse block `{ statements }`.

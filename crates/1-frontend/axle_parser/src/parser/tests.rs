@@ -1,5 +1,7 @@
 //! Parser infrastructure tests.
 
+use std::ops::Range;
+
 use axle_ast::declaration::{ClassMember, DeclarationKind};
 use axle_ast::expression::{BinaryOp, ExpressionKind, LambdaBody};
 use axle_ast::Span;
@@ -13,6 +15,13 @@ use crate::messages;
 use crate::operator::{
     compound_to_binary_op, infix_binding_power, postfix_binding_power, prefix_binding_power,
 };
+
+fn spanned(token: Token, at: Range<u32>) -> SpannedToken {
+    SpannedToken {
+        token,
+        span: Span::new(at.start, at.end),
+    }
+}
 
 #[test]
 fn test_parser_creation() {
@@ -65,8 +74,8 @@ fn test_advance_past_the_end_keeps_the_last_token_span() {
 #[test]
 fn test_parse_int_literal() {
     let tokens = vec![
-        SpannedToken::new(Token::IntLiteral(42), Span::new(0, 2)),
-        SpannedToken::new(Token::Eof, Span::new(2, 2)),
+        spanned(Token::IntLiteral(42), 0..2),
+        spanned(Token::Eof, 2..2),
     ];
 
     let mut parser = Parser::new(tokens);
@@ -453,10 +462,7 @@ fn test_parse_readonly_field_sets_flag() {
 // ============================================================================
 
 fn one_token_parser(token: Token) -> Parser {
-    Parser::new(vec![
-        SpannedToken::new(token, Span::new(0, 1)),
-        SpannedToken::new(Token::Eof, Span::new(1, 1)),
-    ])
+    Parser::new(vec![spanned(token, 0..1), spanned(Token::Eof, 1..1)])
 }
 
 #[test]
@@ -516,9 +522,9 @@ fn test_is_variable_decl_start_true_for_generic_type_name() {
     // `ArrayList<T> xs` — an identifier followed by `<` is the generic-type
     // shape of a variable declaration start.
     let tokens = vec![
-        SpannedToken::new(Token::Identifier("ArrayList".to_string()), Span::new(0, 9)),
-        SpannedToken::new(Token::Less, Span::new(9, 10)),
-        SpannedToken::new(Token::Eof, Span::new(10, 10)),
+        spanned(Token::Identifier("ArrayList".to_string()), 0..9),
+        spanned(Token::Less, 9..10),
+        spanned(Token::Eof, 10..10),
     ];
     let parser = Parser::new(tokens);
     assert!(parser.is_variable_decl_start());
@@ -529,9 +535,9 @@ fn test_is_variable_decl_start_false_for_bare_call_expression() {
     // `foo(1)` — an identifier followed by `(` starts a call, not a
     // variable declaration.
     let tokens = vec![
-        SpannedToken::new(Token::Identifier("foo".to_string()), Span::new(0, 3)),
-        SpannedToken::new(Token::LParen, Span::new(3, 4)),
-        SpannedToken::new(Token::Eof, Span::new(4, 4)),
+        spanned(Token::Identifier("foo".to_string()), 0..3),
+        spanned(Token::LParen, 3..4),
+        spanned(Token::Eof, 4..4),
     ];
     let parser = Parser::new(tokens);
     assert!(!parser.is_variable_decl_start());

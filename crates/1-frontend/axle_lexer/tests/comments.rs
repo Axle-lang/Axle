@@ -43,7 +43,7 @@ fn test_doc_comment_preserved() {
     let tokens = tokenize("/// This is a doc comment\nfn foo() : void {}").unwrap();
     assert_eq!(
         tokens[0].token,
-        Token::DocComment("This is a doc comment".to_string())
+        Token::DocComment("This is a doc comment".into())
     );
     assert_eq!(tokens[1].token, Token::Fn);
     assert_eq!(tokens[2].token, Token::Identifier("foo".to_string()));
@@ -54,10 +54,7 @@ fn test_multiple_doc_comments() {
     let tokens = tokenize("/// First doc\nconst x\n/// Second doc\nconst y").unwrap();
     // First doc comment
     let mut idx = 0;
-    assert_eq!(
-        tokens[idx].token,
-        Token::DocComment("First doc".to_string())
-    );
+    assert_eq!(tokens[idx].token, Token::DocComment("First doc".into()));
     idx += 1;
     // const x
     assert_eq!(tokens[idx].token, Token::Const);
@@ -66,10 +63,7 @@ fn test_multiple_doc_comments() {
     idx += 1;
     // const y (note: second doc might not appear - check if regex works)
     if tokens.len() > idx && matches!(tokens[idx].token, Token::DocComment(_)) {
-        assert_eq!(
-            tokens[idx].token,
-            Token::DocComment("Second doc".to_string())
-        );
+        assert_eq!(tokens[idx].token, Token::DocComment("Second doc".into()));
         idx += 1;
     }
     assert_eq!(tokens[idx].token, Token::Const);
