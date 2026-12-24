@@ -75,10 +75,26 @@ scope releases nothing.
 A parameter whose convention is not `own`. Its owner is the caller, who releases it at
 the call site.
 
-A borrowed parameter copied into a `var` the body overwrites with a value it owns (or one
-a pass writes) is named through an entry binding that starts on this withheld backing and leaves it at a qualifying store, filed
-by `bindings/caller_owned_params` (see
-[`dynamic-arrays.md`](../../../memory/tiers/dynamic-arrays.md)).
+A borrowed parameter copied into a `var` the body overwrites is named through an entry
+binding (`bindings/caller_owned_params`). It starts on this withheld backing, and a store
+moves it off:
+
+```
+   var b = p;            b = new Node(1);           scope exit
+      │                        │                        │
+      ▼                        ▼                        ▼
+   caller's object        the body's object        release(b)
+   (withheld)             (filed at the store)
+```
+
+| The store | What it files |
+|---|---|
+| a value the body owns, `b` kept or handed on by a statement the walk reads (`eat(own b);`) | the release, taken off again by the hand-off |
+| a value the body owns, `b` handed on elsewhere (`return eat(own b)`, `h.k = b`, `share b`, `drop b`) | nothing: the receiver releases it (`Walker::leaves_by_an_unwalked_door`) |
+| a value someone else owns | nothing |
+
+The tiers of an array copy are in
+[`dynamic-arrays.md`](../../../memory/tiers/dynamic-arrays.md).
 
 ### 6. Displaced field value
 

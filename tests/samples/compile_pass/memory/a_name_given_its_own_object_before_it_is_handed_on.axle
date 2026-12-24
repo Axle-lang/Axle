@@ -1,0 +1,71 @@
+// EXPECTED_EXIT: 0
+// A local that named a borrowed object, then was given one of its own, hands on
+// its own: the caller's object is released by the caller, once, and the new one
+// by whoever received it, whichever way it left.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v;
+}
+
+fn returnedCall(p : Node) : i32 {
+    var b = p;
+    b = new Node(1);
+    return eat(own b);
+}
+
+fn boundCall(p : Node) : i32 {
+    var b = p;
+    let seen = b.v;
+    b = new Node(2);
+    let taken = eat(own b);
+    return taken + seen;
+}
+
+fn shared(p : Node) : i32 {
+    var b = p;
+    b = new Node(5);
+    let s = share b;
+    return s.v + p.v;
+}
+
+fn givenTwice(p : Node) : i32 {
+    var b = p;
+    b = new Node(6);
+    var total = eat(own b);
+    b = new Node(7);
+    total += eat(own b);
+    return total + p.v;
+}
+
+fn onEveryBranch(p : Node, first : bool) : i32 {
+    var b = p;
+    if (first) {
+        b = new Node(8);
+    } else {
+        b = new Node(9);
+    }
+    return eat(own b) + p.v;
+}
+
+fn main() : i32 {
+    let lent = new Node(100);
+    if (returnedCall(lent) != 1) { return 1; }
+    if (boundCall(lent) != 102) { return 2; }
+    if (shared(lent) != 105) { return 5; }
+    if (givenTwice(lent) != 113) { return 7; }
+    if (onEveryBranch(lent, true) != 108) {
+        return 8;
+    }
+    if (onEveryBranch(lent, false) != 109) {
+        return 9;
+    }
+    if (lent.v != 100) { return 10; }
+    return 0;
+}

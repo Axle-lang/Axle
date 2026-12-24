@@ -157,11 +157,16 @@ binding: it starts on the **caller-owned backing** and releases nothing. The
 author's `var` is adopted as that binding (`HirBlock::param_copies`); a
 parameter a pass writes in the HIR gets a synthesised one, as a written `own`
 parameter does. A store moves it onto a backing of its own
-(`rebind`, then the ordinary filing door) only when it is
+(`rebind`, then the ordinary filing door) only when all three hold:
 
-- a statement of the block that declares the binding, so no path reaches the
-  exit the release is emitted at without running it, and
-- a heap array, a heap object or a call that hands its result over.
+| Condition | Otherwise |
+|---|---|
+| the store is a statement of the block that declares the binding | a path reaches the exit without running it |
+| the value is a heap array, a heap object or a call that hands its result over | this body does not own it |
+| the name leaves by no door but a call argument the walk reads (`leaves_by_an_unwalked_door`) | the receiver releases the value, and so would the exit |
+
+The last one is asked of the whole body: a name given away on one branch only leaks the
+value on the others.
 
 From there `local_reclaim` releases each value a later store supersedes and scope
 exit the last. A store under a branch or a loop leaves the binding on the

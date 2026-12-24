@@ -26,7 +26,9 @@
 //!
 //! Source code never re-binds a parameter: a body that evolves one copies it,
 //! `var cur = a;`. That copy is the same entry binding written by the author, so
-//! it is adopted under the same conditions rather than given a second one.
+//! it is adopted under the same conditions rather than given a second one. The
+//! hand-off to look for is then the copy's: a value stored into it that a later
+//! door gives away is its receiver's, and the store files nothing for it.
 //!
 //! Entry: the body as the author wrote it. Exit: the stores that qualify have
 //! moved their binding onto a fresh backing and filed its release in the
@@ -175,7 +177,7 @@ impl Walker<'_> {
             self.releases.withheld_reason(&Backed::Local(local)),
             Some(Withheld::CallerOwned)
         );
-        if !on_caller_backing {
+        if !on_caller_backing || self.leaves_by_an_unwalked_door(local) {
             return;
         }
         let Some(site) = self.rearm_site(local, StoreReach::DeclaringBlock) else {
@@ -188,5 +190,26 @@ impl Walker<'_> {
             value,
         };
         self.rearm(site, name, ReleasePlan::ByType);
+    }
+
+    /// `true` when the body gives `local` away where this walk cannot take a
+    /// filed release off again: its receiver releases the value, and the scope
+    /// exit would release it a second time.
+    ///
+    /// A name that leaves only as a call argument the walk reads is not one of
+    /// them, since the call withdraws the release (`Walker::note_own_moves`).
+    fn leaves_by_an_unwalked_door(&self, local: LocalId) -> bool {
+        match self.releases.withheld_reason_against(&Backed::Local(local)) {
+            None => false,
+            Some(Withheld::MovedOut) => !self.rebindable_moves.contains(&local),
+            Some(
+                Withheld::ReleasedByHand
+                | Withheld::HandleIndexEscaped
+                | Withheld::TransitionConsumed
+                | Withheld::CallerOwned
+                | Withheld::LentOnSomePaths
+                | Withheld::DisplacedFieldValue(_),
+            ) => true,
+        }
     }
 }
