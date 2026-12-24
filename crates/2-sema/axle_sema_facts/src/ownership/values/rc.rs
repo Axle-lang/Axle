@@ -398,6 +398,8 @@ fn resolve_pure_shared_source(expr: &HirExpr) -> Option<&HirExpr> {
         HirExprKind::Local(_) => Some(expr),
         // A parameter read is a pure alias of a reference the caller owns.
         HirExprKind::Param(_) => Some(expr),
+        // A capture read is one of the reference the environment holds.
+        HirExprKind::EnvCapture(_) => Some(expr),
         HirExprKind::Cast(c) => resolve_pure_shared_source(&c.expr),
         // Stop here: its `.ty` is the projected `HeapShared` type the caller checks.
         HirExprKind::Field(_)
@@ -487,6 +489,16 @@ mod tests {
         ));
         assert!(matches!(
             classify_init(&init, &m),
+            RcInitSource::AliasIncDue(_)
+        ));
+    }
+
+    /// A lambda runs any number of times, and its environment holds one count.
+    #[test]
+    fn test_classify_init_captured_handle_owes_an_inc() {
+        let captured = expr(HirExprKind::EnvCapture(0), shared_ty());
+        assert!(matches!(
+            classify_init(&captured, &tys(&[])),
             RcInitSource::AliasIncDue(_)
         ));
     }

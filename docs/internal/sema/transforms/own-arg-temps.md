@@ -120,6 +120,11 @@ A call result that is a view of one of the call's own arguments
 and is not named. A strong `Shared` result is the exception, since a getter
 hands back a count of its own.
 
+A handle a lambda captured (`() => view.read()`) is a name of its own: the
+environment holds the one count, and a call that named it again would lower that
+count each time the lambda runs
+(`tests/samples/compile_pass/memory/a_captured_handle_outlives_every_call.axle`).
+
 A call statement whose value it discards is the same position with nothing
 around it (`make();`), and its result is named too.
 

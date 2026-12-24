@@ -95,10 +95,10 @@ impl ArgsOwner {
 /// Whether the expression's value already has an owner — a place the program
 /// holds it under, or a view of one.
 ///
-/// A name (a local, a parameter, a global), a projection naming storage its
-/// container owns, a `Shared<T>` handle seen as its payload (the handle's object
-/// lent for one call, whose count the handle keeps), and a **store** — an
-/// `Assign`'s value belongs to its lvalue, and that store is what files the
+/// A name (a local, a parameter, a global, a value a lambda captured), a
+/// projection naming storage its container owns, a `Shared<T>` handle seen as its
+/// payload (the handle's object lent for one call, whose count the handle keeps),
+/// and a **store** — an `Assign`'s value belongs to its lvalue, and that store is what files the
 /// acquisition. Naming any of them again would file a second release for one
 /// value. The address of such a place (`&a`, a struct lent to a by-address
 /// parameter) is a view of it, owned by whoever owns the place; the address of an
@@ -120,6 +120,7 @@ fn has_an_owner(e: &HirExpr) -> bool {
                 | HirExprKind::SafeField(_)
                 | HirExprKind::Index(_)
                 | HirExprKind::Global(_)
+                | HirExprKind::EnvCapture(_)
                 | HirExprKind::Assign(_)
         ),
     }
