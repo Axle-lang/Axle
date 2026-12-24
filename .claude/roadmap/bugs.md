@@ -103,6 +103,53 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1061` | `std::sys`: a long argument reads as empty, a long path reads as empty, `Process` loses its child | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
 | `§1063` | The stdlib build script checks less than it claims, and folds an enum discriminant with a wrapping shift | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1153` | `@float(strict)` is lost when a small function is inlined into a caller of another mode | 🟡 | Requested by `cubecore` |
+| `§1165` | `1 << n` in an `i64` context shifts 32 bits: the constant form is right, the variable form is silently wrong | 🟠 | Requested by `cubecore` |
+| `§1166` | A generic class built inside a generic `Thread::run` entry fails LLVM verification | 🟠 | Requested by `cubecore` |
+| `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | 🟡 | Requested by `cubecore` |
+| `§1168` | A class with a base class never frees the array a field assignment replaces | 🟠 | Requested by `cubecore` |
+| `§1169` | A generic class that implements a trait cannot be passed as that trait | 🟠 | Requested by `cubecore` |
+| `§1170` | A static call on a generic class does not parse as a statement | 🟡 | Requested by `cubecore` |
+| `§1171` | Memory safety: an array field returned through an identity function is freed while the caller holds it | 🟠 | Requested by `cubecore` |
+| `§1172` | Nine shapes of plain code whose objects are never freed | 🟠 | Requested by `cubecore` |
+| `§1173` | A string literal holding `\0` stops codegen with an internal error | 🟡 | Requested by `cubecore` |
+| `§1174` | `new S()` on a struct zero-fills and ignores the field defaults | 🟠 | Requested by `cubecore` |
+| `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | 🟠 | Requested by `cubecore` |
+| `§1176` | Overwriting an element of a `Shared<T>[]` does not release the old one | 🟠 | Requested by `cubecore` |
+| `§1177` | A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces | 🟠 | Requested by `cubecore` |
+| `§1178` | Memory safety: a class with no field, once shared, crashes | 🟠 | Requested by `cubecore` |
+| `§1179` | Memory safety: a `Shared` element read at a call-result index and returned is not retained | 🟠 | Requested by `cubecore` |
+| `§1180` | A string built from a field of a factory-made object leaks the object | 🟠 | Requested by `cubecore` |
+| `§1181` | Whether an array frees its class elements depends on how each value reached it | 🟠 | Requested by `cubecore` |
+| `§1182` | `getMessage()` leaks one block per catch below `-O3` | 🟡 | Requested by `cubecore` |
+| `§1183` | `ArrayList<Shared<T>>` as a field type is refused | 🟡 | Requested by `cubecore` |
+| `§1184` | A value-returning body that ends in a void call passes `check` and breaks codegen | 🟡 | Requested by `cubecore` |
+| `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | 🟡 | Requested by `cubecore` |
+| `§1189` | A runtime-built `string` is never freed in fourteen plain shapes | 🟠 | Requested by `cubecore` |
+| `§1190` | An atomic held by a class field is never freed | 🟠 | Requested by `cubecore` |
+| `§1191` | A class local replaced by a call that reads it keeps the old value and the new one | 🟠 | Requested by `cubecore` |
+| `§1192` | An `own` parameter returned on one path only is never freed on the other | 🟠 | Requested by `cubecore` |
+| `§1194` | An enum or a closure held by an abandoned task keeps what it owns | 🟢 | sema · frame teardown |
+| `§1210` | A named object is leaked when a cleanup raises over its `return` | 🟢 | `drop_insertion` |
+| `§1211` | A local filled by a stack object, then by a call in a loop, frees none of them | 🟠 | `escape` · `drop_insertion` |
+| `§1200` | An object checked against `null` and given with `own` is freed twice | 🔴 | Requested by `cubecore` |
+| `§1201` | A field of type `B : Port` cannot be passed where a `Port` is expected | 🟠 | Requested by `cubecore` |
+| `§1202` | A generic class given as argument to a generic trait loses its own arguments | 🟠 | Requested by `cubecore` |
+| `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | 🔴 | Requested by `cubecore` |
+| `§1204` | A class field read into a local anywhere is never freed again when it is replaced | 🔴 | Requested by `cubecore` |
+| `§1212` | One checked nullable stored in an array, or one conditional `drop` of an element, and no element is freed any more | 🔴 | Requested by `cubecore` |
+| `§1213` | `field?.method()` on a method that returns nothing stops the build with a codegen error | 🟠 | Requested by `cubecore` |
+| `§1214` | A method that takes a generic instance cannot be called from a method declared above it | 🟠 | Requested by `cubecore` |
+| `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | 🟠 | Requested by `cubecore` |
+| `§1216` | A class local lent to a call is never freed when the function returns the `enum` that call made | 🔴 | Requested by `cubecore` |
+| `§1217` | A class local assigned to a nullable local that the function returns is never freed | 🔴 | Requested by `cubecore` |
+| `§1218` | `drop self.items[i]` in a method frees the element twice; written outside the class, it stops the release of every element | 🔴 | Requested by `cubecore` |
+| `§1219` | An array literal kept in a local and returned is released by nobody | 🟠 | `sema · drop_insertion` |
+| `§1220` | An `https://` exchange blocks the carrier that runs its task | 🟠 | `stdlib · axle_tls` |
+| `§1221` | A `Shared` made by a getter and passed straight to a method that stores it is never released | 🔴 | Requested by `cubecore` |
+| `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | 🔴 | Requested by `cubecore` |
+| `§1223` | A local array of `enum` values is never freed when the function returns one of its elements | 🔴 | Requested by `cubecore` |
+| `§1224` | A `Shared` local lent to a call whose struct result is returned at once is never released | 🔴 | Requested by `cubecore` |
 
 ## Leaks and memory releases
 
@@ -322,6 +369,11 @@ is declared `mut`. The same blind spot for a write through the raw address of a 
 
 **What blocks**: a review of the stdlib's native declarations that write an
 argument, and a decision on the raw address: count it as a write for E0281.
+
+**The same with a byte intrinsic** (requested by `cubecore`, axle 0.25.0, 2026-12-23): `setU32BE` is not counted as a
+write either. `fn store(out : u8[]) : void { setU32BE(out, 0, 0x01020304); }` compiles and changes the caller's
+array, even one bound with `let`; with `mut out`, which says the truth, it is refused by E0281. Same at `-O 0` and
+`-O 2`. Here nothing is raw: the compiler knows the intrinsic, so it can count it as a write.
 
 **Guard**: a test that lists the stdlib natives taking an array without `mut` and checks them against
 a hand-kept list.
@@ -1171,11 +1223,6 @@ has been updated against the tree.*
 | `§345` | open, repro replaced | `trait Named<T> : Source<T>` with `pull(self) : string` for `Named<i32>`: `✓ Check successful`. The `ArrayList<T>` slot in a trait is refused by E0014 at the declaration. |
 | `§351` | open | `instantiate_nested_generics` → `named_instance(ctx, pretty: String, …)` (`types/mod.rs:204`) ; the test `test_named_instance_unregistered_name_reports_internal_error` exists (`types/tests.rs:92`). |
 | `§354` | open | `trait_default_not_carried` (`error/msg/oop.rs:111`, reasons `carry_reason::*`) ; `trait_default_carry.rs` ; the two tests cited exist (`src/tests/workspace_traits.rs`). |
-| `§1194` | An enum or a closure held by an abandoned task keeps what it owns | 🟢 | sema · frame teardown |
-| `§1210` | A named object is leaked when a cleanup raises over its `return` | 🟢 | `drop_insertion` |
-| `§1211` | A local filled by a stack object, then by a call in a loop, frees none of them | 🟠 | `escape` · `drop_insertion` |
-| `§1219` | An array literal kept in a local and returned is released by nobody | 🟠 | `sema · drop_insertion` |
-| `§1220` | An `https://` exchange blocks the carrier that runs its task | 🟠 | `stdlib · axle_tls` |
 
 ### Context of the file moves
 
@@ -2106,6 +2153,1037 @@ Same queue as §139, a different symptom: here the queue grows.
 **Size**: S
 **Source**: found while writing the target program of the colorless concurrency work.
 
+## Requested by `cubecore`
+
+### §1153 — `@float(strict)` is lost when a small function is inlined into a caller of another mode 🟡
+
+The mode lives on the function (`HirFunction::fp_mode`) and codegen reads the mode of the function it is emitting (`current_fp_mode`). `inline_trivial` splices the callee's expression into the caller and compares no mode, so a strict body emitted inside a default caller carries `contract`. The annotation then promises something the binary does not hold, with no diagnostic. The same reading makes a strict body `fast` inside a `@float(fast)` caller.
+
+**Repro**:
+
+```axle
+@float(strict) fn s(a : f64, b : f64, c : f64) : f64 { return a * b + c; }
+fn main() : void {
+    let xs = new f64[3]; xs[0] = 0.1; xs[1] = 10.0;
+    let a = xs[0]; let b = xs[1]; let c = xs[2];
+    println(s(a, b, c));
+}
+```
+
+`axle build x.axle -O0 --emit llvm-raw` keeps `@s` with a plain `fmul double` / `fadd double`. At `-O1` and `-O3` the call is gone and the arithmetic in `@main` is `fmul contract` / `fadd contract`. With `@float(fast)` on `main`, it is `fmul fast` / `fadd fast`. The locals matter: `s(xs[0], xs[1], xs[2])` is not spliced and stays strict.
+
+> **To reconfirm:** a wrong *value*. Loops compared against a strict reference at `-O1`, `-O3`, `-O3 +fma` and `-O3 --target-cpu=x86-64-v3` gave 0 differences, and the assembly held no fused instruction. What is proved is the lost guarantee, not a miscompiled result.
+
+**What blocks**: choose between refusing the splice when the modes differ (small, loses the inlining of strict leaves) and carrying the mode on the expression. LLVM's own inliner does not have the problem: it moves instructions with their flags. The other passes that move an expression between functions (`ctor_inline`, `factory_inline`) are to be read for the same gap.
+**Guard**: an IR test at `-O1`: the operations of a strict callee inlined into a default caller carry no `contract`, and into a `@float(fast)` caller no `reassoc`. Red today.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/dispatch/inline_trivial/mod.rs` (`trivial_body_table`, `try_inline_call`), `crates/3-codegen/axle_codegen_lowering/src/ctx/resolve.rs` (`current_fp_mode`).
+**Docs**: `docs/internal/codegen/optimization/metadata.md`.
+**Size**: S
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1165 — `1 << n` in an `i64` context shifts 32 bits: the constant form is right, the variable form is silently wrong 🟠
+
+A shift does not join its operands (`tour.md` says so), so the result has the type of the left one. An untyped literal there becomes `i32` even when the expected type is `i64`, and the count is taken modulo 32. Nothing is reported.
+
+**Repro**:
+
+```axle
+fn main() : i32 {
+    let n : i64 = 40;
+    let a : i64 = 1 << 40;   // 1099511627776
+    let b : i64 = 1 + n;     // 41
+    let c : i64 = 1 << n;    // 256, expected 1099511627776
+    println("${a} ${b} ${c}");
+    return 0;
+}
+```
+
+Seen at `-O0` and `-O3`. It bit a real port: setting bit 52 of a double's mantissa gave `1048576`. Workaround: `let one : i64 = 1; one << n`.
+
+**What blocks**: choose between giving the literal the expected type, which makes the two forms agree, and refusing or warning when an `i32` shift is widened by its context.
+**Guard**: the sample above, `a` and `c` equal, at `-O0` and `-O3`.
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/binary/bit.rs` (the result type of a shift is `lhs.ty`).
+**Docs**: `docs/public/language/tour.md`, the paragraph on mixed signs.
+**Size**: S
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1166 — A generic class built inside a generic `Thread::run` entry fails LLVM verification 🟠
+
+`axle build -O 1` accepts the program and stops at the end: "Global is external, but doesn't have external or weak linkage! ptr @"Worker::__ctor"", then the same for `Worker.serve`. Read from the message, not from the compiler: the instances of the class seem to be declared and never emitted.
+
+**Repro**:
+
+```axle
+use std::concurrent::Thread;
+use std::lang::IllegalStateException;
+trait Kern { fn go(mut self, i : i32) : void; }
+class Sq : Kern { pub n : i32 = 0; pub fn go(mut self, i : i32) : void { self.n = self.n + i; } drop() { println("drop kernel"); } }
+class Worker<K : Kern> {
+    kernel : Shared<K>;
+    constructor(kernel : Shared<K>) { self.kernel = kernel; }
+    fn call(mut self, mut k : K, i : i32) : void { k.go(i); }
+    pub fn serve(mut self, i : i32) : void { var s : Shared<K> = self.kernel; self.call(mut s, i); }
+}
+fn body<K : Kern>(k : K, i : i32) : void { var w : Worker<K> = new Worker<K>(k); w.serve(i); }
+class Pool<K : Kern> {
+    pub fn start(self, k : Shared<K>) : void {
+        try { let t : Thread = Thread::run(body, k, 4); t.join(); } catch e : IllegalStateException { }
+    }
+}
+fn main() : i32 {
+    let k : Shared<Sq> = share new Sq();
+    var p : Pool<Sq> = new Pool<Sq>();
+    p.start(k);
+    return k.n;
+}
+```
+
+**Cost to a program**: no generic worker pool on persistent OS threads. `cubecore_jobs` spawns tasks for each loop instead.
+**Guard**: the program above builds and returns 4.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1167 — `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) 🟡
+
+`axle build -O 1` stops with "IR-assembly invariant violated: store_at: the value is not what the address holds (the address holds %"T.Slot<Sq*>", the value is ptr)". Not reduced further: whether the list, the `spawn` or both are needed is not established.
+
+**Repro**:
+
+```axle
+use std::concurrent::{AtomicI64};
+trait Kern { fn go(mut self, i : i32) : void; }
+class Table { pub v : i32 = 1; }
+class Sq : Kern { pub n : AtomicI64; table : Shared<Table>;
+    constructor() { self.n = new AtomicI64(0); self.table = share new Table(); }
+    pub fn go(mut self, i : i32) : void { for (r of 0..30000000) { let t : Shared<Table> = self.table; self.n.addAndGet((t.v) as i64); } }
+    drop() { println("drop kernel"); } }
+class Slot<K : Kern> {
+    kernel : Shared<K>;
+    index : i32;
+    constructor(kernel : Shared<K>, index : i32) { self.kernel = kernel; self.index = index; }
+    fn call(mut self, mut k : K) : void { k.go(self.index); }
+    pub fn serve(mut self) : void { var s : Shared<K> = self.kernel; self.call(mut s); }
+}
+class Pool<K : Kern> {
+    pub fn run(mut self, kernel : Shared<K>) : void {
+        var slots : ArrayList<Shared<Slot<K>>> = new ArrayList<Shared<Slot<K>>>();
+        let fs : Future<void>[] = new Future<void>[4];
+        for (i of 0..4) {
+            let s : Shared<Slot<K>> = share new Slot<K>(kernel, i);
+            var t : Shared<Slot<K>> = s;
+            slots.add(s);
+            fs[i] = spawn t.serve();
+        }
+        for (i of 0..4) { await fs[i]; }
+    }
+}
+use std::collections::ArrayList;
+fn main() : i32 {
+    let k : Shared<Sq> = share new Sq();
+    var p : Pool<Sq> = new Pool<Sq>();
+    p.run(k);
+    println("n=${k.n.get()}");
+    return 0;
+}
+```
+
+**Workaround**: one stack frame per task, each owning its slot.
+**Guard**: the program above builds.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1168 — A class with a base class never frees the array a field assignment replaces 🟠
+
+Replacing an array field frees the old array in a plain class. Add `extends` to the same class and nothing is freed, not even at the end. No message, no crash: memory grows for as long as the program runs.
+
+**Repro**:
+
+```axle
+pub class Base { pub n : i32 = 0; constructor() {} }
+pub class Sub extends Base {
+    b : u8[];
+    constructor() { super(); self.b = new u8[8]; }
+    pub fn set(mut self, own v : u8[]) : void { self.b = v; }
+}
+fn main() : i32 {
+    var s : Sub = new Sub();
+    for (i of 0..1000) { let v : u8[] = new u8[16]; s.set(own v); }
+    return s.n;
+}
+```
+
+`axle build --alloc-stats`: 1001 allocations, 1 free. The same class without its base: 1001 and 1001.
+
+**Workaround**: `drop self.b;` before the assignment.
+**Guard**: the program above, frees equal to allocations.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1169 — A generic class that implements a trait cannot be passed as that trait 🟠
+
+The program type-checks, then the build stops with "Global is external, but doesn't have external or weak linkage! ptr @Bus.post". Probably the family of `§1166`: a method of a generic class is declared and never emitted.
+
+**Repro**:
+
+```axle
+pub trait Emitter { fn post(mut self, x : i32) : i32; }
+pub trait Handler { fn handle(mut self, x : i32, mut e : Emitter) : i32; }
+pub class Bus<H : Handler> : Emitter {
+    h : H;
+    constructor(own h : H) { self.h = h; }
+    pub fn post(mut self, x : i32) : i32 { return self.h.handle(x, mut self); }
+}
+pub class Hd : Handler {
+    constructor() {}
+    pub fn handle(mut self, x : i32, mut e : Emitter) : i32 { return x > 0 ? e.post(x - 1) : 7; }
+}
+fn main() : i32 {
+    var b : Bus<Hd> = new Bus<Hd>(new Hd());
+    println("${b.post(3)}");
+    return 0;
+}
+```
+
+Seen with `axle run`.
+
+Wider than the call: merely declaring a generic class that implements a trait, never instantiating
+it, breaks any program that uses that trait as a value (parameter or `let` of the trait type). Same message,
+`Global is external ... ptr @Look.get`.
+
+```axle
+trait Nm { fn name(self) : i32; }
+trait Res { fn get(self) : i32; }
+class Look<S : Nm> : Res { s : S; constructor(own s : S) { self.s = s; } pub fn get(self) : i32 { return self.s.name(); } }
+class Plain : Res { constructor() {} pub fn get(self) : i32 { return 7; } }
+fn use_(r : Res) : i32 { return r.get(); }
+fn main() : i32 { println("${use_(new Plain())}"); return 0; }
+```
+
+**Workaround**: a static method on a generic class that takes the parts as parameters.
+**Guard**: the program above prints 7.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1170 — A static call on a generic class does not parse as a statement 🟡
+
+`G<i32>::run(3);` is read as the start of a declaration and refused ("a declaration begins with `let` or `var`"). The same call on the right of `let r : i32 =` is accepted.
+
+**Repro**:
+
+```axle
+class G<T> { pub static fn run(x : T) : i32 { return 1; } }
+fn main() : i32 { G<i32>::run(3); return 0; }
+```
+
+Seen with `axle run`.
+
+**Workaround**: bind the result.
+**Guard**: the program above builds.
+**Size**: S
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1171 — Memory safety: an array field returned through an identity function is freed while the caller holds it 🟠
+
+`raw` returns `same(self.data)` instead of `self.data`. When the object later replaces its array, the old one is freed although the caller still reads it. No `unsafe` in the program.
+
+**Repro**:
+
+```axle
+// S1b (memory safety): with `raw` returning the field through an identity function, growth frees the old array
+// while the caller still holds it. `badReads` must be 0.
+fn same(a : u8[]) : u8[] { return a; }
+fn grown(old : u8[], used : i32, room : i32) : u8[] {
+    var b : u8[] = new u8[room as i64];
+    for (i of 0..used) { b[i] = old[i]; }
+    return b;
+}
+
+class Buf { data : u8[]; used : i32 = 0;
+    constructor() { self.data = new u8[64]; }
+    pub fn raw(self) : u8[] { return same(self.data); }
+    pub fn push(mut self, v : i32) : void {
+        if (self.used == (self.data.length as i32)) { self.data = grown(self.data, self.used, self.used * 2); }
+        self.data[self.used] = v as u8;
+        self.used = self.used + 1;
+    } }
+
+fn main() : void {
+    var bad : i32 = 0;
+    for (i of 0..200) {
+        let b : Buf = new Buf(); b.push(7);
+        let held : u8[] = b.raw();
+        for (k of 0..100) { b.push(k); }
+        for (n of 0..50) {
+            let other : Buf = new Buf(); for (j of 0..64) { other.push(99); }
+            if ((held[0] as i32) != 7) { bad = bad + 1; }
+        }
+    }
+    println("badReads=${bad}");
+}
+```
+
+Prints `badReads=6609` with `axle run` and `badReads=7415` at `-O 3`; expected 0. Without the identity function the array is kept (and leaks, `§1172`).
+
+**Guard**: the program above prints 0 at `-O0` and `-O3`.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1172 — Nine shapes of plain code whose objects are never freed 🟠
+
+Each row is ordinary code, accepted without a word, whose objects are never freed. All were met in one real program of a few thousand lines, where they are the main cost of writing it: a server runs for weeks. They may share one cause in `drop_insertion` (a value that is borrowed, projected or possibly returned is treated as retained). `§344`, `§824` and `§1168` look like neighbours.
+
+Measured with `axle build --alloc-stats` (allocations / frees):
+
+| Shape | Measure | Workaround |
+|---|---|---|
+| a method returns an array field, the caller binds or passes it; that field later grows through a function call | CASE=grow: 200 / 100 | give the class a copy method; no accessor that hands the array out |
+| the `return` expression borrows from a local, or nests a temporary | borrowBad 150 / 100, nestBad 200 / 100 | bind each step to a local, return the last |
+| a local is lent to a call whose result is then returned, even through a `let` | 350 / 250 | `drop` the local before `return` |
+| a field receives the enum returned by a method of a local object | 100 / 0 | none found but to avoid the field |
+| one element-to-element move (`a[i] = a[j]`) exists anywhere for that array field: its objects are never freed, even where the move does not run | 250 / 50 in both cases; the same through a generic container that has a `swapRemove`, never called: 500 / 100 | never move; keep a `live` flag per slot |
+| a temporary is made to the right of `||` | 50 / 0 | bind it first |
+| an array element that was used is overwritten by a new object | 350 / 150 | `drop` the element first |
+| a function has two object locals and returns one or the other | 200 / 100 | `drop` the first, build the second in its own function |
+| a `var x = null` receives its object in the branches of an `if` | 4000 / 1000 at `-O0`, 2000 / 1000 at `-O3` | a `let` bound once, the choice made in a function that returns it |
+
+**The first row reaches the whole program** (met again on 2026-12-23). One function that both grows an object and
+binds what its getter returns is enough: every object of that class, made anywhere in the program, stops freeing
+the array it grew into. The function may run once, or on another object. Nothing near the leak points to its cause.
+
+```axle
+// S1c: `borrow` runs once, on its own object; the 100 objects of `other` leak their array.
+fn wider(old : u8[], n : i64) : u8[] { var b : u8[] = new u8[n]; b[0] = old[0]; return b; }
+
+class Buf {
+    data : u8[];
+    constructor() { self.data = new u8[100]; }
+    pub fn raw(self) : u8[] { return self.data; }
+    pub fn grow(mut self, n : i64) : void { if (n > self.data.length) { self.data = wider(self.data, n); } }
+}
+
+fn borrow(mut b : Buf) : i32 { b.grow(200); let view : u8[] = b.raw(); return view[0] as i32; }
+fn other() : void { var b : Buf = new Buf(); b.grow(150); }
+
+fn main() : i32 {
+    var one : Buf = new Buf();
+    let r : i32 = borrow(mut one);
+    for (i of 0..100) { other(); }
+    return r;
+}
+```
+
+| Variant, `-O 0 --alloc-stats` | allocations / frees |
+|---|---|
+| as written | 202 / 101 |
+| `return b.raw()[0] as i32;`, no local | 202 / 202 |
+| without `b.grow(200)` in `borrow` | 201 / 201 |
+| without the view | 202 / 202 |
+
+At `-O 2` and `-O 3` this small program is balanced (101 / 101): the arrays that are never freed are removed with
+their allocation. A larger program keeps them. In `cubecore`, one such view in the LZ4 encoder made 12 of the 27 leak
+cases of the package lose blocks at `-O 2`, in code that never calls LZ4; a case of 280 allocations freed 80.
+**Workaround**: use the getter's result in place, or have the callee write into an array the caller owns.
+**Guard**: S1c gives as many frees as allocations at `-O 0`.
+
+**Repros** (each reads its case from the environment variable `CASE`):
+
+```axle
+// S1: binding a returned array field to a local (or passing it to a function that returns an array) makes the
+// program never free the arrays that field later grows out of.
+use std::sys::process::getEnv;
+
+class Buf { data : u8[]; constructor() { self.data = new u8[16]; }
+    pub fn raw(self) : u8[] { return self.data; }
+    pub fn grow(mut self) : void { self.data = grown(self.data, 32); } }
+fn grown(old : u8[], room : i32) : u8[] { var b : u8[] = new u8[room as i64]; if (b.length > 0 && old.length > 0) { b[0] = old[0]; } return b; }
+fn digest(a : u8[]) : u8[] { var out : u8[] = new u8[4]; if (a.length > 0) { out[0] = a[0]; } return out; }
+fn read(a : u8[]) : i64 { return a[0] as i64; }
+fn main() : void {
+    let c : string = getEnv("CASE");
+    var sum : i64 = 0;
+    for (i of 0..100) {
+        if (c == "grow") { let b : Buf = new Buf(); b.grow(); }
+        if (c == "bind") { let b : Buf = new Buf(); let r : u8[] = b.raw(); sum = sum + r[0] as i64; }
+        if (c == "toArrayFn") { let b : Buf = new Buf(); let d : u8[] = digest(b.raw()); }
+        if (c == "toIntFn") { let b : Buf = new Buf(); sum = sum + read(b.raw()); }
+    }
+    println("${sum}");
+}
+```
+
+```axle
+// S2: a local is not freed when the `return` expression borrows from it or nests a temporary.
+use std::sys::process::getEnv;
+
+class Buf { pub data : u8[]; constructor(n : i32) { self.data = new u8[n as i64]; }
+    pub fn slice(self) : Buf { let out : Buf = new Buf(8); out.data[0] = self.data[0]; return out; } }
+
+fn make() : Buf { return new Buf(64); }
+fn borrowBad() : Buf { let w : Buf = new Buf(64); return w.slice(); }
+fn borrowGood() : Buf { let w : Buf = new Buf(64); let out : Buf = w.slice(); return out; }
+fn parse(b : Buf) : Buf { return b.slice(); }
+fn nestBad() : Buf { return parse(make()); }
+fn nestGood() : Buf { let b : Buf = make(); let out : Buf = parse(b); return out; }
+
+fn main() : void {
+    let c : string = getEnv("CASE");
+    for (i of 0..50) {
+        if (c == "borrowBad") { let r : Buf = borrowBad(); }
+        if (c == "borrowGood") { let r : Buf = borrowGood(); }
+        if (c == "nestBad") { let r : Buf = nestBad(); }
+        if (c == "nestGood") { let r : Buf = nestGood(); }
+    }
+}
+```
+
+```axle
+// S2b: a local lent to a call whose result is then returned is never freed.
+use std::sys::process::getEnv;
+
+class Buf { pub data : u8[]; pub n : i32 = 0; constructor() { self.data = new u8[4]; }
+    pub fn push(mut self, v : i32) : void {
+        if (self.n == (self.data.length as i32)) {
+            let d : u8[] = new u8[(self.n * 2) as i64];
+            for (i of 0..self.n) { d[i] = self.data[i]; }
+            self.data = d;
+        }
+        self.data[self.n] = v as u8;
+        self.n = self.n + 1;
+    } }
+
+enum Fault { None, Bad }
+
+class Sink { total : i32 = 0; constructor() { }
+    fn pack(mut self, mut b : Buf) : Fault { for (i of 0..100) { b.push(i); } return Fault::None; }
+    fn put(mut self, b : Buf) : Fault { self.total = self.total + b.n; return Fault::None; }
+    pub fn bad(mut self) : Fault { let b : Buf = new Buf(); let f : Fault = self.pack(mut b); let n : Fault = self.put(b); return n; }
+    pub fn good(mut self) : Fault { let b : Buf = new Buf(); let f : Fault = self.pack(mut b); let n : Fault = self.put(b); drop b; return n; } }
+
+fn main() : void {
+    let c : string = getEnv("CASE");
+    for (i of 0..50) {
+        var s : Sink = new Sink();
+        if (c == "bad") { s.bad(); }
+        if (c == "good") { s.good(); }
+    }
+}
+```
+
+```axle
+// S5: storing an enum returned by a method into a field leaks the object the method was called on.
+use std::sys::process::getEnv;
+
+enum Kind { A, B }
+class Source { data : u8[]; constructor() { self.data = new u8[64]; } pub fn kind(self) : Kind { return Kind::A; } }
+class Keeper { kind : Kind = Kind::B; constructor() { }
+    pub fn bad(mut self) : void { let s : Source = new Source(); self.kind = s.kind(); }
+    pub fn good(mut self) : void { let s : Source = new Source(); let k : Kind = s.kind(); } }
+
+fn main() : void {
+    let c : string = getEnv("CASE");
+    for (i of 0..50) {
+        var k : Keeper = new Keeper();
+        if (c == "bad") { k.bad(); }
+        if (c == "good") { k.good(); }
+    }
+}
+```
+
+```axle
+use std::sys::process::getEnv;
+
+class Item { data : u8[]; constructor() { self.data = new u8[64]; } }
+
+class Store {
+    items : Item[];
+    n     : i32 = 0;
+    constructor() { self.items = new Item[2]; }
+    pub fn add(mut self) : void { let it : Item = new Item(); self.items[self.n] = it; self.n = self.n + 1; }
+    pub fn swapRemove(mut self) : void { self.items[0] = self.items[1]; self.n = self.n - 1; }
+}
+
+fn main() : void {
+    let c : string = getEnv("CASE");
+    for (i of 0..50) {
+        if (c == "add") { var s : Store = new Store(); s.add(); s.add(); }
+        if (c == "swap") { var s : Store = new Store(); s.add(); s.add(); s.swapRemove(); }
+    }
+}
+```
+
+```axle
+// S9: a temporary made right of `||` (or `&&`) is never freed.
+use std::sys::process::getEnv;
+
+fn take(b : u8[]) : bool { return b.length > 0; }
+fn bad(skip : bool) : void { if (skip || !take(new u8[64])) { println("x"); } }
+fn good(skip : bool) : void { let t : u8[] = new u8[64]; if (skip || !take(t)) { println("x"); } }
+
+fn main() : void {
+    let c : string = getEnv("CASE");
+    let skip : bool = c == "never";
+    for (i of 0..50) {
+        if (c == "bad") { bad(skip); }
+        if (c == "good") { good(skip); }
+    }
+}
+```
+
+```axle
+// S10: an array element that is used, then overwritten by a new object, is not freed.
+use std::sys::process::getEnv;
+
+class Item { data : u8[]; constructor() { self.data = new u8[64]; }
+    pub fn close(mut self) : bool { self.data[0] = 0; return true; } }
+
+class Store {
+    items : Item[];
+    used  : i32 = 0;
+    constructor() { self.items = new Item[1]; }
+    pub fn open(mut self) : void {
+        let it : Item = new Item();
+        if (self.used == 1) { self.shut(); }
+        self.items[0] = it;
+        self.used = 1;
+    }
+    fn shut(mut self) : void { self.items[0].close(); self.used = 0; }
+}
+
+fn main() : void {
+    let c : string = getEnv("CASE");
+    for (i of 0..50) {
+        if (c == "bad") { var s : Store = new Store(); s.open(); s.open(); s.open(); }
+    }
+}
+```
+
+```axle
+// S11: two object locals of which one or the other is returned: they are not all freed.
+use std::sys::process::getEnv;
+
+class Table { rows : u8[]; pub why : i32 = 0; constructor() { self.rows = new u8[64]; } }
+
+fn bad(fail : bool) : Table {
+    var table : Table = new Table();
+    if (!fail) { return table; }
+    var empty : Table = new Table();
+    empty.why = 1;
+    return empty;
+}
+
+fn refused() : Table { let empty : Table = new Table(); empty.why = 1; return empty; }
+fn good(fail : bool) : Table {
+    let table : Table = new Table();
+    if (!fail) { return table; }
+    drop table;
+    return refused();
+}
+
+fn main() : void {
+    let c : string = getEnv("CASE");
+    for (i of 0..50) {
+        if (c == "bad") { let t : Table = bad(true); }
+        if (c == "good") { let t : Table = good(true); }
+    }
+}
+```
+
+```axle
+// S9: `V=bad` leaks one Noise (3 blocks at -O0) per call, `V=good` nothing.
+use std::sys::process::getEnv;
+
+class Params {
+    pub amps : f64[];
+    constructor() { self.amps = new f64[8]; }
+}
+
+class Rand {
+    pub state : i64 = 1;
+    constructor() {}
+    pub fn next(mut self) : i64 { self.state = self.state * 31 + 1; return self.state; }
+}
+
+class Noise {
+    pub perms : u8[];
+    pub amps : f64[];
+    constructor(n : i32) { self.perms = new u8[n as i64]; self.amps = new f64[8]; }
+}
+
+fn create(p : Params, mut r : Rand) : Noise {
+    let n : Noise = new Noise(256);
+    for (i of 0..n.perms.length) { n.perms[i] = (r.next() & 255) as u8; }
+    for (i of 0..p.amps.length) { n.amps[i] = p.amps[i]; }
+    return n;
+}
+
+fn read(n : Noise) : i32 { return n.perms[3] as i32; }
+
+// `var x = null` assigned in branches.
+fn make(seed : i32) : Noise { let p : Params = new Params(); var r : Rand = new Rand(); let n : Noise = create(p, mut r); return n; }
+fn bad(i : i32) : i32 {
+    var n : Noise | null = null;
+    if (i % 2 == 0) { n = make(i); } else { n = make(i + 1); }
+    if (n != null) { return read(n); }
+    return 0;
+}
+fn good(i : i32) : i32 { let n : Noise = make(i); return read(n); }
+
+fn main() : void {
+    let which : string = getEnv("V");
+    var t : i32 = 0;
+    for (i of 0..1000) {
+        if (which == "bad") { t += bad(i); } else { t += good(i); }
+    }
+    println("${t}");
+}
+```
+
+**Guard**: each program above, frees equal to allocations in every case.
+**Size**: to be measured; one cause or several is the first question.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1173 — A string literal holding `\0` stops codegen with an internal error 🟡
+
+"Internal codegen error: interior NUL in string literal". The escape is accepted by the lexer and the checker.
+
+**Repro**:
+
+```axle
+fn main() : i32 { let s : string = "a\0b"; println("${s.byteLength}"); return 0; }
+```
+
+**Guard**: the program above prints 3, or the escape is refused at the literal.
+**Size**: S
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1174 — `new S()` on a struct zero-fills and ignores the field defaults 🟠
+
+A struct without a constructor accepts `new S()`, and every field is zero whatever its declared default.
+`S {}` applies the defaults. The program compiles without a diagnostic and runs with the wrong values.
+
+**Repro**:
+
+```axle
+pub struct P {
+    pub step : i32 = -1;
+    pub on : bool = true;
+}
+
+fn main() : i32 {
+    let a : P = new P();
+    let b : P = P {};
+    println("new=${a.step},${a.on} literal=${b.step},${b.on}");
+    return 0;
+}
+```
+
+Prints `new=0,false literal=-1,true`.
+
+**Guard**: both forms print `-1,true`, or `new` on a struct without a constructor is refused.
+**Size**: S
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1175 — An `own` parameter is not dropped when a callee's error leaves the function 🟠
+
+The parameter is released when the `throw` is written in the function, not when the error of a call passes
+through it.
+
+**Repro**:
+
+```axle
+exception Bad { constructor(message : string) { super(message); } }
+class Buf { data : u8[]; constructor() { self.data = new u8[8]; } }
+fn check(b : Buf) : void ! Bad { throw Bad("no"); }
+fn keep(own b : Buf) : void {}
+fn pass(own b : Buf) : void ! Bad { check(b); keep(own b); }
+fn main() : void {
+    for (i of 0..100) {
+        let b : Buf = new Buf();
+        try { pass(own b); } catch e : Bad { }
+    }
+}
+```
+
+`axle build --alloc-stats` (`-O1`): 300 allocations, 100 frees. At `-O3` this small form is inlined and clean;
+a variant choosing the path from an environment variable leaks at `-O3` too.
+**Workaround**: catch in the function, record a flag, move the value, then throw. (`catch { drop b; throw }`
+followed by `keep(own b)` is refused with E0506.)
+**Guard**: the program above, frees equal to allocations.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1176 — Overwriting an element of a `Shared<T>[]` does not release the old one 🟠
+
+`features.md` already carries an unnumbered bullet, marked "To reconfirm" ("`removeAt` / `set` / overwrite of a
+`Shared` slot needs a paired dec"). This confirms it for a plain array.
+
+**Repro**:
+
+```axle
+class Big { d : i32[]; constructor() { self.d = new i32[64]; } }
+class Table {
+    slots : Shared<Big>[];
+    constructor() { self.slots = new Shared<Big>[1]; }
+    pub fn put(mut self) : void { let one : Shared<Big> = share new Big(); self.slots[0] = one; }
+}
+fn main() : void {
+    var t : Table = new Table();
+    for (r of 0..100) { t.put(); }
+}
+```
+
+`--alloc-stats`: 101 allocations, 2 frees (201 / 2 at 200 rounds). Writing `null` first into a
+`(Shared<Big> | null)[]` changes nothing, and `drop self.slots[0]` is refused (E0001).
+**Workaround**: write each slot once and mutate the shared object; or build a new array on every change.
+**Guard**: the program above, frees equal to allocations.
+**Size**: M.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1177 — A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces 🟠
+
+Two assignments of one field from the same `own` parameter in one function (two branches, or an early return)
+and NO replacement of that field is freed any more, including those made elsewhere. Plain and `Shared` owners
+alike. Values made with `new` or bound locally are not affected.
+
+**Repro**:
+
+```axle
+class C { d : i32[]; constructor() { self.d = new i32[8]; } }
+class M {
+    c : C;
+    constructor() { self.c = new C(); }
+    pub fn put(mut self, own c : C, odd : bool) : void { if (odd) { self.c = c; } else { self.c = c; } }
+}
+fn main() : void {
+    var m : M = new M();
+    for (r of 0..100) { let c : C = new C(); m.put(own c, (r & 1) == 1); }
+}
+```
+
+`--alloc-stats`: 202 allocations, 2 frees (402 / 2 at 200 rounds). With one assignment: 202 / 202.
+**Workaround**: one assignment per function; other paths call that function.
+**Guard**: the program above, frees equal to allocations.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1178 — Memory safety: a class with no field, once shared, crashes 🟠
+
+Accepted without a word; the program segfaults at `-O0` and `-O1`.
+
+**Repro**:
+
+```axle
+class Src {
+    constructor() {}
+    pub fn ask(self) : i32 { return 3; }
+}
+fn main() : i32 {
+    let s : Shared<Src> = share new Src();
+    return s.ask() - 3;
+}
+```
+
+Exit 139 instead of 0.
+**Workaround**: give the class a field.
+**Guard**: the program above exits 0.
+**Size**: S.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1179 — Memory safety: a `Shared` element read at a call-result index and returned is not retained 🟠
+
+The index must be a call (or an expression holding one). A literal or a local index is correct.
+
+**Repro**:
+
+```axle
+class Slot { pub x : i32 = 1; constructor() {} }
+fn zero() : i32 { return 0; }
+class Map {
+    slots : Shared<Slot>[];
+    constructor() { self.slots = new Shared<Slot>[1]; let s : Shared<Slot> = share new Slot(); self.slots[0] = s; }
+    pub fn at(self) : Shared<Slot> { return self.slots[zero()]; }
+}
+fn main() : i32 {
+    var m : Map = new Map();
+    { let found : Shared<Slot> = m.at(); }
+    return 0;
+}
+```
+
+"axle: shared refcount: strong count underflow", exit 1, at `-O0`, `-O1` and `-O3`. Same through a local
+(`let slot : Shared<Slot> = self.slots[zero()]; return slot;`) and with a `Shared<Slot> | null` return type.
+In a larger program the same fault ended in a segfault.
+**Workaround**: `let k : i32 = zero(); return self.slots[k];` (or a second local of type `Shared<T> | null`
+before the return).
+**Guard**: the program above exits 0.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1180 — A string built from a field of a factory-made object leaks the object 🟠
+
+Unlike the `return`-borrows row of §1172, binding the string to a local first does not help.
+
+**Repro**:
+
+```axle
+class Id {
+    pub readonly path : string;
+    constructor(path : string) { self.path = path + ""; }
+    pub static fn parse(t : string) : Id | null {
+        if (t.byteLength == 0) { return null; }
+        return new Id(t + "!");
+    }
+}
+fn tagged(t : string) : string {
+    let id : Id | null = Id::parse(t);
+    if (id == null) { return ""; }
+    let got : Id = id;
+    let out : string = "tags/" + got.path;
+    return out;
+}
+fn main() : void {
+    var total : i64 = 0;
+    for (r of 0..100) { let s : string = tagged("stone_${r}"); total = total + s.byteLength; }
+    println("${total}");
+}
+```
+
+`--alloc-stats` shows one block unfreed per call at `-O1` (a non-null factory too). A small program may be
+clean at `-O3` when the factory is inlined; with several callers it leaks at `-O3` too.
+**Workaround**: give the object (or the field) to a helper function that does the concatenation.
+**Guard**: the program above, frees equal to allocations at `-O1`.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1181 — Whether an array frees its class elements depends on how each value reached it 🟠
+
+An element stored from a `new` (bound or not) or straight from a call is freed with the array. An element
+stored from a call result bound with `let` first is not. One such store changes it for the whole field.
+Nothing at the site says which: a `drop()` loop that is needed in one case is a double free in the other.
+
+**Repro**:
+
+```axle
+class Item { pub d : i32[]; constructor() { self.d = new i32[8]; } }
+fn make() : Item { let it : Item = new Item(); return it; }
+class H {
+    items : Item[];
+    constructor() { self.items = new Item[4]; for (i of 0..4) { let it : Item = make(); self.items[i] = it; } }
+}
+fn main() : void { for (r of 0..100) { var h : H = new H(); } }
+```
+
+`--alloc-stats`: 8 blocks per round unfreed. With `self.items[i] = make();`: all freed. Adding
+`drop() { for (i of 0..4) { drop self.items[i]; } }` cures the bound form and turns the direct form into heap
+corruption (0xC0000374). The same at `-O1` and `-O3`. Elements stored from an `own` parameter were freed by
+the array in a small program, not in a larger one (a `McPack[]` whose loop is needed): measure each.
+**Workaround**: pick one store form per field, and keep or remove the `drop()` loop by `--alloc-stats`.
+**Guard**: both store forms freed by the array, and `drop arr[i]` on an array-owned element refused or harmless.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1182 — `getMessage()` leaks one block per catch below `-O3` 🟡
+
+**Repro**:
+
+```axle
+exception Bad { constructor(m : string) { super(m); } }
+fn fail(i : i32) : void ! Bad { throw Bad("bad ${i}"); }
+fn main() : void {
+    var total : i64 = 0;
+    for (r of 0..100) {
+        try { fail(r); } catch e : Bad { let w : string = e.getMessage(); total = total + w.byteLength; }
+    }
+    println("${total}");
+}
+```
+
+`--alloc-stats`: 200 allocations, 100 frees at `-O0` to `-O2`; 100 / 100 at `-O3`. With `e.message + ""`:
+100 / 100. In one program holding both, the `e.message` catch also leaked at `-O1`.
+**Workaround**: `e.message + ""`.
+**Guard**: the program above, frees equal to allocations at `-O1`.
+**Size**: S.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1183 — `ArrayList<Shared<T>>` as a field type is refused 🟡
+
+As a local it compiles and runs; `north-star.md` lists collections of `Shared` elements as shipped.
+
+**Repro**:
+
+```axle
+use std::collections::ArrayList;
+class A { constructor() {} }
+class H { v : ArrayList<Shared<A>>; constructor() { self.v = new ArrayList<Shared<A>>(); } }
+fn main() : void {}
+```
+
+E0001 "type argument #1 of `ArrayList` has no flat ABI representation", then E0014 "Undefined type: A".
+**Workaround**: a `Shared<T>[]` grown by hand (see §1176).
+**Guard**: the program above compiles.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1184 — A value-returning body that ends in a void call passes `check` and breaks codegen 🟡
+
+**Repro**:
+
+```axle
+fn g() : i32 { println("x"); }
+fn main() : i32 { let s : i32 = g(); println("${s}"); return 0; }
+```
+
+`axle check` succeeds; `axle run` stops with "Internal codegen error: IR-assembly invariant violated: return
+does not match the declared type". (A body with a `return` on one path only is correctly refused, E0009.)
+**Workaround**: write the `return`.
+**Guard**: the program above is refused by `check`.
+**Size**: S.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1185 — `fmt` refuses `exception X extends Exception`, which `check` accepts 🟡
+
+**Repro**:
+
+```axle
+exception X extends Exception {
+    constructor(m : string) { super(m); }
+}
+fn main() : void {}
+```
+
+`axle fmt`: "not formatted, formatting would change the program: token 2 changed from
+Identifier("extends") to LBrace". The documented form has no `extends`.
+**Workaround**: `exception X { ... }`.
+**Guard**: `check` and `fmt` agree (the clause is refused, or printed).
+**Size**: S.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1189 — A runtime-built `string` is never freed in fourteen plain shapes 🟠
+
+`--alloc-stats` reports `allocs=0` for these programs (a string the runtime builds is counted at neither end),
+so only the peak memory of the process shows it.
+
+**Repro**: each line run in a loop of 300,000 then 600,000 rounds at `-O 2`; the peak working set grows with
+the rounds, by about 65 bytes for each string kept.
+
+```axle
+fn made(n : i32) : string { return "a value long enough to be on the heap ${n}"; }
+
+made(i) == "x"                                    // as a value; also "x" == made(i)
+"${made(i)}" == "x"                               // two strings kept
+made(i) + "a" == "x"                              // two strings kept
+made(i).startsWith("b")
+let s : string = i % 2 == 0 ? made(i) : "";
+let words : string[] = [made(i), made(i + 1)];    // then words[0] + ""
+
+struct Pair { a : string; n : i32; }
+let p : Pair = Pair { a: made(i), n: i };         // p dies
+
+// `t` is lost on the path that does not return it.
+fn early(n : i32) : string { let t : string = made(n); if (n % 2 == 0) { return ""; } return t; }
+fn either(n : i32) : string { let t : string = made(n); return n % 2 == 0 ? t : "x"; }
+fn copied(n : i32) : string { let t : string = made(n); return n % 2 == 0 ? t + "" : "x" + ""; }
+// `t` is lost when the function throws.
+fn fails(n : i32) : string ! E { let t : string = made(n); if (n % 2 == 0) { throw E("no"); } return t; }
+
+// A class field that once held a literal, its default "" included, keeps every value it is given.
+class Holder { text : string = ""; fn set(mut self, n : i32) : void { self.text = made(n); } }
+self.text = self.text + "abc";
+
+// `t` stays when a branch copies it into a class field, taken or not.
+let t : string = made(n);
+if (n < 0) { h.text = t + ""; }
+```
+
+These are flat: `size(made(i))`, `made(i).byteLength`, `made(i).trim().byteLength`, `let s = made(i); s == "x"`,
+`if (made(i) != "x") { return 1; }`, `s = made(i)` on a local, `ArrayList<string>`, `s[0] = made(i)` on a
+`string[]`, `made(i) + made(i + 1)`, a `string | null` returned and narrowed.
+
+A server hits them on every request: names compared, error texts, components decoded.
+**Workaround**: bind the call to a `let` before comparing it. None for a struct or class field.
+**Wanted**: a string value that knows whether its buffer is owned (a bit in its header is enough), so that every
+drop is safe whether it holds a literal or not; and strings counted by `--alloc-stats`, on both ends.
+**Guard**: the shapes above in a loop, with a flat peak.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+
+### §1190 — An atomic held by a class field is never freed 🟠
+
+**Repro**:
+
+```axle
+use std::concurrent::AtomicI32;
+
+class Cell { writer : AtomicI32; constructor() { self.writer = new AtomicI32(0); }
+    pub fn read(self) : i32 { return self.writer.get(); } }
+fn main() : i32 {
+    var sum : i64 = 0;
+    for (i of 0..1200000) { let c : Cell = new Cell(); sum += c.read() as i64; }
+    println("${sum}");
+    return 0;
+}
+```
+
+Peak memory at `-O 2`: 9 MB for 300,000 rounds, 14 MB for 600,000, 24 MB for 1,200,000: 16 bytes for each `Cell`
+that dies. The same atomic in a local is freed (flat at 4.5 MB). `--alloc-stats` does not see it, as in §1189.
+A chunk column holds one, so a server keeps 16 bytes for every chunk it ever loaded.
+**Workaround**: none found but to do without the field.
+**Guard**: the program above, with a flat peak.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+
+### §1191 — A class local replaced by a call that reads it keeps the old value and the new one 🟠
+
+**Repro**:
+
+```axle
+class Box { pub data : i32[]; pub n : i32; constructor(n : i32) { self.data = new i32[8]; self.n = n; } }
+fn makeBox(n : i32) : Box { let b : Box = new Box(n); return b; }
+fn copyOf(src : Box) : Box { let b : Box = new Box(src.n); b.data[0] = src.data[0]; return b; }
+fn replaced(n : i32) : i32 { var o : Box = makeBox(n); o = copyOf(o); return o.n; }
+fn main() : i32 {
+    var sum : i64 = 0;
+    for (i of 0..1000) { sum += replaced(i) as i64; }
+    println("${sum}");
+    return 0;
+}
+```
+
+`--alloc-stats` at `-O 1`: 3001 allocations, 1 free, so neither box is freed. At `-O 2` and `-O 3` this small form is
+inlined and clean; larger programs were seen to leak at `-O 2`. `o = copyOf(src)`, where the call does not read `o`,
+is freed. Reported by one of our writers and not reduced yet: `let next : Box = f(o); o = next;` in a loop crashed.
+**Workaround**: one `let` per value, or one object filled in place.
+**Guard**: the program above, frees equal to allocations at `-O 1`.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+
+### §1192 — An `own` parameter returned on one path only is never freed on the other 🟠
+
+Close to the "two object locals" row of §1172, here with a parameter, and at every level.
+
+**Repro**:
+
+```axle
+class Box { pub data : i32[]; pub n : i32; constructor(n : i32) { self.data = new i32[8]; self.n = n; } }
+fn makeBox(n : i32) : Box { let b : Box = new Box(n); return b; }
+fn either(own b : Box, keep : bool) : Box {
+    if (!keep) { let other : Box = new Box(4); return other; }
+    return b;
+}
+fn main() : i32 {
+    var sum : i64 = 0;
+    for (i of 0..1000) { let b : Box = either(makeBox(i), i % 2 == 0); sum += b.n as i64; }
+    println("${sum}");
+    return 0;
+}
+```
+
+`--alloc-stats` at `-O 1`, `-O 2` and `-O 3`: 3001 allocations, 2001 frees.
+**Workaround**: `drop b;` before the other `return`.
+**Guard**: the program above, frees equal to allocations.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+
 ### §1194 — An enum or a closure held by an abandoned task keeps what it owns 🟢
 
 A task given up while it waits releases the fields its frame descriptor names. `DropEnumPayload` and
@@ -2165,6 +3243,410 @@ for the ones that follow.
 a call stores into is not promoted, or its later values are released.
 **Size**: M
 
+### §1200 — An object checked against `null` and given with `own` is freed twice 🔴
+
+`own found` is accepted where `found` is a `T | null` local that a test has narrowed to `T`. The callee takes the
+object, and the local still releases it. No `unsafe`, no message.
+**Repro**: the program below dies with `C0000374` (heap corruption) at `-O 0`, `-O 1`, `-O 2` and `-O 3`, on
+Windows x86-64; expected exit 0.
+
+```axle
+class Box { pub data : i32[]; constructor() { self.data = new i32[64]; } }
+class Holder { pub box : Box; constructor(own box : Box) { self.box = box; } }
+fn make(yes : bool) : Box | null { if (!yes) { return null; } return new Box(); }
+fn once() : i32 {
+    let found : Box | null = make(true);
+    if (found == null) { return 0; }
+    let holder : Holder = new Holder(own found);
+    return holder.box.data[0];
+}
+fn main() : i32 {
+    var sum : i32 = 0;
+    for (i of 0..1000) { sum += once(); }
+    return sum;
+}
+```
+
+**Workaround**: name the narrowed value first, `var taken : Box = found;`, then `own taken`: 2000 allocations, 2000
+frees.
+**Guard**: the program above exits 0, frees equal to allocations.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+
+### §1201 — A field of type `B : Port` cannot be passed where a `Port` is expected 🟠
+
+Inside a generic class, a value of the type parameter does not convert to the trait that bounds it. Neighbour of
+`§1169`, which is about the generic class itself passed as its trait.
+**Repro**: E0001, "Argument type mismatch: expected Port, found T0".
+
+```axle
+trait Port { fn call(mut self) : void; }
+class Fake : Port { pub fn call(mut self) : void {} }
+fn feed(mut port : Port) : void { port.call(); }
+class Engine<B : Port> {
+    pub port : B;
+    constructor(own port : B) { self.port = port; }
+    pub fn run(mut self) : void { feed(mut self.port); }
+}
+fn main() : void { var e : Engine<Fake> = new Engine<Fake>(new Fake()); e.run(); }
+```
+
+**Workaround**: no type parameter: the functions take `mut port : Port`.
+**Guard**: the program above, in `compile_pass`.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+
+### §1202 — A generic class given as argument to a generic trait loses its own arguments 🟠
+
+`class ByFirst : Order<Holder<i32>>` is refused with E0001 "class `Holder` is not generic", although `Holder<T>` is
+declared generic just above. A second E0001 follows: "expected Order<Holder<i32>*>, found ByFirst*".
+**Repro**:
+
+```axle
+class Holder<T> { pub value : T; constructor(own value : T) { self.value = value; } }
+trait Order<T> { fn less(self, items : T) : bool; }
+class ByFirst : Order<Holder<i32>> {
+    pub fn less(self, items : Holder<i32>) : bool { return items.value > 0; }
+}
+fn ask(order : Order<Holder<i32>>, items : Holder<i32>) : bool { return order.less(items); }
+fn main() : i32 { let items : Holder<i32> = new Holder<i32>(1); return ask(new ByFirst(), items) ? 0 : 1; }
+```
+
+**Workaround**: a class of one's own, without type parameters, as the argument of the trait.
+**Guard**: the program above exits 0.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+
+### §1203 — An owned local is never freed when the function returns through a ternary, or returns what a call made from it 🔴
+
+No message, no `unsafe`; the leak grows with every call. Two shapes, the same at `-O 0` and `-O 2`:
+
+```axle
+use std::collections::ArrayList;
+class Entries { pub names : ArrayList<string>; constructor() { self.names = new ArrayList<string>(); } }
+fn copyOf(all : Entries) : Entries {
+    let seed : i32 = all.names.size() as i32;
+    var out : Entries = new Entries();
+    out.names.add("x${seed}");
+    return out;
+}
+fn ternary(copies : bool, seed : i32) : Entries {
+    var out : Entries = new Entries();
+    out.names.add("x${seed}");
+    return copies ? copyOf(out) : out;
+}
+fn branch(copies : bool, seed : i32) : Entries {
+    var out : Entries = new Entries();
+    out.names.add("x${seed}");
+    if (copies) { return copyOf(out); }
+    return out;
+}
+```
+
+Measured with `--alloc-stats`, 1000 calls, the result dropped by the caller (`copyOf` was a method there):
+
+| function | `copies` | allocations | frees |
+|---|---|---|---|
+| `ternary` | false | 3000 | 0 |
+| `ternary` | true | 6000 | 0 |
+| `branch` | false | 3000 | 3000 |
+| `branch` | true | 6000 | 3000 |
+
+With `ternary` the caller does not free the result either. With `branch`, only the local given to `copyOf` stays.
+Seen again in `let made = share b.build(); return made;`, where `b` is never freed.
+Seen once more without a branch: a local whose field the callee fills, `var fault : Fault = new Fault(); return Held::make(names, mut fault);`,
+where `make` does `fault.place = "${names.size()}";`. 40 calls: 160 allocations, 120 frees; 80 calls: 320 and 240. With
+`let held : Held = Held::make(names, mut fault); return held;` every allocation is freed.
+Seen again when the local, or a part of it, goes into the object returned: `let loaded = new Loaded(); return new Built(loaded.item());`,
+where `Built` keeps nothing of it. At `-O 0`, 500 calls: 2500 allocations, 500 frees; 1000 calls: 5000 and 1000. The same with
+`new Built(loaded)`, and with the result put in a local first (`let made = new Built(...); return made;`), so that workaround does
+not hold here. Every allocation is freed when only a number read from the local is passed, or when `new Built(...)` moves to a
+function that borrows the local. At `-O 2` LLVM removes the allocations of this small program; a real loader keeps the leak.
+The `branch` shape is the third row of `§1172`; the ternary one is new, and loses everything.
+**Workaround**: no ternary between owned objects; `drop out;` before returning what was made from it.
+**Guard**: the four rows, frees equal to allocations.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+
+### §1204 — A class field read into a local anywhere is never freed again when it is replaced 🔴
+
+One `let held : Part = holder.part;`, in this function or in another one, and every object that field later loses to
+a replacement stays allocated. Nullable or not. Neighbour of the first shape of `§1172`, which needs an array and a
+getter; this one needs neither.
+**Repro**: 1000 allocations, 1 free, at `-O 0` and `-O 2`.
+
+```axle
+class Part { pub value : i32 = 0; constructor(value : i32) { self.value = value; } }
+class Holder { pub part : Part | null; constructor() { self.part = null; } }
+fn look(h : Holder) : i32 {
+    let held : Part | null = h.part;
+    if (held == null) { return 0; }
+    return held.value;
+}
+fn main() : i32 {
+    var holder : Holder = new Holder();
+    var sum : i32 = 0;
+    for (i of 0..1000) { holder.part = new Part(i); sum += look(holder); }
+    return sum * 0;
+}
+```
+
+| variant | allocations | frees |
+|---|---|---|
+| replaced, never read | 1000 | 1000 |
+| replaced, only compared with `null` | 1000 | 1000 |
+| read into a local in the same function | 1000 | 1 |
+| read into a local in another function (above) | 1000 | 1 |
+| the same with a field `Part`, not nullable | 1001 | 1 |
+
+**Workaround**: read through the field (`h.part.value`) without a local, or refill the object in place instead of
+replacing it.
+**Guard**: the five rows, frees equal to allocations.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+
+### §1212 — One checked nullable stored in an array, or one conditional `drop` of an element, and no element is freed any more 🔴
+
+Two shapes that switch off the release of the elements of an array of objects. The first acts on the whole program,
+from a function that is never called; nothing near the leak points to it. Neighbour of the element-to-element row of
+`§1172`.
+
+**Repro 1**: 500 allocations, 100 frees, at `-O 0` and `-O 2`. Only the arrays are freed, never their elements.
+
+```axle
+class Part { pub value : i32 = 0; constructor(value : i32) { self.value = value; } }
+class Table {
+    pub parts : Part[];
+    constructor() { self.parts = new Part[4]; for (i of 0..4) { self.parts[i] = new Part(i); } }
+}
+fn make(i : i32) : Part | null { return new Part(i); }
+fn neverCalled(mut t : Table) : void {
+    let made : Part | null = make(1);
+    if (made != null) { t.parts[0] = made; }
+}
+fn once() : void { var t : Table = new Table(); }
+fn main() : i32 { for (i of 0..100) { once(); } return 0; }
+```
+
+**Repro 2**: 1001 allocations, 2 frees, at `-O 0` and `-O 2`; the `drop` never runs.
+
+```axle
+class Part { pub value : i32 = 0; constructor(value : i32) { self.value = value; } }
+fn main() : i32 {
+    var parts : Part[] = new Part[1];
+    for (i of 0..1000) {
+        if (i == 5000) { drop parts[0]; }
+        parts[0] = new Part(i);
+    }
+    return 0;
+}
+```
+
+| variant, `-O 0` and `-O 2` | allocations / frees |
+|---|---|
+| 1, as written | 500 / 100 |
+| 1, storing `new Part(made.value)` in place of `made` | 500 / 500 |
+| 1, elements stored from a `new`, a `let` that is not nullable, or an `own` parameter | 500 / 500 |
+| 2, as written | 1001 / 2 |
+| 2, without the `drop` | 1001 / 1001 |
+
+**Workaround**: 1, hold the elements as `Shared<T>`, or `drop` each one in the `drop()` of the owner; 2, a `drop` on
+every path, or on none.
+**Guard**: the five rows, frees equal to allocations.
+**Size**: to be measured.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+
+### §1213 — `field?.method()` on a method that returns nothing stops the build with a codegen error 🟠
+
+`self.counter?.add(mut data)`, where `add` returns `void`, passes the checks and then fails with
+`Internal codegen error: diamond branches produced mismatched LLVM types`, a pointer against an integer, without a
+line number. Same result at `-O 0` and `-O 2`.
+
+```axle
+class Counter {
+    n : i32 = 0;
+    constructor() {}
+    pub fn add(mut self, mut data : u8[]) : void { self.n += 1; data[0] = 1; }
+}
+class Owner {
+    counter : Counter | null;
+    constructor() { self.counter = null; }
+    pub fn run(mut self, mut data : u8[]) : void { self.counter?.add(mut data); }
+}
+fn main() : i32 {
+    var o : Owner = new Owner();
+    var data : u8[] = new u8[4];
+    o.run(mut data);
+    return 0;
+}
+```
+
+**Workaround**: read the field into a local and test it against `null`; mind `§1204`.
+**Guard**: the program above builds and exits with 0.
+**Size**: to be measured.
+**Source**: requested by `cubecore`, axle 0.25.0, 2026-12-23.
+
+### §1214 — A method that takes a generic instance cannot be called from a method declared above it 🟠
+
+`Holder::take(new Box<i32>())` stops with `[E0001] Argument type mismatch: expected Box*, found Box<i32>*` when `take`
+is declared further down the class than its caller. The type arguments of the parameter are missing at that point.
+Same result for a method with `self`. Declared above its caller, the same method builds. Close to `§864`, which was
+about names.
+
+```axle
+class Box<T> {
+    constructor() {
+    }
+}
+class Holder {
+    pub static fn run() : i32 {
+        return Holder::take(new Box<i32>());
+    }
+    pub static fn take(values : Box<i32>) : i32 {
+        return 0;
+    }
+}
+fn main() : i32 {
+    return Holder::run();
+}
+```
+
+**Workaround**: declare the called method above its caller.
+**Guard**: the program above, and its twin with `self`, build and exit with 0.
+**Size**: to be measured.
+**Source**: requested by `cubecore`, axle 0.25.0, 2026-12-23.
+
+### §1215 — `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds 🟠
+
+`axle check` passes and `axle build` succeeds, but `axle check --deep` prints five internal codegen errors: `return does not
+match the declared type (declared i64, returned ptr)` twice, then `compare user-class operand lowers to a pointer` three
+times. No line number. Creating the list and adding one element is enough. Same with `ArrayList<Thread>`; an `ArrayList` of a class
+declared in the program is accepted.
+
+```axle
+use std::collections::ArrayList;
+use std::concurrent::AtomicI32;
+
+fn main() : i32 {
+    var cells : ArrayList<AtomicI32> = new ArrayList<AtomicI32>();
+    cells.add(new AtomicI32(1));
+    return 0;
+}
+```
+
+**Workaround**: hold the values in an array of handles, `Shared<T>[]`, or in fields.
+**Guard**: `axle check --deep` accepts the program above.
+**Size**: to be measured.
+**Source**: requested by `cubecore`, axle 0.25.0, 2026-12-23.
+
+### §1216 — A class local lent to a call is never freed when the function returns the `enum` that call made 🔴
+
+No message. The enum has no payload and refers to nothing, yet the local is kept as if the result held it. It is the
+usual shape of a function that answers a fault code.
+
+```axle
+class Doc {
+    pub held : i32[];
+    constructor() { self.held = new i32[64]; }
+}
+enum Fault { None, Absent }
+fn write(doc : Doc) : Fault { return Fault::None; }
+fn once() : Fault {
+    var doc : Doc = new Doc();
+    let fault : Fault = write(doc);
+    return fault;
+}
+fn main() : void {
+    for (i of 0..1000) { let f : Fault = once(); }
+}
+```
+
+Measured with `--alloc-stats` at `-O 0`, 1000 calls:
+
+| what `once` returns | allocations | frees |
+|---|---|---|
+| the enum, through a local or directly | 2000 | 0 |
+| an `i32` made by the same call | 1000 | 1000 |
+| a struct of one `i32` made by the same call | 1000 | 1000 |
+| an enum constant chosen by comparing the one received | 1000 | 1000 |
+| the enum, after `drop doc;` | 2000 | 2000 |
+
+At `-O 2` LLVM removes the allocations of this small program; a real one keeps the leak. Same family as `§1203`, but nothing
+of the local can be in the result here.
+
+**Workaround**: `drop` the local before the `return`.
+**Guard**: the program above frees as many blocks as it allocates.
+**Size**: to be measured.
+**Source**: requested by `cubecore`, axle 0.25.0, 2026-12-24.
+
+### §1217 — A class local assigned to a nullable local that the function returns is never freed 🔴
+
+```axle
+class Doc {
+    pub held : i32[];
+    constructor() { self.held = new i32[64]; }
+}
+fn make(isRefused : bool) : Doc | null {
+    var out : Doc | null = null;
+    if (!isRefused) {
+        var doc : Doc = new Doc();
+        out = doc;
+    }
+    return out;
+}
+fn main() : void {
+    for (i of 0..1000) { let made : Doc | null = make(false); }
+}
+```
+
+Measured with `--alloc-stats` at `-O 0`, 1000 calls: 2000 allocations, 0 frees. With `out = new Doc();` and no
+intermediate local, 2000 and 2000.
+
+**Workaround**: assign the new object to the nullable local directly, or return from each branch.
+**Guard**: the program above frees as many blocks as it allocates.
+**Size**: to be measured.
+**Source**: requested by `cubecore`, axle 0.25.0, 2026-12-24.
+
+### §1218 — `drop self.items[i]` in a method frees the element twice; written outside the class, it stops the release of every element 🔴
+
+The `drop` of one element is accepted, and the owner still releases that element at its own end: heap corruption, on a
+program without `unsafe`. Neighbour of `§1212`, whose second repro has a conditional `drop`; here it always runs.
+
+```axle
+class Item { pub words : i32[]; constructor() { self.words = new i32[64]; } }
+class Holder {
+    pub items : Item[];
+    constructor() {
+        self.items = new Item[2];
+        self.items[0] = new Item();
+        self.items[1] = new Item();
+    }
+    pub fn free(mut self) : void { drop self.items[0]; }
+}
+fn once() : void {
+    var held : Holder = new Holder();
+    held.free();
+}
+fn main() : void {
+    for (i of 0..1000) { once(); }
+}
+```
+
+With `--alloc-stats` at `-O 0`, a single call of `once` already prints `DOUBLE FREE`; the program above exits with 127,
+at `-O 0` and `-O 2`.
+
+| shape, 1000 calls, `-O 0` | result |
+|---|---|
+| as written | double free |
+| `drop held.items[0];` in `once`, without the method | 6000 allocations, 2000 frees |
+| the same `drop` on a local array `items` | 5000 / 5000 |
+| no `drop`: elements replaced, or moved to a wider array | frees equal to allocations |
+
+**Workaround**: no `drop` of an element of a field, unless the class also has a `drop()` that releases each one.
+**Guard**: the four rows, frees equal to allocations and exit code 0.
+**Size**: to be measured.
+**Source**: requested by `cubecore`, axle 0.25.0, 2026-12-24.
+
 ### §1219 — An array literal kept in a local and returned is released by nobody 🟠
 
 `return [ new Node(1) ];` hands the array and its objects to the caller, which releases them. Naming the array first
@@ -2200,3 +3682,146 @@ does not read through that block.
 **Workaround**: `Thread::run` for a long exchange.
 **Guard**: the program above, whose count goes on while the request waits.
 **Docs to update with it**: `docs/public/concurrency/sockets-dns-http.md` and `tasks-and-threads.md`.
+
+### §1221 — A `Shared` made by a getter and passed straight to a method that stores it is never released 🔴
+
+No message. The method keeps its own count; the one the getter returned is given back by nobody.
+
+```axle
+class Big { pub data : i32[]; constructor() { self.data = new i32[100]; } }
+class Holder {
+    pub big : Shared<Big>;
+    constructor() { let first : Shared<Big> = share new Big(); self.big = first; }
+    pub fn replace(mut self, big : Shared<Big>) : void { self.big = big; }
+}
+class Source {
+    big : Shared<Big>;
+    constructor(big : Shared<Big>) { self.big = big; }
+    pub fn get(self) : Shared<Big> { return self.big; }
+}
+class Outer { pub holder : Holder; constructor() { self.holder = new Holder(); } }
+fn round(source : Source) : i32 {
+    var outer : Outer = new Outer();
+    outer.holder.replace(source.get());
+    return outer.holder.big.data[0];
+}
+fn main() : void {
+    var sum : i32 = 0;
+    for (i of 0..10) {
+        let all : Shared<Big> = share new Big();
+        let source : Source = new Source(all);
+        sum += round(source) + i;
+    }
+    println("sum ${sum}");
+}
+```
+
+Measured with `--alloc-stats`, the same at `-O 0` and `-O 2`: 30 allocations, 20 frees; twice the rounds, 60 and 40.
+With `let taken : Shared<Big> = source.get();` before the call, 30 and 30.
+
+A `replace` that only reads `big.data[0]` and stores nothing leaks as much: 30 allocations, 20 frees.
+
+The result used in place leaks the same way: `return source.get().data[0];` in `round`, 10 rounds at `-O 0`, gives 10
+allocations and 0 frees. `§1172` advises to use the result of a getter in place; that is wrong for a `Shared`.
+
+The same in a generic class, in a loop over a `Shared[]`, when the result goes straight into a constructor argument: with
+`crew.at(0) : Shared<Worker<G>>`, `new Lane<G>(round, crew.at(0))` twice a round for 100 rounds gives 700 allocations
+and 500 frees; named first, 700 and 700. In `cubecore` it kept every generator of a game that was closed.
+
+**Workaround**: name the result of the getter before the call.
+**Guard**: the program above frees as many blocks as it allocates.
+**Size**: to be measured.
+**Source**: requested by `cubecore`, axle 0.25.0, 2026-12-24.
+
+### §1222 — An object made by a method call and passed straight as an argument, in a constructor, is never freed 🔴
+
+```axle
+class Box { pub data : i64[]; constructor() { self.data = new i64[4 as i64]; } }
+class Shelf {
+    seen : i64 = 0;
+    constructor() {}
+    pub fn put(mut self, box : Box) : void { self.seen += box.data.length; }
+}
+class Maker {
+    made : i32 = 0;
+    constructor() {}
+    pub fn make(mut self) : Box { self.made += 1; return new Box(); }
+}
+class Owner {
+    shelf : Shelf;
+    constructor(mut maker : Maker) {
+        self.shelf = new Shelf();
+        self.shelf.put(maker.make());
+    }
+}
+fn main() : void {
+    var maker : Maker = new Maker();
+    for (i of 0..1000) { var owner : Owner = new Owner(mut maker); }
+}
+```
+
+Measured with `--alloc-stats` at `-O 0`: 3000 allocations, 1000 frees; the `Box` and its array stay. With
+`let box : Box = maker.make();` before the call, 3000 and 3000. At `-O 1`, 2000 and 0; at `-O 2` LLVM removes the
+allocations of this small program.
+
+**Workaround**: name the object before the call.
+**Guard**: the program above frees as many blocks as it allocates.
+**Size**: to be measured.
+**Source**: requested by `cubecore`, axle 0.25.0, 2026-12-24.
+
+### §1223 — A local array of `enum` values is never freed when the function returns one of its elements 🔴
+
+```axle
+enum Kind { One, Two }
+fn kindOf(i : i32) : Kind {
+    let kinds : Kind[] = [Kind::One, Kind::Two];
+    return kinds[i];
+}
+fn main() : void {
+    var twos : i32 = 0;
+    for (i of 0..1000) { if (kindOf(i % 2) == Kind::Two) { twos += 1; } }
+    println("${twos}");
+}
+```
+
+Measured with `--alloc-stats`, the same at `-O 0` and `-O 2`: 1000 allocations, 0 frees. The same function over `i32`:
+1000 and 1000. Same family as `§1216`: an `enum` without a payload is taken for a value that may hold the local.
+
+**Workaround**: a `match`, or `Kind::from` on an `enum ... as i32`.
+**Guard**: the program above frees as many blocks as it allocates.
+**Size**: to be measured.
+**Source**: requested by `cubecore`, axle 0.25.0, 2026-12-24.
+
+### §1224 — A `Shared` local lent to a call whose struct result is returned at once is never released 🔴
+
+```axle
+class Held { pub values : i64[]; constructor(n : i64) { self.values = new i64[n]; } }
+class Seat {
+    held : Shared<Held>;
+    constructor(n : i64) { self.held = share new Held(n); }
+    pub fn get(self) : Shared<Held> { return self.held; }
+}
+struct Told { pub size : i64; }
+fn tell(held : Shared<Held>) : Told { return Told { size: held.values.length }; }
+fn returned(seat : Seat) : Told {
+    let held : Shared<Held> = seat.get();
+    return tell(held);
+}
+fn once(n : i64) : i64 {
+    let seat : Seat = new Seat(n);
+    return returned(seat).size;
+}
+fn main() : void {
+    var a : i64 = 0;
+    for (i of 0..1000) { a += once(64 + i % 2); }
+    println("returned ${a}");
+}
+```
+
+Measured with `--alloc-stats`, the same at `-O 0`, `-O 1` and `-O 2`: 1000 allocations, 0 frees. With
+`let told : Told = tell(held); return told;`, 1000 and 1000. The struct holds one `i64` and cannot refer to the local.
+
+**Workaround**: name the result before the `return`.
+**Guard**: the program above frees as many blocks as it allocates.
+**Size**: to be measured.
+**Source**: requested by `cubecore`, axle 0.25.0, 2026-12-24.
