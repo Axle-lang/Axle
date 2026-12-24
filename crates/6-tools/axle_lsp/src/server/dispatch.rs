@@ -37,7 +37,7 @@ pub(crate) fn trapped<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 
 /// The text a panic carried, for the log. A `Box<dyn Any>` payload debug-prints
 /// as `Any { .. }`, which hides the one thing a crash report needs.
-pub(crate) fn panic_message(payload: &(dyn Any + Send)) -> String {
+fn panic_message(payload: &(dyn Any + Send)) -> String {
     payload
         .downcast_ref::<&str>()
         .map(|message| (*message).to_string())

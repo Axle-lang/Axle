@@ -155,7 +155,7 @@ fn collect_user_type_members(
     if depth as usize > limits::MAX_INHERITANCE_DEPTH {
         return;
     }
-    let Some((_, def)) = hir.types.get(id.0 as usize) else {
+    let Some(def) = hir.try_type_def(id) else {
         return;
     };
     match def {
@@ -182,7 +182,7 @@ fn collect_user_type_members(
                 });
             }
             for &fid in methods {
-                let Some(f) = hir.functions.get(fid.0 as usize) else {
+                let Some(f) = hir.try_function(fid) else {
                     continue;
                 };
                 if naming::is_synthetic_function(&f.name) {
@@ -215,7 +215,7 @@ fn collect_user_type_members(
                     item,
                     snippets,
                     bare,
-                    &render::param_names(hir, f),
+                    &render::param_names(f),
                 ));
             }
             if let Some(base_id) = base {

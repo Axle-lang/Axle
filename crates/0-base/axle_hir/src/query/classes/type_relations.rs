@@ -133,6 +133,21 @@ impl HirProgram {
         methods.iter().find(|m| m.name == name)
     }
 
+    /// The contract method a [`HirCallTarget::TraitMethod`] names. `None` for an
+    /// id the program does not hold, or that is no trait.
+    ///
+    /// [`HirCallTarget::TraitMethod`]: crate::expr::HirCallTarget::TraitMethod
+    pub fn trait_method_at(&self, trait_id: TypeId, index: u32) -> Option<&HirTraitMethod> {
+        match self.try_type_def(trait_id)? {
+            HirTypeDef::Trait { methods, .. } => methods.get(index as usize),
+            HirTypeDef::Class { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Struct { .. }
+            | HirTypeDef::Enum { .. }
+            | HirTypeDef::Alias { .. } => None,
+        }
+    }
+
     /// `true` when `receiver` answers every contract method of `trait_id`.
     pub fn impl_answers_every_method(&self, trait_id: TypeId, receiver: &HirType) -> bool {
         let HirTypeDef::Trait { methods, .. } = self.type_def(trait_id) else {

@@ -37,21 +37,19 @@ use ropey::Rope;
 use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position, Range};
 
 use axle_diagnostics::{SourceId, Span};
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::naming;
+use axle_hir_core::ids::FunctionId;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirParameter, HirTypeDef};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::program::{HirFunction, HirParameter};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_program, HirVisit};
 
 use crate::hover::render;
 use crate::session::conversions;
 use crate::session::document::Document;
-use crate::signature_help;
 
 mod anchors;
-use anchors::{lambda_param_region, name_end_anchor, position_at, starts_with_paren};
+use anchors::{lambda_param_region, name_end_anchor, position_at, rope_slice, starts_with_paren};
 
 pub fn hints_in_range(doc: &Document, range: Range) -> Vec<InlayHint> {
     let Some(report) = &doc.report else {
@@ -162,29 +160,22 @@ impl<'a> HirVisit for Collector<'a> {
 }
 
 impl<'a> Collector<'a> {
-    /// Emit one `name:` hint per positional argument of a free-function
-    /// or instance-method call. A `Method` call prepends the receiver into
-    /// `args[0]` (the way sema builds it, mirroring the synthetic `self`
-    /// at `params[0]`), so the user arguments start one slot later — the
-    /// `arg_offset` skips that receiver while [`crate::hover::render::param_names`]
-    /// already drops `self`, keeping argument i aligned with parameter i.
-    /// Constructor / trait / builtin / vector / lambda / import targets
-    /// carry ambiguous indices or no single resolvable callee, so they are
-    /// left alone. Names and arguments are zipped to the shorter of the
-    /// two, so a partially typed call labels its present arguments without
-    /// ever mislabelling a slot — name i maps to user-facing parameter i.
+    /// The `name:` hints of a call. A method call holds its receiver as its first
+    /// argument, which the author wrote before the dot. A target with no named
+    /// parameters, or several candidates, gets no hint.
     fn collect_param_hints(&mut self, call: &HirCallExpr) {
-        let arg_offset = match &call.target {
-            HirCallTarget::Function(_) => 0,
-            HirCallTarget::Method { .. } => 1,
-            // Trait-method calls carry no `HirFunction` callee; param names
-            // come from the trait contract via a dedicated helper.
+        let (names, receivers) = match &call.target {
+            HirCallTarget::Function(id) => (self.hir.try_function(*id).map(render::param_names), 0),
+            HirCallTarget::Method { class, method } => {
+                let callee = self.hir.resolve_method(*class, *method);
+                (callee.map(render::param_names), 1)
+            }
             HirCallTarget::TraitMethod {
                 trait_id,
                 method_index,
             } => {
-                self.collect_trait_method_param_hints(call, *trait_id, *method_index);
-                return;
+                let contract = self.hir.trait_method_at(*trait_id, *method_index);
+                (contract.map(|m| render::names_of(&m.params)), 1)
             }
             HirCallTarget::Builtin(_)
             | HirCallTarget::Constructor(_)
@@ -192,59 +183,19 @@ impl<'a> Collector<'a> {
             | HirCallTarget::Indirect(_)
             | HirCallTarget::Import(_) => return,
         };
-        let Some(callee) = signature_help::resolve_callee(call, self.hir) else {
-            return;
-        };
-        let names = render::param_names(self.hir, callee);
-        let Some(user_args) = call.args.get(arg_offset..) else {
-            return;
-        };
-        // Zip truncates to the shorter side, so an over- or under-typed
-        // call labels only the slots it actually has — `add(1` against
-        // `fn add(a, b)` still names `a:` instead of going blank.
-        for (name, arg) in names.iter().zip(user_args) {
-            if name.is_empty() || arg.span.source() != self.source {
-                continue;
-            }
-            if let Some(hint) = self.param_hint(name, arg.span) {
-                self.hints.push(hint);
-            }
+        if let (Some(names), Some(arguments)) = (names, call.args.get(receivers..)) {
+            self.label_arguments(&names, arguments);
         }
     }
 
-    /// Emit `name:` hints at a trait-method call's argument positions.
-    /// The receiver occupies `args[0]` (sema prepends it), so user args
-    /// start at index 1. Param names come from the [`HirTraitMethod`] contract.
-    fn collect_trait_method_param_hints(
-        &mut self,
-        call: &HirCallExpr,
-        trait_id: TypeId,
-        method_index: u32,
-    ) {
-        let Some((_, def)) = self.hir.types.get(trait_id.0 as usize) else {
-            return;
-        };
-        let HirTypeDef::Trait { methods, .. } = def else {
-            return;
-        };
-        let Some(m) = methods.get(method_index as usize) else {
-            return;
-        };
-        let names: Vec<String> = m
-            .params
-            .iter()
-            .filter(|p| p.name != naming::SELF_PARAM_NAME)
-            .map(|p| p.name.clone())
-            .collect();
-        // Receiver occupies args[0]; user args begin at 1.
-        let user_args = call.args.get(1..).unwrap_or(&[]);
-        for (name, arg) in names.iter().zip(user_args) {
-            if name.is_empty() || arg.span.source() != self.source {
+    /// One `name:` hint per argument that has a parameter to name. The shorter
+    /// side bounds the pairs, so `add(1` against `fn add(a, b)` still shows `a:`.
+    fn label_arguments(&mut self, names: &[String], arguments: &[HirExpr]) {
+        for (name, argument) in names.iter().zip(arguments) {
+            if name.is_empty() || argument.span.source() != self.source {
                 continue;
             }
-            if let Some(hint) = self.param_hint(name, arg.span) {
-                self.hints.push(hint);
-            }
+            self.hints.extend(self.param_hint(name, argument.span));
         }
     }
 
@@ -261,7 +212,7 @@ impl<'a> Collector<'a> {
         {
             return;
         }
-        let Some(callee) = self.hir.functions.get(fid.0 as usize) else {
+        let Some(callee) = self.hir.try_function(fid) else {
             return;
         };
         let Some((region, region_start)) = lambda_param_region(self.rope, lambda_span.start())
@@ -316,6 +267,46 @@ impl<'a> Collector<'a> {
             tooltip: None,
             padding_left: None,
             padding_right: Some(true),
+            data: None,
+        })
+    }
+}
+
+impl Collector<'_> {
+    /// A `: T` type hint on an inferred `let` / `const` declaration, anchored
+    /// just before the assignment `=`. `None` when the declaration has no
+    /// initializer, already spells its type, or the anchor can't be mapped to
+    /// an LSP position.
+    fn declaration_hint(&self, stmt_span: Span, decl: &HirVariableDecl) -> Option<InlayHint> {
+        // Anchor the hint just before the assignment `=`, bounding the search to the
+        // declaration's left-hand side (statement start to initializer start), so a
+        // `=` inside an RHS string literal past `lhs_end` is never mistaken for it.
+        // Without an initializer there is no `=`, hence no hint.
+        let lhs_end = decl.init.as_ref().map(|e| e.span.start())?;
+        let head = rope_slice(self.rope, stmt_span.start(), lhs_end)?;
+        let eq_off = head.find('=')?;
+        // Skip a declaration that already carries an explicit type: in the
+        // `let`/`const` grammar the only `:` before `=` is the annotation
+        // separator, and inferred declarations have none — only those get a hint,
+        // else the label would echo the type already on screen.
+        if head.get(..eq_off).is_some_and(|h| h.contains(':')) {
+            return None;
+        }
+        // A zero-width span at the `=` byte; the hint renders just before it.
+        // Drop the hint (rather than mis-anchor at column 0) if the offset
+        // can't be represented — unreachable for a real LHS, but cheap.
+        let anchor_byte = stmt_span.start() + u32::try_from(eq_off).ok()?;
+        let position = position_at(self.source_map, stmt_span.source(), anchor_byte)?;
+        let ty_str = render::render_type(self.hir, &decl.ty);
+
+        Some(InlayHint {
+            position,
+            label: InlayHintLabel::String(format!(": {} ", ty_str)),
+            kind: Some(InlayHintKind::TYPE),
+            text_edits: None,
+            tooltip: None,
+            padding_left: None,
+            padding_right: None,
             data: None,
         })
     }

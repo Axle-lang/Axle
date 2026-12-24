@@ -279,7 +279,7 @@ fn resolve_scoped_callee<'a>(
             continue;
         }
         for &fid in methods {
-            let Some(f) = hir.functions.get(fid.0 as usize) else {
+            let Some(f) = hir.try_function(fid) else {
                 continue;
             };
             if !f.kind.is_static_method() || axle_hir_core::naming::is_synthetic_function(&f.name) {
@@ -306,7 +306,7 @@ fn find_instance_method<'a>(
     if depth as usize > axle_common::limits::MAX_INHERITANCE_DEPTH {
         return None;
     }
-    let (_, def) = hir.types.get(id.0 as usize)?;
+    let def = hir.try_type_def(id)?;
     let (HirTypeDef::Class {
         methods,
         base,
@@ -323,7 +323,7 @@ fn find_instance_method<'a>(
         return None;
     };
     for &fid in methods {
-        let Some(f) = hir.functions.get(fid.0 as usize) else {
+        let Some(f) = hir.try_function(fid) else {
             continue;
         };
         if f.kind.is_static_method() {

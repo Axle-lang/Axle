@@ -745,12 +745,12 @@ src/
         trait_edges.rs                       126
         trait_queries.rs                     117
         trait_slot.rs                        113
-  query/                                    4204  (47 files)
+  query/                                    4219  (47 files)
     mod.rs                                    37
-    classes/                                 271  (3 files)
+    classes/                                 286  (3 files)
       exception_coverage.rs                  121
       mod.rs                                   5
-      type_relations.rs                      145
+      type_relations.rs                      160
     flow/                                   1072  (11 files)
       call_result.rs                          75
       control_flow.rs                        301

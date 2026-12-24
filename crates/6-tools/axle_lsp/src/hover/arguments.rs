@@ -71,9 +71,7 @@ impl DocCtx<'_> {
         callee: &axle_hir::program::HirFunction,
         index: UserArgIndex,
     ) -> Option<String> {
-        let name = render::param_names(self.hir, callee)
-            .into_iter()
-            .nth(index.slot)?;
+        let name = render::param_names(callee).into_iter().nth(index.slot)?;
         let (_, desc) = self
             .comments
             .params_for(self.src_text, callee.span.start())

@@ -377,7 +377,7 @@ fn append_user_symbols(out: &mut Vec<CompletionItem>, hir: &HirProgram, snippets
             ..Default::default()
         };
         let item = super::with_return_type(item, &render::render_type(hir, &f.return_type));
-        let item = super::apply_call_snippet(item, snippets, &f.name, &render::param_names(hir, f));
+        let item = super::apply_call_snippet(item, snippets, &f.name, &render::param_names(f));
         out.push(ranked(item, CompletionRank::User));
     }
     for (_, def) in &hir.types {

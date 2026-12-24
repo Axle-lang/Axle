@@ -107,15 +107,15 @@ src/
   code_actions.rs                             45
   diagnostics.rs                             176
   hover.rs                                   351
-  inlay_hints.rs                             322
+  inlay_hints.rs                             313
   lib.rs                                      79
   bin/                                        22  (1 files)
     axle-lsp.rs                               22
-  code_actions/                             1218  (8 files)
+  code_actions/                             1211  (8 files)
     binding_site.rs                          174
     diagnostic_code.rs                        49
     edit.rs                                  109
-    generate.rs                              372
+    generate.rs                              365
     local_scope.rs                            42
     undefined_name.rs                        247
     unused.rs                                180
@@ -142,28 +142,28 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    1370  (8 files)
-    arguments.rs                              85
+  hover/                                    1379  (8 files)
+    arguments.rs                              83
     doc_comments.rs                          210
     doc_tags.rs                              125
     hover_docs.rs                            232
     hover_import.rs                          258
     hover_keyword.rs                         148
     kinds.rs                                 142
-    render.rs                                170
-  inlay_hints/                               162  (1 files)
-    anchors.rs                               162
-  navigation/                               2382  (16 files)
+    render.rs                                181
+  inlay_hints/                               115  (1 files)
+    anchors.rs                               115
+  navigation/                               2322  (16 files)
     call_hierarchy.rs                        179
     call_sites.rs                             71
-    goto.rs                                  172
+    goto.rs                                  161
     highlight.rs                              73
     identifier_at.rs                          71
     mod.rs                                    18
     name_window.rs                            73
-    ref_target_name.rs                       169
+    ref_target_name.rs                       165
     reference_collector.rs                   295
-    references.rs                            330
+    references.rs                            285
     rename.rs                                244
     rename_plan.rs                           205
     type_hierarchy.rs                        140
@@ -188,7 +188,7 @@ src/
     legend.rs                                237
     lexical.rs                               265
     mod.rs                                    82
-  server/                                   1618  (10 files)
+  server/                                   1551  (10 files)
     backlog.rs                               153
     capabilities.rs                          109
     client_refresh.rs                         76
@@ -196,8 +196,8 @@ src/
     logging.rs                                26
     mod.rs                                    18
     reanalysis.rs                            270
-    requests.rs                              422
-    requests_nav.rs                           86
+    requests.rs                              361
+    requests_nav.rs                           80
     server.rs                                411
   session/                                  1091  (9 files)
     analysis.rs                              303
@@ -209,12 +209,12 @@ src/
     stdlib.rs                                 93
     text_change.rs                            59
     word.rs                                   17
-  signature_help/                           1321  (5 files)
+  signature_help/                           1248  (5 files)
     call_site.rs                             225
     export.rs                                262
     lexical.rs                               344
-    mod.rs                                   398
-    trait_method.rs                           92
+    mod.rs                                   375
+    trait_method.rs                           42
 ```
 
 `axle_project`:

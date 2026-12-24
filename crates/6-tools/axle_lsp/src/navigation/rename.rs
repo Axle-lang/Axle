@@ -195,7 +195,7 @@ impl RefTarget {
     fn refuse_if_not_rewritable(&self, hir: &HirProgram) -> Result<(), Error> {
         let f = match *self {
             RefTarget::Local { .. } | RefTarget::Param { .. } => return Ok(()),
-            RefTarget::Function(fid) => hir.functions.get(fid.0 as usize),
+            RefTarget::Function(fid) => hir.try_function(fid),
             RefTarget::Method { class, method } => hir.resolve_method(class, method),
             RefTarget::Field { origin, .. } => {
                 // A field lives in its owning type's declaration; refuse when
