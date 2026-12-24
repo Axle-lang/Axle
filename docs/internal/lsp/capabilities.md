@@ -110,7 +110,7 @@ State of every protocol method `axle_lsp` advertises (or could). The advertised 
 |---|---|---|
 | `textDocument/linkedEditingRange` | Not planned | Low priority. |
 | `textDocument/documentLink` | Implemented (`outline/document_link.rs`) | Advertised with `resolve_provider: false` (links ship fully resolved). |
-| `textDocument/codeLens` | Implemented (`outline/code_lens.rs`) | An "N references" lens above every user function and an "N declarers" lens above every user class / trait. A generic instantiation gets no lens; its methods share the template's lens. The initial pass emits only ranges + a `data` tag; the count is computed lazily in `codeLens/resolve` (`resolve_provider: true`), so the O(uses) walk runs once per *visible* lens. |
+| `textDocument/codeLens` | Implemented (`outline/code_lens.rs`) | An "N references" lens above every user function and an "N declarers" lens above every user class / trait. A generic declaration carries one lens, which counts the uses of every instance. An imported name gets none on its `use` line. The initial pass emits only ranges + a `data` tag; the count is given by `codeLens/resolve` (`resolve_provider: true`). The first count walks the program once and keeps every call site (`navigation/call_sites.rs`), so the others are a lookup. |
 | `textDocument/moniker` | Not planned | Out of scope. |
 | `textDocument/inlineValue` | Not planned | Debugger scope. |
 

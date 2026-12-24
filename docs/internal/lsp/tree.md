@@ -153,15 +153,16 @@ src/
     render.rs                                170
   inlay_hints/                               162  (1 files)
     anchors.rs                               162
-  navigation/                               2319  (15 files)
+  navigation/                               2382  (16 files)
     call_hierarchy.rs                        179
+    call_sites.rs                             71
     goto.rs                                  172
     highlight.rs                              73
     identifier_at.rs                          71
-    mod.rs                                    17
+    mod.rs                                    18
     name_window.rs                            73
     ref_target_name.rs                       169
-    reference_collector.rs                   304
+    reference_collector.rs                   295
     references.rs                            330
     rename.rs                                244
     rename_plan.rs                           205
@@ -169,8 +170,8 @@ src/
     type_nav.rs                               87
     type_refs.rs                             203
     unit_view.rs                              52
-  outline/                                   832  (8 files)
-    code_lens.rs                             231
+  outline/                                   786  (8 files)
+    code_lens.rs                             185
     document_link.rs                         114
     document_symbols.rs                      144
     folding.rs                                73
@@ -198,8 +199,8 @@ src/
     requests.rs                              422
     requests_nav.rs                           86
     server.rs                                411
-  session/                                  1082  (9 files)
-    analysis.rs                              294
+  session/                                  1091  (9 files)
+    analysis.rs                              303
     conversions.rs                           134
     document.rs                              252
     imports.rs                                78

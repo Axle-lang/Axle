@@ -1,231 +1,185 @@
 //! `textDocument/codeLens` + `codeLens/resolve`.
 //!
-//! A reference-count lens sits above every user function ("N references")
-//! and a declarer-count lens above every user class / trait
-//! ("N declarers"). The counts are computed lazily in `resolve` — the
-//! initial `codeLens` pass only emits the ranges + a `data` tag, so the
-//! O(uses) walk runs once per *visible* lens, not for the whole file up
-//! front. Clicking a lens runs VS Code's `editor.action.showReferences`
-//! with the collected locations.
+//! "N references" above every function of the file, "N declarers" above every
+//! class and trait. The first request places the lenses; the client asks for the
+//! count of each one as it scrolls into view, and a click lists the locations.
 //!
-//! A generic's instantiations are separate records of the program. The author
-//! wrote one declaration, so an instantiated type carries no lens, and the
-//! methods of every instance — which all carry the template's span — share one,
-//! keyed by what it sits on.
+//! The author of a generic wrote one declaration, and the program holds one
+//! record of it per instance. The declaration carries one lens, which counts the
+//! uses of every instance.
 
 use std::collections::HashSet;
 
-use tower_lsp::lsp_types::{CodeLens, Command, Location, Range, Url};
+use serde::{Deserialize, Serialize};
+use tower_lsp::lsp_types::{CodeLens, Command, Location, Url};
 
-use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
-use axle_hir_core::naming;
-use axle_hir_core::verdict::HirFunctionKind;
+use axle_diagnostics::Span;
+use axle_hir_core::ids::{FunctionId, TypeId};
 
-use axle_hir::program::HirTypeDef;
+use axle_hir::program::{HirFunction, HirTypeDef};
 
-use crate::navigation::references::{collect_reference_spans, declaration_span, RefTarget};
+use crate::navigation::references::RefTarget;
 use crate::navigation::type_nav;
 use crate::navigation::unit_view::UnitView;
+use crate::session::analysis::Analysis;
 use crate::session::conversions::to_tower_range;
 use crate::session::document::Document;
 
-const KIND_REFS: &str = "refs";
-const KIND_IMPLS: &str = "impls";
+/// The editor command a click runs: it opens the list of locations it is given.
+const SHOW_LOCATIONS: &str = "editor.action.showReferences";
 
-/// What a function lens sits on: the four coordinates of its range.
-type LensSite = (u32, u32, u32, u32);
-
-fn lens_site(range: Range) -> LensSite {
-    (
-        range.start.line,
-        range.start.character,
-        range.end.line,
-        range.end.character,
-    )
+/// What a lens counts.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(tag = "k", rename_all = "lowercase")]
+enum Counted {
+    /// The uses of a function or a method.
+    Refs { id: FunctionId },
+    /// The types that name a class or a trait as their base or their contract.
+    Impls { id: TypeId },
 }
 
-/// Emit an unresolved lens for every user function and class/trait in
-/// the active file. The body counts come later, in [`resolve`].
-pub fn code_lens(doc: &Document, uri: &Url) -> Vec<CodeLens> {
-    let Some(report) = doc.report.as_ref() else {
-        return Vec::new();
-    };
-    let Some(analysis) = report.analysis.as_ref() else {
-        return Vec::new();
-    };
-    let hir = &analysis.hir;
-    let mut out = Vec::new();
-    let mut seen: HashSet<LensSite> = HashSet::new();
-
-    for f in &hir.functions {
-        if naming::is_synthetic_function(&f.name) || f.span.source() != report.source_id {
-            continue;
-        }
-        let Some(span) = declaration_span(hir, &report.source_map, RefTarget::Function(f.id))
-        else {
-            continue;
-        };
-        let Some(range) = report
-            .source_map
-            .span_to_lsp_range(span)
-            .map(to_tower_range)
-        else {
-            continue;
-        };
-        if !seen.insert(lens_site(range)) {
-            continue;
-        }
-        out.push(CodeLens {
-            range,
-            command: None,
-            data: Some(serde_json::json!({ "k": KIND_REFS, "id": f.id.0, "uri": uri.as_str() })),
-        });
-    }
-
-    for (idx, (_, def)) in hir.types.iter().enumerate() {
-        if !matches!(
-            def,
-            HirTypeDef::Class { .. } | HirTypeDef::Exception { .. } | HirTypeDef::Trait { .. }
-        ) || def.instantiated_from().is_some()
-        {
-            continue;
-        }
-        let tid = TypeId::new(idx as u32);
-        let Some(span) = hir.type_def_span(tid) else {
-            continue;
-        };
-        if span.source() != report.source_id {
-            continue;
-        }
-        let Some(range) = report
-            .source_map
-            .span_to_lsp_range(span)
-            .map(to_tower_range)
-        else {
-            continue;
-        };
-        out.push(CodeLens {
-            range,
-            command: None,
-            data: Some(serde_json::json!({ "k": KIND_IMPLS, "id": tid.0, "uri": uri.as_str() })),
-        });
-    }
-
-    out
+/// What a lens carries from the first request to the one that resolves it, which
+/// names no document of its own.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct LensData {
+    #[serde(flatten)]
+    counted: Counted,
+    uri: Url,
 }
 
-/// The document URI stashed in a lens's `data` by [`code_lens`], so
-/// `codeLens/resolve` can route to the originating document (the resolve
-/// request itself carries no URI).
+impl LensData {
+    fn of(lens: &CodeLens) -> Option<Self> {
+        serde_json::from_value(lens.data.clone()?).ok()
+    }
+}
+
+/// The document `lens` was placed in.
 pub fn lens_uri(lens: &CodeLens) -> Option<Url> {
-    let s = lens.data.as_ref()?.get("uri")?.as_str()?;
-    Url::parse(s).ok()
+    LensData::of(lens).map(|data| data.uri)
 }
 
-/// Fill in a lens's command: count the references / declarers and wire
-/// `editor.action.showReferences` so a click lists them.
+/// The lenses of the file, not counted yet.
+pub fn code_lens(doc: &Document, uri: &Url) -> Vec<CodeLens> {
+    let Some((report, _)) = doc.current_analysis() else {
+        return Vec::new();
+    };
+    let Some(unit) = UnitView::of_report(report) else {
+        return Vec::new();
+    };
+
+    let mut declarations = HashSet::new();
+    let functions = unit
+        .hir
+        .functions_written_in(report.source_id)
+        .filter_map(|f| {
+            let name = RefTarget::Function(f.id).declaration_name_span(&unit)?;
+            declarations
+                .insert(name)
+                .then_some((name, Counted::Refs { id: f.id }))
+        });
+    let types = unit
+        .hir
+        .types_written_in(report.source_id)
+        .filter(|(_, def)| may_be_declared_by_others(def))
+        .filter_map(|(id, _)| Some((unit.hir.type_def_span(id)?, Counted::Impls { id })));
+
+    functions
+        .chain(types)
+        .filter_map(|(place, counted)| unit.lens(place, counted, uri))
+        .collect()
+}
+
+/// Count what `lens` announces. A lens that cannot be resolved gets an empty
+/// title: left without a command, the client would ask again without end.
 pub fn resolve(doc: &Document, uri: &Url, mut lens: CodeLens) -> CodeLens {
-    let command = (|| {
-        let view = UnitView::of_document(doc)?;
-        let (kind, id) = decode(&lens)?;
-        let position = lens.range.start;
-        let (title, locations) = match kind.as_str() {
-            KIND_REFS => {
-                let locs = view.function_reference_locations(id, uri);
-                (count_title(locs.len(), "reference"), locs)
-            }
-            KIND_IMPLS => {
-                let locs = view.declarer_locations(TypeId::new(id), uri);
-                (count_title(locs.len(), "declarer"), locs)
-            }
-            _ => return None,
-        };
-        Some(Command {
-            title,
-            command: "editor.action.showReferences".into(),
-            arguments: Some(vec![
-                serde_json::to_value(uri).ok()?,
-                serde_json::to_value(position).ok()?,
-                serde_json::to_value(locations).ok()?,
-            ]),
-        })
-    })();
-    // A lens that can't resolve still needs a command — an empty title
-    // keeps the client from re-requesting in a loop.
-    lens.command = Some(command.unwrap_or_else(|| Command {
-        title: String::new(),
-        command: String::new(),
-        arguments: None,
-    }));
+    let command = counted_command(doc, uri, &lens).unwrap_or_default();
+    lens.command = Some(command);
     lens
 }
 
-fn decode(lens: &CodeLens) -> Option<(String, u32)> {
-    let data = lens.data.as_ref()?;
-    let kind = data.get("k")?.as_str()?.to_string();
-    let id = data.get("id")?.as_u64()? as u32;
-    Some((kind, id))
+fn counted_command(doc: &Document, uri: &Url, lens: &CodeLens) -> Option<Command> {
+    let (report, analysis) = doc.current_analysis()?;
+    let unit = UnitView::of_report(report)?;
+    let (noun, spans) = match LensData::of(lens)?.counted {
+        Counted::Refs { id } => ("reference", analysis.uses_of_declaration(id)?),
+        Counted::Impls { id } => ("declarer", unit.declarer_spans(id)),
+    };
+    let locations: Vec<Location> = spans
+        .into_iter()
+        .filter_map(|span| unit.location_of(span, uri))
+        .collect();
+    Some(Command {
+        title: count_title(locations.len(), noun),
+        command: SHOW_LOCATIONS.to_string(),
+        arguments: Some(vec![
+            serde_json::to_value(uri).ok()?,
+            serde_json::to_value(lens.range.start).ok()?,
+            serde_json::to_value(locations).ok()?,
+        ]),
+    })
 }
 
 /// `"3 references"` / `"1 reference"` / `"no references"`.
-fn count_title(n: usize, noun: &str) -> String {
-    match n {
+fn count_title(count: usize, noun: &str) -> String {
+    match count {
         0 => format!("no {noun}s"),
         1 => format!("1 {noun}"),
-        _ => format!("{n} {noun}s"),
+        _ => format!("{count} {noun}s"),
     }
 }
 
+/// Whether another type can name `def` in its header.
+fn may_be_declared_by_others(def: &HirTypeDef) -> bool {
+    match def {
+        HirTypeDef::Class { .. } | HirTypeDef::Exception { .. } | HirTypeDef::Trait { .. } => true,
+        HirTypeDef::Struct { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => false,
+    }
+}
+
+impl Analysis {
+    /// Every use of the declaration `function` is a record of, whichever instance
+    /// of it the use names. A use written inside a generic body is one place in
+    /// the text, however many instances hold it.
+    fn uses_of_declaration(&self, function: FunctionId) -> Option<Vec<Span>> {
+        let declared = self.hir.try_function(function)?;
+        let mut places = HashSet::new();
+        let uses = self
+            .hir
+            .functions
+            .iter()
+            .filter(|f| is_same_declaration(f, declared))
+            .flat_map(|f| self.call_sites().naming(f.id))
+            .copied()
+            .filter(|site| places.insert(*site))
+            .collect();
+        Some(uses)
+    }
+}
+
+/// Whether two records come from one `fn` of the text. A method carries the span
+/// of its class, so its body tells it from its siblings, and its name tells two
+/// that have none.
+fn is_same_declaration(a: &HirFunction, b: &HirFunction) -> bool {
+    a.span == b.span && a.body.span == b.body.span && a.member_name() == b.member_name()
+}
+
 impl UnitView<'_> {
-    fn function_reference_locations(&self, fid: u32, fallback: &Url) -> Vec<Location> {
-        let target = self.reference_target(fid);
-        self.locations_of(
-            collect_reference_spans(self.hir, self.source_map, target, false),
-            fallback,
-        )
+    fn lens(&self, place: Span, counted: Counted, uri: &Url) -> Option<CodeLens> {
+        let data = LensData {
+            counted,
+            uri: uri.clone(),
+        };
+        Some(CodeLens {
+            range: to_tower_range(self.source_map.span_to_lsp_range(place)?),
+            command: None,
+            data: Some(serde_json::to_value(data).ok()?),
+        })
     }
 
-    /// The `RefTarget` a function's call sites are keyed under. An instance
-    /// method is invoked via `HirCallTarget::Method { class, method }`, so its
-    /// references live under [`RefTarget::Method`] — counting them as a bare
-    /// `RefTarget::Function` matches nothing and the lens reads "no references".
-    /// Free functions and `static fn`s dispatch as `HirCallTarget::Function`, so
-    /// they stay [`RefTarget::Function`]. `MethodId.0` indexes the owning class's
-    /// `methods` table directly, so the method's position in it is its id.
-    fn reference_target(&self, fid: u32) -> RefTarget {
-        let hir = self.hir;
-        if let Some(f) = hir.functions.get(fid as usize) {
-            if let HirFunctionKind::Method { class, .. } = &f.kind {
-                let class = *class;
-                if let Some((
-                    _,
-                    HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. },
-                )) = hir.types.get(class.0 as usize)
-                {
-                    if let Some(idx) = methods.iter().position(|m| m.0 == fid) {
-                        return RefTarget::Method {
-                            class,
-                            method: MethodId::new(idx as u32),
-                        };
-                    }
-                }
-            }
-        }
-        RefTarget::Function(FunctionId::new(fid))
-    }
-
-    fn declarer_locations(&self, tid: TypeId, fallback: &Url) -> Vec<Location> {
-        let spans = type_nav::declarers(self.hir, tid)
+    fn declarer_spans(&self, target: TypeId) -> Vec<Span> {
+        type_nav::declarers(self.hir, target)
             .into_iter()
-            .filter_map(|t| self.hir.type_def_span(t))
-            .collect::<Vec<_>>();
-        self.locations_of(spans, fallback)
-    }
-
-    fn locations_of(&self, spans: Vec<axle_diagnostics::Span>, fallback: &Url) -> Vec<Location> {
-        spans
-            .into_iter()
-            .filter_map(|span| self.location_of(span, fallback))
+            .filter_map(|declarer| self.hir.type_def_span(declarer))
             .collect()
     }
 }

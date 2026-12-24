@@ -2,14 +2,15 @@
 //!
 //! Sema adds each imported function, type and constant to the program and
 //! places it at the `use` or the call that reached it. No editor feature may
-//! take that place for a declaration: no lint, outline entry or workspace symbol.
+//! take that place for a declaration: no lens, lint, outline entry or
+//! workspace symbol.
 
 use dashmap::DashMap;
 use tower_lsp::lsp_types::Url;
 
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
-use axle_lsp::{diagnostics, document_symbols, workspace_symbols};
+use axle_lsp::{code_lens, diagnostics, document_symbols, workspace_symbols};
 
 const PATH: &str = "/tmp/scratch.axle";
 
@@ -42,10 +43,33 @@ fn uri() -> Url {
     Url::parse("file:///tmp/scratch.axle").expect("a file URL")
 }
 
+/// The line `needle` first appears on.
+fn line_of(needle: &str) -> u32 {
+    let line = IMPORTING
+        .lines()
+        .position(|line| line.contains(needle))
+        .expect("the needle is in the source");
+    u32::try_from(line).expect("a short source")
+}
+
 #[test]
 fn test_imports_the_fixture_is_analysed_without_error() {
     let report = analyze_once(IMPORTING, PATH);
     assert!(report.is_clean(), "{:?}", report.semantic_errors);
+}
+
+#[test]
+fn test_code_lens_sits_on_written_declarations_only() {
+    let doc = doc_with(IMPORTING);
+    let mut lines: Vec<u32> = code_lens::code_lens(&doc, &uri())
+        .iter()
+        .map(|lens| lens.range.start.line)
+        .collect();
+    lines.sort_unstable();
+    assert_eq!(
+        lines,
+        [line_of("fn ticks"), line_of("fn first"), line_of("fn main")]
+    );
 }
 
 #[test]

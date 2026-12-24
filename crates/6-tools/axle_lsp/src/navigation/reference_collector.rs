@@ -2,9 +2,9 @@
 //! decides which expressions are a use of the target.
 //!
 //! The walk reads each shape that can *spell* the target's name: a local, a
-//! parameter, a direct or method call (its callee span), a function used as a
-//! value, a field access, a struct-literal field label, and a binding captured by
-//! a lambda. A capture is rewritten by sema into an `EnvCapture(index)` read
+//! parameter, a field access, a struct-literal field label, and a binding captured
+//! by a lambda. A function and a method are read from [`CallSites`] instead, the
+//! index every callee shares. A capture is rewritten by sema into an `EnvCapture(index)` read
 //! inside the hoisted lambda function, so [`ClosureEnvs`] maps it back to the
 //! enclosing binding through the closure expression's capture list.
 //!
@@ -15,12 +15,13 @@
 use std::collections::HashMap;
 
 use axle_diagnostics::Span;
-use axle_hir::expr::{CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirFieldInit};
+use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirFieldInit};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_program, HirVisit};
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_lexer::Token;
 
+use super::call_sites::CallSites;
 use super::references::RefTarget;
 use super::unit_view::UnitView;
 
@@ -100,11 +101,17 @@ impl RefTarget {
     /// whose init span covers the whole `label : value`.
     pub(crate) fn uses_in(&self, unit: &UnitView<'_>, name: Option<&str>) -> Vec<Span> {
         let envs = match *self {
+            RefTarget::Function(function) => {
+                return CallSites::of(unit.hir).naming(function).to_vec();
+            }
+            RefTarget::Method { class, method } => {
+                return match unit.hir.resolve_method(class, method) {
+                    Some(function) => CallSites::of(unit.hir).naming(function.id).to_vec(),
+                    None => Vec::new(),
+                };
+            }
             RefTarget::Local { .. } | RefTarget::Param { .. } => ClosureEnvs::of(unit.hir),
-            RefTarget::Function(_)
-            | RefTarget::Method { .. }
-            | RefTarget::Field { .. }
-            | RefTarget::Type(_) => ClosureEnvs::default(),
+            RefTarget::Field { .. } | RefTarget::Type(_) => ClosureEnvs::default(),
         };
         let mut collector = Collector {
             target: *self,
@@ -227,22 +234,6 @@ impl HirVisit for Collector<'_> {
                     .and_then(|inside| self.envs.captured_by(inside, *index));
                 if captured == Some(self.target) {
                     self.spans.push(expr.span);
-                }
-            }
-            (RefTarget::Function(fid), HirExprKind::Call(call)) => {
-                if matches!(call.target, HirCallTarget::Function(cid) if cid == *fid) {
-                    // The callee identifier span only — not `expr.span`,
-                    // which spans the whole `f(args)` call.
-                    self.spans.push(call.callee_span);
-                }
-            }
-            (RefTarget::Function(fid), HirExprKind::FnValue(value)) if value == fid => {
-                self.spans.push(expr.span);
-            }
-            (RefTarget::Method { class, method }, HirExprKind::Call(call)) => {
-                if matches!(call.target, HirCallTarget::Method { class: c, method: m } if c == *class && m == *method)
-                {
-                    self.spans.push(call.callee_span);
                 }
             }
             (RefTarget::Field { origin, index }, HirExprKind::Field(fe))

@@ -32,12 +32,14 @@ use axle_sema::{AnalyzeOptions, SemanticError};
 use tower_lsp::lsp_types::Url;
 
 use super::stdlib;
+use crate::navigation::call_sites::CallSites;
 
 /// Successful analysis: HIR + span index ready for hover / goto-def.
 #[derive(Debug)]
 pub struct Analysis {
     pub hir: HirProgram,
     pub span_index: SpanIndex,
+    call_sites: OnceLock<CallSites>,
 }
 
 impl Analysis {
@@ -45,7 +47,14 @@ impl Analysis {
         Self {
             span_index: SpanIndex::build(&hir),
             hir,
+            call_sites: OnceLock::new(),
         }
+    }
+
+    /// Every use of every function and method, walked at the first question and
+    /// kept: a client asks once per declaration on screen.
+    pub(crate) fn call_sites(&self) -> &CallSites {
+        self.call_sites.get_or_init(|| CallSites::of(&self.hir))
     }
 }
 
