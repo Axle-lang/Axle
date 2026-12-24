@@ -75,6 +75,26 @@ walk mints beside the binding (`drop_insertion::bindings::drop_flags`, named `__
 through `naming::moved_flag_temp`). The decision is sema's and the result is ordinary HIR, so
 codegen transcribes it.
 
+### A set with no flag
+
+`Scan::serves` (`bindings/flag_candidates/scan/serves.rs`) answers with the first
+clause a set fails, as `FlagRefusal`. It asks first whether any path parts from
+the value, so a set that needs no flag never reads as failing one.
+
+| `FlagRefusal` | The clause |
+|---|---|
+| `OwnerUndeclared` | no `let` declares the owner |
+| `NothingConditional` | no path hands it on alone; not journalled |
+| `MemberOutOfSight` | a member is declared outside the owner's block |
+| `Entangled` | a statement moves and stores a member, or a store copies a name |
+| `StoreInsideExpression` | a store sits inside a larger expression |
+| `UnmarkedDoor` | a member leaves where the walk sets no flag |
+| `StoreCannotSplit` | a store into a shared value runs on some paths only |
+| `DropMeetsJoin` | a hand `drop` meets a join |
+
+A refused set is journalled `DropFlagRefused` when some departure takes one of its
+members.
+
 ### The doors
 
 A **door** is an operand slot a value leaves its frame through. One table lists them,

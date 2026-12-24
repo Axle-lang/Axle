@@ -18,9 +18,10 @@
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
-use axle_sema_ownership::ledger::Repointed;
+use axle_sema_decisions::Blocker;
+use axle_sema_ownership::ledger::{Claim, Repointed};
 
-use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
+use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, LoanCause, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignedName;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -88,6 +89,34 @@ enum LeftBacking {
     ReachedOutside,
 }
 
+/// What became of the release a store passes to the name it stores into.
+#[must_use]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PassedRelease {
+    /// The target holds it.
+    Filed,
+    /// The source had no release to pass.
+    NothingToPass,
+    /// The ledger refused the target's claim.
+    Refused(Claim),
+    /// The claim was granted and no block is known to owe the release.
+    NoBlockToOweIt,
+}
+
+impl PassedRelease {
+    /// `true` when the source gave up a release nothing else now runs. A held
+    /// claim is not one: a release is already filed on the backing.
+    fn leaves_unreleased(self) -> bool {
+        match self {
+            PassedRelease::Refused(Claim::Withheld(_) | Claim::Unproven(_))
+            | PassedRelease::NoBlockToOweIt => true,
+            PassedRelease::Refused(Claim::Held(_) | Claim::Granted(_))
+            | PassedRelease::Filed
+            | PassedRelease::NothingToPass => false,
+        }
+    }
+}
+
 impl TransferEvidence {
     /// The verdict, once the ledger has said what the store did to the backing
     /// `target` left.
@@ -143,7 +172,15 @@ impl Walker<'_> {
         }
         let transfer = evidence.verdict(self.left_backing(&moved, site));
         match transfer {
-            ReleaseTransfer::Passes => self.pass_release_to(target, src),
+            ReleaseTransfer::Passes => {
+                if self.pass_release_to(target, src).leaves_unreleased() {
+                    self.note_unreleased(
+                        target,
+                        Blocker::PassedReleaseRefused,
+                        "is passed a release it cannot file",
+                    );
+                }
+            }
             // The scope stack is a second structure: a name left on it is
             // emitted whatever the ledger decided. `target` is off both
             // backings' filings, so its entry would free storage this name no
@@ -189,7 +226,11 @@ impl Walker<'_> {
         };
         let shares_on_the_next_turn = redeclared_each_turn && transfer == ReleaseTransfer::Stays;
         if shares_on_the_next_turn || self.mixed_by_turns.contains(&next) {
-            self.lend_on_some_paths(next);
+            let cause = match shares_on_the_next_turn {
+                true => LoanCause::SharedOnTheNextTurn,
+                false => LoanCause::LeftOnEitherStorage,
+            };
+            self.lend_on_some_paths(next, cause);
             return DisplacedBacking::StillNamed;
         }
         match self.inherit_release(next) {
@@ -212,17 +253,18 @@ impl Walker<'_> {
         let scopes = (self.decl_scope.get(&target), self.decl_scope.get(&owner));
         if let (Some(outer), Some(inner)) = scopes {
             if outer != inner && self.exits.encloses(*outer, *inner) {
-                self.lend_on_some_paths(owner);
+                self.lend_on_some_paths(owner, LoanCause::OwnerEndsFirst);
             }
         }
     }
 
     /// The storage `local` holds has another owner on some path or turn that no
     /// walk position tells apart: nobody releases it.
-    pub(super) fn lend_on_some_paths(&mut self, local: LocalId) {
+    pub(super) fn lend_on_some_paths(&mut self, local: LocalId, cause: LoanCause) {
+        self.note_unreleased(local, cause.blocker(), cause.explain());
         let displaced = self
             .releases
-            .withhold(Backed::Local(local), Withheld::LentOnSomePaths);
+            .withhold(Backed::Local(local), Withheld::LentOnSomePaths(cause));
         self.honour(displaced);
         self.drop_scope_entry(local);
     }
@@ -293,26 +335,31 @@ impl Walker<'_> {
     ///
     /// `src`'s filing is retracted whether or not it held one: the plan read
     /// first is what says there is a release to pass on.
-    fn pass_release_to(&mut self, target: LocalId, src: LocalId) {
+    fn pass_release_to(&mut self, target: LocalId, src: LocalId) -> PassedRelease {
         let (target_name, src_name) = (Backed::Local(target), Backed::Local(src));
         let plan = self.releases.plan(&src_name).cloned();
         self.releases.withdraw(&src_name);
         self.drop_scope_entry(src);
         let Some(plan) = plan else {
-            return;
+            return PassedRelease::NothingToPass;
         };
-        if !self.releases.claim(target_name, plan).is_granted() {
-            return;
+        let claim = self.releases.claim(target_name, plan);
+        if !claim.is_granted() {
+            return PassedRelease::Refused(claim);
         }
         let owes_entry = self
             .exits
             .entries()
             .any(|entry| entry.released_local() == Some(target));
         let Some(serial) = self.decl_scope.get(&target).copied() else {
-            return;
+            return match owes_entry {
+                true => PassedRelease::Filed,
+                false => PassedRelease::NoBlockToOweIt,
+            };
         };
         if !owes_entry {
             self.register_cleanup_in(target, serial);
         }
+        PassedRelease::Filed
     }
 }

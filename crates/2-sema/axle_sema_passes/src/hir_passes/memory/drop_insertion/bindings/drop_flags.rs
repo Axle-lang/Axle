@@ -55,14 +55,14 @@ use axle_sema_ownership::ledger::ReleaseLedger;
 
 use super::departure_doors::{DepartureDoors, Door};
 use super::door_marks::DoorMarks;
-use super::flag_candidates::{flag_candidates, Departures};
+use super::flag_candidates::{flag_candidates, Departures, FlagRefusal, RefusedSet};
 use super::owner_set::OwnerSet;
 use super::reclaimable_ty::ReclaimableTypes;
 use super::split_store::{DepartureMark, PartedMembers};
-use crate::hir_passes::memory::drop_insertion::decision::journal::{
-    note_name_release, ReleaseSite,
+use crate::hir_passes::memory::drop_insertion::decision::journal::note_local_release;
+use crate::hir_passes::memory::drop_insertion::ledger::release::{
+    Backed, LoanCause, ReleasePlan, Withheld,
 };
-use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -122,15 +122,29 @@ pub(in super::super) struct DropFlags {
 
 /// File whether a flag answers for `local`, which holds a loan on some paths.
 fn note_loan(f: &HirFunction, local: LocalId, outcome: Outcome) {
-    let name = f
-        .locals
-        .iter()
-        .find(|declared| declared.id == local)
-        .map_or("", |declared| declared.name.as_str());
-    note_name_release(
-        ReleaseSite::Function(f.id),
-        outcome,
-        format!("`{name}` holds storage of another owner on some paths"),
+    note_local_release(f, local, outcome, LoanCause::NoFlagFollows.explain());
+}
+
+/// File why a value some path hands on gets no flag. A set nothing handed on,
+/// or one that needs no flag, lacks no release for it.
+fn note_flag_refused(f: &HirFunction, refused: &RefusedSet, departed: &HashSet<LocalId>) {
+    let clause = match refused.refusal {
+        FlagRefusal::NothingConditional => return,
+        refusal => refusal.explain(),
+    };
+    let Some(member) = refused
+        .set
+        .members()
+        .find(|member| departed.contains(member))
+    else {
+        return;
+    };
+    let declined = Outcome::Declined(Blocker::DropFlagRefused);
+    note_local_release(
+        f,
+        member,
+        declined,
+        format_args!("gets no drop flag: {clause}"),
     );
 }
 
@@ -149,6 +163,9 @@ impl DropFlags {
             inputs.types,
             inputs.departures,
         );
+        for refused in &found.refused {
+            note_flag_refused(f, refused, inputs.departures.all);
+        }
         let unclaimed = found.sets.into_iter().filter(|set| {
             set.members()
                 .all(|member| inputs.leaves_the_flag_alone(member))
@@ -221,7 +238,7 @@ impl DropFlags {
             .chain(
                 self.lent_without_a_flag
                     .iter()
-                    .map(|local| (*local, Withheld::LentOnSomePaths)),
+                    .map(|local| (*local, Withheld::LentOnSomePaths(LoanCause::NoFlagFollows))),
             )
             .collect()
     }

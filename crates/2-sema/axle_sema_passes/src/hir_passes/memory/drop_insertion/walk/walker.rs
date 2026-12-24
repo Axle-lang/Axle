@@ -22,7 +22,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{CleanupSetId, HirNodeId, LocalId, ParamId};
+use axle_hir_core::ids::{CleanupSetId, FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{MachineForm, PointerNullability};
 
@@ -182,6 +182,11 @@ pub(in super::super) struct Walker<'a> {
     /// table loses a binding registered in the scope stack. Defends against a pre-pass drift;
     /// never fires in a sema-clean compilation.
     pub(in super::super) fn_span: Span,
+    /// The function walked, which the journal lines about its names carry.
+    pub(in super::super) function: FunctionId,
+    /// Each binding's source name, for those lines alone: empty while no
+    /// recorder is live.
+    pub(in super::super) local_names: HashMap<LocalId, String>,
     /// Stores whose superseded buffer was handed to a name that still reaches it, or whose reclaim
     /// stands down. The reclaim before such a store is skipped: the buffer has a releaser, and the
     /// name that has it reads the buffer below the store.

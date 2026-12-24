@@ -47,7 +47,7 @@ use axle_sema_ownership::ledger::MixedOwner;
 use self::stores::{LoopTurns, TurnStores};
 use crate::hir_passes::memory::drop_insertion::bindings::split_store::SnapshotHandover;
 use crate::hir_passes::memory::drop_insertion::ledger::rearm::{RearmSite, StoreReach};
-use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
+use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, LoanCause};
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 /// What becomes of a release no snapshot can take.
@@ -123,7 +123,9 @@ impl Walker<'_> {
                 for (owner, site) in sites {
                     match self.hand_release_to_snapshot(owner, site, span, out) {
                         SnapshotHandover::Filed => {}
-                        SnapshotHandover::Refused => self.lend_on_some_paths(owner),
+                        SnapshotHandover::Refused => {
+                            self.lend_on_some_paths(owner, LoanCause::SnapshotRefused)
+                        }
                     }
                 }
                 self.note_mixed(mixed);
@@ -142,7 +144,7 @@ impl Walker<'_> {
         };
         for owner in others.iter().chain([&mixed.owner]) {
             if let Backed::Local(local) = owner {
-                self.lend_on_some_paths(*local);
+                self.lend_on_some_paths(*local, LoanCause::TurnsNotHeldApart);
             }
         }
         self.note_mixed(mixed);

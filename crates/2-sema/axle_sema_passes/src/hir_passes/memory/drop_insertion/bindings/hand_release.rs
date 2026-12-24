@@ -181,7 +181,7 @@ impl Walker<'_> {
                     | Withheld::HandleIndexEscaped
                     | Withheld::TransitionConsumed
                     | Withheld::CallerOwned
-                    | Withheld::LentOnSomePaths
+                    | Withheld::LentOnSomePaths(_)
                     | Withheld::DisplacedFieldValue(_),
                 ) => {}
             }

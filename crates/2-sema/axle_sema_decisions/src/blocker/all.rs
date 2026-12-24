@@ -8,7 +8,7 @@ use super::Blocker;
 
 impl Blocker {
     /// Every refusal, in declaration order.
-    pub const ALL: [Blocker; 156] = [
+    pub const ALL: [Blocker; 178] = [
         Blocker::NoUpperRelation,
         Blocker::IndexNotProvenNonNegative,
         Blocker::ObligationNeverPosed,
@@ -165,6 +165,28 @@ impl Blocker {
         Blocker::NoBodyToCopy,
         Blocker::ReleaseMayWait,
         Blocker::HoldsScopedStorageAcrossAWait,
+        Blocker::ConstructorParksReceiver,
+        Blocker::ConstructorUnread,
+        Blocker::TraitSlotIsOpen,
+        Blocker::NoEscapeVerdict,
+        Blocker::NativeOwnsStorage,
+        Blocker::HandleNeverClosed,
+        Blocker::DisplacedValueShared,
+        Blocker::DisplacedStoreUnplaced,
+        Blocker::FieldWrittenOffSpine,
+        Blocker::DisplacedOwnerUnproven,
+        Blocker::StoredOffDeclaringBlock,
+        Blocker::TemporaryHasNoName,
+        Blocker::HolderHasNoDestructor,
+        Blocker::NoSingleReleaser,
+        Blocker::FieldReleaseNotFiled,
+        Blocker::LoanSharedAcrossTurns,
+        Blocker::LoanOwnerEndsFirst,
+        Blocker::LoanTurnsNotHeldApart,
+        Blocker::StorageOriginUnstated,
+        Blocker::PassedReleaseRefused,
+        Blocker::NoReaderTookTheValue,
+        Blocker::DropFlagRefused,
     ];
 }
 
@@ -340,7 +362,29 @@ mod tests {
             Blocker::WaitsThroughAnUnawaitableCall => Some(Blocker::NoBodyToCopy),
             Blocker::NoBodyToCopy => Some(Blocker::ReleaseMayWait),
             Blocker::ReleaseMayWait => Some(Blocker::HoldsScopedStorageAcrossAWait),
-            Blocker::HoldsScopedStorageAcrossAWait => None,
+            Blocker::HoldsScopedStorageAcrossAWait => Some(Blocker::ConstructorParksReceiver),
+            Blocker::ConstructorParksReceiver => Some(Blocker::ConstructorUnread),
+            Blocker::ConstructorUnread => Some(Blocker::TraitSlotIsOpen),
+            Blocker::TraitSlotIsOpen => Some(Blocker::NoEscapeVerdict),
+            Blocker::NoEscapeVerdict => Some(Blocker::NativeOwnsStorage),
+            Blocker::NativeOwnsStorage => Some(Blocker::HandleNeverClosed),
+            Blocker::HandleNeverClosed => Some(Blocker::DisplacedValueShared),
+            Blocker::DisplacedValueShared => Some(Blocker::DisplacedStoreUnplaced),
+            Blocker::DisplacedStoreUnplaced => Some(Blocker::FieldWrittenOffSpine),
+            Blocker::FieldWrittenOffSpine => Some(Blocker::DisplacedOwnerUnproven),
+            Blocker::DisplacedOwnerUnproven => Some(Blocker::StoredOffDeclaringBlock),
+            Blocker::StoredOffDeclaringBlock => Some(Blocker::TemporaryHasNoName),
+            Blocker::TemporaryHasNoName => Some(Blocker::HolderHasNoDestructor),
+            Blocker::HolderHasNoDestructor => Some(Blocker::NoSingleReleaser),
+            Blocker::NoSingleReleaser => Some(Blocker::FieldReleaseNotFiled),
+            Blocker::FieldReleaseNotFiled => Some(Blocker::LoanSharedAcrossTurns),
+            Blocker::LoanSharedAcrossTurns => Some(Blocker::LoanOwnerEndsFirst),
+            Blocker::LoanOwnerEndsFirst => Some(Blocker::LoanTurnsNotHeldApart),
+            Blocker::LoanTurnsNotHeldApart => Some(Blocker::StorageOriginUnstated),
+            Blocker::StorageOriginUnstated => Some(Blocker::PassedReleaseRefused),
+            Blocker::PassedReleaseRefused => Some(Blocker::NoReaderTookTheValue),
+            Blocker::NoReaderTookTheValue => Some(Blocker::DropFlagRefused),
+            Blocker::DropFlagRefused => None,
         }
     }
 

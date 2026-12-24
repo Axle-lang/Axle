@@ -37,7 +37,7 @@ mod vocab;
 mod counted_argument_tests;
 
 pub(in super::super) use plan::{CarriedField, ReleasePlan};
-pub(in super::super) use vocab::{Backed, FieldReader, Withheld};
+pub(in super::super) use vocab::{Backed, FieldReader, LoanCause, Withheld};
 
 use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::ty::HirType;

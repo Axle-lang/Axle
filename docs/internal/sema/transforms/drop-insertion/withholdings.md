@@ -99,7 +99,7 @@ The tiers of an array copy are in
 ### 6. Displaced field value
 
 A value that a field store displaces and that `field_store` declines to release. The
-decline reason is recorded with it.
+decline reason is recorded with it, and ends the store's journal line.
 
 ### 7. Lent on some paths
 
@@ -127,6 +127,18 @@ In the second, the path is a turn of a loop whose owners got no snapshot:
 ```
 for (k of 0..n) { let t = a; a = b; }   // from the second turn, t holds what a and b share
 ```
+
+The loan carries its cause (`LoanCause`, in `ledger/release/vocab.rs`), which the
+journal files with the name:
+
+| `LoanCause` | Shape |
+|---|---|
+| `NoFlagFollows` | a branch gives the name another owner's storage, and no flag follows it |
+| `SharedOnTheNextTurn` | a name declared each turn reads what two names share |
+| `LeftOnEitherStorage` | a loop left the name on either of two storages |
+| `OwnerEndsFirst` | an outer name reads a value whose block ends first |
+| `SnapshotRefused` | the snapshot ahead of a loop could not be filed |
+| `TurnsNotHeldApart` | no snapshot can hold the owners of a loop apart |
 
 The store hands the buffer `a` leaves to `t`, and `t`'s release would run on every turn. The
 rebind withholds it instead (`Walker::hand_left_backing_to`), unless `a` leaves the store
@@ -164,6 +176,7 @@ Left with the body-wide answer:
 
 ## See also
 
+- [the releases nobody files](../../analyses/decision-journal.md#the-releases-nobody-files): what the journal says for each of these.
 - [`ledger.md`](ledger.md): the filing door a withheld backing is refused at, and the vocabulary of the releases that remain.
 - [`release-owner.md`](release-owner.md): who owes the release of each allocation, including the bindings a withholding leaves to a holder.
 - [`drop-flags.md`](drop-flags.md): the flags that answer a move or a transition on some paths.

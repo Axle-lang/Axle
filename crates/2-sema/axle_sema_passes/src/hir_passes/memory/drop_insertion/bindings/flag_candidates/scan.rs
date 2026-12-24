@@ -5,6 +5,7 @@
 //! sets every clause accepts.
 
 mod exits;
+mod serves;
 mod stored;
 mod walk;
 
@@ -26,6 +27,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::FreshSto
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
+pub(in crate::hir_passes::memory::drop_insertion) use serves::{FlagRefusal, RefusedSet};
 
 /// What the move collector knows of the body's departures.
 #[derive(Clone, Copy)]
@@ -45,6 +47,8 @@ pub(in crate::hir_passes::memory::drop_insertion) struct FlagCandidates {
     /// One no flag serves must release nothing: past the store its exit would
     /// free what that owner still holds.
     pub(in crate::hir_passes::memory::drop_insertion) lent_on_some_paths: Vec<LocalId>,
+    /// The owner sets no flag serves, each with the clause that refused it.
+    pub(in crate::hir_passes::memory::drop_insertion) refused: Vec<RefusedSet>,
 }
 
 /// The owner sets of `f`'s body a drop flag can serve, and the locals only a
@@ -86,9 +90,11 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         early_exits: EarlyExits::default(),
     };
     scan.visit_block(&f.body);
+    let (sets, refused) = scan.verdict(departures);
     FlagCandidates {
-        sets: scan.verdict(departures),
+        sets,
         lent_on_some_paths: scan.lent_on_some_paths(),
+        refused,
     }
 }
 
@@ -160,21 +166,24 @@ pub(super) struct Scan<'a> {
 
 impl Scan<'_> {
     /// The owner sets that pass every clause, each join kept only while both
-    /// of its sets pass.
-    fn verdict(&self, departures: Departures<'_>) -> Vec<OwnerSet> {
+    /// of its sets pass, beside the ones refused and why.
+    fn verdict(&self, departures: Departures<'_>) -> (Vec<OwnerSet>, Vec<RefusedSet>) {
         let mut joins = self.approved_joins();
         loop {
-            let sets: Vec<OwnerSet> = self
-                .owner_sets(&joins)
-                .into_iter()
-                .map(|set| self.with_parted(set, departures))
-                .filter(|set| self.serves(set, departures, &joins))
-                .collect();
+            let mut sets = Vec::new();
+            let mut refused = Vec::new();
+            for set in self.owner_sets(&joins) {
+                let set = self.with_parted(set, departures);
+                match self.serves(&set, departures, &joins) {
+                    Ok(()) => sets.push(set),
+                    Err(refusal) => refused.push(RefusedSet { set, refusal }),
+                }
+            }
             let served: HashSet<LocalId> = sets.iter().map(|set| set.owner).collect();
             let before = joins.len();
             joins.retain(|join| served.contains(&join.target) && served.contains(&join.source));
             if joins.len() == before {
-                return sets;
+                return (sets, refused);
             }
         }
     }
@@ -224,109 +233,6 @@ impl Scan<'_> {
             }
         }
         None
-    }
-
-    fn serves(&self, set: &OwnerSet, departures: Departures<'_>, joins: &[CopyStore]) -> bool {
-        let Some(owner_depth) = self.declared_at.get(&set.owner) else {
-            return false;
-        };
-        let entangled_by_copies = self.entangled_by_copies(joins);
-        // The flag is declared beside the owner, so a member declared outside the
-        // owner's block cannot read it: `let words = { let t = …; t };` copies a
-        // temp whose block ends before `words` is used.
-        let sees_the_flag = |member: &LocalId| {
-            self.declared_at
-                .get(member)
-                .is_some_and(|depth| depth >= owner_depth)
-        };
-        let every_member_is_sound = set.members().all(|member| {
-            sees_the_flag(&member)
-                && !self.entangled.contains(&member)
-                && !entangled_by_copies.contains(&member)
-                && self.stores.get(&member) == self.statement_stores.get(&member)
-                && self.leaves_only_through_marked_doors(member, departures)
-                && (!set.has_aliases()
-                    || set.joined.contains(&member)
-                    || self.store_splits_the_value(member, *owner_depth)
-                    || set.parted.contains(&member))
-        });
-        let leaves_at_another_depth = |depths: Option<&HashSet<usize>>| {
-            depths.is_some_and(|depths| depths.iter().any(|depth| depth != owner_depth))
-        };
-        let moved_somewhere_else = set.members().any(|member| {
-            let off_spine = self.moves_anywhere.get(&member) != self.spine_moves.get(&member);
-            off_spine
-                || leaves_at_another_depth(self.moved_at.get(&member))
-                || leaves_at_another_depth(self.dropped_at.get(&member))
-                || self.early_exits.moved_after_an_exit(member)
-        });
-        let holds_storage_of_another = set
-            .members()
-            .any(|member| self.borrowed_stores.contains(&member));
-        let judged_by_the_set_it_joins = set.adopted_by.is_some();
-        let a_store_parts_the_names = self.a_store_parts_the_names(set, departures);
-        every_member_is_sound
-            && self.drops_leave_the_set_alone(set)
-            && (moved_somewhere_else
-                || holds_storage_of_another
-                || judged_by_the_set_it_joins
-                || a_store_parts_the_names)
-    }
-
-    /// `true` when `member` never leaves, or leaves only through doors the walk
-    /// marks.
-    ///
-    /// Asked of the doors this scan counted as well as of the moves the
-    /// collector recorded: the table lists a door off the node alone, so a
-    /// constructor argument whose object is never torn down is a door here and
-    /// no move there. The collector refuses such a name a flag, and the scan
-    /// must too, or the walk sets a flag at a door nothing walks through.
-    fn leaves_only_through_marked_doors(
-        &self,
-        member: LocalId,
-        departures: Departures<'_>,
-    ) -> bool {
-        let leaves = departures.all.contains(&member) || self.moves_anywhere.contains_key(&member);
-        match leaves {
-            true => departures.flaggable.contains(&member),
-            false => true,
-        }
-    }
-
-    /// `true` when no store into `member` displaces a value the rest of its set
-    /// still names behind the walk's back: there is none, or every one is a
-    /// statement of the owner's own block. The first runs on every path
-    /// through the block, and the walk gives the name a value of its own there
-    /// while the value it leaves keeps its flag (`bindings::split_store`); each
-    /// later one displaces a value the name holds alone, under its own flag
-    /// (`bindings::flagged_stores`). A store anywhere else runs on some paths
-    /// only, which the split cannot follow ([`Scan::parts_from_the_value`]).
-    pub(super) fn store_splits_the_value(&self, member: LocalId, owner_depth: usize) -> bool {
-        let Some(count) = self.stores.get(&member) else {
-            return true;
-        };
-        self.statement_store_depths
-            .get(&member)
-            .is_some_and(|depths| {
-                depths.len() == *count && depths.iter().all(|depth| *depth == owner_depth)
-            })
-    }
-
-    /// `true` when `set` is not dropped by hand, or no join meets the drop.
-    ///
-    /// The flag belongs to the value, so a `drop` through any name that
-    /// reaches it sets the one flag the scope release reads, and a store
-    /// after it is ordered by the flag as a store after a move is: the
-    /// displaced value is released behind the flag, and the stored one starts
-    /// clear (`bindings::flagged_stores`, `bindings::split_store`). A join
-    /// hands one name another set's value, whose flag the drop of the first
-    /// one would have had to follow across the store.
-    fn drops_leave_the_set_alone(&self, set: &OwnerSet) -> bool {
-        let dropped = set
-            .members()
-            .any(|member| self.dropped_at.contains_key(&member));
-        let joins_the_drop = !set.joined.is_empty() || set.adopted_by.is_some();
-        !dropped || !joins_the_drop
     }
 
     fn note_declaration(&mut self, decl: &HirVariableDecl) {

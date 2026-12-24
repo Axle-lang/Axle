@@ -22,6 +22,7 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_ownership::decide::{FieldClaim, FieldClaimCheck, FieldOwner, FieldScope, Filed};
 
 use crate::error::SemanticError;
+use crate::hir_passes::memory::drop_insertion::decision::journal::ReleaseSite;
 use crate::hir_passes::memory::drop_insertion::decision::{FieldDecisions, FieldSite};
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
@@ -46,7 +47,13 @@ pub(in super::super) fn settle(
     let check = TeardownClaims::of(program, ownership, &proven).verify(&proven);
     report(program, &check, errors);
     let teardowns = untorn_fields(program, plan, errors);
-    release_audit::report_field_decisions("teardown", &teardowns, &[], &program.types);
+    release_audit::report_field_decisions(
+        "teardown",
+        ReleaseSite::Teardown,
+        &teardowns,
+        &[],
+        &program.types,
+    );
 }
 
 /// One internal error per finding of `check`, ordered as the check orders them.

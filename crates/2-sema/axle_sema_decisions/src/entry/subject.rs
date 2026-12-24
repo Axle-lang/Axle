@@ -58,9 +58,10 @@ pub enum Subject {
     /// Whether a `Shared<T>` alias binding keeps its own inc/dec pair, or rides
     /// on the count of the binding it was read from.
     AliasRefcountPair,
-    /// Whether a name releases what it holds at its exit, where its type does
-    /// not settle it: a choice among several objects, a loan on some paths, a
-    /// function value and its environment.
+    /// Who releases a value: what a name holds where its type does not settle
+    /// it (a choice among several objects, a loan on some paths, a function
+    /// value and its environment), and every allocation, field or name the
+    /// release walk leaves unreleased.
     NameRelease,
     /// What a call to a function may write of its caller's memory.
     CalleeWrites,

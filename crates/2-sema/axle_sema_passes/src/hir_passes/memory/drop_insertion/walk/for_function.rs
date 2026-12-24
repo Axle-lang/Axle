@@ -24,6 +24,7 @@ use axle_hir_core::verdict::{CallerElements, LaunchJoins, PointerNullability};
 use axle_hir::expr::UnwindCleanups;
 use axle_hir::program::{HirFunction, NodeIdAllocator};
 
+use axle_sema_decisions::recording;
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
 use axle_sema_ownership::exits::ExitFrames;
@@ -95,6 +96,11 @@ impl<'a> Walker<'a> {
             f.locals.iter().map(|l| (l.id, l.ty.clone())).collect();
         let local_nullability: HashMap<LocalId, PointerNullability> =
             f.locals.iter().map(|l| (l.id, l.nullability)).collect();
+
+        let local_names: HashMap<LocalId, String> = match recording() {
+            true => f.locals.iter().map(|l| (l.id, l.name.clone())).collect(),
+            false => HashMap::new(),
+        };
 
         // Computed once: both reclaim gates read this set, so they must see one
         // answer. A local already given away (an `own` argument, a store into an
@@ -222,6 +228,8 @@ impl<'a> Walker<'a> {
             local_nullability,
             errors,
             fn_span: f.span,
+            function: f.id,
+            local_names,
 
             // Container locals whose destructor the escape passes elided (their
             // owned graph is fully off the heap).

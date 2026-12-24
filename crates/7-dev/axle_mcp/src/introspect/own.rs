@@ -17,7 +17,8 @@
 //! and reading the printout, which is how the gap was found. Everything below is
 //! read off the analysed HIR: the release statements the pass inserted are
 //! nodes in the body, and so is every read, alias and hand-off. Nothing here
-//! re-derives a decision — it reports the ones already taken.
+//! re-derives a decision — it reports the ones already taken. Why a release was
+//! not taken comes from the decision journal of the same compilation.
 //!
 //! # What "never released" means, and does not
 //!
@@ -32,21 +33,23 @@
 //! `ReleaseLedger` files at most one release per backing and refuses a second,
 //! so this view can show a missing release and never a duplicated one.
 //!
-//! Entry: `render(unit, filter)`.
+//! Entry: `render(unit, log, filter)`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Value};
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::HirAllocStrategy;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::pretty::pretty_type;
 use axle_hir::program::{HirFunction, HirLocal};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+
+use axle_sema_decisions::{Decision, Outcome, Subject};
 
 use crate::compile::Unit;
 use crate::envelope::{Envelope, Verdict};
@@ -88,6 +91,9 @@ struct Life {
     /// frame slot: the storage lives in the frame, so the binding's type names
     /// no heap storage to release.
     frame_backed: bool,
+    /// The nodes a release verdict about this binding is filed on: what it is
+    /// declared with and each store into it.
+    nodes: Vec<HirNodeId>,
 }
 
 /// Whether a binding owns storage a release would have to reclaim.
@@ -154,6 +160,7 @@ impl HirVisit for LifeWalk {
             // answers the question.
             HirStmtKind::VariableDecl(d) => {
                 if let Some(init) = &d.init {
+                    self.life(d.local.0).nodes.push(init.peel_casts().id);
                     if let Some(src) = names_local(init) {
                         self.life(d.local.0).aliases.insert(src.0);
                         self.life(src.0).aliased_by.insert(d.local.0);
@@ -196,6 +203,11 @@ impl HirVisit for LifeWalk {
     #[allow(clippy::wildcard_enum_match_arm)]
     fn visit_expr(&mut self, e: &HirExpr) {
         match &e.kind {
+            HirExprKind::Assign(assign) => {
+                if let HirLValue::Local(target) = &assign.target {
+                    self.life(target.0).nodes.push(e.id);
+                }
+            }
             HirExprKind::Call(c) => self.note_handoff(&c.args, &c.target.describe()),
             HirExprKind::HeapAlloc(a)
             | HirExprKind::StackAlloc(a)
@@ -256,12 +268,46 @@ fn sharing_of(unit: &Unit, ty: &axle_hir_core::ty::HirType) -> Value {
         .map_or(Value::Null, |facts| json!(facts.sharing.label()))
 }
 
-/// The report for one binding.
-fn local_report(unit: &Unit, l: &HirLocal, life: Option<&Life>) -> Value {
+/// The refusals the journal filed about one binding of `f`: the lines on a node
+/// its value goes through, and the lines of `f` that name it.
+fn refusals_of(log: &[Decision], f: &HirFunction, l: &HirLocal, life: &Life) -> Vec<Value> {
+    log.iter()
+        .filter(|d| d.subject == Subject::NameRelease)
+        .filter(|d| {
+            // A synthesised node shares one id, which places nothing.
+            let on_its_node = d
+                .node
+                .is_some_and(|node| node != HirNodeId::SYNTHETIC && life.nodes.contains(&node));
+            let names_it = d.function == Some(f.id) && d.is_about_name(&l.name);
+            on_its_node || names_it
+        })
+        .filter_map(|d| match d.outcome {
+            Outcome::Declined(blocker) => Some(json!({
+                "why": format!("{blocker:?}"),
+                "unblock": blocker.what_would_unblock(),
+                "detail": d.detail,
+            })),
+            Outcome::Applied(_) | Outcome::PassChangedProgram => None,
+        })
+        .collect()
+}
+
+/// The report for one binding of `f`.
+fn local_report(
+    unit: &Unit,
+    log: &[Decision],
+    f: &HirFunction,
+    l: &HirLocal,
+    life: Option<&Life>,
+) -> Value {
     let types = &unit.hir.types;
     let empty = Life::default();
     let life = life.unwrap_or(&empty);
     let releases = releases_of(l, life);
+    let why_not_released = match releases.is_empty() && owns_storage(l, life) {
+        true => refusals_of(log, f, l, life),
+        false => Vec::new(),
+    };
     json!({
         "name": l.name,
         "id": l.id.0,
@@ -275,11 +321,17 @@ fn local_report(unit: &Unit, l: &HirLocal, life: Option<&Life>) -> Value {
         "handed_to": life.handed_to,
         "released_by": releases,
         "released": !releases.is_empty(),
+        "why_not_released": why_not_released,
     })
 }
 
 /// Walk one function and report the bindings that pass `filter`.
-fn function_report(unit: &Unit, f: &HirFunction, filter: &Filter<'_>) -> Option<Value> {
+fn function_report(
+    unit: &Unit,
+    log: &[Decision],
+    f: &HirFunction,
+    filter: &Filter<'_>,
+) -> Option<Value> {
     let mut w = LifeWalk {
         lives: BTreeMap::new(),
     };
@@ -297,7 +349,7 @@ fn function_report(unit: &Unit, f: &HirFunction, filter: &Filter<'_>) -> Option<
             let life = w.lives.get(&l.id.0).unwrap_or(&empty);
             owns_storage(l, life) && releases_of(l, life).is_empty()
         })
-        .map(|l| local_report(unit, l, w.lives.get(&l.id.0)))
+        .map(|l| local_report(unit, log, f, l, w.lives.get(&l.id.0)))
         .collect();
 
     if locals.is_empty() {
@@ -307,13 +359,13 @@ fn function_report(unit: &Unit, f: &HirFunction, filter: &Filter<'_>) -> Option<
 }
 
 /// Emit the ownership view for the whole program, or the slice `filter` names.
-pub fn render(unit: &Unit, filter: &Filter<'_>) -> Envelope {
+pub fn render(unit: &Unit, log: &[Decision], filter: &Filter<'_>) -> Envelope {
     let functions: Vec<Value> = unit
         .hir
         .functions
         .iter()
         .filter(|f| filter.function.is_none_or(|n| f.name == n))
-        .filter_map(|f| function_report(unit, f, filter))
+        .filter_map(|f| function_report(unit, log, f, filter))
         .collect();
 
     if functions.is_empty() {

@@ -50,7 +50,12 @@ impl Blocker {
             | Blocker::DynamicArrayLengthHeaderIsRead
             | Blocker::ParameterTypeHasNoCaptureGuarantee
             | Blocker::LoadReadsTheRawSlot
-            | Blocker::CalledThroughOtherLowerers => RepairClass::DeadEnd,
+            | Blocker::CalledThroughOtherLowerers
+            | Blocker::ConstructorUnread
+            | Blocker::NoEscapeVerdict
+            | Blocker::NativeOwnsStorage
+            | Blocker::NoSingleReleaser
+            | Blocker::FieldReleaseNotFiled => RepairClass::DeadEnd,
             Blocker::NoUpperRelation
             | Blocker::ParksWithoutASuspendForm
             | Blocker::WaitWhereAMachineCannotResume
@@ -181,7 +186,24 @@ impl Blocker {
             | Blocker::BindingNullabilityNotProven
             | Blocker::CalledFromOutsideTheProgram
             | Blocker::FunctionAddressTaken
-            | Blocker::ArenaValueOutlivesIteration => RepairClass::Premise,
+            | Blocker::ArenaValueOutlivesIteration
+            | Blocker::ConstructorParksReceiver
+            | Blocker::TraitSlotIsOpen
+            | Blocker::HandleNeverClosed
+            | Blocker::DisplacedValueShared
+            | Blocker::DisplacedStoreUnplaced
+            | Blocker::FieldWrittenOffSpine
+            | Blocker::DisplacedOwnerUnproven
+            | Blocker::StoredOffDeclaringBlock
+            | Blocker::TemporaryHasNoName
+            | Blocker::HolderHasNoDestructor
+            | Blocker::LoanSharedAcrossTurns
+            | Blocker::LoanOwnerEndsFirst
+            | Blocker::LoanTurnsNotHeldApart
+            | Blocker::StorageOriginUnstated
+            | Blocker::PassedReleaseRefused
+            | Blocker::NoReaderTookTheValue
+            | Blocker::DropFlagRefused => RepairClass::Premise,
         }
     }
 

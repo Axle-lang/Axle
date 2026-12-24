@@ -277,15 +277,19 @@ pub fn facts(args: &Value) -> Envelope {
 
 /// `axle_own` — the life of each binding: aliases, hand-offs, releases.
 ///
-/// Reads the analysed HIR and reports; it records no decision of its own, so
-/// unlike `axle_why` / `axle_trace` it needs no journal and cannot be blocked
-/// by one already being live.
+/// Reads the analysed HIR and reports; why a binding keeps no release is read
+/// from the decision journal of the same compile, which is therefore recorded.
 pub fn own(args: &Value) -> Envelope {
     let unreleased_only = match flag(args, "unreleased") {
         Ok(on) => on,
         Err(message) => return sandbox::bad_arg(message),
     };
-    let unit = match compile_input(args) {
+    let Some(recorder) = axle_sema_decisions::recorder() else {
+        return recorder_busy();
+    };
+    let unit = compile_input(args);
+    let log = recorder.take();
+    let unit = match unit {
         Ok(u) => u,
         Err(fail) => return fail.into_envelope(),
     };
@@ -294,7 +298,7 @@ pub fn own(args: &Value) -> Envelope {
         local: args.get("local").and_then(Value::as_str),
         unreleased_only,
     };
-    introspect::own::render(&unit, &filter)
+    introspect::own::render(&unit, &log, &filter)
 }
 
 /// The one answer both recording tools give when the journal is busy.

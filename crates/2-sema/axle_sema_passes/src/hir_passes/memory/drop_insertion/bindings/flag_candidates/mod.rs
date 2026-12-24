@@ -61,4 +61,6 @@ mod scan;
 #[cfg(test)]
 mod tests;
 
-pub(in crate::hir_passes::memory::drop_insertion) use scan::{flag_candidates, Departures};
+pub(in crate::hir_passes::memory::drop_insertion) use scan::{
+    flag_candidates, Departures, FlagRefusal, RefusedSet,
+};

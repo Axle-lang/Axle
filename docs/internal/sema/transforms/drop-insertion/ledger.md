@@ -204,8 +204,10 @@ not release it.
 
 A body whose walk ends with storage it acquired and no producer released or
 handed over is refused: `ledger/release_audit.rs::unreleased` returns the
-internal error for that body. Storage nobody vouched for is not refused; it is
-only reported, behind `AXLE_OWNERSHIP_AUDIT`.
+internal error for that body. Storage nobody vouched for is not refused; each
+local holding it is journalled `StorageOriginUnstated`, and `AXLE_OWNERSHIP_AUDIT`
+prints it
+([the releases nobody files](../../analyses/decision-journal.md#the-releases-nobody-files)).
 
 ## How a declaration picks its release
 

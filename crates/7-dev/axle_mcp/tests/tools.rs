@@ -1945,6 +1945,38 @@ fn test_own_unreleased_filter_is_empty_when_every_release_is_stamped_or_emitted(
     );
 }
 
+/// A name lent storage on one path, with no flag able to follow it, keeps no
+/// release.
+const OWN_LENT: &str = "\
+class Node { pub v : i32; constructor(v : i32) { self.v = v; } drop() {} }\n\
+fn made(v : i32) : Node { return new Node(v); }\n\
+fn f(c : i32, mut lent : Node) : i32 {\n\
+    var n = made(1);\n\
+    if (c > 0) { n = lent; }\n\
+    let kept = n;\n\
+    return n.v + kept.v;\n\
+}\n\
+fn main() : i32 { return f(0, made(2)); }\n";
+
+#[test]
+fn test_own_unreleased_binding_says_why_it_is_not_released() {
+    let r = axle_mcp::call_tool(
+        "axle_own",
+        &json!({ "inline": OWN_LENT, "fn": "f", "local": "n", "unreleased": true }),
+    );
+    assert_eq!(verdict(&r), "pass", "{r}");
+    let why = r
+        .pointer("/data/functions/0/locals/0/why_not_released")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        why.iter()
+            .any(|line| line.get("why").and_then(Value::as_str) == Some("LoanNoFlagFollows")),
+        "{r}"
+    );
+}
+
 /// A constant element count says nothing about where the buffer lives: one too
 /// large for a frame slot is the heap's, and the view says it owns storage. A
 /// small plain-scalar buffer routed to a frame slot owns none.
