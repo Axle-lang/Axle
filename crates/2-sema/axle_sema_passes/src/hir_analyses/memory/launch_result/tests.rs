@@ -8,10 +8,8 @@ use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
-use super::awaited::awaited_future;
-use super::{result_may_borrow_arguments, AwaitedValues, CalleeVerdicts, ResultProofs};
+use super::{result_may_borrow_arguments, AwaitedValues, ResultFacts, ResultOwner};
 use crate::tests;
 
 const PRELUDE: &str = "class Node {
@@ -34,7 +32,7 @@ fn first_awaited(stmts: &[HirStmt]) -> Option<HirExpr> {
         fn visit_stmt(&mut self, stmt: &HirStmt) {
             if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
                 if let Some(init) = decl.init.as_ref() {
-                    if self.0.is_none() && awaited_future(init).is_some() {
+                    if self.0.is_none() && init.awaited_future().is_some() {
                         self.0 = Some(init.clone());
                     }
                 }
@@ -51,13 +49,8 @@ fn first_awaited(stmts: &[HirStmt]) -> Option<HirExpr> {
 fn awaited_is_owned(body: &str, consumer: &str) -> bool {
     let program = tests::analyze_code_uninlined(&format!("{PRELUDE}{body}"));
     let ownership = OwnershipFacts::build(&program);
-    let strings = OwnedStringProducers::build(&program);
-    let callees = CalleeVerdicts::from_stamps(&program);
-    let proofs = ResultProofs {
-        ownership: &ownership,
-        strings: &strings,
-        callees: &callees,
-    };
+    let results = ResultFacts::from_stamps(&program);
+    let proofs = results.proofs(&ownership);
     let f = program
         .functions
         .iter()
@@ -133,6 +126,65 @@ fn main() : i32 { return consume(spawn fresh(3), false) - 3; }
     ));
 }
 
+/// A handle copied from local to local is what its first local held: proven
+/// behind a fresh launch, unproven behind a parameter.
+#[test]
+fn test_awaited_values_copied_handle_follows_the_local_it_came_from() {
+    let consumer = |first: &str| {
+        format!(
+            "fn consume(g : Future<Node>) : i32 {{
+    var a : Future<Node> = {first};
+    var b : Future<Node> = a;
+    var n : Node = await b;
+    return n.v;
+}}
+fn main() : i32 {{ return consume(spawn fresh(3)) - 3; }}
+"
+        )
+    };
+    assert!(awaited_is_owned(&consumer("spawn fresh(3)"), "consume"));
+    assert!(!awaited_is_owned(&consumer("g"), "consume"));
+}
+
+/// The result array of a join is minted by the join, so it is the awaiter's even
+/// where its children are scalars nothing hands over, whichever local kept the
+/// handle and with a deadline or without.
+#[test]
+fn test_awaited_values_join_kept_in_a_local_is_owned() {
+    for wait in ["await j", "await k", "await k.timeout(1000)"] {
+        let body = format!(
+            "fn tick() : i32 {{ return 1; }}
+fn consume() : i32 {{
+    var j : Future<i32[]> = Future::all([ spawn tick(), spawn tick() ]);
+    var k : Future<i32[]> = j;
+    var got : i32[] = {wait};
+    return got[0];
+}}
+fn main() : i32 {{ return consume() - 1; }}
+"
+        );
+        assert!(awaited_is_owned(&body, "consume"), "{wait}");
+    }
+}
+
+/// A local that held a join and then a parameter's handle may hold an array
+/// somebody else releases.
+#[test]
+fn test_awaited_values_join_local_rewritten_from_a_parameter_is_not_owned() {
+    assert!(!awaited_is_owned(
+        "fn tick() : i32 { return 1; }
+fn consume(g : Future<i32[]>, pick : bool) : i32 {
+    var j : Future<i32[]> = Future::all([ spawn tick() ]);
+    if (pick) { j = g; }
+    var got : i32[] = await j;
+    return got[0];
+}
+fn main() : i32 { return consume(Future::all([ spawn tick() ]), false) - 1; }
+",
+        "consume",
+    ));
+}
+
 /// The predicate the frame and the caller must read the same way: which result
 /// shapes may name an argument's storage.
 #[test]
@@ -142,23 +194,23 @@ fn test_result_may_borrow_arguments_by_result_shape() {
     let future = |inner: HirType| HirType::Future(Box::new(inner));
 
     assert!(
-        result_may_borrow_arguments(&future(class()), false),
+        result_may_borrow_arguments(&future(class()), ResultOwner::Unproven),
         "an owned object the callee is not proven to hand over may name an argument"
     );
     assert!(
-        !result_may_borrow_arguments(&future(class()), true),
+        !result_may_borrow_arguments(&future(class()), ResultOwner::Consumer),
         "a result proven fresh for its consumer names no argument"
     );
     assert!(
-        !result_may_borrow_arguments(&future(HirType::I32), false),
+        !result_may_borrow_arguments(&future(HirType::I32), ResultOwner::Unproven),
         "a scalar result is its bits"
     );
     assert!(
-        !result_may_borrow_arguments(&future(shared()), false),
+        !result_may_borrow_arguments(&future(shared()), ResultOwner::Unproven),
         "a strong reference carries a count of its own"
     );
     assert!(
-        result_may_borrow_arguments(&class(), false),
+        result_may_borrow_arguments(&class(), ResultOwner::Unproven),
         "a plain non-`Future` result reads the same way"
     );
 }

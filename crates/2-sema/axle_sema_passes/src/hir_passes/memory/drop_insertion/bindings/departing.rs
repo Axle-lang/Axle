@@ -24,7 +24,7 @@
 //! Left out, keeping the body-wide answer: an allocation whose constructor
 //! parks its receiver (it left at its declaration), a name a drop flag serves
 //! (the flag already says which path moved it), one dropped by hand, one stored
-//! into again, and any binding of an `async` body, whose raising paths resume a
+//! into again, and any binding of a machine, whose raising paths resume a
 //! coroutine frame this walk does not model.
 //!
 //! # Where it leaves
@@ -38,7 +38,7 @@
 //! coroutine in the statement, whose body may name the binding after the
 //! statement ends — the call inside `spawn f(t)` lends `t` to nobody.
 //!
-//! An `async` call never lends here, and for an object that agrees with the
+//! A machine call never lends here, and for an object that agrees with the
 //! release side's door
 //! ([`CallMoves::argument_holders`](super::call_moves::CallMoves::argument_holders)):
 //! the door strikes the coroutine frame of an object only when the awaited
@@ -94,7 +94,7 @@ pub(in super::super) struct DepartingLocals {
 impl DepartingLocals {
     /// The candidates of `f`.
     pub(in super::super) fn of(f: &HirFunction, inputs: DepartingInputs<'_>) -> Self {
-        if f.is_async {
+        if f.is_machine() {
             return Self::default();
         }
         let mut scan = CandidateScan {
@@ -302,7 +302,6 @@ impl HirVisit for BeyondUse<'_> {
             // A launch, a closure or a coroutine may read the binding after the
             // statement ends, or capture it without naming it in its body.
             HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_)
             | HirExprKind::Closure(_) => self.found = true,

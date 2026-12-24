@@ -34,10 +34,10 @@ pub(super) fn verdict(f: &HirFunction, outcome: Outcome, detail: String) {
 /// thing that would have to change rather than a list of everything wrong at
 /// once.
 pub(super) fn refusal(f: &HirFunction) -> (Blocker, String) {
-    if f.is_async {
+    if f.is_machine() {
         return (
             Blocker::BodyNotAnalysable,
-            "an async body suspends, so its frame outlives the call".to_string(),
+            "a machine suspends, so its frame outlives the call".to_string(),
         );
     }
     if !matches!(

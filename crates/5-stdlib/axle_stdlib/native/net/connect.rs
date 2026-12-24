@@ -1,68 +1,92 @@
-//! Connecting a `Socket` to a peer — the two ways Axle reaches one.
+//! Connecting a `Socket` to a peer, on a stack or without one.
 //!
 //! # Pipeline role
 //!
-//! The blocking way resolves the name, walks the addresses and waits out the
-//! handshake, all off the carrier through [`super::blocking`]. The async way
-//! starts the connect non-blocking and becomes a reactor future watched for
-//! writability — the readiness protocol accept, read and write already ride.
-//! Starting the connect and reading its verdict are both [`super::sys`]'s.
+//! | The caller | The host | The wait |
+//! |---|---|---|
+//! | has a stack | any | a worker resolves, walks the addresses and waits out the handshake |
+//! | is a machine | an address literal | the event loop watches the handshake for writability |
+//! | is a machine | a name, or any host under `connectWithin` | the same worker |
+//!
+//! A lookup may not run on the event-loop thread, which is why a name takes the
+//! worker. Starting a connect and reading its verdict are [`super::sys`]'s.
 //!
 //! # Entry / exit invariants
 //!
-//! Entry: the blocking path is given a host to resolve and one deadline for
-//! the pair, and it holds no lock across the park. The async path is given a
-//! numeric `addr`, its caller having established that no name lookup is owed —
-//! a lookup may not run on the event-loop thread.
+//! Entry: the target is owned, so no lock is held across the wait.
 //!
-//! Exit: the blocking path returns a connected [`Sock`] or a
-//! [`ConnectFailure`] naming the step that failed, never both. The future
-//! settles exactly once, and the socket is owned by the pending operation
-//! until it lands in the socket's table — an abandoned connect closes its own
-//! descriptor. Writability alone is never read as success: a refused
-//! connection reports through the same readiness, so the verdict is always
-//! the socket's own pending error.
+//! Exit: a connection lands in the socket's table, or a refusal worded by
+//! [`connect_error`] is raised — the same words from every door. The socket is
+//! owned by the pending operation until it lands, so an abandoned connect closes
+//! its own descriptor. Writability alone is never read as success: a refused
+//! connection reports through the same readiness, so the verdict is the socket's
+//! own pending error.
 
 use core::fmt;
 use core::time::Duration;
 use std::time::Instant;
 
+use axle_runtime::blocker::BlockingCall;
 use axle_runtime::coro::{register_io_eager, IoPollable, PollInterest};
 use axle_runtime::marshal::AxleException;
+use axle_stdlib_macros::axle_native;
 
-use super::addr::SocketAddr;
-use super::blocking;
+use super::addr::{PortOutOfRange, SocketAddr};
 use super::refusal::{self, network_refusal, Refusal, Subject};
-use super::socket::{install_into, SharedStream};
-use super::sys::{Sock, SysError};
+use super::socket::{install_into, ConnectTarget, Connected, LockedSocket};
+use super::sys::{self, Lookup, Sock, SysError};
 use super::timeout;
+use crate::native::class_names::SOCKET;
 use crate::native::errors::{AxleError, AxleResult};
+use crate::native::handles;
 
-/// Start the connect and register the reactor future; the connection lands in
-/// `stream`, the table of the socket the connect is for.
-pub(in crate::native::net) fn register_connect(stream: SharedStream, addr: SocketAddr) -> i64 {
+/// The word a `Future<void>` settles with.
+const VOID: i64 = 0;
+
+/// Start the handshake with `addr` and answer the `Future<void>` the event loop
+/// settles.
+fn register_connect(target: ConnectTarget, addr: SocketAddr) -> i64 {
     match Sock::begin_connect(&addr) {
         Ok(pending) => register_io_eager(Box::new(ConnectOp {
-            stream,
+            target,
             pending: Some(pending),
         })),
         Err(e) => {
-            AxleException::io_exception(&failure(&e));
-            0
+            refusal::raise_failure(&target.refused(e));
+            VOID
         }
     }
 }
 
-/// One wording for a connect that did not land, so the three sites below
-/// cannot describe the same failure two ways.
-fn failure(e: &SysError) -> String {
-    refusal::message(Subject::ConnectAsync, Refusal::Failed(e))
+impl ConnectTarget {
+    /// A handshake with this target that did not land.
+    fn refused(&self, cause: SysError) -> AxleError {
+        connect_error(&self.host, self.port, &ConnectFailure::Connect(cause))
+    }
+
+    /// The address the host spells, `None` for a name that owes a lookup.
+    fn literal_address(&self) -> Option<SocketAddr> {
+        // The numeric-only lookup never reaches the network, so it may run on
+        // the event-loop thread.
+        let found = sys::resolve(&self.host, self.port, Lookup::NumericOnly).ok()?;
+        found.first().copied()
+    }
+
+    /// The `Future<void>` of a connect a worker makes under `deadline`.
+    fn on_worker(self, deadline: Duration) -> i64 {
+        let BlockingCall { work, finish } = self.connecting(deadline);
+        let raising = BlockingCall {
+            work,
+            finish: move |answered: Option<Connected>| raise_if_refused(finish(answered)),
+        };
+        raising.future()
+    }
 }
 
 /// In-flight non-blocking connect: watched writable, then the socket's own
 /// pending error decides whether the handshake landed.
 struct ConnectOp {
-    stream: SharedStream,
+    target: ConnectTarget,
     pending: Option<Sock>,
 }
 
@@ -76,31 +100,23 @@ impl IoPollable for ConnectOp {
 
     fn try_complete(&mut self) -> Option<i64> {
         let sock = self.pending.as_ref()?;
-        match sock.take_error() {
-            Ok(None) => {}
-            Ok(Some(code)) => {
-                AxleException::io_exception(&failure(&SysError::Os(code)));
-                self.pending = None;
-                return Some(0);
-            }
-            Err(e) => {
-                AxleException::io_exception(&failure(&e));
-                self.pending = None;
-                return Some(0);
-            }
-        }
-        match sock.is_connected() {
+        let landed = match sock.take_error() {
+            Ok(None) => sock.is_connected(),
+            Ok(Some(code)) => Err(SysError::Os(code)),
+            Err(e) => Err(e),
+        };
+        match landed {
             // Still in flight — come back on the next readiness.
             Ok(false) => None,
             Ok(true) => {
                 let sock = self.pending.take()?;
-                install_into(&self.stream, sock);
-                Some(0)
+                install_into(&self.target.stream, sock);
+                Some(VOID)
             }
             Err(e) => {
-                AxleException::io_exception(&failure(&e));
                 self.pending = None;
-                Some(0)
+                refusal::raise_failure(&self.target.refused(e));
+                Some(VOID)
             }
         }
     }
@@ -155,21 +171,14 @@ impl fmt::Display for SocketTarget<'_> {
     }
 }
 
-/// The connect's wait, off the carrier — free on its target so no lock and no
-/// handle is held across the park it takes.
-pub(in crate::native::net) fn offload_connect(
-    host: &str,
-    port: u16,
-    timeout: Duration,
-) -> AxleResult<Result<Sock, ConnectFailure>> {
-    let host = host.to_string();
-    blocking::offload(move || connect_now(&host, port, timeout))
-}
-
 /// Resolve `host:port` under `timeout` and connect to the first address that
 /// answers — the whole blocking body of a connect, free on its arguments so a
 /// carrier can hand it to a worker. The one deadline bounds both phases.
-fn connect_now(host: &str, port: u16, timeout: Duration) -> Result<Sock, ConnectFailure> {
+pub(in crate::native::net) fn connect_now(
+    host: &str,
+    port: u16,
+    timeout: Duration,
+) -> Result<Sock, ConnectFailure> {
     let started = Instant::now();
     let addrs =
         timeout::resolve_with_timeout(host, port, timeout).map_err(ConnectFailure::Resolve)?;
@@ -197,6 +206,82 @@ fn deadline_left(timeout: Duration, spent: Duration) -> Option<Duration> {
     (!remaining.is_zero()).then_some(remaining)
 }
 
+// ============================================================================
+// FFI — Socket.connect / connectWithin
+// ============================================================================
+
+/// Raise what a connect was refused for.
+fn raise_if_refused(connected: AxleResult<()>) {
+    if let Err(refused) = connected {
+        refusal::raise_failure(&refused);
+    }
+}
+
+/// The connect of the socket behind `handle`, `None` with the refusal raised
+/// when the handle or its port names no target.
+///
+/// The target is taken under the lock, which is let go before the wait (see
+/// `blocking::offload`); the connection lands in the socket's shared table,
+/// never through the handle the owner may release meanwhile.
+fn target_of(handle: i64) -> Option<ConnectTarget> {
+    handles::with_or_raise::<LockedSocket, _, PortOutOfRange>(
+        handle,
+        handles::HandleRaise::io(SOCKET),
+        None,
+        |s| s.lock().connect_target().map(Some),
+    )
+}
+
+/// The deadline `connectWithin` asks for: `0`, and anything below, keeps the
+/// default, so the Axle side needs no branch.
+fn deadline_of(millis: i32) -> Duration {
+    match u64::try_from(millis) {
+        Ok(millis @ 1..) => Duration::from_millis(millis),
+        Ok(0) | Err(_) => timeout::default_timeout(),
+    }
+}
+
+#[axle_native]
+fn __axle_stdlib_net_Socket_connect(handle: i64, _err: *mut AxleException) {
+    if let Some(target) = target_of(handle) {
+        raise_if_refused(target.connecting(timeout::default_timeout()).wait());
+    }
+}
+
+/// `connect`'s suspend form. A target refused here has raised already, and the
+/// caller polls for it before it awaits anything.
+#[axle_native]
+fn __axle_stdlib_net_Socket___pollConnect(handle: i64, _err: *mut AxleException) -> i64 {
+    match target_of(handle) {
+        Some(target) => match target.literal_address() {
+            Some(addr) => register_connect(target, addr),
+            None => target.on_worker(timeout::default_timeout()),
+        },
+        None => VOID,
+    }
+}
+
+/// `connect()` under a caller's deadline.
+#[axle_native]
+fn __axle_stdlib_net_Socket_connectWithin(handle: i64, millis: i32, _err: *mut AxleException) {
+    if let Some(target) = target_of(handle) {
+        raise_if_refused(target.connecting(deadline_of(millis)).wait());
+    }
+}
+
+/// `connectWithin`'s suspend form, refused as `connect`'s is.
+#[axle_native]
+fn __axle_stdlib_net_Socket___pollConnectWithin(
+    handle: i64,
+    millis: i32,
+    _err: *mut AxleException,
+) -> i64 {
+    match target_of(handle) {
+        Some(target) => target.on_worker(deadline_of(millis)),
+        None => VOID,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,8 +301,8 @@ mod tests {
         assert_eq!((exact, over), (None, None));
     }
 
-    /// A blocking connect's failure reads as the async verb's does, under the
-    /// blocking verb's name and against the `host:port` it aimed at.
+    /// A connect's failure reads under the verb's name and against the
+    /// `host:port` it aimed at.
     #[test]
     fn test_connect_error_names_the_target_and_the_cause() {
         let error = connect_error(

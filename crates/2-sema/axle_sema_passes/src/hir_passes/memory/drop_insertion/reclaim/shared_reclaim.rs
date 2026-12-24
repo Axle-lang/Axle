@@ -13,7 +13,7 @@
 //! holds its scope entry. Only a name with a live scope entry qualifies — the
 //! entry is the proof the binding owns a count at all — and only a right-hand
 //! side whose count is provably its own (`classify_init` answers `SoleOwner`
-//! for a fresh allocation, a call or `null`; a conditional that may yield an
+//! for a fresh allocation, a call, a wait or `null`; a conditional that may yield an
 //! alias is left alone, which leaks instead of double-freeing).
 //!
 //! A store into a `Shared<T>` **field** (`h.cur = v`) displaces a count the same
@@ -34,7 +34,7 @@ use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr, HirLValue, StorageOrigin};
 use axle_hir::stmt::HirStmt;
 
 use axle_sema_facts::ownership::rc::{
@@ -56,8 +56,11 @@ impl Walker<'_> {
             .get(&local)
             .is_some_and(|ty| ty.is_strong_refcounted());
         let fresh_leaf = matches!(
-            assign.value.kind,
-            HirExprKind::SharedAlloc(_) | HirExprKind::Call(_) | HirExprKind::NullLiteral
+            assign.value.storage_origin(),
+            StorageOrigin::SharedObject
+                | StorageOrigin::Call(_)
+                | StorageOrigin::Awaited
+                | StorageOrigin::Null
         ) && matches!(
             classify_init(&assign.value, &self.local_tys),
             RcInitSource::SoleOwner

@@ -11,7 +11,7 @@
 // element rather than crash cleanly.
 //
 // `cmpI32` is an ordinary `fn`. It degrades to the thin pointer at the
-// argument because it captures nothing, throws nothing and is not async —
+// argument because it captures nothing and throws nothing —
 // the three things that would make one word impossible.
 
 extern "C" fn qsort(base : ptr, n : i64, size : i64, cmp : extern "C" (ptr, ptr) => i32) : void;

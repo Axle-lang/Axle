@@ -85,7 +85,6 @@ impl HirExpr {
             | HirExprKind::LayoutQuery(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)

@@ -173,20 +173,18 @@ fn narrowed_read_type(ctx: &LowerCtx, kind: &HirExprKind, declared: HirType) -> 
 /// Resolve a bare top-level function name in value position to a first-class
 /// function value (`HirExprKind::FnValue`) typed by the callee's signature.
 ///
-/// Restricted to a non-generic, non-async free function: a generic template
-/// has no single concrete signature to expose, and an async function yields a
-/// `Future` rather than a plain callable — both fall through to the
-/// undefined-variable diagnostic rather than minting an ill-typed value.
+/// Restricted to a non-generic free function: a generic template has no single
+/// concrete signature to expose, so it falls through to the undefined-variable
+/// diagnostic rather than minting an ill-typed value.
 fn try_resolve_as_fn_value(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr> {
     let fid = ctx.naming.ids.lookup_function(name)?;
     let func = ctx.program.functions.get(fid.0 as usize)?;
-    if !func.type_params.is_empty() || func.is_async {
+    if !func.type_params.is_empty() {
         return None;
     }
     let sig = FunctionSig {
         params: func.params.iter().map(|p| p.ty.clone()).collect(),
         return_type: Box::new(func.return_type.clone()),
-        is_async: false,
         is_variadic: false,
         abi: FnAbi::Axle,
     };

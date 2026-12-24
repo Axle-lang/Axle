@@ -35,7 +35,7 @@ tells you how to call a symbol before you open its reference page.
   instance state, reached through `::`: `Random::seed(42)`,
   `Float::parse("1.0")`. A façade is just a namespace for related
   operations — there is nothing to construct. The prelude classes
-  (`Console`, `Random`, `Async`, `ProcessBuilder`, `Process`, `Float`,
+  (`Console`, `Random`, `ProcessBuilder`, `Process`, `Float`,
   `Char`) need no `use`.
 
   A façade earns its place by holding state between calls, or by
@@ -107,7 +107,7 @@ explicit `use`.
 
 | Kind | Names |
 |---|---|
-| Classes | `Console`, `Random`, `Async`, `ProcessBuilder`, `Process`, `Float`, `Char`, `String` |
+| Classes | `Console`, `Random`, `ProcessBuilder`, `Process`, `Float`, `Char`, `String` |
 | Exception hierarchy | `Exception`, `RuntimeException`, `IOException`, `FileNotFoundException`, `ParseException`, `IllegalArgumentException`, `IllegalStateException`, `IndexOutOfBoundsException`, and the rest of the family in `std/lang` |
 | Free functions | `exit`, `sleep`, `now`, `nanoTime` (from `std::sys`); `argc`, `hasEnv`, `pid`, `parentPid` (from `std::sys::process`) |
 | Built-in print functions | `print`, `println`, `eprint`, `eprintln` |
@@ -241,7 +241,7 @@ name is keyed on the module's own file name.
 | [`std/time`](./reference/README.md)         | Time (`time`) and calendar date-time (`datetime`)         | [Numeric and time](../recipes/numeric-time.md) |
 | [`std/sys`](./reference/README.md)          | Clocks, `exit` and `sleep`, OS info, and the `process`, `env`, `sysinfo` and `cli` submodules | [CLI tools and system](../recipes/cli-system.md) |
 | [`std/system/log`](./reference/README.md) | Levelled logging (`log::setLevel(LogLevel::INFO)`)        | [CLI tools and system](../recipes/cli-system.md) |
-| [`std/concurrent`](./reference/README.md)   | `Thread`, `Async`, locks (`ReentrantLock`, `ReadWriteLock`), channels, atomics (`AtomicI32`, `AtomicI64`, `AtomicBoolean`), `CountDownLatch`, `Semaphore` | [Concurrency primitives](../concurrency/concurrency-primitives.md) |
+| [`std/concurrent`](./reference/README.md)   | `Thread`, locks (`ReentrantLock`, `ReadWriteLock`), channels, atomics (`AtomicI32`, `AtomicI64`, `AtomicBoolean`), `CountDownLatch`, `Semaphore` | [Concurrency primitives](../concurrency/concurrency-primitives.md) |
 | [`std/ffi`](./reference/README.md) | C interop bindings: `libc` (`mem`, `cstr`, `fs`, `proc`), `libm` (`sqrt` and the other math functions), and `runtime` | [FFI](../interop/ffi.md) |
 
 ## API reference

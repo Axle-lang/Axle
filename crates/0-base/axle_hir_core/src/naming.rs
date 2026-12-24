@@ -26,9 +26,9 @@ mod visibility;
 // Named one by one: the row type `COMPILER_STATICS` is built from is read
 // through the table, never named by a caller.
 pub use handles::{
-    ASYNC_ALL_METHOD, CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME, COMPILER_STATICS,
-    HANDLE_RAW_INDEX_METHOD, HANDLE_RELEASE_METHOD, IS_ALIVE_METHOD, THREAD_CREATE_METHOD,
-    THREAD_JOIN_METHOD, THREAD_RUN_METHOD, TIMEOUT_METHOD,
+    CLOSEABLE_RELEASE_METHOD, CLOSEABLE_TRAIT_NAME, COMPILER_STATICS, DEADLINE_FN,
+    FUTURE_ALL_METHOD, HANDLE_RAW_INDEX_METHOD, HANDLE_RELEASE_METHOD, IS_ALIVE_METHOD,
+    THREAD_CREATE_METHOD, THREAD_JOIN_METHOD, THREAD_RUN_METHOD, TIMEOUT_METHOD,
 };
 pub use iteration::{
     ELEMENT_AT_METHOD, FOR_ARRAY_LOCAL, FOR_CURSOR_LOCAL, FOR_INDEX_LOCAL, FOR_ITERATOR_LOCAL,
@@ -38,9 +38,9 @@ pub use iteration::{
 };
 
 pub use lang_names::{
-    ASYNC_RECEIVER_NAME, AWAIT_KEYWORD, FUTURE_TYPE_NAME, HASHING_COLLECTION_NAMES,
-    RANGE_FIELD_NAMES, RANGE_INCLUSIVE_FIELD, RANGE_TYPE_NAME, SELF_PARAM_NAME, SHARED_TYPE_NAME,
-    SPAWN_KEYWORD, STDLIB_EXCEPTION_NAMES, THREAD_TYPE_NAME, WEAK_TYPE_NAME,
+    AWAIT_KEYWORD, FUTURE_TYPE_NAME, HASHING_COLLECTION_NAMES, RANGE_FIELD_NAMES,
+    RANGE_INCLUSIVE_FIELD, RANGE_TYPE_NAME, SELF_PARAM_NAME, SHARED_TYPE_NAME, SPAWN_KEYWORD,
+    STDLIB_EXCEPTION_NAMES, THREAD_TYPE_NAME, WEAK_TYPE_NAME,
 };
 pub use member_keys::{
     crate_qualify, ctor_of, ctor_of_indexed, dtor_of, impl_method_fn, is_internal,
@@ -50,13 +50,15 @@ pub use member_keys::{
     CTOR_NAME, CTOR_SUFFIX, DTOR_NAME, DTOR_SUFFIX, LLVM_SEP, QUALIFIED_SEP, TRAIT_BOX_FIELD,
 };
 pub use temporaries::{
-    async_await_temp_name, async_departure_temp_name, async_frame_name, async_pend_field_name,
-    async_throw_temp_name, fallback_field_label, fallback_local_label, fallback_param_label,
-    field_release_temp, is_compiler_temporary, moved_flag_temp, outlined_tail, own_argument_temp,
-    own_discarded_temp, own_operand_temp, own_tail_temp, owned_param_binding_name,
-    return_temp_name, string_temp_name, synthetic_arg_name, ADDRESS_EXPRESSION_LABEL,
-    ASYNC_FRAME_PARAM_ID, ASYNC_FRAME_PARAM_NAME, ASYNC_STATE_FIELD, ASYNC_STATE_FIELD_INDEX,
-    OWN_OPERAND_TEMP_PREFIX, OWN_TEMP_PREFIX,
+    fallback_field_label, fallback_local_label, fallback_param_label, field_release_temp,
+    is_compiler_temporary, machine_await_temp_name, machine_choice_temp_name, machine_clone_name,
+    machine_deadline_field_name, machine_departure_temp_name, machine_frame_name,
+    machine_loop_turned_name, machine_operand_temp_name, machine_pend_field_name,
+    machine_throw_temp_name, moved_flag_temp, natural_function_name, outlined_tail,
+    own_argument_temp, own_discarded_temp, own_operand_temp, own_tail_temp,
+    owned_param_binding_name, return_temp_name, string_temp_name, synthetic_arg_name,
+    ADDRESS_EXPRESSION_LABEL, MACHINE_FRAME_PARAM_ID, MACHINE_FRAME_PARAM_NAME,
+    MACHINE_STATE_FIELD, MACHINE_STATE_FIELD_INDEX, OWN_OPERAND_TEMP_PREFIX, OWN_TEMP_PREFIX,
 };
 pub use visibility::Visibility;
 
@@ -123,24 +125,34 @@ mod tests {
     }
 
     #[test]
-    fn async_frame_name_brackets_with_dollar_marker() {
-        assert_eq!(async_frame_name("fetch"), "__AsyncFrame$fetch");
+    fn machine_frame_name_brackets_with_dollar_marker() {
+        assert_eq!(machine_frame_name("fetch"), "__MachineFrame$fetch");
     }
 
     #[test]
-    fn async_pend_field_name_formats_index() {
-        assert_eq!(async_pend_field_name(0), "__pend_0");
-        assert_eq!(async_pend_field_name(2), "__pend_2");
+    fn machine_pend_field_name_formats_index() {
+        assert_eq!(machine_pend_field_name(0), "__pend_0");
+        assert_eq!(machine_pend_field_name(2), "__pend_2");
     }
 
     #[test]
-    fn async_await_temp_name_formats_id() {
-        assert_eq!(async_await_temp_name(7), "__aw_7");
+    fn machine_deadline_field_name_formats_index() {
+        assert_eq!(machine_deadline_field_name(3), "__deadline_3");
     }
 
     #[test]
-    fn async_throw_temp_name_formats_id() {
-        assert_eq!(async_throw_temp_name(7), "__thw_7");
+    fn machine_operand_temp_name_formats_id() {
+        assert_eq!(machine_operand_temp_name(7), "__op_7");
+    }
+
+    #[test]
+    fn machine_await_temp_name_formats_id() {
+        assert_eq!(machine_await_temp_name(7), "__aw_7");
+    }
+
+    #[test]
+    fn machine_throw_temp_name_formats_id() {
+        assert_eq!(machine_throw_temp_name(7), "__thw_7");
     }
 
     #[test]

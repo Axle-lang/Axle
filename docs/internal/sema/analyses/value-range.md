@@ -177,7 +177,7 @@ error. `HirFunction::window_checks` lists the markers a body holds. The one wind
 codegen does read is a *stamp*: the `window_claims` row (optional, after `address_taken`)
 writes `ParamAbiAttrs::window` and `HirFunction::result_window` on a function whose every
 caller and every `return` the proof saw — not `main`, an export or a native, not a function
-whose address is taken, not an `async` or carried body, and a result only when the function
+whose address is taken, not a machine or carried body, and a result only when the function
 cannot raise — and codegen states them as LLVM `range` attributes
 ([`attrs-param.md`](../../codegen/optimization/attrs-param.md#range-on-a-bounded-integer-sema-owned-stamp-one-linkage-gate-here)).
 
@@ -226,7 +226,7 @@ authority is the soundness section of the module's `//!`:
 | nothing in the region can move an array: no release, destructor, suspension or `synchronized` block, and no user call that is not stable (re-points no array, frees nothing, stores only scalars, lets no exception out, always returns or traps; see [`effects.md`](effects.md)) | `scan.rs`, `stable_callees.rs` |
 
 The pass runs over the bodies `HirFunction::is_source_body` admits: not native,
-not async, not a template body, and reached. A generic template is carried as its
+not a machine, not a template body, and reached. A generic template is carried as its
 class's `generic_body`, and the loop-node precheck does not survive the
 per-instance clone, so hoisting the template would leave each instance elided with
 no trap. The concrete **instance** (a carried body with

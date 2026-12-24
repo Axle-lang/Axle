@@ -132,7 +132,7 @@ The match is **narrow**. Each clause is a way the proof could fail:
 
 | Clause | Accepted form | Refused form |
 |---|---|---|
-| Store | Top-level `local[idx] = rhs`, with `rhs` read-only, not reading `local`, and every call in it a direct call to a function that declares no exception and is not `async` | A store nested under a condition, or any other statement touching `local`; a callee that may raise or suspend; a method, trait, builtin, indirect or imported callee |
+| Store | Top-level `local[idx] = rhs`, with `rhs` read-only, not reading `local`, and every call in it a direct call to a function that declares no exception and is not a machine | A store nested under a condition, or any other statement touching `local`; a callee that may raise or suspend; a method, trait, builtin, indirect or imported callee |
 | Loop head | `for (idx of 0..N)`, or `for (idx of 0..=N-1)` for a literal count; `for (idx of 0..n)` for a bare-binding count | A range that covers a different count, or `0..=n-1` over a binding |
 | Counted `while` | `while (i < N)` where `i` starts at `0` and steps by `1` | A counter that starts elsewhere, is rewritten before the loop, or has another bound |
 | Two-level nest | `for (o of 0..A) { for (n of 0..B) { buf[o * B + n] = rhs } }` over a literal count `A * B`, the index spelled out in either operand order or read from an immutable `let` holding it, in a type that represents every cell index | A stride other than `B`, a product other than the count, a store under a condition, a mutable alias, either induction written, a `break` / `continue` / `return` / `throw` in either body, any other statement of the outer body touching the buffer |

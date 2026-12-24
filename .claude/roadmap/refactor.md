@@ -219,7 +219,7 @@ runtime's `mem/` unit tests, red without the fix if a discipline diverges.
   `mem/new_array.rs`.
 - 32-bit not supported: the `u64` cache keys mitigate the immediate problem;
   full support requires a sweep of the targets.
-- **`spawn` thunk (`concurrency/thunk.rs::emit_ctor_alloc_call`)** re-does by hand
+- **`spawn` thunk (`concurrency/launch/thunk.rs::emit_ctor_alloc_call`)** re-does by hand
   the `malloc + zero-init + constructor call` sequence that `alloc/heap.rs::lower_alloc`
   owns for `new T()`. Placing the RTTI label is already shared (`cg.stamp_tag`)
   and the `malloc` goes through `cg.emit_struct_malloc`. The zero-init and ctor steps remain.
@@ -1504,16 +1504,16 @@ became necessary again, nothing turns red.
 > is missing, not the behaviour.
 
 The fact is written by `drop_insertion` (the proof), reset to
-`conservative(false)` by `async_lowering` (the documented erasure), and imported
+`conservative(false)` by `machine_lowering` (the documented erasure), and imported
 from the exports by `free_function` (build). Nothing in a schedule expresses
 the erasure: it is the positional order of `clean_program` that carries the
-contract. Reordering `lower_async` after the post-check would make
+contract. Reordering `machine_lowering` after the post-check would make
 `thread_result_release` read a "fresh" proof on the machine body instead of the
 natural body — and license a false `noalias`.
 
-**Where** : `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/async_lowering/mod.rs` (the erasure), `memory/drop_insertion`, `driver/free_function.rs`.
+**Where** : `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/mod.rs` (the erasure), `memory/drop_insertion`, `driver/free_function.rs`.
 
-**Guard** : a `SemaFact::FreshAllocProof` destroyed by the async_lowering row —
+**Guard** : a `SemaFact::FreshAllocProof` destroyed by the machine_lowering row —
 the `destroys` mechanism already exists for transforms.
 
 **Size** : S.
@@ -1781,7 +1781,7 @@ and that nothing states in the HIR. (The `T | null` boundaries that were decided
 same way no longer are: sema puts the `NullableWrap`, codegen reads the HIR type.)
 
 **Where** : `crates/3-codegen/axle_codegen_lowering/src/assignment/store_shape.rs`,
-`crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/async_lowering/`.
+`crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/`.
 
 **Leads** : the async lowering types the field as an address, or puts an explicit cast
 on the value it stores there; `reconcile_store_shape` keeps only the refusal.
@@ -1808,7 +1808,7 @@ from the two HIR types. Removing this reconciliation makes the corpus fail on
 `crates/3-codegen/axle_codegen_lowering/src/expr/match_expr.rs` (`store_arm_result`); the producers:
 `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/accessor_coalesce/`,
 `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/method/safe_nav.rs`,
-`crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/async_lowering/normalize.rs`,
+`crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/waits/normalize.rs`,
 `crates/2-sema/axle_sema_passes/src/hir_passes/loops/gather_prefetch/mod.rs`,
 `crates/2-sema/axle_sema_passes/src/hir_passes/numeric/mersenne_modulo/fold.rs`.
 
@@ -2302,8 +2302,8 @@ Found on re-reading the branch, in addition to the comparison strategy (§632):
 | `mem/index/gep.rs`, `gep_shape` | the shape of the GEP, from the type of the receiver |
 | `alloc/free.rs`, `lower_free` | header path or plain `free`, from `is_dynamic_array()` |
 | `alloc/heap.rs`, `is_class` | the setting of the type tag, from the definition of the type |
-| `concurrency/thunk.rs`, `target_abi_args` | the passing of an argument by slot, from `is_static_array()` |
-| `concurrency/spawn.rs` | the type of the result slot, stripping `Future` by hand whereas `SpawnKind` already says it |
+| `concurrency/launch/thunk.rs`, `target_abi_args` | the passing of an argument by slot, from `is_static_array()` |
+| `concurrency/launch/spawn.rs` | the type of the result slot, stripping `Future` by hand whereas `SpawnKind` already says it |
 | `builtins/hash.rs`, `lower_hash_key` | the hashing strategy, from the type of the key |
 
 **Repro** : each line can be read in the file cited.
@@ -2388,7 +2388,7 @@ Found on re-reading the branch, without changing anything.
 | "declare a runtime symbol then call it", without the arena synchronisation | `concurrency/`: `join_resume.rs`, `thunk.rs`, `await_op.rs`, `discard.rs`, `join_create.rs`, `coro_create.rs`, `args_block.rs`; `builtins/string_clone.rs` | a door sister to `RuntimeCall`, which checks the arguments against the catalogue |
 | "declare an intrinsic from the argument types, call it, require a value" | `builtins/bits.rs`, `hash.rs`, `cmp3.rs`, `ops/float_intrinsic.rs`, `ops/cmp/strings.rs` | make the shape of `vector_builtins::call_intrinsic` public |
 | the read of the length header then the static tag mask | `builtins/string_clone.rs` (`read_masked_len`), `builtins/strings.rs` | a method of `ObjectHeaders` that takes its tags |
-| the synthesised symbol counter incremented by hand | `concurrency/thunk.rs`, `join_resume.rs`, `array_drop.rs` | a method of `ModuleCg` |
+| the synthesised symbol counter incremented by hand | `concurrency/launch/thunk.rs`, `join_resume.rs`, `array_drop.rs` | a method of `ModuleCg` |
 | `require_int_handle` also serves for a duration, and then returns the handle's message | `concurrency/await_op.rs` | `require_int` and a message for the duration |
 | a diagnostic message as a literal | `loops/range/latch.rs`, `ops/float_intrinsic.rs` | `error::msg` |
 | tests outside the naming convention, which redo `param` / `mk_expr` | `loops/bulk.rs` | the module's helpers (`buffer`, `range`, `one_statement_program`) |
@@ -2404,7 +2404,7 @@ Found on re-reading the branch, without changing anything.
 | Finding | Where | Lead |
 |---|---|---|
 | "this expression is the local `id`" still written by hand, outside `HirExpr::is_local` | `axle_sema_facts/ownership/index_only.rs` (`NamedLocals::is_local`: any local, without identifier, a different contract); `bounds_redundancy/access.rs` (`as_local`, which returns the identifier) | two contracts to name, or to leave as they are |
-| the span inherited from a synthesised node, still written by hand in `async_lowering/mod.rs` (`synth`) and `monotonic_break/rewrite.rs` (`build_break_check`) | `Span::inherited_from`, already used by the other passes |
+| the span inherited from a synthesised node, still written by hand in `machine_lowering/mod.rs` (`synth`) and `monotonic_break/rewrite.rs` (`build_break_check`) | `Span::inherited_from`, already used by the other passes |
 | "this expression mentions the local" in six visitors, which do not all count captures and write targets | `array_idioms/mod.rs` (`references_local`), `upsert_idiom/recognise.rs` (`mentions_local`), `fault_lower/recognise.rs` (`mentions_local`), `drop_insertion/walk/first_store.rs` (`mentions_local`), `auto_vectorize/reduce.rs` (`expr_reads_local`), `unzeroed_alloc/local_uses.rs` | choose one contract, then a single door; `HirExpr::local_reads` and `HirExpr::binding_writes` already exist |
 | `unzeroed_alloc/local_uses.rs` asks two questions without naming them: `LocalUseFinder` (`expr_references_local`, `stmt_references_local`) counts a write target as a mention, `BindingMutationFinder` (`stmts_mutate_binding`, `expr_mutates_binding`, `block_mutates_binding`) reads the writes rooted in the binding (field, element) | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/unzeroed_alloc/local_uses.rs` | two named doors in `axle_hir` (a mention that includes the targets, a rooted write), then migrate |
 | four queries that are not call resolution | `axle_hir/src/program/query/calls/call_resolve.rs`: `value_type_trait_closure`, `ctor_fid_by_class`, `fn_id_by_name`, `resolve_value_method_fid` | file them with `declared_trait_closure` and the class queries |
@@ -2473,9 +2473,9 @@ Found on re-reading the branch, without changing anything.
 | `element_read` reads the receiver without `peel_transparent`, `bare_candidate` removes it | `elements/elem_disqualifier.rs` | decide whether the gap is intended |
 | three synthesised constructors of the same shape, which differ by the body, `is_native`, `throws` and `link_symbol` | `hir_builder/stdlib_class/register.rs` | a common constructor that takes these four answers |
 | `use` lines in the middle of a function body | `stdlib_class/register.rs` | at the top of the file |
-| a `_ => {}` arm on `HirStmtKind` | `async_lowering/normalize.rs`, `Hoister::rewrite_stmt` | name the variants |
+| a `_ => {}` arm on `HirStmtKind` | `machine_lowering/waits/normalize.rs`, `Hoister::rewrite_stmt` | name the variants |
 | three clones before replacing `expr.kind` | `numeric/peephole.rs`, `try_rewrite_bool_pattern` | a `mem::replace` |
-| sketch comments in the body of large tests | `async_lowering/mod.rs` | the test's doc |
+| sketch comments in the body of large tests | `machine_lowering/mod.rs` | the test's doc |
 
 **Guard** : raw IR identical on the benchmarks and `compile_pass`; the existing tests.
 
@@ -2537,7 +2537,7 @@ present at `ceee8feca`:
 |---|---|---|
 | `synth_destructors` | `CleanMoveIns` computed before and after the inliners (the call verdicts, for their part, go through `ProgramCallees::solved_returns` and `drop_insertion` refuses a refinement that loses one) | a stamp read, or an agreement check on the corpus |
 | `bindings/` | unit tests absent for `departing.rs`, `caller_owned_params.rs`, `flag_in_place.rs`, `result_names.rs`, `owner_set.rs`, `flag_statements.rs`; `departing.rs` and `flag_candidates/scan.rs` near the ceiling | one test per file seen red, `BeyondUse` and `verdict` in their files |
-| `launch_result/proofs.rs`, `result_alias.rs`, `drop_insertion/bindings/call_moves.rs`, `hir_checks/concurrency/async_check/lent_launch.rs`, `escape/handover/fate.rs`, `async_lowering/mod.rs` | `result_may_borrow_arguments(ty, hands_over: bool)`: a positional `bool` (CONV-015) read by six sites across four batches | an enum `HandsOver::{Yes, No}` in the predicate, the six calls changed together |
+| `launch_result/proofs.rs`, `result_alias.rs`, `drop_insertion/bindings/call_moves.rs`, `hir_checks/concurrency/async_check/lent_launch.rs`, `escape/handover/fate.rs`, `machine_lowering/mod.rs` | `result_may_borrow_arguments(ty, hands_over: bool)`: a positional `bool` (CONV-015) read by six sites across four batches | an enum `HandsOver::{Yes, No}` in the predicate, the six calls changed together |
 | `reclaim.rs`, `clean_move_ins.rs`, `drop_insertion/{bindings/sole_use_temps,elements/elem_ownership,fields/disqualifier}.rs`, `synth_destructors/shared_slots.rs` | `is_safe_move_in(.., &HashSet<u32>)`, `CleanMoveIns` and `FreshTemps::is_sole_use_fresh(u32)` carry bare local ids (CONV-016) | `HashSet<LocalId>` and `is_sole_use_fresh(LocalId)`, declarers of `FreshTemps` included |
 | `drop_insertion/bindings/value_positions.rs` (`kept_argument_kind`) | asks `holders_of` again after `CallMoves::keeps_argument` to choose `Container` or `OwnParam`: the output to a container is decided by two predicates | a method `OwnershipFacts::departure_of(..)` consumed by `CallMoves`, `value_positions` and the escape visitors |
 | miscellaneous | the remaining S3s of `report1`/`report3` (the "departure" vocabulary, `//!` headers of 30+ lines, names) | as the passes go |
@@ -2758,14 +2758,14 @@ cannot borrow the arguments and the argument is not copied (`CallMoves::argument
 escape analysis strikes it off only for a call that an `await` consumes in place
 (`EscapeCollector::mark_call_argument`, `awaited_in_place`). On an `async` call not awaited in place
 whose result may borrow an argument, the escape analysis stamps `Escapes` (someone else releases)
-while `drop_insertion` records the caller's release and `async_lowering` records nothing for the
+while `drop_insertion` records the caller's release and `machine_lowering` records nothing for the
 frame. Safety then rests on the refusal `async_check::lent_launch`, which neither of the two passes
 sees.
 
 **Repro** : no known symptom; the shape is refused downstream.
 
 **Lead** : a verdict set on the call node by the escape analysis (which holds the argument once the
-call is returned), read by `drop_insertion` and `async_lowering`, in place of the two readings.
+call is returned), read by `drop_insertion` and `machine_lowering`, in place of the two readings.
 
 **Guard** : a test that builds the call not awaited in place and reads the same verdict on both
 sides.
@@ -2970,7 +2970,7 @@ Repro: `synchronized(m) { let s = <ffi string>; if c { break; } }`; under `--emi
 
 ### §943 — String-free calls are repeated in five codegen sites instead of one helper 🟢
 
-The `RuntimeCall::new(cg, symbol::STRING_FREE).arg_ptr(ptr).build(LL_FFI_STR_FREE_CALL)` pattern is copied in `stmt/cleanup.rs` (`lower_string_free`), `ctx/cleanup_chain.rs` (`free_owned_ffi_slot`), `alloc/array_free.rs` (`emit_free_string_slot`), `stmt/drop_enum.rs` and `concurrency/discard.rs`. Each copy can drift from the others on the label or the argument.
+The `RuntimeCall::new(cg, symbol::STRING_FREE).arg_ptr(ptr).build(LL_FFI_STR_FREE_CALL)` pattern is copied in `stmt/cleanup.rs` (`lower_string_free`), `ctx/cleanup_chain.rs` (`free_owned_ffi_slot`), `alloc/array_free.rs` (`emit_free_string_slot`), `stmt/drop_enum.rs` and `concurrency/launch/discard.rs`. Each copy can drift from the others on the label or the argument.
 
 Repro: none (the copies are identical today); the drift channel is the copies themselves.
 
@@ -3338,7 +3338,7 @@ Each of these is correct today only because the one caller does the right thing 
 - `axle_codegen_lowering/src/functions/bind_params.rs` checks the slot count with a `debug_assert_eq!`; a release build ignores extra slots.
 - `axle_codegen_lowering/src/expr/calls.rs` and `expr/trait_dispatch.rs` each carry the "callee returned void but HIR expected a value" refusal: two doors for one boundary.
 - `units.rs` `BodySelection::role` answers `Absent` for an index past a `Selected` plan: a stale plan surfaces only as an undefined symbol at link time.
-- `axle_codegen_lowering/src/concurrency/spawn.rs` raises the co-owned counts before the argument block and the thunk are built; an error after the raise leaves them raised (compile-time only, no binary results).
+- `axle_codegen_lowering/src/concurrency/launch/spawn.rs` raises the co-owned counts before the argument block and the thunk are built; an error after the raise leaves them raised (compile-time only, no binary results).
 - Codegen messages render a type with `{:?}` (`error/msg/builtin.rs`, `cast.rs`, `invariants/hir_contract.rs`, `invariants/memory.rs`), leaking `HirType` debug text; the factories need the type table to call `pretty_type`. `DOWNCAST_NEEDS_RTTI` and `VECTOR_BUILTIN_UNSUPPORTED_OP` carry temporal wording ("until the RTTI feature lands", "not yet lowered") in a text a user can reach: wording and CHANGELOG decision.
 
 **Guard**: `layout_tests.rs` flips its zero-field expectation to an `Err`; a tagged function whose trailing failure parameter is missing reports the kernel's detail; an IR-text test counting the `declare` lines of a three-binding native; a cross-module trait `is` sample (`compile_pass`) whose declarer lives in a second module.

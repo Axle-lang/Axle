@@ -336,7 +336,7 @@ confined".
     `E0754`.
 - `a..b` / `a..=b` — ranges, used as the iterable of `for … of` (see [expressions](expressions-and-control-flow.md)). A range is also a **value** and a **type**: `Range<T>` is writable on a parameter, a field, a local or a return, so `fn sum(r : Range<i32>)` and `struct Span { bounds : Range<i32>; }` are legal. A range value is laid out as `{ start, end, inclusive }` and reads back through those three names (`r.start`, `r.end`, `r.inclusive`); they are read-only. `for (i of r)` over a held range is an `if` on `r.inclusive` over two counted loops, `r.start ..= r.end` and `r.start .. r.end`, written once by sema (`hir_builder/stmt/loops/for_of_range_value.rs`), so codegen keeps one loop lowering. No `end + 1` is formed, so a held inclusive range whose end is its element type's maximum (`0..=255` over `u8`) is walked in full, like the same range written in the header.
 - `Future<T>` — a claim on a value in the shared handle space: `spawn` mints a
-  stackful one, calling an `async fn` mints a coroutine-backed one. Consumed
+  task or a coroutine, the compiler's choice ([`../concurrency/spawn-backing.md`](../concurrency/spawn-backing.md)). Consumed
   with `await`, probed with `.isAlive()`.
 - `Thread` — the handle of an OS thread, and a type of its own: `Thread::run(f,
   args…)` mints a started one, `Thread::create(f, args…)` one that `t.run()`

@@ -67,6 +67,7 @@ pub mod stdlib_math;
 pub mod stdlib_naming;
 pub mod stdlib_symbol;
 pub mod stdlib_text;
+pub mod suspend_form;
 pub mod symbol;
 pub mod symbol_dispatch;
 
@@ -176,16 +177,16 @@ pub const REFCOUNT_INC_OVERFLOW_MSG: &str = "shared refcount: strong count overf
 pub const REFCOUNT_DEC_UNDERFLOW_MSG: &str = "shared refcount: strong count underflow";
 
 /// Coroutine frame word-0 protocol: a fresh frame starts in state
-/// `ASYNC_STATE_START`; the resume function stores
-/// `ASYNC_STATE_DONE` before its final return. Suspension states are
+/// `MACHINE_STATE_START`; the resume function stores
+/// `MACHINE_STATE_DONE` before its final return. Suspension states are
 /// `1..=N` (one per await site). The runtime pump reads ONLY word 0,
 /// so the rest of the frame layout stays private to codegen.
-pub const ASYNC_STATE_START: i64 = 0;
-/// See [`ASYNC_STATE_START`].
-pub const ASYNC_STATE_DONE: i64 = -1;
+pub const MACHINE_STATE_START: i64 = 0;
+/// See [`MACHINE_STATE_START`].
+pub const MACHINE_STATE_DONE: i64 = -1;
 
 // How a coroutine payload is released when nothing else will release it: the
-// `ASYNC_DROP_*` discriminants below.
+// `SLOT_DROP_*` discriminants below.
 //
 // The payloads `drop_insertion` never reaches: a resolved result
 // `axle_coro_cancel` discards unawaited, an owned frame field still live at a
@@ -194,7 +195,7 @@ pub const ASYNC_STATE_DONE: i64 = -1;
 //
 // Who decides a kind:
 // - sema, for the shapes a body releases: `STRING`, `SHARED`, `OWNED`
-//   (`axle_hir_core::verdict::AsyncDropKind`) and `ARRAY` (`axle_hir_core::verdict::AsyncFrameArrayDrop`);
+//   (`axle_hir_core::verdict::SlotDropKind`) and `ARRAY` (`axle_hir_core::verdict::FrameArrayDrop`);
 // - codegen, for `JOIN_STATE`, the collector slot of the join frame it lays out;
 // - the runtime only reads the discriminant.
 //
@@ -204,29 +205,29 @@ pub const ASYNC_STATE_DONE: i64 = -1;
 
 /// No release: every unclassified shape. A payload of such a shape leaks on
 /// cancel and is never double-freed.
-pub const ASYNC_DROP_NONE: i64 = 0;
-/// See [`ASYNC_DROP_NONE`] — an owned `AxleString` pointer, released via
+pub const SLOT_DROP_NONE: i64 = 0;
+/// See [`SLOT_DROP_NONE`] — an owned `AxleString` pointer, released via
 /// `axle_string_free`.
-pub const ASYNC_DROP_STRING: i64 = 1;
-/// See [`ASYNC_DROP_NONE`] — a `Shared<T>` strong pointer, released via
+pub const SLOT_DROP_STRING: i64 = 1;
+/// See [`SLOT_DROP_NONE`] — a `Shared<T>` strong pointer, released via
 /// `axle_refcount_decrement` and, on the last strong drop, the class
 /// destructor (if any) then `axle_shared_free`.
-pub const ASYNC_DROP_SHARED: i64 = 2;
-/// See [`ASYNC_DROP_NONE`] — a single owned heap object pointer, released via
+pub const SLOT_DROP_SHARED: i64 = 2;
+/// See [`SLOT_DROP_NONE`] — a single owned heap object pointer, released via
 /// the class destructor (if any) then `libc::free`.
-pub const ASYNC_DROP_OWNED: i64 = 3;
-/// See [`ASYNC_DROP_NONE`] — a join frame's `Async::all` collector box,
+pub const SLOT_DROP_OWNED: i64 = 3;
+/// See [`SLOT_DROP_NONE`] — a join frame's `Future::all` collector box,
 /// reclaimed with `Box::from_raw` and dropped, never handed to `libc::free`:
 /// the collector releases the children buffer, the children it has not
 /// collected, the values it has and the exception it stashed.
-pub const ASYNC_DROP_JOIN_STATE: i64 = 4;
-/// See [`ASYNC_DROP_NONE`] — an owned dynamic `T[]` frame slot. Its release is
+pub const SLOT_DROP_JOIN_STATE: i64 = 4;
+/// See [`SLOT_DROP_NONE`] — an owned dynamic `T[]` frame slot. Its release is
 /// not one primitive: it walks the elements the array owns and frees a buffer
 /// whose header and allocator tier depend on the element type, so codegen emits
 /// a function per array shape (`symbol::array_drop_thunk_name`) and names it in
 /// the entry's destructor word. The runtime calls it on a non-null slot and
 /// does nothing else with the pointer; an entry that names none leaks.
-pub const ASYNC_DROP_ARRAY: i64 = 5;
+pub const SLOT_DROP_ARRAY: i64 = 5;
 
 /// The frame-teardown descriptor: one entry per owned frame field, as
 /// `{ i64 byte_offset; i64 kind; ptr dtor; }`.
@@ -237,19 +238,19 @@ pub const ASYNC_DROP_ARRAY: i64 = 5;
 /// can check: a stride the two disagree on reads every entry but the first at
 /// the wrong address, which is a free of an arbitrary pointer rather than a
 /// link error.
-pub const ASYNC_FRAME_DROP_STRIDE: u64 = 24;
-/// Byte offset of the field's own offset within an [`ASYNC_FRAME_DROP_STRIDE`]
+pub const FRAME_DROP_STRIDE: u64 = 24;
+/// Byte offset of the field's own offset within an [`FRAME_DROP_STRIDE`]
 /// entry.
-pub const ASYNC_FRAME_DROP_OFFSET: u64 = 0;
-/// Byte offset of the [`ASYNC_DROP_NONE`] discriminant within an entry.
-pub const ASYNC_FRAME_DROP_KIND: u64 = 8;
+pub const FRAME_DROP_OFFSET: u64 = 0;
+/// Byte offset of the [`SLOT_DROP_NONE`] discriminant within an entry.
+pub const FRAME_DROP_KIND: u64 = 8;
 /// Byte offset of the class-destructor pointer within an entry.
-pub const ASYNC_FRAME_DROP_DTOR: u64 = 16;
+pub const FRAME_DROP_DTOR: u64 = 16;
 
 /// Return protocol of `axle_join_step` (see [`symbol::JOIN_STEP`]), shared
 /// between the runtime collector and the codegen-synthesised join-resume
 /// function that switches on it. `PENDING` means the join parked on a child
-/// and must suspend (frame state left at [`ASYNC_STATE_START`], so the next
+/// and must suspend (frame state left at [`MACHINE_STATE_START`], so the next
 /// resume steps again from the collector's cursor); `DONE`/`THREW` are the two
 /// terminal outcomes.
 pub const JOIN_STEP_PENDING: i64 = 0;

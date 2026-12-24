@@ -5,8 +5,8 @@
 //! order, which [`TransformsToggle`] field gates each) is these two tables. A
 //! transform lights up by adding its field to `TransformsToggle` (in
 //! [`super::config`]) and one row here. A row no toggle reaches runs on every
-//! path, and may be a stamp: the pre-check half opens on five such rows and
-//! closes on five more.
+//! path the row's own gate admits, and may be a stamp: the pre-check half opens
+//! on eight such rows and closes on four more.
 //!
 //! The split is load-bearing: `run_pre_check` runs **before** the blocking sema
 //! checks (which then observe the post-fold / post-escape HIR), `run_post_check`
@@ -28,6 +28,7 @@ use axle_common::{Profiler, SimdCapabilities};
 
 use axle_hir::program::HirProgram;
 
+use axle_sema_core::options::HirDestination;
 use axle_sema_kernel::error::KernelError;
 use axle_sema_kernel::pass::{
     no_hook, Changed, Drive, FnPass, OrderSpec, PassTier, Pipeline, PipelineEntry, RewritePass,
@@ -39,9 +40,10 @@ use super::const_fold::{self, AllocationOperands, LetPropagation};
 use super::{
     abs_idiom, array_idioms, auto_vectorize, bound_dispatch, branch_outline, cse, ctor_inline, dce,
     escape, factory_inline, for_of_range_end, gather_addresses, gather_literal, gather_prefetch,
-    inline_trivial, licm, materialize_temps, monotonic_break, param_passing, peephole, ptr_offset,
-    result_alias, retention, safe_field_narrow, self_tail_call, slot_class, strength_reduce,
-    string_acquire, synth_destructors, unzeroed_alloc, upsert_idiom,
+    inline_trivial, lent_arguments, licm, machine_clone, materialize_temps, monotonic_break,
+    native_launch, param_passing, peephole, ptr_offset, result_alias, retention, safe_field_narrow,
+    self_tail_call, slot_class, strength_reduce, string_acquire, synth_destructors, unzeroed_alloc,
+    upsert_idiom,
 };
 use crate::hir_analyses::crate_symbols::CrateSymbols;
 use crate::hir_analyses::{div_guard, object_sharing, returns_owned_string, site_constructor};
@@ -61,6 +63,8 @@ pub(crate) struct XformInputs {
     pub(crate) simd: SimdCapabilities,
     /// How far `const_fold`'s local substitution reaches.
     pub(crate) lets: LetPropagation,
+    /// Who reads the result: a launch is rewritten only for codegen.
+    pub(crate) destination: HirDestination,
     /// The crates of a workspace build; `None` when one crate is compiled
     /// alone and no symbol needs a crate's name in it.
     pub(crate) crate_symbols: Option<Rc<CrateSymbols>>,
@@ -349,6 +353,9 @@ mod tests {
         assert_eq!(
             labels,
             vec![
+                "native_launch",
+                "machine_clone",
+                "lent_arguments",
                 "site_constructor",
                 "synth_destructors",
                 "bound_dispatch",
@@ -364,9 +371,9 @@ mod tests {
                 "result_alias",
                 "factory_inline",
                 "ctor_inline",
+                "returns_owned_string",
                 "escape_analyse",
                 "escape_promote",
-                "returns_owned_string",
                 "upsert_idiom",
                 "string_acquire",
                 "returns_owned_string_after_acquire",

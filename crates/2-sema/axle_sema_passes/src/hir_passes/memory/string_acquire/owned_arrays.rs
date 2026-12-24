@@ -118,6 +118,9 @@ impl FreshArrayDecls<'_> {
             | StorageOrigin::Cast
             | StorageOrigin::Null
             | StorageOrigin::StringLiteral
+            | StorageOrigin::Projection
+            | StorageOrigin::Unshared
+            | StorageOrigin::WeakShare
             | StorageOrigin::OtherRead
             | StorageOrigin::NoStorage => false,
         }
@@ -162,6 +165,9 @@ fn builds_a_buffer(init: &HirExpr) -> bool {
         | StorageOrigin::StringLiteral
         | StorageOrigin::LocalRead(_)
         | StorageOrigin::ParamRead(_)
+        | StorageOrigin::Projection
+        | StorageOrigin::Unshared
+        | StorageOrigin::WeakShare
         | StorageOrigin::OtherRead
         | StorageOrigin::NoStorage => false,
     }

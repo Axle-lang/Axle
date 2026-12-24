@@ -71,8 +71,7 @@ leaves its frame, so it is not allocated at all:
   `Confined` for such a declaration, in the same mandatory row as the `HeapAlloc`
   escape stamp. Anything it cannot prove stays `Escapes`: the buffer is then the
   heap buffer the rest of this page describes. A body that is not the author's
-  synchronous one — a carried generic body, an `async` function, a declaration
-  inside an `async` block — is left unstamped.
+  synchronous one — a carried generic body, a machine — is left unstamped.
 - **One classifier.** `HirNewArray::lives_in_frame` (verdict and shape) is read
   by `decide_new_array`, which `alloc_routing` calls at the allocation site and
   `drop_insertion` calls (through `reclaimed_with_frame`) at the release site. The
@@ -290,8 +289,7 @@ for (i of 0..n) { squares[i] = i * i; }   // every slot written, none read first
   changes the count where no statement names it;
 - the store is at the top level of the body, once per index, over a right-hand
   side that cannot leave the iteration and does not read the buffer: its calls
-  are all direct calls to functions that declare no exception and are not
-  `async` (a callee that raises would leave the tail of the buffer raw for a
+  are all direct calls to functions that declare no exception (a callee that raises would leave the tail of the buffer raw for a
   `catch`);
 - nothing between the declaration and the loop mentions the buffer or can leave
   the block;

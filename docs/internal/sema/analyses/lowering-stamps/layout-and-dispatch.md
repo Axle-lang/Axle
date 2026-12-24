@@ -25,7 +25,7 @@ sema pass  ──writes──▶  HIR field / side table  ──read by──▶
 | `field_layout` | `HirProgram.field_slots` | `hir_analyses::layout::field_layout` | `ProgramCodegen::phys_field_index` | the physical slot of each field |
 | `thread_locality` | `RefcountInc` / `RefcountDec` `atomicity`, `HirProgram.thread_local_shared_classes` | `hir_analyses::memory::thread_locality` | `read::memory::refcount_atomicity`, the refcount emitters | whether a `Shared<T>` count may be updated without atomics |
 | `shared_weak_usage` | `HirProgram.program_weak_free` | `hir_analyses::memory::shared_weak_usage` | `alloc::refcount::dec::free_role` | whether the last strong drop may use the bare dealloc |
-| `address_taken` | `HirProgram.address_taken` | `hir_analyses::memory::address_taken` (after `trait_dispatch_rows` and async lowering) | `hir_analyses::abi::call_convention`, `hir_analyses::effects::failure_record`, `hir_analyses::abi::window_claims` | which functions are reached other than by a direct call |
+| `address_taken` | `HirProgram.address_taken` | `hir_analyses::memory::address_taken` (after `trait_dispatch_rows` and machine lowering) | `hir_analyses::abi::call_convention`, `hir_analyses::effects::failure_record`, `hir_analyses::abi::window_claims` | which functions are reached other than by a direct call |
 | `call_convention` | `HirFunction.call_convention` (`CallConvention`) | `hir_analyses::abi::call_convention` (after `address_taken`) | `optimization::attrs::call_conv::is_fastcc_eligible`, with the build's linkage | whether the definition and every direct call may carry `fastcc` |
 | `failure_record` | `HirFunction.failure_record` (`FailureRecord`) | `hir_analyses::effects::failure_record` (after `may_throw` and `address_taken`) | `read::function::takes_failure_slot`, with the build's linkage | whether the signature may carry the failure transport: it can raise and every caller is a direct call |
 | `intrinsic_lowering` | `HirFunction.intrinsic` | `hir_analyses::dispatch::intrinsic_lowering` | the function-call lowerer (`ops::float_intrinsic`) | which libm bindings lower to an `@llvm` intrinsic |
@@ -286,14 +286,14 @@ weak-aware free. That is the safe default.
 A program-level stamp: `HirProgram::address_taken: HashSet<FunctionId>`. It holds
 the functions referenced **other than as the callee of a direct call**, which codegen
 must keep on the C calling convention. It runs after `trait_dispatch_rows` (which
-fills the dispatch table) and after the async lowering that stamps `async_frame`.
+fills the dispatch table) and after the machine lowering that makes the resume functions.
 It unions three indirect-reference edges that the current HIR surface admits:
 
 - every `FunctionId` in a `trait_dispatch_rows` slot. Trait dispatch selects the
   concrete body by the receiver's `__type_id` and calls it `ccc`;
 - every `spawn` target (the walked `Spawn` inner call or `new Class` constructor).
   The synthesised `__axle_spawn_thunk_*` calls it `ccc`;
-- every async resume function (`async_frame.is_some()`). It is driven only through the
+- every machine resume function (`MachineForm::Resume`). It is driven only through the
   runtime's `axle_coro_create` function pointer.
 
 The calling-convention verdict reads this set; codegen does not.
@@ -464,12 +464,12 @@ free:
   address taken;
 - the local is handed to a callee that retains it. This is the `OwnedStringFacts::moves_string_into_callee` policy.
   It answers by callee kind: a builtin off its retention row; a declared `own`
-  parameter, or any `async` callee, moves the buffer; a callee with no body is cleared
+  parameter, or any machine callee, moves the buffer; a callee with no body is cleared
   by its declared signature; a callee with a body is moved unless a per-parameter proof
   clears it;
 - the local is reached by a `spawn` launch.
 
-When no proof exists (an async body, a carried stdlib body, an unresolvable target),
+When no proof exists (a machine, a carried stdlib body, an unresolvable target),
 the buffer is treated as retained and the flag drops. Dropping the flag leaks the
 buffer, which is memory-safe. Keeping it would free a pointer the callee still holds.
 **Every rule runs towards the leak.**
@@ -479,13 +479,13 @@ and on every `break` and `continue`, not only at function exit. The loop builder
 each owned-string slot registered inside the body, then nulls the slot so the exit
 sweep re-reads null.
 
-**Async frames.** In an `async fn` the flagged locals become coroutine-frame fields,
-recorded on `HirFunction::async_frame_drops`. The runtime's `teardown_coro_frame`
+**Machine frames.** In a machine the flagged locals become coroutine-frame fields,
+recorded on `HirFunction::frame_drops`. The runtime's `teardown_coro_frame`
 releases them on the completion, exception and cancel paths. The frame is the sole
-releaser of such a string: nothing in the body frees it. So `async_lowering::release_nulling`,
+releaser of such a string: nothing in the body frees it. So `machine_lowering::frame::release_nulling`,
 whose evidence is a release statement in the body, cannot find it, and the flag has to
 carry it. A local handed to a `throw` on one path keeps the flag for the same reason.
-`async_lowering` clears the slot as the throw hands the buffer to the exception
+`machine_lowering` clears the slot as the throw hands the buffer to the exception
 (`ThrownFields::null_in`), so the teardown cannot free it under the `catch`.
 
 ## See also

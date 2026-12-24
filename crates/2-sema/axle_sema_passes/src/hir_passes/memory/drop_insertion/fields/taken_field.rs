@@ -39,7 +39,7 @@
 //!    and never bound again, so no second name shares the object and the field
 //!    still holds it at the exit;
 //! 5. the value is an object, since emptying a field is storing a null pointer;
-//! 6. the function is not an `async fn`, whose `return` the coroutine rewrite
+//! 6. the function is not a machine, whose `return` the coroutine rewrite
 //!    turns into a resume.
 //!
 //! Entry: one function's body, before the walk. Exit: answers only.
@@ -116,7 +116,7 @@ impl TakenFields {
         f: &HirFunction,
         types: &[(TypeId, HirTypeDef)],
     ) -> Self {
-        if f.is_async {
+        if f.is_machine() {
             return TakenFields::default();
         }
         let mut census = Census::default();

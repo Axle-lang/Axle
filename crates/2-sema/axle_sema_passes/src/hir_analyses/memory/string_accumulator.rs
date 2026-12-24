@@ -21,7 +21,7 @@
 //! agree, or a value one side believes owned is one the other frees.
 //!
 //! Which way it errs: a read anywhere else, a write in any other form, a
-//! capture, a launch, a lambda or an async block anywhere in the body, and no
+//! capture, a launch, or a lambda anywhere in the body, and no
 //! local of the function qualifies — the leak it always had, never a release
 //! of a buffer something else reads.
 
@@ -29,7 +29,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{
+    CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, StorageOrigin,
+};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -43,6 +45,14 @@ pub(crate) trait StringCallees {
 
     /// `true` when argument `index` of a call through `target` is only read.
     fn only_reads(&self, target: &HirCallTarget, index: usize) -> bool;
+
+    /// `true` when `value` is the fresh `string` of a call, awaited or not.
+    fn hands_over_a_string(&self, value: &HirExpr) -> bool {
+        let StorageOrigin::Call(call) = value.storage_origin() else {
+            return false;
+        };
+        self.mints(&call.target)
+    }
 }
 
 /// `true` when argument `index` of a call through `target` is only read: a
@@ -62,13 +72,12 @@ pub(crate) fn call_only_reads(
     ownership
         .resolve(target)
         .is_some_and(|fid| native_fns.contains(&fid))
-        && !ownership.retains_arg_async(target, index)
+        && !ownership.retains_arg_or_frames_it(target, index)
 }
 
-/// The accumulators of `f`. An async body is left alone: its locals move onto
-/// a coroutine frame, and a release would follow a slot this scan never saw.
+/// The accumulators of `f`.
 pub(crate) fn accumulator_locals(f: &HirFunction, callees: &dyn StringCallees) -> HashSet<LocalId> {
-    if f.is_async || f.async_frame.is_some() || f.carried_body {
+    if f.carried_body {
         return HashSet::new();
     }
     let mut scan = Scan {
@@ -128,7 +137,7 @@ impl Usage {
 struct Scan<'a> {
     callees: &'a dyn StringCallees,
     usage: HashMap<LocalId, Usage>,
-    /// The body launches a task, builds a lambda or an async block: a read
+    /// The body launches a task, or builds a lambda: a read
     /// inside one may outlive the frame, and none of them is followed here.
     opaque: bool,
 }
@@ -148,8 +157,7 @@ impl Scan<'_> {
             HirExprKind::StringLiteral(_)
             | HirExprKind::StringConcat { .. }
             | HirExprKind::NullLiteral => true,
-            HirExprKind::Call(call) => self.callees.mints(&call.target),
-            _ => false,
+            _ => self.callees.hands_over_a_string(value.peel_nullable_wrap()),
         }
     }
 
@@ -228,10 +236,7 @@ impl HirVisit for Scan<'_> {
                 }
             }
         }
-        if matches!(
-            expr.kind,
-            HirExprKind::AsyncBlock(_) | HirExprKind::Spawn(_)
-        ) {
+        if matches!(expr.kind, HirExprKind::Spawn(_)) {
             self.opaque = true;
         }
         walk_hir_expr(self, expr);

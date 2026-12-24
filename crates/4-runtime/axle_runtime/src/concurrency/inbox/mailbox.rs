@@ -46,6 +46,7 @@
 //! ceiling bounds the waits whose wake has no such lock, not these.
 
 use alloc::collections::VecDeque;
+use alloc::sync::Arc;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::io_poller::ReactorNotifier;
@@ -212,9 +213,11 @@ impl CarrierInbox {
     /// or a task's parked on it — for as long as the returned guard lives. The
     /// release that satisfies it nudges this inbox or posts a wake to it, so the
     /// park waits here, not on the poll tick.
-    pub(crate) fn waiting(&self) -> Waiting<'_> {
+    pub(crate) fn waiting(self: &Arc<Self>) -> Waiting {
         self.waiting.fetch_add(1, Ordering::Relaxed);
-        Waiting(self)
+        Waiting {
+            inbox: Arc::clone(self),
+        }
     }
 
     /// Wake the plain frame parked on this inbox: a primitive it registered on
@@ -288,7 +291,7 @@ impl CarrierInbox {
             .lock()
             .loans
             .iter()
-            .any(|loan| loan.handle() == handle)
+            .any(|loan| loan.handle == handle)
     }
 
     /// Take every wake carried here since the last round.
@@ -305,10 +308,15 @@ impl CarrierInbox {
 
 /// A wait registered on a primitive, counted on its thread's inbox for the
 /// guard's lifetime — see [`CarrierInbox::waiting`].
-pub(crate) struct Waiting<'a>(&'a CarrierInbox);
+///
+/// Owns a share of the inbox, so a wait that outlives a stack frame — a
+/// coroutine parked on a primitive across resumes — keeps its count in its row.
+pub(crate) struct Waiting {
+    inbox: Arc<CarrierInbox>,
+}
 
-impl Drop for Waiting<'_> {
+impl Drop for Waiting {
     fn drop(&mut self) {
-        self.0.waiting.fetch_sub(1, Ordering::Relaxed);
+        self.inbox.waiting.fetch_sub(1, Ordering::Relaxed);
     }
 }

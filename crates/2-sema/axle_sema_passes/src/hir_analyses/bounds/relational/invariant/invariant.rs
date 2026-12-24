@@ -30,7 +30,7 @@
 //! container's field-rooted access (`keys[h & self.mask]`) check-free. A wrong
 //! invariant is therefore a **silent out-of-bounds read** — so every path a
 //! candidate can be broken on (a field-rebinding method the fixpoint cannot
-//! re-verify, an external store, an unverified `async` / `extern "C"` mutator) must
+//! re-verify, an external store, an unverified machine / `extern "C"` mutator) must
 //! drop the edge naming that field.
 
 use std::collections::HashMap;

@@ -5,10 +5,10 @@
 //! strong reference released and the heap buffer freed — or nothing at all for
 //! a stack environment, which the frame reclaims.
 
-use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{EnvTier, OwnedEnvField};
+use axle_hir::stmt::ReleasedStorage;
 
 use axle_codegen_llvm_kernel::downcast;
 use axle_codegen_llvm_kernel::ir::Pointer;
@@ -26,7 +26,7 @@ use crate::ProgramCodegen;
 /// with the frame and emits nothing.
 pub(crate) fn lower_drop_closure_env<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
-    env_local: LocalId,
+    storage: ReleasedStorage,
     tier: EnvTier,
     field_tys: &[HirType],
     owned_fields: &[OwnedEnvField],
@@ -36,7 +36,13 @@ pub(crate) fn lower_drop_closure_env<'ctx, 'hir>(
         EnvTier::Shared => Err(internal_err(msg::UNSUPPORTED_CLOSURE_SHARED_ENV)),
         EnvTier::Heap => {
             // Only the `env` half of the fat value is heap-allocated.
-            let fat_val = locals::load_local(cg, env_local)?;
+            let fat_val = match storage {
+                ReleasedStorage::Local(local) => locals::load_local(cg, local)?,
+                ReleasedStorage::FrameField(index) => {
+                    let held = cg.frame_field_addr(index)?;
+                    cg.ir().load_at(held, labels::LL_CLOSURE_VALUE)?
+                }
+            };
             let fat =
                 downcast::expect_struct(fat_val, "closure binding holds a fat function value")?;
             let (_code, env) =

@@ -1,6 +1,6 @@
-//! The wakes a parked stackful task is owed by something that never writes a
-//! row of this table: a deadline of its own, a timer, an offload or an OS thread
-//! finishing.
+//! The wakes a parked task or coroutine is owed by something that never writes
+//! a row of this table: a deadline of its own, a timer, an offload or an OS
+//! thread finishing.
 //!
 //! A dependency that settles through [`TaskTable::insert_done`] wakes its
 //! waiters from there. These do not: a timer is ready the moment the clock
@@ -25,9 +25,17 @@ use crate::os_time::Monotonic;
 use super::{SettleWatch, TaskEntry, TaskMap, TaskTable};
 
 impl TaskTable {
-    /// Owe `task` a wake once `deadline` has passed.
+    /// Owe `task` a wake once `deadline` has passed. Asked again, it is still
+    /// one wake.
     pub(crate) fn wake_at(&mut self, deadline: Monotonic, task: i64) {
-        self.task_deadlines.entry(deadline).or_default().push(task);
+        self.task_deadlines.insert((deadline, task));
+    }
+
+    /// Take back the wake [`Self::wake_at`] owed: the wait ended first. Left
+    /// there, a loop whose timed waits all answer early would file one entry per
+    /// turn for as long as its timeout is long.
+    pub(crate) fn forget_wake_at(&mut self, deadline: Monotonic, task: i64) {
+        self.task_deadlines.remove(&(deadline, task));
     }
 
     /// Owe `task` a wake once `dep` — an offload or an OS thread — has finished.
@@ -46,11 +54,12 @@ impl TaskTable {
     /// dependency has finished. `true` when any was woken.
     pub(crate) fn wake_due(&mut self, now: Monotonic) -> bool {
         let mut due: Vec<i64> = Vec::new();
-        while let Some(entry) = self.task_deadlines.first_entry() {
-            if *entry.key() > now {
+        while let Some(&(deadline, task)) = self.task_deadlines.first() {
+            if deadline > now {
                 break;
             }
-            due.extend(entry.remove());
+            self.task_deadlines.pop_first();
+            due.push(task);
         }
         let map = &self.map;
         self.settle_watch.retain(|watch| {
@@ -72,18 +81,13 @@ impl TaskTable {
     /// The nearest deadline a parked task is owed a wake at, dropping the ones
     /// whose task has left the table.
     pub(crate) fn nearest_task_deadline(&mut self) -> Option<Monotonic> {
-        loop {
-            let mut entry = self.task_deadlines.first_entry()?;
-            let deadline = *entry.key();
-            let map = &self.map;
-            entry
-                .get_mut()
-                .retain(|task| matches!(map.get(task), Some(TaskEntry::Stackful(_))));
-            if !entry.get().is_empty() {
+        while let Some(&(deadline, task)) = self.task_deadlines.first() {
+            if let Some(TaskEntry::Stackful(_) | TaskEntry::Coro(_)) = self.map.get(&task) {
                 return Some(deadline);
             }
-            entry.remove();
+            self.task_deadlines.pop_first();
         }
+        None
     }
 
     /// The nearest deadline anything of this table waits for — a live timer, or
@@ -138,6 +142,7 @@ fn still_pending(map: &TaskMap, dep: i64, now: Monotonic) -> bool {
         Some(TaskEntry::Coro(_))
         | Some(TaskEntry::Done { .. })
         | Some(TaskEntry::Io(_))
+        | Some(TaskEntry::PrimitiveWait(_))
         | Some(TaskEntry::Handoff { .. })
         | Some(TaskEntry::Stackful(_))
         | Some(TaskEntry::OnLoan)
@@ -158,6 +163,33 @@ mod tests {
         table.wake_at(now, 7);
         assert!(table.wake_due(now), "a passed deadline wakes its task");
         assert!(!table.wake_due(now), "a spent deadline wakes nothing again");
+    }
+
+    /// A wait answered before its deadline is owed nothing more, and takes back
+    /// its own wake alone.
+    #[test]
+    fn test_forget_wake_at_leaves_the_other_waits_of_that_deadline_owed() {
+        let mut table = TaskTable::default();
+        let now = Monotonic::now();
+        table.wake_at(now, 7);
+        table.wake_at(now, 8);
+        table.forget_wake_at(now, 7);
+        assert!(table.owes_wakes(), "the other wait is still owed its wake");
+        table.forget_wake_at(now, 8);
+        assert!(!table.owes_wakes());
+        table.forget_wake_at(now, 8);
+        assert!(!table.wake_due(now), "a wake taken back wakes nothing");
+    }
+
+    /// A wait woken for nothing registers again under the same deadline.
+    #[test]
+    fn test_wake_at_asked_twice_owes_one_wake() {
+        let mut table = TaskTable::default();
+        let now = Monotonic::now();
+        table.wake_at(now, 7);
+        table.wake_at(now, 7);
+        table.forget_wake_at(now, 7);
+        assert!(!table.owes_wakes());
     }
 
     /// A deadline still ahead wakes nothing, and stays owed.

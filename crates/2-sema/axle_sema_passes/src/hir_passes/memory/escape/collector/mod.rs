@@ -17,8 +17,9 @@ use std::ptr;
 
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::LentArguments;
 
-use axle_hir::expr::{AggregateFlow, HirCallExpr, HirExpr, HirExprKind};
+use axle_hir::expr::{AggregateFlow, HirCallExpr, HirExpr, HirExprKind, HirSpawn};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
@@ -56,10 +57,6 @@ struct EscapeCollector<'a> {
     /// written at a *deeper* depth than it was declared at is written
     /// from inside a loop it outlives — see [`Self::outlives_iteration`].
     decl_loop_depth: HashMap<LocalId, u32>,
-    /// The calls an `await` consumes where they are made, by address: the walk
-    /// is read-only, so each payload stays where it was found, and a node id
-    /// may be shared by synthesised nodes.
-    awaited_in_place: HashSet<*const HirCallExpr>,
     facts: &'a OwnershipFacts,
     /// Who holds a call argument once the call returns, as `drop_insertion`
     /// reads it.
@@ -71,6 +68,9 @@ struct EscapeCollector<'a> {
     taken: &'a TakenFields,
     local_origins: &'a OriginMap<'a>,
     launches: LaunchArguments,
+    /// The launches awaited where they are made whose result may name an
+    /// argument, by address: their arguments stay with the frame.
+    awaited_views: HashSet<*const HirExpr>,
 }
 
 impl<'a> EscapeCollector<'a> {
@@ -166,13 +166,13 @@ impl<'a> EscapeCollector<'a> {
     /// Escape argument `index` of `call_expr` when a party holds it past the
     /// call.
     ///
-    /// An `async` callee's coroutine frame is such a party, unless the release
-    /// side's door strikes it ([`CallMoves::argument_holders`]): the awaited
-    /// value may name the argument, so the frame files no drop for it and the
-    /// caller releases it. That reading is sound only for a call an `await`
-    /// consumes where it is made, which the caller outlives. A future stored,
-    /// returned, passed on or awaited later may still be read by its frame
-    /// after the caller's release, so the frame stays a holder there.
+    /// A machine callee's coroutine frame is such a party, unless the creation
+    /// leaves its borrowed arguments with the caller
+    /// ([`LentArguments::CallerKeeps`]), which then outlives the frame's last
+    /// read. A future stored, returned, passed on or awaited later may still be
+    /// read by its frame after the caller's release, so the frame stays a
+    /// holder there even where the release side strikes it
+    /// ([`CallMoves::argument_holders`]).
     ///
     /// The argument the caller keeps stays off the stack rather than confined:
     /// the frame reads it through its address across a suspension, and should
@@ -185,18 +185,51 @@ impl<'a> EscapeCollector<'a> {
         if !self.facts.holders_of(&call.target, index).any() {
             return;
         }
-        let awaited_in_place = self.awaited_in_place.contains(&ptr::from_ref(call));
+        let caller_keeps = call.effect.lent_arguments() == LentArguments::CallerKeeps;
         let nobody_holds = !self.calls.argument_holders(call_expr, index).any();
-        match awaited_in_place && nobody_holds {
+        match caller_keeps && nobody_holds {
             true => self.pinning_off_the_stack(|collector| collector.mark_if_heap(arg)),
             false => self.mark_if_heap(arg),
         }
     }
 
-    /// Record the call `awaited` consumes, when its value is that call's.
-    fn note_awaited_in_place(&mut self, awaited: &HirExpr) {
-        if let Some(result) = awaited.produced_by_call() {
-            self.awaited_in_place.insert(ptr::from_ref(result.call));
+    /// Note `future`, the operand of an `await`, when it launches a task whose
+    /// result may name an argument. The frame reads that result as the call's
+    /// own value, so what the value names is followed as for a plain call.
+    fn note_awaited_view(&mut self, future: &HirExpr) {
+        let future = future.peel_transparent();
+        let HirExprKind::Spawn(spawn) = &future.kind else {
+            return;
+        };
+        if self.calls.results.result_may_borrow_arguments(&spawn.call) {
+            self.awaited_views.insert(ptr::from_ref(future));
+        }
+    }
+
+    /// Escape what the task `launch` starts captures past the frame: the value
+    /// it runs on and each of its arguments, whichever form the launch takes.
+    fn mark_launch(&mut self, launch: &HirExpr, spawn: &HirSpawn) {
+        if self.launches == LaunchArguments::Ignored {
+            return;
+        }
+        if self.awaited_views.contains(&ptr::from_ref(launch)) {
+            return self.mark_awaited_view(spawn);
+        }
+        self.mark_if_heap(&spawn.call);
+        for arg in spawn.launch_args() {
+            self.mark_if_heap(arg);
+        }
+    }
+
+    /// Keep off the stack the arguments a task awaited on the spot reads: the
+    /// frame outlives the task and still releases them. One the callee keeps
+    /// escapes as from any call.
+    fn mark_awaited_view(&mut self, spawn: &HirSpawn) {
+        for (index, arg) in spawn.launch_args().iter().enumerate() {
+            match self.calls.argument_holders(&spawn.call, index).any() {
+                true => self.mark_if_heap(arg),
+                false => self.pinning_off_the_stack(|collector| collector.mark_if_heap(arg)),
+            }
         }
     }
 

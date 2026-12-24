@@ -67,7 +67,7 @@ impl Checker<'_> {
     /// and the call's value (`result`) is a number, a `bool`, a `char` or
     /// `void`, which cannot name it ([`OwnershipFacts::lends_arg`]). An
     /// unresolved callee, a trait slot one declarer of which keeps the
-    /// value, an `own` or parked parameter, an `async` callee and a move into a
+    /// value, an `own` or parked parameter, a machine callee and a move into a
     /// container all keep it.
     fn call_keeps_an_arena_arg(&self, call: &HirCallExpr, result: &HirType) -> bool {
         call.args.iter().enumerate().any(|(i, arg)| {
@@ -105,11 +105,6 @@ impl Checker<'_> {
             // which outlives the iteration.
             HirExprKind::CoroCreate(create) => EscapeRoute::CoroutineArgument
                 .when(create.args.iter().any(|a| self.is_arena_value(a))),
-            // Its body runs on a coroutine frame after the iteration may have
-            // rewound, and what it reads is no argument this walk can see.
-            HirExprKind::AsyncBlock(_) => {
-                EscapeRoute::ReadByAsyncBlock.when(!self.origins.is_empty())
-            }
             HirExprKind::Assign(a) => {
                 // Writing an arena ref through an lvalue. Safe iff the lvalue
                 // resolves to a body-local; any other shape (field / index / deref /

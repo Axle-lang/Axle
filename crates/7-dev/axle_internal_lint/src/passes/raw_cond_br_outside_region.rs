@@ -59,7 +59,7 @@ const WHITELIST: &[&str] = &[
     // the *caller* fills after the split returns, so neither is sealed here and
     // there is no join to hand a region. The file's other branch is a
     // `CondGuard` — an entry is per file, so it names the branch it stands for.
-    "crates/3-codegen/axle_codegen_lowering/src/concurrency/join_resume.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/concurrency/join/resume.rs",
 ];
 
 pub struct RawCondBrOutsideRegion;

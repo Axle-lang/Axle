@@ -13,7 +13,8 @@
 //! the base of an index, a field access or a `.length`, a base of a bulk array
 //! statement (the loop it replaced indexed it), a `let` that only renames
 //! them, the operand of a `drop` (which ends the block rather than handing it
-//! on, unless a rename gives the block a second name), an argument the
+//! on, unless a rename gives the block a second name), the handle an `await` waits
+//! for (it reads the result, and keeps no handle), an argument the
 //! callee provably does not keep, or an argument a constructor takes when its
 //! new object is stored back under the same name (`head = new Cell(t, head)`).
 //! A rename joins its two
@@ -244,6 +245,10 @@ impl HirVisit for Scan<'_> {
             }
             HirExprKind::ArrayLen(len) if Name::of(&len.receiver).is_some() => {}
             HirExprKind::Field(field) if Name::of(&field.receiver).is_some() => {}
+            HirExprKind::Await(wait) if Name::of(&wait.future).is_some() => {}
+            HirExprKind::AwaitTimeout(wait) if Name::of(&wait.future).is_some() => {
+                self.visit_expr(&wait.deadline);
+            }
             HirExprKind::Assign(assign) => match assign.target {
                 HirLValue::Local(target) => self.visit_stored_into_itself(target, &assign.value),
                 HirLValue::Param(_)

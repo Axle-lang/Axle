@@ -109,7 +109,7 @@ The three refusal families, and the argument for each:
 | family | why it cannot be bounded |
 |---|---|
 | `REFCOUNT_INCREMENT` / `_DECREMENT`, `MUTEX_LOCK` / `_UNLOCK`, `TASK_SPAWN` | synchronisation edges. Bounding the locations would let LLVM sink a plain store to a global *past* a release the program relies on publishing — the store would then not be visible to the acquiring thread, and nothing on the failing path would name the row. The launch hands its task to a peer carrier that may run it before the call returns |
-| `AWAIT`, `CORO_AWAIT`, `CORO_WAIT_FOR`, `CORO_CANCEL`, `JOIN_*`, `ARENA_RUN_FINALIZERS_TO` | they drive user code — a resumed coroutine, a task run by the carrier step, a registered destructor — which reaches whatever the program can name |
+| `AWAIT`, `CORO_AWAIT`, `CORO_WAIT_UNTIL`, `CORO_CANCEL`, `JOIN_*`, `ARENA_RUN_FINALIZERS_TO` | they drive user code — a resumed coroutine, a task run by the carrier step, a registered destructor — which reaches whatever the program can name |
 | `THROW`, `NATIVE_THROW`, `RAISE_TIMEOUT`, `PANIC_*`, `UNHANDLED_EXCEPTION`, `EXIT` | cold: ends the program or leaves the frame, with no hot code around it for a summary to buy anything |
 
 Everything else is bounded, and the bounded half partitions into four shapes:
@@ -128,7 +128,7 @@ the registrar, the string producers).
 calls nothing that writes cannot change the call's answer — so LICM lifts the
 call into the preheader. That is sound for state only this thread moves (the
 exception slot, the arena's counts) and a miscompile for state another thread
-moves. `axle_task_is_alive` / `axle_coro_is_done` report on a task a peer
+moves. `axle_task_is_alive` / `axle_coro_is_done(_by)` report on a task a peer
 carrier settles, so they carry `inaccessiblemem: readwrite`: with `read`,
 `while (t.isAlive()) { n = n + 1; }` was compiled to one peek and an infinite
 loop at `-O2`. The `rw` over-claim costs a fold and keeps every frame-field
@@ -208,10 +208,11 @@ not have run.
 | `axle_spawn_args_alloc` | ✓ | — | ✓ | ✓ | — | ✓ | — | `(0)` | `alloc,uninitialized` | `axle_frame` | `inaccessiblemem: rw` |
 | `axle_spawn_args_free` | ✓ | — | — | — | — | ✓ | — | — | — | — | `argmem+inaccessiblemem: rw` |
 | `axle_coro_create` | ✓ | — | — | — | — | ✓ | — | — | — | — | `argmem+inaccessiblemem: rw` |
-| `axle_coro_is_done` / `axle_task_is_alive` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: rw` |
+| `axle_coro_is_done` / `axle_coro_is_done_by` | ✓ | — | — | — | — | — | — | — | — | — | `inaccessiblemem: rw` |
+| `axle_task_is_alive` | ✓ | — | — | ✓ | — | ✓ | — | — | — | — | `inaccessiblemem: rw` |
 | `axle_task_spawn` / `axle_task_spawn_releasing` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
 | `axle_raise_timeout` | ✓ | — | — | — | — | — | ✓ | — | — | — | **unbounded** |
-| `axle_await` / `axle_coro_start` / `axle_coro_await` / `axle_coro_wait_for` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
+| `axle_await` / `axle_coro_start` / `axle_coro_await` / `axle_coro_wait_until` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
 | `axle_coro_cancel` | ✓ | — | — | — | — | ✓ | — | — | — | — | **unbounded** |
 | `axle_join_begin` / `_step` / `_count` / `_results` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |
 | `axle_join_finish` | ✓ | — | — | — | — | — | — | — | — | — | **unbounded** |

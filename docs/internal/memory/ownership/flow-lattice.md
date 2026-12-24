@@ -177,7 +177,7 @@ asked before `hir_analyses::may_throw` has run): a callee the walker resolves is
 `!` set, and an empty set means it cannot throw. These keep the edge:
 
 - an unresolved target (vtable slot, function value);
-- a native shim, an `async` frame, a carried body (`cfg::unwind::callee_may_raise`:
+- a native shim, a machine, a carried body (`cfg::unwind::callee_may_raise`:
   the declared set is not the whole truth there, and the stdlib's lenient `!` sets
   live in those functions, so the answer errs toward the edge);
 - an `await`, a `spawn` and a timed wait.

@@ -742,8 +742,8 @@ fn test_hir_walker_fact_signature_in_reading_surface_is_accepted() {
 use axle_hir::program::HirFunction;
 use axle_hir_core::ids::TypeId;
 
-pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
-    f.async_frame
+pub fn machine_frame(f: &HirFunction) -> Option<TypeId> {
+    f.machine_frame()
 }
 "#,
     )]);
@@ -763,8 +763,8 @@ fn test_hir_walker_fact_signature_outside_reading_surface_is_rejected() {
 use axle_hir::program::HirFunction;
 use axle_hir_core::ids::TypeId;
 
-pub fn async_frame(f: &HirFunction) -> Option<TypeId> {
-    f.async_frame
+pub fn machine_frame(f: &HirFunction) -> Option<TypeId> {
+    f.machine_frame()
 }
 "#,
     )]);
@@ -1876,7 +1876,7 @@ pub fn cache(p: PointerValue) -> SsaId {
 #[test]
 fn test_a_hand_declared_helper_function_is_rejected() {
     let t = tree_at(&[(
-        &cg("concurrency/thunk.rs"),
+        &cg("concurrency/launch/thunk.rs"),
         r#"
 use inkwell::module::Linkage;
 
@@ -1899,7 +1899,7 @@ pub fn build(cg: &mut Cg) -> Result<FunctionValue, E> {
 #[test]
 fn test_opening_a_synth_fn_is_accepted() {
     let t = tree_at(&[(
-        &cg("concurrency/thunk.rs"),
+        &cg("concurrency/launch/thunk.rs"),
         r#"
 
 pub fn build(cg: &mut Cg) -> Result<FunctionValue, E> {

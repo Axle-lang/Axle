@@ -20,12 +20,16 @@
 //! `ctor_inline`, `escape_analyse`, `escape_promote`) are `Lower` in both senses
 //! and stay on at the floor.
 //!
-//! The five rows that open the table settle what the lowered program is made
-//! of: the constructor each site runs, the destructors nobody wrote, the body a
-//! bound trait call reaches, which classes are shared, and the symbol each
-//! function links under.
+//! The three rows that open the table settle what each launch runs and what a
+//! coroutine only borrows. The first two rewrite launches for the code that is
+//! emitted and leave the editor's source shapes alone.
 //!
-//! The five rows that close the table settle who owns each `string` buffer
+//! The five rows after them settle what the lowered program is made of: the
+//! constructor each site runs, the destructors nobody wrote, the body a bound
+//! trait call reaches, which classes are shared, and the symbol each function
+//! links under.
+//!
+//! The four rows that close the table settle who owns each `string` buffer
 //! before the cleanup rows of the blocking table read the bodies. No toggle
 //! reaches either group: they run on every path, the editor's included.
 
@@ -56,8 +60,42 @@ fn stamp_crate_symbols(program: &mut HirProgram, inputs: &mut XformInputs) -> Ch
 pub(super) fn pre_check_schedule(
 ) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, FactSet>, KernelError> {
     table(vec![
-        // The constructor each compiler-built allocation site runs. First:
-        // every later reader of an allocation finds it on the node.
+        // A `spawn` of a parking native becomes the call of its suspend form.
+        // Ahead of the clones, which look at what a launch runs.
+        Row {
+            label: "native_launch",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |_, i| i.destination.emits_code(),
+            body: RowBody::Rewrite(native_launch::run),
+        }
+        .into_entry(),
+        // A machine clone for each spawned plain function whose frame can be a
+        // machine. Ahead of every other row and of the checks, so each reads
+        // the clone as the machine it is and judges it by the same rules.
+        Row {
+            label: "machine_clone",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &["native_launch"],
+            gate: |_, i| i.destination.emits_code(),
+            body: RowBody::Rewrite(machine_clone::run),
+        }
+        .into_entry(),
+        // Who releases what each coroutine borrows. After the clones, whose
+        // calls are creations too; ahead of the escape stamp, its first reader.
+        Row {
+            label: "lent_arguments",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &["machine_clone"],
+            gate: |_, _| true,
+            body: RowBody::Stamp(lent_arguments::run),
+        }
+        .into_entry(),
+        // The constructor each compiler-built allocation site runs. Ahead of
+        // every row that reads an allocation, so each finds it on the node.
         Row {
             label: "site_constructor",
             tier: PassTier::Lower,
@@ -117,9 +155,8 @@ pub(super) fn pre_check_schedule(
         .into_entry(),
         // How each parameter crosses the call boundary, and the place each
         // by-address argument is lent. Ahead of every transform below, so each
-        // reads the call in the shape codegen emits, and after
-        // `bound_dispatch`, which
-        // settles the body a trait call reaches.
+        // reads the call in the shape codegen emits, and after `bound_dispatch`,
+        // which settles the body a trait call reaches.
         Row {
             label: "param_passing",
             tier: PassTier::Lower,
@@ -246,6 +283,20 @@ pub(super) fn pre_check_schedule(
             body: RowBody::Rewrite(ctor_inline::run),
         }
         .into_entry(),
+        // Which functions hand their caller a fresh `string` buffer. Read off
+        // the bodies as written, whose return paths no later row reshapes;
+        // ahead of the escape stamp, which gives a launch the objects its
+        // `string` result cannot name, of `string_acquire`, which consults the
+        // verdict, and of `materialize_temps`, which hoists the calls it names.
+        Row {
+            label: "returns_owned_string",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |_, _| true,
+            body: RowBody::Stamp(returns_owned_string::compute),
+        }
+        .into_entry(),
         // The escape work is two rows because it is two things: the stamp is the
         // fact `drop_insertion` reads and runs at every level; the promotion
         // acts on it and does not. The edge belongs to the stamp, since a verdict
@@ -256,7 +307,7 @@ pub(super) fn pre_check_schedule(
                 label: "escape_analyse",
                 tier: PassTier::Lower,
                 destroys: drops_plan(),
-                requires: &["ctor_inline"],
+                requires: &["ctor_inline", "returns_owned_string"],
                 gate: |t, _| t.escape_analyse,
                 body: RowBody::Rewrite(escape::stamp_escapes),
             }
@@ -269,19 +320,6 @@ pub(super) fn pre_check_schedule(
             requires: &["escape_analyse"],
             gate: |t, _| t.escape_promote,
             body: RowBody::Rewrite(escape::promote_stack_allocations),
-        }
-        .into_entry(),
-        // Which functions hand their caller a fresh `string` buffer. Read off
-        // the bodies as written, whose return paths no later row reshapes;
-        // ahead of `string_acquire`, which consults the verdict, and of
-        // `materialize_temps`, which hoists the calls it names.
-        Row {
-            label: "returns_owned_string",
-            tier: PassTier::Lower,
-            destroys: FactSet::NONE,
-            requires: &[],
-            gate: |_, _| true,
-            body: RowBody::Stamp(returns_owned_string::compute),
         }
         .into_entry(),
         // One probe where a container's lookup and insert share a key. `Lower`

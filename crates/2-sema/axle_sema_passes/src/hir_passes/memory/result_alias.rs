@@ -30,7 +30,7 @@
 //!
 //! Entry: the lowered program, receiver retention stamped. Exit: every function
 //! with a body and every native carries its verdict, [`ResultAlias::AnyInput`]
-//! where the solve cannot narrow it; an `async` machine, a carried template and
+//! where the solve cannot narrow it; a machine, a carried template and
 //! an unreached body keep [`ResultAlias::Unread`], which a reader takes as
 //! [`ResultAlias::AnyInput`].
 
@@ -40,11 +40,12 @@ use axle_hir_core::ids::FunctionId;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{DeclaredNativeResult, HirFunction, HirProgram};
+use axle_hir::query::CallResult;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_ownership::decide::{ResultAliasTable, ReturnShape, ReturnSource};
 
-use crate::hir_analyses::memory::launch_result::result_may_borrow_arguments;
+use crate::hir_analyses::memory::launch_result::{result_may_borrow_arguments, ResultOwner};
 use crate::hir_passes::drop_insertion::ProgramCallees;
 
 /// Stamp every function's result alias.
@@ -58,7 +59,11 @@ pub(crate) fn run(program: &mut HirProgram) {
         .map(|f| {
             let shape = match f.is_native {
                 true => native_shape(program, f),
-                false => return_shape(f, &facts, callees.function_hands_over(f.id)),
+                false => return_shape(
+                    f,
+                    &facts,
+                    ResultOwner::consumer_when(callees.function_hands_over(f.id)),
+                ),
             };
             (f.id, shape)
         })
@@ -91,9 +96,9 @@ fn native_shape(program: &HirProgram, native: &HirFunction) -> ReturnShape<Funct
 fn return_shape(
     f: &HirFunction,
     facts: &OwnershipFacts,
-    hands_over: bool,
+    owner: ResultOwner,
 ) -> ReturnShape<FunctionId> {
-    if !result_may_borrow_arguments(&f.return_type, hands_over) {
+    if !result_may_borrow_arguments(&f.return_type, owner) {
         return ReturnShape::Owned;
     }
     let mut paths = Vec::new();
@@ -110,7 +115,7 @@ fn return_source(
     if let Some(index) = input_position(f, value) {
         return ReturnSource::Input { index };
     }
-    let HirExprKind::Call(call) = &value.peel_transparent().kind else {
+    let Some(CallResult { call, .. }) = value.produced_by_call() else {
         return ReturnSource::Unread;
     };
     let Some(callee) = facts.resolve(&call.target) else {

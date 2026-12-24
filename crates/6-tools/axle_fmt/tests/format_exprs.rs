@@ -151,14 +151,6 @@ fn test_spawn_and_await_keep_one_space_before_operand() {
 }
 
 #[test]
-fn test_async_block_expression() {
-    assert_formats(
-        "fn f() : void { var b = async { return 1; }; }\n",
-        "fn f() : void {\n    var b = async {\n        return 1;\n    };\n}\n",
-    );
-}
-
-#[test]
 fn test_lambda_expression_and_block_body() {
     assert_formats(
         "fn f() : void { let g = (x:i32)=>x+1; }\n",

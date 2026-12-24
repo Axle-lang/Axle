@@ -28,6 +28,7 @@
 use axle_hir_core::ids::LocalId;
 
 use crate::expr::{HirExpr, HirExprKind};
+use crate::stmt::{HirBlock, HirStmt};
 
 impl HirExpr {
     /// Strip every wrapper that names the same place as its operand, and return
@@ -44,16 +45,35 @@ impl HirExpr {
     /// A projection (`Field` / `SafeField` / `Index`) and every leaf are returned
     /// as-is: they are the answer, not a wrapper around it.
     pub fn peel_transparent(&self) -> &HirExpr {
+        self.peel_through(&mut |_| {})
+    }
+
+    /// The statements [`Self::peel_transparent`] steps over: those of each block
+    /// it goes through, in the order they run.
+    ///
+    /// The place is the tail's, and these still run before it is read. A walk
+    /// that settles a wrapped place without descending into the wrapper visits
+    /// them, or what they do to that place goes unseen.
+    pub fn peeled_statements(&self) -> Vec<&HirStmt> {
+        let mut stepped_over = Vec::new();
+        self.peel_through(&mut |block| stepped_over.extend(&block.stmts));
+        stepped_over
+    }
+
+    fn peel_through<'e>(&'e self, on_block: &mut dyn FnMut(&'e HirBlock)) -> &'e HirExpr {
         let expr = self;
         match &expr.kind {
             // Not a wrapper around a place: a prefetch *consumes* an address and
             // produces nothing, so peeling it would hand the caller a place the
             // program never reads.
             HirExprKind::Prefetch(_) => expr,
-            HirExprKind::Cast(c) => c.expr.peel_transparent(),
-            HirExprKind::AddrOf(inner) | HirExprKind::Deref(inner) => inner.peel_transparent(),
+            HirExprKind::Cast(c) => c.expr.peel_through(on_block),
+            HirExprKind::AddrOf(inner) | HirExprKind::Deref(inner) => inner.peel_through(on_block),
             HirExprKind::Block(b) => match b.result.as_deref() {
-                Some(tail) => tail.peel_transparent(),
+                Some(tail) => {
+                    on_block(b);
+                    tail.peel_through(on_block)
+                }
 
                 // A block with no tail produces no place; it is its own answer.
                 None => expr,
@@ -100,7 +120,6 @@ impl HirExpr {
             | HirExprKind::UpgradeWeak(_)
             | HirExprKind::WeakDec(_)
             | HirExprKind::TypeCheck(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
@@ -151,7 +170,8 @@ mod tests {
     use axle_hir_core::verdict::AccessBytes;
 
     use crate::expr::{HirExpr, HirExprKind, HirFieldExpr};
-    use crate::stmt::HirBlock;
+    use crate::query::Probe;
+    use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -163,6 +183,34 @@ mod tests {
 
     fn local(id: u32) -> HirExpr {
         wrap(HirExprKind::Local(LocalId::new(id)))
+    }
+
+    /// `{ s; { t; a } }` names `a`, and both statements run on the way to it.
+    #[test]
+    fn test_peeled_statements_of_nested_blocks_run_outermost_first() {
+        let holding = |value: i128, tail: HirExpr| {
+            let read = HirStmt::new(
+                HirStmtKind::Expression(wrap(HirExprKind::IntLiteral(value))),
+                sp(),
+            );
+            let mut block = HirBlock::new(vec![read], sp());
+            block.result = Some(Box::new(tail));
+            wrap(HirExprKind::Block(Box::new(block)))
+        };
+        let nested = holding(1, holding(2, local(3)));
+        let read: Vec<bool> = nested
+            .peeled_statements()
+            .into_iter()
+            .zip([1, 2])
+            .map(|(stmt, expected)| {
+                stmt.any_expr(|e| {
+                    Probe::found_when(matches!(e.kind, HirExprKind::IntLiteral(v) if v == expected))
+                })
+            })
+            .collect();
+        assert_eq!(read, [true, true]);
+        assert_eq!(nested.peel_to_local(), Some(LocalId::new(3)));
+        assert!(local(3).peeled_statements().is_empty());
     }
 
     #[test]

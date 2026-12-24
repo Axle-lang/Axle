@@ -439,7 +439,6 @@ mod tests {
         let sig = axle_hir_core::ty::FunctionSig {
             params: vec![HirType::HeapShared(Box::new(user(4)))],
             return_type: Box::new(HirType::Unit),
-            is_async: false,
             is_variadic: false,
             abi: FnAbi::Axle,
         };

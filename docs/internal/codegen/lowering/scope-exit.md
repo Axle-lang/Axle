@@ -57,7 +57,7 @@ in the HIR ahead of it, in a `LeaveTry`
    sequence, which can block on Windows. The code must be an `i32`. A function
    that takes a failure slot ends instead in a tagged return
    (`FailureTag::Answered`), and a coroutine resume widens its value to `i64`
-   first (`widen_value_to_i64`, `concurrency/thunk.rs`); `exit/clean.rs` chooses
+   first (`widen_value_to_i64`, `concurrency/launch/thunk.rs`); `exit/clean.rs` chooses
    between the two, and the tagged return's shape is `exit/failure.rs`'s `FailureTag`.
 
 ```

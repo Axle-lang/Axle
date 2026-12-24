@@ -199,7 +199,6 @@ fn settle(expr: &Expression, spelled: &mut Vec<String>) -> bool {
         | ExpressionKind::RefcountIncrement { .. }
         | ExpressionKind::RefcountDecrement { .. }
         | ExpressionKind::Spawn(_)
-        | ExpressionKind::AsyncBlock(_)
         | ExpressionKind::Block(_)
         | ExpressionKind::AddressOf(_)
         | ExpressionKind::Dereference(_)

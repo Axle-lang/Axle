@@ -240,6 +240,20 @@ per block rather than once per byte.
   (verbatim, no substitution), `flush()`, `close()`. For stdout use the bare
   `print` / `println` ([`../runtime/console.md`](../runtime/console.md)).
 
+## Which calls wait
+
+A regular file answers at once. A pipe, a FIFO or a terminal answers when somebody writes, and that may be another task of the same carrier. Each class asks which one it holds when it takes the handle, and keeps the answer in `mayWait`.
+
+| The handle is | A read, a write or a flush |
+|---|---|
+| a regular file | runs in place: a hand-off would cost more than the call |
+| anything else | goes through a `@wait(parks)` native of `std/io` (`__stdioRead` and its siblings), whose work runs on a worker |
+
+- **The caller's buffer never leaves its thread.** The worker reads into one of its own, and the bytes are copied in where the wait ends.
+- **A text reader takes one line per wait.** `BufferedReader` and `Scanner` ask a pipe for a line rather than a full block: the writer may hold the next line until it has an answer to this one.
+- **Three calls still hold the carrier**: opening a FIFO nobody has opened at the other end, closing a stream, and the flush a destructor makes.
+- **`BufferedReader.readLine` in a launched function** cuts at each refill, so a file read line by line keeps no stack either.
+
 ## Stream utilities
 
 - `copy(src : InputStream, dst : OutputStream) : i64` —
@@ -249,11 +263,12 @@ per block rather than once per byte.
 ## `class Scanner : Closeable`
 
 Stdin reader over the libc stdin `FILE*` (bound via the `axle_libc_stdin`
-runtime shim). A one-byte pushback slot lets `hasNextLine` look ahead for EOF
-without consuming the byte the next read returns. `nextI32` / `nextI64` /
-`nextF64` read a line and parse it via `std::text::{parseI32, parseI64, parseF64}`.
-Every reading method advances the pushback slot or the stream, so each declares
-`mut self`; a `let` binding of a `Scanner` calls them, as for any object.
+runtime shim). Its text arrives a line at a time into a buffer of its own, so
+`hasNextLine` keeps the line it found for the read that follows, and nothing past
+that line is taken from stdin. `nextI32` / `nextI64` / `nextF64` read a line and
+parse it via `std::text::{parseI32, parseI64, parseF64}`. Every reading method
+advances the buffer, so each declares `mut self`; a `let` binding of a `Scanner`
+calls them, as for any object.
 
 | Method | Signature | Throws |
 |---|---|---|
@@ -267,13 +282,13 @@ Every reading method advances the pushback slot or the stream, so each declares
 
 These await front-end / runtime work and are intentionally absent:
 
-- **Async on streams** (`FileInputStream.readAsync` / `FileOutputStream.writeAsync`,
-  `Future<…>` via the `Offload` worker). The architecture is settled — async
-  lives on the concrete file streams, never on `File` — and no implementation
-  exists: neither the `.axle` methods nor their native shims are written.
+- **Stream waits a launched function awaits** (`FileInputStream` /
+  `FileOutputStream`, via the `Offload` worker). The architecture is settled —
+  the wait lives on the concrete file streams, never on `File` — and no
+  implementation exists: neither the twins nor their native shims are written.
   The one open question is marshalling an `i8[]` buffer to an instance
-  `extern "C" fn` on a handle class, a shape the network async path (scalars and
-  strings only) has not exercised.
+  `extern "C" fn` on a handle class, a shape the socket futures (scalars and
+  strings only) have not exercised.
 - **Polymorphic buffering** (`BufferedInputStream` / `BufferedOutputStream`
   wrapping any `InputStream` / `OutputStream`). Blocked on a trait-typed field
   owning its declarer, which sema refuses (E0709) for lack of a class to release it. The text wrappers above are the file-only alternative.
@@ -307,7 +322,6 @@ desugar via the zero-arg ctor.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `readAsync` / `writeAsync` on the concrete file streams | Not implemented. The design puts async on the file streams, not on `File`. | The file stream classes in `axle/io/io.axle` and a native pair for the offload worker. |
-| Marshalling an `i8[]` buffer to an instance `extern "C" fn` on a handle class | Not exercised by any binding; the network async path only carries scalars and strings. | The FFI marshalling layer in `axle_runtime`. |
+| Marshalling an `i8[]` buffer to an instance `extern "C" fn` on a handle class | Not exercised by any binding; the socket futures only carry scalars and strings. | The FFI marshalling layer in `axle_runtime`. |
 | `BufferedInputStream` / `BufferedOutputStream` over any stream | Not implemented. Needs a trait-typed field that owns its declarer (refused today, E0709). | The release of a trait-typed field's object. |
 

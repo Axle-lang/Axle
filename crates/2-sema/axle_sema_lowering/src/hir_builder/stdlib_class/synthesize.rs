@@ -325,7 +325,7 @@ impl ClassSite<'_> {
             });
         }
         // The native half of the shape decides, not the handle half: a native
-        // class with no handle slot (`Async`) keeps its native `_new`, so the
+        // class with no handle slot keeps its native `_new`, so the
         // handle verdict would send it to a `__ctor` no `stdlib.bc` defines.
         if self.shape.is_native() {
             return register_synthetic_ctor(ctx, &site, &self.module_path, &self.export);

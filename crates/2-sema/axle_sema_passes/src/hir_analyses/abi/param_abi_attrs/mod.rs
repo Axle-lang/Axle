@@ -92,7 +92,7 @@ pub(crate) fn run(program: &mut HirProgram) {
         let fname = f.name.clone();
 
         for p in f.params.iter_mut() {
-            let verdict = NoaliasVerdict::of(p, p.abi_attrs.noalias, pointer_params);
+            let verdict = NoaliasVerdict::of(p, pointer_params);
             verdict.file(&fname, fid, p, &ids);
             p.set_abi_attrs(derive(&p.ty, p.nullability, verdict.grant()));
         }
@@ -525,7 +525,6 @@ mod tests {
         let f = HirType::Function(axle_hir_core::ty::FunctionSig {
             params: vec![HirType::I32],
             return_type: Box::new(HirType::Unit),
-            is_async: false,
             is_variadic: false,
             abi: FnAbi::Axle,
         });
@@ -903,7 +902,6 @@ mod tests {
         callback.ty = HirType::Function(axle_hir_core::ty::FunctionSig {
             params: vec![HirType::I32],
             return_type: Box::new(HirType::Unit),
-            is_async: false,
             is_variadic: false,
             abi: FnAbi::Axle,
         });

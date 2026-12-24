@@ -33,7 +33,7 @@ mod notifier_wait;
 mod park;
 mod slot;
 
-pub(crate) use mailbox::CarrierInbox;
+pub(crate) use mailbox::{CarrierInbox, Waiting};
 pub(crate) use messages::Loan;
 pub(crate) use park::{
     has_outstanding, park_in_reactor, park_on_inbox, park_on_inbox_until, take_posted,

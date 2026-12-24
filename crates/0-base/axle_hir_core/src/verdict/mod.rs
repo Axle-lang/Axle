@@ -86,8 +86,9 @@ pub use class::{
     ClassOrigin, CtorDisposition, DtorOrigin, Finalization, MapUpsertOps, RttiLayout, UpsertRole,
 };
 pub use control::{
-    BranchPredictability, ColdArm, HirTripCount, LaunchJoins, LoopUnrollDirective,
-    MonitorExclusion, Rethrow, SpawnResult, SpawnRuntime, SuspensionKind,
+    BranchPredictability, ColdArm, DiscardedRelease, FrameForm, HirTripCount, LaunchJoins,
+    LentArguments, LoopUnrollDirective, MachineForm, MonitorExclusion, ProtectedScope, Rethrow,
+    ShapeBlocker, SpawnResult, SpawnRuntime, StackReason, SuspensionKind, UnawaitableCall,
 };
 pub use effects::{
     BufferElementCount, CallReturn, CalleeWrites, CallerBuffers, ErrorMask, ErrorRanks, FieldSlot,
@@ -99,10 +100,10 @@ pub use function::{
 };
 pub use memory::{
     AbandonedBlockRelease, AllocEscape, AllocationShape, ArrayCountCheck, ArrayCountProof,
-    ArrayElementCleanup, ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop,
-    BodyKeep, CallerElements, ClassSharing, ContainerMove, CountCeiling, CountSource,
-    DepartureKind, ElementOwnership, FillElision, FrameConfinement, HandedRelease,
-    HirAllocStrategy, KeptAt, LastDrop, LeakReason, RefcountAtomicity, ResultAlias, Retention,
-    SharingSite, SharingWitness, SharingWitnessKind, SlotOwnership, StoreShape, TraitReleaseBody,
+    ArrayElementCleanup, ArrayRelease, BodyKeep, CallerElements, ClassSharing, ContainerMove,
+    CountCeiling, CountSource, DepartureKind, ElementOwnership, FillElision, FrameArrayDrop,
+    FrameConfinement, FrameFieldDrop, HandedRelease, HirAllocStrategy, KeptAt, LastDrop,
+    LeakReason, RefcountAtomicity, ResultAlias, Retention, SharingSite, SharingWitness,
+    SharingWitnessKind, SlotClaim, SlotDropKind, SlotOwnership, StoreShape, TraitReleaseBody,
     UnwindOwner,
 };

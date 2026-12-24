@@ -5,14 +5,14 @@
 //! they carry live in [`super::payloads`]. Entry: a lowering or a drop pass
 //! builds a variant. Exit: every reader matches it without a wildcard.
 
-use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ArrayElementCleanup;
 
 use super::{
     HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirBlock, HirDoWhileStmt, HirForLoopStmt,
     HirForOfStmt, HirIfStmt, HirStmt, HirSuperCall, HirSynchronizedStmt, HirThrowStmt,
-    HirTryCatchStmt, HirVariableDecl, HirWhileStmt, NestedItemRef,
+    HirTryCatchStmt, HirVariableDecl, HirWhileStmt, NestedItemRef, ReleasedStorage,
 };
 use crate::expr::{EnvTier, HirExpr, OwnedEnvField};
 
@@ -169,7 +169,7 @@ pub enum HirStmtKind {
     /// freed rather than stranded.
     ///
     /// Stamped by `axle_sema`'s drop-insertion on a `Future<T>` local a launch
-    /// (`spawn`, an `async fn` call) minted and no exit of the function reads
+    /// (`spawn`, a call to a machine) minted and no exit of the function reads
     /// again — the handle that dies with its frame, untouched. A handle handed
     /// on (awaited, stored, returned, passed) is read, so no cancel is stamped
     /// and codegen leaves the runtime's row alone. The cancel skips a handle
@@ -241,10 +241,12 @@ pub enum HirStmtKind {
     /// scope exit: load the tag, switch on the discriminant, and free the
     /// active variant's owning fields (a `string` is `axle_string_free`d).
     /// The enum is an inline value-type union, so there is no allocation to
-    /// free — only the embedded owned resources. Carried as a `LocalId` so
-    /// codegen reads the binding's alloca directly (the value is a struct,
-    /// not a pointer).
-    DropEnumPayload { local: LocalId, enum_ty: TypeId },
+    /// free — only the embedded owned resources. It names the storage and not a
+    /// value: the release reads the tag and the fields where they are.
+    DropEnumPayload {
+        storage: ReleasedStorage,
+        enum_ty: TypeId,
+    },
 
     /// Compiler-inserted teardown of a heap **array buffer** local at
     /// scope exit (`T[N](v)` / `new T[n]`, which would otherwise
@@ -268,7 +270,7 @@ pub enum HirStmtKind {
     },
 
     /// Compiler-inserted teardown of a capturing closure's environment at
-    /// scope exit. `env_local` is the binding holding the closure's fat
+    /// scope exit. `storage` is where the binding keeps the closure's fat
     /// `{ code, env }` value; codegen loads it, extracts the `env` half,
     /// and — for a `Heap` tier — `libc::free`s it. A `Stack`-tier
     /// environment is reclaimed with the frame, so drop-insertion emits
@@ -287,7 +289,7 @@ pub enum HirStmtKind {
     /// closure's capture set — codegen never re-derives which fields own a
     /// refcount (CONV-001). Empty for a scalar-only environment.
     DropClosureEnv {
-        env_local: LocalId,
+        storage: ReleasedStorage,
         tier: EnvTier,
         /// The environment struct's field types, in capture order — the
         /// layout codegen builds the struct type from to GEP an owned

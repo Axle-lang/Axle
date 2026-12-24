@@ -8,7 +8,7 @@
 //! the static-receiver detection and desugar.
 
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::naming::{ASYNC_RECEIVER_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
+use axle_hir_core::naming::{FUTURE_TYPE_NAME, SHARED_TYPE_NAME, WEAK_TYPE_NAME};
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::HirType;
 
@@ -26,17 +26,18 @@ use crate::hir_builder::expr::dispatch::calls::resolution::{resolve_method, reso
 use crate::hir_builder::expr::dispatch::calls::signature::check_builtin_signature;
 use crate::hir_builder::expr::dispatch::calls::traits::trait_qualified;
 use crate::hir_builder::expr::dispatch::calls::{
-    async_call, thread_call, vector_builtins, CalledMethod,
+    future_all, thread_call, vector_builtins, CalledMethod,
 };
 use crate::hir_builder::expr::dispatch::concurrency::is_stdlib_thread;
 
 /// True when a bare identifier names a static receiver — a stdlib handle
-/// wrapper (`Shared` / `Weak`), a builtin class, or any declared type. A bare
+/// wrapper (`Shared` / `Weak` / `Future`), a builtin class, or any declared type. A bare
 /// value binding (local / param) is not, so it falls through to value-receiver
 /// dispatch.
 pub(crate) fn is_static_receiver(ctx: &LowerCtx, name: &str) -> bool {
     name == SHARED_TYPE_NAME
         || name == WEAK_TYPE_NAME
+        || name == FUTURE_TYPE_NAME
         || ctx.stdlib_meta.prelude.builtin_classes.contains_key(name)
         || ctx.naming.ids.lookup_type(name).is_some()
 }
@@ -59,11 +60,8 @@ pub(crate) fn static_identifier_call(
         args,
         span,
     } = call;
-    // `Async::all(futures)` — the storable join mint. `Async::sleep(ms)` is
-    // a genuine native (falls through to the ordinary static-method path
-    // below via the user class table); only `all` is intercepted here.
-    if name == ASYNC_RECEIVER_NAME {
-        if let Some(call) = async_call::async_call(ctx, method, args, span) {
+    if name == FUTURE_TYPE_NAME {
+        if let Some(call) = future_all::future_all_call(ctx, method, args, span) {
             return Some(call);
         }
     }

@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// CROSSING: waiting function × owned-string concatenation × loop — CROSS-CHECKED
+// against the identical synchronous computation.
+//
+// The strongest form of assertion available here: the same string-building loop
+// is written twice, once in a function that never waits and once in one that waits
+// on either side of it. The two results must be byte-identical. This claim needs
+// no knowledge of the expected value — it only needs the task rewrite to be
+// SEMANTICS-PRESERVING, which is exactly the property the frame lowering can
+// break silently.
+//
+// Why the interaction is trapping: each `s = s + … + ","` in the loop mints a
+// fresh owned string and rebinds `s`, so the loop churns owned FFI strings while
+// `s` is a frame field live across both suspensions. The per-iteration owned
+// string free and the frame's ownership of `s` must agree: free one turn too
+// early and the next concat reads freed memory (a corrupted string, i.e. a
+// content mismatch, or a crash).
+//
+// exit codes:
+//  1 — the two built different content
+//  2 — the two built different lengths
+//  3 — the two agree on content but hash differently (a torn payload)
+
+use std::text::i64ToString;
+
+fn buildSync(n : i32) : string {
+    var s : string = "";
+    for (i of 0..n) {
+        s = s + i64ToString(i as i64) + ",";
+    }
+    return s;
+}
+
+fn buildWaiting(n : i32) : string {
+    sleep(1);
+    var s : string = "";
+    for (i of 0..n) {
+        s = s + i64ToString(i as i64) + ",";
+    }
+    sleep(1); // `s` is owned and live across this suspension
+    return s;
+}
+
+fn main() : i32 {
+    let a : string = buildSync(20);
+    let b : string = await spawn buildWaiting(20);
+
+    if (!a.equals(b)) { return 1; }
+    if (a.length != b.length) { return 2; }
+    if (a.hashCode() != b.hashCode()) { return 3; }
+    return 0;
+}

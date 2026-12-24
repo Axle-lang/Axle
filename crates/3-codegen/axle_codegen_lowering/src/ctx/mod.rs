@@ -40,6 +40,7 @@ mod program_codegen;
 pub(crate) mod resolve;
 mod runtime_decl;
 mod scope_stacks;
+mod shared_functions;
 mod synth_state;
 
 pub(crate) use cache::{

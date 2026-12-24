@@ -10,12 +10,14 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::FunctionId;
+use axle_hir_core::verdict::ArrayRelease;
 
 use axle_codegen_llvm_kernel::annotate::MdBuilder;
 use axle_codegen_llvm_kernel::ir::{Addr, Builder, Context, Function, Global};
 use axle_codegen_llvm_kernel::module::Module;
 
-use crate::concurrency::{ArrayDropThunks, HandedReleases, LaunchReclaims, SpawnThunks};
+use super::shared_functions::SharedFunctions;
+use crate::concurrency::{ArgsShape, ThunkKey};
 use crate::expr::leaves::string_literal::CStringPtr;
 use crate::optimization::tbaa::TbaaTree;
 use crate::types;
@@ -59,7 +61,7 @@ pub(crate) struct ModuleCg<'ctx> {
     ///
     /// The freeze protects the *index stability* of `FunctionId`, not the
     /// absence of declarations in pass 3: lazily declared runtime externs and
-    /// spawn thunks ([`crate::concurrency::thunk::build_thunk`])
+    /// spawn thunks ([`crate::concurrency::launch::thunk::build_thunk`])
     /// are addressed by symbol name or captured directly, so they shift no
     /// observed `FunctionId.0`.
     functions: Vec<Function<'ctx>>,
@@ -80,18 +82,17 @@ pub(crate) struct ModuleCg<'ctx> {
     pub(crate) arena_globals: Option<ArenaGlobals<'ctx>>,
     /// Numbers the synthesised thunk names (`__axle_spawn_thunk_<n>`).
     pub(crate) thunk_counter: u32,
-    /// The spawn thunks built so far, so two launches of one shape share one
-    /// body ([`SpawnThunks`]).
-    pub(crate) spawn_thunks: SpawnThunks<'ctx>,
+    /// The worker thunks, one per launch shape.
+    pub(crate) spawn_thunks: SharedFunctions<'ctx, ThunkKey<'ctx>>,
     /// The functions releasing what a launch handed over, one per argument
-    /// shape, shared by the worker thunk and the reclaim ([`HandedReleases`]).
-    pub(crate) handed_releases: HandedReleases<'ctx>,
+    /// shape, shared by the worker thunk and the reclaim.
+    pub(crate) handed_releases: SharedFunctions<'ctx, ArgsShape<'ctx>>,
     /// The functions giving a refused launch's arguments back, one per
-    /// argument shape ([`LaunchReclaims`]).
-    pub(crate) launch_reclaims: LaunchReclaims<'ctx>,
+    /// argument shape.
+    pub(crate) launch_reclaims: SharedFunctions<'ctx, ArgsShape<'ctx>>,
     /// The functions releasing an owned `T[]` coroutine frame slot, one per
-    /// distinct release ([`ArrayDropThunks`]).
-    pub(crate) array_drop_thunks: ArrayDropThunks<'ctx>,
+    /// distinct release.
+    pub(crate) array_drops: SharedFunctions<'ctx, ArrayRelease>,
     /// Numbers the read-only globals of all-constant array literals: each is a
     /// distinct symbol even for equal bytes (`unnamed_addr` licenses the linker
     /// to fold them), and the number keeps two *unequal* runs off one name.
@@ -131,10 +132,10 @@ impl<'ctx> ModuleCg<'ctx> {
             string_globals: Vec::new(),
             arena_globals: None,
             thunk_counter: 0,
-            spawn_thunks: SpawnThunks::default(),
-            handed_releases: HandedReleases::default(),
-            launch_reclaims: LaunchReclaims::default(),
-            array_drop_thunks: ArrayDropThunks::default(),
+            spawn_thunks: SharedFunctions::default(),
+            handed_releases: SharedFunctions::default(),
+            launch_reclaims: SharedFunctions::default(),
+            array_drops: SharedFunctions::default(),
             const_array_counter: 0,
             cstring_cache: HashMap::new(),
             tbaa: TbaaTree::new(MdBuilder::new(context)),

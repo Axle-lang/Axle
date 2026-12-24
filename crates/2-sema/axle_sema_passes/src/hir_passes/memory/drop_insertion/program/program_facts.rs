@@ -19,7 +19,6 @@ use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::query::indices::TypeIndices;
 
 use axle_sema_facts::ownership::reclaim::CleanMoveIns;
-use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use super::callee_returns::TraitDispatch;
 use super::closure_env::{compute_returns_owned_closure, ClosureEnvDrop};
@@ -30,7 +29,7 @@ use super::returns_fresh::{self, ReturnedStorage};
 use super::unwind_owners;
 use crate::error::SemanticError;
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
-use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
+use crate::hir_analyses::memory::launch_result::ResultFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     ElementProofInputs, FieldElementOwners,
 };
@@ -48,9 +47,9 @@ pub(in super::super) struct ProgramFacts {
     /// The owned-string snapshot, which holds the callee argument-ownership
     /// facts every other table here was derived under.
     string_facts: OwnedStringFacts,
-    strings: OwnedStringProducers,
+    /// What a call and a launch hand back.
+    results: ResultFacts,
     fresh_arrays: FreshArrayProducers,
-    callees: CalleeVerdicts,
     field_plan: FieldPlan,
     /// The `T[]` fields whose element slots are written, never read — the
     /// evidence an element store needs before it may release what it displaces.
@@ -138,18 +137,9 @@ impl ProgramFacts {
             .map(|(id, _)| *id)
             .collect();
         let value_destructors = struct_values.intersection(&destructors).copied().collect();
-        let strings = OwnedStringProducers::build(program);
         let handle_classes = program.stdlib_handle_classes.clone();
-        let callees = CalleeVerdicts::new(
-            program,
-            returns_fresh::sole_owner_fids(&returns_owned_fresh),
-        )
-        .with_future_field_launches(program, ownership, &strings);
-        let results = ResultProofs {
-            ownership,
-            strings: &strings,
-            callees: &callees,
-        };
+        let sole_owner = returns_fresh::sole_owner_fids(&returns_owned_fresh);
+        let results = ResultFacts::proving(program, ownership, sole_owner);
 
         // After `returns_fresh` (its element proof reads that verdict) and before
         // any body is rewritten: whether a call's result can enter the element
@@ -162,23 +152,19 @@ impl ProgramFacts {
             traits: &trait_ids,
             types: &program.types,
             handle_classes: &handle_classes,
-            results,
+            results: results.proofs(ownership),
         };
         let owned_arrays = OwnedArrayProducers::compute(program, owned_array_inputs);
 
         // After the producer verdict, which a call argument may lean on: whether
         // every caller hands an `own` array parameter a sole owner.
         let unique_array_params =
-            UniqueArrayParams::compute(program, owned_array_inputs, owned_arrays.verdicts());
+            UniqueArrayParams::compute(program, owned_array_inputs, &owned_arrays);
 
         // After both element verdicts: a `return arr[i]` out of an array the
         // walk will tear down hands its object over. The readers above keep the
         // earlier table, which proves less; everything below reads this one.
-        let taken = unique_array_params.taken_elements(
-            program,
-            &owned_array_inputs,
-            owned_arrays.verdicts(),
-        );
+        let taken = unique_array_params.taken_elements(program, &owned_array_inputs, &owned_arrays);
         let early = returns_owned_fresh;
         let returns_owned_fresh = match taken.is_empty() {
             true => early.clone(),
@@ -204,7 +190,7 @@ impl ProgramFacts {
             returns_owned_fresh: &returns_owned_fresh,
             dispatch: &trait_dispatch,
             clean_move_ins: &clean_move_ins,
-            strings: &strings,
+            strings: &results.strings,
         });
         let element_fields = FieldElementOwners::of(
             ElementProofInputs {
@@ -219,9 +205,8 @@ impl ProgramFacts {
         Self {
             field_plan,
             element_fields,
-            strings,
+            results,
             fresh_arrays: FreshArrayProducers::of(program, ownership),
-            callees,
             destructors,
             owning_enums: collect_owning_enums(program),
             struct_values,
@@ -335,7 +320,7 @@ impl ProgramFacts {
             trait_dispatch: &self.trait_dispatch,
             exit_retention: ExitRetention {
                 facts: self.string_facts.ownership(),
-                strings: &self.strings,
+                strings: &self.results.strings,
                 fresh_arrays: &self.fresh_arrays,
                 owned_arrays: &self.owned_arrays,
             },
@@ -348,11 +333,7 @@ impl ProgramFacts {
             declared_throws: &self.declared_throws,
             types,
             handle_teardowns,
-            results: ResultProofs {
-                ownership: self.string_facts.ownership(),
-                strings: &self.strings,
-                callees: &self.callees,
-            },
+            results: self.results.proofs(self.string_facts.ownership()),
         }
     }
 }

@@ -140,7 +140,6 @@ impl Cfg<'_> {
             | HirExprKind::LayoutQuery(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
@@ -242,7 +241,7 @@ impl Cfg<'_> {
         collect_writes(expr, &mut w, self.receiver);
         self.cur.writes.extend(w);
 
-        // A call / closure / async can mutate `self` (directly, through a
+        // A call or a closure can mutate `self` (directly, through a
         // `Shared` alias, or later via a captured field) — conservatively kill
         // every field relation at such a node.
         if contains_field_barrier(expr, &self.self_aliases, self.receiver, self.write_facts) {

@@ -351,7 +351,7 @@ fn worker_loop(pool: Arc<Pool>) {
             Ok(outcome) => outcome,
             Err(_) => OffloadOutcome::err(
                 exception_class_name::ILLEGAL_STATE,
-                "async offload worker panicked".to_string(),
+                "offload worker panicked".to_string(),
             ),
         };
         discard_stray_raise();

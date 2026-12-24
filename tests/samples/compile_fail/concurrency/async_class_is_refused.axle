@@ -1,0 +1,12 @@
+// EXPECT_ERROR: PARSE
+// `async` is an ordinary identifier, and no declaration takes it as a modifier.
+// The targeted refusal says to drop it, rather than that a declaration was
+// expected.
+
+async class Worker {
+    id : i32;
+}
+
+fn main() : i32 {
+    return 0;
+}

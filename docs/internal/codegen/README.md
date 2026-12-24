@@ -135,7 +135,7 @@ HIR-only. The crate consumes `HirProgram` and nothing else from upstream — no 
   - [`lowering/loops.md`](lowering/loops.md) — loop shapes, the range induction and the hoisted prechecks; [`lowering/loop-metadata.md`](lowering/loop-metadata.md) — the `!llvm.loop` property; [`lowering/bulk-idioms.md`](lowering/bulk-idioms.md) — a loop replaced by one memset or memcpy
   - [`lowering/memory.md`](lowering/memory.md) — the memory index → [`allocation`](lowering/memory/allocation.md), [`addressing`](lowering/memory/addressing.md), [`length-source`](lowering/memory/length-source.md), [`address-of`](lowering/memory/address-of.md), [`array-layout`](lowering/memory/array-layout.md), [`lifecycle`](lowering/memory/lifecycle.md), [`transitions`](lowering/memory/transitions.md), [`prefetch-hint`](lowering/memory/prefetch-hint.md)
   - [`lowering/exceptions.md`](lowering/exceptions.md) — how a throw travels and how a call site learns of it; [`lowering/catch-and-finally.md`](lowering/catch-and-finally.md) — dispatch, the caught object, `finally`; [`lowering/unwind-edges.md`](lowering/unwind-edges.md) — what a failing poll runs before its terminator
-  - [`lowering/concurrency.md`](lowering/concurrency.md) — the spawn thunk and the ownership of a launch
+  - [`lowering/concurrency.md`](lowering/concurrency.md) — the spawn thunk and the ownership of a launch; [`lowering/spawn-doors.md`](lowering/spawn-doors.md) — which runtime entry a launch takes; [`lowering/coroutine-await.md`](lowering/coroutine-await.md) — the coroutine frame and the verbs that consume its handle
 - [`optimization/`](optimization/) — attrs-fn, attrs-param, metadata, lifetime, const-div (strength reduction + guard elision)
 - [`runtime-interface/`](runtime-interface/) — RuntimeCall builder, ffi-resolver, synchronized
 - [`binary/`](binary/) — [target](binary/target.md), object emit, [codegen units](binary/codegen-units.md), linker, lib lookup, [Windows system libraries](binary/system-libs.md)
@@ -151,7 +151,7 @@ the only place in `axle_codegen` that may open `cg.hir`.
 | File | Facts it answers |
 |---|---|
 | `read/class/` | provenance (stdlib / handle / exception), zero-init and RTTI policy, ctor and teardown nomination, subclass / trait / catch closures, the exception registrations `main` emits |
-| `read/function.rs` | `self` ABI shape, the parameters the signature carries, the declared and effective return types, the async resume frame, may-throw, coldness, address-taken, intrinsic lowering, purity, termination |
+| `read/function.rs` | `self` ABI shape, the parameters the signature carries, the declared and effective return types, the machine resume frame, may-throw, coldness, address-taken, intrinsic lowering, purity, termination |
 | `read/layout.rs` | enum variants and tag shape, the program's type count |
 | `read/local.rs` | a binding's storage class, FFI-string ownership, non-null loads, and the constant element count of the buffer its initialiser fixed |
 | `read/memory.rs` | refcount atomicity, the program-wide weak-free discipline |

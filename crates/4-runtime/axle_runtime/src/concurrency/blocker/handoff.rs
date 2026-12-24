@@ -4,13 +4,15 @@
 use alloc::sync::Arc;
 
 use crate::coro::{OffloadOutcome, OffloadSlot};
-use crate::exception::{axle_has_exception, take_pending_exception_pair};
+use crate::exception::axle_has_exception;
 use crate::handle_bind::{mint_handle, HandleOwner};
 use crate::inbox;
 use crate::sync::Mutex;
 use crate::task::tcb::current_task;
 use crate::task_table::TaskEntry;
 use crate::thread::{file_into_tasks, with_tasks};
+
+use super::call::leaving_its_value;
 
 /// Hand `work` to the worker pool and return the handle a task parks on.
 ///
@@ -69,10 +71,6 @@ fn may_run_in_place() -> bool {
 /// panicked (funnelled by the worker into an error outcome). The in-place arm
 /// asks [`axle_has_exception`] without consuming the slot, so both paths answer
 /// the same question and the caller's own poll still finds the pair.
-///
-/// The value rides an `Arc<Mutex<Option<T>>>` beside the outcome, never in its
-/// widened result: the consume path drops an error outcome's result, so a value
-/// parked there would leak.
 pub fn hand_off_blocking<T>(work: impl FnOnce() -> T + Send + 'static) -> Option<T>
 where
     T: Send + 'static,
@@ -89,20 +87,7 @@ where
     // Shared, not a pointer into this frame: a task torn down while its job
     // runs leaves the value to the worker's `Arc`, not to a dead frame.
     let parked: Arc<Mutex<Option<T>>> = Arc::new(Mutex::new(None));
-    let worker_parked = Arc::clone(&parked);
-    let handle = submit(move || {
-        let value = work();
-        // A throw on this worker belongs to the job: lift it into the outcome
-        // the carrier's drain re-raises.
-        // SAFETY: takes this worker thread's own exception slot.
-        match unsafe { take_pending_exception_pair() } {
-            Some((class, message)) => OffloadOutcome::err(&class, message),
-            None => {
-                *worker_parked.lock() = Some(value);
-                OffloadOutcome::ok(0)
-            }
-        }
-    });
+    let handle = submit(leaving_its_value(work, Arc::clone(&parked)));
     // SAFETY: `handle` was minted by the `submit` just above, on this thread's
     // carrier — the park a task takes, or the drive a frame with work filed
     // takes.

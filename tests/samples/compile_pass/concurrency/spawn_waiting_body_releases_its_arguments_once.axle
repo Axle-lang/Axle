@@ -1,0 +1,125 @@
+// EXPECTED_EXIT: 0
+// A spawned body that waits runs as a state machine with no stack, and so with
+// no caller to release what the launch gave it. Each argument handed over must
+// still be released exactly once: after the last wait, when the body raises
+// after one, and when a timeout gave up on the task, which runs on to its end.
+//
+// exit codes:
+//  1 — a waiting body read the wrong value of an object it borrows
+//  2 — that object was not destroyed exactly once
+//  3 — a waiting body read the wrong value of an object it owns
+//  4 — that object was not destroyed exactly once
+//  5 — the exception raised after the wait did not reach the awaiter
+//  6 — the object of the body that raised was not destroyed exactly once
+//  7 — the timeout did not expire
+//  8 — the object of the task given up on was not destroyed exactly once
+
+use std::lang::{ IllegalStateException, TimeoutException };
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Obj {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn readAfter(o : Obj, ms : i64) : i32 {
+    sleep(ms);
+    return o.v;
+}
+
+fn keepAfter(own o : Obj, ms : i64) : i32 {
+    sleep(ms);
+    return o.v * 2;
+}
+
+fn throwAfter(o : Obj, ms : i64) : i32 ! IllegalStateException {
+    sleep(ms);
+    if (o.v > 0) {
+        throw IllegalStateException("after the wait");
+    }
+    return 0;
+}
+
+fn describeAfter(o : Obj, name : string, ms : i64) : string {
+    sleep(ms);
+    return name + o.v.toString();
+}
+
+fn lent(ctr : Shared<Counter>) : i32 {
+    let o : Obj = new Obj(7, ctr);
+    let f : Future<i32> = spawn readAfter(o, 1);
+    return await f;
+}
+
+fn moved(ctr : Shared<Counter>) : i32 {
+    let o : Obj = new Obj(8, ctr);
+    let f : Future<i32> = spawn keepAfter(own o, 1);
+    return await f;
+}
+
+fn raised(ctr : Shared<Counter>) : i32 {
+    let o : Obj = new Obj(9, ctr);
+    let f : Future<i32> = spawn throwAfter(o, 1);
+    try {
+        await f;
+    } catch e : IllegalStateException {
+        return 1;
+    }
+    return 0;
+}
+
+fn givenUp(ctr : Shared<Counter>) : i32 {
+    let o : Obj = new Obj(10, ctr);
+    let f : Future<string> = spawn describeAfter(o, "obj", 60);
+    try {
+        await f.timeout(5);
+    } catch e : TimeoutException {
+        return 1;
+    }
+    return 0;
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = share new Counter();
+    if (lent(ctr) != 7) {
+        return 1;
+    }
+    if (ctr.hits != 1) {
+        return 2;
+    }
+    if (moved(ctr) != 16) {
+        return 3;
+    }
+    if (ctr.hits != 2) {
+        return 4;
+    }
+    if (raised(ctr) != 1) {
+        return 5;
+    }
+    if (ctr.hits != 3) {
+        return 6;
+    }
+    if (givenUp(ctr) != 1) {
+        return 7;
+    }
+    sleep(300);
+    if (ctr.hits != 4) {
+        return 8;
+    }
+    return 0;
+}

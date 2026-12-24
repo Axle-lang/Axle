@@ -6,13 +6,13 @@
 // others; a lost completion notification (see coro_scheduler's idle park)
 // would leave a later await parked forever instead of returning promptly.
 
-use std::dns::dnsResolveAsync;
+use std::dns::dnsResolve;
 
 fn main() : i32 {
     var futures : Future<string>[12];
     try {
         for (i of 0..12) {
-            futures[i] = dnsResolveAsync("localhost");
+            futures[i] = spawn dnsResolve("localhost");
         }
     } catch e : IOException {
         return 1;

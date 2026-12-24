@@ -296,9 +296,9 @@ fn freeing_helpers_omit_nofree() {
     assert!(entry(sym::MUTEX_UNLOCK).nofree);
 }
 
-/// The whole coroutine / async family is `nounwind` (panic = abort), so
+/// The whole coroutine family is `nounwind` (panic = abort), so
 /// LLVM stops treating every await as an unwind barrier. Locks the row set
-/// the async server's IR depends on.
+/// a server's IR depends on.
 #[test]
 fn coro_family_is_nounwind() {
     for s in &[
@@ -309,8 +309,9 @@ fn coro_family_is_nounwind() {
         sym::CORO_AWAIT,
         sym::AWAIT,
         sym::CORO_IS_DONE,
+        sym::CORO_IS_DONE_BY,
         sym::TASK_IS_ALIVE,
-        sym::CORO_WAIT_FOR,
+        sym::CORO_WAIT_UNTIL,
         sym::CORO_CANCEL,
         sym::JOIN_BEGIN,
         sym::JOIN_STEP,
@@ -319,6 +320,7 @@ fn coro_family_is_nounwind() {
         sym::JOIN_FINISH,
         sym::TASK_SPAWN,
         sym::TASK_SPAWN_RELEASING,
+        sym::CORO_LAUNCH,
         sym::RAISE_TIMEOUT,
     ] {
         assert!(entry(s).nounwind, "{s} must carry nounwind");
@@ -336,14 +338,24 @@ fn test_spawn_alloc_is_malloc_shaped_and_peeks_write_inaccessible_memory() {
     assert_eq!(a.allocsize, Some(AllocSizePlan::bytes(0)), "size arg 0");
     assert_eq!(a.alloc_family, Some(names::ALLOC_FAMILY_AXLE_FRAME));
     assert!(!entry(sym::SPAWN_ARGS_FREE).nofree, "free frees the frame");
-    for s in &[sym::CORO_IS_DONE, sym::TASK_IS_ALIVE] {
+    for s in &[sym::CORO_IS_DONE, sym::CORO_IS_DONE_BY, sym::TASK_IS_ALIVE] {
         let e = entry(s);
         assert_eq!(e.memory, MemoryEffect::InaccessibleMem, "{s}");
         assert!(
             !e.memory.writes_nothing(),
             "{s}: a read-only peek is hoisted out of the loop polling it"
         );
-        assert!(e.willreturn && e.nofree, "{s} is a non-driving peek");
+    }
+    let alive = entry(sym::TASK_IS_ALIVE);
+    assert!(
+        alive.willreturn && alive.nofree,
+        "a load of a published flag"
+    );
+    // A guard takes the lock of the primitive its machine waits on, and may drop
+    // the last share of it.
+    for guard in [sym::CORO_IS_DONE, sym::CORO_IS_DONE_BY] {
+        let e = entry(guard);
+        assert!(!e.willreturn && !e.nofree, "{guard} looks at a primitive");
     }
 }
 
@@ -933,7 +945,7 @@ fn catalog_matches_golden_attribute_matrix_exactly() {
                 ..STUB
             },
         ),
-        // Coroutine / async family.
+        // Coroutine family.
         (
             sym::SPAWN_ARGS_ALLOC,
             RuntimeAttrSet {
@@ -970,8 +982,14 @@ fn catalog_matches_golden_attribute_matrix_exactly() {
             sym::CORO_IS_DONE,
             RuntimeAttrSet {
                 nounwind: true,
-                nofree: true,
-                willreturn: true,
+                memory: inacc_rw,
+                ..STUB
+            },
+        ),
+        (
+            sym::CORO_IS_DONE_BY,
+            RuntimeAttrSet {
+                nounwind: true,
                 memory: inacc_rw,
                 ..STUB
             },
@@ -1022,6 +1040,14 @@ fn catalog_matches_golden_attribute_matrix_exactly() {
             },
         ),
         (
+            sym::CORO_LAUNCH,
+            RuntimeAttrSet {
+                nounwind: true,
+                memory: unbounded,
+                ..STUB
+            },
+        ),
+        (
             sym::CORO_AWAIT,
             RuntimeAttrSet {
                 nounwind: true,
@@ -1038,7 +1064,7 @@ fn catalog_matches_golden_attribute_matrix_exactly() {
             },
         ),
         (
-            sym::CORO_WAIT_FOR,
+            sym::CORO_WAIT_UNTIL,
             RuntimeAttrSet {
                 nounwind: true,
                 memory: unbounded,
@@ -1526,11 +1552,12 @@ fn every_row_states_a_memory_verdict_and_every_refusal_is_named() {
         // The same publication edge, crossed by a launch.
         sym::TASK_SPAWN,
         sym::TASK_SPAWN_RELEASING,
+        sym::CORO_LAUNCH,
         // Drives user code.
         sym::CORO_START,
         sym::CORO_AWAIT,
         sym::AWAIT,
-        sym::CORO_WAIT_FOR,
+        sym::CORO_WAIT_UNTIL,
         sym::CORO_CANCEL,
         sym::JOIN_BEGIN,
         sym::JOIN_STEP,
@@ -1590,6 +1617,7 @@ fn bounded_summaries_partition_exactly() {
     let inaccessible_readwrite = [
         sym::NOW,
         sym::CORO_IS_DONE,
+        sym::CORO_IS_DONE_BY,
         sym::TASK_IS_ALIVE,
         host_sym::LLC_BYTES,
     ];

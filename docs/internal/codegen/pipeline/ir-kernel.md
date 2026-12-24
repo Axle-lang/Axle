@@ -86,15 +86,15 @@ without a terminator.
 
 | Region | Shape | Who takes it |
 |---|---|---|
-| `CondBranch` → `CondBranchElse` | the two-armed diamond: `open(ir, cond, CondBranchLabels)`, fill the `then` arm, `otherwise(ir, value)`, fill the `else` arm, then `seal(ir, ty, value, label)` for a value or `close(ir)` for none | `expr/control.rs`, `stmt/if_stmt.rs`, `alloc/{arena_alloc,arena_inline,transitions}.rs`, `concurrency/{await_op,thunk}.rs`, `ops/magic_div.rs` |
-| `CondGuard` | the one-armed region — work on the true edge, nothing on the false one, and no empty `else` block to pay for | `alloc/refcount/dec.rs`, `expr/{control,logic}.rs`, `stmt/if_stmt.rs`, `loops/precheck.rs`, `mem/prefetch.rs`, `ops/cmp/strings.rs`, `concurrency/discard.rs` |
+| `CondBranch` → `CondBranchElse` | the two-armed diamond: `open(ir, cond, CondBranchLabels)`, fill the `then` arm, `otherwise(ir, value)`, fill the `else` arm, then `seal(ir, ty, value, label)` for a value or `close(ir)` for none | `expr/control.rs`, `stmt/if_stmt.rs`, `alloc/{arena_alloc,arena_inline,transitions}.rs`, `concurrency/{await_op,launch/thunk}.rs`, `ops/magic_div.rs` |
+| `CondGuard` | the one-armed region — work on the true edge, nothing on the false one, and no empty `else` block to pay for | `alloc/refcount/dec.rs`, `expr/{control,logic}.rs`, `stmt/if_stmt.rs`, `loops/precheck.rs`, `mem/prefetch.rs`, `ops/cmp/strings.rs`, `concurrency/launch/discard.rs` |
 | `GuardChain` | a chain of tests: a failure falls to the next test's block, only the last reaches `miss`, every hit shares one block, and one φ folds the answer | `expr/match_pattern.rs` (the or-pattern, whose later sub-patterns must not run after an earlier match) |
-| `NullGuard` | a one-armed region whose condition is "this pointer is non-null" | `alloc/{free,array_free}.rs`, `alloc/refcount/{inc,dec}.rs`, `mem/{field,reclaim_slot}.rs`, `ops/atomic.rs`, `concurrency/discard.rs`, `alloc/trait_drop.rs` |
-| `CountedLoop` | header / body / latch / exit around an induction variable, over a caller-supplied entry slot | `aggregates/array/{concat,fill}.rs`, `alloc/array_free.rs`, `concurrency/join_narrow.rs` |
+| `NullGuard` | a one-armed region whose condition is "this pointer is non-null" | `alloc/{free,array_free}.rs`, `alloc/refcount/{inc,dec}.rs`, `mem/{field,reclaim_slot}.rs`, `ops/atomic.rs`, `concurrency/launch/discard.rs`, `alloc/trait_drop.rs` |
+| `CountedLoop` | header / body / latch / exit around an induction variable, over a caller-supplied entry slot | `aggregates/array/{concat,fill}.rs`, `alloc/array_free.rs`, `concurrency/join/narrow.rs` |
 | `LoopSkeleton` | the header / body / optional update / exit blocks of a source loop, appended in source order with no edge wired | `loops/emit.rs` (`open_blocks`), `loops/range/blocks.rs` (`open_range_blocks`) |
 | `TagSwitch` | the n-way branch on a tag | `expr/trait_dispatch.rs` (the vtable dispatch), `stmt/drop_enum.rs` (the per-variant teardown), `alloc/trait_drop.rs`, `exceptions/exit_release.rs` |
 | `FastPath` | a hot arm with one named fallback every guard routes to | `builtins/string_clone.rs` — three preconditions, one shared slow call |
-| `SynthFn` | a function the compiler invents, with a region to open inside it | `concurrency/thunk.rs` (the spawn thunk), `concurrency/join_resume.rs` (the join state machine), `expr/fn_value.rs` (a closure's code pointer), `alloc/arena_ops.rs` (the arena-handoff operations), `concurrency/array_drop.rs`, `concurrency/handed_release.rs`, `concurrency/refused_launch.rs`; each opens under `emit_under_fresh_state` |
+| `SynthFn` | a function the compiler invents, with a region to open inside it | `concurrency/launch/thunk.rs` (the spawn thunk), `concurrency/join/resume.rs` (the join state machine), `expr/fn_value.rs` (a closure's code pointer), `alloc/arena_ops.rs` (the arena-handoff operations), `concurrency/frame/array_drop.rs`, `concurrency/launch/handed_release.rs`, `concurrency/launch/refused_launch.rs`; each opens under `emit_under_fresh_state` |
 
 Every one of them ends at the LLVM kernel's internal 2-way φ seal, which decides on
 **which arms reached the merge**. It covers all four live/dead shapes. Every

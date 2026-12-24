@@ -278,7 +278,7 @@ An agent that wants to know where a program's time went today shells out to
 | `--sample` on other platforms | No profiler; `profile_program` returns an error. | A `perf`-like backend per platform. |
 | Hardware counters (cache misses, branch mispredicts) | Not collected. | A `perf stat` wrapper beside the flamegraph harness. |
 | Machine-readable profile | None on the CLI; none in `axle_mcp`. | One `Report` type projected by both façades. |
-| Resumes of an `async fn` | Whether each resume of a suspended coroutine counts as one call is not established. | Read the async lowering's poll function against `emit_body`. |
+| Resumes of a machine | Whether each resume of a suspended coroutine counts as one call is not established. | Read the machine lowering's poll function against `emit_body`. |
 
 ## See also
 

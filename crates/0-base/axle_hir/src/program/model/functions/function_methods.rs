@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use axle_common::abi::{fn_name, runtime_fn};
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::HirType;
@@ -156,14 +156,24 @@ impl HirFunction {
         !self.is_native && self.reach == Reach::Reached
     }
 
+    /// `true` when the body is compiled as a state machine, lowered or not.
+    pub fn is_machine(&self) -> bool {
+        self.machine.is_machine()
+    }
+
+    /// The class of the machine's frame, once the body is a resume function.
+    pub fn machine_frame(&self) -> Option<TypeId> {
+        self.machine.frame()
+    }
+
     /// `true` when the body is still the synchronous one the author wrote — what
     /// a whole-program pass that rewrites bodies or stamps facts about them may
     /// touch.
     ///
     /// The three refusals share one failure shape: the pass would read control
     /// flow that is not the source's, or re-decide a placement already
-    /// decided. A **native** fn has no body at all; an **async** body has been
-    /// rewritten into a state machine by `async_lowering`; a **carried** body
+    /// decided. A **native** fn has no body at all; a **machine** body has been
+    /// rewritten into a state machine by `machine_lowering`; a **carried** body
     /// was rebuilt from a precompiled generic's template and already holds the
     /// drop / refcount / escape decisions the stdlib build made, so re-deciding
     /// them desyncs them (double free, unbalanced refcount, free of a stack
@@ -176,14 +186,25 @@ impl HirFunction {
     /// layout, the carried template — reads [`crate::program::HirProgram::functions`]
     /// directly.
     pub fn is_rewritable_body(&self) -> bool {
-        !self.is_native && !self.is_async && !self.carried_body && self.reach == Reach::Reached
+        !self.is_native && !self.is_machine() && !self.carried_body && self.reach == Reach::Reached
+    }
+
+    /// `true` when the body still reads as the source wrote it and this build
+    /// decided what it releases: [`Self::is_rewritable_body`], with a machine
+    /// nothing has cut yet.
+    ///
+    /// For a proof about what a body returns or stores. A machine hands its
+    /// caller what the function it was copied from does, so a proof that skips
+    /// it leaks in a launched function what it releases in a called one.
+    pub fn reads_as_written(&self) -> bool {
+        self.holds_a_body() && !self.carried_body && self.machine_frame().is_none()
     }
 
     /// `true` when this function's `body` is the program's source-level control
     /// flow — what a pass that reads statement order may analyse.
     ///
     /// Three shapes answer `false`: a **native** shim has no body at all; an
-    /// **async** body holds the `while(true)` dispatch machine `async_lowering`
+    /// **machine** holds the `while(true)` dispatch machine `machine_lowering`
     /// built, so its order is the machine's, not the source's; a **template**
     /// body ([`Self::is_template_body`]) is emitted by no one — its
     /// monomorphised instances carry the work, so a fact stamped here reaches
@@ -197,11 +218,14 @@ impl HirFunction {
     /// carried body that a reader may still analyse, and admits a template body
     /// this one refuses.
     pub fn is_source_body(&self) -> bool {
-        !self.is_native && !self.is_async && !self.is_template_body && self.reach == Reach::Reached
+        !self.is_native
+            && !self.is_machine()
+            && !self.is_template_body
+            && self.reach == Reach::Reached
     }
 
     /// `true` when this function's stores into bounded slots are judged by the
-    /// window proof and the contract check: a body the program itself owns, async
+    /// window proof and the contract check: a body the program itself owns, machine
     /// and template bodies included.
     ///
     /// Three exclusions: a native function (no body to read), a carried body
@@ -215,7 +239,7 @@ impl HirFunction {
     /// address ([`ParamPassing::ByAddress`]).
     ///
     /// Not an `extern "C"` function, whose record parameter the C convention
-    /// classifies into registers; not an `async fn`, whose frame owns its
+    /// classifies into registers; not a machine, whose frame owns its
     /// arguments; not a function value's code, whose indirect callers know a
     /// signature without a passing; not a constructor or destructor, whose
     /// callers are the allocation sites.
@@ -227,8 +251,7 @@ impl HirFunction {
         callers_know_the_address
             && !self.is_native
             && !self.c_export
-            && !self.is_async
-            && self.async_frame.is_none()
+            && !self.is_machine()
             && self.closure_env.is_none()
     }
 
@@ -286,7 +309,7 @@ impl HirFunction {
     /// `hir_analyses::main_signature::run`; it lives on the HIR type so a fixture
     /// building a `HirFunction` directly applies the same rule without sema.
     ///
-    /// An async resume function is the third case: `lower_async` already turned
+    /// A machine resume function is the third case: `machine_lowering` already turned
     /// it into a coroutine state machine with the `i64 (ptr)` resume ABI, and this
     /// analysis runs *after* that transform, so it must keep the `I64`. Promoting
     /// back to the logical `T` would declare the function `T` while its body
@@ -297,11 +320,11 @@ impl HirFunction {
     }
 
     /// The effective return type [`Self::promote_main_signature`] would stamp,
-    /// computed from `async_frame` / `name` / `return_type` alone, so a caller
+    /// computed from `machine` / `name` / `return_type` alone, so a caller
     /// that bypassed `main_signature::run` gets it without cloning the function.
     /// `promote_main_signature` delegates here to keep the rule single-sourced.
     pub fn promoted_effective_return_type(&self) -> HirType {
-        if self.async_frame.is_some() {
+        if self.machine_frame().is_some() {
             HirType::I64
         } else if self.is_program_entry() && matches!(self.return_type, HirType::Unit) {
             HirType::I32
@@ -339,19 +362,21 @@ impl HirFunction {
 
 #[cfg(test)]
 mod promote_signature_tests {
-    use axle_hir_core::ids::TypeId;
+    use axle_hir_core::verdict::MachineForm;
 
     use super::*;
 
     #[test]
-    fn test_promote_main_signature_async_resume_stays_i64() {
-        // The async-lowering transform set the i64 resume ABI; this
+    fn test_promote_main_signature_resume_function_stays_i64() {
+        // The machine-lowering transform set the i64 resume ABI; this
         // analysis runs after it and must not promote it back to the
         // logical `T` (the -O>=1 "Cannot emit physreg copy" regression).
         let mut f = HirFunction {
             name: "leaf".to_string(),
             return_type: HirType::I32,
-            async_frame: Some(TypeId::new(15)),
+            machine: MachineForm::Resume {
+                frame: TypeId::new(15),
+            },
             ..Default::default()
         };
         f.promote_main_signature();
@@ -443,6 +468,36 @@ mod promote_signature_tests {
         };
         f.promote_main_signature();
         assert_eq!(f.effective_return_type, HirType::F64);
+    }
+
+    /// A copy nothing has cut yet is read by a proof and rewritten by no pass; a
+    /// resume function is neither.
+    #[test]
+    fn test_reads_as_written_admits_a_machine_until_it_is_cut() {
+        const FRAME: TypeId = TypeId::new(3);
+        let form = |machine| HirFunction {
+            machine,
+            ..Default::default()
+        };
+        let copy = form(MachineForm::Unlowered);
+        assert!(copy.reads_as_written());
+        assert!(!copy.is_rewritable_body());
+        assert!(form(MachineForm::Plain).reads_as_written());
+        assert!(!form(MachineForm::Resume { frame: FRAME }).reads_as_written());
+    }
+
+    #[test]
+    fn test_reads_as_written_refuses_a_native_and_a_carried_body() {
+        let native = HirFunction {
+            is_native: true,
+            ..Default::default()
+        };
+        let carried = HirFunction {
+            carried_body: true,
+            ..Default::default()
+        };
+        assert!(!native.reads_as_written());
+        assert!(!carried.reads_as_written());
     }
 
     #[test]

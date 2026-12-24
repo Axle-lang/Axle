@@ -35,6 +35,7 @@ impl Blocker {
             | Blocker::ElementsOwnResources
             | Blocker::BufferGrownByRealloc
             | Blocker::BufferStoredInDynamicSlot
+            | Blocker::NoBodyToCopy
             | Blocker::NothingToDo
             | Blocker::ProvenButNothingWouldUseIt
             | Blocker::SiblingPointerParameter
@@ -51,6 +52,13 @@ impl Blocker {
             | Blocker::LoadReadsTheRawSlot
             | Blocker::CalledThroughOtherLowerers => RepairClass::DeadEnd,
             Blocker::NoUpperRelation
+            | Blocker::ParksWithoutASuspendForm
+            | Blocker::WaitWhereAMachineCannotResume
+            | Blocker::ReachesAnUnnameableCall
+            | Blocker::CallsABodyThatNeedsAStack
+            | Blocker::WaitsThroughAnUnawaitableCall
+            | Blocker::ReleaseMayWait
+            | Blocker::HoldsScopedStorageAcrossAWait
             | Blocker::IndexNotProvenNonNegative
             | Blocker::NoConvergence
             | Blocker::NoRecognisedLengthAccessor

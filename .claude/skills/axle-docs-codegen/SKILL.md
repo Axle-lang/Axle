@@ -29,6 +29,7 @@ Codegen reads stamped fields; it never re-derives a fact from HIR shape.
 | What runs on `break`, `continue`, `return`? | @docs/internal/codegen/lowering/scope-exit.md |
 | Who frees a caught exception, and when does `finally` run? | @docs/internal/codegen/lowering/catch-and-finally.md |
 | What runs between a failing call and its `catch`? | @docs/internal/codegen/lowering/unwind-edges.md |
+| Which runtime entry does this `spawn` or `Thread` call? | @docs/internal/codegen/lowering/spawn-doors.md |
 | Why was this loop not turned into a memset, or not unrolled? | @docs/internal/codegen/lowering/bulk-idioms.md, then @docs/internal/codegen/lowering/loop-metadata.md |
 | Where does the inlined stdlib or runtime body come from? | @docs/internal/codegen/pipeline/bitcode-fold.md |
 | A Windows link misses a library? | @docs/internal/codegen/binary/system-libs.md |
@@ -56,6 +57,8 @@ Codegen reads stamped fields; it never re-derives a fact from HIR shape.
 - @docs/internal/codegen/lowering/catch-and-finally.md — the dispatch chain, the caught object, and `finally` on every exit.
 - @docs/internal/codegen/lowering/unwind-edges.md — what a failing poll runs before its terminator, and which sites share it.
 - @docs/internal/codegen/lowering/concurrency.md — the spawn thunk, and who releases each argument of a launch.
+- @docs/internal/codegen/lowering/spawn-doors.md — which runtime entry a launch takes, and what a refused one gives back.
+- @docs/internal/codegen/lowering/coroutine-await.md — the coroutine frame of a machine, and the verbs that consume its handle.
 
 ## The IR kernel and the folded bitcode
 

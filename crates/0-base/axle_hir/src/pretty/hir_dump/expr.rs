@@ -274,23 +274,24 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             out.push_str(&spawn.runtime.verb());
             out.push(' ');
             write_expr(out, program, &spawn.call);
-            match spawn.result {
-                SpawnResult::Handed => {}
+            match &spawn.result {
+                SpawnResult::Handed { .. } => {}
                 SpawnResult::Discarded(release) => {
                     let _ = write!(out, " [discarded, release {release:?}]");
                 }
             }
         }
-        HirExprKind::AsyncBlock(b) => {
-            let _ = write!(out, "async {{ {} stmt(s) }}", b.stmts.len());
-        }
         HirExprKind::Await(a) => {
             let _ = write!(out, "{AWAIT_KEYWORD} ");
             write_expr(out, program, &a.future);
         }
-        HirExprKind::HandleIsDone(handle) => {
+        HirExprKind::HandleIsDone(wait) => {
             out.push_str("is_done(");
-            write_expr(out, program, handle);
+            write_expr(out, program, &wait.handle);
+            if let Some(deadline) = &wait.deadline {
+                out.push_str(", until ");
+                write_expr(out, program, deadline);
+            }
             out.push(')');
         }
         HirExprKind::HandleIsAlive(handle) => {
@@ -301,7 +302,7 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             let _ = write!(out, "{AWAIT_KEYWORD} ");
             write_expr(out, program, &at.future);
             let _ = write!(out, ".{TIMEOUT_METHOD}(");
-            write_expr(out, program, &at.millis);
+            write_expr(out, program, &at.deadline);
             out.push(')');
         }
         HirExprKind::CoroCreate(cc) => {
@@ -351,7 +352,6 @@ mod tests {
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
 
     use crate::expr::{HirArithBinary, HirLValue};
-    use crate::stmt::HirBlock;
 
     use super::super::forms::write_lvalue;
     use super::*;
@@ -387,28 +387,21 @@ mod tests {
         assert_eq!(s(e), "(2 * local#0)");
     }
 
-    #[test]
-    fn test_expr_to_str_async_block_renders_stmt_count() {
-        let block = HirBlock::new(vec![], Span::dummy());
-        assert_eq!(
-            s(HirExprKind::AsyncBlock(Box::new(block))),
-            "async { 0 stmt(s) }"
-        );
-    }
-
     /// A launch names its door and, for a value no consumer narrows, the
     /// release the worker owes it; a handed value carries no fate marker.
     #[test]
     fn test_expr_to_str_spawn_renders_its_door_and_discarded_release() {
-        use axle_hir_core::verdict::{AsyncDropKind, SpawnRuntime};
+        use axle_hir_core::verdict::{DiscardedRelease, SlotDropKind, SpawnRuntime};
 
         use crate::expr::HirSpawn;
         let call = || Box::new(expr(HirExprKind::IntLiteral(7)));
         let mut thread = HirSpawn::launch(call(), SpawnRuntime::OsThread);
-        thread.set_result(SpawnResult::Discarded(Some(AsyncDropKind::String)));
+        thread.set_result(SpawnResult::Discarded(Some(DiscardedRelease::Slot(
+            SlotDropKind::String,
+        ))));
         let rendered = s(HirExprKind::Spawn(thread));
         assert!(
-            rendered.ends_with("7 [discarded, release Some(String)]"),
+            rendered.ends_with("7 [discarded, release Some(Slot(String))]"),
             "{rendered}"
         );
         assert_eq!(s(HirExprKind::Spawn(HirSpawn::task(call()))), "spawn 7");

@@ -270,11 +270,6 @@ pub enum ExpressionKind {
     /// spawn expression
     Spawn(Box<Expression>),
 
-    /// async { block } — creates a Future without explicit function.
-    /// Parsed by `expressions::suspension::parse_async_block_expr`; sema refuses
-    /// it at expression position with E0701 (`hir_checks::unsupported_features`).
-    AsyncBlock(Block),
-
     /// { statements... } — block expression (e.g., match arm body, inline block)
     Block(Block),
 
@@ -360,11 +355,9 @@ pub enum ExpressionKind {
 
     // === Lambda ===
     /// (params) => expr or (params) => { block }
-    /// Optional async keyword: async (params) => expr
     Lambda {
         params: Vec<LambdaParam>,
         body: LambdaBody,
-        is_async: bool,
     },
 
     // === Assignment ===

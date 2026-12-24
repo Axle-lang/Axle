@@ -5,17 +5,19 @@
 //! `HirCallTarget::Function` and `HirCallTarget::Method`.
 
 use axle_hir_core::ids::{LocalId, ParamId};
-use axle_hir_core::naming::ASYNC_FRAME_PARAM_ID;
+use axle_hir_core::naming::MACHINE_FRAME_PARAM_ID;
 
 use axle_hir::program::HirTypeDef;
+use axle_hir::stmt::ReleasedStorage;
 
 use axle_codegen_llvm_kernel::downcast;
-use axle_codegen_llvm_kernel::ir::{Function, Pointer};
+use axle_codegen_llvm_kernel::ir::{Addr, Function, Pointer};
 use axle_codegen_llvm_kernel::types::StructRepr;
 
 use super::ProgramCodegen;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use crate::read;
 use crate::slot::{LocalSlot, ParamSlot};
 
 /// Hints for [`ProgramCodegen::resolve_local`] / [`ProgramCodegen::resolve_param`],
@@ -93,24 +95,44 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             .ok_or_else(|| internal_err(msg::struct_layout_missing(id)))
     }
 
-    /// Resolve the current async resume machine's frame — its LLVM struct
-    /// layout and the live frame pointer (`ASYNC_FRAME_PARAM_ID`) — for a lowerer
+    /// Resolve the current resume function's frame — its LLVM struct
+    /// layout and the live frame pointer (`MACHINE_FRAME_PARAM_ID`) — for a lowerer
     /// that must address a frame field synthesised outside the HIR body
     /// (the catch-binding store). Fails when the enclosing function carries
-    /// no `async_frame`, which is a sema/codegen drift, not a user error.
-    pub(crate) fn current_async_frame(
+    /// no machine frame, which is a sema/codegen drift, not a user error.
+    pub(crate) fn current_machine_frame(
         &mut self,
     ) -> Result<(StructRepr<'ctx>, Pointer<'ctx>), CodegenError> {
         let frame_tid = self
             .current_fn()
-            .and_then(|f| f.async_frame)
-            .ok_or_else(|| internal_err(msg::CATCH_FRAME_FIELD_OUTSIDE_ASYNC))?;
+            .and_then(read::function::machine_frame)
+            .ok_or_else(|| internal_err(msg::CATCH_FRAME_FIELD_OUTSIDE_A_MACHINE))?;
         let frame_ty = self.resolve_struct_type(frame_tid)?;
         let raw = self
-            .resolve_param(ASYNC_FRAME_PARAM_ID, ctx_hint::LOAD)?
+            .resolve_param(MACHINE_FRAME_PARAM_ID, ctx_hint::LOAD)?
             .read(self.ir(), labels::LL_CORO_FRAME_PTR)?;
-        let frame_ptr = downcast::expect_ptr(raw, msg::ASYNC_FRAME_PARAMETER_IS_A_POINTER)?;
+        let frame_ptr = downcast::expect_ptr(raw, msg::MACHINE_FRAME_PARAMETER_IS_A_POINTER)?;
         Ok((frame_ty, frame_ptr))
+    }
+
+    /// The address of field `index` of the frame of the machine being resumed,
+    /// for a value the HIR body names by its index and not by an expression.
+    pub(crate) fn frame_field_addr(&mut self, index: u32) -> Result<Addr<'ctx>, CodegenError> {
+        let (frame_ty, frame) = self.current_machine_frame()?;
+        Ok(self
+            .ir()
+            .struct_gep(frame_ty, frame, index, &labels::ll_field_gep(index))?)
+    }
+
+    /// The address a release in place reads its value at.
+    pub(crate) fn released_storage(
+        &mut self,
+        storage: ReleasedStorage,
+    ) -> Result<Addr<'ctx>, CodegenError> {
+        match storage {
+            ReleasedStorage::Local(local) => self.resolve_local(local, ctx_hint::LOAD)?.as_alloca(),
+            ReleasedStorage::FrameField(index) => self.frame_field_addr(index),
+        }
     }
 
     /// The LLVM `Function` of a top-level `FunctionId`, read through

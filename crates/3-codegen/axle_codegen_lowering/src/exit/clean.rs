@@ -96,7 +96,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             Some(v) => {
                 // A coroutine resume returns through the uniform i64 machine ABI,
                 // widened as the spawn thunk does; the await side narrows.
-                Some(match self.async_resume_logical_ty() {
+                Some(match self.machine_resume_logical_ty() {
                     Some(ty) => widen_value_to_i64(self, Some(v), &ty)?.into(),
                     None => self.coerce_return_value(v)?,
                 })
@@ -164,19 +164,19 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         nullable::expect_slot_shape(self, ret_ty, v)
     }
 
-    /// The logical return type when the current function is an async resume
-    /// machine (sema stamped `async_frame`), whose valued returns widen to the
+    /// The logical return type when the current function is a machine resume
+    /// machine (sema stamped its frame), whose valued returns widen to the
     /// i64 machine ABI.
-    fn async_resume_logical_ty(&self) -> Option<HirType> {
+    fn machine_resume_logical_ty(&self) -> Option<HirType> {
         let f = self.current_fn()?;
-        read::function::async_frame(f)?;
+        read::function::machine_frame(f)?;
         Some(read::function::return_type(f).clone())
     }
 
     /// Whether the current function is declared `void` and returns through
     /// `ret void`: a value handed to it (`return bump();`, a self-call sema left
     /// in `Return` position) is a call evaluated for its effect and has nothing
-    /// to give back. An async resume machine is excluded, it answers through the
+    /// to give back. A resume function is excluded, it answers through the
     /// uniform i64 ABI.
     fn signature_returns_nothing(&self) -> bool {
         let Some(f) = self.current_fn() else {
@@ -184,7 +184,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         };
         let declared_unit = matches!(read::function::return_type(f), HirType::Unit);
         let effective_unit = matches!(read::function::effective_return_type(f), HirType::Unit);
-        declared_unit && effective_unit && self.async_resume_logical_ty().is_none()
+        declared_unit && effective_unit && self.machine_resume_logical_ty().is_none()
     }
 
     /// The zero of the effective return type when `return;` meets a non-Unit

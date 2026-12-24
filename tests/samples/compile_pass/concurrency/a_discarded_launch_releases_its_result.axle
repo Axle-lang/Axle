@@ -1,0 +1,91 @@
+// EXPECTED_EXIT: 0
+// `spawn f();` keeps no handle. The task still runs to its end, and what it
+// returns is released once, whatever the launch stands in: a straight line, a
+// loop, a branch, or a task that is itself discarded.
+//
+// exit codes:
+//  1 — a result discarded in a straight line was not released once
+//  2 — a launch in a loop lost a result
+//  3 — a launch in a branch lost a result
+//  4 — a launch made by a discarded task lost a result
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Payload {
+    c : Shared<Counter>;
+
+    constructor(c : Shared<Counter>) {
+        self.c = c;
+    }
+
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn one(c : Shared<Counter>) : Payload {
+    sleep(1);
+    return new Payload(c);
+}
+
+fn straight(c : Shared<Counter>) {
+    spawn one(c);
+}
+
+fn looping(c : Shared<Counter>) {
+    for (var i : i32 = 0; i < 5; i++) {
+        spawn one(c);
+    }
+}
+
+fn branching(c : Shared<Counter>, taken : bool) {
+    if (taken) {
+        spawn one(c);
+    } else {
+        spawn nested(c);
+    }
+}
+
+fn nested(c : Shared<Counter>) : Payload {
+    spawn one(c);
+    sleep(1);
+    return new Payload(c);
+}
+
+// The result is released when the runtime settles the task, which happens while
+// this thread waits. The last wait lets a second release show itself.
+fn releases(c : Shared<Counter>, wanted : i32) : bool {
+    var waited : i32 = 0;
+    while (c.hits < wanted && waited < 300) {
+        sleep(1);
+        waited = waited + 1;
+    }
+    sleep(5);
+    return c.hits == wanted;
+}
+
+fn main() : i32 {
+    let first : Shared<Counter> = share new Counter();
+    straight(first);
+    if (!releases(first, 1)) { return 1; }
+
+    let second : Shared<Counter> = share new Counter();
+    looping(second);
+    if (!releases(second, 5)) { return 2; }
+
+    let third : Shared<Counter> = share new Counter();
+    branching(third, true);
+    branching(third, false);
+    if (!releases(third, 3)) { return 3; }
+
+    let fourth : Shared<Counter> = share new Counter();
+    spawn nested(fourth);
+    if (!releases(fourth, 2)) { return 4; }
+    return 0;
+}

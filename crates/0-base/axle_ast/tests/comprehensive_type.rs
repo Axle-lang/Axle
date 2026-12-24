@@ -76,7 +76,6 @@ fn test_type_function() {
     let ty = AxleType::Function {
         params: vec![AxleType::I32, AxleType::Boolean],
         return_type: Box::new(AxleType::String),
-        is_async: false,
         is_variadic: false,
         abi: None,
     };

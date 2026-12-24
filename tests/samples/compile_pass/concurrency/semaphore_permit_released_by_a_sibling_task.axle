@@ -7,7 +7,6 @@
 // exit codes:
 //  1 — two tasks held the one permit at once
 //  3 — all three went through, one at a time
-use std::concurrent::Async;
 use std::concurrent::AtomicI32;
 use std::concurrent::Semaphore;
 
@@ -15,7 +14,7 @@ fn holder(permits : Semaphore, inside : AtomicI32, most : AtomicI32) : i32 ! Int
     permits.acquire();
     let now : i32 = inside.incrementAndGet();
     if (now > most.get()) { most.set(now); }
-    await Async::sleep(5);
+    sleep(5);
     inside.decrementAndGet();
     permits.release();
     return 1;

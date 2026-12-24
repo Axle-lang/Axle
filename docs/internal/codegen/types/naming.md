@@ -1,6 +1,6 @@
 # Naming — `qualify` / `ctor_of` / `dtor_of` / `llvm_name`
 
-**What.** The helpers that build every mangled name codegen and sema share: HIR keys, synthetic constructor and destructor names, LLVM symbols and async-frame names.
+**What.** The helpers that build every mangled name codegen and sema share: HIR keys, synthetic constructor and destructor names, LLVM symbols and machine-frame names.
 
 **Why.** A name built in two places drifts. A convention change (say `__ctor` to `__init`) must land in one function.
 
@@ -15,8 +15,8 @@
 | Sibling | Holds |
 |---|---|
 | `member_keys.rs` | the `Class::member` and `Class.member` keys, constructor / destructor keys, impl-arm, trait-box, trait-dispatcher and struct value-gesture names, and the predicates that recognise them |
-| `temporaries.rs` | locals, fields and functions the compiler mints (async frames, lifted temporaries, outlined tails) and the fallback display labels |
-| `lang_names.rs` | surface spellings the HIR must say without a token (`Future`, `Shared`, `Weak`, `Thread`, `Async`, `spawn`, `await`, `self`) and `STDLIB_EXCEPTION_NAMES` |
+| `temporaries.rs` | locals, fields and functions the compiler mints (machine frames, lifted temporaries, outlined tails) and the fallback display labels |
+| `lang_names.rs` | surface spellings the HIR must say without a token (`Future`, `Shared`, `Weak`, `Thread`, `spawn`, `await`, `self`) and `STDLIB_EXCEPTION_NAMES` |
 | `handles.rs` | method and trait names the compiler matches on stdlib handle classes (`THREAD_RUN_METHOD`, `CLOSEABLE_TRAIT_NAME`, …) and `COMPILER_STATICS` |
 | `iteration.rs` | the `for … of` protocol names and the `$`-prefixed locals its lowering writes |
 
@@ -75,10 +75,10 @@ All in `temporaries.rs`.
 
 | Name kind | Builder | Example |
 |---|---|---|
-| Coroutine frame class | `async_frame_name(fn)` | `"__AsyncFrame$<fn>"` |
-| Pending-handle slot per await site | `async_pend_field_name(i)` | `"__pend_<i>"` |
-| Await normalisation temp | `async_await_temp_name(id)` | `"__aw_<id>"` |
-| Hoisted frame field of a `throw` | `async_throw_temp_name(id)` | `"__thw_<id>"` |
+| Coroutine frame class | `machine_frame_name(fn)` | `"__MachineFrame$<fn>"` |
+| Pending-handle slot per await site | `machine_pend_field_name(i)` | `"__pend_<i>"` |
+| Await normalisation temp | `machine_await_temp_name(id)` | `"__aw_<id>"` |
+| Hoisted frame field of a `throw` | `machine_throw_temp_name(id)` | `"__thw_<id>"` |
 | Hoisted owned string subexpression | `string_temp_name(id)` | `"__strtmp<id>"` |
 | Return value held across scope-exit releases | `return_temp_name(id)` | `"__ret<id>"` |
 | Entry binding of a sole-owner `own` parameter | `owned_param_binding_name(param)` | `"__owned_<param>"` |
@@ -99,12 +99,12 @@ All in `temporaries.rs`.
 |---|---|
 | Separators and suffixes | `QUALIFIED_SEP` (`"::"`), `LLVM_SEP` (`"."`), `CTOR_SUFFIX` (`"::__ctor"`), `CTOR_NAME` (`"__ctor"`), `DTOR_SUFFIX` (`"::__dtor"`), `DTOR_NAME` (`"__dtor"`), `INTERNAL_PREFIX` (`"__"`, re-exported from `axle_common::abi::stdlib_naming`), `TRAIT_BOX_FIELD` (`"value"`) |
 | Receiver | `SELF_PARAM_NAME` (`"self"`, re-exporting `axle_common::abi::fn_name::SELF_RECEIVER`); codegen matches it verbatim to locate `current_self` |
-| Built-in wrappers and receivers | `FUTURE_TYPE_NAME`, `SHARED_TYPE_NAME`, `WEAK_TYPE_NAME` (`"Future"`, `"Shared"`, `"Weak"`), `THREAD_TYPE_NAME` (`"Thread"`), `ASYNC_RECEIVER_NAME` (`"Async"`), `SPAWN_KEYWORD`, `AWAIT_KEYWORD` |
-| Async frame | `ASYNC_STATE_FIELD` (`"__state"`), `ASYNC_STATE_FIELD_INDEX` (`0`, read by frame synthesis, the state-store rewrite and the dispatch's `__state == k` read), `ASYNC_FRAME_PARAM_NAME` (`"__frame"`) |
-| Handle-class methods (`handles.rs`) | `THREAD_RUN_METHOD`, `THREAD_CREATE_METHOD`, `THREAD_JOIN_METHOD`, `TIMEOUT_METHOD`, `IS_ALIVE_METHOD`, `ASYNC_ALL_METHOD`, `HANDLE_RELEASE_METHOD` (`"__release"`), `HANDLE_RAW_INDEX_METHOD`, `CLOSEABLE_TRAIT_NAME` (`"Closeable"`), `CLOSEABLE_RELEASE_METHOD` (`"close"`) |
+| Built-in wrappers and receivers | `FUTURE_TYPE_NAME`, `SHARED_TYPE_NAME`, `WEAK_TYPE_NAME` (`"Future"`, `"Shared"`, `"Weak"`), `THREAD_TYPE_NAME` (`"Thread"`), `SPAWN_KEYWORD`, `AWAIT_KEYWORD` |
+| Machine frame | `MACHINE_STATE_FIELD` (`"__state"`), `MACHINE_STATE_FIELD_INDEX` (`0`, read by frame synthesis, the state-store rewrite and the dispatch's `__state == k` read), `MACHINE_FRAME_PARAM_NAME` (`"__frame"`) |
+| Handle-class methods (`handles.rs`) | `THREAD_RUN_METHOD`, `THREAD_CREATE_METHOD`, `THREAD_JOIN_METHOD`, `TIMEOUT_METHOD`, `IS_ALIVE_METHOD`, `FUTURE_ALL_METHOD`, `HANDLE_RELEASE_METHOD` (`"__release"`), `HANDLE_RAW_INDEX_METHOD`, `CLOSEABLE_TRAIT_NAME` (`"Closeable"`), `CLOSEABLE_RELEASE_METHOD` (`"close"`) |
 | `for … of` (`iteration.rs`) | `ITERATOR_TRAIT_NAME`, `ITERABLE_TRAIT_NAME`, `HAS_NEXT_METHOD`, `NEXT_METHOD`, `NEXT_SLOT_METHOD`, `ELEMENT_AT_METHOD`, `SYNTHETIC_LOCAL_PREFIX` (`"$"`), `FOR_ARRAY_LOCAL`, `FOR_INDEX_LOCAL`, `FOR_RANGE_END_LOCAL`, `FOR_RANGE_START_LOCAL`, `FOR_ITERATOR_LOCAL`, `FOR_CURSOR_LOCAL`, `FOR_SLOT_LOCAL` |
 
-The launch recogniser (`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/thread_call.rs`) keys on the stdlib class identity, not on `THREAD_TYPE_NAME`. `COMPILER_STATICS` lists the statics the compiler lowers itself (`Thread::run`, `Thread::create`, `Async::all`) so completion offers them beside the stdlib's own.
+The launch recogniser (`crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/thread_call.rs`) keys on the stdlib class identity, not on `THREAD_TYPE_NAME`. `COMPILER_STATICS` lists the statics the compiler lowers itself (`Thread::run`, `Thread::create`, `Future::all`) so completion offers them beside the stdlib's own.
 
 ### Why some names are matched by spelling
 

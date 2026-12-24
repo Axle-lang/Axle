@@ -33,7 +33,7 @@ impl FieldWrites {
         let mut by_class: HashMap<TypeId, Vec<(Option<TypeId>, u32)>> = HashMap::new();
         for f in program.iter_user_functions() {
             // Scan every method the verifier skips — a same-class one it models needs
-            // no scan, but an `extern "C"` (no body) or `async` mutator does. Only a
+            // no scan, but an `extern "C"` (no body) or machine mutator does. Only a
             // function with a **receiver** is modelled as writing its class's `self`:
             // a `static fn`'s `Param(0)` is an ordinary object, so a store through it
             // is an *external* write the verifier never follows — leaving it modelled
@@ -65,8 +65,8 @@ impl FieldWrites {
     /// which is every body [`axle_hir::program::HirFunction::is_source_body`] refuses.
     /// Those are dropped from the verified method set, so their field rebinds
     /// are as unverified as a sibling class's store and must drop any invariant
-    /// edge naming the field. Without it, an `async fn clear() { self.cap = 0;
-    /// self.mask = -1 }` is seen by neither the verifier (async) nor a
+    /// edge naming the field. Without it, a machine cut from
+    /// `clear() { self.cap = 0; self.mask = -1 }` is seen by neither the verifier (machine) nor a
     /// same-class scan, so `mask == cap - 1` survives and its consumer elides
     /// the out-of-bounds `keys[h & mask]` read.
     pub(crate) fn externally_written_fields(&self, class: TypeId) -> HashSet<u32> {

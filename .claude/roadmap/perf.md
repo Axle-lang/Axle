@@ -1341,7 +1341,7 @@ Each point changes the shape of the emitted IR, without any change in surface be
 - **Aggregates by `insertvalue`.** Initializations of fixed-size tuples, structs and arrays emit `alloca + memset + N stores`. When escape proves that no address leaks, lower them as a chain of `insertvalue` (or as a constant when everything is literal) so that LLVM keeps the aggregate in registers.
   **Where.** `crates/3-codegen/axle_codegen_lowering/src/aggregates/` (`mod.rs`: the tuple and array literals, alloca at entry then stores).
   **Missing fact.** The non-escape proof (sema, `escape`).
-- **Unified epilogue.** A single `epilogue` block instead of a `ret` per exit path, reusing `ctx/cleanup/steps`. The `spawn` thunk (`concurrency/thunk.rs`) bypasses the chain deliberately: any implementation must preserve that escape hatch. Unwinding follows the same proof and must not be attempted separately (the duplicated unwind edges are carried by `BranchProfile::ExceptionUnwind`). The gain is size, not time. The three constraints are in `docs/internal/codegen/lowering/exceptions.md`.
+- **Unified epilogue.** A single `epilogue` block instead of a `ret` per exit path, reusing `ctx/cleanup/steps`. The `spawn` thunk (`concurrency/launch/thunk.rs`) bypasses the chain deliberately: any implementation must preserve that escape hatch. Unwinding follows the same proof and must not be attempted separately (the duplicated unwind edges are carried by `BranchProfile::ExceptionUnwind`). The gain is size, not time. The three constraints are in `docs/internal/codegen/lowering/exceptions.md`.
 - **Type-id omitted for classes never downcast.** Add `has_dynamic_dispatch: bool` to `HirTypeDef::Class`, stamped by a sema scan; codegen elides the type-id store at allocation when it is false. The scan must also clear any class that the exception machinery type-checks (`catch (e : T)` reads the stored type-id): this is done with the owner of exception dispatch, not in isolation. **Where.** `crates/3-codegen/axle_codegen_lowering/src/alloc/heap.rs`
   (`stamp_type_id`, `construct_into`); `…/types/rtti_tag.rs`. **Docs.**
   `docs/internal/codegen/types/type-mapping.md` (section `__type_id`).
@@ -1801,7 +1801,7 @@ which the condvar does not notify: the task resumes late, by up to
 **Docs.** `docs/internal/runtime/modules/concurrency.md`,
 `docs/internal/concurrency/io-reactor.md`.
 
-**Repro.** A task that does `await dnsResolveAsync("localhost")` on a carrier that keeps
+**Repro.** A launched function that calls `dnsResolve("localhost")` on a carrier that keeps
 a socket armed with no traffic; measure the gap between the end of the job and the resumption.
 
 **What blocks.** A wake pushed at the end of the job needs a new mailbox message
@@ -3515,3 +3515,12 @@ The pass probes each function of the program with a scratch rewrite to learn whe
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/loops/{short_trip,loop_unroll}`, `hir_analyses/schedule.rs`, `hir_passes/transforms_schedule/`.
 **Size**: L
 > **To reconfirm:** the clean route is a mandatory pass before `loop_unroll` that proves the ceiling from the intervals, which reorders `range`; or a rewrite of the counting `while` into a `for-of` with a break, which needs a fresh induction local (the `LocalId` holes landmine).
+
+### §1135 — An `await` drops every length guard, including those over a local array no other task can reach 🟡
+
+The relational kill rule treats any hand-off to another task as a mutation of every container (`hands_off_to_another_task` in `kill.rs`). That is right for a field or a `Shared` the other task may hold, and too wide for a local array that never escaped the frame: no other task can shrink it, yet the read after the `await` keeps its check. The cost grows with the colorless model, where any function may wait and loops that await become common.
+
+**Repro**: `tests/bench/concurrency/idle_tasks/idle_tasks.axle`, `--emit=checks -O 1`: `parked[i]` in the loop that awaits each handle is kept; replace `await parked[i]` with a plain read of `parked[i]` and both loops are proven by `Relational`.
+**Guard.** The `idle_tasks` IR-floor row drops to 0 traps, and a `kill.rs` unit test: an `await` keeps a guard whose receiver is a non-escaping local and kills one over a field.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/fault/fault_lower/kill.rs`; the escape fact that says a local never left the frame.
+**Size**: M

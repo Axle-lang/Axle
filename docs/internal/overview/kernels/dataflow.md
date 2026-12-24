@@ -27,7 +27,7 @@ what is the answer shaped as?
 | `propagate_joined` | reachability carrying a joined label | a node is re-expanded only when its label strictly moves, and at most `ExpansionCap` times: past it the answer is an `Unsettled` refusal, which carries the over-approximation (every reached node takes the join of every label produced) a may-analysis takes explicitly | `join` is the least upper bound of its arguments | `effects::may_throw`, `axle_sema_facts::ownership::param::store_away`, `axle_sema_facts::call::writes` |
 | `grow_worklist` | closure of a candidate set under declared dependencies | each candidate admitted once; `admits` called `O(candidates + edges)` times | `depends_on` over-declares: an omitted edge drops a candidate | no production reader located |
 | `solve_forward` | least fixpoint of a forward problem over a `BuiltCfg` | converges within `nodes + height · edges + 1` re-evaluations, or reports `Capped` / `NonMonotone` | `init` is ⊥; `meet` and `transfer` monotone; `lattice_height` honest | `hir_passes::memory::drop_insertion::reclaim::local_flow` |
-| `pending::solve_pending` | the obligations a point may still owe, over a `BuiltCfg`: every normal exit checked, an obligation opened while open recorded | solved on `solve_forward` over a 128-bit mask; a refusal is a value (`TooManyObligations`, `NotConverged`, `NonMonotone`, `MissingExitState`), never a truncated answer; an exit that unwinds is not checked | `ObligationEffect::{opened, settled, exit_kind}` honest; an `ObligationId` is dense and below `MAX_OBLIGATIONS`; the caller refuses the control flow its graph does not model (the descent wires a `try` handler from the try's entry only) | `hir_passes::memory::escape::handover::joined_tasks` |
+| `pending::solve_pending` | the obligations a point may still owe, over a `BuiltCfg`: every normal exit checked, an obligation opened while open recorded | solved on `solve_forward` over the set of what is open, so no number of obligations is refused; a refusal is a value (`NotConverged`, `NonMonotone`, `MissingExitState`), never a truncated answer; an exit that unwinds is not checked | `ObligationEffect::{opened, settled, exit_kind}` honest; the caller refuses the control flow its graph does not model (the descent wires a `try` handler from the try's entry only) | `hir_passes::memory::escape::handover::joined_tasks` |
 | `forward_dataflow_widened` | forward solve with delayed widening at loop headers | terminates by `max_iters`; re-evaluates only nodes whose inputs moved | `meet`, `transfer`, `widen` pure; `widen` over-approximates the join and has finite height | `bounds::relational::dataflow::flow` |
 | `loop_cycle::settle_loop_cycle` | a loop header's state walked to its fixpoint | the cap is a `TurnBound` argued from the lattice height and the loop size; an unsettled walk is a `#[must_use] CycleVerdict::Unsettled` that hands the untouched entry back | the ascent steps given to `TurnBound::for_ascent` are an honest bound; `step` is monotone | `hir_checks::ownership::flow`, `hir_checks::ownership::place_aliases`, `hir_checks::ownership::closeable_check` |
 | `iterate_to_fixpoint` | fold of one state under a step function | at most `max_iters` rounds; `Fixpoint::trusted` returns the state only when converged | the consumer decides what an unconverged run means | `arithmetic::nonneg_params::tours`, `bounds::relational::fault::fault_lower` (`inline_locals`), `hir_passes::dispatch::inline_trivial` |
@@ -73,6 +73,10 @@ the retention a parameter inherits, and behind `axle_sema_facts::call::writes`,
 which labels each function with what a call to it may write in its caller's
 memory (`CalleeWrites`, a three-height lattice joined by `CalleeWrites::join`). `propagate` returns only the set, so a
 label-carrying consumer cannot ride it.
+
+`propagate_traced` is the same walk with its trace kept: `Entry::Seed`, or
+`Entry::From(node)` for the node whose expansion first yielded this one. The
+walk is breadth-first, so the trace is a shortest road back to a seed.
 
 The result is a **set**, and that is the eligibility test a consumer must pass
 to ride it. A walk whose *order* is read cannot delegate here, however plainly
@@ -294,6 +298,11 @@ along the *needed-by* edges (`dataflow/conjunctive.rs`):
 | a cycle nothing refutes | stands whole: mutually backed facts are kept |
 | a need outside the universe | refutes the node: nobody can establish it |
 | a refutation or an edge on an unknown node | changes nothing |
+
+`KeyedRequirements` is the same system over nodes named by key, for the common
+case of a verdict per local: which locals hold only proven launch handles
+(`launch_result/awaited.rs`), which never hold an environment
+(`closure_capture.rs`).
 
 Guard: the exhaustive comparison against `refine_greatest_fixpoint` over every
 four-node system, in the module's tests.

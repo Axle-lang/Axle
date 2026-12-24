@@ -138,7 +138,7 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
             v.visit_expr(value);
             v.visit_expr(count);
         }
-        HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) => v.visit_block(b),
+        HirExprKind::Block(b) => v.visit_block(b),
         HirExprKind::Ternary(c) => {
             v.visit_expr(&mut c.cond);
             v.visit_expr(&mut c.then_expr);
@@ -180,10 +180,16 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         HirExprKind::Cast(c) => v.visit_expr(&mut c.expr),
         HirExprKind::TypeCheck(t) => v.visit_expr(&mut t.expr),
         HirExprKind::Await(a) => v.visit_expr(&mut a.future),
-        HirExprKind::HandleIsDone(task) | HirExprKind::HandleIsAlive(task) => v.visit_expr(task),
+        HirExprKind::HandleIsDone(wait) => {
+            v.visit_expr(&mut wait.handle);
+            if let Some(deadline) = &mut wait.deadline {
+                v.visit_expr(deadline);
+            }
+        }
+        HirExprKind::HandleIsAlive(task) => v.visit_expr(task),
         HirExprKind::AwaitTimeout(at) => {
             v.visit_expr(&mut at.future);
-            v.visit_expr(&mut at.millis);
+            v.visit_expr(&mut at.deadline);
         }
         HirExprKind::CoroCreate(cc) => {
             for a in &mut cc.args {
@@ -193,5 +199,15 @@ pub fn walk_hir_expr_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr)
         HirExprKind::JoinCreate(jc) => {
             v.visit_expr(&mut jc.futures);
         }
+    }
+}
+
+/// Mutable counterpart of [`super::walk_hir_expr_on_frame`].
+pub fn walk_hir_expr_on_frame_mut<V: HirVisitMut + ?Sized>(v: &mut V, expr: &mut HirExpr) {
+    let HirExprKind::Spawn(spawn) = &mut expr.kind else {
+        return walk_hir_expr_mut(v, expr);
+    };
+    for arg in spawn.launch_args_mut() {
+        v.visit_expr(arg);
     }
 }

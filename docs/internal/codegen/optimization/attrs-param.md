@@ -208,7 +208,7 @@ stamps `ParamAbiAttrs.window` and `HirFunction.result_window` through
 |---|---|
 | `main`, an `extern "C"` export, a native binding | something outside the program calls it, and a foreign caller is held to no window (E0822 refuses a bounded slot on the first two outright) |
 | a function whose address is taken (dispatch row, `spawn` target, function value, lambda) | a switch, a thunk or the coroutine driver calls it, not an argument coercion the proof saw |
-| an `async` function, a carried or unreached body | the declared result is not what the body returns, or the body is not one this program judged |
+| a machine, a carried or unreached body | the declared result is not what the body returns, or the body is not one this program judged |
 | a `mut` struct parameter passed by address | the slot is a pointer, not the integer |
 
 A function that may raise states its parameters but not its result: its unwind
@@ -252,7 +252,7 @@ inspects HIR shape:
 
 - `hir_passes::memory::drop_insertion` (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/program/program_facts.rs`), from the return paths.
   This is the freshness proof it shares with the drop logic.
-- `hir_passes::concurrency::async_lowering`, when it replaces the declared
+- `hir_passes::concurrency::machine_lowering`, when it replaces the declared
   return.
 - `hir_builder::stdlib_class::free_function`, from a stdlib export's stamp.
 

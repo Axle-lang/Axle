@@ -100,6 +100,14 @@ pub enum Subject {
     /// Whether a function takes the private calling convention or keeps the C
     /// one.
     CallingConvention,
+    /// Whether a frame that waits can be a state machine, or keeps a stack.
+    FrameForm,
+    /// Whether a function a `spawn` runs is copied into a state machine, or
+    /// runs its own body on a stack.
+    MachineClone,
+    /// Whether a machine runs on the stack of the carrier that resumes it, or
+    /// needs a task with one of its own.
+    LaunchBacking,
 }
 
 impl Subject {
@@ -139,11 +147,14 @@ impl Subject {
             Subject::IterationRewind => "iteration rewind",
             Subject::LoadAssumption => "load assumption",
             Subject::CallingConvention => "calling convention",
+            Subject::FrameForm => "frame form",
+            Subject::MachineClone => "machine clone",
+            Subject::LaunchBacking => "launch backing",
         }
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 33] = [
+    pub const ALL: [Subject; 36] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -177,6 +188,9 @@ impl Subject {
         Subject::IterationRewind,
         Subject::LoadAssumption,
         Subject::CallingConvention,
+        Subject::FrameForm,
+        Subject::MachineClone,
+        Subject::LaunchBacking,
     ];
 }
 
@@ -234,7 +248,10 @@ mod tests {
             Subject::BranchHint => Some(Subject::IterationRewind),
             Subject::IterationRewind => Some(Subject::LoadAssumption),
             Subject::LoadAssumption => Some(Subject::CallingConvention),
-            Subject::CallingConvention => None,
+            Subject::CallingConvention => Some(Subject::FrameForm),
+            Subject::FrameForm => Some(Subject::MachineClone),
+            Subject::MachineClone => Some(Subject::LaunchBacking),
+            Subject::LaunchBacking => None,
         }
     }
 

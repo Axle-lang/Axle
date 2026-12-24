@@ -18,12 +18,16 @@ notes:
 use std::net::HttpClient;
 
 // Every call is an ordinary function; there is no runtime to start and
-// nothing to poll. Starting a request files it as a task on the carrier pool
+// nothing to poll. `spawn` files a request as a task on the carrier pool
 // and gives back a Future<string>; starting the second one does not wait for
 // the first, so the two exchanges overlap while `both` waits on the first.
+fn fetch(url : string) : string ! IOException {
+    return new HttpClient().get(url).body();
+}
+
 fn both(a : string, b : string) : i32 ! IOException {
-    let fa : Future<string> = HttpClient::getAsync(a);
-    let fb : Future<string> = HttpClient::getAsync(b);
+    let fa : Future<string> = spawn fetch(a);
+    let fb : Future<string> = spawn fetch(b);
     return (await fa).length + (await fb).length;
 }
 ```

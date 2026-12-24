@@ -9,7 +9,7 @@ use crate::expr::HirExprKind;
 
 impl HirExprKind {
     /// Whether evaluating `self` may let another task run before the enclosing
-    /// statement completes — a task launch (`Spawn`, `AsyncBlock`), a suspension
+    /// statement completes — a task launch (`Spawn`), a suspension
     /// (`Await`, `AwaitTimeout`), or a registration with the runtime scheduler
     /// (`CoroCreate`, `JoinCreate`).
     ///
@@ -27,7 +27,6 @@ impl HirExprKind {
     pub fn hands_off_to_another_task(&self) -> bool {
         match self {
             HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)

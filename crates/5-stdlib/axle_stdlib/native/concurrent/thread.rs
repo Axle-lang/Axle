@@ -7,7 +7,7 @@
 //! shared `Spawn` node; what arrives here is the instance `run()` that starts
 //! a created thread.
 
-use axle_runtime::thread;
+use axle_runtime::{coro, thread};
 use axle_stdlib_macros::axle_native;
 
 /// Wait for the thread to finish, re-raising any exception its body
@@ -21,6 +21,12 @@ fn __axle_stdlib_concurrent_Thread_join(handle: i64) {
     // thread; the runtime reads it as a table key and raises rather than
     // returning when it names no entry the call may consume.
     unsafe { thread::axle_thread_await(handle) };
+}
+
+/// `join`'s suspend form, awaited by a machine in its place.
+#[axle_native]
+fn __axle_stdlib_concurrent_Thread___pollJoin(handle: i64) -> i64 {
+    coro::register_join(handle)
 }
 
 /// Start the thread `Thread::create` prepared. Raises `IllegalStateException`

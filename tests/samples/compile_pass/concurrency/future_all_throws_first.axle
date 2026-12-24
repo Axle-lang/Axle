@@ -1,0 +1,34 @@
+// EXPECTED_EXIT: 0
+// Wait-for-all, raise-first: two futures both throw, but the FIRST one by
+// ARRAY ORDER wins — not the first one to settle. Worker 0 sleeps longer
+// (settles later) than worker 1, yet its exception is the one re-raised,
+// proving the join drives every child to completion before deciding.
+//
+// The catch sits in `main`, reading the caught exception's `message` at a
+// synchronous call site. The same read from inside a waiting body is also
+// supported (see `catch_in_a_waiting_body_reads_the_exception.axle`); here `main`
+// keeps the join's array-order semantics the sole thing under test.
+
+use std::lang::IllegalStateException;
+
+fn failer(id : i32, delay : i32) : i32 ! IllegalStateException {
+    sleep(delay);
+    if (id == 0) {
+        throw IllegalStateException("first-by-order");
+    } else {
+        throw IllegalStateException("second-by-order");
+    }
+}
+
+fn main() : i32 {
+    try {
+        let jobs : Future<i32>[] = [ spawn failer(0, 15), spawn failer(1, 1) ];
+        let r : i32[] = await Future::all(jobs);
+        return 1; // unreachable — one of the two always throws
+    } catch e : IllegalStateException {
+        if (e.message == "first-by-order") {
+            return 0;
+        }
+        return 2; // wrong exception won (settle-order, not array-order)
+    }
+}

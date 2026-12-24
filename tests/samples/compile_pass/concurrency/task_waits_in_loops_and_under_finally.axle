@@ -1,0 +1,73 @@
+// EXPECTED_EXIT: 0
+// A wait inside a loop, in a `for` init, or in a `try` that carries a `finally`
+// resumes where it stopped: the loop goes on, and the `finally` runs once, at
+// the exit of the `try` and not at the wait.
+//
+// exit codes: the number of the first task whose answer is wrong.
+use std::concurrent::AtomicI32;
+
+exception Boom {}
+
+fn work(x : i32) : i32 {
+    sleep(1);
+    return x;
+}
+
+fn sum_to(n : i32) : i32 {
+    var acc : i32 = 0;
+    for (i of 0..n) {
+        acc = acc + await spawn work(i);
+    }
+    return acc;
+}
+
+fn sum_from_a_wait(n : i32) : i32 {
+    var acc : i32 = 0;
+    for (var i : i32 = await spawn work(1); i < n; i = i + 1) {
+        acc = acc + i;
+    }
+    return acc;
+}
+
+fn sum_within_deadlines(n : i32) : i32 {
+    var acc : i32 = 0;
+    for (i of 0..n) {
+        acc = acc + await (spawn work(i)).timeout(5000);
+    }
+    return acc;
+}
+
+fn cleaned(runs : AtomicI32) : i32 {
+    try {
+        return work(3);
+    } finally {
+        runs.incrementAndGet();
+    }
+}
+
+fn throws_after_a_wait() : i32 ! Boom {
+    sleep(1);
+    throw Boom("after the wait");
+}
+
+fn cleaned_after_a_throw(runs : AtomicI32) : i32 {
+    try {
+        return throws_after_a_wait();
+    } catch e : Boom {
+        return 7;
+    } finally {
+        runs.incrementAndGet();
+    }
+}
+
+fn main() : i32 {
+    let runs : AtomicI32 = new AtomicI32(0);
+    if ((await spawn sum_to(4)) != 6) { return 1; }
+    if ((await spawn sum_from_a_wait(4)) != 6) { return 2; }
+    if ((await spawn sum_within_deadlines(4)) != 6) { return 3; }
+    if ((await spawn cleaned(runs)) != 3) { return 4; }
+    if (runs.get() != 1) { return 5; }
+    if ((await spawn cleaned_after_a_throw(runs)) != 7) { return 6; }
+    if (runs.get() != 2) { return 7; }
+    return 0;
+}

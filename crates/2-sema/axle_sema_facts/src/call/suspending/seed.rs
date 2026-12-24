@@ -5,8 +5,7 @@
 //!
 //! The walk reads [`HirExpr::suspension_point`] and
 //! [`HirStmt::suspension_point`] rather than listing the variants. It descends
-//! through a `spawn`, whose arguments are evaluated on this frame, and stops at
-//! an `async { }` block, a body with a frame of its own.
+//! through a `spawn`, whose arguments are evaluated on this frame.
 
 use axle_hir_core::verdict::{SuspensionKind, Wait};
 
@@ -17,8 +16,7 @@ use axle_hir::stmt::HirBlock;
 /// Whether `f`'s own frame parks without calling anything that does: it says
 /// so, or its body awaits.
 ///
-/// An `async fn` is filtered out by the caller: its suspension is its
-/// caller's `await`. The declaration covers a native, which has no body.
+/// A machine is filtered out by the caller: its suspension is its awaiter's. The declaration covers a native, which has no body.
 pub(crate) fn frame_parks(f: &HirFunction) -> bool {
     f.wait == Wait::Parks || body_leaves_frame(&f.body)
 }
@@ -29,14 +27,12 @@ pub(crate) fn body_leaves_frame(body: &HirBlock) -> bool {
     body.any_node(
         |stmt| match stmt.suspension_point() {
             SuspensionKind::LeavesFrame => Probe::Found,
-            // Expression-only verdicts; named so a `_` swallows no new form.
-            SuspensionKind::OwnsItsOwnFrame | SuspensionKind::IsAnotherBody => Probe::Skip,
+            // An expression-only verdict; named so a `_` swallows no new form.
+            SuspensionKind::OwnsItsOwnFrame => Probe::Skip,
             SuspensionKind::DoesNotSuspend => Probe::Descend,
         },
         |expr| match expr.suspension_point() {
             SuspensionKind::LeavesFrame => Probe::Found,
-            // Its `await` suspends its own frame, not this one.
-            SuspensionKind::IsAnotherBody => Probe::Skip,
             SuspensionKind::OwnsItsOwnFrame | SuspensionKind::DoesNotSuspend => Probe::Descend,
         },
     )
@@ -86,15 +82,6 @@ mod tests {
     #[test]
     fn test_body_leaves_frame_await_at_the_top_is_true() {
         assert!(body_leaves_frame(&body_of(await_local())));
-    }
-
-    #[test]
-    fn test_body_leaves_frame_await_inside_an_async_block_is_false() {
-        let block = expr(HirExprKind::AsyncBlock(Box::new(body_of(await_local()))));
-        assert!(
-            !body_leaves_frame(&body_of(block)),
-            "the block is another body: its `await` parks its own frame"
-        );
     }
 
     #[test]

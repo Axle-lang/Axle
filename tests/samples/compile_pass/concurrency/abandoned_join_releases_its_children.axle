@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// A `Future::all` nobody awaits is given up when its variable leaves scope. It
+// owns its children, so the value each of them returns is released once.
+//
+// exit codes:
+//  1 - a child's result was not released
+//  2 - a child's result was released more than once
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Payload {
+    c : Shared<Counter>;
+
+    constructor(c : Shared<Counter>) {
+        self.c = c;
+    }
+
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn make(c : Shared<Counter>) : Payload {
+    sleep(1);
+    return new Payload(c);
+}
+
+fn abandoned(c : Shared<Counter>) {
+    let tasks : Future<Payload>[] = [spawn make(c), spawn make(c)];
+    let all : Future<Payload[]> = Future::all(tasks);
+}
+
+fn main() : i32 {
+    let c : Shared<Counter> = share new Counter();
+    abandoned(c);
+    var waited : i32 = 0;
+    while (c.hits < 2 && waited < 2000) {
+        sleep(1);
+        waited = waited + 1;
+    }
+    if (c.hits < 2) { return 1; }
+    sleep(20);
+    if (c.hits != 2) { return 2; }
+    return 0;
+}

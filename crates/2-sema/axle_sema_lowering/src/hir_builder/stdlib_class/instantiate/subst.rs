@@ -73,7 +73,6 @@ pub(crate) fn map_user_ids(ty: &HirType, f: &impl Fn(TypeId) -> TypeId) -> HirTy
         HirType::Function(sig) => HirType::Function(axle_hir_core::ty::FunctionSig {
             params: sig.params.iter().map(|p| map_user_ids(p, f)).collect(),
             return_type: Box::new(map_user_ids(&sig.return_type, f)),
-            is_async: sig.is_async,
             is_variadic: sig.is_variadic,
             abi: sig.abi,
         }),
@@ -160,7 +159,6 @@ pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
         HirType::Function(sig) => HirType::Function(axle_hir_core::ty::FunctionSig {
             params: sig.params.iter().map(|p| substitute(p, args)).collect(),
             return_type: Box::new(substitute(&sig.return_type, args)),
-            is_async: sig.is_async,
             is_variadic: sig.is_variadic,
             abi: sig.abi,
         }),
@@ -271,14 +269,12 @@ mod tests {
                 HirType::Function(axle_hir_core::ty::FunctionSig {
                     params: vec![HirType::User(from)],
                     return_type: Box::new(HirType::User(from)),
-                    is_async: false,
                     is_variadic: false,
                     abi: axle_hir_core::ty::FnAbi::default(),
                 }),
                 HirType::Function(axle_hir_core::ty::FunctionSig {
                     params: vec![HirType::User(to)],
                     return_type: Box::new(HirType::User(to)),
-                    is_async: false,
                     is_variadic: false,
                     abi: axle_hir_core::ty::FnAbi::default(),
                 }),

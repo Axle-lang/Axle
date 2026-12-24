@@ -10,7 +10,7 @@ use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
     AccessBytes, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup, CopyBounds, FieldSlot,
-    HirAllocStrategy, MemoryEffect, ParamPassing, PurityInfo, Reach,
+    HirAllocStrategy, MachineForm, MemoryEffect, ParamPassing, PurityInfo, Reach,
 };
 
 use axle_hir::expr::{
@@ -315,7 +315,7 @@ fn test_summarise_freeing_or_arena_callee_makes_its_caller_anything() {
 #[test]
 fn test_summarise_bodies_that_are_not_source_are_anything_and_taint_their_callers() {
     let not_source: [fn(&mut HirFunction); 4] = [
-        |f| f.is_async = true,
+        |f| f.set_machine(MachineForm::Unlowered),
         |f| f.is_template_body = true,
         |f| f.reach = Reach::Unreached,
         |f| f.is_native = true,

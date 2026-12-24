@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 0
+// A task that returns a `string` releases the object its launch handed it: the
+// result is a fresh buffer that cannot name the object. The allocation balance
+// is what fails when nobody does.
+class Reading {
+    pub(file) id : i32;
+
+    constructor(id : i32) {
+        self.id = id;
+    }
+}
+
+fn describe(r : Reading) : string {
+    return "reading:" + r.id;
+}
+
+fn main() : i32 {
+    let r : Reading = new Reading(7);
+    let f : Future<string> = spawn describe(r);
+    let text : string = await f;
+    if (text != "reading:7") { return 1; }
+    return 0;
+}

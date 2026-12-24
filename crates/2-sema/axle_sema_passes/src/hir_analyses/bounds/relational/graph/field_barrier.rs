@@ -275,7 +275,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, ImportId, LocalId, ParamId, TypeId};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::SpawnRuntime;
+    use axle_hir_core::verdict::{LentArguments, SpawnRuntime};
 
     use axle_hir::expr::{
         CallEffect, HirAssignExpr, HirAwait, HirAwaitTimeout, HirCallExpr, HirCallTarget,
@@ -409,7 +409,7 @@ mod tests {
     /// A suspension or a coroutine hand-off lets another task run and rebind a
     /// `self` field the guard still names, so the walk must keep the check.
     /// These kinds are reachable from a modelled (sync) body — a sync `fn` that
-    /// calls an `async fn` carries the `CoroCreate` `async_lowering` mints — so
+    /// calls a machine carries the `CoroCreate` `machine_lowering` mints — so
     /// the field relations of that body must die at the node.
     #[test]
     fn test_suspension_and_coroutine_handoff_are_field_barriers() {
@@ -420,13 +420,14 @@ mod tests {
             }),
             HirExprKind::AwaitTimeout(HirAwaitTimeout {
                 future: Box::new(local(0)),
-                millis: Box::new(node(HirExprKind::IntLiteral(1))),
+                deadline: Box::new(node(HirExprKind::IntLiteral(1))),
                 unwind: UnwindEdge::default(),
             }),
             HirExprKind::CoroCreate(HirCoroCreate {
                 resume: FunctionId::new(0),
                 frame_type: TypeId::new(1),
                 args: Vec::new(),
+                lent_arguments: LentArguments::default(),
             }),
         ];
         for kind in kinds {
@@ -522,17 +523,6 @@ mod tests {
             effect: CallEffect::default(),
         }));
         assert!(contains_field_barrier(&call, &HashSet::new(), None, None));
-    }
-
-    /// An `async` block starts a task that may run before the guarded access.
-    /// Reddens when `AsyncBlock` leaves the hand-off list.
-    #[test]
-    fn test_field_barrier_async_block_is_a_barrier() {
-        let block = node(HirExprKind::AsyncBlock(Box::new(HirBlock::new(
-            vec![],
-            Span::dummy(),
-        ))));
-        assert!(contains_field_barrier(&block, &HashSet::new(), None, None));
     }
 
     /// Creating a join registers work with the scheduler, which may run it at once.
@@ -689,8 +679,8 @@ mod tests {
         assert!(contains_field_barrier(&call, &HashSet::new(), None, None));
     }
 
-    /// The hand-off list is exactly the six control transfers: a launch, an async
-    /// block, two suspensions, a coroutine and a join. Reddens when one is dropped,
+    /// The hand-off list is exactly the five control transfers: a launch,
+    /// two suspensions, a coroutine and a join. Reddens when one is dropped,
     /// and when a plain value or a block is read as a hand-off.
     #[test]
     fn test_hands_off_to_another_task_names_exactly_the_control_transfers() {
@@ -699,20 +689,20 @@ mod tests {
                 Box::new(node(HirExprKind::IntLiteral(1))),
                 SpawnRuntime::Task,
             )),
-            HirExprKind::AsyncBlock(Box::new(HirBlock::new(vec![], Span::dummy()))),
             HirExprKind::Await(HirAwait {
                 future: Box::new(local(0)),
                 unwind: UnwindEdge::default(),
             }),
             HirExprKind::AwaitTimeout(HirAwaitTimeout {
                 future: Box::new(local(0)),
-                millis: Box::new(node(HirExprKind::IntLiteral(1))),
+                deadline: Box::new(node(HirExprKind::IntLiteral(1))),
                 unwind: UnwindEdge::default(),
             }),
             HirExprKind::CoroCreate(HirCoroCreate {
                 resume: FunctionId::new(0),
                 frame_type: TypeId::new(1),
                 args: Vec::new(),
+                lent_arguments: LentArguments::default(),
             }),
             HirExprKind::JoinCreate(HirJoinCreate::new(
                 Box::new(node(HirExprKind::IntLiteral(1))),

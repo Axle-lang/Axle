@@ -27,6 +27,8 @@ The runtime conversion to Axle has its own: [`runtime-conversion.md`](runtime-co
 
 Object sharing has its own: [`object-sharing.md`](object-sharing.md) — a design for counting a class held by more than one owning place, so `self.b[0] = self.a[0]` copies the reference and is safe by construction. It closes `§370`.
 
+Colorless concurrency has its own: [`colorless-concurrency.md`](colorless-concurrency.md) — removing `async fn`: the compiler infers which functions suspend, and `spawn` runs a task as a state machine, on the carrier's stack, or with a stack of its own. Its umbrella entry is `§1137`.
+
 A workstream spec lives here for as long as it is being coded, and **leaves with it**. What survives of it is what remains open, folded into the thematic file that concerns it — a resolved fact does not stay in the ledger, otherwise the only way to know what remains is to reread everything.
 
 ## How to read a `§N.M`
@@ -39,8 +41,7 @@ The table below says where each id lives today. It is the only place to update w
 
 | id | Subject | File |
 |---|---|---|
-| `§0.0` | `AsyncDropKind::of_value` returns `None` for an array: a discarded result leaks | [`bugs.md`](bugs.md) |
-| `§836` | A cancelled `async fn` leaks a value that a release flag frees | [`bugs.md`](bugs.md) |
+| `§0.0` | `SlotDropKind::of_value` returns `None` for an array: a discarded result leaks | [`bugs.md`](bugs.md) |
 | `§862` | An array field whose value enters once into a struct literal never again releases what a store moves | [`bugs.md`](bugs.md) |
 | `§841` | A value stored afterwards in a field that a struct literal carries sometimes remains unreleased | [`bugs.md`](bugs.md) |
 | `§842` | The payload of an enum field of a struct is never released | [`bugs.md`](bugs.md) |
@@ -171,12 +172,11 @@ The table below says where each id lives today. It is the only place to update w
 | `§84` | Enum modernisation: what still blocks | [`features.md`](features.md) |
 | `§86` | `axle_mutex_destroy` has no producer | [`features.md`](features.md) |
 | `§88` | Cross-platform codegen: the tests are thin | [`tooling.md`](tooling.md) |
-| `§89` | Asynchronous file streams (`readAsync` / `writeAsync`) | [`features.md`](features.md) |
 | `§94` | A foreign symbol linked twice, on both sides of a boundary | [`tooling.md`](tooling.md) |
 | `§95` | No measurement of heap drift over time | [`perf.md`](perf.md) |
 | `§108` | A handle whose index comes out as `i64` keeps its register slot | [`bugs.md`](bugs.md) |
 | `§112` | A `match` pattern covers neither a tuple nor a float literal | [`features.md`](features.md) |
-| `§117` | A blocking file read or write holds the carrier | [`features.md`](features.md) |
+| `§117` | A FIFO's open or close and a destructor's flush hold the carrier | [`features.md`](features.md) |
 | `§119` | A `Shared<T>` that crosses no thread still pays the shared path | [`perf.md`](perf.md) |
 | `§121` | Some sites wait for a child outside the watchdog, so a sample that does not return still freezes the suite | [`tooling.md`](tooling.md) |
 | `§125` | `Console::print*` pays a round trip per call, and the numeric half pays none | [`perf.md`](perf.md) |
@@ -435,7 +435,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§655` | Findings from the reread of the sema kernel, of `axle_sema_facts` and of the checks | [`refactor.md`](refactor.md) |
 | `§656` | Findings from the reread of the comments in `drop_insertion`, the HIR constructor and `peephole` | [`refactor.md`](refactor.md) |
 | `§657` | Comments flagged as doubtful by the unification pass, unverified | [`docs.md`](docs.md) |
-| `§666` | An object lent to an `async fn` is never released | [`bugs.md`](bugs.md) |
 | `§668` | The arena: safety basis, closure hole, doc drifts | [`perf.md`](perf.md) |
 | `§669` | An argument lent to a call disqualifies the arena loop and the frame array | [`perf.md`](perf.md) |
 | `§671` | An arena array whose elements are released has no finalizer | [`perf.md`](perf.md) |
@@ -615,7 +614,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1045` | Sema demands a `_new` symbol for a class it only calls static methods of | [`refactor.md`](refactor.md) |
 | `§1046` | `padStart` / `padEnd` accept a pad target no ceiling refuses | [`bugs.md`](bugs.md) |
 | `§1047` | A string above the payload bound is reported as out of memory | [`bugs.md`](bugs.md) |
-| `§1048` | `Socket.readAsync(0)` is read as one byte where the stream read refuses it | [`bugs.md`](bugs.md) |
+| `§1048` | `Socket.read(0)` is read as one byte where the stream read refuses it | [`bugs.md`](bugs.md) |
 | `§1049` | `System.getProperty` cannot tell an unset key from an empty value | [`bugs.md`](bugs.md) |
 | `§1050` | Every `Random` instance is the one process-wide stream, and `seed` reseeds them all | [`bugs.md`](bugs.md) |
 | `§1051` | `stringFromBytesRaw` hands an interior NUL to `AxleString::build`, whose contract says NUL-free | [`bugs.md`](bugs.md) |
@@ -651,7 +650,14 @@ The table below says where each id lives today. It is the only place to update w
 | `§1087` | The offload pool queue is unbounded and cancelling a future leaves its job queued | [`bugs.md`](bugs.md) |
 | `§1103` | A redirect's absolute Location is read after the response that owned it is released | [`bugs.md`](bugs.md) |
 | `§1131` | A trait bound on a generic free function does not make the trait's methods callable | [`bugs.md`](bugs.md) |
+| `§1136` | `await spawn f(x).timeout(ms)` is refused with E0015 on the task's result type, not on the precedence that caused it | [`bugs.md`](bugs.md) |
+| `§1137` | Colorless concurrency (umbrella) | [`colorless-concurrency.md`](colorless-concurrency.md) |
+| `§1141` | A `synchronized` block cannot make a coroutine wait | [`colorless-concurrency.md`](colorless-concurrency.md) |
+| `§1145` | `machine_lowering` cannot cut a `defer`, a `finally` or an arena | [`colorless-concurrency.md`](colorless-concurrency.md) |
+| `§1150` | The idle-task baseline is Windows-only and has no waiting-connection half | [`colorless-concurrency.md`](colorless-concurrency.md) |
+| `§1186` | A raise that leaves the body before the await leaks what it lent to the task | [`colorless-concurrency.md`](colorless-concurrency.md) |
 | `§1187` | `Walker::for_function` derives every fact of `drop_insertion` in one body | [`refactor.md`](refactor.md) |
+| `§1188` | An object made for a call awaited with a `.timeout(ms)` leaks when the result may name it | [`colorless-concurrency.md`](colorless-concurrency.md) |
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | [`tooling.md`](tooling.md) |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | [`tooling.md`](tooling.md) |
 | `§1095` | Build tools and base images are downloaded without an integrity check | [`tooling.md`](tooling.md) |
@@ -678,7 +684,12 @@ The table below says where each id lives today. It is the only place to update w
 | `§1133` | Starting an OS thread that nobody joins, and joining several, have no written spelling | [`features.md`](features.md) |
 | `§1134` | The low-level surface stops at `ptr<T>`: no layout annotation, no alignment annotation, no masked value type | [`features.md`](features.md) |
 | `§1130` | A `while (i <= n)` whose `n` the call sites bound is runtime-unrolled with a remainder: the ceiling `short_trip` proves arrives after `loop_unroll` decided | [`perf.md`](perf.md) |
+| `§1135` | An `await` drops every length guard, including those over a local array no other task can reach | [`perf.md`](perf.md) |
+| `§1194` | An enum or a closure held by an abandoned task keeps what it owns | [`bugs.md`](bugs.md) |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | [`bugs.md`](bugs.md) |
+| `§1211` | A local filled by a stack object, then by a call in a loop, frees none of them | [`bugs.md`](bugs.md) |
+| `§1219` | An array literal kept in a local and returned is released by nobody | [`bugs.md`](bugs.md) |
+| `§1220` | An `https://` exchange blocks the carrier that runs its task | [`bugs.md`](bugs.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

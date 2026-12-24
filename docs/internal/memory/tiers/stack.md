@@ -40,7 +40,7 @@ Three paths:
 Sema produces `HirExprKind::HeapAlloc` by default. The [`escape::promote_stack_allocations`](../ownership/escape-analysis.md) pass rewrites it to `HirExprKind::StackAlloc` for any alloc that doesn't reach an **escape position**:
 
 - Returned from the function (return / throw payload) or a block tail
-- Passed to a callee that could retain it (`own` param, unknown target, or any argument of an `async` callee) — a borrow / `mut` param of a known synchronous callee does not retain, unless that callee writes the value past the call
+- Passed to a callee that could retain it (`own` param, unknown target, or any argument of a machine callee) — a borrow / `mut` param of a known synchronous callee does not retain, unless that callee writes the value past the call
 - Stored in a struct field, or moved into an enum payload (`EnumCtor`)
 - Placed in a collection (`ArrayInit` / `TupleInit` / `ArrayRepeat`)
 - Bound to a `try-resources`
@@ -135,7 +135,7 @@ path does not have.
 - Dynamic-size arrays (`new T[count]` with non-const `count`) don't stack-allocate. They are a separate node, `HirExprKind::NewArray`, and the stack pass rewrites only `HeapAlloc`. A `new T[k]` with a **constant** `k` reaches the stack by a third path: when its local is only indexed or measured and its elements are plain scalars, the frame holds it — path 3 above.
 - A type cannot contain itself by value: the cycle is refused by the value-type walk (`value_type_is_inert`), not by a stack-tier check. A class reached through a pointer field is promotable.
 - A stack object whose class has a destructor owes a `StackDtor` at scope exit; a container whose owned graph is promoted has that destructor elided.
-- `StackPromoter` runs only on rewritable bodies: a native, async, carried or unreached function keeps its heap allocations. It also skips the stdlib handle classes.
+- `StackPromoter` runs only on rewritable bodies: a native, machine, carried or unreached function keeps its heap allocations. It also skips the stdlib handle classes.
 
 ## See also
 

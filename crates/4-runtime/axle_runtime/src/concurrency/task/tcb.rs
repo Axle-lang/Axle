@@ -113,14 +113,14 @@ pub(crate) struct TaskBody {
 }
 
 /// How the result a task returns is released when nobody consumes it — the
-/// `ASYNC_DROP_*` discriminant and class destructor the spawn site passed, kept
+/// `SLOT_DROP_*` discriminant and class destructor the spawn site passed, kept
 /// as the ABI pair rather than decoded.
 ///
 /// Raw because the block names nothing of the coroutine engine that owns the
 /// decoding; the settle that files the outcome decodes it, once.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ResultRelease {
-    /// The `axle_common::abi::ASYNC_DROP_*` discriminant.
+    /// The `axle_common::abi::SLOT_DROP_*` discriminant.
     pub(crate) kind: i64,
     /// The class destructor for the kinds that call one, `None` otherwise.
     pub(crate) dtor: Option<extern "C" fn(*mut u8)>,
@@ -130,7 +130,7 @@ impl ResultRelease {
     /// A result with nothing to release: a scalar, or a spawn site that named
     /// no release — leaked rather than freed when unconsumed.
     pub(crate) const NONE: ResultRelease = ResultRelease {
-        kind: abi::ASYNC_DROP_NONE,
+        kind: abi::SLOT_DROP_NONE,
         dtor: None,
     };
 }

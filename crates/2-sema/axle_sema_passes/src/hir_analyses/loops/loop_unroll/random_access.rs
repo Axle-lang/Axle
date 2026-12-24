@@ -277,7 +277,6 @@ impl Scan {
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
@@ -346,10 +345,14 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
         HirExprKind::Spawn(spawn) => f(&spawn.call),
         HirExprKind::RefcountInc { inner, .. } | HirExprKind::RefcountDec { inner, .. } => f(inner),
         HirExprKind::Await(a) => f(&a.future),
-        HirExprKind::HandleIsDone(t) | HirExprKind::HandleIsAlive(t) => f(t),
+        HirExprKind::HandleIsDone(wait) => {
+            f(&wait.handle);
+            wait.deadline.iter().for_each(|deadline| f(deadline));
+        }
+        HirExprKind::HandleIsAlive(t) => f(t),
         HirExprKind::AwaitTimeout(at) => {
             f(&at.future);
-            f(&at.millis);
+            f(&at.deadline);
         }
         HirExprKind::CoroCreate(cc) => {
             for a in &cc.args {
@@ -397,7 +400,6 @@ fn walk_expr_children<'a>(e: &'a HirExpr, f: &mut dyn FnMut(&'a HirExpr)) {
         | HirExprKind::UpgradeWeak(_)
         | HirExprKind::WeakDec(_)
         | HirExprKind::LayoutQuery(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::FnValue(_)
         | HirExprKind::Closure(_)
         | HirExprKind::EnvCapture(_)

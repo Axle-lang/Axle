@@ -1,4 +1,4 @@
-//! Readiness-driven IO integration — the reactor side of the async runtime.
+//! Readiness-driven IO integration — the reactor side of the scheduler.
 //!
 //! The event loop drives IO futures by calling [`IoPollable::try_complete`]
 //! every round (a cheap non-blocking syscall attempt) and arms

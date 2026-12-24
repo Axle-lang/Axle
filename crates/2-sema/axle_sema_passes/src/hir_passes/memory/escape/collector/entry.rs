@@ -93,13 +93,13 @@ fn collect_escaped_block_with(
         reassigns: Vec::new(),
         loop_depth: 0,
         decl_loop_depth: HashMap::new(),
-        awaited_in_place: HashSet::new(),
         facts: calls.facts,
         calls,
         torn_down,
         taken: body.taken,
         local_origins: &local_origins,
         launches,
+        awaited_views: HashSet::new(),
     };
     collector.visit_block(body.block);
     let escapes = seal(SealPlan {

@@ -1,6 +1,6 @@
 // EXPECTED_EXIT: 0
-// A static method as a `spawn` target — the dispatch shape the async HTTP
-// verbs depend on.
+// A static method as a `spawn` target — the dispatch shape the HTTP verbs
+// depend on.
 //
 // A static synthesises no receiver, so the thunk packs exactly the arguments
 // written (CONV-012). Covered: a scalar in and out, several tasks in flight,

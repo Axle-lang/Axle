@@ -18,7 +18,7 @@ use axle_sema::{analyze_with_opts, AnalyzeOptions, EntryPoint, HirProgram, Seman
 
 /// The embedded stdlib metadata, decoded once per test binary, so a fixture
 /// sees the prelude a real compilation sees rather than an empty one.
-fn stdlib_metadata() -> &'static StdlibMetadata {
+pub(crate) fn stdlib_metadata() -> &'static StdlibMetadata {
     use std::sync::OnceLock;
     static CELL: OnceLock<StdlibMetadata> = OnceLock::new();
     CELL.get_or_init(|| {

@@ -1,0 +1,9 @@
+# bounds checks — 1 kept (1 in loops), 0 other guards, 1 proven, 0 waived
+## kept
+[loop 1] main idle_tasks.axle:43 read parked[i]
+    length read from the header; index proven non-negative
+    refused: range NoRecognisedLengthAccessor — give the container a size accessor the analysis recognises: the receiver has no constant length this engine can read
+    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
+## proven
+[loop 1] main idle_tasks.axle:39 store parked[i] = spawn nap(NAP_MS)
+    Elided by Relational (RelationalUpperAndLower)

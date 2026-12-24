@@ -17,6 +17,9 @@
 //! Entry: a universe size, then refutations and needs in any order. Exit: one
 //! flag per node.
 
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
+
 use super::worklist::propagate_bounded;
 
 /// A conjunctive system over the nodes `0..universe`.
@@ -79,6 +82,55 @@ impl Requirements {
         (node < self.needed_by.len())
             .then(|| u32::try_from(node).ok())
             .flatten()
+    }
+}
+
+/// [`Requirements`] over nodes the caller names by key.
+#[derive(Debug, Clone)]
+pub struct KeyedRequirements<K> {
+    node_of: HashMap<K, usize>,
+    system: Requirements,
+}
+
+impl<K: Copy + Eq + Hash> KeyedRequirements<K> {
+    /// A system in which every one of `keys` holds unconditionally.
+    pub fn over(keys: impl IntoIterator<Item = K>) -> Self {
+        let mut node_of = HashMap::new();
+        for key in keys {
+            let next = node_of.len();
+            node_of.entry(key).or_insert(next);
+        }
+        Self {
+            system: Requirements::over(node_of.len()),
+            node_of,
+        }
+    }
+
+    /// `key` does not hold. A key outside the system names nothing.
+    pub fn refute(&mut self, key: K) {
+        if let Some(node) = self.node_of.get(&key) {
+            self.system.refute(*node);
+        }
+    }
+
+    /// `key` holds only if `needs` holds; nothing establishes a need outside the
+    /// system, so it refutes `key`.
+    pub fn require(&mut self, key: K, needs: K) {
+        match (self.node_of.get(&key), self.node_of.get(&needs)) {
+            (Some(node), Some(needed)) => self.system.require(*node, *needed),
+            (Some(node), None) => self.system.refute(*node),
+            (None, _) => {}
+        }
+    }
+
+    /// The keys in the greatest fixpoint.
+    #[must_use]
+    pub fn holding(self) -> HashSet<K> {
+        let holds = self.system.holding();
+        self.node_of
+            .into_iter()
+            .filter_map(|(key, node)| holds.get(node).copied().unwrap_or(false).then_some(key))
+            .collect()
     }
 }
 
@@ -208,5 +260,23 @@ mod tests {
                 assert_eq!(solved, oracle(&needs, &refuted), "{needs:?} / {refuted:?}");
             }
         }
+    }
+
+    #[test]
+    fn test_keyed_requirements_a_refuted_key_takes_its_dependants_down() {
+        let mut system = KeyedRequirements::over(["cycle", "back", "root", "leaf"]);
+        system.require("cycle", "back");
+        system.require("back", "cycle");
+        system.require("leaf", "root");
+        system.refute("root");
+        assert_eq!(system.holding(), HashSet::from(["cycle", "back"]));
+    }
+
+    #[test]
+    fn test_keyed_requirements_a_need_outside_the_system_refutes() {
+        let mut system = KeyedRequirements::over(["leaf", "alone"]);
+        system.require("leaf", "unknown");
+        system.refute("unknown");
+        assert_eq!(system.holding(), HashSet::from(["alone"]));
     }
 }

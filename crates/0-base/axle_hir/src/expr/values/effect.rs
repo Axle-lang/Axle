@@ -85,7 +85,6 @@ impl HirExprKind {
             | HirExprKind::RefcountDec { .. }
             | HirExprKind::WeakDec(_) => NodeEffect::Release,
             HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::AwaitTimeout(_)

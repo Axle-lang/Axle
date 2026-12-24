@@ -21,8 +21,8 @@
 //! the handle: the handle may be released while the connect is parked.
 //!
 //! Exit: `close()` shuts both directions and clears the table, and ends every
-//! call still waiting on the descriptor — a blocking read as end of stream, a
-//! blocking write and an IO future with an error. The descriptor and its
+//! call still waiting on the descriptor — a stream read as end of stream, a
+//! `read`, a write and a parked wait with an error. The descriptor and its
 //! reactor registration go at the last shared owner's drop. Every error is a
 //! typed [`AxleError`] carrying the platform's own wording.
 
@@ -33,18 +33,17 @@ use std::sync::Arc;
 
 use axle_common::lang::exception_name as exception_class_name;
 
-use axle_runtime::exception;
+use axle_runtime::blocker::BlockingCall;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_runtime::sync::Mutex;
 use axle_stdlib_macros::axle_native;
 
 use super::addr::{checked_port, PortOutOfRange, SocketAddr};
-use super::connect::{connect_error, offload_connect};
+use super::connect::{connect_error, connect_now, ConnectFailure};
 use super::refusal::{network_refusal, Refusal, Subject};
 use super::server_socket::ServerSocket;
 use super::stream::{SocketInputStream, SocketOutputStream};
 use super::sys::{Shutdown, Sock};
-use super::timeout;
 use crate::native::class_names::SOCKET;
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
@@ -108,28 +107,32 @@ impl ConnectTarget {
     /// connection. `timeout` bounds **both** phases: name resolution and the
     /// per-address connect — an unbounded connect hangs on a black-hole IP,
     /// and a caller that asked for a deadline meant the whole wait.
-    pub(crate) fn connect(self, timeout: Duration) -> AxleResult<()> {
-        match offload_connect(&self.host, self.port, timeout)? {
-            Ok(sock) => {
-                install_into(&self.stream, sock);
+    pub(super) fn connecting(
+        self,
+        timeout: Duration,
+    ) -> BlockingCall<
+        impl FnOnce() -> Connected + Send + 'static,
+        impl FnOnce(Option<Connected>) -> AxleResult<()>,
+    > {
+        let ConnectTarget { host, port, stream } = self;
+        let asked = host.clone();
+        BlockingCall {
+            work: move || connect_now(&asked, port, timeout),
+            finish: move |answered: Option<Connected>| {
+                let sock = answered
+                    .ok_or(AxleError::AlreadyRaised)?
+                    .map_err(|failure| connect_error(&host, port, &failure))?;
+                install_into(&stream, sock);
                 Ok(())
-            }
-            Err(failure) => Err(connect_error(&self.host, self.port, &failure)),
+            },
         }
     }
 }
 
-impl Socket {
-    /// The live connection, switched non-blocking — the async read/write ops'
-    /// access path. `None` when not connected, or when the switch is refused.
-    pub(crate) fn nonblocking_stream(&self) -> Option<Arc<Sock>> {
-        let sock = self.stream.lock().as_ref().map(Arc::clone)?;
-        if !sock.is_nonblocking() {
-            sock.set_nonblocking(true).ok()?;
-        }
-        Some(sock)
-    }
+/// What a worker that connected brings back.
+pub(super) type Connected = Result<Sock, ConnectFailure>;
 
+impl Socket {
     /// The target of a connect, owned so the lock can be let go before the
     /// connect parks. A port outside `0..=65535` is refused here, at the
     /// first point that can report it.
@@ -220,7 +223,7 @@ impl Socket {
     /// as the program named it before that.
     ///
     /// Read off the live descriptor rather than recorded at connect time, so
-    /// every way a connection lands — blocking, async, by name or by address —
+    /// every way a connection lands — on a stack or in a task, by name or by address —
     /// answers the same.
     pub fn get_inet_address(&self) -> String {
         let live = self.stream.lock().as_ref().map(Arc::clone);
@@ -255,34 +258,6 @@ impl Socket {
     }
 }
 
-/// Raise `e` as an `IOException`, unless the failure's own raise is already in
-/// flight — the class a `catch` is written against.
-fn raise_unless_raised(e: &AxleError) {
-    // SAFETY: reads this thread's exception slot.
-    if !unsafe { exception::axle_has_exception() } {
-        AxleException::raise(exception_class_name::IO_EXCEPTION, &e.to_string());
-    }
-}
-
-/// Connect the socket behind `handle` under `timeout`.
-///
-/// The target is taken under the lock, which is let go before the park (see
-/// `blocking::offload`); the connection lands in the socket's shared table,
-/// never through the handle the owner may release meanwhile.
-fn connect_handle(handle: i64, timeout: Duration) {
-    let target = handles::with_or_raise::<LockedSocket, _, PortOutOfRange>(
-        handle,
-        handles::HandleRaise::io(SOCKET),
-        None,
-        |s| s.lock().connect_target().map(Some),
-    );
-    if let Some(target) = target {
-        if let Err(e) = target.connect(timeout) {
-            raise_unless_raised(&e);
-        }
-    }
-}
-
 // ============================================================================
 // FFI — Socket
 // ============================================================================
@@ -290,23 +265,6 @@ fn connect_handle(handle: i64, timeout: Duration) {
 #[axle_native]
 fn __axle_stdlib_net_Socket_new(host: AxleString, port: i32) -> i64 {
     handles::register_locked(Socket::new(host.as_str(), port))
-}
-
-#[axle_native]
-fn __axle_stdlib_net_Socket_connect(handle: i64, _err: *mut AxleException) {
-    connect_handle(handle, timeout::default_timeout());
-}
-
-/// `connect()` under a caller's deadline. `0` keeps the default, so the
-/// shim answers for both spellings and the Axle side needs no branch.
-#[axle_native]
-fn __axle_stdlib_net_Socket_connectWithin(handle: i64, millis: i32, _err: *mut AxleException) {
-    let timeout = if millis > 0 {
-        Duration::from_millis(millis as u64)
-    } else {
-        timeout::default_timeout()
-    };
-    connect_handle(handle, timeout);
 }
 
 #[axle_native]
@@ -401,7 +359,8 @@ mod tests {
         client
             .connect_target()
             .expect("the listener port is in range")
-            .connect(Duration::from_secs(5))
+            .connecting(Duration::from_secs(5))
+            .wait()
             .expect("connect to the loopback listener");
         let peer = server.accept().expect("accept the client");
         (client, peer)
@@ -424,7 +383,8 @@ mod tests {
         client
             .connect_target()
             .expect("the listener port is in range")
-            .connect(Duration::from_secs(5))
+            .connecting(Duration::from_secs(5))
+            .wait()
             .expect("localhost reaches the loopback listener");
         assert_eq!(client.get_inet_address(), "127.0.0.1");
     }
@@ -521,7 +481,8 @@ mod tests {
         handles::release::<LockedSocket>(handle);
 
         target
-            .connect(Duration::from_secs(5))
+            .connecting(Duration::from_secs(5))
+            .wait()
             .expect("connect to the loopback listener");
         assert!(
             table.lock().is_some(),
@@ -579,7 +540,8 @@ mod tests {
         let err = sock
             .connect_target()
             .expect("80 is in range")
-            .connect(Duration::from_secs(5))
+            .connecting(Duration::from_secs(5))
+            .wait()
             .expect_err("an unknown host cannot be connected to");
         assert!(err.to_string().contains("no-such-host.invalid"));
     }

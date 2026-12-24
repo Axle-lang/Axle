@@ -1,0 +1,56 @@
+// EXPECTED_EXIT: 0
+// A spawned plain function that waits only through `sleep` and through
+// another such function runs as a state machine: the compiler cuts a
+// second copy of the body at its waits and the `spawn` runs that copy. The
+// results, the exception
+// raised after a wait, and a direct call on `main`'s own stack (which keeps
+// the natural body) must read exactly as they would on a stack of its own.
+//
+// exit codes:
+//  1 — a spawned nap returned the wrong value
+//  2 — a chain of two naps returned the wrong value
+//  3 — the exception raised after the wait did not reach the awaiter
+//  4 — the direct call returned the wrong value
+
+use std::lang::{ IllegalStateException };
+
+fn nap(ms : i64, value : i32) : i32 {
+    sleep(ms);
+    return value;
+}
+
+fn chain(ms : i64) : i32 {
+    let first : i32 = nap(ms, 20);
+    return first + nap(ms, 22);
+}
+
+fn napThenThrow(ms : i64) : i32 ! IllegalStateException {
+    sleep(ms);
+    throw IllegalStateException("woke up");
+}
+
+fn main() : i32 {
+    let c : Future<i32> = spawn napThenThrow(1);
+    var caught : i32 = 0;
+    try {
+        await c;
+    } catch e : IllegalStateException {
+        caught = 1;
+    }
+    if (caught != 1) {
+        return 3;
+    }
+    let a : Future<i32> = spawn nap(1, 7);
+    let b : Future<i32> = spawn chain(1);
+    let got : i32 = await a;
+    if (await b != 42) {
+        return 2;
+    }
+    if (got != 7) {
+        return 1;
+    }
+    if (nap(0, 5) != 5) {
+        return 4;
+    }
+    return 0;
+}

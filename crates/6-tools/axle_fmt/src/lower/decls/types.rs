@@ -146,9 +146,9 @@ impl TypeList for [AxleType] {
 /// Render a function type: `(A, B) => R`, behind its `extern "C"` marker
 /// when it carries one.
 ///
-/// `is_async` / `is_variadic` are not rendered because the grammar has no
-/// type-position spelling for either, so a parsed type never carries them —
-/// a property `test_the_grammar_has_no_async_or_variadic_function_type`
+/// `is_variadic` is not rendered because the grammar has no type-position
+/// spelling for it, so a parsed type never carries it —
+/// a property `test_the_grammar_has_no_variadic_function_type`
 /// pins, since inventing a spelling here is what made this type unparseable.
 fn function_type(params: &[AxleType], ret: &AxleType, abi: Option<ExternAbi>) -> String {
     let marker = abi.map(extern_marker).unwrap_or_default();
@@ -195,7 +195,6 @@ mod tests {
             params: vec![AxleType::I32],
             return_type: Box::new(AxleType::I32),
             abi: None,
-            is_async: false,
             is_variadic: false,
         }
     }
@@ -232,7 +231,6 @@ mod tests {
             params: vec![AxleType::I32],
             return_type: Box::new(AxleType::Nullable(Box::new(AxleType::I32))),
             abi: None,
-            is_async: false,
             is_variadic: false,
         };
         assert_eq!(type_str(&ty), "(i32) => i32 | null");

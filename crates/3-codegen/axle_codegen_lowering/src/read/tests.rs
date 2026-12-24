@@ -6,7 +6,7 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{FailureRecord, ParamPassing, SelfAbiKind, SlotClass};
+use axle_hir_core::verdict::{FailureRecord, MachineForm, ParamPassing, SelfAbiKind, SlotClass};
 
 use axle_hir::expr::ClosureEnvLayout;
 use axle_hir::program::{HirEnumVariant, HirFunction, HirParameter, HirProgram, HirTypeDef};
@@ -171,14 +171,16 @@ fn test_closure_env_reader_is_none_without_a_layout_and_some_with_one() {
 }
 
 #[test]
-fn test_async_frame_reader_is_none_for_an_ordinary_function_and_some_when_stamped() {
+fn test_machine_frame_reader_is_none_for_an_ordinary_function_and_some_when_stamped() {
     let plain = HirFunction::default();
-    assert!(function::async_frame(&plain).is_none());
+    assert!(function::machine_frame(&plain).is_none());
     let resume = HirFunction {
-        async_frame: Some(TypeId::new(7)),
+        machine: MachineForm::Resume {
+            frame: TypeId::new(7),
+        },
         ..Default::default()
     };
-    assert!(function::async_frame(&resume).is_some());
+    assert!(function::machine_frame(&resume).is_some());
 }
 
 #[test]

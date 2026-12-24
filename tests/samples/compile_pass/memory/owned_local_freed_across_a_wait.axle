@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// An owned object declared in a body that waits, and live across the wait, is
+// released exactly once when the body completes. The drop counter tells "released
+// once" from "never released", which an exit code alone cannot.
+
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
+
+class Res {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+    drop() {
+        unsafe {
+            var p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+fn once(cell : i64) : i32 {
+    let r = new Res(cell);   // owned local, hoisted onto the task frame
+    sleep(1);   // suspends the machine; `r` lives across it
+    return 1;                // completion arm: `r` must be freed here
+}
+
+fn main() : i32 {
+    var cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        var init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    var iters : i32 = 0;
+    var total : i32 = 0;
+    while (iters < 5) {
+        total = total + (await spawn once(cell));
+        iters = iters + 1;
+    }
+
+    var seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+
+    if (total != 5) { return 3; }
+    if (seen == 0) { return 1; }  // never dropped — the pre-fix leak
+    if (seen != 5) { return 2; }  // dropped the wrong number of times
+    return 0;
+}

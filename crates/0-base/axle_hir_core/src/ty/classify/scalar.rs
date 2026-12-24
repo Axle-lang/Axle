@@ -389,7 +389,6 @@ mod tests {
         HirType::Function(FunctionSig {
             params: Vec::new(),
             return_type: boxed(HirType::Unit),
-            is_async: false,
             is_variadic: false,
             abi: FnAbi::Axle,
         })

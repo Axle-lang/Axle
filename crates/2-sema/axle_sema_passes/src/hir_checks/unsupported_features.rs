@@ -4,9 +4,8 @@
 //! spanless `CodegenError::Unsupported`. Codegen's matching arms are
 //! `internal_err(*_LEAKED_PAST_SEMA)`, which a sema-clean program never reaches.
 //!
-//! * E0701 — `async { ... }` block at expression position
 //! * E0705 — nested type declaration (`class` / `struct` / … in a function)
-//! * E0710 — `spawn` of a `#[axle_native]` function
+//! * E0710 — `spawn` of a `#[axle_native]` function with no suspend form
 //! * E0711 — `spawn` of a stdlib handle-class method
 //! * E0712 — `spawn new T(...)` where `T` is a stdlib handle class
 //! * E0713 — `spawn` target that is not a direct call / `new` (builtin, trait
@@ -20,6 +19,8 @@ use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::stmt::{HirStmt, HirStmtKind, NestedItemRef};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
+
+use axle_sema_facts::call::suspending;
 
 use super::harness;
 use crate::error::SemanticError;
@@ -63,10 +64,6 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
-            HirExprKind::AsyncBlock(_) => {
-                self.errors
-                    .push(SemanticError::async_block_not_implemented(expr.span));
-            }
             HirExprKind::Spawn(spawn) => {
                 self.check_spawn_target(&spawn.call, expr.span);
                 walk_hir_expr(self, &spawn.call);
@@ -106,7 +103,7 @@ impl<'a> UnsupportedCheck<'a> {
             HirExprKind::Call(call) => match call.target {
                 HirCallTarget::Function(fid) => {
                     if let Some(f) = self.program.functions.get(fid.0 as usize) {
-                        if f.is_native {
+                        if f.is_native && suspending::twin_of(self.program, f).is_none() {
                             self.errors.push(SemanticError::spawn_native_fn(span));
                         }
                     }
@@ -197,17 +194,6 @@ mod tests {
         };
         visitor.visit_stmt(s);
         errors
-    }
-
-    /// An `async { … }` block at expression position is rejected with
-    /// E0701.
-    #[test]
-    fn test_unsupported_async_block_reports_e0701() {
-        let program = HirProgram::new();
-        let block = Box::new(HirBlock::new(vec![], sp()));
-        let errs = run_expr(&program, &expr(HirExprKind::AsyncBlock(block)));
-        assert_eq!(errs.len(), 1);
-        assert_eq!(errs[0].code, ErrorCode::E0701);
     }
 
     /// A nested type declaration inside a function body is rejected

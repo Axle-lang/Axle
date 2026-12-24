@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// A `.timeout(ms)` that expires ends the wait and not the work: the task given
+// up on runs its second half, exactly once.
+//
+// The deadline is shorter than the worker's sleep, so it can expire in the very
+// round that parked the worker.
+//
+// exit codes:
+//  1 — the wait did not time out
+//  2 — the first half did not run exactly once
+//  3 — the second half did not run exactly once
+use std::concurrent::AtomicI32;
+
+const POLLS : i32 = 500;
+
+fn worker(started : AtomicI32, finished : AtomicI32) : i32 {
+    started.incrementAndGet();
+    sleep(30);
+    finished.incrementAndGet();
+    return 1;
+}
+
+fn watcher(started : AtomicI32, finished : AtomicI32) : i32 {
+    let target : Future<i32> = spawn worker(started, finished);
+    try {
+        return await target.timeout(1);
+    } catch e : TimeoutException {
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    let started : AtomicI32 = new AtomicI32(0);
+    let finished : AtomicI32 = new AtomicI32(0);
+    let watching : Future<i32> = spawn watcher(started, finished);
+    if (await watching != 0) { return 1; }
+    var polls : i32 = 0;
+    while (finished.get() == 0 && polls < POLLS) {
+        sleep(10);
+        polls = polls + 1;
+    }
+    if (started.get() != 1) { return 2; }
+    if (finished.get() != 1) { return 3; }
+    return 0;
+}

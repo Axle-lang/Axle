@@ -234,7 +234,7 @@ Composite shapes:
 T[N]            fixed-size array, count known at compile time
 T[]             dynamic array (`new T[n]`), header carries length
 Shared<T>       refcounted handle — see the dedicated chapter
-Future<T>       handle for spawned or async work — consumed once with `await`
+Future<T>       handle for spawned work — consumed once with `await`
 Thread          handle for a platform thread — consumed once with `.join()`
 ptr<T>          unsafe raw pointer for FFI (gated behind `unsafe { }`)
 ```
@@ -971,7 +971,7 @@ The argument names a place — a local, a field (`bump(h.pos)`), an array elemen
 (`bump(xs[i])`). A temporary (`bump(make())`) has no place to write to and is
 handed a copy. A function with a `mut` struct parameter cannot be used as a
 function value (**E0792**): a call through a value passes every argument by
-value. For the same reason a constructor, an `async fn`, an `extern "C"`
+value. For the same reason a constructor, an `extern "C"`
 function, a lambda and the target of a `spawn` cannot declare one (**E0793**):
 each works on a copy of its arguments. Take the struct by value there and
 return the new one.
@@ -1379,7 +1379,6 @@ Everything else is refused, each with its own code:
 | Writing to a captured binding — the capture is a copy, so the write would not be visible outside | E0733 |
 | A capturing closure flowing into `spawn`, or held live across `await` | E0734 |
 | A lambda referencing `self`, or a nested capturing lambda | E0700 |
-| `async (params) => body` | Parse error — `async` must be followed by `{` (see below) |
 
 ## Exceptions
 
@@ -1567,21 +1566,16 @@ try (f : BufferedReader = open(p)) {
 
 ## Concurrency
 
-Axle backs one handle type, `Future<T>`, with two execution surfaces, plus
-a platform thread for the case that wants a core of its own. The two surfaces
-are distinguished by **what carries the suspended work**, not by
-threads versus coroutines.
+Any function may wait, and nothing in its declaration says so. Its caller chooses
+how to run it:
 
 ```text
-            Future<T>   ┌── spawn f(args)  → a stack from the thread's pool
-                        │                    (task world, switched into by hand)
-                        └── async fn f()   → a state machine on the heap
-                                             (async world, driven by the loop)
-
-            Thread      ── a real platform thread, one per call
+f(args)                  a call: the caller waits for the result
+spawn f(args)            a task, beside the caller     → Future<T>
+Thread::run(f, args…)    a platform thread of its own  → Thread
 ```
 
-### The task world — a stack you switch into
+### A task you spawn
 
 ```axle
 fn heavyWork(x : i32) : i32 { return x * 2; }
@@ -1601,86 +1595,60 @@ fn main() : i32 {
 }
 ```
 
-`spawn f(args)` takes a **function call** — never a block — and mints a
-stackful task: a stack taken from the thread's pool, switched into by hand.
+`spawn f(args)` takes a **function call** — never a block — and starts a
+task. The compiler picks how the task runs: on a stack of its own, switched
+into by hand, or as a small state machine when the body waits only where the
+compiler can cut it. The source is the same in both cases.
+
 It returns a `Future<T>`, consumed once with `await`, which waits for the task
 to end and hands back its result. `.isAlive()` peeks without consuming
 — and without advancing anything: it answers `true` while the task is still
-owed a result. A `spawn` is handed to a **peer carrier** — another OS thread
-of the pool the first spawn boots — so the task and the frame that spawned it
-can run at the same instant. That holds from a plain frame and from inside a
-task alike: the pool is sized to the machine, and a task that spawns publishes
-its children to it. A task yields to the other tasks of its carrier at an
-`await` and at any wait the runtime owns — a channel, a lock, a latch, a
-`Thread.join`, `sleep`, a blocking socket call.
+owed a result. A `spawn` hands its task to the pool, which the first
+spawn starts. A peer carrier, another OS thread of the pool, takes it and runs
+it in parallel with the frame that spawned it; when no peer is free, the
+spawning carrier runs it at its next wait.
+That holds from a plain frame and from inside a task alike: the pool is sized
+to the machine, and a task that spawns publishes its children to it. A task
+yields to the other tasks of its carrier at an `await` and at any wait the
+runtime owns — a channel, a lock, a latch, a `Thread.join`, `sleep`, a blocking
+socket call.
 
-### The async world — a state machine the loop drives
+A timer is a `Future<void>` too. `spawn sleep(ms)` settles after the delay, and
+it runs no body, so it needs neither a stack nor a state machine. `await` it
+where the timer is needed, or give it a deadline with `await t.timeout(ms)`.
 
-```axle
-async fn partA(x : i32) : i32 {
-    await Async::sleep(1);           // a leaf suspension point
-    return x * 10;
-}
-
-async fn fetch(x : i32) : i32 {
-    let r : i32 = await partA(x);    // suspends until partA resolves
-    return r + 1;
-}
-
-fn main() : i32 {
-    let f : Future<i32> = fetch(1);  // runs up to its first wait
-    return await f;                  // pumps the machine → 11
-}
-```
-
-Calling an `async fn` runs its body up to the first wait and returns a
-`Future<T>`. `await` drives the cooperative event loop until that machine
-resolves. Nothing is blocked while it waits — the loop is free
-to advance every other pending coroutine.
+[How a task waits without a stack](../concurrency/coroutines.md) explains the state machine,
+and [Futures and `await`](../concurrency/futures.md) covers the handle and its
+verbs.
 
 ### Reading the verb
 
-One verb consumes a `Future<T>` — `await` — and the backing that answers it is
-a property of the handle, never a choice the consuming site makes: sema
-stamps no choice on the `await`, codegen emits one call, and the runtime
-reads the handle's own entry. A `Thread` is the third handle, and the one
-whose verb blocks:
+One verb consumes a `Future<T>`: `await`. A `Thread` has its own, `.join()`:
 
 | Handle | Mint | Consume | Also | Carried by |
 |---|---|---|---|---|
-| `Future<T>` | `spawn f(args)` | `await t` | `t.isAlive()` — non-driving peek · `await t.timeout(ms)` — bounded wait, returns `T` | A stack from the thread's pool |
-| `Future<T>` | call an `async fn` | `await t` | `t.isAlive()` · `await t.timeout(ms)` | A saved state machine on the heap |
+| `Future<T>` | `spawn f(args)` | `await t` | `t.isAlive()` — non-driving peek · `await t.timeout(ms)` — bounded wait, returns `T` | A stack from the pool, or a state machine when the body needs no stack |
 | `Thread` | `Thread::run(f, args…)`, or `Thread::create(f, args…)` then `t.run()` | `t.join()` | `t.isAlive()` | A real platform thread |
 
 `await t.timeout(ms)` waits for the handle with a deadline and returns the
 value, throwing `TimeoutException` on expiry. `.timeout(ms)` bounds the wait
 and `await` waits, so the call is written as the operand of an `await`: without
-it the call is refused (**E0728**). On expiry a coroutine
-is cancelled, while a `spawn`ed task runs on to its end with nobody waiting
-for its value.
+it the call is refused (**E0728**). On expiry the
+work is not stopped: it runs on to its end with nobody waiting for its value.
 
 The wrong verb is a compile error in both directions: `.join()` on a
 `Future<T>` and `await` on a `Thread` are both **E0719**.
 
 `Thread` lives in `std::concurrent`, so a file that names it needs
 `use std::concurrent::Thread;` — the statics `Thread::run` and
-`Thread::create` are members of the class, not prelude words. The two surfaces
-differ in how readily each gives the thread back: a coroutine suspends at every
-`await`, so thousands share one loop, while a stackful task yields at an
-`await` or a runtime-owned wait, so a spawned function that makes neither runs
-to completion with the carrier to itself. A `spawn` reaches a core beyond the
-frame it came from — a peer carrier runs it beside the frame that spawned it,
-and the pool is sized from the machine — while a `Thread` buys a platform
-thread, and a core, per call, which is why it is proportionate to that one job
-rather than a third task world. See
-[Tasks and async](../concurrency/tasks-and-async.md) for which surface a given
-problem wants, and what a `spawn` actually costs.
+`Thread::create` are members of the class, not prelude words. See
+[Tasks and threads](../concurrency/tasks-and-threads.md) for which of the two a
+given problem wants, and what each costs.
 
 The synchronisation primitives (`ReentrantLock`, `AtomicI32`,
 `BoundedChannel`, …) live in `std::concurrent` — see
 [Concurrency primitives](../concurrency/concurrency-primitives.md) for the
-surface, and the [async restrictions](../concurrency/tasks-and-async.md#restrictions)
-that apply inside an `async fn` body.
+surface.
 
 ## Modules and imports
 
@@ -1831,8 +1799,6 @@ states is enforced at compile time unless marked otherwise.
 | Implicit float → integer conversion | Refused | Name the rounding: `as` (toward zero, saturating), `round()`, `floorToInt()`, `ceilToInt()` |
 | `==` on a struct, an enum with a payload or a class without `equals` | Refused (**E0761**) | `@derive(Eq)` on the type, or `===` for identity |
 | `==` on a tuple, `T[N]`, SIMD vector or function value | Refused (**E0761**) | Compare the parts |
-| `async { … }` block at expression position | Not implemented (**E0701**) | Write an `async fn` and call it instead |
-| `async (params) => body` | Parse error | An `async` lambda does not exist; write an `async fn` |
 | Lambda that captures `self`, or a lambda nested in a capturing lambda | Not implemented (**E0700**) | Pass the value as a parameter |
 | Nested `class` / `struct` / `trait` inside a function body | Not implemented (**E0705**) | Declare the type at file scope; only a nested `fn` is lifted |
 | A static field or a `const` whose initialiser is not a constant expression (a call, a `var`, a cycle) | Refused (**E0720**) | Use literals, operators and other constants |

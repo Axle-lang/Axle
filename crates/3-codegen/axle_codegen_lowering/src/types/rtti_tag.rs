@@ -21,7 +21,7 @@
 //!
 //! This module is the single owner of **where** the slot lives, **how** user
 //! fields shift around it, and **what number goes in it**, so the write sites
-//! (`alloc::heap::construct_into`, `concurrency::thunk`) and the read sites
+//! (`alloc::heap::construct_into`, `concurrency::launch::constructor_launch`) and the read sites
 //! (`expr::rtti::type_check`, trait dispatch) cannot drift on layout or value.
 //! A normal class's tag is **leading**, the sole hidden header slot before its
 //! first user field ([`CLASS_HEADER_SLOTS`]), shifting every user field, so the
@@ -64,7 +64,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Whether `ty`'s layout reserves a `__type_id` slot at all: leading for a
     /// polymorphic normal class, trailing for a throwable one. The single gate
-    /// the write sites (`alloc::heap`, `concurrency::thunk`) share so a stamp
+    /// the write sites (`alloc::heap`, `concurrency::launch::thunk`) share so a stamp
     /// never GEPs a slot the layout omitted.
     pub(crate) fn class_carries_tag(&self, ty: TypeId) -> bool {
         self.class_has_rtti_header(ty)

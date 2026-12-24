@@ -21,118 +21,110 @@
 
 use core::time::Duration;
 
-use axle_common::lang::exception_name as exception_class_name;
-
-use axle_runtime::coro::{register_offload, OffloadOutcome};
+use axle_runtime::blocker::BlockingCall;
 use axle_runtime::marshal::{AxleException, AxleString};
 use axle_stdlib_macros::axle_native;
 
+use super::addr::SocketAddr;
 use super::blocking;
 use super::refusal::{self, Refusal, Subject};
-use super::sys::Sock;
+use super::sys::{Sock, SysResult};
 use super::timeout;
 
-/// The highest port a reachability probe accepts. A number outside the
-/// range is refused before any lookup: a probe on a port that cannot exist
-/// must not cost a resolver round trip.
-const MAX_PORT: i32 = 65535;
-
-#[axle_native]
-fn __axle_stdlib_dns_dnsResolve(host: AxleString, _err: *mut AxleException) -> AxleString {
-    let lookup = host.as_str().to_string();
-    let resolved = blocking::offload(move || {
-        timeout::resolve_host_with_timeout(&lookup, timeout::default_timeout())
-    });
-    // The worker's own raise is already in flight, and the surface declares
-    // `IOException`, so the caller's poll is where it lands.
-    let Ok(resolved) = resolved else {
-        return AxleString::empty();
-    };
-    match resolved {
-        Ok(addrs) => match addrs.first() {
-            Some(addr) => AxleString::from_rust(addr.ip.to_string()),
+/// The lookup of `host` and the first address it answers, `""` for none. A
+/// refusal is raised as the `IOException` both forms of the verb declare.
+fn first_address(
+    host: String,
+) -> BlockingCall<impl FnOnce() -> Lookup + Send + 'static, impl FnOnce(Option<Lookup>) -> AxleString>
+{
+    let asked = host.clone();
+    BlockingCall {
+        work: move || timeout::resolve_host_with_timeout(&asked, timeout::default_timeout()),
+        finish: move |answered: Option<Lookup>| match answered {
+            Some(Ok(addrs)) => addrs.first().map_or_else(AxleString::empty, |addr| {
+                AxleString::from_rust(addr.ip.to_string())
+            }),
+            Some(Err(cause)) => {
+                refusal::raise(
+                    Subject::DnsResolve,
+                    Refusal::Resolve {
+                        host: &host,
+                        cause: &cause,
+                    },
+                );
+                AxleString::empty()
+            }
+            // The worker's own raise is already in flight.
             None => AxleString::empty(),
         },
-        Err(e) => {
-            // `_err` is unused — codegen omits the out-param; propagation
-            // flows through AxleException::raise → axle_native_throw.
-            refusal::raise(
-                Subject::DnsResolve,
-                Refusal::Resolve {
-                    host: host.as_str(),
-                    cause: &e,
-                },
-            );
-            AxleString::empty()
-        }
     }
 }
 
-/// `dnsResolveAsync(host) : Future<string>` — the lookup runs on a
-/// worker thread; the future resolves to the first IP ("" on no
-/// result). Errors raise at the await.
-///
-/// Held to the same deadline as the synchronous verbs: a future that waits on
-/// a resolver that never answers is a future nothing settles.
+/// What the resolver answers for one name.
+type Lookup = SysResult<Vec<SocketAddr>>;
+
 #[axle_native]
-fn __axle_stdlib_dns_dnsResolveAsync(host: AxleString, _err: *mut AxleException) -> i64 {
-    let host = host.as_str().to_string();
-    let deadline = timeout::default_timeout();
-    register_offload(
-        move || match timeout::resolve_host_with_timeout(&host, deadline) {
-            Ok(addrs) => {
-                let first = addrs.first().map(|a| a.ip.to_string()).unwrap_or_default();
-                // `ok_string`: an expired `.timeout(ms)` cancels rather than
-                // awaits, so the outcome must know how to free its buffer.
-                OffloadOutcome::ok_string(AxleString::from_rust(first).into_raw_i64())
-            }
-            Err(e) => OffloadOutcome::err(
-                exception_class_name::IO_EXCEPTION,
-                refusal::message(
-                    Subject::DnsResolveAsync,
-                    Refusal::Resolve {
-                        host: &host,
-                        cause: &e,
-                    },
-                ),
-            ),
-        },
-    )
+fn __axle_stdlib_dns_dnsResolve(host: AxleString, _err: *mut AxleException) -> AxleString {
+    first_address(host.as_str().to_string()).wait()
+}
+
+#[axle_native]
+fn __axle_stdlib_dns___pollDnsResolve(host: AxleString, _err: *mut AxleException) -> i64 {
+    first_address(host.as_str().to_string()).future()
+}
+
+/// Whether `host` has an address; a lookup that fails answers `false`.
+fn has_an_address(
+    host: String,
+) -> BlockingCall<impl FnOnce() -> bool + Send + 'static, impl FnOnce(Option<bool>) -> bool> {
+    let lookup = move || {
+        timeout::resolve_host_with_timeout(&host, timeout::default_timeout())
+            .is_ok_and(|addrs| !addrs.is_empty())
+    };
+    blocking::call_or(lookup, false)
 }
 
 #[axle_native]
 fn __axle_stdlib_dns_dnsResolveAny(host: AxleString) -> bool {
-    let lookup = host.as_str().to_string();
-    blocking::offload_or(
-        move || {
-            timeout::resolve_host_with_timeout(&lookup, timeout::default_timeout())
-                .map(|addrs| !addrs.is_empty())
-                .unwrap_or(false)
-        },
-        false,
-    )
+    has_an_address(host.as_str().to_string()).wait()
+}
+
+#[axle_native]
+fn __axle_stdlib_dns___pollDnsResolveAny(host: AxleString) -> i64 {
+    has_an_address(host.as_str().to_string()).future()
+}
+
+/// Whether `host` accepts a connection on `port` before `timeout_ms`. A port out
+/// of range has no peer, and is answered without a lookup.
+fn accepts_a_connection(
+    host: String,
+    port: i32,
+    timeout_ms: i32,
+) -> BlockingCall<impl FnOnce() -> bool + Send + 'static, impl FnOnce(Option<bool>) -> bool> {
+    let deadline = Duration::from_millis(u64::try_from(timeout_ms).unwrap_or(0));
+    let probe = move || {
+        let Ok(port) = u16::try_from(port) else {
+            return false;
+        };
+        // The connect's own bound covers the lookup too, so a slow resolver
+        // cannot extend it.
+        timeout::resolve_with_timeout(&host, port, deadline).is_ok_and(|addrs| {
+            addrs
+                .iter()
+                .any(|addr| Sock::connect_timeout(addr, deadline).is_ok())
+        })
+    };
+    blocking::call_or(probe, false)
 }
 
 #[axle_native]
 fn __axle_stdlib_dns_isReachable(host: AxleString, port: i32, timeout_ms: i32) -> bool {
-    if !(0..=MAX_PORT).contains(&port) {
-        return false;
-    }
-    let deadline = Duration::from_millis(timeout_ms.max(0) as u64);
-    let host = host.as_str().to_string();
-    blocking::offload_or(
-        move || {
-            // Bound the resolver leg by the user-supplied connect timeout so
-            // a slow DNS server cannot extend it.
-            let Ok(addrs) = timeout::resolve_with_timeout(&host, port as u16, deadline) else {
-                return false;
-            };
-            addrs
-                .into_iter()
-                .any(|addr| Sock::connect_timeout(&addr, deadline).is_ok())
-        },
-        false,
-    )
+    accepts_a_connection(host.as_str().to_string(), port, timeout_ms).wait()
+}
+
+#[axle_native]
+fn __axle_stdlib_dns___pollIsReachable(host: AxleString, port: i32, timeout_ms: i32) -> i64 {
+    accepts_a_connection(host.as_str().to_string(), port, timeout_ms).future()
 }
 
 #[cfg(test)]

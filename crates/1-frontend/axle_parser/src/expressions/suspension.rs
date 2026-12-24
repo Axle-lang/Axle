@@ -1,7 +1,7 @@
-//! `await` and `async { }` as expressions.
+//! `await` as an expression.
 //!
-//! Entry: the cursor on the `await` or `async` keyword. Exit: the node that
-//! wraps the handle or the block; sema decides what may be awaited where.
+//! Entry: the cursor on the `await` keyword. Exit: the node that wraps the
+//! handle; sema decides what may be awaited where.
 
 use axle_ast::expression::{Expression, ExpressionKind, PREFIX_BINDING_POWER};
 use axle_ast::Span;
@@ -17,9 +17,9 @@ const WORD_ALL: &str = "all";
 impl Parser {
     /// Parse `await expr` — block until the handle resolves.
     ///
-    /// `await all <expr>` is refused with a hint naming `Async::all`, the one
-    /// way to join a set of futures. A handle variable literally named `all`,
-    /// written as `await all` with nothing after, is the plain await.
+    /// `await all <expr>` is refused with a hint naming `Future::all`, the one
+    /// way to join a set of futures. A handle variable literally named `all` is
+    /// awaited like any other.
     pub(super) fn parse_await_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
         self.advance();
         if self.starts_await_all() {
@@ -30,31 +30,41 @@ impl Parser {
         Ok(self.make_expr(ExpressionKind::Await(handle), span))
     }
 
-    /// `true` when the cursor is on an identifier spelled `all` followed by a
-    /// token that can start an expression. A terminator right after (`;`, `)`,
-    /// `}`, `]`, `,`, end of input) means `all` stands alone as an ordinary
-    /// operand.
+    /// `true` when the cursor is on an identifier spelled `all` followed by the
+    /// set it would join, a name or an array literal. Before anything else
+    /// (`all.timeout(ms)`, `all(xs)`, `all[i]`, `all + 1`, `all;`) it is the
+    /// author's own name.
     fn starts_await_all(&self) -> bool {
-        matches!(self.peek(), Token::Identifier(name) if name == WORD_ALL)
-            && !matches!(
-                self.peek_ahead(1),
-                Token::Semicolon
-                    | Token::RParen
-                    | Token::RBrace
-                    | Token::RBracket
-                    | Token::Comma
-                    | Token::Eof
-            )
+        let follows = matches!(self.peek(), Token::Identifier(name) if name == WORD_ALL)
+            .then(|| self.peek_ahead(1));
+        match follows {
+            Some(Token::Identifier(_)) => true,
+            Some(Token::LBracket) => self.brackets_hold_a_list(1),
+            Some(_) | None => false,
+        }
     }
 
-    /// Parse `async { block }` — an asynchronous block expression.
-    pub(super) fn parse_async_block_expr(&mut self, start: Span) -> Result<Expression, ParseError> {
-        self.advance();
-        if !self.check(&Token::LBrace) {
-            return Err(self.error(messages::ERR_EXPECTED_LBRACE_AFTER_ASYNC));
+    /// Whether the brackets opened `offset` tokens ahead can only be an array
+    /// literal: empty, or holding a spread or a comma of their own. One plain
+    /// value between them is an index.
+    fn brackets_hold_a_list(&self, offset: usize) -> bool {
+        let first = offset + 1;
+        if matches!(self.peek_ahead(first), Token::RBracket | Token::DotDotDot) {
+            return true;
         }
-        let block = self.parse_block()?;
-        let span = start.merge(self.previous_span());
-        Ok(self.make_expr(ExpressionKind::AsyncBlock(block), span))
+        let mut open = 1_usize;
+        for ahead in first.. {
+            match self.peek_ahead(ahead) {
+                Token::LBracket | Token::LParen | Token::LBrace => open += 1,
+                Token::RBracket | Token::RParen | Token::RBrace => open -= 1,
+                Token::Comma if open == 1 => return true,
+                Token::Eof => return false,
+                _ => {}
+            }
+            if open == 0 {
+                return false;
+            }
+        }
+        false
     }
 }

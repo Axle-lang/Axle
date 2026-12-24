@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 42
+// A spawned function's result reaches the one that awaits it.
 
 fn work() : i32 {
     return 42;

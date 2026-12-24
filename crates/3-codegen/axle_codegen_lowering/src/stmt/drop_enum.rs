@@ -1,5 +1,5 @@
 //! `HirStmtKind::DropEnumPayload` lowering: tag-keyed teardown of a
-//! payload-bearing enum local's owning fields at scope exit.
+//! payload-bearing enum binding's owning fields at scope exit.
 //!
 //! The enum value is an inline value-type union (`{ tag, storage }`), so there
 //! is no allocation to free, only the owned resources a variant's payload holds.
@@ -24,11 +24,12 @@
 //! one, and the payload already belongs to the binder.
 
 use axle_common::abi::symbol;
-use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ElementClassFacts, EnumPayloadDrop, HirType};
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership};
 
 use axle_hir::program::HirTypeDef;
+use axle_hir::stmt::ReleasedStorage;
 
 use axle_codegen_llvm_kernel::ir::Pointer;
 use axle_codegen_llvm_kernel::regions::{NullGuard, NullGuardLabels, TagSwitch, TagSwitchLabels};
@@ -38,7 +39,6 @@ use super::ProgramCodegen;
 use crate::alloc::array_free::{emit_dtor_then_free, lower_free_array_ptr, FreeDoor};
 use crate::alloc::refcount::{emit_refcount_dec_with_drop, PointerNullability};
 use crate::alloc::transitions::emit_weak_dec_slot;
-use crate::ctx::resolve::ctx_hint;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
 use crate::read;
@@ -79,12 +79,12 @@ struct OwningVariant<'ctx, 'hir> {
     owning: Vec<OwningField<'hir>>,
 }
 
-/// Lowers `DropEnumPayload` for `local`: a `switch` on its tag that releases
+/// Lowers `DropEnumPayload` over `storage`: a `switch` on its tag that releases
 /// the owning fields of the matched variant. Emits nothing when no variant owns
 /// a field.
 pub(crate) fn lower_drop_enum_payload(
     cg: &mut ProgramCodegen,
-    local: LocalId,
+    storage: ReleasedStorage,
     enum_ty: TypeId,
 ) -> Result<(), CodegenError> {
     // Tolerated though sema inserts the statement only for an owning enum.
@@ -93,7 +93,7 @@ pub(crate) fn lower_drop_enum_payload(
         return Ok(());
     }
 
-    let slot_ptr = cg.resolve_local(local, ctx_hint::LOAD)?.as_alloca()?.ptr();
+    let slot_ptr = cg.released_storage(storage)?.ptr();
     let enum_st = cg
         .mcg
         .type_mapper

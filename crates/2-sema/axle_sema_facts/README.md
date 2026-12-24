@@ -120,13 +120,16 @@ the set over the caller edges, so the question it answers — "does this frame
 park?" — is transitive, and the distance between a caller and the suspension is
 irrelevant. `from_hir::build` takes that as a named `EdgeSemantics`: under
 `CallerFrameOnly` a `spawn`'s target is not a successor (the task owns that
-frame) and neither is an `async fn` callee (its suspension belongs to the
+frame) and neither is a call to a machine (its suspension belongs to the
 `await` at its caller). A site the program cannot name answers *does not
 suspend*, which refuses nothing an ordinary caller does — and it reaches the
 **second set** the same fixpoint carries: no frame that holds such a site, or
-that calls one, can be vouched for, which is what an `async fn` body refuses
-(`frame_reach`, answering `FrameReach::UnnameableTarget` or `UnnameableFrame`
-beside `Clean` / `Suspends`; `frame_reaches_unnameable` asks it of one body).
+that calls one, can be vouched for, which is what a machine refuses.
+
+`derive` answers in two steps, each a finished value. `FrameWaits` says who
+waits and who cannot be vouched for. `stack_needs` reads it to name every frame
+that cannot be cut into a machine, with the reason or the callee it inherits it
+from, and `SuspendingFrames` holds the two.
 
 `writes` is the second fact over the graph: `summarise` labels each function
 with what a call to it may write in its caller's memory (`CalleeWrites`:
@@ -146,7 +149,7 @@ of what `try`, `do`/`while` and a C-style `for` do to control flow.
 
 `unwind` holds which expressions carry an unwind edge and the accessor pair for
 the cleanups replayed along it. Three passes touch that list — drop insertion
-writes it, async lowering redirects the local reads inside it onto frame fields,
+writes it, machine lowering redirects the local reads inside it onto frame fields,
 thread locality stamps the atomicity of what it holds — and none may cover a
 shorter list than the others.
 
@@ -206,7 +209,7 @@ Every module is re-exported by `ownership`, so a path reads `ownership::rc`.
 
 - `retention::OwnershipFacts` is built once from the program and answers, for a
   call target and an argument position: does the callee retain it
-  (`retains_arg`), does an `async` callee frame it (`retains_arg_async`), does it
+  (`retains_arg`), does a machine callee frame it (`retains_arg_or_frames_it`), does it
   move into an owned container slot (`moves_into_container`), does a constructor
   keep it (`allocation_ctor_args`).
 - `param::store_away` (with `param::keep`, the label it saturates) derives, from a callee's **body**, whether it parks a

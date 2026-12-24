@@ -716,7 +716,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // ── Coroutine / async runtime family ──────────────────────────────
+    // ── Coroutine runtime family ──────────────────────────────
     // Under `panic = "abort"` no runtime helper can unwind, so the family is
     // `nounwind` — without it every `axle_coro_*` call is an unwind barrier
     // that forecloses folding the `axle_has_exception` poll across an await.
@@ -771,12 +771,21 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     // summary lets LICM lift the call out of a `while (t.isAlive())` loop that
     // writes nothing, and the loop spins forever on its first answer. The
     // over-claim costs a fold; the under-claim is a hang.
+    //
+    // The two guards claim neither `willreturn` nor `nofree`: on a wait for a
+    // primitive they take its lock, and may drop the last share of it.
     (
         sym::CORO_IS_DONE,
         RuntimeAttrSet {
             nounwind: true,
-            nofree: true,
-            willreturn: true,
+            memory: MemoryEffect::InaccessibleMem,
+            ..STUB
+        },
+    ),
+    (
+        sym::CORO_IS_DONE_BY,
+        RuntimeAttrSet {
+            nounwind: true,
             memory: MemoryEffect::InaccessibleMem,
             ..STUB
         },
@@ -806,6 +815,16 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
     ),
     (
         sym::TASK_SPAWN_RELEASING,
+        RuntimeAttrSet {
+            nounwind: true,
+            memory: MemoryEffect::Unknown,
+            ..STUB
+        },
+    ),
+    // The launch of a machine with no stack: the task door's edge, crossed by a
+    // frame instead of a block.
+    (
+        sym::CORO_LAUNCH,
         RuntimeAttrSet {
             nounwind: true,
             memory: MemoryEffect::Unknown,
@@ -855,7 +874,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
         },
     ),
     (
-        sym::CORO_WAIT_FOR,
+        sym::CORO_WAIT_UNTIL,
         RuntimeAttrSet {
             nounwind: true,
             memory: MemoryEffect::Unknown,
@@ -872,7 +891,7 @@ pub(super) const CATALOG: &[(&str, RuntimeAttrSet)] = &[
             ..STUB
         },
     ),
-    // `Async::all` join family — driving/allocating helpers that never unwind.
+    // `Future::all` join family — driving/allocating helpers that never unwind.
     (
         sym::JOIN_BEGIN,
         RuntimeAttrSet {
@@ -1155,7 +1174,7 @@ mod tests {
             sym::AWAIT,
             sym::CORO_START,
             sym::CORO_AWAIT,
-            sym::CORO_WAIT_FOR,
+            sym::CORO_WAIT_UNTIL,
             sym::JOIN_STEP,
             sym::ARENA_RUN_FINALIZERS_TO,
         ] {
@@ -1181,6 +1200,7 @@ mod tests {
             sym::MUTEX_LOCK,
             sym::TASK_SPAWN,
             sym::TASK_SPAWN_RELEASING,
+            sym::CORO_LAUNCH,
         ] {
             assert!(
                 matches!(row_of(symbol).memory, MemoryEffect::Unknown),
@@ -1200,6 +1220,7 @@ mod tests {
             sym::REFCOUNT_DECREMENT,
             sym::TASK_SPAWN,
             sym::TASK_SPAWN_RELEASING,
+            sym::CORO_LAUNCH,
             sym::AWAIT,
         ] {
             assert!(!row_of(symbol).nosync, "{symbol} synchronises");
@@ -1251,7 +1272,12 @@ mod tests {
     /// thread's write.
     #[test]
     fn test_clock_and_readiness_peeks_stay_read_write() {
-        for symbol in [sym::NOW, sym::CORO_IS_DONE, sym::TASK_IS_ALIVE] {
+        for symbol in [
+            sym::NOW,
+            sym::CORO_IS_DONE,
+            sym::CORO_IS_DONE_BY,
+            sym::TASK_IS_ALIVE,
+        ] {
             assert!(
                 matches!(row_of(symbol).memory, MemoryEffect::InaccessibleMem),
                 "{symbol} must not be summarised as read-only"

@@ -109,7 +109,6 @@ macro_rules! expr_kinds_without_row {
             | ::axle_hir::expr::HirExprKind::Cast(_)
             | ::axle_hir::expr::HirExprKind::TypeCheck(_)
             | ::axle_hir::expr::HirExprKind::Spawn(_)
-            | ::axle_hir::expr::HirExprKind::AsyncBlock(_)
             | ::axle_hir::expr::HirExprKind::Await(_)
             | ::axle_hir::expr::HirExprKind::HandleIsDone(_)
             | ::axle_hir::expr::HirExprKind::HandleIsAlive(_)

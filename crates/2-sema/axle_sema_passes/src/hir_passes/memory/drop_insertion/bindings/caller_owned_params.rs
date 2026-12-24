@@ -61,10 +61,10 @@ impl Walker<'_> {
     /// adopted as one.
     ///
     /// Only an array or an owned object qualifies, and only in a body whose
-    /// frame this walk owns: an `async` body moves its parameters into a
+    /// frame this walk owns: a machine moves its parameters into a
     /// coroutine frame, and a receiver is never assigned.
     pub(super) fn bind_caller_owned_params(&mut self, f: &HirFunction, entry: &mut EntryBindings) {
-        if f.is_async {
+        if f.is_machine() {
             return;
         }
         let written = f.body.binding_writes();

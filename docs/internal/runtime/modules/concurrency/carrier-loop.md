@@ -2,10 +2,11 @@
 
 **Answers.** What a carrier does on each turn of its loop, what the two
 `extern "C"` entries a program reaches (`axle_task_spawn_releasing`,
-`axle_await`) do, and where a thread keeps the rows of the tasks it owns.
+`axle_await`) do, how a `spawn` with no stack is launched, and where a thread
+keeps the rows of the tasks it owns.
 
 **Code.** `crates/4-runtime/axle_runtime/src/concurrency/carrier/` (`step.rs`,
-`spawn.rs`, `drive.rs`, `drain.rs`) and `concurrency/task/table.rs`
+`spawn.rs`, `launch.rs`, `drive.rs`, `drain.rs`) and `concurrency/task/table.rs`
 (with `table_wake.rs`, `table_abandon.rs`, `table_write.rs`).
 
 The loop's phases are the same for a stackful task and for a coroutine. The
@@ -22,7 +23,8 @@ rather than the next only when the previous found nothing:
 2. the handoff drain;
 3. the loans come back;
 4. a coroutine round;
-5. one stackful task.
+5. one task: a stackful one, or the first segment of a machine taken from the
+   injector.
 
 ### The three drains are skipped on an idle step
 
@@ -68,7 +70,7 @@ on its block and traded with the thread's cells at the switch (see
 `concurrency/task/`).
 
 The reason: a drive loop can be reached from inside a coroutine resume (an
-unsegmented `await f.timeout(ms)` or a ternary `await` stays inline in the machine).
+`await` in a ternary arm stays inline in the machine).
 A task entered under that machine's id would have its own `axle_coro_is_done`
 record a park dependency for a machine that never awaited the handle.
 
@@ -93,11 +95,11 @@ carrier's inbox until at most the nearest timer.
 ### `axle_task_spawn_releasing(entry, arg, result_kind, result_dtor, reclaim) -> i64`
 
 The task door: every `spawn` lowers to it. `result_kind` / `result_dtor` are
-the release pair of the task's result — an `ASYNC_DROP_*` discriminant and a
+the release pair of the task's result — an `SLOT_DROP_*` discriminant and a
 class destructor, the shape `axle_coro_create` takes — run on a result nobody
 consumes (a `.timeout` that gave up, a handle dropped unawaited). Sema names a
 release only for a target proven to hand its caller ownership of the value
-(`HirSpawn::unclaimed_release`); for any other the pair says none, and the
+(`SpawnResult::Handed { unclaimed }`); for any other the pair says none, and the
 result is left to whoever owns it. `reclaim` is what the entry calls on `arg` when the platform refuses the task, null for a launch with no argument. `axle_task_spawn(entry, arg)` is the same
 spawn naming no release, whose unconsumed owned result leaks; nothing the
 compiler emits calls it.
@@ -130,7 +132,7 @@ The handle is minted once the stack is in hand, so a refused spawn spends no
 sequence number. Each refusal's message is `refusal::raise(Door::Spawn, …)`'s — `spawn: the
 platform refused to reserve a stack` — as every refusal of this runtime is:
 `concurrency/refusal.rs` holds one sentence per reason and one spelling per
-construct, so `await`, `Async::all`, `.timeout()`, `.join()` and the rest report
+construct, so `await`, `Future::all`, `.timeout()`, `.join()` and the rest report
 the same reason in the same words. The door is the caller's to name, because a
 symbol can serve two constructs: `axle_await` and `axle_coro_await` both answer
 for `await`, and the thread launch both `Thread::run` and a created thread's
@@ -174,7 +176,7 @@ a task awaiting one parked beneath it would wait for ever.
 
 So the timed wait behind `.timeout` parks too — on the handle and on its
 deadline at once (`park_until`, which registers `TaskTable::wake_at` before the
-switch) — and the carrier frame below drives both.
+switch and takes it back after) — and the carrier frame below drives both.
 
 Two consequences:
 
@@ -226,6 +228,27 @@ files the result with the release its spawn named:
 - `Done` in its own table, when this thread owns the row;
 - the owner's inbox (`loan::post_completed`), when another thread does.
 
+### `axle_coro_launch`
+
+The door of a `spawn` with no stack (`carrier/launch.rs`). It mints a handle and
+files the machine without running it: lent to a peer when there is one, and
+otherwise runnable in this thread's table.
+
+- **The choice of who runs it is the task door's** (`spawn::lent_as`), so a
+  burst of machines spreads as a burst of tasks does.
+- **A refusal runs none of the body.** It tears the frame down, which releases
+  the arguments moved into it and the block handed beside it, then raises
+  `IllegalStateException` and answers `0`. Two refusals exist:
+
+  | Refusal | When |
+  |---|---|
+  | `FrameTooSmall` | the frame block is null, or shorter than its state word |
+  | `TaskTableDestroyed` | no table and no peer queue took the frame |
+
+- **A `FrameTooSmall` refusal is checked before any handle is minted**, so it
+  spends no sequence number.
+- **It counts as load.** The carrier that takes the machine holds it until it
+  ends (`carrier_registry::note_finished`), as it does a stackful task.
 
 ## `concurrency/task/table.rs` — the per-thread registry
 
@@ -239,7 +262,7 @@ a lock.
 **`OnLoan`** is the marker a carrier leaves where a lent task's block was: the
 handle stays *pending* rather than absent, so an `await` on it waits and
 `isAlive` answers `true`, and every non-consuming reader (`isAlive`,
-`axle_coro_is_done`, `try_consume_raw`, `axle_coro_wait_for`,
+`axle_coro_is_done`, `try_consume_raw`, `axle_coro_wait_until`,
 `axle_coro_cancel`, `wake_handle`) has an arm for it.
 
 Storage and indices:
@@ -277,7 +300,7 @@ consumption is the correctness check, never a precise-removal invariant. The
 | `park_waiting` | files a suspended block back with **no queue entry at all**, for a dependency this table holds no row for: the primitive that keeps the waiter is what makes it runnable again, through `wake_handle` |
 | `insert_coro`, `insert_stackful`, `insert_io`, `insert_timer`, `insert_plain` | add entries. `insert_plain` is a no-scheduling-index entry — `Thread` / `Offload` / `Handoff` |
 | `insert_settled`, `insert_done` | transition an entry to `Done`, waking its waiters — or, for an abandoned task, hand its outcome to the deferred release |
-| `park_stackful` | file a parked task back against its dependency: a waiter edge, a deadline wake, or a settle watch; `false` when the dependency already has an answer and the task stays runnable |
+| `park_stackful`, `park` | file a parked task, or a yielded coroutine, back against its dependency through the one classification both share (`owe_wake_on`): a waiter edge, a deadline wake, or a settle watch; queued to look now only when the dependency already has an answer |
 | `take_stackful` | removes and returns the next runnable block, so it is absent from the map for as long as the carrier runs it |
 
 **There is no IO index**: "which fds fired" is answered by `io_poller`, and the
@@ -291,6 +314,8 @@ not, which is the whole of what separates the two kinds — see
 
 ## See also
 
+- [`../../../concurrency/spawn-backing.md`](../../../concurrency/spawn-backing.md): which launch door a `spawn` reaches, `axle_coro_launch` or `axle_task_spawn_releasing`.
+- [`../../../concurrency/coroutine-lifecycle.md`](../../../concurrency/coroutine-lifecycle.md): a machine's run through this loop, from its first segment to its teardown.
 - [`stackful-tasks.md`](stackful-tasks.md): the stack and switch a task runs on.
 - [`carrier-registry.md`](carrier-registry.md): which carrier a handle belongs to, and the pool.
 - [`injector-and-loans.md`](injector-and-loans.md): how a task crosses to a peer carrier.

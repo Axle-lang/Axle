@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 107
+// `await f.timeout(ms)` yields the future's value, or throws `TimeoutException`
+// on expiry, caught by the same try/catch as any other throw.
+
+fn work(ms : i32, v : i32) : i32 {
+    sleep(ms);
+    return v;
+}
+
+fn guarded(ms : i32) : i32 {
+    try {
+        return await (spawn work(ms, 7)).timeout(250); // ms>250 expires -> TimeoutException
+    } catch e : TimeoutException {
+        return 100;
+    }
+}
+
+fn main() : i32 {
+    let a : i32 = await spawn guarded(1);    // resolves -> 7  (1ms << 250ms budget)
+    let b : i32 = await spawn guarded(3000); // expires  -> caught -> 100
+    return a + b;                      // 7 + 100 = 107
+}

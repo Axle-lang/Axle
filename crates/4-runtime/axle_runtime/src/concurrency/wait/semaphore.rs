@@ -4,7 +4,7 @@ use crate::sync::Mutex;
 
 use super::closed::{or_closed, Openness};
 use super::list::{self, WaitList};
-use super::{wait_until, Closed, Poll};
+use super::{poll_or_park, wait_until, Closed, Poll};
 
 /// A pool of permits: `acquire` takes one, waiting while none is left, and
 /// `release` returns one.
@@ -43,6 +43,17 @@ impl TaskSemaphore {
         )
     }
 
+    /// Take a permit, or answer that the caller has to wait for one.
+    ///
+    /// The suspend form of [`TaskSemaphore::acquire`].
+    pub fn poll_acquire(&self) -> Poll<Result<(), Closed>> {
+        poll_or_park(
+            &self.state,
+            |s| &mut s.waiters,
+            SemaphoreState::take_or_closed,
+        )
+    }
+
     /// Take a permit if one is left; `false` without waiting otherwise.
     pub fn try_acquire(&self) -> bool {
         matches!(self.state.lock().take(), Poll::Ready(()))
@@ -68,10 +79,9 @@ impl TaskSemaphore {
     pub fn close(&self) {
         let waking = {
             let mut state = self.state.lock();
-            if state.closed == Openness::Shut {
+            if !state.closed.shut() {
                 return;
             }
-            state.closed = Openness::Shut;
             state.waiters.drain()
         };
         list::wake_all(waking);

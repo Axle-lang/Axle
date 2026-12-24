@@ -7,8 +7,10 @@
 //! they are built before the stamp or after it, and the two readers see one
 //! answer.
 //!
-//! Entry: the program as the escape row finds it. Exit: owned tables; no HIR
-//! is written.
+//! Entry: the program as the escape row finds it, `returns_owned_string`
+//! stamped: without that verdict no `string` result is believed fresh, and a
+//! launch returning one takes nothing over. Exit: owned tables; no HIR is
+//! written.
 
 use std::collections::HashMap;
 
@@ -17,9 +19,8 @@ use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir::program::HirProgram;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
-use crate::hir_analyses::memory::launch_result::{CalleeVerdicts, ResultProofs};
+use crate::hir_analyses::memory::launch_result::{ResultFacts, ResultProofs};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::{self, ReturnedStorage};
 use crate::hir_passes::memory::drop_insertion::CallMoves;
@@ -28,10 +29,7 @@ use crate::hir_passes::memory::drop_insertion::CallMoves;
 pub(in crate::hir_passes::memory::escape) struct ResultTables {
     /// What each function leaves its caller holding, by `FunctionId.0`.
     pub(in crate::hir_passes::memory::escape) returns_fresh: Vec<ReturnedStorage>,
-    /// The callees proven to hand back a fresh `string`.
-    strings: OwnedStringProducers,
-    /// The per-callee verdicts for every other value.
-    callees: CalleeVerdicts,
+    results: ResultFacts,
 }
 
 impl ResultTables {
@@ -42,13 +40,10 @@ impl ResultTables {
     ) -> Self {
         let dispatch = TraitDispatch::of(program);
         let returns_fresh = returns_fresh::compute(program, ownership, &dispatch);
-        let strings = OwnedStringProducers::build(program);
-        let callees = CalleeVerdicts::new(program, returns_fresh::sole_owner_fids(&returns_fresh))
-            .with_future_field_launches(program, ownership, &strings);
+        let sole_owner = returns_fresh::sole_owner_fids(&returns_fresh);
         Self {
             returns_fresh,
-            strings,
-            callees,
+            results: ResultFacts::proving(program, ownership, sole_owner),
         }
     }
 
@@ -57,11 +52,7 @@ impl ResultTables {
         &'a self,
         ownership: &'a OwnershipFacts,
     ) -> ResultProofs<'a> {
-        ResultProofs {
-            ownership,
-            strings: &self.strings,
-            callees: &self.callees,
-        }
+        self.results.proofs(ownership)
     }
 
     /// Who holds a call argument once the call returns, read through the door

@@ -13,7 +13,7 @@
 //! Re-exported from the parent by name, so every caller reaches each of them
 //! through `naming`; nothing names this module directly.
 
-use super::{ASYNC_RECEIVER_NAME, THREAD_TYPE_NAME};
+use super::{FUTURE_TYPE_NAME, THREAD_TYPE_NAME};
 
 /// The trait name the language reserves for a releasable resource, and the
 /// method name its contract reserves for the release.
@@ -67,10 +67,14 @@ pub const THREAD_JOIN_METHOD: &str = "join";
 /// `HirAwaitTimeout`, not an ordinary method call.
 pub const TIMEOUT_METHOD: &str = "timeout";
 
+/// The `std/sys` native that answers the instant a wait bounded by
+/// [`TIMEOUT_METHOD`] ends at. Its reserved name keeps it out of user code.
+pub const DEADLINE_FN: &str = "__deadline";
+
 /// The non-consuming liveness peek, carried by `Future<T>` and by the `Thread`
 /// class.
 ///
-/// It answers whether a handle is alive, not whether it is ready: the async
+/// It answers whether a handle is alive, not whether it is ready: the machine
 /// machine's re-entry guard is the other question, and the two disagree on a
 /// handle this carrier's table does not hold.
 pub const IS_ALIVE_METHOD: &str = "isAlive";
@@ -90,9 +94,9 @@ pub const THREAD_RUN_METHOD: &str = "run";
 /// [`THREAD_RUN_METHOD`].
 pub const THREAD_CREATE_METHOD: &str = "create";
 
-/// The static [`ASYNC_RECEIVER_NAME`] carries for joining an array of futures
+/// The static [`FUTURE_TYPE_NAME`] carries for joining an array of futures
 /// into one storable `Future<T[]>`.
-pub const ASYNC_ALL_METHOD: &str = "all";
+pub const FUTURE_ALL_METHOD: &str = "all";
 
 /// A static the compiler lowers itself: no native and no Axle body stand behind
 /// it, so no stdlib export describes it either.
@@ -125,9 +129,9 @@ pub const COMPILER_STATICS: &[CompilerStatic] = &[
         doc: "Thread::create(entry, args…) — prepare a platform thread; t.run() starts it",
     },
     CompilerStatic {
-        receiver: ASYNC_RECEIVER_NAME,
-        method: ASYNC_ALL_METHOD,
+        receiver: FUTURE_TYPE_NAME,
+        method: FUTURE_ALL_METHOD,
         params: &["futures"],
-        doc: "Async::all(futures) — join a Future<T>[] into one storable Future<T[]>",
+        doc: "Future::all(futures) — join a Future<T>[] into one storable Future<T[]>",
     },
 ];

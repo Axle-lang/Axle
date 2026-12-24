@@ -149,7 +149,7 @@ Every node the rewrite fabricates (the shadow-parameter seeds, the
 `Span::Inherited` stamped `SyntheticReason::TailCallElim`. A downstream
 diagnostic or the LSP span index can therefore attribute a synthesised node to
 this pass. The reason is its own variant, distinct from `StrengthReduce`,
-`MonotonicBreak` and `AsyncLowering`, so provenance is never conflated across
+`MonotonicBreak` and `MachineLowering`, so provenance is never conflated across
 transforms.
 
 ## Relation to the `tail_call` analysis

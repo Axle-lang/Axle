@@ -44,7 +44,7 @@ impl Parser {
     /// token that can start a declaration. The set spans every
     /// declaration head — `fn` / `class` / `exception` / `struct` /
     /// `trait` / `enum` / `type` / `use` / `impl` plus the leading
-    /// modifiers (`pub`, `extern`, `async`) and an `@` annotation —
+    /// modifiers (`pub`, `extern`) and an `@` annotation —
     /// so a bad declaration is skipped without also dropping the
     /// well-formed siblings that follow it. `const` / `let` keep their
     /// place for a top-level variable declaration.
@@ -71,7 +71,6 @@ impl Parser {
                     | Token::Use
                     | Token::Pub
                     | Token::Extern
-                    | Token::Async
                     | Token::At
             ) {
                 return;
@@ -330,7 +329,6 @@ impl Parser {
                 | Token::Pub
                 | Token::Static
                 | Token::Extern
-                | Token::Async
                 | Token::Const
                 | Token::Readonly
                 | Token::At

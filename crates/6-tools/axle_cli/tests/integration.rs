@@ -19,6 +19,8 @@
 //! - [`doc_blocks`] — every fenced `axle` block of `docs/public` that is a
 //!   complete program compiles, and every block carrying a `✗ E0NNN` marker
 //!   fails with that code: the half `axle_doccheck` does not run.
+//! - [`stdin_waits`] — a program fed line by line: what it reads, and that its
+//!   other tasks run while one waits for the standard input.
 //! - [`stdlib_uses`] — `use std::…` resolution checks + the multi-crate
 //!   workspace build+run smoke test.
 //! - [`profiles`] — `[profile]` governing the build level (observed through
@@ -163,6 +165,8 @@ mod check_build_agreement;
 #[path = "integration/check_deep.rs"]
 mod check_deep;
 
+#[path = "integration/stdin_waits.rs"]
+mod stdin_waits;
 #[path = "integration/stdlib_uses.rs"]
 mod stdlib_uses;
 

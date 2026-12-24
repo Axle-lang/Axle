@@ -29,7 +29,7 @@ Index: [`../effects.md`](../effects.md). Sibling pages: [purity](purity.md), [st
 
    | The function | Seed |
    |---|---|
-   | not a source body (native, `async`, template, unreached) | `Anything` |
+   | not a source body (native, a machine, template, unreached) | `Anything` |
    | `uses_arena` (the reset at exit is a free) | `Anything` |
    | a call site the graph could not resolve | `Anything` |
    | otherwise | what its own body reaches (below) |

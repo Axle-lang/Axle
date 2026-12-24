@@ -36,7 +36,7 @@ pub(super) enum StdlibClassShape {
     /// Instances are `i64` registry handles: a native instance surface, and a
     /// field to hold the handle.
     NativeHandle,
-    /// A native instance surface with no field to hold a handle — `Async`,
+    /// A native instance surface with no field to hold a handle —
     /// whose whole surface is `extern "C" fn sleep(self, …)`. It stays off the
     /// `i64` circuit, so a reference to it is an ordinary class reference,
     /// while its constructor is still the native `_new` stub: there is no
@@ -128,9 +128,8 @@ fn inherits_throwable(ctx: &LowerCtx, class_export: &HirClassExport) -> bool {
 ///   `handle : i64` (`FileInputStream` holds its libc `FILE*` there)
 ///   while every method is a compiled Axle body.
 ///
-/// A `static extern "C" fn` is not evidence either: it takes no receiver
-/// (`HttpClient::getAsync`), so it says nothing about how an instance
-/// crosses the FFI.
+/// A `static extern "C" fn` is not evidence either: it takes no receiver,
+/// so it says nothing about how an instance crosses the FFI.
 fn declares_native_instance_method(
     ctx: &LowerCtx,
     module_path: &str,

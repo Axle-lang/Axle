@@ -310,7 +310,7 @@ of the run.
 
 - **The memory half is a floor.** Only allocations the program itself makes are
   charged to a function. Blocks the runtime allocates internally (`Shared<T>`
-  values, arenas, task stacks, `async` frames) do not appear, so a program built
+  values, arenas, task stacks, task frames) do not appear, so a program built
   from them can show little memory in `profile` and a lot in its resident set.
 - **Time is the instrumented program's.** The hooks cost two clock reads and a
   lock per call, so the shape is real and the absolute durations are longer than

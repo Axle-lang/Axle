@@ -14,8 +14,9 @@ use crate::expr::HirAllocation;
 use crate::expr::{HirCallExpr, HirExpr, HirExprKind, HirStructInit};
 use crate::stmt::HirBlock;
 
-/// Where the storage an expression evaluates to comes from, read off the node
-/// alone: no wrapper is peeled and no callee or tier is consulted.
+/// Where the storage an expression evaluates to comes from: no wrapper is peeled
+/// and no callee or tier is consulted. An `await` of a call is that call, since
+/// waiting changes when the value arrives and not who made it.
 #[derive(Clone, Copy, Debug)]
 pub enum StorageOrigin<'e> {
     /// `new T(..)`: one heap object, with its construction facts.
@@ -38,11 +39,13 @@ pub enum StorageOrigin<'e> {
     ArrayConcat,
     /// A `string` copied from other strings.
     StringConcat,
-    /// A call: its result is fresh only when the callee hands it over.
+    /// The result of a call, awaited or not: fresh only when the callee hands it
+    /// over.
     Call(&'e HirCallExpr),
-    /// An awaited result or an awaited join.
+    /// The result of a wait that names no call: a handle read from somewhere, a
+    /// join, or a wait with a deadline.
     Awaited,
-    /// A launch whose value arrives later: a spawn, an async block, a coroutine.
+    /// A launch whose value arrives later: a spawn, or a coroutine.
     Launch,
     /// A struct literal: a value with no header of its own.
     StructLiteral(&'e HirStructInit),
@@ -64,7 +67,13 @@ pub enum StorageOrigin<'e> {
     LocalRead(LocalId),
     /// A read of a parameter.
     ParamRead(ParamId),
-    /// A read of storage that already existed: a field, a slot, a global.
+    /// A read out of a container, which releases what it holds: a field, a slot.
+    Projection,
+    /// An object taken back out of its `Shared<T>`: the taker is its one owner.
+    Unshared,
+    /// A `Weak<T>` made from a `Shared<T>`: released through the weak count.
+    WeakShare,
+    /// Any other read of storage that already existed: a global, `self`.
     OtherRead,
     /// A scalar, a query or an effect: no storage.
     NoStorage,
@@ -87,11 +96,14 @@ impl HirExpr {
             HirExprKind::ArrayConcat { .. } => StorageOrigin::ArrayConcat,
             HirExprKind::StringConcat { .. } => StorageOrigin::StringConcat,
             HirExprKind::Call(call) => StorageOrigin::Call(call),
-            HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => StorageOrigin::Awaited,
-            HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_) => StorageOrigin::Launch,
+            HirExprKind::Await(wait) => match wait.awaited_call() {
+                Some(call) => StorageOrigin::Call(call),
+                None => StorageOrigin::Awaited,
+            },
+            HirExprKind::AwaitTimeout(_) => StorageOrigin::Awaited,
+            HirExprKind::Spawn(_) | HirExprKind::CoroCreate(_) | HirExprKind::JoinCreate(_) => {
+                StorageOrigin::Launch
+            }
             HirExprKind::StructInit(literal) => StorageOrigin::StructLiteral(literal),
             HirExprKind::EnumCtor { payload, .. } => StorageOrigin::EnumLiteral(payload),
             HirExprKind::TupleInit(_) => StorageOrigin::TupleLiteral,
@@ -105,17 +117,17 @@ impl HirExpr {
             HirExprKind::StringLiteral(_) => StorageOrigin::StringLiteral,
             HirExprKind::Local(local) => StorageOrigin::LocalRead(*local),
             HirExprKind::Param(param) => StorageOrigin::ParamRead(*param),
+            HirExprKind::Field(_) | HirExprKind::SafeField(_) | HirExprKind::Index(_) => {
+                StorageOrigin::Projection
+            }
+            HirExprKind::TryUnwrapShared(_) => StorageOrigin::Unshared,
+            HirExprKind::Downgrade(_) => StorageOrigin::WeakShare,
             HirExprKind::Global(_)
-            | HirExprKind::Field(_)
-            | HirExprKind::SafeField(_)
-            | HirExprKind::Index(_)
             | HirExprKind::ScopedPath { .. }
             | HirExprKind::SelfExpr
             | HirExprKind::TupleAccess { .. }
             | HirExprKind::Deref(_)
             | HirExprKind::AddrOf(_)
-            | HirExprKind::TryUnwrapShared(_)
-            | HirExprKind::Downgrade(_)
             | HirExprKind::UpgradeWeak(_)
             | HirExprKind::FnValue(_)
             | HirExprKind::EnvCapture(_) => StorageOrigin::OtherRead,
@@ -149,13 +161,13 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::{AllocationShape, HirAllocStrategy};
+    use axle_hir_core::verdict::{AllocationShape, HirAllocStrategy, SpawnRuntime};
 
     use super::StorageOrigin;
     use crate::expr::HirAllocation;
-    use crate::expr::{HirExpr, HirExprKind};
+    use crate::expr::{HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -171,6 +183,66 @@ mod tests {
             strategy: HirAllocStrategy::default(),
             unwind: Default::default(),
         }
+    }
+
+    const CALLEE: FunctionId = FunctionId::new(7);
+
+    fn call() -> HirExpr {
+        expr(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(CALLEE),
+            args: Vec::new(),
+            callee_span: Span::dummy(),
+            effect: Default::default(),
+        }))
+    }
+
+    fn spawned(launched: HirExpr) -> HirExpr {
+        expr(HirExprKind::Spawn(HirSpawn::launch(
+            Box::new(launched),
+            SpawnRuntime::Task,
+        )))
+    }
+
+    fn awaited(future: HirExpr) -> HirExpr {
+        expr(HirExprKind::Await(HirAwait {
+            future: Box::new(future),
+            unwind: Default::default(),
+        }))
+    }
+
+    fn is_the_result_of_the_callee(value: &HirExpr) -> bool {
+        matches!(
+            value.storage_origin(),
+            StorageOrigin::Call(call)
+                if matches!(call.target, HirCallTarget::Function(CALLEE))
+        )
+    }
+
+    #[test]
+    fn test_storage_origin_awaited_call_is_the_call() {
+        for value in [call(), awaited(call()), awaited(spawned(call()))] {
+            assert!(is_the_result_of_the_callee(&value), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn test_storage_origin_wait_without_a_call_names_none() {
+        let handle = awaited(expr(HirExprKind::Local(LocalId::new(1))));
+        let built = awaited(spawned(expr(HirExprKind::HeapAlloc(allocation()))));
+        for value in [handle, built] {
+            assert!(
+                matches!(value.storage_origin(), StorageOrigin::Awaited),
+                "{value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_storage_origin_launch_is_not_its_result() {
+        assert!(matches!(
+            spawned(call()).storage_origin(),
+            StorageOrigin::Launch
+        ));
     }
 
     #[test]

@@ -411,16 +411,16 @@ fn test_externally_written_field_drops_the_invariant() {
     );
 }
 
-/// Same-class **unverified-mutator** soundness. `evict` is an `async` method of
+/// Same-class **unverified-mutator** soundness. `evict` is a machine of
 /// `Table`, so `class_invariants` drops it from `by_class` before the
 /// assume-guarantee fixpoint runs — it is never checked to preserve the
 /// constructor-inferred `mask == cap - 1`. It rebinds `cap`/`mask` to a
 /// relation-breaking state, so — exactly like an external store — the invariant
-/// must be dropped. Reddens without the fix: the async body is skipped by BOTH
+/// must be dropped. Reddens without the fix: the machine is skipped by BOTH
 /// `verify` and `externally_written_fields`, the invariant survives, and its
 /// consumer elides `probe`'s masked `keys[h & mask]` read — a silent OOB.
 /// Fields keys=0, cap=1, mask=2.
-const ASYNC_MUTATOR_TABLE: &str = r#"
+const WAITING_MUTATOR_TABLE: &str = r#"
 class Table {
     keys : i64[];
     cap  : i64;
@@ -434,25 +434,30 @@ class Table {
         let slot : i64 = h & self.mask;
         return self.keys[slot];
     }
-    async fn evict(mut self) : void {
-        await Async::sleep(1);
+    pub(file) fn evict(mut self) : void {
+        sleep(1);
         self.cap = 0;
         self.mask = 268435455;
     }
 }
+fn emptied(own t : Table) : i32 {
+    t.evict();
+    return 0;
+}
 fn main() : i32 {
     var t : Table = new Table();
-    return t.probe(1) as i32;
+    let f : Future<i32> = spawn emptied(new Table());
+    return (t.probe(1) as i32) + await f;
 }
 "#;
 
 #[test]
-fn test_async_same_class_mutator_drops_the_invariant() {
+fn test_waiting_same_class_mutator_drops_the_invariant() {
     use crate::hir_analyses::relational::verified_field_le_field;
-    let program = analyze_code(ASYNC_MUTATOR_TABLE).expect("the async-mutator Table compiles");
+    let program = analyze_code(WAITING_MUTATOR_TABLE).expect("the waiting-mutator Table compiles");
     assert!(
         !verified_field_le_field(&program, 2, 1),
-        "`mask <= cap` must NOT verify: an async same-class `evict` rebinds cap/mask \
+        "`mask <= cap` must NOT verify: a machine same-class `evict` rebinds cap/mask \
          and is skipped by the assume-guarantee verification, so the invariant is \
          untrustworthy and trusting it would elide `probe`'s masked read — a silent OOB"
     );

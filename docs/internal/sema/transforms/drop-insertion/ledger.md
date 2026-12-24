@@ -154,7 +154,7 @@ hand, and it is adopted as one rather than given a second name for the same valu
 
 | Parameter | Copy adopted when | What the copy owns |
 |---|---|---|
-| `own` | declared at the top of the body, overwritten, the parameter's only reader, the body not `async` (`HirFunction::copies_standing_for_their_parameter`) | the transferred value from its declaration on (the claim the minted binding would file), and each later value through `local_reclaim` (`bindings/own_params`) |
+| `own` | declared at the top of the body, overwritten, the parameter's only reader, the body not a machine (`HirFunction::copies_standing_for_their_parameter`) | the transferred value from its declaration on (the claim the minted binding would file), and each later value through `local_reclaim` (`bindings/own_params`) |
 | borrowed | overwritten, the parameter never handed on (`HirBlock::param_copies`) | nothing until a qualifying store, then that value ([5. Caller owned](withholdings.md#5-caller-owned), `bindings/caller_owned_params`) |
 
 An `own` parameter whose copy does not qualify keeps a minted entry binding, and its copy

@@ -121,17 +121,19 @@ impl HirVisit for ExitEscapeCollector<'_> {
             HirExprKind::Local(id) => {
                 self.locals.insert(*id);
             }
-            HirExprKind::Call(c) => {
-                if self.result_may_name_an_operand(c, &expr.ty) {
-                    walk_hir_expr(self, expr);
-                    return;
+            HirExprKind::Call(call) => match self.result_may_name_an_operand(call, &expr.ty) {
+                true => walk_hir_expr(self, expr),
+                false => self.visit_retained_args(call),
+            },
+
+            // The result is read at the awaited type: the handle's own names no
+            // storage.
+            HirExprKind::Await(wait) => match wait.awaited_call() {
+                Some(call) if !self.result_may_name_an_operand(call, &expr.ty) => {
+                    self.visit_retained_args(call);
                 }
-                for (i, a) in c.args.iter().enumerate() {
-                    if self.retention.facts.retains_arg(&c.target, i) {
-                        self.visit_expr(a);
-                    }
-                }
-            }
+                _ => walk_hir_expr(self, expr),
+            },
 
             // An `ArrayConcat` (`[...a, b]` / `a + b`) allocates a fresh buffer
             // and copies each segment in — scalars by value, `Shared<U>` by a
@@ -227,6 +229,15 @@ impl ExitEscapeCollector<'_> {
     fn visit_arm_values(&mut self, matched: &HirMatch) {
         for arm in &matched.arms {
             self.visit_expr(&arm.body);
+        }
+    }
+
+    /// Visit the arguments `call`'s callee keeps past the call.
+    fn visit_retained_args(&mut self, call: &HirCallExpr) {
+        for (position, argument) in call.args.iter().enumerate() {
+            if self.retention.facts.retains_arg(&call.target, position) {
+                self.visit_expr(argument);
+            }
         }
     }
 

@@ -13,10 +13,10 @@ fn tally() : void {
 ```
 
 > This module is the **class-based** threading toolbox (locks, channels,
-> atomics, latches). The two **language-level** concurrency worlds (the
-> `spawn` stackful-task world and the `async fn` coroutine world, both
-> minting the one handle type `Future<T>`) are built-ins, not stdlib classes.
-> They are documented below and in [`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
+> atomics, latches). `spawn` and the
+> handle it mints, `Future<T>`, are built-ins, not stdlib classes. A `spawn`
+> gets a stack or a state-machine frame by itself; the compiler picks.
+> They are documented below and in [`../sema/transforms/machine-lowering.md`](../sema/transforms/machine-lowering.md)
 > and [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
 
 ## How a class reaches the runtime
@@ -35,38 +35,22 @@ Every class here is **handle-backed**. It carries one field, `handle : i64`, whi
 
 The atomic classes are the exception to the native hop: they are lowered in place (see the atomic section below).
 
-## The two built-in concurrency worlds
+## The built-in ways to run work
 
 | Way to mint | Handle | Consume | Backed by |
 |---|---|---|---|
-| `spawn fn(args)` | `Future<T>` | `await t`, `t.isAlive()`, `await t.timeout(ms)` | stackful task on a pooled stack (`axle_task_*`) |
-| call an `async fn` | `Future<T>` | `await t`, `t.isAlive()`, `await t.timeout(ms)` | cooperative event loop, one per thread (`axle_coro_*`) |
+| `spawn fn(args)` | `Future<T>` | `await t`, `t.isAlive()`, `await t.timeout(ms)` | a state machine with a heap frame and no stack (`axle_coro_launch`), or a stackful task on a pooled stack (`axle_task_*`), chosen by the compiler |
+| `spawn sleep(ms)` | `Future<void>` | `await t`, `t.isAlive()`, `await t.timeout(ms)` | a timer row of the event loop (`axle_timer_create`) |
 | `Thread::run(f, args…)` | `Thread` | `t.join()`, `t.isAlive()` | OS thread (`axle_thread_*`) |
 | `Thread::create(f, args…)` | `Thread`, unstarted | `t.run()` starts it, then `t.join()`, `t.isAlive()` | OS thread (`axle_thread_create`, started by `start_created_thread`) |
 
-- `async fn f(…) : T` bodies are lowered to coroutine state machines.
-  Calling one runs nothing until it is awaited. An `async fn` must contain at
-  least one suspension point (`await`, `.timeout`), or the compiler reports **E0726**.
-- `Async::sleep(ms) : Future<void>` is the event loop's base awaitable, a timer. `Async::all` is a compiler intrinsic with no declared signature (see [`../concurrency/join-all.md`](../concurrency/join-all.md), "`Async::all` is a compiler intrinsic, not a native"). `Async` is a class under the [surface convention](surface-convention.md), because it carries a stream: the per-thread event loop whose registered futures every call advances.
-- `await f1; await f2; …` advances **all** in-flight futures registered on this thread. Promise.all semantics fall out of that. A thousand sleepers of the same duration finish in the time of one, on a single thread.
-- `Async::all(futures)` joins a `Future<T>[]` into one storable `Future<T[]>`. It waits for all of them, and the first exception **by array index** wins.
-- **One error channel: exceptions.** A `throw` in an `async fn` re-raises at the awaiting site. A bare `try` / `catch` (no `finally`) around an `await` catches it *inside* the async body, the NodeJS model (see `../sema/transforms/async-exceptions.md`).
-- `await t.timeout(ms)` resolves to the value when the future finishes in time. On expiry it cancels the future and throws `TimeoutException`, which the same `try` / `catch` catches as any other async throw. It waits on either backing. On expiry:
-  - a coroutine is cancelled;
-  - a `spawn`ed task owns a stack and may hold a lock, so it cannot be stopped from outside. The handle is given up instead: the task runs on to its end, and its outcome is released rather than handed to anyone.
-- **Structural gates**, all scoped to an `async fn` **body**:
-
-  | Code | Refuses |
-  |---|---|
-  | **E0721** | `await` inside a loop |
-  | **E0722** | `await` inside a `defer`, a `synchronized` block, or a `try` with a `finally`. A bare `try` / `catch` is allowed, and a `try (r : T = …)` resource's close is a `defer` |
-  | **E0723** | an `async main` |
-  | **E0725** | an arena inside an `async fn` |
-  | **E0767** | anything that would park the task driving the machine while the machine's frame is on the stack: a `synchronized` block, or a call that reaches a `@wait(parks)` native or a body that waits |
-
-  The same shapes are legal in an ordinary function.
-- The two worlds compose. `spawn` may target an `async fn` (the worker drives it on its own loop), and an `async fn` may `spawn` a `Future<T>` and `await` it across a suspension.
-- IO is awaitable: `Socket.connectAsync` / `readAsync` / `writeAsync`, `ServerSocket.acceptAsync` and `dnsResolveAsync` (see [`net.md`](net.md)). `HttpClient::getAsync` and `postAsync` are written in Axle and `spawn` the exchange, so they answer a `Future<string>` that you `await`. File IO has no async verbs (see the Limits table).
+- `Future::all` is a compiler intrinsic with no declared signature (see [`../concurrency/join-all.md`](../concurrency/join-all.md), "`Future::all` is a compiler intrinsic, not a native").
+- `await f1; await f2; …` advances **all** in-flight futures registered on this thread. A thousand sleepers of the same duration finish in the time of one, on a single thread.
+- `Future::all(futures)` joins a `Future<T>[]` into one storable `Future<T[]>`. It waits for all of them, and the first exception **by array index** wins.
+- **One error channel: exceptions.** A `throw` in a task re-raises at the awaiting site. A bare `try` / `catch` (no `finally`) around an `await` catches it in place (see `../sema/transforms/machine-exceptions.md`).
+- `await t.timeout(ms)` resolves to the value when the future finishes in time. On expiry it gives the future up and throws `TimeoutException`, which the same `try` / `catch` catches as any other throw. It waits on either backing. The work is never
+  stopped: it runs on to its end, and its outcome is released rather than handed to anyone.
+- IO waits are ordinary verbs: a spawned function calls `Socket.connect` / `read` / `write`, `ServerSocket.accept` or `dnsResolve` (see [`net.md`](net.md)) and parks its task, and `spawn` answers the `Future<T>` that overlaps several of them. A regular file is never served by the reactor (see the Limits table).
 
 ## Traits
 
@@ -103,21 +87,24 @@ A `send` or `receive` on a closed channel raises `InterruptedException`, the cla
 
 **`close()` ends both waits.** It is the end of stream that a parked `receive` waits for. It also releases a `send` parked on space that no receive will ever make. The class closes its kernel when the last handle to it drops.
 
-**Which verbs are `@wait(parks)`.** An unbounded channel's `send` never waits, so it is the one verb here not declared `@wait(parks)`. Every other waiting verb is declared so, which is what makes an `async fn` that calls one fail with E0767.
+**Which verbs are `@wait(parks)`.** An unbounded channel's `send` never waits, so it is the one verb here not declared `@wait(parks)`. Every other waiting verb is declared so, which is how the compiler knows that a function calling one waits.
+
+**What a machine makes of each one.** A state machine has no stack to park, so it waits on a parking native only through a suspend form. The one list is `axle_common::abi::suspend_form::PARKING_NATIVES`: each `@wait(parks)` native of the stdlib has a row naming its twin, the function a machine awaits in its place with the same arguments.
+
+| Natives | What the twin waits on |
+|---|---|
+| the lock, read-write lock, semaphore, latch and channel verbs, `Thread.join` | a row the machine looks at on each resume; the primitive's release wakes it |
+| `sleep` | a timer |
+| `ServerSocket.accept`, `Socket.connect`, `streamReadInto`, `streamWriteFrom` | the event loop, when the socket is ready |
+| the reads, writes and flushes of a pipe or a terminal in `std/io`, `dnsResolve`, `dnsResolveAny`, both `isReachable`, `Socket.connectWithin`, `InetAddress.getByName`, `Process.waitFor` | a worker of the blocking pool, through one `BlockingCall` the verb and its twin share |
+
+A stream read or write whose socket has a limit (`setTimeoutMillis`) waits on a worker, which counts it.
+
+A test reads the embedded metadata and holds the table to it: a new parking native, or a twin whose parameters or result drift, goes red.
 
 **The `try` verbs flatten the answer.** `trySend` answers `false` for a full channel and for a closed one alike. `tryReceive` answers `0` for both "nothing yet" and "nothing ever". A caller that needs the distinction calls `receive`, which raises on the closed one.
 
 ## Classes
-
-### `class Async`
-
-The static facade of the async world. It holds no handle.
-
-| Member | Signature | Notes |
-|---|---|---|
-| `sleep(ms)` | `(i64) : Future<void>` | a timer on the event loop; `await` parks the coroutine, not the thread |
-
-`Async::all` is not declared here; it is the intrinsic described above.
 
 ### `class Thread`
 
@@ -306,4 +293,12 @@ A task registers on the primitive's queue and hands its carrier back. A frame wi
 |---|---|---|
 | `AtomicReference<T>` | Not provided: it needs generic classes over a handle type. | `axle/concurrent/concurrent.axle`, once a generic atomic cell has a native pair. |
 | `trait Condition` | Declared with `waitFor`, `waitForMillis`, `signal`, `signalAll`. No class opts into it, so there is no `Condition` value to obtain. | A class that declares it, declared in `axle/concurrent/concurrent.axle`, with a native pair in `native/concurrent/`. |
-| `readFileAsync` / `writeFileAsync` | Not implemented: the file IO surface has no async verbs. | The file module of `axle_stdlib`, beside the reactor-backed socket verbs. |
+| `readFileAsync` / `writeFileAsync` | Not implemented: the file IO surface has no awaitable verbs. | The file module of `axle_stdlib`, beside the reactor-backed socket verbs. |
+
+## See also
+
+- [`../concurrency/event-loop.md`](../concurrency/event-loop.md) — the event loop behind `Future<T>`.
+- [`../concurrency/spawn-backing.md`](../concurrency/spawn-backing.md) — the frame-or-stack choice for a `spawn`.
+- [`../concurrency/coroutine-lifecycle.md`](../concurrency/coroutine-lifecycle.md) — one coroutine from its call to its teardown.
+- [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — how the verbs and the launches are lowered.
+- [`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md) — the runtime index for the carriers, tasks and waits.

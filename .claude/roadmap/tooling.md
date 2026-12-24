@@ -2702,7 +2702,7 @@ hand (the ten largest files of `src/`) and, further down, the generated
 inventory block. Only the second is checked — `stale-inventory` reads only the framed
 blocks, and `axle_doccheck -- --write` rewrites only those. The table had
 therefore drifted with nothing turning red: `error/code.rs` showed 631 where the
-file measured 649, `async_lowering/segments.rs` showed a path that had become
+file measured 649, `machine_lowering/segments.rs` showed a path that had become
 false (the file became a folder), and its legend claimed "as the watchdog
 measures it" while it counted "the lines above the first inline test
 module" — the measure that the header of `file_length.rs` explicitly describes

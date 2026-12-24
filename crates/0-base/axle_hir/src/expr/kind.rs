@@ -12,7 +12,7 @@ use super::{
     HirCompoundExpr, HirConditional, HirCoroCreate, HirExpr, HirFieldExpr, HirIncDecExpr,
     HirIndexExpr, HirJoinCreate, HirLayoutQuery, HirLogicBinary, HirMatch, HirMatchType,
     HirNewArray, HirNullCoalesce, HirRangeBinary, HirSpawn, HirStructInit, HirTryUnwrap,
-    HirTypeCheck, HirUnaryExpr,
+    HirTypeCheck, HirUnaryExpr, HirWaitOver,
 };
 
 /// Discriminant of the expression. `Box<HirExpr>` is used
@@ -381,44 +381,43 @@ pub enum HirExprKind {
     /// A launch carrying the runtime it reaches — `spawn f(args)` (a pooled
     /// stack) or `Thread::run(f, args…)` (an OS thread). See [`SpawnRuntime`].
     Spawn(HirSpawn),
-    AsyncBlock(Box<HirBlock>),
     /// `await t` — the single consumption verb for a `Future<T>` handle,
     /// whatever backing minted it. A `Thread` is consumed with `.join()`;
     /// `await` on one is E0719, so no `Await` over a thread handle lowers.
     Await(HirAwait),
     /// Non-driving readiness peek on a `Future<T>` handle — `true` once
-    /// consuming it would not block. The re-entry guard the async-lowering
+    /// consuming it would not block, or its deadline has passed. The re-entry guard the machine-lowering
     /// transform plants before every suspension consume, and nothing else.
     ///
     /// A handle this thread's table does not hold answers *ready* — a waiting
     /// guard would re-poll forever, and the consume raises the miss — while
     /// liveness answers it *alive* when it names the running task itself. So
     /// [`HirExprKind::HandleIsAlive`] is a second node, not this one negated.
-    HandleIsDone(Box<HirExpr>),
+    HandleIsDone(HirWaitOver),
     /// `t.isAlive()` — non-driving liveness peek on a `Future<T>` handle:
     /// `true` while the handle is still owed a result, `false` once it has
     /// settled or been consumed. Minted by the `Future` method dispatch.
     HandleIsAlive(Box<HirExpr>),
     /// `t.timeout(ms)` — resolve-with-deadline, or throw
-    /// `TimeoutException` on expiry. It reaches the coroutine backing only;
-    /// a stackful entry raises the runtime's `IllegalStateException` shape.
+    /// `TimeoutException` on expiry, whatever backs the handle. The work it
+    /// stopped waiting for runs on to its end.
     /// Minted by sema's Future-method dispatch; typed as the handle's payload `T`.
     AwaitTimeout(HirAwaitTimeout),
-    /// Call site of an `async fn` after the async-lowering transform:
+    /// Call site of a machine after the machine-lowering transform:
     /// allocate the coroutine frame, move the evaluated `args` into
     /// its parameter fields, and register `resume` with the runtime
     /// (`axle_coro_create`) — the body does NOT run here. Typed
-    /// `Future<T>`. Minted exclusively by `async_lowering`; the
+    /// `Future<T>`. Minted exclusively by `machine_lowering`; the
     /// pre-transform HIR carries a plain `Call`.
     CoroCreate(HirCoroCreate),
-    /// `Async::all(futures)`'s mint half — register a
+    /// `Future::all(futures)`'s mint half — register a
     /// joined entry and return its `Future<T[]>` handle without
     /// suspending. Storable, passable, awaitable later exactly like any
     /// other `Future` handle (no dedicated consume node: the ordinary
     /// `Await` and `AwaitTimeout` nodes consume it, since it is a real handle
     /// in the shared handle space).
     ///
-    /// Minted by sema recognising the `Async::all` static method; never
+    /// Minted by sema recognising the `Future::all` static method; never
     /// re-derived by codegen (CONV-001).
     JoinCreate(HirJoinCreate),
 

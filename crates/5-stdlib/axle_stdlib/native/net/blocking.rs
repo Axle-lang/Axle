@@ -10,11 +10,15 @@
 //! The callers: `Socket`'s connect, `ServerSocket::accept`,
 //! `SocketInputStream::read_into`, `SocketOutputStream::write_data`, every name
 //! lookup and reachability probe (`dns.rs`, `inet.rs`), and `Process.waitFor`.
-//! The `…Async` socket twins are deliberately absent: they drive the reactor on
-//! an already non-blocking descriptor, and handing each readiness poll to a
-//! worker would spend a worker per tick.
+//!
+//! A native a machine may call too states its call once, as a [`BlockingCall`]:
+//! the blocking verb waits on it, and its `__poll…` form hands back the future.
+//!
+//! The waits a machine parks on the event loop are deliberately absent: they
+//! drive the reactor on an already non-blocking descriptor, and handing each
+//! readiness poll to a worker would spend a worker per tick.
 
-use axle_runtime::blocker::hand_off_blocking;
+use axle_runtime::blocker::{hand_off_blocking, BlockingCall};
 use axle_runtime::exception;
 
 use crate::native::errors::{AxleError, AxleResult};
@@ -42,21 +46,27 @@ where
     hand_off_blocking(work).ok_or(AxleError::AlreadyRaised)
 }
 
-/// [`offload`] for a native whose surface declares no exception: a call that
-/// came back with no value answers `fallback`, and the raise the door armed is
-/// taken off this thread's slot and freed.
+/// The call of a native whose surface declares no exception: work that came back
+/// with no value answers `fallback`, and the raise the door armed is taken off
+/// this thread's slot and freed.
 ///
 /// Left armed, the next unrelated call that polls would catch it as its own.
-pub(crate) fn offload_or<T>(work: impl FnOnce() -> T + Send + 'static, fallback: T) -> T
+pub(crate) fn call_or<T, W>(
+    work: W,
+    fallback: T,
+) -> BlockingCall<W, impl FnOnce(Option<T>) -> T + 'static>
 where
     T: Send + 'static,
+    W: FnOnce() -> T + Send + 'static,
 {
-    match offload(work) {
-        Ok(value) => value,
-        Err(_) => {
-            discard_pending_raise();
-            fallback
-        }
+    BlockingCall {
+        work,
+        finish: move |answered: Option<T>| {
+            answered.unwrap_or_else(|| {
+                discard_pending_raise();
+                fallback
+            })
+        },
     }
 }
 
@@ -89,7 +99,22 @@ mod tests {
 
     /// A call that answered keeps its value; nothing is discarded.
     #[test]
-    fn test_offload_or_answers_the_value_of_a_call_that_returned() {
-        assert_eq!(offload_or(|| 7, 0), 7);
+    fn test_call_or_answers_the_value_of_a_call_that_returned() {
+        assert_eq!(call_or(|| 7, 0).wait(), 7);
+    }
+
+    /// Work that raised answers the fallback and leaves nothing armed.
+    #[test]
+    fn test_call_or_answers_the_fallback_of_a_call_that_raised() {
+        let raising = || {
+            AxleException::raise(
+                axle_common::lang::exception_name::IO_EXCEPTION,
+                "raised by the work",
+            );
+            7
+        };
+        assert_eq!(call_or(raising, 0).wait(), 0);
+        // SAFETY: reads this thread's exception slot.
+        assert!(!unsafe { exception::axle_has_exception() });
     }
 }

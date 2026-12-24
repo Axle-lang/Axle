@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{CallerElements, PointerNullability};
+use axle_hir_core::verdict::{CallerElements, LaunchJoins, PointerNullability};
 
 use axle_hir::expr::UnwindCleanups;
 use axle_hir::program::{HirFunction, NodeIdAllocator};
@@ -110,8 +110,7 @@ impl<'a> Walker<'a> {
         moved_out.extend(taken_along.withheld);
         flaggable_moves.extend(taken_along.joinable);
         let reclaim = ReclaimInputs {
-            facts: retention.facts,
-            returns_owned_fresh: tables.returns_owned_fresh,
+            callees: tables.callee_returns(),
             moved_out: &moved_out,
             types: ReclaimableTypes {
                 value_destructors: tables.value_destructors,
@@ -121,7 +120,9 @@ impl<'a> Walker<'a> {
         };
         let reclaim_locals = reclaim.eligible_reassigned_locals(f);
         let reclaim_flow_sites = reclaim.flow_extra_sites(f);
-        let reclaim_after_tasks = reclaim.eligible_after_tasks(f);
+        let joined_locals =
+            f.locals_stamped(|local| local.launch_joins == LaunchJoins::AwaitedAtEveryNormalExit);
+        let reclaim_after_tasks = reclaim.eligible_after_tasks(f, &joined_locals);
         let dropped_by_hand = DroppedLocals::in_body(&f.body);
         let withheld_by_text =
             withheld_by_name(f, &moved_out, retention.facts, tables.raw_index_fns);
@@ -160,7 +161,7 @@ impl<'a> Walker<'a> {
             has_dtor: tables.destructors,
             traits: tables.trait_ids,
             awaited: &awaited,
-            owned_arrays: tables.owned_arrays.verdicts(),
+            owned_arrays: tables.owned_arrays,
             types: tables.types,
             handle_classes: tables.handle_classes,
             clean_temps: &clean_temps,
@@ -246,7 +247,7 @@ impl<'a> Walker<'a> {
             field_stores: FieldStoreRule::for_function(f),
             written_fields: WrittenFields::of(f),
             abandoned_futures,
-            in_async_body: f.is_async,
+            machine: f.machine,
             handle_stores,
             index_only: IndexOnlyLocals::of(&f.body),
             rebound_locals,
@@ -260,6 +261,7 @@ impl<'a> Walker<'a> {
             unwind_stamps,
             reclaim_locals,
             reclaim_after_tasks,
+            joined_locals,
             string_accumulators: StringAccumulators::of(
                 f,
                 CalleeFacts {

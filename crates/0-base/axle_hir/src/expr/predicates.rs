@@ -36,12 +36,12 @@ impl HirExpr {
         self.as_literal().is_some_and(LiteralRef::is_all_zero_bits)
     }
 
-    /// `true` for a launch: a `spawn`, or a direct `async fn` call, either of
-    /// which mints a fresh task row nothing else names.
+    /// `true` for what mints a fresh task row nothing else names: a `spawn`, a
+    /// direct call to a machine, or a `Future::all`, whose row owns its children.
     pub fn is_launch(&self) -> bool {
         matches!(
             self.kind,
-            HirExprKind::Spawn(_) | HirExprKind::CoroCreate(_)
+            HirExprKind::Spawn(_) | HirExprKind::CoroCreate(_) | HirExprKind::JoinCreate(_)
         )
     }
 
@@ -401,7 +401,6 @@ impl HirExpr {
             | HirExprKind::WeakDec(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
@@ -424,7 +423,7 @@ mod tests {
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{
-        ArithFit, ArithOverflow, DivFacts, DivGuard, OverflowSafety, PlainOverflow,
+        ArithFit, ArithOverflow, DivFacts, DivGuard, LentArguments, OverflowSafety, PlainOverflow,
     };
 
     use super::*;
@@ -542,6 +541,7 @@ mod tests {
                 resume: FunctionId::new(0),
                 frame_type: TypeId::new(OWNER_TYPE),
                 args: Vec::new(),
+                lent_arguments: LentArguments::default(),
             }),
         );
         assert!(launch.is_launch());

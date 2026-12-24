@@ -51,13 +51,13 @@ LLVM resources mutated during emission, in `axle_codegen_lowering/src/ctx/module
 | `string_globals: Vec<Option<Global<'ctx>>>` | lazily-allocated string-literal globals, indexed by `StringId.0` |
 | `arena_globals: Option<ArenaGlobals<'ctx>>` | lazily-allocated thread-local globals backing the inlined arena fast-path. Each of the five is an `Addr` — the address *and* the type it holds — so a read at the wrong width, which opaque pointers make silent, stops compiling instead |
 | `thunk_counter: u32` | monotonic counter for `__axle_spawn_thunk_<n>` |
-| `spawn_thunks: SpawnThunks<'ctx>` | the spawn thunks built so far; two launches of one shape share one body |
+| `spawn_thunks: SharedFunctions<'ctx, ThunkKey<'ctx>>` | the spawn thunks built so far; two launches of one shape share one body. Asked, like the three tables below, through `ProgramCodegen::shared_function`: find, else emit under a fresh state and record |
 | `const_array_counter: u32` | monotonic counter for the read-only globals backing all-constant array literals |
 | `cstring_cache: HashMap<String, CStringPtr<'ctx>>` | module-scoped C-string interning |
 | `tbaa: TbaaTree<'ctx>` | TBAA metadata cache (root / leaf / access-tag node identities) |
-| `handed_releases: HandedReleases<'ctx>` | the functions releasing what a launch handed to its worker, one per argument shape, shared by the worker thunk and the reclaim |
-| `launch_reclaims: LaunchReclaims<'ctx>` | the functions giving a refused launch's arguments back, one per argument shape |
-| `array_drop_thunks: ArrayDropThunks<'ctx>` | the functions releasing an owned `T[]` coroutine-frame slot, one per distinct release |
+| `handed_releases: SharedFunctions<'ctx, ArgsShape<'ctx>>` | the functions releasing what a launch handed to its worker, one per argument shape, shared by the worker thunk and the reclaim |
+| `launch_reclaims: SharedFunctions<'ctx, ArgsShape<'ctx>>` | the functions giving a refused launch's arguments back, one per argument shape |
+| `array_drops: SharedFunctions<'ctx, ArrayRelease>` | the functions releasing an owned `T[]` coroutine-frame slot, one per distinct release |
 
 The freeze invariant only protects the **index stability** of
 `FunctionId.0`, not the absence of module-level declarations during pass 3

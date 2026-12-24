@@ -158,9 +158,15 @@ class Wire {
 @wait(parks)
 extern "C" fn streamReadInto(handle : i64, buf : ptr, max : i32) : i32 ! IOException;
 
+/** What a launched function awaits in place of `streamReadInto`; no source calls it. */
+extern "C" fn __pollStreamReadInto(handle : i64, buf : ptr, max : i32) : Future<i32> ! IOException;
+
 /** Write exactly `len` bytes to the stream `handle` names. */
 @wait(parks)
 extern "C" fn streamWriteFrom(handle : i64, buf : ptr, len : i32) : void ! IOException;
+
+/** What a launched function awaits in place of `streamWriteFrom`; no source calls it. */
+extern "C" fn __pollStreamWriteFrom(handle : i64, buf : ptr, len : i32) : Future<void> ! IOException;
 
 /**
  * A readable byte stream over a connected socket, carrying
@@ -412,6 +418,9 @@ class Socket : Closeable {
     @wait(parks)
     pub extern "C" fn connect(self) : void ! IOException;
 
+    /** What a launched function awaits in place of `connect`; no source calls it. */
+    extern "C" fn __pollConnect(self) : Future<void> ! IOException;
+
     /**
      * Bounds how long a blocking read or write on this socket may wait.
      * `0` restores the OS default, which is to wait forever.
@@ -439,16 +448,12 @@ class Socket : Closeable {
     @wait(parks)
     pub extern "C" fn connectWithin(self, millis : i32) : void ! IOException;
 
-    /**
-     * Non-blocking connect — the returned future resolves on the
-     * event loop once the TCP handshake completes. The socket then
-     * belongs to the async verbs (readAsync / writeAsync).
-     */
-    pub extern "C" fn connectAsync(self) : Future<void> ! IOException;
+    /** What a launched function awaits in place of `connectWithin`; no source calls it. */
+    extern "C" fn __pollConnectWithin(self, millis : i32) : Future<void> ! IOException;
 
     /**
-     * Read the next inbound chunk (up to max bytes) without blocking
-     * the event loop. An empty string means the peer closed.
+     * Read the next inbound chunk (up to max bytes), blocking until something
+     * arrives. An empty string means the peer closed.
      *
      * The bytes are rendered as an owned `string` through the validating byte
      * bridge: an interior NUL is refused with `IllegalArgumentException`
@@ -457,16 +462,29 @@ class Socket : Closeable {
      * may hold NUL bytes is binary and belongs on `getInputStream()` /
      * `SocketInputStream.readBytes`, which moves bytes unchanged.
      *
-     * @throws IOException when the read fails or a close ends it
+     * @param max  maximum bytes to take, clamped to between 1 and 1 MiB
+     * @throws IOException if the socket is not connected, this program closed
+     *                     it, or the read fails
      * @throws IllegalArgumentException when the received bytes hold a NUL
      */
-    pub extern "C" fn readAsync(self, max : i32) : Future<string> ! IOException, IllegalArgumentException;
+    @wait(parks)
+    pub extern "C" fn read(self, max : i32) : string ! IOException, IllegalArgumentException;
+
+    /** What a launched function awaits in place of `read`; no source calls it. */
+    extern "C" fn __pollRead(self, max : i32) : Future<string> ! IOException, IllegalArgumentException;
 
     /**
-     * Flush every byte of data to the peer without blocking the
-     * event loop.
+     * Send every byte of `data` to the peer, blocking until the OS send
+     * buffer has taken them all.
+     *
+     * @throws IOException if the socket is not connected, its write side is
+     *                     closed, or the write fails
      */
-    pub extern "C" fn writeAsync(self, data : string) : Future<void> ! IOException;
+    @wait(parks)
+    pub extern "C" fn write(self, data : string) : void ! IOException;
+
+    /** What a launched function awaits in place of `write`; no source calls it. */
+    extern "C" fn __pollWrite(self, data : string) : Future<void> ! IOException;
 
     /**
      * Returns a `SocketInputStream` for reading inbound bytes from the peer.
@@ -539,11 +557,8 @@ class ServerSocket : Closeable {
     @wait(parks)
     pub extern "C" fn accept(self) : Socket ! IOException;
 
-    /**
-     * Accept the next peer without blocking the event loop — the
-     * future resolves to a connected Socket.
-     */
-    pub extern "C" fn acceptAsync(self) : Future<Socket> ! IOException;
+    /** What a launched function awaits in place of `accept`; no source calls it. */
+    extern "C" fn __pollAccept(self) : Future<Socket> ! IOException;
 
     /** Local port actually bound (useful when the ctor port was 0). */
     pub extern "C" fn getLocalPort(self) : i32;
@@ -590,6 +605,9 @@ class InetAddress {
     @wait(parks)
     pub extern "C" fn getByName(self, host : string) : InetAddress;
 
+    /** What a launched function awaits in place of `getByName`; no source calls it. */
+    extern "C" fn __pollGetByName(self, host : string) : Future<InetAddress>;
+
     /** The local machine's primary address. */
     pub extern "C" fn getLocalHost(self) : InetAddress;
 
@@ -606,6 +624,9 @@ class InetAddress {
      */
     @wait(parks)
     pub extern "C" fn isReachable(self, timeoutMillis : i32) : bool;
+
+    /** What a launched function awaits in place of `isReachable`; no source calls it. */
+    extern "C" fn __pollIsReachable(self, timeoutMillis : i32) : Future<bool>;
 
     /**
      * Hands the registry slot back. Compiler-owned: `drop_insertion`

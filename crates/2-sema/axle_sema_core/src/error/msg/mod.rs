@@ -7,7 +7,6 @@
 mod access;
 mod annotation;
 mod arith;
-pub mod async_rules;
 mod bounded;
 mod bounds;
 mod concurrency;
@@ -17,6 +16,7 @@ mod flow;
 mod globals;
 mod integer_intent;
 pub mod internal;
+mod launches;
 pub mod layout;
 mod memory;
 mod name;

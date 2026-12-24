@@ -94,7 +94,9 @@ impl<'a> CandidatePart<'a> {
     fn of(stmt: &'a HirStmt) -> Option<Self> {
         match &stmt.kind {
             HirStmtKind::VariableDecl(decl) => Some(CandidatePart::Copy(decl)),
-            HirStmtKind::DropEnumPayload { local, .. } => Some(CandidatePart::Teardown(*local)),
+            HirStmtKind::DropEnumPayload { storage, .. } => {
+                storage.local().map(CandidatePart::Teardown)
+            }
             HirStmtKind::Free(_)
             | HirStmtKind::DropOwnedObject { .. }
             | HirStmtKind::DropTraitObject { .. }

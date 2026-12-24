@@ -26,13 +26,14 @@ use super::support::raw_ir;
 /// The samples the scan compiles, chosen to reach every family of the table:
 /// the allocators, the exception poll, the string cell, the reference counts,
 /// and the four launch/await doors.
-const CORPUS: [&str; 23] = [
+const CORPUS: [&str; 24] = [
     // The four launch doors, the coroutine, the join protocol and the waits.
     "tests/samples/compile_pass/concurrency/spawn_buffer_last_used_by_the_launch_is_the_tasks.axle",
     "tests/samples/compile_pass/concurrency/thread_create_then_run_then_join.axle",
-    "tests/samples/compile_pass/concurrency/async_awaits_future.axle",
-    "tests/samples/compile_pass/concurrency/spawn_async_worker.axle",
-    "tests/samples/compile_pass/concurrency/await_all_basic.axle",
+    "tests/samples/compile_pass/concurrency/task_awaits_a_task.axle",
+    "tests/samples/compile_pass/concurrency/spawn_waiting_worker.axle",
+    "tests/samples/compile_pass/concurrency/spawn_of_a_guard_wait_keeps_its_stack.axle",
+    "tests/samples/compile_pass/concurrency/future_all_basic.axle",
     "tests/samples/compile_pass/concurrency/future_is_alive.axle",
     "tests/samples/compile_pass/concurrency/timeout_on_a_spawned_task_expires_and_the_task_runs_on.axle",
     "tests/samples/compile_pass/concurrency/thread_weak_upgrade_on_worker.axle",

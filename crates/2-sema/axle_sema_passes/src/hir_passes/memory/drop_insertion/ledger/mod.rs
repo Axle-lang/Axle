@@ -6,7 +6,7 @@
 //! filing against one backing is refused rather than created, so a cleanup emitted at
 //! scope exit is the only release that backing gets.
 
-pub(super) mod acquisition;
+pub(super) mod origin;
 pub(super) mod rearm;
 pub(super) mod release;
 pub(super) mod release_audit;

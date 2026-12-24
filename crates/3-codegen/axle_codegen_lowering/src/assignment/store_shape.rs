@@ -17,7 +17,7 @@ use crate::ProgramCodegen;
 
 /// Reconcile a value with the shape the slot it is written to actually holds.
 ///
-/// * **An address held as an integer.** An async coroutine frame declares a
+/// * **An address held as an integer.** A machine frame declares a
 ///   field at an integer width and the lowering stores the address that lives
 ///   there. `ptrtoint` is what that slot means, so it is what is emitted.
 /// * **A buffer pointer into an inline array slot** is refused.

@@ -19,9 +19,9 @@ use axle_codegen_llvm_kernel::widths::SignFill;
 use super::match_pattern::bind_binder_local;
 use super::slot;
 use crate::aggregates::{self, VariantPayload, VariantSelector};
-use crate::ctx::resolve::ctx_hint;
 use crate::error::{internal_err, msg, CodegenError};
 use crate::labels;
+use crate::mem;
 use crate::read;
 use crate::ProgramCodegen;
 
@@ -149,10 +149,14 @@ pub(super) fn clear_moved_payload_slots<'ctx, 'hir>(
     if moved.is_empty() {
         return Ok(());
     }
-    let Some(local) = read::place::local_storage(scrutinee) else {
-        return Err(internal_err(msg::MOVED_BINDER_SCRUTINEE_NOT_A_LOCAL));
+    if !read::place::is_a_binding(scrutinee) {
+        return Err(internal_err(msg::MOVED_BINDER_SCRUTINEE_NOT_A_BINDING));
+    }
+    let labels = mem::GepLabels {
+        spill: labels::LL_LV_RECV_TMP,
+        index_gep: labels::LL_LV_IDX,
     };
-    let slot_ptr = cg.resolve_local(local, ctx_hint::LOAD)?.as_alloca()?.ptr();
+    let slot_ptr = mem::place_base_ptr(cg, scrutinee, labels)?;
     let enum_st = cg
         .mcg
         .type_mapper

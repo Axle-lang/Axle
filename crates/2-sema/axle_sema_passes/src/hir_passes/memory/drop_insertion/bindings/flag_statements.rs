@@ -11,12 +11,11 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
-use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::LocalRole;
 
 use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, HirUnaryExpr};
+use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmt, HirStmtKind, HirVariableDecl};
 
 use super::drop_flags::FlagState;
@@ -80,8 +79,8 @@ impl Walker<'_> {
     }
 
     /// `flag = true;` written right before the statement the guarded value
-    /// leaves its names at — a door (`bindings::departure_doors`), a `drop`. The async teardown
-    /// clears the value's frame slots there (`async_lowering::departure_hoist`).
+    /// leaves its names at — a door (`bindings::departure_doors`), a `drop`. The machine teardown
+    /// clears the value's frame slots there (`machine_lowering::frame::departure_hoist`).
     pub(in super::super) fn departure_mark(&mut self, flag: LocalId, span: Span) -> HirStmt {
         self.flag_store(flag, FlagState::Set, span)
     }
@@ -158,14 +157,6 @@ impl Walker<'_> {
     /// `!flag`.
     fn flag_is_clear(&mut self, flag: LocalId, span: Span) -> HirExpr {
         let read = self.build_expr(span, HirType::Bool, HirExprKind::Local(flag));
-        self.build_expr(
-            span,
-            HirType::Bool,
-            HirExprKind::Unary(HirUnaryExpr {
-                exactness: Default::default(),
-                op: UnaryOp::LogicalNot,
-                operand: Box::new(read),
-            }),
-        )
+        self.build_not(span, read)
     }
 }

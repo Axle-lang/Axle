@@ -264,7 +264,7 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
     use axle_hir_core::naming;
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::HirFunctionKind;
+    use axle_hir_core::verdict::{HirFunctionKind, MachineForm};
 
     use axle_hir::program::{HirParameter, HirTraitMethod};
     use axle_hir::stmt::HirBlock;
@@ -894,17 +894,17 @@ mod tests {
         assert_eq!(codes(&errors), vec![ErrorCode::E0029], "{:?}", errors);
     }
 
-    /// An `async` body lowers to the resume ABI, which a synchronous contract
+    /// A machine lowers to the resume ABI, which a synchronous contract
     /// slot cannot dispatch to, so the matching types are still refused.
     #[test]
-    fn test_class_async_method_for_a_sync_contract_emits_e0029() {
+    fn test_class_machine_method_for_a_sync_contract_emits_e0029() {
         let mut p = HirProgram::new();
         let reader = p.push_type(iface(
             "Reader",
             vec![contract("read", vec![], HirType::I32)],
         ));
         let mut read_fn = method_fn("Mem", "read", vec![], HirType::I32);
-        read_fn.is_async = true;
+        read_fn.set_machine(MachineForm::Unlowered);
         let read = p.push_function(read_fn);
         p.push_type(class("Mem", vec![reader], vec![read]));
         let mut errors = Vec::new();

@@ -1,11 +1,11 @@
 ---
 name: axle-region-sema-passes
-description: "Home page of the sema passes region (`hir_passes`: drop insertion and the release ledger, escape and stack promotion, refcount balance, async lowering, loop and idiom rewrites, dispatch): where leaks and double frees are made or prevented. Standing missions: the ledger holds at most one release and refuses an unreleased acquisition, every exit asks the kernel exit frames, the inventory of unbalanced samples goes to zero family by family, per-site hand logic moves into kernel engines. Load first for a leak, a double free, a wrong tier, a rewrite that fires wrongly, or any memory work."
+description: "Home page of the sema passes region (`hir_passes`: drop insertion and the release ledger, escape and stack promotion, refcount balance, machine lowering, loop and idiom rewrites, dispatch): where leaks and double frees are made or prevented. Standing missions: the ledger holds at most one release and refuses an unreleased acquisition, every exit asks the kernel exit frames, the inventory of unbalanced samples goes to zero family by family, per-site hand logic moves into kernel engines. Load first for a leak, a double free, a wrong tier, a rewrite that fires wrongly, or any memory work."
 ---
 
 # Region: the sema passes
 
-**Owns** `crates/2-sema/axle_sema_passes/src/hir_passes/`: `memory/` (`drop_insertion`, `escape`, `refcount_balance`, `string_acquire`, `synth_destructors`, `string_array_release`), `loops/`, `idioms/`, `dispatch/`, `concurrency/async_lowering`, numeric and redundancy rewrites.
+**Owns** `crates/2-sema/axle_sema_passes/src/hir_passes/`: `memory/` (`drop_insertion`, `escape`, `refcount_balance`, `string_acquire`, `synth_destructors`, `string_array_release`), `loops/`, `idioms/`, `dispatch/`, `concurrency/machine_lowering`, numeric and redundancy rewrites.
 
 **Contract.** A pass **rewrites** the program. Memory management is decided here: every storage gets exactly one release on every way out, and codegen transcribes the statements.
 
@@ -31,13 +31,13 @@ by its exact path.
 - A raising site carries one withheld level per enclosing `try`, innermost first, replayed at that `try`'s rethrow tail.
 - What an exit keeps alive is one question: `Walker::kept_at_exit` and `Walker::read_at_exit`, closed through the reach relation.
 - A leak is the conservative direction, and each conservative default is a leak somebody will meet: write down which family it feeds.
-- An async body moves its locals into the frame after this pass; a list naming them must be rewritten or left empty.
+- A machine moves its locals into the frame after this pass; a list naming them must be rewritten or left empty.
 
 ## Missions
 
 | Mission | What the region is held to |
 |---|---|
-| **Correctness** | Exactly one release per storage per path, including throw, early return, loop jump, a refused launch and a cancelled coroutine. A new exit kind is a new question to the exit frames, never a hand-made slice. |
+| **Correctness** | Exactly one release per storage per path, including throw, early return, loop jump, a refused launch and an abandoned task. A new exit kind is a new question to the exit frames, never a hand-made slice. |
 | **Performance** | Reclaim what a reassignment supersedes, promote what does not escape, hoist what is invariant: each with the proof that licenses it. |
 | **Consolidation** | Shrink the walker: file the releases of a coroutine frame and of class fields in the ledger, read the caller/callee transfer from one stamp, keep moving alias and retention sets into the reach relation. |
 | **Proof** | Lower `UNBALANCED_CEILING` family by family (a value behind a trait, the exception path, the http client, tasks and results, strings shared with containers). A unit test per exit kind and owned kind, paired with a run sample. |
@@ -46,7 +46,7 @@ by its exact path.
 
 The ledger is the list of what is open; this page never copies it. Each ledger file under
 `.claude/roadmap/` opens with an index table whose last column names a zone. This region's
-zones: `sema · drop_insertion`, `sema · escape`, `sema · refcount`, `generics × unwind`, `async`, `loops`, `idioms`. Read the rows, then the entries (`axle-guide-roadmap`).
+zones: `sema · drop_insertion`, `sema · escape`, `sema · refcount`, `generics × unwind`, `concurrency`, `loops`, `idioms`. Read the rows, then the entries (`axle-guide-roadmap`).
 Fixing a listed entry deletes it; finding something and not fixing it adds one, with a repro
 and the guard that would keep it fixed.
 

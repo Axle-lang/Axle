@@ -80,7 +80,7 @@ mod tests {
     use axle_common::IntKind;
     use axle_hir_core::ids::{FunctionId, ParamId};
     use axle_hir_core::ty::{BoundedWindow, HirType};
-    use axle_hir_core::verdict::ErrorMask;
+    use axle_hir_core::verdict::{ErrorMask, MachineForm};
 
     use super::*;
     use crate::tests::analyze_code_uninlined;
@@ -198,7 +198,7 @@ mod tests {
             ..Default::default()
         });
         let coroutine = shape(HirFunction {
-            is_async: true,
+            machine: MachineForm::Unlowered,
             ..Default::default()
         });
         for f in [export, native, entry, coroutine] {

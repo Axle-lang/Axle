@@ -76,7 +76,7 @@ pub mod pending;
 pub mod transitive;
 pub mod worklist;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 pub use forward::{
     back_edge_targets, forward_dataflow_widened, in_state, in_state_from, meet_all, EdgeKind,
@@ -152,26 +152,53 @@ where
 /// against, so an out-of-universe id is *not* filtered out. A caller
 /// whose edge relation can name unknown ids must bound it itself (e.g.
 /// a `map.get(&n)` that yields no successors for an unknown node).
-pub fn propagate<F, I>(seeds: impl IntoIterator<Item = u32>, mut successors: F) -> HashSet<u32>
+pub fn propagate<F, I>(seeds: impl IntoIterator<Item = u32>, successors: F) -> HashSet<u32>
 where
     F: FnMut(u32) -> I,
     I: IntoIterator<Item = u32>,
 {
-    let mut set = HashSet::new();
+    propagate_traced(seeds, successors).into_keys().collect()
+}
+
+/// How a node entered a [`propagate_traced`] walk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    /// It is one of the seeds.
+    Seed,
+    /// It is a successor of this node, the first one the walk expanded that
+    /// yields it.
+    From(u32),
+}
+
+/// [`propagate`], where each node also says how the walk entered it: following
+/// [`Entry::From`] leads back to a seed by a shortest road.
+///
+/// The walk is breadth-first, so `seeds` and `successors` given in a fixed order
+/// give the same entries on every run.
+pub fn propagate_traced<F, I>(
+    seeds: impl IntoIterator<Item = u32>,
+    mut successors: F,
+) -> HashMap<u32, Entry>
+where
+    F: FnMut(u32) -> I,
+    I: IntoIterator<Item = u32>,
+{
+    let mut entries = HashMap::new();
     let mut work: VecDeque<u32> = VecDeque::new();
-    for s in seeds {
-        if set.insert(s) {
-            work.push_back(s);
+    for seed in seeds {
+        if entries.insert(seed, Entry::Seed).is_none() {
+            work.push_back(seed);
         }
     }
-    while let Some(n) = work.pop_front() {
-        for m in successors(n) {
-            if set.insert(m) {
-                work.push_back(m);
-            }
+    while let Some(node) = work.pop_front() {
+        for next in successors(node) {
+            entries.entry(next).or_insert_with(|| {
+                work.push_back(next);
+                Entry::From(node)
+            });
         }
     }
-    set
+    entries
 }
 
 /// The set of nodes that lie on a directed cycle of the graph given by its

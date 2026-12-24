@@ -24,7 +24,8 @@ A launch argument is not a borrow for the length of a call. The task:
 - co-owns a `Shared<T>`;
 - takes over an owned value, a `string` included, that the frame never names again.
   The worker runs the release the scope would have run;
-- leaves a stdlib handle open.
+- leaves a stdlib handle open; the frame closes it when it awaits every task it
+  lent it to ([the proof](../../codegen/lowering/coroutine-await.md#a-stdlib-handle)).
 
 A task whose target may hand part of an argument back takes over none of it: the
 worker would release the argument under the value the task resolved to. The rule
@@ -47,11 +48,12 @@ still releases, and every release site below refuses it.
 
 | Site | Released when |
 |---|---|
-| a `let` bound to an `await` or `.timeout(ms)` (`drop_insertion`, `acquisition`) | the awaited handle is followed to a proven launch in the same function: a `spawn`, an `async fn` call, or a local every write of which is one. A handle from a parameter or a call proves nothing; one read from a `Future<T>` field proves when every store into that field does ([below](#a-handle-held-in-a-field)). |
+| a `let` bound to an `await` or `.timeout(ms)` (`drop_insertion`, `acquisition`) | the awaited handle is followed to a proven launch in the same function: a `spawn`, or a local every write of which is one. A handle from a parameter or a call proves nothing; one read from a `Future<T>` field proves when every store into that field does ([below](#a-handle-held-in-a-field)). |
 | an awaited `string` (`ffi_string_ownership`) | the same proof, or a bodiless `Future<string>` shim |
-| the array an `await Async::all(..)` produces (`elem_ownership`) | its buffer always; its objects and strings when every child is a proven launch |
+| the objects inside an array one task returns, `let h = spawn pair(); let r = await h;` (`elem_ownership`) | every function the handle may have launched hands over the slots of the array it returns, the verdict a direct call of it is held to (`AwaitedValues::returned_by_only`) |
+| the array an `await Future::all(..)` produces (`elem_ownership`) | its buffer always; its objects and strings when every child is a proven launch |
 | an awaited value handed on to a second task (escape handover) | the same proof as the `let` |
-| a value nobody consumes, such as a handle a `.timeout` gave up on (`HirSpawn::unclaimed_release`, read by the runtime) | the target's stamped proof (`hir_analyses::thread_result_release`) |
+| a value nobody consumes, such as a handle a `.timeout` gave up on (`SpawnResult::Handed { unclaimed }`, read by the runtime) | the target's stamped proof (`hir_analyses::thread_result_release`) |
 | a child a cancelled join will not hand on (`HirJoinCreate::elem_drop`) | every child is a proven launch (`HirJoinCreate::collected`, stamped by `drop_insertion` and read by `join_release`) |
 
 Each refusal is a leak: the value stays with whoever made it, or with nobody. It is
@@ -70,46 +72,62 @@ releaser.
 |---|---|
 | a store from a parameter, a field, a call, a compound update or an address taken | the field is unproven |
 | a class somebody extends (its field key is the receiver's static type) | unproven |
-| a class whose layout is not written here, or an async frame (the runtime fills it) | unproven |
+| a class whose layout is not written here, or a machine frame (the runtime fills it) | unproven |
 | a field nothing stores into | unproven |
 
 The fact rides on `CalleeVerdicts`, attached by `with_future_field_launches` where the frame
 and its caller must agree: `drop_insertion`'s program facts and the escape handover, which
 both read it through `AwaitedValues`. Other readers keep the older answer, a leak.
 
+## The array a join answers with
+
+The join mints that array as it narrows its children, so the buffer is the awaiter's whatever
+the children return. `AwaitedValues::awaited_owned` says so for a join awaited where it is
+written and for one kept in a local that never holds another handle, copies included. A local
+also written from a parameter or a field is not followed.
+
+The slots are a second question: they are the awaiter's only when every child hands its value
+over (`AwaitedValues::join_slots_owned`).
+
+| What holds | Guard |
+|---|---|
+| each way to keep and await a join releases what it answers with | `compile_pass/concurrency/a_join_kept_in_a_local_gives_its_array_to_the_awaiter.axle` |
+| a local that may hold somebody else's join is not trusted | `test_awaited_values_join_local_rewritten_from_a_parameter_is_not_owned` |
+
 ## The value a `Thread` entry returns
 
 `join()` yields nothing, so no consumer narrows the value. The launch thunk releases
 it on the worker right after the target returns. The release is stamped as
 `SpawnResult::Discarded(release)` on the launch, and emitted by
-`axle_codegen_lowering/src/concurrency/discard.rs`.
+`axle_codegen_lowering/src/concurrency/launch/discard.rs`.
 
 | Value | Release on the worker |
 |---|---|
 | an owned object | its class destructor, then `free`, under a null guard (`alloc::array_free::emit_dtor_then_free` with `FreeDoor::Detached`, through `discard::drop_owned`) |
 | a `Shared<T>` | `axle_refcount_decrement`; on the last drop, the destructor and `axle_shared_free` |
 | a `string` | `axle_string_free` |
-| a dynamic `T[]` | the element walk, then the buffer (`HirSpawn::result_release`), behind the exception flag |
+| a dynamic `T[]` | the element walk, then the buffer (`DiscardedRelease::Walked`), behind the exception flag |
 | a struct with a destructor | the destructor over a spill of the returned value, behind the exception flag |
 | an owned object the entry took through `own` and handed back | its class destructor, then `free` (`HandedRelease::Object`), behind the exception flag |
+| a stdlib handle the entry opened | the class's `__release` (`HandedRelease::Handle`) |
 
 The release is owed only when the entry hands its caller ownership of the value:
-`hir_analyses::thread_result_release` reads `returns_fresh_alloc` and
-`returns_owned_string` for that. An entry that echoes a **borrowed** `string`
+`hir_analyses::thread_result_release` asks `ResultProofs::launched_result_owner`, which
+rests on the callee's `returns_fresh_alloc` and `returns_owned_string`. An entry that echoes a **borrowed** `string`
 argument leaves it to the frame that passed it, so it is released once. An entry
 that took the argument through `own` hands the buffer home, and the worker frees it.
 An object argument never reaches this question: a class parameter is borrowed, and
 returning it is rejected as an escape from its owner.
 
-Left alone: a shape with no stamped release (a tuple with owned fields, a handle
-class) and an entry not proven to transfer. That is a leak, never a second release
+Left alone: a shape with no stamped release (a tuple with owned fields) and an
+entry not proven to transfer. That is a leak, never a second release
 or a free through the wrong primitive.
 
 ## Limits
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Thread entries that return an owned value of a shape with no stamped release (a tuple with owned fields, a handle class) | left alone, which leaks | `axle_codegen_lowering/src/concurrency/discard.rs` and the stamped `SpawnResult::Discarded` |
+| Thread entries that return an owned value of a shape with no stamped release (a tuple with owned fields) | left alone, which leaks | `axle_codegen_lowering/src/concurrency/launch/discard.rs` and the stamped `SpawnResult::Discarded` |
 
 ## See also
 
@@ -117,9 +135,3 @@ or a free through the wrong primitive.
   dynamic array result runs.
 - [`propagated-exception.md`](propagated-exception.md): a refused launch raises
   `IllegalStateException` and replays the cleanups its frame owes on that edge.
-
-## Uncabled / Unwired
-
-| Page says | Code does | Kind | Evidence |
-|---|---|---|---|
-| A `Thread` entry returning a handle class has no stamped release and is left alone (body and Limits table); the release table has no handle row | A handle result is released by the worker through `HandedRelease::Handle`, a call to the class's native `__release` | wrong | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/handover/fate.rs` (`thread_result_walk`) |

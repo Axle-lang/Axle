@@ -4,14 +4,14 @@
 //! Entry: a call target and an argument position. Exit: an
 //! [`ArgumentHolders`], the set of parties that may still hold the value once
 //! the call returns. [`OwnershipFacts::retains_arg`],
-//! [`OwnershipFacts::retains_arg_async`], [`OwnershipFacts::moves_into_container`],
+//! [`OwnershipFacts::retains_arg_or_frames_it`], [`OwnershipFacts::moves_into_container`],
 //! [`OwnershipFacts::lends_arg`] and [`OwnershipFacts::lends_address`] are
 //! projections of it, so no reader can ask a narrower question than the one a
 //! sibling answers.
 //!
 //! A call through a trait slot names no body, so the answer is the **join** over
 //! every body the slot can run, on all three axes at once. Joining one axis and
-//! reading the others off the target alone is how an `async` or container-moving
+//! reading the others off the target alone is how a machine or container-moving
 //! declarer went unseen.
 //!
 //! # Which way it errs
@@ -32,7 +32,7 @@ use super::OwnershipFacts;
 /// The parties that may still hold an argument after the call returns.
 ///
 /// Each axis is a distinct reason a placement must not trust the call: the
-/// callee's own body or signature, the coroutine frame an `async` callee moves
+/// callee's own body or signature, the coroutine frame a machine callee moves
 /// its arguments into, and the owned container a move-in slot stores into.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[must_use]
@@ -40,7 +40,7 @@ pub struct ArgumentHolders {
     /// The callee's parameter is `own`, or its body parks it past the call, or
     /// the callee is not resolved.
     pub callee: bool,
-    /// The callee is `async`: its arguments live in the frame the caller's
+    /// The callee is a machine: its arguments live in the frame the caller's
     /// `Future` owns.
     pub coroutine_frame: bool,
     /// The parameter is a move-in slot of an owned container.
@@ -111,7 +111,7 @@ impl OwnershipFacts {
     /// | question | answer |
     /// |---|---|
     /// | [`Self::retains_arg`] | the callee only |
-    /// | [`Self::retains_arg_async`] | the callee or a coroutine frame |
+    /// | [`Self::retains_arg_or_frames_it`] | the callee or a coroutine frame |
     /// | [`Self::moves_into_container`] | an owned container only |
     /// | [`Self::lends_arg`], [`Self::lends_address`] | nobody (`any()` false), plus a condition on the value |
     /// | `.any()` | every party: the widest keep |
@@ -152,7 +152,10 @@ impl OwnershipFacts {
         let index = fid as usize;
         ArgumentHolders {
             callee: self.parameter_outlives_call(index, i),
-            coroutine_frame: self.is_async.get(index).copied().unwrap_or(true),
+            coroutine_frame: self
+                .machine_forms
+                .get(index)
+                .is_none_or(|form| form.is_machine()),
             container: matches!(
                 self.container_move.get(index).and_then(|p| p.get(i)),
                 Some(ContainerMove::Consumes)
@@ -183,15 +186,15 @@ impl OwnershipFacts {
     ///
     /// An unresolved callee or out-of-range index is `true`; a trait method
     /// retains when any body its slot can run does. Read by escape and
-    /// `drop_insertion`; the FFI-string owner layers its own policy on top.
+    /// `drop_insertion`; the owned-string pass adds a refusal for trait slots.
     pub fn retains_arg(&self, target: &HirCallTarget, i: usize) -> bool {
         self.holders_of(target, i).callee
     }
 
-    /// The escape-pass variant of [`Self::retains_arg`]: an `async` callee
+    /// The escape-pass variant of [`Self::retains_arg`]: a machine callee
     /// retains EVERY argument (moved into a heap coroutine frame the caller's
     /// `Future` owns). It can only widen the heap-resident set.
-    pub fn retains_arg_async(&self, target: &HirCallTarget, i: usize) -> bool {
+    pub fn retains_arg_or_frames_it(&self, target: &HirCallTarget, i: usize) -> bool {
         let holders = self.holders_of(target, i);
         holders.callee || holders.coroutine_frame
     }
@@ -290,6 +293,7 @@ impl OwnershipFacts {
 mod tests {
     use axle_hir_core::ids::{FunctionId, TypeId};
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
+    use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::program::HirProgram;
 
@@ -375,15 +379,15 @@ fn main() : i32 { return 0; }
         );
     }
 
-    /// One declarer that is `async` moves its arguments into a coroutine
+    /// One declarer that is a machine moves its arguments into a coroutine
     /// frame, whichever body the slot runs.
     #[test]
-    fn test_retains_arg_async_joins_a_slot_over_an_async_declarer() {
+    fn test_retains_arg_or_frames_it_joins_a_slot_over_a_machine_declarer() {
         let (program, mut facts) = facts_of(SLOT);
         let body = function_index(&program, "tap");
-        facts.is_async[body] = true;
+        facts.machine_forms[body] = MachineForm::Unlowered;
         let slot = tap_slot(&program);
-        assert!(facts.retains_arg_async(&slot, 0));
+        assert!(facts.retains_arg_or_frames_it(&slot, 0));
         assert!(
             !facts.retains_arg(&slot, 0),
             "the callee itself keeps nothing"

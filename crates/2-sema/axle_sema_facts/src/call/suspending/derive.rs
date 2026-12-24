@@ -1,41 +1,38 @@
-//! Which frames suspend, and which hold a call this program cannot name.
+//! The fixpoint: from the bodies that wait in their own right to every caller
+//! that shares their stack.
 //!
-//! Two answers, one fixpoint each, over the **caller** edges the graph build
-//! already resolved: a frame parks on its own `await` / `@wait(parks)`, or it
-//! calls something that does. The second set asks the same reach question of a
-//! call the program cannot name, and reports a different verdict for it.
+//! Entry: a program and how a trait slot reaches its bodies. Exit: the finished
+//! [`SuspendingFrames`].
 
 use std::collections::HashSet;
 
 use axle_hir_core::ids::FunctionId;
 
-use axle_hir::program::HirProgram;
+use axle_hir::program::{HirFunction, HirProgram};
 
-use axle_sema_kernel::graph::cfg::CfgError;
+use axle_sema_kernel::graph::cfg::{CfgError, CfgGraph};
 
+use crate::call::edge::CallEdge;
 use crate::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 
 use super::seed::frame_parks;
+use super::stack_needs::StackNeeds;
+use super::waits::FrameWaits;
 use super::SuspendingFrames;
 
-/// Every function whose own frame reaches a suspension, plus every function
-/// whose own frame reaches a call **this program cannot name**.
-///
-/// The first seeds from a non-`async` function whose own frame parks (an
-/// `await`, or a native declaring `@wait(parks)`); an `async fn`'s suspension
-/// belongs to its caller's `await`. The second seeds from the `unresolved` sites
-/// the graph build already collected.
+/// Which functions of `program` wait on their own frame, and what each needs.
 pub fn derive(program: &HirProgram, traits: TraitPolicy<'_>) -> Result<SuspendingFrames, CfgError> {
     derive_with_known_parks(program, traits, &HashSet::new())
 }
 
-/// [`derive`], with `known_to_park` seeding beside what each function declares
-/// or awaits — for the stdlib build, which sees a sibling module's wrapper
-/// around a parking native as a bodiless import declaring nothing, and so
-/// iterates the modules to a fixpoint.
+/// [`derive`], where the functions in `known_to_park` wait too.
 ///
-/// `Err` is the graph build's, handed on rather than turned into a verdict:
-/// either default would accept a bad program or refuse a good one.
+/// For the stdlib build: a sibling module's wrapper around a parking native is
+/// a bodiless import declaring nothing, so the modules are derived again until
+/// no new one is found.
+///
+/// `Err` is the graph build's, handed on: either default would accept a bad
+/// program or refuse a good one.
 pub fn derive_with_known_parks(
     program: &HirProgram,
     traits: TraitPolicy<'_>,
@@ -43,280 +40,308 @@ pub fn derive_with_known_parks(
 ) -> Result<SuspendingFrames, CfgError> {
     let sites = from_hir::build(program, EdgeSemantics::CallerFrameOnly, traits)?;
 
-    let seeds = positions(
-        program
-            .functions
+    let waiting = frames_reaching(program, &sites.graph, |f, _| {
+        frame_parks(f) || known_to_park.contains(&f.id)
+    });
+    let unnameable = frames_reaching(program, &sites.graph, |_, position| {
+        sites.unresolved[position]
             .iter()
-            .enumerate()
-            .filter(|(_, f)| !f.is_async && (frame_parks(f) || known_to_park.contains(&f.id)))
-            .map(|(node, _)| node),
-    );
-    let unnameable_seeds = positions(
-        sites
-            .unresolved
-            .iter()
-            .enumerate()
-            .filter(|(_, misses)| misses.iter().any(|e| e.is_unnameable_frame()))
-            .map(|(node, _)| node),
-    );
-
-    // Node **positions** throughout, never `FunctionId.0`: the two coincide only
-    // by dense minting, and mixing them would not panic — it would answer about
-    // another function. Ids come back off the payloads at the end.
-    // Both sets travel the same edges: a frame is reached the same way whether
-    // what it holds is an `await` or a call the compiler cannot name.
-    let reaches = sites.graph.reaching(seeds);
-    let unnameable_reaches = sites.graph.reaching(unnameable_seeds);
-    let ids_of = |reached: &HashSet<u32>| -> HashSet<FunctionId> {
-        let nodes = sites.graph.nodes();
-        reached
-            .iter()
-            .filter_map(|&node| nodes.get(node as usize).copied())
-            .collect()
-    };
-
-    Ok(SuspendingFrames {
-        suspends: ids_of(&reaches),
-        unnameable: ids_of(&unnameable_reaches),
+            .copied()
+            .any(CallEdge::is_unnameable_frame)
+    });
+    let waits = FrameWaits {
+        waiting,
+        unnameable,
         ctors: sites.ctors,
         dtors: sites.dtors,
-    })
+    };
+
+    let needs_stack = StackNeeds {
+        program,
+        graph: &sites.graph,
+        traits,
+        known_to_park,
+        waits: &waits,
+    }
+    .reasons();
+    Ok(SuspendingFrames { waits, needs_stack })
 }
 
-/// The kernel's node ids for a walk of positions.
-///
-/// Its worklist is `u32`-indexed while the function table is addressed by
-/// `usize`, so the conversion lives here rather than at each seed: a table past
-/// `u32::MAX` would drop the node, and one statement of that is one place to
-/// read it.
-fn positions(nodes: impl IntoIterator<Item = usize>) -> Vec<u32> {
-    nodes
+/// Every plain function `holds` answers `true` for, and every plain function
+/// that calls one on its own frame. `holds` is asked with a function and its
+/// position in the table, which is its node in `graph`.
+fn frames_reaching(
+    program: &HirProgram,
+    graph: &CfgGraph<FunctionId>,
+    holds: impl Fn(&HirFunction, usize) -> bool,
+) -> HashSet<FunctionId> {
+    let holders = program
+        .functions
+        .iter()
+        .enumerate()
+        .filter(|(position, f)| !f.is_machine() && holds(f, *position))
+        .filter_map(|(position, _)| u32::try_from(position).ok());
+    let is_plain = |node: u32| {
+        program
+            .functions
+            .get(node as usize)
+            .is_some_and(|f| !f.is_machine())
+    };
+    graph
+        .reaching_through(holders, is_plain)
         .into_iter()
-        .filter_map(|node| u32::try_from(node).ok())
+        .filter_map(|node| graph.nodes().get(node as usize).copied())
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{BuiltinId, HirNodeId, ImportId, TypeId};
+    use axle_hir_core::ids::{BuiltinId, HirNodeId, ImportId, LocalId, TypeId};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::Wait;
+    use axle_hir_core::verdict::{FrameForm, MachineForm, StackReason, Wait};
 
     use axle_hir::expr::{
-        HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn,
+        HirAllocation, HirAwait, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn,
+        UnwindEdge,
     };
-    use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+    use axle_hir::program::HirTypeDef;
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use super::*;
-    use crate::call::edge::CallEdge;
-    use crate::call::suspending::FrameSuspension;
     use crate::test_support::analyze_code;
 
     fn sp() -> Span {
         Span::dummy()
     }
 
-    /// A frame-leaving node, `await <local 0>`.
-    fn await_expr(node: u32) -> HirExpr {
-        let future = HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            HirType::I32,
-            HirExprKind::Local(axle_hir_core::ids::LocalId::new(0)),
-        );
-        HirExpr::new(
-            HirNodeId::new(node),
-            sp(),
-            HirType::I32,
-            HirExprKind::Await(axle_hir::expr::HirAwait {
-                future: Box::new(future),
-                unwind: axle_hir::expr::UnwindEdge::default(),
-            }),
-        )
+    fn expr(kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), sp(), HirType::I32, kind)
     }
 
-    fn ret(expr: HirExpr) -> HirBlock {
-        HirBlock::new(
-            vec![HirStmt::new(HirStmtKind::Return(Some(expr)), sp())],
-            sp(),
-        )
+    fn await_expr() -> HirExpr {
+        expr(HirExprKind::Await(HirAwait {
+            future: Box::new(expr(HirExprKind::Local(LocalId::new(0)))),
+            unwind: UnwindEdge::default(),
+        }))
     }
 
-    fn func(name: &str, body: HirBlock) -> HirFunction {
+    fn call(target: HirCallTarget, args: Vec<HirExpr>) -> HirExpr {
+        expr(HirExprKind::Call(HirCallExpr {
+            target,
+            args,
+            callee_span: sp(),
+            effect: Default::default(),
+        }))
+    }
+
+    fn call_to(callee: u32) -> HirExpr {
+        call(HirCallTarget::Function(FunctionId::new(callee)), vec![])
+    }
+
+    fn spawn(call: HirExpr) -> HirExpr {
+        expr(HirExprKind::Spawn(HirSpawn::task(Box::new(call))))
+    }
+
+    /// A function evaluating each of `body` in turn. [`program_of`] gives it
+    /// its id.
+    fn evaluates(body: Vec<HirExpr>) -> HirFunction {
+        let stmts = body
+            .into_iter()
+            .map(|e| HirStmt::new(HirStmtKind::Expression(e), sp()))
+            .collect();
         HirFunction {
-            name: name.into(),
-            body,
+            name: "fixture".into(),
+            body: HirBlock::new(stmts, sp()),
             return_type: HirType::I32,
             ..Default::default()
         }
     }
 
-    fn call_expr(target: HirCallTarget, args: Vec<HirExpr>) -> HirCallExpr {
-        HirCallExpr {
-            target,
-            args,
-            callee_span: sp(),
-            effect: Default::default(),
+    fn awaits() -> HirFunction {
+        evaluates(vec![await_expr()])
+    }
+
+    fn plain() -> HirFunction {
+        evaluates(vec![])
+    }
+
+    fn calls(callee: u32) -> HirFunction {
+        evaluates(vec![call_to(callee)])
+    }
+
+    fn calls_an_import() -> HirFunction {
+        evaluates(vec![call(HirCallTarget::Import(ImportId::new(3)), vec![])])
+    }
+
+    fn machine(natural: HirFunction) -> HirFunction {
+        HirFunction {
+            machine: MachineForm::Unlowered,
+            ..natural
         }
     }
 
-    fn call_to(callee: u32) -> HirExpr {
-        HirExpr::new(
-            HirNodeId::new(0),
-            sp(),
-            HirType::I32,
-            HirExprKind::Call(call_expr(
-                HirCallTarget::Function(FunctionId::new(callee)),
-                vec![],
-            )),
-        )
+    fn native(wait: Wait) -> HirFunction {
+        HirFunction {
+            is_native: true,
+            wait,
+            ..plain()
+        }
     }
 
-    /// A plain body that leaves its own frame: `return await 0;` — a
-    /// stackful-task body, whichever runner ends up calling it.
-    fn awaits(id: u32) -> HirFunction {
-        let mut f = func(&format!("awaits{id}"), ret(await_expr(1)));
-        f.id = FunctionId::new(id);
-        f
+    /// A program of `functions`, each called by its position in the list.
+    fn program_of(functions: Vec<HirFunction>) -> HirProgram {
+        let mut program = HirProgram::default();
+        for f in functions {
+            program.push_function(f);
+        }
+        program
     }
 
-    /// `return await 0;` inside an `async fn` — a machine's body, not a frame
-    /// its caller shares.
-    fn async_awaits(id: u32) -> HirFunction {
-        let mut f = awaits(id);
-        f.is_async = true;
-        f
+    fn frames_of(program: &HirProgram) -> SuspendingFrames {
+        derive(program, TraitPolicy::Opaque).expect("the test graph is well formed")
     }
 
-    fn plain(id: u32) -> HirFunction {
-        let mut f = func(
-            &format!("plain{id}"),
-            ret(HirExpr::new(
-                HirNodeId::new(2),
-                sp(),
-                HirType::I32,
-                HirExprKind::IntLiteral(0),
-            )),
+    fn frames_knowing(program: &HirProgram, parked: u32) -> SuspendingFrames {
+        let known = HashSet::from([FunctionId::new(parked)]);
+        derive_with_known_parks(program, TraitPolicy::Opaque, &known)
+            .expect("the test graph is well formed")
+    }
+
+    /// The positions of the functions `frames` says wait, in order: the whole
+    /// answer, so a function wrongly reached fails a test as one missed does.
+    fn suspending(program: &HirProgram, frames: &SuspendingFrames) -> Vec<u32> {
+        let ids = program.functions.iter().map(|f| f.id);
+        ids.filter(|&fid| frames.suspends(fid))
+            .map(|fid| fid.0)
+            .collect()
+    }
+
+    /// [`suspending`], over a program of `functions`.
+    fn suspending_among(functions: Vec<HirFunction>) -> Vec<u32> {
+        let program = program_of(functions);
+        suspending(&program, &frames_of(&program))
+    }
+
+    #[test]
+    fn test_suspending_frames_an_await_reaches_every_caller_up_the_chain() {
+        let functions = vec![awaits(), calls(0), calls(1), calls(2), plain()];
+        assert_eq!(suspending_among(functions), [0, 1, 2, 3]);
+    }
+
+    /// The spawned body gets a frame of its own, so the spawner does not wait,
+    /// and neither does whoever calls the spawner.
+    #[test]
+    fn test_suspending_frames_a_spawn_target_does_not_reach_its_spawner() {
+        let functions = vec![awaits(), evaluates(vec![spawn(call_to(0))]), calls(1)];
+        assert_eq!(suspending_among(functions), [0]);
+    }
+
+    /// A launch's arguments are evaluated on the spawner's frame, before the
+    /// hand-off.
+    #[test]
+    fn test_suspending_frames_an_await_in_a_spawn_argument_suspends_the_spawner() {
+        let target = HirCallTarget::Function(FunctionId::new(0));
+        let launch = spawn(call(target, vec![await_expr()]));
+        assert_eq!(
+            suspending_among(vec![plain(), evaluates(vec![launch])]),
+            [1]
         );
-        f.id = FunctionId::new(id);
-        f
     }
 
-    fn calls(id: u32, callee: u32) -> HirFunction {
-        let mut f = func(&format!("calls{id}"), ret(call_to(callee)));
-        f.id = FunctionId::new(id);
-        f
+    /// A machine's waits belong to whoever awaits it, even when it is declared
+    /// to park.
+    #[test]
+    fn test_suspending_frames_a_machine_neither_suspends_nor_reaches_its_caller() {
+        let declared = HirFunction {
+            wait: Wait::Parks,
+            ..plain()
+        };
+        for body in [awaits(), declared] {
+            assert!(suspending_among(vec![machine(body), calls(0)]).is_empty());
+        }
     }
 
-    /// `call(a); return b();` — two callees from one body.
-    ///
-    /// A cycle needs a node that both reaches the seed and closes the loop. One
-    /// body, not two functions: the graph resolves a callee to its position,
-    /// so a second function reusing an id would be the same node.
-    fn calls_two(id: u32, first: u32, second: u32) -> HirFunction {
-        let mut f = func(
-            &format!("callsTwo{id}"),
-            HirBlock::new(
-                vec![
-                    HirStmt::new(HirStmtKind::Expression(call_to(first)), sp()),
-                    HirStmt::new(HirStmtKind::Return(Some(call_to(second))), sp()),
-                ],
-                sp(),
-            ),
+    #[test]
+    fn test_suspending_frames_a_native_suspends_its_callers_only_when_it_parks() {
+        let calling = |wait| suspending_among(vec![native(wait), calls(0), calls(1)]);
+        assert_eq!(calling(Wait::Parks), [0, 1, 2]);
+        assert!(calling(Wait::Returns).is_empty());
+    }
+
+    /// A builtin is lowered inline: it is neither an edge nor an unknown.
+    #[test]
+    fn test_suspending_frames_a_builtin_lets_nothing_else_run() {
+        let builtin = call(HirCallTarget::Builtin(BuiltinId::new(0)), vec![]);
+        let frames = frames_of(&program_of(vec![evaluates(vec![builtin])]));
+        assert!(!frames.lets_another_task_run(FunctionId::new(0)));
+    }
+
+    /// An import may wait, and nothing here can tell: its callers are not said
+    /// to suspend, only to let another task run.
+    #[test]
+    fn test_suspending_frames_an_import_reaches_its_callers_as_an_unknown() {
+        let program = program_of(vec![calls_an_import(), calls(0), calls(1), plain()]);
+        let frames = frames_of(&program);
+        assert!(suspending(&program, &frames).is_empty());
+        let unknown = [0, 1, 2, 3].map(|id| frames.lets_another_task_run(FunctionId::new(id)));
+        assert_eq!(unknown, [true, true, true, false]);
+    }
+
+    #[test]
+    fn test_suspending_frames_an_id_the_program_does_not_hold_runs_to_completion() {
+        const ABSENT: FunctionId = FunctionId::new(9999);
+        let frames = frames_of(&program_of(vec![awaits()]));
+        assert!(!frames.lets_another_task_run(ABSENT));
+        assert_eq!(frames.frame_form(ABSENT), FrameForm::RunsToCompletion);
+    }
+
+    #[test]
+    fn test_suspending_frames_mutual_recursion_terminates() {
+        assert!(suspending_among(vec![calls(1), calls(0)]).is_empty());
+
+        let closes_the_loop = evaluates(vec![call_to(0), call_to(2)]);
+        assert_eq!(
+            suspending_among(vec![awaits(), closes_the_loop, calls(1)]),
+            [0, 1, 2]
         );
-        f.id = FunctionId::new(id);
-        f
     }
 
-    /// `return spawn callee();`
-    fn spawns(id: u32, callee: u32) -> HirFunction {
-        let mut f = func(
-            &format!("spawns{id}"),
-            ret(HirExpr::new(
-                HirNodeId::new(3),
-                sp(),
-                HirType::Unit,
-                HirExprKind::Spawn(HirSpawn::task(Box::new(call_to(callee)))),
-            )),
+    #[test]
+    fn test_suspending_frames_a_wait_known_from_outside_reaches_its_callers() {
+        let program = program_of(vec![plain(), calls(0), plain()]);
+        let frames = frames_knowing(&program, 0);
+        assert_eq!(suspending(&program, &frames), [0, 1]);
+    }
+
+    #[test]
+    fn test_suspending_frames_a_machine_known_to_park_reaches_nothing() {
+        let program = program_of(vec![machine(plain()), calls(0)]);
+        let frames = frames_knowing(&program, 0);
+        assert!(suspending(&program, &frames).is_empty());
+    }
+
+    /// A wait learned from outside has no form this compilation can name, so it
+    /// keeps a stack, and its caller names it.
+    #[test]
+    fn test_frame_form_a_wait_known_from_outside_needs_a_stack() {
+        let frames = frames_knowing(&program_of(vec![plain(), calls(0)]), 0);
+        let (parked, caller) = (FunctionId::new(0), FunctionId::new(1));
+        assert_eq!(
+            frames.frame_form(parked),
+            FrameForm::NeedsStack(StackReason::ParksWithoutASuspendForm)
         );
-        f.id = FunctionId::new(id);
-        f
-    }
-
-    /// `return spawn callee(await 0);` — the `await` is evaluated on the
-    /// spawner's frame, before the hand-off.
-    fn spawns_with_await_argument(id: u32, callee: u32) -> HirFunction {
-        let call = HirExpr::new(
-            HirNodeId::new(5),
-            sp(),
-            HirType::Unit,
-            HirExprKind::Call(call_expr(
-                HirCallTarget::Function(FunctionId::new(callee)),
-                vec![await_expr(4)],
-            )),
+        assert_eq!(
+            frames.frame_form(caller),
+            FrameForm::NeedsStack(StackReason::CallsABodyThatNeedsAStack(parked))
         );
-        let mut f = func(
-            &format!("spawns_with_await{id}"),
-            ret(HirExpr::new(
-                HirNodeId::new(6),
-                sp(),
-                HirType::Unit,
-                HirExprKind::Spawn(HirSpawn::task(Box::new(call))),
-            )),
-        );
-        f.id = FunctionId::new(id);
-        f
     }
 
-    fn calls_target(id: u32, target: HirCallTarget) -> HirFunction {
-        let mut f = func(
-            &format!("calls_target{id}"),
-            ret(HirExpr::new(
-                HirNodeId::new(7),
-                sp(),
-                HirType::I32,
-                HirExprKind::Call(call_expr(target, vec![])),
-            )),
-        );
-        f.id = FunctionId::new(id);
-        f
-    }
-
-    /// `return new <class>();` — the alloc shape a ctor edge rides.
-    fn allocates(id: u32, class: TypeId) -> HirFunction {
-        let alloc = HirExpr::new(
-            HirNodeId::new(8),
-            sp(),
-            HirType::User(class),
-            HirExprKind::HeapAlloc(HirAllocation {
-                escape: Default::default(),
-                ctor: Default::default(),
-                ty: class,
-                args: vec![],
-                strategy: Default::default(),
-                unwind: Default::default(),
-                ctor_fid: None,
-            }),
-        );
-        let mut f = func(&format!("allocates{id}"), ret(alloc));
-        f.id = FunctionId::new(id);
-        f
-    }
-
-    fn program_of(funcs: Vec<HirFunction>) -> HirProgram {
-        let mut p = HirProgram::default();
-        p.functions = funcs;
-        p
-    }
-
-    /// Register a stdlib **handle** class the way the synthesiser does: its
-    /// ctor is the native `_new` shim under the mangled symbol (never
-    /// `ctor_of`, so the ctor index misses it).
-    fn push_handle_class(p: &mut HirProgram, name: &str) -> TypeId {
-        let class_id = p.push_type(HirTypeDef::Class {
-            name: name.into(),
+    /// Register a stdlib handle class the way the synthesiser does: its
+    /// constructor is the native `_new` shim under the mangled symbol.
+    fn push_handle_class(program: &mut HirProgram) -> TypeId {
+        let class = program.push_type(HirTypeDef::Class {
+            name: "HashMap".into(),
             base: None,
             traits: Vec::new(),
             fields: Vec::new(),
@@ -327,409 +352,77 @@ mod tests {
             span: sp(),
             facts: Default::default(),
         });
-        p.add_stdlib_handle_class(class_id);
-        let mut new_fn = func(
-            &format!("__axle_stdlib_io_{name}_new"),
-            HirBlock::empty(sp()),
-        );
-        new_fn.is_native = true;
-        let new_fid = p.push_function(new_fn);
-        if let Some(facts) = p.types_def_mut(class_id).and_then(|d| d.class_facts_mut()) {
-            facts.handle_ctor = Some(new_fid);
+        program.add_stdlib_handle_class(class);
+        let shim = program.push_function(HirFunction {
+            name: "__axle_stdlib_io_HashMap_new".into(),
+            ..native(Wait::Returns)
+        });
+        if let Some(facts) = program
+            .types_def_mut(class)
+            .and_then(|def| def.class_facts_mut())
+        {
+            facts.handle_ctor = Some(shim);
         }
-        class_id
+        class
     }
 
+    /// A handle class' `_new` shim is not a body the allocation calls.
     #[test]
-    fn test_suspending_frames_seed_is_a_body_with_its_own_await() {
-        let p = program_of(vec![awaits(0), plain(1)]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(0)),
-            FrameSuspension::Suspends,
-            "a body that awaits leaves its own frame"
-        );
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(1)),
-            FrameSuspension::DoesNotSuspend,
-            "a body with no await and no callee does not"
-        );
-    }
-
-    #[test]
-    fn test_suspending_frames_closure_reaches_the_caller_of_a_seed() {
-        let p = program_of(vec![awaits(0), calls(1, 0)]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(1)),
-            FrameSuspension::Suspends,
-            "calling a suspending body suspends the caller's frame with it"
-        );
-    }
-
-    #[test]
-    fn test_suspending_frames_three_hop_chain_is_reached() {
-        let p = program_of(vec![awaits(0), calls(1, 0), calls(2, 1), calls(3, 2)]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        for id in 0..4 {
-            assert_eq!(
-                frames.frame_suspension(FunctionId::new(id)),
-                FrameSuspension::Suspends,
-                "function {id} reaches the await through the chain"
-            );
-        }
-    }
-
-    #[test]
-    fn test_suspending_frames_spawn_target_is_not_an_edge() {
-        let p = program_of(vec![awaits(0), spawns(1, 0), calls(2, 1)]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(1)),
-            FrameSuspension::DoesNotSuspend,
-            "the spawned body gets a frame of its own — that is what spawn is for"
-        );
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(2)),
-            FrameSuspension::DoesNotSuspend,
-            "and the cut is at the spawn site: the spawner's frame does not \
-             suspend, so its caller inherits nothing through it"
-        );
-    }
-
-    #[test]
-    fn test_suspending_frames_await_in_a_spawn_argument_still_seeds_the_body() {
-        let p = program_of(vec![plain(0), spawns_with_await_argument(1, 0)]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(1)),
-            FrameSuspension::Suspends,
-            "a spawn's arguments are evaluated on the spawner's frame, before the hand-off"
-        );
-    }
-
-    #[test]
-    fn test_suspending_frames_async_callee_is_not_in_the_universe() {
-        let p = program_of(vec![async_awaits(0), calls(1, 0)]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(0)),
-            FrameSuspension::DoesNotSuspend,
-            "an `async fn`'s suspension is the caller's `await`, not its own frame"
-        );
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(1)),
-            FrameSuspension::DoesNotSuspend,
-            "a call to an async fn only mints a machine"
-        );
-    }
-
-    #[test]
-    fn test_suspending_frames_intrinsic_is_not_an_edge() {
-        let p = program_of(vec![calls_target(
-            0,
-            HirCallTarget::Builtin(BuiltinId::new(0)),
-        )]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(0)),
-            FrameSuspension::DoesNotSuspend,
-            "a builtin is lowered inline and enters no Axle body"
-        );
-        let sites = from_hir::build(&p, EdgeSemantics::CallerFrameOnly, TraitPolicy::Opaque)
-            .expect("the graph builds");
-        assert!(
-            sites.unresolved[0].is_empty(),
-            "an intrinsic is neither an edge nor an unknown"
-        );
-        assert!(
-            !frames.frame_reaches_unnameable(&p, FunctionId::new(0)),
-            "so it seeds neither set"
-        );
-    }
-
-    #[test]
-    fn test_suspending_frames_stdlib_handle_ctor_is_not_an_edge() {
-        let mut p = HirProgram::new();
-        let map = push_handle_class(&mut p, "HashMap");
-        let allocator = p.push_function(allocates(0, map));
-        let sites = from_hir::build(&p, EdgeSemantics::CallerFrameOnly, TraitPolicy::Opaque)
-            .expect("the graph builds");
-        let node = p
-            .functions
-            .iter()
-            .position(|f| f.id == allocator)
-            .expect("the allocator is a node");
-        let callees: Vec<usize> = sites
-            .graph
-            .preds()
-            .iter()
-            .enumerate()
-            .filter(|(_, callers)| callers.contains(&node))
-            .map(|(callee, _)| callee)
-            .collect();
-        assert!(
-            callees.is_empty(),
-            "a handle class' `_new` shim is not a body the allocation calls: {callees:?}"
-        );
-    }
-
-    #[test]
-    fn test_suspending_frames_unresolved_site_taints_only_the_unnameable_set() {
-        let p = program_of(vec![
-            awaits(0),
-            calls_target(1, HirCallTarget::Import(ImportId::new(3))),
-        ]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(1)),
-            FrameSuspension::DoesNotSuspend,
-            "an imported callee this program cannot follow is not read as suspending"
-        );
-        let sites = from_hir::build(&p, EdgeSemantics::CallerFrameOnly, TraitPolicy::Opaque)
-            .expect("the graph builds");
-        assert!(
-            sites.unresolved[1]
-                .iter()
-                .any(|e| matches!(e, CallEdge::Opaque { .. })),
-            "the site is published, and it is the site that seeds the other set"
-        );
-        assert!(
-            frames.frame_reaches_unnameable(&p, FunctionId::new(1)),
-            "the frame that holds the site is the one that cannot be vouched for"
-        );
-    }
-
-    /// The second set travels the same inverse edges as the first and stays
-    /// its own answer: a caller of a frame holding a call the program cannot
-    /// name is reached by it, while `frame_suspension` keeps saying the frame
-    /// does not suspend — the reading an ordinary caller acts on.
-    #[test]
-    fn test_suspending_frames_unnameable_site_reaches_the_callers_of_its_frame() {
-        let p = program_of(vec![
-            calls_target(0, HirCallTarget::Import(ImportId::new(3))),
-            calls(1, 0),
-            calls(2, 1),
-            plain(3),
-        ]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        for id in 0..3 {
-            assert!(
-                frames.frame_reaches_unnameable(&p, FunctionId::new(id)),
-                "function {id} reaches the unnameable site through the chain it calls"
-            );
-            assert_eq!(
-                frames.frame_suspension(FunctionId::new(id)),
-                FrameSuspension::DoesNotSuspend,
-                "and the suspension verdict is not where that reach is reported"
-            );
-        }
-        assert!(
-            !frames.frame_reaches_unnameable(&p, FunctionId::new(3)),
-            "a body that calls none of them is not reached by the site"
-        );
-    }
-
-    #[test]
-    fn test_suspending_frames_verdict_is_total_over_every_function() {
-        let p = program_of(vec![awaits(0), calls(1, 0), calls(2, 1), plain(3)]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        for (node, f) in p.functions.iter().enumerate() {
-            let expected = if node < 3 {
-                FrameSuspension::Suspends
-            } else {
-                FrameSuspension::DoesNotSuspend
-            };
-            assert_eq!(
-                frames.frame_suspension(f.id),
-                expected,
-                "every function holds a verdict, `{}` included",
-                f.name
-            );
-        }
-    }
-
-    #[test]
-    fn test_suspending_frames_unknown_id_is_does_not_suspend() {
-        let p = program_of(vec![awaits(0)]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(9999)),
-            FrameSuspension::DoesNotSuspend,
-            "an id this program does not hold is a body nothing here can reach"
-        );
-    }
-
-    /// The fixpoint terminates whether or not a seed is inside the cycle; with
-    /// one, the whole strongly-connected component answers `Suspends`.
-    #[test]
-    fn test_suspending_frames_mutual_recursion_terminates() {
-        let p = program_of(vec![calls(0, 1), calls(1, 0)]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(0)),
-            FrameSuspension::DoesNotSuspend
-        );
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(1)),
-            FrameSuspension::DoesNotSuspend
-        );
-
-        // `calls_two(1, 0, 2)` reaches both the seed and the node closing the loop.
-        let p = program_of(vec![awaits(0), calls_two(1, 0, 2), calls(2, 1)]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        for id in 0..3 {
-            assert_eq!(
-                frames.frame_suspension(FunctionId::new(id)),
-                FrameSuspension::Suspends,
-                "function {id} is in the seed's cycle"
-            );
-        }
-    }
-
-    #[test]
-    fn test_suspending_frames_two_hop_chain_from_real_frontend() {
-        let hir = analyze_code(
-            "use std::concurrent::Async;\n\
-             fn helper() : i32 { await Async::sleep(1); return 1; }\n\
-             fn mid() : i32 { return helper(); }\n\
-             fn top() : i32 { return mid(); }\n\
-             fn main() : i32 { return 0; }\n",
+    fn test_suspending_frames_allocating_a_stdlib_handle_is_not_an_edge() {
+        let mut program = HirProgram::new();
+        let class = push_handle_class(&mut program);
+        program.push_function(evaluates(vec![expr(HirExprKind::HeapAlloc(
+            HirAllocation {
+                escape: Default::default(),
+                ctor: Default::default(),
+                ty: class,
+                args: vec![],
+                strategy: Default::default(),
+                unwind: Default::default(),
+                ctor_fid: None,
+            },
+        ))]));
+        let sites = from_hir::build(
+            &program,
+            EdgeSemantics::CallerFrameOnly,
+            TraitPolicy::Opaque,
         )
-        .expect("the guard program must compile");
-        let frames = derive(&hir, TraitPolicy::Opaque).expect("the test graph is well formed");
-        for name in ["helper", "mid", "top"] {
-            let fid = hir
-                .functions
-                .iter()
-                .find(|f| f.name == name)
-                .map(|f| f.id)
-                .unwrap_or_else(|| panic!("the guard program declares no `{name}`"));
-            assert_eq!(
-                frames.frame_suspension(fid),
-                FrameSuspension::Suspends,
-                "`{name}` reaches the await through the chain it calls"
-            );
-        }
+        .expect("the graph builds");
+        assert!(sites.graph.preds().iter().all(Vec::is_empty));
     }
 
-    /// A native with no body parks when it says so: `@wait(parks)` is the
-    /// seed a channel's `receive` or a lock's `lock` gives, and its caller's
-    /// frame suspends with it.
-    #[test]
-    fn test_suspending_frames_a_native_declared_parking_seeds_its_callers() {
-        let mut receive = plain(0);
-        receive.is_native = true;
-        receive.body = HirBlock::empty(sp());
-        receive.set_wait(Wait::Parks);
-        let p = program_of(vec![receive, calls(1, 0), calls(2, 1)]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        for id in 0..3 {
-            assert_eq!(
-                frames.frame_suspension(FunctionId::new(id)),
-                FrameSuspension::Suspends,
-                "function {id} reaches the parking native on its own frame"
-            );
-        }
+    /// The names of the functions of `source` that wait, through the real front
+    /// end and the real stdlib.
+    fn suspending_in(source: &str, names: &[&str]) -> Vec<bool> {
+        let program = analyze_code(source).expect("the guard program must compile");
+        let frames = frames_of(&program);
+        names
+            .iter()
+            .map(|name| {
+                let f = program.functions.iter().find(|f| f.name == *name);
+                frames.suspends(f.expect("the guard program declares it").id)
+            })
+            .collect()
     }
 
-    /// A native that declares nothing is taken at its word: it and its caller
-    /// do not suspend.
     #[test]
-    fn test_suspending_frames_a_native_that_declares_no_wait_does_not_seed() {
-        let mut native = plain(0);
-        native.is_native = true;
-        native.body = HirBlock::empty(sp());
-        let p = program_of(vec![native, calls(1, 0)]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
-        for id in 0..2 {
-            assert_eq!(
-                frames.frame_suspension(FunctionId::new(id)),
-                FrameSuspension::DoesNotSuspend,
-                "function {id} reaches nothing that parks"
-            );
-        }
-    }
-
-    /// An `async fn` declared parking is still a machine: its caller gets a
-    /// handle, and its waits are the awaiter's — so it seeds nothing.
-    #[test]
-    fn test_suspending_frames_an_async_fn_never_seeds_even_when_declared() {
-        let mut machine = plain(0);
-        machine.is_async = true;
-        machine.set_wait(Wait::Parks);
-        let p = program_of(vec![machine, calls(1, 0)]);
-        let frames = derive(&p, TraitPolicy::Opaque).expect("the test graph is well formed");
+    fn test_suspending_frames_a_sleep_reaches_its_callers_from_source() {
+        let source = "fn helper() : i32 { sleep(1); return 1; }\n\
+                      fn mid() : i32 { return helper(); }\n\
+                      fn top() : i32 { return mid(); }\n\
+                      fn main() : i32 { return 0; }\n";
         assert_eq!(
-            frames.frame_suspension(FunctionId::new(0)),
-            FrameSuspension::DoesNotSuspend,
-            "the declaration does not make a machine a frame that parks"
-        );
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(1)),
-            FrameSuspension::DoesNotSuspend
+            suspending_in(source, &["helper", "mid", "top", "main"]),
+            [true, true, true, false]
         );
     }
 
-    /// A wait learned from outside the program seeds like a declared one, and
-    /// travels to the callers the same way.
+    /// The stdlib metadata carries `@wait(parks)` to the caller of a method.
     #[test]
-    fn test_suspending_frames_known_park_seeds_its_callers() {
-        let p = program_of(vec![plain(0), calls(1, 0), plain(2)]);
-        let known: HashSet<FunctionId> = [FunctionId::new(0)].into_iter().collect();
-        let frames = derive_with_known_parks(&p, TraitPolicy::Opaque, &known)
-            .expect("the test graph is well formed");
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(0)),
-            FrameSuspension::Suspends
-        );
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(1)),
-            FrameSuspension::Suspends
-        );
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(2)),
-            FrameSuspension::DoesNotSuspend
-        );
-    }
-
-    /// An `async fn` stays a machine whatever the caller learned about it.
-    #[test]
-    fn test_suspending_frames_known_park_on_an_async_fn_seeds_nothing() {
-        let mut machine = plain(0);
-        machine.is_async = true;
-        let p = program_of(vec![machine, calls(1, 0)]);
-        let known: HashSet<FunctionId> = [FunctionId::new(0)].into_iter().collect();
-        let frames = derive_with_known_parks(&p, TraitPolicy::Opaque, &known)
-            .expect("the test graph is well formed");
-        assert_eq!(
-            frames.frame_suspension(FunctionId::new(1)),
-            FrameSuspension::DoesNotSuspend
-        );
-    }
-
-    /// The real front end, with the real stdlib: calling a channel's
-    /// `receive` from a plain function makes that function a suspending frame
-    /// — the metadata carried `@wait(parks)` across.
-    #[test]
-    fn test_suspending_frames_a_channel_receive_from_the_real_stdlib_seeds() {
-        let hir = analyze_code(
-            "use std::concurrent::UnboundedChannel;\n\
+    fn test_suspending_frames_a_channel_receive_reaches_its_caller_from_source() {
+        let source = "use std::concurrent::UnboundedChannel;\n\
              fn drain(ch : UnboundedChannel) : i32 ! InterruptedException { return ch.receive(); }\n\
-             fn main() : i32 { return 0; }\n",
-        )
-        .expect("the guard program must compile");
-        let frames = derive(&hir, TraitPolicy::Opaque).expect("the test graph is well formed");
-        let drain = hir
-            .functions
-            .iter()
-            .find(|f| f.name == "drain")
-            .map(|f| f.id)
-            .expect("the guard program declares `drain`");
-        assert_eq!(
-            frames.frame_suspension(drain),
-            FrameSuspension::Suspends,
-            "a receive parks its caller's task, so the caller's frame suspends"
-        );
+             fn main() : i32 { return 0; }\n";
+        assert_eq!(suspending_in(source, &["drain", "main"]), [true, false]);
     }
 }

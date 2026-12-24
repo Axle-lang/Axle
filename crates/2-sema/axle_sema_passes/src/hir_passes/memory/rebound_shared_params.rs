@@ -19,7 +19,7 @@
 //!
 //! Which bodies are left alone, each keeping a stored count unreleased rather
 //! than risking a release nobody raised: a body that is not rewritable
-//! ([`HirFunction::is_rewritable_body`]: native, async, carried, unreached) and
+//! ([`HirFunction::is_rewritable_body`]: native, machine, carried, unreached) and
 //! the receiver, which is never a counted handle.
 //!
 //! Entry: after `ownership`, which judged the body as written. Before

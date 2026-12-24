@@ -10,7 +10,7 @@
 a third sub-pass runs after the heap → stack rewrite. It promotes the
 `HeapAlloc`s the stack pass declined — a value that escapes its block but
 stays confined to the frame — to `ArenaAlloc` (bulk-reclaimed by the
-function's exit reset). It walks every non-async, non-native, non-carried
+function's exit reset). It walks every non-machine, non-native, non-carried
 body (`arena/mod.rs`); a body with no arena-eligible allocation simply
 yields nothing.
 

@@ -8,7 +8,7 @@ use super::Blocker;
 
 impl Blocker {
     /// Every refusal, in declaration order.
-    pub const ALL: [Blocker; 143] = [
+    pub const ALL: [Blocker; 151] = [
         Blocker::NoUpperRelation,
         Blocker::IndexNotProvenNonNegative,
         Blocker::ObligationNeverPosed,
@@ -152,6 +152,14 @@ impl Blocker {
         Blocker::ElementsOwnResources,
         Blocker::BufferGrownByRealloc,
         Blocker::BufferStoredInDynamicSlot,
+        Blocker::ParksWithoutASuspendForm,
+        Blocker::WaitWhereAMachineCannotResume,
+        Blocker::ReachesAnUnnameableCall,
+        Blocker::CallsABodyThatNeedsAStack,
+        Blocker::WaitsThroughAnUnawaitableCall,
+        Blocker::NoBodyToCopy,
+        Blocker::ReleaseMayWait,
+        Blocker::HoldsScopedStorageAcrossAWait,
     ];
 }
 
@@ -314,7 +322,15 @@ mod tests {
             Blocker::ArenaValueOutlivesIteration => Some(Blocker::ElementsOwnResources),
             Blocker::ElementsOwnResources => Some(Blocker::BufferGrownByRealloc),
             Blocker::BufferGrownByRealloc => Some(Blocker::BufferStoredInDynamicSlot),
-            Blocker::BufferStoredInDynamicSlot => None,
+            Blocker::BufferStoredInDynamicSlot => Some(Blocker::ParksWithoutASuspendForm),
+            Blocker::ParksWithoutASuspendForm => Some(Blocker::WaitWhereAMachineCannotResume),
+            Blocker::WaitWhereAMachineCannotResume => Some(Blocker::ReachesAnUnnameableCall),
+            Blocker::ReachesAnUnnameableCall => Some(Blocker::CallsABodyThatNeedsAStack),
+            Blocker::CallsABodyThatNeedsAStack => Some(Blocker::WaitsThroughAnUnawaitableCall),
+            Blocker::WaitsThroughAnUnawaitableCall => Some(Blocker::NoBodyToCopy),
+            Blocker::NoBodyToCopy => Some(Blocker::ReleaseMayWait),
+            Blocker::ReleaseMayWait => Some(Blocker::HoldsScopedStorageAcrossAWait),
+            Blocker::HoldsScopedStorageAcrossAWait => None,
         }
     }
 

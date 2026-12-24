@@ -1,0 +1,142 @@
+//! The first wait of a body that a machine cannot be cut at: inside a scope whose
+//! cleanup would replay at every suspension; at the entry of a `synchronized`
+//! block, whose monitor has no suspend form; or behind a call no `await` can
+//! stand in for.
+//!
+//! A `spawn`'s own call runs on the task's frame, so it is no wait of this one;
+//! its arguments are.
+//!
+//! Entry: one body, read-only. Exit: the reason its frame keeps a stack.
+
+use axle_hir_core::verdict::{ProtectedScope, ShapeBlocker, StackReason};
+
+use axle_hir::expr::HirExpr;
+use axle_hir::program::HirProgram;
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_block, walk_hir_expr_on_frame, walk_hir_stmt, HirVisit};
+
+use crate::call::from_hir::TraitPolicy;
+
+use super::waits::FrameWaits;
+use super::SiteWait;
+
+impl FrameWaits {
+    /// The first wait of `body`, in walk order, a machine cannot be cut at.
+    pub(super) fn first_uncuttable_wait(
+        &self,
+        program: &HirProgram,
+        traits: TraitPolicy<'_>,
+        body: &HirBlock,
+    ) -> Option<StackReason> {
+        let mut walk = UncuttableWait {
+            waits: self,
+            program,
+            traits,
+            protected: None,
+            first: None,
+        };
+        walk_hir_block(&mut walk, body);
+        walk.first
+    }
+}
+
+struct UncuttableWait<'a> {
+    waits: &'a FrameWaits,
+    program: &'a HirProgram,
+    traits: TraitPolicy<'a>,
+    /// The innermost protected construct, when inside one.
+    protected: Option<ProtectedScope>,
+    first: Option<StackReason>,
+}
+
+impl UncuttableWait<'_> {
+    /// Walk `stmt` inside `scope`, restoring the outer scope after.
+    fn scoped(&mut self, scope: ProtectedScope, stmt: &HirStmt) {
+        let outer = self.protected.replace(scope);
+        walk_hir_stmt(self, stmt);
+        self.protected = outer;
+    }
+
+    /// Why a machine cannot resume into an `await` written at the point being
+    /// walked.
+    fn shape_here(&self) -> Option<ShapeBlocker> {
+        self.protected.map(ShapeBlocker::AwaitInProtectedScope)
+    }
+
+    /// Keep `reason` unless an earlier wait already gave one.
+    fn note(&mut self, reason: Option<StackReason>) {
+        self.first = self.first.or(reason);
+    }
+
+    /// Why `site` keeps its frame on a stack. A callee that needs one is not
+    /// asked here: that reason climbs the caller edges.
+    fn reason_at(&self, site: SiteWait) -> Option<StackReason> {
+        match site {
+            SiteWait::Machine(_) | SiteWait::Twin(_) => {
+                self.shape_here().map(StackReason::UntransformableShape)
+            }
+            SiteWait::Unawaitable(call) => Some(StackReason::WaitsThroughAnUnawaitableCall(call)),
+            SiteWait::Nothing | SiteWait::NeedsAStack(_) => None,
+        }
+    }
+}
+
+impl HirVisit for UncuttableWait<'_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        self.note(self.reason_at(self.waits.statement_wait(stmt)));
+        match &stmt.kind {
+            // Each resume re-establishes the catch block. A `finally` (or a
+            // resource's `close()`) would replay.
+            HirStmtKind::TryCatch(tc) if tc.finally_block.is_none() => walk_hir_stmt(self, stmt),
+            HirStmtKind::TryCatch(_) => self.scoped(ProtectedScope::TryFinally, stmt),
+            HirStmtKind::Synchronized(_) => {
+                self.note(Some(StackReason::UntransformableShape(
+                    ShapeBlocker::ParksOnAMonitor,
+                )));
+                self.scoped(ProtectedScope::Synchronized, stmt);
+            }
+            HirStmtKind::Defer(_) => self.scoped(ProtectedScope::Defer, stmt),
+            HirStmtKind::SuperCall(_)
+            | HirStmtKind::VariableDecl(_)
+            | HirStmtKind::Expression(_)
+            | HirStmtKind::Return(_)
+            | HirStmtKind::Free(_)
+            | HirStmtKind::If(_)
+            | HirStmtKind::While(_)
+            | HirStmtKind::DoWhile(_)
+            | HirStmtKind::ForLoop(_)
+            | HirStmtKind::ForOf(_)
+            | HirStmtKind::Block(_)
+            | HirStmtKind::LeaveTry(_)
+            | HirStmtKind::ArrayFill(_)
+            | HirStmtKind::ArrayCopy(_)
+            | HirStmtKind::ArrayMove(_)
+            | HirStmtKind::Break
+            | HirStmtKind::Continue
+            | HirStmtKind::Throw(_)
+            | HirStmtKind::NestedItem(_)
+            | HirStmtKind::FreeArray { .. }
+            | HirStmtKind::StringFree(_)
+            | HirStmtKind::MutexDestroy(_)
+            | HirStmtKind::CloseStdlibHandle { .. }
+            | HirStmtKind::CancelFutureHandle { .. }
+            | HirStmtKind::ReclaimSlot { .. }
+            | HirStmtKind::StackDtor { .. }
+            | HirStmtKind::DropOwnedObject { .. }
+            | HirStmtKind::DropTraitObject { .. }
+            | HirStmtKind::DropEnumPayload { .. }
+            | HirStmtKind::DropArray { .. }
+            | HirStmtKind::DropClosureEnv { .. }
+            | HirStmtKind::Error => walk_hir_stmt(self, stmt),
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if expr.leaves_frame() {
+            self.note(self.shape_here().map(StackReason::UntransformableShape));
+        }
+        let site = self.waits.expression_wait(self.program, self.traits, expr);
+        self.note(self.reason_at(site));
+        walk_hir_expr_on_frame(self, expr);
+    }
+}

@@ -17,7 +17,7 @@
 use core::sync::atomic::Ordering;
 
 use super::{peek_carrier, started, CarrierHandle, Registry};
-use crate::carrier_deference::{defers, least_loaded_taker, CarrierPhase, PeerLoad};
+use crate::carrier_deference::{defers, least_loaded_taker, Backlog, CarrierPhase, PeerLoad};
 use crate::carrier_id::CarrierId;
 
 /// This carrier has taken a task off the injector, a peer's or its own: it
@@ -90,10 +90,10 @@ pub(crate) fn retire() {
     with_own_row(|row| row.phase.retire());
 }
 
-/// Whether this carrier should leave a task `owner` published to a peer — the
+/// Whether this carrier should leave the next task of `backlog` to a peer — the
 /// pool's loads, read here, judged by [`defers`], which also says why deferring
 /// cannot strand the task.
-pub(crate) fn defers_to_peer(owner: CarrierId) -> bool {
+pub(crate) fn defers_to_peer(backlog: Backlog) -> bool {
     let (Some(me), Some(registry)) = (peek_carrier(), started()) else {
         return false;
     };
@@ -103,7 +103,7 @@ pub(crate) fn defers_to_peer(owner: CarrierId) -> bool {
     defers(
         mine.held.load(Ordering::Relaxed),
         me,
-        owner,
+        backlog,
         loads(registry),
     )
 }
@@ -146,13 +146,10 @@ pub(crate) fn a_peer_may_take() -> bool {
     let (Some(me), Some(registry)) = (peek_carrier(), started()) else {
         return false;
     };
-    registry.carriers.iter().any(|peer| {
-        peer.id != me
-            && match peer.phase.load() {
-                CarrierPhase::Starting | CarrierPhase::Waiting | CarrierPhase::Claimed => true,
-                CarrierPhase::Busy | CarrierPhase::Retired => false,
-            }
-    })
+    registry
+        .carriers
+        .iter()
+        .any(|peer| peer.id != me && peer.phase.load().attracts_deference())
 }
 
 /// The pool's rows as the placement rules read them.

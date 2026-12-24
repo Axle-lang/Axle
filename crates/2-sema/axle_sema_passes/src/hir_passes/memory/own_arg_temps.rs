@@ -17,7 +17,7 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, StorageOrigin};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
@@ -97,7 +97,7 @@ impl Binder<'_> {
     /// constructor keeps what it is handed, so a struct value passed to one is
     /// the object's.
     fn owes_a_struct_value(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
-        let is_call = matches!(arg.kind, HirExprKind::Call(_));
+        let is_call = matches!(arg.storage_origin(), StorageOrigin::Call(_));
         let owning_struct = matches!(arg.ty, HirType::User(id) if self.program.is_struct_type(id))
             && !self.program.is_inert_value_ty(&arg.ty);
         owner != ArgsOwner::Constructor && is_call && owning_struct
@@ -217,15 +217,38 @@ impl Binder<'_> {
     /// and has no name to file it under, so every such call leaked what it
     /// returned. Bound to a local, it is released at the scope exit, when
     /// `drop_insertion` proves the caller owns it.
+    ///
+    /// `spawn work();` owes the same for its handle: the task runs on whoever
+    /// holds it, and only a cancel filed against a name tells the runtime to
+    /// release what the task returns. The name gets a block of its own, so the
+    /// handle is given up at once and not when the function ends.
     fn name_discarded_result(&mut self, stmt: &mut HirStmt) -> Option<HirStmt> {
         let HirStmtKind::Expression(value) = &mut stmt.kind else {
             return None;
         };
-        let is_call = matches!(value.kind, HirExprKind::Call(_));
-        if !is_call || !self.owes_release(ArgsOwner::Call, value) {
-            return None;
+        if Self::mints_a_handle(value) {
+            let named = self.bind_to_temp(value, naming::own_discarded_temp);
+            let span = named.span;
+            let scope = HirBlock::new(vec![named], span);
+            return Some(HirStmt::new(HirStmtKind::Block(scope), span));
         }
-        Some(self.bind_to_temp(value, naming::own_discarded_temp))
+        self.owes_a_discarded_result(value)
+            .then(|| self.bind_to_temp(value, naming::own_discarded_temp))
+    }
+
+    /// Whether `value` launches a task and hands its handle back.
+    fn mints_a_handle(value: &HirExpr) -> bool {
+        value.is_launch() && value.ty.is_future_handle()
+    }
+
+    /// Whether `value` is the result of a call or of an `await`, and owns
+    /// something.
+    fn owes_a_discarded_result(&self, value: &HirExpr) -> bool {
+        let is_result = matches!(
+            value.storage_origin(),
+            StorageOrigin::Call(_) | StorageOrigin::Awaited
+        );
+        is_result && self.owes_release(ArgsOwner::Call, value)
     }
 
     /// A call in the block's **value position** is a root call too, and the
@@ -710,6 +733,38 @@ fn main() : i32 { return chain() - 5; }
         )
         .expect("the fixture analyses");
         assert_eq!(own_temps(&program, "chain"), 0);
+    }
+
+    /// A launch nobody keeps is named wherever it stands as a statement, so its
+    /// cancel has a local to be filed against; one the program named is not
+    /// named twice, and an awaited one leaves no handle behind.
+    #[test]
+    fn test_pipeline_a_discarded_launch_is_named_once() {
+        const LAUNCHED: &str = "
+class Node { pub n : i32; constructor(n : i32) { self.n = n; } }
+fn object(n : i32) : Node { sleep(1); return new Node(n); }
+fn nothing() : void { sleep(1); }
+fn plain(n : i32) : i32 { return n; }
+";
+        let cases = [
+            ("spawn object(1);", 1),
+            ("spawn nothing();", 1),
+            ("spawn plain(1);", 1),
+            ("spawn object(1); spawn object(2);", 2),
+            ("let kept = spawn object(1);", 0),
+            ("let n = await spawn plain(1);", 0),
+            ("await spawn nothing();", 0),
+        ];
+        for (body, expected) in cases {
+            let source = format!("{LAUNCHED}fn lost() : void {{ {body} }}\nfn main() : i32 {{ lost(); return 0; }}\n");
+            let program = crate::tests::analyze_code(&source).expect("the fixture analyses");
+            let named = crate::tests::user_fn(&program, "lost")
+                .locals
+                .iter()
+                .filter(|local| local.name.starts_with(naming::OWN_TEMP_PREFIX))
+                .count();
+            assert_eq!(named, expected, "{body}");
+        }
     }
 
     /// `makeSB(3).n` over a struct that holds a buffer: the call result owns

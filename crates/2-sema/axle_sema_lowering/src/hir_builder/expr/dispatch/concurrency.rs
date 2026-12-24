@@ -1,4 +1,4 @@
-//! Concurrency expressions: `spawn f(...)`, `await future`, and async blocks.
+//! Concurrency expressions: `spawn f(...)`, `await future`.
 //!
 //! Every launch surface speaks one handle — `Future<T>` — so `await` peels it
 //! without choosing a backing: the runtime door reads the entry kind.
@@ -80,13 +80,8 @@ pub(crate) fn spawn(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> 
     }
     let inner = convert_expression(ctx, operand);
     check_spawn_borrow_capture(ctx, &inner);
-    // E0729 is `hir_checks::async_check`'s, over resolved types. A spawned
-    // `async fn` call is driven to completion, so peel its `Future<T>` layer.
-    let result_ty = match &inner.ty {
-        HirType::Future(t) => (**t).clone(),
-        other => other.clone(),
-    };
-    let ty = HirType::Future(Box::new(result_ty));
+    // E0729 is `hir_checks::launch_check`'s, over resolved types.
+    let ty = HirType::Future(Box::new(inner.ty.clone()));
     ctx.make_expr(
         span,
         ty,

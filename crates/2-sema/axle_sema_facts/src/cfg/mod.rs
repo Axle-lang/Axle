@@ -9,7 +9,7 @@
 //!   language runs them in, which every flow walker reads instead of deciding.
 //! - [`unwind`] — which HIR expressions carry an unwind edge, and the one
 //!   accessor pair for the cleanups they replay. Three passes touch that list —
-//!   drop insertion writes it, async lowering redirects the reads inside it onto
+//!   drop insertion writes it, machine lowering redirects the reads inside it onto
 //!   frame fields, thread locality stamps the atomicity of what it holds — and
 //!   none may cover a shorter list than the others.
 

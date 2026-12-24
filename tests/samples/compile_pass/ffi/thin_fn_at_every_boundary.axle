@@ -7,7 +7,7 @@
 // A boundary that were left out would not fail loudly: the value keeps its
 // fat `{ code, env }` shape and either reports a mismatch about the ABI
 // (which reads as a spelling problem) or, worse, is accepted with the
-// refusals — captures / throws / async — never consulted.
+// refusals — captures / throws — never consulted.
 //
 // The struct-literal field is the position that matters most, because the
 // value reaches a C caller through a field nobody assigns to afterwards.

@@ -54,7 +54,7 @@ use std::collections::HashSet;
 use std::mem;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::verdict::{HirFunctionKind, SuspensionKind};
+use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
@@ -68,7 +68,7 @@ use crate::call::resolve::{
     resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_dispatch_cleanup_stmts,
     resolve_target, CtorIndex, DtorIndex, FunctionIndex,
 };
-pub use crate::call::sites::{shares_caller_frame, CallSites, EdgeSemantics, TraitPolicy};
+pub use crate::call::sites::{CallSites, EdgeSemantics, TraitPolicy};
 
 /// Whether a `throw` of `class` is answered by one of the `catch` frames the
 /// statement sits inside.
@@ -225,17 +225,17 @@ impl EdgeScan<'_> {
 
     /// Whether a compiler-inserted teardown is an edge of this graph.
     ///
-    /// Only for `CallerFrameOnly`: the destructor runs on the frame that holds
-    /// the cleanup, which is the relation that semantics draws. `EverySite` is
+    /// Only for a relation that follows the caller: the destructor runs on the
+    /// frame that holds the cleanup. `EverySite` is
     /// shared with `may_throw` and `nofree`, whose verdicts an added edge would
     /// move.
     fn files_cleanup_edges(&self) -> bool {
-        self.semantics == EdgeSemantics::CallerFrameOnly
+        self.semantics.follows_the_caller()
     }
 
-    /// The graph's own reading of [`shares_caller_frame`].
+    /// Whether a call to `fid` is an edge of the graph being built.
     fn runs_on_this_frame(&self, fid: FunctionId) -> bool {
-        shares_caller_frame(self.program, self.semantics, fid)
+        self.semantics.admits(self.program, fid)
     }
 
     /// Walk a `spawn`'s target for what it evaluates **here**, filing no edge
@@ -400,17 +400,10 @@ impl HirVisit for EdgeScan<'_> {
     fn visit_expr(&mut self, e: &HirExpr) {
         // No default descent: it would reach the spawn's target and file it.
         if let HirExprKind::Spawn(s) = &e.kind {
-            if self.semantics == EdgeSemantics::CallerFrameOnly {
+            if self.semantics.follows_the_caller() {
                 self.walk_spawn_target(&s.call);
                 return;
             }
-        }
-        // An `async { }` is another body with a frame of its own, none of which
-        // runs here — the cut the suspension seed makes at the same node.
-        if self.semantics == EdgeSemantics::CallerFrameOnly
-            && e.suspension_point() == SuspensionKind::IsAnotherBody
-        {
-            return;
         }
         let edge = match &e.kind {
             HirExprKind::Call(c) => Some(resolve_target(self.program, self.ctors, &c.target)),
@@ -435,6 +428,8 @@ impl HirVisit for EdgeScan<'_> {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+
+    use axle_hir_core::verdict::MachineForm;
 
     use super::*;
     use crate::call::trait_rows::TraitRows;
@@ -708,6 +703,36 @@ fn scoped() : i64 {
             !every.graph.succ()[scoped].contains(&dtor),
             "the every-site relation reads call expressions only"
         );
+    }
+
+    /// A machine runs its first segment on the stack that calls it and a
+    /// `spawn`'s target never does, which is where the two relations that
+    /// follow the caller part.
+    ///
+    /// The callee is marked by hand: the front end hands back a program whose
+    /// machine calls are already coroutine creations, and the relation is read
+    /// before that.
+    #[test]
+    fn test_build_reads_a_machine_callee_as_an_edge_only_under_caller_stack() {
+        let src = "fn work(n : i32) : i32 {
+    var sum : i32 = 0;
+    for (i of 0..n) { sum = sum + i; }
+    return sum;
+}
+fn calls() : i32 { return work(3); }
+fn launches() : i32 { return await spawn work(3); }
+";
+        let mut hir = analyze_code(src).expect("the guard program must compile");
+        let work = node(&hir, "work");
+        hir.functions[work].set_machine(MachineForm::Unlowered);
+        let runs_work = |semantics: EdgeSemantics, caller: &str| {
+            let sites = build(&hir, semantics, TraitPolicy::Opaque).expect("the graph must build");
+            sites.graph.succ()[node(&hir, caller)].contains(&work)
+        };
+        assert!(runs_work(EdgeSemantics::CallerStack, "calls"));
+        assert!(!runs_work(EdgeSemantics::CallerFrameOnly, "calls"));
+        assert!(!runs_work(EdgeSemantics::CallerStack, "launches"));
+        assert!(runs_work(EdgeSemantics::EverySite, "launches"));
     }
 
     /// A body that calls nothing has no edges and nothing unresolved — the

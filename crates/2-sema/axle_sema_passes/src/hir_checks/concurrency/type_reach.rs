@@ -173,7 +173,6 @@ mod tests {
         HirType::Function(FunctionSig {
             params: vec![],
             return_type: Box::new(HirType::I32),
-            is_async: false,
             is_variadic: false,
             abi: FnAbi::Axle,
         })
@@ -210,7 +209,6 @@ mod tests {
         let sig = HirType::Function(FunctionSig {
             params: vec![HirType::Future(Box::new(HirType::I32))],
             return_type: Box::new(HirType::I32),
-            is_async: false,
             is_variadic: false,
             abi: FnAbi::Axle,
         });

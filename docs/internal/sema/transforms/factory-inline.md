@@ -134,7 +134,7 @@ Premises of both, each refusal filed against the function with its blocker:
 | The allocation is returned as `HeapOwned<T>`, never a borrow | The caller must become the owner. A borrow would invent an ownership edge. |
 | No parameter is `own` | An `own` parameter's move would land in the caller's scope. |
 | The allocation's arguments are relocatable (`HirExpr::is_relocatable_operand`) and read no local the body does not declare ahead of it | The statements move in order, so a name, a field read down a chain of names, arithmetic, a plain integer width change (`9 as i64`) and `string.byteLength` read what they read before. A call, an index, an allocation or a checked narrowing does not move. |
-| The function may be spliced (`HirFunction::may_be_spliced_into_call_site`) | It is rewritable (`is_rewritable_body`: not `native`, not `async`, not a `carried_body` stdlib generic, not unreached) and not kept out of line (`@inline(never)`, `@heat(cold)`, a `branch_outline` split). |
+| The function may be spliced (`HirFunction::may_be_spliced_into_call_site`) | It is rewritable (`is_rewritable_body`: not `native`, not a machine, not a `carried_body` stdlib generic, not unreached) and not kept out of line (`@inline(never)`, `@heat(cold)`, a `branch_outline` split). |
 | An instance method belongs to a class and has `self` as its first parameter | A value type's receiver is passed by address, which `SelfExpr` does not map. |
 
 Premises of the Returned shape:
@@ -142,14 +142,14 @@ Premises of the Returned shape:
 | Premise | Why |
 |---|---|
 | Each binding ahead of the return is a scalar (`is_value_primitive`) | A binding that holds storage would be an owned local the caller did not write. A scalar owes no release. |
-| Its value is relocatable, or a call to a body that cannot raise, is not `async` and has no `own` parameter, over relocatable arguments | The call runs once, in the caller, where the factory stood. A raising call would put an exception edge in the caller's body. |
+| Its value is relocatable, or a call to a body that cannot raise, is not a machine and has no `own` parameter, over relocatable arguments | The call runs once, in the caller, where the factory stood. A raising call would put an exception edge in the caller's body. |
 
 Premises of the Built shape:
 
 | Premise | Why |
 |---|---|
 | The body is `let out = <alloc>;`, expression statements that are calls, `return out;` and nothing else | No branch, loop, `try`, `throw` or early `return`: each would move the object's cleanup. |
-| Each call resolves to a body that cannot raise and is not `async` | Same reason. |
+| Each call resolves to a body that cannot raise and is not a machine | Same reason. |
 | `out` appears only as a whole argument, and at a position `OwnershipFacts::lends_arg` answers for | The callee keeps nothing of it. A receiver counts like any other argument. |
 | Every other argument is relocatable and reads no local | The body declares no other local. |
 

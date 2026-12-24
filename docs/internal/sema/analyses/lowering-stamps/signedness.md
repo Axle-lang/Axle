@@ -183,11 +183,11 @@ negative:
 
 - every call into the function is one the walk lists (`shared/enumerated_calls.rs`).
   It is non-native, is not `main`, has no `@link(symbol = …)`, and is not a generic
-  template, a carried body or an async body. A **method** qualifies like a free
+  template, a carried body or a machine. A **method** qualifies like a free
   function, and the same answer additionally rules out an override in a subclass and a
   slot of an implemented trait, which a `(class, method)` search cannot see;
 - it is **not** `address_taken`. That set captures every reference other than a direct
-  call: a vtable slot, a `spawn` thunk, an async resume, a function value. Its absence
+  call: a vtable slot, a `spawn` thunk, a machine resume, a function value. Its absence
   proves the only references are the enumerated direct `Call(Function)` /
   `Call(Method)` sites;
 - the compilation is a final binary with a `main` entry, so every other user function

@@ -132,6 +132,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ty::HirType;
+    use axle_hir_core::verdict::LentArguments;
 
     use super::*;
     use crate::expr::{HirAssignExpr, HirCallExpr, HirCallTarget};
@@ -270,6 +271,7 @@ mod tests {
             resume: FunctionId::new(0),
             frame_type: TypeId::new(OWNER),
             args: Vec::new(),
+            lent_arguments: LentArguments::default(),
         }));
         assert!(block_of(registration).memory_effects().opaque);
     }

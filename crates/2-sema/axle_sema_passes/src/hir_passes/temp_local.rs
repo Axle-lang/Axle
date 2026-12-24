@@ -79,7 +79,7 @@ impl LocalMinter {
 
     /// Mint a fresh `LocalId` and record a default `HirLocal` for it. `name`
     /// receives the freshly-minted id so a caller whose naming convention is
-    /// id-derived (`__ret{n}`, an async temp) spells it once, at the mint.
+    /// id-derived (`__ret{n}`, a machine temp) spells it once, at the mint.
     pub(crate) fn fresh(
         &mut self,
         name: impl FnOnce(LocalId) -> String,
@@ -108,6 +108,17 @@ impl LocalMinter {
         };
         local.set_role(role);
         self.minted.push(local);
+        id
+    }
+
+    /// Mint the name a pattern binds in place of `binder`, whose value is copied
+    /// from it. The payload is taken out of the enum where the pattern binds, so
+    /// that stamp goes to the new name; `binder` keeps the releases it owes.
+    pub(crate) fn fresh_binder_for(&mut self, binder: &HirLocal) -> LocalId {
+        let id = self.fresh(|_| binder.name.clone(), binder.ty.clone(), binder.span);
+        if let Some(minted) = self.minted.last_mut() {
+            minted.set_binder_owns_payload(binder.binder_owns_payload);
+        }
         id
     }
 

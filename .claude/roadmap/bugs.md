@@ -15,7 +15,6 @@ An entry stays open as long as the blocker described below is not lifted
 | id | Title | Severity | Area |
 |---|---|---|---|
 | `§280` | An abandoned task handle leaks on copy by assignment and in a partially drained `Future<T>[]` | 🟡 | sema · handle_flow |
-| `§836` | A cancelled `async fn` leaks a value that a release flag frees | 🟢 | sema · async_lowering ; codegen + runtime · frame descriptor |
 | `§862` | An array field whose value enters a struct literal once no longer ever releases what a store moves | 🟡 | sema · drop_insertion (field plan) |
 | `§841` | A value stored after the fact in a field that a struct literal carries sometimes stays unreleased | 🟢 | sema · drop_insertion |
 | `§842` | The payload of an enum field of a struct is never released | 🟢 | sema · drop_insertion (field plan) × synth_destructors |
@@ -27,7 +26,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§527` | A `for … of` variable or a `try` resource cannot be written | 🟢 | sema · loops / try |
 | `§108` | A handle whose index comes out as `i64` keeps its register slot | 🟢 | sema · drop_insertion / stdlib net |
 | `§1103` | A redirect's absolute Location is read after the response that owned it is released | 🟠 | stdlib · net, ownership |
-| `§0.0` | `AsyncDropKind::of_value` returns `None` for an array: result discarded without release | 🟢 | sema · launch_result / async_drop |
+| `§0.0` | `SlotDropKind::of_value` returns `None` for an array: result discarded without release | 🟢 | sema · launch_result / frame_drop |
 | `§174` | Four `Thread` results remain leaked by choice (tuple, alias, trait slot, `async fn`) | 🟡 | sema · launch_result |
 | `§340` | Two generic classes that are named after their parameter are refused | 🟢 | sema · instantiation |
 | `§281` | A reserved word is reserved everywhere, without grammatical context | 🟢 | front-end · lexer |
@@ -45,7 +44,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§538` | A task, a launch or its result value is not released | 🟡 | sema + codegen + runtime · concurrency |
 | `§539` | A string or an element shared with a container is not released | 🟡 | sema · drop_insertion × collections |
 | `§696` | A local moved into an `own` parameter on one branch is not released on the other path | 🟡 | sema · drop_insertion (release flags) |
-| `§666` | An object lent to an `async fn` is never released | 🟡 | sema · escape × async |
 | `§848` | A `catch` clause already covered by an earlier clause is accepted and never runs | 🟢 | sema · hir_checks/exceptions |
 | `§849` | `use … as Alias` is ignored when the imported name is a type | 🟢 | sema · imports × type resolution |
 | `§850` | A function bearing the name of an imported symbol produces a "compiler bug" message | 🟢 | sema · pre-passes |
@@ -92,7 +90,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1032` | `Pattern.matches` recompiles the pattern on every call and reads a compile error as `false`; `split` joins by newline | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
 | `§1046` | `padStart` / `padEnd` accept a pad target no ceiling refuses | 🟢 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
 | `§1047` | A string above the payload bound is reported as out of memory | 🟢 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
-| `§1048` | `Socket.readAsync(0)` is read as one byte where the stream read refuses it | 🟢 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
+| `§1048` | `Socket.read(0)` is read as one byte where the stream read refuses it | 🟢 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
 | `§1049` | `System.getProperty` cannot tell an unset key from an empty value | 🟢 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
 | `§1050` | Every `Random` instance is the one process-wide stream, and `seed` reseeds them all | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
 | `§1051` | `stringFromBytesRaw` hands an interior NUL to `AxleString::build`, whose contract says NUL-free | 🟢 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
@@ -263,12 +261,12 @@ lowers `UNBALANCED_CEILING` by as many.
 
 An object argument handed to a launch, a task result abandoned, cancelled or awaited through `Async::all`, a `Future` stored then abandoned on a path: one of them stays allocated. Several samples carry a name asserting the opposite (`…_is_released_once`) and yet count one more allocation than releases, which requires first checking whether the counter sees the release done in the runtime.
 
-**Repro**: the 7 samples of `tests/samples/compile_pass/` that carry
+**Repro**: the 6 samples of `tests/samples/compile_pass/` that carry
 `// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released`, for example
-`concurrency/abandoned_task_result_is_released_once.axle`, `concurrency/async_await_in_assign_index_target.axle`, `concurrency/async_cancel_releases_owned_frame_field.axle`, `concurrency/await_all_basic.axle`, `concurrency/await_all_boxed_element_with_arena_mark.axle`, `concurrency/spawn_ctor_parks_self_then_raises_keeps_the_object.axle` (a `spawn new` whose constructor parks `self` then raises: its twin without `spawn`, `exceptions/heap_object_whose_constructor_parks_self_then_raises.axle`, releases everything).
+`concurrency/await_all_stored_future.axle`, `concurrency/await_all_timeout_cancel.axle`, `concurrency/task_crew_spreads.axle`, `concurrency/spawn_ctor_parks_self_then_raises_keeps_the_object.axle` (a `spawn new` whose constructor parks `self` then raises: its twin without `spawn`, `exceptions/heap_object_whose_constructor_parks_self_then_raises.axle`, releases everything).
 Each is measured by `axle build -O 2 --alloc-stats`, then by running the binary.
 
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/launch_result.rs`, `hir_passes/memory/escape/handover/`, `hir_passes/concurrency/async_lowering/` ; `crates/4-runtime/axle_runtime/src/concurrency/result_drop.rs` ; the counter: `crates/3-codegen/axle_codegen/src/compiler/alloc_stats.rs` (`ALLOC_STATS_REDIRECTS`).
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/launch_result.rs`, `hir_passes/memory/escape/handover/`, `hir_passes/concurrency/machine_lowering/` ; `crates/4-runtime/axle_runtime/src/concurrency/result_drop.rs` ; the counter: `crates/3-codegen/axle_codegen/src/compiler/alloc_stats.rs` (`ALLOC_STATS_REDIRECTS`).
 
 **Guard**: the sweep `every_run_sample_releases_what_it_allocates_or_says_why_not`
 (`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`). A corrected sample
@@ -294,20 +292,6 @@ that keeps its mark fails the sweep: the fix removes the marks and
 lowers `UNBALANCED_CEILING` by as many.
 
 **Severity**: 🟡 (leak on a correct path, never a wrong release).
-
-### §666 — An object lent to an `async fn` is never released 🟡
-
-```axle
-async fn readIt(n : Node) : i32 { await Async::sleep(0); return n.v; }
-fn scenario(log : Shared<Log>) : void { let a : Node = new Node(5, log); let f = readIt(a); let v = await f; }
-```
-
-**Repro**: `allocs=1 frees=0`; the `drop()` of `a` still runs (the journal counter is
-right), so only the memory is lost. The same object passed to a `spawn` is balanced.
-
-**Guard**: `async_fn_taking_an_object`, to be added to `drop_releases.rs`. Neighbour of §538.
-
-**Severity**: 🟡.
 
 ### §524 — `mut` is accepted on a scalar or enum parameter, where it changes nothing
 
@@ -500,31 +484,31 @@ stream, pinned on the `Wire` and not as a count in `ask`.
 
 **Depends on** : none.
 
-### §0.0 — `AsyncDropKind::of_value` returns `None` for an array: a discarded result leaks 🟢
+### §0.0 — `SlotDropKind::of_value` returns `None` for an array: a discarded result leaks 🟢
 
 A `T[]` returned by a task whose result nobody consumes, a discarded `Future<T[]>` and
-the element of a `join` go through `AsyncDropKind::of_value`, which returns `None` for
+the element of a `join` go through `SlotDropKind::of_value`, which returns `None` for
 an array. A `SpawnResult::Discarded` `T[]` is released by the thunk (`result_release`);
 the forms this path does not cover remain open: the task's `unclaimed_release`, a
 discarded `Future<T[]>` and an element of `join`.
 
-**Where** : `crates/0-base/axle_hir_core/src/verdict/memory/release/async_drop.rs` (`AsyncDropKind`,
+**Where** : `crates/0-base/axle_hir_core/src/verdict/memory/release/frame_drop.rs` (`SlotDropKind`,
 `of_value`, `abi_discriminant`) ; `crates/4-runtime/axle_runtime/src/concurrency/coro/types.rs`
 (`ResultDrop`, which carries neither `Array` nor the per-element walk) ;
 `crates/4-runtime/axle_runtime/src/concurrency/task/tcb.rs` (`ResultRelease`).
 
-**Docs** : `docs/internal/concurrency/async-world.md` (« A frame's owned fields are
+**Docs** : `docs/internal/concurrency/event-loop.md` (« A frame's owned fields are
 released on every teardown path, cancel included ») ; `docs/internal/codegen/lowering/concurrency.md`
 (« The teardown descriptor »).
 
 **Repro** : a `Future<i32[]>` coming from an `async fn` that returns a `T[]` (`new T[n]`),
 never awaited: `of_value` names no release for its result.
 
-**What blocks** : the ABI discriminant `ASYNC_DROP_ARRAY` exists (one thunk per element
+**What blocks** : the ABI discriminant `SLOT_DROP_ARRAY` exists (one thunk per element
 type, used by frame fields), but `ResultDrop::from_abi` does not decode it, and there is
 no release on the result side: `ResultDrop` knows only `String`, `Shared` and `Owned`.
 The per-array release must be carried there, which means a serialised variant of
-`AsyncDropKind` (CONV-005), a bump of `CURRENT_SCHEMA_VERSION` and a rebuild of the four
+`SlotDropKind` (CONV-005), a bump of `CURRENT_SCHEMA_VERSION` and a rebuild of the four
 staticlibs. It is an ABI change: it waits for a go.
 
 **Guard** : `--alloc-stats` cannot be the oracle: the redirection rewrites only the user
@@ -577,14 +561,14 @@ netaudit outside the corpus.
 The `string` result of a `Thread` entry is now released by the worker:
 `returns_owned_string` recognises an `own : string` parameter returned as it is, so the
 entry that hands back to the caller the buffer it was given is proven, and the thunk
-releases it through `AsyncDropKind::String`. The other named forms were already covered:
+releases it through `SlotDropKind::String`. The other named forms were already covered:
 `T[]`, a struct with a destructor, a handle class and an owned object returned through an
 `own` parameter (`HirSpawn::result_release`).
 
 Four forms stay leaked **on purpose**, because a wrong release would be a double free
 (`handles::release` rebuilds a `Box`):
 
-- a tuple with owned fields (no arm of `release_of`; `AsyncDropKind::of_value` returns `None`);
+- a tuple with owned fields (no arm of `release_of`; `SlotDropKind::of_value` returns `None`);
 - an alias return `return p;` from an entry whose ownership nothing proves (provenance `Unproven`);
 - an entry through a trait slot or a function value (no single resolved owner, E0748);
 - an `async fn` entry (`CoroCreate`, which `launched_hands_over` refuses).
@@ -1086,7 +1070,7 @@ overload findings and the rest of the pass.*
 
 ## #glm — GLM audit, pass 4 (2026-11-01)
 
-*Four agents in the remote corners: async_lowering + auto_vectorize read in full, the giant
+*Four agents in the remote corners: machine_lowering + auto_vectorize read in full, the giant
 idioms, the codegen corners never swept, and the sema↔codegen contract at the scale of the 18
 stamped facts (the table lives in §457 in `reference.md`). The probes of pass 3 are closed: the
 candidate double free of the break-through-two-try is falsified (clean
@@ -1179,7 +1163,7 @@ has been updated against the tree.*
 |---|---|---|
 | `§280` | open, declared copy fixed | `let g = spawn work(); let h = g;` now emits a `cancel_future_handle` on the owner (`Flow::rebind`, `Flow::revive_release`, `walk/alias.rs` ; guards `test_abandoned_handle_copy_*` in `handles/abandoned.rs`). Remain open: the assignment `h = g;` (lifetimes not ordered) and `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; await fs[0];`, which emits no cancel for `fs[1]` — the release is indexed by `LocalId`, so there is no element. |
 | `§108` | open | `HANDLE_RAW_INDEX_METHOD = "rawHandle"` (`naming/handles.rs:50`) ; `ReleasedElsewhere::index_escaped` (`axle_sema_facts/src/ownership/locals/released_elsewhere.rs`) ; guard `handle_release_hir.rs::test_a_handle_whose_index_is_read_out_is_released_by_nobody` present. |
-| `§0.0` | open | `ResultDrop` carries only `None`, `String`, `Shared`, `Owned` (`coro/types.rs:30-58`), and its doc says that an array releases nothing; `SlotDrop::from_abi` decodes `ASYNC_DROP_ARRAY` for a frame field only. |
+| `§0.0` | open | `ResultDrop` carries only `None`, `String`, `Shared`, `Owned` (`coro/types.rs:30-58`), and its doc says that an array releases nothing; `SlotDrop::from_abi` decodes `SLOT_DROP_ARRAY` for a frame field only. |
 | `§174` | open | `launch_result/proofs.rs`, `handover/fate.rs::thread_result_walk` (l. 93) present; the three tests cited exist (`handover/tests.rs`, `launch_result_ir.rs` ×2); the two `string` result samples exist under `tests/samples/compile_pass/memory/`. |
 | `§340` | open | `axle check` on the repro: `E0001 class ListIterator is not generic`. Guard `compile_fail/generics/mutual_generic_cycle.axle` added. |
 | `§281` | open | `KEYWORDS` contains `type`, `drop`, `malloc`, `free` (`keywords.rs:31,61,63,64`) and `of` (l. 87); `let of : i32 = 1;`: « expected an identifier, found `of` ». |
@@ -1187,7 +1171,11 @@ has been updated against the tree.*
 | `§345` | open, repro replaced | `trait Named<T> : Source<T>` with `pull(self) : string` for `Named<i32>`: `✓ Check successful`. The `ArrayList<T>` slot in a trait is refused by E0014 at the declaration. |
 | `§351` | open | `instantiate_nested_generics` → `named_instance(ctx, pretty: String, …)` (`types/mod.rs:204`) ; the test `test_named_instance_unregistered_name_reports_internal_error` exists (`types/tests.rs:92`). |
 | `§354` | open | `trait_default_not_carried` (`error/msg/oop.rs:111`, reasons `carry_reason::*`) ; `trait_default_carry.rs` ; the two tests cited exist (`src/tests/workspace_traits.rs`). |
+| `§1194` | An enum or a closure held by an abandoned task keeps what it owns | 🟢 | sema · frame teardown |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | 🟢 | `drop_insertion` |
+| `§1211` | A local filled by a stack object, then by a call in a loop, frees none of them | 🟠 | `escape` · `drop_insertion` |
+| `§1219` | An array literal kept in a local and returned is released by nobody | 🟠 | `sema · drop_insertion` |
+| `§1220` | An `https://` exchange blocks the carrier that runs its task | 🟠 | `stdlib · axle_tls` |
 
 ### Context of the file moves
 
@@ -1236,41 +1224,6 @@ shared-block layout brings back an internal codegen error.
 (the refusal to lift), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/mem/` (the `share` verb).
 **Size**: M. **Severity**: 🟡.
 **Depends on**: §507.
-
-### §836 — A cancelled `async fn` leaks a value that a release flag frees 🟢
-
-```axle
-async fn stored_after(c : i32, naps : i64) : i32 {
-    var a = new Node(c);
-    let b = a;
-    a = new Node(2);                  // `a`'s own value, under its own flag
-    await Async::sleep(naps);         // cancelled here: `Node(2)` leaks
-    if (c > 5) { return a.v + eat(b); }
-    return a.v;
-}
-```
-
-**Repro** : the form above called 64 times with `timeout(1)` on `Async::sleep(60000)`,
-`-O 0 --alloc-stats`: one allocation more than releases per cancellation.
-
-**Cause** : a frame field whose release is guarded by a `LocalRole::DropFlag` stays outside the
-teardown descriptor (`async_lowering::flag_classes::foreign_guarded`), because the descriptor is
-static and cannot read the flag. Any value that a release flag guards in an `async fn` (the own
-value of a separated member, the shared value whose separated member has left) therefore leaks
-on cancellation. An `own` parameter of an `async fn` is not bound before the plan
-(`bindings::own_param_binding`) for the same reason.
-
-**Lead** : `AsyncFrameDrop` carries a guard (`guard: Option<u32>`, the flag's field), the
-`ASYNC_FRAME_DROP_*` entry gains a guard offset word (an ABI change to the descriptor), and
-`teardown_coro_frame` skips the entry when the guard byte is raised, as the body skips
-`if (!flag) release`. Admission: a field released under a single guard at all its sites; the
-snapshots (split and separation) stay out, being emptied only on the path that releases.
-
-**Guard** : `stored_after` from
-`tests/samples/compile_pass/concurrency/async_cancel_releases_a_copied_or_flagged_frame_value.axle`
-with the store before the suspension, in the cancellation loop.
-
-**Severity** : 🟢 (leak on cancellation, never a double release).
 
 ### §841 — A value stored afterwards in a field that a struct literal carries sometimes stays unreleased 🟢
 
@@ -1858,14 +1811,14 @@ MISSING FACT: the two refusals told apart at the allocator door (a typed result,
 **Size**: S
 **Source**: scout hunt of stdlib and runtime natives.
 
-### §1048 — `Socket.readAsync(0)` is read as one byte where the stream read refuses it 🟢
+### §1048 — `Socket.read(0)` is read as one byte where the stream read refuses it 🟢
 
-`Socket_readAsync` clamps `max` with `max.clamp(1, ASYNC_READ_MAX_BYTES)`, so `max <= 0` becomes a one-byte read; the synchronous stream read refuses the same request with `INVALID_READ_REQUEST_MESSAGE`. Two doors for one request answer differently. `isReachable` (`dns.rs`) turns a zero or negative timeout into `Duration::ZERO` and answers `false` without trying, which the surface does not say.
+`Socket.read` clamps `max` with `max.clamp(1, SOCKET_READ_MAX_BYTES)`, so `max <= 0` becomes a one-byte read; the synchronous stream read refuses the same request with `INVALID_READ_REQUEST_MESSAGE`. Two doors for one request answer differently. `isReachable` (`dns.rs`) turns a zero or negative timeout into `Duration::ZERO` and answers `false` without trying, which the surface does not say.
 
-> **To reconfirm:** that the `.axle` doc of `readAsync` promises no coercion, and that `isReachable` documents the zero timeout.
+> **To reconfirm:** that the `.axle` doc of `Socket.read` promises no coercion, and that `isReachable` documents the zero timeout.
 
 **Guard**: a sample calling both reads with `max = 0` expecting the same refusal; red before the fix.
-**Where**: `crates/5-stdlib/axle_stdlib/native/net/async_io.rs`, `crates/5-stdlib/axle_stdlib/native/net/stream.rs`, `crates/5-stdlib/axle_stdlib/native/net/dns.rs`.
+**Where**: `crates/5-stdlib/axle_stdlib/native/net/socket_wait.rs`, `crates/5-stdlib/axle_stdlib/native/net/stream.rs`, `crates/5-stdlib/axle_stdlib/native/net/dns.rs`.
 **Size**: S
 **Source**: scout hunt of stdlib and runtime natives.
 
@@ -2103,10 +2056,10 @@ When a timeout is set, the TLS layer applies it as the socket read and write tim
 
 `capture_done` (`crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/capture.rs:72`) builds every IO and offload-poll completion with `result_drop: ResultDrop::None`; its own comment says the classification rides `axle_coro_create`, the coroutine path only. `axle_coro_cancel` (`concurrency/coro/consume.rs:184`) releases a `Done` entry's result through `result_drop.release(result)`, which is a no-op for `None`.
 
-Two IO operations hand out an owned value through that path (`crates/5-stdlib/axle_stdlib/native/net/async_ops.rs`): `ReadOp` returns an owned `AxleString` (`into_raw_i64`), and `AcceptOp` returns a handle registered with `handles::register_locked`, which owns the accepted socket. When such a future has settled `Done` and is then cancelled instead of awaited, the string or the socket descriptor is never released.
+Two IO operations hand out an owned value through that path (`crates/5-stdlib/axle_stdlib/native/net/socket_wait.rs`, `server_socket.rs`): `ParkedText` returns an owned `AxleString` (`into_raw_i64`), and `ParkedAccept` returns a handle registered with `handles::register_locked`, which owns the accepted socket. When such a future has settled `Done` and is then cancelled instead of awaited, the string or the socket descriptor is never released.
 
 **Guard**: A runtime test that registers an `IoPollable` completing with an owned string, lets it settle, cancels it, and asserts one release (red today); and an integration sample that runs N expired `Async::all([...]).timeout(ms)` over a socket pair and compares open descriptors before and after.
-**Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/capture.rs`, `concurrency/coro/consume.rs`, `crates/5-stdlib/axle_stdlib/native/net/async_ops.rs`, `concurrency/coro/join.rs`
+**Where**: `crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler/capture.rs`, `concurrency/coro/consume.rs`, `crates/5-stdlib/axle_stdlib/native/net/socket_wait.rs`, `concurrency/coro/join.rs`
 **Size**: M
 **Source**: security review of the tree at `c5038b5`, read and not run.
 
@@ -2143,6 +2096,30 @@ Same queue as §139, a different symptom: here the queue grows.
 **Size**: M
 **Source**: found while checking how a trait bound reaches a method.
 
+### §1136 — `await spawn f(x).timeout(ms)` is refused with E0015 on the task's result type, not on the precedence that caused it 🟡
+
+`spawn` takes a whole postfix expression, so `spawn f(x).timeout(ms)` spawns `f(x).timeout(ms)`: `.timeout` is looked up on `f`'s `i32` result. The program is wrong, but the two diagnostics (E0001 "initializer is `void`", E0015 "Method `timeout` not found on type `i32`") never say that the deadline was attached to the call inside the task instead of its handle. Naming the handle first (`let t = spawn f(x); await t.timeout(ms)`) or `(spawn f(x)).timeout(ms)` under `await` compiles.
+
+**Repro**: `fn work(x : i32) : i32 { return x; }`, `let v : i32 = await spawn work(1).timeout(50);`; `axle check` prints E0001 and E0015.
+**Guard**: a `compile_fail` sample whose expected diagnostic carries a hint naming the parenthesised handle.
+**Where**: `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/concurrency.rs` (the spawn operand), `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/intrinsics/task_methods.rs`
+**Size**: S
+**Source**: found while writing the target program of the colorless concurrency work.
+
+### §1194 — An enum or a closure held by an abandoned task keeps what it owns 🟢
+
+A task given up while it waits releases the fields its frame descriptor names. `DropEnumPayload` and
+`DropClosureEnv` name no field of it (`frame/release.rs`, `FrameSlots::released_slot` answers nothing for
+both), so the object in an enum's payload and a closure's environment stay allocated. A task that runs to its
+end releases both.
+**Repro**: a function that holds `Got::Full(new Node(1))` across a `sleep(1000)`, launched and awaited with
+`timeout(1)`.
+**What blocks**: `SlotDropKind` has no entry for a release that depends on a tag or on an environment's layout;
+`FrameArrayDrop` shows the way, a release codegen emits as a function of its own.
+**Guard**: the resident size on a gradient of abandoned tasks: the runtime's releases are not counted by
+`--alloc-stats`.
+**Size**: M.
+
 ### §1210 — A named object is leaked when a cleanup raises over its `return` 🟢
 
 A `return` computes its value, then a `finally` or a `defer` raises: the value has no
@@ -2167,3 +2144,59 @@ fn f(n : i32) : Node ! Boom {
 **Docs**: `docs/internal/sema/transforms/drop-insertion/exits.md`
 **Guard.** `exceptions/value_abandoned_by_a_raising_cleanup_is_released.axle`, with these four functions added.
 **Size**: M
+
+### §1211 — A local filled by a stack object, then by a call in a loop, frees none of them 🟠
+
+```axle
+fn plain(v : i32) : Node { return new Node(v); }
+var last : Node = plain(0);                       // inlined: `stack Node(0)`
+for (n of 1..5) { last = plain(n); }              // each a heap object
+```
+
+4 allocations, 0 frees, at `-O 0`. `plain(0)` is inlined and its object goes to the
+stack, so the local owes no release, and the heap objects stored after it have none. With
+a callee that is not inlined, every object is freed: the tier of the first value decides
+for the ones that follow.
+
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/` (the promotion),
+`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/` (the release)
+**Docs**: `docs/internal/memory/ownership/escape-analysis.md`
+**Guard.** That program as a `compile_pass` sample, held to its allocation balance: a local
+a call stores into is not promoted, or its later values are released.
+**Size**: M
+
+### §1219 — An array literal kept in a local and returned is released by nobody 🟠
+
+`return [ new Node(1) ];` hands the array and its objects to the caller, which releases them. Naming the array first
+loses both: neither the callee nor the caller releases the buffer or what it holds.
+
+```axle
+class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+fn named() : Node[] {
+    let xs : Node[] = [ new Node(1) ];
+    return xs;
+}
+fn main() : i32 {
+    let got : Node[] = named();
+    return got[0].v - 1;
+}
+```
+
+With `--alloc-stats` at `-O 0`, the program allocates two blocks and frees none; written `return [ new Node(1) ];`, it
+frees both. The initialiser is a block that fills the buffer and names it, and the proof that a returned local is fresh
+does not read through that block.
+
+**Workaround**: return the literal directly.
+**Guard**: the program above frees as many blocks as it allocates, for elements that are a scalar, an object and a string.
+**Size**: to be measured.
+
+### §1220 — An `https://` exchange blocks the carrier that runs its task 🟠
+
+`__axle_tls_connect`, `__axle_tls_read` and `__axle_tls_write` block on a `TcpStream` in place, and their declarations in `axle/net/tls.axle` carry no `@wait(parks)`. A task that makes an `https://` request holds its carrier for the resolution, the handshake and every read, so the other tasks of that carrier stop. The same request over `http://` waits on a worker of the offload pool.
+
+**Repro**: on one carrier, `spawn` a request to an `https://` server that accepts and then says nothing, and a task that counts turns of `sleep(10)`. The count stands still until the request ends.
+**Where**: `crates/5-stdlib/axle_tls/src/stream.rs`, `crates/5-stdlib/axle_stdlib/axle/net/tls.axle`.
+**Fix**: hand the three calls to the offload pool the way the socket verbs do. `axle_tls` does not depend on the runtime, so the hand-off belongs to a native of `axle_stdlib` in front of it, or the TLS state machine is driven over the `Socket` verbs.
+**Workaround**: `Thread::run` for a long exchange.
+**Guard**: the program above, whose count goes on while the request waits.
+**Docs to update with it**: `docs/public/concurrency/sockets-dns-http.md` and `tasks-and-threads.md`.

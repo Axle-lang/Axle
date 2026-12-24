@@ -52,7 +52,6 @@ The rule, its module key and its exemptions are in
 | `const` | On a **field** (with `[static] [const] [readonly]` above): a field-mutability marker. At **file scope**: a top-level constant. It is not a local-binding keyword — inside a body, write `let` (never reassigned) or `var` (reassigned). See [Variable declarations](#variable-declarations). |
 | `mut` | On a parameter or a receiver only: the ownership prefix saying the callee writes what the caller passed. It is not a binding marker — `let mut` is a parse error that names `var`. See [Variable declarations](#variable-declarations). |
 | `Shared<T>` | refcount + cross-thread (type, not a modifier — see [`../memory/tiers/shared-refcount.md`](../memory/tiers/shared-refcount.md)) |
-| `async` | `async fn` only — the body is rewritten into a coroutine state machine; calling it mints `Future<T>`. See [`async fn`](#async-fn) below. |
 
 These modifiers span **three orthogonal channels** — keep them distinct:
 
@@ -76,47 +75,30 @@ These modifiers span **three orthogonal channels** — keep them distinct:
    elements of values (`HirExpr::local_holding_the_value`); a step through an
    object, a `T[]` or a pointer is a handle and stops the walk.
 
-### `async fn`
+### A function that waits
 
-The body is rewritten into a coroutine state machine
-(`concurrency/async_lowering`). Calling it runs the body up to its first wait and mints a `Future<T>`; `await` drives the cooperative event loop of the awaiting thread,
-where several machines interleave. Another thread runs its own loop over its own
-task table and reactor.
-
-**What the body refuses.** Each gate is scoped to an `async fn` body — the same
-shapes are legal in an ordinary function:
-
-| Code | Refuses | Sample (under `tests/samples/compile_fail/concurrency/`) |
-|---|---|---|
-| E0721 | `await` inside a loop | `async_await_in_loop.axle` |
-| E0722 | `await` inside `defer` / `synchronized` / `try`-with-`finally` — a bare `try`/`catch` around an `await` is allowed (the NodeJS model). A `try (r : T = …)` resource's close is a `defer`, so the rule reaches it through the `defer` spelling, not the `try` — except when the form carries its own `finally`, which is a `try`-with-`finally` and refused as one | `async_await_in_try_finally.axle` |
-| E0723 | `async fn main` | `async_main.axle` |
-| E0725 | an arena allocation (no sample; unit test `test_async_check_arena_alloc_in_async_emits_e0725`) | none |
-| E0726 | a body with no suspension point | `async_no_suspension.axle` |
-| E0767 | anything that parks the task driving the machine: a `synchronized` block, or a call reaching a function that waits | `async_fn_enters_synchronized_is_e0767.axle` |
-
-E0724 (`spawn` of an `async fn`) is retired and never emitted: `spawn` of an
-`async fn` drives the coroutine on the spawned task, and an `async fn` may
-`spawn` a `Future<T>` and `await` it across a suspension.
+Nothing in a declaration says that a function waits, and its callers do not
+change: `f(x)` waits for the result, `spawn f(x)` gives a `Future<T>`. `async` is
+an ordinary identifier; before a declaration or a block it earns a parse error
+that says what to write (`async_is_not_a_keyword.axle`).
 
 **One error channel.** A `throw` re-raises at the awaiting site and is caught by
 an in-body `try`/`catch`.
 
 **The awaitables.**
 
-- `Async::sleep(ms) : Future<void>` is the base awaitable.
+- `spawn sleep(ms) : Future<void>` is a timer. `sleep(ms)` waits in place.
 - `await t.timeout(ms)` resolves with a deadline or throws `TimeoutException`, caught
   by the same `try`/`catch`.
-- `Async::all(futures)` joins a `Future<T>[]` into one
+- `Future::all(futures)` joins a `Future<T>[]` into one
   storable `Future<T[]>` (E0738 operand shape, E0739 arity).
-- The awaitable stdlib IO: `Socket.connectAsync` / `readAsync` / `writeAsync`
-  and `ServerSocket.acceptAsync` arm the OS event queue behind `io_poller`
-  (epoll / kqueue / event ports / IOCP); `dnsResolveAsync` runs on the
-  runtime's elastic offload worker pool.
-- HTTP is not among them: `HttpClient::getAsync` / `postAsync` are written in
-  Axle and `spawn` the exchange, answering a `Future<string>` whose `await` is
-  itself a suspension point.
-- File IO has no async verbs. See the limits table at the end of this page.
+- The stdlib's waits are ordinary verbs, which a spawned function makes without
+  a stack. `Socket.connect` / `read` / `write` and `ServerSocket.accept` arm the
+  OS event queue behind `io_poller` (epoll / kqueue / event ports / IOCP);
+  `dnsResolve` runs on the runtime's elastic offload worker pool.
+- HTTP is written in Axle over those verbs: to overlap requests, `spawn` a
+  function that makes one.
+- File IO has no awaitable verbs. See the limits table at the end of this page.
 
 ## Modifier, signature or annotation
 
@@ -126,14 +108,15 @@ an in-body `try`/`catch`.
 |---|---|---|
 | `pub`, `pub(crate)`, `pub(file)`, `pub(derived)` | Yes: the name is no longer reachable | modifier |
 | `static` | Yes: the call is `Class::method(…)` | modifier |
-| `async` | Yes: the call answers a `Future<T>` | modifier |
 | `self`, `mut self`, `own self`; `own` and `mut` on a parameter | Yes: the caller must give or lend | signature |
 | `! E` | Yes: the caller must catch or declare it (E0005) | signature |
 | `@inline`, `@heat`, `@float`, `@vectorize`, `@unroll` | No: the program computes the same value | annotation |
 | `@target`, `@link`, `@layout` | No: they describe the binding to what lies outside the program | annotation |
 | `@derive` | No: it generates code beside the declaration | annotation |
 
-`@wait(parks)` is the one annotation that fails the test: a caller notices it (an `async fn` may not call a function that parks, E0767). It is written by the standard library alone, and a program that writes it is refused (E0011, E0012), because an annotation is a claim taken at its word.
+`@wait(parks)` is written by the standard library alone, on a native that waits: it
+tells the compiler what no body can show. A program that writes it is refused
+(E0011, E0012), because an annotation is a claim taken at its word.
 
 ## Statement termination
 
@@ -353,7 +336,7 @@ one, which is the failure the feature exists to prevent.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `readFileAsync` / `writeFileAsync` | Not implemented: the file IO surface has no async verbs. There is no fd the reactor can watch for a regular file. | The file module of `axle_stdlib`, beside the reactor-backed socket verbs. |
+| `readFileAsync` / `writeFileAsync` | Not implemented: the file IO surface has no awaitable verbs. There is no fd the reactor can watch for a regular file. | The file module of `axle_stdlib`, beside the reactor-backed socket verbs. |
 | Default values on parameters (`p : T = v`) | Not implemented: `Parameter` carries a name, a type, an ownership kind, a span and a `noalias` flag, and the parser reads no `=`. The stdlib uses name families (`appendI32`, `appendI64`) instead. | `Parameter` in `crates/0-base/axle_ast/src/declaration/function.rs`, with the constant-only rule of E0760 reused for the default. |
 | Reordering arguments by label (`f(b: 1, a: 2)`) | Refused with E0745: a label names a position and does not move the value. The open question is evaluation order. | `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/args/named_args.rs`, by binding each argument to a temporary in source order before the call. |
 | Assignment to a class `static` field | A static field is read through `::` as a class-scoped constant. Whether a write has any form is **Unverified**: no search reached the write path. | The lvalue path in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/access_grp/lvalue.rs`, beside `enforce_field_writable`. |
@@ -382,5 +365,5 @@ one, which is the failure the feature exists to prevent.
 | a `const` written inside a body | parse error `ERR_CONST_LOCAL_IS_LET` | none |
 | a label that names no parameter, or a label out of position | E0745 | `compile_fail/functions/named_argument_out_of_order.axle` |
 | `@inline(always)` with `@heat(cold)` | E0001 | `compile_fail/functions/inline_always_declared_cold.axle` |
-| `Async::all` on a value that is not `Future<T>[]` | E0738 | `compile_fail/concurrency/async_all_not_array.axle` |
-| `Async::all` with the wrong number of arguments | E0739 | none |
+| `Future::all` on a value that is not `Future<T>[]` | E0738 | `compile_fail/concurrency/future_all_not_array.axle` |
+| `Future::all` with the wrong number of arguments | E0739 | none |

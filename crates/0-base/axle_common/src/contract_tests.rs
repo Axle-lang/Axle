@@ -744,29 +744,29 @@ mod protocol_sentinels {
     /// The coroutine word-0 protocol: `START` and `DONE` are distinct, and the
     /// suspension states (`1..=N`) never collide with either terminal state.
     #[test]
-    fn test_async_state_words_are_distinct_terminals() {
-        assert_eq!(abi::ASYNC_STATE_START, 0);
-        assert_eq!(abi::ASYNC_STATE_DONE, -1);
-        assert_ne!(abi::ASYNC_STATE_START, abi::ASYNC_STATE_DONE);
+    fn test_machine_state_words_are_distinct_terminals() {
+        assert_eq!(abi::MACHINE_STATE_START, 0);
+        assert_eq!(abi::MACHINE_STATE_DONE, -1);
+        assert_ne!(abi::MACHINE_STATE_START, abi::MACHINE_STATE_DONE);
         // Suspension states are the positive integers, disjoint from both.
-        assert!(abi::ASYNC_STATE_START >= 0);
-        assert!(abi::ASYNC_STATE_DONE < 0);
+        assert!(abi::MACHINE_STATE_START >= 0);
+        assert!(abi::MACHINE_STATE_DONE < 0);
     }
 
     #[test]
-    fn test_async_drop_kinds_are_a_contiguous_distinct_set() {
+    fn test_frame_drop_kinds_are_a_contiguous_distinct_set() {
         let kinds = [
-            abi::ASYNC_DROP_NONE,
-            abi::ASYNC_DROP_STRING,
-            abi::ASYNC_DROP_SHARED,
-            abi::ASYNC_DROP_OWNED,
-            abi::ASYNC_DROP_JOIN_STATE,
-            abi::ASYNC_DROP_ARRAY,
+            abi::SLOT_DROP_NONE,
+            abi::SLOT_DROP_STRING,
+            abi::SLOT_DROP_SHARED,
+            abi::SLOT_DROP_OWNED,
+            abi::SLOT_DROP_JOIN_STATE,
+            abi::SLOT_DROP_ARRAY,
         ];
         assert_eq!(kinds, [0, 1, 2, 3, 4, 5]);
         for (i, a) in kinds.iter().enumerate() {
             for b in &kinds[i + 1..] {
-                assert_ne!(a, b, "async drop kinds must be distinct");
+                assert_ne!(a, b, "slot drop kinds must be distinct");
             }
         }
     }
@@ -776,20 +776,14 @@ mod protocol_sentinels {
     /// two. Neither side can check this at link time — the entries are plain
     /// bytes — so the arithmetic is asserted where the layout is stated.
     #[test]
-    fn test_async_frame_drop_entry_fields_tile_its_stride() {
+    fn test_machine_frame_drop_entry_fields_tile_its_stride() {
         let word = 8;
-        assert_eq!(abi::ASYNC_FRAME_DROP_OFFSET, 0);
+        assert_eq!(abi::FRAME_DROP_OFFSET, 0);
+        assert_eq!(abi::FRAME_DROP_KIND, abi::FRAME_DROP_OFFSET + word);
+        assert_eq!(abi::FRAME_DROP_DTOR, abi::FRAME_DROP_KIND + word);
         assert_eq!(
-            abi::ASYNC_FRAME_DROP_KIND,
-            abi::ASYNC_FRAME_DROP_OFFSET + word
-        );
-        assert_eq!(
-            abi::ASYNC_FRAME_DROP_DTOR,
-            abi::ASYNC_FRAME_DROP_KIND + word
-        );
-        assert_eq!(
-            abi::ASYNC_FRAME_DROP_STRIDE,
-            abi::ASYNC_FRAME_DROP_DTOR + word,
+            abi::FRAME_DROP_STRIDE,
+            abi::FRAME_DROP_DTOR + word,
             "the stride must cover every field and no more"
         );
     }

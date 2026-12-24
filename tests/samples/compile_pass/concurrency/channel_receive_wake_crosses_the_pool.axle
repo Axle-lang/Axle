@@ -10,7 +10,6 @@
 //
 // exit codes:
 //  42 — the value crossed the pool
-use std::concurrent::Async;
 use std::concurrent::AtomicBoolean;
 use std::concurrent::UnboundedChannel;
 
@@ -26,9 +25,9 @@ fn main() : i32 ! InterruptedException, IOException {
     let ready : AtomicBoolean = new AtomicBoolean(false);
     let c : Future<i32> = spawn consumer(req, ready);
     while (!ready.get()) {
-        await Async::sleep(1);
+        sleep(1);
     }
-    await Async::sleep(20);
+    sleep(20);
     req.send(42);
     let v : i32 = await c;
     return v;

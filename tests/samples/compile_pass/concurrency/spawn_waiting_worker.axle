@@ -1,0 +1,15 @@
+// EXPECTED_EXIT: 0
+// A spawned function that waits runs on a peer carrier and hands its result back
+// through the `Future<T>`.
+
+fn worker(x : i32) : i32 {
+    sleep(0);
+    return x;
+}
+
+fn main() : i32 {
+    let t : Future<i32> = spawn worker(21);
+    let r : i32 = await t;
+    if (r != 21) { return 1; }
+    return 0;
+}

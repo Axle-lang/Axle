@@ -3,9 +3,9 @@
 //!
 //! The dispatch is [`wait_consumed`]'s — the one consuming wait every verb
 //! shares, `await` on a task handle and the coroutine engine's own
-//! `axle_coro_await` alike — and [`axle_coro_wait_for`] is the same choice
+//! `axle_coro_await` alike — and [`axle_coro_wait_until`] is the same choice
 //! bounded by a deadline. A frame running on a task's stack parks the task — on
-//! the handle, and for `wait_for` on the deadline too ([`crate::task_side`]) —
+//! the handle, and for `wait_until` on the deadline too ([`crate::task_side`]) —
 //! and the carrier frame below it drives. A loop of its own there would run the
 //! carrier's other tasks above it, and a wait cannot return before every frame
 //! above it has.
@@ -17,8 +17,7 @@
 //! switch". The step is the carrier's full one ([`super::run_step`]): the
 //! coroutine round *and* one stackful task, because a suspension's `__pend`
 //! slot can hold a `Future<T>` handle whose entry only that task half drains.
-//! Such a loop may run inside a resume — an unsegmented `f.timeout(ms)` or a
-//! ternary `await` stays inline in the machine's body — which is safe because
+//! Such a loop may run inside a resume — a ternary's `await` stays inline in the machine's body — which is safe because
 //! the step trades each task's own `RESUMING` / `PARK_DEP` with the thread's
 //! cells at the switch ([`crate::task::context_state::ContextState`]).
 //!
@@ -28,7 +27,7 @@
 //! the task side's, so neither names the other or this module.
 
 use crate::coro::consume::consume_or_raise;
-use crate::coro::{axle_coro_is_done, saturating_deadline};
+use crate::coro::is_settled;
 use crate::coro_scheduler::{park_idle, park_idle_until};
 use crate::os_time::Monotonic;
 use crate::refusal::{self, Door, Refusal};
@@ -127,7 +126,8 @@ pub unsafe extern "C" fn axle_coro_await(handle: i64) -> i64 {
     wait_consumed(handle)
 }
 
-/// Wait until `handle` resolves or `ms` milliseconds elapse. `true` = resolved
+/// Wait until `handle` resolves or `deadline`, an
+/// [`axle_deadline`](crate::coro::axle_deadline), passes. `true` = resolved
 /// (a subsequent consume returns instantly); `false` = deadline hit, handle
 /// untouched — the caller cancels it, which for a stackful task means it stops
 /// waiting while the task runs on (`axle_coro_cancel`).
@@ -142,31 +142,19 @@ pub unsafe extern "C" fn axle_coro_await(handle: i64) -> i64 {
 ///
 /// Same contract as [`axle_coro_await`].
 #[no_mangle]
-pub unsafe extern "C" fn axle_coro_wait_for(handle: i64, ms: i64) -> bool {
-    let is_thread = with_tasks(|t| match t.row(handle) {
-        Some(TaskEntry::Thread(_)) => true,
-        Some(TaskEntry::Stackful(_))
-        | Some(TaskEntry::OnLoan)
-        | Some(TaskEntry::Coro(_))
-        | Some(TaskEntry::Done { .. })
-        | Some(TaskEntry::Timer { .. })
-        | Some(TaskEntry::Io(_))
-        | Some(TaskEntry::Offload(_))
-        | Some(TaskEntry::Handoff { .. })
-        | None => false,
-    })
-    .unwrap_or(false);
+pub unsafe extern "C" fn axle_coro_wait_until(handle: i64, deadline: i64) -> bool {
+    let is_thread =
+        with_tasks(|t| matches!(t.row(handle), Some(TaskEntry::Thread(_)))).unwrap_or(false);
     if is_thread {
         refusal::raise(Door::Timeout, Refusal::ThreadHandle);
         return true;
     }
-    let deadline = saturating_deadline(ms);
+    let deadline = Monotonic::from_abi(deadline);
     if current_task().is_some() {
         return park_until(handle, deadline);
     }
     loop {
-        // SAFETY: a read-only peek; any `i64` is acceptable input.
-        if unsafe { axle_coro_is_done(handle) } {
+        if is_settled(handle) {
             return true;
         }
         if Monotonic::now() >= deadline {

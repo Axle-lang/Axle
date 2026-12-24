@@ -16,7 +16,7 @@ mod enum_from;
 mod exception;
 mod struct_decl;
 mod trait_decl;
-mod trait_impl;
+pub(crate) mod trait_impl;
 mod type_alias;
 
 use axle_ast::declaration::{DeclarationKind, Mutability, Visibility};
@@ -27,7 +27,6 @@ use axle_lexer::Token;
 
 use crate::declarations::functions::{FnModifiers, FnSite};
 use crate::error::ParseError;
-use crate::messages;
 use crate::parser::Parser;
 
 /// The contextual word that names a class's or an exception's base class. It
@@ -100,10 +99,9 @@ impl Parser {
         Ok(())
     }
 
-    /// Try to parse a method-shaped member (`fn`, `extern "C" fn`, or
-    /// `async fn`). Returns `None` when the next tokens look like a
+    /// Try to parse a method-shaped member (`fn` or `extern "C" fn`).
+    /// Returns [`MemberProbe::Field`] when the next tokens look like a
     /// field — the caller is then responsible for parsing the field.
-    /// Errors if `async` was consumed but no method shape follows.
     pub(crate) fn try_parse_member(&mut self, start: Span) -> Result<MemberProbe, ParseError> {
         // `[visibility] [static]`, the order languages that have both write them.
         // Read here rather than per branch because the probe must consume both
@@ -115,13 +113,11 @@ impl Parser {
         // second rule. Both answers carry the rung onward: a method's rides on
         // its `FunctionDecl`, a field's is handed back to the caller.
         let visibility = self.parse_visibility()?;
+        // Inside a type body a retired spelling would be read as a field of that
+        // name. It may stand on either side of `static`.
+        self.refuse_retired_spelling()?;
         let is_static = self.match_token(&Token::Static);
-
-        // Inside a type body the retired spelling would be read as a field
-        // named `native`, and the reader told the field is malformed.
-        if let Some(e) = self.retired_native_spelling() {
-            return Err(e);
-        }
+        self.refuse_retired_spelling()?;
 
         if self.check(&Token::Extern) || self.check(&Token::Fn) {
             return Ok(MemberProbe::Method(Box::new(
@@ -131,30 +127,12 @@ impl Parser {
                         is_static,
                         visibility,
                         site: FnSite::TypeBody,
-                        ..FnModifiers::default()
                     },
                 )?,
             )));
         }
-        let is_async = self.match_token(&Token::Async);
-        if self.check(&Token::Extern) || self.check(&Token::Fn) {
-            return Ok(MemberProbe::Method(Box::new(
-                self.parse_fn_function_decl_with_modifiers(
-                    start,
-                    FnModifiers {
-                        is_async,
-                        is_static,
-                        visibility,
-                        site: FnSite::TypeBody,
-                    },
-                )?,
-            )));
-        }
-        // `async` describes a body this member does not have. `static` does
-        // have a meaning on a field — class-level storage — so it is handed
-        // back rather than refused here; the caller knows whether it has a
-        // class to put one in.
-        self.deny_async(is_async, messages::ERR_ASYNC_ON_FIELD)?;
+        // `static` has a meaning on a field, class-level storage, so it is
+        // handed back: the caller knows whether it has a class to put one in.
         Ok(MemberProbe::Field {
             is_static,
             visibility,

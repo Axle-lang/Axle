@@ -747,11 +747,11 @@ const _: () = assert!(CODEGEN_UNIT_MIN_WEIGHT > 0);
 // already does and leave the rule it extends with nothing to add.
 const _: () = assert!(CODEGEN_UNIT_REPLICATE_MAX_STMTS as usize >= INLINE_HINT_STMT_THRESHOLD);
 
-/// Largest byte count a single `readAsync` may ask the reactor for, whatever
-/// the caller passed.
+/// Largest byte count a single `Socket.read` takes, whatever the caller
+/// passed.
 ///
 /// A ceiling and not a measurement: it bounds one allocation made on behalf of
 /// a caller who may have computed the size from a network peer's number, so a
 /// hostile length becomes a short read instead of a megabyte-scale allocation
 /// per pending read. A caller wanting more issues a second read.
-pub const ASYNC_READ_MAX_BYTES: i32 = 1 << 20;
+pub const SOCKET_READ_MAX_BYTES: i32 = 1 << 20;

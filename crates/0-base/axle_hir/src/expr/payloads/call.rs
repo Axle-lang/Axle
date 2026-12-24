@@ -1,5 +1,7 @@
 //! The call payload: target, arguments and the per-call effect facts.
 
+use std::mem;
+
 use crate::expr::{call_target, CallEffect, HirExpr};
 
 /// Call payload. `target` is already resolved by sema; codegen does
@@ -23,6 +25,17 @@ pub struct HirCallExpr {
 }
 
 impl HirCallExpr {
+    /// This call made to `target` instead, taking its arguments: the callee's
+    /// effects are the new one's to state.
+    pub fn redirected_to(&mut self, target: call_target::HirCallTarget) -> Self {
+        Self {
+            target,
+            args: mem::take(&mut self.args),
+            callee_span: self.callee_span,
+            effect: CallEffect::default(),
+        }
+    }
+
     /// The argument a body-less call writes through — the buffer of a vector
     /// or word store — read off the target's declared position.
     pub fn written_argument(&self) -> Option<&HirExpr> {

@@ -59,7 +59,7 @@ use crate::hir_passes::memory::drop_insertion::fields::taken_field::TakenFields;
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
 use super::fresh_locals::FreshLocals;
-use super::path_verdict::{path_storage, PathCtx};
+use super::path_verdict::PathCtx;
 
 /// What each function leaves the caller holding, at index `fid.0`.
 ///
@@ -311,12 +311,12 @@ fn returned_storage_under(
     // A stable object slot of a walked array, or an object field of a holder
     // the walk releases, is taken out before the teardown, and only on the
     // `return` itself: the same read bound to a local first is not, so it is
-    // asked here rather than in `path_storage`, which also judges initialisers.
+    // asked here rather than in `PathCtx::storage_of`, which also judges initialisers.
     f.for_each_return_value(|value| {
         saw_return = true;
         let path = match taken.takes_out(f, value) {
             true => ReturnedStorage::SoleOwner,
-            false => path_storage(value, &ctx),
+            false => ctx.storage_of(value),
         };
         verdict = verdict.meet(path);
     });

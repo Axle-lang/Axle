@@ -205,6 +205,6 @@ pub const EXIT_RELEASE_IDS_EXHAUSTED: &str =
 /// The stamp is only written for a scrutinee the sema pass proved is a local
 /// declared in the body, so this is a drift between the stamp and the match
 /// lowering — never a user program.
-pub const MOVED_BINDER_SCRUTINEE_NOT_A_LOCAL: &str =
+pub const MOVED_BINDER_SCRUTINEE_NOT_A_BINDING: &str =
     "a `match` payload binder is stamped as owning the payload, but the scrutinee \
-     names no addressable local — internal codegen invariant breach";
+     names no binding — internal codegen invariant breach";

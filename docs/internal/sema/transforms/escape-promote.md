@@ -219,7 +219,7 @@ The arena pass leaves these on the heap:
 
 A class with a destructor is **not** refused. It is promoted with a finalizer,
 which the arena runs at rewind, when its teardown is `FieldRelease` or
-`UserEffecting`. Bodies that are native shims, `async` or carried stdlib
+`UserEffecting`. Bodies that are native shims, machines or carried stdlib
 generics are not rewritten at all. The arena pass only visits rewritable bodies.
 
 ## Two passes, because they answer two things
@@ -250,8 +250,8 @@ had not. `drop_insertion` would have to guess, and both guesses are wrong. A
 scope-exit release registered for every survivor double-frees the values that
 escape, and no release registered leaks the values that do not.
 
-The promotion itself declines three kinds of body: a native shim, an `async`
-body (it suspends by returning, so a stack slot would die at every suspend while
+The promotion itself declines three kinds of body: a native shim, a
+machine (it suspends by returning, so a stack slot would die at every suspend while
 the value lives on in the frame), and a `carried_body` stdlib generic (its drop
 statements were placed against the un-promoted shape when the stdlib was built).
 `is_rewritable_body` names these three refusals. The escape *stamp* still covers
@@ -278,7 +278,7 @@ Whether a callee keeps an argument is answered by the shared
 It has two entry points that matter here:
 
 - `holders_of` answers for a call argument, joined over the bodies of a trait
-  slot, and the escape walkers read it whole. An `async` callee retains
+  slot, and the escape walkers read it whole. A machine callee retains
   **every** argument, because the arguments move into a heap coroutine frame;
   `lends_arg` is the stricter projection a frame-bounded placement trusts, and a
   stdlib build's trait slots never lend. The stack walk alone asks one more
@@ -298,7 +298,7 @@ allocation sits in an escape position:
 
 - a return, a throw, or a block's tail expression;
 - an argument of a callee that retains it: an `own` parameter, a `Shared<T>`
-  argument, an unresolved target, or any argument of an `async` callee;
+  argument, an unresolved target, or any argument of a machine callee;
 - a struct field, or an enum payload (`EnumCtor`), which the enum's teardown then
   owns;
 - an element of a collection (`ArrayInit`, `TupleInit`, or the value of an
@@ -337,6 +337,8 @@ allocation sits in an escape position:
   holds in one tier, because the release differs per tier. A call result that may
   name one of its arguments (`OwnershipFacts::arguments_named_by_result`) counts as
   an alias of that argument; any other call result carries nothing to follow.
+  `await spawn f(x)` is such a call result (`HirExpr::produced_by_call`): the task
+  has ended, so what it returns names `x` as `f(x)` would.
 
 A borrowed or `mut` parameter does not cause an escape. The exception is a
 callee whose body parks the parameter somewhere that outlives the call. That

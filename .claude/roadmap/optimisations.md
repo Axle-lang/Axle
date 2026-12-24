@@ -702,7 +702,7 @@ both forms (`ConstructorLaunch.ctor_fid`, `resolve_callee`). Every other site in
 the stamp; the rule documented in `exceptions.md` ("codegen skips the check for calls proven non-throwing")
 is not followed here.
 
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/concurrency/thunk.rs` (`widen_call_result`).
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/concurrency/launch/thunk.rs` (`widen_call_result`).
 
 **Docs**: `docs/internal/codegen/lowering/exceptions.md`, `docs/internal/codegen/lowering/concurrency.md`.
 

@@ -82,8 +82,6 @@ pub const HINT_CHAIN_TOO_LONG: &str = "split it over several `let` bindings";
 pub const ERR_EXPECTED_FUNCTION_IN_CLASS: &str = "Expected function in class method";
 
 // === Declaration messages ===
-pub const ERR_EXPECTED_TYPE_AFTER_ASYNC: &str = "Expected type after 'async'";
-
 /// An enum that declares its own `from`, the name of the conversion every
 /// payload-free enum receives.
 pub const ERR_ENUM_FROM_DECLARED: &str =
@@ -130,24 +128,11 @@ pub const ERR_WHERE_CLAUSES_UNIMPLEMENTED: &str =
     "'where' clauses are not yet supported (phase 05)";
 pub const HINT_WHERE_CLAUSES: &str = "remove the 'where' clause";
 
-// === `async` on a declaration that doesn't accept it ===
-// One pre-formatted message per kind, routed through `parse_declaration`'s
-// `deny_async`; concatenating the template at each site would duplicate it
-// and let the phrasing drift as new kinds join.
+// === `await all` ===
 pub const ERR_AWAIT_ALL: &str = "`await all` is not a form of the language";
 pub const HINT_AWAIT_ALL: &str =
-    "join a set of futures with `Async::all`: `await Async::all(futures)` \
-     gives the `T[]`, and `Async::all(futures)` alone is a storable `Future<T[]>`";
-pub const ERR_ASYNC_ON_VARIABLE_DECL: &str = "async cannot be applied to variable declaration";
-pub const ERR_ASYNC_ON_CLASS: &str = "async cannot be applied to class";
-pub const ERR_ASYNC_ON_STRUCT: &str = "async cannot be applied to struct";
-pub const ERR_ASYNC_ON_TRAIT: &str = "async cannot be applied to trait";
-pub const ERR_ASYNC_ON_ENUM: &str = "async cannot be applied to enum";
-pub const ERR_ASYNC_ON_IMPL: &str = "async cannot be applied to an impl block";
-pub const ERR_ASYNC_ON_TYPE_ALIAS: &str = "async cannot be applied to type alias";
-pub const ERR_ASYNC_ON_USE: &str = "async cannot be applied to use";
-pub const ERR_ASYNC_ON_EXCEPTION: &str = "async cannot be applied to exception";
-pub const ERR_ASYNC_ON_FIELD: &str = "async cannot be applied to field";
+    "join a set of futures with `Future::all`: `await Future::all(futures)` \
+     gives the `T[]`, and `Future::all(futures)` alone is a storable `Future<T[]>`";
 
 // === `static` where there is nothing for it to modify ===
 // A struct has no class behind it and an enum variant is not storage, so
@@ -201,8 +186,21 @@ pub const RETIRED_NATIVE_SPELLING: &str = "native";
 pub const ERR_NATIVE_IS_NOT_A_KEYWORD: &str =
     "`native` is not a keyword — the C boundary is spelled `extern \"C\"`";
 
+/// The other retired word, refused ahead of a declaration and of a block.
+pub const RETIRED_ASYNC_SPELLING: &str = "async";
+pub const ERR_ASYNC_IS_NOT_A_KEYWORD: &str =
+    "`async` is not a keyword — any function may wait, and its caller chooses how to run it";
+pub const HINT_ASYNC_FN: &str =
+    "declare it with `fn`: `f(…)` gives its result, `spawn f(…)` launches it and gives a `Future<T>`";
+pub const HINT_ASYNC_BLOCK: &str =
+    "put the statements in a function and launch it with `spawn f(…)`";
+pub const HINT_ASYNC_DECLARATION: &str =
+    "drop the word: it means nothing ahead of this declaration";
+
+/// The retired modifier of `new shared C(..)`.
+pub const RETIRED_SHARED_SPELLING: &str = "shared";
+
 // === Expression messages ===
-pub const ERR_EXPECTED_LBRACE_AFTER_ASYNC: &str = "Expected '{' after 'async' in expression";
 pub const ERR_UNEXPECTED_POSTFIX: &str = "Unexpected postfix operator";
 // A postfix `!` is the reserved surface for capturing a fallible expression's
 // outcome into a `Result`-like value; that carrier is not built, so a trailing `!`

@@ -7,7 +7,7 @@ use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
     AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirFunctionKind, HirLenSource,
-    IndexSignedness,
+    IndexSignedness, MachineForm,
 };
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirSpawn};
@@ -337,15 +337,15 @@ fn own_ctor_arg_stays_heap_alloc() {
     );
 }
 
-/// A `HeapAlloc` passed to an `async` callee whose
+/// A `HeapAlloc` passed to a machine callee whose
 /// param is `Borrowed` must stay `HeapAlloc`. Escape promotion runs
-/// before async lowering, so the call is still a plain `Call`; the
+/// before machine lowering, so the call is still a plain `Call`; the
 /// argument is later moved into the persistent coroutine frame, so the
 /// borrow convention does not bound its lifetime and stack/arena
-/// promotion would dangle. The async-aware `callee_retains_arg_async`
+/// promotion would dangle. The frame-aware `retains_arg_or_frames_it`
 /// guard keeps it on the heap.
 #[test]
-fn call_arg_to_async_borrowed_param_stays_heap_alloc() {
+fn call_arg_to_machine_borrowed_param_stays_heap_alloc() {
     use axle_common::OwnershipKind;
     use axle_hir_core::ids::ParamId;
 
@@ -359,7 +359,7 @@ fn call_arg_to_async_borrowed_param_stays_heap_alloc() {
         sp(),
         HirType::Unit,
         HirExprKind::Call(axle_hir::expr::HirCallExpr {
-            // Callee fid=1 is async with a Borrowed object param.
+            // Callee fid=1 is machine with a Borrowed object param.
             target: HirCallTarget::Function(FunctionId::new(1)),
             args: vec![alloc],
             callee_span: sp(),
@@ -375,7 +375,7 @@ fn call_arg_to_async_borrowed_param_stays_heap_alloc() {
         kind: HirFunctionKind::Free,
         id: FunctionId::new(1),
         name: "fetch".into(),
-        is_async: true,
+        machine: MachineForm::Unlowered,
         params: vec![HirParameter {
             id: ParamId::new(0),
             name: "p".into(),
@@ -399,7 +399,7 @@ fn call_arg_to_async_borrowed_param_stays_heap_alloc() {
     };
     assert!(
         matches!(c.args[0].kind, HirExprKind::HeapAlloc(_)),
-        "arg to async Borrowed param must remain HeapAlloc; got {:?}",
+        "arg to machine Borrowed param must remain HeapAlloc; got {:?}",
         c.args[0].kind
     );
 }
@@ -1368,18 +1368,18 @@ fn test_escape_loop_reassign_to_loop_local_still_promotes() {
     );
 }
 
-/// An `async` body is skipped wholesale: it suspends by returning, so a
+/// A machine is skipped wholesale: it suspends by returning, so a
 /// stack-promoted value would die at every suspend while the frame lives on.
 /// Even the most obviously frame-confined allocation must stay on the heap.
 #[test]
-fn test_escape_async_function_body_is_not_promoted() {
+fn test_escape_machine_body_is_not_promoted() {
     let ty = TypeId::new(0);
     let mut prog = HirProgram::new();
     prog.push_function(HirFunction {
         kind: HirFunctionKind::Free,
         id: FunctionId::new(0),
         name: "f".into(),
-        is_async: true,
+        machine: MachineForm::Unlowered,
         body: HirBlock::new(
             vec![HirStmt::new(
                 HirStmtKind::Expression(heap_node(74, ty)),
@@ -1396,7 +1396,7 @@ fn test_escape_async_function_body_is_not_promoted() {
     };
     assert!(
         matches!(e.kind, HirExprKind::HeapAlloc(_)),
-        "an async body's alloc must not be promoted; got {:?}",
+        "a machine's alloc must not be promoted; got {:?}",
         e.kind
     );
 }

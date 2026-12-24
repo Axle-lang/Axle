@@ -103,7 +103,7 @@ fn main() : void ! IOException { ... }
 without `use std::lang::IOException`. Sema must therefore synthesise a class reference on the fly.
 
 Same for the auto-imported classes listed in `prelude.toml::[builtin_classes]` —
-the few that hold state between calls (`Random`, `Async`, `ProcessBuilder` /
+the few that hold state between calls (`Random`, `ProcessBuilder` /
 `Process`) plus `Console`, and the two conversion facades `Float` / `Char`,
 which keep only the producers (`Float::parse`, `Char::fromI32`), because the
 primitive method surface admits `f32` and `char`. A class earns that
@@ -311,7 +311,7 @@ Two discriminators are wrong, in the two opposite dangerous directions:
   class may itself carry a lone `handle : i64` — `FileInputStream` holds its
   libc `FILE*` there — while every method is a compiled Axle body.
 
-A `static extern "C" fn` (`Async::sleep`) is not evidence either: it carries
+A `static extern "C" fn` is not evidence either: it carries
 no receiver, so it says nothing about how an instance crosses the FFI.
 
 The verdict reads the metadata the way `register_methods` does: the class's

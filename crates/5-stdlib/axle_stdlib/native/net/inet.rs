@@ -20,6 +20,7 @@
 
 use core::time::Duration;
 
+use axle_runtime::blocker::BlockingCall;
 use axle_runtime::marshal::AxleString;
 use axle_stdlib_macros::axle_native;
 
@@ -45,24 +46,28 @@ pub struct InetAddressHandle {
 
 /// Resolve `host` and register the handle, or answer the `0` sentinel.
 ///
-/// The lookup runs on a worker and the handle is registered here, on the
-/// calling thread. The factories declare no exception, so `0` is the whole
-/// answer to a worker that came back with nothing.
-fn register_resolved(host: String) -> i64 {
-    let lookup = host.clone();
-    let resolved = blocking::offload_or(
-        move || timeout::resolve_host_with_timeout(&lookup, timeout::default_timeout()).ok(),
-        None,
-    );
-    let Some(addrs) = resolved else {
-        return 0;
+/// The lookup runs on a worker and the handle is registered on the calling
+/// thread. The factories declare no exception, so `0` is the whole answer to a
+/// worker that came back with nothing.
+fn resolving(
+    host: String,
+) -> BlockingCall<
+    impl FnOnce() -> Option<String> + Send + 'static,
+    impl FnOnce(Option<Option<String>>) -> i64,
+> {
+    let asked = host.clone();
+    let lookup = move || {
+        let addrs = timeout::resolve_host_with_timeout(&asked, timeout::default_timeout()).ok()?;
+        addrs.first().map(|addr| addr.ip.to_string())
     };
-    match addrs.first() {
-        Some(addr) => handles::register(InetAddressHandle {
-            host,
-            address: addr.ip.to_string(),
-        }),
-        None => 0,
+    let BlockingCall { work, finish } = blocking::call_or(lookup, None);
+    BlockingCall {
+        work,
+        finish: move |answered| {
+            finish(answered).map_or(0, |address| {
+                handles::register(InetAddressHandle { host, address })
+            })
+        },
     }
 }
 
@@ -91,7 +96,12 @@ fn __axle_stdlib_net_InetAddress_new() -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_net_InetAddress_getByName(_handle: i64, host: AxleString) -> i64 {
-    register_resolved(host.as_str().to_string())
+    resolving(host.as_str().to_string()).wait()
+}
+
+#[axle_native]
+fn __axle_stdlib_net_InetAddress___pollGetByName(_handle: i64, host: AxleString) -> i64 {
+    resolving(host.as_str().to_string()).future()
 }
 
 #[axle_native]
@@ -101,7 +111,7 @@ fn __axle_stdlib_net_InetAddress_getLocalHost(_handle: i64) -> i64 {
     // `localhost` is the fallback, not a failure — it is still the machine
     // the caller asked about even with no published name.
     let host = sys::hostname().unwrap_or_else(|| "localhost".to_string());
-    register_resolved(host)
+    resolving(host).wait()
 }
 
 #[axle_native]
@@ -118,14 +128,26 @@ fn __axle_stdlib_net_InetAddress_getHostAddress(handle: i64) -> AxleString {
     AxleString::from_rust(out)
 }
 
+/// The probe of the address behind `handle`; the null handle and an address
+/// that never resolved are unreachable.
+fn probing(
+    handle: i64,
+    timeout_millis: i32,
+) -> BlockingCall<impl FnOnce() -> bool + Send + 'static, impl FnOnce(Option<bool>) -> bool> {
+    let address = handles::with::<InetAddressHandle, String>(handle, |a| a.address.clone());
+    let deadline = Duration::from_millis(u64::try_from(timeout_millis).unwrap_or(0));
+    let probe = move || address.is_some_and(|address| probe_reachable(&address, deadline));
+    blocking::call_or(probe, false)
+}
+
 #[axle_native]
 fn __axle_stdlib_net_InetAddress_isReachable(handle: i64, timeout_millis: i32) -> bool {
-    let Some(address) = handles::with::<InetAddressHandle, String>(handle, |a| a.address.clone())
-    else {
-        return false;
-    };
-    let deadline = Duration::from_millis(timeout_millis.max(0) as u64);
-    blocking::offload_or(move || probe_reachable(&address, deadline), false)
+    probing(handle, timeout_millis).wait()
+}
+
+#[axle_native]
+fn __axle_stdlib_net_InetAddress___pollIsReachable(handle: i64, timeout_millis: i32) -> i64 {
+    probing(handle, timeout_millis).future()
 }
 
 #[axle_native]

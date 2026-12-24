@@ -7,22 +7,23 @@ use crate::hash::FxBuildHasher;
 use crate::inbox::CarrierInbox;
 use crate::thread::wake_task_homed;
 
-/// One waiter on a primitive: a parked task, or a plain frame parked on its
-/// thread's inbox.
+/// One waiter on a primitive: a parked task or coroutine, or a plain frame
+/// parked on its thread's inbox.
 ///
-/// Woken differently: a task is made runnable on the thread holding its
-/// block; a frame has no block, so its wake nudges its thread's inbox.
+/// Woken differently: a task or a coroutine is made runnable on the thread
+/// holding its row; a frame has no row, so its wake nudges its thread's inbox.
 #[derive(Clone)]
 pub(crate) enum Waiter {
-    /// A task, by the handle it was spawned under, and the inbox of the thread
-    /// whose table holds its block.
+    /// A task or a coroutine, by its handle, and the inbox of the thread whose
+    /// table holds its row.
     ///
-    /// The block of a task that has run never moves, so the thread that
-    /// registers the wait is the one that must resume it. Naming that thread's
-    /// inbox here is what lets any releaser reach it: the handle alone says
-    /// which carrier owns the row, and a thread outside the pool is owner of
-    /// nothing a peer could look up.
-    Task {
+    /// Neither moves once it has run — a task's block, a coroutine's frame —
+    /// so the thread that registers the wait is the one that must resume it,
+    /// and the table there routes the wake to the queue of the row's kind.
+    /// Naming that thread's inbox here is what lets any releaser reach it: the
+    /// handle alone says which carrier owns the row, and a thread outside the
+    /// pool is owner of nothing a peer could look up.
+    Handle {
         handle: i64,
         home: Arc<CarrierInbox>,
     },
@@ -34,7 +35,7 @@ pub(crate) enum Waiter {
 /// their keys are equal — the same handle, or the same thread's inbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum WaiterKey {
-    Task(i64),
+    Handle(i64),
     /// The inbox's address. Stable while the key is live, because the queue
     /// entry it was registered with holds a reference to that inbox.
     Frame(usize),
@@ -43,7 +44,7 @@ enum WaiterKey {
 impl Waiter {
     fn key(&self) -> WaiterKey {
         match self {
-            Waiter::Task { handle, .. } => WaiterKey::Task(*handle),
+            Waiter::Handle { handle, .. } => WaiterKey::Handle(*handle),
             Waiter::Frame(inbox) => WaiterKey::Frame(Arc::as_ptr(inbox) as usize),
         }
     }
@@ -53,7 +54,7 @@ impl Waiter {
     /// the primitive's lock again on its way back in.
     fn wake(self) {
         match self {
-            Waiter::Task { handle, home } => wake_task_homed(handle, &home),
+            Waiter::Handle { handle, home } => wake_task_homed(handle, &home),
             Waiter::Frame(inbox) => inbox.nudge(),
         }
     }
@@ -192,7 +193,7 @@ mod tests {
     use super::*;
 
     fn task(handle: i64) -> Waiter {
-        Waiter::Task {
+        Waiter::Handle {
             handle,
             home: Arc::new(CarrierInbox::new()),
         }
@@ -202,7 +203,7 @@ mod tests {
         list.drain()
             .into_iter()
             .map(|w| match w {
-                Waiter::Task { handle, .. } => handle,
+                Waiter::Handle { handle, .. } => handle,
                 Waiter::Frame(_) => -1,
             })
             .collect()

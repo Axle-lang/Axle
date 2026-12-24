@@ -9,7 +9,6 @@
 //  3 — the reader's own release was refused
 //  4 — the lock was not free once the reader left
 //  7 — every release went to its own holder
-use std::concurrent::Async;
 use std::concurrent::AtomicI32;
 use std::concurrent::ReadWriteLock;
 use std::concurrent::UnboundedChannel;
@@ -34,7 +33,7 @@ fn main() : i32 ! InterruptedException, IllegalStateException {
     let inside : AtomicI32 = new AtomicI32(0);
     let r : Future<i32> = spawn reader(rw, gate, inside);
     while (inside.get() == 0) {
-        await Async::sleep(1);
+        sleep(1);
     }
     let s : Future<i32> = spawn stranger(rw);
     let refused : i32 = await s;

@@ -2,7 +2,9 @@
 //! transport, and that each edge which bars it does.
 
 use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
-use axle_hir_core::verdict::{ErrorMask, FailureRecord, FunctionAddress, HirFunctionKind};
+use axle_hir_core::verdict::{
+    ErrorMask, FailureRecord, FunctionAddress, HirFunctionKind, MachineForm,
+};
 
 use axle_hir::program::{HirFunction, HirProgram};
 
@@ -112,11 +114,13 @@ fn test_failure_record_bars_a_native_symbol_an_export_and_the_entry_point() {
 #[test]
 fn test_failure_record_bars_a_coroutine_machine() {
     let coroutine = HirFunction {
-        is_async: true,
+        machine: MachineForm::Unlowered,
         ..raising()
     };
     let resume = HirFunction {
-        async_frame: Some(TypeId::new(CLASS)),
+        machine: MachineForm::Resume {
+            frame: TypeId::new(CLASS),
+        },
         ..raising()
     };
     assert_eq!(

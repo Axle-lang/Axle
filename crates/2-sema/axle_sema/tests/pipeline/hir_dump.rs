@@ -103,7 +103,7 @@ mod decision_dump_tests {
     }
 
     /// The default is byte-identical to what it always was — the property the
-    /// `--emit=hir` guards and the async-lowering tests rest on.
+    /// `--emit=hir` guards and the machine-lowering tests rest on.
     #[test]
     fn test_default_dump_is_unchanged_by_the_annotated_mode() {
         let src = "fn f(a : i64[]) : i64 { return a[0]; }";

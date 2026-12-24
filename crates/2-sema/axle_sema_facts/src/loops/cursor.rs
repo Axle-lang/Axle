@@ -254,7 +254,6 @@ impl HirVisit for EmbeddedSteps {
                 | HirExprKind::SafeField(_)
                 | HirExprKind::Block(_)
                 | HirExprKind::Closure(_)
-                | HirExprKind::AsyncBlock(_)
                 | HirExprKind::Spawn(_)
         );
         self.deferred += u32::from(defers);

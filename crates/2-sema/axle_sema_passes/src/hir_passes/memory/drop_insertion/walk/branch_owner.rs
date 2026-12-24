@@ -129,7 +129,9 @@ impl Walker<'_> {
                 site.exits_owed()
                     .map_or(ArmStorage::Foreign, ArmStorage::Heap)
             }
-            HirExprKind::Call(_) if self.call_returns_fresh_owned(Some(arm)) => {
+            HirExprKind::Call(_) | HirExprKind::Await(_)
+                if self.call_returns_fresh_owned(Some(arm)) =>
+            {
                 ArmStorage::Heap(ExitPaths::EveryExit)
             }
             // An escaping or unproven heap object is somebody else's to

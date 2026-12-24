@@ -40,7 +40,7 @@ alone.
   corpus the count of `static` / `extern` / `fn` must not drop while
   the output re-parses and formats to itself.
 - **Never invent syntax.** A form the grammar cannot read back
-  (`MethodCall::generic_args`, an async/variadic function type) is not
+  (`MethodCall::generic_args`, a variadic function type) is not
   printed, however tempting — a form the parser cannot read leaves the formatted
   function type unparseable.
 - **Never make a decision the renderer owns.** Lowering emits `Doc`

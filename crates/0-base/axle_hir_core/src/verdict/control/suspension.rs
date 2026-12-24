@@ -13,9 +13,6 @@ pub enum SuspensionKind {
     /// The form mints a frame of its **own**: `spawn`. Its arguments are
     /// still evaluated on this frame.
     OwnsItsOwnFrame,
-    /// The form is a body of its own, none of which runs on this frame:
-    /// `async { }`.
-    IsAnotherBody,
     /// The form does not touch the frame.
     DoesNotSuspend,
 }

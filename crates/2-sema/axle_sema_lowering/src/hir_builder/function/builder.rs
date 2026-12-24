@@ -84,7 +84,6 @@ pub(in super::super) struct HirFunctionBuilder<'a> {
     user_params: UserParams<'a>,
     return_type: HirType,
     throws: Vec<HirType>,
-    is_async: bool,
     /// Which side of the FFI boundary the declaration sits on, if any: an
     /// import has no body here, an export is defined here and callable from
     /// outside.
@@ -121,7 +120,6 @@ impl<'a> HirFunctionBuilder<'a> {
             user_params: UserParams::Declared(&[]),
             return_type: HirType::Unit,
             throws: Vec::new(),
-            is_async: false,
             extern_link: None,
             pin_class: None,
             serving_trait: None,
@@ -201,11 +199,6 @@ impl<'a> HirFunctionBuilder<'a> {
         self
     }
 
-    pub(in super::super) fn async_flag(mut self, is_async: bool) -> Self {
-        self.is_async = is_async;
-        self
-    }
-
     /// Record the declaration's FFI direction. One marker decides both
     /// `is_native` (import) and `c_export` (export), so the two can never
     /// both be set.
@@ -243,7 +236,6 @@ impl<'a> HirFunctionBuilder<'a> {
             user_params,
             return_type,
             throws,
-            is_async,
             extern_link,
             pin_class,
             kind_template,
@@ -360,7 +352,6 @@ impl<'a> HirFunctionBuilder<'a> {
             return_type,
             body: hir_body,
             throws,
-            is_async,
             is_native: extern_link.is_some_and(ExternLink::is_import),
             c_export: extern_link.is_some_and(ExternLink::is_export),
             visibility,

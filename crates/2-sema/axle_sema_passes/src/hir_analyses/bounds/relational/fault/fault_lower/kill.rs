@@ -216,12 +216,12 @@ mod tests {
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{
-        AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness, SpawnRuntime,
+        AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness, LentArguments, SpawnRuntime,
     };
 
     use axle_hir::expr::{
         HirAssignExpr, HirAwait, HirAwaitTimeout, HirCallTarget, HirCoroCreate, HirIncDecExpr,
-        HirJoinCreate, HirSpawn, RootBinding,
+        HirJoinCreate, HirSpawn, HirWaitOver, RootBinding,
     };
     use axle_hir::program::NodeIdAllocator;
     use axle_hir::stmt::{HirBlock, HirSuperCall};
@@ -269,26 +269,21 @@ mod tests {
         assert!(kills_all(&s));
     }
 
-    /// Another task runs across an `await`, a timed `await` and a started `async`
-    /// block, and may shrink any container it reaches.
+    /// Another task runs across an `await` and a timed `await`, and may shrink
+    /// any container it reaches.
     #[test]
-    fn test_invalidates_all_guards_suspension_and_async_block_kill() {
+    fn test_invalidates_all_guards_suspension_kill() {
         let awaited = stmt_of(HirExprKind::Await(HirAwait {
             future: lit(),
             unwind: Default::default(),
         }));
         let timed = stmt_of(HirExprKind::AwaitTimeout(HirAwaitTimeout {
             future: lit(),
-            millis: lit(),
+            deadline: lit(),
             unwind: Default::default(),
         }));
-        let block = stmt_of(HirExprKind::AsyncBlock(Box::new(HirBlock::new(
-            vec![],
-            Span::dummy(),
-        ))));
         assert!(kills_all(&awaited));
         assert!(kills_all(&timed));
-        assert!(kills_all(&block));
     }
 
     /// A launched task, a created coroutine and a created join all hand work to
@@ -303,6 +298,7 @@ mod tests {
             resume: FunctionId::new(0),
             frame_type: TypeId::new(1),
             args: vec![],
+            lent_arguments: LentArguments::default(),
         }));
         let join = stmt_of(HirExprKind::JoinCreate(HirJoinCreate::new(
             lit(),
@@ -317,7 +313,10 @@ mod tests {
     /// guards; its operand is still walked, so a killing operand kills.
     #[test]
     fn test_invalidates_all_guards_handle_peek_keeps_guards_but_walks_operand() {
-        let done = stmt_of(HirExprKind::HandleIsDone(lit()));
+        let done = stmt_of(HirExprKind::HandleIsDone(HirWaitOver {
+            handle: lit(),
+            deadline: Some(lit()),
+        }));
         let alive = stmt_of(HirExprKind::HandleIsAlive(lit()));
         assert!(!kills_all(&done));
         assert!(!kills_all(&alive));
@@ -326,7 +325,10 @@ mod tests {
             unwind: Default::default(),
         })));
         assert!(kills_all(&stmt_of(HirExprKind::HandleIsDone(
-            awaited_operand
+            HirWaitOver {
+                handle: awaited_operand,
+                deadline: None,
+            }
         ))));
     }
 

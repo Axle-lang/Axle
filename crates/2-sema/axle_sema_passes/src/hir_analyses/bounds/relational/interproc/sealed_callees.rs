@@ -13,7 +13,7 @@
 //!   an exported symbol. [`EnumeratedCalls`] owns that question and is delegated to;
 //!   the C-export flag is checked here beside it.
 //! - **A caller was never recorded** — its body is not one the consumer solves (a
-//!   control-flow shape the builder refuses, an async frame, a carried generic body) or
+//!   control-flow shape the builder refuses, a machine frame, a carried generic body) or
 //!   it is a lambda. Its calls are absent from the list, so "every recorded site proves
 //!   it" would be true of a strict subset of the callers.
 //!
@@ -164,7 +164,7 @@ fn verdict(
     } else if unrecorded.contains(&f.id) {
         (
             Outcome::Declined(Blocker::CallerNotRecorded),
-            "a caller's body is not one the solve records — an unmodelled shape, an async \
+            "a caller's body is not one the solve records — an unmodelled shape, a machine \
              frame, or a carried generic",
         )
     } else {

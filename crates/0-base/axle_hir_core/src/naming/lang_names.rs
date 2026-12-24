@@ -19,7 +19,7 @@ pub const SELF_PARAM_NAME: &str = fn_name::SELF_RECEIVER;
 
 /// Built-in single-arg generic wrapper: `Future<T>` — the one concurrency
 /// handle type, resolved by the sema type checker and lowered by the codegen
-/// concurrency module. `spawn f(args)` and calling an `async fn` both yield
+/// concurrency module. `spawn f(args)` and calling a machine both yield
 /// it; the runtime door dispatches on the backing, not on the type.
 pub const FUTURE_TYPE_NAME: &str = "Future";
 
@@ -39,7 +39,7 @@ pub const RANGE_FIELD_NAMES: [&str; 3] = ["start", "end", "inclusive"];
 /// the position follows the table rather than restating it.
 pub const RANGE_INCLUSIVE_FIELD: u32 = (RANGE_FIELD_NAMES.len() - 1) as u32;
 
-/// The keyword launching a stackful task (`spawn f(args)`), for the
+/// The keyword launching a task (`spawn f(args)`), for the
 /// diagnostics and dumps that name the door a program went through. The lexer
 /// owns the token; this is its spelling where the HIR, which has no token,
 /// must say it.
@@ -63,12 +63,6 @@ pub const HASHING_COLLECTION_NAMES: [&str; 2] = ["HashMap", "HashSet"];
 /// Surface spelling of the weak-reference wrapper `Weak<T>`
 /// (`HirType::HeapWeak`). Created by `Shared.downgrade()`.
 pub const WEAK_TYPE_NAME: &str = "Weak";
-
-/// Surface spelling of the `Async` static receiver — the namespace carrying
-/// the join mint `Async::all(futures)`. A receiver, not a type wrapper: a
-/// program never writes `Async<T>`, so this stands apart from the four
-/// generic-wrapper names above.
-pub const ASYNC_RECEIVER_NAME: &str = "Async";
 
 /// Names of the types declared by `runtime/lang` and `std::lang::lang`
 /// whose declaration may not be visible while a *stdlib* module lowers,

@@ -1,7 +1,7 @@
 //! The handover stamp read back off real front-end output, and the release the
 //! frame gives up because of it.
 
-use axle_hir_core::verdict::{CountSource, HandedRelease};
+use axle_hir_core::verdict::{CountSource, DiscardedRelease, HandedRelease, SpawnResult};
 
 use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
@@ -259,13 +259,20 @@ fn start() : Future<i32> {
     );
 }
 
-/// The `result_release` of every launch in `function`, in walk order.
+/// The walk each launch in `function` stamps on its discarded result, in walk
+/// order.
 fn result_walks(program: &HirProgram, function: &str) -> Vec<Option<HandedRelease>> {
     struct Launches(Vec<Option<HandedRelease>>);
     impl HirVisit for Launches {
         fn visit_expr(&mut self, expr: &HirExpr) {
             if let HirExprKind::Spawn(spawn) = &expr.kind {
-                self.0.push(spawn.result_release.clone());
+                self.0.push(match &spawn.result {
+                    SpawnResult::Discarded(Some(DiscardedRelease::Walked(walk))) => {
+                        Some(walk.clone())
+                    }
+                    SpawnResult::Discarded(Some(DiscardedRelease::Slot(_)) | None)
+                    | SpawnResult::Handed { .. } => None,
+                });
             }
             walk_hir_expr(self, expr);
         }
@@ -298,7 +305,7 @@ fn start() : i32 ! IllegalStateException {
 }
 
 /// A thread's stdlib handle result is an `i64` registry index, released by the
-/// class's native `__release` — not an `AsyncDropKind` (which refuses a handle)
+/// class's native `__release` — not a `SlotDropKind` (which refuses a handle)
 /// and not a `free` of the index. Stamped `Handle`, the class's teardown
 /// resolved off `stdlib_handle_teardowns`, under the entry's sole-owner proof.
 #[test]

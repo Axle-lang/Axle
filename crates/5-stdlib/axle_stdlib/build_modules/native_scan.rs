@@ -536,13 +536,13 @@ mod tests {
     }
 
     /// An instance method whose Rust shim forgot the prepended `handle`
-    /// receiver must be flagged — this is the HttpClient async-method
+    /// receiver must be flagged — this is the HttpClient instance-method
     /// crash class (links fine, aborts on first call).
     #[test]
     fn test_arity_issue_instance_method_missing_receiver_is_flagged() {
         let nref = NativeFnRef {
             class: Some(("HttpClient".into(), 0)),
-            method: "getAsync".into(),
+            method: "get".into(),
             is_static: false,
             user_param_count: 1,
             throws: Vec::new(),
@@ -568,8 +568,8 @@ mod tests {
     #[test]
     fn test_arity_issue_static_takes_no_receiver() {
         let static_m = NativeFnRef {
-            class: Some(("HttpClient".into(), 0)),
-            method: "getAsync".into(),
+            class: Some(("Files".into(), 0)),
+            method: "exists".into(),
             is_static: true,
             user_param_count: 1,
             throws: Vec::new(),
@@ -578,7 +578,7 @@ mod tests {
             param_count: 2,
             exc_ptr_count: 1,
             raised: RaisedClasses::default(),
-        }; // (url, *mut AxleException)
+        }; // (path, *mut AxleException)
         assert!(arity_issue(&static_m, "sym", &shim, false, Path::new("net.axle")).is_none());
     }
 

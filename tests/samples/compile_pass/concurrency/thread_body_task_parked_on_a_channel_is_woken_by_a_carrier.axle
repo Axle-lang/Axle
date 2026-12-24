@@ -15,7 +15,7 @@
 //
 // exit codes:
 //  1 — the value the body received was not the one the producer sent
-use std::concurrent::{Async, AtomicBoolean, AtomicI32, Thread, UnboundedChannel};
+use std::concurrent::{AtomicBoolean, AtomicI32, Thread, UnboundedChannel};
 use std::lang::IllegalStateException;
 
 /** Announce, then park: the flag is raised before the receive, never after. */
@@ -27,9 +27,9 @@ fn consumer(ch : UnboundedChannel, ready : AtomicBoolean) : i32 ! InterruptedExc
 /** Wait for the announcement, let the receive park, then send from a carrier. */
 fn producer(ch : UnboundedChannel, ready : AtomicBoolean) : i32 ! InterruptedException {
     while (!ready.get()) {
-        await Async::sleep(1);
+        sleep(1);
     }
-    await Async::sleep(20);
+    sleep(20);
     ch.send(42);
     return 0;
 }

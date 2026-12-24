@@ -67,7 +67,7 @@ pub(in super::super) struct ValuePositions {
     by_node: HashMap<HirNodeId, ValuePosition>,
     /// Each local read at a position, and each object a launch hands over
     /// through a chain of field reads, with where it goes.
-    local_departures: Vec<(LocalId, ValuePosition)>,
+    pub(super) local_departures: Vec<(LocalId, ValuePosition)>,
 }
 
 impl ValuePositions {
@@ -87,6 +87,7 @@ impl ValuePositions {
             positions: Self::default(),
             placed: HashMap::new(),
             launched_calls: HashSet::new(),
+            awaited_launches: HashSet::new(),
         };
         if f.body_yields_value() {
             if let Some(result) = &f.body.result {
@@ -111,18 +112,20 @@ impl ValuePositions {
 }
 
 /// The walk that reads each position, parents before their operands.
-struct PositionScan<'a> {
-    facts: PositionFacts<'a>,
+pub(super) struct PositionScan<'a> {
+    pub(super) facts: PositionFacts<'a>,
     /// What decides which fields a struct literal takes over.
     literals: LiteralSources<'a>,
-    positions: ValuePositions,
+    pub(super) positions: ValuePositions,
     /// The position of each node placed so far, by its address: the body is
     /// not rewritten while the walk runs, so an address names one node where
     /// an id may name several.
     placed: HashMap<*const HirExpr, ValuePosition>,
     /// The calls a launch makes, by address: their arguments go where the
     /// launch's handover says, never where the call alone would send them.
-    launched_calls: HashSet<*const HirExpr>,
+    pub(super) launched_calls: HashSet<*const HirExpr>,
+    /// The launches an `await` consumes where they are made, by address.
+    pub(super) awaited_launches: HashSet<*const HirExpr>,
 }
 
 impl PositionScan<'_> {
@@ -132,7 +135,7 @@ impl PositionScan<'_> {
     /// A node an enclosing reading already placed keeps that position: the
     /// outermost reading is where the value ends up. A local read is recorded
     /// at every reading, since each one is a place the value goes.
-    fn place(&mut self, expr: &HirExpr, position: ValuePosition) {
+    pub(super) fn place(&mut self, expr: &HirExpr, position: ValuePosition) {
         if let HirExprKind::Local(local) = expr.kind {
             self.positions
                 .local_departures
@@ -153,48 +156,9 @@ impl PositionScan<'_> {
     }
 
     /// Hand `expr` the position its carrier `carrier` was read at, if any.
-    fn forward(&mut self, expr: &HirExpr, carrier: Option<&ValuePosition>) {
+    pub(super) fn forward(&mut self, expr: &HirExpr, carrier: Option<&ValuePosition>) {
         if let Some(position) = carrier {
             self.place(expr, position.clone());
-        }
-    }
-
-    /// The arguments `call` keeps go with the callee, or into the container a
-    /// move-in slot stores them in; the arguments its result may be go where
-    /// the result goes.
-    fn place_call_arguments(&mut self, call: &HirExpr, here: Option<&ValuePosition>) {
-        let HirExprKind::Call(payload) = &call.kind else {
-            return;
-        };
-        if !self.launched_calls.contains(&ptr::from_ref(call)) {
-            for (index, arg) in payload.args.iter().enumerate() {
-                if let Some(kind) = self.kept_argument_kind(call, index) {
-                    self.place(arg, ValuePosition::Departs(kind));
-                }
-            }
-        }
-        for arg in self.facts.results.arguments_named_by(call) {
-            self.forward(arg, here);
-        }
-    }
-
-    /// Where argument `index` of `call` goes when the call keeps it, read from
-    /// the one answer to who holds it ([`CallMoves::argument_holders`]) that the
-    /// caller's withheld release reads too.
-    fn kept_argument_kind(&self, call: &HirExpr, index: usize) -> Option<DepartureKind<HirNodeId>> {
-        let holders = self.facts.calls.argument_holders(call, index);
-        match (holders.callee || holders.coroutine_frame, holders.container) {
-            (true, _) => Some(DepartureKind::OwnParam),
-            (false, true) => Some(DepartureKind::Container),
-            (false, false) => None,
-        }
-    }
-
-    /// The arguments the result of the awaited call may be go where the awaited
-    /// value goes, as they do for the same call written without the `await`.
-    fn place_awaited_arguments(&mut self, awaited: &HirExpr, here: Option<&ValuePosition>) {
-        for arg in self.facts.results.arguments_named_by(awaited) {
-            self.forward(arg, here);
         }
     }
 
@@ -225,7 +189,7 @@ impl PositionScan<'_> {
     /// carries goes where the literal goes, and its owner keeps releasing it.
     ///
     /// The release of a `let` asks the same question of the whole literal
-    /// (`ledger::acquisition`): one that takes every field over owns them and
+    /// (`ledger::origin`): one that takes every field over owns them and
     /// releases them with itself; one that does not releases none. Sending a
     /// carried value into the field would leave it with no releaser at all.
     fn place_literal_fields(&mut self, init: &HirStructInit, here: Option<&ValuePosition>) {
@@ -325,7 +289,9 @@ impl HirVisit for PositionScan<'_> {
                 }
             }
             HirExprKind::Call(_) => self.place_call_arguments(expr, here),
-            HirExprKind::Await(_) => self.place_awaited_arguments(expr, here),
+            HirExprKind::Await(awaited) => {
+                self.place_awaited_arguments(expr, &awaited.future, here);
+            }
             HirExprKind::Assign(assign) => {
                 let position = match &assign.target {
                     HirLValue::Local(local) => Some(ValuePosition::Local(*local)),
@@ -365,28 +331,7 @@ impl HirVisit for PositionScan<'_> {
             HirExprKind::ShareOwned(inner) => {
                 self.place(inner, ValuePosition::Departs(DepartureKind::IntoCount));
             }
-            HirExprKind::Spawn(spawn) => {
-                let launched: &HirExpr = &spawn.call;
-                self.launched_calls.insert(ptr::from_ref(launched));
-                self.place(&spawn.call, ValuePosition::Departs(DepartureKind::Launch));
-                for (index, arg) in spawn.launch_args().iter().enumerate() {
-                    let handover = spawn.arg_handover(index);
-                    let kept = self.facts.calls.keeps_argument(&spawn.call, index);
-                    match (handover.departure(), kept) {
-                        (Some(kind), _) => {
-                            self.place(arg, ValuePosition::Departs(kind));
-                        }
-                        (None, true) => {
-                            self.place(arg, ValuePosition::Departs(DepartureKind::Launch));
-                        }
-                        (None, false) => {}
-                    }
-                }
-                for (root, _) in spawn.handed_roots() {
-                    let launched = ValuePosition::Departs(DepartureKind::Launch);
-                    self.positions.local_departures.push((root, launched));
-                }
-            }
+            HirExprKind::Spawn(spawn) => self.place_launch(expr, spawn),
             HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::SharedAlloc(_)
@@ -429,7 +374,6 @@ impl HirVisit for PositionScan<'_> {
             | HirExprKind::UpgradeWeak(_)
             | HirExprKind::WeakDec(_)
             | HirExprKind::TypeCheck(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
             | HirExprKind::AwaitTimeout(_)

@@ -4,7 +4,9 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{AsyncDropKind, HirAllocStrategy, SpawnResult, SpawnRuntime};
+use axle_hir_core::verdict::{
+    DiscardedRelease, HirAllocStrategy, SlotDropKind, SpawnResult, SpawnRuntime,
+};
 
 use super::*;
 use crate::expr::HirExpr;
@@ -61,7 +63,7 @@ mod unwind_carrier_tests {
         };
         let timeout = HirAwaitTimeout {
             future: Box::new(an_expr()),
-            millis: Box::new(an_expr()),
+            deadline: Box::new(an_expr()),
             unwind: Default::default(),
         };
         assert!(an_allocation().unwind.is_empty());
@@ -125,7 +127,10 @@ mod spawn_result_tests {
     /// release, never a value widened into a slot no one narrows.
     #[test]
     fn test_launch_seeds_the_result_fate_from_the_runtime() {
-        assert_eq!(HirSpawn::task(a_call()).result, SpawnResult::Handed);
+        assert_eq!(
+            HirSpawn::task(a_call()).result,
+            SpawnResult::Handed { unclaimed: None }
+        );
         for runtime in [SpawnRuntime::OsThread, SpawnRuntime::OsThreadCreated] {
             assert_eq!(
                 HirSpawn::launch(a_call(), runtime).result,
@@ -140,8 +145,8 @@ mod spawn_result_tests {
     #[test]
     fn test_set_result_is_carried_across_a_serialisation() {
         let mut spawn = HirSpawn::launch(a_call(), SpawnRuntime::OsThread);
-        let release = SpawnResult::Discarded(Some(AsyncDropKind::String));
-        spawn.set_result(release);
+        let release = SpawnResult::Discarded(Some(DiscardedRelease::Slot(SlotDropKind::String)));
+        spawn.set_result(release.clone());
 
         let cfg = bincode::config::standard();
         let bytes = bincode::serde::encode_to_vec(&spawn, cfg).expect("encode");

@@ -156,6 +156,15 @@ impl Disqualifier<'_> {
         }
     }
 
+    /// Judge what runs before a candidate `e` names is read:
+    /// `{ arr[0] = held(h); arr }` names `arr`, and that store fills one of its
+    /// slots.
+    fn visit_ahead_of_name(&mut self, e: &HirExpr) {
+        for stmt in e.peeled_statements() {
+            self.visit_stmt(stmt);
+        }
+    }
+
     /// `true` when `e` is `candidate[slot]` and the release of it empties that
     /// slot afterwards — the same predicate `explicit_free` clears on.
     fn names_a_clearable_slot(&self, e: &HirExpr) -> bool {
@@ -218,6 +227,7 @@ impl HirVisit for Disqualifier<'_> {
         if self.returns == Returns::HandOver {
             if let HirStmtKind::Return(Some(value)) = &stmt.kind {
                 if self.bare_candidate(value).is_some() {
+                    self.visit_ahead_of_name(value);
                     return;
                 }
             }
@@ -264,7 +274,9 @@ impl HirVisit for Disqualifier<'_> {
             // A hand `drop arr` is the teardown itself: it withholds the
             // scope-exit release, so the walk it lowers to is the only one that
             // visits the slots. It names the buffer, not an element.
-            HirStmtKind::Free(operand) if self.bare_candidate(operand).is_some() => {}
+            HirStmtKind::Free(operand) if self.bare_candidate(operand).is_some() => {
+                self.visit_ahead_of_name(operand);
+            }
 
             // A hand `drop arr[i]` empties its slot, so the array's own walk
             // finds nothing there and still visits the siblings.
@@ -279,6 +291,7 @@ impl HirVisit for Disqualifier<'_> {
     fn visit_lvalue(&mut self, lvalue: &HirLValue) {
         if let HirLValue::Index { receiver, idx, .. } = lvalue {
             if self.bare_candidate(receiver).is_some() {
+                self.visit_ahead_of_name(receiver);
                 self.visit_expr(idx);
                 return;
             }
@@ -321,6 +334,7 @@ impl HirVisit for Disqualifier<'_> {
         // position the table clears below can take that back.
         if let Some(id) = self.bare_candidate(expr) {
             self.out.insert(id);
+            self.visit_ahead_of_name(expr);
             return;
         }
 
@@ -345,7 +359,9 @@ impl HirVisit for Disqualifier<'_> {
         }
         match &expr.kind {
             // `arr.length` reads the header, never a slot.
-            HirExprKind::ArrayLen(l) if self.bare_candidate(&l.receiver).is_some() => {}
+            HirExprKind::ArrayLen(l) if self.bare_candidate(&l.receiver).is_some() => {
+                self.visit_ahead_of_name(&l.receiver);
+            }
 
             // `arr[i].f` / `k.f` — the object stays in its slot and one field is
             // read. A projection is not a hand-over: an owned field value
@@ -360,12 +376,10 @@ impl HirVisit for Disqualifier<'_> {
             }
             HirExprKind::Call(call) => {
                 for (i, arg) in call.args.iter().enumerate() {
-                    if self.lends_the_whole_array(arg, &call.target, i) {
-                        continue;
-                    }
-                    if self.bare_candidate(arg).is_some()
-                        && self.own_args.hands_over(&call.target, i)
-                    {
+                    let handed_over = self.bare_candidate(arg).is_some()
+                        && self.own_args.hands_over(&call.target, i);
+                    if handed_over || self.lends_the_whole_array(arg, &call.target, i) {
+                        self.visit_ahead_of_name(arg);
                         continue;
                     }
                     match self.element_read(arg) {

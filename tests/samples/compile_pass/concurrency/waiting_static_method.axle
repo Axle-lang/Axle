@@ -1,0 +1,28 @@
+// EXPECTED_EXIT: 0
+// A static method that waits is named at its call site by class slot, not by
+// function id. The rewrite that turns a call to a function that waits into a
+// `CoroCreate` has to recognise both spellings: recognising only the
+// id leaves a plain call to `i64 resume(frame*)` carrying the user's
+// arguments, which fails LLVM verification.
+//
+// Exit code 0 proves the frame really ran: `grab` answers 8.
+
+class Fetcher {
+    pub static fn grab(seed : i32) : i32 {
+        let t : Future<i32> = spawn twice(seed);
+        return await t;
+    }
+}
+
+fn twice(n : i32) : i32 {
+    return n * 2;
+}
+
+fn drive() : i32 {
+    return Fetcher::grab(4);
+}
+
+fn main() : i32 {
+    let n : i32 = await spawn drive();
+    return n - 8;
+}

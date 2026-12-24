@@ -16,8 +16,8 @@
 //!
 //! The two nest with no second mechanism. A task that awaits a task parks like
 //! any other; a task that reaches the coroutine engine's own wait
-//! (`axle_coro_await`, `axle_coro_wait_for`) parks the same way — on the handle,
-//! and on the deadline for `wait_for` — so no loop ever runs on a task's stack.
+//! (`axle_coro_await`, `axle_coro_wait_until`) parks the same way — on the handle,
+//! and on the deadline for `wait_until` — so no loop ever runs on a task's stack.
 //!
 //! # A task is entered only from the loop
 //!
@@ -84,9 +84,10 @@
 //!
 //! # Files
 //!
-//! [`step`] is the loop and the switch into a task, [`spawn`] mints one,
+//! [`step`] is the loop and the switch into a task, [`spawn`] mints one with a
+//! stack of its own and [`launch`] one whose body is a state machine,
 //! [`drive`] is every consuming wait on a handle — `await`, and the coroutine
-//! engine's `axle_coro_await` / `axle_coro_wait_for` — from either side of the
+//! engine's `axle_coro_await` / `axle_coro_wait_until` — from either side of the
 //! switch, and [`drain`] is what a step takes off this carrier's inbox.
 //!
 //! [`serve`] is the loop a peer runs, handed to the registry by the first spawn
@@ -97,10 +98,13 @@
 
 mod drain;
 mod drive;
+mod launch;
 mod serve;
 mod spawn;
 mod step;
 
+#[cfg(test)]
+mod launch_tests;
 #[cfg(test)]
 mod tests;
 
@@ -109,11 +113,13 @@ mod tests;
 pub(crate) use drain::settle_round;
 pub use drive::axle_await;
 #[cfg(test)]
-pub(crate) use drive::{axle_coro_await, axle_coro_wait_for};
+pub(crate) use drive::{axle_coro_await, axle_coro_wait_until};
 pub(crate) use drive::{drive_until, frame_has_work};
-pub(crate) use spawn::arm_once;
 /// Named here for the runtime's own tests; programs reach the symbols through
 /// the linker, by their `#[no_mangle]` names.
+#[cfg(test)]
+pub(crate) use launch::axle_coro_launch;
+pub(crate) use spawn::arm_once;
 #[cfg(test)]
 pub(crate) use spawn::{axle_task_spawn, axle_task_spawn_releasing};
 pub(crate) use step::run_step;

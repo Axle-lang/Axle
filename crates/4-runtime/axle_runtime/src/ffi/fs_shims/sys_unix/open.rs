@@ -68,20 +68,30 @@ fn refuse_directory(stream: *mut libc::FILE) -> *mut libc::FILE {
     if stream.is_null() {
         return stream;
     }
-    let mut raw = MaybeUninit::<libc::stat>::uninit();
-    // SAFETY: `stream` is the live `FILE*` `fopen` just returned, and `raw` is
-    // a live `stat` the call only writes.
-    let rc = unsafe { libc::fstat(libc::fileno(stream), raw.as_mut_ptr()) };
-    if rc != 0 {
-        return stream;
-    }
-    // SAFETY: a zero return means the kernel filled the whole struct.
-    let raw = unsafe { raw.assume_init() };
-    if kind_of(&raw) != Kind::Directory {
+    if kind_behind(stream) != Some(Kind::Directory) {
         return stream;
     }
     // SAFETY: `stream` is the `FILE*` `fopen` returned and nothing else holds
     // it — it is closed precisely so it is never handed on.
     unsafe { libc::fclose(stream) };
     ptr::null_mut()
+}
+
+/// Whether the live `stream` reads a file on a disk.
+pub(in crate::fs_shims) fn is_regular_file(stream: *mut c_void) -> bool {
+    kind_behind(stream.cast()) == Some(Kind::File)
+}
+
+/// The kind of the object the live `stream` reads, `None` when the platform
+/// refuses to say.
+fn kind_behind(stream: *mut libc::FILE) -> Option<Kind> {
+    let mut raw = MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: `stream` is a live `FILE*`, and `raw` a live `stat` the call only
+    // writes.
+    let rc = unsafe { libc::fstat(libc::fileno(stream), raw.as_mut_ptr()) };
+    if rc != 0 {
+        return None;
+    }
+    // SAFETY: a zero return means the kernel filled the whole struct.
+    Some(kind_of(unsafe { &raw.assume_init() }))
 }

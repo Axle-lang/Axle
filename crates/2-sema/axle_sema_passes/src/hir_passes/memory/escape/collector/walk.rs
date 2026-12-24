@@ -13,7 +13,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::reclaim::{field_value_is_fresh, NoTemps};
 
-use super::{EscapeCollector, LaunchArguments};
+use super::EscapeCollector;
 
 impl<'a> HirVisit for EscapeCollector<'a> {
     fn visit_block(&mut self, block: &HirBlock) {
@@ -210,24 +210,8 @@ impl<'a> HirVisit for EscapeCollector<'a> {
                 // heap-resident.
                 self.mark_if_heap(inner);
             }
-            // The call this `await` consumes is read in place: what its
-            // coroutine frame keeps of an argument is settled before the
-            // statement ends (`mark_call_argument`).
-            HirExprKind::Await(_) => self.note_awaited_in_place(expr),
-            HirExprKind::Spawn(spawn) => {
-                // The spawned expression and each launch argument escape: the
-                // thunk captures them past the current frame, whichever form
-                // the launch takes.
-                match self.launches {
-                    LaunchArguments::Escape => {
-                        self.mark_if_heap(&spawn.call);
-                        for arg in spawn.launch_args() {
-                            self.mark_if_heap(arg);
-                        }
-                    }
-                    LaunchArguments::Ignored => {}
-                }
-            }
+            HirExprKind::Await(awaited) => self.note_awaited_view(&awaited.future),
+            HirExprKind::Spawn(spawn) => self.mark_launch(expr, spawn),
             // No stack-escape decision here: leaves and reads carry no
             // allocation; operators and casts flow operands through
             // `walk_hir_expr`; a conditional-value form is marked where its value
@@ -274,7 +258,6 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             | HirExprKind::WeakDec(_)
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
             | HirExprKind::AwaitTimeout(_)

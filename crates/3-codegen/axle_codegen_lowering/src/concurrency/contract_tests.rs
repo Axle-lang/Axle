@@ -24,7 +24,7 @@ use axle_hir_core::ids::{ArenaId, HirNodeId, TypeId};
 use axle_hir_core::ty::{ArraySize, BoundedWindow, FnAbi, FunctionSig, HirType};
 use axle_hir_core::verdict::SpawnRuntime;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir_exports::StdlibMetadata;
 
@@ -34,11 +34,11 @@ use axle_codegen_llvm_kernel::types::{FloatBits, IntRepr, Packing, Repr};
 use axle_codegen_llvm_kernel::widths::{Abi64Encoding, SignFill};
 
 use super::abi64_map::abi64_encoding_of;
-use super::args_plan::lower_arg_types;
 use super::await_op::narrow_i64_to_hir_type;
-use super::spawn_args_layout::SpawnArgsLayout;
-use super::spawn_door::SpawnDoor;
-use super::thunk::widen_value_to_i64;
+use super::launch::args_plan::{lower_arg_types, SpawnArgsPlan};
+use super::launch::spawn_args_layout::SpawnArgsLayout;
+use super::launch::spawn_door::SpawnDoor;
+use super::launch::thunk::widen_value_to_i64;
 use crate::{labels, CodegenOptions, ProgramCodegen};
 
 /// A bare `ProgramCodegen` over `hir`, with no probe function declared yet.
@@ -190,7 +190,6 @@ fn every_hir_type_variant(user: TypeId) -> Vec<(&'static str, HirType)> {
             HirType::Function(FunctionSig {
                 params: vec![],
                 return_type: Box::new(HirType::Unit),
-                is_async: false,
                 is_variadic: false,
                 abi: FnAbi::default(),
             }),
@@ -743,6 +742,78 @@ fn test_spawn_args_layout_places_each_field_at_its_abi_offset() {
     );
 }
 
+/// Each argument's handover, value, type and LLVM shape stay together, in the
+/// argument's order: the frame and the worker read the same pairing.
+#[test]
+fn test_spawn_args_plan_handed_pairs_each_argument_with_its_handover_and_value() {
+    let context = Context::new();
+    let hir = HirProgram::default();
+    let cg = probe_cg(&context, &hir);
+    let exprs = [
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::IntLiteral(3),
+        ),
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::String,
+            HirExprKind::NullLiteral,
+        ),
+    ];
+    let lent = ArgHandover::Lent;
+    let abandoned = ArgHandover::Abandoned;
+    let i32_repr: Repr = cg.types().int(IntBits::B32).into();
+    let ptr_repr: Repr = cg.pointer_type().into();
+    let plan = SpawnArgsPlan {
+        arg_exprs: &exprs,
+        arg_llvm_tys: vec![i32_repr, ptr_repr],
+        handover: vec![&lent, &abandoned],
+        roots: Vec::new(),
+    };
+    let scalar: Value = cg
+        .ir()
+        .const_exact(cg.types().int(IntBits::B32), 3)
+        .expect("an i32 constant must build")
+        .into();
+    let pointer: Value = cg.pointer_type().const_null().into();
+    let values = [scalar, pointer];
+
+    let handed = plan.handed(&values);
+
+    assert_eq!(handed.len(), 2, "one handed argument per spawn argument");
+    assert!(
+        matches!(handed[0].handover, ArgHandover::Lent),
+        "the first argument keeps its own handover"
+    );
+    assert!(
+        matches!(handed[1].handover, ArgHandover::Abandoned),
+        "the second argument keeps its own handover, not the first's"
+    );
+    assert_eq!(
+        handed[0]
+            .value
+            .as_int()
+            .and_then(|value| value.zero_extended()),
+        Some(3),
+        "each argument is paired with its own value"
+    );
+    assert!(
+        matches!(handed[1].ty, HirType::String),
+        "each argument carries its own HIR type"
+    );
+    assert_eq!(
+        handed[0].repr, i32_repr,
+        "each argument carries its own LLVM shape"
+    );
+    assert_eq!(
+        handed[1].repr, ptr_repr,
+        "each argument carries its own LLVM shape"
+    );
+}
+
 /// Each spawn argument lowers to the LLVM shape the ABI names; a handle class
 /// lowered to a pointer would be unpacked by the thunk at the wrong width.
 #[test]
@@ -844,7 +915,14 @@ fn test_spawn_door_routes_each_runtime_to_its_own_entry_and_label() {
         created.symbol, thread.symbol,
         "a created thread must not start before its run()"
     );
-    let doors = [task, thread, created];
+    let machine = SpawnDoor::of(SpawnRuntime::Coroutine);
+    assert_eq!(
+        machine.symbol,
+        symbol::CORO_LAUNCH,
+        "a spawn with no stack must launch its machine, not mint a task block"
+    );
+    assert_eq!(machine.label, labels::LL_CORO_LAUNCH_CALL);
+    let doors = [task, thread, created, machine];
     let door_symbols: HashSet<_> = doors.iter().map(|d| d.symbol).collect();
     let door_labels: HashSet<_> = doors.iter().map(|d| d.label).collect();
     assert_eq!(

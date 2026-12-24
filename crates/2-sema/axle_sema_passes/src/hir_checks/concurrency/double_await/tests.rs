@@ -104,7 +104,7 @@ fn timeout_at(fut_id: u32, deadline: HirExpr, span: Span) -> HirExpr {
         HirType::I32,
         HirExprKind::AwaitTimeout(HirAwaitTimeout {
             future: Box::new(fut),
-            millis: Box::new(deadline),
+            deadline: Box::new(deadline),
             unwind: Default::default(),
         }),
     )
@@ -698,8 +698,8 @@ fn test_double_await_of_array_elements_emits_e0510() {
          }}\n\
          fn joined() : i32 {{\n\
              let fs : Future<i32>[] = [ spawn id(1), spawn id(2) ];\n\
-             let r : i32[] = await Async::all(fs);\n\
-             let r2 : i32[] = await Async::all(fs);\n\
+             let r : i32[] = await Future::all(fs);\n\
+             let r2 : i32[] = await Future::all(fs);\n\
              let x : i32 = await fs[0];\n\
              return r[0] + r2[0] + x;\n\
          }}\n"
@@ -707,7 +707,7 @@ fn test_double_await_of_array_elements_emits_e0510() {
     assert_eq!(e0510_count(&src), 3);
 }
 
-/// `await Async::all(fs)` twice: the first join drains every element handle, so the
+/// `await Future::all(fs)` twice: the first join drains every element handle, so the
 /// second consumes slots the runtime already released. The join normalises
 /// its operand to a single-spread `ArrayConcat`, which the element walk must
 /// see through — otherwise neither join records a consumption.
@@ -716,37 +716,37 @@ fn test_double_await_all_emits_e0510() {
     let src = format!(
         "{ID}fn main() : i32 {{\n\
              let fs : Future<i32>[] = [ spawn id(1), spawn id(2) ];\n\
-             let r : i32[] = await Async::all(fs);\n\
-             let r2 : i32[] = await Async::all(fs);\n\
+             let r : i32[] = await Future::all(fs);\n\
+             let r2 : i32[] = await Future::all(fs);\n\
              return r[0] + r2[0];\n\
          }}\n"
     );
     assert_eq!(e0510_count(&src), 1);
 }
 
-/// A single `await Async::all(fs)` drains the array's elements once; nothing is
+/// A single `await Future::all(fs)` drains the array's elements once; nothing is
 /// consumed twice.
 #[test]
 fn test_single_await_all_is_clean() {
     let src = format!(
         "{ID}fn main() : i32 {{\n\
              let fs : Future<i32>[] = [ spawn id(1), spawn id(2) ];\n\
-             let r : i32[] = await Async::all(fs);\n\
+             let r : i32[] = await Future::all(fs);\n\
              return r[0];\n\
          }}\n"
     );
     assert_eq!(e0510_count(&src), 0);
 }
 
-/// The `Async::all(fs)` spelling mints the same join and drains the same
+/// The `Future::all(fs)` spelling mints the same join and drains the same
 /// elements; a second mint is a second consumption.
 #[test]
-fn test_double_async_all_call_emits_e0510() {
+fn test_double_all_call_emits_e0510() {
     let src = format!(
         "{ID}fn main() : i32 {{\n\
              let fs : Future<i32>[] = [ spawn id(1), spawn id(2) ];\n\
-             let r : Future<i32[]> = Async::all(fs);\n\
-             let r2 : Future<i32[]> = Async::all(fs);\n\
+             let r : Future<i32[]> = Future::all(fs);\n\
+             let r2 : Future<i32[]> = Future::all(fs);\n\
              var a : i32[] = await r;\n\
              var b : i32[] = await r2;\n\
              return a[0] + b[0];\n\

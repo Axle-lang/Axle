@@ -226,7 +226,7 @@ impl HirVisit for SpawnWalker<'_> {
                 function: launch.function,
                 launch: launch.runtime,
             };
-            for arg in spawn_call_args(&spawn.call) {
+            for arg in spawn.launch_args() {
                 self.seeds.seed_ty(&arg.ty, cause);
             }
             seed_spawn_target(
@@ -241,22 +241,11 @@ impl HirVisit for SpawnWalker<'_> {
     }
 }
 
-/// The argument list a `spawn` handed to its callee/allocation, or empty
-/// for a shape sema's spawn checks (E0710-E0713) already excluded.
-///
-/// The allocation half goes through [`HirExpr::allocation_args`], not a list
-/// of tiers here: a tier such a list missed would seed nothing, silently.
-fn spawn_call_args(inner: &HirExpr) -> &[HirExpr] {
-    if let HirExprKind::Call(call) = &inner.kind {
-        return &call.args;
-    }
-    inner.allocation_args().unwrap_or(&[])
-}
-
 /// Resolve `inner`'s call/allocation target and seed every concrete body's
 /// signature — a direct `Function`/`Method` call (via
 /// [`OwnershipFacts::resolve`]), a virtual/trait dispatch (every concrete
-/// override in `trait_dispatch_rows`), an explicit `Constructor` target, or a
+/// override in `trait_dispatch_rows`), an explicit `Constructor` target, the
+/// resume of a machine (whose frame class carries every value it keeps), or a
 /// `spawn new Class(args)` allocation (recovered via
 /// [`HirExpr::allocation_ctor_type`] — it lowers directly to a `HeapAlloc`,
 /// never a `Call`).
@@ -288,6 +277,10 @@ fn seed_spawn_target(
                 }
             }
         }
+        return;
+    }
+    if let HirExprKind::CoroCreate(create) = &inner.kind {
+        seed_from_function(program, create.resume, launch, seeds);
         return;
     }
     // The constructor sema resolved for this site, read off the node: a

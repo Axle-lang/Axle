@@ -64,7 +64,7 @@ release ──► free / drop       the release shape sema stamped
 
 | item | state | where it would plug in |
 |---|---|---|
-| release of locals a `try` withholds on an exception edge | built for a call site and a `throw` statement in a synchronous body. An allocation, an `await` and an `async fn` still leave the withheld locals unreleased when the exception leaves the frame | [`exceptions.md`](exceptions.md) |
+| release of locals a `try` withholds on an exception edge | built for a call site and a `throw` statement in a synchronous body. An allocation, an `await` and a machine still leave the withheld locals unreleased when the exception leaves the frame | [`exceptions.md`](exceptions.md) |
 | remaining allocation gaps | listed at the end of the page | [`memory/allocation.md`](memory/allocation.md) |
 | remaining lifecycle gaps | listed at the end of the page | [`memory/lifecycle.md`](memory/lifecycle.md) |
 

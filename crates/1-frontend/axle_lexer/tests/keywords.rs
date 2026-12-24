@@ -96,11 +96,10 @@ fn test_memory_keywords() {
 
 #[test]
 fn test_concurrency_keywords() {
-    let tokens = tokenize("spawn async await synchronized").unwrap();
+    let tokens = tokenize("spawn await synchronized").unwrap();
     assert_eq!(tokens[0].token, Token::Spawn);
-    assert_eq!(tokens[1].token, Token::Async);
-    assert_eq!(tokens[2].token, Token::Await);
-    assert_eq!(tokens[3].token, Token::Synchronized);
+    assert_eq!(tokens[1].token, Token::Await);
+    assert_eq!(tokens[2].token, Token::Synchronized);
 }
 
 #[test]
@@ -169,9 +168,9 @@ fn test_misc_keywords() {
 }
 
 #[test]
-fn test_async_keyword() {
+fn test_async_is_an_ordinary_identifier() {
     let tokens = tokenize("async").unwrap();
-    assert_eq!(tokens[0].token, Token::Async);
+    assert_eq!(tokens[0].token, Token::Identifier("async".to_string()));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 ---
 name: concurrency
-description: "Tasks, threads, `await`, join-all, the carriers and the reactor — how an async function becomes a suspending state machine, which waits park a task (`@wait(parks)`, E0767), what crosses a thread boundary, and what the runtime does while a task is parked. Knows `async_lowering`, `async_check`, the async result verdict, the concurrency lowerers, the runtime's carrier pool and wait primitives, and `axle_reactor`. Use for a spawn, an await that does not resume, a deadlock, a thread-local question, or anything about what is safe to capture."
+description: "Tasks, threads, `await`, join-all, the carriers and the reactor — how a function becomes a machine that waits without a stack, which waits park a task (`@wait(parks)`), what crosses a thread boundary, and what the runtime does while a task is parked. Knows `machine_clone`, `machine_lowering`, `launch_check`, the launch result verdict, the concurrency lowerers, the runtime's carrier pool and wait primitives, and `axle_reactor`. Use for a spawn, an await that does not resume, a deadlock, a thread-local question, or anything about what is safe to capture."
 model: sonnet
 tools: Read, Grep, Glob, Edit, Write
 ---
@@ -36,10 +36,10 @@ scheduler and `axle-docs-memory` for what a suspension keeps alive.
 |---|---|
 | `docs/internal/concurrency/` | the model: spawn, await, join, the state machine |
 | `docs/internal/language/concurrency-and-closures.md` | the surface as a user writes it |
-| `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/async_lowering/` | the pass that turns an async body into a state machine |
-| `crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/{async_check,double_await}.rs` | the E0xxx a bad await earns, and E0767 for a call that parks the machine's task |
-| `crates/2-sema/axle_sema_facts/src/call/suspending/` | which function frames suspend or park — the fact E0767 reads |
-| `crates/0-base/axle_hir_core/src/verdict/memory/release/async_drop.rs` | how a coroutine's owned payloads are released — frame fields, a discarded result, a join's elements |
+| `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/` | the pass that turns a machine clone into its frame and segments |
+| `crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/{launch_check,double_await}` | the E0xxx a bad launch or a second await earns |
+| `crates/2-sema/axle_sema_facts/src/call/suspending/` | which function frames wait, and what each keeps a stack for |
+| `crates/0-base/axle_hir_core/src/verdict/memory/release/frame_drop.rs` | how a coroutine's owned payloads are released — frame fields, a discarded result, a join's elements |
 | `crates/3-codegen/axle_codegen_lowering/src/concurrency/` | the emitters: thunks, spawn, the resume path |
 | `crates/4-runtime/axle_runtime/src/concurrency/` | the carriers, the task table, the wait primitives and the coroutine scheduler |
 | `crates/4-runtime/axle_reactor/` | the OS event queue the parked IO futures wait on |
@@ -49,10 +49,10 @@ scheduler and `axle-docs-memory` for what a suspension keeps alive.
 
 | Fact | Stamped by | Read by | Un-run default |
 |---|---|---|---|
-| `async_frame_drops` / `async_result_drop` | `hir_passes::async_lowering` | codegen `concurrency::coro_create` | a leak on cancel, never a double free |
+| `frame_drops` / `machine_result_drop` | `hir_passes::machine_lowering` | codegen `concurrency::coro_create` | a leak on cancel, never a double free |
 | `may_throw` across a suspension | `hir_analyses::may_throw` | the cleanup path at a resume point | not-throwing |
 | `thread_locality` | `hir_analyses::thread_locality` | codegen `alloc::refcount` | atomic — safe, slower |
-| `HirFunction::wait` | lowering: `function::declared` from a native's `@wait(parks)`, and the stdlib import from `HirFunctionExport::wait` | `axle_sema_facts::call::suspending`, hence E0767 | `Returns` — an undeclared parking native is not refused in an `async fn` |
+| `HirFunction::wait` | lowering: `function::declared` from a native's `@wait(parks)`, and the stdlib import from `HirFunctionExport::wait` | `axle_sema_facts::call::suspending`, hence the frame form | `Returns` — a machine calling an undeclared parking native blocks its carrier |
 
 A value that a suspension point must keep alive is ownership's problem, not
 yours — but a suspension is what turns a local into one, so the two domains meet

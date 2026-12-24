@@ -118,13 +118,16 @@ pub(crate) fn function_bodies(ir: &str) -> Vec<String> {
 /// that boundary would slice the wrong function and still pass. Shared by the
 /// IR-text guards, which each assert a per-function count.
 pub fn function_body<'a>(ir: &'a str, name: &str) -> &'a str {
-    let needle = format!("{name}(");
+    // A name holding a `$` is printed between quotes: `@"f$machine"(`.
+    let needles = [format!("{name}("), format!("{name}\"(")];
     let start = ir
         .match_indices("define ")
         .map(|(at, _)| at)
         .find(|&at| {
             let line = ir[at..].lines().next().unwrap_or_default();
-            line.match_indices(&needle)
+            needles
+                .iter()
+                .flat_map(|needle| line.match_indices(needle))
                 .any(|(hit, _)| at_symbol_boundary(&line[..hit]))
         })
         .unwrap_or_else(|| panic!("`{name}` is defined in the module:\n{ir}"));

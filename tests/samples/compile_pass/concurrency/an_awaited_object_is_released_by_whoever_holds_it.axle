@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// What a function hands back is its caller's to release, whether the caller called it,
+// launched it, kept its handle or dropped the result. An object the function only passed
+// through stays its owner's.
+//
+// exit codes:
+//  1, 11 — an object bound again by a loop
+//  2, 12 — an object handed on by a second function
+//  3, 13 — an object read through a handle kept in a local
+//  4, 14 — an object its argument still holds
+//  5, 15 — an object given up in one branch only
+class Node {
+    pub n : i32;
+    constructor(v : i32) { self.n = v; }
+}
+
+class Box {
+    pub node : Node;
+    constructor(own n : Node) { self.node = n; }
+}
+
+fn make(v : i32) : Node { sleep(1); return new Node(v); }
+fn inside(box : Box) : Node { sleep(1); return box.node; }
+fn relay(v : i32) : Node { return await spawn make(v); }
+
+fn relayHandle(v : i32) : Node {
+    let handle : Future<Node> = spawn make(v);
+    return await handle;
+}
+
+fn either(fresh : bool, held : Node) : i32 {
+    let node : Node = make(4);
+    if (fresh) { return node.n; }
+    return held.n;
+}
+
+fn work() : i32 {
+    make(1);
+    await spawn make(2);
+    let dropped : Future<Node> = spawn make(3);
+    await dropped;
+
+    var last : Node = make(0);
+    for (var i : i32 = 1; i < 5; i = i + 1) { last = make(i); }
+    if (last.n != 4) { return 1; }
+
+    if (relay(6).n + relayHandle(7).n != 13) { return 2; }
+
+    let handle : Future<Node> = spawn make(8);
+    let read : Node = await handle;
+    if (read.n != 8) { return 3; }
+
+    let box : Box = new Box(new Node(9));
+    let view : Node = inside(box);
+    inside(box);
+    if (view.n + box.node.n != 18) { return 4; }
+
+    if (either(true, box.node) + either(false, box.node) != 13) { return 5; }
+    return 0;
+}
+
+fn main() : i32 {
+    let called : i32 = work();
+    if (called != 0) { return called; }
+    let launched : i32 = await spawn work();
+    if (launched != 0) { return 10 + launched; }
+    return 0;
+}

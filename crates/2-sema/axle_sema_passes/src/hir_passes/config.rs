@@ -1,9 +1,10 @@
 //! Which transforms a sema run applies.
 //!
 //! This file owns the *configuration*: the toggle table and the three presets
-//! (every transform, the `-O0` floor, the editor). The ordered run is [`super::transforms_schedule`]. A transform
-//! lights up by adding a variant to [`Transform`], a field to
-//! [`TransformsToggle`] (with its `slot` arm) and a row to one of the schedules.
+//! (every transform, the `-O0` floor, the editor). The ordered run is
+//! [`super::transforms_schedule`]. A transform lights up by adding a variant to
+//! [`Transform`], a field to [`TransformsToggle`] (with its `slot` arm) and a
+//! row to one of the schedules.
 
 use std::rc::Rc;
 
@@ -12,6 +13,7 @@ use axle_common::SimdCapabilities;
 #[cfg(test)]
 use axle_hir::program::HirProgram;
 
+use axle_sema_core::options::HirDestination;
 use axle_sema_kernel::pass::PassTier;
 
 use super::transforms_schedule::XformInputs;
@@ -199,6 +201,10 @@ pub struct PipelineConfig {
     /// [`LetPropagation::ConstOnly`] for the editor, where an identifier
     /// replaced by its literal is one hover that resolves to nothing.
     pub(crate) lets: LetPropagation,
+    /// Who reads the result. A launch is rewritten into what codegen runs, a
+    /// native's suspend form or a function's machine clone, and keeps the name
+    /// the source wrote for an editor.
+    pub(crate) destination: HirDestination,
     /// The crates of a workspace build, for symbol mangling. `None` when one
     /// crate is compiled alone: every symbol is then the entry crate's.
     pub(crate) crate_symbols: Option<Rc<CrateSymbols>>,
@@ -221,6 +227,7 @@ impl PipelineConfig {
             transforms,
             simd_capabilities: SimdCapabilities::baseline(),
             lets: LetPropagation::Substitute,
+            destination: HirDestination::Codegen,
             crate_symbols: None,
         }
     }
@@ -230,6 +237,7 @@ impl PipelineConfig {
         XformInputs {
             simd: self.simd_capabilities,
             lets: self.lets,
+            destination: self.destination,
             crate_symbols: self.crate_symbols.clone(),
             faults: Vec::new(),
         }
@@ -253,6 +261,7 @@ impl PipelineConfig {
             cfg.transforms.disable(*transform);
         }
         cfg.lets = LetPropagation::ConstOnly;
+        cfg.destination = HirDestination::Editor;
         cfg
     }
 }

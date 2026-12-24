@@ -37,9 +37,12 @@ a statement's expression:
 - a bare expression statement, a `let` initialiser, a `return` operand, an `if`
   condition;
 - below those, the operands of arithmetic, comparison and bitwise operations, a
-  unary, a cast, the awaited call of an `await`, the receiver of a field read, the value of a store into a place
-  reached without acting, the arguments of a call, and the condition or left
-  side of `?:`, `&&` and `||`;
+  unary, a cast, the awaited call of an `await`, the receiver of a field read,
+  the value of a store into a place reached without acting, the arguments of a
+  call, and the condition or left side of `?:`, `&&` and `||`;
+- the arguments of an `await spawn f(new T())` whose result may name one of
+  them, asked at the awaited type; any other launch leaves a fresh argument to
+  its task;
 - a block's value is a root position too, but only a call standing alone there
   is lifted.
 
@@ -119,6 +122,13 @@ hands back a count of its own.
 
 A call statement whose value it discards is the same position with nothing
 around it (`make();`), and its result is named too.
+
+A launch statement is named for its handle (`spawn work();`), whatever the task
+returns. The task runs to its end either way. The name is what the cancel of an
+unread handle is filed against
+([`handle-space.md`](../../concurrency/handle-space.md)), and that cancel is what
+has the runtime release the result. The name lives in a block of its own, so the
+handle is given up right after the launch.
 
 ## The temp
 

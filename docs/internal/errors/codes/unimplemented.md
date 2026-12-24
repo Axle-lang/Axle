@@ -12,8 +12,7 @@ that raises it and a sample that holds it.
 
 | Code | Trigger | Status | Emitted by | Sample |
 |---|---|---|---|---|
-| E0700 | A lambda that is `async`, references `self`, or is itself a nested capturing closure: the one lambda shape still rejected outright. A non-async lambda otherwise lowers: a non-capturing one hoists to a plain function (`HirExprKind::FnValue`), and one capturing only by-value scalars or `Shared<T>` hoists to a closure (`HirExprKind::Closure` + `EnvCapture`). The capture-shape rejections on that path are E0731, E0733 and E0734. | PARTIAL (async lambda unlowered) | `error/msg/unsupported.rs` (`lambda_not_implemented`), `hir_checks/unsupported_features.rs` | `compile_fail/functions/closure_capture_self.axle` |
-| E0701 | `async { … }` block at expression position. `spawn fn(...)` and awaiting the `Future<T>` it mints are supported. | LIVE | `error/msg/unsupported.rs` (`async_block_not_implemented`), `hir_checks/unsupported_features.rs` | `compile_fail/unsupported/async_block.axle` |
+| E0700 | A lambda that references `self`, or is itself a nested capturing closure: the one lambda shape still rejected outright. Any other lambda lowers: a non-capturing one hoists to a plain function (`HirExprKind::FnValue`), and one capturing only by-value scalars or `Shared<T>` hoists to a closure (`HirExprKind::Closure` + `EnvCapture`). The capture-shape rejections on that path are E0731, E0733 and E0734. | PARTIAL | `error/msg/unsupported.rs` (`lambda_not_implemented`), `hir_checks/unsupported_features.rs` | `compile_fail/functions/closure_capture_self.axle` |
 | E0792 | A function with a `mut` struct parameter, which takes the caller's value by address, named as a function value. A call through a function value knows a signature of types, not how each argument is passed. | LIVE | `error/msg/unsupported.rs` (`by_address_function_as_value`), `hir_checks/unsupported_features.rs` | `compile_fail/functions/by_address_function_as_value.axle` |
 | E0704 | Not a slot. `ErrorCode` has no variant for it, and the number is not allocated. It once named an `unset(x)` placeholder; `unset` is not a keyword. | NOT A SLOT | — | — |
 | E0705 | A type declaration (`class`, `exception`, `struct`, `enum`, `trait`, type alias) inside a function body, or a `use`, variable declaration or destructuring binding where a body statement cannot hold one. Only a nested `fn` is lifted to a top-level item. | LIVE | `error/msg/unsupported.rs` (`nested_type_not_implemented`, `declaration_not_allowed_here`), raised by `hir_builder/stmt/nested.rs` and `hir_builder/stmt/mod.rs` | `compile_fail/unsupported/nested_type_in_body.axle` |
@@ -49,7 +48,7 @@ in [`../../sema/checks/unsafe-gate.md`](../../sema/checks/unsafe-gate.md).
 - [`types-and-members.md`](types-and-members.md) — Types, members, and declarations
 - [`ownership-and-bounds.md`](ownership-and-bounds.md) — Ownership, bounds, and iteration
 - [`closures-and-arrays.md`](closures-and-arrays.md) — Closures, array spread, and join
-- [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and async gates
+- [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and what a task may borrow
 - [`simd.md`](simd.md) — SIMD — vector method dispatch and loop hints
 - [`internal-and-codegen.md`](internal-and-codegen.md) — Internal invariants and codegen errors
 
@@ -57,8 +56,6 @@ in [`../../sema/checks/unsafe-gate.md`](../../sema/checks/unsafe-gate.md).
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| E0700 for an `async` lambda | Not lowered. The shape is refused with a span. | The closure lowering in `hir_builder`, once an async lambda has an environment and a state machine to run in. |
-| E0701 for `async { … }` at expression position | Not lowered. | A block-level coroutine lowering in `hir_passes::async_lowering`, reached from the expression dispatcher. |
 | E0704 | No variant. The number is free to claim, but only by adding the variant first. | `error/code.rs`, with a factory and a sample. |
 | E0709 has no `compile_fail` sample | The shape needs a source that declares a class implementing a trait and stores it in a trait-typed field. | A `compile_fail` sample for the trait-typed owned field. |
 
@@ -66,5 +63,3 @@ in [`../../sema/checks/unsafe-gate.md`](../../sema/checks/unsafe-gate.md).
 
 | Page says | Code does | Kind | Evidence |
 |---|---|---|---|
-| E0700 refuses a lambda that is `async` (table row and Limits row) | the parser sets `is_async: false` on every lambda, so no async lambda reaches the gate; the message and hint of `lambda_not_implemented` name only a captured `self` and a nested capturing closure | wrong | `crates/1-frontend/axle_parser/src/expressions/lambda.rs` (`finish_lambda`); `crates/2-sema/axle_sema_core/src/error/msg/unsupported.rs` (`lambda_not_implemented`) |
-| E0700 refuses an `async` lambda | `docs/public/language/tour.md` says an async lambda is a parse error, while `docs/internal/language/unimplemented.md` says it is gated by E0700 | contradiction | `docs/public/language/tour.md`; `docs/internal/language/unimplemented.md` |

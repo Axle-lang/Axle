@@ -45,7 +45,6 @@ open (see Open questions).
 | Construct | Backed by | Returns | Status |
 |---|---|---|---|
 | `spawn fn(...)` | stackful task | `Future<T>` | shipped |
-| `async fn` + `await` | coroutine state machine | `Future<T>` | shipped |
 | `gpu_enqueue(fn, ...)` | GPU worker | `Future<T>` | spec only |
 
 `await` lowers to one call, `axle_await`. It reads the entry kind out of the

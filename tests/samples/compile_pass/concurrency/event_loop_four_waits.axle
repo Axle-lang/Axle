@@ -1,0 +1,75 @@
+// EXPECTED_EXIT: 0
+// All four dependency kinds braided into one set of tasks: a timer (sleep), a spawned task awaited across a
+// suspension, a socket round-trip (connect/write/read), and awaited
+// recursion (the server). Each client sleeps, spawns a task to compute
+// its payload, awaits it across a suspension, then echoes the result
+// through the server and checks it byte-for-byte. The recursive
+// server interleaves with every client. This exercises the
+// passive-dependency park path for both timers and awaited spawned tasks,
+// plus the zero-copy socket write.
+//
+// exit codes:
+//  1 — a client got the wrong echo back
+//  2 — the server served the wrong number of connections
+//  3 — an IOException escaped
+
+use std::net::ServerSocket;
+use std::net::Socket;
+use std::text::i64ToString;
+
+// Runs as a spawned task, on a peer carrier of the pool.
+fn square(n : i32) : i32 {
+    return n * n;
+}
+
+fn server(srv : ServerSocket, n : i32) : i32 ! IOException, IllegalArgumentException {
+    if (n == 0) { return 0; }
+    let peer : Socket = srv.accept(); // IO dependency
+    let msg : string = peer.read(32);
+    peer.write(msg); // zero-copy echo
+    peer.close();
+    let rest : i32 = server(srv, n - 1); // task dependency
+    return rest + 1;
+}
+
+fn client(port : i32, id : i32) : i32 ! IOException, IllegalArgumentException {
+    sleep(1);                // timer dependency
+    let t : Future<i32> = spawn square(id); // spawned task
+    let n : i32 = await t;                // task dependency (suspension)
+    let s : Socket = new Socket("127.0.0.1", port);
+    s.connect();            // IO dependency
+    let msg : string = i64ToString(n); // payload from the task result
+    s.write(msg);
+    let reply : string = s.read(16);
+    s.close();
+    if (reply.equals(msg)) { return 1; } // echoed our own id^2 back
+    return 0;
+}
+
+fn main() : i32 {
+    try {
+        let srv : ServerSocket = new ServerSocket(0);
+        srv.bind();
+        let port : i32 = srv.getLocalPort();
+
+        let serving : Future<i32> = spawn server(srv, 24);
+        var clients : Future<i32>[24];
+        for (i of 0..24) {
+            clients[i] = spawn client(port, i + 1);
+        }
+
+        var ok : i32 = 0;
+        for (j of 0..24) {
+            ok = ok + (await clients[j]);
+        }
+        let served : i32 = await serving;
+        srv.close();
+
+        if (ok != 24) { return 1; }
+        if (served != 24) { return 2; }
+        return 0;
+    } catch e : IOException | IllegalArgumentException {
+        println(e.message);
+        return 3;
+    }
+}

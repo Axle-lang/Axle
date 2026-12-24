@@ -287,7 +287,6 @@ impl HirVisit for ParamAccessWalk {
             | K::TupleInit(_)
             | K::StringConcat { .. }
             | K::Block(_)
-            | K::AsyncBlock(_)
             | K::Ternary(_)
             | K::Match(_)
             | K::MatchType(_)

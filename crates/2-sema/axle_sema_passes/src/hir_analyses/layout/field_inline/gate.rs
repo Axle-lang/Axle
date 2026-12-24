@@ -5,7 +5,7 @@
 //!
 //! Shape only. Whether the program ever observes a field apart from its parent
 //! is a question about bodies, and it lives next door. Splitting the two is
-//! what lets the exclusion list — stdlib, throwable, async frame, polymorphic,
+//! what lets the exclusion list — stdlib, throwable, machine frame, polymorphic,
 //! destructor-bearing — be read as one list rather than found among a walk.
 
 use std::collections::{HashMap, HashSet};
@@ -29,7 +29,7 @@ pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldSlot, TypeId> {
     let frames: HashSet<TypeId> = program
         .functions
         .iter()
-        .filter_map(|f| f.async_frame)
+        .filter_map(|f| f.machine_frame())
         .collect();
     let hierarchical = hierarchical_classes(program);
     let mut out = HashMap::new();
@@ -86,7 +86,7 @@ fn hierarchical_classes(program: &HirProgram) -> HashSet<TypeId> {
 }
 
 /// Whether a class may hold an inlined child: a user class, not throwable, not
-/// stdlib, not an `async fn` frame, and not part of a class hierarchy.
+/// stdlib, not a machine frame, and not part of a class hierarchy.
 fn host_admits(
     program: &HirProgram,
     id: TypeId,

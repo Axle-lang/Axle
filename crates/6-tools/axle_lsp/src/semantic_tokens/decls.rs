@@ -4,7 +4,7 @@
 //! sites, read straight off the program's type table and each function's
 //! parameter / local lists. Every identifier here carries the
 //! [`Mod::Declaration`] modifier, plus the structural ones sema already
-//! stamped (`static`, `async`, `abstract`, a body ⇒ `definition`).
+//! stamped (`static`, `abstract`, a body ⇒ `definition`).
 //!
 //! A declaration's stamped span is its *first token* (`class`, `pub`, `fn`, `@`,
 //! `mut`), not its name, so every name here is recovered by [`binding_name_span`].
@@ -281,9 +281,6 @@ fn name_token_kind(f: &HirFunction) -> Option<(Tok, u32)> {
     if !f.is_native {
         mods |= Mod::Definition.bit();
     }
-    if f.is_async {
-        mods |= Mod::Async.bit();
-    }
     Some((ty, mods))
 }
 
@@ -291,7 +288,7 @@ fn name_token_kind(f: &HirFunction) -> Option<(Tok, u32)> {
 /// only the `fn` keyword, so the name is recovered by re-lexing the header
 /// window — from the `fn` keyword to the body's opening brace — and taking
 /// its first identifier. Every token that precedes the name in a header is
-/// a keyword (`static` / `async` / `inline` / `extern "C"` / `abstract` / `fn`)
+/// a keyword (`static` / `inline` / `extern "C"` / `abstract` / `fn`)
 /// and the parameters / return type follow it, so the first identifier in
 /// the window is unambiguously the name.
 fn name_span(c: &TokenCollector, f: &HirFunction) -> Option<Span> {

@@ -10,7 +10,7 @@
 //! - [`unary`] — sign- or word-led forms: `-x`, `*p`, `++i`, `...a`, `spawn f()`
 //! - [`array_literal`] — `[a, ...b]`
 //! - [`ownership_verb`] — `share`, `copy`, `own`, `mut` and their operand
-//! - [`suspension`] — `await` and `async { }`
+//! - [`suspension`] — `await`
 //! - [`postfix`] — postfix (call, `.`, `?.`, `[]`, `++`/`--`) + call
 //!   argument lists
 //! - [`alloc`] — `new`

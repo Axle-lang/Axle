@@ -15,7 +15,7 @@
 //! registering none leaks the confined ones.
 //!
 //! So the analysis runs at every level and the promotion does not. It runs on
-//! bodies the promotion skips, too: an `async` body cannot be *promoted* (a
+//! bodies the promotion skips, too: a machine cannot be *promoted* (a
 //! stack slot dies at every suspend-return) but its allocations still either
 //! outlive the scope or do not, and `drop_insertion` needs that answer there
 //! most of all.

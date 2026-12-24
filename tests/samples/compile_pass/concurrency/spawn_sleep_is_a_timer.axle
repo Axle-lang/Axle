@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// `sleep(ms)` pauses its caller; `spawn sleep(ms)` is the same pause as a
+// `Future`, to await later, give up on, or hold beside others. No body runs for
+// it, so many of them cost no stack.
+//
+// exit codes:
+//  1 — two timers started together did not overlap
+//  2 — the timeout on a long timer did not expire
+//  3 — a timer read as finished before its time
+
+use std::lang::{ TimeoutException };
+
+fn expires() : bool {
+    let long : Future<void> = spawn sleep(60000);
+    try {
+        await long.timeout(5);
+    } catch e : TimeoutException {
+        return true;
+    }
+    return false;
+}
+
+fn main() : i32 {
+    let started : i64 = now();
+    let first : Future<void> = spawn sleep(300);
+    let second : Future<void> = spawn sleep(300);
+    if (!first.isAlive()) {
+        return 3;
+    }
+    await first;
+    await second;
+    if (now() - started >= 600) {
+        return 1;
+    }
+    if (!expires()) {
+        return 2;
+    }
+    return 0;
+}

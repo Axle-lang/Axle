@@ -1,0 +1,70 @@
+// EXPECTED_EXIT: 0
+// A lock belongs to the task, with every function it calls. A function that waits
+// re-enters the lock its caller holds and may release it, called or spawned; another
+// task is still refused.
+//
+// exit codes:
+//  1, 11 — the callee was refused its caller's lock
+//  2, 12 — the caller could not release it once the callee had waited
+//  3 — another task entered a lock held across a call
+use std::concurrent::ReentrantLock;
+
+fn reenter(lock : ReentrantLock) : bool ! IllegalStateException {
+    if (!lock.tryLock()) {
+        return false;
+    }
+    sleep(1);
+    lock.unlock();
+    return true;
+}
+
+fn releaseLater(lock : ReentrantLock) : void ! IllegalStateException {
+    sleep(1);
+    lock.unlock();
+}
+
+fn work(lock : ReentrantLock) : i32 ! IllegalStateException {
+    if (!lock.tryLock()) {
+        return 2;
+    }
+    if (!reenter(lock)) {
+        return 1;
+    }
+    releaseLater(lock);
+    if (lock.isLocked()) {
+        return 2;
+    }
+    return 0;
+}
+
+fn pause() : void {
+    sleep(200);
+}
+
+fn holdAcrossACall(lock : ReentrantLock) : i32 ! IllegalStateException {
+    if (!lock.tryLock()) {
+        return 0;
+    }
+    pause();
+    lock.unlock();
+    return 1;
+}
+
+fn main() : i32 ! IllegalStateException {
+    let lock : ReentrantLock = new ReentrantLock();
+    let called : i32 = work(lock);
+    if (called != 0) {
+        return called;
+    }
+    let spawned : i32 = await spawn work(lock);
+    if (spawned != 0) {
+        return 10 + spawned;
+    }
+
+    let first : Future<i32> = spawn holdAcrossACall(lock);
+    let second : Future<i32> = spawn holdAcrossACall(lock);
+    if (await first + await second != 1) {
+        return 3;
+    }
+    return 0;
+}

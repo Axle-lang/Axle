@@ -4,7 +4,7 @@ Module: `hir_passes/memory/drop_insertion/`. It is a mutating row of the
 blocking-check schedule (`pipeline/checks_schedule.rs`), not of the
 transform tables. It runs after `refcount_balance`, which inserts the
 reference-count increments that the releases here pair with (see
-[`overview.md`](overview.md)), and before the async and double-await checks that
+[`overview.md`](overview.md)), and before the launch and double-await checks that
 read the cleanups it synthesises.
 
 `drop_insertion` gives each owned binding its release. The pass decides, for every
@@ -73,7 +73,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 - **Answers.** what one body's names own, give away, alias, or hold behind a
   flag or a snapshot
 - **Files.** `borrow_alias`, `net_zero_alias`, `moved_out`, `call_moves`,
-  `value_positions`, `departure_kinds`, `departing`, `transferred`,
+  `value_positions`, `call_positions`, `departure_kinds`, `departing`, `transferred`,
   `own_params`, `caller_owned_params`, `surrendered_scrutinees`,
   `parked_locals`, `explicit_free`, `hand_release`, `sole_use_temps`,
   `fresh_storage`, `classify`, `reclaimable_ty`, `result_names`, `drop_flags`,
@@ -226,8 +226,8 @@ function has unmodelled control flow or a non-convergent solve
   a snapshot of the field, once the stores into the field are proven
   unique-owner moves
 
-**Item.** A string accumulator that is captured, launched, read in another
-shape, or sits in an async body
+**Item.** A string accumulator that is captured, launched or read in another
+shape
 
 - **State.** Left alone, so each superseded string leaks
 - **Where it would plug in.** the `string_accumulator` predicate, and a
@@ -265,7 +265,7 @@ src[i]` loop folded to `ArrayCopy`)
   the loop did
 - **Where it would plug in.** `parked_locals`
 
-**Item.** A `throw E(s)` in an `async fn` whose allocation is bound ahead of the
+**Item.** A `throw E(s)` in a machine whose allocation is bound ahead of the
 chain, because something is released at the `throw`
 
 - **State.** The coroutine's handoff of an owned string to the exception

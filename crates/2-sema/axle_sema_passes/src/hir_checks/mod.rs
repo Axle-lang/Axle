@@ -2,7 +2,7 @@
 //! diagnostics without mutating the program shape.
 //!
 //! One submodule per diagnostic family, grouped by what the check is *about*:
-//! `concurrency/` (the async-fn gates, closure capture, double-await),
+//! `concurrency/` (the launch checks, closure capture, double-await),
 //! `ctor_field_init/` (**E0740** — a constructor that may complete with a
 //! non-nullable heap field unassigned), `exceptions/` (throw coverage,
 //! circuit separation), `ffi/` (what may cross the C ABI), `flow/`
@@ -37,7 +37,7 @@ pub mod main_present;
 pub mod unsupported_features;
 mod zero_init_owner;
 
-pub use concurrency::{async_check, closure_capture, double_await};
+pub(crate) use concurrency::{closure_capture, double_await, launch_check};
 pub use exceptions::{exception_check, type_circuit};
 pub use ffi::{bounded_foreign, catalogued_import, extern_layout};
 pub use ownership::closeable_check;

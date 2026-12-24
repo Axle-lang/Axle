@@ -1,15 +1,20 @@
-//! A stackful task whose awaiter stopped waiting for it.
+//! A task whose awaiter stopped waiting for it.
 //!
 //! A `.timeout` that expires gives up on the handle, not on the task: the task
-//! owns a stack and may hold a lock, so nothing can stop it from outside, and
-//! it runs on to its end. What changes is who owns its outcome — nobody — so
-//! the row is hidden from every consuming and peeking verb at once, and the
-//! outcome the task eventually settles is released instead of filed.
+//! may hold a lock, sit on a primitive's wait list or have effects its program
+//! counts on, so nothing stops it from outside, and it runs on to its end. What a
+//! program observes of a timeout does not depend on whether its task kept a
+//! stack.
+//!
+//! What changes is who owns its outcome — nobody — so the row is hidden from
+//! every consuming and peeking verb at once, and the outcome the task
+//! eventually settles is released instead of filed.
 //!
 //! Entry: [`crate::coro::consume::axle_coro_cancel`] on a handle whose row is
-//! a live task. Exit: the task's outcome reaches [`TaskTable::insert_done`],
-//! which diverts it here; the next round of the loop releases it with the table
-//! borrow dropped ([`TaskTable::take_released_later`]).
+//! a live task, on a stack or a machine, running or at rest. Exit: the outcome
+//! reaches [`TaskTable::insert_done`], which diverts it here; the next round of
+//! the loop releases it with the table borrow dropped
+//! ([`TaskTable::take_released_later`]).
 
 use crate::coro::types::ResultDrop;
 use crate::coro::StashedException;
@@ -45,13 +50,10 @@ impl AbandonedOutcome {
 }
 
 impl TaskTable {
-    /// Stop waiting on `handle`. `true` when it names a task still running or
-    /// parked — a block here, or one a peer holds — which is now abandoned.
+    /// Stop waiting on `handle`. `true` when it names a task that is still
+    /// running, which is now abandoned.
     pub(crate) fn abandon(&mut self, handle: i64) -> bool {
-        let live = matches!(
-            self.map.get(&handle),
-            Some(TaskEntry::Stackful(_)) | Some(TaskEntry::OnLoan)
-        );
+        let live = self.map.get(&handle).is_some_and(TaskEntry::is_live_task);
         if live {
             self.abandoned.insert(handle);
         }

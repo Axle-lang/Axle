@@ -1687,3 +1687,77 @@ as code of the construct around the `try` it leaves. A source `try … catch …
 
 **What the mis-decode would have cost:** a blob a 99 reader produced would read a release as the
 variant before it. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 101 — `SpawnRuntime` gains `Coroutine`, a coroutine says who keeps its borrowed arguments
+
+**What changed:** `SpawnRuntime`, the backing a `HirSpawn` carries, gains `Coroutine` after
+its last variant: a `spawn` whose body is a state machine that needs no stack.
+`HirCoroCreate` gains `lent_arguments: LentArguments` after `args`, and `AsyncFrameDrop`
+gains `claim: SlotClaim` after `kind`.
+
+**Why the bytes move:** the variant is an append and moves nothing. Each of the two new
+fields adds an enum index at the end of its struct, so everything written after a
+`CoroCreate` or a frame drop shifts.
+
+**What the mis-decode would have cost:** a carried body holding a coroutine would read the
+index as the start of the next field, down to the wrong releases on its frame.
+`PINNED_SCHEMA_VERSION` moves with it.
+
+## 102 — a function type has no `async` flag, and no body holds an `async` block
+
+**What changed:** `FunctionSig` and `HirTypeRef::Function` lose their `is_async: bool`, and the
+`AsyncBlock` variant leaves `HirExprKind`. `HirFunction.is_async` is now `is_machine`, at the same
+position.
+
+**Why the bytes move:** each removed `bool` was one byte, so every field after it moves up, and
+every `HirExprKind` declared after `AsyncBlock` takes the index one below.
+
+**What the mis-decode would have cost:** a blob a 101 reader produced would read the removed flag as
+`is_variadic` on every function type, and decode each later expression kind as its neighbour.
+`PINNED_SCHEMA_VERSION` moves with it.
+
+## 103 — one field says whether a function is a machine
+
+**What changed:** `HirFunction` holds `machine: MachineForm` where it held `is_machine: bool`, and
+its `machine_frame: Option<TypeId>` is gone: the frame is inside `MachineForm::Resume`.
+
+**Why the bytes move:** a `bool` becomes an enum index, with a type id behind the `Resume` one, and
+every field after the old `machine_frame` moves up by one `Option`.
+
+**What the mis-decode would have cost:** a blob a 102 reader produced would read the missing
+`machine_frame` out of `frame_drops` and shift every field behind it, releases included.
+`PINNED_SCHEMA_VERSION` moves with it.
+
+## 104 — a launch's result carries its one release
+
+**What changed:** `SpawnResult::Handed` holds `unclaimed: Option<SlotDropKind>`, and
+`SpawnResult::Discarded` holds an `Option<DiscardedRelease>` (`Slot` or `Walked`) where it held an
+`Option<SlotDropKind>`. The unserialised `unclaimed_release` and `result_release` are gone.
+
+**Why the bytes move:** a handed result is followed by an `Option`, and a discarded one by the index
+of the release's shape.
+
+**What the mis-decode would have cost:** a blob a 103 reader produced would read the byte after
+`Handed` as the new `Option`, and misplace every node behind the launch. `PINNED_SCHEMA_VERSION`
+moves with it.
+
+## 105 — a wait with a deadline carries the instant, not the delay
+
+**What changed:** `HandleIsDone` holds a `HirWaitOver` (the handle and an `Option` of a deadline)
+where it held the handle alone. `HirAwaitTimeout::millis` is `deadline`, and holds the instant.
+
+**Why the bytes move:** the handle of a `HandleIsDone` is followed by an `Option`.
+
+**What the mis-decode would have cost:** a blob a 104 reader produced would read the byte after the
+handle as that `Option`, and its `timeout` would take a delay for an instant long past.
+`PINNED_SCHEMA_VERSION` moves with it.
+
+## 106 — a release in place names its storage
+
+**What changed:** `DropEnumPayload` and `DropClosureEnv` hold a `ReleasedStorage`, a local or a field
+of a machine's frame, where they held a local.
+
+**Why the bytes move:** the local is preceded by the index of the storage's variant.
+
+**What the mis-decode would have cost:** a blob a 105 reader produced would read the local's id as
+that index, and refuse the blob or name another local. `PINNED_SCHEMA_VERSION` moves with it.

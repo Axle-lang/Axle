@@ -29,8 +29,8 @@
 //! separately by [`rewrite_value_blocks_in_stmt`] on the caller side.
 //!
 //! `walk_stmt_rewrite` reaches blocks in *statement* position only. Blocks in
-//! *value* position (a `match` arm body `=> { let s = …; s }`, a `Block` /
-//! `AsyncBlock` expression) live inside a statement's expressions, which it
+//! *value* position (a `match` arm body `=> { let s = …; s }`, a `Block`
+//! expression) live inside a statement's expressions, which it
 //! re-emits verbatim. [`rewrite_value_blocks`] / [`rewrite_value_blocks_in_stmt`]
 //! reach those, routing each value-position block to the same `rewrite_block`,
 //! so an owning binding declared in an arm body gets its scope-exit cleanup.
@@ -204,7 +204,7 @@ pub fn walk_stmt_rewrite<V: HirStmtRewrite + ?Sized>(
 }
 
 /// Invoke [`HirStmtRewrite::rewrite_block`] on every **value-position block**
-/// reachable from `expr` — a `match` arm body `{ … }`, a `Block` / `AsyncBlock`
+/// reachable from `expr` — a `match` arm body `{ … }`, a `Block`
 /// expression, a conditional branch. The statement-list rewriters use this to
 /// reach blocks living in expression position: [`walk_stmt_rewrite`] descends
 /// only into statement-position blocks, so an owning binding declared inside a
@@ -282,7 +282,7 @@ impl<V: HirStmtRewrite + ?Sized> HirVisitMut for BlockReacher<'_, V> {
         // A value-position block is the cleanup target: hand it to the pass's
         // scope-managing block rewriter rather than walking it structurally.
         // `rewrite_block` descends into the block's own nested value blocks.
-        if let HirExprKind::Block(b) | HirExprKind::AsyncBlock(b) = &mut expr.kind {
+        if let HirExprKind::Block(b) = &mut expr.kind {
             self.rewriter.rewrite_block(b);
             return;
         }

@@ -112,7 +112,6 @@ impl FnAbi {
 pub struct FunctionSig {
     pub params: Vec<HirType>,
     pub return_type: Box<HirType>,
-    pub is_async: bool,
     pub is_variadic: bool,
     /// Which ABI a value of this type is called through — and therefore
     /// what one *is*.
@@ -205,8 +204,8 @@ pub enum HirType {
     /// backings share. It names a claim on a value: `await t` yields the
     /// `T`, whatever backing minted the handle.
     ///
-    /// `spawn f(args)` mints one over a stackful task; calling an `async fn`
-    /// mints one over a coroutine state machine.
+    /// `spawn f(args)` mints one over a pooled stack or, when the body can be
+    /// cut at its waits, over a coroutine state machine.
     ///
     /// The runtime door dispatches on the entry's kind, so the handle carries
     /// no backing discriminator.
@@ -522,7 +521,6 @@ mod tests {
         let sig = FunctionSig {
             params: vec![HirType::I32, HirType::String],
             return_type: Box::new(HirType::Bool),
-            is_async: false,
             is_variadic: false,
             abi: FnAbi::Axle,
         };

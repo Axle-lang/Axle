@@ -11,7 +11,7 @@
 //! A **lent** argument is a bare local at a call position
 //! [`OwnershipFacts::lends_arg`] answers for: the callee keeps nothing of it and
 //! the call's value cannot name it, so the buffer outlives the call and nothing
-//! else. A call inside a launch (`spawn`, an `async` block, a coroutine or a
+//! else. A call inside a launch (`spawn`, a coroutine or a
 //! join) lends nothing: the task runs past the frame that launched it.
 //!
 //! # Two doors, one floor
@@ -244,10 +244,7 @@ impl HirVisit for NamedLocals<'_> {
                 Some(facts) => self.visit_call(facts, &call.target, &call.args, &expr.ty),
                 None => walk_hir_expr(self, expr),
             },
-            HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
-            | HirExprKind::CoroCreate(_)
-            | HirExprKind::JoinCreate(_) => {
+            HirExprKind::Spawn(_) | HirExprKind::CoroCreate(_) | HirExprKind::JoinCreate(_) => {
                 self.launches_open += 1;
                 walk_hir_expr(self, expr);
                 self.launches_open -= 1;

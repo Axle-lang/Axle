@@ -8,9 +8,9 @@
 //! with the client, since a listener's whole product is a client socket.
 //!
 //! `accept()` hands back a connected [`Socket`] built by
-//! `Socket::from_accepted`; the async twin `acceptAsync` lives in
-//! [`super::async_io`], which drives the same listener through
-//! [`ServerSocket::accept_target`].
+//! `Socket::from_accepted`. On a stack a worker waits for the peer; in a
+//! machine the event loop attempts the accept each time the listener is ready.
+//! Both wait on [`ServerSocket::accept_target`] and word a failure the same.
 //!
 //! # Entry / exit invariants
 //!
@@ -23,8 +23,8 @@
 //!
 //! Exit: `accept()` on an unbound or closed listener is a typed error naming
 //! which, never a wait that cannot end. `close()` clears the table; the
-//! descriptor and the reactor registration armed on it — which `acceptAsync`
-//! puts there — go at the **last** owner's drop, so a parked `accept` holding
+//! descriptor and the reactor registration armed on it — which a machine's accept
+//! puts there — go at the **last** owner's drop, so a waiting `accept` holding
 //! a clone keeps them until it returns, which a blocking one does within one
 //! readiness slice of the close ([`sys::accept_until_closed`]).
 
@@ -36,14 +36,15 @@ use std::sync::Arc;
 
 use axle_common::lang::exception_name as exception_class_name;
 
+use axle_runtime::coro::{register_io_eager, IoPollable, PollInterest};
 use axle_runtime::marshal::AxleException;
 use axle_stdlib_macros::axle_native;
 
 use super::addr::{checked_port, IpAddr, SocketAddr};
 use super::blocking;
-use super::refusal::{self, Refusal, Subject};
+use super::refusal::{self, network_refusal, Refusal, Subject};
 use super::socket::{LockedServerSocket, Socket};
-use super::sys::{self, Sock};
+use super::sys::{self, Sock, SysError};
 use crate::native::class_names::SERVER_SOCKET;
 use crate::native::errors::{AxleError, AxleResult};
 use crate::native::handles;
@@ -60,8 +61,8 @@ pub struct ServerSocket {
     /// releasing the descriptor under the worker.
     listener: Option<Arc<Sock>>,
     /// Set by `close()` and read by every accept waiting on the listener — a
-    /// blocking one a worker is in ([`sys::accept_until_closed`]) and an async
-    /// one the reactor attempts — which is how the close reaches them.
+    /// one a worker is in ([`sys::accept_until_closed`]) and a parked one the
+    /// reactor attempts — which is how the close reaches them.
     closed: Arc<AtomicBool>,
     /// The port as the surface wrote it, checked by `bind()` — the
     /// constructor cannot raise, and narrowing it here would be the wrap the
@@ -106,8 +107,7 @@ impl fmt::Display for NotAccepting {
 }
 
 impl ServerSocket {
-    /// The live listener with the close flag — what every accept, blocking or
-    /// async, waits on.
+    /// The live listener with the close flag — what every accept waits on.
     pub(crate) fn accept_target(&self) -> Result<AcceptTarget, NotAccepting> {
         match self.listener.as_ref() {
             Some(listener) => Ok(AcceptTarget {
@@ -168,8 +168,8 @@ impl ServerSocket {
         Ok(())
     }
 
-    /// The accept target as the blocking verb reports a refusal.
-    fn blocking_accept_target(&self) -> AxleResult<AcceptTarget> {
+    /// The accept target, refused as `accept` reports it.
+    fn target_or_refusal(&self) -> AxleResult<AcceptTarget> {
         self.accept_target()
             .map_err(|refusal| AxleError::Network(refusal.to_string()))
     }
@@ -179,7 +179,7 @@ impl ServerSocket {
     /// The wait leaves the carrier — see [`super::blocking`].
     #[cfg(test)]
     pub fn accept(&self) -> AxleResult<Socket> {
-        accept_offloaded(self.blocking_accept_target()?)
+        accept_offloaded(self.target_or_refusal()?)
     }
 
     /// The port this listener is bound to.
@@ -187,8 +187,8 @@ impl ServerSocket {
         self.port
     }
 
-    /// Close the listener, releasing the port. A parked accept — blocking or
-    /// async — finds the flag set and answers an error; it is then the last
+    /// Close the listener, releasing the port. A waiting accept — on a worker or
+    /// parked — finds the flag set and answers an error; it is then the last
     /// owner, and its return drops the descriptor and its registration.
     pub fn close(&mut self) -> AxleResult<()> {
         self.closed.store(true, Ordering::Release);
@@ -211,8 +211,48 @@ fn accept_offloaded(target: AcceptTarget) -> AxleResult<Socket> {
     let AcceptTarget { listener, closed } = target;
     let raw = listener.raw();
     let (peer, addr) = blocking::offload(move || sys::accept_until_closed(raw, &closed))?
-        .map_err(|e| AxleError::Network(refusal::message(Subject::Accept, Refusal::Failed(&e))))?;
+        .map_err(|e| accept_failure(&e))?;
     Ok(Socket::from_accepted(peer, addr))
+}
+
+/// An accept that did not land, in the words both waits use.
+fn accept_failure(cause: &SysError) -> AxleError {
+    network_refusal(Subject::Accept, Refusal::Failed(cause))
+}
+
+/// An accept the event loop attempts each time the listener is readable.
+struct ParkedAccept {
+    target: AcceptTarget,
+}
+
+impl IoPollable for ParkedAccept {
+    fn interest(&self) -> PollInterest {
+        PollInterest {
+            socket: self.target.listener.raw(),
+            write: false,
+        }
+    }
+
+    fn try_complete(&mut self) -> Option<i64> {
+        /// The handle that answers a refused accept.
+        const NO_PEER: i64 = 0;
+
+        let accepted = match self.target.closed.load(Ordering::Acquire) {
+            true => Err(SysError::Closed),
+            false => self.target.listener.accept(),
+        };
+        match accepted {
+            Ok((sock, addr)) => {
+                let socket = Socket::from_accepted(sock, addr);
+                Some(handles::register_locked(socket))
+            }
+            Err(e) if e.is_would_block() => None,
+            Err(e) => {
+                refusal::raise_failure(&accept_failure(&e));
+                Some(NO_PEER)
+            }
+        }
+    }
 }
 
 // ============================================================================
@@ -249,8 +289,23 @@ fn __axle_stdlib_net_ServerSocket_accept(handle: i64, _err: *mut AxleException) 
         |s| {
             // The lock is let go before the offload — see
             // `blocking::offload`.
-            let target = s.lock().blocking_accept_target()?;
+            let target = s.lock().target_or_refusal()?;
             accept_offloaded(target).map(handles::register_locked)
+        },
+    )
+}
+
+/// `accept`'s suspend form. A listener refused here has raised already, and the
+/// caller polls for it before it awaits anything.
+#[axle_native]
+fn __axle_stdlib_net_ServerSocket___pollAccept(handle: i64, _err: *mut AxleException) -> i64 {
+    handles::with_or_raise::<LockedServerSocket, _, _>(
+        handle,
+        handles::HandleRaise::io(SERVER_SOCKET),
+        0,
+        |s| {
+            let target = s.lock().target_or_refusal()?;
+            Ok::<_, AxleError>(register_io_eager(Box::new(ParkedAccept { target })))
         },
     )
 }
@@ -430,5 +485,28 @@ mod tests {
             "the accept that lost the race was never reached by the close"
         );
         drop(client);
+    }
+
+    /// An accept parked on a listener a sibling then closed settles with the
+    /// close.
+    #[test]
+    fn test_close_ends_a_parked_accept_with_a_raise() {
+        let mut server = bound_server();
+        let target = server.accept_target().expect("a bound listener");
+        let mut parked = ParkedAccept { target };
+        assert_eq!(parked.try_complete(), None, "no peer yet: the accept parks");
+
+        server.close().expect("close is infallible");
+        AxleException::reset_last_raised();
+        assert_eq!(parked.try_complete(), Some(0), "the closed accept settles");
+        assert!(AxleException::last_raised().is_some());
+        AxleException::reset_last_raised();
+        // SAFETY: the take hands this thread's armed exception to this frame,
+        // its one owner, and the free releases it once; both are null-safe.
+        unsafe {
+            axle_runtime::exception::axle_exception_free(
+                axle_runtime::exception::axle_take_exception(),
+            )
+        };
     }
 }

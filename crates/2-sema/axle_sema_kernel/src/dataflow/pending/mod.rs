@@ -22,7 +22,7 @@
 //!
 //! Re-reaching an opener while its obligation is still open means a second
 //! instance of the thing exists before the first was settled (a launch in a loop
-//! whose body can skip the join). One bit cannot count instances, so the engine
+//! whose body can skip the join). A set cannot count instances, so the engine
 //! records the event instead — a second, sticky set — and a verdict over that
 //! obligation is [`PendingVerdict::StillPendingAt`] whatever the exits say.
 //!
@@ -35,8 +35,8 @@
 //! # Total
 //!
 //! Every graph gets an answer or a refusal that is a value
-//! ([`PendingRefusal`]): more obligations than the mask holds, or a solve that
-//! did not reach a fixpoint. Nothing here reads a truncated state.
+//! ([`PendingRefusal`]), never a partial state. No number of obligations is
+//! refused: the state is as large as what is open at a point.
 //!
 //! Language-agnostic (L0, R-09): nodes are indices and the effect is a trait
 //! the caller implements.
@@ -45,7 +45,9 @@ mod obligations;
 #[cfg(test)]
 mod tests;
 
-pub use obligations::{ObligationId, OpenObligations, MAX_OBLIGATIONS};
+pub use obligations::{ObligationId, OpenObligations};
+
+use std::collections::BTreeSet;
 
 use super::lattice::Lattice;
 use super::worklist::{solve_forward, FixpointSpec, ForwardPlan, Solved};
@@ -77,11 +79,6 @@ pub trait ObligationEffect {
 /// Why no answer was given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PendingRefusal {
-    /// An effect names an obligation the mask cannot hold.
-    TooManyObligations {
-        /// The offending id.
-        obligation: ObligationId,
-    },
     /// The solve spent its budget before reaching a fixpoint.
     NotConverged,
     /// A transfer moved a state down the lattice — a broken invariant of the
@@ -99,7 +96,7 @@ pub enum PendingRefusal {
 }
 
 /// What the solve found at one node.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Found {
     node: usize,
     obligations: OpenObligations,
@@ -148,7 +145,7 @@ impl PendingFlow {
                 .ok_or(PendingRefusal::MissingExitState { node })?;
             at_exits.push(Found {
                 node,
-                obligations: state.open,
+                obligations: state.open.clone(),
             });
         }
         let reopened = states
@@ -157,7 +154,7 @@ impl PendingFlow {
             .filter(|(_, state)| !state.reopened.is_empty())
             .map(|(node, state)| Found {
                 node,
-                obligations: state.reopened,
+                obligations: state.reopened.clone(),
             })
             .collect();
         Ok(PendingFlow { at_exits, reopened })
@@ -180,41 +177,37 @@ impl PendingFlow {
     }
 }
 
-/// The per-node masks the transfer reads, built once so a mask that does not fit
-/// is refused before the solve starts.
-struct NodeMasks {
+/// What each node opens and settles, as sets the transfer combines.
+struct NodeEffects {
     opened: Vec<OpenObligations>,
     settled: Vec<OpenObligations>,
+    /// How many obligations the graph names.
     distinct: usize,
 }
 
-impl NodeMasks {
-    fn of<N: ObligationEffect>(cfg: &BuiltCfg<N>) -> Result<Self, PendingRefusal> {
-        let mask = |ids: &[ObligationId]| {
-            OpenObligations::fitting(ids)
-                .map_err(|obligation| PendingRefusal::TooManyObligations { obligation })
-        };
-        let mut opened = Vec::with_capacity(cfg.node_count());
-        let mut settled = Vec::with_capacity(cfg.node_count());
-        for effect in cfg.nodes() {
-            opened.push(mask(effect.opened())?);
-            settled.push(mask(effect.settled())?);
-        }
-        let named = opened
+impl NodeEffects {
+    fn of<N: ObligationEffect>(cfg: &BuiltCfg<N>) -> Self {
+        let nodes = cfg.nodes();
+        let distinct: BTreeSet<&ObligationId> = nodes
             .iter()
-            .chain(settled.iter())
-            .fold(OpenObligations::bottom(), |all, set| all.union(set));
-        let distinct = named.count();
-        Ok(Self {
-            opened,
-            settled,
-            distinct,
-        })
+            .flat_map(|node| node.opened().iter().chain(node.settled()))
+            .collect();
+        Self {
+            opened: nodes
+                .iter()
+                .map(|node| OpenObligations::of(node.opened()))
+                .collect(),
+            settled: nodes
+                .iter()
+                .map(|node| OpenObligations::of(node.settled()))
+                .collect(),
+            distinct: distinct.len(),
+        }
     }
 }
 
 /// What the solve carries at each point.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Pending {
     /// Obligations that may still be open on some path here.
     open: OpenObligations,
@@ -262,9 +255,10 @@ impl Lattice for Pending {
 }
 
 /// Settle, then open — the order the module header states.
-fn pass_through(masks: &NodeMasks, node: usize, entering: &Pending) -> Pending {
-    let (Some(opened), Some(settled)) = (masks.opened.get(node), masks.settled.get(node)) else {
-        // The masks are index-aligned with the graph's nodes. Were one missing,
+fn pass_through(effects: &NodeEffects, node: usize, entering: &Pending) -> Pending {
+    let (Some(opened), Some(settled)) = (effects.opened.get(node), effects.settled.get(node))
+    else {
+        // The effects are index-aligned with the graph's nodes. Were one missing,
         // carrying the state through would drop what the node opens and let a
         // leak reach an exit settled; everything open is the answer that cannot.
         return Pending::top();
@@ -279,13 +273,12 @@ fn pass_through(masks: &NodeMasks, node: usize, entering: &Pending) -> Pending {
 /// Solve `cfg` and read what its exits still owe.
 ///
 /// # Errors
-/// [`PendingRefusal`]: an obligation too wide for the mask, a solve that did not
-/// converge or whose transfer descended, or a checked exit with no state. None
-/// yields a partial answer.
+/// [`PendingRefusal`]: a solve that did not converge or whose transfer descended,
+/// or a checked exit with no state. None yields a partial answer.
 pub fn solve_pending<N: ObligationEffect>(
     cfg: &BuiltCfg<N>,
 ) -> Result<PendingFlow, PendingRefusal> {
-    let masks = NodeMasks::of(cfg)?;
+    let effects = NodeEffects::of(cfg);
     let plan = ForwardPlan {
         entry: Pending::bottom(),
         init: Pending::bottom(),
@@ -296,10 +289,10 @@ pub fn solve_pending<N: ObligationEffect>(
         },
         // A finite-height lattice: the join is its own widening.
         widen: |_node: usize, previous: &Pending, candidate: &Pending| previous.join(candidate),
-        transfer: |node: usize, entering: &Pending| pass_through(&masks, node, entering),
+        transfer: |node: usize, entering: &Pending| pass_through(&effects, node, entering),
         spec: FixpointSpec {
             // Each obligation can enter `open` and `reopened` once.
-            lattice_height: (masks.distinct as u32).saturating_mul(2),
+            lattice_height: (effects.distinct as u32).saturating_mul(2),
             latency_cap: None,
             widen_delay: defaults::WIDEN_DELAY,
         },

@@ -194,7 +194,7 @@ pub(crate) unsafe fn throw_native_str(class_name: &str, message: &str) {
 
 /// Stash a `TimeoutException` in this thread's exception slot. The expiry edge
 /// of `t.timeout(ms)` calls it after cancelling the unfinished future; the
-/// post-call poll routes it into an enclosing `catch` like any other async throw.
+/// post-call poll routes it into an enclosing `catch` like any other throw of a task.
 ///
 /// # Safety
 ///

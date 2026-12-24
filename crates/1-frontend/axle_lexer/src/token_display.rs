@@ -71,7 +71,6 @@ impl Display for Token {
             Token::Unsafe => kw::UNSAFE,
             // Concurrency
             Token::Spawn => "spawn",
-            Token::Async => "async",
             Token::Await => "await",
             Token::Readonly => kw::READONLY,
             Token::Synchronized => "synchronized",
@@ -224,7 +223,6 @@ mod tests {
         (Token::Unsafe, "`unsafe`"),
         // Concurrency
         (Token::Spawn, "`spawn`"),
-        (Token::Async, "`async`"),
         (Token::Await, "`await`"),
         (Token::Readonly, "`readonly`"),
         (Token::Synchronized, "`synchronized`"),

@@ -70,6 +70,9 @@ impl HirExpr {
             | StorageOrigin::Branch
             | StorageOrigin::Cast
             | StorageOrigin::StringLiteral
+            | StorageOrigin::Projection
+            | StorageOrigin::Unshared
+            | StorageOrigin::WeakShare
             | StorageOrigin::OtherRead
             | StorageOrigin::NoStorage => SlotFill::Other,
         }

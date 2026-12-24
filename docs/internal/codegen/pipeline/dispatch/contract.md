@@ -37,7 +37,7 @@ permits the match only in these **8 files**:
 | `stmt/dispatcher.rs` | primary stmt router | dispatch all variants |
 | `assignment/addr_of.rs` | address-of operand | resolve the storage a `&operand` names |
 | `assignment/inlined_field.rs` | allocation unpacker | construct a folded child in its parent's storage |
-| `concurrency/spawn.rs` | spawn-arg shape | unpacking spawn arguments |
+| `concurrency/launch/spawn.rs` | spawn-arg shape | unpacking spawn arguments |
 | `loops/range/compare.rs` | range-iterable | `unpack_range_pattern` |
 | `expr/args.rs` | addressing unpacker | resolve static-array argument backing storage |
 | `read/place.rs` | addressing unpacker | recover `(class, field)` pair from stamped layout; `receiver_form`: the place a receiver names |

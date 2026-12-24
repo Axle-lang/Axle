@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// A task holding an owned `T[]` across a wait releases the buffer once, whether
+// its caller takes the result or stops waiting for it.
+//
+// The allocation balance is the leak half; a second release is a crash this exit
+// code catches.
+//
+// exit codes:
+//  1 — the completed task returned the wrong value
+//  2 — a wait resolved instead of expiring
+//  3 — an unexpected exception escaped
+
+use std::concurrent::AtomicI32;
+
+/// Wait until the tasks whose handle was given up have all ended.
+fn untilAll(ended : AtomicI32, expected : i32) : void {
+    while (ended.get() < expected) { sleep(1); }
+    // The last one still has its locals to release.
+    sleep(50);
+}
+
+fn holds(v : i64, naps : i64, ended : AtomicI32) : i64 {
+    var buf : i64[] = new i64[8];
+    buf[0] = v;
+    buf[1] = v * 2;
+    sleep(naps);
+    ended.incrementAndGet();
+    return buf[0] + buf[1];
+}
+
+fn main() : i32 {
+    try {
+        let ended : AtomicI32 = new AtomicI32(0);
+        let done : Future<i64> = spawn holds(7, 1, ended);
+        let got : i64 = await done.timeout(5000);
+        if (got != 21) { return 1; }
+
+        var expired : i32 = 0;
+        for (i of 0..64) {
+            try {
+                let slow : Future<i64> = spawn holds(i as i64, 200, ended);
+                let never : i64 = await slow.timeout(1);
+            } catch t : TimeoutException {
+                expired = expired + 1;
+            }
+        }
+        if (expired != 64) { return 2; }
+        untilAll(ended, 65);
+        return 0;
+    } catch e : Exception {
+        println("unexpected: " + e.message);
+        return 3;
+    }
+}

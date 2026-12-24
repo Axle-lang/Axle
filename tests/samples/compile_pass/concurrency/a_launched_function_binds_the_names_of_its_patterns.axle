@@ -1,0 +1,65 @@
+// EXPECTED_EXIT: 0
+// A `match` arm and a `for-of` bind their names themselves, in a function that
+// waits as in one that does not. Each check compares the call and the launch.
+//
+// exit codes:
+//  1 — the payload of an enum
+//  2 — a string payload
+//  3 — a name the guard reads
+//  4 — the elements of an array
+//  5 — a loop inside an arm's loop
+enum Shape { Side(i32), Label(string), Empty }
+
+fn measure(shape : Shape) : i32 {
+    sleep(1);
+    return match shape {
+        Shape::Side(n) => n * 2,
+        Shape::Label(text) => text.length,
+        Shape::Empty => 0
+    };
+}
+
+fn classify(n : i32) : i32 {
+    sleep(1);
+    return match n { x if x > 5 => x * 2, y => y + 100 };
+}
+
+fn total(values : i32[]) : i32 {
+    sleep(1);
+    var sum : i32 = 0;
+    for (value of values) { sum += value; }
+    sleep(1);
+    for (value of values) { sum += value * 10; }
+    return sum;
+}
+
+fn table(values : i32[]) : i32 {
+    sleep(1);
+    var sum : i32 = 0;
+    for (row of values) {
+        for (column of values) {
+            sum += match row { 1 => column, other => other * column };
+        }
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    if (measure(Shape::Side(7)) != 14) { return 1; }
+    if ((await spawn measure(Shape::Side(7))) != 14) { return 1; }
+
+    if (measure(Shape::Label("abc")) != 3) { return 2; }
+    if ((await spawn measure(Shape::Label("abc"))) != 3) { return 2; }
+
+    if (classify(7) != 14 || classify(1) != 101) { return 3; }
+    if ((await spawn classify(7)) != 14) { return 3; }
+    if ((await spawn classify(1)) != 101) { return 3; }
+
+    let values : i32[] = [1, 2, 3];
+    if (total(values) != 66) { return 4; }
+    if ((await spawn total(values)) != 66) { return 4; }
+
+    if (table(values) != 36) { return 5; }
+    if ((await spawn table(values)) != 36) { return 5; }
+    return 0;
+}

@@ -1,7 +1,7 @@
 //! The block that crosses the C-ABI boundary — a spawn's argument struct and
 //! a coroutine's frame.
 //!
-//! Entry: codegen calls [`axle_spawn_args_alloc`] at a spawn or an `async fn`
+//! Entry: codegen calls [`axle_spawn_args_alloc`] at a spawn or a machine
 //! entry and writes through the block immediately, so this module never hands
 //! back a null on a positive size — it aborts instead. Exit: the block returns
 //! through [`axle_spawn_args_free`], or through [`teardown_coro_frame`] for a
@@ -47,6 +47,22 @@ pub unsafe extern "C" fn axle_spawn_args_alloc(size: i64) -> *mut u8 {
     p
 }
 
+/// Whether a frame descriptor names a join's collector: the frame of a
+/// `Future::all`, which runs no code of the program.
+///
+/// # Safety
+///
+/// `drops` addresses `count` descriptor entries, as [`teardown_coro_frame`]
+/// takes them.
+pub(crate) unsafe fn names_a_join_collector(drops: *const u8, count: i64) -> bool {
+    if drops.is_null() || count <= 0 {
+        return false;
+    }
+    // SAFETY: `count > 0`, so the first entry is inside the descriptor. A join
+    // frame's collector is its one entry.
+    unsafe { read_word(drops, abi::FRAME_DROP_KIND) == abi::SLOT_DROP_JOIN_STATE }
+}
+
 /// Pair of [`axle_spawn_args_alloc`]. `size` must match the original alloc.
 ///
 /// # Safety
@@ -73,20 +89,20 @@ const SLOT: i64 = mem::size_of::<i64>() as i64;
 // the descriptor it reads is three words per entry in the order `abi` names.
 const _: () = {
     assert!(frame_pool::FRAME_ALIGN.is_multiple_of(mem::align_of::<i64>()));
-    assert!(abi::ASYNC_FRAME_DROP_STRIDE == 3 * SLOT as u64);
-    assert!(abi::ASYNC_FRAME_DROP_OFFSET == 0);
-    assert!(abi::ASYNC_FRAME_DROP_KIND == SLOT as u64);
-    assert!(abi::ASYNC_FRAME_DROP_DTOR == 2 * SLOT as u64);
+    assert!(abi::FRAME_DROP_STRIDE == 3 * SLOT as u64);
+    assert!(abi::FRAME_DROP_OFFSET == 0);
+    assert!(abi::FRAME_DROP_KIND == SLOT as u64);
+    assert!(abi::FRAME_DROP_DTOR == 2 * SLOT as u64);
 };
 
 /// Tear down a finished or cancelled coroutine frame: release every owned
 /// field it still holds, then release the shell. The single teardown path —
 /// shared by completion, exception, and cancellation — so an owned payload
-/// built in an `async fn` is never leaked and the order is fixed in one place.
+/// built in a machine is never leaked and the order is fixed in one place.
 ///
 /// `drops` is codegen's descriptor: `count` entries of
 /// `{ i64 byte_offset; i64 kind; ptr dtor }`, laid out by
-/// [`axle_common::abi`]'s `ASYNC_FRAME_DROP_*`. Each names a frame slot holding
+/// [`axle_common::abi`]'s `FRAME_DROP_*`. Each names a frame slot holding
 /// a pointer and the release that pointer needs.
 ///
 /// It releases exactly what is left. Codegen nulls each slot at frame creation
@@ -106,16 +122,16 @@ pub(crate) unsafe fn teardown_coro_frame(
 ) {
     if !frame.is_null() && !drops.is_null() && count > 0 {
         for i in 0..count as u64 {
-            let Some(entry_start) = i.checked_mul(abi::ASYNC_FRAME_DROP_STRIDE) else {
+            let Some(entry_start) = i.checked_mul(abi::FRAME_DROP_STRIDE) else {
                 break;
             };
             // SAFETY: `i < count` and the caller guarantees `drops` addresses
-            // `count` entries of `ASYNC_FRAME_DROP_STRIDE` bytes, so the entry
+            // `count` entries of `FRAME_DROP_STRIDE` bytes, so the entry
             // start stays inside the descriptor.
             let entry = unsafe { drops.add(entry_start as usize) };
             // SAFETY: `entry` addresses a whole entry (above) and the offset
-            // field is one of the `ASYNC_FRAME_DROP_*` offsets.
-            let off = unsafe { read_word(entry, abi::ASYNC_FRAME_DROP_OFFSET) };
+            // field is one of the `FRAME_DROP_*` offsets.
+            let off = unsafe { read_word(entry, abi::FRAME_DROP_OFFSET) };
             // A drifted offset outside the frame would free an arbitrary
             // address (`checked_add`, so a huge one cannot wrap past the test);
             // offset 0 is the live state word, and a slot is word-aligned
@@ -131,7 +147,7 @@ pub(crate) unsafe fn teardown_coro_frame(
             // `frame_size`-byte allocation, so the slot is inside it.
             let slot = unsafe { frame.add(off as usize) } as *mut i64;
             // SAFETY: as for `off` above.
-            let kind = unsafe { read_word(entry, abi::ASYNC_FRAME_DROP_KIND) };
+            let kind = unsafe { read_word(entry, abi::FRAME_DROP_KIND) };
             // SAFETY: as for `off` above; the dtor field is a whole entry word.
             let dtor = unsafe { read_dtor(entry) };
             // SAFETY: `slot` is in-bounds and 8-byte aligned by the frame's
@@ -154,8 +170,8 @@ pub(crate) unsafe fn teardown_coro_frame(
 /// the entry start is `i64`-aligned.
 ///
 /// # Safety
-/// `entry` must address an entry of at least [`abi::ASYNC_FRAME_DROP_STRIDE`]
-/// readable bytes, and `field` must be one of the `ASYNC_FRAME_DROP_*` offsets.
+/// `entry` must address an entry of at least [`abi::FRAME_DROP_STRIDE`]
+/// readable bytes, and `field` must be one of the `FRAME_DROP_*` offsets.
 unsafe fn read_word(entry: *const u8, field: u64) -> i64 {
     // SAFETY: the caller's contract — `entry` addresses a whole entry and
     // `field` is one of its word offsets, so eight bytes are readable; the read
@@ -170,12 +186,10 @@ unsafe fn read_word(entry: *const u8, field: u64) -> i64 {
 /// As [`read_word`].
 unsafe fn read_dtor(entry: *const u8) -> Option<extern "C" fn(*mut u8)> {
     // SAFETY: the caller's contract — `entry` addresses a whole entry, whose
-    // dtor word sits at `ASYNC_FRAME_DROP_DTOR`; unaligned read, as in
+    // dtor word sits at `FRAME_DROP_DTOR`; unaligned read, as in
     // `read_word`.
     let raw = unsafe {
-        ptr::read_unaligned(
-            entry.add(abi::ASYNC_FRAME_DROP_DTOR as usize) as *const *const ffi::c_void
-        )
+        ptr::read_unaligned(entry.add(abi::FRAME_DROP_DTOR as usize) as *const *const ffi::c_void)
     };
     if raw.is_null() {
         None
@@ -226,15 +240,15 @@ mod tests {
         offset: i64,
         kind: i64,
         dtor: Option<extern "C" fn(*mut u8)>,
-    ) -> [u8; abi::ASYNC_FRAME_DROP_STRIDE as usize] {
-        let mut e = [0u8; abi::ASYNC_FRAME_DROP_STRIDE as usize];
+    ) -> [u8; abi::FRAME_DROP_STRIDE as usize] {
+        let mut e = [0u8; abi::FRAME_DROP_STRIDE as usize];
         let mut put = |at: u64, word: [u8; mem::size_of::<i64>()]| {
             e[at as usize..at as usize + word.len()].copy_from_slice(&word);
         };
-        put(abi::ASYNC_FRAME_DROP_OFFSET, offset.to_ne_bytes());
-        put(abi::ASYNC_FRAME_DROP_KIND, kind.to_ne_bytes());
+        put(abi::FRAME_DROP_OFFSET, offset.to_ne_bytes());
+        put(abi::FRAME_DROP_KIND, kind.to_ne_bytes());
         let d = dtor.map_or(0usize, |f| f as usize);
-        put(abi::ASYNC_FRAME_DROP_DTOR, (d as i64).to_ne_bytes());
+        put(abi::FRAME_DROP_DTOR, (d as i64).to_ne_bytes());
         e
     }
 
@@ -274,7 +288,7 @@ mod tests {
             let payload = libc::malloc(PAYLOAD_BYTES) as i64;
             ptr::write_unaligned(frame.add(FIRST_SLOT as usize) as *mut i64, payload);
 
-            let d = entry(FIRST_SLOT, abi::ASYNC_DROP_OWNED, Some(recording_dtor));
+            let d = entry(FIRST_SLOT, abi::SLOT_DROP_OWNED, Some(recording_dtor));
             teardown_coro_frame(frame, ONE_SLOT_FRAME, d.as_ptr(), 1);
         }
         assert_eq!(
@@ -296,7 +310,7 @@ mod tests {
         unsafe {
             let frame = axle_spawn_args_alloc(ONE_SLOT_FRAME);
             ptr::write_bytes(frame, 0, ONE_SLOT_FRAME as usize);
-            let d = entry(FIRST_SLOT, abi::ASYNC_DROP_OWNED, Some(recording_dtor));
+            let d = entry(FIRST_SLOT, abi::SLOT_DROP_OWNED, Some(recording_dtor));
             teardown_coro_frame(frame, ONE_SLOT_FRAME, d.as_ptr(), 1);
         }
         assert_eq!(dtor_calls(), 0, "a nulled slot holds nothing to release");
@@ -320,12 +334,12 @@ mod tests {
             let mut d = Vec::new();
             d.extend_from_slice(&entry(
                 FIRST_SLOT,
-                abi::ASYNC_DROP_ARRAY,
+                abi::SLOT_DROP_ARRAY,
                 Some(recording_dtor),
             ));
             d.extend_from_slice(&entry(
                 SECOND_SLOT,
-                abi::ASYNC_DROP_ARRAY,
+                abi::SLOT_DROP_ARRAY,
                 Some(recording_dtor),
             ));
             teardown_coro_frame(frame, TWO_SLOT_FRAME, d.as_ptr(), TWO_ENTRIES);
@@ -341,11 +355,11 @@ mod tests {
     #[test]
     fn test_from_abi_array_without_a_function_decodes_to_the_leak_only_release() {
         assert!(matches!(
-            SlotDrop::from_abi(abi::ASYNC_DROP_ARRAY, None),
+            SlotDrop::from_abi(abi::SLOT_DROP_ARRAY, None),
             SlotDrop::Array(None)
         ));
         assert!(matches!(
-            SlotDrop::from_abi(abi::ASYNC_DROP_ARRAY, Some(recording_dtor)),
+            SlotDrop::from_abi(abi::SLOT_DROP_ARRAY, Some(recording_dtor)),
             SlotDrop::Array(Some(_))
         ));
     }
@@ -370,7 +384,7 @@ mod tests {
                 frame.add(FIRST_SLOT as usize) as *mut i64,
                 word_address as i64,
             );
-            let d = entry(FIRST_SLOT, abi::ASYNC_DROP_ARRAY, None);
+            let d = entry(FIRST_SLOT, abi::SLOT_DROP_ARRAY, None);
             teardown_coro_frame(frame, ONE_SLOT_FRAME, d.as_ptr(), 1);
         }
         // SAFETY: `word_address` names the live local above.
@@ -421,7 +435,7 @@ mod tests {
             let word = libc::malloc(PAYLOAD_BYTES) as i64;
             ptr::write_unaligned(frame.add(STATE_WORD_SLOT as usize) as *mut i64, word);
 
-            let d = entry(STATE_WORD_SLOT, abi::ASYNC_DROP_OWNED, Some(recording_dtor));
+            let d = entry(STATE_WORD_SLOT, abi::SLOT_DROP_OWNED, Some(recording_dtor));
             teardown_coro_frame(frame, ONE_SLOT_FRAME, d.as_ptr(), 1);
             libc::free(word as *mut libc::c_void);
         }
@@ -448,7 +462,7 @@ mod tests {
                 frame.add(MISALIGNED_SLOT as usize) as *mut i64,
                 ARRAY_POINTER,
             );
-            let d = entry(MISALIGNED_SLOT, abi::ASYNC_DROP_ARRAY, Some(recording_dtor));
+            let d = entry(MISALIGNED_SLOT, abi::SLOT_DROP_ARRAY, Some(recording_dtor));
             teardown_coro_frame(frame, MISALIGNED_FRAME, d.as_ptr(), 1);
         }
         assert_eq!(dtor_calls(), 0);
@@ -473,7 +487,7 @@ mod tests {
                 ONE_SLOT_FRAME - STRADDLE_BYTES,
                 OFFSET_PAST_FRAME,
             ] {
-                d.extend_from_slice(&entry(off, abi::ASYNC_DROP_OWNED, Some(recording_dtor)));
+                d.extend_from_slice(&entry(off, abi::SLOT_DROP_OWNED, Some(recording_dtor)));
             }
             teardown_coro_frame(frame, ONE_SLOT_FRAME, d.as_ptr(), THREE_ENTRIES);
         }

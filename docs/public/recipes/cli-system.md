@@ -257,10 +257,7 @@ fn main() : i32 {
 
 `sleep(ms)` called from a task parks that task on a timer, so the other
 tasks of its carrier run through the pause. Called outside any task (in
-`main`, or in a `Thread::run` body) it pauses the calling thread. Because
-it parks, an `async fn` may not call it (**E0767**). An `async fn` that
-needs to wait uses a timer the event loop can interleave instead:
-`await Async::sleep(ms)`, see [Async I/O](../concurrency/async-io.md).
+`main`, or in a `Thread::run` body) it pauses the calling thread.
 
 See [numeric & time](./numeric-time.md) for `LocalDateTime` and wall-clock
 formatting.
@@ -371,8 +368,7 @@ no chance to clean up). `close()` is the same act as `destroy()`, so
 
 `waitFor()` waits until the child exits. From a task it parks that task
 while a runtime worker reaps the child, so the carrier keeps running its
-other tasks; outside a task it blocks the thread. An `async fn` may not call
-it (**E0767**).
+other tasks; outside a task it blocks the thread.
 
 The children themselves run in parallel because the OS schedules them. Start
 every child first and wait afterwards:

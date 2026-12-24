@@ -298,7 +298,7 @@ The freeze reaches the **maps**, not the id-indexed **vectors**:
 
 - `push_function` / `push_type` / `push_global` mint the id from the table
   length, so a push after the freeze moves no id already handed out. That is
-  what lets `synth_destructors` and `async_lowering` push below.
+  what lets `synth_destructors` and `machine_lowering` push below.
 - The only forbidden write is a direct `.push` on the `pub` field, the one
   caller that could compute its own id.
   `check_program_tables_pushed_through_one_door.sh` holds every crate but

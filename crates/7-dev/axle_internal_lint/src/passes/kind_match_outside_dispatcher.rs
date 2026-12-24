@@ -43,7 +43,7 @@ const WHITELIST: &[&str] = &[
     // Emission-routing helpers that unpack one variant for an addressing path.
     "crates/3-codegen/axle_codegen_lowering/src/assignment/addr_of.rs",
     "crates/3-codegen/axle_codegen_lowering/src/assignment/inlined_field.rs",
-    "crates/3-codegen/axle_codegen_lowering/src/concurrency/spawn.rs",
+    "crates/3-codegen/axle_codegen_lowering/src/concurrency/launch/spawn.rs",
     "crates/3-codegen/axle_codegen_lowering/src/loops/range/compare.rs",
     "crates/3-codegen/axle_codegen_lowering/src/expr/args.rs",
     // The declared unpackers of the reading surface: the (class, field) pair a

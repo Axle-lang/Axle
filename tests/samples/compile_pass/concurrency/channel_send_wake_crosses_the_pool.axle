@@ -8,7 +8,6 @@
 // exit codes:
 //  1  — the value sent before the park was not the one at the head
 //  42 — the freed slot reached the parked send across the pool
-use std::concurrent::Async;
 use std::concurrent::AtomicBoolean;
 use std::concurrent::BoundedChannel;
 
@@ -26,9 +25,9 @@ fn main() : i32 ! InterruptedException, IOException {
     let ready : AtomicBoolean = new AtomicBoolean(false);
     let p : Future<i32> = spawn producer(req, ready);
     while (!ready.get()) {
-        await Async::sleep(1);
+        sleep(1);
     }
-    await Async::sleep(20);
+    sleep(20);
     let first : i32 = req.receive();
     let second : i32 = req.receive();
     await p;

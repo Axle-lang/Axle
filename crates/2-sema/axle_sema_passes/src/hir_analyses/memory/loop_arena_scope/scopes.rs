@@ -8,8 +8,7 @@
 //!
 //! The descent follows statements only — through blocks, `if`, `try` and
 //! `synchronized` — and never enters an expression, so a loop inside a
-//! closure, an `async` block or a block-valued expression is reached by
-//! neither reader and keeps no per-iteration scope.
+//! closure or a block-valued expression is reached by neither reader and keeps no per-iteration scope.
 //!
 //! Entry invariant: the caller passes the locals declared outside the block.
 //! Exit invariant: every reached loop was entered once and left once, in tree

@@ -38,8 +38,8 @@ use crate::stackfmt::StackStr;
 pub(crate) enum Door {
     /// `await h`, whichever backing the handle holds.
     Await,
-    /// `Async::all(hs)`.
-    AsyncAll,
+    /// `Future::all(hs)`.
+    FutureAll,
     /// `h.timeout(ms)`.
     Timeout,
     /// `t.join()` on a `Thread`.
@@ -50,8 +50,8 @@ pub(crate) enum Door {
     ThreadRun,
     /// `t.run()` on a `Thread` that `Thread::create` prepared.
     Run,
-    /// A call to an `async fn`, which registers its state machine.
-    AsyncCall,
+    /// A call to a machine, which registers its state machine.
+    MachineCall,
     /// `synchronized (lock) { … }`.
     Synchronized,
 }
@@ -61,13 +61,13 @@ impl Door {
     pub(crate) const fn spelling(self) -> &'static str {
         match self {
             Door::Await => "await",
-            Door::AsyncAll => "Async::all",
+            Door::FutureAll => "Future::all",
             Door::Timeout => ".timeout()",
             Door::Join => ".join()",
             Door::Spawn => "spawn",
             Door::ThreadRun => "Thread::run",
             Door::Run => ".run()",
-            Door::AsyncCall => "async call",
+            Door::MachineCall => "a call that waits",
             Door::Synchronized => "synchronized",
         }
     }
@@ -166,7 +166,9 @@ pub(crate) fn raise(door: Door, refusal: Refusal) {
     );
 }
 
-/// How a launch door gives its caller's argument block back when it refuses.
+/// How the runtime gives a launch's argument block back: when a door refuses
+/// it, and when a coroutine that took the arguments without unpacking them is
+/// over.
 ///
 /// The block's size and what each argument is owed are known only to the code
 /// that packed it, so the caller hands the door a function that unpacks the
@@ -186,6 +188,13 @@ impl LaunchReclaim {
         Self { hand_back }
     }
 
+    /// Give `arg` back to its caller's function, which frees it.
+    pub(crate) fn release(self, arg: *mut u8) {
+        if let Some(hand_back) = self.hand_back {
+            hand_back(arg);
+        }
+    }
+
     /// Refuse the launch that published `arg`: give the block back to its
     /// caller's function, then raise `reason` under `door`.
     ///
@@ -194,9 +203,7 @@ impl LaunchReclaim {
     /// The door must not have run or published the launch: after this call
     /// `arg` is freed.
     pub(crate) fn refuse(self, arg: *mut u8, door: Door, reason: Refusal) {
-        if let Some(hand_back) = self.hand_back {
-            hand_back(arg);
-        }
+        self.release(arg);
         raise(door, reason);
     }
 }
@@ -248,13 +255,13 @@ mod tests {
 
     const DOORS: [Door; 9] = [
         Door::Await,
-        Door::AsyncAll,
+        Door::FutureAll,
         Door::Timeout,
         Door::Join,
         Door::Spawn,
         Door::ThreadRun,
         Door::Run,
-        Door::AsyncCall,
+        Door::MachineCall,
         Door::Synchronized,
     ];
 

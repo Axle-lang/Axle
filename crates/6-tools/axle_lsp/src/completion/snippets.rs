@@ -106,7 +106,7 @@ const SNIPPETS: &[(&str, &str, &str)] = &[
     ),
     (
         "awaitall",
-        "let ${1:results} : ${2:i32}[] = await Async::all(${3:futures});$0",
+        "let ${1:results} : ${2:i32}[] = await Future::all(${3:futures});$0",
         "Join a `Future<T>[]` into one storable `Future<T[]>`, awaited now.",
     ),
     (

@@ -47,7 +47,7 @@ the site.
   (`HirThrowStmt::withheld`), built by `withheld_throw_decs` from the withheld half
   of the same `Raise` its own releases came from. A binding the thrown value reads is left out of both:
   it may be the exception itself.
-  - An `async fn` has none: its locals move into the coroutine frame after this pass.
+  - A machine has none: its locals move into the coroutine frame after this pass.
 
 ### Fields a raising constructor wrote
 

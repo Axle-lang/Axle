@@ -7,11 +7,12 @@
 //! the task on a path that did not. Overwriting a handle with a new launch
 //! cancels the old one first, for the same reason.
 //!
-//! Entry: the handles `handles::abandoned::HandleStoreScan` counted, with the
-//! number of stores of each. Exit: every counted store has been followed by its
-//! clearing statement, which [`Walker::audit_hand_overs`] verifies.
+//! Entry: the handles `handles::abandoned::HandleStoreScan` found stored once,
+//! and those `handles::relaunched::RelaunchScan` found with no other name. Exit:
+//! every such store has been followed by its clearing statement, which
+//! [`Walker::audit_hand_overs`] verifies.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use axle_common::abi;
 use axle_diagnostics::Span;
@@ -24,45 +25,51 @@ use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use super::abandoned::{HandleMove, HandleStoreScan};
+use super::relaunched::RelaunchScan;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
-/// The launch handles whose stores the walk clears, and how many of those
-/// stores it has cleared so far.
+/// The launch handles the walk emits statements around: those one store hands
+/// over, with how often the walk has cleared each, and those a launch overwrites.
 ///
 /// Keyed in id order, so the audit reports the handles it faults in an order
 /// that does not depend on hashing.
 #[derive(Default)]
 pub(in super::super) struct HandleStores {
-    /// The stores of each handle the scan counted.
-    expected: BTreeMap<LocalId, usize>,
-    /// The stores of each handle the walk has followed with a clearing.
+    /// The handles whose one store gives them away.
+    handed_over: BTreeSet<LocalId>,
+    /// How many stores of each handle the walk has followed with a clearing.
     cleared: BTreeMap<LocalId, usize>,
+    /// The handles no other name holds when a launch overwrites them.
+    solely_owned: HashSet<LocalId>,
 }
 
 impl HandleStores {
-    /// The handles of `f` that are minted by a launch and read only by stores.
+    /// The handles of `f` a launch mints and one store hands over, and those a
+    /// later launch may cancel first.
     pub(in super::super) fn of(f: &HirFunction) -> Self {
-        Self::expecting(HandleStoreScan::stores_by_handle(f))
+        Self {
+            solely_owned: RelaunchScan::solely_owned_handles(f),
+            ..Self::expecting(HandleStoreScan::handed_over_once(f))
+        }
     }
 
-    /// The handles named by `expected`, each with the stores it must be cleared
-    /// after.
-    pub(super) fn expecting(expected: impl IntoIterator<Item = (LocalId, usize)>) -> Self {
+    /// The handles `handed_over`, each to be cleared after its one store.
+    pub(super) fn expecting(handed_over: impl IntoIterator<Item = LocalId>) -> Self {
         Self {
-            expected: expected.into_iter().collect(),
-            cleared: BTreeMap::new(),
+            handed_over: handed_over.into_iter().collect(),
+            ..Self::default()
         }
     }
 
     /// Every handle this pass clears.
     pub(in super::super) fn handles(&self) -> impl Iterator<Item = LocalId> + '_ {
-        self.expected.keys().copied()
+        self.handed_over.iter().copied()
     }
 
     /// Whether `local` is a handle this pass clears.
     pub(in super::super) fn tracks(&self, local: LocalId) -> bool {
-        self.expected.contains_key(&local)
+        self.handed_over.contains(&local)
     }
 
     /// The tracked handle `expr` stores into a place.
@@ -71,10 +78,11 @@ impl HandleStores {
             .filter(|local| self.tracks(*local))
     }
 
-    /// The tracked handle `expr` overwrites with a new launch.
+    /// The handle `expr` overwrites with a new launch, when this frame alone
+    /// owes the task it displaces.
     pub(super) fn relaunched_by(&self, expr: &HirExpr) -> Option<LocalId> {
         expr.local_overwritten_by_launch()
-            .filter(|local| self.tracks(*local))
+            .filter(|local| self.tracks(*local) || self.solely_owned.contains(local))
     }
 
     /// Whether `expr` is a store the walk emits statements around.
@@ -89,17 +97,13 @@ impl HandleStores {
         *self.cleared.entry(local).or_default() += 1;
     }
 
-    /// The handles whose cleared stores differ from the stores counted: a store
-    /// in a position the walk never reached would leave the local owned while
-    /// another place holds the handle, and the exit cancel would abandon a task
-    /// that place still awaits.
+    /// The handles whose one store was not cleared exactly once: a store in a
+    /// position the walk never reached would leave the local owned while another
+    /// place holds the handle, and the exit cancel would abandon a task that
+    /// place still awaits.
     pub(super) fn unmatched(&self) -> impl Iterator<Item = LocalId> + '_ {
-        self.expected
-            .iter()
-            .filter(|(local, stores)| {
-                self.cleared.get(local).copied().unwrap_or_default() != **stores
-            })
-            .map(|(local, _)| *local)
+        self.handles()
+            .filter(|local| self.cleared.get(local) != Some(&1))
     }
 }
 
@@ -113,6 +117,23 @@ pub(in super::super) struct AroundStatement {
 }
 
 impl Walker<'_> {
+    /// Register the scope-exit release of a task handle no join consumes,
+    /// answering whether `local` is one.
+    ///
+    /// A handle is a scalar index into the task table, not storage the release
+    /// ledger tracks, so no claim stands behind it: a local the abandoned-handle
+    /// scan did not name is refused.
+    pub(in crate::hir_passes::memory::drop_insertion) fn file_abandoned_handle_release(
+        &mut self,
+        local: LocalId,
+    ) -> bool {
+        if !self.abandoned_futures.contains(&local) {
+            return false;
+        }
+        self.register_cleanup(local);
+        true
+    }
+
     /// The statements to emit around `expr`: a store of a tracked handle into a
     /// place gets the local cleared after it, and a launch that overwrites one
     /// gets the old handle cancelled before it. Anything else gets nothing.
@@ -217,6 +238,7 @@ impl Walker<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::verdict::LentArguments;
 
     use axle_hir::expr::HirCoroCreate;
     use axle_hir::program::HirLocal;
@@ -256,7 +278,7 @@ mod tests {
     fn test_rewrite_block_statement_position_lifts_a_tail_handle_store() {
         let mut block = block_ending_in_a_store();
         let errors = with_walker(|w| {
-            w.handle_stores = HandleStores::expecting([(FIRST, 1)]);
+            w.handle_stores = HandleStores::expecting([FIRST]);
             w.local_tys.insert(FIRST, HirType::I64);
             w.rewrite_block(&mut block);
             assert_eq!(w.handle_stores.unmatched().count(), 0);
@@ -273,7 +295,7 @@ mod tests {
     fn test_rewrite_block_value_position_keeps_the_tail_store() {
         let mut block = block_ending_in_a_store();
         with_walker(|w| {
-            w.handle_stores = HandleStores::expecting([(FIRST, 1)]);
+            w.handle_stores = HandleStores::expecting([FIRST]);
             w.local_tys.insert(FIRST, HirType::I64);
             w.block_position = BlockPosition::Value;
             w.rewrite_block(&mut block);
@@ -293,6 +315,7 @@ mod tests {
                 resume: FunctionId::new(0),
                 frame_type: TypeId::new(1),
                 args: Vec::new(),
+                lent_arguments: LentArguments::default(),
             }),
         );
         HirExpr::new(
@@ -316,7 +339,7 @@ mod tests {
         let relaunch = relaunch_of_first();
         let mut around = None;
         let errors = with_walker(|w| {
-            w.handle_stores = HandleStores::expecting([(FIRST, 0)]);
+            w.handle_stores = HandleStores::expecting([FIRST]);
             w.local_tys
                 .insert(FIRST, HirType::Future(Box::new(HirType::I32)));
             around = Some(w.around_hand_over(&relaunch, Span::new(0, 1)));
@@ -377,7 +400,7 @@ mod tests {
     /// reached is not, and only that one is reported.
     #[test]
     fn test_handle_stores_unmatched_names_only_the_handle_left_uncleared() {
-        let mut stores = HandleStores::expecting([(FIRST, 1), (SECOND, 1)]);
+        let mut stores = HandleStores::expecting([FIRST, SECOND]);
         stores.note_cleared(FIRST);
         assert_eq!(stores.unmatched().collect::<Vec<_>>(), vec![SECOND]);
     }
@@ -385,9 +408,9 @@ mod tests {
     /// Every store cleared: nothing to report.
     #[test]
     fn test_handle_stores_unmatched_is_empty_when_every_store_is_cleared() {
-        let mut stores = HandleStores::expecting([(FIRST, 2)]);
+        let mut stores = HandleStores::expecting([FIRST, SECOND]);
         stores.note_cleared(FIRST);
-        stores.note_cleared(FIRST);
+        stores.note_cleared(SECOND);
         assert_eq!(stores.unmatched().count(), 0);
     }
 
@@ -396,7 +419,7 @@ mod tests {
     /// handle, not pooled.
     #[test]
     fn test_handle_stores_unmatched_counts_per_handle_not_in_total() {
-        let mut stores = HandleStores::expecting([(FIRST, 1), (SECOND, 1)]);
+        let mut stores = HandleStores::expecting([FIRST, SECOND]);
         stores.note_cleared(FIRST);
         stores.note_cleared(FIRST);
         assert_eq!(
@@ -414,7 +437,7 @@ mod tests {
             ..Default::default()
         };
         let errors = with_walker(|w| {
-            w.handle_stores = HandleStores::expecting([(FIRST, 2), (SECOND, 1)]);
+            w.handle_stores = HandleStores::expecting([FIRST, SECOND]);
             w.audit_hand_overs(&f);
         });
         assert_eq!(errors.len(), 2);
@@ -427,7 +450,7 @@ mod tests {
     fn test_audit_hand_overs_is_silent_when_every_store_was_cleared() {
         let f = HirFunction::default();
         let errors = with_walker(|w| {
-            w.handle_stores = HandleStores::expecting([(FIRST, 1)]);
+            w.handle_stores = HandleStores::expecting([FIRST]);
             w.handle_stores.note_cleared(FIRST);
             w.audit_hand_overs(&f);
         });

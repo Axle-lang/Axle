@@ -158,23 +158,28 @@
     "title": "Concurrency",
     "items": [
       {
-        "label": "Tasks and async",
-        "href": "/concurrency/tasks-and-async",
+        "label": "Tasks and threads",
+        "href": "/concurrency/tasks-and-threads",
         "indent": false
       },
       {
-        "label": "The task world",
+        "label": "Tasks",
         "href": "/concurrency/tasks",
         "indent": false
       },
       {
-        "label": "The async world",
-        "href": "/concurrency/async",
+        "label": "How a task waits without a stack",
+        "href": "/concurrency/coroutines",
         "indent": false
       },
       {
-        "label": "Async I/O — sockets and HTTP",
-        "href": "/concurrency/async-io",
+        "label": "Futures and await",
+        "href": "/concurrency/futures",
+        "indent": false
+      },
+      {
+        "label": "Sockets, DNS and HTTP",
+        "href": "/concurrency/sockets-dns-http",
         "indent": false
       },
       {

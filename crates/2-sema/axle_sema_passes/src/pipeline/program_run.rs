@@ -13,7 +13,9 @@ use axle_common::{timed, Profiler, SimdCapabilities};
 
 use axle_hir::program::HirProgram;
 
-use axle_sema_core::options::{EntryPoint, OptionalPasses, TrivialInlining, UnreachedBodies};
+use axle_sema_core::options::{
+    EntryPoint, HirDestination, OptionalPasses, TrivialInlining, UnreachedBodies,
+};
 
 use super::checks_schedule::{run_blocking_checks, CheckFlags};
 use crate::hir_analyses::crate_symbols::CrateSymbols;
@@ -35,8 +37,10 @@ pub struct RunRequest {
     pub is_stdlib_module: bool,
     /// What becomes of a body the entry point cannot reach.
     pub unreached_bodies: UnreachedBodies,
-    /// Off for the editor, which wants source-shaped HIR and emits no code.
+    /// Whether the trivial-function inliner runs.
     pub trivial_inlining: TrivialInlining,
+    /// Who reads the HIR, which decides whether it is rewritten for codegen.
+    pub destination: HirDestination,
     /// Whether the optional transforms and analyses run at all.
     pub optional_passes: OptionalPasses,
     /// What the code being emitted executes.
@@ -49,17 +53,6 @@ pub struct RunRequest {
 }
 
 impl RunRequest {
-    /// `true` when the HIR is bound for codegen, `false` on the editor path.
-    ///
-    /// The editor preset is the one caller that disables trivial inlining and
-    /// never emits code, and it wants source-shaped HIR: `Call` nodes for
-    /// signature help, no coroutine frames. The passes that reshape a program
-    /// only for codegen's benefit key on this answer, not on the optimisation
-    /// knob that happens to carry it.
-    fn emits_code(&self) -> bool {
-        self.trivial_inlining.is_enabled()
-    }
-
     /// The transform configuration this request selects.
     ///
     /// A request to leave out a mandatory transform is reported into `errors`
@@ -69,13 +62,17 @@ impl RunRequest {
         // `optional_passes` is read apart from the preset: the editor's
         // exclusions keep source shapes and are not an optimisation budget, so
         // an editor run at the floor wants both.
-        let mut cfg = match (self.emits_code(), self.optional_passes.are_enabled()) {
-            (true, true) => PipelineConfig::full(),
-            (true, false) => PipelineConfig::floor(),
-            (false, _) => PipelineConfig::for_lsp(),
+        let mut cfg = match (self.destination, self.optional_passes) {
+            (HirDestination::Codegen, OptionalPasses::Enabled) => PipelineConfig::full(),
+            (HirDestination::Codegen, OptionalPasses::Floor) => PipelineConfig::floor(),
+            (HirDestination::Editor, OptionalPasses::Enabled) => PipelineConfig::for_lsp(),
+            (HirDestination::Editor, OptionalPasses::Floor) => PipelineConfig {
+                transforms: TransformsToggle::floor(),
+                ..PipelineConfig::for_lsp()
+            },
         };
-        if !self.optional_passes.are_enabled() {
-            cfg.transforms = TransformsToggle::floor();
+        if !self.trivial_inlining.is_enabled() {
+            cfg.transforms.disable(Transform::InlineTrivial);
         }
         cfg.simd_capabilities = self.simd_capabilities;
         cfg.crate_symbols = self.crate_symbols.clone();
@@ -110,21 +107,22 @@ impl ProgramRun<'_> {
     /// rewrite, the reach pruning, the post-check transforms), so a step never
     /// runs on a program an earlier one has already refused.
     pub fn run(mut self) {
-        self.run_pre_check();
         self.program.is_stdlib_build = self.request.is_stdlib_module;
         self.program
             .set_planned_simd(self.request.simd_capabilities);
+        self.run_pre_check();
         self.drop_unjudged_bodies();
         self.run_blocking_checks();
+        self.drop_repeated_errors();
 
         if self.has_refusals() {
             return;
         }
-        self.run_owned_string_elems();
+        self.upgrade_string_array_releases();
         self.drop_unemittable_bodies();
 
         let steps_that_can_refuse: [fn(&mut Self); 3] = [
-            Self::lower_async,
+            Self::machine_lowering,
             Self::drop_unreached_bodies,
             Self::run_post_check,
         ];
@@ -144,11 +142,11 @@ impl ProgramRun<'_> {
         !self.errors.is_empty()
     }
 
-    /// What the lowered program is made of (destructors, bound calls, shared
+    /// The transforms that precede the safety walkers: what each launch runs,
+    /// what the lowered program is made of (destructors, bound calls, shared
     /// classes, link symbols), then const-fold, peephole, escape promotion and
     /// the `string` hand-overs. None moves or shares a value the source did
-    /// not, so they precede the safety walkers; escape promotion produces the
-    /// storage shape the walkers analyse.
+    /// not; escape promotion produces the storage shape the walkers analyse.
     fn run_pre_check(&mut self) {
         let prof = self.profiler;
         timed(prof, "pre-check", 1, || {
@@ -159,6 +157,16 @@ impl ProgramRun<'_> {
                 self.errors,
             );
         });
+    }
+
+    /// Keep one of each diagnostic reported twice.
+    ///
+    /// A machine clone is judged beside the function it was cut from, and a
+    /// fault of the body they share is found in both, at the same span. A
+    /// diagnostic that names a called clone names its natural function
+    /// (`user_facing_callee`), so the two reports read alike.
+    fn drop_repeated_errors(&mut self) {
+        SemanticError::drop_repeats(self.errors, 0);
     }
 
     /// The ordered blocking checks and their interleaved mutating transforms;
@@ -230,7 +238,7 @@ impl ProgramRun<'_> {
         transforms::reach::drop_unemittable(self.program);
     }
 
-    /// Rewrite every `async fn` into its coroutine state machine and every call
+    /// Rewrite every machine into its coroutine state machine and every call
     /// to one into a `CoroCreate`.
     ///
     /// After the blocking checks, which must see the natural bodies so drop
@@ -238,9 +246,9 @@ impl ProgramRun<'_> {
     /// post-check transforms, so `slot_class` annotates the final machine shape.
     ///
     /// Skipped when no code is emitted: the editor wants source-shaped HIR.
-    fn lower_async(&mut self) {
-        if self.request.emits_code() {
-            transforms::async_lowering::run(self.program, self.errors);
+    fn machine_lowering(&mut self) {
+        if self.request.destination.emits_code() {
+            transforms::machine_lowering::run(self.program, self.errors);
         }
     }
 
@@ -249,11 +257,11 @@ impl ProgramRun<'_> {
     ///
     /// It reads the release statement `drop_insertion` emitted and the
     /// ownership verdict `returns_owned_string` computed, so no earlier point
-    /// works; it precedes [`Self::lower_async`], which erases the natural
+    /// works; it precedes [`Self::machine_lowering`], which erases the natural
     /// `let` shape it matches.
     ///
     /// Behind the empty-errors gate because it rewrites.
-    fn run_owned_string_elems(&mut self) {
+    fn upgrade_string_array_releases(&mut self) {
         transforms::string_array_release::run(self.program);
     }
 

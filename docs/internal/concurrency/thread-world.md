@@ -1,7 +1,8 @@
 # The stackful backing — `spawn` / `Future<T>`
 
 **What.** `spawn`, the stackful backing of `Future<T>`: the call runs as a task on
-a stack the runtime owns.
+a stack the runtime owns. A `spawn` whose body can be a state machine takes the
+coroutine backing instead, which holds no stack ([`spawn-backing.md`](spawn-backing.md)).
 
 **Why.** A body that calls blocking code, or recurses deeply, needs a real stack that
 it can keep across a suspension.
@@ -9,16 +10,18 @@ it can keep across a suspension.
 **How.** The runtime reserves the stack. The task's row lives in the table of the
 carrier that minted it, and a peer carrier may run the body.
 
-Three launch forms share the one `HirExprKind::Spawn` node. The stamp on that
-node picks the runtime door, and the table shows what each door creates:
+Three launch forms share the one `HirExprKind::Spawn` node, and `spawn` has two
+backings. The stamp on that node picks the runtime door, and the table shows
+what each door creates:
 
 | Source form | Stamp (`SpawnRuntime`) | Door | Creates | Handle consumed by |
 |---|---|---|---|---|
 | `spawn f(args)` | `Task` | `axle_task_spawn_releasing` | a stackful task on a carrier stack | `await t` |
+| `spawn f(args)`, `f` a machine that never waits inside a segment | `Coroutine` | `axle_coro_launch` | a state machine with no stack ([`spawn-backing.md`](spawn-backing.md#step-2-the-launch-backing)) | `await t` |
 | `Thread::run(f, args…)` | `OsThread` | `axle_thread_spawn` | an OS thread, started at once | `t.join()` |
 | `Thread::create(f, args…)` | `OsThreadCreated` | `axle_thread_create` | an OS thread prepared, started by `t.run()` | `t.join()` |
 
-The life of a `spawn`, from the launch to the consume:
+The life of a `spawn` that has a stack, from the launch to the consume:
 
 ```text
  spawn f(args)
@@ -41,7 +44,7 @@ awaiting task while the body still holds its stack. An OS thread
 belongs to the platform: the runtime only records its handle and waits for its
 end.
 
-`spawn fn(args)` mints a **stackful task** and returns a `Future<T>`
+A `spawn` stamped `Task` mints a **stackful task** and returns a `Future<T>`
 handle. The task runs the call on a stack the runtime owns, and its row lives
 in the task table of the carrier that minted it — a carrier a peer may run the
 body on; `await t` suspends the awaiting task and returns the
@@ -55,8 +58,9 @@ guard is the other peek, `axle_coro_is_done` — see
 (`axle_thread_spawn`, `TaskEntry::Thread`) and `Thread::create(f, args…)`
 (`axle_thread_create`); the stdlib's `Thread.join` / `Thread.run` natives reach
 `axle_thread_await` / `start_created_thread` as Rust calls. Nothing else
-reaches it: a `spawn` site carries `SpawnRuntime::Task` and goes to
-`axle_task_spawn_releasing`. The three launches share one `HirExprKind::Spawn` node and
+reaches it: a `spawn` site carries `SpawnRuntime::Task` or
+`SpawnRuntime::Coroutine` and goes to `axle_task_spawn_releasing` or
+`axle_coro_launch`. The launches share one `HirExprKind::Spawn` node and
 differ only in that stamp, which is what codegen reads to pick the door — never
 the callee's shape (CONV-001). See
 [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
@@ -72,18 +76,18 @@ The worker releases it; nothing is transported. `join` yields nothing, so
 nothing on the joining side could take ownership of what the entry returned.
 The node's `HirSpawn::result` is `SpawnResult::Discarded`.
 
-- **Shapes `AsyncDropKind` names.** The analysis `thread_result_release` names
+- **Shapes `SlotDropKind` names.** The analysis `thread_result_release` names
   the release the worker owes, only when the entry is proven to hand its
   caller ownership of the value (a fresh object, an owned `string`, a `Shared`
   strong count).
-- **Shapes `AsyncDropKind` cannot name.** A `T[]`, a destructor-bearing struct
-  or a stdlib handle. `HirSpawn::result_release` names them instead, stamped by
+- **Shapes `SlotDropKind` cannot name.** A `T[]`, a destructor-bearing struct
+  or a stdlib handle. `DiscardedRelease::Walked` names them instead, stamped by
   the escape pass. The worker walks the buffer, runs the destructor, or calls the
   handle class's native `__release` (an `i64` registry index, so not a `free` of
   the value).
 - **An owned object returned at least partly by handing back an `own`
   parameter.** The entry's caller is the sole owner, but no fresh allocation
-  backs every path, so `returns_fresh_alloc` is `false`. `result_release` names
+  backs every path, so `returns_fresh_alloc` is `false`. `Walked` names
   the release.
 - **Arguments.** The worker releases an `own` parameter of the launching
   function that the launch is the only use of (`HandedRelease`: object,
@@ -95,10 +99,8 @@ The node's `HirSpawn::result` is `SpawnResult::Discarded`.
   the worker. The launching frame still owns what it passed, and freeing it on
   the worker too would be a double free.
 - **Thunk.** It releases what the stamp names and answers `0`.
-- **E0729.** It does not apply to a synchronous `Thread` entry's result, which
-  never rides the handle slot. An `async fn` entry's does: the coroutine
-  widens its result into its own handle's slot before the worker reads it, so
-  E0729 still refuses a non-portable one there.
+- **E0729.** It does not apply to a `Thread` entry's result, which never rides
+  the handle slot.
 
 ---
 
@@ -124,18 +126,18 @@ A door that refuses the task calls it before it raises, so a refused launch
 leaks no argument block.
 
 The thunk's body depends on the target shape, which codegen reads off the
-spawned call in `resolve_target` (`axle_codegen_lowering/src/concurrency/spawn.rs`): a plain
+spawned call in `resolve_target` (`axle_codegen_lowering/src/concurrency/launch/spawn.rs`): a plain
 `Function` call, a `Constructor` (`ConstructorLaunch::emit` — malloc,
-memset, RTTI tag, ctor), or an `AsyncCoroutine`. This is the one place a spawn's shape is
-unpacked; the door itself comes from the stamp above, not from this shape. The last is `spawn` of an
-`async fn`: the thunk builds and registers the coroutine frame **on the
+memset, RTTI tag, ctor), or a `MachineOnAStack`. This is the one place a spawn's shape is
+unpacked; the door itself comes from the stamp above, not from this shape. The last is a
+machine that waits inside a segment: the thunk builds and registers the coroutine frame **on the
 task's own stack** (so the carrier's task table and reactor are the ones
 created) and `axle_coro_await`s it there before returning.
 
 What the thunk does with the target's value is the node's stamped
 `HirSpawn::result`: a **handed** value (`SpawnResult::Handed`, every `spawn`)
 rides the slot as below, and a **discarded** one (`SpawnResult::Discarded`, a
-`Thread` entry) is released on the worker (`concurrency/discard.rs`) and the
+`Thread` entry) is released on the worker (`concurrency/launch/discard.rs`) and the
 slot answers `0`.
 
 Handed values are widened to `i64` by the thunk
@@ -150,7 +152,7 @@ type the pointer row does not describe: its value already *is* the `i64`
 registry handle, so it rides the slot unchanged — inside a
 `HeapOwned` / `HeapShared` / `Borrow` / `ArenaRef` wrapper as much as
 bare, since the wrapper is not what decides the width. The
-`AsyncCoroutine` kind skips the widen: `axle_coro_await` already hands
+`MachineOnAStack` kind skips the widen: `axle_coro_await` already hands
 back the widened `i64`.
 
 See [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md)
@@ -158,7 +160,7 @@ for the LLVM IR shape.
 
 **A throwing constructor frees its object.** When the spawn target is a
 constructor (`spawn new Class(…)`), the thunk's `ConstructorLaunch::emit`
-(`axle_codegen_lowering/src/concurrency/thunk.rs`) mallocs the receiver `self_ptr`, stamps
+(`axle_codegen_lowering/src/concurrency/launch/constructor_launch.rs`) mallocs the receiver `self_ptr`, stamps
 its RTTI tag and calls the ctor. A ctor that may throw is followed by an exception poll whose raised
 edge frees `self_ptr`: the `HeapOwned(User)` result rides the `i64` slot as a
 plain pointer, the consumer's poll drops the handle unread, and nothing else
@@ -189,7 +191,7 @@ retired.
 raises `IllegalStateException` on four refusals — the platform refusing the
 fault handler a task stack needs, refusing the stack, a stack too small for the
 first frame, or a task table being destroyed. Codegen
-polls the exception slot right after the call (`concurrency/spawn.rs`), so the
+polls the exception slot right after the call (`concurrency/launch/spawn.rs`), so the
 raise reaches the `catch` around the `spawn` and not the next polled call.
 
 ### A `join` re-raises what the body threw
@@ -230,7 +232,7 @@ Every block is aligned to `axle_common::limits::ALLOCATION_ALIGN`, the
 guarantee of every allocating tier, so a frame member as wide as a SIMD vector
 is not placed on a narrower boundary than codegen may assume.
 
-`frame_pool` is also used by the async world for coroutine frames.
+`frame_pool` is also used for coroutine frames.
 
 ---
 
@@ -318,6 +320,8 @@ are those of a single map.
 ## See also
 
 - [`handle-space.md`](handle-space.md) — `TaskEntry::Stackful` in the shared table
+- [`spawn-backing.md`](spawn-backing.md) — which `spawn` takes the stack
+- [`coroutine-lifecycle.md`](coroutine-lifecycle.md) — the frame path of a coroutine
 - [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md) — thunk IR
 - [`../sema/checks/range-and-double-await.md`](../sema/checks/range-and-double-await.md) — E0510
 - [`../codegen/runtime-interface/synchronized.md`](../codegen/runtime-interface/synchronized.md) — `synchronized` block lowering

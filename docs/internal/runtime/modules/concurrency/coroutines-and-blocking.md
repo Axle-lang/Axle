@@ -9,9 +9,9 @@ scheduler and its park, the IO poller, the offload pool and its gate),
 `concurrency/blocker/` (the handoff door) and `concurrency/carrier/drain.rs`
 (`settle_round`).
 
-A coroutine is the backing of `async fn`. It is resumed by the thread's round,
-not by a carrier switch, and it never holds a primitive: every `async fn` that
-reaches a wait is `@wait(parks)`, see [`waits-and-parking.md`](waits-and-parking.md).
+A coroutine is the backing of a machine. It is resumed by the thread's round,
+not by a carrier switch, and it never waits on a primitive: a body that does keeps
+a stack, see [`waits-and-parking.md`](waits-and-parking.md).
 
 ## The coroutine backing
 
@@ -23,31 +23,57 @@ One cooperative **event loop per thread**, split into focused sub-modules.
 
 | Module | Holds |
 |---|---|
-| `coro/types.rs` | `CoroTask` (resume fn + owned frame) and `SlotDrop` (how a frame slot is released at teardown: a value, an array, or a join's collector), `THREAD_POLL_TICK`; it re-exports `ResultDrop` (declared in `concurrency/result_drop.rs`), `StashedException` (declared in `exception/stash.rs`) and the `RESUMING` / `PARK_DEP` cells (declared in the leaf `concurrency/resume_cells.rs`; a switch parks them with a context, through `task/context_state.rs`), which the task block reads without naming the coroutine engine |
+| `coro/types.rs` | `CoroTask`, `CoroFrame`, `CoroOrigin`, `SlotDrop`, `THREAD_POLL_TICK`; see [below](#what-a-coroutine-block-holds) |
+| `coro/round.rs` | the round: every runnable machine resumed once, and `start_one`, the first resume of one just called or taken off the injector |
+| `coro/settlement.rs` | what a resume's outcome becomes: a parked row, a `Done` row, a borrowed result posted home, a frame torn down |
 | `concurrency/result_drop.rs` | `ResultDrop` — how a discarded value is released (a resolved handle's result, a join's element), decoded once from the ABI discriminant a coroutine, task, join element or inbox loan carries |
 | `coro/io.rs` | `IoPollable` trait (`interest` / `try_complete`), `PollInterest`, `RawSocketHandle`, `register_io` / `register_io_eager` (stdlib entry points for non-blocking socket ops) |
 | `coro/offload/outcome.rs` | `OffloadOutcome` and the write-once `OffloadSlot` a worker publishes into |
 | `coro/offload/pool.rs` | the **elastic** pool draining one job queue, libuv-style: `OFFLOAD_POOL_SIZE` workers kept for good, one more started when a job finds none idle, up to `OFFLOAD_POOL_MAX`, and a grown worker idle for `IDLE_RETIRE` leaving. A worker is reused across jobs and drains its exception slot around each one — and it names no process-wide state, so a test drives its own instance |
 | `coro/offload/gate.rs` | the first-call gate, a `sync::PublishOnce`: `pool()` starts, `started_pool()` only peeks, without a lock |
 | `coro/offload/mod.rs` | `register_offload`, `submit_handoff` (the second submit door), `has_pending`, `wait_for_completion` |
-| `coro/consume.rs` | what a wait asks of a handle — `consume_or_raise`, `try_consume` / `try_consume_raw` — and `axle_coro_cancel` (runs the handle's `ResultDrop`, or abandons a live task). The waits themselves are the carrier's: `wait_consumed` (a task parks, a frame with no task drives this thread's carrier step until `handle` resolves), behind `axle_coro_await`, and `axle_coro_wait_for` (behind `.timeout`: a task parks on the handle and the deadline, a frame drives the same step deadline-bounded; only an OS-thread handle raises) live in `carrier/drive.rs` |
-| `coro/join.rs` | the `Async::all` collector over a set of child tasks (`axle_join_begin` / `_step` / `_count` / `_results` / `_finish`; wait-for-ALL, raise-first-by-array-order) |
+| `coro/consume.rs` | what a wait asks of a handle — `consume_or_raise`, `try_consume` / `try_consume_raw` — and `axle_coro_cancel` (runs the handle's `ResultDrop`, or abandons a live task). The waits themselves are the carrier's: `wait_consumed` (a task parks, a frame with no task drives this thread's carrier step until `handle` resolves), behind `axle_coro_await`, and `axle_coro_wait_until` (behind `.timeout`: a task parks on the handle and the deadline, a frame drives the same step deadline-bounded; only an OS-thread handle raises) live in `carrier/drive.rs` |
+| `coro/join.rs` | the `Future::all` collector over a set of child tasks (`axle_join_begin` / `_step` / `_count` / `_results` / `_finish`; wait-for-ALL, raise-first-by-array-order) |
 | `wait/sleep.rs` | `sleep_in_task`, the one task-side sleep — a timer awaited, which the program's own `sleep` (`ffi::__axle_sleep`) reaches |
-| `coro/create.rs` | `axle_coro_create(resume, frame, size, frame_drops, frame_drop_count, result_kind, result_dtor)` (registers a state machine, ownership of the frame transfers to the table), `axle_timer_create`, `axle_coro_is_done` (non-driving peek; an absent handle — unknown, consumed, abandoned, the running task's own, or no table — answers ready so the consume raises; records a `PARK_DEP` when seen not ready during a resume) |
+| `coro/create.rs` | `axle_coro_create(resume, frame, size, frame_drops, frame_drop_count, result_kind, result_dtor)` (registers a state machine, ownership of the frame transfers to the table), `axle_timer_create`, `axle_deadline` (the instant `ms` from now), `axle_coro_is_done_by` (the same peek, also over once its deadline has passed) and `axle_coro_is_done` (non-driving peek; an absent handle — unknown, consumed, abandoned, the running task's own, or no table — answers ready so the consume raises; records a `PARK_DEP` when seen not ready during a resume) |
 
-### A cancel that lands on a coroutine the round holds
+**What a coroutine can wait on.** A handle — a timer, another coroutine or
+task, an OS thread, an offload, a socket — through the peek and the park on
+its dependency, woken by what the dependency owes it, never re-read each
+round. Every wait-list primitive, through its `poll_*` form
+([`waits-and-parking.md`](waits-and-parking.md)). A `synchronized` key has no
+such form: a coroutine that contends one waits in place.
 
-`take_runnable_tasks` marks the whole batch `running` before any member
-resumes, so a cancel issued during the batch — a `.timeout` expiring, a join
-cancelling its children — can find its target out with the round. It is not
-dropped: `axle_coro_cancel` sets `cancel_requested` on the row and bumps the
-`CANCEL_REQUESTS` counter. The round compares the counter with its value at the
-start of a pass; once it moved, each member is asked before it resumes (a
-flagged one is skipped, its frame torn down) and each outcome at settle (a
-flagged row is removed instead of filed, waking its waiters). A machine that
-finished in the resume that took the request releases its result and captured
-throw, since nothing awaits them. Everything owned is released after the table
-borrow, as a cancel outside a round releases it.
+### What a coroutine block holds
+
+`CoroTask` keeps two things:
+
+| Field type | What it says |
+|---|---|
+| `CoroFrame` | the resume function, the frame the block owns, and the arguments handed to it |
+| `CoroOrigin` | how it began: called, or launched by a `spawn` |
+
+`SlotDrop` says how one frame slot is released at teardown: a value, an array,
+or a join's collector. The rest of what the block reads is declared beside its
+owner and re-exported by `coro/types.rs`, so the block never names the
+coroutine engine: `ResultDrop` (`concurrency/result_drop.rs`), `StashedException`
+(`exception/stash.rs`), and the `RESUMING` and `PARK_DEP` cells
+(`concurrency/resume_cells.rs`), which a stack switch parks with its context
+through `task/context_state.rs`.
+
+### A cancel gives up the wait, never the work
+
+`axle_coro_cancel` abandons a coroutine as it abandons a stackful task
+(`TaskTable::abandon`): the handle reads as consumed, the machine runs on to its
+end, and `insert_done` diverts its outcome to a release. The row stays, so a
+cancel issued while the round holds the machine — a sibling's `.timeout`
+expiring in the same batch — needs no second rule.
+
+A `Future::all` waiting for a child is dropped instead
+(`CoroTask::is_waiting_join`). It runs no code of the program, and keeping it
+would hold the values it collected until its slowest child ends. Its children are
+given up in turn, by the same verb. One the round is running is abandoned like
+any machine.
 
 ### `coro/io_poller.rs` declares the reactor rather than holding it
 
@@ -130,7 +156,7 @@ the argument that the wait has a real wakeup behind it.
 
 **A park that ends at a deadline is served at the clock's resolution.** When
 the park's length is a deadline something is owed — a timer of this table, a
-task's own wake, a `wait_for` cap — rather than a tick, a reclaim or the
+task's own wake, a bounded wait's cap — rather than a tick, a reclaim or the
 ceiling (`ParkEnd::Deadline`), the inbox door goes through
 `inbox::park_on_inbox_until`. Where a condition variable's timeout is served
 at the scheduler's tick (`COARSE_WAIT`: Windows), the park waits on the inbox
@@ -266,6 +292,8 @@ both doors alike.
 
 ## See also
 
+- [`../../../concurrency/coroutine-lifecycle.md`](../../../concurrency/coroutine-lifecycle.md): one coroutine from its source to its teardown, runtime steps included.
+- [`../../../concurrency/spawn-backing.md`](../../../concurrency/spawn-backing.md): why a `spawn` lands on a frame with no stack, and when it takes a stack.
 - [`carrier-loop.md`](carrier-loop.md): the step that runs `run_one_round` as its coroutine phase.
 - [`waits-and-parking.md`](waits-and-parking.md): the inbox a worker's completion lands on, and the waits a coroutine must not take.
 - [`limits.md`](limits.md): the offload pool's cap and the blocking-call limits.

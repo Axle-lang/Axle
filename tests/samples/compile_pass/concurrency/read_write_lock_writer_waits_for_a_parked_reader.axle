@@ -7,7 +7,6 @@
 // exit codes:
 //  1 — the writer got in while the reader was inside
 //  9 — the writer waited, then wrote
-use std::concurrent::Async;
 use std::concurrent::AtomicI32;
 use std::concurrent::ReadWriteLock;
 use std::concurrent::UnboundedChannel;
@@ -35,10 +34,10 @@ fn main() : i32 ! InterruptedException, IllegalStateException {
     let bad : AtomicI32 = new AtomicI32(0);
     let r : Future<i32> = spawn reader(rw, gate, inside);
     while (inside.get() == 0) {
-        await Async::sleep(1);
+        sleep(1);
     }
     let w : Future<i32> = spawn writer(rw, inside, bad);
-    await Async::sleep(20);
+    sleep(20);
     gate.send(0);
     await r;
     let wrote : i32 = await w;

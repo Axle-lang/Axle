@@ -25,7 +25,6 @@ mod payload_lowerers;
 pub(crate) mod range_value;
 pub(crate) mod rtti;
 pub(crate) mod strings;
-pub(crate) mod stubs;
 pub(crate) mod super_call;
 pub(crate) mod trait_dispatch;
 

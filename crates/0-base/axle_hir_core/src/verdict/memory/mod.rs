@@ -14,7 +14,6 @@ mod release;
 pub use abandoned::AbandonedBlockRelease;
 pub use alloc_strategy::{ArrayCountCheck, ArrayCountProof, CountCeiling, HirAllocStrategy};
 pub use allocation_shape::AllocationShape;
-pub use async_drop::{ArrayRelease, AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop};
 pub use body_keep::BodyKeep;
 pub use caller_elements::CallerElements;
 pub use confinement::FrameConfinement;
@@ -24,6 +23,7 @@ pub use element_cleanup::ArrayElementCleanup;
 pub use element_ownership::{ElementOwnership, SlotOwnership};
 pub use escape::AllocEscape;
 pub use fill_elision::FillElision;
+pub use frame_drop::{ArrayRelease, FrameArrayDrop, FrameFieldDrop, SlotClaim, SlotDropKind};
 pub use handed_release::{CountSource, HandedRelease};
 pub use last_drop::LastDrop;
 pub use refcount_atomicity::RefcountAtomicity;
@@ -37,7 +37,7 @@ pub use unwind_owner::{LeakReason, UnwindOwner};
 use allocation::{abandoned, alloc_strategy, allocation_shape, confinement, escape, fill_elision};
 
 use release::{
-    async_drop, departure_kind, element_cleanup, element_ownership, handed_release, last_drop,
+    departure_kind, element_cleanup, element_ownership, frame_drop, handed_release, last_drop,
     trait_release, unwind_owner,
 };
 

@@ -11,7 +11,8 @@ presets that build them.
   ─────────────────────────    ─────────────────────────────   ────────────────────────
   build at -O1 and above    →  PipelineConfig::full()               every transform
   build at -O0             →  PipelineConfig::floor()              Lower-tier only
-  LSP (inline_trivial off)  →  PipelineConfig::for_lsp()            full set minus 17,
+  LSP (editor destination) →  PipelineConfig::for_lsp()            full set minus the
+                                                                    passes that move spans,
                                                                     ConstOnly lets
 ```
 
@@ -21,8 +22,11 @@ Callers shape the pipeline through [`AnalyzeOptions`](../README.md), not by cons
 
 | Caller | Entry | Result |
 |---|---|---|
-| Editor | `AnalyzeOptions::for_lsp(meta)` | sets `TrivialInlining::Disabled` (and `EntryPoint::Optional`); `RunRequest::emits_code()` (which is `trivial_inlining.is_enabled()`) selects `PipelineConfig::for_lsp()` |
-| CLI | `AnalyzeOptions::for_user()` / `with_stdlib(meta)` | `TrivialInlining::Enabled` → `PipelineConfig::full()`, or `PipelineConfig::floor()` when the level runs no optional transform |
+| Editor | `AnalyzeOptions::for_lsp(meta)` | sets `HirDestination::Editor`, `TrivialInlining::Disabled` and `EntryPoint::Optional`; the destination selects `PipelineConfig::for_lsp()` and leaves the HIR uncut by `machine_lowering` |
+| CLI | `AnalyzeOptions::for_user()` / `with_stdlib(meta)` | `HirDestination::Codegen` → `PipelineConfig::full()`, or `PipelineConfig::floor()` when the level runs no optional transform |
+
+`TrivialInlining` is an optimisation choice only: `Disabled` drops
+`inline_trivial` and nothing else.
 
 ## `TransformsToggle`
 
@@ -124,6 +128,10 @@ pub struct PipelineConfig {
     // while `ConstOnly` is the editor's, where an identifier replaced by its
     // literal is one hover cannot resolve.
     pub(crate) lets: LetPropagation,
+    // Who reads the result. For `Codegen`, a launch runs a native's suspend form
+    // or a function's machine clone; for `Editor`, it keeps the name the source
+    // wrote.
+    pub(crate) destination: HirDestination,
     // The crates of a workspace build, for the `crate_symbols` row. `None`
     // when one crate is compiled alone.
     pub(crate) crate_symbols: Option<Rc<CrateSymbols>>,
@@ -135,13 +143,13 @@ from it — *do the optional transforms run* — and picks `PipelineConfig::full
 `PipelineConfig::floor()`, which pre-fill `transforms` with `TransformsToggle::all()`
 or `TransformsToggle::floor()`. The CLI derives that bit from
 `OptLevel::enables_hir_transforms()`, threaded through
-`AnalyzeOptions::optional_passes` → `LowerCtx`.
+`AnalyzeOptions::optional_passes` → `RunRequest`.
 
 | Preset | Description |
 |---|---|
-| `PipelineConfig::full()` | Every shipped transform: the 22 variants of `Transform`, listed in [`../transforms/overview.md`](../transforms/overview.md). `-O1` and above. |
+| `PipelineConfig::full()` | Every shipped transform: each variant of `Transform`, listed in [`../transforms/overview.md`](../transforms/overview.md). `-O1` and above. |
 | `PipelineConfig::floor()` | The `-O0` floor: only the transforms `Transform::tier` classifies `PassTier::Lower`. Derived from the tier, never listed, so the compiler and the two differential guards cannot disagree about what the floor is; [`overview.md`](overview.md) names them and gives each its reason. |
-| `PipelineConfig::for_lsp()` | Starts from the full set then disables the passes that rewrite or remove user expressions (below), and sets `lets = LetPropagation::ConstOnly` so an unwritten `let` keeps its name for hover. Orthogonal to the level: the editor's exclusions are about keeping source shapes, so an LSP run at the floor drops both sets. |
+| `PipelineConfig::for_lsp()` | Starts from the full set then disables the passes that rewrite or remove user expressions (below), and sets `lets = LetPropagation::ConstOnly` and `destination = HirDestination::Editor`, so an unwritten `let` and a spawned function keep their names for hover. Orthogonal to the level: the editor's exclusions are about keeping source shapes, so an LSP run at the floor drops both sets. |
 
 The floor is *not* the empty table, and the distinction is load-bearing. A transform classified `Lower` is not an optimisation too valuable to skip; it is not optional at all.
 
@@ -197,5 +205,5 @@ Beside these, `for_lsp()` also sets `lets = LetPropagation::ConstOnly`. A `let` 
 
 - [`overview.md`](overview.md) — full pipeline
 - [`../transforms/overview.md`](../transforms/overview.md) — each transform detail
-- [`../../lsp/README.md`](../../lsp/README.md) — LSP-side architecture + how the preset selection happens via `with_trivial_inlining(TrivialInlining::Disabled)`
+- [`../../lsp/README.md`](../../lsp/README.md) — LSP-side architecture and the preset the server analyses with
 - `crates/6-tools/axle_lsp/README.md` — module map

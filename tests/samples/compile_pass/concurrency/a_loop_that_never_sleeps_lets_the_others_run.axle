@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// A loop whose calls all answer at once goes on without a pause, and the other
+// tasks of the thread still get their turn.
+
+use std::concurrent::AtomicI32;
+
+fn answersAtOnce(n : i32) : i32 {
+    if (n < 0) { sleep(1); }
+    return n;
+}
+
+// Turns enough that a pause at each would be felt.
+fn adds(turns : i32) : i32 {
+    var s : i32 = 0;
+    for (i of 0..turns) { s = s + answersAtOnce(1); }
+    return s;
+}
+
+// Counts its turns, and ends only once another task has seen some and said so.
+fn spinsUntil(told : AtomicI32, turns : AtomicI32) : i32 {
+    while (told.get() == 0) { turns.set(turns.get() + answersAtOnce(1)); }
+    return turns.get();
+}
+
+fn tellsOnceItTurns(told : AtomicI32, turns : AtomicI32) : i32 {
+    while (turns.get() == 0) { sleep(1); }
+    told.set(1);
+    return 1;
+}
+
+fn main() : i32 {
+    if ((await spawn adds(5000)) != 5000) { return 1; }
+    let told : AtomicI32 = new AtomicI32(0);
+    let turns : AtomicI32 = new AtomicI32(0);
+    let spinning : Future<i32> = spawn spinsUntil(told, turns);
+    let telling : Future<i32> = spawn tellsOnceItTurns(told, turns);
+    if ((await telling) != 1) { return 2; }
+    if ((await spinning) < 1) { return 3; }
+    return 0;
+}

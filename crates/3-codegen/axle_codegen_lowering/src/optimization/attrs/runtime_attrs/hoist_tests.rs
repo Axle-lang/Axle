@@ -166,7 +166,7 @@ fn called_inside_a_loop(ir: &str, function: &str, callee: &str) -> bool {
 /// `read` summary it did, and the loop spun forever on its first answer.
 #[test]
 fn test_readiness_peeks_stay_inside_the_loop_polling_them_at_o2() {
-    for peek in [sym::TASK_IS_ALIVE, sym::CORO_IS_DONE] {
+    for peek in [sym::TASK_IS_ALIVE, sym::CORO_IS_DONE, sym::CORO_IS_DONE_BY] {
         let ir = optimised_spin_on(peek, Polled::ByHandle);
         assert!(
             called_inside_a_loop(&ir, SPIN_FN, peek),

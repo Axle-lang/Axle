@@ -4,9 +4,9 @@
 //! A consumer receives the stdlib bodiless, so this build is the only place a
 //! body can be read: an Axle-bodied wrapper around a parking native declares
 //! nothing, and only its body says it parks. The derivation is the one
-//! `async_check` runs on a user program (`axle_sema_facts::call::suspending`),
-//! under the same trait policy — **expanded** through the dispatch rows — so a
-//! stdlib body exports `Parks` exactly where a user body would be refused.
+//! a user program gets (`axle_sema_facts::call::suspending`), under the same trait
+//! policy — **expanded** through the dispatch rows — so a stdlib body exports
+//! `Parks` exactly where the same body, written by a user, would wait.
 //!
 //! The rule is [`exported_wait`]: the declaration, raised to `Parks` by what a
 //! body reaches. The runtime build exports `runtime/lang`'s waits as the
@@ -29,7 +29,7 @@ use axle_hir_core::verdict::Wait;
 use axle_hir::program::{HirFunction, HirProgram};
 
 use axle_sema_facts::call::from_hir::TraitPolicy;
-use axle_sema_facts::call::suspending::{self, FrameSuspension, SuspendingFrames};
+use axle_sema_facts::call::suspending::{self, SuspendingFrames};
 use axle_sema_facts::call::trait_rows::TraitRows;
 
 use super::metadata::is_own_function;
@@ -42,15 +42,15 @@ pub(crate) type CompiledModule = (String, HirProgram, ModuleThrows, ModuleRungs)
 
 /// Whether calling `f` may park its caller, as a consumer that receives it
 /// bodiless must be told: what the declaration says, or what its body was found
-/// to reach. An `async fn` never does — calling it mints a handle, and its
+/// to reach. A machine never does — calling it mints a handle, and its
 /// waits are its awaiter's.
 fn exported_wait(frames: &SuspendingFrames, f: &HirFunction) -> Wait {
-    if f.is_async {
+    if f.is_machine() {
         return Wait::Returns;
     }
-    match (f.wait, frames.frame_suspension(f.id)) {
-        (Wait::Parks, _) | (Wait::Returns, FrameSuspension::Suspends) => Wait::Parks,
-        (Wait::Returns, FrameSuspension::DoesNotSuspend) => Wait::Returns,
+    match (f.wait, frames.suspends(f.id)) {
+        (Wait::Parks, _) | (Wait::Returns, true) => Wait::Parks,
+        (Wait::Returns, false) => Wait::Returns,
     }
 }
 

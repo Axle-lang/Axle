@@ -279,7 +279,7 @@ is no register value to keep. An argument with no place (a call result, a litera
 temporary the `&` of a non-place already gets.
 
 Always by value, whatever the declaration: an `extern "C"` function (the C convention classifies a record into
-registers) and a C export, an `async fn` (the coroutine frame owns its arguments), the function a `spawn` launches (the
+registers) and a C export, a machine (the coroutine frame owns its arguments), the function a `spawn` launches (the
 task owns the copy it runs from, and the launching frame may be gone), a constructor and a destructor (their callers are
 the allocation sites), the code of a lambda, and an `own` parameter. A `mut` struct parameter on one of them would
 write a copy, so it is refused where it is declared, and at the launch for a `spawn` target (**E0793**). A function
@@ -311,7 +311,7 @@ abi*, pass `param_passing`):
 
 | Gate | Refused when |
 |---|---|
-| the function | it is native, `async`, a constructor, a destructor, a C export or a closure body |
+| the function | it is native, a machine, a constructor, a destructor, a C export or a closure body |
 | the function | it is launched by a `spawn` |
 | the function | a trait slot can select it (a method of a type that lists a trait, its bases', an impl-block arm) |
 | the function | it is named as a function value, or it calls itself |
@@ -418,7 +418,7 @@ The sharing the compiler builds is the class case, described in [`transitions.md
 | A nullable struct slot (`Buf?[]`) | Never torn down: the walk does not read the presence tag | a tagged slot shape in `ArrayElementCleanup` |
 | `mut` on an enum or a scalar parameter | By design a copy: the value crosses in a register. `mut` is accepted and changes nothing, which the signature does not say | a refusal of the prefix on such a parameter |
 | Lent argument with no place | A hidden copy: `shift(make())` writes a temporary and no error says so | the argument classification of the lending |
-| Struct `mut` parameter of a constructor, a spawn target, an `async fn`, an `extern "C"` function | Refused where it is declared (E0793), so no write to a copy compiles | their callers, which would have to lend an address |
+| Struct `mut` parameter of a constructor, a spawn target, a machine, an `extern "C"` function | Refused where it is declared (E0793), so no write to a copy compiles | their callers, which would have to lend an address |
 | `share` of a value type | Refused until the shared block holds the bytes inline | the shared allocation and the field access through a handle |
 | `unshare` of a struct that owns a resource | Return shape undecided | the transition lowering |
 

@@ -1,0 +1,67 @@
+// EXPECTED_EXIT: 0
+// A task whose owned `T[]` is released by hand on one path and left to its scope
+// on the other releases it once down each path, whether its caller takes the
+// result or stops waiting for it.
+//
+// The allocation balance is the leak half; a second release is a crash this exit
+// code catches.
+//
+// exit codes:
+//  1 — the path that frees by hand returned the wrong value
+//  2 — the path that leaves the buffer to its scope returned the wrong value
+//  3 — a wait resolved instead of expiring
+//  4 — an unexpected exception escaped
+use std::concurrent::AtomicI32;
+
+/// Wait until the tasks whose handle was given up have all ended.
+fn untilAll(ended : AtomicI32, expected : i32) : void {
+    while (ended.get() < expected) { sleep(1); }
+    // The last one still has its locals to release.
+    sleep(50);
+}
+
+fn holds(v : i64, early : bool, naps : i64, ended : AtomicI32) : i64 {
+    var buf : i64[] = new i64[8];
+    buf[0] = v;
+    sleep(naps);
+    ended.incrementAndGet();
+    if (early) {
+        let seen : i64 = buf[0];
+        drop buf;
+        return seen;
+    }
+    return buf[0] + 1;
+}
+
+fn main() : i32 {
+    try {
+        let ended : AtomicI32 = new AtomicI32(0);
+        let by_hand : Future<i64> = spawn holds(7, true, 1, ended);
+        if (await by_hand.timeout(5000) != 7) {
+            return 1;
+        }
+
+        let by_scope : Future<i64> = spawn holds(7, false, 1, ended);
+        if (await by_scope.timeout(5000) != 8) {
+            return 2;
+        }
+
+        var expired : i32 = 0;
+        for (i of 0..32) {
+            try {
+                let slow : Future<i64> = spawn holds(i as i64, i % 2 == 0, 200, ended);
+                let never : i64 = await slow.timeout(1);
+            } catch t : TimeoutException {
+                expired = expired + 1;
+            }
+        }
+        if (expired != 32) {
+            return 3;
+        }
+        untilAll(ended, 34);
+        return 0;
+    } catch e : Exception {
+        println("unexpected: " + e.message);
+        return 4;
+    }
+}

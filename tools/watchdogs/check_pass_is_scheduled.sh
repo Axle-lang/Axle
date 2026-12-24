@@ -29,9 +29,9 @@ TARGET="${ROOT}/crates/2-sema/axle_sema_passes/src/pipeline"
 # A name here is debt, not permission.
 ALLOWLIST=(
     'transforms::string_array_release::run'     # after drop_insertion emitted the release it upgrades
-    'transforms::async_lowering::run'           # between the checks (natural bodies) and slot_class (final shape)
+    'transforms::machine_lowering::run'           # between the checks (natural bodies) and slot_class (final shape)
     'transforms::reach::drop_unjudged'          # before the blocking checks, after the last step that mints a call to an uncalled body; only for a build that drops unreached bodies
-    'transforms::reach::run'                    # right after async_lowering, whose machines are reached through their creation sites; only when the driver asked for a binary
+    'transforms::reach::run'                    # right after machine_lowering, whose machines are reached through their creation sites; only when the driver asked for a binary
     'checks::value_trait_use::check'            # E0605, needs the analyses' trait_dispatch_rows
     'checks::trait_field_gate::check'           # E0709, same dependency
     'checks::trait_handle_dispatch::check'      # E0610, same dependency

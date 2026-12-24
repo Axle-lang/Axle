@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// A wait in the index of an assignment's target: the place is found before the
+// value is computed, and the store lands at the index the wait answered.
+fn one() : i32 {
+    sleep(0);
+    return 1;
+}
+
+fn put(mut a : i32[]) : i32 {
+    a[one()] = 5;
+    return a[1];
+}
+
+fn main() : i32 {
+    let a : i32[] = new i32[4];
+    let r : i32 = await spawn put(mut a);
+    return r - 5;
+}

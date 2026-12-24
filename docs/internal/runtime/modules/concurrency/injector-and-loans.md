@@ -5,7 +5,7 @@ carrier it is for, how a borrowed task's result returns to its owner, and what
 keeps a borrowed task's origin across a park.
 
 **Code.** `crates/4-runtime/axle_runtime/src/concurrency/distribute/injector/`,
-`distribute/loan.rs`, `distribute/settle.rs`, and `carrier/step.rs` (`next_block`).
+`distribute/loan.rs`, `distribute/settle.rs`, and `carrier/step.rs` (`next_task`).
 
 A task is placed once, so where it is first taken decides where it runs for its
 life. The owner of a handle keeps its row; the carrier that runs the task is a
@@ -14,8 +14,8 @@ borrower and never touches a foreign table.
 ### The injector (`distribute/injector/`)
 
 Where a task crosses: a `Mutex<Queues>` whose queue holds `InjectedTask`s. Each
-one is the block and the owner of its row, a carrier or `HandleOwner::Unbound`
-for a thread outside the pool. Every carrier may take an unbound task and none
+one is the work (`SendTask`) and the owner of its row, a carrier or
+`HandleOwner::Unbound` for a thread outside the pool. Every carrier may take an unbound task and none
 may reclaim it. The injector has no condvar, because nobody sleeps on the queue.
 
 Beside the lock sits `queued`, the queue's length written under the lock after
@@ -25,6 +25,21 @@ lock every carrier contends on. It is a hint, and only the take paths read it:
 a stale zero costs one step's look, which the next step makes up for. The look
 a carrier takes before it parks, `has_work_for_me`, always takes the lock,
 since that look is what keeps a publish from being missed.
+
+#### What crosses: a block or a frame
+
+| `SendTask` | The launch | Why it may change thread |
+|---|---|---|
+| `Block(SendBlock)` | a `spawn` with a stack | nothing has switched into the stack |
+| `Frame(SendFrame)` | a `spawn` with no stack | nothing has resumed the machine: it holds no arena mark, no reactor registration and no timer |
+
+Publish, take, the awaiter's take-back and the reclaim are one code for both.
+Once run, either belongs to the carrier that took it. A taker files a frame as
+a machine of its own table, with the origin that says whose row the handle is
+(`CoroOrigin::Spawned`). Its body starts when that carrier's loop first resumes
+it, never at the launch.
+
+#### The per-owner count
 
 A second piece of state rides that same lock: `owned`, one row per owner
 holding how many of the queued tasks it published, dropped once it reaches
@@ -76,7 +91,7 @@ before the carrier runs are one wake, so without the claim every publish of a
 | The claimed carrier… | What spends the claim |
 |---|---|
 | takes a task off the queue | `carrier_registry::note_taken` raises its load and moves it to `Busy` together, under the queue's lock |
-| runs a task of its own table first | `carrier::step::next_block` calls `injector::pass_on_claim`, which spends it (`AtomicPhase::spend_claim`, `Claimed` → `Busy`) and wakes another taker for the queued task, skipping this carrier and the task's owner |
+| runs a task of its own table first | `carrier::step::next_task` calls `injector::pass_on_claim`, which spends it (`AtomicPhase::spend_claim`, `Claimed` → `Busy`) and wakes another taker for the queued task, skipping this carrier and the task's owner |
 
 The second row exists because the claim was for a publish the carrier turned
 away from. A carrier read as busy and empty-handed on its way to the
@@ -139,13 +154,21 @@ is a late wake rather than a hung carrier.
 #### A carrier leaves a task to a less loaded waiting peer
 
 A task is placed once, so where it is taken decides where it runs for life.
-`take` asks `carrier_deference::defers`, which holds when both are true:
+`take` asks `carrier_deference::defers`, which holds when all three are true:
 
 - this carrier holds unfinished tasks (`CarrierHandle::held`);
 - another carrier — neither this one nor the task's owner — will look at the
   queue and holds strictly fewer: one waiting for work (`CarrierHandle::phase`:
   `Waiting`, or `Starting` before its thread has reached its loop), or one a
-  publish already claimed and that is on its way there (`Claimed`).
+  publish already claimed and that is on its way there (`Claimed`);
+- those lighter carriers have room for **every** task this one could take
+  (`Backlog::takeable`) before one of them holds as many as it does.
+
+The third condition keeps a long burst moving. Stepping aside costs a wake, so
+a carrier that did it for each task of a queue longer than its peers' room would
+drain that queue one wake at a time. Past that length some of the queue is its
+own share, and it takes a task instead. A team no larger than the lighter
+carriers still spreads one part each.
 
 A claimed carrier counts though no pick chooses it: a burst claims every idle
 carrier, and a carrier whose task just parked must not read that as nobody to
@@ -175,7 +198,7 @@ rather than being named by it.
 
 | A borrowed task that… | Owes its owner |
 |---|---|
-| **returns** | `Loan::Completed { handle, result, exception, release }` to the owner's inbox; the owner's next `settle_round` files the same `Done` row a local finish would have written, with the release its spawn named |
+| **returns** | `Loan { handle, result, exception, result_drop }` to the owner's inbox; the owner's next `settle_round` files the same `Done` row a local finish would have written, with the release its spawn named |
 | **parks** | nothing — see `concurrency/distribute/settle.rs` |
 
 The exception travels because it must: it was captured on the borrower's thread,
@@ -212,12 +235,16 @@ A borrowed task enters the borrower's own table every time it is requeued after
 a park, and from there it is indistinguishable from one of the borrower's own —
 same `Box`, same handle, same queue.
 
-So the origin is asked for again at the take (`carrier::step::next_block` →
+So the origin is asked for again at the take (`carrier::step::next_task` →
 `loan_origin`), from the handle's owner tag, which names the carrier that minted
 it — or, for an unbound handle, from the home table, which holds it exactly
 while it is a thread's loan (`loan::is_lent_by_a_thread`): a `Done` row written
 on a borrower's table would answer a consume nobody issued while the owner
 waited on a row that would never come.
+
+A machine keeps its origin in its own row (`CoroTask::origin`), since it is
+never taken out of the table: `coro/settlement.rs` reads it when the machine
+ends, and posts a borrowed one's result home.
 
 ### What a unit test sees
 

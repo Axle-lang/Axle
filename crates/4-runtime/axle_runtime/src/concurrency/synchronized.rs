@@ -4,7 +4,7 @@
 //!
 //! Per-key **re-entrant** mutex with `synchronized` semantics, owned by the
 //! running **task** — or, outside any task, by the thread's own frame
-//! ([`crate::wait::Holder`]). The owner can re-enter without waiting; any other
+//! ([`crate::coro::Holder`]). The owner can re-enter without waiting; any other
 //! holder waits until the owner's reentrance count drops to zero, and waits the
 //! way every primitive of this runtime does: a task parks and hands its carrier
 //! to the next task, a plain frame drives its loop.

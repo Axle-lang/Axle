@@ -129,7 +129,6 @@ fn keyword_kind(token: &Token) -> Option<(Tok, u32)> {
         | Token::OffsetOf
         | Token::Ptr
         | Token::Spawn
-        | Token::Async
         | Token::Readonly
         | Token::Synchronized
         | Token::Use

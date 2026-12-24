@@ -1,28 +1,28 @@
 # Concurrency — one handle, two backings
 
-**What.** Two ways to start concurrent work, `spawn` (a stackful task) and
-`async fn` (a coroutine). Both return the same `Future<T>` handle.
+**What.** `spawn f(x)` launches a task and gives a `Future<T>`. The task runs on
+a stack of its own, or as a state machine whose locals live in a heap frame.
 
-**Why.** One handle type lets one vocabulary of `await`, join and timeout cover
-both backings, and a handle can be stored and passed like any other value.
+**Why.** Any function may wait, so a waiting task has to keep its locals
+somewhere. A stack always works; a frame costs less when every wait can be cut.
 
-**How.** Both mint into one `i64` handle space. Each OS thread runs its own
-cooperative event loop over the tasks it minted.
+**How.** The compiler picks the backing. Both mint into one `i64` handle space,
+and each OS thread runs its own cooperative event loop over the tasks it minted.
 
 **This page covers** the handle kinds and their verbs, the per-thread execution
 model and the carrier pool, which waits leave the carrier, the pipeline
 position, and the diagnostics. The sub-pages (table near the end) go one level
 deeper.
 
-## The three handles
+## The handles
 
-Two ways to start work share the `i64` handle space and the handle type
-`Future<T>`; a third, `Thread`, has a handle of its own:
+Every task shares the `i64` handle space and the handle type `Future<T>`. A
+`Thread` has a handle of its own:
 
 | Way to mint | Handle | Consuming verb | Peeking verb | Backed by |
 |---|---|---|---|---|
-| `spawn fn(args)` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | stackful task on a pooled stack (`axle_task_*`) |
-| call an `async fn` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | per-thread cooperative event loop (`axle_coro_*`) |
+| `spawn fn(args)` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | a task on a pooled stack (`axle_task_*`), or a coroutine frame when the body is a state machine ([`spawn-backing.md`](spawn-backing.md)) |
+| `spawn sleep(ms)`, a spawned native such as `spawn dnsResolve(h)`, `Future::all(xs)` | `Future<T>` | `await t`, `await t.timeout(ms)` | `t.isAlive()` | a row of the event loop, with neither a stack nor a body of the program (`axle_coro_*`) |
 | `Thread` | `Thread` | `t.join()` | `t.isAlive()` | a platform thread (`axle_thread_await`) |
 
 **One verb per handle kind.** `await` is the verb for a `Future<T>` and `.join()`
@@ -50,13 +50,13 @@ One method on the single `Future<T>` type, waiting on either backing:
 - inside a task it parks on the handle and on the deadline at once;
 - a frame drives its loop until one of them comes.
 
-On expiry the handle is given up and `TimeoutException` raised. What happens to
-the work depends on the backing:
-
-| Backing | On expiry |
-|---|---|
-| coroutine | cancelled |
-| spawned task | **abandoned**: it cannot be stopped from outside — it owns a stack and may hold a lock — so it runs on to its end, and the outcome it settles is released rather than filed ([`handle-space.md`](handle-space.md)) |
+On expiry the handle is given up and `TimeoutException` raised. The wait is
+given up, never the work: a task runs on to its end whatever its backing, and
+the outcome it settles is released rather than filed
+([`handle-space.md`](handle-space.md)). It may hold a lock, sit on a wait list or
+have effects the program counts on, so nothing stops it from outside. What runs
+no code of the program — a timer, a socket wait, a `Future::all` waiting for a
+child — is dropped.
 
 The runtime's timeout wait also raises `IllegalStateException` for an OS-thread
 handle. User code cannot reach that case, because a `Thread` has no `.timeout`.
@@ -138,15 +138,12 @@ from its minting carrier to a peer:
 - **Size.** Read from the machine by `cpu_count::carrier_count` and built once:
   `cpus - 1` clamped to between two and sixty-four, unless `AXLE_CARRIERS`
   names a positive count (honoured down to one, clamped at sixty-four).
-- **Placement.** A `spawn` is published to the injector and a carrier other
-  than its owner takes it, so a task that parks leaves that carrier free for
-  the next one. A spawn from **inside** a task distributes like any other, and
-  `injector::take` never hands a carrier back the task it owns — so a nested
-  spawn waits for a peer's round. Two things end that wait early: an `await`
-  on the task before any peer took it takes it back and runs it on the
-  awaiter's carrier (`loan::take_back`), and once `RECLAIM_AFTER` has passed
-  with no peer waiting, starting or claimed the owner takes it back too
-  (`injector::reclaim`).
+- **Placement.** A `spawn` is published to the injector, and a carrier other
+  than its owner takes it. A spawn made **inside** a task is published the same
+  way, and `injector::take` never hands a carrier back the task it owns.
+- **Taking a task back.** The owner runs its own task in two cases, when no peer
+  has taken it: an `await` on it (`loan::take_back`), or `RECLAIM_AFTER` elapsed
+  with no peer waiting, starting or claimed (`injector::reclaim`).
 - **A thread outside the pool.** A `Thread::run` body spawning once the pool is
   up is no carrier, yet its `spawn` is published like any other: its handle is
   unbound, its inbox is recorded as the loan's home (`loan::lend`), and the
@@ -162,21 +159,21 @@ carrier:
 - else its inbox, where a handoff's kick, a lent task's result, a carried wake
   and a publish all arrive.
 
-**A publish wakes exactly one carrier.** Around that park the carrier is marked
-as waiting for work. A publish wakes the least loaded such carrier — claimed,
-so the next publish of a burst picks another — by nudging its inbox, which ends
-either park. The claim is spent when the carrier takes a task off the injector;
-or, when it runs a task of its own table first, at that task: the claim is
-given up and the wake passed to another taker, so a carrier busy with its own
-work does not hold a published task for nobody.
+**A publish wakes exactly one carrier.** A carrier in that park is marked as
+waiting for work. A publish picks the least loaded one, claims it so the next
+publish of a burst picks another, and nudges its inbox, which ends either park.
 
-**A `Thread::run` body is never carrier 0.** The booting thread is whatever
-thread made the first frame-level spawn, and a `Thread::run` body ends with its
-body, taking the tasks parked in its table with it — a block that has run never
-migrates — and leaving their owners awaiting a result no thread produces. So the
-body marks its thread a worker as its first statement, and a pool booted from a
-worker reserves row 0 as retired and creates its full count of peers beyond it;
-the worker lends its spawns as a thread outside the pool.
+The claim ends when the carrier takes a task off the injector. A carrier that
+finds a task of its own table first gives the claim up and passes the wake to
+another taker, so a busy carrier never holds a published task for nobody.
+
+**A `Thread::run` body is never carrier 0.** Its thread ends with the body and
+takes its task table with it. A block that has run never migrates, so the owners
+of the tasks parked there would await a result no thread produces.
+
+The body therefore marks its thread a worker as its first statement. A pool
+booted from a worker reserves row 0 as retired and creates its full count of
+peers beyond it, and the worker lends its spawns as a thread outside the pool.
 
 **A carrier 0 that ends.** Any other booting thread is carrier 0, and if it ends
 its teardown retires its row before its table goes and drops the results still
@@ -205,28 +202,29 @@ nothing — so the worker releases it itself (see
 
 ### The two backings compose
 
-- **`spawn` of an `async fn`** is supported: the thunk drives that
-  coroutine on its *own* carrier's table and reactor — the ones belonging
-  to the thread the task runs on — then hands the widened result back
-  through the `Future<T>`. This is the thread-per-core shape — N loops, no
-  shared scheduler state. Guard:
-  `tests/samples/compile_pass/concurrency/spawn_async_worker.axle`.
-- **`spawn` + `await` inside an `async fn`** is supported: the `Future<T>`
+- **`spawn` of a function that waits** runs on its *own* carrier's table and
+  reactor — the ones belonging to the thread the task runs on — then hands the
+  widened result back through the `Future<T>`. This is the thread-per-core
+  shape — N loops, no shared scheduler state. Guard:
+  `tests/samples/compile_pass/concurrency/spawn_waiting_worker.axle`.
+- **`spawn` + `await` inside a machine**: the `Future<T>`
   handle sits in a `__pend` slot and the re-entry consumes it through the
   same `axle_await` door. Its readiness guard keeps the machine
   parked on the handle until the task settles; the carrier's round advances
   the coroutine and the local tasks of its own table, and a task the frame
   lent to the peer reports back through this carrier's inbox. Guard:
-  `async_awaits_future.axle`; the four dependency kinds braided together
+  `task_awaits_a_task.axle`; the four dependency kinds braided together
   (timer, awaited spawned task, socket IO, awaited recursion) in
-  `async_four_worlds.axle`.
+  `event_loop_four_waits.axle`.
 
 ### What a `spawn` costs, and where it runs
 
-`spawn` costs a stack out of a carrier's pool — `DEFAULT_INITIAL_COMMIT_BYTES`
-committed against a `DEFAULT_RESERVED_BYTES` reservation grown on demand (by
-the OS on Windows, by the runtime's fault handler on unix) — so a task is
-affordable where a thread is not.
+`spawn` runs on one of two backings, and the compiler picks it. A task costs a
+stack out of a carrier's pool: `DEFAULT_INITIAL_COMMIT_BYTES` committed against a
+`DEFAULT_RESERVED_BYTES` reservation grown on demand (by the OS on Windows, by
+the runtime's fault handler on unix). A coroutine costs only its heap frame.
+The choice is on [`spawn-backing.md`](spawn-backing.md); the frame's whole path
+is on [`coroutine-lifecycle.md`](coroutine-lifecycle.md).
 
 A spawn goes to the pool: any carrier but the one that spawned it, unless no
 peer takes it within the reclaim grace. A task whose neighbour parks on an
@@ -246,34 +244,19 @@ arrange the order — is [`tests/samples/README.md`](/tests/samples/README.md).
 |---|---|
 | a lock, a semaphore, a latch, a channel | parks the task on the primitive |
 | `sleep` | parks on a timer |
-| the blocking `std/net` verbs (`accept`, `connect`, a socket read or write, a name lookup), `Process.waitFor` | hands its syscall to the offload pool. The `*Async` socket verbs do not block: they park on the IO reactor ([`io-reactor.md`](io-reactor.md)). |
+| the blocking `std/net` verbs (`accept`, `connect`, a socket read or write, a name lookup), `Process.waitFor` | in a machine, a socket wait is one the event loop watches ([`io-reactor.md`](io-reactor.md)), and the others go to the offload pool. A caller with a stack hands the syscall to the offload pool. The table per native is in [`../stdlib/concurrent.md`](../stdlib/concurrent.md). |
 | a blocking file read or write | holds the carrier it runs on, and every task of that carrier with it, until the call returns |
 
-Because `sleep` and `Process.waitFor` park the calling frame, each is declared
-`@wait(parks)` and refused in an `async fn` (E0767). See
+Each of these natives is declared `@wait(parks)`, which is how the compiler knows
+that a function calling one waits. See
 [`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md).
 
 ### Accept loops
 
-E0721 / E0722 gate the **body of an `async fn`** only
-(`crates/2-sema/axle_sema_passes/src/hir_checks/concurrency/async_check/async_rules.rs`
-builds its walker with `in_async_body: f.is_async`). A loop
-containing an `await` in an ordinary function — `main` fanning in over
-an array of futures, say — compiles and runs: see the two `for` loops in
-`async_four_worlds.axle`.
-
-Inside an `async fn`, `while (true) { let c = await srv.acceptAsync(); }`
-does not compile (E0721). The shape the samples use instead is **awaited
-recursion**: await one accept, handle it, then await a recursive call for the
-next connection (`async_many_clients_one_thread.axle`).
-
-Every open recursion level keeps its coroutine frame alive until its callee
-resolves. An accept recursion with no base case therefore holds one live frame
-per connection it has served, for the process lifetime.
-
-The shipped coverage is bounded (`n = 50`). The unbounded case is not measured,
-so a never-terminating recursive accept is unproven at production scale. An
-accept shape inside an `async fn` whose live frames stay bounded is open work.
+An accept loop is an ordinary loop: `while (true) { let c = srv.accept();
+spawn serve(c); }`. In `main` it drives the event loop between
+two connections. In a spawned function each turn is a cut like any other, so the
+loop waits without a stack ([`spawn-backing.md`](spawn-backing.md)).
 
 ---
 
@@ -282,14 +265,18 @@ accept shape inside an `async fn` whose live frames stay bounded is open work.
 | Page | Contents |
 |---|---|
 | [`thread-world.md`](thread-world.md) | `spawn`, thunk ABI, `axle_task_*`, `frame_pool` |
-| [`async-world.md`](async-world.md) | `async fn`, coroutine state machines, event loop, `axle_coro_*` |
+| [`event-loop.md`](event-loop.md) | The state machines, the event loop that resumes them, timers and timeouts, `axle_coro_*` |
 | [`handle-space.md`](handle-space.md) | `TaskEntry`, per-thread `TaskTable`, the global handle counter, verb dispatch |
 | [`io-reactor.md`](io-reactor.md) | `IoPollable`, `PollInterest`, `io_poller`, the `native/net/sys` socket seam, offload workers |
-| [`join-all.md`](join-all.md) | `Async::all` — the storable join (`JoinCreate`, `axle_join_*`) |
+| [`join-all.md`](join-all.md) | `Future::all` — the storable join (`JoinCreate`, `axle_join_*`) |
+| [`spawn-backing.md`](spawn-backing.md) | How a `spawn` gets a stack or a frame: the decision tree, the stack reasons, the verdict on a program |
+| [`machine-clone.md`](machine-clone.md) | The second body of a spawned plain function, and a spawned `sleep` as a timer |
+| [`frame-teardown.md`](frame-teardown.md) | Who releases what a coroutine frame holds, on completion and raise |
+| [`coroutine-lifecycle.md`](coroutine-lifecycle.md) | One machine from its `spawn` to its teardown: the frame, the round, the await, who frees what |
 
 The sema-side transforms are under
-[`../sema/transforms/async-lowering.md`](../sema/transforms/async-lowering.md)
-and [`../sema/transforms/async-exceptions.md`](../sema/transforms/async-exceptions.md).
+[`../sema/transforms/machine-lowering.md`](../sema/transforms/machine-lowering.md)
+and [`../sema/transforms/machine-exceptions.md`](../sema/transforms/machine-exceptions.md).
 The codegen side is under
 [`../codegen/lowering/concurrency.md`](../codegen/lowering/concurrency.md).
 
@@ -300,13 +287,13 @@ The codegen side is under
 ```text
 source
   ↓
-parser       — spawn / async fn / await / .join() / .timeout() surface
+parser       — spawn / await / .join() / .timeout() surface
   ↓
-sema         — type-check, async_lowering transform (async fn → state machine)
-  ↓           async_check gates (E0721-E0726, E0767, E0769), double-await check (E0510)
+sema         — type-check, machine_clone and machine_lowering (spawned waiting body → state machine)
+  ↓           launch_check (E0729, E0769), double-await check (E0510)
 HIR          — HirType::Future, HirExprKind::Spawn / CoroCreate /
   ↓             Await / AwaitTimeout / HandleIsDone / HandleIsAlive /
-  ↓             JoinCreate (Async::all) / AsyncBlock (sema-rejected stub, E0701)
+  ↓             JoinCreate (Future::all)
 codegen      — spawn thunk + axle_task_spawn_releasing (stackful backing)
   ↓             axle_await (the one door) / axle_coro_create + resume fn (coroutine backing)
 runtime      — axle_runtime::{thread, carrier, carrier_registry, injector,
@@ -320,34 +307,21 @@ runtime      — axle_runtime::{thread, carrier, carrier_registry, injector,
 
 ## Diagnostics
 
-Gating an `async fn` **body shape** (these fire only when the enclosing
-function is `async`):
-
-| Code | Trigger |
-|---|---|
-| E0721 | `await` or `.timeout(ms)` inside a `while` / `do-while` / `for` / `for-of` loop |
-| E0722 | `await` or `.timeout(ms)` inside `defer` / `synchronized` / a `try` carrying a `finally` (a bare `try`/`catch` is allowed; a `try (r : T = …)` resource's close is a `defer`, and its own `finally`, if any, is a `try`-with-`finally`) |
-| E0723 | `async fn main` |
-| E0725 | Arena allocation in an `async fn` body |
-| E0726 | `async fn` with no suspension point |
-| E0767 | A call the `async fn` body makes in its own right reaches a plain function whose frame parks — an `await`, a `synchronized` entry, a native declared `@wait(parks)` — the shape E0721 / E0722 refuse when written inline, reached through a call at any distance, through `new T(args)`, or through a target the compiler cannot name. `spawn`'s target and an `async fn` callee are exempt. Full rule: [`../errors/codes/concurrency.md`](../errors/codes/concurrency.md) |
-
-Gating a handle's **type or use**, in any body:
+No code refuses a wait for where it stands. These gate a handle's type or use, in
+any body:
 
 | Code | Trigger |
 |---|---|
 | E0728 | `await` of a non-`Future` operand, or a `.timeout(ms)` that is not an `await`'s operand |
-| E0729 | `spawn` / `await` / `await t.timeout(ms)` / `Async::all` of a result type that cannot ride the `i64` handle ABI (`HirType::is_handle_portable`). A synchronous `Thread::run` / `Thread::create` entry's result never crosses a slot — the worker releases it when the entry owns it, and leaves it alone otherwise — so the gate does not apply to it; an `async fn` entry's result crosses its coroutine's own handle and is gated. Also: a launch operand that holds a `Future<T>` handle anywhere inside it (`spawn f(h)`, `Thread::run(f, h)`), because a handle is a key into the table of the carrier that minted it |
+| E0729 | `spawn` / `await` / `await t.timeout(ms)` / `Future::all` of a result type that cannot ride the `i64` handle ABI (`HirType::is_handle_portable`). A synchronous `Thread::run` / `Thread::create` entry's result never crosses a slot — the worker releases it when the entry owns it, and leaves it alone otherwise — so the gate does not apply to it. Also: a launch operand that holds a `Future<T>` handle anywhere inside it (`spawn f(h)`, `Thread::run(f, h)`), because a handle is a key into the table of the carrier that minted it |
 | E0719 | Wrong consumption verb (`await` on a thread handle, `.join()` on a `Future<T>` handle) |
 | E0510 | Double consumption of a `Future<T>` handle — a second `await t` or `await t.timeout(ms)` (linear-use analysis) |
 | E0769 | A task's handle leaves the function that launched it — returned, stored outside its locals, put in a struct, handed to a callee that keeps it — while the task borrows a local that function keeps (an argument the launch left `Lent`). Full rule: [`../errors/codes/concurrency.md`](../errors/codes/concurrency.md) |
 | E0734 | A capturing closure flows into `spawn`, or is held live across an `await` |
-| E0738 | `Async::all(x)` where `x` is not a `Future<T>[]` |
-| E0739 | `Async::all` called with anything other than exactly one argument |
-| E0701 | `async { … }` block at expression position (`HirExprKind::AsyncBlock`, unimplemented) |
+| E0738 | `Future::all(x)` where `x` is not a `Future<T>[]` |
+| E0739 | `Future::all` called with anything other than exactly one argument |
 
-**E0724 is retired.** Its wire slot stays allocated, but no site emits it. The
-full statement is in [`../errors/codes/concurrency.md`](../errors/codes/concurrency.md).
+E0701, E0721 to E0726 and E0767 are reserved slots that nothing emits.
 
 ## Limits / Uncabled
 
@@ -355,5 +329,4 @@ full statement is in [`../errors/codes/concurrency.md`](../errors/codes/concurre
 |---|---|---|
 | Windows task switch and the activation-context stack | The switch swaps the thread's activation-context word with a stack each task owns. A task starts on an empty stack, not on the carrier's active context. Both a cancelled task's stack and a finished task's `into_stack` hand it to `RtlFreeActivationContextStack`. | `concurrency/stack/switch/activation_stack.rs`, `activation_release.rs`. |
 | A thread the runtime did not create that boots the pool | It becomes carrier 0. Its teardown retires its row and drops the results posted to it; borrowed tasks parked in its table are dropped with the table. | `carrier/registry.rs` (`boot`), with a re-homing step for parked borrowed tasks, which need a block that has not run. |
-| Blocking file IO | There is no async verb for regular files. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the same route the socket natives use. |
-| Accept shapes inside an `async fn` with bounded live frames | Awaited recursion holds one live frame per served connection for the process lifetime, and the shipped coverage stops at `n = 50`. | An accept loop the coroutine machine can express without recursion, admitted past E0721. |
+| Blocking file IO | There is no awaitable verb for regular files. A blocking read or write holds its carrier and every task on it until the call returns. | A file door on `blocker::hand_off_blocking`, the same route the socket natives use. |

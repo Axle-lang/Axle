@@ -24,8 +24,7 @@ const ESCAPED_INDEX_SAMPLE: &str =
 
 /// A handle-class local acquired from a native call, held to scope exit; the
 /// accepting fn and the fn it hands the peer to are the two sides of a server loop.
-const ACCEPT_SAMPLE: &str =
-    "tests/samples/compile_pass/concurrency/async_socket_moved_into_handler.axle";
+const ACCEPT_SAMPLE: &str = "tests/samples/compile_pass/concurrency/socket_moved_into_handler.axle";
 
 fn hir_of(sample: &str) -> String {
     let path = workspace_root().join(sample);
@@ -43,7 +42,7 @@ fn function_body(hir: &str, name: &str) -> String {
         .join("\n")
 }
 
-/// A `Socket` passed to an `async fn` is captured into its coroutine frame as
+/// A `Socket` lent to a spawned machine is captured into its frame as
 /// a **copy of the index**, so the caller never stopped owning the slot — and
 /// it is the caller that must hand it back.
 ///
@@ -54,7 +53,7 @@ fn function_body(hir: &str, name: &str) -> String {
 fn test_a_handle_passed_to_a_coroutine_is_released_by_the_caller() {
     let hir = hir_of(ACCEPT_SAMPLE);
 
-    let acceptor = function_body(&hir, "async acceptOne");
+    let acceptor = function_body(&hir, "machine acceptOne$machine");
     assert!(
         !acceptor.is_empty(),
         "the sample must define `acceptOne` — HIR:\n{hir}"
@@ -68,7 +67,7 @@ fn test_a_handle_passed_to_a_coroutine_is_released_by_the_caller() {
     // The mirror: the callee must not release it too. The caller holds the
     // slot across the callee's whole life, so a second release there is the
     // double free this sample's header describes.
-    let handle = function_body(&hir, "async handle");
+    let handle = function_body(&hir, "machine handle$machine");
     assert!(
         !handle.is_empty(),
         "the sample must define `handle` — HIR:\n{hir}"
@@ -80,7 +79,7 @@ fn test_a_handle_passed_to_a_coroutine_is_released_by_the_caller() {
     );
 }
 
-/// `acceptAsync()` mints a fresh registry entry. The acquisition proof read
+/// `accept()` mints a fresh registry entry. The acquisition proof read
 /// the call's type for a bare `Socket` while a class return carries its `own`
 /// wrapper, so the handle it obtained was storage this body could not prove it
 /// held, and went unreleased.
@@ -88,14 +87,14 @@ fn test_a_handle_passed_to_a_coroutine_is_released_by_the_caller() {
 fn test_a_handle_minted_by_a_native_call_is_released_by_its_scope() {
     let hir = hir_of(ACCEPT_SAMPLE);
 
-    let acceptor = function_body(&hir, "async acceptOne");
+    let acceptor = function_body(&hir, "machine acceptOne$machine");
     assert!(
         !acceptor.is_empty(),
         "the sample must define `acceptOne` — HIR:\n{hir}"
     );
     assert!(
         acceptor.contains(RELEASE),
-        "a handle minted by `acceptAsync()` is this scope's to hand back — \
+        "a handle minted by `accept()` is this scope's to hand back — \
          `acceptOne` was:\n{acceptor}"
     );
 }

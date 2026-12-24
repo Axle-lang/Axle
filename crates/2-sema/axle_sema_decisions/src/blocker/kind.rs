@@ -119,7 +119,7 @@ pub enum Blocker {
     /// not contain, so no walk of the program lists its callers.
     CalleeIsExported,
     /// A caller's body is not one the solve records — a control-flow shape the
-    /// builder refuses, an async frame, a carried generic body, or a lambda
+    /// builder refuses, a machine frame, a carried generic body, or a lambda
     /// body — so its calls are missing from the list an entry fact rests on.
     CallerNotRecorded,
 
@@ -130,8 +130,8 @@ pub enum Blocker {
     /// The body, once every unconditionally-inlined callee is folded in,
     /// exceeds the threshold.
     BodyTooLarge,
-    /// The body is opaque to this analysis — a native shim has none, and an
-    /// async body is a coroutine machine after lowering.
+    /// The body is opaque to this analysis — a native shim has none, and a
+    /// machine takes its frame as its one parameter.
     BodyNotAnalysable,
     /// The body was moved out of its caller so the caller folds small;
     /// folding it back would undo the move.
@@ -572,6 +572,30 @@ pub enum Blocker {
     /// The buffer is stored into a dynamic `T[]` slot, which must survive the
     /// frame that built it, so no frame placement applies.
     BufferStoredInDynamicSlot,
+    /// A frame that waits parks in a call declared `@wait(parks)` that has no
+    /// suspend form, so it keeps a stack of its own.
+    ParksWithoutASuspendForm,
+    /// A frame waits where a state machine cannot resume: under a scope whose
+    /// cleanup would replay, or at a monitor's entry.
+    WaitWhereAMachineCannotResume,
+    /// A frame that waits reaches a call through a function value or into an
+    /// imported body, which may wait in a way no machine form covers.
+    ReachesAnUnnameableCall,
+    /// A frame calls a body that keeps a stack of its own while it waits.
+    CallsABodyThatNeedsAStack,
+    /// A frame reaches a wait through a call no `await` can stand in for: a
+    /// method, a trait slot, a constructor or a teardown.
+    WaitsThroughAnUnawaitableCall,
+    /// The function has no body this build may copy: a native, a template, a
+    /// body the standard library carries, one bound to another symbol, or the
+    /// program's entry point.
+    NoBodyToCopy,
+    /// A release in the body may run a destructor that waits, at a point the
+    /// deciding pass runs too early to see.
+    ReleaseMayWait,
+    /// The body holds storage its scopes give back, and a machine leaves its
+    /// scopes at every wait: an arena allocation, or a captured environment.
+    HoldsScopedStorageAcrossAWait,
 }
 
 #[cfg(test)]

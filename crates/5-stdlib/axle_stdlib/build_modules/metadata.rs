@@ -888,7 +888,6 @@ pub(crate) fn hir_type_to_ref_with_hir(
                 .map(|p| hir_type_to_ref_with_hir(hir, p))
                 .collect(),
             return_type: Box::new(hir_type_to_ref_with_hir(hir, &sig.return_type)),
-            is_async: sig.is_async,
             is_variadic: sig.is_variadic,
         },
         // These variants carry no `TypeId`, so the plain encoder is lossless —
@@ -976,7 +975,6 @@ fn hir_type_to_ref(ty: &axle_hir_core::ty::HirType) -> HirTypeRef {
         T::Function(sig) => R::Function {
             params: sig.params.iter().map(hir_type_to_ref).collect(),
             return_type: Box::new(hir_type_to_ref(&sig.return_type)),
-            is_async: sig.is_async,
             is_variadic: sig.is_variadic,
         },
         // `Error` is a compile-time-only marker; serialize as `Void`

@@ -5,7 +5,8 @@
 use axle_hir_core::verdict::{AllocEscape, LaunchJoins};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use crate::tests;
 
@@ -107,6 +108,35 @@ fn test_joined_launch_an_awaited_object_named_after_the_launch_is_the_frames() {
 }",
     );
     assert_eq!(verdict, AllocEscape::EscapesToJoinedTasks);
+}
+
+/// A launch awaited in the expression that makes it has ended when the statement
+/// has, so the object is the frame's however many times it is lent this way.
+#[test]
+fn test_joined_launch_awaited_on_the_spot_twice_is_the_frames() {
+    let verdict = verdict_of_probe(
+        "fn probe() : i32 {
+    let c : Cell = new Cell();
+    let x : i32 = await spawn read(c);
+    let y : i32 = await spawn read(c);
+    return x + y + c.n;
+}",
+    );
+    assert_eq!(verdict, AllocEscape::EscapesToJoinedTasks);
+}
+
+/// A deadline may fire with the task still running, so a launch bounded on the
+/// spot leaves the object to nobody.
+#[test]
+fn test_joined_launch_bounded_on_the_spot_leaves_the_object_escaping() {
+    let verdict = verdict_of_probe(
+        "fn probe() : i32 {
+    let c : Cell = new Cell();
+    let x : i32 = await (spawn read(c)).timeout(5);
+    return x + c.n;
+}",
+    );
+    assert_eq!(verdict, AllocEscape::Escapes);
 }
 
 /// Two launches on one object, each awaited, are two obligations the second
@@ -275,9 +305,112 @@ fn test_joined_launch_a_rebound_future_settles_nothing() {
     assert_eq!(verdict, AllocEscape::Escapes);
 }
 
-/// A body with a `try` is not read: the handler's state cannot be seen.
+/// The verdict of the object of `probe`, launched on before a `try` whose block
+/// is `protected` and whose handler is `handler`. Both read the object, or its
+/// launch would be its last use and hand it to the task.
+fn verdict_around_a_try(protected: &str, handler: &str) -> AllocEscape {
+    verdict_of_probe(&format!(
+        "fn probe() : i32 {{
+    let c : Cell = new Cell();
+    let f : Future<i32> = spawn read(c);
+    try {{
+        {protected}
+    }} catch e : IllegalStateException {{
+        {handler}
+    }}
+}}"
+    ))
+}
+
+/// An `await` that raises has seen its task end, so the handler owes nothing.
 #[test]
-fn test_joined_launch_a_body_with_a_try_is_left_alone() {
+fn test_joined_launch_an_await_that_raises_into_a_handler_is_a_join() {
+    let verdict = verdict_around_a_try("return (await f) + c.n;", "return c.n;");
+    assert_eq!(verdict, AllocEscape::EscapesToJoinedTasks);
+}
+
+/// A raise ahead of the await reaches the handler with the task running: the
+/// object is the frame's only when the handler awaits it too.
+#[test]
+fn test_joined_launch_a_raise_ahead_of_the_await_leaves_the_task_to_the_handler() {
+    for protected in [
+        "let r : i32 = risky(1); return r + (await f) + c.n;",
+        "return risky(1) + (await f) + c.n;",
+    ] {
+        assert_eq!(
+            verdict_around_a_try(protected, "return c.n;"),
+            AllocEscape::Escapes,
+            "{protected}"
+        );
+        assert_eq!(
+            verdict_around_a_try(protected, "return (await f) + c.n;"),
+            AllocEscape::EscapesToJoinedTasks,
+            "{protected}"
+        );
+    }
+}
+
+/// A launch refused inside the `try` left no task behind.
+#[test]
+fn test_joined_launch_inside_a_try_awaited_there_is_the_frames() {
+    let verdict = verdict_of_probe(
+        "fn probe() : i32 {
+    let c : Cell = new Cell();
+    try {
+        let f : Future<i32> = spawn read(c);
+        return await f;
+    } catch e : IllegalStateException {
+        return c.n;
+    }
+}",
+    );
+    assert_eq!(verdict, AllocEscape::EscapesToJoinedTasks);
+}
+
+/// A launch inside the `try` that a later raise leaves running is not the
+/// frame's: no name in the handler can wait for it.
+#[test]
+fn test_joined_launch_inside_a_try_left_by_a_raise_keeps_escaping() {
+    let verdict = verdict_of_probe(
+        "fn probe() : i32 {
+    let c : Cell = new Cell();
+    try {
+        let f : Future<i32> = spawn read(c);
+        let r : i32 = risky(1);
+        return r + await f;
+    } catch e : IllegalStateException {
+        return c.n;
+    }
+}",
+    );
+    assert_eq!(verdict, AllocEscape::Escapes);
+}
+
+/// A `throw` written in the block reaches the handler like a call that raises.
+#[test]
+fn test_joined_launch_a_throw_ahead_of_the_await_keeps_escaping() {
+    let verdict = verdict_around_a_try(
+        "if (c.n == 0) { throw IllegalStateException(\"early\"); } return await f;",
+        "return 1;",
+    );
+    assert_eq!(verdict, AllocEscape::Escapes);
+}
+
+/// An inner handler that ends the wait does not speak for the outer one, which
+/// may be the one the raise reaches.
+#[test]
+fn test_joined_launch_a_raise_past_an_inner_handler_keeps_escaping() {
+    let verdict = verdict_around_a_try(
+        "try { return risky(1) + await f; } catch e : IllegalStateException { return await f; }",
+        "return 1;",
+    );
+    assert_eq!(verdict, AllocEscape::Escapes);
+}
+
+/// A `try` that has nothing to do with the task settles nothing and hides
+/// nothing.
+#[test]
+fn test_joined_launch_a_try_between_the_launch_and_its_await_is_the_frames() {
     let verdict = verdict_of_probe(
         "fn probe() : i32 {
     let c : Cell = new Cell();
@@ -287,6 +420,28 @@ fn test_joined_launch_a_body_with_a_try_is_left_alone() {
         r = risky(1);
     } catch e : IllegalStateException {
         r = 1;
+    }
+    return r + (await f) + c.n;
+}",
+    );
+    assert_eq!(verdict, AllocEscape::EscapesToJoinedTasks);
+}
+
+/// A `finally` runs on paths the graph has no edge for, so the body is left
+/// alone.
+#[test]
+fn test_joined_launch_a_body_with_a_finally_is_left_alone() {
+    let verdict = verdict_of_probe(
+        "fn probe() : i32 {
+    let c : Cell = new Cell();
+    let f : Future<i32> = spawn read(c);
+    var r : i32 = 0;
+    try {
+        r = risky(1);
+    } catch e : IllegalStateException {
+        r = 1;
+    } finally {
+        r = r + 1;
     }
     return r + (await f) + c.n;
 }",
@@ -339,10 +494,10 @@ fn probe() : i32 {
     assert_eq!(stamp, LaunchJoins::AwaitedAtEveryNormalExit);
 }
 
-/// A body with a `try` is not read, so no displaced value is released behind an
-/// await the proof cannot see.
+/// A `try` between the launch and its await changes nothing for a displaced
+/// value: the await still comes before every exit.
 #[test]
-fn test_joined_launch_a_reassigned_local_in_a_body_with_a_try_is_not_stamped() {
+fn test_joined_launch_a_reassigned_local_awaited_after_a_try_is_stamped() {
     let stamp = launch_joins_of(
         "fn sum(xs : i32[]) : i32 { return xs[0]; }
 fn probe() : i32 {
@@ -359,7 +514,7 @@ fn probe() : i32 {
 }",
         "s",
     );
-    assert_eq!(stamp, LaunchJoins::Unproven);
+    assert_eq!(stamp, LaunchJoins::AwaitedAtEveryNormalExit);
 }
 
 /// A local no launch reads has no task to wait for and keeps the default.
@@ -374,4 +529,118 @@ fn test_joined_launch_a_reassigned_local_no_launch_reads_is_not_stamped() {
         "s",
     );
     assert_eq!(stamp, LaunchJoins::Unproven);
+}
+
+/// The targets a stdlib handle is lent to.
+const COUNTERS: &str = "use std::concurrent::AtomicI32;
+fn bump(a : AtomicI32) : i32 { return a.incrementAndGet(); }
+fn slowBump(a : AtomicI32) : i32 { sleep(1); return a.incrementAndGet(); }
+";
+
+/// [`closes_in`] for the body of `probe`.
+fn closes_in_probe(body: &str) -> usize {
+    closes_in("probe", body)
+}
+
+/// How many times the function `name` closes a stdlib handle at a normal exit.
+fn closes_in(name: &str, body: &str) -> usize {
+    #[derive(Default)]
+    struct Closes {
+        count: usize,
+    }
+    impl HirVisit for Closes {
+        fn visit_stmt(&mut self, stmt: &HirStmt) {
+            if matches!(stmt.kind, HirStmtKind::CloseStdlibHandle { .. }) {
+                self.count += 1;
+            }
+            walk_hir_stmt(self, stmt);
+        }
+    }
+    let source = format!("{COUNTERS}{PRELUDE}{body}");
+    let hir = tests::analyze_code(&source).expect("the fixture compiles");
+    let mut closes = Closes::default();
+    closes.visit_block(&tests::user_fn(&hir, name).body);
+    closes.count
+}
+
+/// A stdlib handle lent to a task the frame awaits is the frame's to close.
+#[test]
+fn test_joined_launch_an_awaited_handle_is_closed_by_the_frame() {
+    let closes = closes_in_probe(
+        "fn probe() : i32 {
+    let a : AtomicI32 = new AtomicI32(0);
+    let f : Future<i32> = spawn bump(a);
+    let g : i32 = await spawn bump(a);
+    return g + (await f);
+}",
+    );
+    assert_eq!(closes, 1);
+}
+
+/// A handle whose task may outlive the frame is left open: closing it would pull
+/// the slot from under the task.
+#[test]
+fn test_joined_launch_a_handle_of_an_unawaited_task_is_left_open() {
+    let closes = closes_in_probe(
+        "fn probe() : i32 {
+    let a : AtomicI32 = new AtomicI32(0);
+    spawn bump(a);
+    return 0;
+}",
+    );
+    assert_eq!(closes, 0);
+}
+
+/// A second name of the handle may be launched on, and its task is not among the
+/// ones the proof counts.
+#[test]
+fn test_joined_launch_a_handle_with_two_names_is_left_open() {
+    let closes = closes_in_probe(
+        "fn probe() : i32 {
+    let a : AtomicI32 = new AtomicI32(0);
+    let b : AtomicI32 = a;
+    let f : Future<i32> = spawn bump(a);
+    spawn bump(b);
+    return await f;
+}",
+    );
+    assert_eq!(closes, 0);
+}
+
+/// A launched body that waits runs as a machine, and closes the handle it lent
+/// to a task as any other body does.
+#[test]
+fn test_joined_launch_a_machine_closes_the_handle_it_lent() {
+    let closes = closes_in(
+        "probe$machine",
+        "fn probe() : i32 {
+    sleep(1);
+    let a : AtomicI32 = new AtomicI32(0);
+    let f : Future<i32> = spawn slowBump(a);
+    return await f;
+}
+fn launches() : i32 { return await spawn probe(); }",
+    );
+    assert_eq!(closes, 1);
+}
+
+/// A machine releases the object it lent at its own exits, and never from the
+/// teardown of its frame, which runs on a raise while the task still reads it.
+#[test]
+fn test_joined_launch_a_machine_keeps_a_lent_object_out_of_its_teardown() {
+    let source = format!(
+        "{PRELUDE}fn slowRead(c : Cell) : i32 {{ sleep(1); return c.n; }}
+fn probe() : i32 {{
+    sleep(1);
+    let c : Cell = new Cell();
+    let f : Future<i32> = spawn slowRead(c);
+    let r : i32 = await f;
+    return r + c.n;
+}}
+fn launches() : i32 {{ return await spawn probe(); }}"
+    );
+    let hir = tests::analyze_code(&source).expect("the fixture compiles");
+    let machine = tests::user_fn(&hir, "probe$machine");
+    assert!(format!("{:?}", machine.body).contains("DropOwnedObject"));
+    assert!(machine.frame_drops.is_empty());
 }

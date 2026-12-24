@@ -46,7 +46,7 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         doors,
         results,
         transferred: f.locals_stamped(|local| local.role == LocalRole::TransferredParam),
-        release_slot: match f.is_async {
+        release_slot: match f.is_machine() {
             true => ReleaseSlot::StaysPut,
             false => ReleaseSlot::MayMove,
         },

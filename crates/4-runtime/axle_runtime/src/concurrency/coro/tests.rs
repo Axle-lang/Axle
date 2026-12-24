@@ -3,13 +3,13 @@
 
 use core::mem;
 use core::ptr;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
 use axle_common::abi::{
-    ASYNC_DROP_JOIN_STATE, ASYNC_DROP_OWNED, ASYNC_STATE_DONE, ASYNC_STATE_START, JOIN_STEP_DONE,
-    JOIN_STEP_PENDING, JOIN_STEP_THREW,
+    JOIN_STEP_DONE, JOIN_STEP_PENDING, JOIN_STEP_THREW, MACHINE_STATE_DONE, MACHINE_STATE_START,
+    SLOT_DROP_JOIN_STATE, SLOT_DROP_OWNED,
 };
 use axle_common::lang::exception_name;
 use axle_common::limits::{ARRAY_CAP_OFFSET, ARRAY_HEADER_SIZE, ARRAY_LEN_OFFSET};
@@ -20,8 +20,8 @@ use super::join::{
     axle_join_begin, axle_join_count, axle_join_finish, axle_join_results, axle_join_step,
 };
 use super::*;
-use crate::carrier::{axle_coro_await, axle_coro_wait_for};
-use crate::coro_round::axle_coro_start;
+use crate::carrier::{axle_coro_await, axle_coro_wait_until};
+use crate::coro_round::{axle_coro_start, run_one_round, PASSES_PER_ROUND};
 use crate::exception;
 use crate::handle_bind::{mint_handle, HandleOwner};
 use crate::marshal::{self, AxleString};
@@ -62,7 +62,7 @@ extern "C" fn guarded_resume(frame: *mut u8) -> i64 {
                     return 0;
                 }
                 let v = axle_coro_await(*dep);
-                *state = ASYNC_STATE_DONE;
+                *state = MACHINE_STATE_DONE;
                 41 + v
             }
         }
@@ -71,7 +71,7 @@ extern "C" fn guarded_resume(frame: *mut u8) -> i64 {
 
 extern "C" fn one_state_resume(frame: *mut u8) -> i64 {
     unsafe {
-        *(frame as *mut i64) = ASYNC_STATE_DONE;
+        *(frame as *mut i64) = MACHINE_STATE_DONE;
     }
     1
 }
@@ -79,7 +79,7 @@ extern "C" fn one_state_resume(frame: *mut u8) -> i64 {
 fn fresh_frame(words: i64) -> *mut u8 {
     unsafe {
         let f = axle_spawn_args_alloc(words * 8);
-        *(f as *mut i64) = ASYNC_STATE_START;
+        *(f as *mut i64) = MACHINE_STATE_START;
         f
     }
 }
@@ -90,7 +90,7 @@ static FIRST_SEGMENT_RAN: AtomicBool = AtomicBool::new(false);
 extern "C" fn marks_then_finishes(frame: *mut u8) -> i64 {
     FIRST_SEGMENT_RAN.store(true, Ordering::SeqCst);
     // SAFETY: word 0 of the frame is the `__state` field.
-    unsafe { *(frame as *mut i64) = ASYNC_STATE_DONE };
+    unsafe { *(frame as *mut i64) = MACHINE_STATE_DONE };
     7
 }
 
@@ -198,11 +198,11 @@ fn test_many_timers_share_one_thread_concurrently() {
 }
 
 #[test]
-fn test_wait_for_deadline_then_cancel() {
+fn test_wait_until_deadline_then_cancel() {
     let _guard = serialize();
     unsafe {
         let t = axle_timer_create(10_000);
-        assert!(!axle_coro_wait_for(t, 10));
+        assert!(!axle_coro_wait_until(t, axle_deadline(10)));
         axle_coro_cancel(t);
         assert_eq!(axle_coro_await(t), 0);
         assert!(exception::axle_has_exception());
@@ -211,11 +211,11 @@ fn test_wait_for_deadline_then_cancel() {
 }
 
 #[test]
-fn test_wait_for_resolves_within_deadline() {
+fn test_wait_until_resolves_within_deadline() {
     let _guard = serialize();
     unsafe {
         let t = axle_timer_create(5);
-        assert!(axle_coro_wait_for(t, 1000));
+        assert!(axle_coro_wait_until(t, axle_deadline(1000)));
         assert_eq!(axle_coro_await(t), 0);
     }
 }
@@ -225,7 +225,7 @@ fn test_completed_with_exception_restashes_on_consume() {
     let _guard = serialize();
     extern "C" fn throwing(frame: *mut u8) -> i64 {
         unsafe {
-            *(frame as *mut i64) = ASYNC_STATE_DONE;
+            *(frame as *mut i64) = MACHINE_STATE_DONE;
         }
         marshal::raise(exception_name::ILLEGAL_STATE, "boom from machine");
         0
@@ -458,7 +458,7 @@ fn test_cancel_frees_a_resolved_future_owned_result_and_runs_dtor() {
 
 /// Carrier-per-core guarantee: a spawned thread drives its own
 /// event loop to completion — its own thread-local task table + reactor,
-/// lazily created on first async use, independent of the main thread's. If
+/// lazily created on first use, independent of the main thread's. If
 /// either the table or the poller were global, the spawned thread would
 /// have no independent loop to park/resume on and this would hang or the
 /// timer would never resolve.
@@ -466,7 +466,7 @@ fn test_cancel_frees_a_resolved_future_owned_result_and_runs_dtor() {
 fn test_spawned_thread_drives_its_own_event_loop() {
     let _guard = serialize();
     let joined = std::thread::spawn(|| {
-        // This thread has never touched the async runtime; its `TASKS`
+        // This thread has never touched the scheduler; its `TASKS`
         // table and `POLLER` are created here, independent of main's.
         // SAFETY: a `Future<void>` timer resolved by this thread's own loop.
         unsafe {
@@ -569,7 +569,7 @@ fn collector_over(children: &[i64]) -> *mut u8 {
         axle_join_begin(
             buffer,
             children.len() as i64,
-            ASYNC_DROP_OWNED,
+            SLOT_DROP_OWNED,
             Some(counting_dtor),
         )
     }
@@ -583,11 +583,11 @@ fn test_join_state_drop_kind_maps_to_its_release() {
     use crate::coro::types::{ResultDrop, SlotDrop};
 
     assert!(matches!(
-        SlotDrop::from_abi(ASYNC_DROP_JOIN_STATE, None),
+        SlotDrop::from_abi(SLOT_DROP_JOIN_STATE, None),
         SlotDrop::JoinCollector
     ));
     assert!(matches!(
-        ResultDrop::from_abi(ASYNC_DROP_JOIN_STATE, None),
+        ResultDrop::from_abi(SLOT_DROP_JOIN_STATE, None),
         ResultDrop::None
     ));
     // SAFETY: a null slot — a frame cancelled with no collector — is the case
@@ -614,7 +614,7 @@ fn test_drop_kind_outside_the_abi_decodes_to_no_release() {
 }
 
 /// A join cancelled while parked releases the values it collected and cancels
-/// the children it had not reached: a `.timeout` on `Async::all` is its only
+/// the children it had not reached: a `.timeout` on `Future::all` is its only
 /// cancel, and neither the values nor the pending children have another owner.
 #[test]
 fn test_join_cancel_releases_collected_values_and_cancels_the_rest() {
@@ -733,35 +733,47 @@ fn test_is_done_reads_an_absent_handle_ready_and_records_no_dependency() {
     assert_eq!(dep, 0, "an absent handle is no dependency to park on");
 }
 
-/// A cancel aimed at a coroutine the round holds, and has not reached yet, is
-/// honoured: the coroutine is never resumed and its row is gone.
-///
-/// Before the request was recorded, a cancel that found its target `running`
-/// did nothing, because the round marks the whole batch running up front — so
-/// the target here resumed anyway and its row was filed.
+/// Rounds an abandoned machine is given to reach its end.
+const ROUNDS_TO_THE_END: usize = 8;
+
+/// A cancel gives up the wait, never the work: a machine of the batch cancelled
+/// before its turn runs on through its later segments, and the result nobody
+/// awaits is released once.
 #[test]
-fn test_a_cancel_of_a_batch_member_not_yet_resumed_skips_it() {
+fn test_cancel_of_a_batch_member_lets_it_run_to_its_end_and_releases_its_result_once() {
     use std::sync::atomic::{AtomicI64, AtomicUsize};
 
+    const SECOND_SEGMENT: i64 = 1;
     static TARGET: AtomicI64 = AtomicI64::new(0);
-    static TARGET_RESUMES: AtomicUsize = AtomicUsize::new(0);
+    static SEGMENTS_RUN: AtomicUsize = AtomicUsize::new(0);
+    static RELEASED: AtomicUsize = AtomicUsize::new(0);
 
+    extern "C" fn count_release(_object: *mut u8) {
+        RELEASED.fetch_add(1, Ordering::SeqCst);
+    }
     extern "C" fn cancels_the_target(frame: *mut u8) -> i64 {
         // SAFETY: word 0 of a live frame is the `__state` word.
-        unsafe { *(frame as *mut i64) = ASYNC_STATE_DONE };
+        unsafe { *(frame as *mut i64) = MACHINE_STATE_DONE };
         // SAFETY: the target is a coroutine of the batch this resume belongs to.
         unsafe { axle_coro_cancel(TARGET.load(Ordering::SeqCst)) };
         0
     }
-    extern "C" fn counts_its_resumes(frame: *mut u8) -> i64 {
-        TARGET_RESUMES.fetch_add(1, Ordering::SeqCst);
-        // SAFETY: word 0 of a live frame is the `__state` word.
-        unsafe { *(frame as *mut i64) = ASYNC_STATE_DONE };
-        1
+    extern "C" fn two_segments_then_an_object(frame: *mut u8) -> i64 {
+        SEGMENTS_RUN.fetch_add(1, Ordering::SeqCst);
+        let state = frame as *mut i64;
+        // SAFETY: word 0 of a live frame is the `__state` word, and the object
+        // is a plain allocation the owned release frees after the destructor.
+        unsafe {
+            if *state != SECOND_SEGMENT {
+                *state = SECOND_SEGMENT;
+                return 0;
+            }
+            *state = MACHINE_STATE_DONE;
+            libc::malloc(8) as i64
+        }
     }
 
     let _guard = serialize();
-    TARGET_RESUMES.store(0, Ordering::SeqCst);
     unsafe {
         let canceller = axle_coro_create(
             cancels_the_target,
@@ -773,143 +785,32 @@ fn test_a_cancel_of_a_batch_member_not_yet_resumed_skips_it() {
             None,
         );
         let target = axle_coro_create(
-            counts_its_resumes,
+            two_segments_then_an_object,
             fresh_frame(1),
             8,
             ptr::null(),
             0,
-            0,
-            None,
-        );
-        TARGET.store(target, Ordering::SeqCst);
-        crate::coro_round::run_one_round();
-        assert_eq!(
-            TARGET_RESUMES.load(Ordering::SeqCst),
-            0,
-            "the cancelled coroutine resumed after the request"
-        );
-        assert!(
-            with_tasks(|t| t.get(&target).is_none()).expect("a live thread has a task table"),
-            "the cancelled coroutine's row was filed instead of removed"
-        );
-        assert_eq!(axle_coro_await(canceller), 0);
-    }
-}
-
-/// A cancel that lands on a coroutine the round already resumed removes it as
-/// the round settles: it never runs a second time.
-#[test]
-fn test_a_cancel_of_a_batch_member_already_resumed_stops_it_there() {
-    use std::sync::atomic::{AtomicI64, AtomicUsize};
-
-    static TARGET: AtomicI64 = AtomicI64::new(0);
-    static TARGET_RESUMES: AtomicUsize = AtomicUsize::new(0);
-
-    /// Yields without advancing, so it stays runnable and would resume again.
-    extern "C" fn yields_in_place(_frame: *mut u8) -> i64 {
-        TARGET_RESUMES.fetch_add(1, Ordering::SeqCst);
-        0
-    }
-    extern "C" fn cancels_the_target(frame: *mut u8) -> i64 {
-        // SAFETY: word 0 of a live frame is the `__state` word.
-        unsafe { *(frame as *mut i64) = ASYNC_STATE_DONE };
-        // SAFETY: the target is a coroutine of the batch this resume belongs to.
-        unsafe { axle_coro_cancel(TARGET.load(Ordering::SeqCst)) };
-        0
-    }
-
-    let _guard = serialize();
-    TARGET_RESUMES.store(0, Ordering::SeqCst);
-    unsafe {
-        let target = axle_coro_create(yields_in_place, fresh_frame(1), 8, ptr::null(), 0, 0, None);
-        TARGET.store(target, Ordering::SeqCst);
-        axle_coro_create(
-            cancels_the_target,
-            fresh_frame(1),
-            8,
-            ptr::null(),
-            0,
-            0,
-            None,
-        );
-        crate::coro_round::run_one_round();
-        assert_eq!(
-            TARGET_RESUMES.load(Ordering::SeqCst),
-            1,
-            "it ran once, before the cancel"
-        );
-        crate::coro_round::run_one_round();
-        assert_eq!(
-            TARGET_RESUMES.load(Ordering::SeqCst),
-            1,
-            "the cancelled coroutine ran again after the round settled it"
-        );
-        assert!(
-            with_tasks(|t| t.get(&target).is_none()).expect("a live thread has a task table"),
-            "the cancelled coroutine's row survived the settle"
-        );
-    }
-}
-
-/// A coroutine that finishes in the very resume a sibling's cancel is waiting
-/// on has its owned result released once: nothing awaits it, so the round is
-/// the last holder.
-#[test]
-fn test_a_cancelled_batch_member_that_finished_releases_its_result_once() {
-    use std::sync::atomic::{AtomicI64, AtomicUsize};
-
-    static TARGET: AtomicI64 = AtomicI64::new(0);
-    static RELEASED: AtomicUsize = AtomicUsize::new(0);
-
-    extern "C" fn count_release(_object: *mut u8) {
-        RELEASED.fetch_add(1, Ordering::SeqCst);
-    }
-    extern "C" fn finishes_with_an_object(frame: *mut u8) -> i64 {
-        // SAFETY: word 0 of a live frame is the `__state` word.
-        unsafe { *(frame as *mut i64) = ASYNC_STATE_DONE };
-        // SAFETY: a plain allocation, which the owned release frees after the
-        // destructor.
-        unsafe { libc::malloc(8) as i64 }
-    }
-    extern "C" fn cancels_the_target(frame: *mut u8) -> i64 {
-        // SAFETY: word 0 of a live frame is the `__state` word.
-        unsafe { *(frame as *mut i64) = ASYNC_STATE_DONE };
-        // SAFETY: the target is a coroutine of the batch this resume belongs to.
-        unsafe { axle_coro_cancel(TARGET.load(Ordering::SeqCst)) };
-        0
-    }
-
-    let _guard = serialize();
-    RELEASED.store(0, Ordering::SeqCst);
-    unsafe {
-        let target = axle_coro_create(
-            finishes_with_an_object,
-            fresh_frame(1),
-            8,
-            ptr::null(),
-            0,
-            ASYNC_DROP_OWNED,
+            SLOT_DROP_OWNED,
             Some(count_release),
         );
         TARGET.store(target, Ordering::SeqCst);
-        axle_coro_create(
-            cancels_the_target,
-            fresh_frame(1),
-            8,
-            ptr::null(),
-            0,
-            0,
-            None,
+        for _ in 0..ROUNDS_TO_THE_END {
+            run_one_round();
+        }
+        assert_eq!(axle_coro_await(canceller), 0);
+        assert_eq!(
+            SEGMENTS_RUN.load(Ordering::SeqCst),
+            2,
+            "the abandoned machine runs both its segments"
         );
-        crate::coro_round::run_one_round();
         assert_eq!(
             RELEASED.load(Ordering::SeqCst),
             1,
-            "a cancelled coroutine's finished result must be released exactly once"
+            "a result nobody awaits is released exactly once"
         );
         assert!(
             with_tasks(|t| t.get(&target).is_none()).expect("a live thread has a task table"),
-            "a result nobody awaits was filed as done"
+            "the finished machine leaves no row"
         );
     }
 }
@@ -1022,4 +923,145 @@ fn test_create_a_too_small_frame_is_released_on_refusal() {
         assert_eq!(again, frame, "the refused frame was not released");
         spawn_args::axle_spawn_args_free(again, SHORT_FRAME_BYTES);
     }
+}
+
+/// How many times [`sleeps_on_a_timer`] has been resumed.
+static TIMER_SLEEPER_RESUMES: AtomicUsize = AtomicUsize::new(0);
+
+/// The milliseconds [`sleeps_on_a_timer`] waits: long beside the rounds the
+/// test drives meanwhile.
+const SLEEPER_MS: i64 = 200;
+
+/// The rounds driven while the sleeper's timer has not fired.
+const ROUNDS_BEFORE_THE_DEADLINE: usize = 32;
+
+/// The frame of [`sleeps_on_a_timer`]: the state, then the timer handle.
+const SLEEPER_FRAME_WORDS: i64 = 2;
+
+/// The state [`sleeps_on_a_timer`] waits in once its timer exists.
+const SLEEPER_ON_ITS_TIMER: i64 = 1;
+
+/// A machine that waits on a timer of its own, counting its resumes.
+extern "C" fn sleeps_on_a_timer(frame: *mut u8) -> i64 {
+    TIMER_SLEEPER_RESUMES.fetch_add(1, Ordering::SeqCst);
+    // SAFETY: a two-word frame: the state, then the timer handle.
+    unsafe {
+        let state = frame as *mut i64;
+        let timer = (frame as *mut i64).add(1);
+        if *state == MACHINE_STATE_START {
+            *timer = axle_timer_create(SLEEPER_MS);
+            *state = SLEEPER_ON_ITS_TIMER;
+        }
+        if !axle_coro_is_done(*timer) {
+            return 0;
+        }
+        axle_coro_await(*timer);
+        *state = MACHINE_STATE_DONE;
+        1
+    }
+}
+
+/// A machine parked on a timer is resumed by its deadline, not by every round
+/// of the loop in between: the round asks only what something moved.
+#[test]
+fn test_a_coroutine_parked_on_a_timer_is_not_resumed_before_its_deadline() {
+    let _guard = serialize();
+    TIMER_SLEEPER_RESUMES.store(0, Ordering::SeqCst);
+    // SAFETY: a fresh two-word frame, owned by the table.
+    unsafe {
+        let handle = axle_coro_create(
+            sleeps_on_a_timer,
+            fresh_frame(SLEEPER_FRAME_WORDS),
+            SLEEPER_FRAME_WORDS * mem::size_of::<i64>() as i64,
+            ptr::null(),
+            0,
+            0,
+            None,
+        );
+        axle_coro_start(handle);
+        for _ in 0..ROUNDS_BEFORE_THE_DEADLINE {
+            run_one_round();
+        }
+        let resumed_before = TIMER_SLEEPER_RESUMES.load(Ordering::SeqCst);
+        assert_eq!(
+            resumed_before, 1,
+            "only the first segment ran before the deadline"
+        );
+        assert_eq!(axle_coro_await(handle), 1);
+    }
+}
+
+/// The state [`goes_round_its_loop`] is in at every turn.
+const LOOPING: i64 = 1;
+
+/// A machine whose loop comes back to the state it left with nothing to wait
+/// for, as one whose awaited calls answer at once does. Word 1 counts its turns
+/// down.
+extern "C" fn goes_round_its_loop(frame: *mut u8) -> i64 {
+    // SAFETY: a two-word frame: the state, then the turns left.
+    unsafe {
+        let state = frame as *mut i64;
+        let turns_left = state.add(1);
+        if *turns_left == 0 {
+            *state = MACHINE_STATE_DONE;
+            return LOOP_RESULT;
+        }
+        *turns_left -= 1;
+        *state = LOOPING;
+        0
+    }
+}
+
+/// What [`goes_round_its_loop`] answers at the end.
+const LOOP_RESULT: i64 = 9;
+
+/// A machine about to make `turns` turns, already in its loop, and its frame.
+fn looping_machine(turns: usize) -> (i64, *const i64) {
+    const FRAME_WORDS: i64 = 2;
+    let frame = fresh_frame(FRAME_WORDS);
+    // SAFETY: a fresh two-word frame, which the table owns from the create on.
+    let handle = unsafe {
+        *(frame as *mut i64) = LOOPING;
+        *(frame as *mut i64).add(1) = turns as i64;
+        axle_coro_create(
+            goes_round_its_loop,
+            frame,
+            FRAME_WORDS * mem::size_of::<i64>() as i64,
+            ptr::null(),
+            0,
+            0,
+            None,
+        )
+    };
+    (handle, frame as *const i64)
+}
+
+/// A turn that comes back to the same state has still run: nothing it waits for
+/// is pending, so the thread has no reason to sleep before the next one.
+#[test]
+fn test_a_round_that_brings_a_loop_back_to_its_state_is_progress() {
+    let _guard = serialize();
+    let turns = PASSES_PER_ROUND - 1;
+    let (handle, _) = looping_machine(turns);
+    assert!(run_one_round(), "the loop moved on");
+    // SAFETY: the handle just created on this thread.
+    unsafe {
+        assert!(axle_coro_is_done(handle), "one round makes every turn");
+        assert_eq!(axle_coro_await(handle), LOOP_RESULT);
+    }
+}
+
+/// A loop that never sleeps gives the rest of the step its turn, and answers
+/// that there is more to do.
+#[test]
+fn test_a_loop_that_never_parks_hands_the_round_back() {
+    let _guard = serialize();
+    const TURNS: usize = PASSES_PER_ROUND * 3;
+    let (handle, frame) = looping_machine(TURNS);
+    assert!(run_one_round(), "the loop still has turns to make");
+    // SAFETY: the machine is not done, so its frame is live.
+    let turns_left = unsafe { *frame.add(1) };
+    assert_eq!(turns_left, (TURNS - PASSES_PER_ROUND) as i64);
+    // SAFETY: the handle just created on this thread.
+    assert_eq!(unsafe { axle_coro_await(handle) }, LOOP_RESULT);
 }

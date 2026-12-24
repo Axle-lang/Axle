@@ -66,8 +66,8 @@ holds the handle and the thread module builds it with no edge between the two:
 |---|---|---|---|
 | `Thread(ThreadHandle<ThreadOutcome>)` | `axle_thread_spawn`, or `start_created_thread` for a `Thread::create` | `axle_thread_await` (`.join()`) | `Applied` — queued here |
 | `Stackful(Box<TaskControlBlock>)` | `axle_task_spawn_releasing` (or `axle_task_spawn`) | `axle_await` (`await`), or a peek | `Applied` — queued here |
-| `OnLoan` | the minting carrier, when another carrier is to run the task | `axle_await` on the owner; the row becomes `Done` when the result comes home | **`HeldElsewhere`** — nothing of this table's to run; the block is where the task runs |
-| `Coro(CoroTask)` | `axle_coro_create` | `axle_await` (`await`) | `Applied` — queued here |
+| `OnLoan` | the minting carrier, when another carrier is to run the task | `axle_await` on the owner; the row becomes `Done` when the result comes home | **`HeldElsewhere`** — nothing of this table's to run; the block or the frame is where the task runs |
+| `Coro(CoroTask)` | `axle_coro_create`, or `axle_coro_launch` for a `spawn` with no stack | `axle_await` (`await`) | `Applied` — queued here |
 | `Done { result, exception, result_drop }` | scheduler on coro completion | `axle_await` | `Applied` — queued here |
 | `Timer { deadline }` | `axle_timer_create` | `axle_await` once expired | `Applied` — queued here |
 | `Io(Box<dyn IoPollable>)` | `register_io` / `register_io_eager` | `axle_await` once ready | `Applied` — queued here |
@@ -87,7 +87,7 @@ speak for its own rows:
 | `HeldElsewhere` / `Absent` | *this table cannot make the task runnable* — the thread that parked it can, and the waiter names it |
 
 For the last row, a waiter carries the inbox of the thread that parked it
-(`Waiter::Task { handle, home }`), and `wake_task_homed` posts the wake there
+(`Waiter::Handle { handle, home }`), and `wake_task_homed` posts the wake there
 ([`../runtime/modules/concurrency.md`](../runtime/modules/concurrency.md)). It
 is applied by that thread's drain — once, by the thread holding the block. A
 block that has run never moves, so the inbox stays right for as long as the
@@ -143,15 +143,15 @@ same answer on every path:
 
 ### An abandoned task reads as consumed
 
-A handle nobody waits on is cancelled through `axle_coro_cancel`. Two sites
+A handle nobody waits on is given up through `axle_coro_cancel`. Two sites
 reach the verb: a `.timeout` that expires, and the death of a `Future<T>` local
 drop-insertion found **no** path reads — every exit of the frame leaves it
 unread, so the handle dies with its frame (`HirStmtKind::CancelFutureHandle`).
 The polarity is the load-bearing half: the cancel is emitted once at a scope
 exit every reaching path shares, so a handle read on any one path is another
-owner's and is left uncancelled. On a `Stackful` or `OnLoan` row
-`axle_coro_cancel` cannot stop a live task — it owns a stack and may hold a
-lock — so it abandons the handle instead (`TaskTable::abandon`):
+owner's and is left uncancelled. A task that still runs is not stopped, whether
+it has a stack or a frame, since it may hold a lock: the verb abandons the handle
+(`TaskTable::abandon`):
 
 1. every verb that consumes or peeks reads the row through `TaskTable::row`,
    which answers `None` for it;
@@ -165,11 +165,11 @@ lock — so it abandons the handle instead (`TaskTable::abandon`):
 
 The result is released through the `ResultDrop` a task settles with, decoded
 from the release pair its spawn passed (`axle_task_spawn_releasing`, an
-`ASYNC_DROP_*` discriminant and a class destructor — the shape
+`SLOT_DROP_*` discriminant and a class destructor — the shape
 `axle_coro_create` takes), which the block carries to wherever the task
 finishes and a loan carries home. Codegen launches every `spawn` through
-`axle_task_spawn_releasing`, with the pair sema stamped on the node
-(`HirSpawn::unclaimed_release`) — a release only for a target proven to hand
+`axle_task_spawn_releasing` or `axle_coro_launch`, with the pair sema stamped on the node
+(`SpawnResult::Handed { unclaimed }`) — a release only for a target proven to hand
 its caller ownership of the value, none for one that may return an alias its
 holder still owns. A spawn naming no release (that pair, or `axle_task_spawn`)
 leaks its owned result, never frees it twice.
@@ -208,11 +208,12 @@ is registered per scalar local, and the walk cannot name one element of a
 buffer, so a partly-drained array leaks its unread elements rather than
 cancelling a handle an index may still read.
 
-### Two peeks, one per question
+### The peeks, one per question
 
 | Peek | Question | Records |
 |---|---|---|
 | `axle_coro_is_done(handle)` | *is consuming this handle free of blocking* — the machine's re-entry guard, which yields while the answer is `false` and consumes once it turns `true` | the handle it parks on (`PARK_DEP`), and only while a resume is in flight (`RESUMING`) — which is what parks the machine instead of re-resuming it each round |
+| `axle_coro_is_done_by(handle, deadline)` | the same question of a wait with a deadline: ready, or out of time | the same dependency, and a wake at the deadline |
 | `axle_task_is_alive(handle)` — the user verb `t.isAlive()` | *is this handle still owed a result* | nothing: it is a probe, and a machine whose body calls it has not decided to block |
 
 What `axle_coro_is_done` answers per row:
@@ -246,7 +247,7 @@ tasks. Three further fields are not scheduling indices: `abandoned` and
 | `runnable_stackful: VecDeque<i64>` | which stackful tasks to resume this round | push on `insert_stackful`, on a `park_stackful` whose dependency already has an answer, and on every `wake_handle` of a `Stackful` row; over-complete, drained by the carrier's own loop (`take_stackful`) |
 | `timers: BTreeMap<Monotonic, Vec<i64>>` | nearest timer deadline | push on every `insert_timer`; consumed handles pruned lazily by `nearest_timer_row` |
 | `waiters: HashMap<i64, Vec<i64>>` | entries parked on a dependency | pushed by `park` / `park_stackful`; drained by `wake_waiters` when the dep resolves or is removed |
-| `task_deadlines: BTreeMap<Monotonic, Vec<i64>>` | parked tasks owed a wake at a deadline — a timer they await, a `.timeout`, a timed primitive wait | pushed by `wake_at`; spent by `wake_due`; entries whose task left the table pruned by `nearest_task_deadline` |
+| `task_deadlines: BTreeSet<(Monotonic, i64)>` | parked tasks owed a wake at a deadline — a timer they await, a `.timeout`, a timed primitive wait | filed once by `wake_at`; spent by `wake_due`; taken back by `forget_wake_at` when the wait ends first, so a wait answered early leaves nothing behind; entries whose task left the table pruned by `nearest_task_deadline` |
 | `settle_watch` | parked tasks waiting on an offload or an OS thread to finish | pushed by `wake_when_settled`; spent by `wake_due` once the dependency has settled |
 
 **Why the two wake registries exist.** A timer, an offload and a thread settle
@@ -289,28 +290,33 @@ would hang. Push on every live transition; never rely on precise removal.
 
 ## `park` and waiter wakeup
 
-When a re-entry guard at a suspension point returns `PARK_DEP ≠ 0`:
+When a re-entry guard at a suspension point leaves a handle in `PARK_DEP` (not
+`NO_DEPENDENCY`, nor `PARKED_ON_WAIT_LIST`, the wait-list park of
+[`waits-and-parking.md`](../runtime/modules/concurrency/waits-and-parking.md)):
 
 1. `coro_round::run_one_round` calls `table.park(coro_id, dep_id)`.
 2. If `dep` is a `Coro`, `Io`, `Stackful`, `Handoff` or `OnLoan` (active, no
-   passive readiness signal), `coro_id` is pushed into `waiters[dep_id]` and `park` returns
-   `Some(dep)` — the `blocked_on` the caller stamps on the `CoroTask`.
+   passive readiness signal), `coro_id` is pushed into `waiters[dep_id]`.
 3. When `dep` resolves (`insert_done` / `insert_settled` / `remove`),
    `wake_waiters(dep_id)` moves every waiter back to the runnable queue of its
    own kind.
-4. Otherwise — a `Timer`, `Thread` or `Offload` dep, a `Done` one, or one
-   already gone —
-   `park` pushes the coro straight back onto `runnable` and returns `None`,
-   so it re-checks its passively-ready dependency each round.
+4. A `Timer` dep also owes the coroutine its deadline (`wake_at`), and a
+   `Thread` or `Offload` dep a settle watch (`wake_when_settled`): neither
+   writes this table when it resolves, so the coroutine is woken by the round
+   that sees the answer move, never resumed to re-read it.
+5. A `Done` dep, or one already gone, is an answer: the coroutine goes
+   straight back onto `runnable`.
 
-A **stackful** task parks through `park_stackful`, which differs on exactly the
-passive dependencies:
+A **stackful** task parks through `park_stackful`, and both parks classify the
+dependency through one method, `TaskTable::owe_wake_on`. They differ only in the
+queue a look-now goes to:
 
-| Dependency | `park_stackful` | Answers |
+| Dependency | Owed | Look now |
 |---|---|---|
-| `Timer` | records the waiter edge *and* a deadline wake (`wake_at`) — the edge because a timer cancelled before it fires is removed, and the removal is what wakes the task to find it gone | `true`: the task waits |
-| `Thread`, `Offload` | registers it on the settle watch | `true`: the task waits |
-| one that already has an answer — `Done`, or absent, which the re-check turns into a raise | puts the task back on `runnable_stackful` | `false` |
+| `Coro`, `Io`, `Stackful`, `Handoff`, `OnLoan` | the waiter edge | — |
+| `Timer` | the waiter edge *and* a deadline wake (`wake_at`) — the edge because a timer cancelled before it fires is removed, and the removal is what wakes the waiter to find it gone | — |
+| `Thread`, `Offload` | the settle watch | — |
+| `Done`, or absent, which the look turns into a raise | — | `runnable` for a coroutine, `runnable_stackful` for a task, and `park_stackful` answers `false` |
 
 The answer is how the carrier tells "made progress" from "nothing can move
 until something else runs".
@@ -346,6 +352,7 @@ minting site in the runtime calls it; a site with no carrier to name passes
 ## See also
 
 - [`thread-world.md`](thread-world.md) — the `spawn` path over `TaskEntry::Stackful`
-- [`async-world.md`](async-world.md) — `TaskEntry::Coro/Done/Timer` path
+- [`event-loop.md`](event-loop.md) — `TaskEntry::Coro/Done/Timer` path
 - [`io-reactor.md`](io-reactor.md) — `TaskEntry::Io/Offload` path
+- [`coroutine-lifecycle.md`](coroutine-lifecycle.md) — the `Coro` and `Done` rows, from creation to removal
 - `crates/4-runtime/axle_runtime/src/concurrency/task/table.rs` — implementation

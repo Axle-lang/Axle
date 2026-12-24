@@ -1,0 +1,86 @@
+// EXPECTED_EXIT: 0
+// An object lent to a task is released once by the frame that awaits it, when the
+// await sits in a `try`, in its handler, or on both sides of a raise.
+
+class Cell {
+    pub(file) n : i32;
+    constructor(n : i32) { self.n = n; }
+}
+
+fn read(c : Cell) : i32 {
+    sleep(1);
+    return c.n;
+}
+
+fn readOrRaise(c : Cell) : i32 ! IllegalStateException {
+    sleep(1);
+    if (c.n < 0) { throw IllegalStateException("negative"); }
+    return c.n;
+}
+
+fn raiseWhen(flag : bool) : void ! IllegalStateException {
+    if (flag) { throw IllegalStateException("early"); }
+}
+
+// The await itself raises: its task has ended.
+fn awaitedInTheTry(n : i32) : i32 {
+    let c : Cell = new Cell(n);
+    let f : Future<i32> = spawn readOrRaise(c);
+    try {
+        return await f;
+    } catch e : IllegalStateException {
+        return 100;
+    }
+}
+
+// The raise comes first: the handler ends the wait.
+fn awaitedOnBothSides(early : bool) : i32 {
+    let c : Cell = new Cell(7);
+    let f : Future<i32> = spawn read(c);
+    try {
+        raiseWhen(early);
+        return await f;
+    } catch e : IllegalStateException {
+        return 10 + await f;
+    }
+}
+
+// The `try` is only on the way.
+fn awaitedAfterTheTry(early : bool) : i32 {
+    let c : Cell = new Cell(5);
+    let f : Future<i32> = spawn read(c);
+    var extra : i32 = 0;
+    try {
+        raiseWhen(early);
+    } catch e : IllegalStateException {
+        extra = 1;
+    }
+    return extra + await f;
+}
+
+// Launched and awaited inside the `try`, once per turn.
+fn awaitedPerTurn(turns : i32) : i32 {
+    var total : i32 = 0;
+    for (var i : i32 = 0; i < turns; i = i + 1) {
+        let c : Cell = new Cell(i - 1);
+        try {
+            let f : Future<i32> = spawn readOrRaise(c);
+            total = total + await f;
+        } catch e : IllegalStateException {
+            total = total + 50;
+        }
+    }
+    return total;
+}
+
+fn main() : i32 {
+    if (awaitedInTheTry(3) != 3) { return 1; }
+    if (awaitedInTheTry(-3) != 100) { return 2; }
+    if (awaitedOnBothSides(false) != 7) { return 3; }
+    if (awaitedOnBothSides(true) != 17) { return 4; }
+    if (awaitedAfterTheTry(false) != 5) { return 5; }
+    if (awaitedAfterTheTry(true) != 6) { return 6; }
+    // Turns see -1, 0, 1, 2: one raise, then 0 + 1 + 2.
+    if (awaitedPerTurn(4) != 53) { return 7; }
+    return 0;
+}

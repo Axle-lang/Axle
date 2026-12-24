@@ -78,7 +78,7 @@ shape.
 arm naming a `HirExprKind` / `HirStmtKind` variant outside the whitelist, asked
 of the matched variants rather than of the scrutinee's spelling. Whitelist:
 `expr/dispatcher.rs`,
-`stmt/dispatcher.rs`, `assignment/mod.rs`, `concurrency/spawn.rs`,
+`stmt/dispatcher.rs`, `assignment/mod.rs`, `concurrency/launch/spawn.rs`,
 `loops/range/compare.rs`, `expr/args.rs`, `read/place.rs`.
 
 ### CONV-003 — Dispatchers are exhaustive (no premature `_` arm)
@@ -323,7 +323,7 @@ struct `XxxPlan` / `XxxSpec` / `XxxLayout`.
 
 **Why**: the named group documents the cohesion and removes inversion.
 
-**✅**: `SpawnArgsPlan` (`concurrency/spawn.rs`), `SpawnArgsLayout`,
+**✅**: `SpawnArgsPlan` (`concurrency/launch/spawn.rs`), `SpawnArgsLayout`,
 `TryCatchLayout`, `LinkRequest`.
 
 **❌**: threading 5 spawn-layout fields positionally through `spawn_expr` →
@@ -406,13 +406,13 @@ each part is.
   the existing literals keep compiling untouched; do not replace every literal
   with a constructor.
 
-**Why**: the labels are the documentation. `AsyncFrameDrop::value(field_index,
-AsyncDropKind::String)` hides which argument is the field and which the kind, and
+**Why**: the labels are the documentation. `FrameFieldDrop::value(field_index,
+SlotDropKind::String)` hides which argument is the field and which the kind, and
 rewrites every call site of a type to absorb one new variant.
 
-**✅**: `AsyncFrameDrop { field: field_index, kind: AsyncDropKind::String }`.
+**✅**: `FrameFieldDrop { field: field_index, kind: SlotDropKind::String }`.
 
-**❌**: `AsyncFrameDrop::value(field_index, AsyncDropKind::String)`;
+**❌**: `FrameFieldDrop::value(field_index, SlotDropKind::String)`;
 `ExitRetention::new(facts, strings, fresh_arrays)` over three references of
 neighbouring types.
 
@@ -679,7 +679,7 @@ halves: the **name → id maps** (`IdTable`, `ModuleCg`) refuse any post-freeze
 write with an `assert!` that fires in release too; the **id-indexed vectors**
 (`HirProgram::{functions, types, globals}`) are *append-only*, never frozen:
 `push_*` mints the id from the table length, so an append (`synth_destructors`,
-`async_lowering`) moves no id already handed out. What it forbids is the write
+`machine_lowering`) moves no id already handed out. What it forbids is the write
 bypassing the door: a direct `.push` on the `pub` field.
 
 **Why**: a late push that shifts an index already observed is silent IR

@@ -125,12 +125,10 @@ impl HirVisit for LiveLocals {
     /// expression, so the canonical descent never reports it as a read. Dropping
     /// the `VariableDecl` under it leaves the release reading an unbound local.
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::DropEnumPayload { local, .. }
-        | HirStmtKind::DropClosureEnv {
-            env_local: local, ..
-        } = &stmt.kind
+        if let HirStmtKind::DropEnumPayload { storage, .. }
+        | HirStmtKind::DropClosureEnv { storage, .. } = &stmt.kind
         {
-            self.locals.insert(*local);
+            self.locals.extend(storage.local());
         }
         walk_hir_stmt(self, stmt);
     }
@@ -176,7 +174,7 @@ mod tests {
         CallEffect, HirArithBinary, HirAssignExpr, HirCallExpr, HirCallTarget, HirCmpBinary,
     };
     use axle_hir::program::HirFunction;
-    use axle_hir::stmt::{HirIfStmt, HirVariableDecl};
+    use axle_hir::stmt::{HirIfStmt, HirVariableDecl, ReleasedStorage};
 
     use super::*;
     use crate::tests::{analyze_code, analyze_code_without_transforms, user_fn};
@@ -268,7 +266,7 @@ mod tests {
         // decl must outlive it even though `a` is a pure init.
         let drop = HirStmt::new(
             HirStmtKind::DropEnumPayload {
-                local: LocalId::new(2),
+                storage: ReleasedStorage::Local(LocalId::new(2)),
                 enum_ty: TypeId::new(1),
             },
             sp(),

@@ -105,7 +105,7 @@ impl Blocker {
                 "bind the argument to a local first, and pass the local"
             }
             Blocker::BodyNotAnalysable => {
-                "nothing — a native or async body has no shape to measure"
+                "nothing — a native body or a state machine has no shape to measure"
             }
             Blocker::SplitOutOfItsCaller => {
                 "nothing — the branch left its caller so the caller could be folded"
@@ -420,6 +420,30 @@ impl Blocker {
             Blocker::BufferStoredInDynamicSlot => {
                 "nothing — a buffer stored into a `T[]` slot outlives the frame that built it"
             }
+            Blocker::ParksWithoutASuspendForm => {
+                "wait through a verb that has a suspend form, or move the call into a body reached through `spawn`"
+            }
+            Blocker::WaitWhereAMachineCannotResume => {
+                "wait before the protected scope, and pass the value in"
+            }
+            Blocker::ReachesAnUnnameableCall => {
+                "call the function by name rather than through a function value"
+            }
+            Blocker::CallsABodyThatNeedsAStack => {
+                "reach the callee through `spawn` and `await` its future, or make it a machine: its own record names why it is not one"
+            }
+            Blocker::WaitsThroughAnUnawaitableCall => {
+                "move the wait into a free function called by name, which a machine can await"
+            }
+            Blocker::NoBodyToCopy => {
+                "nothing — a machine is a copy of a body this program writes, and this function has none"
+            }
+            Blocker::ReleaseMayWait => {
+                "keep the wait out of the destructor, or the object out of the function"
+            }
+            Blocker::HoldsScopedStorageAcrossAWait => {
+                "move the arena or the closure into a function that does not wait"
+            }
         }
     }
 }
@@ -624,6 +648,14 @@ mod tests {
             Blocker::ElementsOwnResources,
             Blocker::BufferGrownByRealloc,
             Blocker::BufferStoredInDynamicSlot,
+            Blocker::ParksWithoutASuspendForm,
+            Blocker::WaitWhereAMachineCannotResume,
+            Blocker::ReachesAnUnnameableCall,
+            Blocker::CallsABodyThatNeedsAStack,
+            Blocker::WaitsThroughAnUnawaitableCall,
+            Blocker::NoBodyToCopy,
+            Blocker::ReleaseMayWait,
+            Blocker::HoldsScopedStorageAcrossAWait,
         ];
         let answers: HashSet<&str> = blockers
             .into_iter()

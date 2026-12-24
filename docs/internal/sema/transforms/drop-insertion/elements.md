@@ -161,10 +161,10 @@ allowlist.
 
 | Appearance | Verdict | Why |
 |---|---|---|
-| `return <candidate>` under `Returns::HandOver` | cleared | the buffer and its slots leave together, and the caller's own proof is what the producer verdict asks about; any other return expression is walked |
+| `return <candidate>` under `Returns::HandOver` | cleared | the buffer and its slots leave together, and the caller's own proof is what the producer verdict asks about; any other return expression is walked. `return [ held(h) ]` reaches this row as a block that fills the buffer and names it, so the block's own statements are judged first: a lent object stored there leaves the slots to its holder |
 | Statement-position `arr[i] = <fresh owner>` | cleared | the store discards its own value, so the object reaches nothing but the slot. As a block tail the object also goes to whatever consumes the block |
 | Value-position store (`Assign`) | disqualifies | the assignment's value is the pointer just parked in the slot, so its consumer is a second owner |
-| `all = list();` on a binding declared without a value | cleared | that store is where the buffer arrives; the producer verdict judges its value, not the rebinding rule |
+| `all = list();` on a binding declared without a value, or `let all = await h;` | cleared | that store is where the buffer arrives; the producer verdict judges its value, not the rebinding rule. For a handle kept in a local, it judges every function the handle may have launched |
 | `let k = arr[i]` | cleared | a second name, never a second owner; the binding is not an exposure, and every use of `k` goes through the same rows |
 | Bare candidate in any position | disqualifies | the buffer leaves the scope, as argument, cast operand, field or returned value |
 | Element read outside a cleared position | disqualifies | the object goes somewhere the walk cannot follow; the alias `k` gets the same verdict |
@@ -205,8 +205,7 @@ slots.
    `Unique` for a buffer acquired right there, or a local its caller's proof
    clears with the hand-over counted as the departure (`OwnArgs::HandOver`); it
    hands `Forwarded` for the caller's own parameter cleared the same way. A call
-   under a `spawn` (the one launch that reaches this pass: an `async { … }` block is refused
-   before it), from a body the pass does not read, or through any other
+   under a `spawn`, from a body the pass does not read, or through any other
    spelling is unproven, and so is a slot `EnumeratedCalls` does not list
    completely. The kernel's `ownership::handover` solves the least fixpoint: one
    unproven site refuses the slot for all callers, and a relay cycle with no
@@ -249,7 +248,7 @@ the `own` parameters its walk will tear down. Such a path is `SoleOwner`, never
 keep the first table, which proves less, never more.
 
 Only the `return` itself takes the object out. `let k = arr[i]; return k;`
-leaves it in its slot, so `path_storage`, which also judges initialisers, does
+leaves it in its slot, so `PathCtx::storage_of`, which also judges initialisers, does
 not read the table.
 
 ## A second name

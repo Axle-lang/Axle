@@ -87,14 +87,17 @@ fn test_shim_raising_a_declared_class_is_accepted() {
 #[test]
 fn test_raise_through_a_sibling_module_helper_marks_the_shim() {
     let shim = "#[axle_native]
-fn __axle_stdlib_net_readAsync(_handle: i64, _err: *mut AxleException) {
+fn __axle_stdlib_net_read(_handle: i64, _err: *mut AxleException) {
     refusal::raise();
 }";
     let helper = "pub(crate) fn raise() {
     AxleException::io_exception(\"nope\");
 }";
-    let graph = fallibility(&[(&["net", "async_io"], shim), (&["net", "refusal"], helper)]);
-    let raised = classes_of(&graph, "__axle_stdlib_net_readAsync");
+    let graph = fallibility(&[
+        (&["net", "socket_wait"], shim),
+        (&["net", "refusal"], helper),
+    ]);
+    let raised = classes_of(&graph, "__axle_stdlib_net_read");
     assert_eq!(
         raised.classes,
         BTreeSet::from(["IOException".into()]),
@@ -134,10 +137,10 @@ fn raise(_err: *mut AxleException, class: &'static str, msg: &str) {
 #[test]
 fn test_from_bytes_of_raw_bytes_raises_but_of_axle_string_bytes_does_not() {
     let untrusted = "#[axle_native]
-fn __axle_stdlib_net_readAsync(buf: &[u8], _err: *mut AxleException) {
+fn __axle_stdlib_net_read(buf: &[u8], _err: *mut AxleException) {
     let _ = AxleString::from_bytes(buf);
 }";
-    let raised = classes_of(&single(untrusted), "__axle_stdlib_net_readAsync");
+    let raised = classes_of(&single(untrusted), "__axle_stdlib_net_read");
     assert_eq!(
         raised.classes,
         BTreeSet::from(["IllegalArgumentException".into()])
@@ -213,15 +216,15 @@ fn raise(_err: *mut AxleException, class: &'static str, msg: &str) {
 /// charge it both the transport class and the byte bridge's class — and the
 /// whole native crate tree must parse for the crossing to have anything to say.
 #[test]
-fn test_the_shipped_native_tree_charges_read_async_both_classes() {
+fn test_the_shipped_native_tree_charges_socket_read_both_classes() {
     let native = Path::new(env!("CARGO_MANIFEST_DIR")).join("native");
     let (fallibility, issues) = native_raise::load_fallibility(&native);
     assert!(issues.is_empty(), "the native tree must parse: {issues:?}");
-    let raised = fallibility.classes_of("__axle_stdlib_net_Socket_readAsync");
+    let raised = fallibility.classes_of("__axle_stdlib_net_Socket_read");
     assert!(
         raised.classes.contains("IOException")
             && raised.classes.contains("IllegalArgumentException"),
-        "readAsync raises both the transport class and the byte bridge's, got: {raised:?}"
+        "read raises both the transport class and the byte bridge's, got: {raised:?}"
     );
 }
 

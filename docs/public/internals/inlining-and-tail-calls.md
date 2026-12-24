@@ -93,7 +93,7 @@ The classifier applies an ordered rule (the `Never` veto is checked first):
   size tiers: `always` takes the `Always` verdict whatever the body measures
   (the two gates below still refuse it), `never` emits `noinline`.
 - **Anything else → `None`.** Larger bodies get no attribute and
-  let the LLVM cost model decide. `extern "C"` and `async` functions
+  let the LLVM cost model decide. `extern "C"` functions
   are always `None` — they have no inlinable Axle body.
 - **A body that must stay out of line → `Never`.** A function
   `branch_outline` split out of a caller, and a function the source

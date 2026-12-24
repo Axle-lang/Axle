@@ -393,12 +393,11 @@ fn function_line(f: &FunctionDecl) -> String {
         .map(|a| (a.name.as_str(), a.args.len()))
         .collect();
     format!(
-        "fn {} vis={:?} static={} async={} link={:?} from={:?} generics={generics:?} \
+        "fn {} vis={:?} static={} link={:?} from={:?} generics={generics:?} \
          params=[{}] ret={:?} written={} throws={:?} anns={annotations:?}",
         f.name,
         f.visibility,
         f.is_static,
-        f.is_async,
         f.extern_link,
         f.extern_from.as_ref().map(|origin| &origin.lib),
         params.join(","),

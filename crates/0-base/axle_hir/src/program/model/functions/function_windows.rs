@@ -25,7 +25,7 @@ impl HirFunction {
     /// or the program entry, which something outside the program calls
     /// ([`Self::reachable_only_by_direct_calls`]); a function whose address is
     /// taken, which a dispatch switch, a spawn thunk or the coroutine driver calls
-    /// with arguments no argument coercion produced; and an `async` function,
+    /// with arguments no argument coercion produced; and a machine,
     /// whose declared result is not what its body returns.
     ///
     /// The direction is the point: a `false` here costs an optimisation, a wrong
@@ -33,8 +33,7 @@ impl HirFunction {
     pub fn windows_are_kept(&self, address: FunctionAddress) -> bool {
         self.is_window_judged_body()
             && self.reachable_only_by_direct_calls(address)
-            && !self.is_async
-            && self.async_frame.is_none()
+            && !self.is_machine()
     }
 
     /// Stamp [`Self::result_window`] — the fact's one write door.
@@ -47,7 +46,7 @@ impl HirFunction {
 #[cfg(test)]
 mod tests {
     use axle_common::abi::fn_name;
-    use axle_hir_core::verdict::Reach;
+    use axle_hir_core::verdict::{MachineForm, Reach};
 
     use super::*;
 
@@ -90,9 +89,9 @@ mod tests {
     }
 
     #[test]
-    fn test_windows_are_not_kept_for_an_async_or_an_unreached_function() {
+    fn test_windows_are_not_kept_for_a_machine_or_an_unreached_function() {
         let coroutine = HirFunction {
-            is_async: true,
+            machine: MachineForm::Unlowered,
             ..kept()
         };
         let unreached = HirFunction {

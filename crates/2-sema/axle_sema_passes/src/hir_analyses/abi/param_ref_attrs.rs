@@ -43,8 +43,8 @@
 //! none of it.
 //! Here the write walk can only withdraw `readonly`, never grant it.
 //!
-//! Native (`@link(symbol = …)`) and `async`-lowered functions are skipped: a foreign
-//! body's behaviour is unknown, and an async body is a coroutine state machine whose
+//! Native (`@link(symbol = …)`) and machines are skipped: a foreign
+//! body's behaviour is unknown, and a machine is a resume function whose
 //! parameters are frame fields.
 //!
 //! Every pointer parameter files one decision-journal line per attribute asked
@@ -52,7 +52,7 @@
 //! ([`verdict`], [`journal`]). The verdict is one value the stamp and the line
 //! both read.
 //!
-//! Entry: the built HIR after drop-insertion / async lowering. Exit: every
+//! Entry: the built HIR after drop-insertion / machine lowering. Exit: every
 //! `HirParameter.abi_attrs.{readonly, writeonly, nocapture}` stamped.
 
 use std::collections::HashSet;
@@ -78,9 +78,9 @@ pub(crate) fn run(program: &mut HirProgram) {
     let abi_ids = AbiTypeIds::of(program);
     for f in program.functions.iter_mut() {
         // A foreign body (native FFI) could write through or capture any
-        // argument; an async body is a coroutine machine after lowering.
+        // argument; a machine takes its frame as its one parameter.
         // Both are unanalysable here — leave the bits false (conservative).
-        if f.is_native || f.is_async || f.async_frame.is_some() {
+        if f.is_native || f.is_machine() {
             continue;
         }
 

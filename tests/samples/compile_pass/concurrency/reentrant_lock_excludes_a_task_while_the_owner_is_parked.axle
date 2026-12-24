@@ -7,7 +7,6 @@
 // exit codes:
 //  1 — the sibling held the lock while the owner was inside
 //  7 — the sibling ran after the owner, and saw the owner's write
-use std::concurrent::Async;
 use std::concurrent::AtomicI32;
 use std::concurrent::ReentrantLock;
 use std::concurrent::UnboundedChannel;
@@ -39,10 +38,10 @@ fn main() : i32 ! InterruptedException, IllegalStateException {
     let bad : AtomicI32 = new AtomicI32(0);
     let a : Future<i32> = spawn owner(lock, gate, inside, value);
     while (inside.get() == 0) {
-        await Async::sleep(1);
+        sleep(1);
     }
     let b : Future<i32> = spawn sibling(lock, inside, value, bad);
-    await Async::sleep(20);
+    sleep(20);
     gate.send(7);
     await a;
     let seen : i32 = await b;

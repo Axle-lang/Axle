@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// A `catch` INSIDE a waiting body that reads a field off the caught
+// exception (`e.message`). The binding `e` is a body local, so the
+// state machine keeps it in a task frame field and rewrites every read
+// of it to that frame slot; the caught-exception store (synthesised by
+// codegen, outside the HIR) must land on the same frame slot.
+//
+// The second catch also AWAITS before reading `e.message`, proving the
+// binding survives a suspension inside the handler (frame residence, not a
+// per-resume alloca).
+//
+// exit codes: 1 — inline-catch field read wrong; 2 — post-await field read
+//             wrong; 0 — both correct.
+
+exception Boom {
+    pub(file) message : string;
+
+    constructor(m : string) {
+        self.message = m;
+    }
+}
+
+fn risky(tag : string) : i32 ! Boom {
+    sleep(1);
+    throw Boom(tag);
+}
+
+fn catchInline(tag : string) : i32 {
+    try {
+        let r : i32 = risky(tag);
+        return r;
+    } catch e : Boom {
+        if (e.message == tag) {
+            return 0;
+        }
+        return 1;
+    }
+}
+
+fn catchAfterAwait(tag : string) : i32 {
+    try {
+        let r : i32 = risky(tag);
+        return r;
+    } catch e : Boom {
+        sleep(1);
+        if (e.message == tag) {
+            return 0;
+        }
+        return 2;
+    }
+}
+
+fn main() : i32 {
+    let a : i32 = await spawn catchInline("alpha");
+    let b : i32 = await spawn catchAfterAwait("beta");
+    return a + b;
+}

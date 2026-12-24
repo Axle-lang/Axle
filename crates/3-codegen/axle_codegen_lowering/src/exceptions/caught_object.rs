@@ -45,9 +45,9 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
 
 /// Free the caught exception object a handler owns. Reads the canonical
 /// exception pointer from the **same storage the binding lives in** (mirroring
-/// [`bind_caught_exception`]): a sync handler's `value_slot` alloca, or an
-/// async handler's coroutine-frame field — the per-invocation `value_slot`
-/// alloca does not survive a suspension inside the handler, so an async catch
+/// [`bind_caught_exception`]): a sync handler's `value_slot` alloca, or a
+/// machine handler's coroutine-frame field — the per-invocation `value_slot`
+/// alloca does not survive a suspension inside the handler, so a machine catch
 /// that awaited must reload from the frame. The pointer is handed to the
 /// runtime `axle_exception_free`, which is null- and native-placeholder-safe,
 /// so a non-class throw or a cross-call stdlib (native-placeholder) catch frees
@@ -58,13 +58,7 @@ pub(super) fn emit_caught_exception_free<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     let raw = match owner.frame_field {
         Some(field_idx) => {
-            let (frame_ty, frame_ptr) = cg.current_async_frame()?;
-            let slot = cg.ir().struct_gep(
-                frame_ty,
-                frame_ptr,
-                field_idx,
-                &labels::ll_field_gep(field_idx),
-            )?;
+            let slot = cg.frame_field_addr(field_idx)?;
             cg.ir().load_at(slot, labels::LL_TRY_VALUE_LOAD)?
         }
         None => cg
@@ -81,8 +75,8 @@ pub(super) fn emit_caught_exception_free<'ctx, 'hir>(
 /// Store the caught exception pointer into the catch binding's storage.
 ///
 /// Sync function: an entry-block alloca registered in `bindings.locals`,
-/// which every `Local(catch.variable)` read resolves through. Async fn:
-/// `async_lowering` promoted the binding to a coroutine-frame field and
+/// which every `Local(catch.variable)` read resolves through. Machine:
+/// `machine_lowering` promoted the binding to a coroutine-frame field and
 /// rewrote its reads to `frame.field#idx`, stamping that index on
 /// `catch.frame_field`; store there so a resume across a suspension inside
 /// the handler still observes the exception (a per-invocation alloca would
@@ -95,13 +89,7 @@ pub(super) fn bind_caught_exception<'ctx, 'hir>(
 ) -> Result<(), CodegenError> {
     match catch.frame_field {
         Some(field_idx) => {
-            let (frame_ty, frame_ptr) = cg.current_async_frame()?;
-            let slot = cg.ir().struct_gep(
-                frame_ty,
-                frame_ptr,
-                field_idx,
-                &labels::ll_field_gep(field_idx),
-            )?;
+            let slot = cg.frame_field_addr(field_idx)?;
             cg.ir().store_at(slot, bound)?;
         }
         None => {

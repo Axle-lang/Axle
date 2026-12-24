@@ -2,7 +2,7 @@
 //! one back, and when a parked carrier has to look again.
 //!
 //! Entry: the queue [`super`] holds, and this thread's carrier id where the
-//! decision is taken per carrier. Exit: the block handed on, or the answer the
+//! decision is taken per carrier. Exit: the task handed on, or the answer the
 //! caller acts on. Every predicate here is a pure function of the queue; the
 //! verbs take its lock and never hold it across a wake.
 //!
@@ -13,13 +13,13 @@
 use alloc::collections::VecDeque;
 use core::time::Duration;
 
+use crate::carrier_deference::Backlog;
 use crate::carrier_id::CarrierId;
 use crate::carrier_registry::{self, peek_carrier};
 use crate::handle_bind::HandleOwner;
 use crate::os_time::Monotonic;
-use crate::task::tcb::TaskControlBlock;
 
-use super::{InjectedTask, Injector, SendBlock, INJECTOR, RECLAIM_AFTER};
+use super::{InjectedTask, Injector, Queues, SendTask, INJECTOR, RECLAIM_AFTER};
 
 /// The first task `me` may take — its position and its owner — or `None` when
 /// there is none.
@@ -51,18 +51,10 @@ fn skip_for(me: CarrierId, owner: HandleOwner) -> [CarrierId; 2] {
 }
 
 /// Publish a task for a peer carrier to run.
-///
-/// # Safety
-///
-/// `block` must never have been switched into: it is about to cross to another
-/// thread, and only a block that has not run is bound to none — see
-/// [`SendBlock`].
-pub(crate) unsafe fn publish(owner: HandleOwner, block: Box<TaskControlBlock>) {
-    // SAFETY: the caller's contract is `SendBlock::new`'s.
-    let block = unsafe { SendBlock::new(block) };
+pub(crate) fn publish(owner: HandleOwner, work: SendTask) {
     let task = InjectedTask {
         owner,
-        block,
+        work,
         published: Monotonic::now(),
     };
     INJECTOR.push(&mut INJECTOR.queues.lock(), task);
@@ -86,11 +78,11 @@ pub(crate) unsafe fn publish(owner: HandleOwner, block: Box<TaskControlBlock>) {
 ///
 /// The caller holds the handle's marker row, which is what makes the task its
 /// own: handles are never reused, so no other thread's task can answer.
-pub(crate) fn withdraw(handle: i64) -> Option<SendBlock> {
+pub(crate) fn withdraw(handle: i64) -> Option<SendTask> {
     withdraw_from(&INJECTOR, handle)
 }
 
-fn withdraw_from(injector: &Injector, handle: i64) -> Option<SendBlock> {
+fn withdraw_from(injector: &Injector, handle: i64) -> Option<SendTask> {
     if injector.looks_empty() {
         return None;
     }
@@ -98,10 +90,10 @@ fn withdraw_from(injector: &Injector, handle: i64) -> Option<SendBlock> {
     let position = queues
         .queue
         .iter()
-        .position(|task| task.block.handle() == handle)?;
+        .position(|task| task.work.handle() == handle)?;
     let task = injector.remove(&mut queues, position)?;
     carrier_registry::note_taken();
-    Some(task.block)
+    Some(task.work)
 }
 
 /// Take back a task this carrier published that no peer took within
@@ -110,7 +102,7 @@ fn withdraw_from(injector: &Injector, handle: i64) -> Option<SendBlock> {
 /// a publish and on its way ([`carrier_registry::a_peer_may_take`]): the grace
 /// is for a pool whose peers are all busy, and a peer slower to arrive than the
 /// grace is not one.
-pub(crate) fn reclaim() -> Option<SendBlock> {
+pub(crate) fn reclaim() -> Option<SendTask> {
     let me = peek_carrier()?;
     if INJECTOR.looks_empty() || carrier_registry::a_peer_may_take() {
         return None;
@@ -127,7 +119,7 @@ pub(crate) fn reclaim() -> Option<SendBlock> {
         .position(|task| reclaimable(task, me, now))?;
     let task = INJECTOR.remove(&mut queues, position)?;
     carrier_registry::note_taken();
-    Some(task.block)
+    Some(task.work)
 }
 
 /// Whether `me` may take `task` back at `now`: its own, and published at least
@@ -135,6 +127,46 @@ pub(crate) fn reclaim() -> Option<SendBlock> {
 fn reclaimable(task: &InjectedTask, me: CarrierId, now: Monotonic) -> bool {
     task.owner == HandleOwner::Carrier(me)
         && now.saturating_duration_since(task.published) >= RECLAIM_AFTER
+}
+
+/// What the queue has for one carrier.
+struct Offer {
+    /// Where the oldest task it may take is queued.
+    position: usize,
+    /// Who published that task.
+    owner: HandleOwner,
+    /// How many tasks it may take, that one included.
+    takeable: usize,
+}
+
+impl Queues {
+    /// What `me` may take, `None` when that is nothing.
+    fn offer_to(&self, me: CarrierId) -> Option<Offer> {
+        let others = self
+            .queue
+            .len()
+            .saturating_sub(self.count_of(HandleOwner::Carrier(me)));
+        // The count spares a scan that could only refuse.
+        if others == 0 {
+            return None;
+        }
+        let (position, owner) = takeable(&self.queue, me)?;
+        Some(Offer {
+            position,
+            owner,
+            takeable: others,
+        })
+    }
+}
+
+impl Offer {
+    /// Whether `me` leaves the task to a less loaded peer.
+    fn is_left_to_a_peer(&self, me: CarrierId) -> bool {
+        carrier_registry::defers_to_peer(Backlog {
+            owner: owning_carrier(self.owner).unwrap_or(me),
+            takeable: self.takeable,
+        })
+    }
 }
 
 /// Take the next task this carrier may run, if there is one.
@@ -155,18 +187,13 @@ fn take_from(injector: &Injector) -> Option<InjectedTask> {
         return None;
     }
     let mut queues = injector.queues.lock();
-    // Every queued task is this carrier's own row: `takeable` could only
-    // refuse, so the scan it would take is skipped.
-    if queues.count_of(HandleOwner::Carrier(me)) == queues.queue.len() {
-        return None;
-    }
-    let (position, owner) = takeable(&queues.queue, me)?;
-    if carrier_registry::defers_to_peer(owning_carrier(owner).unwrap_or(me)) {
+    let offer = queues.offer_to(me)?;
+    if offer.is_left_to_a_peer(me) {
         drop(queues);
-        carrier_registry::wake_a_taker(&skip_for(me, owner));
+        carrier_registry::wake_a_taker(&skip_for(me, offer.owner));
         return None;
     }
-    let taken = injector.remove(&mut queues, position)?;
+    let taken = injector.remove(&mut queues, offer.position)?;
     carrier_registry::note_taken();
     let next_owner = takeable(&queues.queue, me).map(|(_, next_owner)| next_owner);
     drop(queues);
@@ -189,18 +216,15 @@ pub(crate) fn has_work_for_me() -> bool {
         return false;
     };
     let queues = INJECTOR.queues.lock();
-    if queues.count_of(HandleOwner::Carrier(me)) == queues.queue.len() {
-        return false;
-    }
-    let Some((_, owner)) = takeable(&queues.queue, me) else {
+    let Some(offer) = queues.offer_to(me) else {
         return false;
     };
+    let left_to_a_peer = offer.is_left_to_a_peer(me);
     drop(queues);
-    if carrier_registry::defers_to_peer(owning_carrier(owner).unwrap_or(me)) {
-        carrier_registry::wake_a_taker(&skip_for(me, owner));
-        return false;
+    if left_to_a_peer {
+        carrier_registry::wake_a_taker(&skip_for(me, offer.owner));
     }
-    true
+    !left_to_a_peer
 }
 
 /// Give up a publish's claim on this carrier, which is about to run a task of
@@ -252,7 +276,7 @@ pub(crate) fn own_reclaim_in() -> Option<Duration> {
     if queues.count_of(HandleOwner::Carrier(me)) == 0 {
         return None;
     }
-    let due = reclaimable_in(&queues.queue, me, Monotonic::now())?;
+    let due = time_until_reclaimable(&queues.queue, me, Monotonic::now())?;
     let peer = if carrier_registry::a_peer_may_take() {
         PeerMayTake::Yes
     } else {
@@ -275,7 +299,7 @@ fn reclaim_wait(due: Duration, peer: PeerMayTake) -> Duration {
     }
 }
 
-fn reclaimable_in(
+fn time_until_reclaimable(
     queue: &VecDeque<InjectedTask>,
     me: CarrierId,
     now: Monotonic,
@@ -291,6 +315,7 @@ fn reclaimable_in(
 mod tests {
     use core::ptr;
 
+    use crate::injector::SendBlock;
     use crate::stack::block::{Stack, StackLayout};
     use crate::task::tcb::{TaskBody, TaskControlBlock, TaskIdentity};
 
@@ -324,7 +349,7 @@ mod tests {
         InjectedTask {
             owner: HandleOwner::Carrier(owner),
             // SAFETY: `a_block` is prepared and never switched into.
-            block: unsafe { SendBlock::new(a_block()) },
+            work: SendTask::Block(unsafe { SendBlock::new(a_block()) }),
             published: Monotonic::now(),
         }
     }
@@ -338,7 +363,7 @@ mod tests {
             let task = InjectedTask {
                 owner: HandleOwner::Unbound,
                 // SAFETY: `a_block_for` is prepared and never switched into.
-                block: unsafe { SendBlock::new(a_block_for(handle)) },
+                work: SendTask::Block(unsafe { SendBlock::new(a_block_for(handle)) }),
                 published: Monotonic::now(),
             };
             injector.push(&mut injector.queues.lock(), task);
@@ -472,7 +497,7 @@ mod tests {
     /// from `await` — and what it must come away with. A queue of the test's
     /// own: the process-wide one is shared with tests that boot a real pool.
     #[test]
-    fn test_take_hands_a_frame_that_is_not_a_carrier_nothing() {
+    fn test_take_on_a_thread_that_is_no_carrier_answers_nothing() {
         assert_eq!(peek_carrier(), None, "this thread is not a carrier");
         let injector = Injector::new();
         injector.push(

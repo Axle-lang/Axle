@@ -11,7 +11,7 @@ use axle_codegen_llvm_kernel::ir::Value;
 use super::{
     aggregates, allocation, assignment, calls, casts, concurrency, control, fn_value, layout_query,
     leaves, logic, match_expr, mem, ops, payload_lowerers, range_value, refcount, rtti, strings,
-    stubs, ProgramCodegen,
+    ProgramCodegen,
 };
 use crate::alloc::transitions;
 use crate::attribution::{mark, note, recording};
@@ -177,14 +177,13 @@ fn lower_kind<'ctx, 'hir>(
         HirExprKind::StringConcat { parts } => strings::string_concat(cg, parts),
 
         HirExprKind::Spawn(spawn) => concurrency::spawn_expr(cg, spawn),
-        HirExprKind::AsyncBlock(b) => stubs::async_block(cg, b),
         HirExprKind::Await(a) => {
             concurrency::await_expr(cg, &a.future, &expr.ty, a.unwind.replay())
         }
-        HirExprKind::HandleIsDone(handle) => concurrency::handle_is_done(cg, handle),
+        HirExprKind::HandleIsDone(wait) => concurrency::wait_is_over(cg, wait),
         HirExprKind::HandleIsAlive(handle) => concurrency::handle_is_alive(cg, handle),
         HirExprKind::AwaitTimeout(at) => {
-            concurrency::await_timeout(cg, &at.future, &at.millis, &expr.ty, at.unwind.replay())
+            concurrency::await_timeout(cg, &at.future, &at.deadline, &expr.ty, at.unwind.replay())
         }
         HirExprKind::CoroCreate(cc) => concurrency::coro_create(cg, cc),
         HirExprKind::JoinCreate(jc) => concurrency::join_create(cg, jc),
@@ -196,9 +195,6 @@ fn lower_kind<'ctx, 'hir>(
         // Sema resolves `match type` entirely; a residual one means resolution
         // was skipped.
         HirExprKind::MatchType(_) => Err(internal_err(msg::MATCH_TYPE_REACHED_CODEGEN)),
-
-        // Sema hoists a non-capturing lambda to a top-level function and rewrites
-        // it to `FnValue`; a surviving `Lambda` was rejected.
 
         // The fat `{ code, null_env }` struct; `fn_value` builds the env-leading
         // code pointer, with an adapter for a bare named fn.
@@ -264,25 +260,6 @@ mod tests {
             errs.iter()
                 .any(|e| matches!(e, CodegenError::Internal { .. })),
             "Error node must produce a typed internal error, got {errs:?}"
-        );
-    }
-
-    /// `AsyncBlock` is rejected by sema (E0701); the codegen stub fires only if
-    /// that check is bypassed.
-    #[test]
-    fn test_dispatch_async_block_node_returns_internal_err() {
-        let async_block = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::AsyncBlock(Box::new(HirBlock::new(vec![], Span::dummy()))),
-        );
-        let result = compile_returning(async_block);
-        let errs = result.expect_err("an AsyncBlock node must bail out of codegen");
-        assert!(
-            errs.iter()
-                .any(|e| matches!(e, CodegenError::Internal { .. })),
-            "AsyncBlock node must produce a typed internal error, got {errs:?}"
         );
     }
 

@@ -25,8 +25,8 @@ use axle_codegen_llvm_kernel::widths::Abi64Encoding;
 
 use super::abi64_map::abi64_encoding_of;
 use super::await_op::narrow_i64_to_hir_type;
-use super::join_create::join_create;
-use super::thunk::widen_value_to_i64;
+use super::join::create::join_create;
+use super::launch::thunk::widen_value_to_i64;
 use crate::{compile_hir_to_module, labels, CodegenOptions, ProgramCodegen};
 
 /// Bare `ProgramCodegen` over `hir`, with the builder positioned in a
@@ -231,7 +231,7 @@ fn test_widen_narrow_tier_wrapped_handle_class_passes_raw_i64_through() {
 
 /// A `HirType` the handle ABI cannot carry must be rejected by BOTH
 /// sides — a one-sided rejection is exactly the asymmetric drift the
-/// symmetry contract forbids. Sema's async return-type gate rejects
+/// symmetry contract forbids. Sema's launch return-type gate rejects
 /// these upstream; the projection answering `None` is the codegen backstop.
 #[test]
 fn test_widen_narrow_unportable_types_are_rejected_by_both_sides() {

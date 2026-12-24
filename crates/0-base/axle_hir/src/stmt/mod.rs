@@ -39,7 +39,7 @@ pub use payloads::{
     FillByte, HirArrayCopyStmt, HirArrayFillStmt, HirArrayMoveStmt, HirCatchClause, HirDoWhileStmt,
     HirElse, HirElseRef, HirForLoopStmt, HirForOfStmt, HirForPattern, HirIfStmt, HirLoopMeta,
     HirSuperCall, HirSynchronizedStmt, HirThrowStmt, HirTryCatchStmt, HirVariableDecl,
-    HirWhileStmt, LoopRole, NestedItemRef,
+    HirWhileStmt, LoopRole, NestedItemRef, ReleasedStorage,
 };
 pub use select_diamond::SelectVerdict;
 pub use side_effect::StmtSideEffect;

@@ -12,17 +12,17 @@
 //! Part of the escape pass because it answers the same question one level
 //! down — what outlives the scope that made it — and because its readers come
 //! after it: `drop_insertion` withholds the frame's release of what the task
-//! takes, `async_check` refuses a lent argument whose handle leaves the frame
+//! takes, `launch_check` refuses a lent argument whose handle leaves the frame
 //! or dies with it unread (E0769), codegen raises and releases.
 //!
 //! Entry: every body as lowered, before `drop_insertion`. Exit: every launch in
 //! every function body carries one handover per argument. A lambda that is not
-//! `async` is a function body by then, and an `async` lambda is refused before
+//! machine is a function body by then, and a capturing lambda is refused before
 //! any launch in it is read.
 //!
 //! What no handover gives the task stays with the frame, and one case of that is
-//! the frame's to release: an object every task launched on which the frame
-//! awaits on every normal path ([`joined_tasks`]).
+//! the frame's to release: an object or a stdlib handle every task launched on
+//! which the frame awaits on every normal path ([`joined_tasks`]).
 //!
 //! [`entry`] gathers the tables, [`fate`] answers per argument, [`last_use`]
 //! per statement, [`stamp`] writes, and [`joined_tasks`] refines the allocation

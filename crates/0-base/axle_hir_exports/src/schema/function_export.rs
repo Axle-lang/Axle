@@ -142,8 +142,7 @@ pub struct HirFunctionExport {
     /// frame-suspension fact found that body reaching.
     ///
     /// The consumer receives the function bodiless, so this is the only way
-    /// the fact reaches its E0767 check. The `Returns` default accepts such a
-    /// call: it can miss a bad program, never refuse a good one.
+    /// the fact reaches the frame form of its own functions.
     #[serde(default)]
     pub wait: axle_hir_core::verdict::Wait,
     /// The argument position (a method's receiver is `0`) the result is,

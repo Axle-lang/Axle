@@ -10,7 +10,7 @@
 //! operation, [`loops`] what a loop's shape permits, [`memory`] what happens to
 //! an object, its slot or a reference count, [`numeric`] an arithmetic or
 //! comparison shape, [`nullability`] a `Nullable<T>` narrowed to `T`,
-//! [`redundancy`] work that need not be redone, [`concurrency`] an `async fn`
+//! [`redundancy`] work that need not be redone, [`concurrency`] a machine
 //! rewritten into a coroutine, and [`reach`] the bodies the program's entry
 //! cannot reach, dropped before the passes that walk the whole program.
 //!
@@ -36,7 +36,8 @@ pub(crate) use axle_sema_core::transform;
 pub mod transforms_schedule;
 pub(crate) mod write_effects;
 
-pub use concurrency::async_lowering;
+pub use concurrency::machine_lowering;
+pub(crate) use concurrency::{lent_arguments, machine_clone, native_launch};
 pub use dispatch::{bound_dispatch, ctor_inline, factory_inline, inline_trivial, param_passing};
 pub use idioms::{array_idioms, gather_addresses, gather_literal, upsert_idiom};
 pub(crate) use loops::for_of_range_end;

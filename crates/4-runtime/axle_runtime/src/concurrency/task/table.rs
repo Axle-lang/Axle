@@ -1,4 +1,4 @@
-//! The async task registry + its scheduling indices, one table per thread.
+//! The task registry + its scheduling indices, one table per thread.
 //!
 //! The event loop must answer two questions from this table every round —
 //! *which coroutines are runnable* and *when is the nearest timer*. A server
@@ -41,9 +41,10 @@ pub(crate) use write::WakeOutcome;
 
 use alloc::sync::Arc;
 use core::ops::Deref;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
-use crate::coro::types::ResultDrop;
+use crate::coro::primitive_wait::Look;
+use crate::coro::types::{CoroFrame, CoroOrigin, ResultDrop};
 use crate::coro::{CoroTask, IoPollable, OffloadSlot, StashedException};
 use crate::hash::FxBuildHasher;
 use crate::os_time::Monotonic;
@@ -97,6 +98,10 @@ pub(crate) enum TaskEntry {
     /// only when the poller reports that fd ready. Built by the stdlib's async
     /// natives through [`crate::coro::register_io`].
     Io(Box<dyn IoPollable>),
+    /// A machine's wait on a primitive that wakes its own waiters: a lock, a
+    /// permit, a latch, a channel, a thread's end. The loop never settles it;
+    /// the machine's guard does ([`crate::coro::primitive_wait`]).
+    PrimitiveWait(Look),
     /// Blocking work offloaded onto the runtime's bounded worker pool (file
     /// reads, DNS, HTTP — the libuv-style pool side). Unlike a user
     /// [`TaskEntry::Thread`], it is consumed with `await`, and an error
@@ -123,7 +128,8 @@ pub(crate) enum TaskEntry {
     /// [`crate::thread::axle_task_is_alive`] consults the binding for that.
     Stackful(Box<TaskControlBlock>),
     /// A task of this carrier's that a **peer** carrier is running: the row its
-    /// handle keeps while the block is the borrower's.
+    /// handle keeps while the block, or the coroutine's frame, is the
+    /// borrower's.
     ///
     /// A marker rather than a hole: an absent handle reads as one that never
     /// existed. What comes back is a result, not a block — see [`crate::loan`]
@@ -132,18 +138,31 @@ pub(crate) enum TaskEntry {
     OnLoan,
 }
 
+impl TaskEntry {
+    /// Whether the row is a task still running its program — on a stack, on
+    /// loan or as a machine — whose awaiter can only abandon it.
+    pub(crate) fn is_live_task(&self) -> bool {
+        match self {
+            TaskEntry::Stackful(_) | TaskEntry::OnLoan | TaskEntry::Coro(_) => true,
+            TaskEntry::Thread(_)
+            | TaskEntry::Done { .. }
+            | TaskEntry::Timer { .. }
+            | TaskEntry::Io(_)
+            | TaskEntry::PrimitiveWait(_)
+            | TaskEntry::Offload(_)
+            | TaskEntry::Handoff { .. } => false,
+        }
+    }
+}
+
 type TaskMap = HashMap<i64, TaskEntry, FxBuildHasher>;
 
-/// One coroutine drained for resumption: its resume fn + the frame teardown
-/// data (size + owned-string descriptor) the scheduler needs once the
-/// machine completes or throws, without a second table lookup.
+/// One coroutine drained for resumption: its machine and frame, which the
+/// scheduler resumes and, once the machine completes or throws, tears down
+/// without a second table lookup.
 pub(crate) struct RunnableCoro {
     pub(crate) id: i64,
-    pub(crate) resume: extern "C" fn(*mut u8) -> i64,
-    pub(crate) frame: *mut u8,
-    pub(crate) frame_size: i64,
-    pub(crate) frame_drops: *const u8,
-    pub(crate) frame_drop_count: i64,
+    pub(crate) frame: CoroFrame,
     /// Carried so the scheduler can stamp it on the completed `Done` entry
     /// (see [`crate::coro::types::ResultDrop`]).
     pub(crate) result_drop: ResultDrop,
@@ -156,11 +175,7 @@ impl RunnableCoro {
         task.running = true;
         Self {
             id,
-            resume: task.resume,
             frame: task.frame,
-            frame_size: task.frame_size,
-            frame_drops: task.frame_drops,
-            frame_drop_count: task.frame_drop_count,
             result_drop: task.result_drop,
         }
     }
@@ -201,11 +216,11 @@ pub(crate) struct TaskTable {
     /// Reverse dependency edge: `blocker handle → coroutines parked on it`.
     /// Drained back to `runnable` when the blocker resolves or vanishes.
     waiters: HashMap<i64, Vec<i64>, FxBuildHasher>,
-    /// Stackful tasks owed a wake at a deadline → their handles: a task in a
-    /// timed wait, or one parked on a timer. Over-complete like `timers`: a task
-    /// woken earlier by its dependency keeps its entry, and the wake it later
-    /// receives is one wasted look.
-    task_deadlines: BTreeMap<Monotonic, Vec<i64>>,
+    /// Tasks and machines owed a wake at a deadline, nearest first: one in a
+    /// timed wait, or parked on a timer. A timed wait answered early takes its
+    /// entry back ([`TaskTable::forget_wake_at`]); a timer's stays, and the wake
+    /// it later gives is one wasted look.
+    task_deadlines: BTreeSet<(Monotonic, i64)>,
     /// Stackful tasks parked on a dependency that settles without writing this
     /// table — an offload or an OS thread — paired with that dependency. Looked
     /// at once per round; the idle park is woken by the same completion, so the
@@ -232,6 +247,25 @@ struct SettleWatch {
     dep: i64,
     /// The waiting task.
     task: i64,
+}
+
+impl TaskTable {
+    /// Who asked for the coroutine `handle` to run, `None` when its row is not
+    /// a coroutine's.
+    pub(crate) fn coro_origin(&self, handle: i64) -> Option<CoroOrigin> {
+        match self.map.get(&handle)? {
+            TaskEntry::Coro(coroutine) => Some(coroutine.origin),
+            TaskEntry::Thread(_)
+            | TaskEntry::Done { .. }
+            | TaskEntry::Timer { .. }
+            | TaskEntry::Io(_)
+            | TaskEntry::PrimitiveWait(_)
+            | TaskEntry::Offload(_)
+            | TaskEntry::Handoff { .. }
+            | TaskEntry::Stackful(_)
+            | TaskEntry::OnLoan => None,
+        }
+    }
 }
 
 impl Deref for TaskTable {

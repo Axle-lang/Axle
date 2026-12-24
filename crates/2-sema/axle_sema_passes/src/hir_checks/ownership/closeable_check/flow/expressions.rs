@@ -14,7 +14,7 @@ use axle_hir_core::naming;
 use axle_hir::expr::{
     ControlFlowRef, HirExpr, HirExprKind, HirLValue, HirMatch, HirMatchType, MutationRef,
 };
-use axle_hir::stmt::{HirBlock, HirStmt};
+use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use super::{Path, Resource, Walk};
@@ -27,10 +27,6 @@ impl Walk<'_> {
         }
         if let HirExprKind::LogicBinary(logic) = &expr.kind {
             self.optional_operand(&logic.lhs, &logic.rhs);
-            return;
-        }
-        if let HirExprKind::AsyncBlock(body) = &expr.kind {
-            self.release_leniently(body);
             return;
         }
         walk_hir_expr(self, expr);
@@ -96,14 +92,6 @@ impl Walk<'_> {
         let after_lhs = self.path.clone();
         self.expr(rhs);
         self.path = self.path.join(&after_lhs);
-    }
-
-    /// A block that runs on another task, which the walk cannot order against
-    /// its surroundings: what it releases counts, wherever it runs.
-    fn release_leniently(&mut self, block: &HirBlock) {
-        for resource in self.flat_releases_in(block) {
-            self.path.release(resource);
-        }
     }
 
     fn note_effects(&mut self, expr: &HirExpr) {

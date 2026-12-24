@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// A launched function waits in `accept()` on a listener no client ever dials,
+// and a sibling task closes the listener. The close reaches the parked accept
+// on whichever carrier armed it, and the task catches an IOException instead of
+// waiting for a connection that cannot come any more.
+//
+// The outcome does not depend on the schedule: a close that lands before the
+// accept is armed makes `accept()` raise at once, and the same catch takes it.
+//
+// exit codes:
+//  1 — the accept answered a connection nobody made
+//  3 — the accept outlived its deadline: the close never reached it
+use std::concurrent::AtomicI32;
+use std::net::ServerSocket;
+use std::net::Socket;
+
+fn acceptor(srv : ServerSocket, armed : AtomicI32) : i32 {
+    armed.set(1);
+    try {
+        let peer : Socket = srv.accept();
+        peer.close();
+        return 1;
+    } catch e : IOException {
+        return 0;
+    }
+}
+
+fn closer(srv : ServerSocket, armed : AtomicI32) : i32 ! IOException {
+    while (armed.get() == 0) {
+        sleep(1);
+    }
+    sleep(20);
+    srv.close();
+    return 0;
+}
+
+fn main() : i32 ! IOException {
+    let srv : ServerSocket = new ServerSocket(0);
+    srv.bind();
+    let armed : AtomicI32 = new AtomicI32(0);
+    let a : Future<i32> = spawn acceptor(srv, armed);
+    let c : Future<i32> = spawn closer(srv, armed);
+    await c;
+    var got : i32 = 1;
+    try {
+        got = await a.timeout(5000);
+    } catch t : TimeoutException {
+        return 3;
+    }
+    return got;
+}

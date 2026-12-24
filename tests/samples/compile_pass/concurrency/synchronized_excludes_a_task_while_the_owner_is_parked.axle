@@ -10,7 +10,6 @@
 //  1  — the sibling found the owner inside the section (exclusion broken)
 //  2  — an update was lost: the owner's read-modify-write straddled the sibling's
 //  42 — both increments landed, one after the other
-use std::concurrent::Async;
 use std::concurrent::AtomicI32;
 use std::concurrent::UnboundedChannel;
 
@@ -48,10 +47,10 @@ fn main() : i32 ! InterruptedException {
     let overlap : AtomicI32 = new AtomicI32(0);
     let slow : Future<i32> = spawn slowBump(mut c, gate, inside);
     while (inside.get() == 0) {
-        await Async::sleep(1);
+        sleep(1);
     }
     let fast : Future<i32> = spawn fastBump(mut c, inside, overlap);
-    await Async::sleep(20);
+    sleep(20);
     gate.send(41);
     await slow;
     await fast;

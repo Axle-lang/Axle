@@ -56,14 +56,11 @@ pub(super) fn function_decl_doc_with(
 }
 
 /// The space-terminated modifier prefix of a function, in the order the
-/// parser accepts: `static`, then `async`, then the `extern "<abi>"` marker.
+/// parser accepts: `static`, then the `extern "<abi>"` marker.
 fn fn_modifiers(f: &FunctionDecl, marker: MarkerPolicy) -> String {
     let mut out = String::new();
     if f.is_static {
         out.push_str("static ");
-    }
-    if f.is_async {
-        out.push_str("async ");
     }
     if let (Some(link), MarkerPolicy::Written) = (f.extern_link, marker) {
         out.push_str(&extern_marker(link.abi()));

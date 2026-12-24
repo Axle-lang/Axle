@@ -18,7 +18,7 @@
 //!   per name; an assignment copy is left alone because the two names'
 //!   lifetimes are unordered;
 //! - the handles whose **only** reads are statement-position stores into a
-//!   place ([`HandleStoreScan::stores_by_handle`]). Those are cancelled at every
+//!   place ([`HandleStoreScan::handed_over_once`]). Those are cancelled at every
 //!   exit too, but the store clears the local, so the runtime cancel finds no
 //!   row on a path that gave the handle away and abandons the task on a path
 //!   that did not.
@@ -42,7 +42,7 @@ use crate::hir_passes::memory::drop_insertion::walk::block_tail::DiscardedShape;
 /// function leaves unread.
 ///
 /// Only a **launch** mints a handle this scope may release: a `spawn` or a
-/// direct `async fn` call owns a fresh row nothing else names. A local copy
+/// direct call to a machine owns a fresh row nothing else names. A local copy
 /// (`let h = g;`) names the same row; the reservation follows the handle's
 /// owner, so the release is registered once, on that owner. A handle reached
 /// through a field, a call result or a parameter is a copy whose owner is
@@ -129,17 +129,16 @@ pub(super) struct HandleStoreScan {
 
 impl HandleStoreScan {
     /// The handle locals of `f` that are minted by a launch at their declaration
-    /// and read **only** by statement-position stores into a place, with the
-    /// number of stores of each.
+    /// and read **only** by one statement-position store into a place.
     ///
-    /// The count is the contract with the walk: every store counted here must
-    /// be one the walk clears the local after, and the walk checks the two
-    /// agree.
+    /// The set is the contract with the walk: the store of each handle named
+    /// here must be one the walk clears the local after, and the walk checks
+    /// that it did.
     ///
-    /// A store in a position the walk never rewrites — a `defer` body, an async
+    /// A store in a position the walk never rewrites — a `defer` body, a machine
     /// block — or one whose block value is read, which the walk leaves in
     /// place, is read as an ordinary use, which disqualifies the local.
-    pub(super) fn stores_by_handle(f: &HirFunction) -> HashMap<LocalId, usize> {
+    pub(super) fn handed_over_once(f: &HirFunction) -> HashSet<LocalId> {
         let mut scan = Self::default();
         if f.body_yields_value() {
             scan.visit_value_block(&f.body);
@@ -152,20 +151,11 @@ impl HandleStoreScan {
             stores,
             ..
         } = scan;
-        let stores_of = |handle: &LocalId| stores.get(handle).copied().unwrap_or_default();
         launched
             .into_iter()
             .filter(|handle| !used_otherwise.contains(handle))
-            .filter(|handle| stores_of(handle) == STORES_OF_A_HAND_OVER)
-            .map(|handle| (handle, stores_of(&handle)))
+            .filter(|handle| stores.get(handle) == Some(&STORES_OF_A_HAND_OVER))
             .collect()
-    }
-
-    /// Run `walk` over a construct whose body the walk does not rewrite.
-    fn within_unrewritten(&mut self, walk: impl FnOnce(&mut Self)) {
-        self.unrewritten += 1;
-        walk(self);
-        self.unrewritten -= 1;
     }
 
     /// Scan a block whose value is read: its statements as usual, its tail as a
@@ -264,12 +254,15 @@ impl HirVisit for HandleStoreScan {
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
-            HirStmtKind::Defer(_) => self.within_unrewritten(|scan| walk_hir_stmt(scan, stmt)),
+            HirStmtKind::Defer(_) => {
+                self.unrewritten += 1;
+                walk_hir_stmt(self, stmt);
+                self.unrewritten -= 1;
+            }
             HirStmtKind::VariableDecl(decl) => {
-                let launched = decl.init.as_ref().is_some_and(HirExpr::is_launch);
-                if decl.ty.is_future_handle() && launched {
-                    self.launched.insert(decl.local);
-                    self.declared_at.insert(decl.local, self.loop_depth);
+                if let Some(handle) = decl.launched_handle() {
+                    self.launched.insert(handle);
+                    self.declared_at.insert(handle, self.loop_depth);
                 }
                 walk_hir_stmt(self, stmt);
             }
@@ -331,9 +324,6 @@ impl HirVisit for HandleStoreScan {
                 walk_hir_expr(self, expr);
             }
             HirExprKind::Block(block) => self.visit_value_block(block),
-            HirExprKind::AsyncBlock(_) => {
-                self.within_unrewritten(|scan| walk_hir_expr(scan, expr));
-            }
             _ => walk_hir_expr(self, expr),
         }
     }
@@ -351,7 +341,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::AccessBytes;
+    use axle_hir_core::verdict::{AccessBytes, LentArguments};
 
     use axle_hir::expr::{
         HirAssignExpr, HirCoroCreate, HirExpr, HirExprKind, HirLValue, HirMatch, HirMatchArm,
@@ -502,7 +492,7 @@ fn main() : i32 {{ return 0; }}
 
     /// A `defer` body is scheduled, never walked: a store there cannot be
     /// followed by its clearing, so the handle is an ordinary use. A scan that
-    /// counted it would leave the audit with a store it never reached.
+    /// counted it would name a store the walk never reaches.
     #[test]
     fn test_handle_store_scan_store_in_a_defer_leaves_the_handle_alone() {
         let program = analysed(
@@ -535,7 +525,7 @@ fn main() : i32 {{ return 0; }}
         let f = function(&program, "idle");
         let local = local_named(f, "g");
         assert!(
-            !HandleStoreScan::stores_by_handle(f).contains_key(&local),
+            !HandleStoreScan::handed_over_once(f).contains(&local),
             "a handle no store hands over is not a hand-over"
         );
         assert_eq!(
@@ -592,10 +582,9 @@ fn main() : i32 {{ return 0; }}
     }
 
     /// A `Future<T>[]` drained in part: `fs[0]` is consumed and `fs[1]` is
-    /// abandoned. The release is registered per scalar local, so it cannot yet
+    /// abandoned. The release is registered per scalar local, so it cannot
     /// name one element of a buffer; the array is left alone, which leaks the
-    /// element instead of cancelling a handle an index may still read. Pinned
-    /// here so the per-element release flips this assertion when it lands.
+    /// element instead of cancelling a handle an index may still read.
     #[test]
     fn test_abandoned_handle_partly_drained_array_element_is_not_cancelled() {
         let program = analysed(
@@ -683,6 +672,7 @@ fn main() : i32 {{ return 0; }}
                 resume: FunctionId::new(0),
                 frame_type: TypeId::new(1),
                 args: Vec::new(),
+                lent_arguments: LentArguments::default(),
             }),
         );
         let decl = HirStmt::new(
@@ -766,15 +756,14 @@ fn main() : i32 {{ return 0; }}
     /// A store parked in the tail of a braced `match` arm reached from a
     /// statement-position `match` is counted. The scan reads the arm's block in
     /// statement position — the same position the walk lifts the store under —
-    /// so the handle joins the store map and the exit cancel is owed it. Read as
+    /// so the handle joins the set and the exit cancel is owed it. Read as
     /// a value block, the store would be a plain read of the handle and the
     /// abandoned path would never release the task's result.
     #[test]
     fn test_handle_store_scan_counts_a_store_in_a_statement_match_arm_tail() {
         let f = body_with_the_store_in(MatchPosition::Statement);
-        assert_eq!(
-            HandleStoreScan::stores_by_handle(&f).get(&HANDLE).copied(),
-            Some(1),
+        assert!(
+            HandleStoreScan::handed_over_once(&f).contains(&HANDLE),
             "the arm-tail store hands the handle over exactly once"
         );
     }
@@ -787,7 +776,7 @@ fn main() : i32 {{ return 0; }}
     fn test_handle_store_scan_ignores_a_store_in_a_value_match_arm_tail() {
         let f = body_with_the_store_in(MatchPosition::Value);
         assert!(
-            !HandleStoreScan::stores_by_handle(&f).contains_key(&HANDLE),
+            !HandleStoreScan::handed_over_once(&f).contains(&HANDLE),
             "a store in a value-position arm is a read, not a hand-over"
         );
     }

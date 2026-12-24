@@ -76,7 +76,7 @@ impl CarrierPhase {
     /// claims every idle carrier, and a carrier whose task just parked must not
     /// read that as nobody to leave the next task to — the claimed peer takes
     /// one, and passes the wake on for the rest.
-    fn attracts_deference(self) -> bool {
+    pub(crate) fn attracts_deference(self) -> bool {
         match self {
             CarrierPhase::Starting | CarrierPhase::Waiting | CarrierPhase::Claimed => true,
             CarrierPhase::Busy | CarrierPhase::Retired => false,
@@ -218,9 +218,28 @@ pub(crate) struct PeerLoad {
     pub(crate) held: usize,
 }
 
-/// Whether the carrier `me`, holding `mine` unfinished tasks, should leave a
-/// task `owner` published to a peer: some carrier other than those two is
-/// waiting for work and holds fewer.
+impl PeerLoad {
+    /// How many tasks this carrier can take before it holds as many as `mine`.
+    fn room_below(&self, mine: usize) -> usize {
+        match self.phase.attracts_deference() {
+            true => mine.saturating_sub(self.held),
+            false => 0,
+        }
+    }
+}
+
+/// The published tasks a carrier may take: one at least.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Backlog {
+    /// The owner of the oldest one, which may not take it.
+    pub(crate) owner: CarrierId,
+    pub(crate) takeable: usize,
+}
+
+/// Whether the carrier `me`, holding `mine` unfinished tasks, should leave the
+/// next task of `backlog` to a lighter peer: together they have room for all of
+/// it. A longer backlog holds a share of `me`'s, and stepping aside for each
+/// task would drain it one wake at a time.
 ///
 /// A task migrates once, before it runs, so where a task that parks for the life
 /// of the program lands is where it stays. A carrier whose task parked at once is
@@ -231,13 +250,14 @@ pub(crate) struct PeerLoad {
 pub(crate) fn defers(
     mine: usize,
     me: CarrierId,
-    owner: CarrierId,
-    mut peers: impl Iterator<Item = PeerLoad>,
+    backlog: Backlog,
+    peers: impl Iterator<Item = PeerLoad>,
 ) -> bool {
-    mine > 0
-        && peers.any(|peer| {
-            peer.id != me && peer.id != owner && peer.phase.attracts_deference() && peer.held < mine
-        })
+    let room: usize = peers
+        .filter(|peer| peer.id != me && peer.id != backlog.owner)
+        .map(|peer| peer.room_below(mine))
+        .sum();
+    room >= backlog.takeable
 }
 
 /// The carrier to wake for a published task: of those waiting for work and not
@@ -261,8 +281,15 @@ pub(crate) fn least_loaded_taker(
 mod tests {
     use super::*;
 
-    /// An owner no test pool has a row for.
-    const NO_OWNER: CarrierId = CarrierId::new(99);
+    /// One task of an owner no test pool has a row for.
+    const ONE_TASK: Backlog = backlog_of(1);
+
+    const fn backlog_of(takeable: usize) -> Backlog {
+        Backlog {
+            owner: CarrierId::new(99),
+            takeable,
+        }
+    }
 
     fn peer(id: u32, phase: CarrierPhase, held: usize) -> PeerLoad {
         PeerLoad {
@@ -287,6 +314,7 @@ mod tests {
         for unknown in [CarrierPhase::RETIRED_BITS + 1, u8::MAX] {
             let read = CarrierPhase::from_bits(unknown);
             assert_eq!(read, CarrierPhase::UNKNOWN_BITS_READ_AS);
+            assert_eq!(read, CarrierPhase::Retired);
             assert!(!read.takes_a_published_task() && !read.attracts_deference());
         }
     }
@@ -294,13 +322,13 @@ mod tests {
     #[test]
     fn test_defers_to_a_waiting_peer_holding_fewer() {
         let peers = [peer(1, CarrierPhase::Waiting, 0)];
-        assert!(defers(2, CarrierId::new(0), NO_OWNER, peers.into_iter()));
+        assert!(defers(2, CarrierId::new(0), ONE_TASK, peers.into_iter()));
     }
 
     #[test]
     fn test_defers_to_a_starting_peer_holding_fewer() {
         let peers = [peer(1, CarrierPhase::Starting, 0)];
-        assert!(defers(2, CarrierId::new(0), NO_OWNER, peers.into_iter()));
+        assert!(defers(2, CarrierId::new(0), ONE_TASK, peers.into_iter()));
     }
 
     #[test]
@@ -310,7 +338,7 @@ mod tests {
             peer(2, CarrierPhase::Waiting, 3),
         ];
         assert!(
-            !defers(1, CarrierId::new(1), NO_OWNER, peers.into_iter()),
+            !defers(1, CarrierId::new(1), ONE_TASK, peers.into_iter()),
             "nobody waiting holds fewer than the least loaded, so it takes the task"
         );
     }
@@ -318,13 +346,13 @@ mod tests {
     #[test]
     fn test_defers_a_tie_does_not_defer() {
         let peers = [peer(1, CarrierPhase::Waiting, 2)];
-        assert!(!defers(2, CarrierId::new(0), NO_OWNER, peers.into_iter()));
+        assert!(!defers(2, CarrierId::new(0), ONE_TASK, peers.into_iter()));
     }
 
     #[test]
     fn test_defers_a_busy_peer_attracts_no_deference() {
         let peers = [peer(1, CarrierPhase::Busy, 0)];
-        assert!(!defers(3, CarrierId::new(0), NO_OWNER, peers.into_iter()));
+        assert!(!defers(3, CarrierId::new(0), ONE_TASK, peers.into_iter()));
     }
 
     /// A carrier whose loop ended holds nothing, so on load alone it is the best
@@ -332,19 +360,19 @@ mod tests {
     #[test]
     fn test_defers_a_retired_peer_attracts_no_deference() {
         let peers = [peer(1, CarrierPhase::Retired, 0)];
-        assert!(!defers(3, CarrierId::new(0), NO_OWNER, peers.into_iter()));
+        assert!(!defers(3, CarrierId::new(0), ONE_TASK, peers.into_iter()));
     }
 
     #[test]
     fn test_defers_a_carrier_holding_nothing_takes_the_task() {
         let peers = [peer(1, CarrierPhase::Waiting, 0)];
-        assert!(!defers(0, CarrierId::new(0), NO_OWNER, peers.into_iter()));
+        assert!(!defers(0, CarrierId::new(0), ONE_TASK, peers.into_iter()));
     }
 
     #[test]
     fn test_defers_ignores_itself_among_the_peers() {
         let peers = [peer(0, CarrierPhase::Waiting, 0)];
-        assert!(!defers(2, CarrierId::new(0), NO_OWNER, peers.into_iter()));
+        assert!(!defers(2, CarrierId::new(0), ONE_TASK, peers.into_iter()));
     }
 
     #[test]
@@ -386,9 +414,47 @@ mod tests {
         assert!(!defers(
             2,
             CarrierId::new(0),
-            CarrierId::new(1),
+            Backlog {
+                owner: CarrierId::new(1),
+                takeable: 1,
+            },
             peers.into_iter()
         ));
+    }
+
+    /// A team no larger than the lighter carriers spreads over them, one each.
+    #[test]
+    fn test_defers_a_team_the_lighter_carriers_can_take() {
+        let peers = [
+            peer(1, CarrierPhase::Waiting, 0),
+            peer(2, CarrierPhase::Claimed, 0),
+        ];
+        assert!(defers(
+            1,
+            CarrierId::new(0),
+            backlog_of(2),
+            peers.into_iter()
+        ));
+    }
+
+    /// More queued than the lighter carriers have room for: this carrier's
+    /// share is in there, so it takes a task rather than wake a peer for each.
+    #[test]
+    fn test_defers_not_when_the_backlog_outgrows_the_lighter_carriers() {
+        let peers = [
+            peer(1, CarrierPhase::Waiting, 0),
+            peer(2, CarrierPhase::Claimed, 0),
+        ];
+        assert!(!defers(
+            1,
+            CarrierId::new(0),
+            backlog_of(3),
+            peers.into_iter()
+        ));
+        assert!(
+            defers(2, CarrierId::new(0), backlog_of(3), peers.into_iter()),
+            "having taken its share, it leaves the rest to them"
+        );
     }
 
     /// A claimed carrier is on its way to one task: a publish does not pick it
@@ -397,7 +463,7 @@ mod tests {
     fn test_a_claimed_carrier_is_not_picked_but_is_deferred_to() {
         let peers = [peer(1, CarrierPhase::Claimed, 0)];
         assert_eq!(least_loaded_taker(&[], peers.into_iter()), None);
-        assert!(defers(2, CarrierId::new(0), NO_OWNER, peers.into_iter()));
+        assert!(defers(2, CarrierId::new(0), ONE_TASK, peers.into_iter()));
     }
 
     /// Two publishers racing for one waiting carrier: exactly one claims it.
@@ -444,7 +510,7 @@ mod tests {
             "a carrier running its own task must not be left the next task"
         );
         let peers = [peer(1, cell.load(), 0)];
-        assert!(!defers(2, CarrierId::new(0), NO_OWNER, peers.into_iter()));
+        assert!(!defers(2, CarrierId::new(0), ONE_TASK, peers.into_iter()));
     }
 
     /// Only a claim is spent: a waiting carrier stays a candidate, and a
@@ -457,24 +523,6 @@ mod tests {
         let retired = AtomicPhase::new(CarrierPhase::Retired);
         assert!(!retired.spend_claim());
         assert_eq!(retired.load(), CarrierPhase::Retired);
-    }
-
-    #[test]
-    fn test_phase_survives_its_encoding() {
-        for phase in [
-            CarrierPhase::Starting,
-            CarrierPhase::Waiting,
-            CarrierPhase::Claimed,
-            CarrierPhase::Busy,
-            CarrierPhase::Retired,
-        ] {
-            assert_eq!(CarrierPhase::from_bits(phase.to_bits()), phase);
-        }
-    }
-
-    #[test]
-    fn test_phase_an_unknown_encoding_reads_as_retired() {
-        assert_eq!(CarrierPhase::from_bits(u8::MAX), CarrierPhase::Retired);
     }
 
     #[test]

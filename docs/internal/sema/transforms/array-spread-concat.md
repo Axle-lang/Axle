@@ -153,9 +153,8 @@ and the tier-agnostic free are the ones `new T[n]` already uses.
 - **Ownership keywords**: the result is an owned heap `T[]`; sources are read
   as borrowed, and the copy severs any aliasing, so no `E0513` escape is
   introduced.
-- **Exceptions / async**: `ArrayConcat` is neither a suspension point nor an
-  arena allocation, so it is allowed in an `async fn` body: `async_check` lists
-  it in the enumerated no-gate arm of its body walker. Its buffer is a frame
+- **Waits**: `ArrayConcat` is neither a wait nor an arena allocation, so it never
+  keeps a body from becoming a machine. Its buffer is a frame
   local like any other.
 - **Empty result**: `[]` with no declared element type stays the empty
   `ArrayInit`; into a declared `T[]` slot it is a zero-length `HeapArrayInit`.
@@ -183,7 +182,7 @@ deliberately absent — `+` is the building operation.
 - [`array-spread-concat/semantics.md`](array-spread-concat/semantics.md) —
   grammar, evaluation, and the rest of the language's interactions
 - [`../../concurrency/join-all.md`](../../concurrency/join-all.md) — the
-  `Future<T>[]` buffer `Async::all` materialises through `ArrayConcat`
+  `Future<T>[]` buffer `Future::all` materialises through `ArrayConcat`
 - [`../../memory/tiers/dynamic-arrays.md`](../../memory/tiers/dynamic-arrays.md)
   — the dynamic-array header, free path and element-cleanup matrix reused here
 - [`../analyses/lowering-stamps.md`](../analyses/lowering-stamps.md) — the

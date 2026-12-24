@@ -60,7 +60,7 @@ compiler demanded.
 The frame of a candidate must also be one that a call can reproduce. So a candidate is:
 
 - not native;
-- not async, and not an async frame;
+- not a machine, and not a machine frame;
 - not a generic template or a carried body;
 - not arena-scoped, because folding and splitting both move arena scopes;
 - not a body that may throw, because the new call would need an unwind poll the caller

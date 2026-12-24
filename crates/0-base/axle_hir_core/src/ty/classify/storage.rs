@@ -231,7 +231,7 @@ impl HirType {
     /// slot** the concurrency thunk widens into and `await` narrows back
     /// out of — the round-trip set `spawn` / `await` rest on.
     ///
-    /// Single source of truth for that set: sema's `hir_checks::async_check`
+    /// Single source of truth for that set: sema's `hir_checks::launch_check`
     /// raises E0729 off it and codegen projects it onto its widen / narrow
     /// arms.
     ///

@@ -1,0 +1,66 @@
+// EXPECTED_EXIT: 0
+// A join owns the values its children produced until it hands them on, and it
+// discards them on two paths: a child that throws (the awaiter gets the exception,
+// not the array) and a `.timeout` that gives the join up while it is still parked.
+// Each discarded `Payload` is destructed exactly once.
+//
+// exit codes:
+//  1 — the throwing join resolved instead of raising
+//  2 — a value beside the throwing child was not destructed exactly once
+//  3 — the given-up join resolved instead of expiring
+//  4 — the value the given-up join had collected was not destructed once
+
+use std::lang::IllegalStateException;
+
+class Counter {
+    pub(file) hits : i32;
+
+    constructor() {
+        self.hits = 0;
+    }
+}
+
+class Payload {
+    pub(file) v : i32;
+    c           : Shared<Counter>;
+
+    constructor(v : i32, ctr : Shared<Counter>) {
+        self.v = v;
+        self.c = ctr;
+    }
+    drop() {
+        self.c.hits = self.c.hits + 1;
+    }
+}
+
+fn make(v : i32, ms : i32, ctr : Shared<Counter>) : Payload {
+    sleep(ms);
+    return new Payload(v, ctr);
+}
+
+fn fail(ms : i32) : Payload ! IllegalStateException {
+    sleep(ms);
+    throw IllegalStateException("boom");
+}
+
+fn main() : i32 {
+    let ctr : Shared<Counter> = share new Counter();
+
+    try {
+        let jobs : Future<Payload>[] = [ spawn make(1, 1, ctr), spawn fail(5), spawn make(2, 1, ctr) ];
+        let got : Payload[] = await Future::all(jobs);
+        return 1;
+    } catch e : IllegalStateException {
+    }
+    if (ctr.hits != 2) { return 2; }
+
+    try {
+        let jobs : Future<Payload>[] = [ spawn make(3, 1, ctr), spawn make(4, 60000, ctr) ];
+        let joined : Future<Payload[]> = Future::all(jobs);
+        let never : Payload[] = await joined.timeout(200);
+        return 3;
+    } catch t : TimeoutException {
+    }
+    if (ctr.hits != 3) { return 4; }
+    return 0;
+}

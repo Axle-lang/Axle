@@ -41,7 +41,7 @@ fn service_of(port: u16) -> [u8; SERVICE_BYTES] {
 /// Resolve `host` and `port` into the addresses to try.
 ///
 /// `numeric` refuses a name outright, so the call cannot reach the network —
-/// the question `connectAsync` asks before deciding whether it may run on the
+/// the question a launched `connect` asks before deciding whether it may run on the
 /// event-loop thread at all.
 pub(in crate::native::net::sys) fn resolve(
     host: &CStr,

@@ -107,9 +107,12 @@ pub enum SyntheticReason {
     /// Literal synthesised by an HIR strength-reduction rewrite
     /// (e.g. the shift-amount `n` in `Mul(x, 2^n)` → `Shl(x, n)`).
     StrengthReduce,
-    /// Node synthesised by the async-lowering transform (coroutine
+    /// Node synthesised by the machine-lowering transform (coroutine
     /// frame access, state stores, suspension returns).
-    AsyncLowering,
+    MachineLowering,
+    /// Node synthesised by the machine clone: the `await` a waiting call
+    /// becomes inside the clone of a plain function.
+    MachineClone,
     /// Node synthesised by the tail-call-elimination rewrite (the shadow
     /// parameter seeds, the `while(true)` condition, the `continue`, and
     /// the shadow commits of a self-recursive tail call turned into a loop).

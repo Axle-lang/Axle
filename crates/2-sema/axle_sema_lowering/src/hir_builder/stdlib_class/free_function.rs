@@ -5,6 +5,7 @@
 //! `self`; the stdlib's `HirFunctionExport.params` is used verbatim
 //! as the function's parameter list.
 
+use axle_common::abi::suspend_form;
 use axle_common::abi::symbol_dispatch;
 use axle_common::id_alloc::IdAllocator;
 use axle_diagnostics::Span;
@@ -154,6 +155,57 @@ fn push_native_fn(
     })
 }
 
+/// The function a stdlib binding is in this program, pushed on its first import.
+///
+/// One binding reached through more than one import name keeps one id. A parking
+/// native brings its suspend form along, under no name the source can call:
+/// whether a task keeps its stack must not depend on what the program imports.
+fn bind(
+    ctx: &mut LowerCtx,
+    module_path: &str,
+    export: &HirFunctionExport,
+    span: Span,
+) -> FunctionId {
+    let binding = binding_key(module_path, export);
+    if let Some(fid) = ctx.naming.ids.lookup_synth_binding(&binding) {
+        return fid;
+    }
+    let fid = push_native_fn(ctx, export, ffi_symbol_for(module_path, export), span);
+    ctx.naming.ids.insert_synth_binding(binding, fid);
+    if let Some((twin_module, twin)) = suspend_form_of(ctx, export) {
+        bind(ctx, &twin_module, &twin, span);
+    }
+    fid
+}
+
+/// The stdlib-internal function `name`, for a construct that lowers to a call
+/// the source cannot write. Its name stays unbound; `None` when no module
+/// exports it.
+pub(in crate::hir_builder) fn bind_internal(
+    ctx: &mut LowerCtx,
+    name: &str,
+    span: Span,
+) -> Option<FunctionId> {
+    let (module_path, export) = exported(ctx, name)?;
+    Some(bind(ctx, &module_path, &export, span))
+}
+
+/// The export of the suspend form of `export`, with its module.
+fn suspend_form_of(
+    ctx: &LowerCtx,
+    export: &HirFunctionExport,
+) -> Option<(String, HirFunctionExport)> {
+    exported(ctx, suspend_form::twin_of(&export.name)?)
+}
+
+/// The export every module's surface holds under `name`, with its module.
+fn exported(ctx: &LowerCtx, name: &str) -> Option<(String, HirFunctionExport)> {
+    ctx.stdlib_meta.modules.iter().find_map(|m| {
+        let f = m.hir.functions.iter().find(|f| f.name == name)?;
+        Some((m.path.clone(), f.clone()))
+    })
+}
+
 /// Try to register a `HirFunction` for a stdlib free function named
 /// `name`. Returns `true` if a matching function existed in any
 /// stdlib module (already-registered names also count as a hit, so
@@ -162,18 +214,7 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
     if ctx.naming.ids.lookup_function(name).is_some() {
         return true;
     }
-    // Walk every module looking for a top-level function with this
-    // name. Class-method exports are stored as "Class.method" so
-    // won't match a bare name — that's what we want.
-    let module_and_export = (|| {
-        for m in &ctx.stdlib_meta.modules {
-            if let Some(f) = m.hir.functions.iter().find(|f| f.name == name) {
-                return Some((m.path.clone(), f.clone()));
-            }
-        }
-        None
-    })();
-    let Some((module_path, export)) = module_and_export else {
+    let Some((module_path, export)) = exported(ctx, name) else {
         return false;
     };
     // Skip class methods (shape "Class.method") — those are
@@ -181,15 +222,8 @@ pub(super) fn synthesize(ctx: &mut LowerCtx, name: &str, span: Span) -> bool {
     if naming::is_qualified_method_key(&export.name) {
         return false;
     }
-    let binding = binding_key(&module_path, &export);
-    // One binding reached through more than one import name reuses its id.
-    if let Some(fid) = ctx.naming.ids.lookup_synth_binding(&binding) {
-        ctx.naming.ids.insert_function(name.to_string(), fid);
-        return true;
-    }
-    let fid = push_native_fn(ctx, &export, ffi_symbol_for(&module_path, &export), span);
+    let fid = bind(ctx, &module_path, &export, span);
     ctx.naming.ids.insert_function(name.to_string(), fid);
-    ctx.naming.ids.insert_synth_binding(binding, fid);
     true
 }
 
@@ -213,18 +247,92 @@ pub(super) fn synthesize_qualified(
     if ctx.naming.ids.lookup_function(qualified_key).is_some() {
         return;
     }
-    let binding = binding_key(module_path, export);
-    // The same binding synthesised under another key or import name keeps
-    // its id.
-    if let Some(fid) = ctx.naming.ids.lookup_synth_binding(&binding) {
-        ctx.naming
-            .ids
-            .insert_function(qualified_key.to_string(), fid);
-        return;
-    }
-    let fid = push_native_fn(ctx, export, ffi_symbol_for(module_path, export), span);
+    let fid = bind(ctx, module_path, export, span);
     ctx.naming
         .ids
         .insert_function(qualified_key.to_string(), fid);
-    ctx.naming.ids.insert_synth_binding(binding, fid);
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir_core::naming::Visibility;
+    use axle_hir_core::verdict::Wait;
+
+    use axle_hir_exports::{HirModuleExport, HirTypeRef, StdlibMetadata, StdlibModule};
+
+    use super::*;
+
+    const MODULE: &str = "std/probe";
+    const TIMER: &str = "__timer";
+
+    /// A context over one module exporting `names`, natives with no parameter.
+    fn ctx_exporting(names: &[&str]) -> LowerCtx {
+        let functions = names
+            .iter()
+            .map(|name| HirFunctionExport {
+                name: (*name).into(),
+                params: vec![],
+                param_names: vec![],
+                return_type: HirTypeRef::Void,
+                throws: vec![],
+                is_native: true,
+                is_static: false,
+                ffi_symbol: None,
+                link_symbol: None,
+                visibility: Visibility::Public,
+                doc: None,
+                generic_body: None,
+                generic_body_refs: None,
+                returns_borrowed_field: false,
+                returns_fresh_alloc: false,
+                kept_params: Vec::new(),
+                param_ownership: Vec::new(),
+                wait: Wait::Returns,
+                returned_argument: None,
+            })
+            .collect();
+        let mut meta = StdlibMetadata::empty();
+        meta.modules.push(StdlibModule {
+            path: MODULE.into(),
+            hir: HirModuleExport {
+                functions,
+                ..Default::default()
+            },
+        });
+        LowerCtx::with_stdlib_metadata(meta)
+    }
+
+    /// `use std::sys::sleep;` names the pause alone, and a task that sleeps
+    /// still needs the timer to wait without a stack.
+    #[test]
+    fn test_synthesize_parking_native_brings_its_suspend_form_unnamed() {
+        let mut ctx = ctx_exporting(&["sleep", TIMER]);
+        assert!(synthesize(&mut ctx, "sleep", Span::dummy()));
+        assert!(ctx.program.native_named(TIMER).is_some());
+        assert!(ctx.naming.ids.lookup_function(TIMER).is_none());
+    }
+
+    /// One construct written twice calls one function, and the source still
+    /// cannot name it.
+    #[test]
+    fn test_bind_internal_answers_one_function_and_leaves_its_name_unbound() {
+        let mut ctx = ctx_exporting(&[TIMER]);
+        let first = bind_internal(&mut ctx, TIMER, Span::dummy());
+        assert!(first.is_some());
+        assert_eq!(first, bind_internal(&mut ctx, TIMER, Span::dummy()));
+        assert!(ctx.naming.ids.lookup_function(TIMER).is_none());
+    }
+
+    #[test]
+    fn test_bind_internal_of_a_name_no_module_exports_is_none() {
+        let mut ctx = ctx_exporting(&["now"]);
+        assert_eq!(bind_internal(&mut ctx, TIMER, Span::dummy()), None);
+    }
+
+    #[test]
+    fn test_synthesize_native_that_returns_brings_nothing_else() {
+        let mut ctx = ctx_exporting(&["now", TIMER]);
+        assert!(synthesize(&mut ctx, "now", Span::dummy()));
+        assert!(ctx.program.native_named(TIMER).is_none());
+    }
 }

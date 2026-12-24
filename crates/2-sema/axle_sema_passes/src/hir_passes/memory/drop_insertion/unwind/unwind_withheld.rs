@@ -19,6 +19,7 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::MachineForm;
 
 use axle_hir::expr::WithheldLevel;
 
@@ -28,13 +29,13 @@ use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 impl Walker<'_> {
     /// The withheld entries a site may replay.
     ///
-    /// None for an `async fn`: its locals move into the coroutine frame after
+    /// None for a machine: its locals move into the coroutine frame after
     /// this pass, and a list naming them would address storage that no longer
     /// exists.
     fn replayable(&self, withheld: Vec<Vec<CleanupEntry>>) -> Vec<Vec<CleanupEntry>> {
-        match self.in_async_body {
-            true => Vec::new(),
-            false => withheld,
+        match self.machine {
+            MachineForm::Plain => withheld,
+            MachineForm::Unlowered | MachineForm::Resume { .. } => Vec::new(),
         }
     }
 

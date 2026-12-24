@@ -219,8 +219,8 @@ A small **prelude** is auto-visible in every file:
 - the **exception hierarchy**, so a `! IOException` set resolves with no import,
   along with `Object` and `String`;
 - the **class-form facades** — `Console`, whose `Console::println(…)` reaches
-  the same dispatch as the bare word; `Random` (a shared PRNG); `Async` (the
-  executor); `ProcessBuilder` / `Process` (a pid and live stdio handles); and
+  the same dispatch as the bare word; `Random` (a shared PRNG);
+  `ProcessBuilder` / `Process` (a pid and live stdio handles); and
   `Float` / `Char`;
 - a handful of **process and clock free functions** whose signatures are
   primitive-typed: `exit`, `sleep`, `now`, `nanoTime`, `argc`, `pid`,

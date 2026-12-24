@@ -151,7 +151,6 @@ fn function_signature_preserves_flags() {
         &AxleType::Function {
             params: vec![AxleType::I32, AxleType::String],
             return_type: Box::new(AxleType::Boolean),
-            is_async: true,
             is_variadic: false,
             abi: None,
         },
@@ -161,7 +160,6 @@ fn function_signature_preserves_flags() {
         HirType::Function(sig) => {
             assert_eq!(sig.params, vec![HirType::I32, HirType::String]);
             assert_eq!(*sig.return_type, HirType::Bool);
-            assert!(sig.is_async);
             assert!(!sig.is_variadic);
         }
         other => panic!("expected Function, got {:?}", other),

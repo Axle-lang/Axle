@@ -41,7 +41,7 @@
 //! a pointer into the object, so a getter returning one lends its receiver. A
 //! value that can carry an address (a class, a pointer, a closure) keeps it.
 //!
-//! A constructor the walk cannot read — native, body-less, `async` — is outside
+//! A constructor the walk cannot read — native, body-less, machine — is outside
 //! the solve and answers [`Retention::Unread`]: the release reader refuses it
 //! (absence costs a leak on the throwing path), the escape reader leaves it
 //! where it was, since a native constructor builds a handle the runtime owns.
@@ -129,8 +129,8 @@ impl CaptureWalk<FunctionId> for ReceiverWalk<'_> {
 }
 
 /// A constructor with a body this walk can read: a native one runs code the HIR
-/// does not show, and an `async` body is a state machine whose receiver is a
+/// does not show, and a machine is a resume function whose receiver is a
 /// frame field.
 fn is_analysable_constructor(f: &HirFunction) -> bool {
-    f.is_constructor() && f.holds_a_body() && !f.is_async && f.async_frame.is_none()
+    f.is_constructor() && f.holds_a_body() && !f.is_machine()
 }

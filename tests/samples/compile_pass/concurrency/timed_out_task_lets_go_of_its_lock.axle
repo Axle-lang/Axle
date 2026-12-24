@@ -1,0 +1,35 @@
+// EXPECTED_EXIT: 0
+// A function that waits holding a lock is given up on by a timeout, not torn down: it
+// runs on to its `unlock`, and the caller's `lock()` takes the lock after it.
+// Torn down, the task would leave the lock held by nobody alive, and the
+// caller's `lock()` would wait forever.
+//
+// exit codes:
+//  1 — the timeout did not expire
+//  2 — the lock was not free once taken back
+use std::concurrent::ReentrantLock;
+
+fn hold(lock : ReentrantLock, holdMs : i64) : i32 ! IllegalStateException {
+    if (!lock.tryLock()) {
+        return 0;
+    }
+    sleep(holdMs);
+    lock.unlock();
+    return 1;
+}
+
+fn main() : i32 ! IllegalStateException {
+    let lock : ReentrantLock = new ReentrantLock();
+    let held : Future<i32> = spawn hold(lock, 50);
+    try {
+        let never = await held.timeout(5);
+        return 1;
+    } catch t : TimeoutException {
+    }
+    lock.lock();
+    lock.unlock();
+    if (lock.isLocked()) {
+        return 2;
+    }
+    return 0;
+}

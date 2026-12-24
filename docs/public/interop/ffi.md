@@ -394,9 +394,9 @@ fn main() : i32 {
 ```
 
 A named `fn` degrades to the thin shape where one is expected, and so does
-a lambda that captures nothing. Three things make one word impossible, and
-each says so in its own way (**E0748**): the function captures, it can
-throw, or it is `async`.
+a lambda that captures nothing. Two things make one word impossible, and
+each says so in its own way (**E0748**): the function captures, or it can
+throw.
 
 A thin slot may also be left with **no** function. `null` takes the thin
 type directly — "no function" is the zero word — so a callback field can be

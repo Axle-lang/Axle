@@ -21,7 +21,7 @@
 //  3 — the abandoned result was destroyed again after the second path ran
 //  4 — the stored path's result was destroyed more than once
 //  5 — the stored scalar handle was not awaited to its task's value
-use std::concurrent::{Async, UnboundedChannel};
+use std::concurrent::UnboundedChannel;
 
 fn work() : i32 {
     return 41;
@@ -100,7 +100,7 @@ fn main() : i32 ! InterruptedException {
     first.send(7);
     var waited : i32 = 0;
     while (abandoned.hits == 0 && waited < 5000) {
-        await Async::sleep(1);
+        sleep(1);
         waited = waited + 1;
     }
     if (abandoned.hits != 1) {

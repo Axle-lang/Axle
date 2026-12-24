@@ -30,7 +30,7 @@ pub(in super::super) enum ObjectTeardown {
 pub(in super::super) enum DoorReach {
     /// In code the walk reads in place, where it can set a flag.
     Marked,
-    /// Inside a deferred body, a closure, an `async` block or a launch.
+    /// Inside a deferred body, a closure or a launch.
     Unmarked,
 }
 

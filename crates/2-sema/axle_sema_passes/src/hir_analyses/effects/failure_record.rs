@@ -61,8 +61,7 @@ impl RecordCandidate<'_> {
         // A coroutine or a closure body is entered by the runtime or through its
         // environment, never by the call lowerer that would hand it a record.
         let reachable_only_by_direct_calls = f.reachable_only_by_direct_calls(self.address)
-            && !f.is_async
-            && f.async_frame.is_none()
+            && !f.is_machine()
             && f.closure_env.is_none();
         let has_a_record_to_receive = match f.kind {
             HirFunctionKind::Constructor { .. } | HirFunctionKind::Destructor { .. } => false,

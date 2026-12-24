@@ -83,7 +83,6 @@ pub struct FunctionDecl {
     /// Exception types that can be thrown (must be classes extending Exception).
     pub throws: Vec<AxleType>,
     pub is_synchronized: bool,
-    pub is_async: bool,
     /// `extern "C" fn …` — the function sits on the C boundary, and which
     /// way it crosses.
     ///

@@ -72,7 +72,7 @@ impl Walker<'_> {
     /// A struct has no header and no counter: nothing about the value says who
     /// frees the buffers its fields hold. So this answers only **which**
     /// cleanup shape the binding would take, and leaves *whether* it owes one
-    /// to the release door — which asks `acquisition_of` for a stated origin
+    /// to the release door — which asks `origin_of` for a stated origin
     /// and refuses the claim otherwise, without this function having to list
     /// the ways a binding can fail to own what it names. A copy of another
     /// local aliases onto its backing, a field read is the container's, a call

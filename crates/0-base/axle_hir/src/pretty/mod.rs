@@ -292,7 +292,6 @@ mod tests {
         let sig = axle_hir_core::ty::FunctionSig {
             params: vec![HirType::I32, HirType::Bool],
             return_type: Box::new(HirType::I64),
-            is_async: false,
             is_variadic: false,
             abi: FnAbi::Axle,
         };
@@ -462,7 +461,6 @@ mod tests {
             HirType::Function(axle_hir_core::ty::FunctionSig {
                 params: vec![param],
                 return_type: Box::new(ret),
-                is_async: false,
                 is_variadic: false,
                 abi: FnAbi::Axle,
             })

@@ -7,39 +7,73 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::SpawnRuntime;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{DeclaredNativeResult, HirFunction, HirProgram};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
+use axle_hir::query::Probe;
+use axle_hir::stmt::HirStmtKind;
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_facts::ownership::strings::{OwnedStringProducers, ProvenStrings};
 
 use super::future_fields::FutureFieldLaunches;
+
+/// Who releases the value a call or a launch resolves to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResultOwner {
+    /// Its consumer, alone: the callee is proven to hand it over.
+    Consumer,
+    /// Nothing proves it. The value may name storage its real owner releases
+    /// (`return h.n;`), so whoever reads this leaves it alone, which leaks.
+    Unproven,
+}
+
+impl ResultOwner {
+    pub(crate) fn consumer_when(proven: bool) -> Self {
+        match proven {
+            true => ResultOwner::Consumer,
+            false => ResultOwner::Unproven,
+        }
+    }
+
+    /// The owner of the value `f` returns: [`ResultProofs::call_hands_over`] asked
+    /// of the function itself, for machine lowering, which reads the stamps before
+    /// it replaces the signature they are on.
+    ///
+    /// The two must agree. The frame releases the arguments its result cannot
+    /// name, and the caller withholds the same ones.
+    pub(crate) fn of_returned_value(f: &HirFunction) -> Self {
+        let value = f.return_type.peel_nullable();
+        let proven = value.is_strong_refcounted()
+            || never_returns_a_value(f)
+            || match value {
+                HirType::String => f.returns_owned_string,
+                _ => *f.returns_fresh_alloc,
+            };
+        ResultOwner::consumer_when(proven)
+    }
+}
 
 /// `true` when the value a launch resolves to may name storage one of its
 /// arguments owns, so no argument is handed over to it — `fn child(h : Holder)
 /// : Node { return h.n; }`. The result is read at its own type, so a `Future<T>`
 /// is peeled to the `T` its awaiter sees.
 ///
-/// `hands_over` is the call-side proof the result is fresh for its consumer
-/// ([`ResultProofs::launched_hands_over`] at a call site, `hands_result_over` on
-/// the callee's own signature). A value that names no storage, or a
-/// strong-refcounted one carrying a count of its own, names nothing an argument
-/// owns whatever the proof says. The predicate is the one decision the frame
-/// and the caller must agree on: the caller withholds its release of what the
-/// callee takes over, so reading it two ways frees one argument twice or leaks
-/// it forever.
-pub(crate) fn result_may_borrow_arguments(value_ty: &HirType, hands_over: bool) -> bool {
-    let value = match value_ty.peel_nullable() {
-        HirType::Future(inner) => inner.peel_nullable(),
-        other => other,
-    };
-    value.can_carry_storage() && !value.is_strong_refcounted() && !hands_over
+/// A value that names no storage, or a strong-refcounted one carrying a count of
+/// its own, names nothing an argument owns whoever `owner` is. The predicate is
+/// the one decision the frame and the caller must agree on: the caller withholds
+/// its release of what the callee takes over, so reading it two ways frees one
+/// argument twice or leaks it forever.
+pub(crate) fn result_may_borrow_arguments(value_ty: &HirType, owner: ResultOwner) -> bool {
+    let value = value_ty.peel_nullable().awaited_value().peel_nullable();
+    value.can_carry_storage()
+        && !value.is_strong_refcounted()
+        && match owner {
+            ResultOwner::Consumer => false,
+            ResultOwner::Unproven => true,
+        }
 }
 
 /// The per-callee verdicts a launch's proof reads, by `FunctionId.0`, built
@@ -47,8 +81,9 @@ pub(crate) fn result_may_borrow_arguments(value_ty: &HirType, hands_over: bool) 
 pub(crate) struct CalleeVerdicts {
     /// Callees proven to leave their caller the sole owner of what they return.
     sole_owner: HashSet<u32>,
-    /// Bodiless functions declared to return a `Future` of a `string` or of a
-    /// stdlib handle — values the runtime minted for the call.
+    /// Bodiless functions declared to return a `Future` of a stdlib handle, a
+    /// value the runtime minted for the call. A `Future<string>` is a producer of
+    /// [`ProvenStrings`].
     future_minters: HashSet<u32>,
     /// Functions whose body never hands a value back — no valued `return`,
     /// no tail — so a launch of one has nothing it could alias.
@@ -72,7 +107,7 @@ impl CalleeVerdicts {
         };
         Self {
             sole_owner,
-            future_minters: ids(&|f| mints_owned_future(program, f)),
+            future_minters: ids(&|f| mints_future_handle(program, f)),
             no_value: ids(&never_returns_a_value),
             future_fields: FutureFieldLaunches::default(),
         }
@@ -94,7 +129,7 @@ impl CalleeVerdicts {
     ) -> Self {
         let proofs = ResultProofs {
             ownership,
-            strings,
+            strings: strings.proven(),
             callees: &self,
         };
         self.future_fields = FutureFieldLaunches::compute(program, proofs);
@@ -115,20 +150,19 @@ impl CalleeVerdicts {
 }
 
 /// `true` for a bodiless function whose declared `Future<T>` hands its awaiter
-/// a `T` the runtime minted: a `string` or a stdlib handle.
-fn mints_owned_future(program: &HirProgram, f: &HirFunction) -> bool {
+/// a stdlib handle the runtime minted.
+fn mints_future_handle(program: &HirProgram, f: &HirFunction) -> bool {
     let minted = program.declared_native_result(f.id) == DeclaredNativeResult::Minted;
     if !f.is_native || !minted {
         return false;
     }
-    let HirType::Future(value) = f.return_type.peel_nullable() else {
+    let Some(value) = f.return_type.peel_nullable().future_value() else {
         return false;
     };
-    let value = value.peel_nullable();
-    matches!(value, HirType::String)
-        || value
-            .sole_owned_class_id()
-            .is_some_and(|class| program.stdlib_handle_classes.contains(&class))
+    value
+        .peel_nullable()
+        .sole_owned_class_id()
+        .is_some_and(|class| program.stdlib_handle_classes.contains(&class))
 }
 
 /// `true` for a function with a body that never hands a value back: no
@@ -139,27 +173,55 @@ fn mints_owned_future(program: &HirProgram, f: &HirFunction) -> bool {
 /// A bodiless declaration and a lowered coroutine (whose machine returns resume
 /// codes) are not asked.
 fn never_returns_a_value(f: &HirFunction) -> bool {
-    if f.is_native || f.async_frame.is_some() || f.body.stmts.is_empty() {
+    if f.is_native || f.machine_frame().is_some() || f.body.stmts.is_empty() {
         return false;
     }
-    if f.body.result.is_some() {
-        return false;
+    let hands_a_value_back = f.body.any_node(
+        |stmt| match matches!(stmt.kind, HirStmtKind::Return(Some(_))) {
+            true => Probe::Found,
+            false => Probe::Descend,
+        },
+        |_| Probe::Descend,
+    );
+    f.body.result.is_none() && !hands_a_value_back
+}
+
+/// The two callee tables a [`ResultProofs`] reads, for the pass that owns them.
+pub(crate) struct ResultFacts {
+    /// The callees proven to hand back a fresh `string`.
+    pub(crate) strings: OwnedStringProducers,
+    /// The per-callee verdicts for every other value.
+    pub(crate) callees: CalleeVerdicts,
+}
+
+impl ResultFacts {
+    /// The tables under the sole-owner set the calling pass proved.
+    pub(crate) fn proving(
+        program: &HirProgram,
+        ownership: &OwnershipFacts,
+        sole_owner: HashSet<u32>,
+    ) -> Self {
+        let strings = OwnedStringProducers::build(program);
+        let callees = CalleeVerdicts::new(program, sole_owner)
+            .with_future_field_launches(program, ownership, &strings);
+        Self { strings, callees }
     }
-    let mut scan = ValuedReturn::default();
-    scan.visit_block(&f.body);
-    !scan.found
-}
 
-/// Finds a `return` that carries a value.
-#[derive(Default)]
-struct ValuedReturn {
-    found: bool,
-}
+    /// The tables read off the stamps `drop_insertion` leaves, for a pass that
+    /// runs after it.
+    pub(crate) fn from_stamps(program: &HirProgram) -> Self {
+        Self {
+            strings: OwnedStringProducers::build(program),
+            callees: CalleeVerdicts::from_stamps(program),
+        }
+    }
 
-impl HirVisit for ValuedReturn {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        self.found |= matches!(stmt.kind, HirStmtKind::Return(Some(_)));
-        walk_hir_stmt(self, stmt);
+    pub(crate) fn proofs<'a>(&'a self, ownership: &'a OwnershipFacts) -> ResultProofs<'a> {
+        ResultProofs {
+            ownership,
+            strings: self.strings.proven(),
+            callees: &self.callees,
+        }
     }
 }
 
@@ -169,7 +231,7 @@ pub(crate) struct ResultProofs<'a> {
     /// Call-target resolution.
     pub(crate) ownership: &'a OwnershipFacts,
     /// The callees proven to hand back a fresh `string`.
-    pub(crate) strings: &'a OwnedStringProducers,
+    pub(crate) strings: ProvenStrings<'a>,
     /// The per-callee verdicts for every other value.
     pub(crate) callees: &'a CalleeVerdicts,
 }
@@ -192,57 +254,68 @@ impl ResultProofs<'_> {
         resolved.is_some_and(|fid| self.callees.sole_owner.contains(&fid))
     }
 
-    /// `true` when the call a launch runs — `spawn`'s `call` — hands the value
-    /// it returns to the handle's consumer.
+    /// Who releases what the call a launch runs — `spawn`'s `call` — returns.
     ///
-    /// An `async fn` target types as `Future<T>`, and the proof is about its
-    /// `T`. Once async lowering has replaced the call with a `CoroCreate`, the
+    /// A machine target types as `Future<T>`, and the proof is about its
+    /// `T`. Once machine lowering has replaced the call with a `CoroCreate`, the
     /// function's proof was erased with its signature, so nothing is proven.
-    pub(crate) fn launched_hands_over(&self, launched: &HirExpr) -> bool {
-        match &launched.kind {
+    pub(crate) fn launched_result_owner(&self, launched: &HirExpr) -> ResultOwner {
+        let proven = match &launched.kind {
             HirExprKind::Call(call) => {
-                let value_ty = match launched.ty.peel_nullable() {
-                    HirType::Future(value) => value.as_ref(),
-                    other => other,
-                };
-                self.call_hands_over(&call.target, value_ty)
+                self.call_hands_over(&call.target, launched.ty.peel_nullable().awaited_value())
             }
             HirExprKind::CoroCreate(_) => false,
             // `spawn new T(args)`: the object is allocated by the launch.
             _ => launched.allocation_ctor_type().is_some(),
-        }
+        };
+        ResultOwner::consumer_when(proven)
     }
 
     /// `true` when the value `launched` resolves to may name storage one of its
     /// arguments owns: [`result_may_borrow_arguments`] at the launch's own
     /// result type and the proof it hands a fresh value over.
     pub(crate) fn result_may_borrow_arguments(&self, launched: &HirExpr) -> bool {
-        result_may_borrow_arguments(&launched.ty, self.launched_hands_over(launched))
+        result_may_borrow_arguments(&launched.ty, self.launched_result_owner(launched))
     }
 
-    /// `true` when a call typed `Future<value_ty>` hands its awaiter the value.
-    fn future_call_hands_over(&self, target: &HirCallTarget, value_ty: &HirType) -> bool {
+    /// Who releases the value of the handle a call typed `Future<value_ty>` returns.
+    fn future_result_owner(&self, target: &HirCallTarget, value_ty: &HirType) -> ResultOwner {
         let minted = self
             .ownership
             .resolve(target)
             .is_some_and(|fid| self.callees.future_minters.contains(&fid));
-        minted || self.call_hands_over(target, value_ty)
+        ResultOwner::consumer_when(minted || self.call_hands_over(target, value_ty))
+    }
+
+    /// The function `launched` calls, `None` for a constructor or a function value.
+    fn function_called_by(&self, launched: &HirExpr) -> Option<FunctionId> {
+        let HirExprKind::Call(call) = &launched.kind else {
+            return None;
+        };
+        self.ownership.resolve(&call.target).map(FunctionId::new)
     }
 
     /// Fold what `expr` is made of into `out`: the launches it performs and
     /// the locals whose handles it reads.
-    pub(super) fn summarise(&self, expr: &HirExpr, out: &mut Sources) {
+    pub(super) fn summarise(&self, expr: &HirExpr, out: &mut HandleSources) {
         let leaf = expr.peel_transparent();
         match &leaf.kind {
             HirExprKind::Spawn(spawn) => {
-                out.launches_proven &= matches!(spawn.runtime, SpawnRuntime::Task)
-                    && self.launched_hands_over(&spawn.call);
+                let owner = match spawn.runtime.is_pooled() {
+                    true => self.launched_result_owner(&spawn.call),
+                    false => ResultOwner::Unproven,
+                };
+                out.launches.push(HandleLaunch {
+                    function: self.function_called_by(&spawn.call),
+                    owner,
+                });
             }
-            HirExprKind::Call(call) => match leaf.ty.peel_nullable() {
-                HirType::Future(value) => {
-                    out.launches_proven &= self.future_call_hands_over(&call.target, value);
-                }
-                _ => out.launches_proven = false,
+            HirExprKind::Call(call) => match leaf.ty.peel_nullable().future_value() {
+                Some(value) => out.launches.push(HandleLaunch {
+                    function: self.function_called_by(leaf),
+                    owner: self.future_result_owner(&call.target, value),
+                }),
+                None => out.launches.push(HandleLaunch::UNSEEN),
             },
             HirExprKind::JoinCreate(join) => self.summarise(&join.futures, out),
             HirExprKind::ArrayConcat { segments, .. } => {
@@ -258,9 +331,10 @@ impl ResultProofs<'_> {
             HirExprKind::Index(index) => self.summarise(&index.receiver, out),
             HirExprKind::Local(local) => out.locals.push(*local),
             // A handle held in a field is the one its stores put there.
-            HirExprKind::Field(field) => {
-                out.launches_proven &= self.callees.future_fields.proven(field);
-            }
+            HirExprKind::Field(field) => out.launches.push(HandleLaunch {
+                function: None,
+                owner: ResultOwner::consumer_when(self.callees.future_fields.proven(field)),
+            }),
             // A fresh buffer holds no handle until a store, recorded on its own.
             HirExprKind::NewArray(_) => {}
             // A handle from anywhere else — a parameter, a call that returns
@@ -300,7 +374,6 @@ impl ResultProofs<'_> {
             | HirExprKind::NullCoalesce(_)
             | HirExprKind::AddrOf(_)
             | HirExprKind::Block(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::StackAlloc(_)
@@ -323,25 +396,49 @@ impl ResultProofs<'_> {
             | HirExprKind::RefcountDec { .. }
             | HirExprKind::LayoutQuery(_)
             | HirExprKind::ScopedPath { .. }
-            | HirExprKind::EnumCtor { .. } => out.launches_proven = false,
+            | HirExprKind::EnumCtor { .. } => out.launches.push(HandleLaunch::UNSEEN),
         }
     }
 }
 
-/// What a handle-valued expression is made of.
+/// One launch a handle may come from.
 #[derive(Debug)]
-pub(super) struct Sources {
-    /// Every launch it performs is proven to hand its value over.
-    pub(super) launches_proven: bool,
+pub(super) struct HandleLaunch {
+    /// The function it runs, `None` when it names none.
+    function: Option<FunctionId>,
+    /// Who releases what it resolves to.
+    owner: ResultOwner,
+}
+
+impl HandleLaunch {
+    /// A launch made where this walk cannot look.
+    const UNSEEN: Self = Self {
+        function: None,
+        owner: ResultOwner::Unproven,
+    };
+}
+
+/// What a handle-valued expression is made of.
+#[derive(Debug, Default)]
+pub(super) struct HandleSources {
+    /// Every launch it performs.
+    launches: Vec<HandleLaunch>,
     /// The locals whose handles it reads.
     pub(super) locals: Vec<LocalId>,
 }
 
-impl Default for Sources {
-    fn default() -> Self {
-        Self {
-            launches_proven: true,
-            locals: Vec::new(),
-        }
+impl HandleSources {
+    /// `true` when every launch performed here hands its value to the consumer.
+    pub(super) fn launches_proven(&self) -> bool {
+        self.launches
+            .iter()
+            .all(|launch| launch.owner == ResultOwner::Consumer)
+    }
+
+    /// `true` when every launch performed here runs a function `accepts` takes.
+    pub(super) fn launches_only(&self, accepts: impl Fn(FunctionId) -> bool) -> bool {
+        self.launches
+            .iter()
+            .all(|launch| launch.function.is_some_and(&accepts))
     }
 }

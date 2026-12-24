@@ -379,7 +379,7 @@ Two alternatives were rejected:
 
 - [ownership.md](ownership.md) — element copy-ownership rules
 - [semantics.md](semantics.md) — grammar, evaluation order, non-goals
-- [`../../../concurrency/join-all.md`](../../../concurrency/join-all.md) — `Async::all` materialises their `Future<T>[]` buffer through `ArrayConcat`
+- [`../../../concurrency/join-all.md`](../../../concurrency/join-all.md) — `Future::all` materialises their `Future<T>[]` buffer through `ArrayConcat`
 - [`../../../memory/tiers/dynamic-arrays.md`](../../../memory/tiers/dynamic-arrays.md) — the dynamic-array header, free path and element-cleanup matrix
 - [`../../analyses/lowering-stamps.md`](../../analyses/lowering-stamps.md) — the stamped-field discipline `copy_inc` and `strategy` follow
 - [`../array-spread-concat.md`](../array-spread-concat.md) — parent index

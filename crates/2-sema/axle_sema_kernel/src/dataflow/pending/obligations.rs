@@ -1,4 +1,4 @@
-//! The set of obligations a program point still owes, as a bitmask lattice.
+//! The set of obligations a program point still owes.
 //!
 //! An obligation is something opened at one node and owed a settling at every
 //! way out: a task launched and awaited, a lock taken and released. The set is
@@ -6,94 +6,82 @@
 //! the order in which *more owed* is *higher*, because a path that still owes
 //! something is the one a merge must not forget.
 //!
+//! The set holds what is open, not what the graph names: a body that awaits
+//! each task before the next one carries one element however many it launches,
+//! and no number of them is too many.
+//!
 //! Language-agnostic (L0, R-09): an obligation is a bare index.
+
+use std::collections::BTreeSet;
 
 use crate::dataflow::lattice::Lattice;
 
-/// The most obligations one graph may carry — the width of the mask. A graph
-/// that names more is refused ([`super::PendingRefusal::TooManyObligations`]),
-/// never truncated.
-pub const MAX_OBLIGATIONS: usize = u128::BITS as usize;
-
-/// One obligation, named by the caller. Ids are dense from `0`; the engine
-/// refuses an id at or past [`MAX_OBLIGATIONS`].
+/// One obligation, named by the caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ObligationId(pub u32);
 
-impl ObligationId {
-    /// The mask holding only this obligation, or `None` when it does not fit.
-    fn mask(self) -> Option<u128> {
-        1u128.checked_shl(self.0)
-    }
-}
-
-/// A set of obligations, one bit each.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpenObligations {
-    bits: u128,
+/// A set of obligations.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OpenObligations {
+    /// These, and no other.
+    Named(BTreeSet<ObligationId>),
+    /// Any of them: the answer of a point nothing is known about.
+    Any,
 }
 
 impl OpenObligations {
-    /// The set naming exactly `ids`, or `None` when one does not fit the mask.
-    #[must_use = "`None` means an obligation does not fit the mask"]
-    pub fn of(ids: &[ObligationId]) -> Option<Self> {
-        Self::fitting(ids).ok()
-    }
-
-    /// The set naming `ids`, or the first id that does not fit the mask.
-    pub fn fitting(ids: &[ObligationId]) -> Result<Self, ObligationId> {
-        ids.iter().try_fold(Self::default(), |set, &id| {
-            let mask = id.mask().ok_or(id)?;
-            Ok(Self {
-                bits: set.bits | mask,
-            })
-        })
+    /// The set naming exactly `ids`.
+    pub fn of(ids: &[ObligationId]) -> Self {
+        Self::Named(ids.iter().copied().collect())
     }
 
     /// `true` when nothing is owed.
     pub fn is_empty(&self) -> bool {
-        self.bits == 0
+        match self {
+            Self::Named(named) => named.is_empty(),
+            Self::Any => false,
+        }
     }
 
-    /// How many obligations the set holds.
-    pub fn count(&self) -> usize {
-        self.bits.count_ones() as usize
-    }
-
-    /// `true` when the two sets share an obligation.
+    /// `true` when the two sets may share an obligation.
     pub fn intersects(&self, other: &Self) -> bool {
-        self.bits & other.bits != 0
+        !self.common_with(other).is_empty()
     }
 
     /// Everything in `self` or `other`.
     pub fn union(&self, other: &Self) -> Self {
-        Self {
-            bits: self.bits | other.bits,
+        match (self, other) {
+            (Self::Named(ours), Self::Named(theirs)) => Self::Named(ours | theirs),
+            (Self::Any, _) | (_, Self::Any) => Self::Any,
         }
     }
 
-    /// Everything in `self` that is not in `other`.
+    /// Everything in `self` that is not in `other`. Settling a few of
+    /// [`Self::Any`] leaves any of the rest open, and settling
+    /// [`Self::Any`] settles nothing by name.
     pub fn without(&self, other: &Self) -> Self {
-        Self {
-            bits: self.bits & !other.bits,
+        match (self, other) {
+            (Self::Named(ours), Self::Named(theirs)) => Self::Named(ours - theirs),
+            (ours, Self::Any) | (ours @ Self::Any, Self::Named(_)) => ours.clone(),
         }
     }
 
     /// Everything both sets hold.
     pub fn common_with(&self, other: &Self) -> Self {
-        Self {
-            bits: self.bits & other.bits,
+        match (self, other) {
+            (Self::Named(ours), Self::Named(theirs)) => Self::Named(ours & theirs),
+            (Self::Any, both) | (both, Self::Any) => both.clone(),
         }
     }
 }
 
 impl Lattice for OpenObligations {
     fn bottom() -> Self {
-        Self { bits: 0 }
+        Self::Named(BTreeSet::new())
     }
 
     fn top() -> Self {
-        Self { bits: u128::MAX }
+        Self::Any
     }
 
     fn join(&self, other: &Self) -> Self {
@@ -101,6 +89,10 @@ impl Lattice for OpenObligations {
     }
 
     fn le(&self, other: &Self) -> bool {
-        self.without(other).is_empty()
+        match (self, other) {
+            (_, Self::Any) => true,
+            (Self::Any, Self::Named(_)) => false,
+            (Self::Named(ours), Self::Named(theirs)) => ours.is_subset(theirs),
+        }
     }
 }

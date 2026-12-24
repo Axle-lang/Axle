@@ -1,0 +1,84 @@
+// EXPECTED_EXIT: 0
+// An enum's payload and a closure's environment are released where they are
+// stored. A function called on a stack keeps them in its locals; the same
+// function launched as a task keeps them on its frame, across its waits.
+
+class Node {
+    pub v : i32;
+    constructor(v : i32) { self.v = v; }
+}
+
+enum Got { Full(Node), Text(string), Empty }
+
+fn tick(n : i32) : i32 {
+    sleep(1);
+    return n;
+}
+
+fn adder(k : i32) : (i32) => i32 {
+    return (x : i32) => x + k;
+}
+
+fn got(n : i32) : Got {
+    if (n == 0) { return Got::Empty; }
+    if (n == 1) { return Got::Text("n" + n); }
+    return Got::Full(new Node(n));
+}
+
+// The payload leaves the enum for a local before the wait.
+fn movesOut(n : i32) : i32 {
+    let held : Got = got(n);
+    let kept : Node = match held {
+        Got::Full(node) => node,
+        Got::Text(text) => { return 1 + text.length as i32; },
+        Got::Empty => { return 0; }
+    };
+    let waited : i32 = tick(1);
+    return waited + kept.v;
+}
+
+// The payload is read after the wait, and stays the enum's.
+fn readsAfter(n : i32) : i32 {
+    let held : Got = got(n);
+    let waited : i32 = tick(1);
+    return waited + match held {
+        Got::Full(node) => node.v,
+        Got::Text(text) => text.length as i32,
+        Got::Empty => 0
+    };
+}
+
+// The arm waits while it holds the payload.
+fn waitsInTheArm(n : i32) : i32 {
+    let held : Got = got(n);
+    return match held {
+        Got::Full(node) => tick(1) + node.v,
+        Got::Text(text) => tick(text.length as i32),
+        Got::Empty => 0
+    };
+}
+
+fn callsAClosure(n : i32) : i32 {
+    let add : (i32) => i32 = adder(n);
+    let waited : i32 = tick(1);
+    return add(waited);
+}
+
+fn all(n : i32) : i32 {
+    return movesOut(n) * 1000 + readsAfter(n) * 100 + waitsInTheArm(n) * 10 + callsAClosure(n);
+}
+
+fn main() : i32 {
+    let wanted : i32[] = [101, 3322, 3333];
+    for (n of 0..3) {
+        if (all(n) != wanted[n]) { return 1 + n; }
+        let launched : i32 = await spawn all(n);
+        if (launched != wanted[n]) { return 11 + n; }
+        let parts : i32 = (await spawn movesOut(n)) * 1000
+            + (await spawn readsAfter(n)) * 100
+            + (await spawn waitsInTheArm(n)) * 10
+            + (await spawn callsAClosure(n));
+        if (parts != wanted[n]) { return 21 + n; }
+    }
+    return 0;
+}

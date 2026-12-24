@@ -58,7 +58,6 @@ impl Parser {
             return Ok(AxleType::Function {
                 params: types,
                 return_type: Box::new(return_type),
-                is_async: false,
                 is_variadic: false,
                 abi: None,
             });

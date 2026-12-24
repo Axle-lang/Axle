@@ -374,6 +374,9 @@ class Process : Closeable {
     @wait(parks)
     pub extern "C" fn waitFor(self) : i32;
 
+    /** What a launched function awaits in place of `waitFor`; no source calls it. */
+    extern "C" fn __pollWaitFor(self) : Future<i32>;
+
     /**
      * The child's exit status; only meaningful after it has exited. `-1` when
      * it ended in a way the platform gives no exit number for — a unix signal

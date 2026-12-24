@@ -62,14 +62,6 @@ impl SemanticError {
     );
 
     def_error!(
-        mut_struct_param_in_async_fn(name: &str, function: &str) = E0793,
-        "`mut {name}` cannot write the caller's struct in the `async fn` `{function}`",
-        label = "`async fn` takes a `mut` struct parameter",
-        hint = "An `async fn` owns its arguments in its own frame, which outlives the call \
-                that started it. Take `{name}` by value and return the new struct."
-    );
-
-    def_error!(
         mut_struct_param_in_extern_fn(name: &str, function: &str) = E0793,
         "`mut {name}` cannot write the caller's struct in the `extern \"C\"` function `{function}`",
         label = "`extern \"C\"` function takes a `mut` struct parameter",

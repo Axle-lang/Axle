@@ -33,28 +33,23 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
-use axle_hir_core::verdict::LaunchJoins;
 
 use axle_hir::program::HirFunction;
 use axle_hir::visitor::walk_hir_block;
-
-use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::local_flow;
 use super::reclaim_scan::Scan;
 use crate::hir_passes::memory::drop_insertion::bindings::own_params::RetargetedParam;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// What the reclaim scan reads besides the body, travelling together through the
 /// three questions it answers.
 #[derive(Clone, Copy)]
 pub(in super::super) struct ReclaimInputs<'a> {
-    /// Call-target resolution and per-parameter retention.
-    pub(in super::super) facts: &'a OwnershipFacts,
-    /// Per-`FunctionId` verdict on what a call's result leaves the caller
-    /// holding.
-    pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
+    /// Call-target resolution, per-parameter retention, and what a call leaves
+    /// its caller holding.
+    pub(in super::super) callees: CalleeReturns<'a>,
     /// The locals the move collector already gave away.
     pub(in super::super) moved_out: &'a HashSet<LocalId>,
     /// The type tables that say which local types a reclaim releases.
@@ -85,8 +80,7 @@ impl<'a> ReclaimInputs<'a> {
             .map(|(id, _)| id)
             .collect();
         let mut scan = Scan {
-            facts: self.facts,
-            returns_owned_fresh: self.returns_owned_fresh,
+            callees: self.callees,
             transferred: retargeted.iter().map(|r| r.binding).collect(),
             reassigned: HashSet::new(),
             fresh_values: HashSet::new(),
@@ -130,19 +124,23 @@ impl<'a> ReclaimInputs<'a> {
         self.floor_of(&bindings, &scan, LaunchUse::Unlaunched)
     }
 
-    /// The reassigned locals whose launches are all joined
-    /// ([`LaunchJoins::AwaitedAtEveryNormalExit`]) and whose every store displaces
+    /// The reassigned locals of `joined`, whose launches are all awaited
+    /// ([`LaunchJoins::AwaitedAtEveryNormalExit`]), and whose every store displaces
     /// a value only the local holds: the floor with the launch reads not counted
     /// as escapes. Their displaced values are released after the awaits, never
     /// at the store, where a task may still read them.
-    pub(in super::super) fn eligible_after_tasks(self, f: &HirFunction) -> HashSet<LocalId> {
-        let joined =
-            f.locals_stamped(|local| local.launch_joins == LaunchJoins::AwaitedAtEveryNormalExit);
+    ///
+    /// [`LaunchJoins::AwaitedAtEveryNormalExit`]: axle_hir_core::verdict::LaunchJoins::AwaitedAtEveryNormalExit
+    pub(in super::super) fn eligible_after_tasks(
+        self,
+        f: &HirFunction,
+        joined: &HashSet<LocalId>,
+    ) -> HashSet<LocalId> {
         if joined.is_empty() {
             return HashSet::new();
         }
         let (reclaimable, scan) = self.scan(f, &[], joined.clone());
-        let candidates: HashSet<LocalId> = reclaimable.intersection(&joined).copied().collect();
+        let candidates: HashSet<LocalId> = reclaimable.intersection(joined).copied().collect();
         self.floor_of(&candidates, &scan, LaunchUse::JoinedLaunches)
     }
 
@@ -214,7 +212,7 @@ impl<'a> ReclaimInputs<'a> {
             .filter(|id| scan.fresh_init.contains(id) && !scan.wrong_tier_def.contains(id))
             .collect();
         let hand_overs = scan.hand_overs();
-        local_flow::flow_sensitive_sites(f, self.facts, &candidates, &hand_overs)
+        local_flow::flow_sensitive_sites(f, self.callees.facts, &candidates, &hand_overs)
             .unwrap_or_default()
     }
 }
@@ -236,7 +234,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
     use axle_hir_core::ty::{ArraySize, HirType};
-    use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};
+    use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy, MachineForm};
 
     use axle_hir::expr::{
         HirAllocation, HirArraySegment, HirAssignExpr, HirCallTarget, HirExpr, HirExprKind,
@@ -354,8 +352,11 @@ mod tests {
         let dispatch = TraitDispatch::of(&p);
         let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
         ReclaimInputs {
-            facts: &facts,
-            returns_owned_fresh: &returns_owned_fresh,
+            callees: CalleeReturns {
+                facts: &facts,
+                proven: &returns_owned_fresh,
+                dispatch: &dispatch,
+            },
             moved_out: &HashSet::new(),
             // No value type carries a teardown in these fixtures: every local
             // under test is an array or an owned object.
@@ -377,8 +378,11 @@ mod tests {
         let dispatch = TraitDispatch::of(&p);
         let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
         ReclaimInputs {
-            facts: &facts,
-            returns_owned_fresh: &returns_owned_fresh,
+            callees: CalleeReturns {
+                facts: &facts,
+                proven: &returns_owned_fresh,
+                dispatch: &dispatch,
+            },
             moved_out: &HashSet::new(),
             types: ReclaimableTypes {
                 value_destructors: &HashSet::new(),
@@ -829,8 +833,11 @@ mod tests {
         let dispatch = TraitDispatch::of(&p);
         let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
         ReclaimInputs {
-            facts: &facts,
-            returns_owned_fresh: &returns_owned_fresh,
+            callees: CalleeReturns {
+                facts: &facts,
+                proven: &returns_owned_fresh,
+                dispatch: &dispatch,
+            },
             moved_out: moved,
             types: ReclaimableTypes {
                 value_destructors: &HashSet::new(),
@@ -850,8 +857,11 @@ mod tests {
         let dispatch = TraitDispatch::of(&p);
         let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
         ReclaimInputs {
-            facts: &facts,
-            returns_owned_fresh: &returns_owned_fresh,
+            callees: CalleeReturns {
+                facts: &facts,
+                proven: &returns_owned_fresh,
+                dispatch: &dispatch,
+            },
             moved_out: moved,
             types: ReclaimableTypes {
                 value_destructors: &HashSet::new(),
@@ -889,9 +899,9 @@ mod tests {
         );
     }
 
-    /// A callee taking its single array parameter by `kind`, `is_async` when
-    /// it is a coroutine.
-    fn keeping_callee(kind: OwnershipKind, is_async: bool) -> HirFunction {
+    /// A callee taking its single array parameter by `kind`, compiled
+    /// as `machine` says.
+    fn keeping_callee(kind: OwnershipKind, machine: MachineForm) -> HirFunction {
         HirFunction {
             params: vec![axle_hir::program::HirParameter {
                 id: ParamId::new(0),
@@ -901,7 +911,7 @@ mod tests {
                 span: sp(),
                 ..Default::default()
             }],
-            is_async,
+            machine,
             ..Default::default()
         }
     }
@@ -939,18 +949,18 @@ mod tests {
             )
         };
         let moved = HashSet::from([LocalId::new(0)]);
-        for (keeper, is_async) in [
-            (OwnershipKind::Owned, false),
-            (OwnershipKind::Borrowed, true),
+        for (keeper, machine) in [
+            (OwnershipKind::Owned, MachineForm::Plain),
+            (OwnershipKind::Borrowed, MachineForm::Unlowered),
         ] {
-            let sites = flow_sites_of(build(), vec![keeping_callee(keeper, is_async)], &moved);
+            let sites = flow_sites_of(build(), vec![keeping_callee(keeper, machine)], &moved);
             assert!(
                 sites.contains(&HirNodeId::new(10)),
-                "{keeper:?} async={is_async}: the store ahead of the move is a site"
+                "{keeper:?} {machine:?}: the store ahead of the move is a site"
             );
             assert!(
                 !sites.contains(&HirNodeId::new(20)),
-                "{keeper:?} async={is_async}: the store after the move is not"
+                "{keeper:?} {machine:?}: the store after the move is not"
             );
         }
     }
@@ -1198,8 +1208,11 @@ fn resize(n : i64) : i64 {
         let dispatch = TraitDispatch::of(&p);
         let returns_owned_fresh = returns_fresh::compute(&p, &facts, &dispatch);
         ReclaimInputs {
-            facts: &facts,
-            returns_owned_fresh: &returns_owned_fresh,
+            callees: CalleeReturns {
+                facts: &facts,
+                proven: &returns_owned_fresh,
+                dispatch: &dispatch,
+            },
             moved_out: &HashSet::new(),
             types: ReclaimableTypes {
                 value_destructors: &HashSet::new(),

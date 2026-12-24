@@ -4,7 +4,7 @@
 //!
 //! What every re-entrant lock in this runtime asks to tell "the thread that
 //! already holds this" from "a contender": a plain frame's
-//! [`Holder`](crate::wait::Holder), recorded by the task-aware locks and the
+//! [`Holder`](crate::coro::Holder), recorded by the task-aware locks and the
 //! `synchronized` registry. One source, or a lock keyed on one and released
 //! against another silently loses its exclusion.
 //!

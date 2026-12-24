@@ -2,8 +2,8 @@
 // Regression repro for the reactor readiness correlation
 // (crates/4-runtime/axle_runtime/src/concurrency/coro/scheduler.rs `advance_io_round`
 // / `poll_fds`): 80 concurrent echo clients against one server, all
-// event-loop futures, zero spawned threads — a wider fan-out than
-// async_many_clients_one_thread.axle (50) and a longer per-connection
+// event-loop waits, zero spawned threads — a wider fan-out than
+// event_loop_many_clients.axle (50) and a longer per-connection
 // message, so more rounds land after a `poll(2)` wait with most sockets
 // genuinely not ready. `poll(2)`'s `revents` now gate which fds actually
 // get a `try_complete` attempt each round; a bug in that correlation would
@@ -19,21 +19,21 @@
 use std::net::ServerSocket;
 use std::net::Socket;
 
-async fn serveMany(srv : ServerSocket, n : i32) : i32 ! IOException, IllegalArgumentException {
+fn serveMany(srv : ServerSocket, n : i32) : i32 ! IOException, IllegalArgumentException {
     if (n == 0) { return 0; }
-    let peer : Socket = await srv.acceptAsync();
-    let msg : string = await peer.readAsync(256);
-    await peer.writeAsync(msg);
+    let peer : Socket = srv.accept();
+    let msg : string = peer.read(256);
+    peer.write(msg);
     peer.close();
-    let rest : i32 = await serveMany(srv, n - 1);
+    let rest : i32 = serveMany(srv, n - 1);
     return rest + 1;
 }
 
-async fn oneClient(port : i32) : i32 ! IOException, IllegalArgumentException {
+fn oneClient(port : i32) : i32 ! IOException, IllegalArgumentException {
     let s : Socket = new Socket("127.0.0.1", port);
-    await s.connectAsync();
-    await s.writeAsync("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
-    let reply : string = await s.readAsync(256);
+    s.connect();
+    s.write("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
+    let reply : string = s.read(256);
     s.close();
     if (reply.equals("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")) { return 1; }
     return 0;
@@ -46,10 +46,10 @@ fn main() : i32 {
         srv.bind();
         let port : i32 = srv.getLocalPort();
 
-        let server : Future<i32> = serveMany(srv, n);
+        let server : Future<i32> = spawn serveMany(srv, n);
         var clients : Future<i32>[80];
         for (i of 0..n) {
-            clients[i] = oneClient(port);
+            clients[i] = spawn oneClient(port);
         }
 
         var ok : i32 = 0;

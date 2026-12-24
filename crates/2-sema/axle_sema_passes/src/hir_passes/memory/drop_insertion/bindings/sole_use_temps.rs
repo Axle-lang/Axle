@@ -1,6 +1,6 @@
 //! The temps a lowering puts between a producer and the place that takes it over.
 //!
-//! Built once per function, consulted by `ledger::acquisition` when it asks
+//! Built once per function, consulted by `ledger::origin` when it asks
 //! whether a struct literal was built from storage this body obtained, and by
 //! `program::returns_fresh` when the literal is what a function returns — one
 //! answer for the two, or a returned struct is released by a caller its callee
@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, StorageOrigin};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
@@ -143,15 +143,12 @@ struct Scan<'a> {
 impl Scan<'_> {
     /// `true` when `init` hands the binding a buffer nothing else names.
     fn mints_a_buffer(&self, init: &HirExpr) -> bool {
-        if is_fresh_owned_alloc(init) {
-            return true;
-        }
-        if let HirExprKind::Call(call) = &init.kind {
+        if let StorageOrigin::Call(call) = init.storage_origin() {
             return self
                 .strings
                 .call_returns_owned(&call.target, self.ownership);
         }
-        false
+        is_fresh_owned_alloc(init)
     }
 }
 

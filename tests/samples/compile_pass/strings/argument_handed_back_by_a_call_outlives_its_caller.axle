@@ -1,0 +1,88 @@
+// EXPECTED_EXIT: 0
+// A function that returns one of its arguments returns the caller's own buffer.
+// A caller that hands that result on must not free the argument on its way out:
+// the reader would find a released buffer. The churn between the call and the
+// comparison reuses whatever was released.
+struct Line { pub src : string = ""; }
+
+fn made(n : i32) : string {
+    return "value " + n.toString() + " with enough text to live on the heap";
+}
+
+fn second(a : string, b : string) : string { return b; }
+
+fn either(a : string, b : string, pick_first : bool) : string {
+    if (pick_first) { return a; }
+    return b;
+}
+
+fn source(l : Line) : string { return l.src; }
+
+fn direct(n : i32) : string {
+    let a = made(n);
+    let b = made(n + 1);
+    return second(a, b);
+}
+
+fn named(n : i32) : string {
+    let a = made(n);
+    let b = made(n + 1);
+    let r = second(a, b);
+    let q = r;
+    return q;
+}
+
+fn chosen(n : i32, pick_first : bool) : string {
+    let a = made(n);
+    let b = made(n + 1);
+    return either(a, b, pick_first);
+}
+
+fn throughStruct(n : i32) : string {
+    let l = Line { src: made(n) };
+    return source(l);
+}
+
+fn outOfALoop(n : i32) : string {
+    var last = "";
+    for (i of 0..3) {
+        let s = made(n + i);
+        let r = second("", s);
+        last = r;
+    }
+    return last;
+}
+
+fn churn() : i64 {
+    var total : i64 = 0;
+    for (i of 0..20) {
+        let z = made(i + 500);
+        total = total + z.length;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    for (i of 0..200) {
+        let a = direct(i);
+        churn();
+        if (a != made(i + 1)) { return 1; }
+
+        let b = named(i);
+        churn();
+        if (b != made(i + 1)) { return 2; }
+
+        let c = chosen(i, i % 2 == 0);
+        churn();
+        if (c != made(i + i % 2)) { return 3; }
+
+        let d = throughStruct(i);
+        churn();
+        if (d != made(i)) { return 4; }
+
+        let e = outOfALoop(i);
+        churn();
+        if (e != made(i + 2)) { return 5; }
+    }
+    return 0;
+}

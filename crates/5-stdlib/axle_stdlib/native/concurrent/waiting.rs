@@ -24,8 +24,9 @@ use std::sync::Arc;
 
 use axle_common::lang::exception_name;
 
+use axle_runtime::coro;
 use axle_runtime::marshal::AxleException;
-use axle_runtime::wait::Closed;
+use axle_runtime::wait::{Closed, Poll};
 
 use crate::native::{diagnostics, handles};
 
@@ -60,6 +61,57 @@ pub(super) fn take_or_wait<T: 'static>(
         },
     }
 }
+
+impl Reached {
+    /// Raise a wait that did not end on its primitive as the
+    /// `InterruptedException` the waiting verb of `class` declares.
+    pub(super) fn raise_as_interrupted(self, class: &str) {
+        match self {
+            Reached::Primitive => {}
+            Reached::NullHandle => raise_null_handle_as_interrupted(class),
+            Reached::Closed => raise_closed_as_interrupted(class),
+        }
+    }
+}
+
+/// [`take_or_wait`] for a machine: the `Future<void>` it awaits, settled at
+/// once when `try_take` could, and otherwise looked at with `poll` on a share.
+/// `cut_short` is what the verb does when the wait ends on no primitive.
+pub(super) fn take_or_suspend<T: 'static>(
+    handle: i64,
+    cut_short: impl Fn(Reached) + 'static,
+    try_take: impl FnOnce(&T) -> bool,
+    poll: impl Fn(&T) -> Poll<Result<(), Closed>> + 'static,
+) -> i64 {
+    match handles::with::<Arc<T>, bool>(handle, |primitive| try_take(Arc::as_ref(primitive))) {
+        Some(true) => coro::register_ready(VOID),
+        Some(false) | None => suspend(handle, cut_short, poll),
+    }
+}
+
+/// The `Future<void>` of a wait `poll` answers, on a share of the primitive
+/// behind `handle`.
+pub(super) fn suspend<T: 'static>(
+    handle: i64,
+    cut_short: impl Fn(Reached) + 'static,
+    poll: impl Fn(&T) -> Poll<Result<(), Closed>> + 'static,
+) -> i64 {
+    let Some(primitive) = share::<T>(handle) else {
+        cut_short(Reached::NullHandle);
+        return coro::register_ready(VOID);
+    };
+    coro::register_wait(move || match poll(&primitive) {
+        Poll::Pending => None,
+        Poll::Ready(Ok(())) => Some(VOID),
+        Poll::Ready(Err(Closed)) => {
+            cut_short(Reached::Closed);
+            Some(VOID)
+        }
+    })
+}
+
+/// The word a `Future<void>` settles with.
+pub(super) const VOID: i64 = 0;
 
 /// A share of the primitive behind `handle`, raising nothing on the null one.
 ///

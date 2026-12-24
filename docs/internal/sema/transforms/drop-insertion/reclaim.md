@@ -326,8 +326,8 @@ when all of these hold:
   `refcount_balance`; a read of a borrowed object or string is not);
 - it is reassigned at least once;
 - no move or alias takes its value out — a store, an argument any party keeps
-  past the call (the callee, a container it fills, the coroutine frame of an
-  `async` callee: `OwnershipFacts::holders_of` whole, the widest answer the move
+  past the call (the callee, a container it fills, the frame of a
+  machine callee: `OwnershipFacts::holders_of` whole, the widest answer the move
   collector gives), an aggregate operand (struct, array, tuple, enum payload,
   concat slot), a retaining constructor argument or the operand a `share`
   consumes, stated once in `reclaim/aliasing.rs` and read by both stages;
@@ -441,8 +441,11 @@ accumulator withholds it like any other — and the returned copy.
   (`Usage::is_accumulator`): exactly one declaration, declared from an owning
   initialiser, at least one owning store, every write an owning store, every read
   either a copy or the whole returned value, and no closure capture. The body must
-  also not be async, carried, or one that launches a task, builds a lambda or an
-  async block.
+  also not be carried, launch a task or build a lambda.
+- **In a machine** the snapshot and the accumulator are two frame fields naming one
+  buffer while the new value is waited for. Neither is on the frame's release list
+  then ([`../machine-lowering.md`](../machine-lowering.md)), so a frame torn down
+  inside that wait loses the buffer rather than freeing it twice.
 - **The nullable lift:** a `string | null` local qualifies by the same rule, with
   `null` and a `NullableWrap` of an owning value counting as owning. The release
   skips a null, so the store that displaces the initial `null` frees nothing. The
@@ -456,7 +459,7 @@ accumulator withholds it like any other — and the returned copy.
   local's type. The final value is registered for a scope-exit `StringFree` when
   the accumulator is declared. The new value is computed first, so `s = s + s`
   reads the old buffer before it is freed.
-- **Otherwise:** any other read, write, capture, launch or async body leaves the
+- **Otherwise:** any other read, write, capture or launch leaves the
   local alone.
 
 ## Limits
@@ -468,7 +471,7 @@ accumulator withholds it like any other — and the returned copy.
 | `s = c` where `s` outlives `c` but the two are filed differently (another plan, another class) | The release stays with `c`'s block and `s` reads a freed buffer once that block ends. | a transfer that re-files `s` under `c`'s plan |
 | `s = c` under a branch or in a loop, where another name reaches `s`'s old value | The release stays with `c`'s block and `s` reads a freed buffer once that block ends. | a release conditional on the store having run |
 | A store whose value is another local that is read again afterwards | The release passes to `s`, but the displaced value is not proven unique, so it leaks. | a liveness fact on `c` |
-| A string accumulator that is captured, launched, read in another shape, or sits in an async body | Left alone, so each superseded string leaks | the `string_accumulator` predicate, and a per-store release that covers those reads |
+| A string accumulator that is captured, launched or read in another shape | Left alone, so each superseded string leaks | the `string_accumulator` predicate, and a per-store release that covers those reads |
 
 ## See also
 

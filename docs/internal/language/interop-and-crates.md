@@ -239,11 +239,9 @@ address was always there, and the fat pair is what codegen would otherwise
 have built around it. A lambda that captures nothing degrades too (sema
 hoists it to a top-level function first).
 
-Three things make one word impossible, and each is its own **E0748**
-message because each has a different fix: the function **captures**, it
-**can throw** (the unwind would cross a frame the foreign caller owns), or
-it is **`async`** (the body is a state machine, not something a caller can
-invoke and wait on). A value that merely *holds* a function — a binding, a
+Two things make one word impossible, and each is its own **E0748**
+message because each has a different fix: the function **captures**, or it
+**can throw** (the unwind would cross a frame the foreign caller owns). A value that merely *holds* a function — a binding, a
 field — is refused too: what is handed over is a function's own address, so
 it has to be one this program declares. That refusal is also **E0748**, worded for a value that names no function.
 
@@ -390,7 +388,7 @@ Scaffold with `axle new <name>` (bin) or `axle new <name> --lib` (lib).
 | Item | State | Where it would plug in |
 |---|---|---|
 | Captures in a C callback | Refused by design (**E0748**). A thin pointer has no environment, so a callback that needs state reaches it through a global, since the caller passes no environment. | `adopt_thin_fn_type` and `refusal` in `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/thin_fn.rs`. |
-| Throwing or `async` callback | Refused by design (**E0748**). | The same refusal function. |
+| Throwing callback | Refused by design (**E0748**). | The same refusal function. |
 | Record passed by value across an export | Refused by design (**E0753**). Take a `ptr<T>` parameter. | `check_export_signature` in `crates/2-sema/axle_sema_passes/src/hir_checks/ffi/extern_layout.rs`. |
 | Trait default body of a dependency crate | Grafted onto a declarer in the dependent crate when the body names only literals, `self`, its parameters and the members reached through them; any other body, and a generic trait, is refused with **E0026** at the declarer. | `crates/2-sema/axle_sema_lowering/src/hir_builder/type_def/trait_default_carry.rs`. |
 
@@ -407,6 +405,6 @@ a declaration carries to select the target.
 | `@layout(packed)` on a record that is not `extern "C"` | padding is not observable | E0751 | none located |
 | `sizeof` / `offsetof` on an ordinary record | layout is not promised | E0752 | none located |
 | an exported signature with a string, a class, or a record by value | no C representation | E0753 | `compile_fail/ffi/export_record_by_value.axle`, `compile_fail/ffi/export_signature_not_c.axle` |
-| a lambda, a throwing function or an `async fn` as a C function pointer | one word cannot carry it | E0748 | `compile_fail/ffi/c_function_pointer_lambda.axle`, `compile_fail/ffi/c_function_pointer_throws.axle` |
+| a lambda or a throwing function as a C function pointer | one word cannot carry it | E0748 | `compile_fail/ffi/c_function_pointer_lambda.axle`, `compile_fail/ffi/c_function_pointer_throws.axle` |
 | a `ptr` cast to or from a thin function pointer outside `unsafe` | the address is unchecked | E0707 | `compile_fail/ffi/c_function_pointer_cast_outside_unsafe.axle` |
 | an annotation other than `@target` on an `extern "C" from` block | a binding names one member | E0012 | none located |

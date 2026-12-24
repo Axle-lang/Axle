@@ -40,12 +40,27 @@ pub enum ArgHandover {
         release: HandedRelease,
     },
     /// A stdlib handle the launching frame stops closing: an `i64` box address any
-    /// number of tasks may name, with no count to say when the last one is done.
+    /// number of tasks may name, with no count to say when the last one is done
+    /// and no proof that the frame awaits them all.
     /// Left open rather than closed under a task still using it.
     Abandoned,
 }
 
 impl ArgHandover {
+    /// Whether the task releases the argument's own slot once its target
+    /// returned.
+    ///
+    /// A [`Self::RootTransferred`] argument answers `false`: it stays a borrow,
+    /// and the release is its root's, handed over in a slot of its own.
+    pub fn owes_a_release(&self) -> bool {
+        match self {
+            ArgHandover::CoOwned { .. } | ArgHandover::Transferred(_) => true,
+            ArgHandover::Lent | ArgHandover::Abandoned | ArgHandover::RootTransferred { .. } => {
+                false
+            }
+        }
+    }
+
     /// How the argument's own value leaves the launching frame: the task
     /// releases it (`Launch`), or nothing does because the handle is left open
     /// (`Leaks`). `None` when the frame keeps it: lent, co-owned, or a

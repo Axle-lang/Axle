@@ -56,7 +56,7 @@ Three properties hold this together:
     (`is_stdlib_build` in `field_layout`);
   - throwable classes: the runtime's `ExceptionPayload { message@0, type_id@8 }`
     ABI;
-  - `async fn` frames: an ABI shared with the coroutine runtime, which resumes a
+  - machine frames: an ABI shared with the coroutine runtime, which resumes a
     frame it did not lay out;
   - classes in an inheritance chain: a base's fields are flattened into the child,
     so one permutation would have to hold for both;
@@ -94,7 +94,7 @@ consult it:
   `alloc/free.rs` is an internal error (`read::place::refuse_inlined_release`),
   since lowering it would hand the allocator an interior pointer.
 
-The set is per program and user-only. Stdlib types, throwables, async frames,
+The set is per program and user-only. Stdlib types, throwables, machine frames,
 `extern "C"` types and anything in a class hierarchy are excluded. An absent entry
 is the pointer field every class had before.
 

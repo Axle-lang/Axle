@@ -9,9 +9,9 @@ use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::tables::intrinsics::IntrinsicLowering;
 use axle_hir_core::ty::{HirType, SlotWindow};
 use axle_hir_core::verdict::{
-    AsyncDropKind, AsyncFrameArrayDrop, AsyncFrameDrop, CallConvention, FailureRecord,
-    HirFunctionKind, InlineHint, InlineRequest, PurityInfo, ReturnPointerClaim, SelfAbiKind,
-    TerminationInfo, TraitReleaseBody,
+    CallConvention, FailureRecord, FrameArrayDrop, FrameFieldDrop, HirFunctionKind, InlineHint,
+    InlineRequest, PurityInfo, ReturnPointerClaim, SelfAbiKind, SlotDropKind, TerminationInfo,
+    TraitReleaseBody,
 };
 
 use axle_hir::expr::ClosureEnvLayout;
@@ -123,41 +123,41 @@ pub(crate) fn is_promoted_entry(f: &HirFunction) -> bool {
     f.is_program_entry() && matches!(return_type(f), HirType::Unit)
 }
 
-/// The coroutine frame type of an async resume machine, or `None` for an
+/// The coroutine frame type of a resume function, or `None` for an
 /// ordinary function.
 ///
-/// Sema's `async_lowering` stamps it on the resume function it mints, and its
+/// Sema's `machine_lowering` stamps it on the resume function it mints, and its
 /// presence is what marks the uniform i64 machine ABI — whose logical value is
 /// [`return_type`].
-pub(crate) fn async_frame(f: &HirFunction) -> Option<TypeId> {
-    f.async_frame
+pub(crate) fn machine_frame(f: &HirFunction) -> Option<TypeId> {
+    f.machine_frame()
 }
 
-/// The frame fields an async resume machine is the last owner of, each with the
+/// The frame fields a resume function is the last owner of, each with the
 /// release it needs.
 ///
-/// Stamped by `async_lowering`, which is also what nulls each at the release the
+/// Stamped by `machine_lowering`, which is also what nulls each at the release the
 /// body performs — nothing downstream can recover which locals sema hoisted onto
 /// the frame, so the list is read and never rebuilt.
-pub(crate) fn async_frame_drops(f: &HirFunction) -> &[AsyncFrameDrop] {
-    &f.async_frame_drops
+pub(crate) fn frame_drops(f: &HirFunction) -> &[FrameFieldDrop] {
+    &f.frame_drops
 }
 
 /// The owned `T[]` fields of the frame, each with the release the body performs
 /// on it — the arrays of the same teardown, which the runtime releases through a
 /// function codegen emits.
-pub(crate) fn async_array_drops(f: &HirFunction) -> &[AsyncFrameArrayDrop] {
-    &f.async_array_drops
+pub(crate) fn frame_array_drops(f: &HirFunction) -> &[FrameArrayDrop] {
+    &f.frame_array_drops
 }
 
 /// How a coroutine's *result* is released when a cancel discards it unawaited,
 /// or `None` when it owns nothing.
 ///
-/// Stamped by `async_lowering` beside the frame drops: the result is invisible
+/// Stamped by `machine_lowering` beside the frame drops: the result is invisible
 /// to the frame's own teardown, so the release rides in `axle_coro_create`'s
 /// arguments.
-pub(crate) fn async_result_drop(f: &HirFunction) -> Option<AsyncDropKind> {
-    f.async_result_drop
+pub(crate) fn machine_result_drop(f: &HirFunction) -> Option<SlotDropKind> {
+    f.machine_result_drop
 }
 
 /// The kind of function — free, method, constructor, destructor, static method
@@ -335,11 +335,11 @@ pub(crate) fn termination<'hir>(
 mod tests {
     use axle_hir_core::ids::{ParamId, TypeId};
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::SelfAbiKind;
+    use axle_hir_core::verdict::{MachineForm, SelfAbiKind};
 
     use axle_hir::program::{HirFunction, HirParameter};
 
-    use super::{abi_params, async_frame, effective_return_type, return_type, tail_expr_returns};
+    use super::{abi_params, effective_return_type, machine_frame, return_type, tail_expr_returns};
 
     fn param(name: &str) -> HirParameter {
         HirParameter {
@@ -421,25 +421,27 @@ mod tests {
         assert!(matches!(return_type(&f), HirType::Unit));
     }
 
-    /// An ordinary function is not an async resume machine.
+    /// An ordinary function is no resume function.
     #[test]
-    fn test_async_frame_of_an_ordinary_function_is_none() {
+    fn test_machine_frame_of_an_ordinary_function_is_none() {
         let f = HirFunction {
             name: "f".into(),
             ..Default::default()
         };
-        assert!(async_frame(&f).is_none());
+        assert!(machine_frame(&f).is_none());
     }
 
     /// A resume machine's frame type is the one sema stamped on it.
     #[test]
-    fn test_async_frame_reads_the_stamped_frame_type() {
+    fn test_machine_frame_reads_the_stamped_frame_type() {
         let f = HirFunction {
             name: "f".into(),
-            async_frame: Some(TypeId::new(3)),
+            machine: MachineForm::Resume {
+                frame: TypeId::new(3),
+            },
             ..Default::default()
         };
-        assert_eq!(async_frame(&f), Some(TypeId::new(3)));
+        assert_eq!(machine_frame(&f), Some(TypeId::new(3)));
     }
 
     /// The implicit tail value is routed through a `return` only when sema says so.

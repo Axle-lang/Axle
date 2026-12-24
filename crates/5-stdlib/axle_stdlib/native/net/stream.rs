@@ -29,15 +29,17 @@ use std::sync::Arc;
 
 use axle_common::lang::exception_name;
 
+use axle_runtime::coro::register_ready;
 use axle_runtime::marshal::AxleException;
 use axle_stdlib_macros::axle_native;
 
-use super::blocking;
 use super::refusal::{network_refusal, Refusal, Subject};
 use super::socket::SharedStream;
-use super::sys::{Shutdown, SysError};
+use super::stream_wait::{self, Source};
+use super::sys::{Shutdown, Sock, SysError};
+use crate::native::caller_buffer::Destination;
 use crate::native::class_names::{SOCKET_INPUT_STREAM, SOCKET_OUTPUT_STREAM};
-use crate::native::errors::{AxleError, AxleResult};
+use crate::native::errors::AxleResult;
 use crate::native::handles;
 
 /// Largest read accepted in one `readInto` call; a `max` above this is
@@ -82,40 +84,18 @@ impl SocketInputStream {
     /// question, and only the caller can answer it without loss.
     ///
     /// The wait leaves the carrier with no lock held — see
-    /// [`super::blocking`]. The worker waits for readiness in slices and reads
-    /// the socket's close mark between them ([`super::sys::BlockingWait`]),
-    /// which is how a close reaches it where `shutdown` leaves a blocked `recv`
-    /// asleep.
+    /// [`super::stream_wait`].
     pub fn read_into(&self, buf: &mut [u8]) -> AxleResult<usize> {
-        let sock =
-            self.stream.lock().as_ref().map(Arc::clone).ok_or_else(|| {
-                network_refusal(Subject::InputStream, Refusal::ClosedOrNotConnected)
-            })?;
-        // Non-blocking: what already arrived needs no worker and no copy.
-        if sock.is_nonblocking() {
-            match sock.recv(buf) {
-                Err(e) if e.is_would_block() => {}
-                Err(_) if sock.is_read_closed() => return Ok(0),
-                done => return done.map_err(|e| AxleError::Network(e.to_string())),
-            }
-        }
-        let wait = sock.blocking_wait();
-        let wanted = buf.len();
-        // A borrow cannot cross the `'static` hand-off: the worker fills its
-        // own `Vec`, copied back below.
-        let (read, filled) = blocking::offload(move || {
-            let mut owned = vec![0u8; wanted];
-            let read = wait
-                .recv(&mut owned)
-                .map_err(|e| AxleError::Network(e.to_string()))?;
-            Ok::<_, AxleError>((read, owned))
-        })??;
-        // `read` never exceeds `wanted`, so both windows exist; a count a broken
-        // seam reported past that simply copies nothing.
-        if let (Some(dst), Some(src)) = (buf.get_mut(..read), filled.get(..read)) {
-            dst.copy_from_slice(src);
-        }
-        Ok(read)
+        let sock = self.connected()?;
+        // SAFETY: `buf` is borrowed for the whole call, which ends with the wait.
+        let into = unsafe { Destination::new(buf.as_mut_ptr(), buf.len()) };
+        stream_wait::read(&sock, into)
+    }
+
+    /// A share of the live descriptor, taken so the wait holds no lock.
+    fn connected(&self) -> AxleResult<Arc<Sock>> {
+        let live = self.stream.lock().as_ref().map(Arc::clone);
+        live.ok_or_else(|| network_refusal(Subject::InputStream, Refusal::ClosedOrNotConnected))
     }
 
     /// End the read direction: a read waiting on the socket answers end of
@@ -129,6 +109,9 @@ impl SocketInputStream {
         if let Some(sock) = self.stream.lock().as_ref() {
             sock.mark_read_closed();
             let _ = sock.shutdown(Shutdown::Read);
+            // A machine's wait sits on an event queue, which a shutdown of one
+            // direction need not reach.
+            sock.abandon();
         }
     }
 }
@@ -153,50 +136,23 @@ impl SocketOutputStream {
     /// been accepted by the OS send buffer.
     ///
     /// Waits as [`SocketInputStream::read_into`] does; a sibling's `close()`
-    /// ends the write with an error at the next readiness slice.
-    ///
-    /// The descriptor is switched non-blocking first. A blocking `send` of a
-    /// chunk larger than the send buffer sleeps in the kernel until the peer
-    /// drains it, where neither a close mark nor Winsock's `shutdown` reaches
-    /// it; non-blocking, the kernel takes what fits and the rest waits in the
-    /// sliced loop, which reads the mark.
+    /// ends the write with an error.
     pub fn write_data(&self, data: &[u8]) -> AxleResult<()> {
-        let sock =
-            self.stream.lock().as_ref().map(Arc::clone).ok_or_else(|| {
-                network_refusal(Subject::OutputStream, Refusal::ClosedOrNotConnected)
-            })?;
-        if sock.is_write_closed() {
-            return Err(network_refusal(
-                Subject::OutputStream,
-                Refusal::AlreadyClosed,
-            ));
+        let sock = self.writable()?;
+        // SAFETY: `data` is borrowed for the whole call, which ends with the wait.
+        let from = unsafe { Source::new(data.as_ptr(), data.len()) };
+        stream_wait::write(&sock, from)
+    }
+
+    /// A share of the live descriptor, refused once its write side is closed.
+    fn writable(&self) -> AxleResult<Arc<Sock>> {
+        let live = self.stream.lock().as_ref().map(Arc::clone);
+        let refused = |reason| network_refusal(Subject::OutputStream, reason);
+        let sock = live.ok_or_else(|| refused(Refusal::ClosedOrNotConnected))?;
+        match sock.is_write_closed() {
+            true => Err(refused(Refusal::AlreadyClosed)),
+            false => Ok(sock),
         }
-        if !sock.is_nonblocking() {
-            sock.set_nonblocking(true)
-                .map_err(|e| AxleError::Network(e.to_string()))?;
-        }
-        // In place first, as `read_into` does: only the refused tail leaves.
-        let mut sent = 0usize;
-        while sent < data.len() {
-            let chunk = data.get(sent..).unwrap_or(&[]);
-            match sock.send(chunk) {
-                Ok(0) => return Err(network_refusal(Subject::OutputStream, Refusal::PeerClosed)),
-                Ok(wrote) => sent += wrote,
-                Err(e) if e.is_would_block() => break,
-                Err(e) => return Err(AxleError::Network(e.to_string())),
-            }
-        }
-        if sent == data.len() {
-            return Ok(());
-        }
-        let wait = sock.blocking_wait();
-        // See `read_into`: the borrow cannot cross, so the closure owns a copy
-        // of what is left.
-        let owned = data.get(sent..).unwrap_or(&[]).to_vec();
-        blocking::offload(move || {
-            wait.send_all(&owned)
-                .map_err(|e| AxleError::Network(e.to_string()))
-        })?
     }
 
     /// End the write direction: the peer reads end of stream, a write waiting on
@@ -209,6 +165,9 @@ impl SocketOutputStream {
         if let Some(sock) = self.stream.lock().as_ref() {
             sock.mark_write_closed();
             let _ = sock.shutdown(Shutdown::Write);
+            // A machine's wait sits on an event queue, which a shutdown of one
+            // direction need not reach.
+            sock.abandon();
         }
     }
 
@@ -275,22 +234,57 @@ fn __axle_stdlib_net_streamReadInto(
     max: i32,
     _err: *mut AxleException,
 ) -> i32 {
-    if buf.is_null() || max <= 0 {
-        AxleException::raise(exception_name::IO_EXCEPTION, INVALID_READ_REQUEST_MESSAGE);
+    let Some(room) = room_asked_for(buf, max) else {
         return READ_FAILED;
-    }
-    let cap = (max as usize).min(MAX_READ_BYTES);
+    };
     // SAFETY: `buf` is a `ptr` the Axle caller decayed from an `i8[]` of
-    // at least `max` elements, and `cap <= max`. The slice does not
+    // at least `max` elements, and `room <= max`. The slice does not
     // outlive this call, and the buffer is not aliased while the read
     // runs — the caller holds it and blocks here.
-    let slice = unsafe { slice::from_raw_parts_mut(buf, cap) };
+    let slice = unsafe { slice::from_raw_parts_mut(buf, room) };
     handles::with_or_raise::<SocketInputStream, _, _>(
         handle,
         handles::HandleRaise::io(SOCKET_INPUT_STREAM),
         READ_FAILED,
         |inp| inp.read_into(slice).map(|n| n as i32),
     )
+}
+
+/// `streamReadInto`'s suspend form. A read refused here has raised already, and
+/// the caller polls for it before it awaits anything.
+#[axle_native]
+fn __axle_stdlib_net___pollStreamReadInto(
+    handle: i64,
+    buf: *mut u8,
+    max: i32,
+    _err: *mut AxleException,
+) -> i64 {
+    let Some(room) = room_asked_for(buf, max) else {
+        return 0;
+    };
+    handles::with_or_raise::<SocketInputStream, _, _>(
+        handle,
+        handles::HandleRaise::io(SOCKET_INPUT_STREAM),
+        0,
+        |inp| {
+            // SAFETY: `room` elements of the caller's `i8[]`, which its frame
+            // holds until the await that ends the wait.
+            let into = unsafe { Destination::new(buf, room) };
+            stream_wait::read_future(inp.connected()?, into, READ_FAILED)
+        },
+    )
+}
+
+/// How many bytes a read of `max` into `buf` may fill, `None` with the raise
+/// armed when there is no room to write into.
+fn room_asked_for(buf: *mut u8, max: i32) -> Option<usize> {
+    match usize::try_from(max) {
+        Ok(asked @ 1..) if !buf.is_null() => Some(asked.min(MAX_READ_BYTES)),
+        Ok(_) | Err(_) => {
+            AxleException::raise(exception_name::IO_EXCEPTION, INVALID_READ_REQUEST_MESSAGE);
+            None
+        }
+    }
 }
 
 #[axle_native]
@@ -311,23 +305,58 @@ fn __axle_stdlib_net_streamWriteFrom(
     len: i32,
     _err: *mut AxleException,
 ) {
-    if len == 0 {
+    let Some(count @ 1..) = bytes_to_send(buf, len) else {
         return;
-    }
-    if buf.is_null() || len < 0 {
-        AxleException::raise(exception_name::IO_EXCEPTION, INVALID_WRITE_REQUEST_MESSAGE);
-        return;
-    }
+    };
     // SAFETY: `buf` is a `ptr` the Axle caller decayed from an `i8[]` of
     // at least `len` elements. The slice is read-only and does not
     // outlive this call.
-    let slice = unsafe { slice::from_raw_parts(buf, len as usize) };
+    let slice = unsafe { slice::from_raw_parts(buf, count) };
     handles::with_or_raise::<SocketOutputStream, _, _>(
         handle,
         handles::HandleRaise::io(SOCKET_OUTPUT_STREAM),
         (),
         |out| out.write_data(slice),
     );
+}
+
+/// `streamWriteFrom`'s suspend form.
+#[axle_native]
+fn __axle_stdlib_net___pollStreamWriteFrom(
+    handle: i64,
+    buf: *const u8,
+    len: i32,
+    _err: *mut AxleException,
+) -> i64 {
+    let count = match bytes_to_send(buf, len) {
+        Some(0) => return register_ready(0),
+        Some(count) => count,
+        None => return 0,
+    };
+    handles::with_or_raise::<SocketOutputStream, _, _>(
+        handle,
+        handles::HandleRaise::io(SOCKET_OUTPUT_STREAM),
+        0,
+        |out| {
+            // SAFETY: `count` elements of the caller's `i8[]`, which its frame
+            // holds until the await that ends the wait.
+            let from = unsafe { Source::new(buf, count) };
+            stream_wait::write_future(out.writable()?, from)
+        },
+    )
+}
+
+/// How many bytes a write of `len` from `buf` sends, `None` with the raise armed
+/// for a request that would drop them.
+fn bytes_to_send(buf: *const u8, len: i32) -> Option<usize> {
+    match usize::try_from(len) {
+        Ok(0) => Some(0),
+        Ok(count) if !buf.is_null() => Some(count),
+        Ok(_) | Err(_) => {
+            AxleException::raise(exception_name::IO_EXCEPTION, INVALID_WRITE_REQUEST_MESSAGE);
+            None
+        }
+    }
 }
 
 #[axle_native]
@@ -365,7 +394,6 @@ mod tests {
     use super::*;
     use crate::native::net::addr::{IpAddr, SocketAddr};
     use crate::native::net::socket::{SharedStream, Socket};
-    use crate::native::net::sys::Sock;
 
     /// A connected loopback pair, built through this group's own socket
     /// seam rather than through a second networking stack.

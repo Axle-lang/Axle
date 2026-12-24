@@ -22,10 +22,10 @@
 //! word, not a conversion — and is the one value that takes a thin slot without
 //! naming a function.
 //!
-//! # The three refusals, and why each is its own message
+//! # The two refusals, and why each is its own message
 //!
 //! A thin pointer is one word called with exactly the declared
-//! parameters. Three things a function can be make that impossible, and
+//! parameters. Two things a function can be make that impossible, and
 //! they are unrelated problems with unrelated fixes:
 //!
 //! * it **captures** — there is an environment and nowhere to put it. A
@@ -33,12 +33,10 @@
 //!   top-level function during lowering, and its address is then as good
 //!   as any other's;
 //! * it **can throw** — the unwind would cross a frame the foreign caller
-//!   owns, which has no landing pad for it;
-//! * it is **async** — the body is a state machine, not something a
-//!   caller can invoke and wait on.
+//!   owns, which has no landing pad for it.
 //!
-//! One code (E0748), three messages. Told only "this cannot be a C
-//! function pointer", a reader has to guess which of the three they hit —
+//! One code (E0748), two messages. Told only "this cannot be a C
+//! function pointer", a reader has to guess which of the two they hit —
 //! and the fix for each is a different edit.
 
 use axle_diagnostics::Span;
@@ -49,12 +47,7 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 
-/// Retype `expr` to the thin function type `target` asks for, if it can.
-///
-/// Answers `false` — silently, having done nothing — when `target` is not
-/// a thin function type. That is the ordinary case at every boundary this
-/// is called from, so it must stay free of diagnostics: the caller goes
-/// on to its normal assignability rules.
+/// What [`adopt_thin_fn_type`] did with a value.
 pub(crate) enum Adoption {
     /// The target was not a thin function type. Nothing was done and
     /// nothing was said — the caller goes on to its ordinary rules.
@@ -69,6 +62,10 @@ pub(crate) enum Adoption {
     Refused,
 }
 
+/// Retype `expr` to the thin function type `target` asks for, if it can.
+///
+/// Any other `target` is the ordinary case at every boundary this is called
+/// from, so it stays free of diagnostics.
 pub(crate) fn adopt_thin_fn_type(
     ctx: &mut LowerCtx,
     expr: &mut HirExpr,
@@ -178,9 +175,6 @@ fn refusal(
     span: Span,
 ) -> Option<SemanticError> {
     let f = ctx.program.functions.get(fid.0 as usize)?;
-    if f.is_async {
-        return Some(SemanticError::not_a_c_function_pointer_async(&f.name, span));
-    }
     if !f.throws.is_empty() {
         return Some(SemanticError::not_a_c_function_pointer_throws(
             &f.name, span,

@@ -16,7 +16,7 @@
 //! A move is counted **per execution**. A move written once but under a loop
 //! its temp is defined outside of runs once per iteration, and every run parks
 //! the same value in a new slot, so the slots share it. The same holds for a
-//! move inside a closure or an `async` block, which runs as often as it is
+//! move inside a closure, which runs as often as it is
 //! called. And a read of the temp after the move names storage the slot's owner
 //! may already have released.
 //!
@@ -115,7 +115,7 @@ struct CleanCollect<'a> {
     ownership: &'a OwnershipFacts,
     /// `local -> its (single) definition is a fresh alloc`.
     def_alloc: HashMap<u32, bool>,
-    /// How many repeating scopes (loops, closures, `async` blocks) enclosed each
+    /// How many repeating scopes (loops, closures) enclosed each
     /// local's first definition.
     def_depth: HashMap<u32, u32>,
     /// How many repeating scopes enclose the node being visited.
@@ -312,10 +312,7 @@ impl HirVisit for CleanCollect<'_> {
                 self.disqualify_read(a);
             }
         }
-        let repeats = u32::from(matches!(
-            expr.kind,
-            HirExprKind::Closure(_) | HirExprKind::AsyncBlock(_)
-        ));
+        let repeats = u32::from(matches!(expr.kind, HirExprKind::Closure(_)));
         self.repeats_open += repeats;
         walk_hir_expr(self, expr);
         self.repeats_open -= repeats;

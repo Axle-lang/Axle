@@ -90,7 +90,6 @@ impl HirExpr {
             | HirExprKind::WeakDec(_)
             | HirExprKind::TypeCheck(_)
             | HirExprKind::Spawn(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::Await(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
@@ -101,6 +100,86 @@ impl HirExpr {
             | HirExprKind::Closure(_)
             | HirExprKind::EnvCapture(_)
             | HirExprKind::Error => AggregateFlow::Leaf,
+        }
+    }
+
+    /// The operands the value `self` builds keeps a pointer to: the elements and
+    /// fields of an aggregate, and the arguments of an allocation, which its
+    /// constructor exists to store. Empty for every other expression.
+    pub fn kept_operands(&self) -> Vec<&HirExpr> {
+        match &self.kind {
+            HirExprKind::StructInit(literal) => {
+                literal.fields.iter().map(|field| &field.value).collect()
+            }
+            HirExprKind::EnumCtor { payload, .. } => payload.iter().collect(),
+            HirExprKind::ArrayInit(elements)
+            | HirExprKind::TupleInit(elements)
+            | HirExprKind::HeapArrayInit { elements, .. } => elements.iter().collect(),
+            HirExprKind::ArrayRepeat { value, .. } => vec![value],
+            HirExprKind::StackAlloc(_)
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::HeapAlloc(_)
+            | HirExprKind::SharedAlloc(_) => {
+                self.allocation_args().unwrap_or_default().iter().collect()
+            }
+            HirExprKind::IntLiteral(_)
+            | HirExprKind::LayoutQuery(_)
+            | HirExprKind::FloatLiteral(_)
+            | HirExprKind::BoolLiteral(_)
+            | HirExprKind::CharLiteral(_)
+            | HirExprKind::StringLiteral(_)
+            | HirExprKind::NullLiteral
+            | HirExprKind::Local(_)
+            | HirExprKind::Param(_)
+            | HirExprKind::Global(_)
+            | HirExprKind::Field(_)
+            | HirExprKind::SafeField(_)
+            | HirExprKind::Index(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::ScopedPath { .. }
+            | HirExprKind::SelfExpr
+            | HirExprKind::ArithBinary(_)
+            | HirExprKind::CmpBinary(_)
+            | HirExprKind::LogicBinary(_)
+            | HirExprKind::BitBinary(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::Unary(_)
+            | HirExprKind::Call(_)
+            | HirExprKind::NewArray(_)
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Compound(_)
+            | HirExprKind::IncDec(_)
+            | HirExprKind::Deref(_)
+            | HirExprKind::AddrOf(_)
+            | HirExprKind::Prefetch(_)
+            | HirExprKind::RefcountInc { .. }
+            | HirExprKind::RefcountDec { .. }
+            | HirExprKind::ShareOwned(_)
+            | HirExprKind::TryUnwrapShared(_)
+            | HirExprKind::Downgrade(_)
+            | HirExprKind::UpgradeWeak(_)
+            | HirExprKind::WeakDec(_)
+            | HirExprKind::TypeCheck(_)
+            | HirExprKind::Spawn(_)
+            | HirExprKind::Await(_)
+            | HirExprKind::HandleIsDone(_)
+            | HirExprKind::HandleIsAlive(_)
+            | HirExprKind::AwaitTimeout(_)
+            | HirExprKind::CoroCreate(_)
+            | HirExprKind::JoinCreate(_)
+            | HirExprKind::FnValue(_)
+            | HirExprKind::Closure(_)
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Error
+            | HirExprKind::Cast(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Block(_)
+            | HirExprKind::Ternary(_)
+            | HirExprKind::Match(_)
+            | HirExprKind::MatchType(_)
+            | HirExprKind::NullCoalesce(_) => Vec::new(),
         }
     }
 }

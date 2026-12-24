@@ -170,13 +170,15 @@ impl HirVisit for LifeWalk {
             HirStmtKind::DropOwnedObject { ptr, .. } => self.note_release(ptr, "DropOwnedObject"),
             HirStmtKind::DropTraitObject { ptr, .. } => self.note_release(ptr, "DropTraitObject"),
             HirStmtKind::StringFree(e) => self.note_release(e, "StringFree"),
-            // Addressed by `LocalId` rather than an expression: the payload
+            // Addressed by its storage rather than an expression: the payload
             // teardown is aimed at the binding itself, not at a value read
             // out of it.
-            HirStmtKind::DropEnumPayload { local, .. } => {
-                self.life(local.0).released_by.push(Release {
-                    tag: "DropEnumPayload",
-                });
+            HirStmtKind::DropEnumPayload { storage, .. } => {
+                if let Some(local) = storage.local() {
+                    self.life(local.0).released_by.push(Release {
+                        tag: "DropEnumPayload",
+                    });
+                }
             }
             HirStmtKind::CloseStdlibHandle { handle, .. } => {
                 self.note_release(handle, "CloseStdlibHandle")

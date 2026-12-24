@@ -112,6 +112,22 @@ impl HirType {
         self.peel_nullable().owned_object_class().is_some()
     }
 
+    /// The `T` of a `Future<T>`; `None` for every other shape.
+    #[allow(clippy::wildcard_enum_match_arm)] // one shape is asked for, and a new one is not a future
+    pub fn future_value(&self) -> Option<&HirType> {
+        match self {
+            HirType::Future(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// The type a consumer reads once the call typed `self` is over: the `T` of a
+    /// `Future<T>`, which a machine answers with, and the type itself for a call
+    /// that returns its value directly.
+    pub fn awaited_value(&self) -> &HirType {
+        self.future_value().unwrap_or(self)
+    }
+
     /// The non-null projection of a `Nullable<T>` — `T` for `T | null`, the
     /// type itself for every other shape. A safe-navigation (`?.`) else-branch
     /// has proven the receiver non-null, so its member lowers against `T`, not
@@ -772,6 +788,26 @@ mod tests {
     #[test]
     fn test_peel_indexable_declines_a_string() {
         assert_eq!(HirType::String.peel_indexable(), None);
+    }
+
+    #[test]
+    fn test_future_value_reads_one_future_layer_and_nothing_else() {
+        let future = HirType::Future(Box::new(HirType::String));
+        let nested = HirType::Future(Box::new(future.clone()));
+        assert_eq!(future.future_value(), Some(&HirType::String));
+        assert_eq!(nested.future_value(), Some(&future));
+        let nullable = HirType::Nullable(Box::new(future));
+        for other in [HirType::String, HirType::Unit, nullable] {
+            assert_eq!(other.future_value(), None, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn test_awaited_value_of_a_direct_result_is_the_type_itself() {
+        let future = HirType::Future(Box::new(HirType::I32));
+        assert_eq!(future.awaited_value(), &HirType::I32);
+        assert_eq!(HirType::I32.awaited_value(), &HirType::I32);
+        assert_eq!(HirType::Unit.awaited_value(), &HirType::Unit);
     }
 
     #[test]

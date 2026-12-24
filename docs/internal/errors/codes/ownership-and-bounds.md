@@ -95,7 +95,7 @@ paths). The branch-blind counter gave false positives, and the flow walker
 
 | Code | Meaning | Emitted by | Held by sample |
 |---|---|---|---|
-| E0793 | A `mut` struct parameter of a constructor, an `async fn`, an `extern "C"` function or a lambda, or a `spawn` whose target declares one | `hir_checks/ownership/mut_struct.rs`, `error/msg/ownership.rs` (`mut_struct_param_in_constructor`, `mut_struct_param_in_async_fn`, `mut_struct_param_in_extern_fn`, `mut_struct_param_in_lambda`, `mut_struct_param_spawned`) | `compile_fail/ownership/mut_struct_param_in_a_constructor.axle`, `mut_struct_param_in_an_async_fn.axle`, `mut_struct_param_of_a_spawned_function.axle` |
+| E0793 | A `mut` struct parameter of a constructor, an `extern "C"` function or a lambda, or a `spawn` whose target declares one | `hir_checks/ownership/mut_struct.rs`, `error/msg/ownership.rs` (`mut_struct_param_in_constructor`, `mut_struct_param_in_extern_fn`, `mut_struct_param_in_lambda`, `mut_struct_param_spawned`) | `compile_fail/ownership/mut_struct_param_in_a_constructor.axle`, `mut_struct_param_of_a_spawned_function.axle` |
 
 `mut p : S` on a struct is the caller's own storage. These functions are handed
 a copy of every argument (the allocation site, the coroutine frame, the C
@@ -360,7 +360,7 @@ The transition shapes that are refused today, E0031, E0034 and E0039, are on the
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
 | E0509 | A launch argument the task cannot keep alive: the address of a caller-local, or an object the launching function only borrows (a non-`own` parameter, the borrowed receiver, a field of either, a local bound to one). The task can outlive the call that lent it | `` `spawn` argument borrows the caller's local `{name}`, which the task may outlive `` (address); `` `{name}` is only borrowed here, but the thread or task launched with it keeps reading it `` (object) | `error/msg/concurrency.rs` (`spawn_borrows_caller_local`, `launch_argument_borrowed`), `hir_builder/expr/dispatch/concurrency.rs` (`check_spawn_borrow_capture`), `hir_checks/ownership/launch_borrow.rs` | `compile_fail/concurrency/spawn_of_a_struct_method_borrows_the_receiver_is_e0509.axle`, `compile_fail/concurrency/spawn_of_a_borrowed_param_is_e0509.axle`, `compile_fail/concurrency/spawn_of_a_borrowed_field_is_e0509.axle`, `compile_fail/concurrency/spawn_of_a_nested_borrowed_field_is_e0509.axle`, `compile_fail/concurrency/spawn_of_a_borrowed_receiver_is_e0509.axle`, `compile_fail/concurrency/spawn_of_a_local_aliasing_a_borrowed_field_is_e0509.axle`, `compile_fail/concurrency/spawn_of_a_borrowed_trait_param_is_e0509.axle`, `compile_fail/concurrency/thread_run_of_a_borrowed_param_is_e0509.axle`, `compile_fail/concurrency/thread_create_of_a_borrowed_param_is_e0509.axle` |
-| E0510 | A `Future<T>` handle is consumed a second time. A handle is one-shot: a second `await f` or `await f.timeout(ms)` | `` `{name}` is awaited a second time, but a `Future<T>` can be awaited only once `` | `hir_analyses/shared/handle_flow/walk.rs` (`await_consumed_future`), driven by `hir_checks/concurrency/double_await.rs` | `compile_fail/concurrency/await_consumed_future.axle`, `compile_fail/concurrency/await_all_twice.axle`, `compile_fail/concurrency/double_await_after_a_draining_call.axle` |
+| E0510 | A `Future<T>` handle is consumed a second time. A handle is one-shot: a second `await f` or `await f.timeout(ms)` | `` `{name}` is awaited a second time, but a `Future<T>` can be awaited only once `` | `hir_analyses/shared/handle_flow/walk.rs` (`await_consumed_future`), driven by `hir_checks/concurrency/double_await.rs` | `compile_fail/concurrency/await_consumed_future.axle`, `compile_fail/concurrency/future_all_twice.axle`, `compile_fail/concurrency/double_await_after_a_draining_call.axle` |
 
 **E0509 fix:** pass the value, not its address. For a borrowed object, hold it as a
 `Shared<T>` (the task keeps a count of its own) or take it `own` (the task becomes
@@ -371,7 +371,7 @@ function itself owns is not refused either.
 
 **E0510 fix:** bind the result once, `let v = await f;`, and reuse `v`. The
 linear-use walker that enforces this also tracks a stored `Future<T[]>` joined
-by `Async::all`.
+by `Future::all`.
 
 ## Iteration (E0517-E0518)
 
@@ -427,7 +427,7 @@ The slot stays reserved for a dedicated diagnostic if an unresolvable alias orig
 - [`types-and-members.md`](types-and-members.md) — Types, members, and declarations
 - [`unimplemented.md`](unimplemented.md) — Unimplemented language features and the unsafe gate
 - [`closures-and-arrays.md`](closures-and-arrays.md) — Closures, array spread, and join
-- [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and async gates
+- [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and what a task may borrow
 - [`simd.md`](simd.md) — SIMD — vector method dispatch and loop hints
 - [`internal-and-codegen.md`](internal-and-codegen.md) — Internal invariants and codegen errors
 

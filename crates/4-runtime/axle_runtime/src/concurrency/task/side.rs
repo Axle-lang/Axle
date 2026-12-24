@@ -37,8 +37,8 @@
 use core::cell::Cell;
 
 use crate::arena::{self, ArenaSlot};
-use crate::coro::axle_coro_is_done;
 use crate::coro::consume::consume_or_raise;
+use crate::coro::is_settled;
 use crate::coro_scheduler::capture_pending;
 use crate::diag;
 use crate::halt;
@@ -134,18 +134,19 @@ pub(crate) fn park_on(handle: i64) -> i64 {
 /// below drives both (see the module header). Nothing is consumed: the caller
 /// does that, or gives the handle up.
 pub(crate) fn park_until(handle: i64, deadline: Monotonic) -> bool {
+    let me = current_task_handle();
     loop {
-        // SAFETY: a read-only peek; any `i64` is acceptable input.
-        if unsafe { axle_coro_is_done(handle) } {
-            return true;
-        }
-        if Monotonic::now() >= deadline {
-            return false;
+        let settled = is_settled(handle);
+        if settled || Monotonic::now() >= deadline {
+            if let Some(me) = me {
+                file_into_tasks(|t| t.forget_wake_at(deadline, me));
+            }
+            return settled;
         }
         // Registered before the switch: nothing of this thread runs between
         // the registration and the carrier filing this block back, so the
         // deadline cannot pass with the block missing from the table.
-        if let Some(me) = current_task_handle() {
+        if let Some(me) = me {
             file_into_tasks(|t| t.wake_at(deadline, me));
         }
         suspend(Yield::Parked { on: handle });

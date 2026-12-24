@@ -113,7 +113,7 @@ Two more sites take the same path:
   stack or arena allocation, and a constructor run over a parent's sub-object,
   release nothing. The constructor's arguments are evaluated before the block is
   obtained, so an argument that raises owes nothing.
-- **A `spawn`.** The lowerer (`concurrency/spawn.rs`) hands the node's own
+- **A `spawn`.** The lowerer (`concurrency/launch/spawn.rs`) hands the node's own
   unwind edge into the same check, and the unwind pass counts a spawn alongside
   a throwing call: the task door and the `Thread::run` door raise
   `IllegalStateException` when the platform refuses the task its stack or
@@ -149,7 +149,7 @@ edit a stamped list afterwards, and the door says which kind of edit it is:
 `UnwindEdge::cleanups_mut` is for an edit one site alone receives and **drops
 the identity**; `cleanups_mut_keeping_set` (`unwind::node_unwind_cleanups_mut_keeping_set`
 on a node) is for an edit applied to every site of a set — `thread_locality`'s
-atomicity stamp, `async_lowering`'s frame redirection, `release_nulling`'s null
+atomicity stamp, `machine_lowering`'s frame redirection, `release_nulling`'s null
 store, each a function of the statement or the binding it names. The unsafe
 direction is a keeping edit that reached one site and not its twins; the cleanup
 count the arm records catches a length divergence and nothing else.

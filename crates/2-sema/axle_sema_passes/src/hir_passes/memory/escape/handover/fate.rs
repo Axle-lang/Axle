@@ -23,7 +23,7 @@ use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_analyses::memory::launch_result::{
-    self, AwaitedValues, ReleaseShapes, ResultProofs,
+    self, AwaitedValues, ReleaseShapes, ResultOwner, ResultProofs,
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
 
@@ -71,7 +71,7 @@ impl FateTables<'_> {
 
     /// The walk a `Thread` entry's discarded result is owed: its `T[]` buffer,
     /// its struct's destructor, its stdlib handle's `__release` — none of which
-    /// an `AsyncDropKind` names — or an owned object the entry got from its
+    /// a `SlotDropKind` names — or an owned object the entry got from its
     /// caller through an `own` parameter and handed back.
     ///
     /// Kept only when the entry is proven to hand its caller ownership of the
@@ -79,7 +79,7 @@ impl FateTables<'_> {
     /// that may return storage its caller still holds leaks it rather than
     /// releasing it twice.
     ///
-    /// A `string` result is not here: `AsyncDropKind` names it, and the
+    /// A `string` result is not here: `SlotDropKind` names it, and the
     /// analyses pass stamps its release.
     ///
     /// Asked here, beside the argument handovers, because the sole-owner verdict
@@ -98,7 +98,7 @@ impl FateTables<'_> {
     /// `HANDLE_RELEASE_METHOD`) is left un-released, a leak rather than a
     /// second `handles::release` of a live index.
     pub(super) fn thread_result_walk(&self, launched: &HirExpr) -> Option<HandedRelease> {
-        if !self.results.launched_hands_over(launched) {
+        if self.results.launched_result_owner(launched) == ResultOwner::Unproven {
             return None;
         }
         if let Some(class) = launched.ty.sole_owned_class_id() {
@@ -118,8 +118,8 @@ impl FateTables<'_> {
 
     /// What the call `call_expr` (a launched target, or a binding's
     /// initialiser) leaves its caller holding; `None` for anything that is not a
-    /// call to a resolvable function — a trait slot, a function value, an
-    /// `async fn` resolve to no verdict.
+    /// call to a resolvable function — a trait slot, a function value, a
+    /// machine resolve to no verdict.
     fn call_verdict(&self, call_expr: &HirExpr) -> Option<ReturnedStorage> {
         let HirExprKind::Call(call) = &call_expr.kind else {
             return None;
@@ -211,7 +211,7 @@ impl FateTables<'_> {
     ///
     /// Asked of the type, not of the argument's shape, because a handle is an
     /// `i64` index whatever expression produced it.
-    fn is_handle(&self, ty: &HirType) -> bool {
+    pub(super) fn is_handle(&self, ty: &HirType) -> bool {
         ty.sole_owned_class_id()
             .is_some_and(|id| self.handles.contains(&id))
     }

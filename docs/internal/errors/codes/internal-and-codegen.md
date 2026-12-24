@@ -42,8 +42,8 @@ These are *not* user-programming errors. The factories live in `axle_sema_core`,
 | `reached_body_already_dropped` | a body the reach pruning dropped is reached by a call minted after pruning |
 | `drop_insertion_unreleased_storage` | a body acquires storage that no exit releases and no producer handed to another owner; `AXLE_OWNERSHIP_AUDIT` names the allocations |
 | `handle_store_not_cleared` | a store of a launch handle was not followed by the statement clearing it, so the exit cancel would abandon a task its new holder still awaits |
-| `suspension_graph_unbuildable` | the call graph the frame-suspension fact is derived from could not be built, so no `async fn` call can be checked (see [E0767](concurrency.md#e0767--the-async-reach)) |
-| `lowering_invariant_broken` | a lowering pass met input an earlier stage should have shaped; the message names the pass and the broken shape (async lowering's frame and state-machine drifts) |
+| `suspension_graph_unbuildable` | the call graph the frame-suspension fact is derived from could not be built, so no frame form can be told (see [`spawn-backing.md`](../../concurrency/spawn-backing.md#step-1-the-frame-form)) |
+| `lowering_invariant_broken` | a lowering pass met input an earlier stage should have shaped; the message names the pass and the broken shape (machine lowering's frame and state-machine drifts) |
 | `stdlib_metadata_unknown_type` / `stdlib_metadata_id_drift` / `stdlib_metadata_class_cycle` | the compiled `stdlib_meta.bin` is out of sync with the running compiler: a carried body's type, string-literal, function or method-slot id has no user-program counterpart, or the class hierarchy cycles through `extends` or through a field typed as its own class |
 | `stdlib_metadata_cross_class_method_slot` / `stdlib_metadata_parent_layout_unfinished` | a carried generic body calls a method on another class whose slot table the remapper is not handed, or a class inherits a parent whose layout is not finished when it is reached |
 | `instantiation_shape_invalid` / `instance_name_not_registered` / `generic_method_clone_failed` / `builtin_generic_wrapper_desync` | a generic-instantiation invariant broke: a template produced a shape that reduces to no class, an instance was not registered for the crate being lowered, a method clone failed, or the wrapper list and its resolver disagree |
@@ -104,7 +104,7 @@ Message templates live in `axle_codegen_lowering::error::msg::*`, one submodule 
 - [`ownership-and-bounds.md`](ownership-and-bounds.md) — Ownership, bounds, and iteration
 - [`unimplemented.md`](unimplemented.md) — Unimplemented language features and the unsafe gate
 - [`closures-and-arrays.md`](closures-and-arrays.md) — Closures, array spread, and join
-- [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and async gates
+- [`concurrency.md`](concurrency.md) — Concurrency — dispatch, verbs, and what a task may borrow
 - [`simd.md`](simd.md) — SIMD — vector method dispatch and loop hints
 
 ## Limits / Uncabled

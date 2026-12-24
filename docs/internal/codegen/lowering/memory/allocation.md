@@ -85,7 +85,7 @@ Object paths converge in `alloc/heap.rs`:
    `new C(args)` the overload is resolved from the arguments, and a site the
    compiler built is answered by `hir_analyses::dispatch::site_constructor`
    (the class's only constructor, else the nearest ancestor's). A launch
-   (`concurrency/spawn.rs`) reads the same door, so the two lowerers cannot
+   (`concurrency/launch/spawn.rs`) reads the same door, so the two lowerers cannot
    answer differently for one site.
 
 The array-repeat path skips zero-init when sema stamped `fill_elision` as `Elided`. A `new T[n]`

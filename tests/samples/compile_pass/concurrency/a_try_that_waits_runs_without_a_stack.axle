@@ -1,0 +1,157 @@
+// EXPECTED_EXIT: 0
+// A `try` whose body waits gives the same answer called directly and launched as
+// a task: where the raise comes from, who catches it, and what is released.
+
+exception Boom {}
+
+class Cell {
+    pub(file) n : i32;
+    constructor(n : i32) { self.n = n; }
+}
+
+fn tick(n : i32) : i32 { sleep(1); return n; }
+
+fn risky(n : i32) : i32 ! Boom, IllegalStateException {
+    sleep(1);
+    if (n == 2) { throw Boom(); }
+    if (n == 3) { throw IllegalStateException("three"); }
+    return n;
+}
+
+// The raise comes from the first wait, the second, or a call between the two.
+fn raisesAnywhere(first : i32, second : i32) : i32 {
+    var s : i32 = 0;
+    try {
+        s = s + risky(first);
+        if (s == 7) { throw Boom(); }
+        s = s + risky(second) * 10;
+    } catch e : Boom {
+        s = s + 100;
+    } catch e : IllegalStateException {
+        s = s + e.message.length * 1000;
+    }
+    return s + tick(1);
+}
+
+fn returnsFromTheBody(n : i32) : i32 {
+    try { return risky(n); } catch e : Boom | IllegalStateException { return -1; }
+}
+
+// The inner `try` catches one kind; the other goes on to the outer one.
+fn nested(n : i32) : i32 {
+    var s : i32 = 0;
+    try {
+        s = tick(1);
+        try {
+            s = s + risky(n) * 10;
+        } catch e : Boom {
+            s = s + 100;
+        }
+        s = s + tick(1000);
+    } catch e : IllegalStateException {
+        s = s + 5000;
+    }
+    return s;
+}
+
+// A handler raises in turn: the `try` around it catches that one.
+fn raisesInAHandler(n : i32) : i32 {
+    try {
+        try {
+            return risky(n);
+        } catch e : Boom {
+            throw IllegalStateException("again");
+        }
+    } catch e : IllegalStateException {
+        return e.message.length;
+    }
+}
+
+fn inABranch(n : i32) : i32 {
+    var s : i32 = tick(1);
+    if (n > 1) {
+        try { s = s + risky(n); } catch e : Boom | IllegalStateException { s = s + 50; }
+        s = s + tick(100);
+    } else {
+        s = s + 7;
+    }
+    return s;
+}
+
+// `break` and `continue` leave the body and the handler of a `try`.
+fn jumpsOut(n : i32) : i32 {
+    var s : i32 = 0;
+    for (i of 0..n) {
+        try {
+            if (i == 1) { continue; }
+            s = s + risky(i) + 1;
+            if (i == 5) { break; }
+        } catch e : Boom {
+            s = s + 100;
+            continue;
+        } catch e : IllegalStateException {
+            s = s + 1000;
+        }
+        s = s + 10;
+    }
+    return s;
+}
+
+// A loop inside the body goes back to its own header, inside the same `try`.
+fn loopsInside(n : i32) : i32 {
+    var s : i32 = 0;
+    try {
+        while (s < 10) { s = s + risky(n) + tick(1); }
+    } catch e : Boom | IllegalStateException {
+        return -s - 1;
+    }
+    return s;
+}
+
+// The body owns a string, an object and an array across the wait that raises.
+fn ownsAcrossTheWait(n : i32) : i32 {
+    let kept : Cell = new Cell(n);
+    var s : i32 = 0;
+    try {
+        let text : string = "turn " + n.toString();
+        let cell : Cell = new Cell(n);
+        let xs : i32[] = [n, n + 1];
+        s = risky(cell.n) + text.length + xs[1];
+    } catch e : Boom | IllegalStateException {
+        s = kept.n * 100;
+    }
+    return s + kept.n;
+}
+
+fn goesPast(n : i32) : i32 ! IllegalStateException {
+    let kept : Cell = new Cell(n);
+    try { return risky(n) + kept.n; } catch e : Boom { return 50; }
+}
+
+fn caughtByTheAwaiter(n : i32) : i32 {
+    let f : Future<i32> = spawn goesPast(n);
+    try { return await f; } catch e : IllegalStateException { return -5; }
+}
+
+fn main() : i32 {
+    if (raisesAnywhere(1, 4) != 42 || (await spawn raisesAnywhere(1, 4)) != 42) { return 1; }
+    if ((await spawn raisesAnywhere(2, 1)) != 101) { return 2; }
+    if ((await spawn raisesAnywhere(1, 2)) != 102) { return 3; }
+    if ((await spawn raisesAnywhere(7, 1)) != 108) { return 4; }
+    if ((await spawn raisesAnywhere(1, 3)) != 5002) { return 5; }
+    if ((await spawn returnsFromTheBody(1)) != 1 || (await spawn returnsFromTheBody(2)) != -1) { return 6; }
+    if (nested(1) != 1011 || (await spawn nested(1)) != 1011) { return 7; }
+    if (nested(2) != 1101 || (await spawn nested(2)) != 1101) { return 8; }
+    if (nested(3) != 5001 || (await spawn nested(3)) != 5001) { return 9; }
+    if ((await spawn raisesInAHandler(1)) != 1 || (await spawn raisesInAHandler(2)) != 5) { return 10; }
+    if ((await spawn inABranch(1)) != 8 || (await spawn inABranch(4)) != 105) { return 11; }
+    if ((await spawn inABranch(2)) != 151) { return 12; }
+    if (jumpsOut(9) != 1142 || (await spawn jumpsOut(9)) != 1142) { return 13; }
+    if ((await spawn loopsInside(1)) != 10 || (await spawn loopsInside(2)) != -1) { return 14; }
+    for (n of 1..5) {
+        if ((await spawn ownsAcrossTheWait(n)) != ownsAcrossTheWait(n)) { return 15; }
+    }
+    if (caughtByTheAwaiter(1) != 2 || caughtByTheAwaiter(2) != 50) { return 16; }
+    if (caughtByTheAwaiter(3) != -5) { return 17; }
+    return 0;
+}

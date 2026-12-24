@@ -164,24 +164,22 @@ a fresh latch.
 ```axle
 use std::concurrent::Semaphore;
 
-fn handleRequest(id : i32) : i32 {
-    println("served");
+fn handleRequest(id : i32, connections : Semaphore) : i32 ! InterruptedException {
+    connections.acquire();               // waits while two others hold a permit
+    defer connections.release();
+    sleep(5);                            // the work that needs a connection
     return id;
 }
 
 fn main() : i32 ! InterruptedException {
-    let connPool : Semaphore = new Semaphore(8);
+    let connections : Semaphore = new Semaphore(2);
 
+    // Eight requests at once, never more than two of them on a connection.
     var batch : Future<i32>[8];
-    for (i of 0..8) { batch[i] = spawn handleRequest(i); }
+    for (i of 0..8) { batch[i] = spawn handleRequest(i, connections); }
 
     var served : i32 = 0;
     for (i of 0..8) { served = served + await batch[i]; }
-
-    // Eight permits, eight tasks already settled: no acquire() ever waits.
-    if (connPool.tryAcquire()) {
-        connPool.release();
-    }
     return served;                               // 0+1+...+7 = 28
 }
 ```
@@ -322,5 +320,7 @@ fn main() : i32 {
 ## See also
 
 - [Concurrency primitives](./concurrency-primitives.md): which waits park a task, and when a lock is needed
+- [Futures and `await`](./futures.md): the `await` that ends a task's wait on a `Future<T>`
+- [Concurrency recipes](../recipes/concurrency.md): channels, latches and semaphores in short programs
 - [Atomic cells lower to one instruction](../optimisations/atomics.md): what each atomic method emits
 - [Stdlib overview](../stdlib/overview.md): the `std::concurrent` surface

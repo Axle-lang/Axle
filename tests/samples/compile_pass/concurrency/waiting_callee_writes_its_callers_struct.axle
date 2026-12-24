@@ -1,0 +1,23 @@
+// EXPECTED_EXIT: 42
+// A `mut` struct parameter is the caller's own storage. A callee that waits
+// before writing it still writes the struct its caller reads afterwards, from a
+// task as from `main`.
+
+struct Point {
+    pub x : i32;
+}
+
+fn bump(mut p : Point) : void {
+    sleep(1);
+    p.x = p.x + 20;
+}
+
+fn bumped() : i32 {
+    var p : Point = Point { x : 1 };
+    bump(mut p);
+    return p.x;
+}
+
+fn main() : i32 {
+    return (await spawn bumped()) + bumped();
+}

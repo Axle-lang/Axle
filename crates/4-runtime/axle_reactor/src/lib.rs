@@ -4,7 +4,7 @@
 //! A leaf over `polling`, which is what lets the runtime name no crate that
 //! reaches `std`. Its tests read the common crate to pin the exported spellings.
 //!
-//! The IO readiness reactor: the async event loop's "which pending IO is
+//! The IO readiness reactor: the event loop's "which pending IO is
 //! ready?" answered by the operating system's own event queue.
 //!
 //! # Why this is a crate and not a module of `axle_runtime`

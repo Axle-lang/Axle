@@ -37,7 +37,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         // stamps are hashed node by node by the visitor this feeds.
         body: _,
         throws,
-        is_async,
+        machine,
         is_native,
         c_export,
         visibility,
@@ -64,10 +64,9 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
         intrinsic,
         atomic_lowering,
         upsert_role,
-        async_frame,
-        async_frame_drops,
-        async_array_drops,
-        async_result_drop,
+        frame_drops,
+        frame_array_drops,
+        machine_result_drop,
         is_template_body,
         carried_body,
         type_params,
@@ -97,7 +96,7 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     debug_hash(self_abi, h);
     debug_hash(return_type, h);
     ordered(throws, h);
-    debug_hash(is_async, h);
+    debug_hash(machine, h);
     debug_hash(is_native, h);
     // Which linkage the definition keeps — an export survives the
     // post-link internalisation, an ordinary function does not.
@@ -135,10 +134,9 @@ fn hash_function_facts(function: &HirFunction, h: &mut impl Hasher) {
     // so it is a stamp the pipeline acts on, and a pass that sets one is a
     // pass that changed the program.
     debug_hash(upsert_role, h);
-    debug_hash(async_frame, h);
-    ordered(async_frame_drops, h);
-    ordered(async_array_drops, h);
-    debug_hash(async_result_drop, h);
+    ordered(frame_drops, h);
+    ordered(frame_array_drops, h);
+    debug_hash(machine_result_drop, h);
     debug_hash(is_template_body, h);
     debug_hash(carried_body, h);
     ordered(type_params, h);

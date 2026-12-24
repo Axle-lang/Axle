@@ -18,8 +18,8 @@ pub use visit_mut::{
     walk_hir_lvalue_mut, walk_hir_match_arm_mut, walk_hir_pattern_mut, walk_hir_program_mut,
     walk_hir_stmt_mut, HirVisitMut,
 };
-pub use walk_expr::walk_hir_expr;
-pub use walk_expr_mut::walk_hir_expr_mut;
+pub use walk_expr::{walk_hir_expr, walk_hir_expr_on_frame};
+pub use walk_expr_mut::{walk_hir_expr_mut, walk_hir_expr_on_frame_mut};
 
 #[cfg(test)]
 mod tests {
@@ -202,12 +202,12 @@ mod tests {
     /// distinct leaf ids per position so a dropped descent shows up as
     /// a missing id.
     fn multi_field_tree() -> HirExpr {
-        // AwaitTimeout(future=1, millis=2)
+        // AwaitTimeout(future=1, deadline=2)
         let await_timeout = wrap(
             10,
             HirExprKind::AwaitTimeout(HirAwaitTimeout {
                 future: Box::new(leaf(1)),
-                millis: Box::new(leaf(2)),
+                deadline: Box::new(leaf(2)),
                 unwind: Default::default(),
             }),
         );
@@ -258,13 +258,13 @@ mod tests {
             0,
             HirExprKind::AwaitTimeout(HirAwaitTimeout {
                 future: Box::new(leaf(1)),
-                millis: Box::new(leaf(2)),
+                deadline: Box::new(leaf(2)),
                 unwind: Default::default(),
             }),
         );
         let mut c = IntCounter::default();
         c.visit_expr(&e);
-        assert_eq!(c.n, 2, "both `future` and `millis` are descended");
+        assert_eq!(c.n, 2, "both `future` and `deadline` are descended");
     }
 
     #[test]

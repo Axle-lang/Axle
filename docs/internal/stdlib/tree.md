@@ -161,8 +161,8 @@ axle/
     collections.axle                         150
     hashmap.axle                             754
     hashset.axle                             460
-  concurrent/                                663  (1 files)
-    concurrent.axle                          663
+  concurrent/                                669  (1 files)
+    concurrent.axle                          669
   core/                                     1116  (5 files)
     ascii.axle                               230
     bits.axle                                225
@@ -181,14 +181,14 @@ axle/
       fs.axle                                162
       mem.axle                               100
       proc.axle                               25
-  io/                                       1853  (2 files)
-    io.axle                                 1259
+  io/                                       1983  (2 files)
+    io.axle                                 1389
     path.axle                                594
   lang/                                      126  (1 files)
     lang.axle                                126
-  net/                                      3316  (11 files)
+  net/                                      3264  (11 files)
     dns.axle                                 344
-    http.axle                                305
+    http.axle                                232
     httpbody.axle                            299
     httpbytes.axle                           345
     httpcall.axle                            470
@@ -196,17 +196,17 @@ axle/
     httpline.axle                            117
     httpreq.axle                             254
     httpxchg.axle                            231
-    net.axle                                 616
+    net.axle                                 637
     tls.axle                                  64
   numeric/                                   890  (3 files)
     ieee.axle                                134
     math.axle                                649
     random.axle                              107
-  sys/                                      1254  (6 files)
+  sys/                                      1271  (6 files)
     cli.axle                                 154
     env.axle                                 206
-    process.axle                             427
-    sys.axle                                 205
+    process.axle                             430
+    sys.axle                                 219
     sysinfo.axle                             219
     target.axle                               43
   system/                                    117  (1 files)
@@ -233,38 +233,44 @@ axle/
 
 ```
 native/
+  caller_buffer.rs                            52
   class_names.rs                              25
   diagnostics.rs                              15
   errors.rs                                   37
   handles.rs                                 257
-  mod.rs                                      37
-  concurrent/                               1202  (8 files)
-    async_facade.rs                           19
+  mod.rs                                      40
+  concurrent/                               1383  (7 files)
     atomics.rs                               431
-    channels.rs                              314
-    latch.rs                                  86
-    locks.rs                                 194
-    mod.rs                                    18
-    thread.rs                                 42
-    waiting.rs                                98
-  net/                                      5069  (26 files)
+    channels.rs                              375
+    latch.rs                                 125
+    locks.rs                                 238
+    mod.rs                                    16
+    thread.rs                                 48
+    waiting.rs                               150
+  io/                                        239  (2 files)
+    io.rs                                    236
+    mod.rs                                     3
+  net/                                      5757  (29 files)
     addr.rs                                  173
-    async_io.rs                              376
-    async_ops.rs                             113
-    blocking.rs                               70
-    connect.rs                               199
-    dns.rs                                   137
-    inet.rs                                  135
-    mod.rs                                    51
-    refusal.rs                               178
-    server_socket.rs                         275
-    socket.rs                                383
-    stream.rs                                357
+    blocking.rs                               80
+    connect.rs                               284
+    dns.rs                                   129
+    inet.rs                                  157
+    loopback.rs                               77  [test]
+    mod.rs                                    54
+    refusal.rs                               169
+    server_socket.rs                         330
+    socket.rs                                341
+    socket_wait.rs                           250
+    socket_wait_tests.rs                     258
+    stream.rs                                386
+    stream_wait.rs                           301
+    stream_wait_tests.rs                     212
     timeout.rs                                90
-    sys/                                    2532  (13 files)
+    sys/                                    2543  (13 files)
       blocking_wait.rs                       165
-      mod.rs                                 305
-      sock.rs                                307
+      mod.rs                                 311
+      sock.rs                                312
       sock_shared.rs                         140
       sys_unix/                              684  (4 files)
         error.rs                              68
@@ -281,10 +287,10 @@ native/
     math.rs                                   22
     mod.rs                                     4
     random.rs                                208
-  sys/                                      2572  (12 files)
+  sys/                                      2618  (12 files)
     mod.rs                                    17
     process.rs                                67
-    subprocess.rs                            349
+    subprocess.rs                            395
     sys.rs                                   250
     subprocess/                             1889  (8 files)
       spawn.rs                               217

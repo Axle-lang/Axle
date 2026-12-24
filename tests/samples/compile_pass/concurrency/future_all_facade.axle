@@ -1,0 +1,19 @@
+// EXPECTED_EXIT: 0
+// `await Future::all(list)` over a stored array mints one `JoinCreate` and
+// awaits it at once.
+
+fn worker(x : i32) : i32 {
+    sleep(1);
+    return x * 2;
+}
+
+fn run() : i32 {
+    let list : Future<i32>[] = [ spawn worker(3), spawn worker(4), spawn worker(5) ];
+    let results : i32[] = await Future::all(list);
+    return results[0] + results[1] + results[2];
+}
+
+fn main() : i32 {
+    let s : i32 = await spawn run();
+    return s - 24; // (3+4+5)*2 = 24
+}

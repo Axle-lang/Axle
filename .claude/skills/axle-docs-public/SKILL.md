@@ -21,7 +21,7 @@ plus the CHANGELOG.
 | Memory and ownership | `memory/{memory,shared,escape-and-promotion,refcount-and-transitions}.md` | `memory/` |
 | Vectorisation | `vectorisation/{simd,annotations,simd-cpu-dispatch}.md` | `simd/` |
 | Optimisations | `optimisations/{README,memory-placement,bounds-checks,arithmetic,inlining-and-lto,atomics,llvm-attributes}.md` | `sema/analyses/`, `codegen/optimization/` |
-| Concurrency | `concurrency/{tasks-and-async,tasks,async,coroutines,futures,async-io,concurrency-primitives,concurrency-primitive-reference}.md` | `concurrency/` |
+| Concurrency | `concurrency/{tasks-and-threads,tasks,coroutines,futures,sockets-dns-http,concurrency-primitives,concurrency-primitive-reference}.md` | `concurrency/` |
 | Errors and exceptions | `errors/{errors,declaration-diagnostics,task-and-memory-diagnostics,error-handling,exception-dispatch}.md` | `errors/`, `language/exceptions.md` |
 | Interop (C / FFI) | `interop/{ffi,exporting}.md` | `language/interop-and-crates.md` |
 | Recipes | `recipes/{README,collections,oop,traits-in-classes,runtime-type-tests,io-files,strings-text,numeric-time,cli-system,concurrency}.md` | `stdlib/` |

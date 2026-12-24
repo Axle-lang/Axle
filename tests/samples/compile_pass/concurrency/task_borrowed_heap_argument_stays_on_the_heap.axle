@@ -1,0 +1,26 @@
+// EXPECTED_EXIT: 0
+// A heap object a launch borrows is read by the task after the launching
+// statement has ended. Placed on the launching frame's stack or in its arena, it
+// would be gone by then, so the argument stays on the heap and reading it after
+// the wait still finds a live object.
+
+class Point {
+    pub(file) x : i32;
+    pub(file) y : i32;
+
+    constructor(own x : i32, own y : i32) {
+        self.x = x;
+        self.y = y;
+    }
+}
+
+fn sum_after_sleep(p : Point) : i32 {
+    sleep(1);
+    return p.x + p.y;
+}
+
+fn main() : i32 {
+    let f : Future<i32> = spawn sum_after_sleep(new Point(3, 4));
+    let v : i32 = await f;
+    return v - 7;
+}

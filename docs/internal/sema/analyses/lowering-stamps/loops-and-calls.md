@@ -209,7 +209,7 @@ qualifies when both hold:
 2. no arena value escapes the iteration. An escape is the value of a `return` or a
    `throw`, an assignment to anything but a local the body declares, an argument at
    a call position that does not lend it (`OwnershipFacts::lends_arg`), a launch
-   operand or a coroutine argument, a read from an `async` block, an aggregate, a
+   operand or a coroutine argument, an aggregate, a
    borrow, or a cast.
 
 A `return` or `throw` carrying no arena value leaves through the function's exit

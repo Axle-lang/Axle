@@ -1,0 +1,22 @@
+// EXPECTED_EXIT: 0
+// ALLOC_UNBALANCED: a task, a launch or what it resolves to is not released
+// The storable requirement: `Future::all(...)` mints a real `Future<T[]>`
+// handle that is stored in a variable, passed as an argument, and awaited
+// only later — not restricted to `await`'s direct operand.
+
+fn worker(x : i32) : i32 {
+    sleep(1);
+    return x + 1;
+}
+
+fn sumJoined(f : Future<i32[]>) : i32 {
+    let results : i32[] = await f;
+    return results[0] + results[1];
+}
+
+fn main() : i32 {
+    let futures : Future<i32>[] = [ spawn worker(10), spawn worker(20) ];
+    let f : Future<i32[]> = Future::all(futures); // stored, not awaited yet
+    let s : i32 = sumJoined(f); // passed to another fn, awaited there
+    return s - 32; // (10+1) + (20+1) = 32
+}

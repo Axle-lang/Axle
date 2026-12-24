@@ -323,7 +323,7 @@ mod tests {
 
     use axle_hir_core::ids::{FunctionId, TypeId};
     use axle_hir_core::ty::ArraySize;
-    use axle_hir_core::verdict::{HirAllocStrategy, LastDrop};
+    use axle_hir_core::verdict::{HirAllocStrategy, LastDrop, MachineForm};
 
     use axle_hir::expr::{
         CallEffect, HirAllocation, HirAwait, HirCallExpr, HirCallTarget, WithheldLevel,
@@ -608,13 +608,13 @@ mod tests {
         assert!(withheld_at_a_received_site(&mut w).is_empty());
     }
 
-    /// An `async fn`'s locals move into the coroutine frame after this pass, so a
+    /// A machine's locals move into the coroutine frame after this pass, so a
     /// list naming them would address storage that no longer exists.
     #[test]
-    fn test_withheld_unwind_decs_in_an_async_body_is_empty() {
+    fn test_withheld_unwind_decs_in_a_machine_body_is_empty() {
         let mut fx = Fixture::new();
         let mut w = scopes_under_two_nested_tries(&mut fx);
-        w.in_async_body = true;
+        w.machine = MachineForm::Unlowered;
         assert!(withheld_at_a_received_site(&mut w).is_empty());
     }
 

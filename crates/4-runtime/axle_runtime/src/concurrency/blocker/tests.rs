@@ -12,7 +12,7 @@ use std::net::{TcpListener, TcpStream};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use axle_common::abi::{ASYNC_STATE_DONE, ASYNC_STATE_START};
+use axle_common::abi::{MACHINE_STATE_DONE, MACHINE_STATE_START};
 
 use super::hand_off_blocking;
 use super::handoff::submit;
@@ -25,9 +25,9 @@ use crate::inbox::{
     has_outstanding, park_on_inbox, take_posted, with_existing_inbox, CarrierInbox, Loan,
 };
 use crate::io_poller::{self, Armed};
+use crate::result_drop::ResultDrop;
 use crate::spawn_args::axle_spawn_args_alloc;
 use crate::sync::{Condvar, Mutex};
-use crate::task::tcb::ResultRelease;
 use crate::wait::TaskSemaphore;
 
 /// How long a drive may take before a lost kick is called a hang.
@@ -212,7 +212,7 @@ fn test_may_run_in_place_from_a_resume_with_a_sibling_filed_drives_it() {
         RESUMED_SIBLING_RAN_AT_DOOR_RETURN.store(ran, Ordering::SeqCst);
         // SAFETY: the frame is the `FRAME_BYTES` allocation made below, whose
         // word 0 this resume alone writes and the round reads back.
-        unsafe { *(frame as *mut i64) = ASYNC_STATE_DONE };
+        unsafe { *(frame as *mut i64) = MACHINE_STATE_DONE };
         value
     }
 
@@ -230,7 +230,7 @@ fn test_may_run_in_place_from_a_resume_with_a_sibling_filed_drives_it() {
     let frame = unsafe { axle_spawn_args_alloc(FRAME_BYTES) };
     assert!(!frame.is_null(), "the frame allocator answers a block");
     // SAFETY: `frame` is the `FRAME_BYTES` block just allocated.
-    unsafe { *(frame as *mut i64) = ASYNC_STATE_START };
+    unsafe { *(frame as *mut i64) = MACHINE_STATE_START };
 
     // SAFETY: `resume` and `frame` are this test's own, with the frame's word 0
     // already laid; ownership of the frame passes to the runtime.
@@ -447,11 +447,11 @@ fn test_take_posted_answers_every_push_and_only_pushes() {
     assert!(!inbox.take_posted(), "the answer is cleared by the asking");
     inbox.post_wake(2);
     assert!(inbox.take_posted(), "a carried wake is something to drain");
-    inbox.post_loan(Loan::Completed {
+    inbox.post_loan(Loan {
         handle: 3,
         result: 0,
         exception: None,
-        release: ResultRelease::NONE,
+        result_drop: ResultDrop::None,
     });
     assert!(inbox.take_posted(), "a loan's result is something to drain");
     inbox.nudge();

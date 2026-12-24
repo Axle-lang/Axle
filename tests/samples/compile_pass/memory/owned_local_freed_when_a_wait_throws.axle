@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// An owned object declared in a body that waits is released exactly once when the
+// call it waits for throws and nothing in that body catches. The drop counter tells
+// "released once" from "never released" and from a second release.
+
+use std::ffi::libc::libc_malloc;
+use std::ffi::libc::libc_free;
+
+class Res {
+    cell : i64;
+
+    constructor(c : i64) {
+        self.cell = c;
+    }
+    drop() {
+        unsafe {
+            var p : ptr<i32> = self.cell as ptr<i32>;
+            *p = *p + 1;
+        }
+    }
+}
+
+// Always waits before it throws.
+fn risky(n : i32) : i32 ! ArithmeticException {
+    sleep(1);
+    if (n == 0) { throw ArithmeticException("zero"); }
+    return 100 / n;
+}
+
+// `r` is live across the wait, and nothing here catches what `risky` throws.
+fn boom(cell : i64) : i32 ! ArithmeticException {
+    let r = new Res(cell);          // owned local, live across the await
+    let x : i32 = risky(0);   // throws; boom's own frame must free r
+    return x;                       // unreachable
+}
+
+fn main() : i32 {
+    var cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        var init : ptr<i32> = cell as ptr<i32>;
+        *init = 0;
+    }
+
+    var iters : i32 = 0;
+    while (iters < 5) {
+        try {
+            let x : i32 = await spawn boom(cell);
+            return 90; // unreachable
+        } catch e : ArithmeticException {
+            // r was released on boom's own post-await unwind edge.
+        }
+        iters = iters + 1;
+    }
+
+    var seen : i32 = 0;
+    unsafe {
+        let read : ptr<i32> = cell as ptr<i32>;
+        seen = *read;
+    }
+    unsafe {
+        libc_free(cell as ptr);
+    }
+
+    if (seen == 0) { return 1; }  // never dropped — the pre-fix leak
+    if (seen != 5) { return 2; }  // dropped the wrong number of times
+    return 0;
+}

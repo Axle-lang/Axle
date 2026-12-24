@@ -27,24 +27,54 @@ mod tests {
     /// `await all xs` is not a form of the language: the refusal names the one
     /// way to join a set of futures.
     #[test]
-    fn test_await_all_is_refused_with_a_hint_naming_async_all() {
+    fn test_await_all_is_refused_with_a_hint_naming_future_all() {
         let error = parse_expr_err("await all xs");
         assert_eq!(error.message, messages::ERR_AWAIT_ALL);
         assert_eq!(error.hint.as_deref(), Some(messages::HINT_AWAIT_ALL));
     }
 
-    /// A handle variable literally named `all` is an ordinary operand when
-    /// nothing that can start an expression follows it.
     #[test]
-    fn test_await_of_a_variable_named_all_is_a_plain_await() {
-        let expr = parse_expr_ok("await all");
-        assert!(matches!(expr.kind, ExpressionKind::Await(_)));
+    fn test_await_all_before_an_array_literal_is_refused() {
+        for source in [
+            "await all [a, b]",
+            "await all[a, b]",
+            "await all []",
+            "await all [...xs]",
+            "await all [spawn f(1, 2), spawn g()]",
+            "await all [f(1, 2), xs[0]]",
+            "await all [[a], b]",
+        ] {
+            let error = parse_expr_err(source);
+            assert_eq!(error.message, messages::ERR_AWAIT_ALL, "{source}");
+        }
+    }
+
+    /// A handle variable, or a function, literally named `all` is an ordinary
+    /// operand wherever no set follows it.
+    #[test]
+    fn test_await_of_a_name_spelled_all_is_a_plain_await() {
+        for source in [
+            "await all",
+            "await all.timeout(5)",
+            "await all(xs)",
+            "await all[0]",
+            "await all[i + 1]",
+            "await all[at(i, j)]",
+            "await all[rows[i]]",
+            "await all[(i)]",
+            "await all[0].timeout(5)",
+        ] {
+            let expr = parse_expr_ok(source);
+            assert!(matches!(expr.kind, ExpressionKind::Await(_)), "{source}");
+        }
+        let sum = parse_expr_ok("await all + 1");
+        assert!(matches!(sum.kind, ExpressionKind::Binary { .. }));
     }
 
     /// The call spelling is the join.
     #[test]
-    fn test_await_of_async_all_call_is_a_plain_await() {
-        let expr = parse_expr_ok("await Async::all(xs)");
+    fn test_await_of_future_all_call_is_a_plain_await() {
+        let expr = parse_expr_ok("await Future::all(xs)");
         assert!(matches!(expr.kind, ExpressionKind::Await(_)));
     }
 

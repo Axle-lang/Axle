@@ -127,14 +127,6 @@ fn test_journal_arena_reset_names_the_arena() {
 }
 
 #[test]
-fn test_journal_async_block_names_the_opaque_code() {
-    let opaque = statement(HirStmtKind::Expression(expr(HirExprKind::AsyncBlock(
-        Box::new(HirBlock::new(vec![], Span::dummy())),
-    ))));
-    declined_with(vec![opaque], Blocker::BodyRunsOpaqueCode);
-}
-
-#[test]
 fn test_journal_call_through_a_function_value_names_the_unresolved_site() {
     let target = HirCallTarget::Indirect(Box::new(expr(HirExprKind::IntLiteral(0))));
     declined_with(

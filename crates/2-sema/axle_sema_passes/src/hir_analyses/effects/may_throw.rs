@@ -6,7 +6,7 @@
 //!
 //! A function's mask is non-empty when it can let an exception out:
 //!
-//! - it is bodyless (`extern "C"`, native) or `async` and declares a non-empty
+//! - it is bodyless (`extern "C"`, native) or machine and declares a non-empty
 //!   `throws` — a function with a body is classified by the body alone, since
 //!   `fault_lower` can remove its last throw site;
 //! - its body contains a `throw` no enclosing `catch` answers — the statement
@@ -199,7 +199,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
 
 /// Whether the signature is the only account of what `f` raises.
 fn declares_only_by_signature(f: &HirFunction) -> bool {
-    f.is_native || f.is_async
+    f.is_native || f.is_machine()
 }
 
 /// The taints a body carries beyond its calls and its `throw`s: the verbs that
@@ -208,7 +208,7 @@ fn declares_only_by_signature(f: &HirFunction) -> bool {
 /// `await` / `.timeout(ms)` re-raise a dynamically chosen exception on the
 /// awaiting thread, which the awaited fn's own `throws` names; `spawn` /
 /// `Thread::run` raises the platform's refusal at the launch door, which
-/// nothing names and codegen polls (`concurrency/spawn.rs`).
+/// nothing names and codegen polls (`concurrency/launch/spawn.rs`).
 ///
 /// Only the second is [`LocalThrow::Unattested`]: it is what a `catch` around a call
 /// to this function cannot have covered, so the caller still answers for it.
@@ -312,7 +312,6 @@ impl HirVisit for LocalThrow {
             | HirExprKind::LayoutQuery(_)
             | HirExprKind::Cast(_)
             | HirExprKind::TypeCheck(_)
-            | HirExprKind::AsyncBlock(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
             | HirExprKind::CoroCreate(_)
@@ -364,6 +363,7 @@ mod tests {
     use axle_hir_core::ids::{HirNodeId, ImportId, LocalId, TypeId};
     use axle_hir_core::naming::ctor_of;
     use axle_hir_core::ty::{FnAbi, FunctionSig, HirType};
+    use axle_hir_core::verdict::MachineForm;
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn};
     use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
@@ -459,16 +459,12 @@ mod tests {
         assert_eq!(throwing(&p).len(), 1);
     }
 
-    /// An `async` function is classified by its signature.
+    /// A machine is classified by its signature.
     #[test]
-    fn test_may_throw_async_function_declaring_throws_is_in_set() {
+    fn test_may_throw_machine_declaring_throws_is_in_set() {
         let mut p = HirProgram::new();
-        let mut f = dummy_fn(
-            "async_throwy",
-            empty_block(),
-            vec![HirType::User(TypeId::new(1))],
-        );
-        f.is_async = true;
+        let mut f = dummy_fn("throwy", empty_block(), vec![HirType::User(TypeId::new(1))]);
+        f.set_machine(MachineForm::Unlowered);
         p.push_function(f);
         compute(&mut p);
         assert_eq!(throwing(&p).len(), 1);
@@ -1138,7 +1134,6 @@ fn partial() : i32 ! Bang {
             HirType::Function(FunctionSig {
                 params: vec![],
                 return_type: Box::new(HirType::I32),
-                is_async: false,
                 is_variadic: false,
                 abi,
             }),

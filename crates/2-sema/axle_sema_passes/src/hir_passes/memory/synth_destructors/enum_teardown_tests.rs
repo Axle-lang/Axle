@@ -12,7 +12,7 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
 use axle_hir::program::{
     HirEnumVariant, HirField, HirFunction, HirLocal, HirParameter, HirProgram, HirTypeDef,
 };
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl, ReleasedStorage};
 
 use axle_sema_ownership::decide::{FieldClaimCheck, FieldClaims};
 
@@ -104,7 +104,7 @@ pub(crate) fn destructor_binding_the_field(
     if releases {
         stmts.push(HirStmt::new(
             HirStmtKind::DropEnumPayload {
-                local: LocalId::new(COPY_LOCAL),
+                storage: ReleasedStorage::Local(LocalId::new(COPY_LOCAL)),
                 enum_ty: slot,
             },
             span(),

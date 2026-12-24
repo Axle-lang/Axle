@@ -262,7 +262,6 @@ fn expr_is_preserving(kind: &HirExprKind) -> bool {
         | HirExprKind::UpgradeWeak(_)
         | HirExprKind::WeakDec(_)
         | HirExprKind::Spawn(_)
-        | HirExprKind::AsyncBlock(_)
         | HirExprKind::Await(_)
         | HirExprKind::HandleIsDone(_)
         | HirExprKind::HandleIsAlive(_)

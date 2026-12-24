@@ -7,7 +7,6 @@
 // exit codes:
 //  1 — the thread never saw the flag (it gave up after its bound)
 //  5 — the sibling ran while the join waited, and the thread finished
-use std::concurrent::Async;
 use std::concurrent::AtomicBoolean;
 use std::concurrent::AtomicI32;
 use std::concurrent::Thread;
@@ -42,7 +41,7 @@ fn main() : i32 ! IllegalStateException {
     let flag : AtomicBoolean = new AtomicBoolean(false);
     let verdict : AtomicI32 = new AtomicI32(0);
     let j : Future<i32> = spawn joiner(flag, verdict);
-    await Async::sleep(5);
+    sleep(5);
     let s : Future<i32> = spawn setter(flag);
     await s;
     await j;

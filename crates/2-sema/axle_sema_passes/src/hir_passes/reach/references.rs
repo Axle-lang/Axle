@@ -20,14 +20,14 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 /// The functions and types a function names outside its call sites.
 #[derive(Debug, Default)]
-pub(super) struct BodyReferences {
-    pub(super) functions: Vec<FunctionId>,
-    pub(super) types: HashSet<TypeId>,
+pub(in crate::hir_passes) struct BodyReferences {
+    pub(in crate::hir_passes) functions: Vec<FunctionId>,
+    pub(in crate::hir_passes) types: HashSet<TypeId>,
 }
 
 impl BodyReferences {
     /// Everything `function` names: its signature, its locals, its body.
-    pub(super) fn of(function: &HirFunction) -> Self {
+    pub(in crate::hir_passes) fn of(function: &HirFunction) -> Self {
         let mut references = Self::default();
         references.note_signature(function);
         references.visit_block(&function.body);
@@ -46,7 +46,7 @@ impl BodyReferences {
         function.throws.iter().for_each(|ty| self.note_type(ty));
         self.note_type(&function.return_type);
         self.types.extend(function.kind.class());
-        self.types.extend(function.async_frame);
+        self.types.extend(function.machine_frame());
     }
 
     fn note_type(&mut self, ty: &HirType) {

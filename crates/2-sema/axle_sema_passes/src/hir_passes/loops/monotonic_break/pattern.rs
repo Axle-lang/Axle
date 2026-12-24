@@ -54,9 +54,8 @@ impl ForbiddenLocals {
     }
 
     pub(super) fn contains(&self, id: LocalId) -> bool {
-        // An opaque lambda disqualifies every local (no capture set to narrow
-        // with); otherwise only a captured local is, its out-of-line body able
-        // to reset the flag unseen under reference capture.
+        // A lambda's body runs out of line, so one that captures the flag may
+        // reset it unseen.
         self.lambda_captured.contains(&id) || self.forbidden.contains(&id)
     }
 

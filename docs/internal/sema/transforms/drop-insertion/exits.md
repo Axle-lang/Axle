@@ -201,7 +201,7 @@ nothing can read the emptied field:
    (`Finalization::FieldRelease`), so no user `drop()` reads the field;
 3. the field is read once and never stored into, and the name is read once and never
    bound again;
-4. the value is an object, and the function is not an `async fn`.
+4. the value is an object, and the function is not a machine.
 
 ```
 let b : Branch = new Branch(new Leaf(5));

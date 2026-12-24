@@ -104,7 +104,6 @@ pub(super) fn candidate_in_complex_expr(
                     | HirExprKind::NullCoalesce(_)
                     | HirExprKind::LogicBinary(_)
                     | HirExprKind::Block(_)
-                    | HirExprKind::AsyncBlock(_)
                     | HirExprKind::Match(_)
                     | HirExprKind::MatchType(_)
             );

@@ -144,7 +144,7 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         // allocated here too: the value itself has no header and no counter, so
         // "fresh" can only mean every pointer inside it was obtained at this
         // expression. Judged here rather than at each reader — `returns_fresh`
-        // asks it of a return path, `acquisition_of` of a `let`,
+        // asks it of a return path, `origin_of` of a `let`,
         // `is_safe_move_in` of a store — because a literal built over a
         // **borrowed** buffer is not fresh for any of them, and answering by the
         // shape alone made it fresh for all three: the caller then released a
@@ -182,6 +182,9 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         | StorageOrigin::Null
         | StorageOrigin::StringLiteral
         | StorageOrigin::ParamRead(_)
+        | StorageOrigin::Projection
+        | StorageOrigin::Unshared
+        | StorageOrigin::WeakShare
         | StorageOrigin::OtherRead
         | StorageOrigin::NoStorage => false,
     }
@@ -305,6 +308,9 @@ fn branch_yields_fresh_objects(branch: &HirExpr, temps: &dyn FreshTemps) -> bool
             | StorageOrigin::StringLiteral
             | StorageOrigin::LocalRead(_)
             | StorageOrigin::ParamRead(_)
+            | StorageOrigin::Projection
+            | StorageOrigin::Unshared
+            | StorageOrigin::WeakShare
             | StorageOrigin::OtherRead
             | StorageOrigin::NoStorage => false,
         })
@@ -357,6 +363,9 @@ pub fn field_value_is_fresh(value: &HirExpr, temps: &dyn FreshTemps) -> bool {
         | StorageOrigin::Null
         | StorageOrigin::LocalRead(_)
         | StorageOrigin::ParamRead(_)
+        | StorageOrigin::Projection
+        | StorageOrigin::Unshared
+        | StorageOrigin::WeakShare
         | StorageOrigin::OtherRead
         | StorageOrigin::NoStorage => is_fresh_owned_alloc_with(value, temps),
     }

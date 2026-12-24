@@ -21,10 +21,10 @@ shim) are flagged `false` and skip the free.
 
 The flag is withheld from any candidate whose buffer may outlive the release —
 reassigned, returned, parked in a longer-lived location, or handed to a callee
-that retains it. One exception, scoped to an `async fn`: a local handed to a
-`throw`'s exception keeps the flag, because the coroutine frame owns the release
+that retains it. One exception, scoped to a machine: a local handed to a
+`throw`'s exception keeps the flag, because the machine's frame owns the release
 through its teardown descriptor (and clears the slot as the throw hands the
-buffer on). In a synchronous body the exit sweep would free a buffer the caught
+buffer on). In a plain body the exit sweep would free a buffer the caught
 exception still reads, so the disqualifier stands there.
 
 The analysis is the symmetric counterpart of the [`../../../memory/runtime/destructors.md`](../../../memory/runtime/destructors.md) pass: ownership decisions for the FFI surface are computed once here and consumed verbatim by codegen — no re-derivation at the call site.
@@ -32,25 +32,34 @@ The analysis is the symmetric counterpart of the [`../../../memory/runtime/destr
 ### Which callee is trusted with a borrowed buffer
 
 The flag survives a call only when the callee is known not to keep the pointer.
-`facts.rs` answers that per kind of callee: a builtin by the `BUILTINS` effect
-table, a callee with **no body** by its declared signature, and a callee **with**
-a body by walking it (`axle_sema_facts::ownership::param::capture::captured_params_with`). A carried stdlib
-body is walked like any other — the distinction that keeps this sound is between
-*walking* a body and *inferring from a stamp*: inferring "non-retaining" from the
+`OwnershipFacts::retains_arg_or_frames_it` answers it, for this pass as for every
+other one:
+
+| Callee | What answers |
+|---|---|
+| a builtin | its row of the `BUILTINS` effect table |
+| no body (a native shim) | its declared signature: a borrowed `AxleString` is a view it copies out of |
+| a body, carried or not | its declaration, joined with what a walk of the body sees it store |
+| a machine | always keeps: its frame holds every argument |
+| unresolved | always keeps |
+
+`OwnedStringFacts::moves_string_into_callee` adds one refusal: a trait slot keeps
+its argument too, because a stdlib build cannot see the classes a user will
+declare behind it.
+
+A carried stdlib body is walked like any other. Inferring "not kept" from the
 absence of `ContainerMove::Consumes` would be a false proof, because only element
 parameters are ever stamped, while a walk sees a `self.s = param` wherever it is
-written. Skipping carried bodies instead left an empty row, which reads as
-"retaining" for every parameter and leaked one buffer per call at every stdlib
-accessor.
+written.
 
-Which way it errs: a wrong "non-retaining" frees a pointer the callee still holds,
-so every unproven case — a native shim declared `own`, an async callee, an
-unresolvable target — stays retaining and leaks instead.
+A wrong "not kept" frees a pointer the callee still holds, so every unproven case
+leaks instead.
 
 ### What counts as escaping
 
 `disqualify.rs` holds the withdrawal half: `mod.rs` proposes a candidate per
-owning initialiser, and every rule that takes one back lives there.
+owning initialiser, and every rule that takes one back lives there. Which operands
+a value keeps is one enumeration, `HirExpr::kept_operands`.
 
 A candidate is also dropped when its pointer reaches a longer-lived location: a
 non-local lvalue, an aggregate initialiser, **or an allocation's constructor
@@ -59,6 +68,38 @@ arguments**. That last one is not an aggregate in the HIR — `StackAlloc` /
 constructor exists to store them, so the object outlives the statement. Missing
 it made `throw IllegalArgumentException("check: " + message)` free the
 concatenation on the way out, and the handler read a released buffer.
+
+### A string a call hands back
+
+`fn second(a : string, b : string) : string { return b; }` mints nothing: its
+result *is* the caller's `t` in `second(s, t)`. The result has no owner of its own,
+so whatever happens to it happens to `t`. `OwnershipFacts::arguments_named_by_string`
+says which arguments a result may be, read off the callee's `ResultAlias` stamp.
+
+```text
+return second(s, t);          t leaves with the result: withdrawn
+
+let r = second(s, t);         r stands for t
+print(r);                     r stays here: t is still freed at the exit
+return r;                     r leaves, so t leaves too: withdrawn
+```
+
+The walk records two things, and answers once it is over:
+
+| Record | Holds |
+|---|---|
+| `leaving` | every local whose value may outlive its scope, a candidate or not |
+| `stands_for` | for each local, the locals whose buffer it may be, or hold in a literal that stays in the frame |
+
+What is withdrawn is every candidate reached from `leaving` through `stands_for`.
+The order of the statements does not matter: `r` may leave long after it was
+bound, or through a second name. A callee whose result may be any argument, or
+one nobody can read, withdraws them all.
+
+| What holds | Guard |
+|---|---|
+| each way to give back a handed-back string keeps its buffer alive | `compile_pass/strings/argument_handed_back_by_a_call_outlives_its_caller.axle` |
+| which bodies withdraw the argument, and which still free it | `ffi_string_ownership/handed_back_tests.rs` |
 
 ### The signature-only case, and its two exceptions
 
@@ -101,7 +142,7 @@ An owned buffer with no binding has nothing to flag. `materialize_temps` hoists
 each nested `string` producer into `let __strtmpN = …`, descending every
 **eagerly evaluated** operand — enumerated by `walk_hir_expr_mut`, with a
 hand-written exhaustive `defers_evaluation` naming only the forms whose operands
-may not run (short-circuit, `??`, ternary, match arms, lambda / async bodies). The
+may not run (short-circuit, `??`, ternary, match arms, lambda bodies). The
 polarity matters: a whitelist of eager shapes that omits arithmetic leaves
 `acc + j.toString().length` unbound, and so never freed. Two positions are
 deliberately left in place — a statement's root value and an **assignment's

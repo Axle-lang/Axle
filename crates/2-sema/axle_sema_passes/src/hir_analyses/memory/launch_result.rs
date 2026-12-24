@@ -1,6 +1,6 @@
 //! Whether the value a launch resolves to is its consumer's to release.
 //!
-//! A launch — `spawn f(args)`, a call to an `async fn`, `Async::all` — hands
+//! A launch — `spawn f(args)`, a call to a machine, `Future::all` — hands
 //! the value its target returned to whoever consumes the handle. That value is
 //! the consumer's to release only under the proof a direct `let x = f(args)` is
 //! released under:
@@ -42,5 +42,7 @@ mod release;
 mod tests;
 
 pub(crate) use awaited::AwaitedValues;
-pub(crate) use proofs::{result_may_borrow_arguments, CalleeVerdicts, ResultProofs};
+pub(crate) use proofs::{
+    result_may_borrow_arguments, CalleeVerdicts, ResultFacts, ResultOwner, ResultProofs,
+};
 pub(crate) use release::{release_of, ReleaseShapes};

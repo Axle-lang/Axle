@@ -14,15 +14,13 @@ use crate::error::ParseError;
 use crate::messages::{self, ERR_WHERE_CLAUSES_UNIMPLEMENTED, HINT_WHERE_CLAUSES};
 use crate::parser::Parser;
 
-/// Leading method modifiers consumed by the caller (the top-level
-/// dispatcher for `async`, the class-member loop for `static`) and
+/// Leading method modifiers consumed by the class-member loop and
 /// handed to `parse_fn_function_decl_with_modifiers` as one named group
 /// rather than a row of positional bools (CONV-015). `inline` and the
 /// `extern "<abi>"` marker are consumed inside the parse itself and are
 /// not part of this set.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct FnModifiers {
-    pub is_async: bool,
     pub is_static: bool,
     /// The rung the member probe read before it could tell a method from a
     /// field. Threaded rather than re-read: one spelling, parsed once.
@@ -51,7 +49,6 @@ pub(crate) struct FunctionHeader {
     /// The source wrote the `: T` clause.
     pub return_clause_written: bool,
     pub generic_params: Vec<axle_ast::declaration::GenericParam>,
-    pub is_async: bool,
     pub extern_abi: Option<ExternAbi>,
     pub is_static: bool,
     pub visibility: Visibility,
@@ -116,7 +113,6 @@ impl Parser {
             body,
             throws,
             is_synchronized: false,
-            is_async: header.is_async,
             extern_link,
             is_static: header.is_static,
             generic_params: header.generic_params,
@@ -130,13 +126,11 @@ impl Parser {
     pub(crate) fn parse_fn_function_decl(
         &mut self,
         start: Span,
-        is_async: bool,
         visibility: Visibility,
     ) -> Result<DeclarationKind, ParseError> {
         self.parse_fn_function_decl_with_modifiers(
             start,
             FnModifiers {
-                is_async,
                 visibility,
                 ..FnModifiers::default()
             },
@@ -178,7 +172,6 @@ impl Parser {
                 return_type,
                 return_clause_written,
                 generic_params,
-                is_async: mods.is_async,
                 extern_abi,
                 is_static: mods.is_static,
                 visibility: mods.visibility,

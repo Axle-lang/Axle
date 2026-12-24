@@ -1,26 +1,27 @@
-//! The frame's release of an object it launched tasks on and awaits:
-//! [`AllocEscape::EscapesToJoinedTasks`] on the allocation, and
-//! [`LaunchJoins::AwaitedAtEveryNormalExit`] on a reassigned local.
+//! The frame's release of a value it launched tasks on and awaits:
+//! [`AllocEscape::EscapesToJoinedTasks`] on an object's allocation, and
+//! [`LaunchJoins::AwaitedAtEveryNormalExit`] on a reassigned local or on the one
+//! name of a stdlib handle.
 //!
 //! Entry: a body whose launch handovers are written, its allocations carrying
 //! [`AllocEscape::Escapes`] where the escape walk found one. Exit: an
-//! allocation whose only escapes are launches of pooled tasks a `let` holds,
-//! each borrowing it and awaited on every path to a normal exit
+//! allocation whose only escapes are launches of pooled tasks, each borrowing it
+//! and awaited, on the spot or on every path to a normal exit
 //! ([`axle_sema_kernel::dataflow::pending`]), is promoted; every refusal leaves
 //! it as it was, a leak and never a second release. The release is owed at
 //! normal exits only, so a throw before the join leaks instead of freeing under
 //! a task.
 //!
-//! [`launches`] describes the body, [`flow`] gives it to the engine (and
-//! refuses a body with `try`/`catch`), and this module decides and stamps. It
+//! [`launches`] describes the body, [`flow`] gives it to the engine, and this
+//! module decides and stamps. It
 //! is the second writer of the verdict, after the escape walk, in the same row.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
-use axle_hir_core::verdict::{AllocEscape, LaunchJoins};
+use axle_hir_core::verdict::{AllocEscape, LaunchJoins, Reach};
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::walk_hir_expr_mut;
@@ -40,25 +41,32 @@ mod launches;
 mod tests;
 
 use flow::JoinEffects;
-use launches::Survey;
+use launches::{Survey, TaskHold};
 
 /// Promote the allocations of `function` that every launch on them is joined
 /// for, to [`AllocEscape::EscapesToJoinedTasks`], and stamp the reassigned
-/// locals whose launches are all joined ([`LaunchJoins`]).
+/// locals and the stdlib handles whose launches are all joined
+/// ([`LaunchJoins`]). A joined handle was only lent, so its launches say so.
 ///
 /// `beyond` holds the allocations that escape for a reason other than a launch.
+///
+/// A body that will run as a machine is read like any other: the escape passes
+/// run before it is cut at its waits, so its order is still the source's.
 pub(super) fn stamp_joined_launches(
     function: &mut HirFunction,
     cx: &FunctionFacts<'_>,
     beyond: &HashSet<HirNodeId>,
 ) {
-    if !function.is_rewritable_body() {
+    let decided_elsewhere =
+        function.is_native || function.carried_body || function.reach != Reach::Reached;
+    if decided_elsewhere {
         return;
     }
-    let verdicts = joined_launches(&function.body, cx, beyond);
-    if !verdicts.allocations.is_empty() {
+    let verdicts = joined_launches(function, cx, beyond);
+    if !verdicts.allocations.is_empty() || !verdicts.handles.is_empty() {
         Promote {
-            promoted: &verdicts.allocations,
+            allocations: &verdicts.allocations,
+            handles: &verdicts.handles,
         }
         .visit_block(&mut function.body);
     }
@@ -70,43 +78,74 @@ pub(super) fn stamp_joined_launches(
 }
 
 /// What the flow proof concluded for one body.
+#[derive(Default)]
 struct JoinedLaunches {
     /// The allocations whose launches are all awaited at every exit.
     allocations: HashSet<HirNodeId>,
-    /// The reassigned locals whose launches are all awaited at every exit.
+    /// The locals whose launches are all awaited at every exit: those holding
+    /// `allocations`, the reassigned ones and `handles`.
     locals: HashSet<LocalId>,
+    /// The stdlib handles whose launches are all awaited at every exit.
+    handles: HashSet<LocalId>,
 }
 
-/// An allocation or a reassigned local every launch on which is joinable, with
-/// the obligations those launches open.
+/// A local and every allocation it may hold.
+struct HeldObject {
+    local: LocalId,
+    allocations: Vec<HirNodeId>,
+}
+
+/// An object or a local every launch on which is joinable, with the obligations
+/// those launches open.
 struct Candidate<Subject> {
     subject: Subject,
     launches: Vec<ObligationId>,
 }
 
-/// The proof for `body`: every launch described once, the graph solved once,
-/// and each candidate asked whether its launches are settled at every exit.
+/// The proof for the body of `function`: every launch described once, the graph
+/// solved once, and each candidate asked whether its launches are settled at
+/// every exit.
+///
+/// A machine's reassigned locals are left out: the temporary that keeps a
+/// displaced value until the awaits would sit in the frame, whose teardown on a
+/// raise would free it under a running task.
 fn joined_launches(
-    body: &HirBlock,
+    function: &HirFunction,
     cx: &FunctionFacts<'_>,
     beyond: &HashSet<HirNodeId>,
 ) -> JoinedLaunches {
-    let none = || JoinedLaunches {
-        allocations: HashSet::new(),
-        locals: HashSet::new(),
-    };
+    let body = &function.body;
     let rebound = body.binding_writes().locals;
     let survey = Survey::of(body, cx, &rebound);
     let origins = OriginMap::build(body, OriginVariants::HeapOnly, cx.tables.ownership);
-    let allocations = allocation_candidates(&survey, &origins, beyond);
-    let locals = reassigned_candidates(&survey, &rebound);
-    if allocations.is_empty() && locals.is_empty() {
-        return none();
+    let candidates = Candidates {
+        objects: allocation_candidates(&survey, &origins, beyond),
+        reassigned: match function.is_machine() {
+            true => Vec::new(),
+            false => reassigned_candidates(&survey, &rebound),
+        },
+        handles: handle_candidates(&survey, beyond),
+    };
+    if candidates.is_empty() {
+        return JoinedLaunches::default();
     }
+    match solve_joins(body, &survey, &rebound) {
+        Some(flow) => candidates.settled_by(&flow),
+        None => JoinedLaunches::default(),
+    }
+}
+
+/// Which launches of `body` are still pending at each exit, or `None` for a body
+/// the engine refuses.
+fn solve_joins(
+    body: &HirBlock,
+    survey: &Survey,
+    rebound: &HashSet<LocalId>,
+) -> Option<PendingFlow> {
     let mut opened_by = HashMap::new();
     let mut settled_by_awaiting = HashMap::new();
     for launch in &survey.launches {
-        let Some(future) = launch.joinable_future() else {
+        let Some(future) = launch.awaited_future() else {
             continue;
         };
         opened_by.insert(launch.node, launch.obligation);
@@ -118,15 +157,40 @@ fn joined_launches(
         opened_by: &opened_by,
         settled_by_awaiting: &settled_by_awaiting,
     };
-    let Some(cfg) = descend(body, &mut effects) else {
-        return none();
-    };
-    let Ok(flow) = solve_pending(&cfg) else {
-        return none();
-    };
-    JoinedLaunches {
-        allocations: settled(&flow, allocations).into_iter().flatten().collect(),
-        locals: settled(&flow, locals).into_iter().collect(),
+    let cfg = descend(body, &mut effects)?;
+    solve_pending(&cfg).ok()
+}
+
+/// What a body launches joinable tasks on, before the flow is asked whether
+/// every one of them is awaited.
+struct Candidates {
+    objects: Vec<Candidate<HeldObject>>,
+    reassigned: Vec<Candidate<LocalId>>,
+    handles: Vec<Candidate<HeldObject>>,
+}
+
+impl Candidates {
+    fn is_empty(&self) -> bool {
+        self.objects.is_empty() && self.reassigned.is_empty() && self.handles.is_empty()
+    }
+
+    /// The candidates whose launches `flow` finds awaited at every exit.
+    fn settled_by(self, flow: &PendingFlow) -> JoinedLaunches {
+        let objects = settled(flow, self.objects);
+        let closed = settled(flow, self.handles);
+        let handles: HashSet<LocalId> = closed.iter().map(|handle| handle.local).collect();
+        let mut locals: HashSet<LocalId> = settled(flow, self.reassigned).into_iter().collect();
+        locals.extend(objects.iter().map(|object| object.local));
+        locals.extend(&handles);
+        JoinedLaunches {
+            allocations: objects
+                .into_iter()
+                .chain(closed)
+                .flat_map(|object| object.allocations)
+                .collect(),
+            locals,
+            handles,
+        }
     }
 }
 
@@ -136,7 +200,7 @@ fn settled<Subject>(flow: &PendingFlow, candidates: Vec<Candidate<Subject>>) -> 
     candidates
         .into_iter()
         .filter_map(|candidate| {
-            let owed = OpenObligations::of(&candidate.launches)?;
+            let owed = OpenObligations::of(&candidate.launches);
             match flow.verdict(&owed) {
                 PendingVerdict::SettledAtEveryExit => Some(candidate.subject),
                 PendingVerdict::StillPendingAt { .. } => None,
@@ -154,7 +218,7 @@ fn allocation_candidates(
     survey: &Survey,
     origins: &OriginMap<'_>,
     beyond: &HashSet<HirNodeId>,
-) -> Vec<Candidate<Vec<HirNodeId>>> {
+) -> Vec<Candidate<HeldObject>> {
     let mut found = Vec::new();
     for (local, allocations) in &survey.allocations {
         if allocations
@@ -163,26 +227,49 @@ fn allocation_candidates(
         {
             continue;
         }
-        let Some(launches) = survey.joinable_obligations_on(*local) else {
+        let Some(launches) = survey.joinable_obligations_on(*local, TaskHold::Borrows) else {
             continue;
         };
         let alias_is_launched = survey.launches.iter().any(|launch| {
-            launch.named.iter().any(|named| {
-                named != local
+            launch.named().any(|named| {
+                named != *local
                     && allocations
                         .iter()
-                        .any(|allocation| origins.origins_of_local(*named).contains(allocation))
+                        .any(|allocation| origins.origins_of_local(named).contains(allocation))
             })
         });
         if alias_is_launched {
             continue;
         }
         found.push(Candidate {
-            subject: allocations.clone(),
+            subject: HeldObject {
+                local: *local,
+                allocations: allocations.clone(),
+            },
             launches,
         });
     }
     found
+}
+
+/// The stdlib handles every launch on which is joinable, each with the node that
+/// obtained it: a `new` is an allocation like an object's, and one that escapes
+/// `beyond` its launches is somebody else's to close.
+fn handle_candidates(survey: &Survey, beyond: &HashSet<HirNodeId>) -> Vec<Candidate<HeldObject>> {
+    survey
+        .sole_handles()
+        .filter(|(_, obtained)| !beyond.contains(obtained))
+        .filter_map(|(local, obtained)| {
+            let launches = survey.joinable_obligations_on(local, TaskHold::LeavesOpen)?;
+            Some(Candidate {
+                subject: HeldObject {
+                    local,
+                    allocations: vec![obtained],
+                },
+                launches,
+            })
+        })
+        .collect()
 }
 
 /// The reassigned locals every launch on which is joinable.
@@ -194,13 +281,13 @@ fn reassigned_candidates(survey: &Survey, rebound: &HashSet<LocalId>) -> Vec<Can
     let launched: HashSet<LocalId> = survey
         .launches
         .iter()
-        .flat_map(|launch| launch.named.iter().copied())
+        .flat_map(|launch| launch.named())
         .filter(|local| rebound.contains(local))
         .collect();
     launched
         .into_iter()
         .filter_map(|local| {
-            let launches = survey.joinable_obligations_on(local)?;
+            let launches = survey.joinable_obligations_on(local, TaskHold::Borrows)?;
             Some(Candidate {
                 subject: local,
                 launches,
@@ -209,18 +296,43 @@ fn reassigned_candidates(survey: &Survey, rebound: &HashSet<LocalId>) -> Vec<Can
         .collect()
 }
 
-/// Writes the verdict on the promoted allocations.
+/// Writes the verdict on the promoted allocations and on the launches of the
+/// joined handles.
 struct Promote<'a> {
-    promoted: &'a HashSet<HirNodeId>,
+    allocations: &'a HashSet<HirNodeId>,
+    handles: &'a HashSet<LocalId>,
+}
+
+impl Promote<'_> {
+    /// Lend the task every joined handle `spawn` left open.
+    fn lend_handles(&self, spawn: &mut HirSpawn) {
+        let handover = spawn
+            .launch_args()
+            .iter()
+            .enumerate()
+            .map(
+                |(index, arg)| match (spawn.arg_handover(index), &arg.kind) {
+                    (ArgHandover::Abandoned, HirExprKind::Local(local))
+                        if self.handles.contains(local) =>
+                    {
+                        ArgHandover::Lent
+                    }
+                    (kept, _) => kept.clone(),
+                },
+            )
+            .collect();
+        spawn.set_handover(handover);
+    }
 }
 
 impl HirVisitMut for Promote<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         walk_hir_expr_mut(self, expr);
-        if !self.promoted.contains(&expr.id) {
-            return;
+        let promoted = self.allocations.contains(&expr.id);
+        if let HirExprKind::Spawn(spawn) = &mut expr.kind {
+            self.lend_handles(spawn);
         }
-        if let HirExprKind::HeapAlloc(alloc) = &mut expr.kind {
+        if let (HirExprKind::HeapAlloc(alloc), true) = (&mut expr.kind, promoted) {
             alloc.set_escape(AllocEscape::EscapesToJoinedTasks);
         }
     }

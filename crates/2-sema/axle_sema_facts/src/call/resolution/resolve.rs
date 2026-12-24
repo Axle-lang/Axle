@@ -345,7 +345,6 @@ mod tests {
                 HirType::Function(FunctionSig {
                     params: vec![HirType::I32],
                     return_type: Box::new(HirType::I32),
-                    is_async: false,
                     is_variadic: false,
                     abi,
                 }),

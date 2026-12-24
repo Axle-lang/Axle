@@ -2,7 +2,7 @@
 
 **What it is.** The rule that decides whether a standard-library name is a method or a free function. **Why it matters.** One rule keeps every module's names predictable. **How to use it.** Ask the questions in the order the page gives them.
 
-**This page covers** the three-question rule, the prelude gate (what earns a bare name), how each answer is implemented in sema and the stdlib, the borderline classes (`Random`, `Async`, `Float`, `Char`, `Process`) and the one gap the rule works around.
+**This page covers** the three-question rule, the prelude gate (what earns a bare name), how each answer is implemented in sema and the stdlib, the borderline classes (`Random`, `Float`, `Char`, `Process`) and the one gap the rule works around.
 
 Every name the standard library exposes is placed by one rule, asked as three
 questions in order. The rule is not a style preference: it decides whether a
@@ -167,9 +167,9 @@ own last segment under its own root (see
 Three groups sit close to the line, and each is placed by argument rather than
 by omission.
 
-**`Random` and `Async` are classes, and hold no user-visible field.** They
-carry a *stream*: `Random` a process-wide PRNG whose next value depends on
-every previous one, `Async` the executor it drives. That is state between two
+**`Random` is a class, and holds no user-visible field.** It
+carries a *stream*: a process-wide PRNG whose next value depends on
+every previous one. That is state between two
 calls — question 2 — and the fact that it lives process-wide rather than
 per-instance does not make it absent.
 

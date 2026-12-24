@@ -74,7 +74,6 @@ pub(crate) fn expr_prec(kind: &ExpressionKind) -> u8 {
         | ExpressionKind::ArenaAllocate { .. }
         | ExpressionKind::RefcountIncrement { .. }
         | ExpressionKind::RefcountDecrement { .. }
-        | ExpressionKind::AsyncBlock(_)
         | ExpressionKind::Block(_)
         | ExpressionKind::StructInit { .. }
         | ExpressionKind::ArrayInit(_)

@@ -307,4 +307,8 @@ pub enum Reason {
     /// the caller made for this call and nothing else names it; `noalias` is
     /// sound without any ownership premise.
     ReadOnlyAddressIsTheCallersCopy,
+
+    /// Every wait on the frame has a machine form — an `await`, or a call to a
+    /// body that is a machine — in a shape the machine can resume into.
+    EveryWaitHasAMachineForm,
 }

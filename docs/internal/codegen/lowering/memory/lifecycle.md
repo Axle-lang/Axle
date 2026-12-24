@@ -15,7 +15,7 @@
 | `HirStmtKind::FreeArray { ptr, element_cleanup }` | `alloc/array_free.rs` | a buffer of elements, each cleaned, then the buffer |
 | `HirStmtKind::DropOwnedObject { class_id, ptr, nullable }` | `alloc/` | one heap object: destructor, then `free` |
 | `HirStmtKind::DropTraitObject { trait_id, ptr, nullable }` | `alloc/trait_drop.rs` | a `Trait` value, dispatched on its concrete class |
-| `HirStmtKind::DropEnumPayload { local, enum_ty }` | `stmt/drop_enum.rs` | the owned fields of a payload-bearing enum local |
+| `HirStmtKind::DropEnumPayload { storage, enum_ty }` | `stmt/drop_enum.rs` | the owned fields of a payload-bearing enum binding |
 | `HirStmtKind::StackDtor { class, ptr }` | `stmt/cleanup.rs`, `lower_stack_dtor` | a destructor on a stack-promoted object, no `free` |
 | `HirStmtKind::ReclaimSlot { place, cleanup }` | `mem/reclaim_slot.rs` | the displaced element of an owned slot, before it is overwritten |
 
@@ -77,7 +77,7 @@ compare ends it at once on a corrupted header. The rule and its exception are on
 | `WeakDec` | a non-owning `Weak<U>` | `axle_weak_decrement(slot)`, never a strong release |
 | `TraitObject(trait)` | a `Trait` | the trait-object release, once per non-null slot |
 | `ValueDtor(struct)` | a struct whose fields hold storage | `<struct>::__dtor` on the slot's address. The walk steps by the struct's size and neither loads nor null-tests the slot |
-| `FreeBuffer` | an inner buffer of a `T[][]` | `emit_free_buffer_slot`: the base at `slot − ARRAY_HEADER_SIZE` (`dynamic_array_alloc_base`), then the same tier-dispatching free the outer buffer takes, typed by the element. No inner walk: the arm is named only when the inner slots owe nothing. `ReclaimSlot` calls the same emitter on a displaced slot, and an async frame's array thunk reaches it through `lower_free_array_ptr` |
+| `FreeBuffer` | an inner buffer of a `T[][]` | `emit_free_buffer_slot`: the base at `slot − ARRAY_HEADER_SIZE` (`dynamic_array_alloc_base`), then the same tier-dispatching free the outer buffer takes, typed by the element. No inner walk: the arm is named only when the inner slots owe nothing. `ReclaimSlot` calls the same emitter on a displaced slot, and a machine frame's array thunk reaches it through `lower_free_array_ptr` |
 
 The walk and the buffer free end in `free_dynamic_array_buffer`, which always calls
 `__axle_runtime_huge_free(base, n)`. The runtime ignores `n`: it unmaps a block it
@@ -169,7 +169,10 @@ from the `HirLocal::binder_owns_payload` stamp), and the tag still names that
 variant. The release therefore reads the pointer and skips a slot the binder
 owns.
 
-The operand is always a `LocalId`: codegen reads the binding's alloca. An enum held in a
+The operand is a `ReleasedStorage`, never a value: codegen reads the tag and the
+fields where they are, in the slot of a local or, in a function cut as a machine, in
+the field of the frame that replaced it. `DropClosureEnv` names its binding the same
+way. An enum held in a
 class field is therefore released through a bound copy of the field, which sema emits
 in the holder's synthesised destructor and for the value a store displaces
 ([`../../../memory/runtime/synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-enum-field));

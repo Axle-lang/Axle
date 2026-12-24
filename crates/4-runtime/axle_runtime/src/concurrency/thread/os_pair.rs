@@ -178,6 +178,7 @@ pub unsafe extern "C" fn axle_task_is_alive(handle: i64) -> bool {
         Some(TaskEntry::Coro(_))
         | Some(TaskEntry::Stackful(_))
         | Some(TaskEntry::Io(_))
+        | Some(TaskEntry::PrimitiveWait(_))
         | Some(TaskEntry::Handoff { .. }) => Some(true),
         // A running task's block is out of the table, and the only task that
         // can be running is the one asking.

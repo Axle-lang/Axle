@@ -337,7 +337,6 @@ fn hir_type_to_ref_with_hir(hir: &HirProgram, ty: &HirType) -> HirTypeRef {
                 .map(|t| hir_type_to_ref_with_hir(hir, t))
                 .collect(),
             return_type: Box::new(hir_type_to_ref_with_hir(hir, &sig.return_type)),
-            is_async: sig.is_async,
             is_variadic: sig.is_variadic,
         },
         // The shapes the wire type has no slot for. `Void` is what the runtime

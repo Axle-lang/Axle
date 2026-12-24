@@ -94,8 +94,7 @@ positive delay takes one of three routes by where it is called:
 | a plain frame with nothing to run | blocks the thread on `os_sleep::sleep_millis` |
 
 A non-positive delay is a no-op on all three. A sleep therefore parks the calling frame,
-which is why the stdlib's `sleep` is declared `@wait(parks)` and refused in an
-`async fn` (E0767).
+which is why the stdlib's `sleep` is declared `@wait(parks)`.
 
 All of them are **total**, because their callers are `extern "C"` entry points
 and event-loop steps with no error channel, where a failure would have to become
@@ -120,7 +119,7 @@ Two directions the type states rather than assumes:
   loop spins where it would have slept — wasteful, and still answering.
 - **Deadline arithmetic saturates, never wraps.** The delay reaches
   `saturating_add_millis` straight from user code (`Timer.after(hugeValue)`,
-  `wait_for`), and a wrap would land the deadline in the *past* and resolve at
+  `.timeout(hugeValue)`), and a wrap would land the deadline in the *past* and resolve at
   once the timer the program asked to be effectively never.
 
 `sleep_at_least` rounds a sub-millisecond wait **up**: the platform sleep is

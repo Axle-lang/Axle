@@ -25,8 +25,7 @@ use super::doc_comments::{render_doc_text, DocComments};
 const STDLIB_ROOT: &str = "std";
 
 /// Declaration keywords a leaf import may name, longest prefixes first.
-const DECLARATION_KEYWORDS: [&str; 9] = [
-    "async fn ",
+const DECLARATION_KEYWORDS: [&str; 8] = [
     "static fn ",
     "fn ",
     "struct ",

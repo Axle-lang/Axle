@@ -137,17 +137,17 @@ src/
     checked.rs                               131
     identity.rs                              374
     mod.rs                                     5
-  lower/                                    4261  (28 files)
+  lower/                                    4246  (28 files)
     mod.rs                                   204
     stmts.rs                                 423
-    decls/                                  1765  (14 files)
+    decls/                                  1762  (14 files)
       aggregates.rs                          236
       annotations.rs                          51
       binding.rs                              87
       dispatch.rs                            109
       enclosure.rs                            33
       extern_block.rs                        253
-      function.rs                            116
+      function.rs                            113
       head.rs                                 87
       member_span.rs                          38
       members.rs                             261
@@ -155,12 +155,12 @@ src/
       types.rs                               168
       use_decl.rs                             67
       uses.rs                                235
-    exprs/                                  1121  (6 files)
-      atoms.rs                               121
+    exprs/                                  1109  (6 files)
+      atoms.rs                               120
       calls.rs                               346
       from_source.rs                         117
       matching.rs                             57
-      mod.rs                                 423
+      mod.rs                                 412
       patterns.rs                             57
     layout/                                  748  (6 files)
       align.rs                                33

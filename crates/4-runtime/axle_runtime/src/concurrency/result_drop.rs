@@ -18,7 +18,7 @@ use crate::{marshal, module_release, refcount};
 /// in-body release reaches: a resolved `Future<T>` result `axle_coro_cancel`
 /// discards unawaited, an owned coroutine frame field still live at teardown,
 /// or a join's collected element result it will never hand on. The kind is
-/// sema's (`axle_hir_core::verdict::AsyncDropKind`, read by codegen and passed as its
+/// sema's (`axle_hir_core::verdict::SlotDropKind`, read by codegen and passed as its
 /// `axle_common::abi` discriminant); the runtime never re-derives it.
 ///
 /// A join frame's collector box is not a value of any `T` and has its own
@@ -57,10 +57,10 @@ impl ResultDrop {
     /// no valid program reaches that arm.
     pub(crate) fn from_abi(kind: i64, dtor: Option<extern "C" fn(*mut u8)>) -> Self {
         match kind {
-            abi::ASYNC_DROP_STRING => Self::String,
-            abi::ASYNC_DROP_SHARED => Self::Shared(dtor),
-            abi::ASYNC_DROP_OWNED => Self::Owned(dtor),
-            abi::ASYNC_DROP_NONE | abi::ASYNC_DROP_JOIN_STATE | abi::ASYNC_DROP_ARRAY => Self::None,
+            abi::SLOT_DROP_STRING => Self::String,
+            abi::SLOT_DROP_SHARED => Self::Shared(dtor),
+            abi::SLOT_DROP_OWNED => Self::Owned(dtor),
+            abi::SLOT_DROP_NONE | abi::SLOT_DROP_JOIN_STATE | abi::SLOT_DROP_ARRAY => Self::None,
             _unrecognised => Self::None,
         }
     }

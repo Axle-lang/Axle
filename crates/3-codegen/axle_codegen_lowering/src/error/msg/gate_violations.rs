@@ -10,9 +10,6 @@
 
 // ── "Unlowered HIR variant leaked past sema" markers.
 
-pub const ASYNC_BLOCK_LEAKED_PAST_SEMA: &str =
-    "HirExprKind::AsyncBlock reached codegen — sema's `checks::unsupported_features` \
-     should have rejected with E0701";
 pub const DEFER_LEAKED_PAST_SEMA: &str =
     "HirStmtKind::Defer reached codegen — `hir_passes::drop_insertion` owns the \
      deferred body's schedule and emits it at every exit of its frame";
@@ -48,7 +45,7 @@ pub const SHARED_TRANSITION_NON_CLASS_LEAKED_PAST_SEMA: &str =
      `expr::dispatch::calls::intrinsics::shared_call` refuses it \
      with E0039";
 
-// ── `spawn` lowering — see `concurrency::spawn` (E0710-E0713).
+// ── `spawn` lowering — see `concurrency::launch::spawn` (E0710-E0713).
 
 pub const SPAWN_HANDLE_CLASS_METHOD_LEAKED_PAST_SEMA: &str =
     "internal: spawn on stdlib handle-class method reached codegen — sema E0711 should have rejected it";
@@ -64,6 +61,9 @@ pub const SPAWN_ROOT_LOCAL_UNKNOWN: &str =
      the stamp and the body drifted";
 pub const SPAWN_NOT_DIRECT_CALL_LEAKED_PAST_SEMA: &str =
     "internal: spawn on a non-call / non-`new` expression reached codegen — sema E0713 should have rejected it";
+pub const SPAWN_WITHOUT_A_STACK_NEEDS_A_MACHINE: &str =
+    "internal: a spawn stamped to run without a stack launches no state machine — \
+     the stamp and the call drifted";
 pub const SPAWN_NATIVE_FN_LEAKED_PAST_SEMA: &str =
     "internal: spawn on an `extern \"C\"` function reached codegen — sema E0710 should have rejected it";
 pub const SPAWN_CTOR_CLASS_LOOKUP_MISS: &str =

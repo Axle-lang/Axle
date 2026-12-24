@@ -110,7 +110,7 @@ pass proving a parameter fact from its callers reads.
 | any function of a build with no entry point | a library sees none of its callers |
 | a function named as a value, or a closure's hoisted body | called through a value no site names |
 | an overridden method, a method filling a trait slot | reached through dispatch |
-| native, async, a template, the entry point | not entered by a listable call |
+| native, machine, a template, the entry point | not entered by a listable call |
 
 `param_slots.rs` adds what this pass's own reading does not cover.
 

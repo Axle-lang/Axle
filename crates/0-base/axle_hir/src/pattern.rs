@@ -9,6 +9,8 @@
 //! surfaces `CodegenError::Unsupported` instead of silently evaluating
 //! to `false`.
 
+use std::collections::HashMap;
+
 use axle_hir_core::ids::{LocalId, StringId, TypeId};
 
 use crate::expr::HirExpr;
@@ -150,6 +152,40 @@ impl HirPattern {
         bound
     }
 
+    /// Bind the twin of each local `twins` names in its place.
+    pub fn rename_bound_locals(&mut self, twins: &HashMap<LocalId, LocalId>) {
+        let rename = |local: &mut LocalId| {
+            if let Some(twin) = twins.get(local) {
+                *local = *twin;
+            }
+        };
+        match self {
+            HirPattern::Binding(local) => rename(local),
+            HirPattern::EnumVariant { bindings, .. } => {
+                bindings.iter_mut().for_each(|(_, local)| rename(local));
+            }
+            HirPattern::Struct { fields, .. } => {
+                for (_, field) in fields {
+                    field.rename_bound_locals(twins);
+                }
+            }
+            HirPattern::Or(branches) => {
+                for branch in branches {
+                    branch.rename_bound_locals(twins);
+                }
+            }
+            HirPattern::Wildcard
+            | HirPattern::IntLiteral(_)
+            | HirPattern::BoolLiteral(_)
+            | HirPattern::CharLiteral(_)
+            | HirPattern::StringLiteral { .. }
+            | HirPattern::NullLiteral
+            | HirPattern::IntRange { .. }
+            | HirPattern::ConstEq { .. }
+            | HirPattern::Unsupported(_) => {}
+        }
+    }
+
     fn collect_bound_locals(&self, bound: &mut Vec<LocalId>) {
         match self {
             HirPattern::Binding(local) => bound.push(*local),
@@ -215,5 +251,22 @@ mod tests {
         assert_eq!(nested.bound_locals(), vec![PAYLOAD, FIELD]);
         assert_eq!(HirPattern::Binding(ROOT).bound_locals(), vec![ROOT]);
         assert!(HirPattern::NullLiteral.bound_locals().is_empty());
+    }
+
+    /// Every binder with a twin is replaced, at any depth, and one without keeps
+    /// its name.
+    #[test]
+    fn test_rename_bound_locals_replaces_only_the_names_that_have_a_twin() {
+        const TWIN: LocalId = LocalId::new(40);
+        let twins = HashMap::from([(PAYLOAD, TWIN)]);
+        let mut nested = HirPattern::Struct {
+            class_id: CLASS,
+            fields: vec![
+                (0, variant_binding(PAYLOAD)),
+                (1, HirPattern::Binding(FIELD)),
+            ],
+        };
+        nested.rename_bound_locals(&twins);
+        assert_eq!(nested.bound_locals(), vec![TWIN, FIELD]);
     }
 }
