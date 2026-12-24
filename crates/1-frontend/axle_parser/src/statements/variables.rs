@@ -170,20 +170,20 @@ impl Parser {
     /// one, and otherwise a declaration that lacks its `let`.
     fn declaration_without_keyword(&self) -> ParseError {
         if let Token::Identifier(word) = self.peek() {
-            if let Some(keyword) = edit_distance::closest(&word, STATEMENT_KEYWORDS) {
+            if let Some(keyword) = edit_distance::closest(word, STATEMENT_KEYWORDS) {
                 return self.error_hint(
-                    &messages::misspelled_keyword(&word),
+                    &messages::misspelled_keyword(word),
                     &messages::hint_misspelled_keyword(keyword),
                 );
             }
         }
         let name = match self.peek_ahead(1) {
             Token::Identifier(name) => name,
-            _ => "name".to_string(),
+            _ => "name",
         };
         self.error_hint(
             ERR_DECLARATION_NEEDS_KEYWORD,
-            &messages::hint_declaration_needs_keyword(&name),
+            &messages::hint_declaration_needs_keyword(name),
         )
     }
 

@@ -65,7 +65,7 @@ impl Parser {
             return DataInit::Zeroed;
         };
         let type_follows = matches!(self.peek_ahead(1), Token::Identifier(_))
-            || Self::is_type_token(&self.peek_ahead(1));
+            || Self::is_type_token(self.peek_ahead(1));
         if word != UNZEROED_ARRAY_MODIFIER || !type_follows {
             return DataInit::Zeroed;
         }
@@ -123,7 +123,7 @@ impl Parser {
         Err(ParseError::with_hint(
             messages::ERR_NEW_SHARED_RETIRED,
             self.current_span(),
-            messages::new_shared_retired_hint(&class_name),
+            messages::new_shared_retired_hint(class_name),
         ))
     }
 

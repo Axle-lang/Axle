@@ -81,7 +81,7 @@ impl Parser {
 
     /// Parse base type (primitives or named)
     pub fn parse_base_type(&mut self) -> Result<AxleType, ParseError> {
-        match self.peek().clone() {
+        match self.peek() {
             // An integer primitive may carry a window: `i32<0..28>`.
             Token::TypeI8 => {
                 self.advance();

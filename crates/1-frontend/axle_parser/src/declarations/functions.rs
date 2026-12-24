@@ -280,12 +280,12 @@ impl Parser {
     /// A parameter written `Type name`: the name comes first, then its type.
     fn refuse_type_before_parameter(&self) -> Result<(), ParseError> {
         let ty = self.peek();
-        let is_type = Self::is_type_token(&ty) || matches!(ty, Token::Identifier(_));
+        let is_type = Self::is_type_token(ty) || matches!(ty, Token::Identifier(_));
         match self.peek_ahead(1) {
             Token::Identifier(name) if is_type => Err(ParseError::with_hint(
-                messages::type_before_parameter(&name),
+                messages::type_before_parameter(name),
                 self.current_span(),
-                messages::hint_type_before_parameter(&name, ty.to_string().trim_matches('`')),
+                messages::hint_type_before_parameter(name, ty.to_string().trim_matches('`')),
             )),
             _ => Ok(()),
         }

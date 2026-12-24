@@ -138,9 +138,9 @@ impl Parser {
         let mut links = 0;
 
         loop {
-            let token = self.peek().clone();
+            let token = self.peek();
 
-            if let Some(bp) = postfix_binding_power(&token) {
+            if let Some(bp) = postfix_binding_power(token) {
                 if bp < min_bp {
                     break;
                 }
@@ -216,12 +216,14 @@ impl Parser {
                 }
             }
 
-            if let Some((l_bp, r_bp)) = infix_binding_power(&token) {
+            let operator = self.peek();
+            if let Some((l_bp, r_bp)) = infix_binding_power(operator) {
                 if l_bp < min_bp {
                     break;
                 }
+                let operator = operator.clone();
                 self.count_chain_link(&mut links)?;
-                left = self.parse_infix(left, token, r_bp, start)?;
+                left = self.parse_infix(left, operator, r_bp, start)?;
                 continue;
             }
 
@@ -230,7 +232,7 @@ impl Parser {
             // `parse_prefix` and `!=` lexes as a single `NotEqual`, so a
             // `Token::Not` reaching here is always a trailing `!` — reject it at the
             // `!` with a signposted diagnostic rather than "expected `;`".
-            if matches!(token, Token::Not) {
+            if self.check(&Token::Not) {
                 // `println!(…)` is a macro call in another language; here there are
                 // no macros, and the `!` after a bare name is that call's.
                 if matches!(self.peek_ahead(1), Token::LParen | Token::LBracket) {
@@ -247,7 +249,7 @@ impl Parser {
                 ));
             }
 
-            if let Token::Identifier(word) = &token {
+            if let Token::Identifier(word) = self.peek() {
                 if let Some((_, symbol)) =
                     WORD_OPERATORS.iter().find(|(spelled, _)| spelled == word)
                 {

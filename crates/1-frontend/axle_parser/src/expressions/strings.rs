@@ -66,7 +66,7 @@ impl Parser {
         let expression = self.parse_expression()?;
         match self.is_at_end() {
             true => Ok(expression),
-            false => Err(self.error(&messages::trailing_in_interpolation(&self.peek()))),
+            false => Err(self.error(&messages::trailing_in_interpolation(self.peek()))),
         }
     }
 }

@@ -74,14 +74,14 @@ impl Parser {
     /// One bound: a literal, a negative literal or a constant's name.
     fn parse_type_bound(&mut self) -> Result<TypeBound, ParseError> {
         match self.peek() {
-            Token::IntLiteral(value) => {
+            &Token::IntLiteral(value) => {
                 self.advance();
                 Ok(TypeBound::Literal(value))
             }
             Token::Minus => {
                 self.advance();
                 match self.peek() {
-                    Token::IntLiteral(value) => {
+                    &Token::IntLiteral(value) => {
                         self.advance();
                         Ok(TypeBound::Literal(-value))
                     }
@@ -89,6 +89,7 @@ impl Parser {
                 }
             }
             Token::Identifier(name) => {
+                let name = name.clone();
                 self.advance();
                 Ok(TypeBound::Constant(name))
             }

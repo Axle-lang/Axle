@@ -56,9 +56,10 @@ fn test_advance_past_the_end_keeps_the_last_token_span() {
         span: last,
     }]);
     parser.advance();
-    let past_end = parser.advance();
-    assert_eq!(past_end.token, Token::Eof);
-    assert_eq!(past_end.span, last);
+    parser.advance();
+    assert!(parser.is_at_end());
+    assert_eq!(parser.current_span(), last);
+    assert_eq!(parser.previous_span(), last);
 }
 
 #[test]
@@ -466,7 +467,7 @@ fn test_expect_generic_close_splits_shift_right_into_greater() {
     let mut parser = one_token_parser(Token::ShiftRight);
     assert!(parser.expect_generic_close().is_ok());
     assert_eq!(parser.pos(), 0, "the rewritten token is not yet consumed");
-    assert_eq!(parser.peek(), Token::Greater);
+    assert_eq!(*parser.peek(), Token::Greater);
 }
 
 #[test]
@@ -475,7 +476,7 @@ fn test_expect_generic_close_splits_greater_eq_into_assign() {
     // the remainder after peeling one `>` is a bare `=`.
     let mut parser = one_token_parser(Token::GreaterEq);
     assert!(parser.expect_generic_close().is_ok());
-    assert_eq!(parser.peek(), Token::Assign);
+    assert_eq!(*parser.peek(), Token::Assign);
 }
 
 #[test]

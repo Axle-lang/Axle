@@ -112,7 +112,7 @@ impl Parser {
             // A leading type keyword at top level reaches the constant parser,
             // which refuses it by name: a file-scope item is declared with
             // `const`, and functions always use the `fn` form.
-            token if Self::is_type_token(&token) => {
+            token if Self::is_type_token(token) => {
                 DeclarationKind::Variable(self.parse_variable_decl(VarDeclSite::FileScope)?)
             }
             Token::Class => self.parse_class_decl()?,
@@ -143,7 +143,7 @@ impl Parser {
                     messages::HINT_UNMATCHED_CLOSING_BRACE,
                 ))
             }
-            _ => return Err(self.error(&messages::expected_declaration(&self.peek()))),
+            _ => return Err(self.error(&messages::expected_declaration(self.peek()))),
         };
 
         let mut kind = kind;

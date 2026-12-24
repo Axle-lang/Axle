@@ -65,7 +65,7 @@ impl Parser {
     pub(crate) fn extern_marker_precedes(&self, token: &Token) -> bool {
         matches!(self.peek(), Token::Extern)
             && matches!(self.peek_ahead(1), Token::StringLiteral(_))
-            && self.peek_ahead(2) == *token
+            && self.peek_ahead(2) == token
     }
 
     /// One member of an `extern` block: a body-less `fn` under the

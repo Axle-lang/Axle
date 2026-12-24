@@ -238,7 +238,7 @@ impl Parser {
     /// `@unroll(...)` arguments.
     fn expect_positive_int_literal(&mut self, msg: &str) -> Result<u32, ParseError> {
         let v = match self.peek() {
-            Token::IntLiteral(v) => v,
+            &Token::IntLiteral(v) => v,
             _ => return Err(self.error(msg)),
         };
         let literal_span = self.current_span();

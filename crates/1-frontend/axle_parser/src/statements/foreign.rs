@@ -110,7 +110,8 @@ impl Parser {
             names_function: matches!(self.peek_ahead(1), Token::Identifier(_))
                 && matches!(self.peek_ahead(2), Token::LParen),
         };
-        let foreign = ForeignStatement::of(&word, shape)?;
+        let foreign = ForeignStatement::of(word, shape)?;
+        let message = foreign.message(word);
         let span = self.current_span();
         self.advance();
         self.skip_head_and_block();
@@ -118,7 +119,7 @@ impl Parser {
             self.match_token(&Token::If);
             self.skip_head_and_block();
         }
-        Some(ParseError::with_hint(foreign.message(&word), span, foreign.hint()).already_consumed())
+        Some(ParseError::with_hint(message, span, foreign.hint()).already_consumed())
     }
 
     /// The refusal owed to `for x in xs` and `for (x : xs)`, with the cursor just
@@ -158,7 +159,7 @@ impl Parser {
             && matches!(self.peek_ahead(1), Token::Greater)
         {
             messages::ERR_RETURN_TYPE_ARROW
-        } else if (Self::is_type_token(&self.peek()) || matches!(self.peek(), Token::Identifier(_)))
+        } else if (Self::is_type_token(self.peek()) || matches!(self.peek(), Token::Identifier(_)))
             && matches!(self.peek_ahead(1), Token::LBrace | Token::Semicolon)
         {
             messages::ERR_RETURN_TYPE_WITHOUT_COLON

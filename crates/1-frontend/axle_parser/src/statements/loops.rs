@@ -191,7 +191,7 @@ impl Parser {
             // Destructuring with parens: (x, y, z)
             let names = self.parse_identifier_list_delimited(Token::LParen, Token::RParen)?;
             Ok(ForPattern::Destructure(names))
-        } else if let Token::Identifier(name) = &self.peek() {
+        } else if let Token::Identifier(name) = self.peek() {
             // Simple identifier: x or item
             let name = name.clone();
             self.advance();
@@ -211,7 +211,7 @@ impl Parser {
         self.expect(open)?;
         let mut names = vec![];
         loop {
-            if let Token::Identifier(name) = &self.peek() {
+            if let Token::Identifier(name) = self.peek() {
                 names.push(name.clone());
                 self.advance();
             } else {

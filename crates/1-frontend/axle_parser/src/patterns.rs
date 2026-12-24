@@ -87,7 +87,7 @@ impl Parser {
                     Ok(Pattern::Binding(name))
                 }
             }
-            Token::IntLiteral(v) => {
+            &Token::IntLiteral(v) => {
                 self.advance();
                 let start_expr = self.make_expr(ExpressionKind::IntLiteral(v), start);
                 // Check for range pattern: 1..10, 1..=10, or 1..MAX,
@@ -115,7 +115,7 @@ impl Parser {
                 let expr = self.make_expr(ExpressionKind::StringLiteral(text), start);
                 Ok(Pattern::Literal(expr))
             }
-            Token::CharLiteral(c) => {
+            &Token::CharLiteral(c) => {
                 self.advance();
                 let start_expr = self.make_expr(ExpressionKind::CharLiteral(c), start);
                 // `'a'..'z'` / `'a'..='z'` — the same range shape the
@@ -150,7 +150,7 @@ impl Parser {
                 let expr = self.make_expr(ExpressionKind::NullLiteral, start);
                 Ok(Pattern::Literal(expr))
             }
-            _ => Err(self.error(&messages::expected_pattern(&self.peek()))),
+            _ => Err(self.error(&messages::expected_pattern(self.peek()))),
         }
     }
 
@@ -169,18 +169,18 @@ impl Parser {
         &mut self,
     ) -> Result<axle_ast::expression::Expression, ParseError> {
         let start = self.current_span();
-        match self.peek().clone() {
-            Token::IntLiteral(v) => {
+        match self.peek() {
+            &Token::IntLiteral(v) => {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::IntLiteral(v), start))
             }
-            Token::CharLiteral(c) => {
+            &Token::CharLiteral(c) => {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::CharLiteral(c), start))
             }
             Token::Minus => {
                 self.advance();
-                if let Token::IntLiteral(v) = self.peek().clone() {
+                if let &Token::IntLiteral(v) = self.peek() {
                     self.advance();
                     Ok(self.make_expr(ExpressionKind::IntLiteral(-v), start))
                 } else {
@@ -188,6 +188,7 @@ impl Parser {
                 }
             }
             Token::Identifier(name) => {
+                let name = name.clone();
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::Identifier(name), start))
             }
