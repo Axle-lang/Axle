@@ -5,7 +5,7 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::LoopUnrollDirective;
 
 use crate::expr::HirExpr;
-use crate::stmt::{HirBlock, HirBoundsPrecheck, HirStmt};
+use crate::stmt::{HirBlock, HirBoundsPrecheck, HirStmt, HirStmtKind};
 
 /// Optimisation metadata shared by the four loop payloads
 /// (`While` / `DoWhile` / `ForLoop` / `ForOf`).
@@ -154,6 +154,21 @@ pub struct HirForLoopStmt {
     #[serde(default)]
     pub bounds_prechecks: Vec<HirBoundsPrecheck>,
     pub meta: HirLoopMeta,
+}
+
+impl HirForLoopStmt {
+    /// The local the header declares: it outlives every turn, and no statement
+    /// ahead of the loop can name it.
+    #[allow(
+        clippy::wildcard_enum_match_arm,
+        reason = "only a declaration binds a name in a header"
+    )]
+    pub fn header_local(&self) -> Option<LocalId> {
+        match &self.init.as_deref()?.kind {
+            HirStmtKind::VariableDecl(decl) => Some(decl.local),
+            _ => None,
+        }
+    }
 }
 
 /// `for x of iterable { body }` payload.

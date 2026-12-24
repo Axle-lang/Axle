@@ -154,30 +154,37 @@ fn main() : i32 {
     );
 }
 
-/// The same store in a loop body, where the alias is declared outside it. Fifty
-/// turns: a release attributed to the wrong block compounds instead of
-/// cancelling.
+/// The same store in a loop body, where the alias is declared outside it. `a`
+/// reads the last `c` after its block has ended, and `b` keeps the first buffer:
+/// no exit of `c` knows whether `a` still reads it, so the turns' buffers leak
+/// rather than being freed under `a`.
 #[test]
-fn test_realias_in_a_loop_releases_every_iteration_buffer() {
-    exactly_once(
+fn test_realias_in_a_loop_never_frees_what_the_outer_name_reads() {
+    never_twice_at(
         r#"
+fn make(v : i32) : i64[] {
+    var made = new i64[4];
+    made[0] = v;
+    return made;
+}
 fn main() : i32 {
-    var a = new i64[4];
-    a[0] = 7;
+    var a = make(7);
     var b = a;
     var k : i32 = 0;
     while (k < 50) {
-        var c = new i64[4];
-        c[0] = k;
+        var c = make(k);
         a = c;
         k = k + 1;
     }
-    if (b[0] != 7) { return 1; }
-    return 0;
+    let first = make(-1);
+    let second = make(-1);
+    if (b[0] != 7 || a[0] != 49) { return 1; }
+    return (first[0] + second[0] + 2) as i32;
 }
 "#,
         "realias_loop",
-        51,
+        53,
+        OptLevel::O0,
     );
 }
 
@@ -318,29 +325,35 @@ fn main() : i32 {
 }
 
 /// A store then a break: the loop frame is popped on the break edge like any
-/// other exit, and every buffer the loop made is released there once.
+/// other exit, and what `a` reads past it is not released there.
 #[test]
-fn test_realias_with_a_break_releases_every_buffer_once() {
-    exactly_once(
+fn test_realias_with_a_break_never_frees_what_the_outer_name_reads() {
+    never_twice_at(
         r#"
+fn make(v : i32) : i64[] {
+    var made = new i64[4];
+    made[0] = v;
+    return made;
+}
 fn main() : i32 {
-    var a = new i64[4];
-    a[0] = 1;
+    var a = make(1);
     var b = a;
     var k : i32 = 0;
     while (k < 10) {
-        var c = new i64[4];
-        c[0] = k;
+        var c = make(k);
         a = c;
         if (k == 3) { break; }
         k = k + 1;
     }
+    let first = make(-1);
+    let second = make(-1);
     if (b[0] != 1 || a[0] != 3) { return 1; }
-    return 0;
+    return (first[0] + second[0] + 2) as i32;
 }
 "#,
         "realias_break",
-        5,
+        7,
+        OptLevel::O0,
     );
 }
 

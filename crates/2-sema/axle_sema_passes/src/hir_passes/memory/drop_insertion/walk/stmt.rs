@@ -183,6 +183,7 @@ impl Walker<'_> {
                 // The `for` init binding lives across every iteration, so it is
                 // routed through `walk::stmt` in the enclosing frame — not the
                 // per-iteration body frame — to register its cleanup once.
+                let header = s.header_local();
                 if let Some(init) = s.init.take() {
                     let mut init = *init;
                     // Mirror `rewrite_block`'s pre-pass: a value-position block in
@@ -202,6 +203,7 @@ impl Walker<'_> {
                     // exist before the loop for every exit to read it.
                     out.extend(produced);
                 }
+                self.hold_apart_ahead_of_for(&s, header, span, out);
                 // The condition and update expressions run each iteration
                 // with the owned locals live; a throwing call in either needs
                 // its unwind-edge snapshot, in mirror of the `If` condition.

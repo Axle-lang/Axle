@@ -55,6 +55,8 @@
 //! - [`ownership_journeys`] — every kind of owned value sent down every route it
 //!   can take, one test a pair: read back right, and released once but for the
 //!   blocks the pair is known to leak.
+//! - [`loop_turns`] — every loop that stores one owner into another, run for zero
+//!   to four turns: the second turn is where a release written once runs twice.
 //! - [`alloc_balanced`] — every sample marked `// ALLOC_BALANCED` releases
 //!   exactly what it allocates. The corpus asserts exit codes, which a leak
 //!   does not change and a double free only sometimes does; this is the
@@ -799,6 +801,8 @@ mod branch_owner_matrix;
 
 #[path = "integration/chosen_value_matrix.rs"]
 mod chosen_value_matrix;
+#[path = "integration/loop_turns/mod.rs"]
+mod loop_turns;
 #[path = "integration/ownership_journeys/mod.rs"]
 mod ownership_journeys;
 

@@ -25,10 +25,13 @@ pub struct StoredName<K> {
     pub of: K,
 }
 
+/// The fewest stores that can trade two values.
+const SHORTEST_EXCHANGE: usize = 2;
+
 /// Whether a run of stores was an exchange.
 #[must_use]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Exchange {
+pub(super) enum Exchange {
     /// The owners traded their storage and each keeps one release.
     Settled,
     /// The run is not proven to be one: the ledger is as it was.
@@ -42,13 +45,22 @@ struct Written<K> {
 }
 
 impl<K: Eq + Hash + Clone, P: PartialEq, R> ReleaseLedger<K, P, R> {
+    /// Apply the shortest exchange `stores` opens with, and answer how many
+    /// stores it took. `None` when it opens with none, and nothing changed: what
+    /// follows an exchange is read against the names as it left them.
+    #[must_use]
+    pub fn settle_leading_exchange(&mut self, stores: &[StoredName<K>]) -> Option<usize> {
+        (SHORTEST_EXCHANGE..=stores.len())
+            .find(|length| self.exchange(&stores[..*length]) == Exchange::Settled)
+    }
+
     /// Apply `run` as one move when it only permutes what its owners hold.
     ///
     /// Proven when at least two written names hold a release, their plans are
     /// the same, and the backings they reach after the run are the ones they
     /// reached before, each once. Any other written name must be a second name
     /// of filed storage, which owes nothing for what it leaves.
-    pub fn exchange(&mut self, run: &[StoredName<K>]) -> Exchange {
+    pub(super) fn exchange(&mut self, run: &[StoredName<K>]) -> Exchange {
         let Some(written) = self.reached_after(run) else {
             return Exchange::Refused;
         };

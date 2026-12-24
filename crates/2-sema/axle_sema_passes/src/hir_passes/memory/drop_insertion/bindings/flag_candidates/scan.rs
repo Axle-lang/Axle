@@ -15,7 +15,7 @@ use axle_hir_core::verdict::LocalRole;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
-use axle_hir::stmt::{HirForLoopStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::stmt::{HirForLoopStmt, HirVariableDecl};
 use axle_hir::visitor::HirVisit;
 
 use super::early_exits::EarlyExits;
@@ -361,12 +361,7 @@ impl Scan<'_> {
     }
 
     fn note_loop_header(&mut self, header: &HirForLoopStmt) {
-        let Some(init) = header.init.as_deref() else {
-            return;
-        };
-        if let HirStmtKind::VariableDecl(decl) = &init.kind {
-            self.loop_inits.insert(decl.local);
-        }
+        self.loop_inits.extend(header.header_local());
     }
 
     /// A statement, or a block's tail: the shapes the walk reads in place.

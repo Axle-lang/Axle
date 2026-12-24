@@ -19,7 +19,9 @@
 //! would send its state to an exit the program never takes.
 
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::stmt::{HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirWhileStmt};
+use axle_hir::stmt::{
+    HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirStmtKind, HirWhileStmt,
+};
 
 /// Which end of a loop's cycle runs its test.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +60,17 @@ pub struct LoopParts<'a> {
 }
 
 impl<'a> LoopParts<'a> {
+    /// The parts of `stmt` when it is a loop.
+    pub fn of(stmt: &'a HirStmtKind) -> Option<Self> {
+        match stmt {
+            HirStmtKind::While(w) => Some(Self::of_while(w)),
+            HirStmtKind::DoWhile(dw) => Some(Self::of_do_while(dw)),
+            HirStmtKind::ForLoop(fl) => Some(Self::of_for(fl)),
+            HirStmtKind::ForOf(fo) => Some(Self::of_for_of(fo)),
+            _ => None,
+        }
+    }
+
     /// A `while` loop.
     pub fn of_while(w: &'a HirWhileStmt) -> Self {
         Self::tested_first(Some(&w.condition), &w.body, None)
@@ -109,8 +122,6 @@ impl<'a> LoopParts<'a> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::stmt::HirStmtKind;
-
     use super::*;
     use crate::test_support::analyze_code;
 
@@ -127,13 +138,7 @@ mod tests {
             .stmts
             .iter()
             .filter_map(|stmt| {
-                let parts = match &stmt.kind {
-                    HirStmtKind::While(w) => LoopParts::of_while(w),
-                    HirStmtKind::DoWhile(dw) => LoopParts::of_do_while(dw),
-                    HirStmtKind::ForLoop(fl) => LoopParts::of_for(fl),
-                    HirStmtKind::ForOf(fo) => LoopParts::of_for_of(fo),
-                    _ => return None,
-                };
+                let parts = LoopParts::of(&stmt.kind)?;
                 Some((parts.order, parts.exit))
             })
             .collect()

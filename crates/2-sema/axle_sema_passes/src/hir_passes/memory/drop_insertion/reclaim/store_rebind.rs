@@ -148,7 +148,10 @@ impl Walker<'_> {
             // emitted whatever the ledger decided. `target` is off both
             // backings' filings, so its entry would free storage this name no
             // longer holds (a no-op when it never did).
-            ReleaseTransfer::Stays => self.drop_scope_entry(target),
+            ReleaseTransfer::Stays => {
+                self.drop_scope_entry(target);
+                self.lend_what_outlives_its_owner(target);
+            }
         }
         let handoff = match moved.successor {
             Some(Backed::Local(next)) => self.hand_left_backing_to(next, pair, transfer),
@@ -168,6 +171,9 @@ impl Walker<'_> {
     /// ([`ReleaseTransfer::Passes`]). Otherwise the target shares its new value
     /// with the name it was read from, `next` reads that shared value on the
     /// following turn, and its release would free storage still owed one.
+    ///
+    /// A name the turns of a loop may have left on either of two storages takes it
+    /// in no case (`mixed_by_turns`).
     fn hand_left_backing_to(
         &mut self,
         next: LocalId,
@@ -181,11 +187,9 @@ impl Walker<'_> {
             (Some(outer), Some(inner)) => self.exits.repeats_within(*outer, *inner),
             (None, _) | (_, None) => false,
         };
-        if redeclared_each_turn && transfer == ReleaseTransfer::Stays {
-            let displaced = self
-                .releases
-                .withhold(Backed::Local(next), Withheld::LentOnSomePaths);
-            self.honour(displaced);
+        let shares_on_the_next_turn = redeclared_each_turn && transfer == ReleaseTransfer::Stays;
+        if shares_on_the_next_turn || self.mixed_by_turns.contains(&next) {
+            self.lend_on_some_paths(next);
             return DisplacedBacking::StillNamed;
         }
         match self.inherit_release(next) {
@@ -195,6 +199,32 @@ impl Walker<'_> {
             }
             false => DisplacedBacking::Abandoned,
         }
+    }
+
+    /// `target` reads storage from here on whose owner may be declared in a block
+    /// inside its own, which ends first: a release there would free what `target`
+    /// still reads.
+    fn lend_what_outlives_its_owner(&mut self, target: LocalId) {
+        let Some(Backed::Local(owner)) = self.releases.holder(&Backed::Local(target)).copied()
+        else {
+            return;
+        };
+        let scopes = (self.decl_scope.get(&target), self.decl_scope.get(&owner));
+        if let (Some(outer), Some(inner)) = scopes {
+            if outer != inner && self.exits.encloses(*outer, *inner) {
+                self.lend_on_some_paths(owner);
+            }
+        }
+    }
+
+    /// The storage `local` holds has another owner on some path or turn that no
+    /// walk position tells apart: nobody releases it.
+    pub(super) fn lend_on_some_paths(&mut self, local: LocalId) {
+        let displaced = self
+            .releases
+            .withhold(Backed::Local(local), Withheld::LentOnSomePaths);
+        self.honour(displaced);
+        self.drop_scope_entry(local);
     }
 
     /// Who reaches the backing `moved` left. A store nested in an expression may

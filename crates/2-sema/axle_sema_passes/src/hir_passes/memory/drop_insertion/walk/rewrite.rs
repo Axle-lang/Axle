@@ -87,6 +87,7 @@ impl HirStmtRewrite for Walker<'_> {
         let mut stmts = mem::take(&mut block.stmts).into_iter();
         while let Some(mut stmt) = stmts.next() {
             self.settle_exchange(&stmt, stmts.as_slice(), block.result.as_deref());
+            self.hold_apart_ahead_of(&stmt, &mut rewritten);
             self.release_leaving_bindings_before(&stmt);
             let declared = match &stmt.kind {
                 HirStmtKind::VariableDecl(decl) => Some(decl.local),

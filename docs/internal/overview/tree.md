@@ -749,7 +749,7 @@ src/
       zeroed_value/                          151  (2 files)
         mod.rs                               151
         tests.rs                             187  [test]
-  query/                                    4219  (47 files)
+  query/                                    4242  (47 files)
     mod.rs                                    37
     classes/                                 286  (3 files)
       exception_coverage.rs                  121
@@ -773,10 +773,10 @@ src/
       guard_sites.rs                         116
       indexed_accesses.rs                    183
       mod.rs                                   7
-    locals/                                  736  (5 files)
+    locals/                                  759  (5 files)
       binders.rs                             125
       local_collect.rs                       421
-      local_mentions.rs                       58
+      local_mentions.rs                       81
       mod.rs                                   7
       param_copies.rs                        125
     lookup/                                  433  (5 files)
@@ -806,7 +806,7 @@ src/
       raw_gather.rs                           60
       raw_reader.rs                          167
       vector_lanes.rs                         35
-  stmt/                                     2105  (19 files)
+  stmt/                                     2120  (19 files)
     block.rs                                  91
     bulk_array.rs                             86
     kind.rs                                  345
@@ -823,10 +823,10 @@ src/
       inclusive_step.rs                       49
       loops.rs                               151
       mod.rs                                   7
-    payloads/                                613  (5 files)
+    payloads/                                628  (5 files)
       arrays.rs                              110
       control.rs                             260
-      loops.rs                               197
+      loops.rs                               212
       mod.rs                                  16
       release.rs                              30
   visitor/                                  1362  (6 files)

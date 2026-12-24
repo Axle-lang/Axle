@@ -63,6 +63,7 @@ use crate::hir_passes::memory::drop_insertion::reclaim::local_reclaim::ReclaimIn
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::{
     CalleeFacts, StringAccumulators,
 };
+use crate::hir_passes::memory::drop_insertion::reclaim::turns::leaving::LeavingValues;
 use crate::hir_passes::LocalMinter;
 
 /// What the walk writes into besides the body, held across a whole function
@@ -147,6 +148,12 @@ impl<'a> Walker<'a> {
                 results: tables.callee_returns(),
                 facts: retention.facts,
             },
+        );
+        let released_elsewhere = withheld_by_text.iter().map(|(local, _)| *local);
+        let leaving_values = LeavingValues::of(
+            f,
+            moved_out.iter().copied().chain(released_elsewhere),
+            retention,
         );
         let released_by_name =
             departing.without_departing_moves(drop_flags.settle_withheld(withheld_by_text));
@@ -278,6 +285,8 @@ impl<'a> Walker<'a> {
             moved_out,
             named_field_stores: NamedFieldStores::of(&f.body),
             taken_fields: TakenFields::of(f, tables.types),
+            leaving_values,
+            mixed_by_turns: HashSet::new(),
         }
     }
 }

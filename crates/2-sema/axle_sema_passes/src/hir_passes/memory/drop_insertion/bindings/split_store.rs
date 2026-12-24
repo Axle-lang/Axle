@@ -165,7 +165,7 @@ impl PartedMembers {
 /// Whether the release of the displaced value reached the snapshot.
 #[must_use]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum SnapshotHandover {
+pub(in super::super) enum SnapshotHandover {
     /// The snapshot holds the release, registered in the name's block.
     Filed,
     /// Nothing was handed: the value's shape or the name's type is unknown,
@@ -364,7 +364,7 @@ impl Walker<'_> {
     /// in `out` ahead of the store and filed on the same backing in the block
     /// `site` proved. `target` still reaches the backing on return, holding
     /// nothing; the caller moves it off.
-    fn hand_release_to_snapshot(
+    pub(in super::super) fn hand_release_to_snapshot(
         &mut self,
         target: LocalId,
         site: RearmSite,

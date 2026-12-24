@@ -62,6 +62,7 @@ use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvD
 use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::StringAccumulators;
+use crate::hir_passes::memory::drop_insertion::reclaim::turns::leaving::LeavingValues;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 use crate::hir_passes::LocalMinter;
 
@@ -299,6 +300,12 @@ pub(in super::super) struct Walker<'a> {
     pub(super) named_field_stores: NamedFieldStores,
     /// The object fields a `return` takes out of a holder it releases (`fields::taken_field`).
     pub(in super::super) taken_fields: TakenFields,
+    /// The locals whose value may leave the body, which no snapshot may hold in
+    /// their place; `None` when no loop can mix two storages (`reclaim::turns`).
+    pub(in super::super) leaving_values: Option<LeavingValues>,
+    /// The locals a loop may leave on another owner's storage: which storage they
+    /// hold after it depends on the turns that ran, so none inherits a release.
+    pub(in super::super) mixed_by_turns: HashSet<LocalId>,
     /// The locals whose release the caller keeps because the body hands them on
     /// — kept for the entry bindings of [`Self::enter_body`], which asks the
     /// reclaim scan the same question over the body once they exist.

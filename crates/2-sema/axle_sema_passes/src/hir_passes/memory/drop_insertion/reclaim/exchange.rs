@@ -1,6 +1,6 @@
 //! `let t = a; a = b; b = t;` — owned locals that trade their values.
 //!
-//! The proof is the ledger's ([`ReleaseLedger::exchange`]); this file reads the
+//! The proof is the ledger's ([`ReleaseLedger::settle_leading_exchange`]); this file reads the
 //! run of stores out of a block and says which names may take part. A run is
 //! consecutive statements that each store one local into another: nothing
 //! between two of them can raise or leave the block, so no exit sees the names
@@ -11,7 +11,7 @@
 //! each of its stores is filed as handing its old value on, so the store walk
 //! leaves them alone; otherwise nothing.
 //!
-//! [`ReleaseLedger::exchange`]: axle_sema_ownership::ledger::ReleaseLedger::exchange
+//! [`ReleaseLedger::settle_leading_exchange`]: axle_sema_ownership::ledger::ReleaseLedger::settle_leading_exchange
 
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
@@ -19,18 +19,15 @@ use axle_hir_core::ty::HirType;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
-use axle_sema_ownership::ledger::{Exchange, StoredName};
+use axle_sema_ownership::ledger::StoredName;
 
 use crate::hir_passes::memory::drop_insertion::decision::facts::displaced_handed_on_site;
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
-/// The fewest stores that can trade two values.
-const SHORTEST_EXCHANGE: usize = 2;
-
 /// One store of a run, and the names it moves.
-struct RunStore<'e> {
+pub(super) struct RunStore<'e> {
     store: &'e HirExpr,
     target: LocalId,
     src: LocalId,
@@ -38,7 +35,7 @@ struct RunStore<'e> {
 
 impl<'e> RunStore<'e> {
     /// `expr` read as a store of one bare local into another.
-    fn of(expr: &'e HirExpr) -> Option<Self> {
+    pub(super) fn of(expr: &'e HirExpr) -> Option<Self> {
         let HirExprKind::Assign(assign) = &expr.kind else {
             return None;
         };
@@ -49,7 +46,7 @@ impl<'e> RunStore<'e> {
         })
     }
 
-    fn names(&self) -> StoredName<Backed> {
+    pub(super) fn names(&self) -> StoredName<Backed> {
         StoredName {
             name: Backed::Local(self.target),
             of: Backed::Local(self.src),
@@ -68,9 +65,6 @@ fn discarded(stmt: &HirStmt) -> Option<&HirExpr> {
 impl Walker<'_> {
     /// Settle the exchange that starts at `first`, when one does. `rest` and
     /// `tail` are what the block runs after it.
-    ///
-    /// The shortest run that proves is the one taken: what follows it is read
-    /// against the names as the exchange left them.
     pub(in super::super) fn settle_exchange(
         &mut self,
         first: &HirStmt,
@@ -84,20 +78,16 @@ impl Walker<'_> {
             .map_while(|expr| expr.and_then(RunStore::of))
             .take_while(|store| self.may_trade(store))
             .collect();
-        for length in SHORTEST_EXCHANGE..=run.len() {
-            let stores = &run[..length];
-            let names: Vec<_> = stores.iter().map(RunStore::names).collect();
-            match self.releases.exchange(&names) {
-                Exchange::Settled => return self.file_exchange(stores),
-                Exchange::Refused => {}
-            }
+        let names: Vec<_> = run.iter().map(RunStore::names).collect();
+        if let Some(length) = self.releases.settle_leading_exchange(&names) {
+            self.file_exchange(&run[..length]);
         }
     }
 
     /// `true` when the ledger alone answers for the names `store` moves: they
     /// are typed alike, no other door settles the store, and neither is
     /// released by a count, an accumulator or the author.
-    fn may_trade(&self, store: &RunStore) -> bool {
+    pub(super) fn may_trade(&self, store: &RunStore) -> bool {
         let ty = self.local_tys.get(&store.target);
         let counted = ty.is_none_or(HirType::is_strong_refcounted);
         let alike = ty == self.local_tys.get(&store.src);

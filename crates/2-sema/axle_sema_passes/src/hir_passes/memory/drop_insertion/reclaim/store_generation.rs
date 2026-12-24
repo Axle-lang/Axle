@@ -451,10 +451,11 @@ mod tests {
         });
     }
 
-    /// Plans that differ keep the release where it was: the target's own exit
-    /// would free the joined storage in the wrong shape.
+    /// Plans that differ do not pass the release on: the target's own exit would
+    /// free the joined storage in the wrong shape. The source cannot run it either,
+    /// its block ending while the target still reads that storage.
     #[test]
-    fn test_store_between_differently_filed_locals_keeps_the_source_release() {
+    fn test_store_between_differently_filed_locals_releases_through_neither() {
         with_walker(|w| {
             open_scope(w);
             declare(w, TARGET, buffer_plan());
@@ -462,8 +463,8 @@ mod tests {
             declare(w, SOURCE, ReleasePlan::ByType);
             let _ = run_store(w, local_operand(SOURCE));
             let source = Backed::Local(LocalId::new(SOURCE));
-            assert_eq!(w.releases.holder(&source), Some(&source));
-            assert_eq!(pending(w), vec![LocalId::new(SOURCE)]);
+            assert_eq!(w.releases.holder(&source), None);
+            assert!(pending(w).is_empty());
         });
     }
 
@@ -590,9 +591,10 @@ mod tests {
     /// `let b = a; while (..) { let c = new; a = c; }`. The walk sees the store
     /// once, and a round that never ran leaves `a` holding the value `b` now
     /// releases: passing `c`'s release to `a` would free that value twice.
-    /// The source keeps its release and the alias inherits the old one.
+    /// The alias inherits the old one, and `c` keeps none: its block ends on each
+    /// round, and `a` reads the value past it.
     #[test]
-    fn test_store_some_path_skips_keeps_the_release_when_an_alias_inherits() {
+    fn test_store_some_path_skips_releases_only_the_old_value_when_an_alias_inherits() {
         with_walker(|w| {
             open_scope(w);
             declare(w, TARGET, buffer_plan());
@@ -602,9 +604,9 @@ mod tests {
             w.reclaim_flow_sites.insert(HirNodeId::new(STORE));
             let out = run_store(w, local_operand(SOURCE));
             assert!(out.is_empty(), "the alias releases the displaced value");
-            assert_eq!(pending(w), vec![LocalId::new(ALIAS), LocalId::new(SOURCE)]);
+            assert_eq!(pending(w), vec![LocalId::new(ALIAS)]);
             let source = Backed::Local(LocalId::new(SOURCE));
-            assert_eq!(w.releases.holder(&source), Some(&source));
+            assert_eq!(w.releases.holder(&source), None);
         });
     }
 

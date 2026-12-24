@@ -1,0 +1,99 @@
+// EXPECTED_EXIT: 0
+// After `a = b;` the next turn of a loop starts with two names on one array. An exit written
+// above the store releases each array once, whatever the number of turns that ran.
+
+exception Stop {
+    constructor() {
+        super("stop");
+    }
+}
+
+fn make(v : i32) : i32[] {
+    var made = new i32[4];
+    made[0] = v;
+    return made;
+}
+
+/// Takes back the blocks an early release would have given up, and overwrites them.
+fn reuse() : i32 {
+    let first = make(-9);
+    let second = make(-9);
+    let third = make(-9);
+    return first[0] + second[0] + third[0];
+}
+
+fn returned(turns : i32) : i32 {
+    var a = make(1);
+    var b = make(2);
+    for (k of 0..turns) {
+        if (k == 1) {
+            reuse();
+            return a[0];
+        }
+        a = b;
+    }
+    reuse();
+    return a[0];
+}
+
+fn left(turns : i32) : i32 {
+    var a = make(1);
+    var b = make(2);
+    var c = make(3);
+    var k = 0;
+    while (k < turns) {
+        if (k == 2) { break; }
+        a = b;
+        b = c;
+        k = k + 1;
+    }
+    reuse();
+    return a[0] * 10 + b[0];
+}
+
+fn thrown(turns : i32) : i32 ! Stop {
+    var a = make(1);
+    var b = make(2);
+    for (k of 0..turns) {
+        if (k == 1) { throw Stop(); }
+        a = b;
+    }
+    return a[0];
+}
+
+fn caught(turns : i32) : i32 {
+    try {
+        return thrown(turns);
+    } catch e : Stop {
+        return 9;
+    }
+}
+
+/// A write through `b` after the loop is read through `a` once a turn has run.
+fn shared(turns : i32) : i32 {
+    var a = make(1);
+    var b = make(2);
+    for (k of 0..turns) {
+        if (k == 3) { return a[0]; }
+        a = b;
+    }
+    b[0] = 5;
+    reuse();
+    return a[0] + b[0];
+}
+
+fn main() : i32 {
+    if (returned(0) != 1 || returned(1) != 2 || returned(3) != 2) {
+        return 1;
+    }
+    if (left(0) != 12 || left(1) != 23 || left(4) != 33) {
+        return 2;
+    }
+    if (caught(0) != 1 || caught(1) != 2 || caught(2) != 9) {
+        return 3;
+    }
+    if (shared(0) != 6 || shared(2) != 10 || shared(4) != 2) {
+        return 4;
+    }
+    return 0;
+}

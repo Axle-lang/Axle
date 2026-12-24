@@ -141,7 +141,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | 🔴 | Requested by `cubecore` |
 | `§1223` | A local array of `enum` values is never freed when the function returns one of its elements | 🔴 | Requested by `cubecore` |
 | `§1224` | A `Shared` local lent to a call whose struct result is returned at once is never released | 🔴 | Requested by `cubecore` |
-| `§1225` | A `return` ahead of a store in a loop frees the stored array twice | 🔴 | `sema · drop_insertion × loops` |
 | `§1226` | The leaks the ownership journeys pin, reduced | 🟠 | `sema · drop_insertion` |
 
 ## Leaks and memory releases
@@ -3237,33 +3236,6 @@ fn main() : i32 { for (i of 0..100) { once(); } return 0; }
 **Guard**: the three rows, frees equal to allocations.
 **Size**: to be measured.
 **Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
-
-### §1225 — A `return` ahead of a store in a loop frees the stored array twice 🔴
-
-The walk reads a loop body once. At the `return`, written above the store, `a` and `b` still hold an array each, so both
-are released there. From the second turn on `a = b` has run, and the two names are one array.
-
-**Repro**: dies on a double free at `-O 0` and `-O 2`; expected exit 0.
-
-```axle
-fn go() : i32 {
-    var a = new i32[4];
-    var b = new i32[4];
-    a[0] = 1;
-    b[0] = 2;
-    for (k of 0..3) {
-        if (k == 1) { return a[0]; }
-        a = b;
-    }
-    return a[0];
-}
-fn main() : i32 { return go() - 2; }
-```
-
-**Where**: `drop_insertion/walk/`: an exit inside a loop has to hold for the state a later turn enters with, so a name
-stored into further down the body needs its state joined at the loop head. `ReleaseLedger` has the join of two branches.
-**Guard**: the program above as a sample, with `break` and `throw` in place of `return`, on arrays and on objects.
-**Size**: M.
 
 ### §1226 — The leaks the ownership journeys pin, reduced 🟠
 

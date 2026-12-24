@@ -103,7 +103,14 @@ decline reason is recorded with it.
 
 ### 7. Lent on some paths
 
-Two shapes reach it. In the first, a branch gives a name storage of another owner:
+| Shape | Told apart by | When nothing tells |
+|---|---|---|
+| a branch gives a name another owner's storage | a drop flag | the name is withheld for the whole body |
+| a name bound again on each turn reads what two owners share | nothing | the name is withheld |
+| the turns leave an owner on another's storage | a snapshot ahead of the loop ([`reclaim.md`](reclaim.md#a-loop-that-leaves-two-owners-on-one-storage)) | the owner is withheld |
+| an outer name reads a value of a block that ends first | the release passes to the outer name | the inner name is withheld |
+
+In the first shape, one path leaves the name on the caller's object:
 
 ```
 let c = b;
@@ -115,7 +122,7 @@ A flag says which path ran wherever one can follow the name
 what the lender still holds. `DropFlags::settle_withheld` therefore withholds the name for
 the whole body: the value it was declared with leaks, and nothing is freed twice.
 
-In the second, the path is a turn of a loop:
+In the second, the path is a turn of a loop whose owners got no snapshot:
 
 ```
 for (k of 0..n) { let t = a; a = b; }   // from the second turn, t holds what a and b share

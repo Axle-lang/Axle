@@ -29,9 +29,11 @@
 //!   both. [`ReleaseLedger::repoint`] is the reassignment: it moves one name,
 //!   and the release does not travel with it — it passes to the first name still
 //!   reaching the backing, reported as [`Repointed::successor`] so the consumer
-//!   can emit it where *that* name lives. [`ReleaseLedger::exchange`] is the
-//!   run of reassignments after which the same owners hold the same storage in
-//!   another order, and no release passes at all.
+//!   can emit it where *that* name lives. [`ReleaseLedger::settle_leading_exchange`]
+//!   is the run of reassignments after which the same owners hold the same storage
+//!   in another order, and no release passes at all.
+//!   [`ReleaseLedger::owners_mixed_by_turns`] names the owners a loop may leave on
+//!   another's storage, which a body read once cannot see.
 //! * **Withholding** — [`ReleaseLedger::withhold`] records that something
 //!   outside the ledger releases the storage, and carries the caller's reason
 //!   (`R`): an exactly-*balanced* discipline keeps its release through a move
@@ -70,10 +72,14 @@ mod read;
 mod report;
 #[cfg(test)]
 mod tests;
+mod turns;
+#[cfg(test)]
+mod turns_tests;
 mod write;
 
-pub use exchange::{Exchange, StoredName};
+pub use exchange::StoredName;
 pub use report::{Claim, Displaced, Origin, Repointed};
+pub use turns::MixedOwner;
 
 /// The exactly-once release registry. See the module documentation.
 ///

@@ -2,6 +2,7 @@
 //! a refusal leaves the ledger untouched.
 
 use super::super::backing::BackingId;
+use super::exchange::Exchange;
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

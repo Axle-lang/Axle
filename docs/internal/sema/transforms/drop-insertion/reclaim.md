@@ -289,12 +289,12 @@ store (`TransferEvidence::verdict`).
 | a statement (or tail) of `s`'s own block | any | passes: no path reaches `s`'s exit around it |
 | under a branch or in a loop body | `s` owned it alone | passes: a path that skips the store leaves `s` releasing a value only it held |
 | under a branch or in a loop body | only a name of the store's own block still reaches it, and `c` is declared there too (`{ let t = s; let c = mk(); s = c; }`) | passes: `t` inherits the old value, and a path that skips the store has neither `t` nor `c` |
-| under a branch or in a loop body | a name declared outside that block reaches it (`let b = s`), or `c` is | stays with `c`: the other name inherits the old value, and a skipping path would release it twice |
-| nested inside a larger expression | any | stays with `c`: it may sit under one arm |
+| under a branch or in a loop body | a name declared outside that block reaches it (`let b = s`), or `c` is | stays with `c`, or neither when `c`'s block ends before `s`'s: the other name inherits the old value, and a skipping path would release it twice |
+| nested inside a larger expression | any | stays with `c`, or neither when `c`'s block ends before `s`'s: it may sit under one arm |
 
-`let b = a; while (..) { let c = new T[n]; a = c; }` is the third row. `b`
-inherits the first buffer, each `c` is released at the end of its round, and `a`
-reads a released buffer once the loop has ended (Limits).
+`let b = a; while (..) { let c = new T[n]; a = c; }` is the fourth row. `b`
+inherits the first buffer, and `a` reads the last `c` once the loop has ended, so no `c`
+is released ([below](#a-value-of-an-inner-block-taken-by-an-outer-name)).
 
 ### Owners that trade their values
 
@@ -302,8 +302,8 @@ reads a released buffer once the loop has ended (Limits).
 before the three statements and holds one after them, so "each releases what it
 holds" is true whether the body ran or not, and on every turn of a loop.
 
-`reclaim/exchange.rs` reads the run of stores, and `ReleaseLedger::exchange` proves
-it: the names that hold a release end on the backings they started from, one each.
+`reclaim/exchange.rs` reads the run of stores, and `ReleaseLedger::settle_leading_exchange`
+proves it: the names that hold a release end on the backings they started from, one each.
 The run must be consecutive statements that each store a bare local into another, so
 that nothing between two of them can raise or leave the block.
 
@@ -313,9 +313,73 @@ that nothing between two of them can raise or leave the block.
 | a statement between two of its stores (`a = b; f(); b = t;`) | refused: an exit there would see `a` and `b` on one buffer |
 | a store that only copies (`let t = a; a = b;`) | refused: `a` and `b` end on one buffer |
 
-A refused run is read one store at a time. A name the loop body declares then
-inherits nothing (`Withheld::LentOnSomePaths`): on the next turn it would be bound to
-a buffer `a` and `b` share. The displaced buffer leaks once, and is never freed twice.
+A refused run is read one store at a time.
+
+### A loop that leaves two owners on one storage
+
+A loop body is walked once, as its first turn. After `a = b;` the second turn starts with
+both names on `b`'s storage, and an exit written above the store would release it twice:
+
+```
+ for (..) {                 turn 1              turn 2
+     if (..) { return; }    a─►A   b─►B         a─►B   b─►B
+     a = b;                 release A, B        release B, B
+ }
+```
+
+`a` is a **mixed owner**: which storage it holds depends on the turns that ran. Its release
+moves out of the loop's reach before the body is walked, to a snapshot no store writes. So
+does the release of `b`, whose storage `a` may hold:
+
+```
+ let held_b = b;  let held_a = a;
+ for (..) {
+     if (..) { release(held_a); release(held_b); return; }
+     a = b;                                  // `a` and `b` release nothing
+ }
+ b = make();                                 // B stays with held_b, `a` may read it
+```
+
+| Step | Who |
+|---|---|
+| read the stores between names of one turn: body, update, test, and an argument a call hands back | `reclaim/turns/stores.rs` |
+| name the mixed owners, and whose storage each may hold | `ReleaseLedger::owners_mixed_by_turns` |
+| say which values may leave the body | `reclaim/turns/leaving.rs` |
+| hand each release to a snapshot, or give it up | `Walker::hold_apart_ahead_of`, through `hand_release_to_snapshot` |
+
+| The loop | Mixed owners |
+|---|---|
+| `a = b;`, under a branch, in a `while`, in a nested loop | `a` |
+| `a = b; b = c;` | `a` and `b` |
+| a swap or a rotation | none: each owner holds one storage on every turn |
+| the same, through a name read **ahead** of the loop, or with a statement between its stores | every owner it writes |
+| `let c = mk(); a = c;` | none: `c` is bound again on each turn |
+| `a = c ? mk() : b;` under a drop flag of `a` | none: the flag says at each exit whether `a` owns what it holds |
+
+A snapshot releases its storage at every exit of the owner's block, so none is taken when
+that storage may leave the body another way:
+
+| No snapshot when | Then |
+|---|---|
+| the mixed owner, or a name read from it, is given away, dropped, returned or thrown | neither it nor the owners it may hold release: it may leave with their storage |
+| the owner is declared by the `for` header | it releases nothing: nothing ahead of the loop can read it |
+| the body is a machine, or the owner it may hold carries a drop flag | it releases nothing |
+
+What nobody releases leaks ([7. Lent on some paths](withholdings.md#7-lent-on-some-paths)). A
+loop under an `if` or a `try` is asked about twice: around that statement, where a snapshot
+has a place in the owner's block, then at the loop.
+
+### A value of an inner block taken by an outer name
+
+```
+ var a = p;                      // `p` is the caller's: `a` releases nothing
+ for (..) { let c = make(); a = c; }
+ return a[0];                    // reads the last `c`, whose block has ended
+```
+
+The release of `c` passes to `a` when `a` can run it on every path. When it cannot, `c`
+keeps none either (`Walker::lend_what_outlives_its_owner`): its block ends first, and the
+release would free what `a` still reads. The value leaks.
 
 ### A second name inherits the old value
 
@@ -493,9 +557,10 @@ accumulator withholds it like any other — and the returned copy.
 |---|---|---|
 | A field store that `field_plan` declines (an aliased field, a subclass origin, a non-unique store) | Designed to leak. The old value is not released. | `field_plan` eligibility, once the aliasing fact is provable |
 | A reassignment whose value is not a direct fresh allocation, an owning call or a transfer, or whose function has unmodelled control flow or a non-convergent solve | The superseded value leaks. The floor and the flow pass both decline. | `local_flow`'s shape coverage and the `local_cfg` bridge |
-| `s = c` where `s` outlives `c` but the two are filed differently (another plan, another class) | The release stays with `c`'s block and `s` reads a freed buffer once that block ends. | a transfer that re-files `s` under `c`'s plan |
-| `s = c` under a branch or in a loop, where another name reaches `s`'s old value | The release stays with `c`'s block and `s` reads a freed buffer once that block ends. | a release conditional on the store having run |
+| `s = c` where `s` outlives `c` but the two are filed differently (another plan, another class) | Nobody releases `c`'s value when `c`'s block ends before `s`'s: it leaks, since `s` may still read it. | a transfer that re-files `s` under `c`'s plan |
+| `s = c` under a branch or in a loop, where another name reaches `s`'s old value | Nobody releases `c`'s value when `c`'s block ends before `s`'s: it leaks, since `s` may still read it. | a release conditional on the store having run |
 | A store whose value is another local that is read again afterwards | The release passes to `s`, but the displaced value is not proven unique, so it leaks. | a liveness fact on `c` |
+| A loop that stores one owner into another where no snapshot can be taken (the table above) | Nobody releases the storages the turns may mix | a flag that says which storage a name holds |
 | A string accumulator that is captured, launched or read in another shape | Left alone, so each superseded string leaks | the `string_accumulator` predicate, and a per-store release that covers those reads |
 
 ## See also
