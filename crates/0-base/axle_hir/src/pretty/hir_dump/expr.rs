@@ -13,7 +13,7 @@ use super::forms::{
     write_compound, write_conditional, write_field, write_incdec, write_index, write_logic,
     write_new_array, write_range, write_struct_init, write_unary,
 };
-use crate::pretty::{pretty_type, pretty_type_id};
+use crate::pretty::{pretty_stored_type, pretty_type_id};
 
 pub(super) fn expr_to_str(program: &HirProgram, e: &HirExpr) -> String {
     let mut out = String::new();
@@ -34,7 +34,7 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
         // the target's and does not exist yet at this stage, and printing a
         // placeholder would read as a value the dump had resolved.
         HirExprKind::LayoutQuery(q) => {
-            let ty = pretty_type(&program.types, &q.ty);
+            let ty = pretty_stored_type(&program.types, &q.ty);
             match q.field {
                 None => {
                     let _ = write!(out, "sizeof<{ty}>()");
@@ -137,7 +137,7 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             out.push(']');
         }
         HirExprKind::ArrayRepeat { value, count, .. } => {
-            let _ = write!(out, "{}[", pretty_type(&program.types, &e.ty));
+            let _ = write!(out, "{}[", pretty_stored_type(&program.types, &e.ty));
             write_expr(out, program, count);
             out.push_str("](");
             write_expr(out, program, value);
@@ -232,7 +232,7 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
         }
         HirExprKind::Cast(c) => {
             write_expr(out, program, &c.expr);
-            let _ = write!(out, " as {}", pretty_type(&program.types, &c.to));
+            let _ = write!(out, " as {}", pretty_stored_type(&program.types, &c.to));
         }
         HirExprKind::TypeCheck(t) => {
             write_expr(out, program, &t.expr);

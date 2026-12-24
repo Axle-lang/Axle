@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use axle_hir_core::verdict::HirFunctionKind;
 
-use axle_hir::pretty::pretty_type;
+use axle_hir::pretty::pretty_stored_type;
 use axle_hir::program::HirFunction;
 
 use crate::compile::Unit;
@@ -38,7 +38,7 @@ fn escapes_of(unit: &Unit, escapes: &axle_hir_core::verdict::ErrorMask) -> Vec<S
     let mut named: Vec<String> = escapes
         .ranks()
         .map(|rank| match unit.hir.errors.class_at(rank) {
-            Some(class) => pretty_type(types, &axle_hir_core::ty::HirType::User(class)),
+            Some(class) => pretty_stored_type(types, &axle_hir_core::ty::HirType::User(class)),
             None => format!("<rank {rank}>"),
         })
         .collect();
@@ -158,9 +158,9 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         "frame_array_drops": format!("{frame_array_drops:?}"),
         "machine_result_drop": format!("{machine_result_drop:?}"),
         "type_params": type_params,
-        "return_type": pretty_type(types, return_type),
-        "effective_return_type": pretty_type(types, effective_return_type),
-        "throws": throws.iter().map(|t| pretty_type(types, t)).collect::<Vec<_>>(),
+        "return_type": pretty_stored_type(types, return_type),
+        "effective_return_type": pretty_stored_type(types, effective_return_type),
+        "throws": throws.iter().map(|t| pretty_stored_type(types, t)).collect::<Vec<_>>(),
         "params": params.len(),
         "locals": locals.len(),
     });

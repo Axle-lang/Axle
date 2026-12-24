@@ -84,5 +84,5 @@ fn test_hover_on_new_keyword_shows_new_object_role() {
     let line = prefix.matches('\n').count() as u32;
     let col = prefix.rsplit('\n').next().unwrap().chars().count() as u32;
     let text = hover_text(&doc, Position::new(line, col));
-    assert_eq!(text, "```axle\nPoint*\n```\n\n*new object*");
+    assert_eq!(text, "```axle\nPoint\n```\n\n*new object*");
 }

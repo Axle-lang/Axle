@@ -1820,21 +1820,18 @@ different widths.
 
 **Size** : M.
 
-### §564 — Diagnostics still show `Point*`, `&T` and `arena<T>`, and the completion `[T; n]` 🟢
+### §564 — Diagnostics still show `&T` and `arena<T>`, and the completion `[T; n]` 🟢
 
-`pretty_type` renders `HeapOwned<T>` as `T*`, a borrow as `&T` and an arena reference as
-`arena<T>`: three forms that are not written in Axle, where a class is named without a star
-and where the tier does not appear in the type. The LSP completion, for its part, renders an
-array as `[T; n]` and `[T]`, Rust's syntax, when the language writes `T[n]` and `T[]`.
-(The nullable, for its part, now displays as `T | null`.)
-
-**Repro** : `let p : Point = 3;` → the message cites `Point*`.
+`pretty_type` renders a borrow as `&T` and an arena reference as `arena<T>`: two forms that
+are not written in Axle, where the tier does not appear in the type. The LSP completion, for
+its part, renders an array as `[T; n]` and `[T]`, when the language writes `T[n]` and `T[]`.
 
 **Where** : `crates/0-base/axle_hir/src/pretty/mod.rs` (`pretty_with`),
 `crates/6-tools/axle_lsp/src/completion/type_ref.rs` (`format_type_ref`).
 
-**Leads** : decide what a diagnostic must show of the tier (nothing, or a separate note),
-then render the source form; align the completion on `pretty_type`.
+**Leads** : `Spelling::Source` already names an owned object as the program does; give the
+borrow and the arena reference the same answer there, keep them for `Spelling::Storage`, and
+align the completion on `pretty_type`.
 
 **Guard** : the tests of `pretty` and those of the completion.
 

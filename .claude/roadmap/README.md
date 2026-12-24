@@ -322,7 +322,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§561` | An AST `Statement` weighs 384 bytes and an `ExpressionKind` 112: every node pays for its largest variant | [`perf.md`](perf.md) |
 | `§562` | Each codegen unit adds some thirty MB to the peak of a build | [`perf.md`](perf.md) |
 | `§563` | The conditionals that sema passes produce have arms of different widths, reconciled at emission | [`refactor.md`](refactor.md) |
-| `§564` | Diagnostics still display `Point*`, `&T` and `arena<T>`, and the completion `[T; n]` | [`refactor.md`](refactor.md) |
+| `§564` | Diagnostics still display `&T` and `arena<T>`, and the completion `[T; n]` | [`refactor.md`](refactor.md) |
 | `§565` | A local alias of a `Shared<T>` field keeps its atomic inc/dec pair on every pass, whereas `self` holds the object | [`perf.md`](perf.md) |
 | `§566` | The array length load stays in the loop behind the first guard | [`perf.md`](perf.md) |
 | `§567` | The `--emit decisions` log names neither the function nor the line of a verdict | [`tooling.md`](tooling.md) |

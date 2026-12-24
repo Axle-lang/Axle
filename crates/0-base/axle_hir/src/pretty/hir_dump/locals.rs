@@ -11,7 +11,7 @@ use axle_hir_core::verdict::{LaunchJoins, LocalRole, PointerNullability, SlotCla
 
 use crate::program::{HirLocal, HirProgram};
 
-use super::pretty_type;
+use super::pretty_stored_type;
 
 /// Print the block, or nothing for a function with no local.
 pub(super) fn write_locals(out: &mut String, program: &HirProgram, locals: &[HirLocal]) {
@@ -25,7 +25,7 @@ pub(super) fn write_locals(out: &mut String, program: &HirProgram, locals: &[Hir
             "        local#{} {} : {}",
             local.id.0,
             local.name,
-            pretty_type(&program.types, &local.ty),
+            pretty_stored_type(&program.types, &local.ty),
         );
         let stamps = stamps_of(local);
         if !stamps.is_empty() {

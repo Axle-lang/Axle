@@ -7,7 +7,9 @@
 //!   output. Render a type through this module.
 //!
 //! Recurses through pointer / collection wrappers so a
-//! `HeapOwned(User(TypeId(3)))` shows as `Point*`.
+//! `HeapShared(User(TypeId(3)))` shows as `Shared<Point>`. An owned object is
+//! spelled as the program spells it, `Account`; the dump and the introspection
+//! tools, which show storage, spell it `Account*` ([`pretty_stored_type`]).
 //!
 //! `axle_internal_lint`'s `diag-message-inline` enforces zero `{:?}` on
 //! types in user-facing strings.
@@ -25,7 +27,51 @@ pub use hir_dump::{pretty_expr, pretty_hir, pretty_hir_with, DumpDetail};
 /// appear in internal-compiler diagnostics; sema substitutes every
 /// `TypeParam` before user-visible output.
 pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
-    pretty_with(types, ty, &|idx| format!("T{idx}"))
+    pretty_with(types, ty, Spelling::Source, &|idx| format!("T{idx}"))
+}
+
+/// [`pretty_type`] with every owned allocation marked `*`, for a reader who asks
+/// how a value is held rather than how its type is written.
+pub fn pretty_stored_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
+    pretty_with(types, ty, Spelling::Storage, &|idx| format!("T{idx}"))
+}
+
+/// Whom a rendered type is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spelling {
+    /// The author of the program: a class is always held by reference, so its
+    /// name alone is its type.
+    Source,
+    /// The reader of a dump, where owning and naming an object are two things.
+    Storage,
+}
+
+/// The template name and the arguments of a generic instance. Its registered name
+/// is an identity, spelled for the name table; a reader is shown the arguments
+/// as the rest of the type is shown.
+fn instance_arguments(types: &[(TypeId, HirTypeDef)], id: TypeId) -> Option<(&str, &[HirType])> {
+    let (_, def) = types.iter().find(|(known, _)| *known == id)?;
+    let (HirTypeDef::Class {
+        name, type_args, ..
+    }
+    | HirTypeDef::Struct {
+        name, type_args, ..
+    }) = def
+    else {
+        return None;
+    };
+    let template = name.split('<').next()?;
+    (!type_args.is_empty()).then_some((template, type_args.as_slice()))
+}
+
+/// Whether `ty` names an object, whose owner the source does not mark.
+fn names_an_object(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> bool {
+    let HirType::User(id) = ty else {
+        return false;
+    };
+    types.iter().any(|(known, def)| {
+        known == id && matches!(def, HirTypeDef::Class { .. } | HirTypeDef::Exception { .. })
+    })
 }
 
 /// Like [`pretty_type`] but resolves [`HirType::TypeParam`] indices against
@@ -35,7 +81,7 @@ pub fn pretty_type(types: &[(TypeId, HirTypeDef)], ty: &HirType) -> String {
 /// Used by the LSP to render generic-function signatures with their declared
 /// names (`fn id<T>(x: T) : T`) instead of positional placeholders (`T0`).
 pub fn pretty_type_named(types: &[(TypeId, HirTypeDef)], ty: &HirType, names: &[String]) -> String {
-    pretty_with(types, ty, &|idx| {
+    pretty_with(types, ty, Spelling::Source, &|idx| {
         names
             .get(idx as usize)
             .cloned()
@@ -54,9 +100,10 @@ pub fn pretty_type_named(types: &[(TypeId, HirTypeDef)], ty: &HirType, names: &[
 fn pretty_with(
     types: &[(TypeId, HirTypeDef)],
     ty: &HirType,
+    spelling: Spelling,
     render_param: &dyn Fn(u32) -> String,
 ) -> String {
-    let rec = |inner: &HirType| pretty_with(types, inner, render_param);
+    let rec = |inner: &HirType| pretty_with(types, inner, spelling, render_param);
     match ty {
         HirType::I8 => "i8".into(),
         HirType::I16 => "i16".into(),
@@ -77,14 +124,23 @@ fn pretty_with(
         HirType::String => "string".into(),
         HirType::Unit => "void".into(),
         HirType::Error => "<type error>".into(),
-        HirType::User(id) => pretty_type_id(types, *id),
+        HirType::User(id) => match instance_arguments(types, *id) {
+            Some((template, args)) => {
+                let parts: Vec<String> = args.iter().map(&rec).collect();
+                format!("{template}<{}>", parts.join(", "))
+            }
+            None => pretty_type_id(types, *id),
+        },
 
         // In the source form the user wrote: `Source<i32>`.
         HirType::TraitObject { trait_id, args } => {
             let parts: Vec<String> = args.iter().map(&rec).collect();
             format!("{}<{}>", pretty_type_id(types, *trait_id), parts.join(", "))
         }
-        HirType::HeapOwned(inner) => format!("{}*", rec(inner)),
+        HirType::HeapOwned(inner) => match spelling {
+            Spelling::Source if names_an_object(types, inner) => rec(inner),
+            Spelling::Source | Spelling::Storage => format!("{}*", rec(inner)),
+        },
         HirType::HeapShared(inner) => format!("Shared<{}>", rec(inner)),
         HirType::HeapWeak(inner) => format!("Weak<{}>", rec(inner)),
         HirType::Borrow(inner) => format!("&{}", rec(inner)),
