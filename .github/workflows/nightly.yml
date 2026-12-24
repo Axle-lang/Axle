@@ -102,7 +102,7 @@ jobs:
         with:
           cache-targets: 'true'
           cache-key: ci-windows
-      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2
         with:
           tool: nextest
       - run: cargo build --workspace
@@ -132,7 +132,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache-key: ci-macos
-      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2
         with:
           tool: nextest
       - name: Which C++ runtime the linker will find first
