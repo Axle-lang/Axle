@@ -106,9 +106,17 @@ rather than folding `report` and `last_good_analysis` itself:
   current HIR first and the snapshot second.
 
 No offset-derived query reads `last_good_analysis`: a stale HIR's spans do not
-address the edited rope. Recovering lowering is what keeps those queries alive
-mid-edit — the recovered HIR answers for the parts that survived, and only a
-node recovery dropped returns empty.
+address the edited rope.
+
+Hover has a third door, `Document::before_the_edit`, for the moment between a
+keystroke and the analysis of it. It gives back the document as it was analysed,
+and where the word under the cursor sat in it. It refuses when the edit touches
+that word. An answer that *writes* (a rename, a quick fix) must wait for the
+current analysis instead.
+
+Recovering lowering is what keeps the offset-derived queries alive mid-edit: the
+recovered HIR answers for the parts that survived, and only a node recovery
+dropped returns empty.
 
 ## Sema configuration
 

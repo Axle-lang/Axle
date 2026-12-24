@@ -106,7 +106,7 @@ subdirectories. One block per crate, in the order the registry declares them.
 src/
   code_actions.rs                             45
   diagnostics.rs                             176
-  hover.rs                                   352
+  hover.rs                                   351
   inlay_hints.rs                             322
   lib.rs                                      79
   bin/                                        22  (1 files)
@@ -142,12 +142,12 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    1386  (8 files)
+  hover/                                    1370  (8 files)
     arguments.rs                              85
     doc_comments.rs                          210
     doc_tags.rs                              125
     hover_docs.rs                            232
-    hover_import.rs                          274
+    hover_import.rs                          258
     hover_keyword.rs                         148
     kinds.rs                                 142
     render.rs                                170
@@ -198,14 +198,16 @@ src/
     requests.rs                              422
     requests_nav.rs                           86
     server.rs                                411
-  session/                                   965  (7 files)
+  session/                                  1082  (9 files)
     analysis.rs                              294
     conversions.rs                           134
-    document.rs                              213
+    document.rs                              252
     imports.rs                                78
     memory.rs                                144
-    mod.rs                                     9
+    mod.rs                                    11
     stdlib.rs                                 93
+    text_change.rs                            59
+    word.rs                                   17
   signature_help/                           1321  (5 files)
     call_site.rs                             225
     export.rs                                262

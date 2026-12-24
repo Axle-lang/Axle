@@ -18,6 +18,7 @@ use crate::session::conversions::{position_to_offset, LspLines};
 use crate::session::document::Document;
 use crate::session::imports::{self, module_use_path};
 use crate::session::stdlib::stdlib;
+use crate::session::word::word_around;
 
 use super::doc_comments::{render_doc_text, DocComments};
 
@@ -67,11 +68,12 @@ impl UsePath {
         let indent = line.len() - line.trim_start().len();
         let rest = line.trim_start().strip_prefix(imports::USE_PREFIX)?;
         let path_start = indent + imports::USE_PREFIX.len();
-        let (word_start, word_end) = word_around(line, column)?;
-        if word_start < path_start {
+        let place = word_around(line, column)?;
+        let word_start = place.start;
+        if place.is_empty() || word_start < path_start {
             return None;
         }
-        let word = &line[word_start..word_end];
+        let word = line.get(place)?;
         let brace = rest.find('{').map(|at| at + path_start);
         let head_end = brace
             .or_else(|| rest.find(';').map(|at| at + path_start))
@@ -253,22 +255,4 @@ fn declaration_in(source: &str, name: &str) -> Option<(String, Option<String>)> 
         return Some((header, doc));
     }
     None
-}
-
-/// The byte range of the identifier the cursor `column` touches in `line`.
-pub(super) fn word_around(line: &str, column: usize) -> Option<(usize, usize)> {
-    let is_word = |c: char| c.is_alphanumeric() || c == '_';
-    let column = column.min(line.len());
-    let start = line[..column]
-        .char_indices()
-        .rev()
-        .take_while(|(_, c)| is_word(*c))
-        .last()
-        .map_or(column, |(i, _)| i);
-    let end = line[column..]
-        .char_indices()
-        .take_while(|(_, c)| is_word(*c))
-        .last()
-        .map_or(column, |(i, c)| column + i + c.len_utf8());
-    (start < end).then_some((start, end))
 }

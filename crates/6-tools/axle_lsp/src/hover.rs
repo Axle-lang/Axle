@@ -30,6 +30,7 @@ use crate::navigation::goto;
 use crate::session::conversions::position_to_offset;
 use crate::session::document::Document;
 use crate::session::memory;
+use crate::session::word::word_around;
 use crate::signature_help::builtin_signature;
 use hover_docs::DocCtx;
 
@@ -41,10 +42,12 @@ pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
     if let Some(block) = hover_import::resolve(doc, position) {
         return Some(markup(block));
     }
-    // Hover maps the cursor's byte offset to a node, so it reads the current
-    // analysis only — resolving that offset against a stale last-good HIR
-    // would land on a node the edited rope no longer holds there.
-    let (report, analysis) = doc.current_analysis()?;
+    // Hover maps the cursor's byte offset to a node, so it reads an analysis with
+    // the text it describes: the current one, or the one from before the edit.
+    let Some((report, analysis)) = doc.current_analysis() else {
+        let (before, position) = doc.before_the_edit(position)?;
+        return hover_at(before, position);
+    };
     let offset = position_to_offset(&doc.rope, position)?;
     let (source, comments) = doc.doc_comments();
     // Doc-resolution context: the active file's cached scan plus the
@@ -230,12 +233,8 @@ impl DocCtx<'_> {
     /// the construct that introduced it), so a binding answers only when the
     /// word under the cursor is its own name.
     fn touches_name(&self, offset: u32, name: &str) -> bool {
-        let offset = offset as usize;
-        if !self.src_text.is_char_boundary(offset) {
-            return false;
-        }
-        hover_import::word_around(self.src_text, offset)
-            .is_some_and(|(start, end)| self.src_text.get(start..end) == Some(name))
+        word_around(self.src_text, offset as usize)
+            .is_some_and(|word| self.src_text.get(word) == Some(name))
     }
 
     /// End offset of a type-declaration head — the keyword span extended

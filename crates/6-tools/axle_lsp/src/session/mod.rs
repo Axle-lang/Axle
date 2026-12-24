@@ -7,3 +7,5 @@ pub mod document;
 pub(crate) mod imports;
 pub(crate) mod memory;
 pub mod stdlib;
+pub(crate) mod text_change;
+pub(crate) mod word;

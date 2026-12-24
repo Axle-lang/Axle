@@ -18,8 +18,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ropey::Rope;
+use tower_lsp::lsp_types::Position;
+
+use axle_diagnostics::Span;
 
 use super::analysis::{Analysis, AnalysisReport};
+use super::conversions::{position_to_offset, to_tower_range};
+use super::text_change::TextChange;
 use crate::hover::doc_comments::DocComments;
 
 /// Materialised source + its doc-comment scan, refreshed on every rope
@@ -79,6 +84,7 @@ pub(crate) struct Landing {
 pub(crate) struct Retired {
     _report: Option<AnalysisReport>,
     _last_good: Option<Arc<Analysis>>,
+    _before_edit: Option<Box<Document>>,
 }
 
 /// One open document in the LSP.
@@ -101,6 +107,9 @@ pub struct Document {
     /// an offset to a node must not, since those offsets no longer address an
     /// edited rope.
     pub last_good_analysis: Option<Arc<Analysis>>,
+    /// The document as it was when it last had a report, while the current text
+    /// has none. Read through [`Document::before_the_edit`].
+    before_edit: Option<Box<Document>>,
     /// When the buffers behind `report` were read.
     installed: SnapshotId,
     /// Source + doc-comment scan cached per rope version. Hover binds
@@ -118,6 +127,7 @@ impl Document {
             path: None,
             report: None,
             last_good_analysis: None,
+            before_edit: None,
             installed: SnapshotId::default(),
             doc_cache: DocCache::build(text),
         }
@@ -125,18 +135,27 @@ impl Document {
 
     /// Full-document replacement (sync kind FULL — see server.rs).
     ///
-    /// The report leaves with the text it describes: its byte offsets no longer
-    /// match the new rope. `last_good_analysis` stays, because its symbol *names*
-    /// are still useful for handlers like code actions that suggest closest matches.
+    /// The report leaves with the text it describes, as one value that
+    /// [`Self::before_the_edit`] still reads: its byte offsets no longer match
+    /// the new rope. `last_good_analysis` stays, because its symbol *names* are
+    /// still useful for handlers like code actions that suggest closest matches.
     /// Positions returned by such handlers come from the current diagnostic
     /// range, not from the stale HIR. Occasional stale suggestions are a
     /// smaller UX hit than losing the feature entirely while the
     /// user types through an error state.
     pub fn replace_all(&mut self, text: &str, version: i32) {
-        let previous = mem::replace(self, Self::new(text, version));
-        self.path = previous.path;
-        self.last_good_analysis = previous.last_good_analysis;
+        let mut previous = mem::replace(self, Self::new(text, version));
+        self.path.clone_from(&previous.path);
+        self.last_good_analysis
+            .clone_from(&previous.last_good_analysis);
         self.installed = previous.installed;
+        self.before_edit = match previous.report {
+            Some(_) => {
+                previous.before_edit = None;
+                Some(Box::new(previous))
+            }
+            None => previous.before_edit,
+        };
     }
 
     /// Make `landing` the analysis of this document. `Err` gives it back when it
@@ -163,7 +182,27 @@ impl Document {
         Ok(Retired {
             _report: self.report.replace(report),
             _last_good: last_good,
+            _before_edit: self.before_edit.take(),
         })
+    }
+
+    /// The document as it was before the edits no analysis has seen yet, and the
+    /// place `position` had in it. `None` when the edits touch the word there:
+    /// what it means now is not known.
+    ///
+    /// The answer describes the text of a moment ago. That suits a question about
+    /// one place, asked while the author types elsewhere; an answer that *writes*
+    /// (a rename, a quick fix) must wait for the current analysis.
+    pub(crate) fn before_the_edit(&self, position: Position) -> Option<(&Document, Position)> {
+        let before = self.before_edit.as_deref()?;
+        let report = before.report.as_ref()?;
+        let (old, new) = (&before.doc_cache.source, &self.doc_cache.source);
+        let offset = position_to_offset(&self.rope, position)?;
+        let origin = TextChange::between(old, new).origin_of(offset as usize)?;
+        let origin = u32::try_from(origin).ok()?;
+        let place = Span::with_source(report.source_id, origin, origin);
+        let range = to_tower_range(report.source_map.span_to_lsp_range(place)?);
+        Some((before, range.start))
     }
 
     /// The current analysis together with the report that carries its source
@@ -265,5 +304,26 @@ mod tests {
             current.expect("a report"),
             last_good.expect("a clean text")
         ));
+    }
+
+    #[test]
+    fn test_before_the_edit_maps_through_every_edit_since_the_report() {
+        let mut doc = Document::new(TEXT, 1);
+        assert!(doc.install(landing(TEXT, 1, 1)).is_ok());
+        doc.replace_all(&format!("\n{TEXT}"), 2);
+        doc.replace_all(&format!("\n// note\n{TEXT}"), 3);
+        let (before, place) = doc
+            .before_the_edit(Position::new(2, 22))
+            .expect("the line only moved");
+        assert_eq!(place, Position::new(0, 22));
+        assert_eq!(before.version, 1);
+    }
+
+    #[test]
+    fn test_before_the_edit_has_no_answer_once_a_report_landed() {
+        let mut doc = Document::new(TEXT, 1);
+        assert!(doc.before_the_edit(Position::new(0, 0)).is_none());
+        assert!(doc.install(landing(TEXT, 1, 1)).is_ok());
+        assert!(doc.before_the_edit(Position::new(0, 0)).is_none());
     }
 }
