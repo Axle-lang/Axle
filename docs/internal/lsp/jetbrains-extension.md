@@ -37,7 +37,7 @@ IDE
 
 ## Keeping the copies true
 
-Two tables are written by hand and held against the compiler by `editors/jetbrains/src/test/kotlin/dev/axle/jetbrains/AxleParityTest.kt`: the keyword set (against `crates/1-frontend/axle_lexer/src/keywords.rs`) and the subcommand set (against the `Commands` enum of `crates/6-tools/axle_cli/src/cli_args.rs`). A keyword or subcommand added to the compiler reddens the plugin build until the plugin follows.
+Two tables are written by hand and held against the compiler by `editors/jetbrains/src/test/kotlin/dev/axle/jetbrains/AxleParityTest.kt`: the keyword set (against the `keywords` and `primitive_types` rows of `crates/1-frontend/axle_lexer/src/token.rs`) and the subcommand set (against the `Commands` enum of `crates/6-tools/axle_cli/src/cli_args.rs`). A keyword or subcommand added to the compiler reddens the plugin build until the plugin follows.
 
 ## One palette for both editors
 

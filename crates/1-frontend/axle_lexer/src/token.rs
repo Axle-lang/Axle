@@ -1,429 +1,341 @@
+//! The token set, and the one table that spells it.
+//!
+//! A word or a symbol is written once, as a row of [`token_rules!`]. The row is
+//! the rule the lexer matches, the text a diagnostic quotes
+//! ([`Token::spelling`]) and, for a word, its place in the list of reserved
+//! words tooling reads ([`KEYWORDS`]).
+//!
+//! The longest match wins whatever the order of the rows: `>>>=` is one token
+//! beside `>>>`, `>>` and `>`, and a generic close `Box<Box<i64>>` ends on `>>`,
+//! which the parser splits.
+
 use logos::Logos;
 
 use crate::literals;
 
-/// All token types for the Axle language.
-/// Covers 80+ keywords, operators, literals, and punctuation.
-#[derive(Logos, Debug, Clone, PartialEq)]
-#[logos(skip r"[ \t\r\n]+")]
-#[logos(skip(r"//[^\n]*", allow_greedy = true))]
-// Block comments `/* … */`, including `/** … */` with star runs, `**/` closers
-// and `/**/`. The non-nested C grammar `/\*[^*]*\*+([^/*][^*]*\*+)*/` handles
-// those; a naive `(\*[^/])*` chokes on a `**/` closer.
-#[logos(skip r"/\*[^*]*\*+([^/*][^*]*\*+)*/")]
-pub enum Token {
-    // === KEYWORDS: DECLARATIONS ===
-    #[token("fn")]
-    Fn,
-    #[token("const")]
-    Const,
-    #[token("let")]
-    Let,
-    /// `var name = value;` — a binding the body may reassign.
-    #[token("var")]
-    Var,
-    #[token("class")]
-    Class,
-    #[token("struct")]
-    Struct,
-    /// `trait Name { … }` — the named, open capability contract
-    /// (a class meets it by declaring `: Trait`).
-    #[token("trait")]
-    Trait,
-    #[token("enum")]
-    Enum,
-    #[token("type")]
-    TypeAlias,
-    #[token("exception")]
-    Exception,
+/// Builds [`Token`] and the tables that mirror it from one row per spelling.
+///
+/// The tokens that carry a value have no fixed spelling: their rules are
+/// written in the enum below.
+macro_rules! token_rules {
+    (
+        keywords { $( $(#[$word_doc:meta])* $word:literal => $Word:ident, )* }
+        primitive_types { $( $(#[$type_doc:meta])* $ty:literal => $Type:ident, )* }
+        symbols { $( $(#[$symbol_doc:meta])* $symbol:literal => $Symbol:ident, )* }
+    ) => {
+        /// One token of a source file.
+        #[derive(Logos, Debug, Clone, PartialEq)]
+        #[logos(skip r"[ \t\r\n]+")]
+        #[logos(skip(r"//[^\n]*", allow_greedy = true))]
+        // The non-nested comment grammar, spelled out so that a run of stars
+        // before the closing slash (`**/`) and an empty `/**/` both close.
+        #[logos(skip r"/\*[^*]*\*+([^/*][^*]*\*+)*/")]
+        pub enum Token {
+            $( $(#[$word_doc])* #[token($word)] $Word, )*
+            $( $(#[$type_doc])* #[token($ty)] $Type, )*
+            $( $(#[$symbol_doc])* #[token($symbol)] $Symbol, )*
 
-    // === KEYWORDS: CONTROL FLOW ===
-    #[token("if")]
-    If,
-    #[token("else")]
-    Else,
-    #[token("for")]
-    For,
-    #[token("while")]
-    While,
-    #[token("do")]
-    Do,
-    #[token("match")]
-    Match,
-    #[token("break")]
-    Break,
-    #[token("continue")]
-    Continue,
-    #[token("return")]
-    Return,
+            /// A whole number, in any radix.
+            #[regex(r"0[xX][0-9a-fA-F][0-9a-fA-F_]*", literals::parse_int_hex)]
+            #[regex(r"0[bB][01][01_]*", literals::parse_int_bin)]
+            #[regex(r"0[oO][0-7][0-7_]*", literals::parse_int_oct)]
+            #[regex(r"[0-9][0-9_]*", literals::parse_int_dec)]
+            IntLiteral(i128),
 
-    // === KEYWORDS: LITERALS & TYPES ===
-    #[token("true")]
-    True,
-    #[token("false")]
-    False,
-    #[token("null")]
-    Null,
-    #[token("void")]
-    Void,
+            /// A number with a decimal point.
+            #[regex(r"[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?", literals::parse_float)]
+            FloatLiteral(f64),
 
-    // === KEYWORDS: QUALIFIERS ===
-    #[token("static")]
-    Static,
-    #[token("mut")]
-    Mut,
-    #[token("own")]
-    Own,
-    /// `extern "C"` — the C-boundary marker. On a body-less `fn` it
-    /// imports a foreign symbol, on a `fn` with a body it exports one,
-    /// on a `struct` / `class` it freezes the layout to C's, and in type
-    /// position it spells a thin C function pointer. The ABI string that
-    /// follows is part of the grammar, not of this token.
-    #[token("extern")]
-    Extern,
+            /// A string, written `"…"` or `` `…` ``. Both feed the same `${…}`
+            /// interpolation; the backtick form also spans lines.
+            #[regex(r#""([^"\\]|\\.)*""#, literals::parse_string)]
+            #[regex(r"`([^`\\]|\\.)*`", literals::parse_string)]
+            StringLiteral(String),
 
-    // === KEYWORDS: VISIBILITY ===
-    /// The visibility keyword. On a top-level item it exports across the
-    /// crate boundary; on a field it is the public marker. It is the only
-    /// one: the rung is read out of the `pub(…)` parentheses, and
-    /// `public` / `private` / `protected` carry no token — they lex as
-    /// ordinary identifiers.
-    #[token("pub")]
-    Pub,
+            /// One character, written `'c'`.
+            #[regex(r"'([^'\\]|\\u\{[0-9a-fA-F]*\}|\\.)'", literals::parse_char)]
+            CharLiteral(char),
 
-    // === KEYWORDS: OOP ===
-    #[token("new")]
-    New,
-    #[token("self")]
-    SelfKw,
-    #[token("super")]
-    Super,
-    /// Reserved class-member name introducing the user destructor —
-    /// `drop() { … }`. The compiler still synthesises field-cleanup, this
-    /// body runs first.
-    #[token("drop")]
-    Drop,
+            /// The text of one `/// …` line.
+            #[regex(r"///[^\n]*", literals::parse_doc_comment, allow_greedy = true)]
+            DocComment(String),
 
-    // === KEYWORDS: MEMORY ===
-    #[token("defer")]
-    Defer,
-    /// `sizeof<T>()` — the byte size of a type, as a compile-time
-    /// constant. A keyword rather than a library function because it
-    /// takes a *type* where a function takes a value.
-    #[token("sizeof")]
-    SizeOf,
-    /// `offsetof(T, field)` — the byte offset of a field within a type
-    /// whose layout is promised. Same reason as [`Self::SizeOf`], plus a
-    /// field *name* in a position no expression could occupy.
-    #[token("offsetof")]
-    OffsetOf,
-    #[token("ptr")]
-    Ptr,
-    #[token("unsafe")]
-    Unsafe,
+            /// A name.
+            #[regex(r"[a-zA-Z_][a-zA-Z0-9_]*", |lex| lex.slice().to_string(), priority = 1)]
+            Identifier(String),
 
-    // === KEYWORDS: CONCURRENCY ===
-    #[token("spawn")]
-    Spawn,
-    #[token("await")]
-    Await,
-    #[token("readonly")]
-    Readonly,
-    #[token("synchronized")]
-    Synchronized,
+            /// The end of the source; the last token of every stream.
+            Eof,
+        }
 
-    // === KEYWORDS: EXCEPTIONS ===
-    #[token("try")]
-    Try,
-    #[token("catch")]
-    Catch,
-    #[token("throw")]
-    Throw,
-    #[token("finally")]
-    Finally,
+        impl Token {
+            /// How a token with one fixed spelling is written; `None` for one
+            /// that carries a value, and for the end of the source.
+            pub const fn spelling(&self) -> Option<&'static str> {
+                match self {
+                    $( Token::$Word => Some($word), )*
+                    $( Token::$Type => Some($ty), )*
+                    $( Token::$Symbol => Some($symbol), )*
+                    Token::IntLiteral(_)
+                    | Token::FloatLiteral(_)
+                    | Token::StringLiteral(_)
+                    | Token::CharLiteral(_)
+                    | Token::DocComment(_)
+                    | Token::Identifier(_)
+                    | Token::Eof => None,
+                }
+            }
+        }
 
-    // === KEYWORDS: MODULES ===
-    /// Rust-style `use a::b::c;` / `use a::b::{X, Y as Z};` directive.
-    #[token("use")]
-    Use,
+        /// Every reserved word, the primitive type names included: the lexer
+        /// reads each as its own token, so none can name a variable, a
+        /// function, a field or a type.
+        pub const KEYWORDS: &[&str] = &[ $( $word, )* $( $ty, )* ];
 
-    // === KEYWORDS: MISC ===
-    #[token("as")]
-    As,
-    #[token("is")]
-    Is,
-    #[token("of")]
-    Of,
+        /// Every token with a fixed spelling.
+        #[cfg(test)]
+        pub(crate) const FIXED_TOKENS: &[Token] =
+            &[ $( Token::$Word, )* $( Token::$Type, )* $( Token::$Symbol, )* ];
 
-    // === PRIMITIVE TYPES (Axle low-level) ===
-    #[token("i8")]
-    TypeI8,
-    #[token("i16")]
-    TypeI16,
-    #[token("i32")]
-    TypeI32,
-    #[token("i64")]
-    TypeI64,
-    #[token("u8")]
-    TypeU8,
-    #[token("u16")]
-    TypeU16,
-    #[token("u32")]
-    TypeU32,
-    #[token("u64")]
-    TypeU64,
-    #[token("f32")]
-    TypeF32,
-    #[token("f64")]
-    TypeF64,
-    #[token("bool")]
-    TypeBoolean,
-    #[token("char")]
-    TypeChar,
-    #[token("string")]
-    TypeString,
-
-    // === DELIMITERS ===
-    #[token("(")]
-    LParen,
-    #[token(")")]
-    RParen,
-    #[token("{")]
-    LBrace,
-    #[token("}")]
-    RBrace,
-    #[token("[")]
-    LBracket,
-    #[token("]")]
-    RBracket,
-
-    // === PUNCTUATION ===
-    #[token(";")]
-    Semicolon,
-    #[token(":")]
-    Colon,
-    #[token(",")]
-    Comma,
-    #[token(".")]
-    Dot,
-    #[token("?.")]
-    SafeNav,
-    /// `=>` — the single canonical arm arrow for `match` / `match type` /
-    /// an impl-block arm / a lambda body.
-    #[token("=>")]
-    FatArrow,
-    #[token("@")]
-    At,
-
-    // === MULTI-CHAR OPERATORS (must come before single-char) ===
-    #[token("==")]
-    EqEq,
-    /// `===` — reference identity: the same object, array or handle.
-    #[token("===")]
-    StrictEqEq,
-    /// `!==` — the negation of `===`.
-    #[token("!==")]
-    StrictNotEq,
-    #[token("!is")]
-    NotIs,
-    #[token("!=")]
-    NotEq,
-    #[token("<=")]
-    LessEq,
-    #[token(">=")]
-    GreaterEq,
-    #[token("&&")]
-    And,
-    #[token("||")]
-    Or,
-    #[token("<<")]
-    ShiftLeft,
-    #[token(">>")]
-    ShiftRight,
-    // `>>>` is logical (zero-fill) right shift. Logos builds a
-    // longest-match DFA, so `>>>` wins over `>>` wins over `>`
-    // independently of declaration order — `a >>> b`, `a >> b`, and a
-    // generic close `ArrayList<i64>>` each lex to the maximal token.
-    #[token(">>>")]
-    UShiftRight,
-    #[token("++")]
-    PlusPlus,
-    #[token("--")]
-    MinusMinus,
-    #[token("+=")]
-    PlusAssign,
-    #[token("-=")]
-    MinusAssign,
-    #[token("*=")]
-    StarAssign,
-    #[token("/=")]
-    SlashAssign,
-    #[token("%=")]
-    PercentAssign,
-    #[token("&=")]
-    AmpAssign,
-    #[token("|=")]
-    PipeAssign,
-    #[token("^=")]
-    CaretAssign,
-    #[token("<<=")]
-    ShlAssign,
-    #[token(">>=")]
-    ShrAssign,
-    #[token(">>>=")]
-    UShrAssign,
-    #[token("&&=")]
-    AndAssign,
-    #[token("||=")]
-    OrAssign,
-    #[token("??=")]
-    CoalesceAssign,
-    /// `...` — the spread operator, splicing an array source's elements
-    /// into an enclosing array literal (`[a, ...arr, b]`). Logos builds a
-    /// longest-match DFA, so `...` wins over `..=` wins over `..`
-    /// independently of declaration order.
-    #[token("...")]
-    DotDotDot,
-    #[token("..=")]
-    DotDotEq,
-    #[token("..")]
-    DotDot,
-    #[token("::")]
-    ColonColon,
-
-    // === SINGLE-CHAR OPERATORS ===
-    #[token("+")]
-    Plus,
-    #[token("-")]
-    Minus,
-    #[token("*")]
-    Star,
-    #[token("/")]
-    Slash,
-    #[token("%")]
-    Percent,
-    #[token("=")]
-    Assign,
-    #[token("<")]
-    Less,
-    #[token(">")]
-    Greater,
-    #[token("!")]
-    Not,
-    #[token("&")]
-    Ampersand,
-    #[token("|")]
-    Pipe,
-    #[token("^")]
-    Caret,
-    #[token("~")]
-    Tilde,
-    #[token("?")]
-    Question,
-    #[token("??")]
-    QuestionQuestion,
-
-    // === LITERALS ===
-    #[regex(r"0[xX][0-9a-fA-F][0-9a-fA-F_]*", crate::literals::parse_int_hex)]
-    #[regex(r"0[bB][01][01_]*", crate::literals::parse_int_bin)]
-    #[regex(r"0[oO][0-7][0-7_]*", crate::literals::parse_int_oct)]
-    #[regex(r"[0-9][0-9_]*", crate::literals::parse_int_dec)]
-    IntLiteral(i128),
-
-    #[regex(r"[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?", literals::parse_float)]
-    FloatLiteral(f64),
-
-    // Two delimiters lex to the same `StringLiteral`: the classic
-    // double-quote form and the TS-style backtick template form. Both feed
-    // the same `${…}` interpolation engine in the parser; the backtick form
-    // additionally spans newlines, so a multi-line template keeps its breaks.
-    #[regex(r#""([^"\\]|\\.)*""#, crate::literals::parse_string)]
-    #[regex(r"`([^`\\]|\\.)*`", crate::literals::parse_string)]
-    StringLiteral(String),
-
-    #[regex(r"'([^'\\]|\\u\{[0-9a-fA-F]*\}|\\.)'", crate::literals::parse_char)]
-    CharLiteral(char),
-
-    // === DOC COMMENTS ===
-    #[regex(r"///[^\n]*", crate::literals::parse_doc_comment, allow_greedy = true)]
-    DocComment(String),
-
-    // === IDENTIFIERS ===
-    #[regex(r"[a-zA-Z_][a-zA-Z0-9_]*", |lex| lex.slice().to_string(), priority = 1)]
-    Identifier(String),
-
-    // === SPECIAL ===
-    Eof,
+        /// Every primitive type name, in declaration order. `void` is not a
+        /// value type: it is a keyword ([`kw::VOID`]), and a caller that accepts
+        /// it in type position adds it.
+        const PRIMITIVE_TYPES: &[&str] = &[ $( $ty, )* ];
+    };
 }
 
-/// Canonical Axle primitive-type spellings. Mirrors the logos
-/// `#[token("i8")] TypeI8` / `#[token("i32")] TypeI32` / … rules
-/// above. Used by the parser's SIMD-sugar decoder
-/// (`parse_simd_sugar`) which receives an identifier like
-/// `"i8x16"`, splits on `x`, and matches the lane half against
-/// these — without referencing the spelling there'd be two copies
-/// of `"i8"` that drift independently.
+token_rules! {
+    keywords {
+        // Declarations
+        "fn" => Fn,
+        "const" => Const,
+        "let" => Let,
+        /// `var name = value;` — a binding the body may reassign.
+        "var" => Var,
+        "class" => Class,
+        "struct" => Struct,
+        /// `trait Name { … }` — the named, open capability contract
+        /// (a class meets it by declaring `: Trait`).
+        "trait" => Trait,
+        "enum" => Enum,
+        "type" => TypeAlias,
+        "exception" => Exception,
+
+        // Control flow
+        "if" => If,
+        "else" => Else,
+        "for" => For,
+        "while" => While,
+        "do" => Do,
+        "match" => Match,
+        "break" => Break,
+        "continue" => Continue,
+        "return" => Return,
+
+        // Literals and the absent type
+        "true" => True,
+        "false" => False,
+        "null" => Null,
+        "void" => Void,
+
+        // Qualifiers
+        "static" => Static,
+        "mut" => Mut,
+        "own" => Own,
+        /// `extern "C"` — the C-boundary marker. On a body-less `fn` it
+        /// imports a foreign symbol, on a `fn` with a body it exports one,
+        /// on a `struct` / `class` it freezes the layout to C's, and in type
+        /// position it spells a thin C function pointer. The ABI string that
+        /// follows is part of the grammar, not of this token.
+        "extern" => Extern,
+
+        // Visibility
+        /// The visibility keyword. On a top-level item it exports across the
+        /// crate boundary; on a field it is the public marker. It is the only
+        /// one: the rung is read out of the `pub(…)` parentheses, and
+        /// `public` / `private` / `protected` carry no token — they lex as
+        /// ordinary identifiers.
+        "pub" => Pub,
+
+        // Classes
+        "new" => New,
+        "self" => SelfKw,
+        "super" => Super,
+        /// Reserved class-member name introducing the user destructor —
+        /// `drop() { … }`. The compiler still synthesises field-cleanup, this
+        /// body runs first.
+        "drop" => Drop,
+
+        // Memory
+        "defer" => Defer,
+        /// `sizeof<T>()` — the byte size of a type, as a compile-time
+        /// constant. A keyword rather than a library function because it
+        /// takes a *type* where a function takes a value.
+        "sizeof" => SizeOf,
+        /// `offsetof(T, field)` — the byte offset of a field within a type
+        /// whose layout is promised. Same reason as [`Self::SizeOf`], plus a
+        /// field *name* in a position no expression could occupy.
+        "offsetof" => OffsetOf,
+        "ptr" => Ptr,
+        "unsafe" => Unsafe,
+
+        // Concurrency
+        "spawn" => Spawn,
+        "await" => Await,
+        "readonly" => Readonly,
+        "synchronized" => Synchronized,
+
+        // Exceptions
+        "try" => Try,
+        "catch" => Catch,
+        "throw" => Throw,
+        "finally" => Finally,
+
+        // Modules
+        /// `use a::b::c;` / `use a::b::{X, Y as Z};`.
+        "use" => Use,
+
+        // Misc
+        "as" => As,
+        "is" => Is,
+        "of" => Of,
+    }
+    primitive_types {
+        "i8" => TypeI8,
+        "i16" => TypeI16,
+        "i32" => TypeI32,
+        "i64" => TypeI64,
+        "u8" => TypeU8,
+        "u16" => TypeU16,
+        "u32" => TypeU32,
+        "u64" => TypeU64,
+        "f32" => TypeF32,
+        "f64" => TypeF64,
+        "bool" => TypeBoolean,
+        "char" => TypeChar,
+        "string" => TypeString,
+    }
+    symbols {
+        // Delimiters
+        "(" => LParen,
+        ")" => RParen,
+        "{" => LBrace,
+        "}" => RBrace,
+        "[" => LBracket,
+        "]" => RBracket,
+
+        // Punctuation
+        ";" => Semicolon,
+        ":" => Colon,
+        "," => Comma,
+        "." => Dot,
+        "?." => SafeNav,
+        /// `=>` — the single canonical arm arrow for `match` / `match type` /
+        /// an impl-block arm / a lambda body.
+        "=>" => FatArrow,
+        "@" => At,
+
+        // Operators of several characters
+        "==" => EqEq,
+        /// `===` — reference identity: the same object, array or handle.
+        "===" => StrictEqEq,
+        /// `!==` — the negation of `===`.
+        "!==" => StrictNotEq,
+        "!is" => NotIs,
+        "!=" => NotEq,
+        "<=" => LessEq,
+        ">=" => GreaterEq,
+        "&&" => And,
+        "||" => Or,
+        "<<" => ShiftLeft,
+        ">>" => ShiftRight,
+        ">>>" => UShiftRight,
+        "++" => PlusPlus,
+        "--" => MinusMinus,
+        "+=" => PlusAssign,
+        "-=" => MinusAssign,
+        "*=" => StarAssign,
+        "/=" => SlashAssign,
+        "%=" => PercentAssign,
+        "&=" => AmpAssign,
+        "|=" => PipeAssign,
+        "^=" => CaretAssign,
+        "<<=" => ShlAssign,
+        ">>=" => ShrAssign,
+        ">>>=" => UShrAssign,
+        "&&=" => AndAssign,
+        "||=" => OrAssign,
+        "??=" => CoalesceAssign,
+        /// `...` — the spread operator, splicing an array source's elements
+        /// into an enclosing array literal (`[a, ...arr, b]`).
+        "..." => DotDotDot,
+        "..=" => DotDotEq,
+        ".." => DotDot,
+        "::" => ColonColon,
+        "??" => QuestionQuestion,
+
+        // Operators of one character
+        "+" => Plus,
+        "-" => Minus,
+        "*" => Star,
+        "/" => Slash,
+        "%" => Percent,
+        "=" => Assign,
+        "<" => Less,
+        ">" => Greater,
+        "!" => Not,
+        "&" => Ampersand,
+        "|" => Pipe,
+        "^" => Caret,
+        "~" => Tilde,
+        "?" => Question,
+    }
+}
+
+/// The spelling of a word the table reserves, for the constants below.
+const fn word(token: &Token) -> &'static str {
+    token.spelling().expect("a reserved word has one spelling")
+}
+
+/// The primitive type names a caller has to compare with a text, read off the
+/// table.
 pub mod primitive_ty {
-    pub const I8: &str = "i8";
-    pub const I16: &str = "i16";
-    pub const I32: &str = "i32";
-    pub const I64: &str = "i64";
-    pub const U8: &str = "u8";
-    pub const U16: &str = "u16";
-    pub const U32: &str = "u32";
-    pub const U64: &str = "u64";
-    pub const F32: &str = "f32";
-    pub const F64: &str = "f64";
-    pub const BOOLEAN: &str = "bool";
-    pub const CHAR: &str = "char";
-    pub const STRING: &str = "string";
+    use super::{word, Token};
 
-    /// Every primitive type spelling, in declaration order — for callers
-    /// (e.g. the LSP's type-name completion) that enumerate the set rather
-    /// than match one name. `void` is a separate keyword ([`super::kw::VOID`])
-    /// and is added by callers that accept it in type position.
-    pub const ALL: &[&str] = &[
-        I8, I16, I32, I64, U8, U16, U32, U64, F32, F64, BOOLEAN, CHAR, STRING,
-    ];
+    pub const I8: &str = word(&Token::TypeI8);
+    pub const I16: &str = word(&Token::TypeI16);
+    pub const I32: &str = word(&Token::TypeI32);
+    pub const I64: &str = word(&Token::TypeI64);
+    pub const U8: &str = word(&Token::TypeU8);
+    pub const U16: &str = word(&Token::TypeU16);
+    pub const U32: &str = word(&Token::TypeU32);
+    pub const U64: &str = word(&Token::TypeU64);
+    pub const F32: &str = word(&Token::TypeF32);
+    pub const F64: &str = word(&Token::TypeF64);
+    pub const BOOLEAN: &str = word(&Token::TypeBoolean);
+    pub const CHAR: &str = word(&Token::TypeChar);
+    pub const STRING: &str = word(&Token::TypeString);
+
+    /// Every primitive type name, in declaration order.
+    pub const ALL: &[&str] = super::PRIMITIVE_TYPES;
 }
 
-/// Canonical Axle keyword spellings.
-///
-/// The logos `#[token("…")]` attributes above are the lexer's
-/// matching rules and accept only literal strings, but downstream
-/// callers (parser keyword-as-identifier coercion in
-/// `parser::cursor::expect_identifier`, sema's
-/// `is_reserved_keyword` checks, error rendering, …) need the
-/// same spelling without re-typing the literal at every site. Each
-/// constant here mirrors one logos rule above — adding a new
-/// keyword adds one `#[token(…)] Variant,` line + one `pub const`
-/// here. A mismatch is caught by the tests at the bottom of this
-/// module.
+/// The keywords a caller has to write or compare with a text, read off the
+/// table.
 pub mod kw {
-    pub const LET: &str = "let";
-    pub const VAR: &str = "var";
-    pub const MUT: &str = "mut";
-    pub const CONST: &str = "const";
-    pub const USE: &str = "use";
-    pub const NEW: &str = "new";
-    pub const SELF: &str = "self";
-    pub const SUPER: &str = "super";
-    pub const PTR: &str = "ptr";
-    pub const UNSAFE: &str = "unsafe";
-    pub const READONLY: &str = "readonly";
-    /// The `void` return-type spelling. Not a value type — it appears only
-    /// in return position — so it lives here rather than in `primitive_ty`,
-    /// but completion offers it alongside the primitives in type position.
-    pub const VOID: &str = "void";
+    use super::{word, Token};
+
+    pub const LET: &str = word(&Token::Let);
+    pub const VAR: &str = word(&Token::Var);
+    pub const CONST: &str = word(&Token::Const);
+    pub const NEW: &str = word(&Token::New);
+    pub const SELF: &str = word(&Token::SelfKw);
+    pub const PTR: &str = word(&Token::Ptr);
+    pub const VOID: &str = word(&Token::Void);
 }
 
-/// The `use` keyword together with the space that must follow it — the prefix
-/// an import line opens with.
-///
-/// A caller recognising an import line reads raw source, so it needs the
-/// keyword and its separator as one string; the keyword's own spelling stays
-/// [`kw::USE`], and the test at the bottom of this module holds the two in
-/// step.
+/// What an import line opens with: the keyword and the space after it. A caller
+/// recognising such a line reads raw source, so it needs both as one string.
 pub const USE_PREFIX: &str = "use ";
 
 #[cfg(test)]
@@ -431,61 +343,25 @@ mod tests {
     use super::*;
     use crate::tokenize;
 
-    /// Lex `src`, asserting it is exactly one real token (ignoring the
-    /// trailing `Eof`), and return it.
-    fn single(src: &str) -> Token {
-        let toks = tokenize(src).expect("lex");
-        let real: Vec<Token> = toks
-            .into_iter()
-            .map(|t| t.token)
-            .filter(|t| *t != Token::Eof)
-            .collect();
-        assert_eq!(
-            real.len(),
-            1,
-            "`{src}` did not lex to a single token: {real:?}"
-        );
-        real[0].clone()
+    #[test]
+    fn test_every_fixed_spelling_lexes_to_its_token() {
+        for token in FIXED_TOKENS {
+            let spelling = token.spelling().expect("a fixed token has a spelling");
+            let tokens = tokenize(spelling).expect("a spelling lexes");
+            assert_eq!(&tokens[0].token, token, "`{spelling}`");
+            assert_eq!(tokens[1].token, Token::Eof, "`{spelling}` is one token");
+        }
     }
 
-    /// Each `kw::` const must lex to its keyword token — the guard the
-    /// module doc promises, so a `#[token("…")]` rename that forgets the
-    /// mirror const (or vice-versa) fails here instead of silently drifting.
     #[test]
-    fn kw_consts_lex_to_their_token() {
-        assert_eq!(single(kw::LET), Token::Let);
-        assert_eq!(single(kw::VAR), Token::Var);
-        assert_eq!(single(kw::MUT), Token::Mut);
-        assert_eq!(single(kw::VOID), Token::Void);
-        assert_eq!(single(kw::CONST), Token::Const);
-        assert_eq!(single(kw::USE), Token::Use);
-        assert_eq!(single(kw::NEW), Token::New);
-        assert_eq!(single(kw::SELF), Token::SelfKw);
-        assert_eq!(single(kw::SUPER), Token::Super);
-        assert_eq!(single(kw::PTR), Token::Ptr);
-        assert_eq!(single(kw::UNSAFE), Token::Unsafe);
-        assert_eq!(single(kw::READONLY), Token::Readonly);
+    fn test_a_token_that_carries_a_value_has_no_fixed_spelling() {
+        assert_eq!(Token::Identifier("fn".into()).spelling(), None);
+        assert_eq!(Token::IntLiteral(1).spelling(), None);
+        assert_eq!(Token::Eof.spelling(), None);
     }
 
-    /// `USE_PREFIX` must be exactly `kw::USE` followed by one space — the two
-    /// constants name the same keyword, so a rename of one that misses the
-    /// other has to fail here.
     #[test]
-    fn test_use_prefix_is_kw_use_plus_a_space() {
-        assert_eq!(USE_PREFIX, format!("{} ", kw::USE));
-    }
-
-    /// Each `primitive_ty::` const must lex to its type token.
-    #[test]
-    fn primitive_ty_consts_lex_to_their_token() {
-        assert_eq!(single(primitive_ty::I8), Token::TypeI8);
-        assert_eq!(single(primitive_ty::I16), Token::TypeI16);
-        assert_eq!(single(primitive_ty::I32), Token::TypeI32);
-        assert_eq!(single(primitive_ty::I64), Token::TypeI64);
-        assert_eq!(single(primitive_ty::F32), Token::TypeF32);
-        assert_eq!(single(primitive_ty::F64), Token::TypeF64);
-        assert_eq!(single(primitive_ty::BOOLEAN), Token::TypeBoolean);
-        assert_eq!(single(primitive_ty::CHAR), Token::TypeChar);
-        assert_eq!(single(primitive_ty::STRING), Token::TypeString);
+    fn test_use_prefix_is_the_keyword_and_a_space() {
+        assert_eq!(USE_PREFIX, format!("{} ", word(&Token::Use)));
     }
 }

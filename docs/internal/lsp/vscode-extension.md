@@ -208,7 +208,7 @@ The legend itself is defined in [`semantic-tokens.md`](semantic-tokens.md). The 
 
 ## Grammar
 
-The grammar describes the current language, and its reserved words come from `crates/1-frontend/axle_lexer/src/keywords.rs`.
+The grammar describes the current language, and its reserved words come from the token table of `crates/1-frontend/axle_lexer/src/token.rs`.
 
 Words that are not reserved (`extends`, `copy`, `share`, `unshare`) are patterns that fire only in their context:
 

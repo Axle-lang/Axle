@@ -7,16 +7,16 @@ Source bytes → `Vec<SpannedToken>`. A `logos` driver, pure and deterministic.
 `lexer.rs` is the driver: it runs `logos`, tracks spans, and recovers rather
 than stopping — a file with one bad escape still yields the tokens around it, so
 the parser can report more than the first error. `token.rs` holds the token set
-and `keywords.rs` the keyword table, the two kept in lock-step by a completeness
-gate: a keyword added to one and not the other would lex as an identifier and
-parse as a name.
+as one table, a row per spelling: the row is the rule the lexer matches, the text
+a diagnostic quotes and, for a word, its place in `KEYWORDS`. A word is added in
+that one place. `keywords.rs` says what a name may be.
 
 `literals.rs` owns the two places a byte sequence stops being itself — string
 escapes (`\n`, `\u{…}`) and numeric forms (binary, hex, octal,
 decimal, `_` separators) — and the encoder of the string alphabet beside its
 decoder (`escape_body`, `escape_string_body`), so a printer re-quoting a literal
 and the lexer reading it back share one table. `error.rs` gives every failure a span.
-`token_display.rs` renders a token back to the spelling a diagnostic quotes.
+`token_display.rs` renders a token as a diagnostic quotes it.
 
 `brackets.rs` answers bracket questions over a token slice — `matching_close`
 (refuses an unclosed or mis-nested stream as a value) and `innermost_open_before`

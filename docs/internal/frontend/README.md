@@ -40,7 +40,7 @@ axle_ast::program::Program  +  Vec<ParseError>        no semantic checks: sema s
 | Piece | Role |
 |---|---|
 | `axle_lexer/src/lexer.rs` | the `logos` driver; tracks spans and recovers rather than stopping, so one bad escape still yields the tokens around it |
-| `axle_lexer/src/token.rs`, `axle_lexer/src/keywords.rs` | the token set and the keyword table, held in lock-step by a completeness gate |
+| `axle_lexer/src/token.rs` | the token set, as one table with a row per spelling: the lexer's rule, the text a diagnostic quotes (`Token::spelling`) and the reserved words (`KEYWORDS`) all come from it |
 | `axle_lexer/src/literals.rs` | string escapes and numeric forms, the two places bytes stop being themselves; also the encoder of the string alphabet (`escape_body`, `escape_string_body`), so the formatter re-quotes with the table the decoder reads |
 | `axle_lexer/src/brackets.rs` | bracket matching over tokens: `matching_close` (a refusal is a value) and `innermost_open_before` (stray closers tolerated), three families kept apart |
 | `axle_lexer/src/doc_scan.rs` | `/** … */` blocks are skipped by the lexer proper and recovered here for `axle_doc` and the LSP |

@@ -24,7 +24,7 @@ be re-run whenever an answer changes.
 
 | Question | Place |
 |---|---|
-| A token or keyword | `axle_lexer` (`keywords.rs`, `token.rs`) — and its keyword-table test |
+| A token or keyword | one row of `token_rules!` in `axle_lexer`'s `token.rs` — and the keyword tests |
 | A declaration / statement / expression form | `axle_parser/src/{declarations,statements,expressions,types}/` |
 | Precedence and associativity | `axle_parser/src/operator.rs`, one table |
 | An error's shape vs its wording | `error.rs` vs `messages.rs`; wording is a constant there, never an inline string |

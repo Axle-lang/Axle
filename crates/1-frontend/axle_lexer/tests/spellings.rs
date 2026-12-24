@@ -11,15 +11,18 @@ use axle_lexer::{is_identifier, tokenize, Token, KEYWORDS};
 /// The source of the token rules.
 const TOKEN_RULES: &str = include_str!("../src/token.rs");
 
-/// What opens the rule of a token with one fixed spelling.
-const FIXED_SPELLING_RULE: &str = "#[token(\"";
+/// What opens the table of the fixed spellings.
+const TABLE: &str = "\ntoken_rules! {\n";
 
-/// The spelling of every `#[token("…")]` rule, at the start of its line.
+/// The spelling of every `"…" => Variant,` row of the table.
 fn declared_spellings() -> BTreeSet<&'static str> {
-    let spellings: BTreeSet<&str> = TOKEN_RULES
+    let (_, table) = TOKEN_RULES.split_once(TABLE).expect("the table is there");
+    let spellings: BTreeSet<&str> = table
         .lines()
-        .filter_map(|line| line.trim_start().strip_prefix(FIXED_SPELLING_RULE))
-        .filter_map(|rest| rest.split('"').next())
+        .take_while(|line| *line != "}")
+        .filter_map(|line| line.trim_start().strip_prefix('"'))
+        .filter_map(|row| row.split_once("\" => "))
+        .map(|(spelling, _)| spelling)
         .collect();
     assert!(spellings.contains("fn"), "the rules were not read");
     assert!(spellings.contains(">>>="), "the rules were not read");

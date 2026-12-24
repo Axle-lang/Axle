@@ -20,9 +20,9 @@ class AxleParityTest {
 
     @Test
     fun test_keywords_match_the_compiler_list() {
-        val source = repoFile("crates/1-frontend/axle_lexer/src/keywords.rs").readText()
-        val body = source.substringAfter("pub const KEYWORDS: &[&str] = &[").substringBefore("];")
-        val compiler = Regex("\"([A-Za-z0-9_]+)\"").findAll(body).map { it.groupValues[1] }.toSet()
+        val source = repoFile("crates/1-frontend/axle_lexer/src/token.rs").readText()
+        val words = source.substringAfter("\ntoken_rules! {").substringBefore("symbols {")
+        val compiler = Regex("(?m)^ +\"([A-Za-z0-9_]+)\" =>").findAll(words).map { it.groupValues[1] }.toSet()
         assertEquals(compiler, AxleKeywords.ALL)
     }
 
