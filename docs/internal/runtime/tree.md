@@ -311,9 +311,9 @@ src/
       semaphore.rs                           109
       sleep.rs                                25
       tests.rs                               813  [test]
-  exception/                                1423  (10 files)
+  exception/                                1433  (10 files)
     context.rs                                38
-    free.rs                                   88
+    free.rs                                   98
     mod.rs                                    68
     native_throw.rs                          299
     panic.rs                                 185
@@ -373,7 +373,7 @@ src/
     largest_cache.rs                          39
     llc.rs                                   246
     mod.rs                                    27
-  mem/                                      6848  (32 files)
+  mem/                                      7394  (38 files)
     arena/                                  3796  (15 files)
       blob.rs                                 79
       bump.rs                                194
@@ -397,21 +397,27 @@ src/
       mapping_move.rs                         90
       memory.rs                              308
       mmap_registry.rs                        97
-    recycle/                                 588  (3 files)
-      block_cache.rs                         314
+    recycle/                                 607  (4 files)
+      block_cache.rs                         304
+      freed_fill.rs                           29
       shared_cache.rs                        145
       string_cache.rs                        129
     shared/                                  540  (2 files)
       refcount.rs                            191
       shared_obj.rs                          349
-    stats/                                  1172  (7 files)
-      alloc_report.rs                        143
-      alloc_stats.rs                         376
-      alloc_track.rs                         416
+    stats/                                  1699  (12 files)
+      alloc_report.rs                        145
+      alloc_stats.rs                         375
+      alloc_track.rs                         410
+      counted_strings.rs                      55
+      live_blocks.rs                         134
       module_release.rs                       74
-      module_release_count.rs                 35
+      module_release_count.rs                 42
       recorder_slot.rs                        80
+      released_fill.rs                       101
+      resize.rs                              184
       shared_block_trace.rs                   48
+      shim_guard.rs                           51
   profile/                                  1028  (9 files)
     dump.rs                                  270
     entry.rs                                  42

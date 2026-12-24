@@ -212,8 +212,8 @@ src/
   vectorize.rs                                51
   word.rs                                     54
   word_access.rs                             210
-  abi/                                      3954  (30 files)
-    alloc_report.rs                           33
+  abi/                                      3982  (30 files)
+    alloc_report.rs                           61
     atomic_symbol.rs                          65
     crate_symbol.rs                           30
     fn_name.rs                               273
@@ -663,14 +663,15 @@ src/
     invariants.rs                            216
     mod.rs                                    26
     node_id_uniqueness.rs                     67
-  pretty/                                   1728  (8 files)
+  pretty/                                   1831  (9 files)
     mod.rs                                   193
-    hir_dump/                               1535  (7 files)
+    hir_dump/                               1638  (8 files)
       decisions.rs                           102
       expr.rs                                345
       forms.rs                               248
+      locals.rs                              100
       loops.rs                                90
-      mod.rs                                 275
+      mod.rs                                 278
       ops.rs                                  45
       stmt.rs                                430
   program/                                  7568  (62 files)
