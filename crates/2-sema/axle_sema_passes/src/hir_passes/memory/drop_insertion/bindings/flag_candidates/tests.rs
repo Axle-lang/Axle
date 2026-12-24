@@ -5,6 +5,8 @@ use std::collections::HashSet;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming;
 
+use axle_hir::stmt::HirStmtKind;
+
 use super::{flag_candidates, Departures};
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
 use crate::hir_passes::memory::drop_insertion::test_support::{flagged_names, with_program_tables};
@@ -35,10 +37,11 @@ fn candidate_names(source: &str) -> Vec<String> {
             f,
             tables.departure_doors(),
             tables.callee_returns(),
+            tables.reclaimable_types(),
             departures,
         )
     });
-    let members: HashSet<LocalId> = found.iter().flat_map(OwnerSet::members).collect();
+    let members: HashSet<LocalId> = found.sets.iter().flat_map(OwnerSet::members).collect();
     f.locals
         .iter()
         .filter(|local| members.contains(&local.id))
@@ -339,4 +342,94 @@ fn test_flag_candidates_accepts_a_for_header_binding_moved_in_one_branch() {
 "
     );
     assert_eq!(candidate_names(&source), vec!["a".to_string()]);
+}
+
+/// A store of the caller's array leaves the name with nothing to free, on that
+/// path only: with no flag the exit would free the caller's storage.
+#[test]
+fn test_flag_a_store_of_a_parameter_asks_for_a_flag() {
+    let source = "fn caller(n : i64, mut theirs : i64[]) : i64 {
+    var a : i64[] = new i64[4];
+    a[0] = 1;
+    if (n > 0) { a = theirs; }
+    return a[0];
+}
+";
+    assert_eq!(flagged_caller_names(source), ["a"]);
+}
+
+#[test]
+fn test_flag_a_store_of_a_field_asks_for_a_flag() {
+    let source =
+        "class Holder { pub kept : i64[]; constructor(kept : i64[]) { self.kept = kept; } }
+fn caller(n : i64, mut holder : Holder) : i64 {
+    var a : i64[] = new i64[4];
+    a[0] = 1;
+    if (n > 0) { a = holder.kept; }
+    return a[0];
+}
+";
+    assert_eq!(flagged_caller_names(source), ["a"]);
+}
+
+/// One branch of the choice is the caller's, which is enough.
+#[test]
+fn test_flag_a_store_of_a_choice_with_a_parameter_asks_for_a_flag() {
+    let source = "fn make() : i64[] { var made : i64[] = new i64[4]; made[0] = 2; return made; }
+fn caller(n : i64, theirs : i64[]) : i64 {
+    var a : i64[] = make();
+    a = n > 0 ? theirs : make();
+    return a[0];
+}
+";
+    assert_eq!(flagged_caller_names(source), ["a"]);
+}
+
+/// Every stored value is this body's own, so the name always owes the release.
+#[test]
+fn test_flag_a_store_of_a_handed_over_result_needs_no_flag() {
+    let source = "fn make() : i64[] { var made : i64[] = new i64[4]; made[0] = 2; return made; }
+fn caller(n : i64) : i64 {
+    var a : i64[] = make();
+    if (n > 0) { a = make(); }
+    return a[0];
+}
+";
+    assert!(flagged_caller_names(source).is_empty());
+}
+
+/// `kept` reads the value `a` parts from, so `a` gets a flag of its own, set
+/// while it holds the parameter.
+#[test]
+fn test_flag_a_store_of_a_parameter_beside_an_alias_parts_the_name() {
+    let source = "fn caller(n : i64, mut theirs : i64[]) : i64 {
+    var a : i64[] = new i64[4];
+    let kept : i64[] = a;
+    if (n > 0) { a = theirs; }
+    return a[0] + kept[0];
+}
+";
+    assert!(flagged_caller_names(source).contains(&"a".to_string()));
+}
+
+/// The alias is made after the store, so it may name either value and no flag
+/// follows it: nothing here may free the parameter, not even at a leak's cost.
+#[test]
+fn test_flag_a_loan_no_flag_can_follow_releases_nothing() {
+    let source = "fn caller(n : i64, mut theirs : i64[]) : i64 {
+    var a : i64[] = new i64[4];
+    if (n > 0) { a = theirs; }
+    let kept : i64[] = a;
+    return a[0] + kept[0];
+}
+";
+    let program = tests::analyze_code_uninlined(source);
+    let caller = crate::tests::user_fn(&program, "caller");
+    let released = caller.body.stmts.iter().any(|stmt| {
+        matches!(
+            stmt.kind,
+            HirStmtKind::FreeArray { .. } | HirStmtKind::DropArray { .. }
+        )
+    });
+    assert!(!released, "the exit frees what the caller still holds");
 }

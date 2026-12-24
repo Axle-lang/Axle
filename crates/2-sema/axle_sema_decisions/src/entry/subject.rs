@@ -58,6 +58,11 @@ pub enum Subject {
     /// Whether a `Shared<T>` alias binding keeps its own inc/dec pair, or rides
     /// on the count of the binding it was read from.
     AliasRefcountPair,
+    /// Who releases a value: what a name holds where its type does not settle
+    /// it (a choice among several objects, a loan on some paths, a function
+    /// value and its environment), and every allocation, field or name the
+    /// release walk leaves unreleased.
+    NameRelease,
     /// What a call to a function may write of its caller's memory.
     CalleeWrites,
     /// Did this pass change anything a later stage reads.
@@ -133,6 +138,7 @@ impl Subject {
             Subject::ObjectSharing => "object sharing",
             Subject::ParameterRefcountConvention => "parameter refcount convention",
             Subject::AliasRefcountPair => "alias refcount pair",
+            Subject::NameRelease => "name release",
             Subject::CalleeWrites => "callee writes",
             Subject::PassEffect => "pass effect",
             Subject::RemainderFold => "remainder fold",
@@ -154,7 +160,7 @@ impl Subject {
     }
 
     /// Every subject, for a caller listing what can be asked about.
-    pub const ALL: [Subject; 36] = [
+    pub const ALL: [Subject; 37] = [
         Subject::BoundsCheck,
         Subject::DivGuard,
         Subject::AllocationTier,
@@ -174,6 +180,7 @@ impl Subject {
         Subject::ObjectSharing,
         Subject::ParameterRefcountConvention,
         Subject::AliasRefcountPair,
+        Subject::NameRelease,
         Subject::CalleeWrites,
         Subject::PassEffect,
         Subject::RemainderFold,
@@ -234,7 +241,8 @@ mod tests {
             Subject::Prefetch => Some(Subject::ObjectSharing),
             Subject::ObjectSharing => Some(Subject::ParameterRefcountConvention),
             Subject::ParameterRefcountConvention => Some(Subject::AliasRefcountPair),
-            Subject::AliasRefcountPair => Some(Subject::CalleeWrites),
+            Subject::AliasRefcountPair => Some(Subject::NameRelease),
+            Subject::NameRelease => Some(Subject::CalleeWrites),
             Subject::CalleeWrites => Some(Subject::PassEffect),
             Subject::PassEffect => Some(Subject::RemainderFold),
             Subject::RemainderFold => Some(Subject::ReallocFusion),

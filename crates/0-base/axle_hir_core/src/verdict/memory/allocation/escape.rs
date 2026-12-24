@@ -68,6 +68,11 @@ pub enum AllocEscape {
     /// leave a task running, and freeing under it is the use-after-free the
     /// escape guarded against.
     EscapesToJoinedTasks,
+    /// The value dies with its frame, so the frame owes its release, and it
+    /// shares a name or a choice with an object made elsewhere: handed over by
+    /// a callee, or lent by its owner. One release serves whichever is there,
+    /// and it is the heap's, so this one stays on the heap.
+    SharesAHeapSlot,
 }
 
 impl AllocEscape {
@@ -79,6 +84,7 @@ impl AllocEscape {
             AllocEscape::Unproven
             | AllocEscape::Confined
             | AllocEscape::OutlivesItsSlot
+            | AllocEscape::SharesAHeapSlot
             | AllocEscape::EscapesToJoinedTasks => false,
         }
     }
@@ -91,6 +97,7 @@ impl AllocEscape {
             AllocEscape::Unproven
             | AllocEscape::Escapes
             | AllocEscape::OutlivesItsSlot
+            | AllocEscape::SharesAHeapSlot
             | AllocEscape::EscapesToJoinedTasks => false,
         }
     }
@@ -103,6 +110,7 @@ impl AllocEscape {
             AllocEscape::Unproven
             | AllocEscape::Escapes
             | AllocEscape::OutlivesItsSlot
+            | AllocEscape::SharesAHeapSlot
             | AllocEscape::EscapesToJoinedTasks => false,
         }
     }

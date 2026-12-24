@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// A match returns one of its own payload binders out of a function that took the enum by value. The
+// caller hands the enum over, the callee yields the object, and the other variant's object is
+// released by the callee.
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log   : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+        self.v = -9;
+    }
+}
+
+enum Pick {
+    Left(Node),
+    Right(Node),
+}
+
+fn choose(p : Pick, log : Shared<Log>) : Node {
+    return match p {
+        Pick::Left(n) => n,
+        Pick::Right(m) => new Node(m.v + 1000, log),
+    };
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    var total : i32 = 0;
+    for (i of 0..5) {
+        var p : Pick = Pick::Right(new Node(i, log));
+        if (i % 2 == 0) {
+            p = Pick::Left(new Node(i, log));
+        }
+        let got : Node = choose(p, log);
+        total = total + got.v;
+    }
+    // Left picks 0,2,4 keep their value (6); Right picks 1,3 become 1001 and 1003.
+    if (total != 2010) { return 1; }
+    return 0;
+}

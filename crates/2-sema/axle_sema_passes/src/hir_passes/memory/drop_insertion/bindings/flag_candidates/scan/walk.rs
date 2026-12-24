@@ -73,13 +73,21 @@ impl HirVisit for Scan<'_> {
         if let HirExprKind::Assign(assign) = &expr.kind {
             if let HirLValue::Local(target) = &assign.target {
                 *self.stores.entry(*target).or_default() += 1;
-                let owned = self.delivers_owned_storage(&assign.value);
-                self.parting.note_store(*target, owned);
-                if let Some(source) = self.results.local_that_is(&assign.value) {
-                    self.copy_stores.push(CopyStore {
+                let owner = self.owner_of_stored(&assign.value);
+                self.parting.note_store(*target, owner);
+                let lent = self.may_name_existing_storage(&assign.value);
+                if lent {
+                    self.borrowed_stores.insert(*target);
+                }
+                match self.results.local_that_is(&assign.value) {
+                    Some(source) => self.copy_stores.push(CopyStore {
                         target: *target,
                         source,
-                    });
+                    }),
+                    None if lent => {
+                        self.loans.insert(*target);
+                    }
+                    None => {}
                 }
             }
         }

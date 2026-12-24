@@ -1,0 +1,89 @@
+// EXPECTED_EXIT: 0
+// `let c = b;` reads the value `b` holds. A store into `b` ends that value for
+// `b` alone: `c` still reads it, whoever owns what the store puts in `b`, and
+// what `b` was lent is never freed here.
+
+class Node {
+    pub n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+
+    drop() {
+        self.n = -7;
+    }
+}
+
+class Holder {
+    pub node : Node;
+
+    constructor(own node : Node) {
+        self.node = node;
+    }
+}
+
+fn made(n : i32) : Node {
+    return new Node(n);
+}
+
+/// The new value belongs to another name of the body.
+fn from_a_name() : i32 {
+    let a : Node = made(1);
+    var b : Node = made(2);
+    let c : Node = b;
+    b = a;
+    return b.n * 100 + c.n * 10 + a.n;
+}
+
+/// The new value belongs to the caller, on one path only.
+fn from_a_parameter(k : i32, lent : Node) : i32 {
+    var b : Node = made(2);
+    let c : Node = b;
+    if (k > 0) {
+        b = lent;
+    }
+    return b.n * 10 + c.n;
+}
+
+/// The new value belongs to an object of the caller, stored again each turn.
+fn from_a_field(turns : i32, holder : Holder) : i32 {
+    var b : Node = made(2);
+    let c : Node = b;
+    let d : Node = c;
+    for (var i : i32 = 0; i < turns; i = i + 1) {
+        b = holder.node;
+    }
+    return b.n * 100 + c.n * 10 + d.n;
+}
+
+/// The new value is made here, on one path only.
+fn from_a_call(k : i32) : i32 {
+    var b : Node = made(2);
+    let c : Node = b;
+    if (k > 0) {
+        b = made(5);
+    }
+    return b.n * 10 + c.n;
+}
+
+fn main() : i32 {
+    let lent : Node = new Node(3);
+    let holder : Holder = new Holder(new Node(4));
+    if (from_a_name() != 121) {
+        return 1;
+    }
+    if (from_a_parameter(0, lent) != 22 || from_a_parameter(1, lent) != 32) {
+        return 2;
+    }
+    if (from_a_field(0, holder) != 222 || from_a_field(3, holder) != 422) {
+        return 3;
+    }
+    if (from_a_call(0) != 22 || from_a_call(1) != 52) {
+        return 4;
+    }
+    if (lent.n != 3 || holder.node.n != 4) {
+        return 5;
+    }
+    return 0;
+}

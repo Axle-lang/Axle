@@ -358,17 +358,24 @@ Two drivers reach the verdict, each needed for a shape the other cannot see:
   A derived class is kept out of `ctor_inline`, so a derived constructor's
   transfer is read here.
 
-A value read out of a **field**, not held in a binding (`new Wrapper(h.buf)`),
-is charged to that **field**, not to the root binding. The object it left still
-releases the field at its own teardown. A field still charged at the end of its
-block, loop turn, `return` or function body is refused as **E0502**, so the
-program is not accepted as a double free.
+### What a gift is charged to
 
-A local bound from a field (`let c = h.buf;`) is a second name for it, read off
-`flow/field_aliases.rs`. Handing `c` on charges `c` and the field both, so the
-two spellings of one transfer draw the one E0502. A local written more than once,
-or bound from a field the function stores into after binding it, names no single
-field and charges only itself.
+A gift is charged to the **place the value came from**, whatever name it is written
+through. The relation in [`explicit-drop.md`](../runtime/explicit-drop.md#aliases) says
+what the name denotes at that point of the flow.
+
+| Written | Charged | Then |
+|---|---|---|
+| `eat(own a)` | `a` | a later read of `a` is E0501 |
+| `new Wrapper(h.buf)` | the field `h.buf` | `h` still releases it at teardown: **E0502** unless the field is refilled first |
+| `let c = h.buf; eat(own c)`, `c = h.buf;` | `c` **and** `h.buf` | the same E0502, whichever spelling hands it on |
+| `let c = h.buf; h.buf = fresh; eat(own c)` | `c` | accepted: the field holds another object, `c` is the only name of the old one |
+| `let b = p; eat(own b)`, `p` borrowed | nothing | **E0504**, as `eat(own p)` is: the caller still owns the object |
+| `var b = p; b = new Node(1); eat(own b)` | `b` | accepted: `b` holds an object of its own |
+
+A field still charged at the end of its block, loop turn, `return` or function body
+is what raises E0502. One path is enough for either refusal, since that path
+releases the object twice.
 
 An **element** is not charged. A
 per-slot teardown is emitted only when nothing outside the binding can reach

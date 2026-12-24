@@ -77,6 +77,7 @@ mod relational_class_invariant_stamp;
 mod relational_consume;
 mod relational_restated_guard;
 mod relational_unsat_state;
+mod release_journal;
 mod release_pairing;
 mod release_shapes_soundness;
 mod same_frame_try_release;

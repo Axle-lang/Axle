@@ -1,0 +1,64 @@
+// EXPECTED_EXIT: 0
+// A struct holds a nullable Shared handle that is set, cleared and set again inside a loop, and
+// copied on alternate turns. Each set takes one count and each clear gives it back, so the guarded
+// object is released exactly once per holder that set it.
+class Log {
+    pub n : i32 = 0;
+}
+
+class Guard {
+    pub v : i32;
+    log   : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+        self.v = -22;
+    }
+}
+
+struct Port {
+    pub link : Shared<Guard> | null;
+    pub id   : i32;
+}
+
+fn attach(own p : Port, v : i32, log : Shared<Log>) : Port {
+    p.link = share new Guard(v, log);
+    return p;
+}
+
+fn detach(own p : Port) : Port {
+    p.link = null;
+    return p;
+}
+
+fn scenario(log : Shared<Log>, rounds : i32) : i32 {
+    var port : Port = Port { link: null, id: 7 };
+    var sum : i32 = 0;
+    for (r of 1..rounds + 1) {
+        if (r % 3 == 0) {
+            port = detach(own port);
+        } else {
+            port = attach(own port, r, log);
+        }
+        let snap : Shared<Guard> | null = port.link;
+        if (snap != null) {
+            sum = sum + snap.v;
+        }
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let sum : i32 = scenario(log, 6);
+    // Attached on rounds 1, 2, 4, 5 (values 1 + 2 + 4 + 5 = 12); detached rounds read nothing.
+    if (sum != 12) { return 1; }
+    // Four guards were attached; each one is released when the port drops it.
+    if (log.n != 4) { return 2; }
+    return 0;
+}

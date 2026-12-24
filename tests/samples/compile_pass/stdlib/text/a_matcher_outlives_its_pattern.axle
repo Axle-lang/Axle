@@ -1,0 +1,48 @@
+// EXPECTED_EXIT: 0
+// A matcher keeps the regex it was built from: the pattern may be released, and
+// another one compiled in its place, while the matcher is still read.
+
+use std::text::regex::{Matcher, Pattern};
+
+fn letters(input : string) : Matcher {
+    let pattern : Pattern = new Pattern("(a+)");
+    return pattern.matcher(input);
+}
+
+fn found_after_another_pattern() : bool {
+    let matcher : Matcher = letters("xaaax");
+    let digits : Pattern = new Pattern("[0-9]");
+    return matcher.find() && matcher.group() == "aaa" && !digits.find("xaaax");
+}
+
+fn two_matchers_of_one_pattern() : bool {
+    let first : Matcher = letters("a");
+    let second : Matcher = letters("b");
+    let other : Pattern = new Pattern("b");
+    return first.find() && !second.find() && other.find("b");
+}
+
+fn rewound_and_rewritten() : bool {
+    let matcher : Matcher = letters("aba");
+    let other : Pattern = new Pattern("b");
+    if (!matcher.find() || !matcher.find() || matcher.find()) {
+        return false;
+    }
+    matcher.reset();
+    return matcher.find() && matcher.replaceAll("-") == "-b-" && other.find("b");
+}
+
+fn main() : i32 {
+    for (i of 0..20) {
+        if (!found_after_another_pattern()) {
+            return 1;
+        }
+        if (!two_matchers_of_one_pattern()) {
+            return 2;
+        }
+        if (!rewound_and_rewritten()) {
+            return 3;
+        }
+    }
+    return 0;
+}

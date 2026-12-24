@@ -448,11 +448,6 @@ mod tests {
         assert!(axle_weak_upgrade(ptr::null_mut()).is_null());
     }
 
-    #[test]
-    fn zero_size_returns_null() {
-        assert!(axle_shared_alloc(0).is_null());
-    }
-
     /// A live `Weak` keeps the block alive past the last strong drop; the
     /// payload is logically dead (upgrade returns null) but the block is
     /// reclaimed only by the final weak drop — no use-after-free, no leak.

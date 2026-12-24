@@ -2,8 +2,10 @@
 //!
 //! A transfer is charged at the **place the value came from**: the binding for
 //! a bare place, the field for a field read. A binding is gone afterwards; only
-//! the field is, so the object and its other fields stay usable. A local bound
-//! from a field (`let c = h.s;`) charges both: itself, and the field it names.
+//! the field is, so the object and its other fields stay usable. A name of
+//! something else hands that on too: `let c = h.s;` charges `c` and the field it
+//! denotes, and `let b = p;` of a borrowed `p` may not be handed on at all
+//! ([`super::dependents`]).
 //!
 //! This is the accumulating half of the walker's per-node side-effects —
 //! `f(arg)`, `new Class(arg)`, `place = value` — and the read side lives in
@@ -259,31 +261,30 @@ fn apply_transfer(
     match source {
         TransferSource::Binding(key) => {
             consume_binding(t, key, site.at, state);
-            charge_field_named_by(t, key, site, state);
+            charge_fields_named_by(key, site, state);
         }
         TransferSource::Field(path) => charge_field(path.place, site.value, state),
         TransferSource::UnkeyedField(_) => {}
     }
 }
 
-/// Charge the field a transferred local is another name for.
+/// Charge every field a transferred binding is another name for.
 ///
 /// `let c = h.s;` copies the field's pointer, not its value, so handing `c` on
 /// hands `h.s` on: the new owner releases it, and so does `h` at teardown. The
 /// direct spelling `new Other(h.s)` is charged at the field; this is the same
 /// transfer read through the local, so both spellings draw the one E0502.
 ///
-/// The field is charged only when this site took the local. A local already
+/// The field is charged only when this site took the binding. One already
 /// consumed or dropped was reported at its read, and charging its field too would
 /// say one misuse twice.
-fn charge_field_named_by(t: &Tracker<'_>, key: BindingKey, site: TransferSite, state: &mut State) {
-    let BindingKey::Local(local) = key else {
+fn charge_fields_named_by(key: BindingKey, site: TransferSite, state: &mut State) {
+    let taken_here = matches!(state.get(key), Some(BindingState::Consumed { at }) if at == site.at);
+    if !taken_here {
         return;
-    };
-    let Some(place) = t.field_aliases.place_of(local) else {
-        return;
-    };
-    if matches!(state.get(key), Some(BindingState::Consumed { at }) if at == site.at) {
+    }
+    let names = state.dependents.names_of(key);
+    for place in names.into_iter().filter(BindingKey::is_field) {
         charge_field(place, site.value, state);
     }
 }
@@ -299,12 +300,29 @@ fn charge_field(place: BindingKey, span: Span, state: &mut State) {
     state.set(place, BindingState::Consumed { at: span });
 }
 
-/// E0504 — a borrow handed to a parameter that asked for ownership.
+/// E0504 — a borrow handed to a parameter that asked for ownership, under its own
+/// name or under another name of the object it lends.
 ///
 /// The state is left alone: consuming a binding the caller never owned would
 /// cascade a second diagnostic.
-fn reject_borrow_transfer(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &mut State) {
-    if !matches!(state.get(key), Some(BindingState::LiveBorrow)) {
+fn reject_borrow_transfer(t: &mut Tracker<'_>, key: BindingKey, span: Span, state: &State) {
+    let borrowed = match state.get(key) {
+        Some(BindingState::LiveBorrow) => true,
+        Some(BindingState::LiveOwned) => state
+            .dependents
+            .names_of(key)
+            .into_iter()
+            .any(|name| t.lent_param(name).is_some()),
+        // Already dead, which its read has reported.
+        Some(
+            BindingState::Consumed { .. }
+            | BindingState::Dropped { .. }
+            | BindingState::MaybeConsumed { .. }
+            | BindingState::MaybeDropped { .. },
+        )
+        | None => false,
+    };
+    if !borrowed {
         return;
     }
     let name = t.name_of(key);

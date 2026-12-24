@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// A struct value with an array field, held in a dynamic array of structs and replaced slot by slot,
+// read just before each replacement: the displaced buffer must be released once, and the new one
+// must read back its own cells.
+struct Pack {
+    data  : i64[];
+    count : i32;
+}
+
+fn packOf(n : i64, base : i64) : Pack {
+    var d : i64[] = new i64[n];
+    for (i of 0..n) {
+        d[i] = base + i;
+    }
+    return Pack { data: d, count: n as i32 };
+}
+
+fn main() : i32 {
+    var packs : Pack[] = new Pack[3];
+    for (i of 0..3) {
+        packs[i] = packOf(2 + i, i * 10);
+    }
+    var kept : i64 = 0;
+    for (t of 0..18) {
+        let k : i64 = t % 3;
+        kept = kept + packs[k].data[1];
+        packs[k] = packOf(3 + t % 2, t * 100);
+        if (packs[k].data[0] != t * 100) {
+            return 1;
+        }
+    }
+    if (kept <= 0) {
+        return 2;
+    }
+    if (packs[0].count != 3 && packs[0].count != 4) {
+        return 3;
+    }
+    return 0;
+}

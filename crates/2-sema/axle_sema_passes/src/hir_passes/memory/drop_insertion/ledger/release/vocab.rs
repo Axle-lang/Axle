@@ -8,6 +8,8 @@
 
 use axle_hir_core::ids::{LocalId, ParamId};
 
+use axle_sema_decisions::Blocker;
+
 use crate::hir_passes::memory::drop_insertion::fields::decline::Decline;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ScopeSerial;
 use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
@@ -69,6 +71,12 @@ pub(in crate::hir_passes::memory::drop_insertion) enum Withheld {
     /// is the opposite of [`Withheld::MovedOut`]: nothing was handed over, so
     /// nothing here may hand it back.
     CallerOwned,
+    /// A store on some paths only gives the name storage of another owner
+    /// (`if (c) { b = param; }`), and no flag can say which path ran: the exit
+    /// releases nothing, on either path. A store in a loop does the same to a
+    /// name the body declares: the next turn binds it to a value two outer names
+    /// already share.
+    LentOnSomePaths(LoanCause),
     /// The value a field store displaces, left alone for this reason — see
     /// `field_store`. A decision rather than an oversight, so it is filed.
     DisplacedFieldValue(Decline),
@@ -87,7 +95,55 @@ impl Withheld {
             Withheld::ReleasedByHand
             | Withheld::HandleIndexEscaped
             | Withheld::CallerOwned
+            | Withheld::LentOnSomePaths(_)
             | Withheld::DisplacedFieldValue(_) => false,
+        }
+    }
+}
+
+/// What kept a name's storage shared with an owner no walk position tells
+/// apart.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::hir_passes::memory::drop_insertion) enum LoanCause {
+    /// A store on some paths only, and no drop flag can follow the name.
+    NoFlagFollows,
+    /// The name is declared again on each turn of a loop its new sharer
+    /// outlives.
+    SharedOnTheNextTurn,
+    /// The turns of a loop left the name on either of two storages.
+    LeftOnEitherStorage,
+    /// A name outlives the block of the owner it reads.
+    OwnerEndsFirst,
+    /// The snapshot that would hold the owners apart could not be filed.
+    SnapshotRefused,
+    /// No snapshot can hold the owners of a loop apart.
+    TurnsNotHeldApart,
+}
+
+impl LoanCause {
+    /// The premise the journal files the loan under.
+    pub(in crate::hir_passes::memory::drop_insertion) fn blocker(self) -> Blocker {
+        match self {
+            LoanCause::NoFlagFollows => Blocker::LoanNoFlagFollows,
+            LoanCause::SharedOnTheNextTurn | LoanCause::LeftOnEitherStorage => {
+                Blocker::LoanSharedAcrossTurns
+            }
+            LoanCause::OwnerEndsFirst => Blocker::LoanOwnerEndsFirst,
+            LoanCause::SnapshotRefused | LoanCause::TurnsNotHeldApart => {
+                Blocker::LoanTurnsNotHeldApart
+            }
+        }
+    }
+
+    /// What follows the name in the journal line.
+    pub(in crate::hir_passes::memory::drop_insertion) fn explain(self) -> &'static str {
+        match self {
+            LoanCause::NoFlagFollows => "holds storage of another owner on some paths",
+            LoanCause::SharedOnTheNextTurn => "reads on the next turn a value two names share",
+            LoanCause::LeftOnEitherStorage => "may hold either of two storages after the loop",
+            LoanCause::OwnerEndsFirst => "owns a value read past the end of its block",
+            LoanCause::SnapshotRefused => "takes no snapshot to hold the owners apart",
+            LoanCause::TurnsNotHeldApart => "may share its storage across the turns of a loop",
         }
     }
 }

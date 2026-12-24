@@ -1,0 +1,29 @@
+// EXPECTED_EXIT: 0
+// Repeat literals of strings, assigned into slots, replaced and read: each
+// repeated slot must be an independent value to free.
+fn repeated(n : i64) : string[] {
+    return string[4]("ab");
+}
+
+fn main() : i32 {
+    var total : i64 = 0;
+    for (t of 0..20) {
+        var grid : string[] = repeated(4);
+        grid[1] = "x" + t.toString();
+        grid[2] = grid[1];
+        if (grid[0] != "ab") {
+            return 1;
+        }
+        if (grid[2] != "x" + t.toString()) {
+            return 2;
+        }
+        if (grid[3] != "ab") {
+            return 3;
+        }
+        total = total + grid[1].length;
+    }
+    if (total != 50) {
+        return 4;
+    }
+    return 0;
+}

@@ -1,0 +1,58 @@
+// EXPECTED_EXIT: 0
+// Three classes hold each other through Shared fields, and a getter on each level returns the
+// handle it stores. The chain is read through the getters two levels deep, and each handle returned
+// is a co-owner that must not free what the field still holds.
+class Leaf {
+    pub v   : i32;
+    pub pad : i32[];
+
+    constructor(v : i32) {
+        self.v = v;
+        self.pad = new i32[v as i64 + 1];
+    }
+
+    drop() {
+        self.v = -2;
+    }
+}
+
+class Mid {
+    leaf : Shared<Leaf>;
+
+    constructor(leaf : Shared<Leaf>) {
+        self.leaf = leaf;
+    }
+
+    pub fn getLeaf(self) : Shared<Leaf> {
+        return self.leaf;
+    }
+}
+
+class Top {
+    mid : Shared<Mid>;
+
+    constructor(mid : Shared<Mid>) {
+        self.mid = mid;
+    }
+
+    pub fn getMid(self) : Shared<Mid> {
+        return self.mid;
+    }
+}
+
+fn main() : i32 {
+    var sum : i32 = 0;
+    for (i of 0..6) {
+        let top : Top = new Top(share new Mid(share new Leaf(i + 1)));
+        let mid : Shared<Mid> = top.getMid();
+        let leaf : Shared<Leaf> = mid.getLeaf();
+        sum = sum + leaf.v;
+        if (leaf.v != i + 1) {
+            return 1;
+        }
+    }
+    if (sum != 21) {
+        return 2;
+    }
+    return 0;
+}

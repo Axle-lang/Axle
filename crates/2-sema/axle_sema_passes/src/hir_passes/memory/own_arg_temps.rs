@@ -327,6 +327,17 @@ mod tests {
         )
     }
 
+    /// The environment holds the handle, so naming a read of it would lower a
+    /// count nothing raised.
+    #[test]
+    fn test_owes_release_refuses_a_captured_handle() {
+        let captured = node(
+            HirExprKind::EnvCapture(0),
+            HirType::HeapShared(Box::new(HirType::User(TypeId::new(1)))),
+        );
+        assert!(!ArgsOwner::Call.owes_release_for(&captured));
+    }
+
     /// A call result in argument position owns an allocation and has no name.
     #[test]
     fn test_owes_release_accepts_an_owned_call_result() {

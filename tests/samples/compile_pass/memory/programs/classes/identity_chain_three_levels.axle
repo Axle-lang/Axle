@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// Three functions in a chain each hand an owned object back to their caller, two levels of call
+// deep. The object returned by the outermost call must be the one the innermost call received, and
+// it must be released once by its final owner.
+class Node {
+    pub v   : i32;
+    pub buf : i32[];
+
+    constructor(v : i32) {
+        self.v = v;
+        self.buf = new i32[v as i64 % 4 + 1];
+    }
+
+    drop() {
+        self.v = -1;
+    }
+}
+
+fn one(own n : Node) : Node {
+    return n;
+}
+
+fn two(own n : Node) : Node {
+    let m : Node = one(own n);
+    return m;
+}
+
+fn three(own n : Node) : Node {
+    return two(own n);
+}
+
+fn main() : i32 {
+    var sum : i32 = 0;
+    for (i of 0..6) {
+        let r : Node = three(new Node(i + 1));
+        if (r.v != i + 1) {
+            return 1;
+        }
+        sum = sum + r.v;
+    }
+    if (sum != 21) {
+        return 2;
+    }
+    return 0;
+}

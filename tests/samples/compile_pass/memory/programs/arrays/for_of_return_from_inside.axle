@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// A for-of over a string array that returns an element from inside the loop, called on arrays built
+// fresh each turn: the returned string must outlive the array it came from.
+fn build(n : i64, salt : i64) : string[] {
+    var out : string[] = new string[n];
+    for (i of 0..n) {
+        var w : string = "q";
+        for (j of 0..i) {
+            w = w + "z";
+        }
+        out[i] = w + salt.toString();
+    }
+    return out;
+}
+
+fn firstLong(words : string[], min : i64) : string {
+    for (w of words) {
+        if (w.length >= min) {
+            return w;
+        }
+    }
+    return "none";
+}
+
+fn main() : i32 {
+    var kept : string[] = new string[12];
+    var total : i64 = 0;
+    for (t of 0..12) {
+        let words : string[] = build(2 + t % 5, 3 + t);
+        let got : string = firstLong(words, 3);
+        if (got == "none") {
+            return 1;
+        }
+        kept[t] = got;
+        total = total + got.length;
+    }
+    for (t of 0..12) {
+        if (kept[t].length < 3) {
+            return 2;
+        }
+        if (kept[t] == "none") {
+            return 3;
+        }
+    }
+    if (total < 12 * 3) {
+        return 4;
+    }
+    return 0;
+}

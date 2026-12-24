@@ -1,0 +1,32 @@
+// EXPECTED_EXIT: 0
+// A HashMap whose values are ArrayLists of strings is overwritten under four keys, so every
+// replaced list and its strings must be released. The final list for each key must be the last one
+// stored under that key.
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::text::i64ToString;
+
+fn main() : i32 {
+    let idx : HashMap<string, Shared<ArrayList<string>>> = new HashMap<string, Shared<ArrayList<string>>>();
+    for (i of 0..40) {
+        let key : string = "g" + i64ToString((i % 4) as i64);
+        let fresh : Shared<ArrayList<string>> = share new ArrayList<string>();
+        fresh.add("a" + i64ToString(i as i64));
+        fresh.add("b");
+        idx.put(key, fresh);
+    }
+    if (idx.size() != 4) {
+        return 1;
+    }
+    let g : Shared<ArrayList<string>> | null = idx.get("g1");
+    if (g == null) {
+        return 2;
+    }
+    if (g.size() != 2) {
+        return 3;
+    }
+    if (!g.contains("a37")) {
+        return 4;
+    }
+    return 0;
+}

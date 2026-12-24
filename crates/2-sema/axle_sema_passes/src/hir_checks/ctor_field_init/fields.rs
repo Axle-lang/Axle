@@ -6,16 +6,17 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::ty::HirType;
 
 use axle_hir::pretty;
-use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::program::{FieldPath, HirField, HirProgram, HirTypeDef};
 
-use crate::hir_checks::zero_init_owner::zero_init_is_a_dangling_owner;
-
-/// One field the constructor must assign: its layout index, name, and a
-/// rendered type (for the diagnostic).
+/// One place the constructor must assign: a field, or a field of the struct one
+/// holds. Its name and type are the ones the diagnostic shows.
 pub(super) struct RequiredField {
-    pub(super) index: u32,
+    /// Where the place sits in the object.
+    pub(super) path: FieldPath,
+    /// The path as the author writes it after `self.`.
     pub(super) name: String,
     pub(super) ty: String,
     /// The field's own declaration. The no-constructor rule reports there —
@@ -24,8 +25,8 @@ pub(super) struct RequiredField {
     pub(super) span: Span,
 }
 
-/// The non-nullable heap fields of `class` — the ones whose null value is a
-/// type violation that segfaults on teardown. A class with a base is skipped
+/// The places of `class` a zeroed object leaves null against their type
+/// ([`HirProgram::null_places_when_zeroed`]). A class with a base is skipped
 /// (see the module doc).
 pub(super) fn required_fields(program: &HirProgram, class: TypeId) -> Vec<RequiredField> {
     let Some((_, def)) = program.types.get(class.0 as usize) else {
@@ -43,17 +44,63 @@ pub(super) fn required_fields(program: &HirProgram, class: TypeId) -> Vec<Requir
     if base {
         return Vec::new();
     }
-    fields
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| zero_init_is_a_dangling_owner(&f.ty))
-        .map(|(i, f)| RequiredField {
-            index: i as u32,
-            name: f.name.clone(),
-            ty: pretty::pretty_type(&program.types, &f.ty),
-            span: f.span,
+    (0u32..)
+        .zip(fields)
+        .flat_map(|(index, field)| required_inside(program, index, field))
+        .collect()
+}
+
+/// The places a constructor owes inside `field`, declared at `index`: the field
+/// itself, or the parts of the struct it holds.
+fn required_inside(program: &HirProgram, index: u32, field: &HirField) -> Vec<RequiredField> {
+    program
+        .null_places_when_zeroed(&field.ty)
+        .into_iter()
+        .map(|inner| {
+            let place = innermost_field(program, field, &inner);
+            RequiredField {
+                name: place.name,
+                ty: pretty::pretty_type(&program.types, &place.field.ty),
+                path: inner.inside_field(index),
+                span: field.span,
+            }
         })
         .collect()
+}
+
+/// A field reached through the structs that hold it.
+struct ReachedField<'a> {
+    /// Every name on the way, joined as a read spells them.
+    name: String,
+    field: &'a HirField,
+}
+
+/// The field `inner` leads to from `field`, whose type is a struct at each step.
+fn innermost_field<'a>(
+    program: &'a HirProgram,
+    field: &'a HirField,
+    inner: &FieldPath,
+) -> ReachedField<'a> {
+    let start = ReachedField {
+        name: field.name.clone(),
+        field,
+    };
+    inner.steps.iter().fold(start, |reached, index| {
+        let HirType::User(holder) = reached.field.ty else {
+            return reached;
+        };
+        match program
+            .type_def(holder)
+            .declared_fields()
+            .get(*index as usize)
+        {
+            Some(next) => ReachedField {
+                name: format!("{}.{}", reached.name, next.name),
+                field: next,
+            },
+            None => reached,
+        }
+    })
 }
 
 /// The layout indices of the fields `class` **inherits** from its base.

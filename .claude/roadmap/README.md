@@ -583,7 +583,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1012` | Four cleanup mechanisms with four scopes: `defer` per block, `finally` per construction, scope destructor, arena rewind | [`refactor.md`](refactor.md) |
 | `§1013` | The out-of-memory policy differs by tier | [`bugs.md`](bugs.md) |
 | `§1014` | `synchronized` on a `Shared<T>` locks the object's identity, not the type | [`features.md`](features.md) |
-| `§1015` | A swap whose temporary is declared inside a loop body corrupts the heap | [`bugs.md`](bugs.md) |
 | `§1016` | A field assigned from a local array that then leaves scope is left dangling | [`bugs.md`](bugs.md) |
 | `§1017` | `x86-64-v4`: a pivot search loop yields a garbage index | [`bugs.md`](bugs.md) |
 | `§1018` | Two files of one package that import each other cannot see each other's struct fields | [`bugs.md`](bugs.md) |
@@ -595,7 +594,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1026` | No lint holds the stdout discipline of `axle_lsp` or the identifier-span choice of its handlers | [`tooling.md`](tooling.md) |
 | `§1027` | Ledger ids collide across files, and a heading form defeats lookup by `§` | [`tooling.md`](tooling.md) |
 | `§1028` | `axle_own` reports a `StringBuilder` binding with no release | [`tooling.md`](tooling.md) |
-| `§1029` | A `Matcher` keeps only the id of its `Pattern`, so a released pattern leaves it a dangling handle | [`bugs.md`](bugs.md) |
 | `§1030` | `handles::with` and `with_mut` are safe functions that dereference an arbitrary `i64` | [`bugs.md`](bugs.md) |
 | `§1031` | The `HashMap` key is drawn from the same generator user code can read and reseed | [`bugs.md`](bugs.md) |
 | `§1032` | `Pattern.matches` recompiles the pattern on every call and reads a compile error as `false`; `split` joins by newline | [`bugs.md`](bugs.md) |
@@ -640,7 +638,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1071` | Codegen lowerers answer a quiet default where a refusal is due | [`refactor.md`](refactor.md) |
 | `§1072` | A `void` call is accepted as a call argument and as the arm of a value `match` | [`bugs.md`](bugs.md) |
 | `§1073` | A `catch` of a pointer-like non-class type is accepted silently | [`bugs.md`](bugs.md) |
-| `§1074` | E0740 may treat a trait-typed or closure-typed unassigned constructor field as inert | [`bugs.md`](bugs.md) |
 | `§1075` | Sema doors that answer a quiet default, a second spelling, or a hole nobody pins | [`refactor.md`](refactor.md) |
 | `§1076` | No shared-library output: an Axle library cannot be loaded by a host that loads DLLs | [`features.md`](features.md) |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | [`bugs.md`](bugs.md) |
@@ -698,15 +695,12 @@ The table below says where each id lives today. It is the only place to update w
 | `§1168` | A class with a base class never frees the array a field assignment replaces | [`bugs.md`](bugs.md) |
 | `§1169` | A generic class that implements a trait cannot be passed as that trait | [`bugs.md`](bugs.md) |
 | `§1170` | A static call on a generic class does not parse as a statement | [`bugs.md`](bugs.md) |
-| `§1171` | Memory safety: an array field returned through an identity function is freed while the caller holds it | [`bugs.md`](bugs.md) |
-| `§1172` | Nine shapes of plain code whose objects are never freed | [`bugs.md`](bugs.md) |
+| `§1172` | Ten shapes of plain code whose objects are never freed | [`bugs.md`](bugs.md) |
 | `§1173` | A string literal holding `\0` stops codegen with an internal error | [`bugs.md`](bugs.md) |
 | `§1174` | `new S()` on a struct zero-fills and ignores the field defaults | [`bugs.md`](bugs.md) |
 | `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | [`bugs.md`](bugs.md) |
 | `§1176` | Overwriting an element of a `Shared<T>[]` does not release the old one | [`bugs.md`](bugs.md) |
 | `§1177` | A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces | [`bugs.md`](bugs.md) |
-| `§1178` | Memory safety: a class with no field, once shared, crashes | [`bugs.md`](bugs.md) |
-| `§1179` | Memory safety: a `Shared` element read at a call-result index and returned is not retained | [`bugs.md`](bugs.md) |
 | `§1180` | A string built from a field of a factory-made object leaks the object | [`bugs.md`](bugs.md) |
 | `§1181` | Whether an array frees its class elements depends on how each value reached it | [`bugs.md`](bugs.md) |
 | `§1182` | `getMessage()` leaks one block per catch below `-O3` | [`bugs.md`](bugs.md) |
@@ -718,29 +712,33 @@ The table below says where each id lives today. It is the only place to update w
 | `§1188` | An object made for a call awaited with a `.timeout(ms)` leaks when the result may name it | [`colorless-concurrency.md`](colorless-concurrency.md) |
 | `§1189` | A runtime-built `string` is never freed in fourteen plain shapes | [`bugs.md`](bugs.md) |
 | `§1190` | An atomic held by a class field is never freed | [`bugs.md`](bugs.md) |
-| `§1191` | A class local replaced by a call that reads it keeps the old value and the new one | [`bugs.md`](bugs.md) |
 | `§1192` | An `own` parameter returned on one path only is never freed on the other | [`bugs.md`](bugs.md) |
 | `§1194` | An enum or a closure held by an abandoned task keeps what it owns | [`bugs.md`](bugs.md) |
+| `§1199` | A choice between two owners still leaks when it is returned, or held in an enum | [`bugs.md`](bugs.md) |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | [`bugs.md`](bugs.md) |
-| `§1211` | A local filled by a stack object, then by a call in a loop, frees none of them | [`bugs.md`](bugs.md) |
-| `§1200` | An object checked against `null` and given with `own` is freed twice | [`bugs.md`](bugs.md) |
 | `§1201` | A field of type `B : Port` cannot be passed where a `Port` is expected | [`bugs.md`](bugs.md) |
 | `§1202` | A generic class given as argument to a generic trait loses its own arguments | [`bugs.md`](bugs.md) |
 | `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | [`bugs.md`](bugs.md) |
 | `§1204` | A class field read into a local anywhere is never freed again when it is replaced | [`bugs.md`](bugs.md) |
-| `§1212` | One checked nullable stored in an array, or one conditional `drop` of an element, and no element is freed any more | [`bugs.md`](bugs.md) |
+| `§1212` | One checked nullable stored in an array, and no element is freed any more | [`bugs.md`](bugs.md) |
 | `§1213` | `field?.method()` on a method that returns nothing stops the build with a codegen error | [`bugs.md`](bugs.md) |
 | `§1214` | A method that takes a generic instance cannot be called from a method declared above it | [`bugs.md`](bugs.md) |
 | `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | [`bugs.md`](bugs.md) |
 | `§1216` | A class local lent to a call is never freed when the function returns the `enum` that call made | [`bugs.md`](bugs.md) |
 | `§1217` | A class local assigned to a nullable local that the function returns is never freed | [`bugs.md`](bugs.md) |
-| `§1218` | `drop self.items[i]` in a method frees the element twice; written outside the class, it stops the release of every element | [`bugs.md`](bugs.md) |
 | `§1219` | An array literal kept in a local and returned is released by nobody | [`bugs.md`](bugs.md) |
 | `§1220` | An `https://` exchange blocks the carrier that runs its task | [`bugs.md`](bugs.md) |
 | `§1221` | A `Shared` made by a getter and passed straight to a method that stores it is never released | [`bugs.md`](bugs.md) |
 | `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | [`bugs.md`](bugs.md) |
 | `§1223` | A local array of `enum` values is never freed when the function returns one of its elements | [`bugs.md`](bugs.md) |
 | `§1224` | A `Shared` local lent to a call whose struct result is returned at once is never released | [`bugs.md`](bugs.md) |
+| `§1226` | The leaks the ownership journeys pin, reduced | [`bugs.md`](bugs.md) |
+| `§1227` | A second name of an object given away still reads it | [`bugs.md`](bugs.md) |
+| `§1228` | A store between owners in a loop header stops the build | [`bugs.md`](bugs.md) |
+| `§1229` | What a loop that mixes two owners still leaks | [`bugs.md`](bugs.md) |
+| `§1230` | Four ownership leaks met while fixing others | [`bugs.md`](bugs.md) |
+| `§1231` | A nullable function cannot be called after its null check | [`bugs.md`](bugs.md) |
+| `§1232` | The live blocks of `--alloc-stats` do not say which line allocated them | [`tooling.md`](tooling.md) |
 | `§1195` | A `string` has no word read: eight `byteAt` are eight loads and sixteen tests | [`perf.md`](perf.md) |
 | `§1196` | No carry-less multiply, and no way for a program to ask what the processor has | [`features.md`](features.md) |
 | `§1197` | `shuffle` takes only a constant mask: no byte permutation chosen at run time | [`features.md`](features.md) |

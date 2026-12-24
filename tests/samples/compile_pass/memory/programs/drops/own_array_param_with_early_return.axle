@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// An own array parameter is released on an early return and on the normal path, and handed on to a
+// callee on a third path. The caller passes fresh buffers of run-time size in a loop; reads of the
+// buffer happen before each return.
+fn consume(own xs : i64[]) : i64 {
+    return xs[0] + xs[xs.length - 1];
+}
+
+fn guard(own xs : i64[], mode : i64) : i64 {
+    if (mode == 0) {
+        return -1;
+    }
+    if (mode == 1) {
+        let first : i64 = xs[0];
+        return first;
+    }
+    return consume(own xs);
+}
+
+fn fresh(n : i64, seed : i64) : i64[] {
+    var xs : i64[] = new i64[n];
+    var i : i64 = 0;
+    while (i < n) {
+        xs[i] = seed + i;
+        i = i + 1;
+    }
+    return xs;
+}
+
+fn main() : i32 {
+    var total : i64 = 0;
+    var k : i64 = 0;
+    while (k < 9) {
+        let mode : i64 = k % 3;
+        let n : i64 = 2 + k;
+        total = total + guard(fresh(n, k * 10), mode);
+        k = k + 1;
+    }
+    if (total != -3 + (10 + 40 + 70) + (21 * 2 + 1) + (21 * 5 + 1) + (21 * 8 + 1)) {
+        return 251;
+    }
+    return 0;
+}

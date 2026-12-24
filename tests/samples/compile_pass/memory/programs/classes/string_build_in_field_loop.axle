@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// A string field grows by concatenation a hundred and twenty times inside a method, and the builder
+// is returned from a helper. Each superseded buffer is released as the field is rebound, and the
+// final length must match the arithmetic of the pieces.
+class Sb {
+    pub s     : string;
+    pub count : i32;
+
+    constructor() {
+        self.s = "";
+        self.count = 0;
+    }
+
+    pub fn add(mut self, piece : string) : void {
+        self.s = self.s + piece;
+        self.count = self.count + 1;
+    }
+
+    pub fn size(self) : i64 {
+        return self.s.length;
+    }
+
+    drop() {
+        self.s = "poison";
+    }
+}
+
+fn render(n : i32) : Sb {
+    let sb : Sb = new Sb();
+    for (i of 0..n) {
+        sb.add("<" + i.toString() + ">");
+    }
+    return sb;
+}
+
+fn main() : i32 {
+    for (round of 0..4) {
+        let sb : Sb = render(120);
+        if (sb.size() != 490) {
+            return 1;
+        }
+        if (sb.count != 120) {
+            return 2;
+        }
+    }
+    return 0;
+}

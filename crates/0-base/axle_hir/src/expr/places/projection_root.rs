@@ -4,7 +4,7 @@
 
 use axle_hir_core::ty::HirType;
 
-use crate::expr::{HirExpr, HirExprKind, HirIndexExpr, PlaceStep};
+use crate::expr::{HirExpr, HirExprKind, HirIndexExpr, PlaceRef, PlaceStep};
 
 impl HirExpr {
     /// `true` when `self` is a field-and-element chain (`a.b.c`, `a.b[i]`) and some
@@ -42,30 +42,60 @@ impl HirExpr {
 
 impl HirIndexExpr {
     /// `true` when the access names a slot that stays the same slot if its
-    /// address is spelled again: the array is a bare local or parameter and the
-    /// index a literal or a bare local or parameter.
+    /// address is spelled again: the array is a bare local or parameter, or a
+    /// field of one or of `self`, and the index a literal or a bare local or
+    /// parameter.
     ///
     /// A statement that releases such a slot can follow it with a store that
     /// empties it, without evaluating anything twice. Any other spelling
     /// (`make()[i]`, `a[next()]`) would run a side effect a second time, so it
     /// is left to the caller to treat as an access it cannot clear.
     pub fn names_a_stable_slot(&self) -> bool {
-        let stable_array = matches!(
-            self.receiver.kind,
-            HirExprKind::Local(_) | HirExprKind::Param(_)
-        );
-        let stable_index = matches!(
-            self.idx.kind,
-            HirExprKind::IntLiteral(_) | HirExprKind::Local(_) | HirExprKind::Param(_)
-        );
-        stable_array && stable_index
+        let array_of_a_field = match self.receiver.as_place() {
+            Some(PlaceRef::Field(field)) => field.receiver.is_pure_leaf(),
+            Some(_) | None => false,
+        };
+        (array_of_a_field || self.names_a_slot_of_a_binding()) && self.idx.names_a_fixed_index()
+    }
+
+    /// `true` when the array indexed is a bare local or parameter, which a body
+    /// releases on its own; a field's array is its holder's to release.
+    pub fn names_a_slot_of_a_binding(&self) -> bool {
+        self.receiver.reads_local().is_some() || self.receiver.reads_param().is_some()
+    }
+}
+
+impl HirExpr {
+    /// `true` when a `drop` of this place empties it: a field of `self` or of a
+    /// local, or a slot [`HirIndexExpr::names_a_stable_slot`] accepts.
+    ///
+    /// The holder of such a place keeps everything else it holds, and its own
+    /// teardown skips the null left there.
+    pub fn is_emptied_by_a_drop(&self) -> bool {
+        match self.as_place() {
+            Some(PlaceRef::Field(field)) => {
+                let holder = field.receiver.peel_transparent();
+                matches!(holder.kind, HirExprKind::SelfExpr) || holder.reads_local().is_some()
+            }
+            Some(PlaceRef::Index(slot)) => slot.names_a_stable_slot(),
+            Some(_) | None => false,
+        }
+    }
+
+    /// `true` when this index is a literal or a bare local or parameter:
+    /// spelling it again runs nothing.
+    fn names_a_fixed_index(&self) -> bool {
+        matches!(self.kind, HirExprKind::IntLiteral(_))
+            || self.reads_local().is_some()
+            || self.reads_param().is_some()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ty::ArraySize;
     use axle_hir_core::verdict::{AccessBytes, LoadAbiAttrs};
 
     use crate::expr::HirFieldExpr;
@@ -120,5 +150,109 @@ mod tests {
     #[test]
     fn test_is_projected_out_of_refcounted_bare_handle_is_not_a_projection() {
         assert!(!nullable_shared_handle().is_projected_out_of_refcounted());
+    }
+
+    fn array_ty() -> HirType {
+        HirType::Array {
+            elem: Box::new(HirType::User(PAYLOAD_CLASS)),
+            size: ArraySize::Dynamic,
+        }
+    }
+
+    fn slot_of(receiver: HirExpr, idx: HirExprKind) -> HirIndexExpr {
+        HirIndexExpr {
+            receiver: Box::new(receiver),
+            idx: Box::new(node(idx, HirType::I64)),
+            idx_signedness: Default::default(),
+            check: Default::default(),
+            len_source: Default::default(),
+            bytes: AccessBytes::default(),
+        }
+    }
+
+    fn field_of(receiver: HirExpr) -> HirExpr {
+        node(HirExprKind::Field(field_read(receiver)), array_ty())
+    }
+
+    fn object(kind: HirExprKind) -> HirExpr {
+        node(kind, HirType::User(PAYLOAD_CLASS))
+    }
+
+    /// A binding that addresses the same place each time it is spelled.
+    fn bindings() -> [HirExprKind; 2] {
+        [
+            HirExprKind::Local(HANDLE),
+            HirExprKind::Param(ParamId::new(0)),
+        ]
+    }
+
+    #[test]
+    fn test_names_a_stable_slot_of_a_binding_at_every_fixed_index() {
+        let indices = bindings().into_iter().chain([HirExprKind::IntLiteral(1)]);
+        for idx in indices {
+            for array in bindings() {
+                let slot = slot_of(node(array, array_ty()), idx.clone());
+                assert!(slot.names_a_stable_slot());
+                assert!(slot.names_a_slot_of_a_binding());
+            }
+        }
+    }
+
+    #[test]
+    fn test_names_a_stable_slot_of_a_field_of_self_or_of_a_binding() {
+        let holders = bindings().into_iter().chain([HirExprKind::SelfExpr]);
+        for holder in holders {
+            let slot = slot_of(field_of(object(holder)), HirExprKind::IntLiteral(0));
+            assert!(slot.names_a_stable_slot());
+            assert!(!slot.names_a_slot_of_a_binding(), "the holder owns it");
+        }
+    }
+
+    #[test]
+    fn test_is_emptied_by_a_drop_a_field_of_self_or_of_a_local() {
+        for holder in [HirExprKind::SelfExpr, HirExprKind::Local(HANDLE)] {
+            assert!(field_of(object(holder)).is_emptied_by_a_drop());
+        }
+    }
+
+    #[test]
+    fn test_is_emptied_by_a_drop_a_slot_of_a_field() {
+        let slot = slot_of(
+            field_of(object(HirExprKind::Local(HANDLE))),
+            HirExprKind::IntLiteral(0),
+        );
+        assert!(object(HirExprKind::Index(slot)).is_emptied_by_a_drop());
+    }
+
+    #[test]
+    fn test_is_emptied_by_a_drop_refuses_a_place_no_store_empties() {
+        let deep = field_of(field_of(object(HirExprKind::SelfExpr)));
+        let computed = field_of(object(HirExprKind::SelfExpr)).kind;
+        let slot = slot_of(node(HirExprKind::Local(HANDLE), array_ty()), computed);
+        for place in [
+            deep,
+            object(HirExprKind::Index(slot)),
+            object(HirExprKind::Local(HANDLE)),
+        ] {
+            assert!(!place.is_emptied_by_a_drop());
+        }
+    }
+
+    #[test]
+    fn test_names_a_stable_slot_refuses_a_field_of_a_field() {
+        let inner = field_of(object(HirExprKind::SelfExpr));
+        let slot = slot_of(field_of(inner), HirExprKind::IntLiteral(0));
+        assert!(!slot.names_a_stable_slot());
+    }
+
+    #[test]
+    fn test_names_a_stable_slot_refuses_an_index_that_is_computed() {
+        let computed = field_of(object(HirExprKind::SelfExpr)).kind;
+        for array in [
+            node(HirExprKind::Local(HANDLE), array_ty()),
+            field_of(object(HirExprKind::SelfExpr)),
+        ] {
+            assert!(!slot_of(array, computed.clone()).names_a_stable_slot());
+        }
     }
 }

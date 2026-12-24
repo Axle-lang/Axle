@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0504
+// `b` is another name of the object the caller lends: the callee of `eat` and
+// the caller would both release it.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v;
+}
+
+fn relay(p : Node) : i32 {
+    let b = p;
+    return eat(own b);
+}
+
+fn main() : i32 {
+    let a = new Node(3);
+    return relay(a);
+}

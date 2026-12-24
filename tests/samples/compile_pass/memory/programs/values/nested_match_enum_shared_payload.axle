@@ -1,0 +1,61 @@
+// EXPECTED_EXIT: 0
+// An outer enum carries a Shared handle to an inner enum's holder; nested matches read both layers
+// and yield a value. The Shared count must rise on the copy and fall back, so the object is
+// released exactly once when the last handle goes.
+class Log {
+    pub n : i32 = 0;
+}
+
+class Guard {
+    pub v : i32;
+    log   : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+        self.v = -16;
+    }
+}
+
+enum Inner {
+    Hollow,
+    Solid(Shared<Guard>),
+}
+
+enum Outer {
+    Wrapped(Shared<Guard>),
+    Bare(i32),
+}
+
+fn score(o : Outer, extra : Inner) : i32 {
+    return match o {
+        Outer::Wrapped(g) => match extra {
+            Inner::Solid(h) => g.v + h.v,
+            Inner::Hollow => g.v,
+        },
+        Outer::Bare(k) => match extra {
+            Inner::Solid(h) => k + h.v,
+            Inner::Hollow => k,
+        },
+    };
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    var total : i32 = 0;
+    for (i of 1..5) {
+        let g : Shared<Guard> = share new Guard(i, log);
+        let o : Outer = Outer::Wrapped(g);
+        total = total + score(o, Inner::Solid(g));
+        total = total + score(o, Inner::Hollow);
+        total = total + score(Outer::Bare(i), Inner::Solid(g));
+    }
+    // Per i the three calls give 2i + i + 2i = 5i, so i = 1..4 sums to 50.
+    if (total != 50) { return 1; }
+    if (log.n != 4) { return 2; }
+    return 0;
+}

@@ -32,6 +32,7 @@
 
 pub(super) mod facts;
 pub(super) mod heap_site;
+pub(super) mod journal;
 pub(super) mod sites;
 pub(super) mod store_sites;
 pub(super) mod table;

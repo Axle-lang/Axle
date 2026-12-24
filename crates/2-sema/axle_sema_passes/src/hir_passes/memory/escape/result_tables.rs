@@ -21,7 +21,9 @@ use axle_hir::program::HirProgram;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_analyses::memory::launch_result::{ResultFacts, ResultProofs};
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
+    CalleeReturns, TraitDispatch,
+};
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::{self, ReturnedStorage};
 use crate::hir_passes::memory::drop_insertion::CallMoves;
 
@@ -29,6 +31,7 @@ use crate::hir_passes::memory::drop_insertion::CallMoves;
 pub(in crate::hir_passes::memory::escape) struct ResultTables {
     /// What each function leaves its caller holding, by `FunctionId.0`.
     pub(in crate::hir_passes::memory::escape) returns_fresh: Vec<ReturnedStorage>,
+    dispatch: TraitDispatch,
     results: ResultFacts,
 }
 
@@ -43,6 +46,7 @@ impl ResultTables {
         let sole_owner = returns_fresh::sole_owner_fids(&returns_fresh);
         Self {
             returns_fresh,
+            dispatch,
             results: ResultFacts::proving(program, ownership, sole_owner),
         }
     }
@@ -53,6 +57,18 @@ impl ResultTables {
         ownership: &'a OwnershipFacts,
     ) -> ResultProofs<'a> {
         self.results.proofs(ownership)
+    }
+
+    /// Whether a call hands its result over, as `drop_insertion` reads it.
+    pub(in crate::hir_passes::memory::escape) fn callee_returns<'a>(
+        &'a self,
+        ownership: &'a OwnershipFacts,
+    ) -> CalleeReturns<'a> {
+        CalleeReturns {
+            facts: ownership,
+            proven: &self.returns_fresh,
+            dispatch: &self.dispatch,
+        }
     }
 
     /// Who holds a call argument once the call returns, read through the door

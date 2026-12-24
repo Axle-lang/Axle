@@ -151,6 +151,21 @@ pub enum Blocker {
     // ── the allocation family ─────────────────────────────────────────────
     /// The value outlives the frame, so no stack or arena tier can hold it.
     EscapesFrame,
+    /// The frame owns the value and reads it after a frame slot would have been
+    /// reused, or tears it down at an overwrite.
+    OutlivesItsSlot,
+    /// The value shares a name or a choice with an object made elsewhere: a
+    /// callee's, which is on the heap, or one that already had an owner.
+    SharesAHeapSlot,
+    /// A choice yields an object this frame made on one branch and somebody
+    /// else's on another, so no one release serves both.
+    ChoiceMixesOwners,
+    /// A store on some paths only gives the name storage of another owner, and
+    /// the name leaves or is copied where no flag can follow it.
+    LoanNoFlagFollows,
+    /// Another name, a parameter's holder or a capture may hold the environment
+    /// of the function value too.
+    EnvironmentHeldElsewhere,
     /// The byte size is not known at compile time, so no fixed-size tier
     /// applies.
     SizeNotStatic,
@@ -596,6 +611,64 @@ pub enum Blocker {
     /// The body holds storage its scopes give back, and a machine leaves its
     /// scopes at every wait: an arena allocation, or a captured environment.
     HoldsScopedStorageAcrossAWait,
+
+    // ── the unreleased-storage family ─────────────────────────────────────
+    /// The constructor stores its receiver somewhere else, so the block it
+    /// abandons by raising may still be held.
+    ConstructorParksReceiver,
+    /// The constructor's body could not be read, so nothing proves the block
+    /// it abandons is free to release.
+    ConstructorUnread,
+    /// The value sits in a trait-typed slot whose declarers are open.
+    TraitSlotIsOpen,
+    /// No escape verdict reached the allocation, so nothing proves who owns
+    /// it.
+    NoEscapeVerdict,
+    /// A native routine owns the storage.
+    NativeOwnsStorage,
+    /// A handle is dropped without its closing call.
+    HandleNeverClosed,
+    /// A second holder may name the value a store displaces.
+    DisplacedValueShared,
+    /// The store has no place for the release of the value it displaces.
+    DisplacedStoreUnplaced,
+    /// A raising constructor writes the field outside the statement list of
+    /// its own body.
+    FieldWrittenOffSpine,
+    /// The reclaim proved no sole owner of the value a store displaces.
+    DisplacedOwnerUnproven,
+    /// The value is written into a name under a branch or a loop.
+    StoredOffDeclaringBlock,
+    /// An array buffer built where it is read, which no name holds.
+    TemporaryHasNoName,
+    /// The field's holder has no destructor to release its last value.
+    HolderHasNoDestructor,
+    /// No single rule claims the release of an allocation, which is refused
+    /// as an internal error.
+    NoSingleReleaser,
+    /// A field is owed a release and the walk filed none.
+    FieldReleaseNotFiled,
+    /// A name bound or moved on each turn of a loop may read what another
+    /// owner shares.
+    LoanSharedAcrossTurns,
+    /// A name reads a value whose owner is declared in a block that ends
+    /// first.
+    LoanOwnerEndsFirst,
+    /// The turns of a loop may leave an owner on another's storage, and no
+    /// snapshot can hold the two apart.
+    LoanTurnsNotHeldApart,
+    /// Nothing states how the body obtained the storage, so it may not release
+    /// it.
+    StorageOriginUnstated,
+    /// A store passes a release to the name it stores into, and that name may
+    /// not file it.
+    PassedReleaseRefused,
+    /// A field store offers the value it displaces to the names that read it,
+    /// and none can release it.
+    NoReaderTookTheValue,
+    /// A value that leaves on some paths only gets no drop flag, so no path
+    /// releases it by one. The `detail` names the clause.
+    DropFlagRefused,
 }
 
 #[cfg(test)]

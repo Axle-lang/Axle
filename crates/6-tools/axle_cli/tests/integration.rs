@@ -52,6 +52,11 @@
 //!   name, and every buffer it leaves behind is released at most once. The
 //!   `tests/samples` half of the matrix asserts the crash; this half asserts
 //!   the number, which is the only witness a leak has.
+//! - [`ownership_journeys`] — every kind of owned value sent down every route it
+//!   can take, one test a pair: read back right, and released once but for the
+//!   blocks the pair is known to leak.
+//! - [`loop_turns`] — every loop that stores one owner into another, run for zero
+//!   to four turns: the second turn is where a release written once runs twice.
 //! - [`alloc_balanced`] — every sample marked `// ALLOC_BALANCED` releases
 //!   exactly what it allocates. The corpus asserts exit codes, which a leak
 //!   does not change and a double free only sometimes does; this is the
@@ -219,6 +224,9 @@ mod word_access_tbaa_ir;
 
 #[path = "integration/alloc_stats.rs"]
 mod alloc_stats;
+
+#[path = "integration/alloc_stats_live.rs"]
+mod alloc_stats_live;
 
 #[path = "integration/realias_matrix.rs"]
 mod realias_matrix;
@@ -793,6 +801,13 @@ mod local_generation_matrix;
 
 #[path = "integration/branch_owner_matrix.rs"]
 mod branch_owner_matrix;
+
+#[path = "integration/chosen_value_matrix.rs"]
+mod chosen_value_matrix;
+#[path = "integration/loop_turns/mod.rs"]
+mod loop_turns;
+#[path = "integration/ownership_journeys/mod.rs"]
+mod ownership_journeys;
 
 #[path = "integration/borrowed_param_store_matrix.rs"]
 mod borrowed_param_store_matrix;

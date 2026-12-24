@@ -9,6 +9,8 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+use std::sync::Arc;
+
 use regex::Regex;
 
 use axle_common::lang::exception_name as exception_class_name;
@@ -19,20 +21,24 @@ use axle_stdlib_macros::axle_native;
 
 use crate::native::handles;
 
-/// Registry handle for a compiled regex pattern. Wraps a `regex::Regex`
-/// directly; immutable after construction so it can be shared across matchers.
-pub struct PatternHandle(pub Regex);
+/// What a `Pattern` handle names: a compiled regex, immutable after
+/// construction, shared with every matcher built from it.
+pub struct PatternHandle {
+    regex: Arc<Regex>,
+}
 
-/// Mutable matcher iterator. Holds the pattern's handle value, not a reference:
-/// nothing keeps the pattern alive while the matcher lives, so a released
-/// pattern leaves an id that the next `find` dereferences. Plus a snapshot of
-/// the input and the running cursor.
-pub struct MatcherHandle(pub Mutex<MatcherState>);
+/// What a `Matcher` handle names: a cursor over one input, behind a lock.
+pub struct MatcherHandle {
+    state: Mutex<MatcherState>,
+}
 
-/// Inner state of a `Matcher` — the pattern handle id, the input string,
-/// the running cursor and the bounds of the last successful match.
+/// Inner state of a `Matcher`: the regex, the input string, the running cursor
+/// and the bounds of the last successful match.
+///
+/// The matcher holds a share of the regex and not its pattern's handle: a
+/// matcher returned out of the scope that compiled the pattern outlives it.
 pub struct MatcherState {
-    pattern_handle: i64,
+    regex: Arc<Regex>,
     input: String,
     cursor: usize,
     last_match: Option<(usize, usize)>,
@@ -48,7 +54,9 @@ fn compile_failure_message(source: &str, reason: &regex::Error) -> String {
 #[axle_native]
 fn __axle_stdlib_regex_Pattern_new(regex: AxleString) -> i64 {
     match Regex::new(regex.as_str()) {
-        Ok(re) => handles::register(PatternHandle(re)),
+        Ok(re) => handles::register(PatternHandle {
+            regex: Arc::new(re),
+        }),
         Err(reason) => {
             AxleException::raise(
                 exception_class_name::ILLEGAL_ARGUMENT,
@@ -61,7 +69,7 @@ fn __axle_stdlib_regex_Pattern_new(regex: AxleString) -> i64 {
 
 #[axle_native]
 fn __axle_stdlib_regex_Pattern_pattern(handle: i64) -> AxleString {
-    let out = handles::with::<PatternHandle, String>(handle, |p| p.0.as_str().to_string())
+    let out = handles::with::<PatternHandle, String>(handle, |p| p.regex.as_str().to_string())
         .unwrap_or_default();
     AxleString::from_rust(out)
 }
@@ -72,7 +80,7 @@ fn __axle_stdlib_regex_Pattern_matches(handle: i64, input: AxleString) -> bool {
         // `Pattern.matches` requires the regex to match the
         // entire input. The Rust crate's default is unanchored, so
         // we wrap with `^...$` at the boundary.
-        let anchored = format!("^(?:{})$", p.0.as_str());
+        let anchored = format!("^(?:{})$", p.regex.as_str());
         match Regex::new(&anchored) {
             Ok(re) => re.is_match(input.as_str()),
             Err(_) => false,
@@ -82,7 +90,9 @@ fn __axle_stdlib_regex_Pattern_matches(handle: i64, input: AxleString) -> bool {
 
 #[axle_native]
 fn __axle_stdlib_regex_Pattern_find(handle: i64, input: AxleString) -> bool {
-    handles::with_or_default::<PatternHandle, bool>(handle, false, |p| p.0.is_match(input.as_str()))
+    handles::with_or_default::<PatternHandle, bool>(handle, false, |p| {
+        p.regex.is_match(input.as_str())
+    })
 }
 
 #[axle_native]
@@ -92,7 +102,8 @@ fn __axle_stdlib_regex_Pattern_replaceAll(
     replacement: AxleString,
 ) -> AxleString {
     let out = handles::with::<PatternHandle, String>(handle, |p| {
-        p.0.replace_all(input.as_str(), replacement.as_str())
+        p.regex
+            .replace_all(input.as_str(), replacement.as_str())
             .into_owned()
     })
     .unwrap_or_else(|| input.as_str().to_string());
@@ -106,7 +117,8 @@ fn __axle_stdlib_regex_Pattern_replaceFirst(
     replacement: AxleString,
 ) -> AxleString {
     let out = handles::with::<PatternHandle, String>(handle, |p| {
-        p.0.replacen(input.as_str(), 1, replacement.as_str())
+        p.regex
+            .replacen(input.as_str(), 1, replacement.as_str())
             .into_owned()
     })
     .unwrap_or_else(|| input.as_str().to_string());
@@ -118,7 +130,7 @@ fn __axle_stdlib_regex_Pattern_split(handle: i64, input: AxleString) -> AxleStri
     // The parts come back joined by `\n`: the `string[]` return is not
     // marshalled, so callers split the result on the same delimiter.
     let out = handles::with::<PatternHandle, String>(handle, |p| {
-        p.0.split(input.as_str()).collect::<Vec<_>>().join("\n")
+        p.regex.split(input.as_str()).collect::<Vec<_>>().join("\n")
     })
     .unwrap_or_else(|| input.as_str().to_string());
     AxleString::from_rust(out)
@@ -138,13 +150,17 @@ fn __axle_stdlib_regex_Pattern___release(handle: i64) {
 
 #[axle_native]
 fn __axle_stdlib_regex_Pattern_matcher(handle: i64, input: AxleString) -> i64 {
-    handles::register(MatcherHandle(Mutex::new(MatcherState {
-        pattern_handle: handle,
-        input: input.as_str().to_string(),
-        cursor: 0,
-        last_match: None,
-        captures: Vec::new(),
-    })))
+    handles::with_or_default::<PatternHandle, i64>(handle, 0, |p| {
+        handles::register(MatcherHandle {
+            state: Mutex::new(MatcherState {
+                regex: Arc::clone(&p.regex),
+                input: input.as_str().to_string(),
+                cursor: 0,
+                last_match: None,
+                captures: Vec::new(),
+            }),
+        })
+    })
 }
 
 // --- Matcher -----------------------------------------------------------------
@@ -157,12 +173,11 @@ fn __axle_stdlib_regex_Matcher_new() -> i64 {
 }
 
 fn matcher_with<R>(handle: i64, f: impl FnOnce(&mut MatcherState, &Regex) -> R) -> Option<R> {
-    handles::with::<MatcherHandle, Option<R>>(handle, |m| {
-        let mut state = m.0.lock();
-        let pat_handle = state.pattern_handle;
-        handles::with::<PatternHandle, R>(pat_handle, |p| f(&mut state, &p.0))
+    handles::with::<MatcherHandle, R>(handle, |m| {
+        let mut state = m.state.lock();
+        let regex = Arc::clone(&state.regex);
+        f(&mut state, &regex)
     })
-    .flatten()
 }
 
 #[axle_native]
@@ -250,7 +265,7 @@ fn __axle_stdlib_regex_Matcher_matches(handle: i64) -> bool {
 #[axle_native]
 fn __axle_stdlib_regex_Matcher_group(handle: i64) -> AxleString {
     let out = handles::with::<MatcherHandle, String>(handle, |m| {
-        let state = m.0.lock();
+        let state = m.state.lock();
         match state.last_match {
             Some((s, e)) => state.input[s..e].to_string(),
             None => String::new(),
@@ -263,7 +278,7 @@ fn __axle_stdlib_regex_Matcher_group(handle: i64) -> AxleString {
 #[axle_native]
 fn __axle_stdlib_regex_Matcher_groupAt(handle: i64, index: i32) -> AxleString {
     let out = handles::with::<MatcherHandle, String>(handle, |m| {
-        let state = m.0.lock();
+        let state = m.state.lock();
         if index < 0 {
             return String::new();
         }
@@ -281,7 +296,7 @@ fn __axle_stdlib_regex_Matcher_groupCount(handle: i64) -> i32 {
     handles::with_or_default::<MatcherHandle, i32>(handle, 0, |m| {
         // `groupCount` returns the number of capture groups
         // **excluding** group 0 — same convention.
-        let state = m.0.lock();
+        let state = m.state.lock();
         state
             .captures
             .len()
@@ -293,7 +308,7 @@ fn __axle_stdlib_regex_Matcher_groupCount(handle: i64) -> i32 {
 #[axle_native]
 fn __axle_stdlib_regex_Matcher_start(handle: i64) -> i32 {
     handles::with_or_default::<MatcherHandle, i32>(handle, -1, |m| {
-        let state = m.0.lock();
+        let state = m.state.lock();
         state
             .last_match
             .map(|(s, _)| s.min(i32::MAX as usize) as i32)
@@ -304,7 +319,7 @@ fn __axle_stdlib_regex_Matcher_start(handle: i64) -> i32 {
 #[axle_native]
 fn __axle_stdlib_regex_Matcher_end(handle: i64) -> i32 {
     handles::with_or_default::<MatcherHandle, i32>(handle, -1, |m| {
-        let state = m.0.lock();
+        let state = m.state.lock();
         state
             .last_match
             .map(|(_, e)| e.min(i32::MAX as usize) as i32)
@@ -315,7 +330,7 @@ fn __axle_stdlib_regex_Matcher_end(handle: i64) -> i32 {
 #[axle_native]
 fn __axle_stdlib_regex_Matcher_reset(handle: i64) {
     let _ = handles::with::<MatcherHandle, ()>(handle, |m| {
-        let mut state = m.0.lock();
+        let mut state = m.state.lock();
         state.cursor = 0;
         state.last_match = None;
         state.captures.clear();
@@ -340,6 +355,59 @@ fn __axle_stdlib_regex_Matcher___release(handle: i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SOURCE: &str = "(a+)";
+    const INPUT: &str = "xaax";
+
+    fn pattern(source: &str) -> i64 {
+        __axle_stdlib_regex_Pattern_new(AxleString::from_rust(source.to_string()))
+    }
+
+    fn matcher(pattern: i64, input: &str) -> i64 {
+        __axle_stdlib_regex_Pattern_matcher(pattern, AxleString::from_rust(input.to_string()))
+    }
+
+    /// How many holders the regex behind `pattern` has.
+    fn regex_holders(pattern: i64) -> usize {
+        handles::with::<PatternHandle, usize>(pattern, |p| Arc::strong_count(&p.regex))
+            .expect("the pattern is registered")
+    }
+
+    #[test]
+    fn test_a_matcher_holds_a_share_of_its_pattern_regex() {
+        let pattern = pattern(SOURCE);
+        assert_eq!(regex_holders(pattern), 1);
+        let (first, second) = (matcher(pattern, INPUT), matcher(pattern, INPUT));
+        assert_eq!(regex_holders(pattern), 3);
+        __axle_stdlib_regex_Matcher___release(first);
+        __axle_stdlib_regex_Matcher___release(second);
+        assert_eq!(regex_holders(pattern), 1);
+        __axle_stdlib_regex_Pattern___release(pattern);
+    }
+
+    /// Another pattern compiled after the release may take its storage: the
+    /// matcher still reads the regex it was built from.
+    #[test]
+    fn test_a_matcher_reads_its_own_regex_after_its_pattern_is_released() {
+        let released = pattern(SOURCE);
+        let matcher = matcher(released, INPUT);
+        __axle_stdlib_regex_Pattern___release(released);
+        let other = pattern("[0-9]");
+        assert!(__axle_stdlib_regex_Matcher_find(matcher));
+        assert_eq!(__axle_stdlib_regex_Matcher_start(matcher), 1);
+        assert_eq!(__axle_stdlib_regex_Matcher_end(matcher), 3);
+        assert_eq!(__axle_stdlib_regex_Matcher_groupCount(matcher), 1);
+        assert!(!__axle_stdlib_regex_Matcher_find(matcher));
+        __axle_stdlib_regex_Matcher___release(matcher);
+        __axle_stdlib_regex_Pattern___release(other);
+    }
+
+    #[test]
+    fn test_a_matcher_of_the_null_pattern_is_null_and_finds_nothing() {
+        let matcher = matcher(0, INPUT);
+        assert_eq!(matcher, 0);
+        assert!(!__axle_stdlib_regex_Matcher_find(matcher));
+    }
 
     // The pattern is invalid on purpose: the test needs the engine's own refusal.
     #[allow(clippy::invalid_regex)]

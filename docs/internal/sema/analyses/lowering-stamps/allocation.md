@@ -487,7 +487,7 @@ and `tests/samples/compile_pass/stdlib/text/string_builder_returned_through_appe
 | Reader | Behaviour |
 |---|---|
 | escape (`OriginMap`, `collector::mark_reaching_allocs`, `reassign_sources`, arena `frame_escape`) | a binding of the result holds the named arguments' allocations: when it escapes, they escape |
-| `drop_insertion` `join_backing` and the flag candidates | a result naming one argument joins that argument's backing at the declaration, exactly as `let b = a;` does: moving `b` withholds `a`, and a flag serves a move on one path |
+| `drop_insertion` `join_backing` and the flag candidates | a result naming one argument joins that argument's backing at the declaration, exactly as `let b = a;` does: moving `b` withholds `a`, and a flag serves a move on one path. A `Shared<T>` argument is never joined: it is released through its count, and the release of the result would run on the handle |
 | `drop_insertion` `bindings::result_names` | a result naming several arguments, or stored by an assignment, withholds every named argument when the name moves: a leak, never a second release |
 | `returns_fresh` | a callee handing back the argument it was given returns what that argument is in the caller: a fresh local through `me()` stays `SoleOwner` |
 | `own_arg_temps` (`OwnershipFacts::result_names_an_argument`) | a call result that may name one of its arguments is a view with an owner already, so no temporary is named for it: a leak at worst, never a second release |

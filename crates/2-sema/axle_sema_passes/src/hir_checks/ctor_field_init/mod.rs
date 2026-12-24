@@ -1,13 +1,14 @@
-//! **E0740** — a constructor that may complete with a non-nullable heap field
-//! left unassigned, and **E0777** — one that may complete without reaching a
+//! **E0740** — a constructor that may complete with a field left at a zero its
+//! type does not have, and **E0777** — one that may complete without reaching a
 //! base constructor.
 //!
-//! A bare `Shared<T>` / `Weak<T>` / owned-object / array / string field
-//! satisfies [`zero_init_owner::zero_init_is_a_dangling_owner`]: its zero value
-//! is read back as a live pointer. A constructor that leaves one unwritten on a
-//! path that *completes* construction makes the object zero-initialised, and
-//! the field's teardown dereferences the null it holds — a SEGFAULT. The rule
-//! proves, per constructor, that every such field is *definitely assigned* on
+//! A `Shared<T>`, `Weak<T>`, owned-object, array, string or function field has
+//! no zero value ([`null_places_when_zeroed`]): the null is read back as a live
+//! pointer. A constructor that leaves one unwritten on a path that *completes*
+//! construction makes the object zero-initialised, and the field's teardown, a
+//! read of it or a call through it dereferences that null. A struct field owes
+//! each such place inside it, whether the constructor stores the struct whole or
+//! field by field. The rule proves, per constructor, that every such place is *definitely assigned* on
 //! every path to a normal exit: the field counterpart of the E0010
 //! definite-assignment rule, sharing its contract — a forward dataflow carrying
 //! "fields assigned so far", intersected at each branch join, with an arm that
@@ -39,6 +40,8 @@
 //! excluded (no constructors by design, built by a literal naming every field),
 //! as is a class synthesised from stdlib metadata, whose constructor lives in
 //! the stdlib build.
+//!
+//! [`null_places_when_zeroed`]: axle_hir::program::HirProgram::null_places_when_zeroed
 
 mod facts;
 mod fields;

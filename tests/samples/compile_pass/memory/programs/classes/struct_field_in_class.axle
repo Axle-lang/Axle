@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// A class holds a value struct that owns a string, rewritten through a mutating method and read
+// back after each rewrite. The struct's string is replaced on every rewrite, so each displaced
+// buffer is released once and the final text must match.
+struct Range {
+    lo    : i32;
+    hi    : i32;
+    label : string;
+}
+
+class Plan {
+    pub r    : Range;
+    pub hist : i32[];
+
+    constructor(lo : i32, hi : i32) {
+        self.r = Range { lo: lo, hi: hi, label: "r" + lo.toString() };
+        self.hist = new i32[hi as i64 - lo as i64 + 1];
+    }
+
+    pub fn widen(mut self, by : i32) : void {
+        self.r.hi = self.r.hi + by;
+        self.r.label = "w" + self.r.hi.toString();
+        self.hist[0] = self.r.hi;
+    }
+
+    drop() {
+        self.r.lo = -9;
+    }
+}
+
+fn build(seed : i32) : Plan {
+    return new Plan(seed, seed + 3);
+}
+
+fn main() : i32 {
+    var total : i32 = 0;
+    for (i of 0..12) {
+        let p : Plan = build(i);
+        for (k of 0..5) {
+            p.widen(1);
+        }
+        if (p.r.hi != i + 3 + 5) {
+            return 1;
+        }
+        if (p.r.label != "w" + (i + 8).toString()) {
+            return 2;
+        }
+        total = total + p.hist[0];
+    }
+    if (total != 8 * 12 + 66) {
+        return 3;
+    }
+    return 0;
+}

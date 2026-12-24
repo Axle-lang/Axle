@@ -1,0 +1,63 @@
+// EXPECTED_EXIT: 0
+// A class holds an enum field whose payload is an object; the field is replaced only on turns
+// divisible by three. The payload displaced by each replacement is released once, and the last
+// payload is released with the holder.
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log   : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+        self.v = -14;
+    }
+}
+
+enum Slot {
+    Empty,
+    Full(Node),
+}
+
+class Box {
+    pub s : Slot;
+
+    constructor(log : Shared<Log>) {
+        self.s = Slot::Full(new Node(1, log));
+    }
+}
+
+fn toggle(mut b : Box, k : i32, log : Shared<Log>) : void {
+    if (k % 3 == 0) {
+        b.s = Slot::Full(new Node(k, log));
+    }
+}
+
+fn scenario(log : Shared<Log>) : i32 {
+    let b : Box = new Box(log);
+    for (k of 1..10) {
+        toggle(mut b, k, log);
+    }
+    let last : i32 = match b.s {
+        Slot::Full(n) => n.v,
+        Slot::Empty => -1,
+    };
+    if (last != 9) { return 1; }
+    return 0;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let code : i32 = scenario(log);
+    if (code != 0) { return code; }
+    // Created: the initial node plus three replacements; each is released once.
+    if (log.n != 4) { return 2; }
+    return 0;
+}

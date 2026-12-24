@@ -1,0 +1,46 @@
+// EXPECTED_EXIT: 0
+// An outer struct holds an inner struct that holds an enum with a string payload; the outer value
+// is copied and the copy's enum is replaced. The string in each enum is its own allocation, so the
+// source and the copy each release theirs exactly once.
+enum Tag {
+    Unset,
+    Named(string),
+}
+
+struct Inner {
+    pub tag  : Tag;
+    pub hits : i32;
+}
+
+struct Outer {
+    pub inner : Inner;
+    pub stamp : i32;
+}
+
+fn make(n : i32) : Outer {
+    let label : string = "item-" + n.toString();
+    return Outer { inner: Inner { tag: Tag::Named(label), hits: n }, stamp: n * 10 };
+}
+
+fn label_len(o : Outer) : i32 {
+    return match o.inner.tag {
+        Tag::Named(s) => s.length,
+        Tag::Unset => 0,
+    };
+}
+
+fn main() : i32 {
+    var acc : i32 = 0;
+    for (k of 1..6) {
+        let src : Outer = make(k);
+        var dup : Outer = make(k + 100);
+        dup.inner.tag = Tag::Named("copy");
+        if (label_len(src) != 6) { return 1; }
+        if (label_len(dup) != 4) { return 2; }
+        if (src.inner.hits != k) { return 3; }
+        acc = acc + dup.inner.hits + src.stamp;
+    }
+    // dup.hits = k + 100 and stamp = 10k, so the sum over k = 1..5 is 5 * 100 + 15 + 150.
+    if (acc != 665) { return 4; }
+    return 0;
+}

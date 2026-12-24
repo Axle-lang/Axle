@@ -51,7 +51,7 @@ and where it dies*. The two are kept apart on purpose — one fact, one place.
 //     "data": { "functions": [ { "function": "main", "locals": [
 //       { "name":"s", "type":"string", "owns_storage":true,
 //         "aliases":[], "aliased_by":[], "handed_to":[],
-//         "released":false, "released_by":[] } ] } ] } }
+//         "released":false, "released_by":[], "why_not_released":[] } ] } ] } }
 ```
 
 `released_by` names the statement the compiler inserted —
@@ -75,6 +75,10 @@ anything it cannot prove as not-owned, so a returned allocation shows as
 unreleased in the function that made it — correctly, because its caller owns
 it. The list is *where the compiler declined to prove ownership*, which is the
 list worth reading.
+
+`why_not_released` on a binding that owns storage and has no release lists the
+refusals the decision journal filed about it (`why`, `unblock`, `detail`). It is
+empty when none was filed, as for a value handed to a new holder.
 
 The opposite failure is not reported because it cannot occur: `axle_sema_kernel`'s
 `ReleaseLedger` files one release per backing and refuses a second, so this

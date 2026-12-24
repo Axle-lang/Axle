@@ -72,9 +72,9 @@ pub(in crate::hir_checks) trait AssignmentFacts {
     /// What is being tracked.
     type Key: Copy + Eq + Hash;
 
-    /// The key `site` assigns, or `None` when the site assigns nothing this
-    /// check tracks.
-    fn definition(&self, site: Definition<'_>) -> Option<Self::Key>;
+    /// The keys `site` assigns, none when it assigns nothing this check tracks.
+    /// A store to a whole value assigns the key of every part tracked inside it.
+    fn definitions(&self, site: Definition<'_>) -> Vec<Self::Key>;
 
     /// A local is read, with the keys assigned on every path to the read.
     fn read_local(&mut self, _local: LocalId, _span: Span, _assigned: &MustAssigned<Self::Key>) {}
@@ -127,7 +127,7 @@ impl<F: AssignmentFacts> AssignmentFlow<F> {
     }
 
     fn define(&mut self, site: Definition<'_>) {
-        if let Some(key) = self.facts.definition(site) {
+        for key in self.facts.definitions(site) {
             self.assigned.assign(key);
         }
     }

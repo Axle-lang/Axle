@@ -1,0 +1,37 @@
+// EXPECTED_EXIT: 0
+// A HashSet of strings built in a loop: most adds are duplicates, and every rejected copy must be
+// released by the set's add. After removal and clear the set must behave as empty, with no string
+// left behind.
+use std::collections::HashSet;
+use std::text::i64ToString;
+
+fn main() : i32 {
+    let s : HashSet<string> = new HashSet<string>();
+    var fresh : i32 = 0;
+    for (i of 0..200) {
+        let k : string = "w" + i64ToString((i * 7 % 13) as i64);
+        if (s.add(k)) {
+            fresh = fresh + 1;
+        }
+    }
+    if (s.size() != 13) {
+        return 1;
+    }
+    if (fresh != 13) {
+        return 2;
+    }
+    if (!s.contains("w0")) {
+        return 3;
+    }
+    if (!s.remove("w5")) {
+        return 4;
+    }
+    if (s.contains("w5")) {
+        return 5;
+    }
+    s.clear();
+    if (s.size() != 0) {
+        return 6;
+    }
+    return 0;
+}

@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// A static factory builds an object with an owned array, then throws after the object is built and
+// stored. The caller holds a live object across the failing call, and the built object must be
+// released on the throw path without a double free.
+exception Refused extends RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+class Ticket {
+    pub code : i32;
+    pub pad  : i32[];
+
+    constructor(code : i32) {
+        self.code = code;
+        self.pad = new i32[code as i64 + 3];
+    }
+
+    pub static fn issue(code : i32) : Ticket ! Refused {
+        let t : Ticket = new Ticket(code);
+        if (code % 3 == 1) {
+            throw Refused("no ticket");
+        }
+        return t;
+    }
+
+    drop() {
+        self.code = -8;
+    }
+}
+
+fn main() : i32 {
+    var issued : i32 = 0;
+    var refused : i32 = 0;
+    for (i of 0..9) {
+        let held : Ticket = new Ticket(100 + i);
+        try {
+            let t : Ticket = Ticket::issue(i);
+            issued = issued + t.code;
+        } catch e : Refused {
+            refused = refused + 1;
+        }
+        if (held.code != 100 + i) {
+            return 1;
+        }
+    }
+    if (refused != 3) {
+        return 2;
+    }
+    if (issued != 0 + 2 + 3 + 5 + 6 + 8) {
+        return 3;
+    }
+    return 0;
+}

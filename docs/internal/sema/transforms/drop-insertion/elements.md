@@ -176,10 +176,10 @@ allowlist.
 | Statement-position `arr = <buffer acquired here>` on a candidate not filled by a store | cleared | every value the name holds is judged by the same rows, and the displaced one is released at the store with its slots; refused afterwards if any `let k = arr[i]` names one of its objects, which would outlive that mid-scope release |
 | Rebinding the array or an alias (lvalue `Local`) | disqualifies | the name stands for storage the walk never examined; asked on the lvalue so every present and future assignment spelling is covered |
 | Hand `drop arr` | cleared | it is the teardown itself and withholds the scope-exit release, so the walk it lowers to is the only one that visits the slots |
-| Hand `drop arr[i]` | cleared | it empties its slot, so the array's own walk finds nothing there and still visits the siblings |
+| Hand `drop arr[i]` | cleared | it empties its slot, so the array's own walk finds nothing there and still visits the siblings; the reclaim proof clears the same shape, for a field's array as well (`drop self.items[i]`) |
 | Bare candidate handed to an asked `own` parameter, under `OwnArgs::HandOver` | cleared | the call is the end of the caller's story; the question is what the caller gave up |
 | `let k = arr[i]`, under `OwnArgs::HandOver` | disqualifies | the second name outlives the hand-over, and the callee releases the object it names |
-| `return arr[i]` at a stable object slot (`HirIndexExpr::names_a_stable_slot`) | cleared | the walk takes the object out of its slot before the teardown ([A returned element](#a-returned-element)); any other spelling of the slot is an element read |
+| `return arr[i]` at a stable object slot of an array the body names (`names_a_slot_of_a_binding`) | cleared | the walk takes the object out of its slot before the teardown ([A returned element](#a-returned-element)); any other spelling of the slot is an element read |
 | `let b = arr`, `b` immutable | cleared, `b` a candidate too | a second name of the buffer, which `b` alone reaches once `arr` is re-bound ([A second name](#a-second-name)); the two names are judged as one group, so a refusal of either refuses both |
 
 ## An `own` array parameter

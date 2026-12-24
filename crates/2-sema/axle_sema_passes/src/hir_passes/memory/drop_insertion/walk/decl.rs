@@ -38,7 +38,7 @@ use crate::hir_analyses::alloc_routing::classify_array_buffer_init;
 use crate::hir_analyses::alloc_routing::{
     classify_constant_libc_buffer, reclaimed_with_frame, ArrayBufferDrop,
 };
-use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::FlagIntent;
+use crate::hir_passes::memory::drop_insertion::bindings::flag_minting::FlagIntent;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 use crate::hir_passes::memory::drop_insertion::PASS_NAME;
@@ -140,21 +140,15 @@ impl Walker<'_> {
             return;
         }
 
-        // `let g = make(...)` returning a fresh heap-env closure: this binding
+        // `let g = make(...)` or `let g = (x) => x + k;`: this binding
         // is the environment's sole owner, so it files a scope-exit
         // `DropClosureEnv`, whose stamped layout names each co-owned `Shared<T>`
         // field the teardown drops.
         //
-        // A directly-bound `Closure` literal is NOT filed: a heap-env literal
-        // has escaped (`env_tier` is `Heap` only when non-escape could not be
-        // proven), so freeing it here could dangle — the `Return` handler's
-        // escape-skip covers `return g`.
-        if matches!(decl.ty, HirType::Function(_))
-            && self.call_returns_owned_closure(decl.init.as_ref())
-        {
-            let layout = self
-                .closure_env_drop_of(decl.init.as_ref())
-                .unwrap_or_default();
+        // A heap-tier literal escaped somehow, so it is filed only for a name
+        // that provably keeps it to itself until it is returned, which the
+        // `Return` handler's escape-skip covers.
+        if let Some(layout) = self.closure_env_held_by(&decl) {
             self.file_release(
                 decl.local,
                 decl.init.as_ref(),
@@ -180,12 +174,10 @@ impl Walker<'_> {
         // An owning-payload enum local needs a tag-keyed `DropEnumPayload`,
         // but the inline value is a single owner: a re-bind or a projection
         // must not register a second drop of the same payload.
-        if let HirType::User(enum_id) = &decl.ty {
-            if self.tables.owning_enums.contains(enum_id) {
-                self.file_release(decl.local, decl.init.as_ref(), ReleasePlan::ByType);
-                out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
-                return;
-            }
+        if self.tables.is_owning_enum(&decl.ty) {
+            self.file_release(decl.local, decl.init.as_ref(), ReleasePlan::ByType);
+            out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
+            return;
         }
 
         // A stdlib handle-class local is a shared `i64` registry index, so

@@ -49,6 +49,8 @@
 //! other would round every 8-byte string to 16. `DEPTH_CAP` is the opposite: a
 //! retention policy, the same for everyone.
 
+pub(crate) mod freed_fill;
+
 use alloc::alloc::{alloc, dealloc, handle_alloc_error, Layout};
 use core::{mem, ptr};
 
@@ -58,17 +60,6 @@ use crate::diag;
 /// the cap a freed block is returned to the allocator, mirroring the arena
 /// freelist's chunk cap. A policy, so it is shared by every instance.
 pub(crate) const DEPTH_CAP: u32 = 64;
-
-/// Byte a retained block is filled with in debug builds, so a read through a
-/// stale pointer is visibly wrong rather than plausibly right.
-///
-/// `0xDD` for what it is not: not zero (an empty string, a false, a null), not
-/// ASCII (it will not print as text), and as a repeated `i64` it is
-/// `0xDDDDDDDDDDDDDDDD` - a length no allocation could have and an index no
-/// bounds check would pass. A value that is wrong in every reading is what
-/// makes the stale read stop at the read.
-#[cfg(debug_assertions)]
-const POISON_BYTE: u8 = 0xDD;
 
 /// One thread's free-lists: an intrusive LIFO head plus a live depth per class.
 ///
@@ -283,15 +274,14 @@ impl<const ALIGN: usize, const STEP: usize, const N: usize> BlockCache<ALIGN, ST
         let class = Self::class_bytes(total);
         if let Some(idx) = Self::class_index(class) {
             if self.depth[idx] < DEPTH_CAP {
-                // Poison, so a use-after-free reads a pattern no length, index or
+                // Filled, so a use-after-free reads a pattern no length, index or
                 // text takes, not another live block of the class.
-                // SAFETY: `base` owns `class` bytes, which is what is written.
-                #[cfg(debug_assertions)]
-                unsafe {
-                    ptr::write_bytes(base, POISON_BYTE, class)
-                };
+                if cfg!(debug_assertions) {
+                    // SAFETY: `base` owns `class` bytes, which is what is written.
+                    unsafe { freed_fill::fill_freed(base, class) };
+                }
                 // Push: stash the current head in the block's first word, then
-                // make the block the new head. Written *after* the poison, or
+                // make the block the new head. Written *after* the fill, or
                 // the fill would erase the link. SAFETY: `base` owns >= `class`
                 // (>= STEP >= 8) bytes, so its first word is in-bounds.
                 unsafe { *(base as *mut *mut u8) = self.heads[idx] };

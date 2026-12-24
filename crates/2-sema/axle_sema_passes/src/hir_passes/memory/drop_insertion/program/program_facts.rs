@@ -214,7 +214,7 @@ impl ProgramFacts {
             trait_ids,
             handle_classes,
             trait_dispatch,
-            returns_owned_closure: compute_returns_owned_closure(program),
+            returns_owned_closure: compute_returns_owned_closure(program, ownership),
             owned_arrays,
             unique_array_params,
             native_fns: function_ids(&|f| f.is_native),

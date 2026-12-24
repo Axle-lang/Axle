@@ -1,0 +1,294 @@
+//! What the decision journal says about a name whose type does not settle
+//! whether its exit frees what it holds: applied and refused alike.
+
+use axle_hir_core::stamp::Reason;
+
+use axle_hir::program::HirProgram;
+
+use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
+
+use super::analyze_code;
+
+const NODE: &str = "class Node { pub v : i32; constructor(v : i32) { self.v = v; } drop() {} }
+fn made(v : i32) : Node { return new Node(v); }
+";
+
+const BOX: &str = "class Box { pub item : Node;
+    constructor(c : i32) { if (c > 0) { self.item = made(1); } self.item = made(2); } }
+";
+
+/// The release lines filed while `NODE` and `source` are analysed, beside the
+/// program they are about.
+struct Filed {
+    program: HirProgram,
+    lines: Vec<Decision>,
+}
+
+impl Filed {
+    fn of(source: &str) -> Self {
+        let recording = recorder().expect("a fresh thread is not recording");
+        let program = analyze_code(&format!("{NODE}{source}")).expect("the fixture compiles");
+        let lines = recording
+            .take()
+            .into_iter()
+            .filter(|decision| decision.subject == Subject::NameRelease)
+            .collect();
+        Filed { program, lines }
+    }
+
+    /// The refusals filed on a node or a name of the function `name`.
+    fn refused_in(&self, name: &str) -> Vec<&Decision> {
+        let function = self
+            .program
+            .functions
+            .iter()
+            .find(|f| f.name == name)
+            .map(|f| f.id)
+            .expect("the fixture declares the function");
+        self.lines
+            .iter()
+            .filter(|line| line.function == Some(function))
+            .filter(|line| matches!(line.outcome, Outcome::Declined(_)))
+            .collect()
+    }
+}
+
+/// The release outcomes filed while `NODE` and `source` are analysed.
+fn release_outcomes(source: &str) -> Vec<Outcome> {
+    Filed::of(source)
+        .lines
+        .into_iter()
+        .map(|decision| decision.outcome)
+        .collect()
+}
+
+#[test]
+fn test_release_journal_a_choice_of_new_objects_is_filed_as_released() {
+    let outcomes =
+        release_outcomes("fn f(c : i32) : i32 { let n = c > 0 ? made(1) : made(2); return n.v; }");
+    assert!(outcomes.contains(&Outcome::Applied(Reason::EveryBranchYieldsAnOwnedObject)));
+}
+
+#[test]
+fn test_release_journal_a_choice_of_two_owners_is_filed_with_its_flag() {
+    let outcomes = release_outcomes(
+        "fn f(c : i32, lent : Node) : i32 { let n = c > 0 ? lent : made(2); return n.v; }",
+    );
+    assert!(outcomes.contains(&Outcome::Applied(Reason::TheBranchTakenSaysWhoReleases)));
+}
+
+#[test]
+fn test_release_journal_a_loan_beside_an_alias_is_filed_with_its_flag() {
+    let outcomes = release_outcomes(
+        "fn f(c : i32, mut lent : Node) : i32 {
+    var n = made(1); let kept = n;
+    if (c > 0) { n = lent; }
+    return n.v + kept.v;
+}",
+    );
+    assert!(outcomes.contains(&Outcome::Applied(Reason::TheBranchTakenSaysWhoReleases)));
+}
+
+#[test]
+fn test_release_journal_a_loan_copied_after_its_store_is_filed_as_refused() {
+    let outcomes = release_outcomes(
+        "fn f(c : i32, mut lent : Node) : i32 {
+    var n = made(1);
+    if (c > 0) { n = lent; }
+    let kept = n;
+    return n.v + kept.v;
+}",
+    );
+    assert!(outcomes.contains(&Outcome::Declined(Blocker::LoanNoFlagFollows)));
+}
+
+#[test]
+fn test_release_journal_a_closure_of_ones_own_is_filed_as_released() {
+    let outcomes = release_outcomes(
+        "fn adder(k : i32) : (i32) => i32 { let add = (x : i32) => x + k; return add; }
+fn f(k : i32) : i32 { let add = adder(k); return add(1); }",
+    );
+    let released = Outcome::Applied(Reason::NobodyElseHoldsTheEnvironment);
+    assert!(
+        outcomes
+            .iter()
+            .filter(|outcome| **outcome == released)
+            .count()
+            >= 2
+    );
+}
+
+#[test]
+fn test_release_journal_a_returned_parameter_is_filed_as_refused() {
+    let outcomes = release_outcomes(
+        "fn pick(c : i32, theirs : (i32) => i32) : (i32) => i32 {
+    if (c > 0) { return theirs; }
+    return (x : i32) => x + c;
+}",
+    );
+    assert!(outcomes.contains(&Outcome::Declined(Blocker::EnvironmentHeldElsewhere)));
+}
+
+/// A constructor store whose predecessor sits in a branch cannot tell what it
+/// displaces: the leak is filed with the clause that declined it.
+#[test]
+fn test_release_journal_a_store_after_a_branch_store_is_filed_with_its_clause() {
+    let filed = Filed::of(&format!(
+        "{BOX}fn f(c : i32) : i32 {{ let b = new Box(c); return b.item.v; }}"
+    ));
+    assert!(filed.lines.iter().any(|line| {
+        line.outcome == Outcome::Declined(Blocker::DisplacedStoreUnplaced)
+            && line.detail.contains("EarlierWriteUnplaced")
+            && line.node.is_some()
+            && line.function.is_some()
+    }));
+}
+
+#[test]
+fn test_release_journal_a_refused_loan_names_the_binding() {
+    let filed = Filed::of(
+        "fn f(c : i32, mut lent : Node) : i32 {
+    var n = made(1);
+    if (c > 0) { n = lent; }
+    let kept = n;
+    return n.v + kept.v;
+}",
+    );
+    assert!(filed
+        .refused_in("f")
+        .iter()
+        .any(|line| line.is_about_name("n")));
+}
+
+#[test]
+fn test_release_journal_a_released_object_files_no_refusal() {
+    let filed = Filed::of("fn f() : i32 { let n = made(1); return n.v; }");
+    assert!(filed.refused_in("f").is_empty(), "{:?}", filed.lines);
+}
+
+#[test]
+fn test_release_journal_an_object_released_each_turn_files_no_refusal() {
+    let filed = Filed::of(
+        "fn f() : i32 { var total = 0; for (i of 0..3) { let n = made(i); total = total + n.v; }
+    return total; }",
+    );
+    assert!(filed.refused_in("f").is_empty(), "{:?}", filed.lines);
+}
+
+#[test]
+fn test_release_journal_an_object_released_in_a_branch_files_no_refusal() {
+    let filed =
+        Filed::of("fn f(c : i32) : i32 { if (c > 0) { let n = made(1); return n.v; } return 0; }");
+    assert!(filed.refused_in("f").is_empty(), "{:?}", filed.lines);
+}
+
+#[test]
+fn test_release_journal_an_owned_parameter_released_by_its_callee_files_no_refusal() {
+    let filed = Filed::of(
+        "fn eat(own n : Node) : i32 { return n.v; }
+fn f() : i32 { return eat(made(1)); }",
+    );
+    assert!(filed.refused_in("eat").is_empty(), "{:?}", filed.lines);
+    assert!(filed.refused_in("f").is_empty(), "{:?}", filed.lines);
+}
+
+const ARRAYS: &str = "fn mk(v : i32) : i32[] { var x = new i32[4]; x[0] = v; return x; }
+";
+
+/// One program whose storage nobody releases, and the premise the journal must
+/// name for it.
+struct Unreleased {
+    body: &'static str,
+    blocker: Blocker,
+}
+
+impl Unreleased {
+    fn assert_filed(&self) {
+        let filed = Filed::of(&format!("{ARRAYS}{}", self.body));
+        let found: Vec<Outcome> = filed
+            .refused_in("f")
+            .iter()
+            .map(|line| line.outcome)
+            .collect();
+        assert!(
+            found.contains(&Outcome::Declined(self.blocker)),
+            "{:?} is not among {found:?} for\n{}",
+            self.blocker,
+            self.body
+        );
+    }
+}
+
+/// An owner declared by the loop header has no place for a snapshot.
+#[test]
+fn test_release_journal_a_header_owner_mixed_by_turns_is_filed() {
+    Unreleased {
+        body: "fn f(n : i32) : i32 {
+    var b = mk(2);
+    var k = 0;
+    for (var a = mk(1); k < n; k = k + 1) {
+        if (k == 1) { return a[0]; }
+        a = b;
+    }
+    return b[0];
+}",
+        blocker: Blocker::LoanTurnsNotHeldApart,
+    }
+    .assert_filed();
+}
+
+/// An outer name keeps reading a value declared in a block that ends first.
+#[test]
+fn test_release_journal_a_value_read_past_its_block_is_filed() {
+    Unreleased {
+        body: "fn f(p : i32[], n : i32) : i32 {
+    var a = p;
+    for (k of 0..n) { let c = mk(7); a = c; }
+    return a[0];
+}",
+        blocker: Blocker::LoanOwnerEndsFirst,
+    }
+    .assert_filed();
+}
+
+/// An array lent on one path, with no flag to follow it, is released on none.
+#[test]
+fn test_release_journal_a_loan_on_one_path_is_filed_for_an_array() {
+    Unreleased {
+        body: "fn f(c : i32, p : i32[]) : i32 {
+    var a = mk(1);
+    if (c > 0) { a = p; }
+    let kept = a;
+    return a[0] + kept[0];
+}",
+        blocker: Blocker::LoanNoFlagFollows,
+    }
+    .assert_filed();
+}
+
+/// Every loop whose storages are all released stays silent, a swap included.
+#[test]
+fn test_release_journal_loops_that_release_everything_file_no_refusal() {
+    const BODIES: [&str; 4] = [
+        "for (k of 0..n) { let t = a; a = b; b = t; }",
+        "for (k of 0..n) { let t = a; a = b; total = total + t[0]; }",
+        "for (k of 0..n) { a = mk(k); }",
+        "for (k of 0..n) { let c = mk(k); total = total + c[0]; }",
+    ];
+    for body in BODIES {
+        let filed = Filed::of(&format!(
+            "{ARRAYS}fn f(n : i32) : i32 {{
+    var total = 0;
+    var a = mk(1);
+    var b = mk(2);
+    {body}
+    return total + a[0] + b[0];
+}}"
+        ));
+        assert!(
+            filed.refused_in("f").is_empty(),
+            "{body}: {:?}",
+            filed.lines
+        );
+    }
+}

@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// Two defer blocks in an inner frame run last-in first-out, both when it returns and when it
+// throws. A middle frame adds its own defer, an outer frame catches and rethrows, and the trace
+// code must record the exact order on each path.
+exception Stop extends RuntimeException {
+    constructor(m : string) {
+        super(m);
+    }
+}
+
+class Trace {
+    pub code : i32 = 0;
+}
+
+fn inner(mut tr : Shared<Trace>, n : i32) : i32 ! Stop {
+    defer {
+        tr.code = tr.code * 10 + 1;
+    }
+    defer {
+        tr.code = tr.code * 10 + 2;
+    }
+    if (n > 0) {
+        throw Stop("inner");
+    }
+    return 7;
+}
+
+fn middle(mut tr : Shared<Trace>, n : i32) : i32 ! Stop {
+    defer {
+        tr.code = tr.code * 10 + 3;
+    }
+    return inner(mut tr, n);
+}
+
+fn outer(mut tr : Shared<Trace>, n : i32) : i32 ! Stop {
+    try {
+        return middle(mut tr, n);
+    } catch e : Stop {
+        tr.code = tr.code * 10 + 5;
+        throw Stop("again");
+    }
+}
+
+fn main() : i32 {
+    let tr : Shared<Trace> = share new Trace();
+    var v : i32 = 0;
+    try {
+        v = outer(mut tr, 0);
+    } catch e : Stop {
+        return 9;
+    }
+    if (v != 7) {
+        return 1;
+    }
+    if (tr.code != 213) {
+        return 2;
+    }
+    tr.code = 0;
+    try {
+        let w : i32 = outer(mut tr, 1);
+        return 3;
+    } catch e : Stop {
+        if (tr.code != 2135) {
+            return 4;
+        }
+    }
+    return 0;
+}

@@ -1,0 +1,43 @@
+// EXPECTED_EXIT: 0
+// An owned array returned from inside a loop, from a break-like early return, while the loop has
+// built part of it: every built object must go to the caller, the unbuilt tail stays empty.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        self.v = -8;
+    }
+}
+
+fn prefix(n : i64, stopAt : i64) : Node[] {
+    var out : Node[] = new Node[n];
+    for (i of 0..n) {
+        out[i] = new Node((i as i32) * 2);
+        if (i == stopAt) {
+            return out;
+        }
+    }
+    return out;
+}
+
+fn main() : i32 {
+    var sum : i64 = 0;
+    for (t of 0..30) {
+        let got : Node[] = prefix(8, t % 8);
+        let stop : i64 = t % 8;
+        if (got[stop].v != (stop as i32) * 2) {
+            return 1;
+        }
+        if (got[0].v != 0) {
+            return 2;
+        }
+        sum = sum + got.length;
+    }
+    if (sum != 30 * 8) {
+        return 3;
+    }
+    return 0;
+}

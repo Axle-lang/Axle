@@ -16,6 +16,7 @@
 //! - a scalar read or written through the buffer a `T[][]` slot holds
 //!   (`arr[i][j]`, `arr[i].length`, `arr[i][j] = …`);
 //! - a statement-position `arr[i] = <fresh unique owner>`;
+//! - a `drop arr[i]` that empties its slot;
 //! - for a field, a whole-field store of a fresh, slot-owning buffer.
 //!
 //! Everything else refuses the place.
@@ -39,6 +40,8 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeRe
 
 use super::binding_life::BindingLife;
 use super::unrowed_kinds::stmt_kinds_without_row;
+
+mod named_slots;
 
 /// One array place the proof reasons about.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -96,44 +99,6 @@ pub(super) struct OwnershipScan<'a> {
 }
 
 impl OwnershipScan<'_> {
-    /// The candidate place an expression names outright, if any.
-    pub(super) fn place(&self, expr: &HirExpr) -> Option<Place> {
-        match &expr.peel_transparent().kind {
-            HirExprKind::Local(id) => self
-                .candidates
-                .contains(&Place::Local(*id))
-                .then_some(Place::Local(*id)),
-            HirExprKind::Field(fe) => {
-                let place = Place::Field {
-                    origin: fe.origin,
-                    index: fe.index,
-                };
-                self.candidates.contains(&place).then_some(place)
-            }
-            _ => None,
-        }
-    }
-
-    /// `Some((place, index))` when `expr` reads one slot of a candidate.
-    pub(super) fn element_read<'e>(&self, expr: &'e HirExpr) -> Option<(Place, &'e HirExpr)> {
-        let HirExprKind::Index(index) = &expr.kind else {
-            return None;
-        };
-        self.place(&index.receiver)
-            .map(|place| (place, &*index.idx))
-    }
-
-    /// `Some((place, assign))` when `expr` stores into one slot of a candidate.
-    fn element_store<'e>(&self, expr: &'e HirExpr) -> Option<(Place, &'e HirAssignExpr)> {
-        let HirExprKind::Assign(assign) = &expr.kind else {
-            return None;
-        };
-        let HirLValue::Index { receiver, .. } = &assign.target else {
-            return None;
-        };
-        self.place(receiver).map(|place| (place, assign))
-    }
-
     fn reject(&mut self, place: Place) {
         self.rejected.insert(place);
     }
@@ -142,44 +107,6 @@ impl OwnershipScan<'_> {
         if self.candidates.contains(&Place::Local(local)) {
             self.reject(Place::Local(local));
         }
-    }
-
-    /// The index of a write target that addresses one slot of a candidate, in
-    /// which case the receiver is the store, not a read.
-    fn store_target_index<'e>(&self, lvalue: &'e HirLValue) -> Option<&'e HirExpr> {
-        let HirLValue::Index { receiver, idx, .. } = lvalue else {
-            return None;
-        };
-        self.place(receiver).is_some().then_some(idx)
-    }
-
-    /// `Some(index)` when `lvalue` writes one field **through** a slot object
-    /// (`arr[i].v = …`). The object stays in its slot; only one of its fields is
-    /// written, which names nothing here.
-    fn field_write_through_element<'e>(&self, lvalue: &'e HirLValue) -> Option<&'e HirExpr> {
-        let HirLValue::Field { receiver, .. } = lvalue else {
-            return None;
-        };
-        self.element_read(receiver).map(|(_, idx)| idx)
-    }
-
-    /// `Some((place, index, names_storage))` when `expr` reads one field of a
-    /// candidate's slot object. A scalar field is a copied value re-read from
-    /// the slot at every use; a field that names storage hands out a pointer the
-    /// release would dangle, so the caller refuses it.
-    pub(super) fn projected_element<'e>(
-        &self,
-        expr: &'e HirExpr,
-    ) -> Option<(Place, &'e HirExpr, bool)> {
-        let (HirExprKind::Field(field) | HirExprKind::SafeField(field)) = &expr.kind else {
-            return None;
-        };
-        let (place, idx) = self.element_read(&field.receiver)?;
-        // `can_carry_storage` already includes `names_heap_storage`, and adds a
-        // struct value, which can carry the pointers its own fields hold: the
-        // same reading a fresh struct literal is judged by.
-        let view = expr.ty.can_carry_storage();
-        Some((place, idx, view))
     }
 
     fn reject_projected(&mut self, place: Place, names_storage: bool) {
@@ -321,6 +248,11 @@ impl HirVisit for OwnershipScan<'_> {
                     }
                     None => walk_hir_stmt(self, stmt),
                 }
+            }
+            // A hand `drop arr[i]` releases the object and empties its slot, so it
+            // displaces one as a store of `null` does.
+            HirStmtKind::Free(operand) if self.emptied_slot(operand).is_some() => {
+                self.stored_here.extend(self.emptied_slot(operand));
             }
             stmt_kinds_without_row!() => walk_hir_stmt(self, stmt),
         }

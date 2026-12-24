@@ -5,6 +5,7 @@
 //! Entry: one body, read-only. Exit: name sets and classifications the walker reads
 //! when it registers or withholds a release.
 
+mod beyond_use;
 pub(super) mod borrow_alias;
 pub(super) mod call_moves;
 mod call_positions;
@@ -19,6 +20,7 @@ pub(super) mod drop_flags;
 pub(super) mod explicit_free;
 pub(super) mod flag_candidates;
 pub(super) mod flag_in_place;
+pub(super) mod flag_minting;
 pub(super) mod flag_statements;
 pub(super) mod flagged_stores;
 pub(super) mod fresh_storage;
@@ -29,6 +31,7 @@ pub(super) mod own_param_binding;
 pub(super) mod own_params;
 pub(super) mod owner_set;
 pub(super) mod parked_locals;
+pub(super) mod partly_owned_choice;
 pub(super) mod reclaimable_ty;
 pub(super) mod result_names;
 pub(super) mod sole_use_temps;

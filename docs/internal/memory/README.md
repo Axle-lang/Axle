@@ -137,11 +137,13 @@ Each point below is an invariant the memory subsystem keeps end to end.
 - **A branching handle hands over a count from whichever arm runs.** A
   `Shared<T>`-typed `?:`, `match`, `match type` or `??` that a `let`, an assignment, a
   `return` or a body's tail takes gets a `RefcountInc` at each leaf that aliases a live
-  handle (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/refcount_balance/branch_arms.rs`).
+  handle (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/refcount_balance/owned_value.rs`).
   The binding's scope-exit decrement then meets a count it owns.
   - The leaves are the ones `HirExpr::value_leaves` names, through any nesting and any block tail.
   - Without it, `let c = flag ? a : b;` released one of `a` and `b` twice.
   - `let c = maybe ?? fallback;` did the same.
+  - A handle written into a struct literal or an enum payload is counted by the same door,
+    leaf by leaf.
 - **A `void` body yields nothing.** Lowering parks a block's last statement as
   its result; a `void` function moves it back among the statements
   (`HirBlock::settle_result_as_statement`), so a tail store is not read as the
@@ -184,9 +186,11 @@ Each point below is an invariant the memory subsystem keeps end to end.
   a matching increment, that release frees the object while the field or element
   still holds it.
 
-  A projection chain that carries a side effect (a `Call`) is not incremented. It
-  cannot be re-evaluated for the increment without re-running the effect. A
-  fresh-allocation init already starts the count at 1.
+  The increment of `slots[i]` spells the projection a second time. A projection that
+  runs something (`slots[next()]`) cannot be spelled twice, so it is read once into a
+  temporary, and the count is raised on that:
+  `{ let t = slots[next()]; RefcountInc(t); t }`. A fresh-allocation init already
+  starts the count at 1.
 - **Balance is held by construction, not by a check.** `refcount_balance` inserts
   the increments and `drop_insertion` the decrements after the ownership walk has
   run, so no pass counts them against each other; the `ALLOC_BALANCED` samples in

@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// A struct field holding an object and a field holding an array are both overwritten inside a loop.
+// Every displaced object must be released once; the array field must keep the newest buffer alive.
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v : i32;
+    log   : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+        self.v = 0;
+    }
+}
+
+struct Slotted {
+    pub node : Node;
+    pub buf  : i32[];
+}
+
+fn fresh_buf(n : i32) : i32[] {
+    var b : i32[] = new i32[n];
+    for (i of 0..n) {
+        b[i] = i + n;
+    }
+    return b;
+}
+
+fn run(log : Shared<Log>, turns : i32) : i32 {
+    var s : Slotted = Slotted { node: new Node(0, log), buf: fresh_buf(1) };
+    for (t of 1..turns + 1) {
+        s.node = new Node(t, log);
+        s.buf = fresh_buf(t + 1);
+        if (s.node.v != t) { return 1; }
+        if (s.buf[t] != t + t + 1) { return 2; }
+    }
+    if (s.buf[0] != turns + 1) { return 3; }
+    return 0;
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let code : i32 = run(log, 4);
+    if (code != 0) { return code; }
+    if (log.n != 5) { return 9; }
+    return 0;
+}

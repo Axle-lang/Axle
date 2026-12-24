@@ -307,10 +307,10 @@ native/
   system/                                    129  (2 files)
     log.rs                                   123
     mod.rs                                     6
-  text/                                      883  (5 files)
+  text/                                      898  (5 files)
     json.rs                                   19
     mod.rs                                     6
-    regex.rs                                 339
+    regex.rs                                 354
     text.rs                                  415
     uuid.rs                                  104
 ```

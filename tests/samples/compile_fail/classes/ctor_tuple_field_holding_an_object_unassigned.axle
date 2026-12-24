@@ -1,0 +1,24 @@
+// EXPECT_ERROR: E0740
+// A tuple left at zero has no object in its first slot.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Box {
+    pair : (Node, i32);
+
+    constructor() {}
+
+    pub fn first(self) : i32 {
+        return self.pair.0.v;
+    }
+}
+
+fn main() : i32 {
+    let b = new Box();
+    return b.first();
+}

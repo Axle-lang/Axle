@@ -43,6 +43,29 @@ impl HirExpr {
     }
 }
 
+/// Looks for a local whose value names storage.
+#[derive(Default)]
+struct StorageReads {
+    found: bool,
+}
+
+impl HirVisit for StorageReads {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        self.found |= matches!(expr.kind, HirExprKind::Local(_)) && !expr.ty.names_no_storage();
+        walk_hir_expr(self, expr);
+    }
+}
+
+impl HirExpr {
+    /// `true` when some local read inside this expression names storage, so the
+    /// value may be, or hold, what a local of the frame already reaches.
+    pub fn reads_a_local_naming_storage(&self) -> bool {
+        let mut reads = StorageReads::default();
+        reads.visit_expr(self);
+        reads.found
+    }
+}
+
 impl HirStmt {
     /// Every local this statement reads or rebinds, anywhere inside it. A
     /// declaration names its own binding only through what its initialiser
@@ -60,7 +83,7 @@ impl HirStmt {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::HirNodeId;
-    use axle_hir_core::ty::HirType;
+    use axle_hir_core::ty::{ArraySize, HirType};
 
     use crate::expr::{HirAssignExpr, HirLValue};
     use crate::stmt::HirStmtKind;
@@ -107,5 +130,32 @@ mod tests {
     #[test]
     fn test_locals_mentioned_of_a_literal_names_nothing() {
         assert!(ex(HirExprKind::IntLiteral(0)).locals_mentioned().is_empty());
+    }
+
+    #[test]
+    fn test_reads_a_local_naming_storage_finds_an_array_inside_a_store() {
+        let array = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::Array {
+                elem: Box::new(HirType::I32),
+                size: ArraySize::Dynamic,
+            },
+            HirExprKind::Local(LocalId::new(READ)),
+        );
+        assert!(rebind(WRITTEN, array).reads_a_local_naming_storage());
+    }
+
+    #[test]
+    fn test_reads_a_local_naming_storage_ignores_a_number() {
+        let number = ex(HirExprKind::Local(LocalId::new(READ)));
+        assert!(!number.reads_a_local_naming_storage());
+        assert!(!ex(HirExprKind::IntLiteral(0)).reads_a_local_naming_storage());
+    }
+
+    /// A target is written, not read.
+    #[test]
+    fn test_reads_a_local_naming_storage_ignores_the_target_of_a_store() {
+        assert!(!rebind(WRITTEN, ex(HirExprKind::IntLiteral(0))).reads_a_local_naming_storage());
     }
 }

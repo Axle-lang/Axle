@@ -22,7 +22,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{CleanupSetId, HirNodeId, LocalId, ParamId};
+use axle_hir_core::ids::{CleanupSetId, FunctionId, HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{MachineForm, PointerNullability};
 
@@ -58,9 +58,11 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReaders, ReleasePlan, Withheld,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
+use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
 use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::StringAccumulators;
+use crate::hir_passes::memory::drop_insertion::reclaim::turns::leaving::LeavingValues;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 use crate::hir_passes::LocalMinter;
 
@@ -180,6 +182,11 @@ pub(in super::super) struct Walker<'a> {
     /// table loses a binding registered in the scope stack. Defends against a pre-pass drift;
     /// never fires in a sema-clean compilation.
     pub(in super::super) fn_span: Span,
+    /// The function walked, which the journal lines about its names carry.
+    pub(in super::super) function: FunctionId,
+    /// Each binding's source name, for those lines alone: empty while no
+    /// recorder is live.
+    pub(in super::super) local_names: HashMap<LocalId, String>,
     /// Stores whose superseded buffer was handed to a name that still reaches it, or whose reclaim
     /// stands down. The reclaim before such a store is skipped: the buffer has a releaser, and the
     /// name that has it reads the buffer below the store.
@@ -190,6 +197,10 @@ pub(in super::super) struct Walker<'a> {
     /// and drained by whoever places the store — the statement walk, or the
     /// block tail that parks it in a block's result.
     pub(in super::super) store_epilogue: Vec<HirStmt>,
+    /// The local the branches of the choice being bound state its owner in,
+    /// from their marking until the flag is settled
+    /// (`bindings::partly_owned_choice`).
+    pub(in super::super) foreign_choice: Option<LocalId>,
     /// The block each local was declared in, by serial.
     ///
     /// Recorded for **every** binding, not only the owning ones: the name that
@@ -294,6 +305,12 @@ pub(in super::super) struct Walker<'a> {
     pub(super) named_field_stores: NamedFieldStores,
     /// The object fields a `return` takes out of a holder it releases (`fields::taken_field`).
     pub(in super::super) taken_fields: TakenFields,
+    /// The locals whose value may leave the body, which no snapshot may hold in
+    /// their place; `None` when no loop can mix two storages (`reclaim::turns`).
+    pub(in super::super) leaving_values: Option<LeavingValues>,
+    /// The locals a loop may leave on another owner's storage: which storage they
+    /// hold after it depends on the turns that ran, so none inherits a release.
+    pub(in super::super) mixed_by_turns: HashSet<LocalId>,
     /// The locals whose release the caller keeps because the body hands them on
     /// — kept for the entry bindings of [`Self::enter_body`], which asks the
     /// reclaim scan the same question over the body once they exist.
@@ -369,6 +386,9 @@ pub(in super::super) struct Walker<'a> {
     /// object another owner still holds. The per-slot walk is the one release
     /// [`Self::releases`] cannot arbitrate: a slot's pointer is a runtime value.
     pub(in super::super) sole_object_owners: HashSet<LocalId>,
+    /// The names that keep a closure environment to themselves, with its
+    /// teardown (`program::closure_env`).
+    pub(in super::super) sole_closure_names: HashMap<LocalId, ClosureEnvDrop>,
     /// The `own` array parameters every caller handed a sole owner and the body
     /// keeps alone (`elements::param_elements`): their entry bindings join
     /// [`Self::sole_object_owners`] when [`Self::enter_body`] mints them.

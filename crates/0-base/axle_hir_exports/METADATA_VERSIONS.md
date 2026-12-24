@@ -1761,3 +1761,13 @@ of a machine's frame, where they held a local.
 
 **What the mis-decode would have cost:** a blob a 105 reader produced would read the local's id as
 that index, and refuse the blob or name another local. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 107 — an allocation says it shares its slot with an object made elsewhere
+
+**What changed:** `AllocEscape` gained `SharesAHeapSlot`, appended.
+
+**Why the bytes move:** no existing index does, but an allocation of a carried body may now hold the
+new one.
+
+**What the mis-decode would have cost:** a 106 reader meeting that index would refuse the blob as
+corrupt instead of naming the version. `PINNED_SCHEMA_VERSION` moves with it.

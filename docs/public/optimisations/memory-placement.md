@@ -168,7 +168,7 @@ built program counts the allocator calls it makes — the standard library's
 included, not just yours — and prints the tally when it exits, even when that
 tally is zero.
 
-The two lines have a fixed shape. The numbers below are illustrative, not
+The lines have a fixed shape. The numbers below are illustrative, not
 a measurement of any program:
 
 ```text
@@ -176,6 +176,25 @@ $ axle build word_count.axle --alloc-stats -o word_count && ./word_count
 axle-alloc-stats: allocs=<n> bytes=<n> frees=<n> reallocs=<n> mean_bytes=<n> sized_freed_bytes=<n>
 axle-alloc-stats: hist <band_start>=<count> <band_start>=<count>
 ```
+
+`frees` counts only blocks the counter handed out. A `foreign_frees=<n>` line
+appears when memory it never saw was freed.
+
+When blocks are still allocated at exit, the report lists them by size, the
+largest holding first. A program that frees everything prints none of these
+lines:
+
+```text
+axle-alloc-stats: live_blocks=<n> live_bytes=<n>
+axle-alloc-stats: live size=<n> count=<n> kind=block
+axle-alloc-stats: live size=<n> count=<n> kind=string
+```
+
+A freed block is filled with the byte `0xDD`, so a read through a pointer kept
+after the free answers that pattern.
+
+`--emit=hir` also prints a `locals:` block for each function: every variable,
+its type, and what the compiler decided about its storage and release.
 
 The second line is a histogram of requested sizes by power-of-two band, so
 a `8=<count>` entry counts the requests between 8 and 15 bytes — usually the fastest

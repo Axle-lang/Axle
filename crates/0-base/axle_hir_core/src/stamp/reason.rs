@@ -311,4 +311,13 @@ pub enum Reason {
     /// Every wait on the frame has a machine form — an `await`, or a call to a
     /// body that is a machine — in a shape the machine can resume into.
     EveryWaitHasAMachineForm,
+    /// Every branch of a choice yields an object the frame made or was handed,
+    /// in one tier, so one release serves whichever ran.
+    EveryBranchYieldsAnOwnedObject,
+    /// One branch of a choice yields an object of the frame and another somebody
+    /// else's: a flag the branch sets says whether the frame releases it.
+    TheBranchTakenSaysWhoReleases,
+    /// Every function value a name holds, or a body returns, is held by nobody
+    /// else, so its holder frees the environment.
+    NobodyElseHoldsTheEnvironment,
 }

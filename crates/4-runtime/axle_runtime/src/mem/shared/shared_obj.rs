@@ -124,6 +124,9 @@ pub(crate) fn layout_for(user_size: usize) -> Option<Layout> {
 /// Allocate a `Shared<T>` block: `[ strong=1 | weak=1 | size ]` header + a
 /// `size`-byte payload, returning the **payload** pointer (`base + HEADER_SIZE`).
 ///
+/// An empty payload (a class with no field) is still a block: its handle is
+/// counted like any other, and a caller reads the counts without a null guard.
+///
 /// **Out-of-memory aborts the process** (the cache's `handle_alloc_error`, or
 /// libc's `abort` for a size no allocator could satisfy — the same OOM policy as
 /// `Box::new` / `Rc::new`), rather than raising a catchable Axle exception.
@@ -135,9 +138,6 @@ pub(crate) fn layout_for(user_size: usize) -> Option<Layout> {
 /// the price of the inlined fast path.
 #[no_mangle]
 pub extern "C" fn axle_shared_alloc(size: usize) -> *mut u8 {
-    if size == 0 {
-        return ptr::null_mut();
-    }
     let Some(layout) = layout_for(size) else {
         // `HEADER_SIZE + size` overflowed `usize` — a request no allocator can
         // satisfy. Treat it as OOM (the caller asked for ~usize::MAX bytes).
@@ -364,6 +364,19 @@ mod tests {
         let layout = layout_for(48).expect("48 bytes must not overflow");
         assert_eq!(layout.size(), HEADER_SIZE + 48);
         assert_eq!(layout.align(), ALIGN);
+    }
+
+    #[test]
+    fn test_shared_alloc_of_an_empty_payload_is_counted_like_any_other() {
+        let payload = axle_shared_alloc(0);
+        assert!(!payload.is_null());
+        // SAFETY: `payload` is live, and a header precedes it.
+        let size = unsafe { (*Header::of(payload)).size };
+        assert_eq!(size, 0);
+        refcount::axle_refcount_increment(payload);
+        assert_eq!(refcount::axle_refcount_decrement(payload), 0);
+        assert_eq!(refcount::axle_refcount_decrement(payload), 1);
+        axle_shared_free(payload);
     }
 
     #[test]

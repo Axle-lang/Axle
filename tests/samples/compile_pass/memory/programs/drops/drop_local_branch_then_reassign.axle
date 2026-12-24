@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// A local dropped on one branch and reassigned there; the other branch keeps the first object. The
+// read after the branch must see the object that is live, never the poisoned one.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        var i : i64 = 0;
+        while (i < n) {
+            self.buf[i] = v * 10 + i;
+            i = i + 1;
+        }
+    }
+
+    drop() {
+        self.v = -777;
+        self.buf[0] = -1;
+    }
+}
+
+fn make(v : i64, n : i64) : Cell {
+    return new Cell(v, n);
+}
+
+fn turn(k : i64, n : i64) : i64 {
+    var a : Cell = make(k, n);
+    if (k % 2 == 0) {
+        drop a;
+        a = make(k + 100, n + 1);
+    }
+    return a.v + a.buf[0] + a.buf[n - 1];
+}
+
+fn expected(k : i64, n : i64) : i64 {
+    if (k % 2 == 0) {
+        return 21 * (k + 100) + n - 1;
+    }
+    return 21 * k + n - 1;
+}
+
+fn main() : i32 {
+    var k : i64 = 0;
+    while (k < 8) {
+        let n : i64 = 3 + k;
+        if (turn(k, n) != expected(k, n)) {
+            return 11;
+        }
+        k = k + 1;
+    }
+    return 0;
+}

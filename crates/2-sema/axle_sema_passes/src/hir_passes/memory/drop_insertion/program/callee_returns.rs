@@ -31,7 +31,7 @@
 
 use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::ResultAlias;
+use axle_hir_core::verdict::{FieldSlot, ResultAlias};
 
 use axle_hir::expr::{HirCallTarget, HirExpr, StorageOrigin};
 use axle_hir::program::HirProgram;
@@ -195,6 +195,32 @@ impl CalleeReturns<'_> {
         }
         self.facts
             .arguments_named_by_result(result.call, result.read_at)
+    }
+
+    /// Every value `value` may name: what it can be through a branch or a cast,
+    /// and, behind a call that may hand an argument back, what that argument can
+    /// be. The call itself is listed too.
+    pub(in crate::hir_passes) fn values_named_by<'e>(
+        &self,
+        value: &'e HirExpr,
+    ) -> Vec<&'e HirExpr> {
+        let mut named = value.value_leaves_through_casts();
+        let mut read = 0;
+        while let Some(leaf) = named.get(read).copied() {
+            read += 1;
+            for argument in self.arguments_named_by(leaf) {
+                named.extend(argument.value_leaves_through_casts());
+            }
+        }
+        named
+    }
+
+    /// The fields read whole among [`Self::values_named_by`].
+    pub(in crate::hir_passes) fn fields_named_by(&self, value: &HirExpr) -> Vec<FieldSlot> {
+        self.values_named_by(value)
+            .into_iter()
+            .filter_map(HirExpr::whole_field_key)
+            .collect()
     }
 
     /// The local a binding initialised by `init` names a second time: `init`

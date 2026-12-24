@@ -115,6 +115,21 @@ impl Blocker {
             Blocker::EscapesFrame => {
                 "stop the value escaping (do not return or store it), or accept the heap"
             }
+            Blocker::OutlivesItsSlot => {
+                "declare the local inside the loop, or stop overwriting it with new objects"
+            }
+            Blocker::SharesAHeapSlot => {
+                "bind the new object and the other one to two names, or accept the heap"
+            }
+            Blocker::ChoiceMixesOwners => {
+                "make every branch yield a new object, or bind the new one to a name first"
+            }
+            Blocker::LoanNoFlagFollows => {
+                "give the lent value a name of its own, or copy the name before the store"
+            }
+            Blocker::EnvironmentHeldElsewhere => {
+                "return a closure made here on every path, and keep it in one name"
+            }
             Blocker::SizeNotStatic => "give the allocation a compile-time size",
             Blocker::HandleClassHasNoStorage => {
                 "nothing — a handle class has no storage a tier could hold"
@@ -443,6 +458,73 @@ impl Blocker {
             }
             Blocker::HoldsScopedStorageAcrossAWait => {
                 "move the arena or the closure into a function that does not wait"
+            }
+            Blocker::ConstructorParksReceiver => {
+                "keep `self` inside the constructor: store it nowhere another object can read"
+            }
+            Blocker::ConstructorUnread => {
+                "nothing — a constructor this build cannot read is never proven"
+            }
+            Blocker::TraitSlotIsOpen => {
+                "type the slot with the concrete class"
+            }
+            Blocker::NoEscapeVerdict => {
+                "nothing — the walk leaves a site it has no verdict for"
+            }
+            Blocker::NativeOwnsStorage => {
+                "nothing — the native routine releases what it owns"
+            }
+            Blocker::HandleNeverClosed => {
+                "await, join or close the handle before its name goes"
+            }
+            Blocker::DisplacedValueShared => {
+                "keep the value in the field alone: read it out without keeping a second name \
+                 for it"
+            }
+            Blocker::DisplacedStoreUnplaced => {
+                "write the store as a statement of its own, on a receiver read without a call"
+            }
+            Blocker::FieldWrittenOffSpine => {
+                "store the field in the constructor's own statement list"
+            }
+            Blocker::DisplacedOwnerUnproven => {
+                "give the target a value it alone holds before the store"
+            }
+            Blocker::StoredOffDeclaringBlock => {
+                "declare the name in the block that stores into it"
+            }
+            Blocker::TemporaryHasNoName => {
+                "bind the buffer to a name before it is read or lent"
+            }
+            Blocker::HolderHasNoDestructor => {
+                "declare a `drop()` on the class that holds the field"
+            }
+            Blocker::NoSingleReleaser => {
+                "nothing — the compiler refuses this program as its own defect"
+            }
+            Blocker::FieldReleaseNotFiled => {
+                "nothing — a release the walk owed and never filed is a gap in the compiler"
+            }
+            Blocker::LoanSharedAcrossTurns => {
+                "declare the name outside the loop, or give each turn a value of its own"
+            }
+            Blocker::LoanOwnerEndsFirst => {
+                "declare the value in the block of the name that keeps reading it"
+            }
+            Blocker::LoanTurnsNotHeldApart => {
+                "keep the values that trade names in the loop from leaving the function"
+            }
+            Blocker::StorageOriginUnstated => {
+                "bind a value this body creates, or one a callee hands over on every return"
+            }
+            Blocker::PassedReleaseRefused => {
+                "store into a name that owns its value alone"
+            }
+            Blocker::NoReaderTookTheValue => {
+                "read the old value into a name of the block that stores over it"
+            }
+            Blocker::DropFlagRefused => {
+                "hand the value on by statements of the block that declares it"
             }
         }
     }

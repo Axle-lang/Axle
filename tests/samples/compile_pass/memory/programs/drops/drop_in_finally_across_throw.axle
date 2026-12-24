@@ -1,0 +1,56 @@
+// EXPECTED_EXIT: 0
+// A local object declared before a try is dropped in its finally, on the normal return and on a
+// throw. The return value is computed before the finally runs, so the read happens while the object
+// is still alive.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[0] = v * 10;
+    }
+
+    drop() {
+        self.v = -3;
+        self.buf[0] = -3;
+    }
+}
+
+fn make(v : i64, n : i64) : Cell {
+    return new Cell(v, n);
+}
+
+fn step(k : i64, n : i64) : i64 ! IllegalStateException {
+    var c : Cell = make(k, n);
+    try {
+        if (k % 3 == 2) {
+            throw IllegalStateException("third turn refused");
+        }
+        return c.v + c.buf[0];
+    } finally {
+        drop c;
+    }
+}
+
+fn main() : i32 {
+    var caught : i64 = 0;
+    var sum : i64 = 0;
+    var k : i64 = 0;
+    while (k < 9) {
+        try {
+            sum = sum + step(k, 2 + k);
+        } catch e : IllegalStateException {
+            caught = caught + 1;
+        }
+        k = k + 1;
+    }
+    if (caught != 3) {
+        return 81;
+    }
+    if (sum != 231) {
+        return 82;
+    }
+    return 0;
+}

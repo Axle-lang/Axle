@@ -1,0 +1,44 @@
+// EXPECTED_EXIT: 0
+// Once the field holds another object, the local that read the old one is its
+// only name, and may hand it on. A sibling field and an alias of the holder keep
+// what they had.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Pair {
+    pub left  : Node;
+    pub right : Node;
+
+    constructor(own left : Node, own right : Node) {
+        self.left = left;
+        self.right = right;
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v;
+}
+
+fn swapLeft(own next : Node, mut p : Pair) : i32 {
+    let old = p.left;
+    p.left = next;
+    return eat(own old);
+}
+
+fn main() : i32 {
+    let p = new Pair(new Node(1), new Node(2));
+    if (swapLeft(new Node(3), mut p) != 1) {
+        return 1;
+    }
+    if (swapLeft(new Node(4), mut p) != 3) {
+        return 2;
+    }
+    if (p.left.v != 4) { return 3; }
+    if (p.right.v != 2) { return 4; }
+    return 0;
+}

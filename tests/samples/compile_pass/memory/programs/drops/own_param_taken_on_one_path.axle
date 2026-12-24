@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// An own parameter handed to a callee on one path and only read on the other. The path that keeps
+// it must release it once; the path that hands it on must not release it again.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[n - 1] = v * 2;
+    }
+
+    drop() {
+        self.v = -1;
+        self.buf[0] = -1;
+    }
+}
+
+fn eat(own c : Cell) : i64 {
+    return c.v + c.buf[0];
+}
+
+fn maybeEat(own c : Cell, take : bool, n : i64) : i64 {
+    if (take) {
+        return eat(own c);
+    }
+    return c.v + c.buf[n - 1];
+}
+
+fn driver(k : i64, n : i64) : i64 {
+    var total : i64 = 0;
+    var i : i64 = 0;
+    while (i < k) {
+        let c : Cell = new Cell(i + 1, n + i);
+        total = total + maybeEat(own c, i % 2 == 0, n + i);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let got : i64 = driver(6, 4);
+    var want : i64 = 0;
+    var i : i64 = 0;
+    while (i < 6) {
+        let v : i64 = i + 1;
+        if (i % 2 == 0) {
+            want = want + v;
+        } else {
+            want = want + v + v * 2;
+        }
+        i = i + 1;
+    }
+    if (got != want) {
+        return 41;
+    }
+    return 0;
+}

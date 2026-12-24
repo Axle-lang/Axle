@@ -1,0 +1,70 @@
+// EXPECTED_EXIT: 0
+// A loop-local object is dropped right before a break; the earlier turns' objects must each be
+// released once. The sum is read from objects that are alive at that point, never from the dropped
+// one.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        var i : i64 = 0;
+        while (i < n) {
+            self.buf[i] = v * 10 + i;
+            i = i + 1;
+        }
+    }
+
+    drop() {
+        self.v = -4242;
+        self.buf[1] = -4242;
+    }
+}
+
+fn make(v : i64, n : i64) : Cell {
+    return new Cell(v, n);
+}
+
+fn scan(n : i64, stop : i64) : i64 {
+    var sum : i64 = 0;
+    var i : i64 = 0;
+    while (i < n) {
+        var c : Cell = make(i, i + 2);
+        if (i == stop) {
+            drop c;
+            break;
+        }
+        sum = sum + c.v + c.buf[1];
+        i = i + 1;
+    }
+    return sum;
+}
+
+fn scanModel(n : i64, stop : i64) : i64 {
+    var sum : i64 = 0;
+    var i : i64 = 0;
+    while (i < n) {
+        if (i == stop) {
+            break;
+        }
+        sum = sum + i + (i * 10 + 1);
+        i = i + 1;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    var t : i64 = 0;
+    while (t < 6) {
+        let stop : i64 = 2 + t;
+        if (scan(12, stop) != scanModel(12, stop)) {
+            return 51;
+        }
+        t = t + 1;
+    }
+    if (scan(10, 4) != 70) {
+        return 52;
+    }
+    return 0;
+}

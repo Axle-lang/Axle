@@ -1,0 +1,31 @@
+// EXPECT_ERROR: E0504
+// The method hands its receiver back, so `b` is the lent object.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+
+    pub fn me(self) : Node {
+        return self;
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v;
+}
+
+fn itself(n : Node) : i32 {
+    return n.v;
+}
+
+fn relay(p : Node) : i32 {
+    let b = p.me();
+    return eat(own b) + itself(p);
+}
+
+fn main() : i32 {
+    let a = new Node(3);
+    return relay(a);
+}

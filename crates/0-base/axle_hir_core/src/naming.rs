@@ -53,13 +53,13 @@ pub use member_keys::{
 };
 pub use temporaries::{
     fallback_field_label, fallback_local_label, fallback_param_label, field_release_temp,
-    is_compiler_temporary, machine_await_temp_name, machine_choice_temp_name, machine_clone_name,
-    machine_deadline_field_name, machine_departure_temp_name, machine_frame_name,
-    machine_loop_turned_name, machine_operand_temp_name, machine_pend_field_name,
-    machine_throw_temp_name, moved_flag_temp, natural_function_name, outlined_tail,
-    own_argument_temp, own_discarded_temp, own_operand_temp, own_tail_temp,
-    owned_param_binding_name, return_temp_name, string_temp_name, synthetic_arg_name,
-    ADDRESS_EXPRESSION_LABEL, MACHINE_FRAME_PARAM_ID, MACHINE_FRAME_PARAM_NAME,
+    foreign_branch_temp, is_compiler_temporary, machine_await_temp_name, machine_choice_temp_name,
+    machine_clone_name, machine_deadline_field_name, machine_departure_temp_name,
+    machine_frame_name, machine_loop_turned_name, machine_operand_temp_name,
+    machine_pend_field_name, machine_throw_temp_name, moved_flag_temp, natural_function_name,
+    outlined_tail, own_argument_temp, own_discarded_temp, own_operand_temp, own_tail_temp,
+    owned_param_binding_name, return_temp_name, shared_read_temp_name, string_temp_name,
+    synthetic_arg_name, ADDRESS_EXPRESSION_LABEL, MACHINE_FRAME_PARAM_ID, MACHINE_FRAME_PARAM_NAME,
     MACHINE_STATE_FIELD, MACHINE_STATE_FIELD_INDEX, OWN_OPERAND_TEMP_PREFIX, OWN_TEMP_PREFIX,
 };
 pub use visibility::Visibility;
@@ -155,6 +155,11 @@ mod tests {
     #[test]
     fn machine_throw_temp_name_formats_id() {
         assert_eq!(machine_throw_temp_name(7), "__thw_7");
+    }
+
+    #[test]
+    fn test_shared_read_temp_name_formats_id() {
+        assert_eq!(shared_read_temp_name(4), "__shr4");
     }
 
     #[test]

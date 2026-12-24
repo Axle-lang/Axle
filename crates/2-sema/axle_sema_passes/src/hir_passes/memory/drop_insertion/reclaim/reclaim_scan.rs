@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, StorageOrigin};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -18,6 +18,7 @@ use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc, is_huge_tier_all
 use super::aliasing::aliased_operands;
 use super::local_cfg::HandOvers;
 use super::store_transfer::TransferCandidate;
+use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::FreshStorage;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// One walk gathering, per local: whether it has a fresh-alloc initialiser
@@ -65,7 +66,8 @@ pub(super) struct Scan<'a> {
 
 impl Scan<'_> {
     /// `true` when `value` leaves this local the sole owner of what it holds:
-    /// a direct allocation, or a call whose callee hands its result over.
+    /// a direct allocation, a call whose callee hands its result over, or a
+    /// choice between such values.
     ///
     /// The second half is what makes a helper that *builds* a buffer —
     /// `copyOf(src, n)`, a reader's `spillFrom` — as reclaimable as the
@@ -79,6 +81,24 @@ impl Scan<'_> {
     /// and the one it anticipates are the same claim about the same value.
     fn owns_result(&self, value: &HirExpr) -> bool {
         self.callees.hands_over_value(value)
+            || FreshStorage::of(value, self.callees).is_released_by_the_binding()
+            || self.owns_every_struct_of(value)
+    }
+
+    /// `true` when `value` chooses among struct values, each a literal over
+    /// storage made in place or a result handed over.
+    fn owns_every_struct_of(&self, value: &HirExpr) -> bool {
+        let arms = value.value_leaves_through_casts();
+        let mut structs = 0;
+        let all_owned = arms.iter().filter(|arm| !arm.leaves_join()).all(|arm| {
+            let literal = matches!(arm.storage_origin(), StorageOrigin::StructLiteral(_));
+            structs += usize::from(literal);
+            match literal {
+                true => is_fresh_owned_alloc(arm),
+                false => self.callees.hands_over_value(arm),
+            }
+        });
+        value.is_branching_value() && all_owned && structs > 0
     }
 
     fn note_assigned(&mut self, local: LocalId, value: &HirExpr) {

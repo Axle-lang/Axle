@@ -1,0 +1,81 @@
+// EXPECTED_EXIT: 0
+// A class with no field has an empty payload, and its shared block still holds
+// the two counts: every way of sharing one reads and releases them.
+
+class Empty {
+    constructor() {}
+
+    pub fn ask(self) : i32 {
+        return 3;
+    }
+}
+
+class Loud {
+    constructor() {}
+
+    pub fn ask(self) : i32 {
+        return 4;
+    }
+
+    drop() {}
+}
+
+class Keeper {
+    pub kept : Shared<Empty>;
+
+    constructor(kept : Shared<Empty>) {
+        self.kept = kept;
+    }
+}
+
+fn made() : Shared<Empty> {
+    return share new Empty();
+}
+
+fn direct() : i32 {
+    let s : Shared<Empty> = share new Empty();
+    return s.ask() - 3;
+}
+
+fn from_an_owned_object() : i32 {
+    let owned : Empty = new Empty();
+    let s : Shared<Empty> = share owned;
+    return s.ask() - 3;
+}
+
+fn second_name() : i32 {
+    let s : Shared<Empty> = made();
+    let other : Shared<Empty> = s;
+    return other.ask() - s.ask();
+}
+
+fn in_a_field() : i32 {
+    let s : Shared<Empty> = made();
+    let keeper : Keeper = new Keeper(s);
+    return keeper.kept.ask() - s.ask();
+}
+
+fn in_an_array() : i32 {
+    let all : Shared<Empty>[] = new Shared<Empty>[2];
+    all[0] = made();
+    all[1] = all[0];
+    return all[1].ask() - 3;
+}
+
+fn with_a_destructor() : i32 {
+    let s : Shared<Loud> = share new Loud();
+    return s.ask() - 4;
+}
+
+fn main() : i32 {
+    var bad : i32 = 0;
+    for (i of 0..50) {
+        bad += direct();
+        bad += from_an_owned_object();
+        bad += second_name();
+        bad += in_a_field();
+        bad += in_an_array();
+        bad += with_a_destructor();
+    }
+    return bad;
+}

@@ -74,14 +74,20 @@ impl AssignmentFacts for UninitializedReads<'_> {
     /// or inc-dec counts as well: the ICE this rule guards is the pure-read
     /// path only. A store through a field, an element or a pointer defines
     /// nothing tracked.
-    fn definition(&self, site: Definition<'_>) -> Option<LocalId> {
+    fn definitions(&self, site: Definition<'_>) -> Vec<LocalId> {
         let local = match site {
             Definition::Declaration(local) => local,
             Definition::Store(HirLValue::Local(local))
             | Definition::Update(HirLValue::Local(local)) => *local,
-            Definition::Store(_) | Definition::Update(_) | Definition::SuperCall => return None,
+            Definition::Store(_) | Definition::Update(_) | Definition::SuperCall => {
+                return Vec::new()
+            }
         };
-        self.tracked.contains(&local).then_some(local)
+        self.tracked
+            .contains(&local)
+            .then_some(local)
+            .into_iter()
+            .collect()
     }
 
     /// Flag a read of a tracked local not yet proven assigned, once per local.

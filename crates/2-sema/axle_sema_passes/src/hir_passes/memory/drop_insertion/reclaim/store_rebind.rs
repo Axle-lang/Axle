@@ -5,7 +5,11 @@
 //! alike, and every path to `x`'s exit either runs the store or leaves `x`
 //! holding a value it owned alone: then it passes to `x`, because `c`'s block
 //! ends first and a release left there frees a buffer `x` still reads. The
-//! buffer `x` leaves is handed to a name that still reaches it, when one does.
+//! buffer `x` leaves is handed to a name that still reaches it, when one does,
+//! unless that name is declared again on each turn of a loop `x` outlives.
+//!
+//! A run of stores that only trades values between owners is settled before the
+//! first of them is read here ([`super::exchange`]).
 //!
 //! Entry: the store, with the ledger and the scope stack at its walk position.
 //! Exit: the ledger files `x` on its new backing and the scope stack registers
@@ -14,9 +18,10 @@
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
-use axle_sema_ownership::ledger::Repointed;
+use axle_sema_decisions::Blocker;
+use axle_sema_ownership::ledger::{Claim, Repointed};
 
-use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
+use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, LoanCause, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignedName;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -27,6 +32,8 @@ pub(in super::super) enum DisplacedBacking {
     /// A name that still reaches it inherited its release: the store must not
     /// release it as well.
     HandedOn,
+    /// A name still reaches it and cannot release it: neither may the store.
+    StillNamed,
     /// No name reaches it, or the name did not move: whatever releases it is
     /// the store.
     Abandoned,
@@ -64,6 +71,50 @@ struct TransferEvidence {
     on_every_path: bool,
     /// `target` held the release of the backing it leaves.
     target_held: bool,
+    /// `src` is declared in the store's own block: each run of the block binds
+    /// it to a value of its own.
+    src_is_local_to_the_block: bool,
+}
+
+/// Who reaches the backing a store left, seen from the block the store sits in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LeftBacking {
+    /// No name.
+    Unreached,
+    /// A name declared in the store's own block, ahead of the store: it goes out
+    /// of scope on the paths that ran the store, and on no other.
+    ReachedInsideOnly,
+    /// A name some path that skips the store reads too, or none that was owed
+    /// the release.
+    ReachedOutside,
+}
+
+/// What became of the release a store passes to the name it stores into.
+#[must_use]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PassedRelease {
+    /// The target holds it.
+    Filed,
+    /// The source had no release to pass.
+    NothingToPass,
+    /// The ledger refused the target's claim.
+    Refused(Claim),
+    /// The claim was granted and no block is known to owe the release.
+    NoBlockToOweIt,
+}
+
+impl PassedRelease {
+    /// `true` when the source gave up a release nothing else now runs. A held
+    /// claim is not one: a release is already filed on the backing.
+    fn leaves_unreleased(self) -> bool {
+        match self {
+            PassedRelease::Refused(Claim::Withheld(_) | Claim::Unproven(_))
+            | PassedRelease::NoBlockToOweIt => true,
+            PassedRelease::Refused(Claim::Held(_) | Claim::Granted(_))
+            | PassedRelease::Filed
+            | PassedRelease::NothingToPass => false,
+        }
+    }
 }
 
 impl TransferEvidence {
@@ -72,11 +123,18 @@ impl TransferEvidence {
     ///
     /// A store some path skips is safe to pass the release through only when
     /// `target` owned its old value alone: on the skipping path its exit then
-    /// releases that value, which nobody else does. A value another name still
-    /// reaches is handed to that name on every path, so the skipping path
-    /// would release it twice.
-    fn verdict(self, moved: &Repointed<Backed>) -> ReleaseTransfer {
-        let skipping_path_is_safe = self.target_held && moved.abandoned.is_some();
+    /// releases that value, which nobody else does. A name of the store's own
+    /// block that inherits it is not there on that path either, as long as `src`
+    /// is not: a `src` from outside would lose its release to `target` on a path
+    /// that never stored it. A value a name outside still reaches is handed to
+    /// that name on every path, so the skipping path would release it twice.
+    fn verdict(self, left: LeftBacking) -> ReleaseTransfer {
+        let only_run_paths_release_it = match left {
+            LeftBacking::Unreached => true,
+            LeftBacking::ReachedInsideOnly => self.src_is_local_to_the_block,
+            LeftBacking::ReachedOutside => false,
+        };
+        let skipping_path_is_safe = self.target_held && only_run_paths_release_it;
         let reaches_every_exit = self.on_every_path || skipping_path_is_safe;
         match self.alike && reaches_every_exit {
             true => ReleaseTransfer::Passes,
@@ -112,31 +170,119 @@ impl Walker<'_> {
         if moved.left == moved.joined {
             return DisplacedBacking::Abandoned;
         }
-        match evidence.verdict(&moved) {
-            ReleaseTransfer::Passes => self.pass_release_to(target, src),
+        let transfer = evidence.verdict(self.left_backing(&moved, site));
+        match transfer {
+            ReleaseTransfer::Passes => {
+                if self.pass_release_to(target, src).leaves_unreleased() {
+                    self.note_unreleased(
+                        target,
+                        Blocker::PassedReleaseRefused,
+                        "is passed a release it cannot file",
+                    );
+                }
+            }
             // The scope stack is a second structure: a name left on it is
             // emitted whatever the ledger decided. `target` is off both
             // backings' filings, so its entry would free storage this name no
             // longer holds (a no-op when it never did).
-            ReleaseTransfer::Stays => self.drop_scope_entry(target),
-        }
-        let inherited = match moved.successor {
-            Some(Backed::Local(next)) => self.inherit_release(next),
-            Some(_) | None => false,
-        };
-        // A buffer the store leaves behind with a releaser of its own is not
-        // the reclaim's to free as well.
-        let handoff = match inherited {
-            true => {
-                self.handed_on.insert(pair.at);
-                DisplacedBacking::HandedOn
+            ReleaseTransfer::Stays => {
+                self.drop_scope_entry(target);
+                self.lend_what_outlives_its_owner(target);
             }
-            false => DisplacedBacking::Abandoned,
+        }
+        let handoff = match moved.successor {
+            Some(Backed::Local(next)) => self.hand_left_backing_to(next, pair, transfer),
+            Some(_) | None => DisplacedBacking::Abandoned,
         };
         if let Some(reason) = by_hand {
             self.carry_withholding(target, reason);
         }
         handoff
+    }
+
+    /// Give the release of the backing `pair` left to `next`, which still
+    /// reaches it.
+    ///
+    /// A name declared again on each turn of a loop the target outlives takes it
+    /// only when the target left the store with a release of its own
+    /// ([`ReleaseTransfer::Passes`]). Otherwise the target shares its new value
+    /// with the name it was read from, `next` reads that shared value on the
+    /// following turn, and its release would free storage still owed one.
+    ///
+    /// A name the turns of a loop may have left on either of two storages takes it
+    /// in no case (`mixed_by_turns`).
+    fn hand_left_backing_to(
+        &mut self,
+        next: LocalId,
+        pair: AssignedName,
+        transfer: ReleaseTransfer,
+    ) -> DisplacedBacking {
+        let redeclared_each_turn = match (
+            self.decl_scope.get(&pair.target),
+            self.decl_scope.get(&next),
+        ) {
+            (Some(outer), Some(inner)) => self.exits.repeats_within(*outer, *inner),
+            (None, _) | (_, None) => false,
+        };
+        let shares_on_the_next_turn = redeclared_each_turn && transfer == ReleaseTransfer::Stays;
+        if shares_on_the_next_turn || self.mixed_by_turns.contains(&next) {
+            let cause = match shares_on_the_next_turn {
+                true => LoanCause::SharedOnTheNextTurn,
+                false => LoanCause::LeftOnEitherStorage,
+            };
+            self.lend_on_some_paths(next, cause);
+            return DisplacedBacking::StillNamed;
+        }
+        match self.inherit_release(next) {
+            true => {
+                self.handed_on.insert(pair.at);
+                DisplacedBacking::HandedOn
+            }
+            false => DisplacedBacking::Abandoned,
+        }
+    }
+
+    /// `target` reads storage from here on whose owner may be declared in a block
+    /// inside its own, which ends first: a release there would free what `target`
+    /// still reads.
+    fn lend_what_outlives_its_owner(&mut self, target: LocalId) {
+        let Some(Backed::Local(owner)) = self.releases.holder(&Backed::Local(target)).copied()
+        else {
+            return;
+        };
+        let scopes = (self.decl_scope.get(&target), self.decl_scope.get(&owner));
+        if let (Some(outer), Some(inner)) = scopes {
+            if outer != inner && self.exits.encloses(*outer, *inner) {
+                self.lend_on_some_paths(owner, LoanCause::OwnerEndsFirst);
+            }
+        }
+    }
+
+    /// The storage `local` holds has another owner on some path or turn that no
+    /// walk position tells apart: nobody releases it.
+    pub(super) fn lend_on_some_paths(&mut self, local: LocalId, cause: LoanCause) {
+        self.note_unreleased(local, cause.blocker(), cause.explain());
+        let displaced = self
+            .releases
+            .withhold(Backed::Local(local), Withheld::LentOnSomePaths(cause));
+        self.honour(displaced);
+        self.drop_scope_entry(local);
+    }
+
+    /// Who reaches the backing `moved` left. A store nested in an expression may
+    /// be skipped by a path that still runs the rest of its block.
+    fn left_backing(&self, moved: &Repointed<Backed>, site: StoreSite) -> LeftBacking {
+        if moved.abandoned.is_some() {
+            return LeftBacking::Unreached;
+        }
+        let heir_scope = match (&moved.successor, site) {
+            (Some(Backed::Local(next)), StoreSite::Statement) => self.decl_scope.get(next),
+            (Some(_) | None, StoreSite::Nested) | (Some(_) | None, StoreSite::Statement) => None,
+        };
+        match heir_scope == Some(&self.current_scope()) {
+            true => LeftBacking::ReachedInsideOnly,
+            false => LeftBacking::ReachedOutside,
+        }
     }
 
     /// What decides whether the release of `src`'s storage passes to `target`
@@ -179,6 +325,7 @@ impl Walker<'_> {
             alike: same_plan && same_type && src_holds && !withheld && outlives,
             on_every_path,
             target_held: self.releases.holder(&target_name) == Some(&target_name),
+            src_is_local_to_the_block: self.decl_scope.get(&src) == Some(&self.current_scope()),
         }
     }
 
@@ -188,26 +335,31 @@ impl Walker<'_> {
     ///
     /// `src`'s filing is retracted whether or not it held one: the plan read
     /// first is what says there is a release to pass on.
-    fn pass_release_to(&mut self, target: LocalId, src: LocalId) {
+    fn pass_release_to(&mut self, target: LocalId, src: LocalId) -> PassedRelease {
         let (target_name, src_name) = (Backed::Local(target), Backed::Local(src));
         let plan = self.releases.plan(&src_name).cloned();
         self.releases.withdraw(&src_name);
         self.drop_scope_entry(src);
         let Some(plan) = plan else {
-            return;
+            return PassedRelease::NothingToPass;
         };
-        if !self.releases.claim(target_name, plan).is_granted() {
-            return;
+        let claim = self.releases.claim(target_name, plan);
+        if !claim.is_granted() {
+            return PassedRelease::Refused(claim);
         }
         let owes_entry = self
             .exits
             .entries()
             .any(|entry| entry.released_local() == Some(target));
         let Some(serial) = self.decl_scope.get(&target).copied() else {
-            return;
+            return match owes_entry {
+                true => PassedRelease::Filed,
+                false => PassedRelease::NoBlockToOweIt,
+            };
         };
         if !owes_entry {
             self.register_cleanup_in(target, serial);
         }
+        PassedRelease::Filed
     }
 }

@@ -181,7 +181,7 @@ Neither class needs a compiler-side `char`, `i32` or `f32` FFI boundary. `f32` l
 
 ## `std/text/regex`
 
-A `Pattern` is compiled once and reused. A `Matcher` walks one input.
+A `Pattern` is compiled once and reused. A `Matcher` walks one input. It holds its own share of the compiled regex, so it stays usable after the `Pattern` it was built from is released.
 
 `Pattern.matches` builds its anchored form (`^(?:pattern)$`) from the compiled pattern's source on every call, so it compiles a regex per call. `find`, `replaceAll`, `replaceFirst`, `split` and `matcher` read the stored compiled regex.
 

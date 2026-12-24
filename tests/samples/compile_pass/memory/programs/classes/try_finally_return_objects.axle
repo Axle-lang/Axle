@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// Objects are created before a try whose body returns from two different points, and a finally
+// block runs on each return. The finally must see the objects still alive, and every object built
+// on every path must be destroyed once.
+class Log {
+    pub n : i32 = 0;
+}
+
+class Node {
+    pub v   : i32;
+    pub buf : i32[];
+    log     : Shared<Log>;
+
+    constructor(v : i32, log : Shared<Log>) {
+        self.v = v;
+        self.log = log;
+        self.buf = new i32[v as i64 + 1];
+    }
+
+    drop() {
+        self.log.n = self.log.n + 1;
+    }
+}
+
+fn pick(n : i32, log : Shared<Log>, mut tr : Shared<Log>) : i32 {
+    let a : Node = new Node(n, log);
+    try {
+        if (n % 2 == 0) {
+            return a.v * 2;
+        }
+        let b : Node = new Node(n + 1, log);
+        return b.v;
+    } finally {
+        tr.n = tr.n + 1;
+    }
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    let fin : Shared<Log> = share new Log();
+    var total : i32 = 0;
+    for (n of 0..10) {
+        total = total + pick(n, log, mut fin);
+    }
+    if (total != 70) {
+        return 1;
+    }
+    if (fin.n != 10) {
+        return 2;
+    }
+    if (log.n != 15) {
+        return 3;
+    }
+    return 0;
+}

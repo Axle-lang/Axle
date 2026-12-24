@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// Strings in an array swapped pairwise through a temporary, repeatedly: each swap must move the
+// strings without freeing or duplicating one.
+fn label(i : i64, round : i64) : string {
+    var s : string = "r";
+    var k : i64 = 0;
+    while (k < (i % 4) + 1) {
+        s = s + "x";
+        k = k + 1;
+    }
+    return s + round.toString();
+}
+
+fn swapAll(n : i64, rounds : i64) : i32 {
+    var words : string[] = new string[n];
+    var model : i64[] = new i64[n];
+    for (i of 0..n) {
+        words[i] = label(i, 0);
+        model[i] = i;
+    }
+    for (r of 0..rounds) {
+        for (i of 0..n - 1) {
+            let j : i64 = n - 1 - i;
+            if (i < j) {
+                let t : string = words[i];
+                words[i] = words[j];
+                words[j] = t;
+                let m : i64 = model[i];
+                model[i] = model[j];
+                model[j] = m;
+            }
+        }
+    }
+    var bad : i32 = 0;
+    for (i of 0..n) {
+        if (words[i] != label(model[i], 0)) {
+            bad = bad + 1;
+        }
+    }
+    return bad;
+}
+
+fn main() : i32 {
+    for (k of 0..4) {
+        let bad : i32 = swapAll(5 + (k as i64) * 2, 3 + (k as i64));
+        if (bad != 0) {
+            return 40 + k;
+        }
+    }
+    return 0;
+}

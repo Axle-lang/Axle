@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// Three classes in one chain, each with a destructor that appends its digit to a shared trace. A
+// destructor runs from the most derived class down to the base, so each instance leaves its own
+// digits in the order 3, 2, 1.
+class Trace {
+    pub code : i32 = 0;
+}
+
+class A {
+    pub(derived) log : Shared<Trace>;
+
+    constructor(log : Shared<Trace>) {
+        self.log = log;
+    }
+
+    drop() {
+        self.log.code = self.log.code * 10 + 1;
+    }
+}
+
+class B extends A {
+    constructor(log : Shared<Trace>) {
+        super(log);
+    }
+
+    drop() {
+        self.log.code = self.log.code * 10 + 2;
+    }
+}
+
+class C extends B {
+    constructor(log : Shared<Trace>) {
+        super(log);
+    }
+
+    drop() {
+        self.log.code = self.log.code * 10 + 3;
+    }
+}
+
+fn scenario(log : Shared<Trace>) : void {
+    let c : C = new C(log);
+}
+
+fn main() : i32 {
+    let log : Shared<Trace> = share new Trace();
+    for (i of 0..3) {
+        log.code = 0;
+        scenario(log);
+        if (log.code != 321) {
+            return 1;
+        }
+    }
+    return 0;
+}

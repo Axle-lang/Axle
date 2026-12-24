@@ -35,3 +35,40 @@ pub struct Decision {
     /// part is `outcome`.
     pub detail: String,
 }
+
+impl Decision {
+    /// Whether the line opens by naming the binding `name`, the form a verdict
+    /// about a name rather than a node is written in.
+    pub fn is_about_name(&self, name: &str) -> bool {
+        self.detail
+            .strip_prefix('`')
+            .and_then(|rest| rest.strip_prefix(name))
+            .is_some_and(|rest| rest.starts_with('`'))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir_core::stamp::Reason;
+
+    use super::*;
+
+    fn line(detail: &str) -> Decision {
+        Decision {
+            pass: "drop_insertion",
+            function: None,
+            node: None,
+            subject: Subject::NameRelease,
+            outcome: Outcome::Applied(Reason::Conservative),
+            detail: detail.to_string(),
+        }
+    }
+
+    #[test]
+    fn test_is_about_name_matches_the_whole_leading_name_only() {
+        assert!(line("`n` holds storage").is_about_name("n"));
+        assert!(!line("`nn` holds storage").is_about_name("n"));
+        assert!(!line("`n` holds storage").is_about_name("nn"));
+        assert!(!line("leaves `n` alone").is_about_name("n"));
+    }
+}

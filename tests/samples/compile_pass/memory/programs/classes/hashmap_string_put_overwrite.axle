@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// A HashMap keyed by freshly built strings holds Shared handles and is overwritten thirty times
+// over five keys. Each displaced handle must release its count when put replaces it, and a removed
+// key must leave no residue.
+use std::collections::HashMap;
+use std::text::i64ToString;
+
+class Entry {
+    pub v     : i32;
+    pub label : string;
+
+    constructor(v : i32) {
+        self.v = v;
+        self.label = "entry" + i64ToString(v as i64);
+    }
+
+    drop() {
+        self.v = -1;
+        self.label = "gone";
+    }
+}
+
+fn main() : i32 {
+    let m : HashMap<string, Shared<Entry>> = new HashMap<string, Shared<Entry>>();
+    for (i of 0..30) {
+        let key : string = "k" + i64ToString((i % 5) as i64);
+        m.put(key, share new Entry(i));
+    }
+    if (m.size() != 5) {
+        return 1;
+    }
+    let e : Shared<Entry> | null = m.get("k3");
+    if (e == null) {
+        return 3;
+    }
+    if (e.v != 28) {
+        return 2;
+    }
+    if (m.containsKey("k9")) {
+        return 4;
+    }
+    if (!m.remove("k0")) {
+        return 5;
+    }
+    if (m.size() != 4) {
+        return 6;
+    }
+    if (m.containsKey("k0")) {
+        return 7;
+    }
+    return 0;
+}

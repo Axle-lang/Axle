@@ -1,0 +1,31 @@
+// EXPECT_ERROR: E0740
+// `held.n` is filled and `held.other` is not.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+struct Held {
+    n     : Node;
+    other : Node;
+}
+
+class Box {
+    held : Held;
+
+    constructor() {
+        self.held.n = new Node(1);
+    }
+
+    pub fn second(self) : i32 {
+        return self.held.other.v;
+    }
+}
+
+fn main() : i32 {
+    let b = new Box();
+    return b.second();
+}

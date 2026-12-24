@@ -1,0 +1,71 @@
+// EXPECTED_EXIT: 0
+// Three nested owners: a top object holds a middle object which holds an owned array of leaves.
+// Only the top is released by the caller; the teardown chain must reach every leaf exactly once,
+// and the reads come from before the release.
+class Leaf {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[0] = v;
+    }
+
+    drop() {
+        self.v = -91;
+        self.buf[0] = -91;
+    }
+}
+
+class Middle {
+    pub leaves : Leaf[];
+    pub tag    : i64;
+
+    constructor(n : i64, tag : i64) {
+        self.tag = tag;
+        self.leaves = new Leaf[n];
+        var i : i64 = 0;
+        while (i < n) {
+            self.leaves[i] = new Leaf(tag * 10 + i, i + 1);
+            i = i + 1;
+        }
+    }
+}
+
+class Top {
+    pub mid : Middle;
+
+    constructor(n : i64, tag : i64) {
+        self.mid = new Middle(n, tag);
+    }
+}
+
+fn sumTop(n : i64, tag : i64) : i64 {
+    var t : Top = new Top(n, tag);
+    var s : i64 = 0;
+    var i : i64 = 0;
+    while (i < n) {
+        s = s + t.mid.leaves[i].v + t.mid.leaves[i].buf[0];
+        i = i + 1;
+    }
+    return s + t.mid.tag;
+}
+
+fn main() : i32 {
+    var k : i64 = 1;
+    while (k < 6) {
+        let got : i64 = sumTop(k + 1, k);
+        var want : i64 = k;
+        var i : i64 = 0;
+        while (i <= k) {
+            want = want + 2 * (10 * k + i);
+            i = i + 1;
+        }
+        if (got != want) {
+            return 241;
+        }
+        k = k + 1;
+    }
+    return 0;
+}

@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// Strings are stored in an ArrayList and a HashMap, and a class field is retitled from strings
+// built in the same loop. Each put and add takes its own copy of the string, so the source string
+// can be released by the loop without dangling.
+use std::collections::ArrayList;
+use std::collections::HashMap;
+use std::text::i64ToString;
+
+class Doc {
+    pub title : string;
+
+    constructor(n : i32) {
+        self.title = "doc" + n.toString();
+    }
+
+    pub fn retitle(mut self, t : string) : void {
+        self.title = t;
+    }
+
+    drop() {
+        self.title = "gone";
+    }
+}
+
+fn main() : i32 {
+    for (round of 0..20) {
+        let names : ArrayList<string> = new ArrayList<string>();
+        let index : HashMap<string, string> = new HashMap<string, string>();
+        for (i of 0..25) {
+            let s : string = "name" + i64ToString((round * 25 + i) as i64);
+            names.add(s);
+            index.put(s, "v" + i64ToString(i as i64));
+        }
+        if (names.size() != 25) {
+            return 1;
+        }
+        if (index.size() != 25) {
+            return 2;
+        }
+        if (!index.containsKey("name" + i64ToString((round * 25) as i64))) {
+            return 3;
+        }
+        let d : Doc = new Doc(round);
+        d.retitle("t" + i64ToString(round as i64));
+        if (d.title.length < 2) {
+            return 4;
+        }
+    }
+    return 0;
+}

@@ -84,8 +84,10 @@ impl HirStmtRewrite for Walker<'_> {
         }
 
         let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
-        let stmts = mem::take(&mut block.stmts);
-        for mut stmt in stmts {
+        let mut stmts = mem::take(&mut block.stmts).into_iter();
+        while let Some(mut stmt) = stmts.next() {
+            self.settle_exchange(&stmt, stmts.as_slice(), block.result.as_deref());
+            self.hold_apart_ahead_of(&stmt, &mut rewritten);
             self.release_leaving_bindings_before(&stmt);
             let declared = match &stmt.kind {
                 HirStmtKind::VariableDecl(decl) => Some(decl.local),
@@ -98,7 +100,9 @@ impl HirStmtRewrite for Walker<'_> {
             self.reach_blocks_of(&mut stmt);
             // After the reach, so the mark blocks it builds are not walked again.
             self.flag_moves_in_place(&mut stmt);
+            self.mark_foreign_branches(&mut stmt, &mut rewritten);
             self.rewrite_stmt(stmt, &mut rewritten);
+            self.foreign_choice = None;
             self.watch_departing_binding(declared);
         }
         if let Some(result) = block.result.as_ref() {
@@ -130,6 +134,7 @@ impl HirStmtRewrite for Walker<'_> {
             // pre-walk counted it on a spine, so the walk must note it. A flagged
             // name is marked ahead of the tail, which runs after every statement.
             self.flag_tail_moves_in_place(result);
+            self.mark_foreign_branches_of_store(result, &mut rewritten);
             let marks = self.flag_moves_before(result, tail_span);
             rewritten.extend(marks);
             self.note_own_moves(result);
@@ -140,6 +145,7 @@ impl HirStmtRewrite for Walker<'_> {
             self.defuse_realiased_assigns(result);
             self.reclaim_reassigned_local(result, tail_span, &mut rewritten);
             self.flagged_store(result, tail_span, &mut rewritten);
+            self.foreign_choice = None;
             self.carry_before_block_value_store(result, tail_span, &mut rewritten);
             self.handle_block_value_field_store(result, &mut rewritten);
             // A statement block's tail is discarded, so an element store parked

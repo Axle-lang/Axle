@@ -1,0 +1,116 @@
+// EXPECTED_EXIT: 0
+// The index of a `Shared` element may itself be a call. Whoever receives the
+// element holds a count of its own, and the call runs once.
+
+class Slot {
+    pub x : i32;
+
+    constructor(x : i32) {
+        self.x = x;
+    }
+}
+
+class Calls {
+    pub made : i32 = 0;
+
+    constructor() {}
+
+    pub fn next(mut self) : i32 {
+        self.made = self.made + 1;
+        return 0;
+    }
+}
+
+class Keeper {
+    pub kept : Shared<Slot>;
+
+    constructor(kept : Shared<Slot>) {
+        self.kept = kept;
+    }
+}
+
+fn zero() : i32 {
+    return 0;
+}
+
+class Map {
+    pub slots : Shared<Slot>[];
+
+    constructor() {
+        self.slots = new Shared<Slot>[2];
+        self.slots[0] = share new Slot(1);
+        self.slots[1] = share new Slot(2);
+    }
+
+    pub fn at(self) : Shared<Slot> {
+        return self.slots[zero()];
+    }
+
+    pub fn beside(self) : Shared<Slot> {
+        return self.slots[zero() + 1];
+    }
+
+    pub fn through_a_name(self) : Shared<Slot> {
+        let slot : Shared<Slot> = self.slots[zero()];
+        return slot;
+    }
+
+    pub fn maybe(self) : Shared<Slot> | null {
+        return self.slots[zero()];
+    }
+
+    pub fn one_of(self, first : bool) : Shared<Slot> {
+        return first ? self.slots[zero()] : self.slots[zero() + 1];
+    }
+
+    pub fn counted(self, mut calls : Calls) : Shared<Slot> {
+        return self.slots[calls.next()];
+    }
+}
+
+fn stored(map : Map) : i32 {
+    var held : Shared<Slot> = share new Slot(9);
+    held = map.slots[zero()];
+    let keeper : Keeper = new Keeper(held);
+    keeper.kept = map.slots[zero() + 1];
+    let all : Shared<Slot>[] = new Shared<Slot>[1];
+    all[0] = map.slots[zero()];
+    return held.x + keeper.kept.x + all[0].x;
+}
+
+fn outlives_the_map() : i32 {
+    var held : Shared<Slot> = share new Slot(9);
+    if (zero() == 0) {
+        let map : Map = new Map();
+        held = map.slots[zero()];
+    }
+    return held.x;
+}
+
+fn main() : i32 {
+    let map : Map = new Map();
+    for (i of 0..50) {
+        if (map.at().x != 1 || map.beside().x != 2 || map.through_a_name().x != 1) {
+            return 1;
+        }
+        {
+            let found : Shared<Slot> = map.at();
+            let other : Shared<Slot> = map.one_of(i % 2 == 0);
+            if (found.x + other.x != 2 + i % 2) {
+                return 2;
+            }
+        }
+        let perhaps : Shared<Slot> | null = map.maybe();
+        if (perhaps == null) {
+            return 3;
+        }
+        var calls : Calls = new Calls();
+        if (map.counted(mut calls).x != 1 || calls.made != 1) {
+            return 4;
+        }
+        if (stored(map) != 4 || outlives_the_map() != 1) {
+            return 5;
+        }
+    }
+    return 0;
+}

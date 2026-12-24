@@ -1,0 +1,16 @@
+// EXPECT_ERROR: E0740
+// A function field left at zero holds no function to call.
+class Button {
+    onClick : () => i32;
+
+    constructor() {}
+
+    pub fn click(self) : i32 {
+        return self.onClick();
+    }
+}
+
+fn main() : i32 {
+    let b = new Button();
+    return b.click();
+}

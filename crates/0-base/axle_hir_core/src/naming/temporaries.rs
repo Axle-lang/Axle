@@ -174,6 +174,13 @@ pub fn machine_departure_temp_name(id: u32) -> String {
     format!("__dep_{}", id)
 }
 
+/// Temporary minted by the reference-count balance to read once a `Shared`
+/// source that runs a call (`let __shrN = slots[next()];`), so the count it
+/// raises is raised on the value handed on.
+pub fn shared_read_temp_name(id: u32) -> String {
+    format!("__shr{}", id)
+}
+
 /// Temporary minted by the materialize-temps pass to hoist an owned
 /// string subexpression into its own local (`let __strtmpN = …;`).
 pub fn string_temp_name(id: u32) -> String {
@@ -214,6 +221,19 @@ const MOVED_FLAG_TEMP_PREFIX: &str = "__moved$";
 /// Example: `moved_flag_temp(LocalId::new(4))` → `"__moved$4"`.
 pub fn moved_flag_temp(local: LocalId) -> String {
     format!("{MOVED_FLAG_TEMP_PREFIX}{}", local.0)
+}
+
+/// What the owner of a chosen branch is stated in. The `$` cannot appear in a
+/// source identifier, so the prefix names a local only [`foreign_branch_temp`]
+/// mints.
+const FOREIGN_BRANCH_TEMP_PREFIX: &str = "__foreign$";
+
+/// Name of the boolean that records, at run time, whether the branch that gave
+/// `local` its value yielded storage somebody else releases.
+///
+/// Example: `foreign_branch_temp(LocalId::new(4))` → `"__foreign$4"`.
+pub fn foreign_branch_temp(local: LocalId) -> String {
+    format!("{FOREIGN_BRANCH_TEMP_PREFIX}{}", local.0)
 }
 
 /// Name of the local a destructor binds a copy of an enum field to, so the

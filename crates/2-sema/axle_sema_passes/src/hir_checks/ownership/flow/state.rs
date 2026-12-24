@@ -17,7 +17,6 @@ use axle_hir::program::HirParameter;
 use axle_sema_kernel::dataflow::handler_entry::{HandlerEntry, HandlerLattice};
 
 use super::dependents::Dependents;
-use super::field_chain::FieldChain;
 
 pub(super) use super::binding_state::{BindingKey, BindingState};
 
@@ -43,7 +42,8 @@ enum Reach {
 pub(super) struct State {
     binds: HashMap<BindingKey, BindingState>,
     reach: Reach,
-    /// The names that read storage another name releases.
+    /// What each name denotes: another name's object, a field, or storage inside
+    /// something another name releases.
     pub(super) dependents: Dependents,
 }
 
@@ -120,17 +120,13 @@ impl State {
         });
     }
 
-    /// Drop the fields charged **inside** the object at `root.outer` — a store
-    /// to `outer` puts a new object there, and the old one's fields left with
-    /// it.
-    pub(super) fn forget_fields_inside(&mut self, root: RootBinding, outer: &FieldChain) {
-        self.binds.retain(|key, _| {
-            !matches!(
-                key,
-                BindingKey::Field { root: r, chain }
-                    if *r == root && chain.is_strictly_inside(outer)
-            )
-        });
+    /// A store puts a new object in the field `place`: the field is live again,
+    /// the fields charged **inside** the old object left with it, and so did the
+    /// names of the old object.
+    pub(super) fn refill_field(&mut self, place: BindingKey) {
+        self.binds.retain(|key, _| !key.is_inside_field(place));
+        self.set(place, BindingState::LiveOwned);
+        self.dependents.refill(place);
     }
 
     /// Drop every field charge — reported at a function exit, which no later
@@ -268,6 +264,7 @@ mod tests {
     use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
     use axle_hir::program::HirParameter;
 
+    use super::super::field_chain::FieldChain;
     use super::*;
 
     fn local_expr(id: u32) -> HirExpr {
@@ -473,11 +470,10 @@ mod tests {
     }
 
     /// A store to `h.a` puts a new object there, so the fields read inside the old
-    /// `h.a` leave with it. The field `h.a` itself and its sibling stay.
+    /// `h.a` leave with it. The field `h.a` itself is live again and its sibling
+    /// stays.
     #[test]
-    fn test_forget_fields_inside_drops_the_fields_under_the_stored_path_only() {
-        let (_, outer) = FieldChain::of(&local_expr(0), TypeId::new(1), 2)
-            .expect("a one-step field chain on a local is keyed");
+    fn test_refill_field_drops_the_fields_under_the_stored_path_only() {
         let inner_receiver = HirExpr::new(
             HirNodeId::new(0),
             at(0),
@@ -494,13 +490,13 @@ mod tests {
         let (root, inner) = FieldChain::of(&inner_receiver, TypeId::new(2), 5)
             .expect("a two-step field chain on a local is keyed");
         let mut state = State::default();
-        state.set(field_key(0, 2), BindingState::LiveOwned);
+        state.set(field_key(0, 2), BindingState::Consumed { at: at(2) });
         state.set(
             BindingKey::Field { root, chain: inner },
             BindingState::Consumed { at: at(4) },
         );
         state.set(field_key(0, 3), BindingState::Consumed { at: at(6) });
-        state.forget_fields_inside(RootBinding::Local(LocalId::new(0)), &outer);
+        state.refill_field(field_key(0, 2));
         assert_eq!(state.get(BindingKey::Field { root, chain: inner }), None);
         assert_eq!(state.get(field_key(0, 2)), Some(BindingState::LiveOwned));
         assert_eq!(

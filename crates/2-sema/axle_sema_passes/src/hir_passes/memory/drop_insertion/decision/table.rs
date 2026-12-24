@@ -4,9 +4,12 @@ use std::collections::BTreeMap;
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
 
+use axle_sema_decisions::Blocker;
 use axle_sema_ownership::decide::{DecisionTable, Filed, Refusal, ReleaseOwner};
 
+use super::journal::leak_blocker;
 use super::{SiteDecision, SiteOwner};
+use crate::hir_passes::memory::drop_insertion::fields::decline::Decline;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitPaths;
 
 /// What closing a function's decisions left open.
@@ -18,10 +21,22 @@ pub(in super::super) struct ClosedDecisions {
     pub(in super::super) refused: Vec<(HirNodeId, Refusal)>,
 }
 
+/// One site whose verdict releases nothing.
+pub(in super::super) struct Unanswered<'a> {
+    pub(in super::super) site: HirNodeId,
+    /// The refusal or the declared leak.
+    pub(in super::super) owner: &'a SiteOwner,
+    /// The premise the journal files it under.
+    pub(in super::super) blocker: Blocker,
+}
+
 /// The decision of each allocation site of a function, filed once.
 #[derive(Debug, Default)]
 pub(in super::super) struct SiteDecisions {
     table: DecisionTable<HirNodeId, LocalId, HirNodeId, u32>,
+    /// The clause of `field_store` behind a store's declared leak, which one
+    /// [`LeakReason`](axle_hir_core::verdict::LeakReason) may merge.
+    causes: BTreeMap<HirNodeId, Decline>,
 }
 
 impl SiteDecisions {
@@ -33,6 +48,19 @@ impl SiteDecisions {
     /// Take over what `others` decided for the sites nothing here decided.
     pub(in super::super) fn adopt_missing(&mut self, others: Self) {
         self.table.adopt_missing(others.table);
+        for (site, cause) in others.causes {
+            self.causes.entry(site).or_insert(cause);
+        }
+    }
+
+    /// Keep why the reclaim of `site` declined.
+    pub(in super::super) fn explain(&mut self, site: HirNodeId, cause: Decline) {
+        self.causes.insert(site, cause);
+    }
+
+    /// The clause [`Self::explain`] kept for `site`.
+    pub(in super::super) fn cause(&self, site: HirNodeId) -> Option<Decline> {
+        self.causes.get(&site).copied()
     }
 
     /// The decision filed for `site`.
@@ -68,18 +96,17 @@ impl SiteDecisions {
         }
     }
 
-    /// The sites whose decision is a refusal or a declared leak, with that
-    /// verdict.
-    pub(in super::super) fn unanswered(&self) -> Vec<(HirNodeId, &SiteOwner)> {
+    /// The sites whose decision is a refusal or a declared leak.
+    pub(in super::super) fn unanswered(&self) -> Vec<Unanswered<'_>> {
         self.table
             .iter()
-            .filter(|(_, decision)| {
-                matches!(
-                    decision.normal,
-                    ReleaseOwner::Leaked { .. } | ReleaseOwner::Unproven { .. }
-                )
+            .filter_map(|(site, decision)| {
+                blocker_of(&decision.normal).map(|blocker| Unanswered {
+                    site: *site,
+                    owner: &decision.normal,
+                    blocker,
+                })
             })
-            .map(|(site, decision)| (*site, &decision.normal))
             .collect()
     }
 
@@ -89,6 +116,27 @@ impl SiteDecisions {
     pub(in super::super) fn exits_owed(&self, site: HirNodeId) -> Option<ExitPaths> {
         self.get(site)
             .and_then(|decision| exits_owed_by(&decision.normal))
+    }
+}
+
+/// The premise a verdict that releases nothing lacked, `None` for one that
+/// names a releaser.
+fn blocker_of(owner: &SiteOwner) -> Option<Blocker> {
+    match owner {
+        ReleaseOwner::Leaked { reason } => Some(leak_blocker(*reason)),
+        ReleaseOwner::Unproven { .. } => Some(Blocker::NoSingleReleaser),
+        ReleaseOwner::Frame
+        | ReleaseOwner::FrameAfterJoin { .. }
+        | ReleaseOwner::FrameFlagged { .. }
+        | ReleaseOwner::Task
+        | ReleaseOwner::Callee
+        | ReleaseOwner::Container
+        | ReleaseOwner::Field
+        | ReleaseOwner::StoreReclaims
+        | ReleaseOwner::HandedOn
+        | ReleaseOwner::Dropped
+        | ReleaseOwner::Counted
+        | ReleaseOwner::TierReclaims { .. } => None,
     }
 }
 
@@ -189,7 +237,7 @@ mod tests {
         let unanswered: Vec<HirNodeId> = decisions
             .unanswered()
             .into_iter()
-            .map(|(site, _)| site)
+            .map(|left| left.site)
             .collect();
         assert_eq!(unanswered, vec![LEAKED]);
         let closed = decisions.close([LEAKED, FILED]);

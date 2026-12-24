@@ -247,6 +247,14 @@ impl<K: Eq + Hash + Clone> Backings<K> {
         }
     }
 
+    /// `name` reaches the backing `id` from here on, alone: [`Self::repoint`]
+    /// for a caller that holds the backing rather than a name of it.
+    pub fn settle(&mut self, name: K, id: BackingId) {
+        let _ = self.leave(&name);
+        let joined = self.resolve(id).0;
+        self.attach(name, joined);
+    }
+
     /// Give `name` a fresh index hung under the `joined` root, as one more of
     /// its names.
     ///

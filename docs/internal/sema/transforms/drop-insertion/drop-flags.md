@@ -75,6 +75,26 @@ walk mints beside the binding (`drop_insertion::bindings::drop_flags`, named `__
 through `naming::moved_flag_temp`). The decision is sema's and the result is ordinary HIR, so
 codegen transcribes it.
 
+### A set with no flag
+
+`Scan::serves` (`bindings/flag_candidates/scan/serves.rs`) answers with the first
+clause a set fails, as `FlagRefusal`. It asks first whether any path parts from
+the value, so a set that needs no flag never reads as failing one.
+
+| `FlagRefusal` | The clause |
+|---|---|
+| `OwnerUndeclared` | no `let` declares the owner |
+| `NothingConditional` | no path hands it on alone; not journalled |
+| `MemberOutOfSight` | a member is declared outside the owner's block |
+| `Entangled` | a statement moves and stores a member, or a store copies a name |
+| `StoreInsideExpression` | a store sits inside a larger expression |
+| `UnmarkedDoor` | a member leaves where the walk sets no flag |
+| `StoreCannotSplit` | a store into a shared value runs on some paths only |
+| `DropMeetsJoin` | a hand `drop` meets a join |
+
+A refused set is journalled `DropFlagRefused` when some departure takes one of its
+members.
+
 ### The doors
 
 A **door** is an operand slot a value leaves its frame through. One table lists them,
@@ -90,11 +110,18 @@ A **door** is an operand slot a value leaves its frame through. One table lists 
 | `LaunchedCallee`, `LaunchArg(i)` | what a `spawn` hands its task | never: the name carries no flag |
 
 A strong-refcounted constructor argument or enum payload is co-owned, not moved, and is no
-door. An operand is read through its casts and never through a block (`named_at_the_door`):
-the walk rewrites a value block before it reaches the statement holding it, so a block's tail
-is no name it can mark, and the flag declared inside the block is out of scope at the door.
-Such a departure stays a move, withheld body-wide. A `share` operand is read through every
-wrapper, as the withholding it lifts is. The planner and the walk both read this table, which is the point of it:
+door. Two readers look at an operand, and see through different wrappers:
+
+| Operand | The door table (`named_at_the_door`) | The move set (`peel_to_local`) |
+|---|---|---|
+| `own found`, narrowed from `T \| null` to `T` | sees through the cast: a door | a move |
+| `{ f(); x }` | does not see through a block: no door | a move, withheld body-wide |
+| `share x`, under any wrapper | sees through all of them, as the withholding it lifts is | a move |
+
+A block's tail is no name the walk can mark: it rewrites a value block before the statement
+holding it, and a flag declared inside the block is out of scope at the door.
+
+The planner and the walk both read this table, which is the point of it:
 
 - the planner (`bindings::moved_out` through `bindings::door_tally`, then
   `bindings::flag_candidates`) counts each name's doors, and makes a name flaggable only when
@@ -251,10 +278,12 @@ The member parts only when every release reads the flag of the value it frees:
 | a member that leaves is not read by a returned value other than a primitive, nor by a thrown value | `Walker::handle_return` may emit the exit's releases before such a value is evaluated, so its door's mark would run after the release of `held` it decides; a primitive value is evaluated first, and a block's tail always is |
 | no exit value that may name storage mentions a member of the set | the exit keeps a name, and on one path the name is the value `held` releases |
 | every alias is a `let` of the owner's block written before the first store | a copy made after it, or made again by a loop, could name either value |
-| every store delivers storage this body owns, and the set has no join | the own flag states only "a value of its own", which a foreign value or a join is not |
+| every store delivers storage this body owns, or, into a member that never leaves, storage read off a parameter | the own flag stays set over a loan, so the exit frees nothing; a member that leaves would hand the loan on |
+| no store gives the member another name's value, and the set has no join | the departure of the member would have to set the flag of that other value |
 | the type is not an array whose slots own storage | `held` is not the proven owner of the slots |
 
-A member that fails one keeps the set unflagged, and its stores leak.
+A member that fails one keeps the set unflagged, and its stores leak. If a store gave it a
+loan, the name is [withheld](withholdings.md#7-lent-on-some-paths).
 
 In a machine a member stored into in the owner's own block parts too, where any other body
 splits the value (`Scan::with_parted`, `ReleaseSlot::StaysPut`). The frame's teardown names one

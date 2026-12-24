@@ -204,13 +204,15 @@ impl PartialHandOffBinder<'_> {
             all: &moved.all,
             flaggable: &moved.flaggable,
         };
-        let sets = flag_candidates(
+        let found = flag_candidates(
             &trial,
             self.tables.departure_doors(),
             self.tables.callee_returns(),
+            self.tables.reclaimable_types(),
             departures,
         );
-        if !sets
+        if !found
+            .sets
             .iter()
             .any(|set| set.members().any(|member| member == local))
         {

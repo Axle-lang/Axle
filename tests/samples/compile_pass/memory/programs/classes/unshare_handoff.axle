@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// unshare gives back an owned value when the handle is the only strong reference, and null when
+// another strong handle is alive. The owned value must be released once by its new owner; the
+// surviving alias must still read the object after the failed unshare.
+class Node {
+    pub v   : i32;
+    pub pad : i32[];
+
+    constructor(v : i32) {
+        self.v = v;
+        self.pad = new i32[v as i64 + 1];
+    }
+
+    drop() {
+        self.v = -1;
+    }
+}
+
+fn solo(v : i32) : i32 {
+    let s : Shared<Node> = share new Node(v);
+    let back : Node | null = unshare s;
+    if (back != null) {
+        return back.v;
+    }
+    return -1;
+}
+
+fn shared(v : i32) : i32 {
+    let s : Shared<Node> = share new Node(v);
+    let alias : Shared<Node> = s;
+    let back : Node | null = unshare s;
+    if (back != null) {
+        return -100;
+    }
+    return alias.v;
+}
+
+fn main() : i32 {
+    var total : i32 = 0;
+    for (i of 0..6) {
+        total = total + solo(i + 1);
+    }
+    if (total != 21) {
+        return 1;
+    }
+    for (i of 0..4) {
+        total = total + shared(i + 10);
+    }
+    if (total != 21 + 10 + 11 + 12 + 13) {
+        return 2;
+    }
+    return 0;
+}

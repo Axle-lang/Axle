@@ -24,6 +24,7 @@ use axle_hir_core::verdict::{CallerElements, LaunchJoins, PointerNullability};
 use axle_hir::expr::UnwindCleanups;
 use axle_hir::program::{HirFunction, NodeIdAllocator};
 
+use axle_sema_decisions::recording;
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
 use axle_sema_ownership::exits::ExitFrames;
@@ -42,7 +43,6 @@ use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::Depart
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::DroppedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::moved_out::MovedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
-use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::bindings::result_names::withheld_through_results;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
@@ -58,11 +58,13 @@ use crate::hir_passes::memory::drop_insertion::ledger::release_order::shared_ali
 use crate::hir_passes::memory::drop_insertion::ledger::withheld::{
     withheld_by_name, withheld_ledger,
 };
+use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureNames;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
 use crate::hir_passes::memory::drop_insertion::reclaim::local_reclaim::ReclaimInputs;
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::{
     CalleeFacts, StringAccumulators,
 };
+use crate::hir_passes::memory::drop_insertion::reclaim::turns::leaving::LeavingValues;
 use crate::hir_passes::LocalMinter;
 
 /// What the walk writes into besides the body, held across a whole function
@@ -95,6 +97,11 @@ impl<'a> Walker<'a> {
         let local_nullability: HashMap<LocalId, PointerNullability> =
             f.locals.iter().map(|l| (l.id, l.nullability)).collect();
 
+        let local_names: HashMap<LocalId, String> = match recording() {
+            true => f.locals.iter().map(|l| (l.id, l.name.clone())).collect(),
+            false => HashMap::new(),
+        };
+
         // Computed once: both reclaim gates read this set, so they must see one
         // answer. A local already given away (an `own` argument, a store into an
         // outliving place, a `spawn` operand) must not have its superseded value
@@ -109,14 +116,11 @@ impl<'a> Walker<'a> {
         let taken_along = withheld_through_results(&f.body, tables.callee_returns(), &moved_out);
         moved_out.extend(taken_along.withheld);
         flaggable_moves.extend(taken_along.joinable);
+        let types = tables.reclaimable_types();
         let reclaim = ReclaimInputs {
             callees: tables.callee_returns(),
             moved_out: &moved_out,
-            types: ReclaimableTypes {
-                value_destructors: tables.value_destructors,
-                traits: tables.trait_ids,
-                owning_enums: tables.owning_enums,
-            },
+            types,
         };
         let reclaim_locals = reclaim.eligible_reassigned_locals(f);
         let reclaim_flow_sites = reclaim.flow_extra_sites(f);
@@ -132,6 +136,7 @@ impl<'a> Walker<'a> {
                 doors: tables.departure_doors(),
                 door_counts: &door_counts,
                 results: tables.callee_returns(),
+                types,
                 departures: Departures {
                     all: &moved_out,
                     flaggable: &flaggable_moves,
@@ -150,8 +155,14 @@ impl<'a> Walker<'a> {
                 facts: retention.facts,
             },
         );
+        let released_elsewhere = withheld_by_text.iter().map(|(local, _)| *local);
+        let leaving_values = LeavingValues::of(
+            f,
+            moved_out.iter().copied().chain(released_elsewhere),
+            retention,
+        );
         let released_by_name =
-            departing.without_departing_moves(drop_flags.without_flagged_moves(withheld_by_text));
+            departing.without_departing_moves(drop_flags.settle_withheld(withheld_by_text));
         let awaited = AwaitedValues::of(f, tables.results);
         let clean_temps = clean_move_in_locals(f, retention.facts);
         let element_facts = ElementFacts {
@@ -217,6 +228,8 @@ impl<'a> Walker<'a> {
             local_nullability,
             errors,
             fn_span: f.span,
+            function: f.id,
+            local_names,
 
             // Container locals whose destructor the escape passes elided (their
             // owned graph is fully off the heap).
@@ -242,6 +255,7 @@ impl<'a> Walker<'a> {
             departure_watch: DepartureWatch::default(),
             handed_on: HashSet::new(),
             store_epilogue: Vec::new(),
+            foreign_choice: None,
             borrow_aliases,
             field_aliases: HashMap::new(),
             field_stores: FieldStoreRule::for_function(f),
@@ -272,12 +286,15 @@ impl<'a> Walker<'a> {
             ),
             reclaim_flow_sites,
             sole_object_owners,
+            sole_closure_names: ClosureNames::of(f, tables.closure_returns()).kept_to_themselves(),
             sole_object_params,
             element_reclaim_locals,
             awaited,
             moved_out,
             named_field_stores: NamedFieldStores::of(&f.body),
             taken_fields: TakenFields::of(f, tables.types),
+            leaving_values,
+            mixed_by_turns: HashSet::new(),
         }
     }
 }

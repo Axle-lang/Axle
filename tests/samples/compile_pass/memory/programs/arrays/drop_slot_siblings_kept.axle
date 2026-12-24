@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// drop on one slot of an owned-class array, with its siblings read afterwards and the slot
+// refilled: the siblings must survive and the array's teardown must not free the dropped slot
+// twice.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        self.v = -5;
+    }
+}
+
+fn build(n : i64, base : i32) : Node[] {
+    var out : Node[] = new Node[n];
+    for (i of 0..n) {
+        out[i] = new Node(base + (i as i32));
+    }
+    return out;
+}
+
+fn drops(turns : i64) : i32 {
+    var arr : Node[] = build(6, 10);
+    var sum : i32 = 0;
+    for (t of 0..turns) {
+        let k : i64 = t % 6;
+        drop arr[k];
+        arr[k] = new Node(100 + (t as i32));
+        for (i of 0..6) {
+            if (i != k) {
+                sum = sum + arr[i].v;
+            }
+        }
+    }
+    var last : i32 = 0;
+    for (i of 0..6) {
+        last = last + arr[i].v;
+    }
+    if (last <= 0) {
+        return -1;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    let total : i32 = drops(12);
+    if (total <= 0) {
+        return 1;
+    }
+    let again : i32 = drops(18);
+    if (again <= 0) {
+        return 2;
+    }
+    if (total == again) {
+        return 3;
+    }
+    return 0;
+}

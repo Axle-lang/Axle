@@ -79,8 +79,8 @@ be reached by `axle_why fn:<name>`, which is the query a reader actually types.
 A verdict about a whole function (inlining) names the function instead, and the
 `fn:` query matches on either.
 
-**Three read surfaces, one log.** The MCP tools (`axle_why`, `axle_trace`) query
-it, `axle build --emit=decisions` writes it whole, and `axle build --emit=checks`
+**Three read surfaces, one log.** The MCP tools (`axle_why`, `axle_trace`, and
+`axle_own` for why a binding keeps no release) query it, `axle build --emit=decisions` writes it whole, and `axle build --emit=checks`
 reads it from the other end. All must open the recorder themselves — `record`
 writes nothing while none is live — which the CLI does around the analysis, the
 only phase that files (`EmitKind::reads_the_journal`).
@@ -132,6 +132,7 @@ what a silent refusal costs, not by where the code was easy.
 |---|---|
 | `escape_promote` | stack or heap, the central question of a language with no GC |
 | `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source` | the bounds decisions |
+| `drop_insertion` | who releases a value (`Subject::NameRelease`): the choices a type does not settle, applied or refused, and [every release the walk does not file](#the-releases-nobody-files) |
 | `loop_bounds_hoist` | the bounds chain, from premise to verdict |
 | `thread_locality` | atomic refcounts |
 | `zero_init` | a surviving memset |
@@ -227,6 +228,37 @@ once for the region and anchored at the term the reader has to change (the
 loop's bound). It is filed only for a loop whose *shape* qualified: a loop that
 was never a hoist candidate is not a missing premise, and reporting one for
 every loop in the program buries the refusals someone asked for.
+
+### The releases nobody files
+
+A release `drop_insertion` leaves out is filed `Declined`, through one door
+(`drop_insertion/decision/journal.rs`). A value that is released files no
+refusal.
+
+```text
+ decision table ──┐  (site, store)
+ field tables  ───┼─► release_audit ──► journal line
+ ledger residue ──┘                 └─► stderr, under AXLE_OWNERSHIP_AUDIT
+ walker, flag plan ───────────────────► journal line only
+```
+
+| What was refused | Placed by | `Blocker` |
+|---|---|---|
+| an allocation or store with a declared leak | function and node | one per `LeakReason` |
+| an allocation no rule claims (also an internal error) | function and node | `NoSingleReleaser` |
+| a field a constructor or a teardown leaves | the constructor, or nothing | one per `LeakReason`, or `FieldReleaseNotFiled` |
+| storage of unstated origin, the ledger's `Unproven` claims | function and name | `StorageOriginUnstated` |
+| a name lent storage another owner keeps | function and name | `LoanNoFlagFollows`, `LoanSharedAcrossTurns`, `LoanOwnerEndsFirst`, `LoanTurnsNotHeldApart` |
+| a value handed on, on a path, with no drop flag | function and name | `DropFlagRefused` |
+| a release a store passes on and the ledger refuses | function and name | `PassedReleaseRefused` |
+| a displaced value no reader can release | function and node | `NoReaderTookTheValue` |
+
+- A line about a name opens with it in backticks: `Decision::is_about_name`
+  matches that, and `axle_own` joins its unreleased list on it and on the
+  declaration's node. Two bindings of one name in one function share the lines.
+- A field store's `DisplacedStoreUnplaced` line ends with the `Decline` clause
+  that merged into it.
+- The detail text is built only while a recorder is live.
 
 ### The allocation tier
 
@@ -435,6 +467,7 @@ to compare them, and two runs on two threads must not interleave their records.
 | journalling moves no stamp | `…::test_stamp_is_unchanged_by_recording` in `param_rc_convention` and `refcount_balance`, `thread_locality::tests::test_thread_locality_stamp_is_unchanged_by_recording`, `test_journal_stamps_are_unchanged_by_recording` in `purity`, `nofree` and `cold_fn` |
 | an effect, free or cold refusal names its premise, and a non-candidate files nothing | the `test_journal_*` tests in `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/purity/journal_tests.rs`, `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/nofree/journal_tests.rs` and `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/cold_fn/journal_tests.rs` |
 | a call-shape, attribute or arena-scope refusal names its premise, and a non-candidate files nothing | the `test_journal_*` tests in the `journal_tests.rs` of `effects/tail_call/`, `arithmetic/loop_invariant_divisor/`, `loops/unpredictable_branch/`, `abi/param_ref_attrs/`, `abi/load_abi_attrs/`, `abi/call_convention/` and `memory/loop_arena_scope/` under `crates/2-sema/axle_sema_passes/src/hir_analyses/` |
+| a release nobody files is journalled, and a released value files no refusal | `test_release_journal_*` in `crates/2-sema/axle_sema/tests/pipeline/release_journal.rs`, `axle_mcp` `test_own_unreleased_binding_says_why_it_is_not_released` |
 | journalling moves no stamp, for those seven | `test_journal_stamps_are_unchanged_by_recording` (`test_journal_stamp_is_unchanged_by_recording` where the pass stamps one fact) in each of those files |
 | a hinted branch is a diamond at the shared verdict | `test_select_verdict_names_the_first_premise_a_diamond_lacks` in `crates/0-base/axle_hir/src/stmt/select_diamond.rs` |
 | every `Blocker` has a repair | the exhaustive `match` of `what_would_unblock` in `crates/2-sema/axle_sema_decisions/src/blocker/repair.rs`: a variant without an answer does not compile |

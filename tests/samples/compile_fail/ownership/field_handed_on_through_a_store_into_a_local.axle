@@ -1,0 +1,32 @@
+// EXPECT_ERROR: E0502
+// A store names the field as a `let` does: `h` still releases `h.kept`.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+class Holder {
+    pub kept : Node;
+
+    constructor(own kept : Node) {
+        self.kept = kept;
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v;
+}
+
+fn relay(h : Holder) : i32 {
+    var b = new Node(1);
+    b = h.kept;
+    return eat(own b);
+}
+
+fn main() : i32 {
+    let h = new Holder(new Node(3));
+    return relay(h);
+}

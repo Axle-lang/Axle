@@ -34,6 +34,7 @@ use axle_hir::stmt::HirStmtKind;
 use axle_sema_ownership::decide::{FieldClaims, FieldOwner, FieldScope, Filed};
 
 use crate::error::SemanticError;
+use crate::hir_passes::memory::drop_insertion::decision::journal::ReleaseSite;
 use crate::hir_passes::memory::drop_insertion::decision::{FieldDecisions, FieldSite};
 use crate::hir_passes::memory::drop_insertion::ledger::release_audit;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
@@ -270,6 +271,7 @@ impl Walker<'_> {
         let unfiled = self.written_fields.close();
         release_audit::report_field_decisions(
             &f.name,
+            ReleaseSite::Function(f.id),
             &self.written_fields.decisions,
             &unfiled,
             self.tables.types,

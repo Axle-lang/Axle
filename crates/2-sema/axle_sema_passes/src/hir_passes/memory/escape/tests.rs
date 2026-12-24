@@ -2010,10 +2010,11 @@ fn scenario() : i32 {
     );
 }
 
-/// An alias of a value no allocation of this body leads to carries nothing for
-/// the declaration to share a tier with: it stays promotable.
+/// The object a callee handed over reaches the slot through a second name: it
+/// is on the heap all the same, so the declaration joins it there. On the stack
+/// beside it, neither would be released.
 #[test]
-fn test_escape_loop_slot_reassigned_from_a_call_result_leaves_the_declaration_promotable() {
+fn test_escape_loop_slot_reassigned_from_a_named_call_result_joins_it_on_the_heap() {
     let program = crate::tests::analyze_code(
         "class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
 fn make(v : i32) : Node {
@@ -2035,7 +2036,7 @@ fn scenario() : i32 {
     .expect("the fixture compiles");
     assert_eq!(
         tiers(crate::tests::user_fn(&program, "scenario")),
-        vec!["stack"],
-        "an alias of a call result is no allocation to follow"
+        vec![HEAP],
+        "one release serves the slot, and the callee's object needs the heap's"
     );
 }

@@ -1,0 +1,40 @@
+// EXPECTED_EXIT: 0
+// A string payload is read by a match, stored into a struct field, and the enum is then replaced by
+// a fresh string. The string built at run time is owned by the enum, then by the struct, then
+// released exactly once.
+enum Label {
+    Plain,
+    Text(string),
+}
+
+struct Row {
+    pub key   : i32;
+    pub label : Label;
+}
+
+fn make_label(n : i32) : Label {
+    return Label::Text("row-" + (n * 7).toString());
+}
+
+fn length_of(l : Label) : i32 {
+    return match l {
+        Label::Text(s) => s.length,
+        Label::Plain => 0,
+    };
+}
+
+fn main() : i32 {
+    var total : i32 = 0;
+    for (i of 1..9) {
+        var r : Row = Row { key: i, label: make_label(i) };
+        total = total + length_of(r.label);
+        r.label = make_label(i + 100);
+        total = total + length_of(r.label);
+        if (r.key != i) { return 1; }
+        r.label = Label::Plain;
+        total = total + length_of(r.label);
+    }
+    // One 5-byte label (i = 1), seven 6-byte labels (i = 2..8) and eight 7-byte labels for i + 100.
+    if (total != 103) { return 2; }
+    return 0;
+}

@@ -1,0 +1,53 @@
+// EXPECTED_EXIT: 0
+// A lambda reads a `Shared<T>` it captured each time it runs, and its environment
+// holds the only count: a call through the captured handle must not lower it.
+class View {
+    pub k : i32;
+
+    constructor(k : i32) {
+        self.k = k;
+    }
+    pub fn read(self) : i32 {
+        return self.k;
+    }
+    pub fn plus(self, other : View) : i32 {
+        return self.k + other.k;
+    }
+    drop() {
+        self.k = -1;
+    }
+}
+
+fn look(view : Shared<View>) : i32 {
+    return view.k;
+}
+
+fn reader(k : i32) : () => i32 {
+    let view : Shared<View> = share new View(k);
+    return () => view.read();
+}
+
+fn lender(k : i32) : () => i32 {
+    let view : Shared<View> = share new View(k);
+    return () => look(view) + view.k;
+}
+
+fn pair(a : i32, b : i32) : () => i32 {
+    let left : Shared<View> = share new View(a);
+    let right : Shared<View> = share new View(b);
+    return () => left.read() + right.read();
+}
+
+fn main() : i32 {
+    for (i of 1..20) {
+        let read = reader(i);
+        let lent = lender(i);
+        let both = pair(i, 2 * i);
+        for (turn of 0..5) {
+            if (read() != i) { return 1; }
+            if (lent() != 2 * i) { return 2; }
+            if (both() != 3 * i) { return 3; }
+        }
+    }
+    return 0;
+}

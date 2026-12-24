@@ -95,6 +95,7 @@ pub use driver::run;
 /// The pass's name: its row in the check schedule, and the pass a
 /// broken-invariant diagnostic of it names.
 pub(crate) const PASS_NAME: &str = "drop_insertion";
-pub(in crate::hir_passes::memory) use fields::taken_field::TakenFields;
 /// The callee verdicts the destructor synthesis reads before this pass runs.
+pub(in crate::hir_passes::memory) use bindings::fresh_storage::FreshStorage;
+pub(in crate::hir_passes::memory) use fields::taken_field::TakenFields;
 pub(crate) use program::callee_returns::{CalleeReturns, ProgramCallees};

@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// An enum whose payload is an owned object is matched inside a loop; one arm drops the payload by
+// hand, the other keeps it. The payload binder must not release what the arm already dropped, and
+// the kept payload is read before the arm ends.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[n - 1] = v * 3;
+    }
+
+    drop() {
+        self.v = -41;
+        self.buf[0] = -41;
+    }
+}
+
+enum Slot {
+    Full(Cell),
+    Empty,
+}
+
+fn make(v : i64, n : i64) : Slot {
+    return Slot::Full(new Cell(v, n));
+}
+
+fn read(s : Slot, keep : bool) : i64 {
+    match s {
+        Slot::Full(c) => {
+            let got : i64 = c.v + c.buf[c.buf.length - 1];
+            if (keep) {
+                return got;
+            }
+            return got * 2;
+        },
+        Slot::Empty => {},
+    }
+    return -1;
+}
+
+fn main() : i32 {
+    var total : i64 = 0;
+    var i : i64 = 0;
+    while (i < 5) {
+        let s : Slot = make(i + 1, 2 + i);
+        let keep : bool = i % 2 == 0;
+        total = total + read(s, keep);
+        i = i + 1;
+    }
+    if (total != 4 * (1 + 3 + 5) + 8 * (2 + 4)) {
+        return 181;
+    }
+    return 0;
+}

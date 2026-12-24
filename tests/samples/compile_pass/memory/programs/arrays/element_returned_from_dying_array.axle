@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// An object read out of an array whose buffer dies at the return: the returned object must survive
+// while its siblings are released, for several sizes and positions.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        self.v = -9;
+    }
+}
+
+fn pick(n : i64, want : i64, base : i32) : Node {
+    var arr : Node[] = new Node[n];
+    for (i of 0..n) {
+        arr[i] = new Node(base + (i as i32));
+    }
+    return arr[want];
+}
+
+fn main() : i32 {
+    var total : i64 = 0;
+    for (t of 0..40) {
+        let n : i64 = 2 + t % 7;
+        let want : i64 = t % n;
+        let got : Node = pick(n, want, (t as i32) * 100);
+        if (got.v != (t as i32) * 100 + (want as i32)) {
+            return 1;
+        }
+        total = total + got.v;
+    }
+    if (total <= 0) {
+        return 2;
+    }
+    return 0;
+}

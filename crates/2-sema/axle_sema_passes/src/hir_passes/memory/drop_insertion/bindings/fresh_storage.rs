@@ -17,18 +17,25 @@
 //! verdicts. Exit: a [`FreshStorage`]; no wrapper is looked through, because the
 //! readers file their release for the shape the declaration has.
 
-use axle_hir::expr::{HirAllocation, HirExpr, StorageOrigin};
+use axle_hir::expr::{HirAllocation, HirExpr, HirExprKind, StorageOrigin};
 
 use crate::hir_analyses::alloc_routing::reclaimed_with_frame;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// What the evaluation of an expression delivers.
 #[derive(Clone, Copy, Debug)]
-pub(in super::super) enum FreshStorage<'e> {
+pub(in crate::hir_passes::memory) enum FreshStorage<'e> {
     /// A new allocation made where the expression is written.
     Allocation { kind: AllocationKind<'e> },
     /// The result of a call whose callee provably hands it over.
     HandedOverCall,
+    /// An enum value whose payload was all obtained here.
+    OwnedPayload,
+    /// A choice every branch of which is one of the above, or yields `null`.
+    OwnedChoice,
+    /// A choice one branch of which is, and another is not: only the branch
+    /// that ran says whether the binding releases it.
+    PartlyOwnedChoice,
     /// Storage that cannot be proven to be the binding's alone. The reason is
     /// the refusal as data: a reader that knows how a kind is released without
     /// this proof decides from it.
@@ -37,7 +44,7 @@ pub(in super::super) enum FreshStorage<'e> {
 
 /// The shape of a fresh allocation.
 #[derive(Clone, Copy, Debug)]
-pub(in super::super) enum AllocationKind<'e> {
+pub(in crate::hir_passes::memory) enum AllocationKind<'e> {
     /// `new T(..)`: one heap object, carrying its construction facts.
     Object { alloc: &'e HirAllocation },
     /// A `new T[n]` outside the frame's reclaim.
@@ -49,7 +56,7 @@ pub(in super::super) enum AllocationKind<'e> {
 
 /// Why an expression is not known to deliver storage the binding solely owns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in super::super) enum NotFreshReason {
+pub(in crate::hir_passes::memory) enum NotFreshReason {
     /// The expression computes a scalar, a query or an effect: no storage.
     NoStorage,
     /// A read of storage that already existed: a name, a field, a slot.
@@ -78,7 +85,7 @@ pub(in super::super) enum NotFreshReason {
 
 impl<'e> FreshStorage<'e> {
     /// What `expr` delivers, given what callees hand over.
-    pub(in super::super) fn of(expr: &'e HirExpr, results: CalleeReturns<'_>) -> Self {
+    pub(in crate::hir_passes::memory) fn of(expr: &'e HirExpr, results: CalleeReturns<'_>) -> Self {
         match expr.storage_origin() {
             StorageOrigin::Object(alloc) => Self::Allocation {
                 kind: AllocationKind::Object { alloc },
@@ -106,10 +113,17 @@ impl<'e> FreshStorage<'e> {
             StorageOrigin::Awaited | StorageOrigin::Launch => {
                 Self::not_fresh(NotFreshReason::ResultOfLaunch)
             }
-            StorageOrigin::StructLiteral(_)
-            | StorageOrigin::EnumLiteral(_)
-            | StorageOrigin::TupleLiteral => Self::not_fresh(NotFreshReason::ValueAggregate),
-            StorageOrigin::Block(_) | StorageOrigin::Branch | StorageOrigin::Cast => {
+            StorageOrigin::EnumLiteral(payload) => {
+                match Self::all_obtained_here(payload, results) {
+                    true => Self::OwnedPayload,
+                    false => Self::not_fresh(NotFreshReason::ValueAggregate),
+                }
+            }
+            StorageOrigin::StructLiteral(_) | StorageOrigin::TupleLiteral => {
+                Self::not_fresh(NotFreshReason::ValueAggregate)
+            }
+            StorageOrigin::Branch => Self::of_choice(expr, results),
+            StorageOrigin::Block(_) | StorageOrigin::Cast => {
                 Self::not_fresh(NotFreshReason::Wrapper)
             }
             StorageOrigin::LocalRead(_)
@@ -124,8 +138,64 @@ impl<'e> FreshStorage<'e> {
         }
     }
 
+    /// What a choice delivers, over the branches that yield a value.
+    fn of_choice(choice: &HirExpr, results: CalleeReturns<'_>) -> Self {
+        let mut some_owned = false;
+        let mut some_foreign = false;
+        for branch in choice.value_leaves_through_casts() {
+            let holds_nothing =
+                branch.leaves_join() || matches!(branch.kind, HirExprKind::NullLiteral);
+            if holds_nothing {
+                continue;
+            }
+            match FreshStorage::of(branch, results).is_released_by_the_binding() {
+                true => some_owned = true,
+                false => some_foreign = true,
+            }
+        }
+        match (some_owned, some_foreign) {
+            (true, false) => Self::OwnedChoice,
+            (true, true) => Self::PartlyOwnedChoice,
+            (false, _) => Self::not_fresh(NotFreshReason::Wrapper),
+        }
+    }
+
+    /// `true` when `payload` holds some storage, all of it obtained here: the
+    /// value that carries it is then the only one to name it.
+    fn all_obtained_here(payload: &[HirExpr], results: CalleeReturns<'_>) -> bool {
+        let mut owns_some = false;
+        let all_here = payload.iter().all(|part| {
+            let delivered = FreshStorage::of(part, results);
+            owns_some |= delivered.is_released_by_the_binding();
+            delivered.is_released_by_the_binding() || part.ty.names_no_storage()
+        });
+        all_here && owns_some
+    }
+
     fn not_fresh(reason: NotFreshReason) -> Self {
         Self::NotFresh { reason }
+    }
+
+    /// `true` when this may be storage that already had an owner: a read of it,
+    /// or a call that may answer with an alias.
+    pub(in crate::hir_passes::memory) fn already_had_an_owner(&self) -> bool {
+        match self {
+            Self::NotFresh { reason } => match reason {
+                NotFreshReason::ExistingStorage | NotFreshReason::CalleeMayAlias => true,
+                NotFreshReason::NoStorage
+                | NotFreshReason::Wrapper
+                | NotFreshReason::ValueAggregate
+                | NotFreshReason::TierDecidedLater
+                | NotFreshReason::FrameResident
+                | NotFreshReason::OtherReleasePlan
+                | NotFreshReason::ResultOfLaunch => false,
+            },
+            Self::PartlyOwnedChoice => true,
+            Self::Allocation { .. }
+            | Self::HandedOverCall
+            | Self::OwnedPayload
+            | Self::OwnedChoice => false,
+        }
     }
 
     /// `true` when a scope-exit release of the binding frees this storage: an
@@ -136,9 +206,15 @@ impl<'e> FreshStorage<'e> {
                 AllocationKind::Object { .. } | AllocationKind::HeapArray => true,
                 AllocationKind::FrameReclaimedArray => false,
             },
-            Self::HandedOverCall => true,
-            Self::NotFresh { .. } => false,
+            Self::HandedOverCall | Self::OwnedPayload | Self::OwnedChoice => true,
+            Self::PartlyOwnedChoice | Self::NotFresh { .. } => false,
         }
+    }
+
+    /// `true` when the branch that runs decides whether the binding releases
+    /// this storage (`bindings::partly_owned_choice`).
+    pub(in super::super) fn is_partly_owned(&self) -> bool {
+        matches!(self, Self::PartlyOwnedChoice)
     }
 }
 
@@ -153,7 +229,8 @@ mod tests {
     };
 
     use axle_hir::expr::{
-        CallEffect, HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirNewArray,
+        CallEffect, HirAllocation, HirCallExpr, HirCallTarget, HirConditional, HirExpr,
+        HirExprKind, HirNewArray,
     };
 
     use axle_sema_facts::ownership::retention::OwnershipFacts;
@@ -228,7 +305,11 @@ mod tests {
     fn reason_of(node: &HirExpr) -> Option<NotFreshReason> {
         match classify(node, ReturnedStorage::Unproven) {
             FreshStorage::NotFresh { reason } => Some(reason),
-            FreshStorage::Allocation { .. } | FreshStorage::HandedOverCall => None,
+            FreshStorage::Allocation { .. }
+            | FreshStorage::HandedOverCall
+            | FreshStorage::OwnedPayload
+            | FreshStorage::OwnedChoice
+            | FreshStorage::PartlyOwnedChoice => None,
         }
     }
 
@@ -301,5 +382,86 @@ mod tests {
     fn test_fresh_storage_an_array_literal_waits_for_its_tier() {
         let literal = expr(HirExprKind::ArrayInit(Vec::new()));
         assert_eq!(reason_of(&literal), Some(NotFreshReason::TierDecidedLater));
+    }
+
+    fn enum_value(payload: Vec<HirExpr>) -> HirExpr {
+        expr(HirExprKind::EnumCtor {
+            enum_ty: TypeId::new(2),
+            variant_index: 0,
+            discriminant: 0,
+            payload,
+        })
+    }
+
+    #[test]
+    fn test_fresh_storage_an_enum_owns_a_payload_made_in_place() {
+        let node = enum_value(vec![object(), expr(HirExprKind::IntLiteral(1))]);
+        let fresh = classify(&node, ReturnedStorage::Unproven);
+        assert!(matches!(fresh, FreshStorage::OwnedPayload));
+        assert!(fresh.is_released_by_the_binding());
+        assert!(!fresh.already_had_an_owner());
+    }
+
+    #[test]
+    fn test_fresh_storage_an_enum_over_a_scalar_owns_nothing() {
+        let node = enum_value(vec![expr(HirExprKind::IntLiteral(1))]);
+        assert_eq!(reason_of(&node), Some(NotFreshReason::ValueAggregate));
+    }
+
+    #[test]
+    fn test_fresh_storage_an_enum_over_a_call_that_may_alias_is_not_fresh() {
+        let mut alias = call();
+        alias.ty = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))));
+        let node = enum_value(vec![object(), alias]);
+        assert_eq!(reason_of(&node), Some(NotFreshReason::ValueAggregate));
+    }
+
+    #[test]
+    fn test_fresh_storage_only_a_read_or_an_aliasing_call_already_had_an_owner() {
+        let had_an_owner = |node: &HirExpr, verdict| classify(node, verdict).already_had_an_owner();
+        let read = expr(HirExprKind::Local(LocalId::new(0)));
+        assert!(had_an_owner(&read, ReturnedStorage::Unproven));
+        assert!(had_an_owner(&call(), ReturnedStorage::Unproven));
+        assert!(!had_an_owner(&call(), ReturnedStorage::SoleOwner));
+        assert!(!had_an_owner(&object(), ReturnedStorage::Unproven));
+        let null = expr(HirExprKind::NullLiteral);
+        assert!(!had_an_owner(&null, ReturnedStorage::Unproven));
+    }
+
+    fn choice(when_true: HirExpr, when_false: HirExpr) -> HirExpr {
+        expr(HirExprKind::Ternary(HirConditional {
+            cond: Box::new(expr(HirExprKind::BoolLiteral(true))),
+            then_expr: Box::new(when_true),
+            else_expr: Box::new(when_false),
+        }))
+    }
+
+    #[test]
+    fn test_fresh_storage_a_choice_is_owned_when_every_branch_is() {
+        let null = || expr(HirExprKind::NullLiteral);
+        let read = || expr(HirExprKind::Local(LocalId::new(0)));
+        let owned = [
+            choice(object(), call()),
+            choice(null(), call()),
+            choice(object(), choice(null(), call())),
+        ];
+        for node in &owned {
+            assert!(classify(node, ReturnedStorage::SoleOwner).is_released_by_the_binding());
+        }
+        let partly = [
+            choice(object(), read()),
+            choice(read(), choice(null(), call())),
+        ];
+        for node in &partly {
+            let fresh = classify(node, ReturnedStorage::SoleOwner);
+            assert!(fresh.is_partly_owned() && fresh.already_had_an_owner());
+            assert!(!fresh.is_released_by_the_binding());
+        }
+        let aliasing_call = call();
+        assert!(!classify(&aliasing_call, ReturnedStorage::Unproven).is_partly_owned());
+        assert_eq!(
+            reason_of(&choice(read(), null())),
+            Some(NotFreshReason::Wrapper)
+        );
     }
 }

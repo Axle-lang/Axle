@@ -18,7 +18,9 @@
 //! * some departure sits in a different block than the declaration, or follows
 //!   a `return`, `throw`, `break` or `continue` written earlier (`early_exits`),
 //!   so the move is conditional. A move on every path of the declaring block
-//!   needs no flag: `bindings::hand_release` answers it;
+//!   needs no flag: `bindings::hand_release` answers it. A store that gives the
+//!   name storage of another owner (`x = param;`) makes it conditional just the
+//!   same: the exit frees what the name holds on the other paths only;
 //! * every store into the name is a statement of its own or a block's tail,
 //!   where the walk can order the release of the displaced value around it, and
 //!   no store copies the value of another name into it or out of it;
@@ -59,4 +61,6 @@ mod scan;
 #[cfg(test)]
 mod tests;
 
-pub(in crate::hir_passes::memory::drop_insertion) use scan::{flag_candidates, Departures};
+pub(in crate::hir_passes::memory::drop_insertion) use scan::{
+    flag_candidates, Departures, FlagRefusal, RefusedSet,
+};

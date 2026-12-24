@@ -12,6 +12,7 @@ pub mod function_scan;
 pub mod queries;
 pub mod spelled_names;
 mod traits;
+pub mod zeroed_value;
 
 pub use calls::{accessor, call_resolve, native_result};
 pub use classes::{class_shape, hierarchy};

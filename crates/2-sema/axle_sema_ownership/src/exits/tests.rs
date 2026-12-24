@@ -959,3 +959,41 @@ fn test_encloses_refuses_a_closed_or_unopened_frame() {
     assert!(!frames.encloses(inner, outer));
     assert!(!frames.encloses(outer, FrameSerial::NONE_OPEN));
 }
+
+#[test]
+fn test_repeats_within_a_loop_entered_between_the_two_blocks() {
+    let mut frames = Frames::new();
+    let outer = open(&mut frames);
+    frames.enter_loop();
+    let body = open(&mut frames);
+    let nested = open(&mut frames);
+
+    assert!(frames.repeats_within(outer, body));
+    assert!(
+        frames.repeats_within(outer, nested),
+        "a block of the body too"
+    );
+    assert!(
+        !frames.repeats_within(body, nested),
+        "both run on each turn"
+    );
+    assert!(!frames.repeats_within(outer, outer));
+    assert!(!frames.repeats_within(body, outer));
+}
+
+#[test]
+fn test_repeats_within_a_plain_block_or_a_closed_loop_answers_no() {
+    let mut frames = Frames::new();
+    let outer = open(&mut frames);
+    let branch = open(&mut frames);
+    assert!(!frames.repeats_within(outer, branch));
+
+    frames.enter_loop();
+    let body = open(&mut frames);
+    frames.close().expect("the body is open");
+    frames.leave_loop().expect("the loop is entered");
+    assert!(
+        !frames.repeats_within(outer, body),
+        "a closed block is nowhere"
+    );
+}

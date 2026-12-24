@@ -1,0 +1,55 @@
+// EXPECTED_EXIT: 0
+// An enum with an owned object payload is matched, and one arm drops a fresh object it built,
+// another arm rebinds a variable that held a payload. Every object is released once; the variable
+// read after the match is the one the taken arm left in it.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        self.buf[n - 1] = v;
+    }
+
+    drop() {
+        self.v = -171;
+        self.buf[0] = -171;
+    }
+}
+
+enum Pick {
+    Heavy(Cell),
+    Light,
+}
+
+fn arm(p : Pick, n : i64) : i64 {
+    var scratch : Cell = new Cell(n, n + 1);
+    match p {
+        Pick::Heavy(c) => {
+            let got : i64 = c.v + scratch.buf[n];
+            drop scratch;
+            return got;
+        },
+        Pick::Light => {},
+    }
+    drop scratch;
+    return -n;
+}
+
+fn main() : i32 {
+    var total : i64 = 0;
+    var i : i64 = 1;
+    while (i < 7) {
+        var p : Pick = Pick::Heavy(new Cell(i, i + 2));
+        if (i % 3 == 0) {
+            p = Pick::Light;
+        }
+        total = total + arm(p, i);
+        i = i + 1;
+    }
+    if (total != 15) {
+        return 331;
+    }
+    return 0;
+}

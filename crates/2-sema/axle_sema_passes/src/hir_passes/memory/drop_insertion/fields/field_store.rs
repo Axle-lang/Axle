@@ -27,17 +27,22 @@
 //! snapshot pushed ahead of the store, its release handed back for the caller
 //! to splice after the store, and the place rebound to what the store places.
 
+use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::verdict::LeakReason;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::HirStmt;
 
+use axle_sema_decisions::{Blocker, Outcome};
 use axle_sema_ownership::ledger::Claim;
 
 use super::decline::Decline;
 use super::snapshot::FieldPlace;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_handed_on_site, displaced_leaked_site, displaced_released_site, DisplacedLeft,
+};
+use crate::hir_passes::memory::drop_insertion::decision::journal::{
+    note_name_release, ReleaseSite,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReader, ReleasePlan, Withheld,
@@ -54,6 +59,32 @@ enum Verdict {
     /// Boxed because the far commoner verdict is the other one.
     Release(Box<OwnedField>),
     Leave(Decline),
+}
+
+/// What became of the value offered to the locals that still read it.
+#[must_use]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReaderOffer {
+    /// No local read it.
+    NoReader,
+    /// One reader releases it.
+    Taken,
+    /// A reader's storage already has a releaser elsewhere.
+    SpokenFor,
+    /// No reader could be given it.
+    NobodyTook,
+}
+
+impl ReaderOffer {
+    /// The offer after a reader turned out to be released elsewhere.
+    fn spoken_for(self) -> Self {
+        match self {
+            ReaderOffer::Taken => ReaderOffer::Taken,
+            ReaderOffer::NoReader | ReaderOffer::SpokenFor | ReaderOffer::NobodyTook => {
+                ReaderOffer::SpokenFor
+            }
+        }
+    }
 }
 
 /// Where the store sits, which decides whether a release can follow it.
@@ -149,10 +180,7 @@ impl Walker<'_> {
                     Some(self.snapshot_displaced_field(place, span, &owned, out))
                 }
                 Verdict::Leave(why) => {
-                    self.file_displaced_store(
-                        DisplacedStore::of(store),
-                        &DisplacedLeft::of_field(why).facts(),
-                    );
+                    self.file_value_left(store, why);
                     None
                 }
             };
@@ -183,10 +211,7 @@ impl Walker<'_> {
                     ),
                 },
                 Verdict::Leave(why) => {
-                    self.file_displaced_store(
-                        DisplacedStore::of(store),
-                        &DisplacedLeft::of_field(why).facts(),
-                    );
+                    self.file_value_left(store, why);
                     let displaced = self
                         .releases
                         .withhold(field, Withheld::DisplacedFieldValue(why));
@@ -197,7 +222,10 @@ impl Walker<'_> {
             self.file_displaced_store(DisplacedStore::of(store), &displaced_handed_on_site());
         }
         self.releases.rebind(field);
-        self.offer_to_readers(readers.locals);
+        match self.offer_to_readers(readers.locals) {
+            ReaderOffer::NobodyTook => self.note_value_no_reader_took(store.id),
+            ReaderOffer::NoReader | ReaderOffer::Taken | ReaderOffer::SpokenFor => {}
+        }
         release
     }
 
@@ -207,7 +235,11 @@ impl Walker<'_> {
     /// reading the same field before the store (`let a = self.f; let b =
     /// self.f;`) reach one buffer, and a per-reader release would free it
     /// twice.
-    fn offer_to_readers(&mut self, readers: Vec<FieldReader>) {
+    fn offer_to_readers(&mut self, readers: Vec<FieldReader>) -> ReaderOffer {
+        let mut offer = match readers.is_empty() {
+            true => ReaderOffer::NoReader,
+            false => ReaderOffer::NobodyTook,
+        };
         for reader in readers {
             // The release belongs to the reader's **own** block, not to the one
             // the store sits in. Offering it to a reader whose block has already
@@ -219,14 +251,41 @@ impl Walker<'_> {
             // A reader that escapes (moved into a callee, returned) is
             // withheld, and its claim comes back refused — its new owner frees
             // the buffer.
-            if self
+            match self
                 .releases
                 .claim(Backed::Local(reader.local), ReleasePlan::ByType)
-                .is_granted()
             {
-                self.register_cleanup_in(reader.local, reader.scope);
+                Claim::Granted(_) => {
+                    self.register_cleanup_in(reader.local, reader.scope);
+                    offer = ReaderOffer::Taken;
+                }
+                Claim::Held(_) | Claim::Withheld(_) => offer = offer.spoken_for(),
+                Claim::Unproven(_) => {}
             }
         }
+        offer
+    }
+
+    /// Journal that the value `store` displaces was handed to readers none of
+    /// which releases it.
+    fn note_value_no_reader_took(&self, store: HirNodeId) {
+        let at = ReleaseSite::Node {
+            function: self.function,
+            node: store,
+        };
+        note_name_release(
+            at,
+            Outcome::Declined(Blocker::NoReaderTookTheValue),
+            "no local that read the displaced value can release it",
+        );
+    }
+
+    /// File that `store` leaves the value it displaces, and the clause that
+    /// declined it.
+    fn file_value_left(&mut self, store: &HirExpr, why: Decline) {
+        let facts = DisplacedLeft::of_field(why).facts();
+        self.file_displaced_store(DisplacedStore::of(store), &facts);
+        self.decisions.explain(store.id, why);
     }
 
     /// The fate of the value a store into `place` displaces, under this

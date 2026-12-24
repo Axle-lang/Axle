@@ -1,0 +1,50 @@
+// EXPECTED_EXIT: 0
+// An ArrayList of Shared handles to objects that own arrays is filled, shrunk by removeAt, cleared
+// and refilled, across rounds. Each removed or cleared handle must release its count; a missed
+// release shows as an allocation imbalance.
+use std::collections::ArrayList;
+
+class Item {
+    pub v   : i32;
+    pub pad : i32[];
+
+    constructor(v : i32) {
+        self.v = v;
+        self.pad = new i32[v as i64 % 4 + 1];
+    }
+
+    drop() {
+        self.v = -100;
+    }
+}
+
+fn main() : i32 {
+    for (round of 0..5) {
+        let xs : ArrayList<Shared<Item>> = new ArrayList<Shared<Item>>();
+        for (i of 0..12 + round) {
+            xs.add(share new Item(i));
+        }
+        if (xs.size() != 12 + round) {
+            return 1;
+        }
+        try {
+            let gone : Shared<Item> = xs.removeAt(0);
+            if (gone.v != 0) {
+                return 2;
+            }
+        } catch e : IndexOutOfBoundsException {
+            return 9;
+        }
+        xs.clear();
+        if (xs.size() != 0) {
+            return 3;
+        }
+        for (i of 0..3) {
+            xs.add(share new Item(i));
+        }
+        if (xs.size() != 3) {
+            return 4;
+        }
+    }
+    return 0;
+}

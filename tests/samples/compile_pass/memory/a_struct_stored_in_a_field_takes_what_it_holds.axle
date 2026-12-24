@@ -1,0 +1,68 @@
+// EXPECTED_EXIT: 0
+// A name put in a struct leaves with it. Once the struct is stored in a field or a
+// slot, or given to a callee, its new holder releases the array; the name must not
+// release it as well.
+struct Pack {
+    pub xs     : i32[];
+    pub weight : i32;
+}
+
+class Shelf {
+    pub kept : Pack;
+
+    constructor(v : i32) {
+        let xs = filled(v);
+        let pack = Pack { xs: xs, weight: v };
+        self.kept = own pack;
+    }
+}
+
+class Rack {
+    pub rows : Pack[];
+
+    constructor(n : i32) {
+        self.rows = new Pack[n];
+    }
+}
+
+fn filled(v : i32) : i32[] {
+    let xs = new i32[8];
+    xs[0] = v;
+    return xs;
+}
+
+fn eat(own pack : Pack) : i32 {
+    return pack.xs[0];
+}
+
+fn given(v : i32) : i32 {
+    let xs = filled(v);
+    let pack = Pack { xs: xs, weight: v };
+    return eat(own pack);
+}
+
+fn put(mut rack : Rack, i : i32) : void {
+    let xs = filled(i);
+    let pack = Pack { xs: xs, weight: i };
+    rack.rows[i] = own pack;
+}
+
+fn main() : i32 {
+    for (i of 0..20) {
+        let shelf = new Shelf(i);
+        let reused = filled(99);
+        if (shelf.kept.xs[0] != i) { return 1; }
+        if (given(i) != i) { return 2; }
+        if (reused[0] != 99) { return 3; }
+    }
+    let rack = new Rack(4);
+    for (i of 0..4) {
+        put(mut rack, i);
+    }
+    for (i of 0..4) {
+        let reused = filled(99);
+        if (rack.rows[i].xs[0] != i) { return 4; }
+        if (reused[0] != 99) { return 5; }
+    }
+    return 0;
+}

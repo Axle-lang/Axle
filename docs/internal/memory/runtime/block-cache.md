@@ -106,10 +106,12 @@ instance, who has no reason to read this page first:
 
 A cached block's link living *in the block* is what makes the free-list intrusive:
 the block is dead, so reusing its storage is sound, and it costs no side table.
-In debug builds a retained block is filled with `0xDD` — not zero (an empty
-string, a `false`, a null), not ASCII, and as a repeated `i64` a length no
-allocation could have and an index no bounds check would pass. A value wrong in
-every reading is what makes a stale read stop at the read.
+In debug builds a retained block is filled with `FREED_BYTE` (`0xDD`,
+`mem/recycle/freed_fill.rs`) — not zero (an empty string, a `false`, a null), not ASCII,
+and as a repeated `i64` a length no allocation could have and an index no bounds
+check would pass. A value wrong in every reading is what makes a stale read stop
+at the read. An `--alloc-stats` build fills a released buffer in any profile
+([the shims](../../runtime/modules/memory.md#freed-blocks-are-filled)).
 
 ## The two instances
 

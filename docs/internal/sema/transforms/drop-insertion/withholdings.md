@@ -1,12 +1,12 @@
 # `drop_insertion`: withholdings
 
-**What.** The six reasons a binding does not own the value it names. They are recorded before the walk, and each one names who releases the value instead.
+**What.** The seven reasons a binding does not own the value it names. They are recorded before the walk, and each one names who releases the value instead.
 
 **Why.** A withheld backing has to be known before any claim is filed, so that the ledger refuses a claim on it without each walker repeating the test. Withholding is order-independent for that reason.
 
-**How.** Pre-walks of the body collect the facts before any claim exists: moved out, released by hand, index escaped, consumed by a transition, caller owned, and displaced field value. A `let` that hands its value on later in its block is held back by the departure rule, the one exception to a body-wide answer.
+**How.** Pre-walks of the body collect the facts before any claim exists: moved out, released by hand, index escaped, consumed by a transition, caller owned, lent on some paths, and displaced field value. A `let` that hands its value on later in its block is held back by the departure rule, the one exception to a body-wide answer.
 
-## The six withholdings
+## The seven withholdings
 
 Each reason is recorded **before** the walk and carries its name (`Withheld`, in
 `ledger/release/vocab.rs`):
@@ -19,6 +19,7 @@ Each reason is recorded **before** the walk and carries its name (`Withheld`, in
 | 4 | handle index escaped | a holder no name in the HIR reaches |
 | 5 | caller owned | the caller, at the call site |
 | 6 | displaced field value | nobody: a declared leak, with its reason |
+| 7 | lent on some paths | the lender on the path that stored, nobody on the other |
 
 `Withheld::is_answered_by_a_flag` is true for moved out and consumed by a transition
 only. Those are the two a drop flag can stand in for, because the value leaves through
@@ -74,15 +75,75 @@ scope releases nothing.
 A parameter whose convention is not `own`. Its owner is the caller, who releases it at
 the call site.
 
-A borrowed parameter copied into a `var` the body overwrites with a value it owns (or one
-a pass writes) is named through an entry binding that starts on this withheld backing and leaves it at a qualifying store, filed
-by `bindings/caller_owned_params` (see
-[`dynamic-arrays.md`](../../../memory/tiers/dynamic-arrays.md)).
+A borrowed parameter copied into a `var` the body overwrites is named through an entry
+binding (`bindings/caller_owned_params`). It starts on this withheld backing, and a store
+moves it off:
+
+```
+   var b = p;            b = new Node(1);           scope exit
+      │                        │                        │
+      ▼                        ▼                        ▼
+   caller's object        the body's object        release(b)
+   (withheld)             (filed at the store)
+```
+
+| The store | What it files |
+|---|---|
+| a value the body owns, `b` kept or handed on by a statement the walk reads (`eat(own b);`) | the release, taken off again by the hand-off |
+| a value the body owns, `b` handed on elsewhere (`return eat(own b)`, `h.k = b`, `share b`, `drop b`) | nothing: the receiver releases it (`Walker::leaves_by_an_unwalked_door`) |
+| a value someone else owns | nothing |
+
+The tiers of an array copy are in
+[`dynamic-arrays.md`](../../../memory/tiers/dynamic-arrays.md).
 
 ### 6. Displaced field value
 
 A value that a field store displaces and that `field_store` declines to release. The
-decline reason is recorded with it.
+decline reason is recorded with it, and ends the store's journal line.
+
+### 7. Lent on some paths
+
+| Shape | Told apart by | When nothing tells |
+|---|---|---|
+| a branch gives a name another owner's storage | a drop flag | the name is withheld for the whole body |
+| a name bound again on each turn reads what two owners share | nothing | the name is withheld |
+| the turns leave an owner on another's storage | a snapshot ahead of the loop ([`reclaim.md`](reclaim.md#a-loop-that-leaves-two-owners-on-one-storage)) | the owner is withheld |
+| an outer name reads a value of a block that ends first | the release passes to the outer name | the inner name is withheld |
+
+In the first shape, one path leaves the name on the caller's object:
+
+```
+let c = b;
+if (k > 0) { b = param; }      // b holds the caller's object on this path only
+```
+
+A flag says which path ran wherever one can follow the name
+([`drop-flags.md`](drop-flags.md)). Where none can, an exit that released `b` would free
+what the lender still holds. `DropFlags::settle_withheld` therefore withholds the name for
+the whole body: the value it was declared with leaks, and nothing is freed twice.
+
+In the second, the path is a turn of a loop whose owners got no snapshot:
+
+```
+for (k of 0..n) { let t = a; a = b; }   // from the second turn, t holds what a and b share
+```
+
+The loan carries its cause (`LoanCause`, in `ledger/release/vocab.rs`), which the
+journal files with the name:
+
+| `LoanCause` | Shape |
+|---|---|
+| `NoFlagFollows` | a branch gives the name another owner's storage, and no flag follows it |
+| `SharedOnTheNextTurn` | a name declared each turn reads what two names share |
+| `LeftOnEitherStorage` | a loop left the name on either of two storages |
+| `OwnerEndsFirst` | an outer name reads a value whose block ends first |
+| `SnapshotRefused` | the snapshot ahead of a loop could not be filed |
+| `TurnsNotHeldApart` | no snapshot can hold the owners of a loop apart |
+
+The store hands the buffer `a` leaves to `t`, and `t`'s release would run on every turn. The
+rebind withholds it instead (`Walker::hand_left_backing_to`), unless `a` leaves the store
+owning its new value alone. A swap is not this shape
+([`reclaim.md`](reclaim.md#owners-that-trade-their-values)).
 
 ### The frame owns it until it leaves
 
@@ -115,6 +176,7 @@ Left with the body-wide answer:
 
 ## See also
 
+- [the releases nobody files](../../analyses/decision-journal.md#the-releases-nobody-files): what the journal says for each of these.
 - [`ledger.md`](ledger.md): the filing door a withheld backing is refused at, and the vocabulary of the releases that remain.
 - [`release-owner.md`](release-owner.md): who owes the release of each allocation, including the bindings a withholding leaves to a holder.
 - [`drop-flags.md`](drop-flags.md): the flags that answer a move or a transition on some paths.

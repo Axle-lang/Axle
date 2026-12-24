@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// An enum holding a dynamic array is built from a parameter-sized buffer, read by a match, and
+// replaced from a function result. The old array must be freed exactly once on replacement, and the
+// array the match read must still hold its values.
+enum Buf {
+    None,
+    Data(i32[]),
+}
+
+fn fill(n : i32, seed : i32) : Buf {
+    var xs : i32[] = new i32[n];
+    for (i of 0..n) {
+        xs[i] = seed + i;
+    }
+    return Buf::Data(xs);
+}
+
+fn checksum(b : Buf) : i32 {
+    return match b {
+        Buf::Data(xs) => xs[0] + xs[xs.length - 1],
+        Buf::None => 0,
+    };
+}
+
+fn main() : i32 {
+    var cur : Buf = Buf::None;
+    var acc : i32 = 0;
+    for (k of 2..10) {
+        cur = fill(k, k * 10);
+        let c : i32 = checksum(cur);
+        acc = acc + c;
+        if (c != k * 10 + k * 10 + k - 1) { return 1; }
+    }
+    cur = Buf::None;
+    if (checksum(cur) != 0) { return 2; }
+    if (acc <= 0) { return 3; }
+    return 0;
+}

@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// A struct holding a class with clone() is copied; the copy then replaces one object field and one
+// array field. Each side must release what it holds: the source keeps its values and the copy owns
+// separate ones.
+class Cell {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+    pub fn clone(self) : Cell {
+        return new Cell(self.v + 100);
+    }
+}
+
+struct Holder {
+    pub cell : Cell;
+    pub buf  : i32[];
+    pub tag  : i32;
+}
+
+fn make(seed : i32) : Holder {
+    var buf : i32[] = new i32[seed + 1];
+    for (i of 0..seed + 1) {
+        buf[i] = seed + i;
+    }
+    return Holder { cell: new Cell(seed), buf: buf, tag: seed * 10 };
+}
+
+fn churn(turns : i32) : i32 {
+    var acc : i32 = 0;
+    for (t of 0..turns) {
+        let src : Holder = make(t + 1);
+        var dup = copy src;
+        dup.cell = new Cell(7);
+        dup.buf[0] = 999;
+        dup.tag = dup.tag + 1;
+        if (src.cell.v != t + 1) { return 1; }
+        if (src.buf[0] != t + 1) { return 2; }
+        if (src.tag != (t + 1) * 10) { return 3; }
+        if (dup.cell.v != 7) { return 4; }
+        acc = acc + dup.buf[0];
+    }
+    return acc - 999 * turns;
+}
+
+fn main() : i32 {
+    return churn(5);
+}

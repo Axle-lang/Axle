@@ -165,6 +165,11 @@ These cases keep no release, and leak:
 A carried field is disqualified from the field plan: the slot is not its value's only reference, so a store into it
 releases nothing it displaces.
 
+A struct that leaves takes what it holds along. When it is stored into a field, a slot or an enum payload, or given to
+a callee that keeps it, its new holder releases every field, whoever released it before. So each name the literal carried
+leaves with it (`bindings::moved_out::held_by_literals`), whether the literal is written at the store or was bound to a
+name first (`tests/samples/compile_pass/memory/a_struct_stored_in_a_field_takes_what_it_holds.axle`).
+
 When the literal is what a `return` hands back, the carried name leaves with it and its own release is withheld at
 that exit. The caller then releases the struct, buffers included, when the function is proven to hand back a value
 it owns (`returns_fresh`). A buffer of scalars proves it when it was allocated at its declaration, is named by one

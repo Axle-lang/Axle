@@ -1,0 +1,29 @@
+// EXPECT_ERROR: E0504
+// The first turn hands on an object of its own; the store at the end of the
+// body gives the next turn the lent one.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+fn eat(own n : Node) : i32 {
+    return n.v;
+}
+
+fn relay(p : Node, turns : i32) : i32 {
+    var b = new Node(1);
+    var total = 0;
+    for (var i = 0; i < turns; i++) {
+        total += eat(own b);
+        b = p;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    let a = new Node(3);
+    return relay(a, 3);
+}

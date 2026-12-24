@@ -132,7 +132,18 @@ argument blocks, task stacks and the strings the runtime itself builds (a
 string's release is counted only when its allocation was).
 
 A block your program allocated and the runtime releases for it, such as a task's
-result, is counted at both ends. See [Memory placement](../optimisations/memory-placement.md#counting-what-actually-ran).
+result, is counted at both ends. A release of a null pointer, or of memory the
+counter never handed out, is not counted in `frees`; the second is reported as
+`foreign_frees`.
+
+A build with the flag also:
+
+- fills each block it frees with the byte `0xDD`, so a read through a stale
+  pointer shows that pattern instead of the old value;
+- stops at a second free of the same block with `DOUBLE FREE`;
+- lists the blocks still allocated at exit, grouped by size.
+
+See [Memory placement](../optimisations/memory-placement.md#counting-what-actually-ran).
 
 ## `run`
 

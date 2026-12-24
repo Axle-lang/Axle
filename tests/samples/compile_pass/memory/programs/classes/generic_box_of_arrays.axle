@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// A generic class instantiated with two class types, one of which owns an array and a string. The
+// box owns its element, so the inner object must be released once when the box goes, and get must
+// hand back the same object.
+class Tag {
+    pub n     : i32;
+    pub cells : i32[];
+    pub name  : string;
+
+    constructor(n : i32) {
+        self.n = n;
+        self.cells = new i32[n as i64];
+        self.cells[0] = n * 2;
+        self.name = "tag" + n.toString();
+    }
+
+    drop() {
+        self.n = 0;
+        self.cells[0] = -9;
+    }
+}
+
+class Box<T> {
+    pub v : T;
+
+    constructor(own v : T) {
+        self.v = v;
+    }
+
+    pub fn get(self) : T {
+        return self.v;
+    }
+}
+
+fn wrap(n : i32) : Box<Tag> {
+    return new Box<Tag>(new Tag(n));
+}
+
+fn main() : i32 {
+    var sum : i64 = 0;
+    for (k of 0..7) {
+        let b : Box<Tag> = wrap(k + 3);
+        let got : Tag = b.get();
+        sum = sum + got.cells.length as i64;
+        let t : Box<Tag> = new Box<Tag>(new Tag(k + 1));
+        if (t.get().cells[0] != (k + 1) * 2) {
+            return 1;
+        }
+        if (t.get().name.length < 4) {
+            return 3;
+        }
+    }
+    if (sum != 3 + 4 + 5 + 6 + 7 + 8 + 9) {
+        return 2;
+    }
+    return 0;
+}

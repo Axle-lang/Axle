@@ -28,6 +28,9 @@ surfaces are layered from the cheapest to the widest; a property belongs at the 
   - The reason is mandatory, and the number of opt-outs has a ceiling that only goes down.
   - An opt-out whose counters meet fails the sweep, so a fix removes its markers.
   - `// ALLOC_BALANCED` may still be written to say that balance is what the sample is about.
+- `compile_pass/memory/programs/` holds whole programs that mix many shapes of ownership (arrays, classes, structs, enums, raises, loops). A sample that pins one rule lives beside the folder, in `compile_pass/memory/`.
+- What a value owns and the route it takes are crossed by `crates/6-tools/axle_cli/tests/integration/ownership_journeys/`, one test a pair, counted at `-O0`. A pair that leaks says by how many blocks (`Journey::leaked`), so a second release hidden behind the leak is still seen. A destination that cannot hold a kind of value has no test for it.
+- `crates/6-tools/axle_cli/tests/integration/loop_turns/` does the same for loops that store one owner into another, run for zero to four turns.
 - `compile_fail/` samples carry `// EXPECT_ERROR: Exxxx` (the code is the contract).
 - `pending_features/` samples are kept as live documentation of what is tracked but unbuilt: skipped by sema and codegen, still lexed and parsed.
 - `tests/samples/problems/` is the Euler-style set: each program prints one line compared with a solutions file, with a pass floor that only ratchets up.

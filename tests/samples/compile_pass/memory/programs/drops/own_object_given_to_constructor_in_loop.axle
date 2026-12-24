@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// An own local is given to a constructor inside a loop, and a factory result is parked in a holder
+// and returned. The holder releases what it parked; the caller must not release the moved name a
+// second time.
+class Cell {
+    pub v   : i64;
+    pub buf : i64[];
+
+    constructor(v : i64, n : i64) {
+        self.v = v;
+        self.buf = new i64[n];
+        var i : i64 = 0;
+        while (i < n) {
+            self.buf[i] = v * 10 + i;
+            i = i + 1;
+        }
+    }
+
+    drop() {
+        self.v = -2;
+        self.buf[0] = -2;
+    }
+}
+
+class Holder {
+    pub hold : Cell;
+    pub tag  : i64;
+
+    constructor(own c : Cell, tag : i64) {
+        self.hold = c;
+        self.tag = tag;
+    }
+
+    drop() {
+        self.tag = -1;
+    }
+}
+
+fn make(v : i64, n : i64) : Cell {
+    return new Cell(v, n);
+}
+
+fn wrap(k : i64, n : i64) : Holder {
+    var c : Cell = make(k, n);
+    return new Holder(own c, k);
+}
+
+fn main() : i32 {
+    var total : i64 = 0;
+    var i : i64 = 0;
+    while (i < 6) {
+        var c : Cell = make(i, i + 1);
+        var h : Holder = new Holder(own c, i);
+        total = total + h.hold.v + h.tag;
+        i = i + 1;
+    }
+    if (total != 30) {
+        return 91;
+    }
+    let w : Holder = wrap(7, 3);
+    if (w.hold.v != 7) {
+        return 92;
+    }
+    total = total + w.hold.buf[2];
+    if (total != 102) {
+        return 93;
+    }
+    return 0;
+}
