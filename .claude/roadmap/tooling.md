@@ -45,6 +45,7 @@
 | `§18.4` | Dashboard residuals | — | Benchmarks and measurement |
 | `§18.5` | Long-tail | — | Benchmarks and measurement |
 | `§42` | The two sides of the allocation counter do not cover the same paths | — | Benchmarks and measurement |
+| `§1232` | The live blocks of `--alloc-stats` do not say which line allocated them | 🟡 | Benchmarks and measurement |
 | `§492` | No MCP profiling tool: an agent reads a terminal report | 🟡 | Benchmarks and measurement |
 | `§493` | What the instrumented tree does not see | 🟡 | Benchmarks and measurement |
 | `§494` | `axle profile --sample`: Windows ignores `--frequency` and `--timeout`, the other platforms have nothing | 🟢 | Benchmarks and measurement |
@@ -3277,3 +3278,26 @@ Two rules that differ from an editor: a tool accepts a **qualified name** as wel
 **Size**: L; shipping the present server and adding definition and references is M, and is the first step.
 **Depends on**: `§X1`, `§X11`, `§210`, `§1160`.
 **Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1232 — The live blocks of `--alloc-stats` do not say which line allocated them 🟡
+
+At exit the report groups the blocks still out by size and kind. With several leaks of one size, the size is not enough to find the line.
+
+```text
+axle-alloc-stats: live_blocks=3 live_bytes=120
+axle-alloc-stats: live size=40 count=3 kind=block
+```
+
+**What is needed**: each group also names its function and line.
+
+| Piece | Where |
+|---|---|
+| a site number set ahead of each call to a redirected allocator | a pass of `axle_codegen_llvm_kernel`, in `--alloc-stats` builds only |
+| the table from number to `function:line` | the module, beside the redirect |
+| the number kept with each live block | `mem/stats/alloc_track.rs` |
+
+**What blocks**: the redirect renames declarations (`module::redirect_symbols`), so no call site passes anything today. Walking the calls needs their debug locations, which an ordinary build does not carry.
+**Guard**: two functions that each leak a block of one size give two groups, each with its line; a build without the flag is unchanged byte for byte.
+**Where**: `crates/3-codegen/axle_codegen/src/compiler/alloc_stats.rs`, `crates/4-runtime/axle_runtime/src/mem/stats/`.
+**Docs**: `docs/internal/runtime/modules/memory.md`, `docs/internal/overview/introspection.md`.
+**Size**: M.
