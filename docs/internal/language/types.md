@@ -122,12 +122,17 @@ would leave the program unread.
 template literal written in the hole, or one that closes a brace the hole itself
 opened, belongs to the expression: `"${ f("}") }"` is one hole.
 
-**A `char` escape names a character or is refused; a string escape may stay as written.** A `char` literal accepts `\n`,
-`\t`, `\r`, `\\`, `\'`, `\"`, `\0` and `\u{…}`; any other escape is a lex error.
-A string keeps an escape it does not define as written (`"a\qb"` is four
-characters). In both, `\u{…}` must name a Unicode scalar value — a surrogate,
-a value past `10FFFF`, empty braces or a missing brace is a lex error, never a
-silent `?`.
+**An escape names a character or is refused**, so a typo never becomes text:
+
+| Escape | Stands for | Written in |
+|---|---|---|
+| `\n` `\t` `\r` `\0` | line feed, tab, carriage return, NUL | every literal |
+| `\\` `\"` | the character itself | every literal |
+| `\'` | `'` | a `char` |
+| `\u{…}` | the character of that hexadecimal code; a surrogate or a code past `10FFFF` names none | every literal |
+
+**A `"…"` string and a `char` end on their line.** A missing quote is reported on
+the line that lacks it, and the lines after it are read as they were written.
 
 ### Methods on primitive values
 

@@ -1,0 +1,6 @@
+// EXPECT_ERROR: LEX
+// A `char` holds one character; several are a string.
+fn main() : i32 {
+    let letter : char = 'ab';
+    return 0;
+}

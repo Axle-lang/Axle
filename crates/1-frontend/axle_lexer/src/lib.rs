@@ -34,6 +34,7 @@ pub mod error;
 pub mod keywords;
 pub mod lexer;
 mod literals;
+mod refusal;
 pub mod token;
 mod token_display;
 pub mod trivia;
@@ -43,6 +44,6 @@ pub use doc_scan::{clean_block_doc, scan_doc_blocks, scan_line_doc_blocks, DocBl
 pub use error::LexError;
 pub use keywords::{is_identifier, KEYWORDS};
 pub use lexer::{tokenize, tokenize_recovering, tokenize_with_source, SpannedToken};
-pub use literals::{escape_body, escape_string_body};
+pub use literals::escape::{escape_body, escape_string_body};
 pub use token::Token;
 pub use trivia::{tokenize_with_trivia, tokenize_with_trivia_in, CommentForm, CommentSpan, Lexed};

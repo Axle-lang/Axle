@@ -1,38 +1,22 @@
-//! Lexer error type and its message factories.
-//!
-//! [`LexError`] is the diagnostic every lexer failure returns. Its message
-//! strings are built by the [`msg`] factories so the wording lives in one
-//! canonical place — the same rule sema (`SemanticError::*`) and codegen
-//! (`error::msg::*`) follow. No lexer site spells an error string inline.
+//! The error of the lexer, and the words of every one of them.
 
 use std::fmt;
 
 use axle_diagnostics::Span;
 
-/// Lexer error with location info.
+/// One mistake in the spelling of a source.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LexError {
+    /// What is wrong, and what to write.
     pub message: String,
+    /// The bytes that are wrong.
     pub span: Span,
-    /// Additional labeled spans rendered alongside `span`. Empty for
-    /// single-span diagnostics.
-    pub labels: Vec<(Span, String)>,
 }
 
 impl LexError {
-    /// Create a new lex error.
+    /// `message`, about the bytes of `span`.
     pub fn new(message: String, span: Span) -> Self {
-        Self {
-            message,
-            span,
-            labels: Vec::new(),
-        }
-    }
-
-    /// Attach a secondary labeled span.
-    pub fn with_label(mut self, span: Span, label: impl Into<String>) -> Self {
-        self.labels.push((span, label.into()));
-        self
+        Self { message, span }
     }
 }
 
@@ -44,17 +28,92 @@ impl fmt::Display for LexError {
 
 impl std::error::Error for LexError {}
 
-/// Message factories for [`LexError`]. Every user-facing lexer string is
-/// built here so renaming a wording is a single edit and grep stays useful.
+/// The wording of each refusal. `refused` is always the text at fault, as
+/// written.
 pub(crate) mod msg {
-    /// A numeric literal whose value does not fit its widest target type
-    /// (an integer past `i64`, or a float that overflows to `±inf`).
-    pub(crate) fn number_literal_out_of_range(slice: &str) -> String {
-        format!("number literal `{}` is out of range", slice)
+    use crate::literals::number::{with_a_decimal_point, Radix};
+
+    pub(crate) const UNCLOSED_TEMPLATE: &str =
+        "this string is never closed: add a backtick at its end";
+    pub(crate) const UNCLOSED_COMMENT: &str = "this comment is never closed: add `*/` at its end";
+    pub(crate) const EMPTY_CHAR: &str =
+        "this `char` holds no character: an empty text is a string, `\"\"`";
+
+    /// A character no token starts with. One that does not show on a screen is
+    /// named by its code, and a letter earns the rule names follow.
+    pub(crate) fn unexpected_character(refused: &str) -> String {
+        match refused.chars().next() {
+            Some(letter) if letter.is_alphabetic() => format!(
+                "unexpected character `{refused}`: a name is written with `a` to `z`, `A` to `Z`, digits and `_`"
+            ),
+            Some(hidden) if is_invisible(hidden) => format!(
+                "unexpected invisible character U+{:04X}: delete it",
+                u32::from(hidden)
+            ),
+            _ => format!("unexpected character `{refused}`"),
+        }
     }
 
-    /// Bytes no token starts with.
-    pub(crate) fn unexpected_character(refused: &str) -> String {
-        format!("unexpected character '{refused}'")
+    /// Whether `character` leaves nothing to see: a space of some kind, or one
+    /// of those `escape_debug` spells out because a screen would not draw them.
+    fn is_invisible(character: char) -> bool {
+        !character.is_ascii_graphic()
+            && (character.is_whitespace() || character.escape_debug().len() > 1)
+    }
+
+    pub(crate) fn number_out_of_range(refused: &str) -> String {
+        format!("the number `{refused}` is out of range: no type can hold it")
+    }
+
+    pub(crate) fn number_run_into_letters(refused: &str) -> String {
+        if let Some(number) = with_a_decimal_point(refused) {
+            return format!("an exponent needs a decimal point before it: write `{number}`");
+        }
+        match Radix::of(refused) {
+            Radix::Hexadecimal => format!(
+                "`{refused}` is not a hexadecimal number: after `0x` come the digits `0` to `9` and `a` to `f`"
+            ),
+            Radix::Binary => format!(
+                "`{refused}` is not a binary number: after `0b` come the digits `0` and `1`"
+            ),
+            Radix::Octal => format!(
+                "`{refused}` is not an octal number: after `0o` come the digits `0` to `7`"
+            ),
+            Radix::Decimal => format!(
+                "`{refused}` is neither a number nor a name: a name cannot start with a digit"
+            ),
+        }
+    }
+
+    /// A string or a `char` left open at the end of its line.
+    pub(crate) fn unclosed_quote(refused: &str) -> String {
+        match refused.starts_with('\'') {
+            true => "this `char` is never closed: add a `'` after its character".to_string(),
+            false => "this string is never closed: add a `\"` at its end, or write it between backticks to span several lines".to_string(),
+        }
+    }
+
+    pub(crate) fn several_characters(refused: &str) -> String {
+        let text = refused.trim_matches('\'');
+        format!("a `char` holds exactly one character: for a string, write `\"{text}\"`")
+    }
+
+    /// A backslash that means nothing before the character it stands with.
+    pub(crate) fn unknown_escape(refused: &str) -> String {
+        match refused.chars().last() {
+            Some('\'') => {
+                format!("`{refused}` is not an escape here: write `'` without the backslash")
+            }
+            Some('\r' | '\n') => {
+                "a `\\` cannot end a line: for a backslash, write `\\\\`".to_string()
+            }
+            _ => format!("`{refused}` is not an escape: for a backslash, write `\\\\`"),
+        }
+    }
+
+    pub(crate) fn malformed_unicode_escape(refused: &str) -> String {
+        format!(
+            "`{refused}` names no Unicode character: write its code in hexadecimal, as in `\\u{{1F600}}`"
+        )
     }
 }

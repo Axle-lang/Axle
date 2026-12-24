@@ -11,11 +11,12 @@ as one table, a row per spelling: the row is the rule the lexer matches, the tex
 a diagnostic quotes and, for a word, its place in `KEYWORDS`. A word is added in
 that one place. `keywords.rs` says what a name may be.
 
-`literals.rs` owns the two places a byte sequence stops being itself — string
-escapes (`\n`, `\u{…}`) and numeric forms (binary, hex, octal,
-decimal, `_` separators) — and the encoder of the string alphabet beside its
-decoder (`escape_body`, `escape_string_body`), so a printer re-quoting a literal
-and the lexer reading it back share one table. `error.rs` gives every failure a span.
+`literals/` owns the places a byte sequence stops being itself: numbers in four
+radixes (`number.rs`), what stands between quotes (`quoted.rs`) and escapes
+(`escape.rs`), with the encoder (`escape_body`, `escape_string_body`) beside the
+decoder, so a printer re-quoting a literal and the lexer reading it back share one
+table. A rule that refuses what it matched answers a `Refusal` (`refusal.rs`): a
+reason and the bytes at fault. `error.rs` holds the words of each reason.
 `token_display.rs` renders a token as a diagnostic quotes it.
 
 `brackets.rs` answers bracket questions over a token slice — `matching_close`

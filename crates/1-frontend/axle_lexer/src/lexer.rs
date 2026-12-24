@@ -11,7 +11,7 @@ use logos::{Lexer, Logos};
 
 use axle_diagnostics::{SourceId, Span};
 
-use crate::error::{msg, LexError};
+use crate::error::LexError;
 use crate::keywords::continues_name;
 use crate::token::Token;
 
@@ -106,9 +106,10 @@ pub fn tokenize_recovering(
                 lexer = lexer_at(source, name);
             }
             Ok(token) => tokens.push(SpannedToken::new(token, span_of(start, end))),
-            Err(()) => {
-                let refused = source.get(start..end).unwrap_or_default();
-                errors.push(LexError::new(refusal_message(refused), span_of(start, end)));
+            Err(refusal) => {
+                let at = refusal.at.unwrap_or(start..end);
+                let message = refusal.reason.message(&source[at.clone()]);
+                errors.push(LexError::new(message, span_of(at.start, at.end)));
             }
         }
     }
@@ -149,15 +150,6 @@ fn lexer_at(source: &str, start: usize) -> Lexer<'_, Token> {
 /// keyword (`isnew`) or a digit (`is3D`).
 fn goes_on_as_a_name(rest: &str) -> bool {
     rest.bytes().next().is_some_and(continues_name)
-}
-
-/// What to say of the bytes no rule accepted. One that begins with a digit is a
-/// number its type cannot hold.
-fn refusal_message(refused: &str) -> String {
-    match refused.starts_with(|c: char| c.is_ascii_digit()) {
-        true => msg::number_literal_out_of_range(refused),
-        false => msg::unexpected_character(refused),
-    }
 }
 
 #[cfg(test)]

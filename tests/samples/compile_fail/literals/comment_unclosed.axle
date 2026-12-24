@@ -1,0 +1,6 @@
+// EXPECT_ERROR: LEX
+// Nothing closes the comment, so it takes the rest of the file with it.
+fn main() : i32 {
+    /* a note
+    return 0;
+}

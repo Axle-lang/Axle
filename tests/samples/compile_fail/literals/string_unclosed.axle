@@ -1,0 +1,8 @@
+// EXPECT_ERROR: LEX
+// A `"…"` string ends on its own line: the error stays on the line that lacks
+// the quote, and the next string is read as it was written.
+fn main() : i32 {
+    let first : string = "abc;
+    let second : string = "def";
+    return 0;
+}

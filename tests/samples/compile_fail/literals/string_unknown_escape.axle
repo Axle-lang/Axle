@@ -1,0 +1,6 @@
+// EXPECT_ERROR: LEX
+// `\d` stands for no character; a backslash is written `\\`.
+fn main() : i32 {
+    let pattern : string = "\d+";
+    return 0;
+}

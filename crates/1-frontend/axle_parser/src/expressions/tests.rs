@@ -492,10 +492,10 @@ mod tests {
         // `${…}` hole must still produce a real, non-dummy `Span` — a
         // caller rendering this diagnostic must never fall back to
         // `<synthetic>` because the remap step lost the position.
-        let tokens = tokenize("\"x${`}y\"").expect("Lexer failed");
+        let tokens = tokenize("\"x${#}y\"").expect("Lexer failed");
         let err = Parser::new(tokens)
             .parse_expression()
-            .expect_err("a backtick lexes to nothing in Axle");
+            .expect_err("no token starts with `#`");
         assert!(
             err.message.contains("unexpected character"),
             "got: {}",

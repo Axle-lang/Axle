@@ -11,7 +11,9 @@
 
 use logos::Logos;
 
-use crate::literals;
+use crate::literals::escape::Quote;
+use crate::literals::{doc_comment, number, quoted};
+use crate::refusal::{unclosed_comment, Refusal};
 
 /// Builds [`Token`] and the tables that mirror it from one row per spelling.
 ///
@@ -25,39 +27,47 @@ macro_rules! token_rules {
     ) => {
         /// One token of a source file.
         #[derive(Logos, Debug, Clone, PartialEq)]
+        #[logos(error = Refusal)]
         #[logos(skip r"[ \t\r\n]+")]
         #[logos(skip(r"//[^\n]*", allow_greedy = true))]
         // The non-nested comment grammar, spelled out so that a run of stars
         // before the closing slash (`**/`) and an empty `/**/` both close.
         #[logos(skip r"/\*[^*]*\*+([^/*][^*]*\*+)*/")]
+        // The longest match reaches this rule only when no `*/` follows.
+        #[logos(skip(r"/\*", unclosed_comment))]
         pub enum Token {
             $( $(#[$word_doc])* #[token($word)] $Word, )*
             $( $(#[$type_doc])* #[token($ty)] $Type, )*
             $( $(#[$symbol_doc])* #[token($symbol)] $Symbol, )*
 
             /// A whole number, in any radix.
-            #[regex(r"0[xX][0-9a-fA-F][0-9a-fA-F_]*", literals::parse_int_hex)]
-            #[regex(r"0[bB][01][01_]*", literals::parse_int_bin)]
-            #[regex(r"0[oO][0-7][0-7_]*", literals::parse_int_oct)]
-            #[regex(r"[0-9][0-9_]*", literals::parse_int_dec)]
+            #[regex(r"0[xX][0-9a-fA-F][0-9a-fA-F_]*", number::integer)]
+            #[regex(r"0[bB][01][01_]*", number::integer)]
+            #[regex(r"0[oO][0-7][0-7_]*", number::integer)]
+            #[regex(r"[0-9][0-9_]*", number::integer)]
+            #[regex(r"[0-9][0-9_]*[a-zA-Z][a-zA-Z0-9_]*", number::run_into_letters, priority = 1)]
             IntLiteral(i128),
 
             /// A number with a decimal point.
-            #[regex(r"[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?", literals::parse_float)]
+            #[regex(r"[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?", number::float)]
+            #[regex(r"[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?[a-zA-Z][a-zA-Z0-9_]*", number::run_into_letters, priority = 1)]
             FloatLiteral(f64),
 
             /// A string, written `"…"` or `` `…` ``. Both feed the same `${…}`
             /// interpolation; the backtick form also spans lines.
-            #[regex(r#""([^"\\]|\\.)*""#, literals::parse_string)]
-            #[regex(r"`([^`\\]|\\.)*`", literals::parse_string)]
+            #[regex(r#""([^"\\\r\n]|\\[^\r\n])*""#, |lexer| quoted::text(lexer, Quote::Double))]
+            #[regex(r#""([^"\\\r\n]|\\[^\r\n])*\\?"#, quoted::unclosed_on_its_line)]
+            #[regex(r"`([^`\\]|\\[\s\S])*`", |lexer| quoted::text(lexer, Quote::Backtick))]
+            #[regex(r"`", quoted::unclosed_template)]
             StringLiteral(String),
 
             /// One character, written `'c'`.
-            #[regex(r"'([^'\\]|\\u\{[0-9a-fA-F]*\}|\\.)'", literals::parse_char)]
+            #[regex(r"'([^'\\\r\n]|\\[^\r\n])*'", quoted::character)]
+            #[regex(r"'([^'\\\r\n]|\\[^\r\n])*\\?", quoted::unclosed_on_its_line)]
             CharLiteral(char),
 
             /// The text of one `/// …` line.
-            #[regex(r"///[^\n]*", literals::parse_doc_comment, allow_greedy = true)]
+            #[regex(r"///[^\n]*", doc_comment, allow_greedy = true)]
             DocComment(String),
 
             /// A name.

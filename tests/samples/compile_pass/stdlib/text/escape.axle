@@ -16,7 +16,7 @@ fn main() : i32 {
     }
     // Only the quote is doubled: the contract is the standard-conforming
     // literal, where a backslash is an ordinary character.
-    if (!sqlEscapeLiteral("a\'b").equals("a\''b")) {
+    if (!sqlEscapeLiteral("a\\'b").equals("a\\''b")) {
         return 4;
     }
     return 0;
