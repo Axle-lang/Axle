@@ -166,7 +166,8 @@ impl Disqualifier<'_> {
     }
 
     /// `true` when `e` is `candidate[slot]` and the release of it empties that
-    /// slot afterwards — the same predicate `explicit_free` clears on.
+    /// slot afterwards: `explicit_free` clears on the same predicate, whatever the
+    /// array, and only a candidate is judged here.
     fn names_a_clearable_slot(&self, e: &HirExpr) -> bool {
         let HirExprKind::Index(slot) = &e.kind else {
             return false;

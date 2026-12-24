@@ -1,0 +1,98 @@
+// EXPECTED_EXIT: 0
+//
+// `drop self.items[i]` releases one object and leaves the array to its holder,
+// whose destructor walks every slot. The slot is emptied by the drop, so the walk
+// finds nothing there and still releases the siblings.
+
+class Item {
+    pub words : i32[];
+
+    constructor(first : i32) {
+        self.words = new i32[8];
+        self.words[0] = first;
+    }
+}
+
+class Holder {
+    pub items : Item[];
+
+    constructor(count : i64) {
+        self.items = new Item[count];
+        for (i of 0..count) {
+            self.items[i] = new Item(i as i32);
+        }
+    }
+
+    pub fn dropFirst(mut self) : void {
+        drop self.items[0];
+    }
+
+    pub fn dropAt(mut self, at : i64) : void {
+        drop self.items[at];
+    }
+
+    pub fn dropWhen(mut self, wanted : bool) : void {
+        if (wanted) {
+            drop self.items[1];
+        }
+    }
+
+    pub fn dropEach(mut self) : void {
+        for (i of 0..self.items.length) {
+            drop self.items[i];
+        }
+    }
+
+    pub fn dropTwice(mut self, at : i64) : void {
+        drop self.items[at];
+        drop self.items[at];
+    }
+
+    pub fn dropThenRefill(mut self, at : i64) : void {
+        drop self.items[at];
+        self.items[at] = new Item(77);
+    }
+}
+
+fn fromOutside() : void {
+    var held = new Holder(3);
+    drop held.items[2];
+}
+
+fn fromAParameter(held : Holder) : void {
+    drop held.items[1];
+}
+
+fn main() : i32 {
+    var literal = new Holder(2);
+    literal.dropFirst();
+
+    var parameter = new Holder(3);
+    parameter.dropAt(1);
+    if (parameter.items[2].words[0] != 2) {
+        return 1;
+    }
+
+    var branch = new Holder(2);
+    branch.dropWhen(false);
+    if (branch.items[1].words[0] != 1) { return 2; }
+    branch.dropWhen(true);
+
+    var every = new Holder(4);
+    every.dropEach();
+
+    var twice = new Holder(2);
+    twice.dropTwice(0);
+
+    var refilled = new Holder(2);
+    refilled.dropThenRefill(0);
+    if (refilled.items[0].words[0] != 77) {
+        return 3;
+    }
+
+    fromOutside();
+
+    var lent = new Holder(2);
+    fromAParameter(lent);
+    return 0;
+}

@@ -841,4 +841,55 @@ mod tests {
         ]);
         assert!(destinations(&f).is_empty());
     }
+
+    /// `drop self.cells[idx]` in statement position.
+    fn field_slot_drop(class: TypeId, idx: HirExpr) -> HirStmt {
+        let slot = index(field_receiver(class), idx, big());
+        HirStmt::new(HirStmtKind::Free(slot), sp())
+    }
+
+    /// Whether `Holder.cells` keeps its element release beside `dropped`.
+    fn field_owned_beside(dropped: impl FnOnce(TypeId) -> HirStmt) -> bool {
+        let mut program = HirProgram::new();
+        let class = holder(&mut program);
+        program.push_function(method_body(vec![
+            field_buffer_store(class),
+            field_store(class),
+        ]));
+        program.push_function(method_body(vec![dropped(class)]));
+        field_owners(&program).owns_field(class, 0)
+    }
+
+    /// A hand `drop` releases one object and empties its slot: it reads no
+    /// element out, so the walk still owes the others theirs.
+    #[test]
+    fn test_field_element_owners_dropped_slot_keeps_the_field() {
+        assert!(field_owned_beside(|class| field_slot_drop(class, int(0))));
+        let named = expr(HirType::I64, HirExprKind::Local(LocalId::new(3)));
+        assert!(field_owned_beside(|class| field_slot_drop(class, named)));
+    }
+
+    /// The slot of a computed index is not emptied after the `drop`, so the walk
+    /// would release the object again.
+    #[test]
+    fn test_field_element_owners_dropped_slot_at_a_computed_index_disqualifies() {
+        let computed = index(
+            expr(dyn_big(), HirExprKind::Local(LocalId::new(4))),
+            int(0),
+            HirType::I64,
+        );
+        assert!(!field_owned_beside(|class| field_slot_drop(
+            class, computed
+        )));
+    }
+
+    #[test]
+    fn test_element_reclaim_dropped_slot_is_reclaimable() {
+        let slot = index(local(LocalId::new(0)), int(0), big());
+        let f = body(vec![
+            statement(element_store(int(0), fresh_object())),
+            HirStmt::new(HirStmtKind::Free(slot), sp()),
+        ]);
+        assert!(destinations(&f).contains(&0));
+    }
 }

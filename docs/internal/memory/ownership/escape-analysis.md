@@ -105,6 +105,12 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   read it after the caller's release. The door is the one `drop_insertion`
   files its releases from, built over the same result tables
   (`escape::result_tables`), so the stamp and the release read one answer
+- Released by a written `drop`: the allocator takes the operand's address back, so
+  the allocation stays on the heap. When the operand is a place the `drop` empties
+  (`HirExpr::is_emptied_by_a_drop`: `h.item`, `h.items[i]`), what ends is the object
+  in that place. The holder `h` is stamped `OutlivesItsSlot`: its frame still releases
+  it, and its teardown skips the null. Any other projection (`make().item`) leaves its
+  place set, so its holder is `Escapes`: a leak rather than a second release
 - Stored in a struct field by an assignment, or taken over by a `StructInit`.
   A literal takes a field over when the value was obtained at the literal
   (`field_value_is_fresh`, asked with `NoTemps`): it releases that field with

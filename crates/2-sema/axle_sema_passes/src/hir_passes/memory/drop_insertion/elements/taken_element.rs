@@ -15,8 +15,9 @@
 //!
 //! Only a slot spelled twice to the same place qualifies
 //! ([`HirIndexExpr::names_a_stable_slot`]), because the slot is read and then
-//! emptied; and only an object slot, since emptying a slot is storing a null
-//! pointer into it.
+//! emptied; only a slot of an array the body names itself, since a field's
+//! array stays with its holder; and only an object slot, since emptying a slot is
+//! storing a null pointer into it.
 
 use std::collections::HashMap;
 
@@ -42,7 +43,8 @@ impl<'e> TakenElement<'e> {
             return None;
         };
         let object = matches!(value.ty, HirType::HeapOwned(_));
-        (object && slot.names_a_stable_slot()).then_some(Self { slot })
+        let own_array = slot.names_a_slot_of_a_binding() && slot.names_a_stable_slot();
+        (object && own_array).then_some(Self { slot })
     }
 
     /// `true` when some `return` of `f` hands out a stable object slot — the

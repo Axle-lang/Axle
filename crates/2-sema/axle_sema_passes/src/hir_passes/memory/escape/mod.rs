@@ -48,6 +48,8 @@ mod arena;
 mod collector;
 #[cfg(test)]
 mod conditional_tests;
+#[cfg(test)]
+mod dropped_place_tests;
 mod escaping_allocations;
 mod frame_confinement;
 mod handover;

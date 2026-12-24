@@ -133,13 +133,12 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1202` | A generic class given as argument to a generic trait loses its own arguments | 🟠 | Requested by `cubecore` |
 | `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | 🔴 | Requested by `cubecore` |
 | `§1204` | A class field read into a local anywhere is never freed again when it is replaced | 🔴 | Requested by `cubecore` |
-| `§1212` | One checked nullable stored in an array, or one conditional `drop` of an element, and no element is freed any more | 🔴 | Requested by `cubecore` |
+| `§1212` | One checked nullable stored in an array, and no element is freed any more | 🔴 | Requested by `cubecore` |
 | `§1213` | `field?.method()` on a method that returns nothing stops the build with a codegen error | 🟠 | Requested by `cubecore` |
 | `§1214` | A method that takes a generic instance cannot be called from a method declared above it | 🟠 | Requested by `cubecore` |
 | `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | 🟠 | Requested by `cubecore` |
 | `§1216` | A class local lent to a call is never freed when the function returns the `enum` that call made | 🔴 | Requested by `cubecore` |
 | `§1217` | A class local assigned to a nullable local that the function returns is never freed | 🔴 | Requested by `cubecore` |
-| `§1218` | `drop self.items[i]` in a method frees the element twice; written outside the class, it stops the release of every element | 🔴 | Requested by `cubecore` |
 | `§1219` | An array literal kept in a local and returned is released by nobody | 🟠 | `sema · drop_insertion` |
 | `§1220` | An `https://` exchange blocks the carrier that runs its task | 🟠 | `stdlib · axle_tls` |
 | `§1221` | A `Shared` made by a getter and passed straight to a method that stores it is never released | 🔴 | Requested by `cubecore` |
@@ -3310,13 +3309,13 @@ replacing it.
 **Size**: to be measured.
 **Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
 
-### §1212 — One checked nullable stored in an array, or one conditional `drop` of an element, and no element is freed any more 🔴
+### §1212 — One checked nullable stored in an array, and no element is freed any more 🔴
 
-Two shapes that switch off the release of the elements of an array of objects. The first acts on the whole program,
-from a function that is never called; nothing near the leak points to it. Neighbour of the element-to-element row of
+A shape that switches off the release of the elements of an array of objects. It acts on the whole program, from
+a function that is never called; nothing near the leak points to it. Neighbour of the element-to-element row of
 `§1172`.
 
-**Repro 1**: 500 allocations, 100 frees, at `-O 0` and `-O 2`. Only the arrays are freed, never their elements.
+**Repro**: 500 allocations, 100 frees, at `-O 0` and `-O 2`. Only the arrays are freed, never their elements.
 
 ```axle
 class Part { pub value : i32 = 0; constructor(value : i32) { self.value = value; } }
@@ -3333,31 +3332,14 @@ fn once() : void { var t : Table = new Table(); }
 fn main() : i32 { for (i of 0..100) { once(); } return 0; }
 ```
 
-**Repro 2**: 1001 allocations, 2 frees, at `-O 0` and `-O 2`; the `drop` never runs.
-
-```axle
-class Part { pub value : i32 = 0; constructor(value : i32) { self.value = value; } }
-fn main() : i32 {
-    var parts : Part[] = new Part[1];
-    for (i of 0..1000) {
-        if (i == 5000) { drop parts[0]; }
-        parts[0] = new Part(i);
-    }
-    return 0;
-}
-```
-
 | variant, `-O 0` and `-O 2` | allocations / frees |
 |---|---|
-| 1, as written | 500 / 100 |
-| 1, storing `new Part(made.value)` in place of `made` | 500 / 500 |
-| 1, elements stored from a `new`, a `let` that is not nullable, or an `own` parameter | 500 / 500 |
-| 2, as written | 1001 / 2 |
-| 2, without the `drop` | 1001 / 1001 |
+| as written | 500 / 100 |
+| storing `new Part(made.value)` in place of `made` | 500 / 500 |
+| elements stored from a `new`, a `let` that is not nullable, or an `own` parameter | 500 / 500 |
 
-**Workaround**: 1, hold the elements as `Shared<T>`, or `drop` each one in the `drop()` of the owner; 2, a `drop` on
-every path, or on none.
-**Guard**: the five rows, frees equal to allocations.
+**Workaround**: hold the elements as `Shared<T>`, or `drop` each one in the `drop()` of the owner.
+**Guard**: the three rows, frees equal to allocations.
 **Size**: to be measured.
 **Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
 
@@ -3509,46 +3491,6 @@ intermediate local, 2000 and 2000.
 
 **Workaround**: assign the new object to the nullable local directly, or return from each branch.
 **Guard**: the program above frees as many blocks as it allocates.
-**Size**: to be measured.
-**Source**: requested by `cubecore`, axle 0.25.0, 2026-12-24.
-
-### §1218 — `drop self.items[i]` in a method frees the element twice; written outside the class, it stops the release of every element 🔴
-
-The `drop` of one element is accepted, and the owner still releases that element at its own end: heap corruption, on a
-program without `unsafe`. Neighbour of `§1212`, whose second repro has a conditional `drop`; here it always runs.
-
-```axle
-class Item { pub words : i32[]; constructor() { self.words = new i32[64]; } }
-class Holder {
-    pub items : Item[];
-    constructor() {
-        self.items = new Item[2];
-        self.items[0] = new Item();
-        self.items[1] = new Item();
-    }
-    pub fn free(mut self) : void { drop self.items[0]; }
-}
-fn once() : void {
-    var held : Holder = new Holder();
-    held.free();
-}
-fn main() : void {
-    for (i of 0..1000) { once(); }
-}
-```
-
-With `--alloc-stats` at `-O 0`, a single call of `once` already prints `DOUBLE FREE`; the program above exits with 127,
-at `-O 0` and `-O 2`.
-
-| shape, 1000 calls, `-O 0` | result |
-|---|---|
-| as written | double free |
-| `drop held.items[0];` in `once`, without the method | 6000 allocations, 2000 frees |
-| the same `drop` on a local array `items` | 5000 / 5000 |
-| no `drop`: elements replaced, or moved to a wider array | frees equal to allocations |
-
-**Workaround**: no `drop` of an element of a field, unless the class also has a `drop()` that releases each one.
-**Guard**: the four rows, frees equal to allocations and exit code 0.
 **Size**: to be measured.
 **Source**: requested by `cubecore`, axle 0.25.0, 2026-12-24.
 

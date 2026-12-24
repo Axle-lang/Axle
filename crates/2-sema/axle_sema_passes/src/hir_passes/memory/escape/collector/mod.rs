@@ -91,6 +91,20 @@ impl<'a> EscapeCollector<'a> {
         self.mark_if_heap(expr);
     }
 
+    /// Keep on the heap what a `drop` of `operand` releases: the allocator is
+    /// handed its address, which a frame slot is not.
+    ///
+    /// Dropping a place it empties ends the object in that place, not the
+    /// holder: the frame still owns the holder and releases it. Any other
+    /// projection leaves its place set, so the holder escapes rather than run
+    /// a teardown that would release the object a second time.
+    fn mark_dropped(&mut self, operand: &HirExpr) {
+        match operand.is_emptied_by_a_drop() {
+            true => self.pinning_off_the_stack(|collector| collector.mark_if_heap(operand)),
+            false => self.mark_if_heap(operand),
+        }
+    }
+
     fn mark_if_heap(&mut self, expr: &HirExpr) {
         // The same notion of "the same place" the release side uses: `*&p` and a
         // block ending in `p` escape what `p` does.

@@ -66,11 +66,12 @@ lattice:
   the container is **E0506**.
 - `drop a[i];` releases the element through the same operand rule, then empties the
   slot with a store of `null` (`explicit_free::clear_freed_slot`), when the access
-  names a slot that can be spelled twice (`HirIndexExpr::names_a_stable_slot`: a bare
-  array, a literal index, a bare local index, or a parameter as the array or the index). The array's teardown walk releases
+  names a slot that can be spelled twice (`HirIndexExpr::names_a_stable_slot`): the array is a
+  local, a parameter, or a field of one or of `self`; the index is a literal, a local or a
+  parameter. The array's teardown walk, run by the scope or by the destructor of the holder, releases
   every non-null slot, so the emptied one is skipped and its siblings still get the
-  walk. The element disqualifier clears exactly that shape
-  (`names_a_clearable_slot`), so the two cannot disagree about whether the store exists.
+  walk. The element disqualifier asks the same question of its candidate arrays
+  (`names_a_clearable_slot`): an array it keeps has every dropped slot emptied.
 - A second `drop` of an emptied slot runs under the null guard and does nothing.
 - A constant-index slot is a lattice place (`BindingKey::Element`): reading it, or
   dropping it again, is E0506 until a store refills it. A store through a variable
@@ -79,6 +80,9 @@ lattice:
 Freeing a place that a container also releases clears that place, so the container's
 teardown finds nothing left to release. Identity decides this, not the spelling:
 `drop bx.data` and `let a = bx.data; drop a;` reach one backing.
+
+The holder itself is still the frame's to release: dropping one of its places does not
+make it leave ([`escape-analysis.md`](../ownership/escape-analysis.md)).
 
 ## Aliases
 

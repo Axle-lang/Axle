@@ -22,7 +22,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::AccessBytes;
 
-use axle_hir::build::NodeBuilder;
+use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirTryCatchStmt};
 
@@ -196,8 +196,8 @@ impl Walker<'_> {
         if !slot.names_a_stable_slot() {
             return None;
         }
-        let receiver = self.build_expr(span, slot.receiver.ty.clone(), slot.receiver.kind.clone());
-        let idx = self.build_expr(span, slot.idx.ty.clone(), slot.idx.kind.clone());
+        let receiver = self.named_again(&slot.receiver);
+        let idx = self.named_again(&slot.idx);
         let null = self.build_expr(span, ptr.ty.clone(), HirExprKind::NullLiteral);
         let store = self.build_expr(
             span,
@@ -215,6 +215,13 @@ impl Walker<'_> {
             }),
         );
         Some(HirStmt::new(HirStmtKind::Expression(store), span))
+    }
+
+    /// A second reading of `place`, with node ids of its own.
+    fn named_again(&mut self, place: &HirExpr) -> HirExpr {
+        let mut again = place.clone();
+        refresh_subtree_ids(&mut again, self.node_ids());
+        again
     }
 
     /// The store that empties the place a user's `free` just released, when
