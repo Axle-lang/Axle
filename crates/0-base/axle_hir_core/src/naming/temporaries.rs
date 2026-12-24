@@ -174,6 +174,13 @@ pub fn machine_departure_temp_name(id: u32) -> String {
     format!("__dep_{}", id)
 }
 
+/// Temporary minted by the reference-count balance to read once a `Shared`
+/// source that runs a call (`let __shrN = slots[next()];`), so the count it
+/// raises is raised on the value handed on.
+pub fn shared_read_temp_name(id: u32) -> String {
+    format!("__shr{}", id)
+}
+
 /// Temporary minted by the materialize-temps pass to hoist an owned
 /// string subexpression into its own local (`let __strtmpN = …;`).
 pub fn string_temp_name(id: u32) -> String {

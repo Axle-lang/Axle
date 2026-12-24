@@ -103,6 +103,41 @@ impl HirExpr {
         }
     }
 
+    /// Run `visit` on every operand an aggregate built inside `self` stores, an
+    /// outer operand before the ones its own literal stores.
+    ///
+    /// Follows [`Self::aggregate_flow`], so the operands it reaches are the ones
+    /// that classification names.
+    pub fn for_each_stored_operand_mut(&mut self, visit: &mut impl FnMut(&mut HirExpr)) {
+        if matches!(self.aggregate_flow(), AggregateFlow::Leaf) {
+            return;
+        }
+        if let Some(paths) = self.value_children_mut() {
+            for path in paths {
+                path.for_each_stored_operand_mut(visit);
+            }
+            return;
+        }
+        if let HirExprKind::Cast(cast) = &mut self.kind {
+            cast.expr.for_each_stored_operand_mut(visit);
+        }
+        if let HirExprKind::Assign(assign) = &mut self.kind {
+            assign.value.for_each_stored_operand_mut(visit);
+        }
+        if let HirExprKind::EnumCtor { payload, .. } = &mut self.kind {
+            for operand in payload {
+                visit(operand);
+                operand.for_each_stored_operand_mut(visit);
+            }
+        }
+        if let HirExprKind::StructInit(literal) = &mut self.kind {
+            for field in &mut literal.fields {
+                visit(&mut field.value);
+                field.value.for_each_stored_operand_mut(visit);
+            }
+        }
+    }
+
     /// The operands the value `self` builds keeps a pointer to: the elements and
     /// fields of an aggregate, and the arguments of an allocation, which its
     /// constructor exists to store. Empty for every other expression.
@@ -211,6 +246,53 @@ mod tests {
         assert!(
             matches!(literal.aggregate_flow(), AggregateFlow::Stores(operands) if operands.len() == 1)
         );
+    }
+
+    fn literal_of(values: Vec<HirExpr>) -> HirExpr {
+        let fields = values
+            .into_iter()
+            .enumerate()
+            .map(|(index, value)| HirFieldInit {
+                index: index as u32,
+                value,
+                span: Span::dummy(),
+            })
+            .collect();
+        expr(HirExprKind::StructInit(HirStructInit {
+            ty: TypeId::new(1),
+            fields,
+            name_span: Span::dummy(),
+        }))
+    }
+
+    fn number(value: i64) -> HirExpr {
+        expr(HirExprKind::IntLiteral(value.into()))
+    }
+
+    fn stored_operands_of(mut value: HirExpr) -> usize {
+        let mut seen = 0;
+        value.for_each_stored_operand_mut(&mut |_| seen += 1);
+        seen
+    }
+
+    #[test]
+    fn test_for_each_stored_operand_mut_visits_every_field_of_a_literal() {
+        assert_eq!(
+            stored_operands_of(literal_of(vec![number(1), number(2)])),
+            2
+        );
+    }
+
+    /// The outer operand and the one its own literal stores are both stored.
+    #[test]
+    fn test_for_each_stored_operand_mut_reaches_a_nested_literal() {
+        let nested = literal_of(vec![literal_of(vec![number(1)])]);
+        assert_eq!(stored_operands_of(nested), 2);
+    }
+
+    #[test]
+    fn test_for_each_stored_operand_mut_visits_nothing_of_a_plain_value() {
+        assert_eq!(stored_operands_of(number(1)), 0);
     }
 
     #[test]

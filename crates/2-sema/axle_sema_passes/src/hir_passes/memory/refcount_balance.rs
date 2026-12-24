@@ -5,10 +5,10 @@
 //! each `RefcountDec` at scope exit; without the matching inc the count drops
 //! below the live count and double-frees. The inc is prepended before any
 //! `VariableDecl` whose init aliases a live `HeapShared` — a bare local, or a
-//! side-effect-free projection chain (`obj.shared`, `arr[i]`, `*p`, `Cast`); a
-//! chain that may run a call or a bounds trap gets no inc and is left to the
-//! fresh-allocation accounting (a `SharedAlloc` / `Shared`-returning call
-//! already starts the count at 1).
+//! side-effect-free projection chain (`obj.shared`, `arr[i]`, `*p`, `Cast`). A
+//! chain that runs a call is read once into a name first, and a value that
+//! branches raises on each path (`owned_value`). A `SharedAlloc` or a
+//! `Shared`-returning call already starts the count at 1.
 //!
 //! Reassignment `q = p` balances the same way, inc before dec so a
 //! self-assign never frees transiently, and an `EnumCtor` payload or a struct
@@ -45,7 +45,6 @@ use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{HirFunctionKind, ParamRcConvention, PointerNullability};
 
-use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{AggregateFlow, HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
@@ -58,9 +57,12 @@ use axle_sema_facts::ownership::rc::{
     alias_pair_verdicts, classify_init, is_inc_balanced_shared, RcInitSource,
 };
 
+use crate::hir_passes::LocalMinter;
+
 use super::alias_pair_journal::AliasPairJournal;
 
-mod branch_arms;
+mod count_stmts;
+mod owned_value;
 
 /// Prepend a `RefcountInc` before every `VariableDecl` whose init aliases
 /// a live `HeapShared`, so each alias's scope-exit `RefcountDec` balances.
@@ -120,19 +122,23 @@ fn rewrite_function(f: &mut HirFunction, ids: &mut NodeIdAllocator) {
         param_nullability: &param_nullability,
         borrows_params: &borrows_params,
         covered: &covered,
+        minter: LocalMinter::for_function(f),
+        read_once: HashSet::new(),
     };
     walker.rewrite_block(&mut f.body);
 
     // The body's tail is its implicit return; a nested block's tail is not.
     if let Some(tail) = f.body.result.as_deref_mut() {
-        walker.own_branch_arms(tail);
+        walker.own_value(tail);
     }
     let tail_inc = f
         .body
         .result
         .as_deref()
         .and_then(|tail| walker.return_co_own_inc(tail));
+    let minter = walker.minter;
     f.body.stmts.extend(tail_inc);
+    minter.commit_to(f);
 }
 
 struct Walker<'a> {
@@ -151,6 +157,11 @@ struct Walker<'a> {
     /// The bindings stamped `refcount_pair_is_net_zero` — an alias of an
     /// enclosing binding that nothing hands on. See [`alias_pair_verdicts`].
     covered: &'a HashSet<LocalId>,
+    /// Mints the names of [`Self::read_once`].
+    minter: LocalMinter,
+    /// The names minted to read once a source that runs a call. Each is raised
+    /// where it is declared and handed on, so its declaration owes nothing.
+    read_once: HashSet<LocalId>,
 }
 
 impl axle_hir::build::NodeBuilder for Walker<'_> {
@@ -164,69 +175,14 @@ impl<'a> Walker<'a> {
         self.local_tys.get(&local)
     }
 
-    fn nullability_of(&self, operand: &HirExpr) -> PointerNullability {
-        operand.binding_operand_nullability(
-            |id| self.local_nullability.get(&id).copied(),
-            |id| self.param_nullability.get(&id).copied(),
-        )
-    }
-
-    /// Build a `RefcountInc` over an aliased `HeapShared` *source
-    /// expression* — a bare `Local`, or a pure `Field` / `Index` /
-    /// `Deref` projection chain (`obj.shared`, `arr[i]`, `*p`). The
-    /// operand is cloned and its node ids refreshed so it does not
-    /// collide with the original read.
-    fn mk_inc_stmt(&mut self, source: &HirExpr, span: Span) -> HirStmt {
-        let class_id = source.ty.peel_class_id();
-        let mut inner = source.clone();
-        axle_hir::build::refresh_subtree_ids(&mut inner, self.ids);
-        let inc = self.build_expr(
-            span,
-            HirType::Unit,
-            HirExprKind::RefcountInc {
-                // A zeroed slot (or a local bound from one) holds a null its
-                // non-nullable type denies.
-                nullability: self.nullability_of(&inner),
-                class_id,
-                inner: Box::new(inner),
-                atomicity: Default::default(),
-            },
-        );
-        HirStmt::new(HirStmtKind::Expression(inc), span)
-    }
-
-    /// Forge a bare `RefcountDec` over the OLD referent a `q = p` reassign
-    /// drops. Distinct from `emit_dec::mk_dec_stmt`, which *selects* the
-    /// cleanup shape (array / weak / enum / owned-object / refcount) — this
-    /// one only ever produces a `RefcountDec`.
-    fn mk_refcount_dec_stmt(&mut self, local: LocalId, local_ty: HirType, span: Span) -> HirStmt {
-        let class_id = local_ty.peel_class_id();
-        let inner = self.build_expr(span, local_ty, HirExprKind::Local(local));
-        let dec = self.build_expr(
-            span,
-            HirType::Unit,
-            HirExprKind::RefcountDec {
-                nullability: self.nullability_of(&inner),
-                class_id,
-                inner: Box::new(inner),
-                atomicity: Default::default(),
-                last_drop: Default::default(),
-            },
-        );
-        HirStmt::new(HirStmtKind::Expression(dec), span)
-    }
-
     /// Return the `HeapShared` source expression `init` aliases — a
     /// bare local read, or a pure `Field` / `Index` / `Deref`
     /// projection chain rooted at one — when that aliasing creates a
     /// fresh strong reference the dec side will release. Returns `None`
     /// for a fresh allocation (`SharedAlloc` / a `Shared`-returning
-    /// `Call`, count already 1) and for any chain carrying a side
-    /// effect (a `Call`), which must not be duplicated for the inc.
+    /// `Call`, count already 1).
     fn aliased_shared_source<'e>(&self, init: &'e HirExpr) -> Option<&'e HirExpr> {
-        // One verdict, shared with the dec side: an alias the classifier
-        // calls `AliasIncImpossible` gets no inc here AND no scope-exit dec
-        // there, so the pair can never come apart.
+        // One verdict, shared with the dec side, so the pair cannot come apart.
         let RcInitSource::AliasIncDue(src) = classify_init(init, self.local_tys) else {
             return None;
         };
@@ -378,6 +334,9 @@ impl<'a> Walker<'a> {
 impl HirStmtRewrite for Walker<'_> {
     fn rewrite_block(&mut self, block: &mut HirBlock) {
         walk_block_rewrite(self, block);
+        if let Some(result) = block.result.as_deref_mut() {
+            self.own_assigned_value(result);
+        }
 
         // A tail **result** assignment — `self.field = p` from a single-expression
         // constructor / method body lowers to the block result, not a statement,
@@ -406,8 +365,8 @@ impl HirStmtRewrite for Walker<'_> {
     }
 
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
-        // Before anything below reads it (`branch_arms`).
-        self.own_branch_arms_taken_by(&mut stmt);
+        // Before anything below reads it (`owned_value`).
+        self.own_values_taken_by(&mut stmt);
         // A `let q = p` aliasing a strong-refcount binding gets its `RefcountInc`
         // prepended here; assignments go through `balance_assign`. Each arm also
         // scans its leading value expression for an aggregate-held `Shared`

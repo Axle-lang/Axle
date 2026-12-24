@@ -116,7 +116,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | 🟠 | Requested by `cubecore` |
 | `§1176` | Overwriting an element of a `Shared<T>[]` does not release the old one | 🟠 | Requested by `cubecore` |
 | `§1177` | A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces | 🟠 | Requested by `cubecore` |
-| `§1179` | Memory safety: a `Shared` element read at a call-result index and returned is not retained | 🟠 | Requested by `cubecore` |
 | `§1180` | A string built from a field of a factory-made object leaks the object | 🟠 | Requested by `cubecore` |
 | `§1181` | Whether an array frees its class elements depends on how each value reached it | 🟠 | Requested by `cubecore` |
 | `§1182` | `getMessage()` leaks one block per catch below `-O3` | 🟡 | Requested by `cubecore` |
@@ -2849,36 +2848,6 @@ fn main() : void {
 `--alloc-stats`: 202 allocations, 2 frees (402 / 2 at 200 rounds). With one assignment: 202 / 202.
 **Workaround**: one assignment per function; other paths call that function.
 **Guard**: the program above, frees equal to allocations.
-**Size**: to be measured.
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
-
-### §1179 — Memory safety: a `Shared` element read at a call-result index and returned is not retained 🟠
-
-The index must be a call (or an expression holding one). A literal or a local index is correct.
-
-**Repro**:
-
-```axle
-class Slot { pub x : i32 = 1; constructor() {} }
-fn zero() : i32 { return 0; }
-class Map {
-    slots : Shared<Slot>[];
-    constructor() { self.slots = new Shared<Slot>[1]; let s : Shared<Slot> = share new Slot(); self.slots[0] = s; }
-    pub fn at(self) : Shared<Slot> { return self.slots[zero()]; }
-}
-fn main() : i32 {
-    var m : Map = new Map();
-    { let found : Shared<Slot> = m.at(); }
-    return 0;
-}
-```
-
-"axle: shared refcount: strong count underflow", exit 1, at `-O0`, `-O1` and `-O3`. Same through a local
-(`let slot : Shared<Slot> = self.slots[zero()]; return slot;`) and with a `Shared<Slot> | null` return type.
-In a larger program the same fault ended in a segfault.
-**Workaround**: `let k : i32 = zero(); return self.slots[k];` (or a second local of type `Shared<T> | null`
-before the return).
-**Guard**: the program above exits 0.
 **Size**: to be measured.
 **Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
 
