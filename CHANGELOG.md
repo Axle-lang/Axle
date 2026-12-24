@@ -117,6 +117,13 @@ under **Breaking**.
 - **Reference counts appear at once, and only over what a file declares.** The program is walked for the first count only: 113 counts went from 44 ms to 6 ms. A `use` line no longer carries one, and the count over a generic method covers every instance.
 - **The hover on a local or a parameter speaks of its owner**: who holds the value and when it is released. A number no longer gets a paragraph about its register.
 - **Hover labels use the words of the language.** `new Point()` reads "new object" instead of "stack allocation", and a release the compiler adds reads "one holder less" instead of "refcount decrement".
+- **Error messages say what is wrong in plain words, and what to write.** Every message, label and hint of the compiler was read again. What changes most:
+  - *A name that does not exist* gets the near one (``Did you mean `total`?``), for a variable, a function, a type, a module, a method, a field or a variant. With no near name, the help lists the members that can be used from there.
+  - *A call with the wrong number of arguments* names the function, does not count `self`, and shows the declaration: ``It is declared `Account.deposit(amount : i64)` ``.
+  - *A form used for another* is named: a class called without `new`, a method read like a field, a field called like a method, `s * 2` on a `string`, a method that lost its `fn`, a parameter written `i32 a`, a `where` clause.
+  - *A private member* is called private: `` `audit` is private to `Account` ``, with the marker to add.
+  - *A type is shown as you write it*: `Point` and `T`, where some messages said `Point*` and `T0`.
+- **One syntax mistake gives one error.** What is left of a malformed statement or class member is skipped, so a wrong token in a parameter list or a literal no longer reports the lines after it.
 
 ### Fixed
 
