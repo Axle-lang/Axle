@@ -142,6 +142,11 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1223` | A local array of `enum` values is never freed when the function returns one of its elements | 🔴 | Requested by `cubecore` |
 | `§1224` | A `Shared` local lent to a call whose struct result is returned at once is never released | 🔴 | Requested by `cubecore` |
 | `§1226` | The leaks the ownership journeys pin, reduced | 🟠 | `sema · drop_insertion` |
+| `§1227` | A second name of an object given away still reads it | 🔴 | `sema · ownership flow` |
+| `§1228` | A store between owners in a loop header stops the build | 🟠 | `sema · drop_insertion × loops` |
+| `§1229` | What a loop that mixes two owners still leaks | 🟠 | `sema · drop_insertion × loops` |
+| `§1230` | Four ownership leaks met while fixing others | 🟠 | `sema · drop_insertion` |
+| `§1231` | A nullable function cannot be called after its null check | 🟢 | `sema · calls × narrowing` |
 
 ## Leaks and memory releases
 
@@ -3258,6 +3263,117 @@ destructors of a struct for the third, `elements/elem_disqualifier` for the fift
 for the last.
 **Guard**: the counts of `Journey::leaked` go to zero; a pair that is balanced turns its test red until then.
 **Size**: one lot per row.
+
+### §1227 — A second name of an object given away still reads it 🔴
+
+`eat(own a)` ends `a`: reading it again is E0501. Another name of the same object stays live, and reads memory `eat` has
+released.
+
+**Repro**: accepted, and prints whatever the block holds by then; expected E0501 at `b.v`.
+
+```axle
+class Node { pub v : i32[]; constructor(n : i32) { self.v = new i32[n]; } }
+fn eat(own n : Node) : i32 { return n.v[1]; }
+fn main() : i32 {
+    let a = new Node(4);
+    let b = a;
+    eat(own a);
+    return b.v[1];
+}
+```
+
+| Shape | Read after the gift |
+|---|---|
+| `let b = a; eat(own a);` | `b` |
+| `let b = a; eat(own b);` | `a` |
+| `let b = xs; eat(own xs);`, on an array | `b` |
+| `let c = h.n; eat(own h);` | `c` |
+
+**Where**: `hir_checks/ownership/flow/transfers.rs`, `consume_binding`: it ends one name, where a `drop` ends every name of
+the object (`walk/stmt.rs`, `end_dependents`).
+**What blocks**: a callee that keeps the object leaves the second name readable (`list.add(own a); b.v`). Refusing every
+read would reject those programs, so the callee has to say whether it releases its parameter or keeps it.
+**Docs**: `docs/internal/memory/ownership/flow-lattice.md`.
+**Guard**: a `compile_fail` per row, and a `compile_pass` where the callee keeps the object.
+**Size**: M.
+
+### §1228 — A store between owners in a loop header stops the build 🟠
+
+`a = b` written as the update of a `for`, or inside the test of a `while`, on two arrays, fails with `internal:
+drop_insertion left this store with no verdict on the value it displaces`.
+
+**Repro**:
+
+```axle
+fn main() : i32 {
+    var a = new i32[4];
+    var b = new i32[4];
+    for (var k = 0; k < 2; a = b) { k = k + 1; }
+    return a[0];
+}
+```
+
+**Workaround**: write the store in the body.
+**Where**: `drop_insertion/walk/stmt.rs`: the header of a loop is walked as an expression, and no reclaim reads a store
+there.
+**Guard**: the program above as a sample, with the same store in a `while` test.
+**Size**: S.
+
+### §1229 — What a loop that mixes two owners still leaks 🟠
+
+A loop that stores one owner into another keeps its releases in snapshots taken ahead of it. Where a snapshot cannot be
+taken, the storage is released by nobody. `axle_cli/tests/integration/loop_turns/` pins each shape with the number of
+blocks it leaks.
+
+| Shape | Why no snapshot |
+|---|---|
+| `a = b;`, then `return a`, `eat(own a)`, `new Box(own a)` or `drop a` | the value leaves with whichever storage the turns left in `a` |
+| the owner is declared by the `for` header | nothing ahead of the loop can read it |
+| the body is a task that waits | a cancelled frame names one slot per value |
+| `a = b; b = make();` on each turn | the new value is read by both names on the next turn |
+| `a = cond ? b : a;` | the choice files no release |
+| `let c = make(); a = c;`, `a` holding `c` past its block and another name keeping the value `a` started with (4 of 14 blocks) | `c` has no exit that knows whether `a` still reads it, where `a = make();` parts `a` under a drop flag |
+
+**Where**: `drop_insertion/reclaim/turns/` and `reclaim/store_rebind.rs`. A flag that says which storage a name holds would
+answer the first row. For the last row, a store of a name made in its own block would be planned as the store of the
+value itself (`bindings/flag_candidates/parted.rs`, `owner_of_stored`).
+**Guard**: the `leaked` count of a shape goes to zero.
+**Size**: M.
+
+### §1230 — Four ownership leaks met while fixing others 🟠
+
+Allocations and releases at `-O 0`, on `class Node { pub v : i32[]; }`:
+
+| Shape | Allocations / releases |
+|---|---|
+| `drop a[i + 1];` on an array of four objects: no object of the array is released, where `drop a[i]` releases them all | 9 / 3 |
+| `var b = p; b = new Node(3); if (c) { return eat(own b); } return b.v[1];`, `p` a parameter: the new object, on the path that keeps it | 3 / 1 |
+| the same `b` handed to an object that keeps it: the caller's `p` as well, taken for a value the callee kept | 4 / 2 |
+| `class Tup { pub pair : (Node, i32); }`: the object inside a tuple field | 2 / 0 |
+
+**Where**: `elements/elem_disqualifier.rs` (`names_a_clearable_slot`) for the first, `bindings/caller_owned_params.rs`
+(`leaves_by_an_unwalked_door`) for the second, `fields/field_plan.rs` for the last.
+**Guard**: one sample per row, held to its allocation balance.
+**Size**: S per row.
+
+### §1231 — A nullable function cannot be called after its null check 🟢
+
+A name narrowed from `((i32) => i32) | null` is a function, yet a call on it is resolved as a call to a declared one.
+
+**Repro**: `E0002`, `Undefined function: g`; expected exit 4.
+
+```axle
+fn call(g : ((i32) => i32) | null) : i32 {
+    if (g == null) { return 0; }
+    return g(4);
+}
+fn main() : i32 { return call((x : i32) => x); }
+```
+
+**Workaround**: `let h : (i32) => i32 = g; return h(4);`, or a fallback bound first: `let h = g ?? other;`.
+**Where**: the lookup of a callee by name, in the lowering of calls (`hir_builder/expr/dispatch/calls/`).
+**Guard**: the program above as a sample.
+**Size**: S.
 
 ### §1213 — `field?.method()` on a method that returns nothing stops the build with a codegen error 🟠
 

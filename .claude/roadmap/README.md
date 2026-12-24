@@ -733,6 +733,11 @@ The table below says where each id lives today. It is the only place to update w
 | `§1223` | A local array of `enum` values is never freed when the function returns one of its elements | [`bugs.md`](bugs.md) |
 | `§1224` | A `Shared` local lent to a call whose struct result is returned at once is never released | [`bugs.md`](bugs.md) |
 | `§1226` | The leaks the ownership journeys pin, reduced | [`bugs.md`](bugs.md) |
+| `§1227` | A second name of an object given away still reads it | [`bugs.md`](bugs.md) |
+| `§1228` | A store between owners in a loop header stops the build | [`bugs.md`](bugs.md) |
+| `§1229` | What a loop that mixes two owners still leaks | [`bugs.md`](bugs.md) |
+| `§1230` | Four ownership leaks met while fixing others | [`bugs.md`](bugs.md) |
+| `§1231` | A nullable function cannot be called after its null check | [`bugs.md`](bugs.md) |
 | `§1195` | A `string` has no word read: eight `byteAt` are eight loads and sixteen tests | [`perf.md`](perf.md) |
 | `§1196` | No carry-less multiply, and no way for a program to ask what the processor has | [`features.md`](features.md) |
 | `§1197` | `shuffle` takes only a constant mask: no byte permutation chosen at run time | [`features.md`](features.md) |
