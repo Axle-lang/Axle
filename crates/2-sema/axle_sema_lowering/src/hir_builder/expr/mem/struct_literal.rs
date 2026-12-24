@@ -177,7 +177,7 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
         for f in fields {
             let _ = convert_expression(ctx, &f.value);
         }
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     // Brace-init is struct-only syntax. A class (constructor-bearing,
     // RTTI-tagged) reaching here would lower to a tag-less by-value aggregate:
@@ -192,7 +192,7 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
         for f in fields {
             let _ = convert_expression(ctx, &f.value);
         }
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     // Look each written name up in the recorded field layout so the emitted HIR
     // index matches the struct's declaration order, not the write order. An
@@ -237,7 +237,7 @@ pub(crate) fn struct_init(ctx: &mut LowerCtx, lit: StructLiteral<'_>) -> HirExpr
                     })
                 }
                 None => {
-                    ctx.err(SemanticError::field_not_found(name, &f.name, f.span));
+                    ctx.err_unknown_field(&HirType::User(ty_id), &f.name, f.span);
                     None
                 }
             }

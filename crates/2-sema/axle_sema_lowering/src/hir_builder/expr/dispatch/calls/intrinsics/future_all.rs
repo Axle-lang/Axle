@@ -33,7 +33,7 @@ pub(crate) fn future_all_call(
     if args.len() != 1 {
         ctx.err(SemanticError::future_all_arity(args.len(), span));
         ctx.walk_args_for_errors(args);
-        return Some(ctx.make_error(span, HirType::Unit));
+        return Some(ctx.make_error(span, HirType::Error));
     }
     Some(build_join_create(ctx, &args[0], span))
 }
@@ -60,7 +60,7 @@ pub(crate) fn build_join_create(
 ) -> HirExpr {
     let operand = convert_expression(ctx, futures_ast);
     if matches!(operand.ty, HirType::Error) {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     let elem = match operand.ty.array_element().and_then(HirType::future_value) {
         Some(value) => value.clone(),
@@ -69,7 +69,7 @@ pub(crate) fn build_join_create(
             ctx.err(SemanticError::future_all_operand_not_future_array(
                 &found, span,
             ));
-            return ctx.make_error(span, HirType::Unit);
+            return ctx.make_error(span, HirType::Error);
         }
     };
     if !elem.is_handle_portable() {

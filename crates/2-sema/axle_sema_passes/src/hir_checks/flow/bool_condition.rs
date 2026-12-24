@@ -392,7 +392,7 @@ mod tests {
         assert!(
             errs[0]
                 .message
-                .contains("condition of this do-while must be `bool`"),
+                .contains("condition of this `do-while` must be `bool`"),
             "{}",
             errs[0].message
         );

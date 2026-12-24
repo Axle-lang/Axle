@@ -75,7 +75,7 @@ impl<'a> RangeChecker<'a> {
             }
             HirType::Range(_) => {}
             // The placeholder of an iterable already diagnosed upstream: a
-            // second "iteration protocol" error would only bury the cause.
+            // second "cannot iterate over" error would only bury the cause.
             HirType::Error => {}
             _ => {
                 self.errors.push(SemanticError::for_of_non_range_iterable(
@@ -142,7 +142,7 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .any(|e| e.message.contains("iteration protocol")),
+                .any(|e| e.message.contains("cannot iterate over")),
             "expected for_of_non_range_iterable diagnostic, got {:?}",
             errors
         );
@@ -206,7 +206,7 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .any(|e| e.message.contains("iteration protocol")),
+                .any(|e| e.message.contains("cannot iterate over")),
             "nested for-of over a non-range iterable must be flagged, got {:?}",
             errors
         );
@@ -238,7 +238,7 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .any(|e| e.message.contains("requires an integer element type")),
+                .any(|e| e.message.contains("must be made of integers")),
             "expected for_of_range_must_be_integer diagnostic, got {:?}",
             errors
         );
@@ -321,7 +321,7 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .any(|e| e.message.contains("iteration protocol")),
+                .any(|e| e.message.contains("cannot iterate over")),
             "{:?}",
             errors
         );

@@ -78,7 +78,7 @@ fn main() : i32 {
 |---|---|---|---|---|
 | E0735 | A `...` spread appears outside an array literal `[ … ]` | `a `...` spread is only allowed inside an array literal `[ … ]`` | `error/msg/types.rs` (`spread_outside_array_literal`) | `compile_fail/arrays/spread_outside_literal.axle` |
 | E0736 | A spread, `+` or `.concat` operand is not an array `T[]` | `a spread / `+` / `.concat` needs an array; `{found}` is not `T[]`` | `error/msg/types.rs` (`spread_operand_not_array`) | `compile_fail/arrays/spread_non_array.axle`, `compile_fail/arrays/concat_array_and_scalar.axle` |
-| E0737 | An array spread or concat copies a `T[]` whose elements own a resource | `cannot copy `{elem}[]`: its elements own a resource, so a copy would create two owners and double-free at scope exit` | `error/msg/types.rs` (`array_copy_owned_element`) | `compile_fail/arrays/spread_owned_class.axle` |
+| E0737 | An array spread or concat copies a `T[]` whose elements own a resource | `` Cannot copy `{elem}[]`: the copy and the original would both release the same elements `` | `error/msg/types.rs` (`array_copy_owned_element`) | `compile_fail/arrays/spread_owned_class.axle` |
 
 **Fix:** wrap the spread in an array literal (`[ ...arr ]`) for E0735; spread
 or concatenate only arrays (E0736); for E0737, hold the elements in a
@@ -97,8 +97,8 @@ release the same object twice.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0738 | `Future::all(x)` where `x` is not a `Future<T>[]`: not an array, or an array whose element type is not `Future<T>` | `` `Future::all` needs a `Future<T>[]`; `{found}` is not an array of futures `` | `error/msg/types.rs` (`future_all_operand_not_future_array`) | `compile_fail/concurrency/future_all_not_array.axle`, `compile_fail/concurrency/future_all_wrong_elem.axle` |
-| E0739 | `Future::all` called with a number of arguments other than one | `` `Future::all` takes exactly one argument (the futures array), found {count} `` | `error/msg/types.rs` (`future_all_arity`) | none yet: no sample holds it |
+| E0738 | `Future::all(x)` where `x` is not a `Future<T>[]`: not an array, or an array whose element type is not `Future<T>` | `` `Future::all` takes a `Future<T>[]`, but this value is `{found}` `` | `error/msg/types.rs` (`future_all_operand_not_future_array`) | `compile_fail/concurrency/future_all_not_array.axle`, `compile_fail/concurrency/future_all_wrong_elem.axle` |
+| E0739 | `Future::all` called with a number of arguments other than one | `` `Future::all` takes one argument, the array of futures, but got {count} `` | `error/msg/types.rs` (`future_all_arity`) | none yet: no sample holds it |
 
 Reused codes, which a join inherits from the operations it wraps:
 
@@ -119,16 +119,16 @@ and the fix is to make the type satisfy the bound or to name the type argument.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0601 | A trait bound `<T: Trait>` is not satisfied by the concrete type argument at the call site (`save(socket)` where `Socket` is not `Serialize`). The error points at the argument, not the generic definition | `` `{ty}` does not satisfy the trait bound `{bound}` `` | `error/msg/oop.rs` (`trait_bound_not_satisfied`) | `compile_fail/bounds/undeclared_class_fails_the_bound.axle`, `compile_fail/bounds/bound_missing_method.axle`, `compile_fail/bounds/primitive_bound_uncovered.axle` |
+| E0601 | A trait bound `<T: Trait>` is not satisfied by the concrete type argument at the call site (`save(socket)` where `Socket` is not `Serialize`). The error points at the argument, not the generic definition | `` `{ty}` does not have the trait `{bound}`, which is required here `` | `error/msg/oop.rs` (`trait_bound_not_satisfied`) | `compile_fail/bounds/undeclared_class_fails_the_bound.axle`, `compile_fail/bounds/bound_missing_method.axle`, `compile_fail/bounds/primitive_bound_uncovered.axle` |
 | E0602 | A `match type` arm marked `unsupported "msg"` is selected, by a concrete scrutinee or at a generic instantiation. Raised in sema, carrying the author's message, so the residual node never reaches codegen | `this `match type` arm is marked unsupported: {msg}` | `error/msg/oop.rs` (`match_type_unsupported`) | `compile_fail/generics/match_type_unsupported_selected.axle` |
-| E0603 | A generic free function call cannot infer a type parameter from its arguments: the parameter appears only in the return type, or in no inferable position | `` cannot infer the type argument(s) of generic function `{name}` from its arguments `` | `error/msg/oop.rs` (`cannot_infer_type_args`) | `compile_fail/generics/generic_free_fn_uninferrable.axle` |
-| E0604 | A generic stdlib collection (`HashMap` / `ArrayList` / `HashSet`, carried-body forms) is instantiated with a by-value owned or heap-class element | `generic collection element `{ty}` must be a value or primitive type` | `error/msg/oop.rs` (`generic_owned_element_unsupported`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`owned_element_in_carried_collection`) | `compile_fail/generics/owned_class_element_in_arraylist.axle` |
+| E0603 | A generic free function call cannot infer a type parameter from its arguments: the parameter appears only in the return type, or in no inferable position | `` The type arguments of `{name}` cannot be inferred from this call `` | `error/msg/oop.rs` (`cannot_infer_type_args`) | `compile_fail/generics/generic_free_fn_uninferrable.axle` |
+| E0604 | A generic stdlib collection (`HashMap` / `ArrayList` / `HashSet`, carried-body forms) is instantiated with a by-value owned or heap-class element | `` This collection cannot hold a `{ty}`: nothing would release what its elements own `` | `error/msg/oop.rs` (`generic_owned_element_unsupported`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`owned_element_in_carried_collection`) | `compile_fail/generics/owned_class_element_in_arraylist.axle` |
 | E0790 | A float is the key of a hashing collection (`HashMap<f64, V>`, `HashSet<f32>`) | `` `{collection}` cannot be keyed by `{ty}`: a float is not a reliable key `` | `error/msg/oop.rs` (`float_hash_key`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`float_key_in_hashing_collection`) | `compile_fail/generics/hashset_keyed_by_a_float.axle`, `compile_fail/generics/hashmap_keyed_by_a_float.axle` |
-| E0791 | A carried-body collection is instantiated with a `T \| null` over a `struct` or `enum` | `` `{collection}` cannot hold `{ty}`: a stored null and an absent entry would be the same answer `` | `error/msg/oop.rs` (`nullable_value_element`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`nullable_value_in_carried_collection`) | `compile_fail/generics/hashmap_value_nullable_struct.axle` |
+| E0791 | A carried-body collection is instantiated with a `T \| null` over a `struct` or `enum` | `` `{collection}` cannot hold `{ty}`: a stored `null` would look like a missing element `` | `error/msg/oop.rs` (`nullable_value_element`), raised in `hir_builder/stdlib_class/instantiate/bounds.rs` (`nullable_value_in_carried_collection`) | `compile_fail/generics/hashmap_value_nullable_struct.axle` |
 | E0605 | A trait that no class declares is used as a value, parameter or field type | `trait `{name}` is declared by no class and cannot be used as a value type` | `hir_checks/traits/value_trait_use.rs` (`trait_no_declaring_class`) | `compile_fail/oop/trait_no_declarer_value_type.axle` |
-| E0608 | A non-generic free function is called with explicit type arguments | `function `{name}` is not generic but is called with type arguments` | `error/msg/oop.rs` (`type_args_on_non_generic`) | `compile_fail/generics/explicit_type_args_free_call.axle` |
-| E0609 | An `exception` declares a trait supertype | `throwable class `{class}` cannot declare trait `{trait_name}` — an exception class carries its runtime type tag in a different slot` | `error/msg/oop.rs` (`throwable_declares_trait`) | `compile_fail/oop/throwable_declares_trait.axle`, `compile_fail/derive/derive_on_exception_rejected.axle` |
-| E0610 | A trait some call site dispatches through has a stdlib handle-class declarer | `trait `{trait_name}` is dispatched here and `{class}` declares it, but `{class}` is a handle class` | `error/msg/oop.rs` (`handle_class_declares_trait`), `hir_checks/traits/trait_handle_dispatch.rs` | unit test `test_dispatched_trait_with_a_handle_declarer_is_rejected` in `hir_checks/traits/trait_handle_dispatch.rs` |
+| E0608 | A non-generic free function is called with explicit type arguments | `` `{name}` is not generic, so it takes no type arguments `` | `error/msg/oop.rs` (`type_args_on_non_generic`) | `compile_fail/generics/explicit_type_args_free_call.axle` |
+| E0609 | An `exception` declares a trait supertype | `` The exception `{class}` cannot declare the trait `{trait_name}`: an exception has no traits `` | `error/msg/oop.rs` (`throwable_declares_trait`) | `compile_fail/oop/throwable_declares_trait.axle`, `compile_fail/derive/derive_on_exception_rejected.axle` |
+| E0610 | A trait some call site dispatches through has a stdlib handle-class declarer | `` A `{class}` cannot be used through the trait `{trait_name}`: it is a library class that names a system resource `` | `error/msg/oop.rs` (`handle_class_declares_trait`), `hir_checks/traits/trait_handle_dispatch.rs` | unit test `test_dispatched_trait_with_a_handle_declarer_is_rejected` in `hir_checks/traits/trait_handle_dispatch.rs` |
 
 **E0601.** A bound is met by a class that declares `: Trait`, by a value type
 that lists it in its header, or by a primitive or value type equipped by an
@@ -139,7 +139,9 @@ trait is refused.
 per-element refcount increment, so an owned element would be leaked. `Shared<U>`
 and `string` elements are not refused: the per-instance element-ownership pass
 balances co-owned `Shared<U>` stores, and the synthesised destructor frees the
-owned `string` slots. Fix: use a value or primitive element type.
+owned `string` slots. An enum, a number, a struct or a class that owns nothing are
+accepted too. Fix: `Shared<U>` elements, added with `share new U(…)`; a struct that
+owns something becomes a class first, because only a class is shared.
 
 **E0790.** `hash_key` has no lowering for a float: `NaN != NaN` breaks the equality a
 probe ends on, and a float's identity is its rounding. The key is the first type

@@ -206,7 +206,7 @@ fn main() : i32 {
 ```
 
 ```
-✗ E0787 — `new unzeroed` leaves its slots unwritten and is only allowed inside an `unsafe { … }` block
+✗ E0787 — `new unzeroed` gives an array with no defined values, which is allowed only inside `unsafe { … }`
   Help: write `new T[n]` for slots that start zeroed, or wrap the allocation in `unsafe { … }` once every slot is written before it is read.
 ```
 
@@ -233,8 +233,8 @@ class Handle {
 ```
 
 ```
-✗ E0788 — `self.buf` is moved out of `self`, and its class's `drop()` would never run
-  Help: Returning a field from a method taking `own self` hands that storage on without tearing the object down, so the user-written `drop()` is skipped. Return a value created for the caller instead of the field, give this owner a value of its own, or hold the field as a `Shared<T>`.
+✗ E0788 — Taking `self.buf` out of `self` would skip the `drop()` of its class
+  Help: The object would be taken apart instead of dropped, so the `drop()` you wrote would not run. Return a copy or a new object, or declare the field `Shared<T>`.
 ```
 
 **Fix:** return a value built for the caller, or hold the field as a `Shared<T>`. A class without a
@@ -281,8 +281,8 @@ fn main() : i32 {
 ```
 
 ```
-✗ E0794 — `Buf` holds an array, an object or a `Shared<T>`, so this line must say what happens to it
-  Help: Write `copy <value>` to duplicate it and keep the original readable, or `own <value>` to hand it over and stop using the original.
+✗ E0794 — `Buf` holds an array, an object or a `Shared<T>`, so this line must say whether to copy it or give it away
+  Help: Write `copy value` to have two of them, or `own value` to give this one away and stop using it.
 ```
 
 **Fix:** `let b = copy a;` for a second, independent value, or `let b = own a;` to move it. The same error is
@@ -314,8 +314,8 @@ other right (or none), by a marker in front of a temporary or outside a call, by
 struct, and by `own` on a struct's field or an array element — only a variable can be dead afterwards:
 
 ```
-✗ E0795 — `own` takes a variable or an `own` parameter, not a field or an element
-  Help: A field handed on would stay inside a value that still releases it. Write `copy` to duplicate it, or hand over the whole value.
+✗ E0795 — `own` takes a variable, not a field or an element
+  Help: The value around it would still release it. Write `copy` to give a copy, or give away the whole value.
 ```
 
 ## E0796 — a `copy` of a struct with a field that has no copy
@@ -338,8 +338,8 @@ fn main() : i32 {
 ```
 
 ```
-✗ E0796 — This struct cannot be copied: its field `cell` is a `Cell*`, which has no duplicate
-  Help: A class says how its objects are duplicated by declaring `clone()`. Otherwise build the new value field by field, hand the original over with `own`, or hold the field as a `Shared<T>` so both values can name it.
+✗ E0796 — This struct cannot be copied: nothing says how to copy its field `cell`, a `Cell`
+  Help: Add `@derive(Clone)` or a `clone()` method to the class, build the new struct field by field, give this one away with `own`, or declare the field `Shared<T>` so that both structs hold it.
 ```
 
 **Fix:** give the class a `pub fn clone(self) : Cell` (or `@derive(Clone)`), and `copy` calls it. A function
@@ -358,8 +358,8 @@ fn grow(mut n : i32) : void {   // ✗ E0797
 ```
 
 ```
-✗ E0797 — the parameter `n` is declared `mut`, and a `i32` has nothing a callee can write through
-  Help: `mut` says the callee writes the caller's struct, object or array. Remove it: the callee reads the `i32`, and copies it into a `var` to change it.
+✗ E0797 — `n` is declared `mut`, but a `i32` is passed as a copy, so the caller would see no change
+  Help: Remove `mut`. Return the new value, or copy the parameter into a `var` to change it inside the function. `mut` is for a struct, an object or an array.
 ```
 
 **Fix:** remove `mut`. To work on a changing copy, write `var left = n;` at the
@@ -386,7 +386,7 @@ fn main() : i32 {
 
 ```
 ✗ E0798 — `reset` writes its argument `p`: write `mut` before it at the call site
-  Help: The parameter `p` is declared `mut`, so the caller grants it the same way: `reset(mut value)`.
+  Help: Write `reset(mut value)`: the parameter `p` is declared `mut`, and the call says so too.
 ```
 
 **Fix:** write the word in front of the argument: `reset(mut p)`, or `keep(own c)` for an `own` parameter of an
@@ -410,8 +410,8 @@ fn main() : i32 {
 ```
 
 ```
-✗ E0799 — `it` is a copy of the place it was read from, and this write changes the copy only
-  Help: Say which one you mean: `var it = copy …;` for a copy of your own, or write the place itself
+✗ E0799 — This write changes only `it`, which is a copy, not the original
+  Help: Write `var it = copy …;` if you want a copy, or change the original directly: `items[i].x = …;`.
   (`items[i].x = …`) to change it.
 ```
 

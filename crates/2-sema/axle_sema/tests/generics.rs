@@ -110,14 +110,14 @@ fn non_generic_class_with_args_rejected() {
 
 #[test]
 fn arraylist_of_array_rejected_no_flat_abi() {
-    // i32[] has no flat ABI representation as a generic type arg.
+    // i32[] cannot be stored as the element of a generic class.
     let src = r#"
         fn main() : void {
             let l : ArrayList<i32[]> = new ArrayList<i32[]>();
         }
     "#;
     let errs = analyze(src).expect_err("ArrayList<i32[]> must be rejected");
-    assert_err_contains(&errs, "flat ABI");
+    assert_err_contains(&errs, "a type that a generic class cannot hold");
 }
 
 #[test]

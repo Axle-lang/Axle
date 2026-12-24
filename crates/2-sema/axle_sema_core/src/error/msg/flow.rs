@@ -7,6 +7,8 @@ use axle_diagnostics::Span;
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
 
+use super::access::counted;
+
 impl SemanticError {
     /// `break` outside any loop frame.
     pub fn break_outside_loop(span: Span) -> Self {
@@ -53,7 +55,7 @@ impl SemanticError {
 
     def_error!(
         non_bool_condition(context: &str, found: &str) = E0001,
-        "The condition of this {context} must be `bool`, but it is `{found}`",
+        "The condition of this `{context}` must be `bool`, but it is `{found}`",
         label = "not a `bool`",
         hint = "Compare the value explicitly, for example `x != 0`."
     );
@@ -82,36 +84,32 @@ impl SemanticError {
         drop_not_pointer(found: &str) = E0001,
         "`drop` needs an owned object, but this value is `{found}`",
         label = "not an owned object",
-        hint = "drop releases a heap allocation you own — the value of a \
-                `new T()` / `new T[n]` expression. A `Shared<T>` / `Weak<T>` is \
-                released by its refcount when the last reference leaves scope; \
-                there is nothing to write."
+        hint = "Remove the `drop`: it ends the life of a value made with `new`. A \
+                `Shared<T>` or a `Weak<T>` is released by itself when its last handle \
+                goes, and any other value at the end of its scope."
     );
 
     def_error!(
         drop_of_nullable(found: &str) = E0001,
-        "`drop` cannot release a `{found}`: the value may already be null",
-        hint = "A `T | null` is released by assigning `null` to it — the value it \
-                held is released and the variable stays usable. Write `x = null;`; \
-                `drop` is for a value that is certainly there."
+        "`drop` cannot release a `{found}`, because it may be `null`",
+        hint = "Write `x = null;`: it releases the object if there is one, and `x` can be \
+                used again. `drop` is for a value that is certainly there."
     );
 
     def_error!(
         drop_of_refcounted_projection() = E0001,
-        "`drop` cannot release a field of a `Shared<T>` / `Weak<T>` value",
-        hint = "The field belongs to a block every handle reaches, and the block \
-                releases it when the last strong reference leaves — a release \
-                through one handle is a second release. Reassign the field \
-                instead, or recover the value with `unshare` first."
+        "`drop` cannot release a field of an object held by a `Shared<T>` or a `Weak<T>`",
+        hint = "Remove the `drop`: the object releases its field when its last handle \
+                goes, so this would release it twice. Assign a new value to replace the \
+                field now, or take the object back with `unshare` first."
     );
 
     def_error!(
         super_call_outside_method(found: &str) = E0001,
-        "`super(...)` is only valid inside a derived-class method or constructor, \
-         but it is used in {found}",
+        "`super(...)` belongs in the constructor of a class that extends another, but it \
+         is used in {found}",
         label = "not inside a derived-class constructor",
-        hint = "Move the `super(...)` call into a constructor of a class that extends \
-                another, or remove it."
+        hint = "Move the call into such a constructor, or remove it."
     );
 
     def_error!(
@@ -125,68 +123,59 @@ impl SemanticError {
 
     def_error!(
         super_base_has_no_constructor(base: &str) = E0041,
-        "`super(...)` calls a constructor of `{base}`, and no class from there \
-         up the base chain declares one — the only constructor reachable \
-         through `super(...)` is one written on the base",
-        hint = "Declare a constructor `{base}(...)` on `{base}`, or drop the \
-                `super(...)` call: a derived constructor that inherits nothing \
-                needs none."
+        "`super(...)` has no constructor to call: neither `{base}` nor a class above it \
+         declares one",
+        hint = "Remove the `super(...)` call, which is not needed when no base class has \
+                a constructor, or declare a constructor `{base}(…)` in `{base}`."
     );
 
     def_error!(
         match_guard_not_bool(found: &str) = E0001,
-        "Match-arm guard must evaluate to `bool`, got `{found}`",
-        hint = "Wrap the guard in an explicit comparison (`x > 0` etc.) \
-                so it produces a bool."
+        "The guard of this `match` arm must be `bool`, but it is `{found}`",
+        hint = "Write a comparison, for example `x if x > 0 => …`."
     );
 
     def_error!(
         null_pattern_on_non_nullable(scrutinee_ty: &str) = E0001,
-        "`null` pattern cannot match a value of type `{scrutinee_ty}` — \
-         the scrutinee is non-null by default",
-        hint = "Declare the scrutinee as `T | null` so a `null` arm is \
-                reachable, or drop the arm if the binding can never be null."
+        "This value is a `{scrutinee_ty}`, which is never `null`, so a `null` arm cannot \
+         match it",
+        hint = "Remove the `null` arm, or declare the value `{scrutinee_ty} | null` if it \
+                can be absent."
     );
 
     def_error!(
         string_pattern_on_non_string(scrutinee_ty: &str) = E0001,
-        "A string literal pattern cannot match a value of type \
-         `{scrutinee_ty}` — the arm compares string content",
-        hint = "Match a `string` scrutinee, or use the literal form the \
-                scrutinee's own type takes (an integer, a `char` in \
-                single quotes, an enum variant)."
+        "A string pattern cannot match a value of type `{scrutinee_ty}`",
+        hint = "Write the pattern in the form of the value: `1` for an integer, `'c'` for \
+                a `char`, `Name::Variant` for an enum."
     );
 
     def_error!(
         literal_pattern_kind_mismatch(literal: &str, scrutinee_ty: &str) = E0001,
         "{literal} pattern cannot match a value of type `{scrutinee_ty}`",
-        hint = "A literal arm compares the scrutinee with a value of its own kind: \
-                an integer literal for an integer, `'c'` for a `char`, `true` / \
-                `false` for a `bool`. Match a `T | null` with `null =>` first, then \
-                bind the value (`v =>`) and compare it."
+        hint = "Write a literal of the matched value's type: `1` for an integer, `'c'` \
+                for a `char`, `true` or `false` for a `bool`. Match a `T | null` with \
+                `null =>` first, then bind the value (`v =>`) and compare it."
     );
 
     def_error!(
         pattern_form_unsupported(what: &str) = E0001,
         "{what} cannot be a `match` pattern",
-        hint = "Use a literal of the scrutinee's kind, a range, a binding or an \
-                enum variant, and compare anything else in the arm's body."
+        hint = "Use a literal, a range, a name or an enum variant as the pattern, and \
+                compare anything else in the arm's body."
     );
 
     def_error!(
         range_pattern_on_non_integer(scrutinee_ty: &str) = E0001,
-        "A range pattern cannot match a value of type `{scrutinee_ty}` — an \
-         arm range is two integer comparisons against the scrutinee",
-        hint = "Match an integer or `char` scrutinee, or use the literal \
-                form the scrutinee's own type takes."
+        "A range pattern matches an integer or a `char`, but this value is `{scrutinee_ty}`",
+        hint = "Bind the value and compare it: `v => {{ if (v >= low && v < high) {{ … }} }}`."
     );
 
     def_error!(
         range_pattern_bound_not_integer(bound_ty: &str) = E0001,
-        "A range pattern bound of type `{bound_ty}` is not an integer — an \
-         arm range is two integer comparisons",
-        hint = "Use an integer or `char` bound. A floating-point range has \
-                no exact comparison an arm can test."
+        "The bound of a range pattern must be an integer or a `char`, but it is `{bound_ty}`",
+        hint = "Write an integer or a `char` bound, such as `0..=9`. Bind a decimal \
+                number and compare it in the body of the arm."
     );
 
     def_error!(
@@ -199,43 +188,37 @@ impl SemanticError {
 
     def_error!(
         enum_backing_not_integer(enum_name: &str, ty: &str) = E0001,
-        "`enum {enum_name} : {ty}` — the backing type must be a signed \
-         integer (`i8`, `i16`, `i32`, `i64`)",
-        hint = "Drop the annotation to default to `i32`, or name a signed \
-                integer type wide enough for the discriminants."
+        "The representation of `{enum_name}` must be a signed integer, but it is `{ty}`",
+        hint = "Write `enum {enum_name} as i32` (or `i8`, `i16`, `i64`), wide enough for \
+                the values of its variants, or drop the `as` clause to use `i32`."
     );
 
     def_error!(
         enum_discriminant_not_const(enum_name: &str, variant: &str) = E0001,
-        "`{enum_name}::{variant} = …` — an enum discriminant must be a \
-         constant integer expression",
-        hint = "Use an integer literal or a constant fold of literals \
-                (`5`, `1 << 4`); a value that depends on a binding or a \
-                call can't be a compile-time tag."
+        "The value of `{enum_name}::{variant}` must be a constant integer",
+        hint = "Write a literal or an operation on literals, such as `5` or `1 << 4`. A \
+                variable or a call has no value at compile time."
     );
 
     def_error!(
         enum_discriminant_out_of_range(enum_name: &str, variant: &str, value: i128, backing: &str) = E0001,
-        "`{enum_name}::{variant} = {value}` does not fit the backing type \
-         `{backing}`",
-        hint = "Widen the backing type (`enum {enum_name} : i64`) or pick a \
-                discriminant inside its range."
+        "`{enum_name}::{variant} = {value}` does not fit in `{backing}`, the \
+         representation of the enum",
+        hint = "Write a smaller value, or a wider representation: `enum {enum_name} as i64`."
     );
 
     def_error!(
         duplicate_enum_discriminant(enum_name: &str, variant: &str, previous: &str, value: i128) = E0001,
-        "`{enum_name}::{variant}` reuses discriminant `{value}`, already \
-         assigned to `{enum_name}::{previous}`",
-        hint = "Two variants with the same tag are indistinguishable at \
-                runtime — give one an explicit, distinct discriminant."
+        "`{enum_name}::{variant}` has the value {value}, which `{enum_name}::{previous}` \
+         already has",
+        hint = "Give `{variant}` a value no other variant has: with the same value, the \
+                program could not tell the two apart."
     );
 
     def_error!(
         variant_pattern_on_non_enum(ty: &str) = E0001,
-        "A variant pattern (`Name::Variant`) matches an enum, but the \
-         scrutinee has type `{ty}`",
-        hint = "Match a variant only against an enum value; use a literal \
-                or struct pattern for other types."
+        "`Name::Variant` matches an enum, but this value is `{ty}`",
+        hint = "Use a literal or a name as the pattern, or match on an enum value."
     );
 
     def_error!(
@@ -248,76 +231,93 @@ impl SemanticError {
 
     def_error!(
         enum_payload_unsupported(enum_name: &str, variant: &str, ty: &str) = E0001,
-        "`{enum_name}::{variant}` carries a `{ty}` payload; a scalar, a \
-         payload-free `enum`, `string`, owning object, `Shared`/`Weak` \
-         reference, or dynamic array payload is supported",
-        hint = "Use a scalar (`i*` / `f*` / `bool` / `char`), an `enum` whose \
-                variants carry no fields, a `string`, an owning object, a \
-                `Shared<T>` / `Weak<T>`, or a dynamic `T[]`; a static `T[N]`, \
-                tuple, vector, or payload-bearing `enum` is not."
+        "`{enum_name}::{variant}` cannot carry a `{ty}`",
+        hint = "Carry a number, `bool`, `char`, `string`, an object, a `Shared<T>`, a \
+                `Weak<T>`, a `T[]` or an enum without payloads. A `T[N]`, a tuple, a \
+                vector or an enum with payloads must go in a field of a class: carry the \
+                object."
     );
 
-    def_error!(
-        enum_ctor_arity(enum_name: &str, variant: &str, expected: usize, got: usize) = E0001,
-        "`{enum_name}::{variant}` takes {expected} payload value(s), but {got} \
-         were given",
-        hint = "Pass exactly one argument per declared field of the variant."
-    );
+    /// E0001: a variant built with another number of values than it carries.
+    pub fn enum_ctor_arity(
+        enum_name: &str,
+        variant: &str,
+        expected: usize,
+        got: usize,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "`{enum_name}::{variant}` carries {}, but this passes {got}",
+                counted(expected, "value")
+            ),
+            span,
+        )
+        .with_hint(format!(
+            "Write one value for each type in the declaration of `{variant}`."
+        ))
+    }
 
     def_error!(
         enum_ctor_arg_type(enum_name: &str, variant: &str, expected: &str, got: &str) = E0001,
-        "`{enum_name}::{variant}` payload expects `{expected}`, but got `{got}`",
-        hint = "Convert the argument to the variant's declared field type."
+        "`{enum_name}::{variant}` carries a `{expected}`, but this value is `{got}`",
+        hint = "Pass a value of type `{expected}`."
     );
 
-    def_error!(
-        variant_pattern_arity(enum_name: &str, variant: &str, expected: usize, got: usize) = E0001,
-        "Pattern `{enum_name}::{variant}` binds {got} value(s), but the variant \
-         has {expected} field(s)",
-        hint = "Bind exactly one name per field, or none to ignore the payload."
-    );
+    /// E0001: a pattern that names another number of values than the variant carries.
+    pub fn variant_pattern_arity(
+        enum_name: &str,
+        variant: &str,
+        expected: usize,
+        got: usize,
+        span: Span,
+    ) -> Self {
+        Self::new(
+            ErrorCode::E0001,
+            format!(
+                "`{enum_name}::{variant}` carries {}, but this pattern names {got}",
+                counted(expected, "value")
+            ),
+            span,
+        )
+        .with_hint("Write one name for each value, or none to ignore them all.")
+    }
 
     def_error!(
         struct_pattern_unknown_type(name: &str) = E0014,
-        "Unknown type `{name}` in struct pattern",
-        hint = "Struct patterns destructure a known class — declare the \
-                type or import it before matching on `Name {{ … }}`."
+        "Unknown type `{name}` in a struct pattern",
+        hint = "Check the spelling of `{name}`, or import the module that declares it."
     );
 
     def_error!(
         struct_pattern_type_mismatch(pattern_ty: &str, actual_ty: &str) = E0001,
-        "Struct pattern `{pattern_ty} {{ … }}` cannot match a value of \
-         type `{actual_ty}`",
-        hint = "The scrutinee's static type must match the pattern's \
-                class — there is no runtime downcast."
+        "The pattern `{pattern_ty} {{ … }}` cannot match a value of type `{actual_ty}`",
+        hint = "Write the pattern with the type of the value, `{actual_ty} {{ … }}`. A \
+                pattern does not test for a subclass: use `if (x is {pattern_ty}) {{ … }}` \
+                for that."
     );
 
     def_error!(
         struct_pattern_scrutinee_is_a_value(actual_ty: &str) = E0776,
-        "A struct pattern cannot destructure `{actual_ty}` — a value-type \
-         `struct` scrutinee has no pointer for the pattern to read through",
+        "A `{{ … }}` pattern takes an object apart, and `{actual_ty}` is a struct",
         hint = "Read the fields directly (`v.x`), or match on the `struct`'s \
                 fields with an `if` chain."
     );
 
     def_error!(
         or_pattern_binding() = E0001,
-        "An or-pattern branch cannot bind a value — a binding here \
-         (including one nested in a variant or struct sub-pattern, e.g. \
-         `Some(x) | None`) leaves the local uninitialised on the branches \
-         that don't match it",
-        hint = "Split the binding into its own arm, or drop it and match \
-                the tag alone (`Some(_) | None`)."
+        "A name cannot be bound inside an `a | b` pattern, because the other side would \
+         leave it without a value",
+        hint = "Write one arm for each side, or ignore the value with `_`: `Some(_) | None`."
     );
 
     def_error!(
         match_not_exhaustive(scrutinee_ty: &str) = E0001,
         "This `match` on `{scrutinee_ty}` does not cover every value",
         label = "arms do not cover every value",
-        hint = "Add a wildcard arm `_ => …` or, for `bool`, list both \
-                `true` and `false`. Sema can only prove exhaustiveness \
-                for `bool`; other types always require an irrefutable \
-                arm."
+        hint = "Add a last arm `_ => …` for the remaining values. A `bool` may list \
+                `true` and `false` instead."
     );
 
     def_error!(
@@ -362,77 +362,65 @@ impl SemanticError {
 
     def_error!(
         null_coalesce_rhs_mismatch(expected: &str, actual: &str) = E0001,
-        "`??` right-hand side must produce `{expected}`, got `{actual}`",
-        hint = "The fallback expression must be assignable to the \
-                non-null inner type of the left-hand side."
+        "The fallback of this `??` must be `{expected}`, but it is `{actual}`",
+        hint = "Write a fallback of type `{expected}`: it takes the place of the value on \
+                the left when that one is `null`."
     );
 
     def_error!(
         no_main_function() = E0001,
-        "This program has no `main` function; every program declares \
-         a top-level `fn main(): i32` or `fn main(): void`",
-        hint = "Add `fn main(): i32 {{ return 0; }}` at the top level. \
-                The entry file of a program is the one that holds `main`."
+        "This program has no `main` function",
+        hint = "Add `fn main() : i32 {{ return 0; }}` at the top level of the entry file."
     );
 
     def_error!(
         main_wrong_signature(params: &str, ret: &str) = E0001,
-        "`fn main({params}) : {ret}` is not an entry point — `main` takes no \
-         parameters and returns `i32` or `void`",
-        hint = "Declare `fn main() : i32`. The command line is read through \
-                `std::sys::process`: `process::argc()` counts the arguments and \
-                `process::argAt(i)` reads one."
+        "`main` takes no parameters and returns `i32` or `void`, but this one is `fn \
+         main({params}) : {ret}`",
+        hint = "Write `fn main() : i32`. Read the command line with `process::argc()` and \
+                `process::argAt(i)`, from `std::sys::process`."
     );
 
     def_error!(
         for_of_non_range_iterable(found: &str) = E0517,
-        "`for … of <expr>` iterates a range, an array, or a type with an \
-         iteration protocol, and `{found}` is none of them",
-        hint = "Arrays (`T[N]`, `T[]`) iterate directly, and so does any class \
-                that declares `hasNext() : bool` with `next() : T` (an \
-                `Iterator<T>`) or `nextSlot(start : i64) : i64` with \
-                `elementAt(slot : i64) : T` (an `Iterable<T>`). A `T | null` \
-                iterable must be narrowed first; a string, or a buffer held \
-                through a plain pointer, needs the index form: \
-                `for (i of 0..items.length) {{ … }}`."
+        "`for … of` cannot iterate over `{found}`",
+        hint = "It iterates over a range (`0..10`), an array, a class with `hasNext() : bool` and \
+                `next() : T` (an `Iterator<T>`), or one with `nextSlot(start : i64) : i64` \
+                and `elementAt(slot : i64) : T` (an `Iterable<T>`). Check a `T | null` for \
+                `null` first. Read a `string` or a `ptr<T>` by index: `for (i of \
+                0..s.length) {{ … }}`."
     );
 
     def_error!(
         ctor_field_maybe_uninitialized(class: &str, field: &str, ty: &str) = E0740,
-        "Constructor may leave `{class}.{field} : {ty}` unassigned on a path \
-         that completes construction",
+        "The constructor of `{class}` can end without giving a value to `{field} : {ty}`",
         label = "this path ends without assigning `{field}`",
-        hint = "`{field}` would stay null, and its type says it never is: reading \
-                it, calling it or releasing it would crash. Assign `self.{field} = …` \
-                on every branch before the constructor returns, or declare the \
-                field `T | null` if it is genuinely optional."
+        hint = "Write `self.{field} = …` on every path before the constructor ends, or \
+                declare the field `{ty} | null` if it can be absent. Without a value it \
+                would be `null`, and using it would crash."
     );
 
     def_error!(
         ctor_missing_super_call(class: &str, base: &str) = E0777,
-        "`{class}` may complete construction without ever calling a `{base}` \
-         constructor — the object is allocated zeroed, so the inherited half of \
-         it keeps those zero bytes and every inherited field reads as 0 / null",
-        hint = "Call `super(…)` on every path that completes the constructor, \
-                matching a `{base}` constructor by its arguments."
+        "The constructor of `{class}` can end without calling `super(…)`, so the fields \
+         of `{base}` have no value",
+        hint = "Call `super(…)` on every path, with the arguments of a `{base}` \
+                constructor. Without it, every field of `{base}` would stay 0 or `null`."
     );
 
     def_error!(
         class_field_never_initialised(class: &str, field: &str, ty: &str) = E0740,
-        "`{class}` declares no constructor, so `{class}.{field} : {ty}` is never \
-         assigned: it would stay null, and reading it, calling it or releasing \
-         it would crash",
-        hint = "Give `{class}` a constructor that assigns `self.{field} = …` \
-                (or declare the field `T | null` if it is genuinely optional)."
+        "`{class}` has no constructor, so its field `{field} : {ty}` never gets a value",
+        hint = "Add a constructor `{class}(…)` that writes `self.{field} = …`, or declare \
+                the field `{ty} | null` if it can be absent. Without a value it would be \
+                `null`, and using it would crash."
     );
 
     def_error!(
         for_of_range_must_be_integer(found: &str) = E0518,
-        "`for … of` over a range requires an integer element type, got `{found}`",
-        hint = "Loop induction over a range steps by 1 and is carried in \
-                an integer register. Iterate an integer range \
-                (`for (i of 0..10) {{ … }}`) instead of a floating-point \
-                one."
+        "A `for … of` range must be made of integers, but this one is made of `{found}`",
+        hint = "Count with integers and compute the other value in the body: `for (i of \
+                0..10) {{ let x = i as f64 * 0.5; }}`."
     );
 }
 
@@ -453,7 +441,7 @@ mod tests {
         ];
         for hint in hints {
             let hint = hint.expect("both null diagnostics carry a hint");
-            assert!(hint.contains("T | null"), "{hint}");
+            assert!(hint.contains(" | null"), "{hint}");
             assert!(!hint.contains("Nullable<"), "{hint}");
         }
     }

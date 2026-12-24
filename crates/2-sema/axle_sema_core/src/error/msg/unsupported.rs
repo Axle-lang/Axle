@@ -21,131 +21,115 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         lambda_not_implemented() = E0700,
-        "Capturing `self` or a nested capturing closure is not supported",
-        hint = "A lambda may capture an enclosing local or parameter by value \
-                (a scalar), but it cannot capture `self`, and a capturing \
-                lambda cannot be nested inside another lambda. Pass the value \
-                you need as a parameter instead."
+        "This lambda captures `self`, or is written inside a lambda that captures \
+         something, which is not supported",
+        hint = "A lambda can copy a number, a `bool`, a `char` or a `Shared<T>` handle \
+                from the function around it. Pass anything else as a parameter, or copy \
+                the field into a variable first and use the variable."
     );
 
     def_error!(
         closure_capture_owning_value() = E0731,
-        "A lambda cannot capture an owning or non-scalar value by value",
+        "A lambda captures only numbers, `bool`, `char` and `Shared<T>` handles",
         label = "captures a value that is not a scalar",
-        hint = "A lambda captures only scalars such as `i32`, `f64` or `bool`, and \
-                `Shared<T>` handles. Pass a `string`, an array, a class instance or \
-                another owning value as a parameter, or capture a scalar derived \
-                from it."
+        hint = "Pass a `string`, an array or an object as a parameter of the lambda, or \
+                share the object with `share new …` and capture the handle."
     );
 
     def_error!(
         closure_capture_written() = E0733,
-        "Cannot assign to a captured variable, because captures are by value",
+        "A lambda cannot change a variable from outside: it has a copy of it",
         label = "assigned inside the lambda",
-        hint = "A lambda captures an enclosing binding by copying its value, so \
-                a write inside the lambda would not be visible outside it. \
-                Return the new value from the lambda, or operate on a \
-                parameter you pass in."
+        hint = "Return the new value from the lambda, and assign it outside."
     );
 
     def_error!(
         closure_in_concurrency() = E0734,
-        "A capturing closure cannot cross a `spawn` or `await`",
-        hint = "A closure's captured environment is owned by the creating \
-                frame, so passing it to `spawn` or holding it live across \
-                `await` could outlive that frame. Pass the captured values as \
-                explicit arguments instead."
+        "A lambda that captures variables cannot be used across a `spawn` or an `await`",
+        hint = "The variables belong to this function, and the task may run longer. \
+                Launch a named function, and pass it the values as arguments."
     );
 
     def_error!(
         function_value_in_launch_operand(found: &str) = E0734,
-        "`{found}` holds a function value, which may carry a captured environment \
-         across `spawn`",
-        hint = "A closure's environment is owned by the frame that built it, and a \
-                field holding the closure crosses with the value. Pass the captured \
-                values, or the name of a function, as explicit arguments instead."
+        "`{found}` holds a function, which cannot be handed to a task",
+        hint = "The function may use variables of the place that created it, which can be \
+                gone when the task runs. Pass the values it needs, and call a named \
+                function inside the task."
     );
 
     def_error!(
         by_address_function_as_value(function: &str, parameter: &str) = E0792,
-        "`{function}` cannot be used as a value: its `mut` parameter `{parameter}` takes \
-         the caller's struct by address",
-        hint = "A call through a function value hands every argument over by value, so \
-                the callee would write a copy and the caller would never see it. Call \
-                `{function}` directly, or give the function value a function that takes \
-                the struct by value."
+        "`{function}` cannot be used as a value, because its `mut` parameter \
+         `{parameter}` changes the caller's struct",
+        hint = "Called through a value, a function receives copies, so the change would \
+                be lost. Call `{function}` directly, or use a function that takes the \
+                struct and returns the new one."
     );
 
     def_error!(
         lambda_param_type_unresolved() = E0730,
-        "Cannot infer the type of a lambda parameter",
-        hint = "Annotate the parameters (`(x : i32, y : i32) => …`), or pass \
-                the lambda where its function type is known (a call argument \
-                against a `(T, T) => …` parameter, or a typed `let`)."
+        "The type of a parameter of this lambda is not known",
+        hint = "Write it: `(x : i32, y : i32) => …`. It is known without that when the \
+                lambda is an argument whose parameter has a function type, or is stored in \
+                a variable declared with one."
     );
 
     def_error!(
         nested_type_not_implemented(kind: &str) = E0705,
         "A {kind} cannot be declared inside a function body",
-        hint = "Move the type to module scope. Only a nested `fn` is \
-                lifted to a top-level item."
+        hint = "Move it to the top level of the file. Only a `fn` can be declared inside \
+                a function."
     );
 
     def_error!(
         declaration_not_allowed_here(kind: &str) = E0705,
         "A {kind} is not allowed here",
-        hint = "A function body binds names with `let` and `let (a, b) = …`; \
-                `use` and type declarations belong at module scope, and a \
-                destructuring binding needs a statement list to expand into."
+        hint = "Move a type or a `use` to the top level of the file. A function body \
+                declares only names, with `let` or `var`, and these need a block `{{ … }}` \
+                around them."
     );
 
     def_error!(
         trait_typed_field_unlowered(field: &str, trait_name: &str) = E0709,
-        "Field `{field}` has trait type `{trait_name}`, and a class stored in a \
-         trait-typed field is not supported",
-        hint = "A trait-typed field drops its `own` / `shared` qualifier during \
-                lowering, so a class object stored in it would leak (an `own` \
-                field is never freed, a `shared` one never refcounted). Give \
-                the field a concrete class type (`{field} : FileInputStream`), \
-                or a shared handle (`{field} : Shared<SomeClass>`). Boxing a \
-                primitive / value type into a trait field is supported; a class \
-                declarer is not."
+        "Field `{field}` has the trait type `{trait_name}`, and a field cannot hold an \
+         object through a trait yet",
+        hint = "Declare the field with the class it holds (`{field} : MyClass`), or with \
+                `Shared<MyClass>` if several owners hold the object. Through the trait, \
+                the object would never be released. A number or a struct can be stored \
+                this way."
     );
 
     def_error!(
         spawn_native_fn() = E0710,
-        "`spawn` cannot schedule a native function",
-        hint = "Wrap the native function in an Axle function, and `spawn` that \
-                wrapper instead."
+        "`spawn` cannot launch an `extern` function",
+        hint = "Call it from a function of your own, and `spawn` that one."
     );
 
     def_error!(
         spawn_handle_class_method() = E0711,
-        "`spawn` cannot run a method of a stdlib handle class",
-        hint = "Wrap the method call in an Axle function, and `spawn` that function \
-                instead."
+        "`spawn` cannot launch a method of this library class",
+        hint = "Call it from a function of your own, and `spawn` that one."
     );
 
     def_error!(
         spawn_handle_class_ctor() = E0712,
-        "`spawn new T(...)` is not supported when `T` is a stdlib handle class",
-        hint = "Create the value on the calling task, and `spawn` an Axle function \
-                that uses it."
+        "`spawn new T(…)` does not work with this library class",
+        hint = "Create the object here with `new`, or inside a function that you `spawn`."
     );
 
     def_error!(
         spawn_target_not_direct() = E0713,
         "`spawn` needs a direct call to a function or method, or `new ClassName(...)`",
         label = "not a direct call",
-        hint = "Wrap the expression in a named Axle function, and `spawn` that function \
-                with its arguments, as in `spawn fn(args)`. A lambda or an imported \
-                name cannot be spawned directly."
+        hint = "Put the code in a named function, and write `spawn name(args)`. A lambda \
+                cannot be spawned directly."
     );
 
     def_error!(
         spawn_builtin() = E0713,
-        "Builtin functions cannot be spawned",
-        hint = "Wrap the builtin in a named Axle function, as in `fn task() : void {{ \
-                Console::println(...); }}`, and `spawn task()` instead."
+        "`spawn` cannot launch a builtin function",
+        hint = "Call it from a function of your own, `fn task() : void {{ … }}`, and \
+                write `spawn task()`."
     );
 }

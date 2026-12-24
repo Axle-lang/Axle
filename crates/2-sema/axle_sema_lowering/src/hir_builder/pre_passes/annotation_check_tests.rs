@@ -174,7 +174,7 @@ fn test_check_suggests_the_closest_known_name() {
     assert!(errors[0]
         .hint
         .as_deref()
-        .is_some_and(|h| h.starts_with("did you mean `@float`")));
+        .is_some_and(|h| h.starts_with("Did you mean `@float`")));
 }
 
 /// An axis value written as a name of its own is refused, and answered
@@ -188,7 +188,7 @@ fn test_check_refuses_an_axis_value_as_a_name_and_suggests_the_axis() {
     assert!(errors[0]
         .hint
         .as_deref()
-        .is_some_and(|h| h.starts_with("did you mean `@float(fast)`")));
+        .is_some_and(|h| h.starts_with("Did you mean `@float(fast)`")));
 }
 
 /// A known annotation where nothing reads it is refused as E0012, one per

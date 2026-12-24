@@ -107,7 +107,8 @@ pub(in crate::hir_builder) fn enum_def(
         .filter_map(|name| match ctx.naming.ids.lookup_type(name) {
             Some(tid) => Some(tid),
             None => {
-                ctx.err(SemanticError::undefined_type(name, span));
+                let unknown = ctx.naming.ids.undefined_type(name, span);
+                ctx.err(unknown);
                 None
             }
         })

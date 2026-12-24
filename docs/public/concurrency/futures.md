@@ -119,7 +119,7 @@ fn work(n : i32) : i32 {
 
 fn main() : i32 {
     let t : Future<i32> = spawn work(100);
-    let v : i32 = await t;              // 4950, the handle is consumed here
+    let v : i32 = await t;              // 4950, the future is awaited here
     if (t.isAlive()) { return 3; }      // consumed, so not alive
     return v - 4950;
 }

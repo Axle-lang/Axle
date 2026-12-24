@@ -57,16 +57,16 @@ pub(super) fn build_store(
 ) -> HirExpr {
     let op = VectorOp::Store;
     if !expect_arity(ctx, shape, op, &extra, 2, span) {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     let [buf, idx] = extra.as_slice() else {
         internal_dispatch_invariant(ctx, shape, op, span);
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     let buf_ok = check_array_buf_arg(ctx, buf, shape, op, span);
     let idx_ok = check_integer_index_arg(ctx, idx, shape, op, span);
     if !buf_ok || !idx_ok {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     let mut args = extra;
     args.push(recv);
@@ -85,11 +85,11 @@ pub(super) fn build_store_compressed(
 ) -> HirExpr {
     let op = VectorOp::StoreCompressed;
     if !expect_arity(ctx, shape, op, &extra, 3, span) {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     let [buf, idx, mask] = extra.as_slice() else {
         internal_dispatch_invariant(ctx, shape, op, span);
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     let buf_ok = check_array_buf_arg(ctx, buf, shape, op, span);
     let idx_ok = check_integer_index_arg(ctx, idx, shape, op, span);
@@ -105,7 +105,7 @@ pub(super) fn build_store_compressed(
         ));
     }
     if !buf_ok || !idx_ok || !mask_ok {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     let mut args = extra;
     args.push(recv);

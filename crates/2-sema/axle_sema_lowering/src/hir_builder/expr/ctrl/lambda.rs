@@ -98,7 +98,7 @@ pub(crate) fn check(
     // is known) rather than hoisting an `Error`-typed function.
     if hir_params.iter().any(|p| matches!(p.ty, HirType::Error)) {
         ctx.err(SemanticError::lambda_param_type_unresolved(span));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
 
     // The ordered, de-duplicated set of enclosing bindings the body reads

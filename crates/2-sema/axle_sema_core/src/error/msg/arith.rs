@@ -2,6 +2,7 @@
 //! diagnostics + division-by-zero gate.
 
 use axle_diagnostics::Span;
+use axle_hir_core::ty::HirType;
 
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
@@ -9,76 +10,99 @@ use crate::error::{ErrorCode, SemanticError};
 impl SemanticError {
     def_error!(
         arith_compound_non_numeric(target: &str) = E0001,
-        "A compound arithmetic assignment needs a number, and the target is `{target}`",
-        hint = "`x += y` updates a number or a SIMD vector in place, and `+=` appends to \
-                a `string`. Write the operation out for any other type."
+        "This operator updates a number in place, but the target is `{target}`",
+        hint = "`x += y` updates a number or a SIMD vector in place, and `+=` also \
+                appends to a `string`. Write the operation out for any other type: `x = \
+                …;`."
     );
 
     def_error!(
         bitwise_non_integer(lhs: &str, rhs: &str) = E0001,
-        "Bitwise operator needs integer operands, but got `{lhs}` and `{rhs}`",
-        hint = "Convert both operands to an integer type first, for example with `i32::from(x)`."
+        "This operator needs two integers, but got `{lhs}` and `{rhs}`",
+        hint = "Convert both operands to an integer type first, for example with \
+                `i32::from(x)`."
     );
 
     def_error!(
         vector_bitwise_shape_mismatch(lhs: &str, rhs: &str) = E0001,
-        "Bitwise operator on vectors needs two integer vectors of one shape, but got `{lhs}` and `{rhs}`",
-        hint = "A vector operand is never broadcast or reinterpreted: both sides need the \
-                same lane type, signedness and lane count. Lift a scalar with `.splat(…)`; \
-                only a shift count may stay a scalar."
+        "This operator needs two integer vectors of the same type, but got `{lhs}` and `{rhs}`",
+        hint = "Both sides need the same lane type, sign and number of lanes. Turn a \
+                single number into a vector with `splat`, such as `i32x4::splat(x)`; only \
+                the count of a shift may stay a single number."
     );
 
     def_error!(
         vector_shift_count_type(vector: &str, lane: &str, found: &str) = E0001,
         "Shift count for `{vector}` must be a `{vector}` or a `{lane}`, but got `{found}`",
-        hint = "A scalar count is applied to every lane, so it takes the lane's own type: \
-                write `… as {lane}`."
+        hint = "Convert the count: `… as {lane}`. A single count applies to every lane, \
+                so it has the type of a lane."
     );
 
+    /// An arithmetic operator over something that is no number. `culprit` is the
+    /// type of the operand at fault, and the hint says how it becomes one.
+    pub fn arithmetic_non_numeric(lhs: &str, rhs: &str, culprit: &HirType, span: Span) -> Self {
+        let fix = match culprit {
+            HirType::Future(_) => "Wait for the value of a `Future<T>` first: `await task`.",
+            HirType::String => {
+                "Read the number the string holds first: `s.toI32()`, `s.toI64()` or \
+                 `s.toF64()`. Each raises a `ParseException` when the string holds none."
+            }
+            HirType::Bool => "Choose a number for each case first: `b ? 1 : 0`.",
+            HirType::Nullable(_) => {
+                "The value may be `null`: check it with `if (x != null)`, or give a fallback \
+                 with `x ?? 0`."
+            }
+            _ => "Use a value that is an integer or a float, such as one field of it.",
+        };
+        Self::new(
+            ErrorCode::E0001,
+            format!("This operator needs two numbers, but got `{lhs}` and `{rhs}`"),
+            span,
+        )
+        .with_hint(fix)
+    }
+
     def_error!(
-        arithmetic_non_numeric(lhs: &str, rhs: &str) = E0001,
-        "Arithmetic operator needs numeric operands, but got `{lhs}` and `{rhs}`",
-        hint = "Convert both operands to a number first, for example with `i32::from(x)`."
+        vector_operand_mismatch(lhs: &str, rhs: &str) = E0001,
+        "This operator needs two vectors of the same type, but got `{lhs}` and `{rhs}`",
+        hint = "Both sides must have the same element type and the same number of lanes. Turn \
+                a single number into a vector with `splat`, as in `f32x8::splat(x)`."
     );
 
     def_error!(
         signed_unsigned_mix(signed_ty: &str, unsigned_ty: &str) = E0037,
         "Cannot mix `{signed_ty}` and `{unsigned_ty}` in one operation: \
          one is signed, the other is not",
-        hint = "Convert one side explicitly — `… as {unsigned_ty}` or \
-                `… as {signed_ty}`. Axle will not convert for you here: the \
-                same bits read as `-1` when signed and as the largest \
-                possible value when unsigned, so an implicit conversion \
-                would silently change what this operation means."
+        hint = "Convert one side: `… as {unsigned_ty}` or `… as {signed_ty}`. It is never \
+                done for you: the same bits read as `-1` when signed and as the largest \
+                value when unsigned, so the result would silently change."
     );
 
     def_error!(
         comparison_unordered(lhs: &str, rhs: &str) = E0001,
-        "Comparison needs operands of one ordered type, but got `{lhs}` and `{rhs}`",
-        hint = "Compare two operands of one numeric type, converting one side first with `as`."
+        "`{lhs}` and `{rhs}` cannot be compared for order",
+        hint = "Compare two numbers of the same type, converting one side with `as` if needed."
     );
 
     def_error!(
         equality_incompatible(lhs: &str, rhs: &str) = E0001,
-        "Equality needs operands of compatible types, but got `{lhs}` and `{rhs}`",
-        hint = "Compare two values of one type, converting one side first with `as`."
+        "`{lhs}` and `{rhs}` cannot be compared for equality",
+        hint = "Compare two values of the same type, converting one side with `as` if needed."
     );
 
     def_error!(
         identity_on_value(ty: &str) = E0772,
-        "`===` compares identity, but `{ty}` is a value and has no identity to compare",
-        hint = "Use `==` (or `!=`) to compare what the two values hold. `===` and \
-                `!==` are for objects, arrays, `Shared<T>`, `Weak<T>` and trait \
-                objects, where two names may be the same instance."
+        "`===` asks whether two names hold the same object, and `{ty}` is a value, not an \
+         object",
+        hint = "Use `==` or `!=` to compare what they hold. `===` and `!==` are for \
+                objects, arrays, `Shared<T>`, `Weak<T>` and values typed by a trait."
     );
 
     def_error!(
         logical_compound_target_impure() = E0001,
-        "The target of `&&=` / `||=` / `??=`, or of `+=` on a `string`, must be a plain \
-         variable or field chain",
-        hint = "An index or call in the target would be evaluated twice \
-                (once for the read, once for the write). Store the receiver \
-                in a local first, then assign through the local."
+        "`&&=`, `||=`, `??=` and `+=` on a `string` need a variable or a field on their left",
+        hint = "Store the object in a variable first, then assign through that variable: \
+                an index or a call on the left would run twice."
     );
 
     def_error!(
@@ -90,10 +114,9 @@ impl SemanticError {
     def_error!(
         negate_unsigned(ty: &str) = E0038,
         "`-` has no meaning on `{ty}`: an unsigned integer has no negative values",
-        hint = "Declare the value with a signed type (`i32`, `i64`, …) if it \
-                can be negative; write `~x` for the bitwise complement; write \
-                `0 - x` for a subtraction from zero, which wraps like every \
-                other Axle integer operation."
+        hint = "Declare the value with a signed type (`i32`, `i64`, …) if it can be \
+                negative. Write `~x` to flip its bits, or `0 - x` for a subtraction from \
+                zero, which wraps around."
     );
 
     def_error!(
@@ -132,12 +155,11 @@ impl SemanticError {
     pub fn division_overflow(span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
-            "Division or modulo of INT_MIN by -1 overflows the integer range \
-             (LLVM produces a poison value)",
+            "Dividing the smallest integer by -1 overflows: the result does not fit the type",
             span,
         )
         .with_hint(
-            "Replace one of the literal operands, or widen the dividend before the operation.",
+            "Convert to a wider type first, for example `(x as i64) / -1`, or change one of the literals.",
         )
     }
 

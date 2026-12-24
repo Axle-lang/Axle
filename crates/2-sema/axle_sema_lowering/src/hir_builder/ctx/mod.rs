@@ -10,6 +10,7 @@ pub mod crate_ctx;
 pub mod diagnostics;
 pub mod function_ctx;
 pub mod generics;
+mod known_names;
 pub mod lower_ctx;
 pub mod options;
 pub mod scope_doors;

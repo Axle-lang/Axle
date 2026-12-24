@@ -34,7 +34,7 @@ pub(super) fn range_field_access(
     span: Span,
 ) -> HirExpr {
     let Some(element) = receiver.ty.range_elem().cloned() else {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     let ty = match index == RANGE_INCLUSIVE_FIELD {
         true => HirType::Bool,

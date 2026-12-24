@@ -59,7 +59,7 @@ pub(crate) fn try_word_access(
     if matches!(access.guard, WordGuard::Unchecked) && !ctx.in_unsafe() {
         ctx.err(SemanticError::unchecked_index_outside_unsafe(name, span));
         ctx.walk_args_for_errors(args);
-        return Some(ctx.make_error(span, HirType::Unit));
+        return Some(ctx.make_error(span, HirType::Error));
     }
     let want = match access.op {
         WordOp::Get => 2,
@@ -68,7 +68,7 @@ pub(crate) fn try_word_access(
     if args.len() != want {
         ctx.err(SemanticError::wrong_argument_count(want, args.len(), span));
         ctx.walk_args_for_errors(args);
-        return Some(ctx.make_error(span, HirType::Unit));
+        return Some(ctx.make_error(span, HirType::Error));
     }
 
     let buffer = convert_expression(ctx, &args[0]);
@@ -82,7 +82,7 @@ pub(crate) fn try_word_access(
             buffer.span,
         ));
         ctx.walk_args_for_errors(&args[2..]);
-        return Some(ctx.make_error(span, HirType::Unit));
+        return Some(ctx.make_error(span, HirType::Error));
     };
     if !is_place(&buffer) {
         ctx.err(SemanticError::word_access_buffer_not_a_place(
@@ -90,7 +90,7 @@ pub(crate) fn try_word_access(
             buffer.span,
         ));
         ctx.walk_args_for_errors(&args[2..]);
-        return Some(ctx.make_error(span, HirType::Unit));
+        return Some(ctx.make_error(span, HirType::Error));
     }
     let mut len_receiver = buffer.clone();
     refresh_subtree_ids(&mut len_receiver, ctx.node_ids());

@@ -62,11 +62,7 @@ pub(crate) fn trait_qualified_call(
         }
     }
     if !reaches_through_the_trait(ctx, &mut receiver, trait_id) {
-        let shown = ctx.pretty_type(&receiver_ty);
-        let bound = ctx.pretty_type(&HirType::User(trait_id));
-        ctx.err(SemanticError::trait_bound_not_satisfied(
-            &shown, &bound, span,
-        ));
+        ctx.err_missing_trait(&receiver_ty, trait_id, span);
         ctx.walk_args_for_errors(rest);
         return ctx.make_error(span, HirType::Error);
     }

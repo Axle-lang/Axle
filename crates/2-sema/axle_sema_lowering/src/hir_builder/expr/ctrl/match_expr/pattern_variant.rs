@@ -103,11 +103,7 @@ pub(super) fn convert_variant_pattern(
         .enumerate()
         .find(|(_, (n, _, _))| n == variant_name)
     else {
-        ctx.err(SemanticError::unknown_enum_variant(
-            &enum_name,
-            variant_name,
-            span,
-        ));
+        ctx.err_unknown_variant(enum_id, variant_name, span);
         return HirPattern::Unsupported(pat_msg::VARIANT.to_string());
     };
     // A binding list must match the variant's field count (a nullary

@@ -205,14 +205,12 @@ pub(crate) fn static_method_call(
             },
         ),
         None => {
-            let recv_ty = ctx.pretty_type(&HirType::User(class_id));
-            ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
             // The args were already lowered into `user_hir_args` above (each
             // visited for nested errors, its NodeId minted). Re-walking `args`
             // here would re-lower the same AST, doubling every nested-arg
             // diagnostic and inflating the NodeId counter — so nothing is
             // re-converted; `user_hir_args` is simply dropped.
-            ctx.make_error(span, HirType::Unit)
+            ctx.unknown_method(&HirType::User(class_id), method, span)
         }
     }
 }

@@ -117,8 +117,8 @@ fn exception_message_must_be_the_first_field() {
     assert!(
         refused.iter().any(|e| {
             format!("{}", e.code) == "E0001"
-                && e.message.contains("`exception Coded` starts with a `")
-                && e.message.contains("first field is its `message : string`")
+                && e.message
+                    .contains("first field of `exception Coded` must be `message : string`")
         }),
         "expected the message-slot diagnostic for `Coded`. Got: {:?}",
         refused.iter().map(|e| &e.message).collect::<Vec<_>>()

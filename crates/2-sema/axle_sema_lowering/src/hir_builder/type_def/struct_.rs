@@ -10,7 +10,6 @@ use axle_hir::program::{HirField, HirTypeDef};
 
 use super::layout_decl::{self, RecordDecl};
 use super::{diagnose_duplicate_fields, field_default, lower_field, record_field_layout_with_vis};
-use crate::error::SemanticError;
 use crate::hir_builder::annotation::Site;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx, MethodEntry};
 use crate::hir_builder::visibility::{resolve_rung, MemberForm};
@@ -74,7 +73,8 @@ pub(in crate::hir_builder) fn struct_def(
         .filter_map(|name| match ctx.naming.ids.lookup_type(name) {
             Some(id) => Some(id),
             None => {
-                ctx.err(SemanticError::undefined_type(name, span));
+                let unknown = ctx.naming.ids.undefined_type(name, span);
+                ctx.err(unknown);
                 None
             }
         })

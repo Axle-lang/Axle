@@ -6,7 +6,7 @@
 
 use super::analyze_code;
 
-const DEDICATED_TEXT: &str = "an implicit float-to-int conversion is lossy";
+const DEDICATED_TEXT: &str = "the fraction would be lost";
 
 /// Every form that fits a value to an integer slot, each written with a float.
 const FORMS: [(&str, &str); 5] = [

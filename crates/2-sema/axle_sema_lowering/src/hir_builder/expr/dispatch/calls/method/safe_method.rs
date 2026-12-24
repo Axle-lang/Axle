@@ -34,7 +34,7 @@ pub(crate) fn safe_method_call(
     let recv = convert_expression(ctx, object);
     if matches!(recv.ty, HirType::Error) {
         ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     let object_span = object.span;
     safe_nav::guard_null(ctx, recv, span, |ctx, binding| {

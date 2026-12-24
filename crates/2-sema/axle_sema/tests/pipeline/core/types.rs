@@ -143,7 +143,7 @@ fn test_narrowing_cast_provably_out_of_range_errors() {
         .expect_err("300 is no 8-bit value, so the cast is refused");
     assert!(
         errs.iter()
-            .any(|e| e.message.contains("cannot represent the operand")),
+            .any(|e| e.message.contains("does not fit in `i8`")),
         "{errs:?}"
     );
 }

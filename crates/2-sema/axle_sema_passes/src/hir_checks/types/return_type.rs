@@ -242,7 +242,7 @@ mod tests {
         assert_eq!(errs.len(), 1);
         assert_eq!(errs[0].code, ErrorCode::E0001);
         assert!(
-            errs[0].message.contains("float-to-int"),
+            errs[0].message.contains("the fraction would be lost"),
             "expected the dedicated float-to-int diagnostic, got: {}",
             errs[0].message
         );

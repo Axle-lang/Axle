@@ -249,17 +249,8 @@ impl Visibility {
 
 impl Display for Visibility {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        // The source spelling, so a diagnostic quotes what the author would write
-        // to change the answer. The unmarked rung has none, and saying so beats
-        // naming a `private` keyword the language does not have.
-        let s = match self {
-            Visibility::Private => "unmarked",
-            Visibility::Derived => "pub(derived)",
-            Visibility::File => "pub(file)",
-            Visibility::Crate => "pub(crate)",
-            Visibility::Public => "pub",
-        };
-        f.write_str(s)
+        // The source spelling, and a description where there is none to write.
+        f.write_str(self.marker().unwrap_or("unmarked"))
     }
 }
 

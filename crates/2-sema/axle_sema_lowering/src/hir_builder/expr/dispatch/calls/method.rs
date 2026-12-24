@@ -90,7 +90,7 @@ pub(crate) fn method_call(
         if vector_builtins::is_vector_type_name(name) || is_static_receiver(ctx, name) {
             ctx.err(SemanticError::static_access_via_dot(name, method, span));
             ctx.walk_args_for_errors(args);
-            return ctx.make_error(span, HirType::Unit);
+            return ctx.make_error(span, HirType::Error);
         }
     }
     let receiver = convert_expression(ctx, object);
@@ -119,7 +119,7 @@ pub(crate) fn method_call(
             method_span,
         ));
         ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
 
     // `arr.concat(other)` on an array receiver — pure sugar for
@@ -203,9 +203,7 @@ pub(crate) fn method_call(
         // Not in the primitive table: emit `method_not_found`. `extra` was
         // already converted and is dropped, not re-converted (see the module
         // docs).
-        let recv_ty_str = ctx.pretty_type(&recv_ty);
-        ctx.err(SemanticError::method_not_found(&recv_ty_str, method, span));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.unknown_method(&recv_ty, method, span);
     }
 
     // Generic type-parameter receiver: `self.v.mark()` where `v : T` and the
@@ -343,13 +341,10 @@ pub(crate) fn method_call(
             ) {
                 return call;
             }
-            let recv_ty = ctx.pretty_type(&recv_ty_for_err);
-            ctx.err(SemanticError::method_not_found(&recv_ty, method, span));
-
             // `user_hir_args` was already converted and consumed by the
             // trait-default attempt; dropped, not re-converted (see the module
             // docs).
-            ctx.make_error(span, HirType::Unit)
+            ctx.unknown_method(&recv_ty_for_err, method, span)
         }
     }
 }

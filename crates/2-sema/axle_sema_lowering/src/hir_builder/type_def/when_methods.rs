@@ -21,7 +21,6 @@ use axle_hir_core::ids::TypeId;
 use axle_ast::declaration::{ClassDecl, WhenBlock};
 use axle_hir::program::WhenMethod;
 
-use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::function::{self, MethodCtx};
 
@@ -109,7 +108,8 @@ fn resolve_block<'a>(
         .iter()
         .position(|p| p.name == wb.type_param)
     else {
-        ctx.err(SemanticError::undefined_type(&wb.type_param, wb.span));
+        let unknown = ctx.naming.ids.undefined_type(&wb.type_param, wb.span);
+        ctx.err(unknown);
         return None;
     };
     let mut bound_trait_ids = Vec::with_capacity(wb.bounds.len());
@@ -118,7 +118,8 @@ fn resolve_block<'a>(
         match ctx.naming.ids.lookup_type(b) {
             Some(tid) => bound_trait_ids.push(tid),
             None => {
-                ctx.err(SemanticError::undefined_type(b, wb.span));
+                let unknown = ctx.naming.ids.undefined_type(b, wb.span);
+                ctx.err(unknown);
                 all_resolved = false;
             }
         }

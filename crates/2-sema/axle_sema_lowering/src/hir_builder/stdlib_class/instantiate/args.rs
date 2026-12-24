@@ -238,13 +238,13 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .any(|e| e.message.contains("is a `Future<T>` handle")),
+                .any(|e| e.message.contains("is a `Future<T>`, which")),
             "{errors:?}"
         );
         assert!(
-            !errors
-                .iter()
-                .any(|e| e.message.contains("no flat ABI representation")),
+            !errors.iter().any(|e| e
+                .message
+                .contains("a type that a generic class cannot hold")),
             "{errors:?}"
         );
     }

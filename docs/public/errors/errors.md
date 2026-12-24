@@ -43,7 +43,7 @@ declares `class Temp { static fn boiling() : f64 { return 100.0; } }`):
    │                                 ───────┬──────
    │                                        ╰──────── static member reached with `.`
    │
-   │ Help: Write `Temp::boiling(...)`. The `.` operator is for instance members; class / utility statics use the `::` path.
+   │ Help: Write `Temp::boiling(...)`. The `.` is for the members of an object.
 ───╯
 ```
 

@@ -442,7 +442,7 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .any(|e| e.code == ErrorCode::E0001 && e.message.contains("it declares 1,")),
+                .any(|e| e.code == ErrorCode::E0001 && e.message.contains("takes 1 type argument")),
             "{:?}",
             errors
         );
@@ -798,7 +798,7 @@ mod tests {
         check(&p, &mut errors);
         assert_eq!(codes(&errors), vec![ErrorCode::E0026], "{:?}", errors);
         assert!(
-            errors[0].message.contains("default was not applied"),
+            errors[0].message.contains("has no method `describe`"),
             "{:?}",
             errors
         );

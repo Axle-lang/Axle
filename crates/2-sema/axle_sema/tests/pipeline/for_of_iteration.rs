@@ -228,9 +228,9 @@ fn test_for_of_half_a_protocol_is_refused() {
         }";
     let errors = analyze_code(src).expect_err("`hasNext` alone is not an iterator");
     assert!(
-        errors
-            .iter()
-            .any(|e| e.code == ErrorCode::E0517 && e.message.contains("iteration protocol")),
+        errors.iter().any(
+            |e| e.code == ErrorCode::E0517 && e.message.contains("cannot iterate over `Guard`")
+        ),
         "{errors:?}"
     );
 }

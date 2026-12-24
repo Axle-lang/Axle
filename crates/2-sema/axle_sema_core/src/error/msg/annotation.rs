@@ -26,7 +26,7 @@ impl SemanticError {
         let message = format!("`@{name}` is not a recognised annotation");
         let hint = match suggestion {
             Some(closest) => {
-                format!("did you mean `@{closest}`? The recognised annotations are {valid}.")
+                format!("Did you mean `@{closest}`? The recognised annotations are {valid}.")
             }
             None => format!("The recognised annotations are {valid}."),
         };
@@ -61,7 +61,7 @@ impl SemanticError {
             .collect::<Vec<_>>()
             .join(", ");
         let hint = match suggestion {
-            Some(closest) => format!("did you mean `@{axis}({closest})`? It takes one of {forms}."),
+            Some(closest) => format!("Did you mean `@{axis}({closest})`? It takes one of {forms}."),
             None => format!("It takes one of {forms}."),
         };
         Self::new(ErrorCode::E0011, message, span)
@@ -81,7 +81,7 @@ impl SemanticError {
         let message = format!("`{field}` is not a field of `@{annotation}`");
         let known = field_list(fields);
         let hint = match suggestion {
-            Some(closest) => format!("did you mean `{closest}`? `@{annotation}` takes {known}."),
+            Some(closest) => format!("Did you mean `{closest}`? `@{annotation}` takes {known}."),
             None => format!("`@{annotation}` takes {known}."),
         };
         Self::new(ErrorCode::E0011, message, span)
@@ -261,7 +261,7 @@ mod tests {
         assert!(e
             .hint
             .as_deref()
-            .is_some_and(|h| h.starts_with("did you mean `@float`")));
+            .is_some_and(|h| h.starts_with("Did you mean `@float`")));
     }
 
     #[test]
@@ -275,7 +275,7 @@ mod tests {
         assert!(e
             .hint
             .as_deref()
-            .is_some_and(|h| !h.starts_with("did you mean") && h.contains("@float, @heat")));
+            .is_some_and(|h| !h.starts_with("Did you mean") && h.contains("@float, @heat")));
     }
 
     #[test]
@@ -290,7 +290,7 @@ mod tests {
         assert_eq!(e.code, ErrorCode::E0011);
         assert!(e.message.contains("`strcit`"));
         assert!(e.hint.as_deref().is_some_and(
-            |h| h.starts_with("did you mean `@float(strict)`") && h.contains("`@float(fast)`")
+            |h| h.starts_with("Did you mean `@float(strict)`") && h.contains("`@float(fast)`")
         ));
     }
 

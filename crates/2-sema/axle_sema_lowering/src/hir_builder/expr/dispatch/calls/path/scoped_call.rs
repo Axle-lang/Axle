@@ -138,10 +138,10 @@ fn scoped_path_call(ctx: &mut LowerCtx, call: ScopedCall<'_>) -> HirExpr {
 
     // Not an enum variant or static method — diagnose the args, then the
     // bad callee.
-    let _ = convert_expression(ctx, callee);
+    let lowered = convert_expression(ctx, callee);
     ctx.walk_args_for_errors(args);
-    ctx.err(SemanticError::callee_not_callable(callee.span));
-    ctx.make_error(span, HirType::Unit)
+    ctx.err_not_callable(&lowered);
+    ctx.make_error(span, HirType::Error)
 }
 
 /// Resolve `alias::…::leaf(args)` against the pre-synthesised qualified
@@ -155,9 +155,10 @@ fn module_alias_call(
 ) -> HirExpr {
     let qualified = segments.join("::");
     let Some(fid) = ctx.naming.ids.lookup_function(&qualified) else {
-        ctx.err(SemanticError::undefined_function(&qualified, callee.span));
+        let unknown = ctx.naming.ids.undefined_function(&qualified, callee.span);
+        ctx.err(unknown);
         ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     build_function_call(ctx, fid, callee, args, span)
 }
@@ -185,7 +186,7 @@ fn cross_crate_call(
                 callee.span,
             ));
             ctx.walk_args_for_errors(args);
-            ctx.make_error(span, HirType::Unit)
+            ctx.make_error(span, HirType::Error)
         }
         _ => {
             ctx.err(SemanticError::crate_item_not_found(
@@ -194,7 +195,7 @@ fn cross_crate_call(
                 callee.span,
             ));
             ctx.walk_args_for_errors(args);
-            ctx.make_error(span, HirType::Unit)
+            ctx.make_error(span, HirType::Error)
         }
     }
 }
@@ -255,15 +256,14 @@ mod source_path_tests {
         }
     }
 
-    /// A namespace that names no type, module or crate is not callable. The
-    /// argument-less callee also reports the namespace itself, so the test asks
-    /// for the not-callable code and not an exact count.
+    /// A namespace that names no type, module or crate is the one mistake: the
+    /// call through it is not reported a second time.
     #[test]
-    fn test_call_through_unknown_namespace_is_not_callable() {
-        assert_refused_with(
-            "fn main() : i32 { return Missing::value(); }",
-            ErrorCode::E0018,
-        );
+    fn test_call_through_unknown_namespace_is_reported_once() {
+        let errors = analyze_code("fn main() : i32 { return Missing::value(); }")
+            .expect_err("nothing is named `Missing`");
+        let codes: Vec<ErrorCode> = errors.iter().map(|e| e.code).collect();
+        assert_eq!(codes, [ErrorCode::E0017], "{errors:?}");
     }
 
     #[test]

@@ -104,7 +104,7 @@ pub(crate) fn lower(
     // `Unit`, which the arith / bit assignability gates below would
     // misread as a mismatch and report a spurious second diagnostic.
     if matches!(lv, HirLValue::Error) {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
 
     if let Some(arith) = classify_arith(op) {
@@ -123,7 +123,7 @@ pub(crate) fn lower(
                 &target_type,
                 span,
             ));
-            return ctx.make_error(span, HirType::Unit);
+            return ctx.make_error(span, HirType::Error);
         }
         // Mirror `assign`'s assignability gate so e.g. `x += 1.5` where `x : i32`
         // is rejected.
@@ -190,7 +190,7 @@ pub(crate) fn lower(
     // cover. Diagnose the desync rather than returning a mute `HirExpr::Error`
     // that would swallow the fault and surface as an unexplained cascade.
     ctx.err(SemanticError::invalid_compound_operator(span));
-    ctx.make_error(span, HirType::Unit)
+    ctx.make_error(span, HirType::Error)
 }
 
 /// The slot type a compound's right-hand side is lowered against, or `None`
@@ -238,7 +238,7 @@ fn logical_compound(
     let ty = lvalue_type(ctx, &lv);
     if !lvalue_is_pure(&lv) {
         ctx.err(SemanticError::logical_compound_target_impure(span));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
 
     // Pure target ⇒ re-converting the AST read is observationally a single
@@ -291,7 +291,7 @@ fn string_append(
 ) -> HirExpr {
     if !lvalue_is_pure(&lv) {
         ctx.err(SemanticError::logical_compound_target_impure(span));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     let read = convert_expression(ctx, target);
     let combined = string_concat::concat_two(ctx, read, rhs, span);

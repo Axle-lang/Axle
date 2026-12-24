@@ -64,6 +64,29 @@ pub const HASHING_COLLECTION_NAMES: [&str; 2] = ["HashMap", "HashSet"];
 /// (`HirType::HeapWeak`). Created by `Shared.downgrade()`.
 pub const WEAK_TYPE_NAME: &str = "Weak";
 
+/// The types a program names without declaring or importing them, as a refusal
+/// offers them for a misspelt one.
+pub const BUILTIN_TYPE_NAMES: [&str; 18] = [
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "f32",
+    "f64",
+    "bool",
+    "char",
+    "string",
+    "void",
+    SHARED_TYPE_NAME,
+    WEAK_TYPE_NAME,
+    FUTURE_TYPE_NAME,
+    RANGE_TYPE_NAME,
+];
+
 /// Names of the types declared by `runtime/lang` and `std::lang::lang`
 /// whose declaration may not be visible while a *stdlib* module lowers,
 /// because it lives across the stdlib / runtime crate boundary.

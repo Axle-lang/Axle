@@ -93,11 +93,7 @@ fn super_arg_check(
     };
     let param_types: Vec<HirType> = func.params.iter().skip(1).map(|p| p.ty.clone()).collect();
     if param_types.len() != args.len() {
-        ctx.err(SemanticError::wrong_argument_count(
-            param_types.len(),
-            args.len(),
-            call_span,
-        ));
+        ctx.err_argument_count(base_ctor, "super", &[], args.len(), call_span);
         return;
     }
     for (arg, pty) in args.iter_mut().zip(param_types.iter()) {

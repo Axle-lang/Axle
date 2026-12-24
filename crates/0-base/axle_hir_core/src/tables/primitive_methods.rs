@@ -410,6 +410,19 @@ pub fn method_name_for_symbol(symbol: &str) -> Option<&'static str> {
         .map(|(_, name)| name)
 }
 
+/// Every method the primitive surface offers on `receiver`.
+pub fn method_names(receiver: &HirType) -> impl Iterator<Item = &'static str> + '_ {
+    let on_string = STRING_METHODS
+        .iter()
+        .filter(move |_| matches!(receiver, HirType::String))
+        .map(|e| e.name);
+    let on_number = NUMERIC_METHODS
+        .iter()
+        .filter(move |e| &e.receiver == receiver)
+        .map(|e| e.name);
+    on_string.chain(on_number)
+}
+
 /// The `(symbol, return type)` a `string` method lowers to, or `None` if
 /// `method` is not part of the primitive-string surface.
 pub fn string_method(method: &str) -> Option<(&'static str, HirType)> {

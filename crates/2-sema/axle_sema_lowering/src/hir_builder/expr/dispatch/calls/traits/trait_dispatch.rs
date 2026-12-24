@@ -66,7 +66,7 @@ pub(crate) fn trait_method_call(
             span,
         ));
         ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     // The receiver's own type is what binds the contract: `Source<i32>`'s
     // `pull(self) : T` is `pull(self) : i32`. A slot a *supertrait* declares is

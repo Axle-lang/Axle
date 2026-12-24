@@ -48,7 +48,7 @@ pub(super) fn thread_run_call(
     let verb = runtime.verb();
     let Some((entry, values)) = args.split_first() else {
         ctx.err(SemanticError::thread_run_requires_entry(&verb, span));
-        return Some(ctx.make_error(span, HirType::Unit));
+        return Some(ctx.make_error(span, HirType::Error));
     };
     // A **name**, not a value: the thread entry is one word of code, with
     // nowhere for a closure's environment to go.
@@ -58,7 +58,7 @@ pub(super) fn thread_run_call(
     ) {
         ctx.err(SemanticError::thread_run_entry_not_named(&verb, entry.span));
         ctx.walk_args_for_errors(values);
-        return Some(ctx.make_error(span, HirType::Unit));
+        return Some(ctx.make_error(span, HirType::Error));
     }
     // Materialised as the AST call it is, so arity and coercion have one set
     // of rules.

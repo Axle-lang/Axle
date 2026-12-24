@@ -8,18 +8,31 @@ use axle_diagnostics::Span;
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
 
+/// `count` with its noun: `1 argument`, `3 arguments`.
+pub(super) fn counted_arguments(count: usize) -> String {
+    counted(count, "argument")
+}
+
+/// `1 value`, `3 values`: a count and the noun it counts.
+pub(super) fn counted(count: usize, noun: &str) -> String {
+    match count {
+        1 => format!("1 {noun}"),
+        _ => format!("{count} {noun}s"),
+    }
+}
+
 impl SemanticError {
     def_error!(
         method_not_found(type_name: &str, method: &str) = E0015,
-        "Method `{method}` not found on type `{type_name}`",
-        label = "method called here",
+        "`{type_name}` has no method `{method}`",
+        label = "no such method",
         hint = "Check the spelling of `{method}`, or declare it on `{type_name}`."
     );
 
     def_error!(
         field_not_found(type_name: &str, field: &str) = E0016,
-        "Field `{field}` not found on type `{type_name}`",
-        label = "field used here",
+        "`{type_name}` has no field `{field}`",
+        label = "no such field",
         hint = "Check the spelling of `{field}`, or declare it on `{type_name}`."
     );
 
@@ -27,10 +40,9 @@ impl SemanticError {
         field_on_nullable_receiver(field: &str, ty: &str) = E0001,
         "Cannot access field `{field}` of a value of type `{ty}` that may be `null` here",
         label = "may be `null` at this point",
-        hint = "Use the safe-navigation operator `?.{field}` to short-\
-                circuit on null, narrow first with `if (x != null) \
-                {{ x.{field} }}`, or coalesce a fallback with \
-                `(x ?? fallback).{field}`."
+        hint = "Check it first with `if (x != null) {{ x.{field} }}`, read it with \
+                `x?.{field}` (which gives `null` when `x` is `null`), or give a fallback \
+                with `(x ?? fallback).{field}`."
     );
 
     def_error!(
@@ -54,36 +66,32 @@ impl SemanticError {
         method_on_nullable_receiver(method: &str, ty: &str) = E0001,
         "Cannot call method `{method}` on a value of type `{ty}` that may be `null` here",
         label = "may be `null` at this point",
-        hint = "Use the safe-navigation operator `?.{method}()` to short-\
-                circuit on null, narrow first with `if (x != null) \
-                {{ x.{method}() }}`, or coalesce a fallback with \
-                `(x ?? fallback).{method}()`."
+        hint = "Check it first with `if (x != null) {{ x.{method}() }}`, call it with \
+                `x?.{method}()` (which gives `null` when `x` is `null`), or give a \
+                fallback with `(x ?? fallback).{method}()`."
     );
 
     def_error!(
         undefined_namespace(ns: &str) = E0017,
-        "Undefined namespace or type: `{ns}`",
+        "No type or module named `{ns}` is in scope",
         label = "not a namespace or type in scope",
         hint = "Check the spelling of `{ns}`, or `use` the module that declares it."
     );
 
     def_error!(
         ambiguous_stdlib_enum(name: &str) = E0017,
-        "Enum `{name}` is ambiguous: more than one stdlib module declares an \
-         enum with this name, so a bare `{name}::…` reference cannot pick one",
-        label = "ambiguous reference here",
-        hint = "This is a stdlib-internal name collision; report it. Enum \
-                names are expected to be unique across stdlib modules."
+        "Several standard modules declare an enum `{name}`",
+        label = "ambiguous name",
+        hint = "This is a compiler bug, not a mistake in your program: report it with the \
+                program that triggered it."
     );
 
     def_error!(
         qualified_path_unsupported(path: &str) = E0017,
         "Module-qualified path `{path}` is not supported here",
         label = "module qualifier used here",
-        hint = "Reference the enum or type by its own name (`Color::Red`), \
-                not through a module qualifier (`module::Color::Red`) — \
-                stdlib and sibling-module names resolve without the module \
-                prefix."
+        hint = "Write the name alone, without its module: `Color::Red`, not \
+                `module::Color::Red`."
     );
 
     def_error!(
@@ -93,91 +101,77 @@ impl SemanticError {
         hint = "Read a named field with `value.name`, or use a tuple value here."
     );
 
-    def_error!(
-        tuple_index_out_of_bounds(index: u32, arity: usize) = E0016,
-        "Tuple index `{index}` is out of range: this tuple has {arity} element(s)",
-        label = "index out of range here",
-        hint = "Use an index below {arity}, the number of elements in the tuple."
-    );
-
-    /// E0004 - visibility violation on a field access: the marker on the
-    /// declaration does not reach the site.
-    ///
-    /// The message names the rung the field sits at and who that rung
-    /// admits, and the hint names the markers that widen it. A reader who
-    /// is refused needs to know what to write, and the ladder is short
-    /// enough to say so exactly rather than in general.
-    pub fn field_not_visible(field: &str, owner: &str, visibility: Visibility, span: Span) -> Self {
-        let admits = match visibility {
-            Visibility::Private => format!("only `{owner}` itself reaches it"),
-            Visibility::Derived => {
-                format!("only `{owner}` and the types deriving from it reach it")
-            }
-            Visibility::File => format!("only the file declaring `{owner}` reaches it"),
-            Visibility::Crate => format!("only the crate declaring `{owner}` reaches it"),
-            // Nothing is refused at the top rung; the arm keeps the match
-            // exhaustive so a new rung cannot arrive unworded.
-            Visibility::Public => String::from("it is visible everywhere"),
-        };
-        let wider = match visibility {
-            Visibility::Private => "`pub(derived)`, `pub(file)`, `pub(crate)` or `pub`",
-            Visibility::Derived | Visibility::File => "`pub(crate)` or `pub`",
-            Visibility::Crate | Visibility::Public => "`pub`",
-        };
+    /// E0016: `t.5` on a tuple of fewer elements.
+    pub fn tuple_index_out_of_bounds(index: u32, arity: usize, span: Span) -> Self {
         Self::new(
-            ErrorCode::E0004,
-            format!("Cannot access field `{field}` of `{owner}`: it is {visibility}, so {admits}."),
+            ErrorCode::E0016,
+            format!(
+                "This tuple has no element `.{index}`: it has {}",
+                counted(arity, "element")
+            ),
             span,
         )
-        .with_primary_label("field accessed here")
-        .with_hint(format!("Mark it {wider} on its declaration to widen it."))
+        .with_primary_label("no such element")
+        .with_hint("Elements are numbered from `.0`, so the last one is one less than the count.")
     }
 
-    def_error!(
-        visibility_on_internal_method(method: &str) = E0004,
-        "`{method}` cannot carry a visibility marker, because a `__` prefix is reserved for the compiler's own names",
-        label = "visibility marker on a `__` name",
-        hint = "Drop the `__` prefix to publish the method, or drop the marker to keep \
-                it internal. The `__` prefix is reserved for names the compiler generates, \
-                so a marker cannot widen it."
-    );
+    /// E0004: a field whose marker does not reach this place.
+    pub fn field_not_visible(field: &str, owner: &str, visibility: Visibility, span: Span) -> Self {
+        Self::member_not_visible(field, &format!("{field} : …"), owner, visibility, span)
+    }
 
-    /// E0004 — visibility violation on a method call: the rung on the
-    /// declaration does not reach the site.
-    ///
-    /// Worded like its field sibling, and for the same reason: a reader who
-    /// is refused needs to know what to write, and the ladder is short enough
-    /// to say so exactly rather than in general.
+    /// E0004: a method whose marker does not reach this place.
     pub fn method_not_visible(
         method: &str,
         owner: &str,
         visibility: Visibility,
         span: Span,
     ) -> Self {
-        let admits = match visibility {
-            Visibility::Private => format!("only `{owner}` itself reaches it"),
-            Visibility::Derived => {
-                format!("only `{owner}` and the types deriving from it reach it")
-            }
-            Visibility::File => format!("only the file declaring `{owner}` reaches it"),
-            Visibility::Crate => format!("only the crate declaring `{owner}` reaches it"),
-            // Nothing is refused at the top rung; the arm keeps the match
-            // exhaustive so a new rung cannot arrive unworded.
-            Visibility::Public => String::from("it is visible everywhere"),
-        };
-        let wider = match visibility {
-            Visibility::Private => "`pub(derived)`, `pub(file)`, `pub(crate)` or `pub`",
-            Visibility::Derived | Visibility::File => "`pub(crate)` or `pub`",
-            Visibility::Crate | Visibility::Public => "`pub`",
-        };
-        Self::new(
-            ErrorCode::E0004,
-            format!("Cannot call `{method}` on `{owner}`: it is {visibility}, so {admits}."),
-            span,
-        )
-        .with_primary_label("method called here")
-        .with_hint(format!("Mark it {wider} on its declaration to widen it."))
+        Self::member_not_visible(method, &format!("fn {method}(…)"), owner, visibility, span)
     }
+
+    /// The one wording of both. It says who may use `member`, and shows
+    /// `declaration` with the marker that opens it, because an absent marker has
+    /// no word of its own to quote.
+    fn member_not_visible(
+        member: &str,
+        declaration: &str,
+        owner: &str,
+        visibility: Visibility,
+        span: Span,
+    ) -> Self {
+        let message = match visibility {
+            Visibility::Private => format!("`{member}` is private to `{owner}`"),
+            Visibility::Derived => {
+                format!("`{member}` can be used only in `{owner}` and the classes that extend it")
+            }
+            Visibility::File => {
+                format!("`{member}` can be used only in the file that declares `{owner}`")
+            }
+            Visibility::Crate | Visibility::Public => {
+                format!("`{member}` can be used only in the crate that declares `{owner}`")
+            }
+        };
+        let narrower = match visibility {
+            Visibility::Private => {
+                ". `pub(derived)`, `pub(file)` and `pub(crate)` open it to fewer places"
+            }
+            Visibility::Derived | Visibility::File => ", or `pub(crate)` to stay inside the crate",
+            Visibility::Crate | Visibility::Public => "",
+        };
+        Self::new(ErrorCode::E0004, message, span)
+            .with_primary_label("not allowed from here")
+            .with_hint(format!(
+                "Write `pub {declaration}` in `{owner}` to open it everywhere{narrower}."
+            ))
+    }
+
+    def_error!(
+        visibility_on_internal_method(method: &str) = E0004,
+        "`{method}` cannot be `pub`: names that start with `__` belong to the compiler",
+        label = "visibility marker on a `__` name",
+        hint = "Rename the method without `__`, or remove the `pub`."
+    );
 
     /// Callee expression is not callable (not a function, method,
     /// or builtin).
@@ -195,7 +189,7 @@ impl SemanticError {
             span,
         )
         .with_primary_label("`self` used here")
-        .with_hint("`self` names the receiver of a method. Move this code into a class method.")
+        .with_hint("`self` is the object a method is called on. Move this code into a method, or use a variable.")
     }
 
     /// `self` in the body of a class function that declared no receiver.
@@ -206,11 +200,11 @@ impl SemanticError {
     pub fn self_in_receiverless_method(span: Span) -> Self {
         Self::new(
             ErrorCode::E0001,
-            "`self` is used in a method that takes no receiver",
+            "`self` is used in a method that does not take it",
             span,
         )
         .with_primary_label("`self` used here")
-        .with_hint("Add the receiver to the signature: `fn name(self, ...)`.")
+        .with_hint("Add it to the declaration: `fn name(self, …)`.")
     }
 
     def_error!(
@@ -220,39 +214,116 @@ impl SemanticError {
         hint = "Name a class or struct after `is`, such as `value is Point`."
     );
 
-    // E0006 — user-facing call-site arity mismatch.
+    /// E0006 with no declaration to show: a builtin, a function value.
+    pub fn wrong_argument_count(expected: usize, found: usize, span: Span) -> Self {
+        let expected = counted_arguments(expected);
+        Self::new(
+            ErrorCode::E0006,
+            format!("This call needs {expected}, but passes {found}"),
+            span,
+        )
+        .with_primary_label(format!("{} here", counted_arguments(found)))
+        .with_hint(format!("Pass exactly {expected}."))
+    }
+
+    /// E0006 for a callee that has a declaration: `parameters` is its list as
+    /// written there, without the receiver, which no call passes.
+    pub fn argument_count_mismatch(
+        callee: &str,
+        parameters: &[String],
+        found: usize,
+        span: Span,
+    ) -> Self {
+        let expected = match parameters.len() {
+            0 => "no argument".to_string(),
+            count => counted_arguments(count),
+        };
+        Self::new(
+            ErrorCode::E0006,
+            format!("`{callee}` takes {expected}, but this call passes {found}"),
+            span,
+        )
+        .with_primary_label(format!("{} here", counted_arguments(found)))
+        .with_hint(match parameters.is_empty() {
+            true => format!("Write `{callee}()`."),
+            false => format!("It is declared `{callee}({})`.", parameters.join(", ")),
+        })
+    }
+
     def_error!(
-        wrong_argument_count(expected: usize, found: usize) = E0006,
-        "Wrong number of arguments: expected {expected}, but the call passes {found}",
-        label = "called with {found} argument(s)",
-        hint = "Pass exactly {expected} argument(s), or change the parameter list of the function."
+        field_called_as_method(owner: &str, field: &str) = E0015,
+        "`{field}` is a field of `{owner}`, not a method",
+        label = "a field, called like a method",
+        hint = "Remove the parentheses: `.{field}`."
+    );
+
+    def_error!(
+        method_read_as_field(owner: &str, method: &str) = E0016,
+        "`{method}` is a method of `{owner}`, not a field",
+        label = "a method, read like a field",
+        hint = "Call it: `.{method}(…)`."
+    );
+
+    def_error!(
+        method_on_type_parameter(param: &str, method: &str) = E0015,
+        "`{method}` cannot be called on a value of type `{param}`, a type parameter",
+        label = "`{param}` can be any type here",
+        hint = "In a generic class, give `{param}` a bound whose trait has `{method}`: \
+                `class C<{param} : Trait>`. In a function, take the trait itself as \
+                the parameter type: `x : Trait`."
+    );
+
+    def_error!(
+        type_has_no_fields(ty: &str, field: &str) = E0016,
+        "`{ty}` has no fields, so `.{field}` does not exist",
+        label = "field used here",
+        hint = "Only a struct, a class and an exception have fields. Check the value before the `.`."
+    );
+
+    def_error!(
+        value_is_not_a_function(name: &str, ty: &str) = E0018,
+        "`{name}` has type `{ty}`, which is not a function",
+        label = "called like a function",
+        hint = "Remove the parentheses, or call a function."
+    );
+
+    def_error!(
+        class_called_without_new(name: &str) = E0018,
+        "`{name}` is a class, and an object is created with `new`",
+        label = "`new` is missing",
+        hint = "Write `new {name}(…)`."
+    );
+
+    def_error!(
+        struct_called(name: &str) = E0018,
+        "`{name}` is a struct, and a struct is built with braces",
+        label = "called like a function",
+        hint = "Write `{name} {{ field: value }}`, with every field of `{name}`."
     );
 
     def_error!(
         print_unrenderable_type(ty: &str) = E0775,
-        "`print` cannot render a value of type `{ty}`",
+        "A `{ty}` cannot be printed",
         label = "value printed here",
-        hint = "A value-type `struct` / `enum`, a fixed-size array, a tuple \
-                and a function all have no text form. Print the fields \
-                (`p.x`), or print the result of a `toString()` method you define."
+        hint = "A struct, an enum, a fixed-size array, a tuple and a function have no \
+                text form. Print the fields one by one, such as `p.x`, or write a \
+                `toString()` method and print what it returns."
     );
 
     def_error!(
         argument_name_mismatch(position: usize, written: &str, declared: &str) = E0745,
         "Argument {position} is named `{written}`, but parameter {position} is `{declared}`",
         label = "named here",
-        hint = "An argument name labels the parameter it is written in front \
-                of; it does not move the value to a different one. Reorder the \
-                arguments so each sits at its parameter's position, or drop \
-                the name."
+        hint = "Write the arguments in the order of the parameters, or drop the name. A \
+                name says which parameter a value is for; it does not move the value."
     );
 
     def_error!(
         argument_name_unknown(written: &str, callee: &str) = E0745,
         "`{callee}` has no parameter named `{written}`",
         label = "no parameter has this name",
-        hint = "Check the name against the declaration; a label that matches \
-                nothing is the mistake the name was written to catch."
+        hint = "Use the name written in the declaration of `{callee}`, or pass the value \
+                without a name."
     );
 
     def_error!(

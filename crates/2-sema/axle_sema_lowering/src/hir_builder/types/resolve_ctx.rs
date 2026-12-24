@@ -290,8 +290,7 @@ impl<'a> ResolveCtx<'a> {
         {
             return HirType::Unit;
         }
-        self.errors
-            .push(SemanticError::undefined_type(name, self.span));
+        self.errors.push(self.ids.undefined_type(name, self.span));
         HirType::Error
     }
 }

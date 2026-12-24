@@ -16,33 +16,30 @@ impl SemanticError {
 
     def_error!(
         unhandled_exception_from_await(callee: &str, exception: &str) = E0005,
-        "Consuming this handle may raise `{exception}`, thrown by `{callee}`, which \
-         this function neither catches nor declares",
-        label = "the handle is consumed here",
-        hint = "The exception is raised where the handle is consumed, not where the \
-                task was launched. Wrap the `await` (or `.timeout(ms)`) in \
-                `try {{ … }} catch e : {exception} {{ … }}`, or add `! {exception}` to \
-                the enclosing function's return type."
+        "Awaiting this future may raise `{exception}`, thrown by `{callee}`, which this \
+         function neither catches nor declares",
+        label = "the future is awaited here",
+        hint = "The exception is raised by the `await`, not where the task was launched. \
+                Wrap the `await` (or `await f.timeout(ms)`) in `try {{ … }} catch e : \
+                {exception} {{ … }}`, or add `! {exception}` to the return type of the \
+                enclosing function."
     );
 
     def_error!(
         handle_exception_escapes(callee: &str, exception: &str) = E0005,
-        "A handle that may raise `{exception}`, thrown by `{callee}`, leaves this \
-         function, which does not declare `{exception}` in its `!` error set",
-        hint = "The exception surfaces wherever the handle is consumed, out of this \
-                function's sight, so no `catch` here covers it. Add `! {exception}` to \
-                the function's return type so its callers answer for it, or consume \
-                the handle here."
+        "This future may raise `{exception}`, thrown by `{callee}`, and leaves a function \
+         that does not declare it",
+        hint = "The exception is raised where the future is awaited, so no `catch` in \
+                this function can handle it. Add `! {exception}` to the return type of the \
+                function, so that its callers know, or await the future here."
     );
 
     def_error!(
         handle_exception_abandoned(callee: &str, exception: &str) = E0005,
-        "The handle of a task that may raise `{exception}`, thrown by `{callee}`, \
-         dies without being consumed, so the exception is lost",
-        hint = "A task whose handle is dropped has nobody to receive its exception, and \
-                the runtime discards it. `await` the handle under \
-                `try {{ … }} catch e : {exception} {{ … }}`, or catch `{exception}` inside \
-                `{callee}` so that it no longer declares it."
+        "This future may raise `{exception}`, thrown by `{callee}`, and nothing awaits \
+         it, so the exception would be lost",
+        hint = "Await it inside `try {{ … }} catch e : {exception} {{ … }}`, or catch \
+                `{exception}` inside `{callee}`, so that it no longer declares it."
     );
 
     def_error!(
@@ -55,11 +52,11 @@ impl SemanticError {
 
     def_error!(
         throw_non_exception(name: &str) = E0001,
-        "`throw {name}(...)` throws a class that is not an exception",
+        "Only an exception can be thrown, and `{name}` is not one",
         label = "`{name}` is not an exception",
-        hint = "Only a class that extends `Exception`, or one of its subclasses such \
-                as `IOException`, can be thrown. Declare `{name}` with `exception \
-                {name} {{ … }}`, or extend a more specific exception."
+        hint = "Declare it `exception {name} {{ … }}` instead of `class {name}`, or throw \
+                an existing one, such as `IOException`. An exception may extend a more \
+                precise one: `exception {name} extends IOException`."
     );
 
     def_error!(
@@ -71,40 +68,32 @@ impl SemanticError {
 
     def_error!(
         class_extends_exception_forbidden(name: &str) = E0001,
-        "`class {name}` cannot extend `Exception` (or one of its subclasses) — \
-         declare it with `exception {name} {{ … }}` instead",
-        hint = "An `exception` declares its fields and constructor in its body \
-                (`exception {name} {{ … {name}(...) {{ … }} }}`) and is the one \
-                way to declare an exception type; `class … extends Exception` is \
-                not accepted."
+        "`class {name}` cannot extend an exception",
+        hint = "Write `exception {name} {{ … }}`: it is the one way to declare an \
+                exception, and it takes fields and a constructor like a class."
     );
 
     def_error!(
         exception_extends_class_forbidden(name: &str, base: &str) = E0001,
-        "`exception {name}` cannot extend `class {base}` — an exception derives \
-         an exception",
-        hint = "The throwable hierarchy is rooted at `Exception`, which derives \
-                nothing. Extend `Exception` or one of its subclasses, or drop the \
-                `: {base}` clause to derive `Exception` implicitly."
+        "`exception {name}` cannot extend `{base}`, which is a class",
+        hint = "Extend `Exception` or another exception, or remove `extends {base}`: an \
+                exception extends `Exception` by default."
     );
 
     def_error!(
         exception_message_slot(name: &str, found: &str) = E0001,
-        "`exception {name}` starts with a `{found}` field, but an exception's first \
-         field is its `message : string`",
-        hint = "The throw path reads the first field as the message and the \
-                catch releases it as a string. Declare `message : string;` before \
-                every other field of `exception {name}`, or drop the redeclaration \
-                to inherit `message` from the base."
+        "The first field of `exception {name}` must be `message : string`, but it is a \
+         `{found}`",
+        hint = "Move `message : string;` before every other field, or remove it to \
+                inherit the one every exception has. The first field is what a `catch` \
+                reads as the message."
     );
 
     def_error!(
         exception_cannot_be_generic(name: &str) = E0001,
-        "`exception {name}` cannot be generic — an exception carries no type \
-         parameters",
-        hint = "Remove the `<…>` from `exception {name}`. An exception is a fixed \
-                throwable type; give its fields concrete types, or use a `class` / \
-                `struct` if you genuinely need generics."
+        "`exception {name}` cannot take type parameters",
+        hint = "Remove the `<…>` and give the fields concrete types. Use a `class` or a \
+                `struct` if you need type parameters."
     );
 
     def_error!(
@@ -116,17 +105,16 @@ impl SemanticError {
 
     def_error!(
         catch_expr_type_mismatch(expected: &str, actual: &str) = E0001,
-        "The `catch` handler yields `{actual}` but the expression it guards \
-         produces `{expected}` — both arms of a `catch` expression must agree",
-        hint = "Make the handler's final expression a `{expected}`, or exit the \
-                handler with `return` / `throw`."
+        "This `catch` gives a `{actual}`, but the call it guards gives a `{expected}`",
+        hint = "End the `catch` block with a value of type `{expected}`, or leave it with \
+                `return` or `throw`."
     );
 
     def_error!(
         catch_expr_no_value() = E0001,
-        "The `catch` handler neither produces a value nor exits",
-        hint = "End the handler with a value of the guarded type, which replaces the \
-                failed call, or exit with `return` or `throw`."
+        "This `catch` gives no value to replace the call that failed",
+        hint = "End the block with a value of the type of the call, or leave it with \
+                `return` or `throw`."
     );
 
     def_error!(

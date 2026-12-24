@@ -358,10 +358,10 @@ fn main() : i32 {
         .find(|e| e.code == ErrorCode::E0501)
         .unwrap_or_else(|| panic!("expected E0501, got {errs:?}"));
     assert!(
-        refusal.message.contains("stored into another object"),
+        refusal.message.contains("stored in another object"),
         "{refusal:?}"
     );
-    assert!(!refusal.message.contains("`own` argument"), "{refusal:?}");
+    assert!(!refusal.message.contains("`own` parameter"), "{refusal:?}");
 }
 
 /// The control: a value an `own` argument consumed keeps the `own` wording.
@@ -388,5 +388,5 @@ fn main() : i32 {
         .iter()
         .find(|e| e.code == ErrorCode::E0501)
         .unwrap_or_else(|| panic!("expected E0501, got {errs:?}"));
-    assert!(refusal.message.contains("`own` argument"), "{refusal:?}");
+    assert!(refusal.message.contains("`own` parameter"), "{refusal:?}");
 }

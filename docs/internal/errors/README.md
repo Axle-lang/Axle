@@ -70,12 +70,12 @@ SemanticError::new(ErrorCode::E0011, message, span)
 ## What one report says
 
 ```text
-[E0501] Error: Use of `buf` after it was consumed by an `own` argument earlier on this path
+[E0501] Error: `buf` is used after it was given away to an `own` parameter
    ╭─[ prog.axle:7:12 ]
  7 │     return buf[0] as i32;
    │            ─┬─
-   │             ╰─── used here, after the call that took it
-   │ Help: Move the read above the consuming call, or clone the value before passing it.
+   │             ╰─── used here, after it was given away
+   │ Help: Use `buf` before that call, or make a copy first and give the copy away.
 ```
 
 | Part | Says | Written |
@@ -110,7 +110,21 @@ a form tools (the LSP) can act on without parsing prose:
 
 ## Style guide
 
-- **No capital at the start** (ariadne rendering)
+- **One case per phase**: a sema message is a sentence with a capital, a lexer or
+  parser message starts in lower case. Neither ends with a period; a hint does
+  in sema.
+- **Say the reason, once.** A hint gives the fix in code, then why the rule holds
+  when that is not obvious. A short hint that hides the reason is not clearer.
+- **Name what the reader wrote.** A type is shown as the source writes it (`Point`,
+  never `Point*`), a type parameter by its own name, and a count of arguments
+  leaves the receiver out.
+- **Offer what exists.** A name nothing answers to goes through a door of
+  [`ctx/known_names.rs`](/crates/2-sema/axle_sema_lowering/src/hir_builder/ctx/known_names.rs):
+  the near name if there is one, otherwise the members that can be used from here.
+- **Count with the noun.** `1 argument`, `2 arguments`, through `counted`
+  ([`error/msg/access.rs`](/crates/2-sema/axle_sema_core/src/error/msg/access.rs)),
+  never `argument(s)`.
+- **Never advise a form that is refused.** Compile the hint before writing it.
 - **Concrete type or name**, not "this thing"
 - **Hint on the next line** (ariadne separator). The LSP renders the same hint as
   a `hint:` line after the message.

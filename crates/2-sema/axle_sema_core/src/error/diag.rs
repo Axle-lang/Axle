@@ -364,7 +364,7 @@ mod tests {
     fn test_duplicate_declaration_factory_is_e0003_with_the_name() {
         let e = SemanticError::duplicate_declaration("x", Span::dummy());
         assert_eq!(e.code, ErrorCode::E0003);
-        assert_eq!(e.message, "Duplicate declaration: x");
+        assert_eq!(e.message, "`x` is declared twice");
     }
 
     #[test]

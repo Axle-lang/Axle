@@ -84,17 +84,13 @@ pub(crate) fn concurrency_method_call(
         // The runtime enforces the same wrong-verb rule.
         (HirType::Future(_), THREAD_JOIN_METHOD) => {
             ctx.err(SemanticError::join_on_future(span));
-            ctx.make_error(span, HirType::Unit)
+            ctx.make_error(span, HirType::Error)
         }
         (HirType::Future(_), other) => {
             ctx.err(SemanticError::future_method_not_found(other, span));
-            ctx.make_error(span, HirType::Unit)
+            ctx.make_error(span, HirType::Error)
         }
-        (recv_ty, other) => {
-            let found = ctx.pretty_type(recv_ty);
-            ctx.err(SemanticError::method_not_found(&found, other, span));
-            ctx.make_error(span, HirType::Unit)
-        }
+        (recv_ty, other) => ctx.unknown_method(recv_ty, other, span),
     }
 }
 

@@ -77,13 +77,13 @@ pub(crate) fn try_unchecked_access(
     if !ctx.in_unsafe() {
         ctx.err(SemanticError::unchecked_index_outside_unsafe(name, span));
         ctx.walk_args_for_errors(args);
-        return Some(ctx.make_error(span, HirType::Unit));
+        return Some(ctx.make_error(span, HirType::Error));
     }
     let want = if is_get { 2 } else { 3 };
     if args.len() != want {
         ctx.err(SemanticError::wrong_argument_count(want, args.len(), span));
         ctx.walk_args_for_errors(args);
-        return Some(ctx.make_error(span, HirType::Unit));
+        return Some(ctx.make_error(span, HirType::Error));
     }
 
     let receiver = convert_expression(ctx, &args[0]);

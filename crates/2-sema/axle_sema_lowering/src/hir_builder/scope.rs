@@ -150,6 +150,11 @@ impl ScopeEnv {
         self.names.get(name)
     }
 
+    /// Every name a value position may read here.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.names.iter().map(|(name, _)| name.as_str())
+    }
+
     /// The write rules' view of the local `id`.
     pub(crate) fn binding_of_local(&self, id: LocalId) -> Option<&LocalBinding> {
         self.local_bindings.get(&id.0)

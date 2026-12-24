@@ -13,6 +13,19 @@ use crate::program::ClassFacts;
 use crate::program::model::type_def::{DeclaredKind, HirField, HirTypeDef};
 
 impl HirTypeDef {
+    /// The word that opens the declaration of a type whose header lists traits
+    /// after its name. `None` for the kinds that list none there.
+    pub fn trait_header_keyword(&self) -> Option<&'static str> {
+        match self {
+            HirTypeDef::Class { .. } => Some("class"),
+            HirTypeDef::Struct { .. } => Some("struct"),
+            HirTypeDef::Enum { .. } => Some("enum"),
+            HirTypeDef::Exception { .. } | HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => {
+                None
+            }
+        }
+    }
+
     /// The functions a definition's method table names, in [`MethodId`] order.
     /// Empty for a trait, whose `methods` are contract signatures rather than
     /// bodies, and for an alias.

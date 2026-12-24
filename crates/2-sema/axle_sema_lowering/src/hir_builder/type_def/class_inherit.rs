@@ -225,7 +225,8 @@ fn resolve_inherited_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Opti
             return Some(id);
         }
     }
-    ctx.err(SemanticError::undefined_type(name, span));
+    let unknown = ctx.naming.ids.undefined_type(name, span);
+    ctx.err(unknown);
     None
 }
 

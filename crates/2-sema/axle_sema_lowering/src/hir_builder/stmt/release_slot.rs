@@ -132,7 +132,7 @@ fn lower(ctx: &mut LowerCtx, args: &[AstExpression], span: Span) -> HirStmt {
 /// A post-diagnostic statement: an `Error` expression, the same placeholder the
 /// statement dispatcher uses for a shape the language forbids.
 fn placeholder(ctx: &mut LowerCtx, span: Span) -> HirStmt {
-    let err = ctx.make_error(span, HirType::Unit);
+    let err = ctx.make_error(span, HirType::Error);
     HirStmt::new(HirStmtKind::Expression(err), span)
 }
 
