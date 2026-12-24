@@ -23,6 +23,7 @@
 //! unchanged.
 
 mod derive;
+mod first_wait;
 mod seed;
 mod site_wait;
 mod stack_needs;
@@ -32,6 +33,7 @@ mod uncuttable_wait;
 mod waits;
 
 pub use derive::{derive, derive_with_known_parks};
+pub use first_wait::{FirstWait, WaitCause};
 pub use site_wait::{cut_refusal, twin_of, SiteWait};
 
 use std::collections::HashMap;
