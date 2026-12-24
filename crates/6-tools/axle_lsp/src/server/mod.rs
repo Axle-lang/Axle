@@ -1,9 +1,12 @@
 //! Server shell: the `tower-lsp` trait impl, its request bodies, capability
-//! advertisement, the debounced re-analysis dispatch and logging setup.
+//! advertisement, the re-analysis backlog with its workers, and logging setup.
 
+pub(crate) mod backlog;
 pub(crate) mod capabilities;
+pub(crate) mod client_refresh;
 pub(crate) mod dispatch;
 pub mod logging;
+pub(crate) mod reanalysis;
 pub(crate) mod requests;
 pub(crate) mod requests_nav;
 #[allow(

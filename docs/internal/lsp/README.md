@@ -152,23 +152,44 @@ the full per-pass justification.
 Analysis is **project-aware**: the active file's import closure
 (sibling modules resolved like the compiler — `crate::a::b` →
 `<root>/a/b.axle` — plus `axle.toml` path dependencies) is compiled as
-one unit (`analysis::analyze_project` over `axle_project`), so
+one unit (`analysis::analyze_unit` over `axle_project`), so
 `use crate::…` resolves, goto / references / `workspace/symbol` cross
-files, and `use crate::…::|` completion lists local modules. The active
-buffer is served unsaved; siblings are read from disk and refreshed on
-`didSave`.
+files, and `use crate::…::|` completion lists local modules. Every open file is
+read from its buffer, saved or not; the others are read from disk.
 
 ## Server architecture
 
 `server/server.rs` owns the `tower_lsp::LanguageServer` impl and the
 document store; `server/capabilities.rs` declares the advertised capability
-set in one place; `server/dispatch.rs` carries the re-analysis machinery.
-`didOpen` and `didSave` re-analyse **immediately**
-(`Settle::Immediate`; a save, or a watched `.axle` file changing on disk,
-also refreshes every other open document so cross-file edits propagate), `didChange` is debounced per URI
-(`Settle::Debounced`) and runs on a rope snapshot in a
-`tokio::task::spawn_blocking` task, off the server's async reactor. Generation + version guards drop a stale re-analysis result
-when a newer edit superseded it. A document whose URI is not a `file:` path (an
+set in one place.
+
+### When an analysis runs
+
+An analysis covers a whole project. It costs far more than any request, in time
+and in memory, so three rules bound how many run and how many are kept.
+
+**One analysis serves every open file it covers.** Its program and its source map
+are shared: two files of one project hold two handles on the same `Analysis`.
+
+**A notification only files a request.** The server handles a few messages at
+once, so a handler that waited for an analysis would hold a place a hover needs.
+`server/reanalysis.rs` owns the workers, and `server/backlog.rs` decides what they
+do next, without a clock or a thread of its own:
+
+| Request | Filed by | Starts |
+|---|---|---|
+| edited | `didChange` | once the typing pauses, before anything else |
+| refreshed | `didOpen`, `didSave`, a watched file changed on disk | when nothing runs, since the running analysis may answer it |
+
+An analysis answers the requests made before it read the buffers, and no later
+one. A save with ten files open therefore reads the project once.
+
+**A late result is dropped.** `Document::install` is the one door into a document.
+It refuses a report that describes another version of the text, or one that read
+the files before the report in place. What it replaces is handed back and dropped
+once the document is unlocked, because freeing a program is long.
+
+A document whose URI is not a `file:` path (an
 untitled buffer) is analysed alone, never against a project: a relative path made
 from the URI would resolve against the server's working directory.
 
@@ -208,6 +229,6 @@ also used by `axle_cli`. No direct dep on `axle_codegen`; it does depend on
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Incremental, memoised re-analysis (a Salsa-style layer) | Not built. Each re-analysis runs the full pipeline on a rope snapshot, so its cost grows with the project unit. | `session/analysis.rs` and the document store in `server/dispatch.rs`. |
+| Incremental, memoised re-analysis (a Salsa-style layer) | Not built. Each re-analysis runs the full pipeline on a rope snapshot, so its cost grows with the project unit. | `session/analysis.rs` and the workers in `server/reanalysis.rs`. |
 | `textDocument/semanticTokens/full/delta` | Not built. The full token vector is always sent. | `semantic_tokens/`. |
 

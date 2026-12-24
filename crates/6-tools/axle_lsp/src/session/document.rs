@@ -3,14 +3,19 @@
 //! Each `Document` owns the most recent analysis result. Handlers
 //! that only need to *read* the HIR (hover, goto-def, document
 //! symbols, completion) query the cached report; `didChange` is the
-//! only place that mutates the rope and re-runs the pipeline.
+//! only place that mutates the rope.
+//!
+//! An analysis enters through one door, [`Document::install`], which refuses one
+//! that describes another text or that read the files before the one in place.
 //!
 //! Which analysis a handler may read is the two-method door
 //! [`Document::current_analysis`] / [`Document::name_analyses`]: the
 //! offset-sensitivity of a query is named once here, so a handler reads the
 //! policy rather than folding `report` and `last_good_analysis` itself.
 
+use std::mem;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use ropey::Rope;
 
@@ -47,6 +52,35 @@ pub enum AnalysisOrigin {
     LastGood,
 }
 
+/// The order in which the open buffers were read: a later one saw every file at
+/// least as fresh as an earlier one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SnapshotId(u64);
+
+impl SnapshotId {
+    /// The one that follows.
+    pub(crate) fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
+}
+
+/// An analysis on its way into a document.
+pub(crate) struct Landing {
+    pub(crate) report: AnalysisReport,
+    /// The version of the text it describes.
+    pub(crate) version: i32,
+    pub(crate) snapshot: SnapshotId,
+}
+
+/// An analysis no document reads any more. Dropping it may free a whole program,
+/// so it is handed out of the document, to be dropped once that is unlocked.
+#[derive(Default)]
+#[must_use = "dropping it may free a program; do it outside the document's lock"]
+pub(crate) struct Retired {
+    _report: Option<AnalysisReport>,
+    _last_good: Option<Arc<Analysis>>,
+}
+
 /// One open document in the LSP.
 pub struct Document {
     pub rope: Rope,
@@ -55,19 +89,20 @@ pub struct Document {
     /// path. Lets path-aware features (local-module import completion)
     /// discover the project; `None` in tests and for non-file URIs.
     pub path: Option<PathBuf>,
-    /// Most recent analysis result. `None` only during the brief
-    /// window between `didOpen` inserting the document and the
-    /// initial analysis landing — handlers must treat that
-    /// case as "no info available" rather than erroring.
+    /// The analysis of the text the rope holds. `None` from an edit (or the
+    /// opening) until the analysis of that text lands — handlers must treat
+    /// that case as "no info available" rather than erroring.
     pub report: Option<AnalysisReport>,
     /// The most recent analysis whose byte offsets still addressed the rope.
-    /// Refreshed by `dispatch::reanalyze` whenever lex and parse both
+    /// Refreshed by [`Document::install`] whenever lex and parse both
     /// succeeded — sema errors do not disqualify it — and kept across later
     /// edits whose offset shift leaves the current report unable to serve a
     /// name lookup. Read through [`Document::name_analyses`]; a query that maps
     /// an offset to a node must not, since those offsets no longer address an
     /// edited rope.
-    pub last_good_analysis: Option<Analysis>,
+    pub last_good_analysis: Option<Arc<Analysis>>,
+    /// When the buffers behind `report` were read.
+    installed: SnapshotId,
     /// Source + doc-comment scan cached per rope version. Hover binds
     /// doc comments to declarations by re-reading the source; caching
     /// it here turns a per-request O(len) materialise-and-scan into one
@@ -83,25 +118,52 @@ impl Document {
             path: None,
             report: None,
             last_good_analysis: None,
+            installed: SnapshotId::default(),
             doc_cache: DocCache::build(text),
         }
     }
 
     /// Full-document replacement (sync kind FULL — see server.rs).
     ///
-    /// Clears `report` but intentionally keeps `last_good_analysis`:
-    /// the old HIR's byte offsets no longer match the new rope, but
-    /// its symbol *names* are still useful for handlers like code
-    /// actions that suggest closest matches. Positions returned by
-    /// such handlers come from the current diagnostic range, not
-    /// from the stale HIR. Occasional stale suggestions are a
+    /// The report leaves with the text it describes: its byte offsets no longer
+    /// match the new rope. `last_good_analysis` stays, because its symbol *names*
+    /// are still useful for handlers like code actions that suggest closest matches.
+    /// Positions returned by such handlers come from the current diagnostic
+    /// range, not from the stale HIR. Occasional stale suggestions are a
     /// smaller UX hit than losing the feature entirely while the
     /// user types through an error state.
     pub fn replace_all(&mut self, text: &str, version: i32) {
-        self.rope = Rope::from_str(text);
-        self.version = version;
-        self.report = None;
-        self.doc_cache = DocCache::build(text);
+        let previous = mem::replace(self, Self::new(text, version));
+        self.path = previous.path;
+        self.last_good_analysis = previous.last_good_analysis;
+        self.installed = previous.installed;
+    }
+
+    /// Make `landing` the analysis of this document. `Err` gives it back when it
+    /// describes another version of the text, or when the one in place read the
+    /// files later.
+    pub(crate) fn install(&mut self, landing: Landing) -> Result<Retired, AnalysisReport> {
+        let Landing {
+            report,
+            version,
+            snapshot,
+        } = landing;
+        let overtaken = self.report.is_some() && snapshot < self.installed;
+        if version != self.version || overtaken {
+            return Err(report);
+        }
+        // The last-good slot backs the name policy alone. It moves only when lex
+        // and parse both succeed, so a file broken mid-edit keeps its names.
+        let offsets_valid = report.lex_errors.is_empty() && report.parse_errors.is_empty();
+        let last_good = match (&report.analysis, offsets_valid) {
+            (Some(analysis), true) => self.last_good_analysis.replace(Arc::clone(analysis)),
+            (Some(_) | None, _) => None,
+        };
+        self.installed = snapshot;
+        Ok(Retired {
+            _report: self.report.replace(report),
+            _last_good: last_good,
+        })
     }
 
     /// The current analysis together with the report that carries its source
@@ -114,7 +176,7 @@ impl Document {
     /// [`last_good_analysis`]: Document::last_good_analysis
     pub fn current_analysis(&self) -> Option<(&AnalysisReport, &Analysis)> {
         let report = self.report.as_ref()?;
-        Some((report, report.analysis.as_ref()?))
+        Some((report, report.analysis.as_deref()?))
     }
 
     /// The analyses to resolve symbol *names* from, in priority order, each
@@ -126,10 +188,10 @@ impl Document {
     /// neither analysis exists.
     pub fn name_analyses(&self) -> Vec<(&Analysis, AnalysisOrigin)> {
         let mut out = Vec::new();
-        if let Some(analysis) = self.report.as_ref().and_then(|r| r.analysis.as_ref()) {
+        if let Some(analysis) = self.report.as_ref().and_then(|r| r.analysis.as_deref()) {
             out.push((analysis, AnalysisOrigin::Current));
         }
-        if let Some(analysis) = self.last_good_analysis.as_ref() {
+        if let Some(analysis) = self.last_good_analysis.as_deref() {
             out.push((analysis, AnalysisOrigin::LastGood));
         }
         out
@@ -146,5 +208,62 @@ impl Document {
     /// the rope and re-scanning every `/** … */` block per request.
     pub fn doc_comments(&self) -> (&str, &DocComments) {
         (&self.doc_cache.source, &self.doc_cache.comments)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::analysis::analyze_once;
+
+    const TEXT: &str = "fn main() : i32 { let x = 1; return x; }\n";
+    const BROKEN: &str = "fn main() : i32 { let x = ; return x; }\n";
+
+    fn landing(text: &str, version: i32, snapshot: u64) -> Landing {
+        Landing {
+            report: analyze_once(text, "/tmp/scratch.axle"),
+            version,
+            snapshot: SnapshotId(snapshot),
+        }
+    }
+
+    #[test]
+    fn test_install_refuses_the_analysis_of_another_version() {
+        let mut doc = Document::new(TEXT, 2);
+        assert!(doc.install(landing(TEXT, 1, 1)).is_err());
+        assert!(doc.report.is_none());
+        assert!(doc.install(landing(TEXT, 2, 1)).is_ok());
+        assert!(doc.report.is_some());
+    }
+
+    #[test]
+    fn test_install_refuses_an_analysis_that_read_the_files_earlier() {
+        let mut doc = Document::new(TEXT, 1);
+        assert!(doc.install(landing(TEXT, 1, 5)).is_ok());
+        assert!(doc.install(landing(TEXT, 1, 4)).is_err());
+        assert!(doc.install(landing(TEXT, 1, 6)).is_ok());
+    }
+
+    #[test]
+    fn test_install_keeps_the_names_of_the_last_text_that_parsed() {
+        let mut doc = Document::new(TEXT, 1);
+        assert!(doc.install(landing(TEXT, 1, 1)).is_ok());
+        let good = doc.last_good_analysis.clone().expect("a clean text");
+        doc.replace_all(BROKEN, 2);
+        assert!(doc.install(landing(BROKEN, 2, 2)).is_ok());
+        let kept = doc.last_good_analysis.as_ref().expect("still there");
+        assert!(Arc::ptr_eq(&good, kept));
+    }
+
+    #[test]
+    fn test_install_shares_the_program_instead_of_copying_it() {
+        let mut doc = Document::new(TEXT, 1);
+        assert!(doc.install(landing(TEXT, 1, 1)).is_ok());
+        let current = doc.report.as_ref().and_then(|r| r.analysis.as_ref());
+        let last_good = doc.last_good_analysis.as_ref();
+        assert!(Arc::ptr_eq(
+            current.expect("a report"),
+            last_good.expect("a clean text")
+        ));
     }
 }

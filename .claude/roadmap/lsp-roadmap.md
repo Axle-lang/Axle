@@ -194,9 +194,8 @@ renders `TypeParam(idx)` as `T{idx}`, and nothing offers members for it.
 
 - [ ] **Salsa incremental layer.** A file over ~1 kLOC re-runs the whole
       pipeline on every change (`analysis::analyze_once` is start-to-finish,
-      no memoisation), and `didSave` re-analyses every open document in the
-      unit. Work in `crates/6-tools/axle_lsp/src/session/analysis.rs`, `dispatch.rs`
-      and `document.rs`; the project model is `crates/6-tools/axle_project`.
+      no memoisation). Work in `crates/6-tools/axle_lsp/src/session/analysis.rs`,
+      `document.rs` and `server/reanalysis.rs`; the project model is `crates/6-tools/axle_project`.
       - **Docs** `docs/internal/lsp/project-model.md`, `docs/internal/lsp/README.md`
       - **What blocks** no salsa database and no query groups exist; the
         non-salsa `analyze_once` path stays as the cold-start fallback.

@@ -187,18 +187,21 @@ src/
     legend.rs                                237
     lexical.rs                               265
     mod.rs                                    82
-  server/                                   1248  (7 files)
+  server/                                   1618  (10 files)
+    backlog.rs                               153
     capabilities.rs                          109
-    dispatch.rs                              170
+    client_refresh.rs                         76
+    dispatch.rs                               47
     logging.rs                                26
-    mod.rs                                    15
+    mod.rs                                    18
+    reanalysis.rs                            270
     requests.rs                              422
     requests_nav.rs                           86
-    server.rs                                420
-  session/                                   797  (7 files)
-    analysis.rs                              189
+    server.rs                                411
+  session/                                   965  (7 files)
+    analysis.rs                              294
     conversions.rs                           134
-    document.rs                              150
+    document.rs                              213
     imports.rs                                78
     memory.rs                                144
     mod.rs                                     9
