@@ -193,6 +193,9 @@ axle-alloc-stats: live size=<n> count=<n> kind=string
 A freed block is filled with the byte `0xDD`, so a read through a pointer kept
 after the free answers that pattern.
 
+`--emit=hir` also prints a `locals:` block for each function: every variable,
+its type, and what the compiler decided about its storage and release.
+
 The second line is a histogram of requested sizes by power-of-two band, so
 a `8=<count>` entry counts the requests between 8 and 15 bytes — usually the fastest
 way to see that a program's allocation profile is one shape repeated, which is

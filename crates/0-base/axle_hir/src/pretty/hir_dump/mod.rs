@@ -12,10 +12,12 @@
 //! - [`stmt`]: every `HirStmtKind` variant.
 //! - [`expr`]: every `HirExprKind` variant + lvalue + op-string
 //!   helpers.
+//! - [`locals`]: a function's bindings and the stamps on them.
 
 mod decisions;
 mod expr;
 mod forms;
+mod locals;
 mod loops;
 mod ops;
 mod stmt;
@@ -261,6 +263,7 @@ fn write_function(
     if f.uses_arena {
         out.push_str("      uses_arena: true\n");
     }
+    locals::write_locals(out, program, &f.locals);
     if !f.body.stmts.is_empty() || f.body.result.is_some() {
         out.push_str("      body:\n");
         StatementWriter {
