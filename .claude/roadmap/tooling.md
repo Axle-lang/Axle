@@ -2774,6 +2774,16 @@ and `member_span.rs` holds three accessors (`struct_item_start`, `enum_item_star
 `member_start`); `decl_start`, `method_start`, `prev_boundary`, `lead_start` and their
 byte scanners are removed. Phase 2 remains, the trivia stream carried by `Program`.
 
+**Repro**: a comment right above a declaration written on one line. `axle fmt` answers "formatting is not
+stable, line 3 moves again" and leaves the file as it was; without the comment it formats it.
+
+```axle
+// a
+struct Pack { pub xs : i32[]; pub weight : i32; }
+
+fn main() : i32 { return 0; }
+```
+
 **Guard** : `crates/6-tools/axle_fmt/tests/preserves_the_program.rs` (fixed point over the repository
 corpus) and the per-rule format tests.
 

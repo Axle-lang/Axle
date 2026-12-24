@@ -143,6 +143,8 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | 🔴 | Requested by `cubecore` |
 | `§1223` | A local array of `enum` values is never freed when the function returns one of its elements | 🔴 | Requested by `cubecore` |
 | `§1224` | A `Shared` local lent to a call whose struct result is returned at once is never released | 🔴 | Requested by `cubecore` |
+| `§1225` | A `return` ahead of a store in a loop frees the stored array twice | 🔴 | `sema · drop_insertion × loops` |
+| `§1226` | The leaks the ownership journeys pin, reduced | 🟠 | `sema · drop_insertion` |
 
 ## Leaks and memory releases
 
@@ -1755,7 +1757,7 @@ class P { pub a : i32[]; pub b : i32[];
   pub fn swap(mut self) : void { let t = self.a; self.a = self.b; self.b = t; } }
 ```
 
-→ `[E0765] `self.b` is handed to a new owner here, and `self` still owns it`. The rule is consistent, but there is no way to express a swap of two owned fields (no `std::swap`, no `own` move out of a field of `mut self`), so ping-pong buffers need an extra copy or an index. A library function `swap(mut a, mut b)` would settle it; related to §1015, whose workaround (an outer `var`) does not apply to fields.
+→ `[E0765] `self.b` is handed to a new owner here, and `self` still owns it`. The rule is consistent, but there is no way to express a swap of two owned fields (no `std::swap`, no `own` move out of a field of `mut self`), so ping-pong buffers need an extra copy or an index. A library function `swap(mut a, mut b)` would settle it; two locals swap freely, two fields do not.
 
 **Guard**: a `compile_pass` of a swap of two fields through whatever form is chosen.
 **Where**: ownership of field moves; stdlib.
@@ -3270,6 +3272,55 @@ fn main() : i32 { for (i of 0..100) { once(); } return 0; }
 **Guard**: the three rows, frees equal to allocations.
 **Size**: to be measured.
 **Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+
+### §1225 — A `return` ahead of a store in a loop frees the stored array twice 🔴
+
+The walk reads a loop body once. At the `return`, written above the store, `a` and `b` still hold an array each, so both
+are released there. From the second turn on `a = b` has run, and the two names are one array.
+
+**Repro**: dies on a double free at `-O 0` and `-O 2`; expected exit 0.
+
+```axle
+fn go() : i32 {
+    var a = new i32[4];
+    var b = new i32[4];
+    a[0] = 1;
+    b[0] = 2;
+    for (k of 0..3) {
+        if (k == 1) { return a[0]; }
+        a = b;
+    }
+    return a[0];
+}
+fn main() : i32 { return go() - 2; }
+```
+
+**Where**: `drop_insertion/walk/`: an exit inside a loop has to hold for the state a later turn enters with, so a name
+stored into further down the body needs its state joined at the loop head. `ReleaseLedger` has the join of two branches.
+**Guard**: the program above as a sample, with `break` and `throw` in place of `return`, on arrays and on objects.
+**Size**: M.
+
+### §1226 — The leaks the ownership journeys pin, reduced 🟠
+
+`axle_cli/tests/integration/ownership_journeys/` crosses eight kinds of value with twenty-eight routes. Every accepted
+pair reads back the right value and frees nothing twice; the ones that leak say by how many blocks in `Journey::leaked`. They reduce
+to these shapes, on `class Node { pub v : i32; constructor(v : i32) { self.v = v; } }`:
+
+| Shape | Allocations / frees at `-O 0` |
+|---|---|
+| `s.kept = Pack { a: new Node(2) };` over a struct field that already holds one | 2 / 1 |
+| `let a = new Node(4); return Pack { a: a };`, the struct built around a name | 1 / 0 |
+| `eat(own p)`, with `p` a struct whose field is an enum with a payload | 1 / 0 |
+| `n.cell = new Node(1); n.cell = null; n.cell = new Node(4); let c = n.cell;`, a nullable field read into a name | 2 / 1 |
+| `xs[0] = new Cell(new Node(k));` in a loop, the slot read once as `xs[0].item.v` | 9 / 3 |
+| `look(g)` with `g : Node[]` and `look` reading `it[1].v`: the elements are no longer released | 4 / 1 |
+| `let c = cond ? own a : own b;` on two structs | 2 / 1 |
+
+**Where**: `fields/field_plan.rs` for the first and the fourth, `returns_fresh` for the second, the synthesised
+destructors of a struct for the third, `elements/elem_disqualifier` for the fifth and the sixth, the choice of `§1199`
+for the last.
+**Guard**: the counts of `Journey::leaked` go to zero; a pair that is balanced turns its test red until then.
+**Size**: one lot per row.
 
 ### §1213 — `field?.method()` on a method that returns nothing stops the build with a codegen error 🟠
 
