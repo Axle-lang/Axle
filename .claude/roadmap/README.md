@@ -721,7 +721,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1198` | A borrowed object given away through another name is freed twice | [`bugs.md`](bugs.md) |
 | `§1199` | A choice between two owners still leaks when it is returned, or held in an enum | [`bugs.md`](bugs.md) |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | [`bugs.md`](bugs.md) |
-| `§1200` | An object checked against `null` and given with `own` is freed twice | [`bugs.md`](bugs.md) |
 | `§1201` | A field of type `B : Port` cannot be passed where a `Port` is expected | [`bugs.md`](bugs.md) |
 | `§1202` | A generic class given as argument to a generic trait loses its own arguments | [`bugs.md`](bugs.md) |
 | `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | [`bugs.md`](bugs.md) |

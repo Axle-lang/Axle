@@ -90,11 +90,18 @@ A **door** is an operand slot a value leaves its frame through. One table lists 
 | `LaunchedCallee`, `LaunchArg(i)` | what a `spawn` hands its task | never: the name carries no flag |
 
 A strong-refcounted constructor argument or enum payload is co-owned, not moved, and is no
-door. An operand is read through its casts and never through a block (`named_at_the_door`):
-the walk rewrites a value block before it reaches the statement holding it, so a block's tail
-is no name it can mark, and the flag declared inside the block is out of scope at the door.
-Such a departure stays a move, withheld body-wide. A `share` operand is read through every
-wrapper, as the withholding it lifts is. The planner and the walk both read this table, which is the point of it:
+door. Two readers look at an operand, and see through different wrappers:
+
+| Operand | The door table (`named_at_the_door`) | The move set (`peel_to_local`) |
+|---|---|---|
+| `own found`, narrowed from `T \| null` to `T` | sees through the cast: a door | a move |
+| `{ f(); x }` | does not see through a block: no door | a move, withheld body-wide |
+| `share x`, under any wrapper | sees through all of them, as the withholding it lifts is | a move |
+
+A block's tail is no name the walk can mark: it rewrites a value block before the statement
+holding it, and a flag declared inside the block is out of scope at the door.
+
+The planner and the walk both read this table, which is the point of it:
 
 - the planner (`bindings::moved_out` through `bindings::door_tally`, then
   `bindings::flag_candidates`) counts each name's doors, and makes a name flaggable only when

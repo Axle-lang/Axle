@@ -130,7 +130,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1198` | A borrowed object given away through another name is freed twice | 🔴 | sema · ownership checks |
 | `§1199` | A choice between two owners still leaks when it is returned, or held in an enum | 🟠 | sema · drop insertion |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | 🟢 | `drop_insertion` |
-| `§1200` | An object checked against `null` and given with `own` is freed twice | 🔴 | Requested by `cubecore` |
 | `§1201` | A field of type `B : Port` cannot be passed where a `Port` is expected | 🟠 | Requested by `cubecore` |
 | `§1202` | A generic class given as argument to a generic trait loses its own arguments | 🟠 | Requested by `cubecore` |
 | `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | 🔴 | Requested by `cubecore` |
@@ -3209,36 +3208,6 @@ fn f(n : i32) : Node ! Boom {
 **Docs**: `docs/internal/sema/transforms/drop-insertion/exits.md`
 **Guard.** `exceptions/value_abandoned_by_a_raising_cleanup_is_released.axle`, with these four functions added.
 **Size**: M
-
-### §1200 — An object checked against `null` and given with `own` is freed twice 🔴
-
-`own found` is accepted where `found` is a `T | null` local that a test has narrowed to `T`. The callee takes the
-object, and the local still releases it. No `unsafe`, no message.
-**Repro**: the program below dies with `C0000374` (heap corruption) at `-O 0`, `-O 1`, `-O 2` and `-O 3`, on
-Windows x86-64; expected exit 0.
-
-```axle
-class Box { pub data : i32[]; constructor() { self.data = new i32[64]; } }
-class Holder { pub box : Box; constructor(own box : Box) { self.box = box; } }
-fn make(yes : bool) : Box | null { if (!yes) { return null; } return new Box(); }
-fn once() : i32 {
-    let found : Box | null = make(true);
-    if (found == null) { return 0; }
-    let holder : Holder = new Holder(own found);
-    return holder.box.data[0];
-}
-fn main() : i32 {
-    var sum : i32 = 0;
-    for (i of 0..1000) { sum += once(); }
-    return sum;
-}
-```
-
-**Workaround**: name the narrowed value first, `var taken : Box = found;`, then `own taken`: 2000 allocations, 2000
-frees.
-**Guard**: the program above exits 0, frees equal to allocations.
-**Size**: to be measured.
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
 
 ### §1201 — A field of type `B : Port` cannot be passed where a `Port` is expected 🟠
 

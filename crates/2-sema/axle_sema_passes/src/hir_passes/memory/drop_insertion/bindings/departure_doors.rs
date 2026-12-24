@@ -199,7 +199,7 @@ impl DepartureDoors<'_> {
                 .enumerate()
                 .filter(|(_, value)| !value.ty.is_strong_refcounted())
                 .filter_map(|(index, value)| {
-                    value.reads_local().map(|local| Door {
+                    named_at_the_door(value).map(|local| Door {
                         slot: DoorSlot::EnumPayload(index),
                         local,
                     })
@@ -288,7 +288,7 @@ impl DepartureDoors<'_> {
     }
 
     /// The arguments an allocation's constructor parks in an object whose
-    /// class a teardown releases, each a bare local the object takes over.
+    /// class a teardown releases, each a local the object takes over.
     fn constructor_doors(&self, alloc: &HirExpr) -> Vec<Door> {
         let torn_down = alloc
             .allocation_ctor_type()
@@ -303,7 +303,7 @@ impl DepartureDoors<'_> {
             .enumerate()
             .filter(|(_, arg)| !arg.value.ty.is_strong_refcounted() && arg.retains())
             .filter_map(|(index, arg)| {
-                arg.value.reads_local().map(|local| Door {
+                named_at_the_door(arg.value).map(|local| Door {
                     slot: DoorSlot::CtorArg(index),
                     local,
                 })

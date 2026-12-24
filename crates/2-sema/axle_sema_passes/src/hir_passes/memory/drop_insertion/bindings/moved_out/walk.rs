@@ -117,10 +117,11 @@ impl HirVisit for MovedOutCollector<'_> {
             // `DropEnumPayload`; marking it moved leaks.
             HirExprKind::EnumCtor { payload, .. } => {
                 for arg in payload {
-                    if let HirExprKind::Local(id) = arg.kind {
-                        if !arg.ty.is_strong_refcounted() {
-                            self.move_beyond_calls(id);
-                        }
+                    if arg.ty.is_strong_refcounted() {
+                        continue;
+                    }
+                    if let Some(id) = arg.peel_to_local() {
+                        self.move_beyond_calls(id);
                     }
                 }
             }

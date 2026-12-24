@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{LocalId, TypeId};
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::HirExpr;
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::HirVisit;
 
@@ -245,6 +245,9 @@ impl MovedOutCollector<'_> {
     /// teardown dec. Marking it moved would suppress the source dec and leak
     /// the block — the same exclusion the `EnumCtor` payload arm makes, and
     /// for the same reason.
+    ///
+    /// The name is read through the wrappers of the same storage: a `T | null`
+    /// local checked against `null` and given as a `T` arrives under a cast.
     fn note_ctor_args(&mut self, alloc: &HirExpr) {
         let Some(class) = alloc.allocation_ctor_type() else {
             return;
@@ -254,13 +257,10 @@ impl MovedOutCollector<'_> {
         }
         let facts = self.calls.facts;
         for arg in facts.allocation_ctor_args(alloc) {
-            let HirExprKind::Local(id) = arg.value.kind else {
-                continue;
-            };
-            if arg.value.ty.is_strong_refcounted() {
+            if arg.value.ty.is_strong_refcounted() || !arg.retains() {
                 continue;
             }
-            if arg.retains() {
+            if let Some(id) = arg.value.peel_to_local() {
                 self.move_beyond_calls(id);
             }
         }
@@ -288,7 +288,11 @@ mod support {
 }
 
 #[cfg(test)]
+mod narrowed_tests;
+
+#[cfg(test)]
 mod ctor_arg_tests {
+    use axle_hir::expr::HirExprKind;
     use axle_hir::stmt::{HirStmt, HirStmtKind};
     use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt};
 
