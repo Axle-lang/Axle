@@ -1173,6 +1173,7 @@ has been updated against the tree.*
 | `§354` | open | `trait_default_not_carried` (`error/msg/oop.rs:111`, reasons `carry_reason::*`) ; `trait_default_carry.rs` ; the two tests cited exist (`src/tests/workspace_traits.rs`). |
 | `§1194` | An enum or a closure held by an abandoned task keeps what it owns | 🟢 | sema · frame teardown |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | 🟢 | `drop_insertion` |
+| `§1211` | A local filled by a stack object, then by a call in a loop, frees none of them | 🟠 | `escape` · `drop_insertion` |
 
 ### Context of the file moves
 
@@ -2140,4 +2141,24 @@ fn f(n : i32) : Node ! Boom {
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/walk/exit_value.rs`
 **Docs**: `docs/internal/sema/transforms/drop-insertion/exits.md`
 **Guard.** `exceptions/value_abandoned_by_a_raising_cleanup_is_released.axle`, with these four functions added.
+**Size**: M
+
+### §1211 — A local filled by a stack object, then by a call in a loop, frees none of them 🟠
+
+```axle
+fn plain(v : i32) : Node { return new Node(v); }
+var last : Node = plain(0);                       // inlined: `stack Node(0)`
+for (n of 1..5) { last = plain(n); }              // each a heap object
+```
+
+4 allocations, 0 frees, at `-O 0`. `plain(0)` is inlined and its object goes to the
+stack, so the local owes no release, and the heap objects stored after it have none. With
+a callee that is not inlined, every object is freed: the tier of the first value decides
+for the ones that follow.
+
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/escape/` (the promotion),
+`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/` (the release)
+**Docs**: `docs/internal/memory/ownership/escape-analysis.md`
+**Guard.** That program as a `compile_pass` sample, held to its allocation balance: a local
+a call stores into is not promoted, or its later values are released.
 **Size**: M

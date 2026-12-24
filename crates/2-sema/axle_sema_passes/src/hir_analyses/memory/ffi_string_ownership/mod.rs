@@ -55,6 +55,9 @@ pub(crate) use facts::OwnedStringFacts;
 pub(crate) use run::compute;
 
 #[cfg(test)]
+mod handed_back_tests;
+
+#[cfg(test)]
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
@@ -188,11 +191,11 @@ mod tests {
         assert!(prog.functions[1].locals[0].owns_ffi_string);
     }
 
-    /// A bodiless `__pollRead() : Future<string>` — the runtime mints the
+    /// A bodiless `__readLine() : Future<string>` — the runtime mints the
     /// string its future resolves to. Pushed first, so it is `FunctionId(0)`.
     fn future_string_shim() -> HirFunction {
         dummy_fn(
-            "__pollRead",
+            "__readLine",
             HirBlock::new(vec![], sp()),
             true,
             HirType::Future(Box::new(HirType::String)),
@@ -217,7 +220,7 @@ mod tests {
         )
     }
 
-    /// `await __pollRead()` — the shim at `FunctionId(0)`.
+    /// `await __readLine()` — the shim at `FunctionId(0)`.
     fn await_str_expr() -> HirExpr {
         await_of(HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::Function(FunctionId::new(0)),
@@ -227,7 +230,7 @@ mod tests {
         }))
     }
 
-    /// `let s : String = await __pollRead();` — never reassigned, never
+    /// `let s : String = await __readLine();` — never reassigned, never
     /// returned. The runtime allocates the buffer and transfers it to the
     /// awaiter, so the scope owns it and MUST be flagged for the frame
     /// teardown free (else the awaited request/response string leaks one

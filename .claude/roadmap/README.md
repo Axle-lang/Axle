@@ -687,6 +687,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§1135` | An `await` drops every length guard, including those over a local array no other task can reach | [`perf.md`](perf.md) |
 | `§1194` | An enum or a closure held by an abandoned task keeps what it owns | [`bugs.md`](bugs.md) |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | [`bugs.md`](bugs.md) |
+| `§1211` | A local filled by a stack object, then by a call in a loop, frees none of them | [`bugs.md`](bugs.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

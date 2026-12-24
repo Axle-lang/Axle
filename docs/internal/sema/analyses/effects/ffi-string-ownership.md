@@ -69,6 +69,38 @@ constructor exists to store them, so the object outlives the statement. Missing
 it made `throw IllegalArgumentException("check: " + message)` free the
 concatenation on the way out, and the handler read a released buffer.
 
+### A string a call hands back
+
+`fn second(a : string, b : string) : string { return b; }` mints nothing: its
+result *is* the caller's `t` in `second(s, t)`. The result has no owner of its own,
+so whatever happens to it happens to `t`. `OwnershipFacts::arguments_named_by_string`
+says which arguments a result may be, read off the callee's `ResultAlias` stamp.
+
+```text
+return second(s, t);          t leaves with the result: withdrawn
+
+let r = second(s, t);         r stands for t
+print(r);                     r stays here: t is still freed at the exit
+return r;                     r leaves, so t leaves too: withdrawn
+```
+
+The walk records two things, and answers once it is over:
+
+| Record | Holds |
+|---|---|
+| `leaving` | every local whose value may outlive its scope, a candidate or not |
+| `stands_for` | for each local, the locals whose buffer it may be, or hold in a literal that stays in the frame |
+
+What is withdrawn is every candidate reached from `leaving` through `stands_for`.
+The order of the statements does not matter: `r` may leave long after it was
+bound, or through a second name. A callee whose result may be any argument, or
+one nobody can read, withdraws them all.
+
+| What holds | Guard |
+|---|---|
+| each way to give back a handed-back string keeps its buffer alive | `compile_pass/strings/argument_handed_back_by_a_call_outlives_its_caller.axle` |
+| which bodies withdraw the argument, and which still free it | `ffi_string_ownership/handed_back_tests.rs` |
+
 ### The signature-only case, and its two exceptions
 
 For a callee with no body the *result* is classified by signature: an `is_native`

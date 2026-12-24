@@ -77,6 +77,26 @@ impl OwnershipFacts {
         if !value.can_carry_storage() || decided_elsewhere {
             return Vec::new();
         }
+        self.arguments_behind_result(call)
+    }
+
+    /// The arguments whose buffer `value`, a `string` a call handed back, may be:
+    /// the counterpart of [`Self::arguments_named_by_result`] for the type it
+    /// leaves out, read by the pass that decides who frees a string.
+    ///
+    /// Empty for anything that is not such a call.
+    pub fn arguments_named_by_string<'e>(&self, value: &'e HirExpr) -> Vec<&'e HirExpr> {
+        match value.storage_origin() {
+            StorageOrigin::Call(call) if matches!(value.ty.peel_nullable(), HirType::String) => {
+                self.arguments_behind_result(call)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The arguments the callee's verdict leaves as possible owners of its
+    /// result, those holding no pointer left out.
+    fn arguments_behind_result<'e>(&self, call: &'e HirCallExpr) -> Vec<&'e HirExpr> {
         let named: Vec<&HirExpr> = match self.result_alias(&call.target) {
             ResultAlias::NoInput => Vec::new(),
             ResultAlias::Input { index } => match call.args.get(index) {

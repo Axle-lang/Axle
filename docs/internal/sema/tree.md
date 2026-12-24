@@ -718,7 +718,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52348  (393 files)
+  hir_analyses/                            52372  (394 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -1091,7 +1091,7 @@ src/
         journal.rs                            53
         journal_tests.rs                     224  [test]
         verdict.rs                            66
-    memory/                                 7293  (60 files)
+    memory/                                 7317  (61 files)
       abandoned_release.rs                    92
       address_taken.rs                       206
       array_count_check_downgrade.rs         180
@@ -1120,11 +1120,12 @@ src/
       array_count_check_downgrade/           135  (2 files)
         journal.rs                           135
         tests.rs                             345  [test]
-      ffi_string_ownership/                  441  (5 files)
+      ffi_string_ownership/                  465  (6 files)
         candidates.rs                         93
-        disqualify.rs                        173
+        disqualify.rs                        194
         facts.rs                              86
-        mod.rs                                56
+        handed_back_tests.rs                 135  [test]
+        mod.rs                                59
         run.rs                                33
       launch_result/                        1127  (5 files)
         awaited.rs                           430
@@ -1928,7 +1929,7 @@ src/
     cursor.rs                                263
     mod.rs                                    31
     tests.rs                                 403  [test]
-  ownership/                                5080  (29 files)
+  ownership/                                5100  (29 files)
     huge_tier.rs                              51
     mod.rs                                    60
     reclaim.rs                               404
@@ -1952,8 +1953,8 @@ src/
         launch.rs                             52
         payload_transfer.rs                   41
         target.rs                             70
-    retention/                               562  (5 files)
-      aliases.rs                             133
+    retention/                               582  (5 files)
+      aliases.rs                             153
       kept.rs                                291
       stored_types.rs                         74
       testing.rs                              64

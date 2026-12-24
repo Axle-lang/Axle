@@ -1,0 +1,135 @@
+//! Which strings keep their release when a call hands one of its arguments
+//! back, read off real front-end output.
+//!
+//! Every program frees too much without the rule: the caller releases a buffer
+//! it is returning, or that it stored somewhere that outlives it.
+
+use axle_hir::program::HirProgram;
+
+use crate::tests;
+
+const CALLEES: &str = "struct Line { pub src : string = \"\"; }
+class Kept {
+    pub(file) s : string;
+    constructor() { self.s = \"\"; }
+    pub fn keep(mut self, own s : string) : void { self.s = s; }
+}
+fn made(n : i32) : string { return \"value \" + n.toString(); }
+fn first(a : string, b : string) : string { return a; }
+fn second(a : string, b : string) : string { return b; }
+fn either(a : string, b : string, f : bool) : string { if (f) { return a; } return b; }
+fn padded(a : string) : string { if (a.length > 3) { return a; } return a + \" \"; }
+fn copied(a : string) : string { return a + \"!\"; }
+fn relayed(a : string, b : string) : string { return second(b, a); }
+fn source(l : Line) : string { return l.src; }
+";
+
+/// The names among `names` that `probe`, written as `body`, frees at its exit.
+fn freed(result: &str, body: &str, names: &[&'static str]) -> Vec<&'static str> {
+    let program: HirProgram = tests::analyze_code_uninlined(&format!(
+        "{CALLEES}fn probe(f : bool) : {result} {{
+    let a = made(1);
+    let b = made(2);
+    {body}
+}}
+fn main() : i32 {{ probe(true); return 0; }}
+"
+    ));
+    let probe = program
+        .functions
+        .iter()
+        .find(|f| f.name == "probe")
+        .expect("the fixture declares `probe`");
+    names
+        .iter()
+        .copied()
+        .filter(|name| {
+            probe
+                .locals
+                .iter()
+                .any(|local| local.name == *name && local.owns_ffi_string)
+        })
+        .collect()
+}
+
+#[test]
+fn test_ffi_string_an_argument_handed_back_and_returned_is_not_freed() {
+    for (body, kept_here) in [
+        ("return first(a, b);", vec!["b"]),
+        ("return second(a, b);", vec!["a"]),
+        ("return relayed(a, b);", vec!["b"]),
+        ("return either(a, b, f);", vec![]),
+        ("return second(a, second(a, b));", vec!["a"]),
+        ("return padded(a);", vec!["b"]),
+        ("return f ? first(a, b) : \"none\";", vec!["b"]),
+        (
+            "return match f { true => second(a, b), false => \"none\" };",
+            vec!["a"],
+        ),
+    ] {
+        assert_eq!(freed("string", body, &["a", "b"]), kept_here, "{body}");
+    }
+}
+
+/// The name a call's result takes carries the argument out with it, however
+/// many names are in between.
+#[test]
+fn test_ffi_string_an_argument_leaves_with_the_name_its_call_gave_it() {
+    for body in [
+        "let r = second(a, b); return r;",
+        "let r = second(a, b); let q = r; return q;",
+        "let r = second(a, b); let q = first(r, a); return q;",
+        "var kept = \"\"; for (i of 0..2) { let r = second(a, b); kept = r; } return kept;",
+        "let r = second(a, b); return f ? r : \"none\";",
+        "let l = Line { src: b }; return source(l);",
+        "let l = Line { src: second(a, b) }; return l.src;",
+    ] {
+        assert_eq!(freed("string", body, &["a", "b"]), ["a"], "{body}");
+    }
+}
+
+/// A buffer read through the result and left behind is still this frame's.
+#[test]
+fn test_ffi_string_an_argument_whose_call_result_stays_is_freed() {
+    for body in [
+        "let r = second(a, b); return r.length as i32;",
+        "return second(a, b).length as i32;",
+        "println(second(a, b)); return 0;",
+        "let l = Line { src: b }; return source(l).length as i32;",
+        "let r = either(a, b, f); let q = r; return q.length as i32;",
+        "let q = a; println(q); return q.length as i32;",
+    ] {
+        assert_eq!(freed("i32", body, &["a", "b"]), ["a", "b"], "{body}");
+    }
+}
+
+/// A callee that builds its result hands back no argument.
+#[test]
+fn test_ffi_string_an_argument_of_a_call_that_copies_is_freed() {
+    for body in [
+        "return copied(a);",
+        "let r = copied(b); return r;",
+        "return first(copied(a), b);",
+    ] {
+        assert_eq!(freed("string", body, &["a", "b"]), ["a", "b"], "{body}");
+    }
+}
+
+#[test]
+fn test_ffi_string_an_argument_handed_back_into_a_longer_life_is_not_freed() {
+    for body in [
+        "var out = new Kept(); out.keep(second(a, b)); return 0;",
+        "var out = new Kept(); out.keep(f ? b : \"none\"); return 0;",
+        "var out = new Kept(); let r = second(a, b); out.keep(r); return 0;",
+    ] {
+        assert_eq!(freed("i32", body, &["a", "b"]), ["a"], "{body}");
+    }
+}
+
+/// A store into an object keeps every string the stored value reads: `a` leaks
+/// here, which is the side the walk errs on.
+#[test]
+fn test_ffi_string_a_call_result_stored_in_an_object_frees_no_argument() {
+    let body = "var out = new Kept(); out.s = second(a, b); return 0;";
+    assert!(freed("i32", body, &["a", "b"]).is_empty());
+}

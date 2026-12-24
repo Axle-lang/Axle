@@ -5,6 +5,10 @@
 //! `axle_string_free`: reassigned, returned, kept by a longer-lived value,
 //! moved into a callee that retains it, or reachable through a taken address.
 //!
+//! A name leaves with everything it stands for. `let r = pick(a, b)` makes `r`
+//! another name for whichever argument `pick` returns, so whatever withdraws `r`
+//! withdraws both.
+//!
 //! Withdrawing leaks the buffer; keeping one that escapes frees storage someone
 //! else still reads. Every rule here runs towards the leak. A candidate merely
 //! *read* by a computation (`s.byteAt(0)`, `"x" + s`) does not escape and stays
@@ -24,7 +28,9 @@ use axle_hir::visitor::{
 
 use axle_sema_facts::place::addr_taken;
 use axle_sema_facts::place::escape::{FrameEscapes, FrameFacts};
+use axle_sema_ownership::reach::Reach;
 
+use super::candidates::produces_owned_string;
 use super::facts::OwnedStringFacts;
 
 /// The members of `candidates` whose buffer may outlive its scope in `f`.
@@ -34,7 +40,6 @@ pub(super) fn disqualified_locals(
     facts: &OwnedStringFacts,
 ) -> HashSet<LocalId> {
     let mut walk = Disqualifier {
-        candidates,
         facts,
         escapes: FrameEscapes::of(
             f,
@@ -48,15 +53,16 @@ pub(super) fn disqualified_locals(
         ),
         machine: f.machine,
         still_released_here: HashSet::new(),
-        withdrawn: HashSet::new(),
+        leaving: HashSet::new(),
+        stands_for: Reach::new(),
     };
     walk_hir_function(&mut walk, f);
-    walk.withdraw_all(addr_taken::collect(&f.body).locals);
-    walk.withdrawn
+    walk.leaving.extend(addr_taken::collect(&f.body).locals);
+    let withdrawn = walk.stands_for.closure_of(walk.leaving);
+    withdrawn.intersection(candidates).copied().collect()
 }
 
 struct Disqualifier<'a> {
-    candidates: &'a HashSet<LocalId>,
     facts: &'a OwnedStringFacts,
     /// Which locals leave the frame, so that a candidate stored into an
     /// aggregate leaves it only when the aggregate does.
@@ -71,38 +77,51 @@ struct Disqualifier<'a> {
     ///   nulls the slot a throw hands on and frees it on every other path, where
     ///   a plain function's exit free would leave the exception dangling.
     still_released_here: HashSet<HirNodeId>,
-    withdrawn: HashSet<LocalId>,
+    /// The locals, candidates or not, whose value may outlive its scope.
+    leaving: HashSet<LocalId>,
+    /// The locals whose buffer each local may be, or hold.
+    stands_for: Reach<LocalId>,
 }
 
 impl Disqualifier<'_> {
-    fn withdraw(&mut self, local: LocalId) {
-        if self.candidates.contains(&local) {
-            self.withdrawn.insert(local);
+    /// The locals whose buffer `value` may be: a bare name, one a branch or a
+    /// block tail hands out, or an argument a call hands back.
+    fn names_of(&self, value: &HirExpr) -> Vec<LocalId> {
+        let mut names = Vec::new();
+        for leaf in value.value_leaves() {
+            names.extend(leaf.reads_local());
+            for argument in self.arguments_handed_back(leaf) {
+                names.extend(self.names_of(argument));
+            }
+        }
+        names
+    }
+
+    /// The arguments whose buffer `value` may be. A callee proven to mint its
+    /// string hands back none of them, whatever its body reads.
+    fn arguments_handed_back<'e>(&self, value: &'e HirExpr) -> Vec<&'e HirExpr> {
+        match produces_owned_string(value, self.facts) {
+            true => Vec::new(),
+            false => self.facts.ownership().arguments_named_by_string(value),
         }
     }
 
-    fn withdraw_all(&mut self, locals: impl IntoIterator<Item = LocalId>) {
-        for local in locals {
-            self.withdraw(local);
-        }
-    }
-
-    /// Withdraw each candidate `value` may be: a bare name, or one a branch or
-    /// a block tail hands out.
     fn withdraw_value(&mut self, value: &HirExpr) {
-        let names = value.value_leaves().into_iter();
-        self.withdraw_all(names.filter_map(HirExpr::reads_local));
+        let names = self.names_of(value);
+        self.leaving.extend(names);
     }
 
-    /// `let o = s;` makes `o` a second name for the buffer, which may leave the
-    /// frame without ever being a candidate itself.
+    /// A binding withdraws nothing by itself: `let o = s;`, a name a call hands
+    /// back and a literal that stays in the frame each stand for a buffer, which
+    /// leaves only if they do.
     fn visit_binding(&mut self, decl: &HirVariableDecl) {
         let Some(init) = &decl.init else {
             return;
         };
-        self.withdraw_all(init.reads_local());
+        self.stands_for.record(decl.local, self.names_of(init));
         if self.facts.confines_aggregate(init) && !self.escapes.escapes(decl.local) {
             self.still_released_here.insert(init.id);
+            self.stands_for.record(decl.local, init.local_reads());
         }
     }
 
@@ -111,30 +130,32 @@ impl Disqualifier<'_> {
     // The arms are the hand-offs; `kept_operands` enumerates every variant.
     #[allow(clippy::wildcard_enum_match_arm)]
     fn withdraw_handed_on(&mut self, expr: &HirExpr) {
-        self.withdraw_all(expr.written_local());
+        self.leaving.extend(expr.written_local());
         for operand in expr.kept_operands() {
-            self.withdraw_all(operand.local_reads());
+            self.leaving.extend(operand.local_reads());
         }
         match &expr.kind {
             HirExprKind::Call(call) => {
                 for (index, arg) in call.args.iter().enumerate() {
                     if self.facts.moves_string_into_callee(&call.target, index) {
-                        self.withdraw_all(arg.reads_local());
+                        self.withdraw_value(arg);
                     }
                 }
             }
             HirExprKind::Assign(a) if a.target.outlives_scope() => {
-                self.withdraw_all(a.value.local_reads());
+                self.leaving.extend(a.value.local_reads());
             }
             // The local written to may be declared outside the loop that frees
             // the one read.
-            HirExprKind::Assign(a) => self.withdraw_all(a.value.reads_local()),
+            HirExprKind::Assign(a) => self.withdraw_value(&a.value),
             HirExprKind::Compound(c) if c.target.outlives_scope() => {
-                self.withdraw_all(c.value.local_reads());
+                self.leaving.extend(c.value.local_reads());
             }
             // A task may read a launch argument after this frame's exit.
             HirExprKind::Spawn(spawn) => {
-                self.withdraw_all(spawn.launch_args().iter().filter_map(HirExpr::reads_local));
+                for argument in spawn.launch_args() {
+                    self.withdraw_value(argument);
+                }
             }
             _ => {}
         }
