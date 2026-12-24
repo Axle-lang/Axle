@@ -9,11 +9,14 @@
 //  3 — a launch in a branch lost a result
 //  4 — a launch made by a discarded task lost a result
 
+use std::concurrent::AtomicI32;
+
+// Two tasks may end on two threads at once, so the count is atomic.
 class Counter {
-    pub(file) hits : i32;
+    pub(file) hits : AtomicI32;
 
     constructor() {
-        self.hits = 0;
+        self.hits = new AtomicI32(0);
     }
 }
 
@@ -25,7 +28,7 @@ class Payload {
     }
 
     drop() {
-        self.c.hits = self.c.hits + 1;
+        self.c.hits.incrementAndGet();
     }
 }
 
@@ -58,16 +61,16 @@ fn nested(c : Shared<Counter>) : Payload {
     return new Payload(c);
 }
 
-// The result is released when the runtime settles the task, which happens while
-// this thread waits. The last wait lets a second release show itself.
+// The task releases its result as it ends, on whichever thread ran it. The last
+// wait lets a second release show itself.
 fn releases(c : Shared<Counter>, wanted : i32) : bool {
     var waited : i32 = 0;
-    while (c.hits < wanted && waited < 300) {
+    while (c.hits.get() < wanted && waited < 300) {
         sleep(1);
         waited = waited + 1;
     }
     sleep(5);
-    return c.hits == wanted;
+    return c.hits.get() == wanted;
 }
 
 fn main() : i32 {

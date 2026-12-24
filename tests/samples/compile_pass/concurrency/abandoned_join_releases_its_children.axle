@@ -5,11 +5,14 @@
 // exit codes:
 //  1 - a child's result was not released
 //  2 - a child's result was released more than once
+use std::concurrent::AtomicI32;
+
+// Two tasks may end on two threads at once, so the count is atomic.
 class Counter {
-    pub(file) hits : i32;
+    pub(file) hits : AtomicI32;
 
     constructor() {
-        self.hits = 0;
+        self.hits = new AtomicI32(0);
     }
 }
 
@@ -21,7 +24,7 @@ class Payload {
     }
 
     drop() {
-        self.c.hits = self.c.hits + 1;
+        self.c.hits.incrementAndGet();
     }
 }
 
@@ -39,12 +42,12 @@ fn main() : i32 {
     let c : Shared<Counter> = share new Counter();
     abandoned(c);
     var waited : i32 = 0;
-    while (c.hits < 2 && waited < 2000) {
+    while (c.hits.get() < 2 && waited < 2000) {
         sleep(1);
         waited = waited + 1;
     }
-    if (c.hits < 2) { return 1; }
+    if (c.hits.get() < 2) { return 1; }
     sleep(20);
-    if (c.hits != 2) { return 2; }
+    if (c.hits.get() != 2) { return 2; }
     return 0;
 }
