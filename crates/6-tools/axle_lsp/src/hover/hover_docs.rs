@@ -7,34 +7,81 @@
 //! *type* a value resolves to (user or imported class/trait/struct/enum).
 
 use axle_common::abi::stdlib_naming;
-use axle_diagnostics::{SourceId, SourceMap, Span};
-use axle_hir_core::ids::{BuiltinId, TypeId};
+use axle_common::abi::stdlib_symbol::mangle;
+use axle_diagnostics::{SourceId, Span};
+use axle_hir_core::ids::{BuiltinId, FunctionId, TypeId};
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::program::HirProgram;
+use axle_hir_exports::HirFunctionExport;
 
 use crate::hover::doc_comments::{self, DocComments};
 use crate::hover::render;
+use crate::navigation::unit_view::UnitView;
+use crate::session::analysis::{Analysis, AnalysisReport};
 use crate::session::stdlib;
+use crate::session::word::word_around;
 
-/// Doc-resolution context threaded through the hover handlers: the analysed
-/// program, the active document's id + cached source/scan, plus the
-/// compilation-unit [`SourceMap`] so a declaration in a sibling file can be
-/// read on demand. Bundled because the five travel together everywhere a doc
-/// is resolved, and the hover builders are its methods.
+/// What every part of a hover reads: the analysed project, and the text of the
+/// open file with its doc comments already scanned. The builders of a hover are
+/// its methods.
 pub(crate) struct DocCtx<'a> {
-    /// The program the hover reads: types, functions and their stamped spans.
-    pub hir: &'a HirProgram,
-    /// The open document — its source matches the cached `src_text` / scan.
-    pub active: SourceId,
-    pub src_text: &'a str,
-    pub comments: &'a DocComments,
-    pub source_map: &'a SourceMap,
+    pub(crate) report: &'a AnalysisReport,
+    pub(crate) analysis: &'a Analysis,
+    pub(crate) src_text: &'a str,
+    pub(crate) comments: &'a DocComments,
 }
 
-impl DocCtx<'_> {
+impl<'a> DocCtx<'a> {
+    pub(super) fn hir(&self) -> &'a HirProgram {
+        &self.analysis.hir
+    }
+
+    /// The open file.
+    pub(super) fn active(&self) -> SourceId {
+        self.report.source_id
+    }
+
+    pub(super) fn unit(&self) -> UnitView<'a> {
+        UnitView {
+            hir: self.hir(),
+            source_map: &self.report.source_map,
+        }
+    }
+
+    /// The text `span` covers, in whichever file it was written.
+    pub(super) fn text_at(&self, span: Span) -> Option<&'a str> {
+        let text = &self.report.source_map.file(span.source())?.text;
+        let written = text.get(span.start() as usize..span.end() as usize)?;
+        (span.is_source() && !written.is_empty()).then_some(written)
+    }
+
+    /// The identifier `offset` touches in the open file.
+    pub(super) fn word_at(&self, offset: u32) -> Option<&'a str> {
+        let word = word_around(self.src_text, offset as usize)?;
+        self.src_text.get(word).filter(|word| !word.is_empty())
+    }
+
+    /// Whether `name` is written after a `.`: a method, whatever it lowers to.
+    pub(super) fn follows_a_dot(&self, name: Span) -> bool {
+        let file = self.report.source_map.file(name.source());
+        file.and_then(|file| file.text.get(..name.start() as usize))
+            .is_some_and(|before| before.trim_end().ends_with('.'))
+    }
+
+    /// The name of a function as its author declared it.
+    pub(super) fn function_name(&self, id: FunctionId) -> String {
+        let Some(function) = self.hir().try_function(id) else {
+            return "a function".to_string();
+        };
+        match stdlib_function(&function.name) {
+            Some(export) => export.name.clone(),
+            None => function.name.clone(),
+        }
+    }
+
     /// Markdown for the declaration starting at `span`, resolving its doc
     /// comment from whichever file the declaration lives in. The active
     /// document's source + pre-scanned comments are reused when `span` is in
@@ -42,23 +89,27 @@ impl DocCtx<'_> {
     /// unit file is read from the [`SourceMap`] and scanned on demand. This is
     /// the one seam that lets hover surface a symbol's docs across files, not
     /// only same-file.
-    fn doc_for_span(&self, span: Span) -> Option<String> {
-        if span.source() == self.active {
-            self.comments.markdown_for(self.src_text, span.start())
-        } else {
-            let text = &self.source_map.file(span.source())?.text;
-            DocComments::scan(text).markdown_for(text, span.start())
+    pub(super) fn doc_for_span(&self, span: Span) -> Option<String> {
+        // An imported declaration points at its `use`; the comment above that line
+        // is about something else.
+        if !span.is_source() {
+            return None;
         }
+        if span.source() == self.active() {
+            return self.comments.markdown_for(self.src_text, span.start());
+        }
+        let text = &self.report.source_map.file(span.source())?.text;
+        DocComments::scan(text).markdown_for(text, span.start())
     }
 
     /// Markdown documentation for a *user* declaration referenced by
     /// `expr`, recovered from the declaration's own file — same-file via the
     /// cached scan, cross-file via `source_map`.
     pub(crate) fn user_doc(&self, expr: &HirExpr) -> Option<String> {
-        let hir = self.hir;
+        let hir = self.hir();
         let span: Span = match &expr.kind {
             HirExprKind::Call(call) => match &call.target {
-                HirCallTarget::Function(id) => hir.functions.get(id.0 as usize)?.span,
+                HirCallTarget::Function(id) => hir.try_function(*id)?.span,
                 HirCallTarget::Method { class, method } => {
                     hir.resolve_method(*class, *method)?.span
                 }
@@ -77,12 +128,10 @@ impl DocCtx<'_> {
     /// time). Covers calls to stdlib functions / methods, `new` of a
     /// stdlib class, and stdlib struct literals.
     pub(crate) fn stdlib_doc(&self, expr: &HirExpr) -> Option<String> {
-        let hir = self.hir;
+        let hir = self.hir();
         let raw = match &expr.kind {
             HirExprKind::Call(call) => match &call.target {
-                HirCallTarget::Function(id) => {
-                    stdlib_function_doc(&hir.functions.get(id.0 as usize)?.name)?
-                }
+                HirCallTarget::Function(id) => stdlib_function_doc(&hir.try_function(*id)?.name)?,
                 HirCallTarget::Method { class, method } => {
                     // A method's HIR name is qualified (`HashMap.put`); the
                     // metadata keys the doc by the member, so the member is asked
@@ -111,7 +160,7 @@ impl DocCtx<'_> {
     /// when the type is a primitive or imported (see [`Self::type_doc`]).
     pub(crate) fn user_type_doc(&self, ty: &HirType) -> Option<String> {
         let id = ty.peel_class_id()?;
-        let span = self.hir.type_def_span(id)?;
+        let span = self.hir().type_def_span(id)?;
         self.doc_for_span(span)
     }
 
@@ -139,18 +188,14 @@ impl DocCtx<'_> {
     /// Simple name of a user/stdlib type, or `None` when the id is
     /// unregistered (so a stdlib-doc lookup doesn't run on a fallback name).
     fn type_name_of(&self, id: TypeId) -> Option<String> {
-        render::type_name(self.hir, id)
+        render::type_name(self.hir(), id)
     }
 
     /// Declaration span of field `index` on type `origin`.
     fn field_span(&self, origin: TypeId, index: u32) -> Option<Span> {
-        let (_, def) = self.hir.types.get(origin.0 as usize)?;
-        match def {
-            HirTypeDef::Class { fields, .. }
-            | HirTypeDef::Exception { fields, .. }
-            | HirTypeDef::Struct { fields, .. } => fields.get(index as usize).map(|f| f.span),
-            _ => None,
-        }
+        let def = self.hir().try_type_def(origin)?;
+        let field = def.declared_fields().get(index as usize)?;
+        Some(field.span)
     }
 }
 
@@ -183,18 +228,21 @@ fn builtin_doc(id: BuiltinId) -> Option<String> {
 /// so an export matches when its name, its `link_symbol`, or its mangled
 /// symbol equals `hir_name`.
 fn stdlib_function_doc(hir_name: &str) -> Option<String> {
-    use axle_common::abi::stdlib_symbol::mangle;
-    for module in &stdlib::stdlib().modules {
-        for f in &module.hir.functions {
-            let matches = f.name == hir_name
+    stdlib_functions_named(hir_name).find_map(|f| f.doc.clone())
+}
+
+fn stdlib_function(hir_name: &str) -> Option<&'static HirFunctionExport> {
+    stdlib_functions_named(hir_name).next()
+}
+
+fn stdlib_functions_named(hir_name: &str) -> impl Iterator<Item = &'static HirFunctionExport> + '_ {
+    stdlib::stdlib().modules.iter().flat_map(move |module| {
+        module.hir.functions.iter().filter(move |f| {
+            f.name == hir_name
                 || f.link_symbol.as_deref() == Some(hir_name)
-                || mangle(&module.path, &f.name) == hir_name;
-            if matches && f.doc.is_some() {
-                return f.doc.clone();
-            }
-        }
-    }
-    None
+                || mangle(&module.path, &f.name) == hir_name
+        })
+    })
 }
 
 /// Raw doc text of a stdlib method, resolved through the class export.

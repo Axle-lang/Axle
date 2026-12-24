@@ -31,6 +31,7 @@
 //! would send the user to the spelling that crashes.
 
 use axle_diagnostics::Span;
+use axle_hir_core::naming::{GET_UNCHECKED, SET_UNCHECKED};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
@@ -45,11 +46,6 @@ use crate::hir_builder::bounds::check_index_access;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access_grp::access::require_integer_index;
 use crate::hir_builder::expr::convert_expression;
-
-/// Reserved intrinsic name for the unchecked read.
-pub(crate) const GET_UNCHECKED: &str = "getUnchecked";
-/// Reserved intrinsic name for the unchecked write.
-pub(crate) const SET_UNCHECKED: &str = "setUnchecked";
 
 /// Whether `name` is one of the two intrinsic names this module intercepts.
 ///

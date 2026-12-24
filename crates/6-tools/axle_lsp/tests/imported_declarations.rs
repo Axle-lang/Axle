@@ -2,15 +2,15 @@
 //!
 //! Sema adds each imported function, type and constant to the program and
 //! places it at the `use` or the call that reached it. No editor feature may
-//! take that place for a declaration: no lens, lint, outline entry or
-//! workspace symbol.
+//! take that place for a declaration: no lens, lint, outline entry, workspace
+//! symbol or hover on a parameter the author never sees.
 
 use dashmap::DashMap;
-use tower_lsp::lsp_types::Url;
+use tower_lsp::lsp_types::{HoverContents, Position, Url};
 
 use axle_lsp::analysis::analyze_once;
 use axle_lsp::document::Document;
-use axle_lsp::{code_lens, diagnostics, document_symbols, workspace_symbols};
+use axle_lsp::{code_lens, diagnostics, document_symbols, hover, workspace_symbols};
 
 const PATH: &str = "/tmp/scratch.axle";
 
@@ -105,4 +105,24 @@ fn test_workspace_symbols_leave_imports_out() {
     assert!(workspace_symbols::search(&documents, "panicMsg").is_empty());
     assert!(workspace_symbols::search(&documents, "ArrayList").is_empty());
     assert_eq!(workspace_symbols::search(&documents, "first").len(), 1);
+}
+
+#[test]
+fn test_hover_a_method_call_never_shows_an_imported_parameter() {
+    let doc = doc_with(IMPORTING);
+    let line = line_of("byteAt");
+    let text = IMPORTING.lines().nth(line as usize).expect("the line");
+    for character in 0..u32::try_from(text.len()).expect("a short line") {
+        let Some(hover) = hover::hover_at(&doc, Position::new(line, character)) else {
+            continue;
+        };
+        let HoverContents::Markup(markup) = hover.contents else {
+            panic!("hover answers markdown");
+        };
+        assert!(
+            !markup.value.contains("parameter") || markup.value.contains("string"),
+            "column {character}: {}",
+            markup.value
+        );
+    }
 }

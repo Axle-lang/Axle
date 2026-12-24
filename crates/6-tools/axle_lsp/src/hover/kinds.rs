@@ -7,9 +7,6 @@
 //! Entry invariant: a resolved [`HirExpr`] kind from the analysed HIR.
 //! Exit invariant: a short, source-flavoured label string.
 
-use axle_common::abi::stdlib_naming;
-use axle_hir_core::tables::builtins;
-
 use axle_hir::expr::{HirCallTarget, HirExprKind};
 
 use crate::hover::hover_docs::DocCtx;
@@ -19,7 +16,7 @@ impl DocCtx<'_> {
     /// Human-readable classification of the expression's kind, shown
     /// under the type tooltip.
     pub(super) fn describe_kind(&self, kind: &HirExprKind) -> String {
-        let hir = self.hir;
+        let hir = self.hir();
         use HirExprKind::*;
         match kind {
             // The editor runs sema with the optional transforms off, so this
@@ -52,7 +49,7 @@ impl DocCtx<'_> {
                 )
             }
             EnumCtor { .. } => "enum variant".into(),
-            SelfExpr => "self receiver".into(),
+            SelfExpr => "receiver".into(),
             ArithBinary(_) => "arithmetic expression".into(),
             CmpBinary(_) => "comparison expression".into(),
             LogicBinary(_) => "logical expression".into(),
@@ -61,14 +58,12 @@ impl DocCtx<'_> {
             StringConcat { .. } => "string concatenation".into(),
             Unary(_) => "unary expression".into(),
             Call(call) => self.describe_call_target(&call.target),
-            StackAlloc(_) => "stack allocation".into(),
-            ArenaAlloc(_) => "arena allocation".into(),
-            HeapAlloc(_) => "heap allocation (own)".into(),
-            SharedAlloc(_) => "shared allocation (refcounted)".into(),
-            NewArray(_) => "array allocation".into(),
+            StackAlloc(_) | ArenaAlloc(_) | HeapAlloc(_) => "new object".into(),
+            SharedAlloc(_) => "new shared object".into(),
+            NewArray(_) => "new array".into(),
             StructInit(s) => format!("struct literal — {}", render::render_type_id(hir, s.ty)),
             ArrayInit(_) => "array literal".into(),
-            HeapArrayInit { .. } => "dynamic array literal".into(),
+            HeapArrayInit { .. } => "array literal".into(),
             ArrayConcat { .. } => "array concatenation".into(),
             ArrayRepeat { .. } => "repeated array literal".into(),
             TupleInit(_) => "tuple literal".into(),
@@ -76,67 +71,54 @@ impl DocCtx<'_> {
             Block(_) => "block expression".into(),
             Ternary(_) => "ternary expression".into(),
             Match(_) => "match expression".into(),
-            MatchType(_) => "match type (compile-time type switch)".into(),
+            MatchType(_) => "match on a type".into(),
             Assign(_) => "assignment".into(),
             Compound(_) => "compound assignment".into(),
             IncDec(_) => "increment / decrement".into(),
             Deref(_) => "dereference".into(),
             AddrOf(_) => "address-of".into(),
-            RefcountInc { .. } => "refcount increment (compiler-inserted)".into(),
-            RefcountDec { .. } => "refcount decrement (compiler-inserted)".into(),
-            ShareOwned(_) => "share own — own → Shared transition".into(),
-            TryUnwrapShared(_) => "unshare → Nullable<own>".into(),
-            Downgrade(_) => "downgrade → Weak".into(),
-            UpgradeWeak(_) => "upgrade → Nullable<Shared>".into(),
-            WeakDec(_) => "weak decrement (compiler-inserted)".into(),
+            RefcountInc { .. } => "one more holder (written by the compiler)".into(),
+            RefcountDec { .. } => "one holder less (written by the compiler)".into(),
+            ShareOwned(_) => "owned value made shared".into(),
+            TryUnwrapShared(_) => {
+                "shared value taken back, `null` while another holder remains".into()
+            }
+            Downgrade(_) => "weak reference".into(),
+            UpgradeWeak(_) => "weak reference read, `null` once the value is released".into(),
+            WeakDec(_) => "one weak holder less (written by the compiler)".into(),
             Cast(_) => "cast".into(),
             TypeCheck(_) => "runtime type check".into(),
             Spawn(_) => "spawn".into(),
             Await(_) => "await".into(),
-            HandleIsDone(_) => "handle readiness peek".into(),
-            HandleIsAlive(_) => "handle liveness peek".into(),
+            HandleIsDone(_) => "whether the task has finished".into(),
+            HandleIsAlive(_) => "whether the task still runs".into(),
             AwaitTimeout(_) => "await with deadline".into(),
             CoroCreate(_) => "coroutine creation".into(),
-            JoinCreate(_) => "join of futures (Future::all)".into(),
+            JoinCreate(_) => "one future for several".into(),
             FnValue(_) => "function value".into(),
-            Closure(_) => "closure (captures by value)".into(),
+            Closure(_) => "closure".into(),
             EnvCapture(_) => "captured variable".into(),
             NullCoalesce(_) => "null-coalesce (`??`)".into(),
             Error => "error-recovery placeholder".into(),
         }
     }
 
+    /// What is called, when no signature could be shown for it.
     fn describe_call_target(&self, target: &HirCallTarget) -> String {
-        let hir = self.hir;
-        use HirCallTarget::*;
         match target {
-            Function(id) => hir
-                .functions
-                .get(id.0 as usize)
-                .map(|f| format!("call — fn {}", f.name))
-                .unwrap_or_else(|| "call — fn <unknown>".into()),
-            Method { class, .. } => {
-                format!("call — method on {}", render::render_type_id(hir, *class))
+            HirCallTarget::Constructor(id) => {
+                format!(
+                    "constructor of `{}`",
+                    render::render_type_id(self.hir(), *id)
+                )
             }
-            TraitMethod { trait_id, .. } => format!(
-                "call — trait method on {}",
-                render::render_type_id(hir, *trait_id)
-            ),
-            Builtin(id) => match builtins::name_for(*id) {
-                Some(n) => format!(
-                    "builtin `{}`",
-                    n.strip_prefix(stdlib_naming::INTERNAL_PREFIX).unwrap_or(n)
-                ),
-                None => "builtin".into(),
-            },
-            Constructor(id) => {
-                format!("call — constructor {}", render::render_type_id(hir, *id))
-            }
-            VectorBuiltin { shape, op } => {
-                format!("call — SIMD {}.{}", shape.name(), op.method_name())
-            }
-            Indirect(_) => "call — indirect (function value)".into(),
-            Import(_) => "call — imported symbol".into(),
+            HirCallTarget::Indirect(_) => "call of a function value".into(),
+            HirCallTarget::Function(_)
+            | HirCallTarget::Method { .. }
+            | HirCallTarget::TraitMethod { .. }
+            | HirCallTarget::Builtin(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Import(_) => "call".into(),
         }
     }
 }

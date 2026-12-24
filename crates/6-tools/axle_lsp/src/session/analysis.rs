@@ -32,6 +32,7 @@ use axle_sema::{AnalyzeOptions, SemanticError};
 use tower_lsp::lsp_types::Url;
 
 use super::stdlib;
+use crate::hover::waiting::WaitFacts;
 use crate::navigation::call_sites::CallSites;
 
 /// Successful analysis: HIR + span index ready for hover / goto-def.
@@ -40,6 +41,7 @@ pub struct Analysis {
     pub hir: HirProgram,
     pub span_index: SpanIndex,
     call_sites: OnceLock<CallSites>,
+    wait_facts: OnceLock<Option<WaitFacts>>,
 }
 
 impl Analysis {
@@ -48,6 +50,7 @@ impl Analysis {
             span_index: SpanIndex::build(&hir),
             hir,
             call_sites: OnceLock::new(),
+            wait_facts: OnceLock::new(),
         }
     }
 
@@ -55,6 +58,13 @@ impl Analysis {
     /// kept: a client asks once per declaration on screen.
     pub(crate) fn call_sites(&self) -> &CallSites {
         self.call_sites.get_or_init(|| CallSites::of(&self.hir))
+    }
+
+    /// Which functions wait, derived at the first hover that asks.
+    pub(crate) fn wait_facts(&self) -> Option<&WaitFacts> {
+        self.wait_facts
+            .get_or_init(|| WaitFacts::of(&self.hir))
+            .as_ref()
     }
 }
 

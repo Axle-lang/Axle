@@ -106,7 +106,7 @@ subdirectories. One block per crate, in the order the registry declares them.
 src/
   code_actions.rs                             45
   diagnostics.rs                             176
-  hover.rs                                   351
+  hover.rs                                    82
   inlay_hints.rs                             313
   lib.rs                                      79
   bin/                                        22  (1 files)
@@ -142,15 +142,26 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    1379  (8 files)
-    arguments.rs                              83
+  hover/                                    2616  (18 files)
+    arguments.rs                              63
+    card.rs                                   54
+    declaration.rs                           152
     doc_comments.rs                          210
     doc_tags.rs                              125
-    hover_docs.rs                            232
+    hover_docs.rs                            280
     hover_import.rs                          258
-    hover_keyword.rs                         148
-    kinds.rs                                 142
+    hover_keyword.rs                         152
+    kinds.rs                                 124
+    memory.rs                                112
     render.rs                                181
+    value.rs                                 128
+    waiting.rs                               193
+    operations/                              584  (5 files)
+      compiler_call.rs                        96
+      lowered_call.rs                         79
+      mod.rs                                  53
+      vector.rs                              294
+      word_access.rs                          62
   inlay_hints/                               115  (1 files)
     anchors.rs                               115
   navigation/                               2322  (16 files)
@@ -199,13 +210,12 @@ src/
     requests.rs                              361
     requests_nav.rs                           80
     server.rs                                411
-  session/                                  1091  (9 files)
-    analysis.rs                              303
+  session/                                   956  (8 files)
+    analysis.rs                              313
     conversions.rs                           134
     document.rs                              252
     imports.rs                                78
-    memory.rs                                144
-    mod.rs                                    11
+    mod.rs                                    10
     stdlib.rs                                 93
     text_change.rs                            59
     word.rs                                   17

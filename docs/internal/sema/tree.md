@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50932  (299 files)
+  hir_builder/                             50925  (299 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -397,7 +397,7 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  22131  (136 files)
+    expr/                                  22124  (136 files)
       layout_query.rs                        161
       mod.rs                                 393
       tests.rs                               328  [test]
@@ -454,10 +454,10 @@ src/
           pattern_lower.rs                   448
           pattern_variant.rs                 153
           tests.rs                           853  [test]
-      dispatch/                             7209  (57 files)
+      dispatch/                             7202  (57 files)
         concurrency.rs                       138
         mod.rs                                 6
-        calls/                              7065  (55 files)
+        calls/                              7058  (55 files)
           called_method.rs                    20
           method.rs                          438
           mod.rs                              47
@@ -469,15 +469,15 @@ src/
             resolution.rs                    203
             return_ty.rs                      79
             signature.rs                     244
-          intrinsics/                       2961  (24 files)
-            checked_narrow.rs                156
+          intrinsics/                       2954  (24 files)
+            checked_narrow.rs                153
             future_all.rs                    101
             integer_intents.rs               109
             mod.rs                            26
             primitives.rs                    175
             shared_call.rs                   158
             task_methods.rs                  115
-            unchecked_index.rs               207
+            unchecked_index.rs               203
             weak_call.rs                      29
             word_access.rs                   170
             vector_builtins/                1715  (14 files)

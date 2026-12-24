@@ -408,9 +408,10 @@ src/
   cast_between.rs                            129
   ids.rs                                     419
   lib.rs                                      36
-  naming.rs                                   64
-  naming/                                    849  (6 files)
+  naming.rs                                   66
+  naming/                                    861  (7 files)
     handles.rs                               137
+    intrinsics.rs                             12
     iteration.rs                              74
     lang_names.rs                            108
     member_keys.rs                           242

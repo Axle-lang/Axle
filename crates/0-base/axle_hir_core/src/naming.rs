@@ -12,11 +12,12 @@
 //! The names are grouped by subject in siblings — `member_keys` (class members
 //! and synthesised functions), `temporaries` (minted locals, fields and
 //! labels), `lang_names` (surface spellings), `handles` (stdlib handle-class
-//! methods), `iteration` (the `for … of` protocol), `visibility` (who may name a
-//! declaration) — and re-exported here so
-//! callers resolve every name through this module.
+//! methods), `intrinsics` (functions the compiler answers itself), `iteration`
+//! (the `for … of` protocol), `visibility` (who may name a declaration) — and
+//! re-exported here so callers resolve every name through this module.
 
 mod handles;
+mod intrinsics;
 mod iteration;
 mod lang_names;
 mod member_keys;
@@ -30,6 +31,7 @@ pub use handles::{
     FUTURE_ALL_METHOD, HANDLE_RAW_INDEX_METHOD, HANDLE_RELEASE_METHOD, IS_ALIVE_METHOD,
     THREAD_CREATE_METHOD, THREAD_JOIN_METHOD, THREAD_RUN_METHOD, TIMEOUT_METHOD,
 };
+pub use intrinsics::{GET_UNCHECKED, NARROW_CHECKED, SET_UNCHECKED};
 pub use iteration::{
     ELEMENT_AT_METHOD, FOR_ARRAY_LOCAL, FOR_CURSOR_LOCAL, FOR_INDEX_LOCAL, FOR_ITERATOR_LOCAL,
     FOR_RANGE_END_LOCAL, FOR_RANGE_START_LOCAL, FOR_RANGE_VALUE_LOCAL, FOR_SLOT_LOCAL,

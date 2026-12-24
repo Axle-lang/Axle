@@ -40,7 +40,7 @@ State of every protocol method `axle_lsp` advertises (or could). The advertised 
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/hover` | Implemented | Expression hover + declaration-identifier hover. Renders the type via the `render::render_type` SSOT, appends the symbol's doc comment (user + stdlib) and, for locals/params, a memory-behaviour block read off sema's stamps. See [`hover.md`](hover.md). |
+| `textDocument/hover` | Implemented | Expression hover + declaration-identifier hover. Renders the type via the `render::render_type` SSOT, appends the symbol's doc comment (user + stdlib), whether a call waits, whether a `spawn` keeps a stack, and who holds a local or a parameter. Vector operations, word accesses and compiler builtins have a signature and a description of their own. See [`hover.md`](hover.md). |
 | `textDocument/definition` | Partial | Locals, parameters, free-function calls, fields, struct literals, scoped paths, casts (`as Type`) and `is` type-checks land. Methods resolve via `HirCallTarget::Method` to the owning class. Type targets land on the declaration head via `HirProgram::type_def_span` (so member-less types are reachable too). **Cross-file** targets resolve: the target URI comes from the span's source in the project-unit source map. Lambda captures are not covered. |
 | `textDocument/declaration` | Implemented | Aliased to `definition` — Axle has no header/impl split, so a declaration and a definition are the same site. |
 | `textDocument/typeDefinition` | Implemented (`navigation/type_nav.rs`) | Expression / binding under the cursor → its type's declaration head (`type_def_span`). |
