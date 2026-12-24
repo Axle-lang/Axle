@@ -105,7 +105,7 @@ subdirectories. One block per crate, in the order the registry declares them.
 ```
 src/
   code_actions.rs                             45
-  diagnostics.rs                             212
+  diagnostics.rs                             176
   hover.rs                                   352
   inlay_hints.rs                             322
   lib.rs                                      79
@@ -133,8 +133,8 @@ src/
     scoped.rs                                166
     snippets.rs                              216
     type_ref.rs                               55
-  diagnostics/                               163  (1 files)
-    lints.rs                                 163
+  diagnostics/                               184  (1 files)
+    lints.rs                                 184
   formatting/                                519  (6 files)
     config.rs                                 28
     edits.rs                                 128
@@ -153,7 +153,7 @@ src/
     render.rs                                170
   inlay_hints/                               162  (1 files)
     anchors.rs                               162
-  navigation/                               2357  (15 files)
+  navigation/                               2319  (15 files)
     call_hierarchy.rs                        179
     goto.rs                                  172
     highlight.rs                              73
@@ -165,26 +165,27 @@ src/
     references.rs                            330
     rename.rs                                244
     rename_plan.rs                           205
-    type_hierarchy.rs                        178
+    type_hierarchy.rs                        140
     type_nav.rs                               87
     type_refs.rs                             203
     unit_view.rs                              52
-  outline/                                   879  (7 files)
+  outline/                                   832  (8 files)
     code_lens.rs                             231
     document_link.rs                         114
-    document_symbols.rs                      207
+    document_symbols.rs                      144
     folding.rs                                73
-    mod.rs                                     8
+    mod.rs                                     9
     selection.rs                              90
-    workspace_symbols.rs                     156
-  semantic_tokens/                          1332  (8 files)
+    symbol_kind.rs                            17
+    workspace_symbols.rs                     154
+  semantic_tokens/                          1339  (8 files)
     bindings.rs                               79
-    collector.rs                             219
+    collector.rs                             213
     decls.rs                                 319
-    encode.rs                                 80
+    encode.rs                                 89
     exprs.rs                                  55
     legend.rs                                237
-    lexical.rs                               261
+    lexical.rs                               265
     mod.rs                                    82
   server/                                   1248  (7 files)
     capabilities.rs                          109

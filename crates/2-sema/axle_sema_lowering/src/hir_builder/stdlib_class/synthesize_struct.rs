@@ -45,6 +45,7 @@ pub(in crate::hir_builder) fn synthesize_struct(
     if let Some(id) = ctx.synthesized_type(struct_name) {
         return Some(id);
     }
+    let span = super::imported_at(span);
 
     let mut fields: Vec<HirField> = Vec::with_capacity(exported.len());
     let mut layout: Vec<FieldLayoutEntry> = Vec::with_capacity(exported.len());

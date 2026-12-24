@@ -41,7 +41,7 @@ A `let` is never a candidate for `axle.unused-var`, because it is already the bi
 
 ## Algorithm
 
-`lints::collect(hir, source)` walks each user `HirFunction` whose span lies in `source`, and skips synthetic constructors and destructors (`naming::is_synthetic_function`). For each function, a `Usage` visitor (an `HirVisit` implementation) gathers:
+`lints::collect(hir, source)` walks each user `HirFunction` whose span lies in `source`, and skips synthetic constructors and destructors (`naming::is_synthetic_function`), and native functions, whose parameters no Axle body reads. A function imported from the stdlib points at its `use` line without being written there (`Span::is_written_in`), so it is not linted either. For each function, a `Usage` visitor (an `HirVisit` implementation) gathers:
 
 - **`locals` and `params`**: the ids read or written anywhere in the body. Assignment targets count as uses, so a binding that is only written is not flagged. A lambda is a function of its own in the HIR: the binding it captures counts as used where the closure is built.
 - **`var_locals`**: the ids introduced by a `var` declaration.

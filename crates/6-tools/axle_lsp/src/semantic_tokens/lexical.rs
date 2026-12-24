@@ -222,12 +222,16 @@ impl TypeNames {
             }
             let declared_here = hir
                 .type_def_span(*id)
-                .is_some_and(|span| span.source() == source);
+                .is_some_and(|span| span.is_written_in(source));
             if declared_here {
                 names.add_type_parameters(def);
             }
         }
-        for function in hir.functions.iter().filter(|f| f.span.source() == source) {
+        for function in hir
+            .functions
+            .iter()
+            .filter(|f| f.span.is_written_in(source))
+        {
             names
                 .parameters
                 .extend(function.type_params.iter().cloned());

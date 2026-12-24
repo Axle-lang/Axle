@@ -261,7 +261,7 @@ src/
 src/
   lib.rs                                      26
   source.rs                                  244
-  span.rs                                    296
+  span.rs                                    310
 ```
 
 `axle_ast`:
@@ -745,7 +745,7 @@ src/
         trait_edges.rs                       126
         trait_queries.rs                     117
         trait_slot.rs                        113
-  query/                                    4163  (46 files)
+  query/                                    4204  (47 files)
     mod.rs                                    37
     classes/                                 271  (3 files)
       exception_coverage.rs                  121
@@ -775,11 +775,12 @@ src/
       local_mentions.rs                       58
       mod.rs                                   7
       param_copies.rs                        125
-    lookup/                                  392  (4 files)
+    lookup/                                  433  (5 files)
       function_extent.rs                      87
       indices.rs                             161
-      mod.rs                                   6
+      mod.rs                                   7
       span_index.rs                          138
+      written_declarations.rs                 40
     memory/                                  477  (6 files)
       array_fill.rs                           89
       borrowed_return.rs                      68

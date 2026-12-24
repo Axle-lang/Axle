@@ -45,6 +45,7 @@ pub(in crate::hir_builder) fn synthesize_const(ctx: &mut LowerCtx, name: &str, s
         return false;
     };
     let (ty_ref, value) = (export.ty.clone(), export.value.clone());
+    let span = super::imported_at(span);
     let ty = lower_type_ref(ctx, &ty_ref, span);
     let init = const_value(ctx, &value);
     let id = ctx.program.push_global(HirGlobal {

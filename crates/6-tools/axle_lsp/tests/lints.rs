@@ -19,7 +19,7 @@ fn lints_of(src: &str) -> Vec<lints::Lint> {
 
 fn has(ls: &[lints::Lint], code: &str, needle: &str) -> bool {
     ls.iter()
-        .any(|l| l.code == code && l.message.contains(needle))
+        .any(|l| l.finding.code() == code && l.message.contains(needle))
 }
 
 #[test]

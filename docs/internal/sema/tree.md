@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50914  (299 files)
+  hir_builder/                             50932  (299 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -600,24 +600,24 @@ src/
       target_filter.rs                       280
       use_tree.rs                            129
       xcrate.rs                               75
-    stdlib_class/                           8411  (40 files)
+    stdlib_class/                           8429  (40 files)
       abstract_instances.rs                   86
       body_remap.rs                          164
       ctor_shape.rs                          153
       definition.rs                          106
-      free_function.rs                       255
+      free_function.rs                       261
       generic_template.rs                    343
       handle_verdict.rs                      156
-      mod.rs                                 181
+      mod.rs                                 188
       native_fn.rs                           199
       register.rs                            390
       register_dtor.rs                        72
       register_methods.rs                    114
-      synthesize.rs                          411
-      synthesize_const.rs                     74
-      synthesize_struct.rs                   132
+      synthesize.rs                          412
+      synthesize_const.rs                     75
+      synthesize_struct.rs                   133
       synthesize_tests.rs                    468
-      synthesize_trait.rs                    209
+      synthesize_trait.rs                    211
       type_ref.rs                            198
       instantiate/                          4700  (22 files)
         args.rs                              159

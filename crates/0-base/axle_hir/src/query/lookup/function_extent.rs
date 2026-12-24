@@ -45,7 +45,7 @@ impl HirFunction {
     /// widened to the end of the body when the body is in `source`.
     pub fn extent(&self, source: SourceId) -> Option<FunctionExtent> {
         let own = self.span;
-        if own.source() != source {
+        if !own.is_written_in(source) {
             return None;
         }
         let body = self.body.span;

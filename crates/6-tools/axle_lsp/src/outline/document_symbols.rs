@@ -1,207 +1,144 @@
 //! `textDocument/documentSymbol` handler.
 //!
-//! Walks the top level of `HirProgram` and produces a flat
-//! `Vec<DocumentSymbol>`. Classes nest their methods and fields;
-//! everything else (top-level functions, structs, enums,
-//! traits, aliases) appears at the root. Symbols defined in
-//! anonymous source ids (synthetic ctors, etc.) are skipped. A generic
-//! appears once: its instantiated types are records the compiler made, and its
-//! instantiated functions carry the template's span.
+//! The outline of one file: its types, each holding its fields, variants and
+//! methods, then its free functions. It lists what the author wrote in this file,
+//! so a generic appears once and neither an import nor a constructor the compiler
+//! made appears at all.
 
 use std::collections::HashSet;
 
 use tower_lsp::lsp_types::{DocumentSymbol, SymbolKind};
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::TypeId;
+use axle_hir_core::ids::{FunctionId, TypeId};
 
-use axle_hir::program::{HirFunction, HirTypeDef};
+use axle_hir::program::{HirField, HirFunction, HirTypeDef};
 
 use crate::hover::render;
 use crate::navigation::unit_view::UnitView;
+use crate::outline::symbol_kind;
 use crate::session::conversions::to_tower_range;
 use crate::session::document::Document;
 
-#[allow(deprecated)] // DocumentSymbol.deprecated — required field on the wire.
+/// The outline of `doc`, empty while no analysis landed.
 pub fn symbols(doc: &Document) -> Vec<DocumentSymbol> {
     let Some(report) = &doc.report else {
         return Vec::new();
     };
-    let Some(view) = UnitView::of_report(report) else {
+    let Some(unit) = UnitView::of_report(report) else {
         return Vec::new();
     };
-    let hir = view.hir;
 
-    // `documentSymbol` is a per-file request, but the HIR is the merged
-    // multi-file unit. Filter to this document's source id so a sibling
-    // file's (and the stdlib's) symbols don't leak into the outline at
-    // bogus positions — mirrors `lints` / `semantic_tokens`.
-    let source = report.source_id;
+    let types = unit
+        .hir
+        .types_written_in(report.source_id)
+        .filter_map(|(id, def)| unit.type_symbol(id, def));
 
-    let mut out = Vec::new();
-    // Types first — classes, structs, enums, traits.
-    for (tid, def) in &hir.types {
-        if def.instantiated_from().is_some() {
-            continue;
-        }
-        if hir.type_def_span(*tid).map(|s| s.source()) != Some(source) {
-            continue;
-        }
-        if let Some(sym) = view.type_symbol(*tid, def) {
-            out.push(sym);
-        }
-    }
-    // Top-level functions: a method, constructor or destructor of any type —
-    // a class, a struct, an enum, a synthesised `E::from` — belongs to it.
-    let mut seen_functions: HashSet<(u32, u32)> = HashSet::new();
-    for f in &hir.functions {
-        if f.kind.class().is_some() {
-            continue;
-        }
-        if f.span.source() != source || !seen_functions.insert((f.span.start(), f.span.end())) {
-            continue;
-        }
-        if let Some(sym) = view.function_symbol(f, SymbolKind::FUNCTION) {
-            out.push(sym);
-        }
-    }
-    out
+    // The instances of a generic function all carry the template's span.
+    let mut places = HashSet::new();
+    let free_functions = unit
+        .hir
+        .functions_written_in(report.source_id)
+        .filter(|f| f.kind.class().is_none())
+        .filter(|f| places.insert(f.span))
+        .filter_map(|f| unit.function_symbol(f, SymbolKind::FUNCTION));
+
+    types.chain(free_functions).collect()
 }
 
-/// The outline entries of one project unit.
+/// One entry of the outline before it takes its wire form.
+struct Entry<'a> {
+    name: &'a str,
+    kind: SymbolKind,
+    span: Span,
+    detail: Option<String>,
+    children: Option<Vec<DocumentSymbol>>,
+}
+
 impl UnitView<'_> {
-    #[allow(deprecated)]
     fn type_symbol(&self, id: TypeId, def: &HirTypeDef) -> Option<DocumentSymbol> {
-        let (hir, source_map) = (self.hir, self.source_map);
+        self.symbol(Entry {
+            name: def.name(),
+            kind: symbol_kind::of_type(def)?,
+            span: self.hir.type_def_span(id)?,
+            detail: None,
+            children: Some(self.members(def)),
+        })
+    }
+
+    /// What the outline nests under a type.
+    fn members(&self, def: &HirTypeDef) -> Vec<DocumentSymbol> {
         match def {
             HirTypeDef::Class {
-                name,
-                fields,
-                methods,
-                ..
+                fields, methods, ..
             }
             | HirTypeDef::Exception {
-                name,
-                fields,
-                methods,
-                ..
+                fields, methods, ..
             } => {
-                let span = hir.type_def_span(id)?;
-                let mut children = Vec::new();
-                for f in fields {
-                    if let Some(sym) = self.simple_symbol(&f.name, SymbolKind::FIELD, f.span) {
-                        children.push(sym);
-                    }
-                }
-                for &mid in methods {
-                    if let Some(method) = hir.functions.get(mid.0 as usize) {
-                        if let Some(sym) = self.function_symbol(method, SymbolKind::METHOD) {
-                            children.push(sym);
-                        }
-                    }
-                }
-                let sym = DocumentSymbol {
-                    name: name.clone(),
-                    detail: None,
-                    kind: SymbolKind::CLASS,
-                    tags: None,
-                    deprecated: None,
-                    range: to_tower_range(source_map.span_to_lsp_range(span)?),
-                    selection_range: to_tower_range(source_map.span_to_lsp_range(span)?),
-                    children: Some(children),
-                };
-                Some(sym)
+                let mut members = self.field_symbols(fields);
+                members.extend(self.method_symbols(methods));
+                members
             }
-            HirTypeDef::Struct { name, fields, .. } => {
-                let span = hir.type_def_span(id)?;
-                let children: Vec<_> = fields
-                    .iter()
-                    .filter_map(|f| self.simple_symbol(&f.name, SymbolKind::FIELD, f.span))
-                    .collect();
-                Some(DocumentSymbol {
-                    name: name.clone(),
-                    detail: None,
-                    kind: SymbolKind::STRUCT,
-                    tags: None,
-                    deprecated: None,
-                    range: to_tower_range(source_map.span_to_lsp_range(span)?),
-                    selection_range: to_tower_range(source_map.span_to_lsp_range(span)?),
-                    children: Some(children),
-                })
-            }
-            HirTypeDef::Enum { name, variants, .. } => {
-                let span = hir.type_def_span(id)?;
-                let children: Vec<_> = variants
-                    .iter()
-                    .filter_map(|v| self.simple_symbol(&v.name, SymbolKind::ENUM_MEMBER, v.span))
-                    .collect();
-                Some(DocumentSymbol {
-                    name: name.clone(),
-                    detail: None,
-                    kind: SymbolKind::ENUM,
-                    tags: None,
-                    deprecated: None,
-                    range: to_tower_range(source_map.span_to_lsp_range(span)?),
-                    selection_range: to_tower_range(source_map.span_to_lsp_range(span)?),
-                    children: Some(children),
-                })
-            }
-            HirTypeDef::Trait { name, methods, .. } => {
-                let span = hir.type_def_span(id)?;
-                let children: Vec<_> = methods
-                    .iter()
-                    .filter_map(|m| self.simple_symbol(&m.name, SymbolKind::METHOD, m.span))
-                    .collect();
-                Some(DocumentSymbol {
-                    name: name.clone(),
-                    detail: None,
-                    kind: SymbolKind::INTERFACE,
-                    tags: None,
-                    deprecated: None,
-                    range: to_tower_range(source_map.span_to_lsp_range(span)?),
-                    selection_range: to_tower_range(source_map.span_to_lsp_range(span)?),
-                    children: Some(children),
-                })
-            }
-            // Type aliases are transparent name shortcuts — not shown as
-            // their own outline entry (matching `workspace/symbol`).
-            HirTypeDef::Alias { .. } => None,
+            HirTypeDef::Struct { fields, .. } => self.field_symbols(fields),
+            HirTypeDef::Enum { variants, .. } => variants
+                .iter()
+                .filter_map(|v| self.named_symbol(&v.name, SymbolKind::ENUM_MEMBER, v.span))
+                .collect(),
+            HirTypeDef::Trait { methods, .. } => methods
+                .iter()
+                .filter_map(|m| self.named_symbol(&m.name, SymbolKind::METHOD, m.span))
+                .collect(),
+            HirTypeDef::Alias { .. } => Vec::new(),
         }
     }
 
-    #[allow(deprecated)]
+    fn field_symbols(&self, fields: &[HirField]) -> Vec<DocumentSymbol> {
+        fields
+            .iter()
+            .filter_map(|f| self.named_symbol(&f.name, SymbolKind::FIELD, f.span))
+            .collect()
+    }
+
+    fn method_symbols(&self, methods: &[FunctionId]) -> Vec<DocumentSymbol> {
+        methods
+            .iter()
+            .filter_map(|id| self.hir.try_function(*id))
+            .filter_map(|f| self.function_symbol(f, SymbolKind::METHOD))
+            .collect()
+    }
+
     fn function_symbol(&self, f: &HirFunction, kind: SymbolKind) -> Option<DocumentSymbol> {
-        if f.span.source().is_anonymous() {
-            return None;
-        }
-        let range = to_tower_range(self.source_map.span_to_lsp_range(f.span)?);
-        Some(DocumentSymbol {
-            name: f.name.clone(),
-            detail: Some(render::function_signature(self.hir, f)),
+        self.symbol(Entry {
+            name: &f.name,
             kind,
-            tags: None,
-            deprecated: None,
-            range,
-            selection_range: range,
+            span: f.span,
+            detail: Some(render::function_signature(self.hir, f)),
             children: None,
         })
     }
 
-    #[allow(deprecated)]
-    fn simple_symbol(&self, name: &str, kind: SymbolKind, span: Span) -> Option<DocumentSymbol> {
-        if span.source().is_anonymous() {
-            return None;
-        }
-        let range = to_tower_range(self.source_map.span_to_lsp_range(span)?);
-        Some(DocumentSymbol {
-            name: name.into(),
-            detail: None,
+    fn named_symbol(&self, name: &str, kind: SymbolKind, span: Span) -> Option<DocumentSymbol> {
+        self.symbol(Entry {
+            name,
             kind,
+            span,
+            detail: None,
+            children: None,
+        })
+    }
+
+    #[allow(deprecated)] // `DocumentSymbol::deprecated` is required on the wire.
+    fn symbol(&self, entry: Entry<'_>) -> Option<DocumentSymbol> {
+        let range = to_tower_range(self.source_map.span_to_lsp_range(entry.span)?);
+        Some(DocumentSymbol {
+            name: entry.name.to_string(),
+            detail: entry.detail,
+            kind: entry.kind,
             tags: None,
             deprecated: None,
             range,
             selection_range: range,
-            children: None,
+            children: entry.children,
         })
     }
 }

@@ -20,7 +20,7 @@ fn actions_for_lint(src: &str, code: &str) -> Vec<CodeAction> {
     let hir = &report.analysis.as_ref().expect("program compiles").hir;
     let lint = lints::collect(hir, report.source_id)
         .into_iter()
-        .find(|l| l.code == code)
+        .find(|l| l.finding.code() == code)
         .expect("the lint fires");
     let mut doc = Document::new(src, 1);
     doc.report = Some(report);

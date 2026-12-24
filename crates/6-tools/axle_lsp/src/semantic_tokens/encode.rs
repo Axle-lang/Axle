@@ -1,80 +1,89 @@
 //! Delta-compression of raw tokens into the LSP wire format.
 //!
-//! Each `RawToken` resolves to `(line, character, length, type, mods)`
-//! through the `SourceMap`, then the stream is sorted, de-duplicated, and
-//! turned into the 5-tuple delta encoding the protocol mandates (the first
-//! tuple absolute, the rest relative to the previous token).
+//! Each `RawToken` is placed on its line through the `SourceMap`, then the
+//! stream is sorted, de-duplicated, and turned into the delta encoding the protocol mandates (the first
+//! token absolute, the rest relative to the previous token).
 
-use tower_lsp::lsp_types::{Range, SemanticToken};
+use tower_lsp::lsp_types::{Position, Range, SemanticToken};
 
-use super::collector::TokenCollector;
+use axle_diagnostics::SourceMap;
+
+use super::collector::{RawToken, TokenCollector};
+
+/// A token where the editor will draw it. Columns and lengths count UTF-16 code
+/// units, as the wire format does.
+struct PlacedToken {
+    line: u32,
+    character: u32,
+    length: u32,
+    kind: u32,
+    modifiers: u32,
+}
+
+impl PlacedToken {
+    /// `None` for a token with no place in the text, an empty one, or one that
+    /// spans several lines, which the wire format cannot say.
+    fn of(raw: &RawToken, source_map: &SourceMap) -> Option<Self> {
+        let range = source_map.span_to_lsp_range(raw.span)?;
+        let on_one_line = range.start.line == range.end.line;
+        let length = range.end.character.saturating_sub(range.start.character);
+        if !on_one_line || length == 0 {
+            return None;
+        }
+        Some(Self {
+            line: range.start.line,
+            character: range.start.character,
+            length,
+            kind: raw.ty as u32,
+            modifiers: raw.mods,
+        })
+    }
+
+    /// This token as an offset from `previous`, the start of the token before it.
+    fn relative_to(&self, previous: Position) -> SemanticToken {
+        let delta_line = self.line - previous.line;
+        let delta_start = match delta_line {
+            0 => self.character - previous.character,
+            _ => self.character,
+        };
+        SemanticToken {
+            delta_line,
+            delta_start,
+            length: self.length,
+            token_type: self.kind,
+            token_modifiers_bitset: self.modifiers,
+        }
+    }
+}
 
 impl TokenCollector<'_> {
-    /// Resolve each collected `RawToken` into `(line, character, length, type,
-    /// mods)` via the SourceMap, then encode as delta-compressed LSP tokens.
-    ///
-    /// Positions and length go through [`axle_diagnostics::SourceMap::span_to_lsp_range`],
-    /// the one UTF-16-aware conversion the diagnostics path already uses — so a
-    /// multi-byte character before (or inside) a token shifts neither its
-    /// column nor its length. The wire format counts UTF-16 code units, not
-    /// bytes.
+    /// The collected tokens in wire form, limited to the lines of `window` when
+    /// the client asked for a range.
     pub(super) fn encode(
         &self,
-        source_map: &axle_diagnostics::SourceMap,
+        source_map: &SourceMap,
         window: Option<Range>,
     ) -> Vec<SemanticToken> {
-        let mut resolved: Vec<(u32, u32, u32, u32, u32)> = Vec::with_capacity(self.raw.len());
-        for t in &self.raw {
-            let range = match source_map.span_to_lsp_range(t.span) {
-                Some(r) => r,
-                None => continue,
-            };
-            // Require single-line tokens — LSP's delta format can't encode
-            // multi-line tokens directly.
-            if range.start.line != range.end.line {
-                continue;
-            }
-            let line = range.start.line;
-            // For a range request, keep only tokens on a line inside the
-            // requested window (inclusive of both endpoints).
-            if let Some(w) = window {
-                if line < w.start.line || line > w.end.line {
-                    continue;
-                }
-            }
-            let character = range.start.character;
-            let length = range.end.character.saturating_sub(range.start.character);
-            if length == 0 {
-                continue;
-            }
-            resolved.push((line, character, length, t.ty as u32, t.mods));
-        }
-        resolved.sort_by_key(|r| (r.0, r.1));
-        // Drop duplicates produced by overlapping HIR nodes that share the
-        // same source span (e.g. a method call that surfaces both `Method` and
-        // the receiver under the same `callee_span` after sema-side rewrites).
-        resolved.dedup_by_key(|r| (r.0, r.1, r.2));
+        let is_wanted = |token: &PlacedToken| {
+            window.is_none_or(|w| (w.start.line..=w.end.line).contains(&token.line))
+        };
+        let mut tokens: Vec<PlacedToken> = self
+            .raw
+            .iter()
+            .filter_map(|raw| PlacedToken::of(raw, source_map))
+            .filter(is_wanted)
+            .collect();
+        // The sort is stable, so of two tokens on one place the first collected
+        // wins: what sema decided is collected before any lexical guess.
+        tokens.sort_by_key(|token| (token.line, token.character));
+        tokens.dedup_by_key(|token| (token.line, token.character, token.length));
 
-        let mut out = Vec::with_capacity(resolved.len());
-        let mut prev_line = 0u32;
-        let mut prev_char = 0u32;
-        for (line, character, length, ty, mods) in resolved {
-            let delta_line = line - prev_line;
-            let delta_start = if delta_line == 0 {
-                character - prev_char
-            } else {
-                character
-            };
-            out.push(SemanticToken {
-                delta_line,
-                delta_start,
-                length,
-                token_type: ty,
-                token_modifiers_bitset: mods,
-            });
-            prev_line = line;
-            prev_char = character;
+        let mut previous = Position::new(0, 0);
+        let mut encoded = Vec::with_capacity(tokens.len());
+        for token in tokens {
+            encoded.push(token.relative_to(previous));
+            previous = Position::new(token.line, token.character);
         }
-        out
+        encoded
     }
 }

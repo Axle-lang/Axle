@@ -67,6 +67,7 @@ pub(in crate::hir_builder) fn synthesize(
     if let Some(id) = ctx.synthesized_type(class_name) {
         return Some(id);
     }
+    let span = super::imported_at(span);
 
     // Reserve the id and register the name first: the definition pushed here is a
     // placeholder, replaced in `ClassSite::materialise`, but its id is final, so every
