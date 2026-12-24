@@ -71,7 +71,7 @@ fn test_hover_on_index_bracket_shows_index_expression_role() {
 }
 
 #[test]
-fn test_hover_on_new_keyword_shows_stack_allocation_role() {
+fn test_hover_on_new_keyword_shows_new_object_role() {
     // `own`-mode `new Point(...)` lowers to a `StackAlloc` wrapper; the
     // cursor on the `new` keyword sits before the nested constructor call's
     // own span begins, so only the wrapper's span covers it.
@@ -83,5 +83,5 @@ fn test_hover_on_new_keyword_shows_stack_allocation_role() {
     let line = prefix.matches('\n').count() as u32;
     let col = prefix.rsplit('\n').next().unwrap().chars().count() as u32;
     let text = hover_text(&doc, Position::new(line, col));
-    assert_eq!(text, "```axle\nPoint*\n```\n\n*stack allocation*");
+    assert_eq!(text, "```axle\nPoint*\n```\n\n*new object*");
 }

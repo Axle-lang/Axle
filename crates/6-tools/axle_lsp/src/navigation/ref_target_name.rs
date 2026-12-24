@@ -49,10 +49,10 @@ fn inheritance_relatives(hir: &HirProgram, class: TypeId) -> Vec<TypeId> {
 
 /// Whether `class` declares a method spelled `name` in its own method table.
 fn declares_method_named(hir: &HirProgram, class: TypeId, name: &str) -> bool {
-    hir.types.get(class.0 as usize).is_some_and(|(_, def)| {
+    hir.try_type_def(class).is_some_and(|def| {
         def.method_slots()
             .iter()
-            .filter_map(|fid| hir.functions.get(fid.0 as usize))
+            .filter_map(|fid| hir.try_function(*fid))
             .any(|f| naming::short_method_name(&f.name) == name)
     })
 }
@@ -63,21 +63,21 @@ impl RefTarget {
     pub(crate) fn name_in(&self, hir: &HirProgram) -> Option<String> {
         match *self {
             RefTarget::Local { fn_id, local } => {
-                let f = hir.functions.get(fn_id.0 as usize)?;
+                let f = hir.try_function(fn_id)?;
                 f.locals
                     .iter()
                     .find(|l| l.id == local)
                     .map(|l| l.name.clone())
             }
             RefTarget::Param { fn_id, param } => {
-                let f = hir.functions.get(fn_id.0 as usize)?;
+                let f = hir.try_function(fn_id)?;
                 f.params
                     .iter()
                     .find(|p| p.id == param)
                     .map(|p| p.name.clone())
             }
             RefTarget::Function(fid) => {
-                let f = hir.functions.get(fid.0 as usize)?;
+                let f = hir.try_function(fid)?;
                 Some(naming::short_method_name(&f.name).to_string())
             }
             RefTarget::Method { class, method } => {
@@ -85,7 +85,7 @@ impl RefTarget {
                 Some(naming::short_method_name(&f.name).to_string())
             }
             RefTarget::Field { origin, index } => {
-                let (_, def) = hir.types.get(origin.0 as usize)?;
+                let def = hir.try_type_def(origin)?;
                 let field = def.declared_fields().get(usize::try_from(index).ok()?)?;
                 Some(field.name.clone())
             }
@@ -113,20 +113,16 @@ impl RefTarget {
     /// symbol of the same scope already holds, silently merging the two.
     pub(crate) fn collides_with(&self, hir: &HirProgram, new_name: &str) -> bool {
         match *self {
-            RefTarget::Local { fn_id, local } => {
-                hir.functions.get(fn_id.0 as usize).is_some_and(|f| {
-                    f.locals.iter().any(|l| l.id != local && l.name == new_name)
-                        || f.params.iter().any(|p| p.name == new_name)
-                        || shadows_program_name(hir, new_name, None)
-                })
-            }
-            RefTarget::Param { fn_id, param } => {
-                hir.functions.get(fn_id.0 as usize).is_some_and(|f| {
-                    f.params.iter().any(|p| p.id != param && p.name == new_name)
-                        || f.locals.iter().any(|l| l.name == new_name)
-                        || shadows_program_name(hir, new_name, None)
-                })
-            }
+            RefTarget::Local { fn_id, local } => hir.try_function(fn_id).is_some_and(|f| {
+                f.locals.iter().any(|l| l.id != local && l.name == new_name)
+                    || f.params.iter().any(|p| p.name == new_name)
+                    || shadows_program_name(hir, new_name, None)
+            }),
+            RefTarget::Param { fn_id, param } => hir.try_function(fn_id).is_some_and(|f| {
+                f.params.iter().any(|p| p.id != param && p.name == new_name)
+                    || f.locals.iter().any(|l| l.name == new_name)
+                    || shadows_program_name(hir, new_name, None)
+            }),
             RefTarget::Function(fid) => {
                 let is_free = hir
                     .functions
@@ -135,7 +131,7 @@ impl RefTarget {
                 is_free && shadows_program_name(hir, new_name, Some(fid))
             }
             RefTarget::Method { class, method } => {
-                let Some((_, def)) = hir.types.get(class.0 as usize) else {
+                let Some(def) = hir.try_type_def(class) else {
                     return false;
                 };
                 let in_own_table = def
@@ -143,7 +139,7 @@ impl RefTarget {
                     .iter()
                     .enumerate()
                     .filter(|(slot, _)| *slot != method.0 as usize)
-                    .filter_map(|(_, fid)| hir.functions.get(fid.0 as usize))
+                    .filter_map(|(_, fid)| hir.try_function(*fid))
                     .any(|f| naming::short_method_name(&f.name) == new_name);
                 // A relative declaring the name would turn the renamed method
                 // into its override, or into what it overrides.
@@ -153,7 +149,7 @@ impl RefTarget {
                         .any(|relative| declares_method_named(hir, relative, new_name))
             }
             RefTarget::Field { origin, index } => {
-                let Some((_, def)) = hir.types.get(origin.0 as usize) else {
+                let Some(def) = hir.try_type_def(origin) else {
                     return false;
                 };
                 def.declared_fields()

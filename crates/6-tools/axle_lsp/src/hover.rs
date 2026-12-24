@@ -1,357 +1,89 @@
-//! `textDocument/hover` handler.
+//! `textDocument/hover`: what the code under the cursor is.
 //!
-//! Resolves the cursor to a [`HirNodeId`] via
-//! [`SpanIndex::smallest_enclosing`], then walks the HIR to locate
-//! the matching [`HirExpr`] and render its type as a markdown block.
+//! The first part that has an answer gives it: a `use` line, an operator, an
+//! expression, a declared name, then a keyword. Each builds a [`Card`] with
+//! [`DocCtx`], which holds what they all read.
 //!
-//! Only expressions surface — statement nodes don't carry a node id
-//! (see `span_index.rs`), and the enclosing expression always
-//! reaches the cursor for a well-formed file.
+//! Hover maps a place of the text to a node, so it reads an analysis with the text
+//! it describes, never an older program against the edited text.
 
 mod arguments;
+mod card;
+mod declaration;
 pub mod doc_comments;
 pub mod doc_tags;
 pub(crate) mod hover_docs;
 mod hover_import;
-pub(crate) mod hover_keyword;
+mod hover_keyword;
 mod kinds;
+mod memory;
+mod operations;
 pub mod render;
+mod value;
+pub(crate) mod waiting;
 
-use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position};
-
-use axle_diagnostics::Span;
-use axle_hir_core::naming;
-use axle_hir_core::ty::HirType;
-
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::HirTypeDef;
+use tower_lsp::lsp_types::{Hover, Position};
 
 use crate::navigation::goto;
 use crate::session::conversions::position_to_offset;
 use crate::session::document::Document;
-use crate::session::memory;
-use crate::signature_help::builtin_signature;
-use hover_docs::DocCtx;
 
-/// Compute the hover payload for `position` in `doc`.
+use card::Card;
+use hover_docs::DocCtx;
+use hover_keyword::{Construct, Role};
+
+/// The hover for `position` in `doc`.
 pub fn hover_at(doc: &Document, position: Position) -> Option<Hover> {
-    // A word of a `use` line: no HIR node survives lowering for it, and the
-    // answer comes from the rope and the files, so it needs no analysis — a
-    // file with an error elsewhere still explains its imports.
-    if let Some(block) = hover_import::resolve(doc, position) {
-        return Some(markup(block));
+    // No node survives a `use` line, and the answer needs no analysis: a file with
+    // an error elsewhere still explains its imports.
+    if let Some(import) = hover_import::resolve(doc, position) {
+        return Some(Card::of_markdown(import).into_hover());
     }
-    // Hover maps the cursor's byte offset to a node, so it reads the current
-    // analysis only — resolving that offset against a stale last-good HIR
-    // would land on a node the edited rope no longer holds there.
-    let (report, analysis) = doc.current_analysis()?;
-    let offset = position_to_offset(&doc.rope, position)?;
-    let (source, comments) = doc.doc_comments();
-    // Doc-resolution context: the active file's cached scan plus the
-    // compilation-unit source map, so a symbol's docs resolve from its own
-    // file whether that's this one or a sibling.
-    let ctx = DocCtx {
-        hir: &analysis.hir,
-        active: report.source_id,
-        src_text: source,
-        comments,
-        source_map: &report.source_map,
+    let Some((report, analysis)) = doc.current_analysis() else {
+        let (before, position) = doc.before_the_edit(position)?;
+        return hover_at(before, position);
     };
 
-    // 0. An operator under the cursor (`??`, `as`, `..`, `>>>`, …). Its
-    //    construct doc beats the enclosing expression — punctuation has no
-    //    useful value hover, and the operands already show their types.
+    let offset = position_to_offset(&doc.rope, position)?;
+    let (src_text, comments) = doc.doc_comments();
+    let ctx = DocCtx {
+        report,
+        analysis,
+        src_text,
+        comments,
+    };
+
+    // An operator is explained before the expression around it, whose type its
+    // operands already show. A keyword such as `self` leaves the expression first.
     let keyword = hover_keyword::resolve(doc, offset);
-    if let Some(k) = &keyword {
-        if k.is_operator {
-            return Some(k.hover.clone());
-        }
-    }
-
-    // 1. Expression under the cursor — the common case.
-    if let Some(node) = analysis
-        .span_index
-        .smallest_enclosing(report.source_id, offset)
+    if let Some(Construct {
+        role: Role::Operator,
+        card,
+    }) = keyword
     {
-        if let Some((expr, enclosing)) = goto::find_expr_with_fn(&analysis.hir, node) {
-            // Documentation for the declaration the cursor's expression
-            // refers to: a user declaration in this document, or a stdlib
-            // symbol from the embedded metadata.
-            let doc_md = ctx
-                .user_doc(&expr)
-                .or_else(|| ctx.stdlib_doc(&expr))
-                // Fallback: hovering a value (variable / parameter / field)
-                // whose type is a class/trait/struct/enum surfaces that
-                // type's axle-doc — first a user declaration (this file or a
-                // sibling), then an imported (stdlib) one.
-                .or_else(|| ctx.doc_of_type(&expr.ty));
-            // How the compiler treats a local / parameter (tier, ownership,
-            // mutation, slot), read off sema's stamps in the enclosing fn.
-            let memory_md = enclosing.and_then(|f| memory::describe(&expr.kind, f));
-            // The parameter this expression fills, when it is a call
-            // argument — what the callee expects in this slot.
-            let param_md = ctx.expected_param_block(&doc.rope, offset);
-            if arguments::is_pure_literal(&expr.kind) {
-                // A literal carries no value beyond its type. As an
-                // argument the expected-parameter block replaces it;
-                // otherwise, with no memory note and no doc, it earns no
-                // hover at all.
-                if let Some(block) = param_md {
-                    return Some(markup(block));
-                }
-                if memory_md.is_none() && doc_md.is_none() {
-                    return None;
-                }
-            }
-            let mut hover = ctx.render_hover(&expr, memory_md, doc_md);
-            if let Some(block) = param_md {
-                append_section(&mut hover, &block);
-            }
-            return Some(hover);
-        }
+        return Some(card.into_hover());
     }
 
-    // 2. Declaration identifier under the cursor — a binding / type name
-    //    carries no expression node, so resolve it by declaration span.
-    if let Some(h) = ctx.hover_declaration(offset) {
-        return Some(h);
+    let node = analysis
+        .span_index
+        .smallest_enclosing(report.source_id, offset);
+    let expression = node.and_then(|node| goto::find_expr_with_fn(&analysis.hir, node));
+    if let Some((expr, enclosing)) = expression {
+        let expected = ctx.expected_param_block(&doc.rope, offset);
+        let card = ctx.expression_card(&expr, enclosing, offset, expected)?;
+        return Some(card.into_hover());
     }
 
-    // 3. A word keyword carries no HIR node (`own`, `defer`, `fn`, `static`,
-    //    …) — fall back to its construct doc.
-    keyword.map(|k| k.hover)
-}
-
-impl DocCtx<'_> {
-    /// Hover for a declaration identifier (a binding / type name), which has
-    /// no `HirExpr` node in the span index — matched against the declaration
-    /// spans sema stamps.
-    fn hover_declaration(&self, offset: u32) -> Option<Hover> {
-        let hir = self.hir;
-        let source = self.active;
-        // Local / parameter declarations, scoped to their function. Memory
-        // behaviour is most useful right here, at the `let` / parameter.
-        for f in &hir.functions {
-            for p in &f.params {
-                if p.span.contains(source, offset) && self.touches_name(offset, &p.name) {
-                    let mem = memory::describe(&HirExprKind::Param(p.id), f);
-                    return Some(self.binding_hover(&p.ty, "parameter", mem));
-                }
-            }
-            // A binding the compiler wrote into a loop's own AST carries the span of
-            // the loop head; it is nothing the author can hover.
-            for l in f.locals.iter().filter(|l| !naming::is_internal(&l.name)) {
-                if l.span.contains(source, offset) && self.touches_name(offset, &l.name) {
-                    let mem = memory::describe(&HirExprKind::Local(l.id), f);
-                    return Some(self.binding_hover(&l.ty, "local binding", mem));
-                }
-            }
-        }
-        // A type-declaration head: show the kind and its axle-doc. The stamped span
-        // covers only the keyword, so accept the cursor anywhere through the name
-        // token — the user usually hovers the name, not the keyword.
-        for (id, def) in &hir.types {
-            let Some(span) = hir.type_def_span(*id) else {
-                continue;
-            };
-            if span.source() != source {
-                continue;
-            }
-            let name = render::type_name(hir, *id).unwrap_or_default();
-            let head_end = self.head_through_name(span, &name);
-            if offset < span.start() || offset >= head_end {
-                continue;
-            }
-            let kind = match def {
-                HirTypeDef::Class { .. } => "class",
-                HirTypeDef::Exception { .. } => "exception",
-                HirTypeDef::Trait { .. } => "trait",
-                HirTypeDef::Struct { .. } => "struct",
-                HirTypeDef::Enum { .. } => "enum",
-                HirTypeDef::Alias { .. } => "type alias",
-            };
-            let mut value = format!("```axle\n{kind} {name}\n```");
-            // A type-decl head is filtered to the active file above, so its doc
-            // comes from the cached scan.
-            if let Some(md) = self.comments.markdown_for(self.src_text, span.start()) {
-                value.push_str("\n\n---\n\n");
-                value.push_str(&md);
-            }
-            return Some(markup(value));
-        }
-
-        // A field or enum-variant name — declared inside a type, with its own
-        // span but no HIR expression node.
-        self.hover_member(offset)
-    }
-
-    /// Hover for a field declaration (`x : T`) or an enum-variant declaration
-    /// (`Red = 0`) — matched against the member spans sema stamps on each type.
-    fn hover_member(&self, offset: u32) -> Option<Hover> {
-        let source = self.active;
-        for (_, def) in &self.hir.types {
-            match def {
-                HirTypeDef::Class { fields, .. }
-                | HirTypeDef::Exception { fields, .. }
-                | HirTypeDef::Struct { fields, .. } => {
-                    for f in fields {
-                        if f.span.contains(source, offset) {
-                            let mut value = format!(
-                                "```axle\n{} : {}\n```\n\n*field*",
-                                f.name,
-                                render::render_type(self.hir, &f.ty)
-                            );
-                            if let Some(md) = self.doc_of_type(&f.ty) {
-                                value.push_str("\n\n---\n\n");
-                                value.push_str(&md);
-                            }
-                            return Some(markup(value));
-                        }
-                    }
-                }
-                HirTypeDef::Enum { variants, .. } => {
-                    for v in variants {
-                        if v.span.contains(source, offset) {
-                            return Some(markup(format!(
-                                "```axle\n{} = {}\n```\n\n*enum variant*",
-                                v.name, v.discriminant
-                            )));
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        None
-    }
-
-    /// Whether the identifier the byte `offset` touches is `name`. A binding's
-    /// span can reach past its name (a synthesised local inherits the span of
-    /// the construct that introduced it), so a binding answers only when the
-    /// word under the cursor is its own name.
-    fn touches_name(&self, offset: u32, name: &str) -> bool {
-        let offset = offset as usize;
-        if !self.src_text.is_char_boundary(offset) {
-            return false;
-        }
-        hover_import::word_around(self.src_text, offset)
-            .is_some_and(|(start, end)| self.src_text.get(start..end) == Some(name))
-    }
-
-    /// End offset of a type-declaration head — the keyword span extended
-    /// through the name token that follows it in the source (`class Point` →
-    /// past `Point`). Falls back to the keyword-span end when the name can't
-    /// be located right after it.
-    fn head_through_name(&self, kw_span: Span, name: &str) -> u32 {
-        let src_text = self.src_text;
-        let kw_end = kw_span.end() as usize;
-        if name.is_empty() || kw_end > src_text.len() {
-            return kw_span.end();
-        }
-        // The name appears within the few characters after the keyword
-        // (`class`/`trait`/… + whitespace). Bound the search so a later
-        // same-named token elsewhere can't widen the head past its line.
-        let window_end = (kw_end + name.len() + 8).min(src_text.len());
-        match src_text.get(kw_end..window_end).and_then(|w| w.find(name)) {
-            Some(rel) => (kw_end + rel + name.len()) as u32,
-            None => kw_span.end(),
-        }
-    }
-
-    /// Hover body for a binding declaration: type + kind + memory behaviour.
-    fn binding_hover(&self, ty: &HirType, kind: &str, memory_md: Option<String>) -> Hover {
-        let mut value = format!(
-            "```axle\n{}\n```\n\n*{}*",
-            render::render_type(self.hir, ty),
-            kind
-        );
-        // The axle-doc of the binding's type — a user class/trait/struct/enum
-        // (this file or a sibling), else an imported (stdlib) class — comes
-        // first so hovering the `let` / parameter leads with the type's docs.
-        if let Some(md) = self.doc_of_type(ty) {
-            value.push_str("\n\n---\n\n");
-            value.push_str(&md);
-        }
-        // The compiler's memory behaviour is the supporting detail — last.
-        if let Some(md) = memory_md {
-            value.push_str("\n\n---\n\n");
-            value.push_str(&md);
-        }
-        markup(value)
-    }
-
-    fn render_hover(
-        &self,
-        expr: &HirExpr,
-        memory_md: Option<String>,
-        doc_md: Option<String>,
-    ) -> Hover {
-        let hir = self.hir;
-        // The code fence carries the single most informative line: a callee's
-        // full signature for a call, otherwise the expression's type.
-        let signature = self.callable_signature(expr);
-        let code = signature
-            .clone()
-            .unwrap_or_else(|| render::render_type(hir, &expr.ty));
-        let mut value = format!("```axle\n{code}\n```");
-        // A subtle role line — only when the fence isn't already a signature
-        // (which names the callable itself). Italic keeps it subordinate.
-        if signature.is_none() {
-            value.push_str(&format!("\n\n*{}*", self.describe_kind(&expr.kind)));
-        }
-        // The axle-doc of the symbol / its type comes first — it's the primary
-        // explanation. The compiler's memory behaviour is a supporting detail,
-        // so it sits at the very bottom under its own divider.
-        if let Some(md) = doc_md {
-            value.push_str("\n\n---\n\n");
-            value.push_str(&md);
-        }
-        if let Some(md) = memory_md {
-            value.push_str("\n\n---\n\n");
-            value.push_str(&md);
-        }
-        markup(value)
-    }
-
-    /// The full signature of the callee of a call expression
-    /// (`fn name(p: T, …) : R ! E`), or `None` for any non-call — so a hover
-    /// on a call shows *what it invokes*, not merely its return type.
-    fn callable_signature(&self, expr: &HirExpr) -> Option<String> {
-        let HirExprKind::Call(call) = &expr.kind else {
-            return None;
-        };
-        let hir = self.hir;
-        let f = match &call.target {
-            HirCallTarget::Function(id) => hir.functions.get(id.0 as usize)?,
-            HirCallTarget::Method { class, method } => hir.resolve_method(*class, *method)?,
-            HirCallTarget::Builtin(id) => return builtin_signature(*id),
-            _ => return None,
-        };
-        Some(render::function_signature(hir, f))
-    }
-}
-
-fn markup(value: String) -> Hover {
-    Hover {
-        contents: HoverContents::Markup(MarkupContent {
-            kind: MarkupKind::Markdown,
-            value,
-        }),
-        range: None,
-    }
-}
-
-/// Append `section` to a Markdown hover under a horizontal-rule divider,
-/// keeping it visually subordinate to the value's own hover above it.
-fn append_section(hover: &mut Hover, section: &str) {
-    if let HoverContents::Markup(m) = &mut hover.contents {
-        m.value.push_str("\n\n---\n\n");
-        m.value.push_str(section);
-    }
+    let card = ctx
+        .declaration_card(offset)
+        .or_else(|| keyword.map(|k| k.card))?;
+    Some(card.into_hover())
 }
 
 #[cfg(test)]
 mod tests {
+    use tower_lsp::lsp_types::HoverContents;
+
     use super::*;
     use crate::session::analysis::analyze_once;
 
@@ -455,7 +187,7 @@ fn main() : i32 {
             .expect("hover must resolve over `Future::all(...)`");
         let text = hover_markdown(&hover);
         assert!(
-            text.contains("join of futures"),
+            text.contains("one future for several"),
             "expected the JoinCreate role line, got: {text}"
         );
     }
@@ -487,7 +219,7 @@ fn run() : i32 {
             .expect("hover must resolve over `Future::all(...)`");
         let text = hover_markdown(&hover);
         assert!(
-            text.contains("join of futures"),
+            text.contains("one future for several"),
             "expected the JoinCreate role line, got: {text}"
         );
     }

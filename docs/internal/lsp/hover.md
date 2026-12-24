@@ -1,15 +1,18 @@
-# Hover — `hover.rs` + `hover/render.rs` + `session/memory.rs`
+# Hover — `hover.rs` and `hover/`
 
-**What it is.** The tooltip shown when the cursor rests on a name or an operator. **Why it matters.** The type shown is the one sema decided, rendered by one function, so hover cannot disagree with a diagnostic. **How to use it.** Read the resolution order, then the three blocks that make up the payload.
+**What it is.** The tooltip shown when the cursor rests on a name or an operator. **Why it matters.** Everything it says is what sema decided, so hover cannot disagree with a diagnostic. It is also where an author learns what the source does not mark: that a function waits, or who releases a value. **How to use it.** Read the resolution order, then the parts of a card.
 
-`textDocument/hover` is handled by `hover::hover_at` in `crates/6-tools/axle_lsp/src/hover.rs`. It resolves the cursor in order and assembles one Markdown payload from up to three blocks:
+`textDocument/hover` is handled by `hover::hover_at` in `crates/6-tools/axle_lsp/src/hover.rs`. It finds what the cursor is on and builds one `Card` (`hover/card.rs`): a line of code, then sections under rules, the most important first.
 
-1. the **signature** block: the type or signature, rendered once by `hover/render.rs`;
-2. the **documentation** block: the user or stdlib doc comment of what the cursor names, when one exists;
-3. the **memory** block: how the compiler treats a local or parameter, when the cursor is on one;
-4. the **expected-parameter** block: when the cursor is on a call argument, the callee's `name: Type` for that slot and its `@param` text (`hover/arguments.rs`).
+| Part | Says | Built by |
+|---|---|---|
+| code | the signature, the type or the declaration head | `hover/value.rs`, `hover/declaration.rs` |
+| documentation | the doc comment of what the cursor names, else of its type | `hover/hover_docs.rs` |
+| waiting | whether a call waits, and what a `spawn` keeps | `hover/waiting.rs` |
+| memory | who holds the value, and when it is released | `hover/memory.rs` |
+| expected parameter | the `name: Type` an argument fills, with its `@param` text | `hover/arguments.rs` |
 
-A pure literal argument shows only the expected-parameter block. A pure literal anywhere else, with no memory or doc block, earns no hover.
+A section with nothing to say is left out. A literal argument shows only the parameter it fills, and a literal anywhere else has no hover.
 
 ## Request flow
 
@@ -17,40 +20,35 @@ A pure literal argument shows only the expected-parameter block. A pure literal 
 textDocument/hover (uri, position)
         │
         ▼
-doc.current_analysis()            current report only, never last-good
+a word of a `use` line? ──► the module or the imported name, done
+        │
+        ▼
+doc.current_analysis()
+        └─ none yet ──► doc.before_the_edit(position), and the same steps on it
         │
         ▼
 position → byte offset
         │
-        ├─ 0. operator under cursor?  (??, as, .., >>>, …) ──► construct doc, done
+        ├─ 1. operator under the cursor (??, as, .., >>>) ──► its construct doc
         │
-        ├─ 1. span_index.smallest_enclosing(source, offset) → HirNodeId
-        │        └─ goto::find_expr_with_fn → HirExpr + enclosing HirFunction
-        │             signature block + doc block + memory block (locals/params)
+        ├─ 2. smallest expression around the offset
+        │        └─ value.rs: operation, call or value ──► card
         │
-        ├─ 2. no expression → hover_declaration(offset)
-        │        ├─ parameter or local declaration span
-        │        ├─ type declaration head (class / struct / enum / …)
-        │        └─ field or enum-variant name
+        ├─ 3. declared name (declaration.rs)
+        │        parameter, local, function, type, field, enum variant
         │
-        └─ 3. nothing above → keyword construct doc (`own`, `defer`, `fn`, …)
-        │
-        ▼
-Hover { contents: Markup(markdown), range: None }
+        └─ 4. keyword (`own`, `defer`, `fn`) ──► its construct doc
 ```
 
-## Resolution — expression first, declaration second
+The first step with an answer gives it.
 
-1. **Operator under the cursor.** `hover_keyword::resolve` checks whether the cursor sits on an operator token. If so, the operator's construct documentation is the whole answer: punctuation has no useful value hover, and the operands already show their types. The token is found by lexing the document's cached source with the recovering lexer, not the cursor's line alone: a token may span lines, and a word inside a multi-line block comment is no keyword.
-2. **Expression under the cursor.** The offset maps to a `HirNodeId` through `SpanIndex::smallest_enclosing`. `goto::find_expr_with_fn` then returns the matching `HirExpr` and its enclosing `HirFunction`.
+1. **Operator.** Punctuation has no useful value hover, and the operands already show their types. The token is found by lexing the document's cached source with the recovering lexer: a word inside a block comment is no keyword.
+2. **Expression.** The offset maps to a `HirNodeId` through `SpanIndex::smallest_enclosing`, then to the expression and its function through `goto::find_expr_with_fn`. Statements carry no node id (see [`identifier-spans.md`](identifier-spans.md)).
+3. **Declared name.** A binding, a function, a type or a member has no expression node. It is matched against the spans sema stamped on the declarations of the file. A name imported from the stdlib points at its `use` line without being written there, so it never answers for that line.
 
-Only expressions carry node ids; statements do not (see [`identifier-spans.md`](identifier-spans.md)). For a well-formed file the enclosing expression always reaches the cursor.
-3. **Declaration.** A binding, a type name or a member name has no expression node, so when step 2 finds nothing, `hover_declaration` matches the offset against the declaration spans sema stamps:
-   - a parameter or a local, scoped to its function (this is what makes `let x|` hover work);
-   - a type declaration head, which covers the name token even though the stamped span starts at the keyword (so `class Foo` works on `Foo`);
-   - a field or enum-variant name, through `hover_member`.
+## While the author types
 
-Hover reads only the **current** report, through `Document::current_analysis`. A positional answer computed against last-good bytes would point at the wrong code, so while no current analysis exists the handler returns no result.
+A re-analysis takes longer than moving the mouse. Until it lands, hover answers from the text that was analysed, through `Document::before_the_edit`: `session/text_change.rs` finds the part the edit replaced, and maps the cursor back. A word the edit touches has no answer, since it may be another name now.
 
 ## Type rendering — one SSOT
 
@@ -73,37 +71,69 @@ The declaration the cursor refers to is documented from the first source that ha
 | 3 | The type the value evaluates to, when it is a user type | `DocCtx::user_type_doc` |
 | 4 | The type the value evaluates to, from imported metadata | `DocCtx::type_doc` |
 
-`DocCtx` (`hover/hover_docs.rs`) carries the program, the active document's id and cached source scan, and the unit's source map, so these four, the declaration hovers and the expected-parameter block are its methods rather than free functions repeating the same arguments.
+`DocCtx` (`hover/hover_docs.rs`) carries the report, its analysis and the cached source scan. Every part of a card is one of its methods, so none repeats the same arguments.
 
 A call to a runtime builtin such as `Console::println` has no stdlib `FunctionId`. Its doc is recovered by the builtin's bare name, so the hover shows `println` with the Console doc.
 
-## Memory-behaviour block — `session/memory.rs`
+## A call with no declaration
 
-For a **local** or a **parameter**, `memory::describe` renders a block headed **Memory behaviour**. Every fact is read off sema's stamps. Nothing is re-derived:
+A vector operation, a word access or a compiler builtin has no parameter names and no doc comment to read. `hover/operations/` describes each one as a declared function would be:
 
-| Line | Source | Values |
+| File | Describes | Recognised by |
 |---|---|---|
-| Ownership | the parameter's `OwnershipKind` (parameters only) | borrowed (`&`), mutable borrow (`mut`), owned (`own`) |
-| Storage | the type's storage tier, or the borrow / weak / value shape when the type has no tier | stack, arena, owned heap, shared-refcounted, borrow (`&`), weak reference, value (stack) |
-| Mutation | a write-target walk over the enclosing function's body | reassigned, or never reassigned |
-| Slot | the `slot_class` stamp | kept in a register (`Direct`), or addressable (`Alloca`) |
+| `vector.rs` | `i8x16::splat(x)`, `v.sum()` | the call target, over the shape and the lane type of the call |
+| `word_access.rs` | `getU64LE(buf, i)` and siblings | the builtin id, read off the word-access table |
+| `compiler_call.rs` | the builtins the stdlib is written with | the builtin name |
+| `lowered_call.rs` | `getUnchecked(arr, i)`, `a.wrappingAdd(b)`, `Future::all(list)` | the word under the cursor and the node it became |
 
-The mutation walk does not enter lambda bodies: a lambda is a function of its own in the HIR, so a write made inside a lambda does not count here.
+The last file needs the word because the call is gone: sema turns `getUnchecked` into a plain element read. A test walks the builtin table, so a new builtin without a description fails it.
 
-The storage line reads the type. The memory block describes the binding; it does not decide anything for codegen.
+`text.byteAt(i)` calls a library function that takes the text as its first argument. Hover shows it as it was written, `fn string.byteAt(i: i64) : i32`, and not under the symbol the library links to.
 
-Tests: `crates/6-tools/axle_lsp/tests/hover_memory.rs`.
+## Waiting
+
+No keyword marks a function that waits. The card of a function, on its declaration and at its calls, says it:
+
+| Fact | Line |
+|---|---|
+| it waits | **Waits** · calls `read` (line 12). Other tasks run meanwhile. |
+| it calls a function value or an imported body | **May wait** |
+| neither | nothing |
+
+The absence of a line is not a promise: over a program with errors, a call that did not resolve may hide a wait.
+
+On a `spawn`, the card says whether the task keeps a stack while it waits, and why. The reason is the `StackReason` of the frame form.
+
+The facts come from `axle_sema_facts::call::suspending`: `SuspendingFrames` for who waits, `first_wait` for the first cause in evaluation order. They are derived at the first hover that asks, and kept with the analysis. The editor stops before `machine_lowering`, which has the last word on a wait inside a `catch` or a `match` guard, so the line names that exception. See [`../concurrency/spawn-backing.md`](../concurrency/spawn-backing.md).
+
+## Memory
+
+For a local or a parameter, `Binding::memory_section` says who holds the value:
+
+| Line | When |
+|---|---|
+| **Owned** · released at the end of its scope, unless it is given away | the type is `own` |
+| **Shared** · released when its last holder lets go | `Shared<T>` |
+| **Weak** · does not keep the value alive | `Weak<T>` |
+| **Borrowed**, **Borrowed as `mut`**, **Taken with `own`** | how a parameter came in |
+| **Reassigned** in this function | the body writes the binding |
+
+A number gets no line about its holder, because nobody releases it. The text uses the words of the language and never those of the backend: whether a binding needs an addressable slot is no use to its author.
+
+The line reads the declared type. It does not say where the value lives, since the escape passes may place an owned object on the stack; it is released at the same point either way.
+
+Tests: `crates/6-tools/axle_lsp/tests/hover_memory.rs`, `hover_waiting.rs` and `hover_operations.rs` beside it.
 
 ## See also
 
 - [`doc-comments.md`](doc-comments.md): where the user doc text comes from.
 - [`identifier-spans.md`](identifier-spans.md): the span contract that the expression step relies on.
-- [`../memory/README.md`](../memory/README.md): the model the memory block summarises.
+- [`../memory/README.md`](../memory/README.md): the model the memory section summarises.
 - [`capabilities.md`](capabilities.md): handler matrix.
 
 ## Limits / Uncabled
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Memory block for fields, temporaries and other expressions | Not rendered. `memory::describe` returns nothing for any kind other than `Local` and `Param`. | The match in `memory::describe` in `crates/6-tools/axle_lsp/src/session/memory.rs`. |
+| Memory section for fields, temporaries and other expressions | Not rendered. `Binding` names a local or a parameter only. | `Binding::read_by` in `crates/6-tools/axle_lsp/src/hover/memory.rs`. |
 

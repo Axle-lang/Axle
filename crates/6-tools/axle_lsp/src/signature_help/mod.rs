@@ -128,8 +128,8 @@ impl SignatureRequest<'_> {
 /// class or exception, so a stdlib constructor signature can be recovered from
 /// the metadata.
 fn constructor_class_name(type_id: axle_hir_core::ids::TypeId, hir: &HirProgram) -> Option<&str> {
-    match hir.types.get(type_id.0 as usize)? {
-        (_, HirTypeDef::Class { name, .. }) | (_, HirTypeDef::Exception { name, .. }) => Some(name),
+    match hir.try_type_def(type_id)? {
+        HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => Some(name),
         _ => None,
     }
 }
@@ -295,36 +295,13 @@ pub(crate) fn resolve_callee<'a>(
     hir: &'a HirProgram,
 ) -> Option<&'a HirFunction> {
     match &call.target {
-        HirCallTarget::Function(id) => hir.functions.get(id.0 as usize),
-        HirCallTarget::Constructor(type_id) => {
-            // Ctor function name ends with `::__ctor` — search by name.
-            let (_, def) = hir.types.get(type_id.0 as usize)?;
-            let name = match def {
-                HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => name,
-                HirTypeDef::Struct { .. }
-                | HirTypeDef::Trait { .. }
-                | HirTypeDef::Enum { .. }
-                | HirTypeDef::Alias { .. } => return None,
-            };
-            let ctor_name = format!("{}{}", name, naming::CTOR_SUFFIX);
-            hir.functions.iter().find(|f| f.name == ctor_name)
+        HirCallTarget::Function(id) => hir.try_function(*id),
+        HirCallTarget::Constructor(class) => {
+            let constructor = naming::ctor_of(hir.try_type_def(*class)?.name());
+            hir.functions.iter().find(|f| f.name == constructor)
         }
-        HirCallTarget::Method { class, method } => {
-            let (_, def) = hir.types.get(class.0 as usize)?;
-            let methods = match def {
-                HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. } => {
-                    methods
-                }
-                _ => return None,
-            };
-            // `method` indexes into the class's method list (same
-            // shape codegen uses in `resolve_method`) — read the
-            // specific callee, not `methods.first()`.
-            let fid = methods.get(method.0 as usize).copied()?;
-            hir.functions.get(fid.0 as usize)
-        }
-        // An trait call resolves to a contract signature with no
-        // backing `HirFunction` body — no single callee to report here.
+        HirCallTarget::Method { class, method } => hir.resolve_method(*class, *method),
+        // A trait call names a contract, which is no function.
         HirCallTarget::TraitMethod { .. } => None,
         HirCallTarget::Builtin(_)
         | HirCallTarget::VectorBuiltin { .. }
@@ -360,7 +337,7 @@ fn render(
     // Raw parameter names line up index-for-index with `param_labels`
     // (both skip the synthetic `self`), so a label's `@param` body is the
     // one keyed by the parameter's raw spelling.
-    let raw_names = crate::hover::render::param_names(hir, callee);
+    let raw_names = crate::hover::render::param_names(callee);
     let parameters: Vec<ParameterInformation> = param_labels
         .iter()
         .enumerate()

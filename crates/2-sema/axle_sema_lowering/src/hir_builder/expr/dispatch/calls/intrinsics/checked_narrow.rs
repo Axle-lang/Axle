@@ -30,6 +30,7 @@
 //! be reached.
 
 use axle_diagnostics::Span;
+use axle_hir_core::naming::NARROW_CHECKED;
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_interval::Interval;
@@ -44,10 +45,6 @@ use crate::hir_builder::bounds::infer::infer_range;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::types::resolve_type;
-
-/// The reserved name. One spelling, so the reservation and the dispatch
-/// cannot drift.
-pub(crate) const NARROW_CHECKED: &str = "narrowChecked";
 
 /// `true` for the name this module intercepts ahead of user resolution.
 pub(crate) fn is_reserved_intrinsic_name(name: &str) -> bool {

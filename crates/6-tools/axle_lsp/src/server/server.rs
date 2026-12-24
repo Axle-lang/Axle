@@ -1,15 +1,19 @@
 //! `tower-lsp` dispatcher: the `LanguageServer` trait impl.
 //!
 //! Lifecycle / notification handlers (`initialize`, `initialized`,
-//! `did_*`) own the document store and the (debounced) analysis
-//! lifecycle and carry their bodies here. Request handlers forward to
+//! `did_*`) own the document store and carry their bodies here; each
+//! files what must be analysed with [`super::reanalysis`] and returns, so no
+//! notification holds up a request. Request handlers forward to
 //! the inherent `on_*` methods in [`super::requests`] — a trait impl
 //! can't be split across files, so the bodies live there and this block
 //! stays a routing table. Capabilities live in [`super::capabilities`].
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Once};
 
 use dashmap::DashMap;
+use serde_json::json;
+use tokio::task;
 use tower_lsp::jsonrpc::Result as LspResult;
 use tower_lsp::lsp_types::request::{GotoDeclarationParams, GotoDeclarationResponse};
 use tower_lsp::lsp_types::{
@@ -17,14 +21,13 @@ use tower_lsp::lsp_types::{
     CallHierarchyOutgoingCall, CallHierarchyOutgoingCallsParams, CallHierarchyPrepareParams,
     CodeActionOrCommand, CodeActionParams, CodeLens, CodeLensParams, CompletionItem,
     CompletionParams, CompletionResponse, DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
-    DidChangeWatchedFilesRegistrationOptions, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, DidSaveTextDocumentParams, DocumentDiagnosticParams,
-    DocumentDiagnosticReportResult, DocumentFormattingParams, DocumentHighlight,
-    DocumentHighlightParams, DocumentLink, DocumentLinkParams, DocumentRangeFormattingParams,
-    DocumentSymbolParams, DocumentSymbolResponse, FileSystemWatcher, FoldingRange,
-    FoldingRangeParams, GlobPattern, GotoDefinitionParams, GotoDefinitionResponse, Hover,
-    HoverParams, InitializeParams, InitializeResult, InitializedParams, InlayHint, InlayHintParams,
-    Location, MessageType, PrepareRenameResponse, ReferenceParams, Registration, RenameParams,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
+    DocumentDiagnosticParams, DocumentDiagnosticReportResult, DocumentFormattingParams,
+    DocumentHighlight, DocumentHighlightParams, DocumentLink, DocumentLinkParams,
+    DocumentRangeFormattingParams, DocumentSymbolParams, DocumentSymbolResponse, FoldingRange,
+    FoldingRangeParams, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams,
+    InitializeParams, InitializeResult, InitializedParams, InlayHint, InlayHintParams, Location,
+    MessageType, PrepareRenameResponse, ReferenceParams, Registration, RenameParams,
     SelectionRange, SelectionRangeParams, SemanticTokensParams, SemanticTokensRangeParams,
     SemanticTokensRangeResult, SemanticTokensResult, ServerInfo, SignatureHelp,
     SignatureHelpParams, SymbolInformation, TextDocumentPositionParams, TextEdit,
@@ -35,18 +38,18 @@ use tower_lsp::{Client, LanguageServer};
 use tracing::instrument;
 
 use super::capabilities;
-use super::dispatch::{trapped, Settle};
+use super::dispatch::trapped;
+use super::reanalysis::Reanalysis;
 use crate::session::document::Document;
 use crate::session::stdlib;
 
 pub struct AxleLanguageServer {
     pub client: Client,
-    pub documents: DashMap<Url, Document>,
-    /// Per-URI debounce generation. Each edit bumps the counter; an
-    /// analysis task that wakes to find its generation superseded drops
-    /// out, so only the last edit in a burst is analysed. The debounced
-    /// re-analysis + panic-guard machinery lives in [`super::dispatch`].
-    pub(crate) analysis_gen: DashMap<Url, u64>,
+    pub documents: Arc<DashMap<Url, Document>>,
+    /// Keeps the analyses of `documents` current.
+    reanalysis: Arc<Reanalysis>,
+    /// The workers of `reanalysis` start with the session, once.
+    workers_started: Once,
     /// Whether the client advertised `completionItem.snippetSupport` at
     /// `initialize`. Gates `${…}` call snippets: a client that can't
     /// render them would otherwise show the raw tab-stop markers as
@@ -56,22 +59,32 @@ pub struct AxleLanguageServer {
 
 impl AxleLanguageServer {
     pub fn new(client: Client) -> Self {
+        let documents = Arc::new(DashMap::new());
         Self {
+            reanalysis: Arc::new(Reanalysis::new(Arc::clone(&documents), client.clone())),
+            workers_started: Once::new(),
             client,
-            documents: DashMap::new(),
-            analysis_gen: DashMap::new(),
+            documents,
             snippet_support: AtomicBool::new(false),
         }
     }
 
-    /// Re-analyse every open document immediately. A change to a file on disk
-    /// feeds the sibling reads of every project unit, so each open document
-    /// refreshes — the cross-file diagnostics and resolution stay current.
-    async fn reanalyze_open_documents(&self) {
-        let open: Vec<Url> = self.documents.iter().map(|e| e.key().clone()).collect();
-        for uri in open {
-            self.reanalyze(uri, Settle::Immediate).await;
+    /// Ask the client for one more capability. Refused, the feature is absent and
+    /// the rest of the server works.
+    async fn register(&self, registration: Registration) {
+        let method = registration.method.clone();
+        if let Err(error) = self.client.register_capability(vec![registration]).await {
+            tracing::warn!(%error, method, "the client refused a registration");
         }
+    }
+}
+
+/// Tell the server when a module changes on disk outside the editor.
+fn axle_file_watcher() -> Registration {
+    Registration {
+        id: "axle-watch-axle-files".into(),
+        method: "workspace/didChangeWatchedFiles".into(),
+        register_options: Some(json!({ "watchers": [{ "globPattern": "**/*.axle" }] })),
     }
 }
 
@@ -93,6 +106,7 @@ impl LanguageServer for AxleLanguageServer {
             .and_then(|ci| ci.snippet_support)
             .unwrap_or(false);
         self.snippet_support.store(snippets, Ordering::Relaxed);
+        self.reanalysis.refresh().record(&params.capabilities);
         Ok(InitializeResult {
             capabilities: capabilities::server_capabilities(),
             server_info: Some(ServerInfo {
@@ -103,6 +117,7 @@ impl LanguageServer for AxleLanguageServer {
     }
 
     async fn initialized(&self, _params: InitializedParams) {
+        self.workers_started.call_once(|| self.reanalysis.start());
         if stdlib::stdlib_load_failed() {
             self.client
                 .show_message(
@@ -117,37 +132,14 @@ impl LanguageServer for AxleLanguageServer {
                 .show_message(MessageType::WARNING, warning)
                 .await;
         }
-        // Watch `.axle` files so an edit to a sibling module outside the editor
-        // refreshes cross-file analysis (see `did_change_watched_files`).
-        // Registered dynamically — the static capability set has no slot. On
-        // failure the feature degrades to the save-driven `did_save` push path.
-        if let Ok(opts) = serde_json::to_value(DidChangeWatchedFilesRegistrationOptions {
-            watchers: vec![FileSystemWatcher {
-                glob_pattern: GlobPattern::String("**/*.axle".into()),
-                kind: None,
-            }],
-        }) {
-            let registration = Registration {
-                id: "axle-watch-axle-files".into(),
-                method: "workspace/didChangeWatchedFiles".into(),
-                register_options: Some(opts),
-            };
-            if let Err(e) = self.client.register_capability(vec![registration]).await {
-                tracing::warn!(error = %e, "axle-lsp: file-watcher registration failed");
-            }
-        }
-        // Type hierarchy has no typed `ServerCapabilities` slot in
-        // lsp-types 0.94, so advertise it by dynamic registration. The
-        // handlers live in `requests`/`type_hierarchy`; on failure the
-        // feature is simply absent (the client never sends the request).
-        let th = Registration {
+        self.register(axle_file_watcher()).await;
+        // Type hierarchy has no slot in the static capabilities of lsp-types.
+        self.register(Registration {
             id: "axle-type-hierarchy".into(),
             method: "textDocument/prepareTypeHierarchy".into(),
             register_options: None,
-        };
-        if let Err(e) = self.client.register_capability(vec![th]).await {
-            tracing::warn!(error = %e, "axle-lsp: type-hierarchy registration failed");
-        }
+        })
+        .await;
         self.client
             .log_message(MessageType::INFO, "axle-lsp ready")
             .await;
@@ -168,13 +160,10 @@ impl LanguageServer for AxleLanguageServer {
         match built {
             Ok(doc) => {
                 self.documents.insert(uri.clone(), doc);
+                self.reanalysis.opened(uri);
             }
-            Err(reason) => {
-                tracing::error!(?uri, %reason, "opening the document panicked");
-                return;
-            }
-        };
-        self.reanalyze(uri, Settle::Immediate).await;
+            Err(reason) => tracing::error!(?uri, %reason, "opening the document panicked"),
+        }
     }
 
     #[instrument(skip_all, fields(uri = %params.text_document.uri))]
@@ -189,20 +178,22 @@ impl LanguageServer for AxleLanguageServer {
                 }
             }
         }
-        self.reanalyze(uri, Settle::Debounced).await;
+        self.reanalysis.edited(uri);
     }
 
     #[instrument(skip_all)]
-    async fn did_save(&self, _params: DidSaveTextDocumentParams) {
+    async fn did_save(&self, params: DidSaveTextDocumentParams) {
         // A save changes the on-disk content sibling files read, and may
         // make a new module resolvable.
-        self.reanalyze_open_documents().await;
+        self.reanalysis.disk_changed(Some(params.text_document.uri));
     }
 
     #[instrument(skip_all, fields(uri = %params.text_document.uri))]
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
-        self.documents.remove(&params.text_document.uri);
-        self.analysis_gen.remove(&params.text_document.uri);
+        let closed = self.documents.remove(&params.text_document.uri);
+        self.reanalysis.closed(&params.text_document.uri);
+        // Freeing the program of the last document that read it is long.
+        task::spawn_blocking(move || drop(closed));
         // Clear diagnostics so stale squiggles don't stick around.
         self.client
             .publish_diagnostics(params.text_document.uri, Vec::new(), None)
@@ -213,7 +204,7 @@ impl LanguageServer for AxleLanguageServer {
     async fn did_change_watched_files(&self, _params: DidChangeWatchedFilesParams) {
         // A sibling `.axle` changed on disk outside the editor; refresh
         // every open document the way a save does.
-        self.reanalyze_open_documents().await;
+        self.reanalysis.disk_changed(None);
     }
 
     // ── Requests — forward to the `on_*` bodies in `super::requests` ──

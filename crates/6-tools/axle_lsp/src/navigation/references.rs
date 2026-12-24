@@ -9,7 +9,7 @@
 
 use tower_lsp::lsp_types::{Location, Position, Url};
 
-use axle_diagnostics::{SourceMap, Span};
+use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::verdict::HirFunctionKind;
@@ -22,7 +22,7 @@ use axle_lexer::Token;
 
 use super::reference_collector::ClosureEnvs;
 use super::unit_view::UnitView;
-use crate::session::conversions::{position_to_offset, to_tower_range};
+use crate::session::conversions::position_to_offset;
 use crate::session::document::Document;
 
 /// What a cursor resolves to. Only variants we can cross-reference
@@ -164,51 +164,6 @@ impl HirVisit for CursorClassifier<'_> {
     }
 }
 
-/// Return every span that references `target`. `include_declaration`
-/// prepends the definition's *name* span when `true`. `source_map`
-/// supplies the file text the declaration span is narrowed against —
-/// a raw declaration span covers the `let` statement / `fn` header, not
-/// the identifier, so a rename must not rewrite the whole line.
-pub fn collect_reference_spans(
-    hir: &HirProgram,
-    source_map: &SourceMap,
-    target: RefTarget,
-    include_declaration: bool,
-) -> Vec<Span> {
-    target.reference_spans(&UnitView { hir, source_map }, include_declaration)
-}
-
-/// Span of the *name identifier* of the binding / definition `target`
-/// refers to. `None` when the id is out of range or the identifier cannot be
-/// located — never the raw span, which would stand for a whole statement or,
-/// for a method, the enclosing class. See [`RefTarget::declaration_name_span`].
-pub fn declaration_span(
-    hir: &HirProgram,
-    source_map: &SourceMap,
-    target: RefTarget,
-) -> Option<Span> {
-    target.declaration_name_span(&UnitView { hir, source_map })
-}
-
-/// Helper used by rename — materialise the Locations for a target.
-pub fn locations_for(
-    hir: &HirProgram,
-    source_map: &SourceMap,
-    uri: &Url,
-    target: RefTarget,
-    include_declaration: bool,
-) -> Vec<Location> {
-    collect_reference_spans(hir, source_map, target, include_declaration)
-        .into_iter()
-        .filter_map(|span| {
-            Some(Location {
-                uri: uri.clone(),
-                range: to_tower_range(source_map.span_to_lsp_range(span)?),
-            })
-        })
-        .collect()
-}
-
 impl RefTarget {
     /// Every span that references the target; `include_declaration` prepends
     /// the definition's name span.
@@ -245,17 +200,17 @@ impl RefTarget {
             // by sema); the dedicated collector narrows it.
             RefTarget::Type(id) => return unit.type_name_span(id),
             RefTarget::Local { fn_id, local } => {
-                let f = hir.functions.get(fn_id.0 as usize)?;
+                let f = hir.try_function(fn_id)?;
                 let l = f.locals.iter().find(|l| l.id == local)?;
                 (l.span, l.name.as_str())
             }
             RefTarget::Param { fn_id, param } => {
-                let f = hir.functions.get(fn_id.0 as usize)?;
+                let f = hir.try_function(fn_id)?;
                 let p = f.params.iter().find(|p| p.id == param)?;
                 (p.span, p.name.as_str())
             }
             RefTarget::Function(fid) => {
-                let f = hir.functions.get(fid.0 as usize)?;
+                let f = hir.try_function(fid)?;
                 (unit.method_aware_raw(f)?, f.name.as_str())
             }
             RefTarget::Method { class, method } => {
@@ -263,7 +218,7 @@ impl RefTarget {
                 (unit.method_aware_raw(f)?, f.name.as_str())
             }
             RefTarget::Field { origin, index } => {
-                let (_, def) = hir.types.get(origin.0 as usize)?;
+                let def = hir.try_type_def(origin)?;
                 let field = def.declared_fields().get(index as usize)?;
                 (field.span, field.name.as_str())
             }

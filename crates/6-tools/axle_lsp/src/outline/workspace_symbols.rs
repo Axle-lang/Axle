@@ -9,14 +9,13 @@
 use std::collections::HashSet;
 
 use dashmap::DashMap;
-use tower_lsp::lsp_types::{SymbolInformation, SymbolKind, Url};
+use tower_lsp::lsp_types::{Location, SymbolInformation, SymbolKind, Url};
 
 use axle_diagnostics::{SourceMap, Span};
 use axle_hir_core::naming;
 
-use axle_hir::program::HirTypeDef;
-
 use crate::navigation::unit_view::UnitView;
+use crate::outline::symbol_kind;
 use crate::session::document::Document;
 
 const MAX_RESULTS: usize = 200;
@@ -47,7 +46,9 @@ pub fn search(documents: &DashMap<Url, Document>, query: &str) -> Vec<SymbolInfo
 }
 
 impl UnitView<'_> {
-    #[allow(deprecated)] // SymbolInformation.deprecated is a required field.
+    /// Adds the declarations of the whole project unit whose name matches
+    /// `needle`. The instances of a generic share the template's place, and `seen`
+    /// keeps one of them.
     fn collect_symbols(
         &self,
         uri: &Url,
@@ -55,70 +56,70 @@ impl UnitView<'_> {
         seen: &mut HashSet<SymbolSite>,
         out: &mut Vec<SymbolInformation>,
     ) {
-        let (hir, source_map) = (self.hir, self.source_map);
-        // A generic function's instances share the template's span: one symbol per
-        // name and place, not one per instance.
-        for f in &hir.functions {
-            if f.span.source().is_anonymous() {
+        let matching = self
+            .function_declarations()
+            .chain(self.type_declarations())
+            .filter(|declared| name_matches(declared.name, needle));
+
+        for declared in matching {
+            let Some(location) = self.location_of(declared.span, uri) else {
                 continue;
-            }
-            if naming::is_synthetic_function(&f.name) {
-                continue;
-            }
-            if !name_matches(&f.name, needle) {
-                continue;
-            }
-            if let Some(loc) = self.location_of(f.span, uri) {
-                if !seen.insert(SymbolSite::of(&f.name, f.span, source_map, uri)) {
-                    continue;
-                }
-                out.push(SymbolInformation {
-                    name: f.name.clone(),
-                    kind: SymbolKind::FUNCTION,
-                    tags: None,
-                    deprecated: None,
-                    location: loc,
-                    container_name: None,
-                });
+            };
+            let site = SymbolSite::of(declared.name, declared.span, self.source_map, uri);
+            if seen.insert(site) {
+                out.push(declared.into_symbol(location));
             }
         }
-        for (tid, def) in &hir.types {
-            // An instantiated type is a record the compiler made, not a declaration.
-            if def.instantiated_from().is_some() {
-                continue;
-            }
-            // Type aliases are transparent name shortcuts — not surfaced as
-            // their own symbol (matching the document outline).
-            let (name, kind) = match def {
-                HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => {
-                    (name, SymbolKind::CLASS)
-                }
-                HirTypeDef::Struct { name, .. } => (name, SymbolKind::STRUCT),
-                HirTypeDef::Trait { name, .. } => (name, SymbolKind::INTERFACE),
-                HirTypeDef::Enum { name, .. } => (name, SymbolKind::ENUM),
-                HirTypeDef::Alias { .. } => continue,
-            };
-            if !name_matches(name, needle) {
-                continue;
-            }
-            // Navigation lands on the declaration head (`class Foo`), stamped
-            // on the `HirTypeDef` by sema.
-            let Some(span) = hir.type_def_span(*tid) else {
-                continue;
-            };
-            if let Some(loc) = self.location_of(span, uri) {
-                if !seen.insert(SymbolSite::of(name, span, source_map, uri)) {
-                    continue;
-                }
-                out.push(SymbolInformation {
-                    name: name.clone(),
-                    kind,
-                    tags: None,
-                    deprecated: None,
-                    location: loc,
-                    container_name: None,
-                });
-            }
+    }
+
+    fn function_declarations(&self) -> impl Iterator<Item = Declared<'_>> {
+        self.hir
+            .functions
+            .iter()
+            .filter(|f| f.span.is_source() && !f.span.source().is_anonymous())
+            .filter(|f| !naming::is_synthetic_function(&f.name))
+            .map(|f| Declared {
+                name: &f.name,
+                kind: SymbolKind::FUNCTION,
+                span: f.span,
+            })
+    }
+
+    fn type_declarations(&self) -> impl Iterator<Item = Declared<'_>> {
+        self.hir
+            .types
+            .iter()
+            .filter(|(_, def)| def.instantiated_from().is_none())
+            .filter_map(|(id, def)| {
+                Some(Declared {
+                    name: def.name(),
+                    kind: symbol_kind::of_type(def)?,
+                    span: self
+                        .hir
+                        .type_def_span(*id)
+                        .filter(|span| span.is_source())?,
+                })
+            })
+    }
+}
+
+/// A declaration the search can answer with.
+struct Declared<'a> {
+    name: &'a str,
+    kind: SymbolKind,
+    span: Span,
+}
+
+impl Declared<'_> {
+    #[allow(deprecated)] // `SymbolInformation::deprecated` is required on the wire.
+    fn into_symbol(self, location: Location) -> SymbolInformation {
+        SymbolInformation {
+            name: self.name.to_string(),
+            kind: self.kind,
+            tags: None,
+            deprecated: None,
+            location,
+            container_name: None,
         }
     }
 }
@@ -149,8 +150,5 @@ impl SymbolSite {
 }
 
 fn name_matches(name: &str, needle: &str) -> bool {
-    if needle.is_empty() {
-        return true;
-    }
     name.to_lowercase().contains(needle)
 }

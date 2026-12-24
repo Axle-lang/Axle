@@ -105,17 +105,17 @@ subdirectories. One block per crate, in the order the registry declares them.
 ```
 src/
   code_actions.rs                             45
-  diagnostics.rs                             212
-  hover.rs                                   352
-  inlay_hints.rs                             322
+  diagnostics.rs                             176
+  hover.rs                                    82
+  inlay_hints.rs                             313
   lib.rs                                      79
   bin/                                        22  (1 files)
     axle-lsp.rs                               22
-  code_actions/                             1218  (8 files)
+  code_actions/                             1211  (8 files)
     binding_site.rs                          174
     diagnostic_code.rs                        49
     edit.rs                                  109
-    generate.rs                              372
+    generate.rs                              365
     local_scope.rs                            42
     undefined_name.rs                        247
     unused.rs                                180
@@ -133,8 +133,8 @@ src/
     scoped.rs                                166
     snippets.rs                              216
     type_ref.rs                               55
-  diagnostics/                               163  (1 files)
-    lints.rs                                 163
+  diagnostics/                               184  (1 files)
+    lints.rs                                 184
   formatting/                                519  (6 files)
     config.rs                                 28
     edits.rs                                 128
@@ -142,72 +142,89 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    1386  (8 files)
-    arguments.rs                              85
+  hover/                                    2633  (18 files)
+    arguments.rs                              63
+    card.rs                                   54
+    declaration.rs                           163
     doc_comments.rs                          210
     doc_tags.rs                              125
-    hover_docs.rs                            232
-    hover_import.rs                          274
-    hover_keyword.rs                         148
-    kinds.rs                                 142
-    render.rs                                170
-  inlay_hints/                               162  (1 files)
-    anchors.rs                               162
-  navigation/                               2357  (15 files)
+    hover_docs.rs                            280
+    hover_import.rs                          258
+    hover_keyword.rs                         152
+    kinds.rs                                 124
+    memory.rs                                118
+    render.rs                                181
+    value.rs                                 128
+    waiting.rs                               193
+    operations/                              584  (5 files)
+      compiler_call.rs                        96
+      lowered_call.rs                         79
+      mod.rs                                  53
+      vector.rs                              294
+      word_access.rs                          62
+  inlay_hints/                               115  (1 files)
+    anchors.rs                               115
+  navigation/                               2322  (16 files)
     call_hierarchy.rs                        179
-    goto.rs                                  172
+    call_sites.rs                             71
+    goto.rs                                  161
     highlight.rs                              73
     identifier_at.rs                          71
-    mod.rs                                    17
+    mod.rs                                    18
     name_window.rs                            73
-    ref_target_name.rs                       169
-    reference_collector.rs                   304
-    references.rs                            330
+    ref_target_name.rs                       165
+    reference_collector.rs                   295
+    references.rs                            285
     rename.rs                                244
     rename_plan.rs                           205
-    type_hierarchy.rs                        178
+    type_hierarchy.rs                        140
     type_nav.rs                               87
     type_refs.rs                             203
     unit_view.rs                              52
-  outline/                                   879  (7 files)
-    code_lens.rs                             231
+  outline/                                   786  (8 files)
+    code_lens.rs                             185
     document_link.rs                         114
-    document_symbols.rs                      207
+    document_symbols.rs                      144
     folding.rs                                73
-    mod.rs                                     8
+    mod.rs                                     9
     selection.rs                              90
-    workspace_symbols.rs                     156
-  semantic_tokens/                          1332  (8 files)
+    symbol_kind.rs                            17
+    workspace_symbols.rs                     154
+  semantic_tokens/                          1339  (8 files)
     bindings.rs                               79
-    collector.rs                             219
+    collector.rs                             213
     decls.rs                                 319
-    encode.rs                                 80
+    encode.rs                                 89
     exprs.rs                                  55
     legend.rs                                237
-    lexical.rs                               261
+    lexical.rs                               265
     mod.rs                                    82
-  server/                                   1248  (7 files)
+  server/                                   1551  (10 files)
+    backlog.rs                               153
     capabilities.rs                          109
-    dispatch.rs                              170
+    client_refresh.rs                         76
+    dispatch.rs                               47
     logging.rs                                26
-    mod.rs                                    15
-    requests.rs                              422
-    requests_nav.rs                           86
-    server.rs                                420
-  session/                                   797  (7 files)
-    analysis.rs                              189
+    mod.rs                                    18
+    reanalysis.rs                            270
+    requests.rs                              361
+    requests_nav.rs                           80
+    server.rs                                411
+  session/                                   956  (8 files)
+    analysis.rs                              313
     conversions.rs                           134
-    document.rs                              150
+    document.rs                              252
     imports.rs                                78
-    memory.rs                                144
-    mod.rs                                     9
+    mod.rs                                    10
     stdlib.rs                                 93
-  signature_help/                           1321  (5 files)
+    text_change.rs                            59
+    word.rs                                   17
+  signature_help/                           1248  (5 files)
     call_site.rs                             225
     export.rs                                262
     lexical.rs                               344
-    mod.rs                                   398
-    trait_method.rs                           92
+    mod.rs                                   375
+    trait_method.rs                           42
 ```
 
 `axle_project`:

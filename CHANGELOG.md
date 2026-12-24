@@ -48,6 +48,10 @@ under **Breaking**.
 - **The automatic vectorisation covers a `bool` bound to a test.** `let m = a[i] > b[i] && b[i] > 0;` followed by `d[i] = m ? x : y`, `if (m) { … }`, `!m` or `m && n` computes the mask once and selects whole vectors, with the same result as the scalar loop on every element, NaN lanes included. A chain of `&&` / `||` is one mask instead of one select per clause, so its length is bounded by the longest expression chain the parser accepts, not by the vectoriser. A `bool` that is reassigned, stored or returned keeps the loop scalar.
 - **`--emit=decisions` says what a vectorised loop was built as and why a loop was refused.** An applied loop names its lane count, its remainder, the accumulators of a reduction, fused multiply-adds and the masks its conditions computed; a `bool` that is reassigned or bound to something no comparison computes, a comparison read as a number and a right-hand clause that alone loads a buffer each name their own blocker and remedy.
 - **`--target`, `--target-cpu` and `--target-features` list their values on `help`.** `axle build --target-cpu help` prints the processors of the target, `--target-features help` every feature with its description, and `--target help` the supported triples.
+- **The editor says whether a function waits, and because of what.** Hover the name of a function, or a call to it: **Waits** · calls `read` (line 12). On a `spawn`, the hover says whether the task keeps a stack while it waits, and why.
+- **Every builtin has a real hover.** Vector operations (`i8x16::splat`, `v.sum()`), word accesses (`getU64LE`, `setU32BE`), unchecked accesses and the arithmetic methods (`wrappingAdd`, `checkedMul`) show a signature and what they do. `text.byteAt(i)` shows as `fn string.byteAt(i: i64) : i32` instead of the library function behind it.
+- **Hover on the name of a function or a method** in its own declaration shows its signature and its doc comment.
+- **A call through a trait shows the method it calls**: `fn rest() : i32`, read from the trait, where the hover only gave the type of the result.
 
 ### Breaking
 
@@ -100,6 +104,12 @@ under **Breaking**.
 - **A vector reduction answers the same bits on every target.** `sum`, `min` and `max` over a vector are computed in lane order: a sum of `-0.0` stays `-0.0`, and a `NaN` result follows lane order rather than the target's.
 - **Compiler diagnostics read in plain words, and say each thing once.** A report prints its message in the header and a short note under the offending code (`used here, after the call that took it`) instead of repeating the message there. Messages name the problem in one sentence, and nearly every one now carries a `Help:` line saying what to write instead.
 - **`dyn` is an ordinary word.** It is no longer reserved: a trait name is the type of any value implementing it, so `dyn Shape` has nothing left to refuse, and `dyn` can name a variable or a function.
+- **The language server uses about eight times less memory on a project with several files open.** Its files share one analysis instead of holding one each. With eight files of a project open, the server went from 411 MB to 48 MB, and from 546 MB to 63 MB after three saves.
+- **Hover answers while you type.** Until the edited text is analysed, it reads the text from before the edit, for any word the edit did not touch. On a file of 2 000 lines, a hover right after a keystroke went from about 1.3 s to about 3 ms.
+- **A save reads the project once**, however many of its files are open. Three saves in a row with eight files open settle in about 4 s instead of 18 s.
+- **Reference counts appear at once, and only over what a file declares.** The program is walked for the first count only: 113 counts went from 44 ms to 6 ms. A `use` line no longer carries one, and the count over a generic method covers every instance.
+- **The hover on a local or a parameter speaks of its owner**: who holds the value and when it is released. A number no longer gets a paragraph about its register.
+- **Hover labels use the words of the language.** `new Point()` reads "new object" instead of "stack allocation", and a release the compiler adds reads "one holder less" instead of "refcount decrement".
 
 ### Fixed
 
@@ -138,6 +148,9 @@ under **Breaking**.
 - A value computed in a loop from a variable the loop's own test changes (`while (i++ < n) { let k = i * 2; … }`) is computed on every pass again. It was moved ahead of the loop and kept its first value.
 - A struct parameter passed by address (`mut` or read-only) is no longer attributed `memory(none)`, so the optimiser cannot drop the store that fills the caller's storage or the private copy.
 - A misspelled `--target-cpu` (`haswel`) or a processor with no 64-bit mode (`pentium4`) is now refused with a diagnostic that names the closest processor. It ended the compiler with an LLVM error.
+- **The editor no longer reports on imported declarations as if you had written them.** A `use` line got unused-parameter warnings and greyed text that belonged to the stdlib function it names, and the outline and the workspace symbols listed the import.
+- **The hover on `defer` says when it runs**: at the end of the enclosing block. It said at the end of the function.
+- **Signature help on a trait call names the exceptions as you write them**, `IOException` and not `IOException*`.
 
 ## [0.25.0] - 2026-12-14 — A new license, a JetBrains plugin and a round of security fixes
 

@@ -41,7 +41,6 @@ stackful rule already says (`docs/internal/concurrency/README.md`, *On expiry*).
 - R2: is a wait inside `synchronized` allowed (kept today) or refused?
 - The migration tool: a repository script under `tools/`, or a shipped `axle`
   subcommand.
-- The LSP hover saying a function suspends.
 - The timeout rule above, taken as the default without an answer.
 
 ## Index

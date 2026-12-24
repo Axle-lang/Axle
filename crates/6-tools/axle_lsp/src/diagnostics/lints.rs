@@ -12,15 +12,16 @@
 
 use std::collections::HashSet;
 
-use tower_lsp::lsp_types::DiagnosticSeverity;
+use tower_lsp::lsp_types::{DiagnosticSeverity, DiagnosticTag};
 
+use axle_common::Mutability;
 use axle_diagnostics::{SourceId, Span};
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::naming;
 use axle_hir_core::verdict::SlotClass;
 
-use axle_ast::declaration::Mutability;
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
-use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirLocal, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 
@@ -33,130 +34,150 @@ pub const UNUSED_VAR: &str = "axle.unused-var";
 pub struct Lint {
     pub span: Span,
     pub message: String,
-    pub severity: DiagnosticSeverity,
-    /// `true` → tag the diagnostic `Unnecessary` (editors grey it out).
-    pub unnecessary: bool,
-    /// Stable code so a code action can recognise the lint.
-    pub code: &'static str,
+    pub finding: Finding,
 }
 
-/// Compute the lints for every user function whose body lives in
-/// `source` (a multi-file unit only lints the file being published).
-pub fn collect(hir: &HirProgram, source: SourceId) -> Vec<Lint> {
-    let mut out = Vec::new();
-    for f in &hir.functions {
-        if f.span.source() != source || naming::is_synthetic_function(&f.name) {
-            continue;
+/// What a lint found, which decides how the editor shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Finding {
+    /// Nothing mentions the binding: the editor greys it out.
+    UnusedBinding,
+    /// A `var` nothing reassigns: a hint, the code is right as it is.
+    NeverReassigned,
+}
+
+impl Finding {
+    /// The stable code a code action recognises the lint by.
+    pub fn code(self) -> &'static str {
+        match self {
+            Finding::UnusedBinding => UNUSED,
+            Finding::NeverReassigned => UNUSED_VAR,
         }
-        lint_function(f, source, &mut out);
     }
-    out
+
+    pub fn severity(self) -> DiagnosticSeverity {
+        match self {
+            Finding::UnusedBinding => DiagnosticSeverity::WARNING,
+            Finding::NeverReassigned => DiagnosticSeverity::HINT,
+        }
+    }
+
+    pub fn tags(self) -> Option<Vec<DiagnosticTag>> {
+        match self {
+            Finding::UnusedBinding => Some(vec![DiagnosticTag::UNNECESSARY]),
+            Finding::NeverReassigned => None,
+        }
+    }
 }
 
-fn lint_function(f: &HirFunction, source: SourceId, out: &mut Vec<Lint>) {
-    let mut usage = Usage {
-        locals: HashSet::new(),
-        params: HashSet::new(),
-        var_locals: HashSet::new(),
-    };
+impl Lint {
+    fn unused(noun: &str, name: &str, span: Span) -> Self {
+        Self {
+            span,
+            message: format!("unused {noun} `{name}` (prefix with `_` to silence)"),
+            finding: Finding::UnusedBinding,
+        }
+    }
+
+    fn never_reassigned(name: &str, span: Span) -> Self {
+        Self {
+            span,
+            message: format!("`{name}` is declared `var` but never reassigned — make it a `let`"),
+            finding: Finding::NeverReassigned,
+        }
+    }
+}
+
+/// The lints of the functions written in `source`. A native function has no body,
+/// so nothing can be said of its parameters.
+pub fn collect(hir: &HirProgram, source: SourceId) -> Vec<Lint> {
+    hir.functions_written_in(source)
+        .filter(|f| !f.is_native)
+        .flat_map(|f| lint_function(f, source))
+        .collect()
+}
+
+fn lint_function(f: &HirFunction, source: SourceId) -> Vec<Lint> {
+    let mut usage = Usage::default();
     walk_hir_function(&mut usage, f);
 
-    for p in &f.params {
-        if p.span.source() != source || skip_name(&p.name) {
-            continue;
-        }
-        if !usage.params.contains(&p.id.0) {
-            out.push(Lint {
-                span: p.span,
-                message: format!("unused parameter `{}` (prefix with `_` to silence)", p.name),
-                severity: DiagnosticSeverity::WARNING,
-                unnecessary: true,
-                code: UNUSED,
-            });
-        }
-    }
+    let parameters = f
+        .params
+        .iter()
+        .filter(|p| p.span.source() == source && !may_be_unused(&p.name))
+        .filter(|p| !usage.params.contains(&p.id))
+        .map(|p| Lint::unused("parameter", &p.name, p.span));
 
-    for l in &f.locals {
-        if l.span.source() != source || skip_name(&l.name) {
-            continue;
-        }
-        if !usage.locals.contains(&l.id.0) {
-            out.push(Lint {
-                span: l.span,
-                message: format!("unused variable `{}` (prefix with `_` to silence)", l.name),
-                severity: DiagnosticSeverity::WARNING,
-                unnecessary: true,
-                code: UNUSED,
-            });
-            continue;
-        }
-        // A `var` sema proved is never written and never address-taken
-        // (`slot_class == Direct`): the keyword says the binding changes, and
-        // nothing does, so a `let` says the same with the stronger promise.
-        if usage.var_locals.contains(&l.id.0) && l.slot_class == SlotClass::Direct {
-            out.push(Lint {
-                span: l.span,
-                message: format!(
-                    "`{}` is declared `var` but never reassigned — make it a `let`",
-                    l.name
-                ),
-                severity: DiagnosticSeverity::HINT,
-                unnecessary: false,
-                code: UNUSED_VAR,
-            });
-        }
-    }
+    let locals = f
+        .locals
+        .iter()
+        .filter(|l| l.span.source() == source && !may_be_unused(&l.name))
+        .filter_map(|l| usage.finding_on(l));
+
+    parameters.chain(locals).collect()
 }
 
 /// Bindings named `_` / `_foo`, a compiler-synthesised name, and the implicit
 /// `self` receiver, are intentionally allowed to be unused.
-fn skip_name(name: &str) -> bool {
+fn may_be_unused(name: &str) -> bool {
     name.starts_with('_') || naming::is_internal(name) || name == naming::SELF_PARAM_NAME
 }
 
 /// References gathered from one function body.
+#[derive(Default)]
 struct Usage {
-    /// Local ids that are read or written anywhere.
-    locals: HashSet<u32>,
-    /// Param ids that are read or written anywhere.
-    params: HashSet<u32>,
-    /// Local ids introduced by a `var` declaration.
-    var_locals: HashSet<u32>,
+    /// The locals read or written anywhere.
+    locals: HashSet<LocalId>,
+    /// The parameters read or written anywhere.
+    params: HashSet<ParamId>,
+    /// The locals a `var` declaration introduced.
+    var_locals: HashSet<LocalId>,
+}
+
+impl Usage {
+    /// What there is to say about `local`. A slot sema kept direct is never
+    /// written after its declaration and never address-taken, so its `var`
+    /// promises a change that does not come.
+    fn finding_on(&self, local: &HirLocal) -> Option<Lint> {
+        if !self.locals.contains(&local.id) {
+            return Some(Lint::unused("variable", &local.name, local.span));
+        }
+        let never_written = local.slot_class == SlotClass::Direct;
+        (never_written && self.var_locals.contains(&local.id))
+            .then(|| Lint::never_reassigned(&local.name, local.span))
+    }
 }
 
 impl HirVisit for Usage {
     fn visit_stmt(&mut self, s: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &s.kind {
             if d.mutability == Mutability::Mutable {
-                self.var_locals.insert(d.local.0);
+                self.var_locals.insert(d.local);
             }
         }
         walk_hir_stmt(self, s);
     }
 
+    /// An assignment target counts as a use: only a binding nothing mentions is
+    /// unused.
     fn visit_expr(&mut self, e: &HirExpr) {
         match &e.kind {
             HirExprKind::Local(id) => {
-                self.locals.insert(id.0);
+                self.locals.insert(*id);
             }
             HirExprKind::Param(id) => {
-                self.params.insert(id.0);
+                self.params.insert(*id);
             }
             _ => {}
         }
-        // An assignment target is a use too (read-modify-write for
-        // compound / inc-dec; a plain store keeps the binding "referenced"
-        // so only never-mentioned bindings are flagged unused).
-        if let Some(lv) = e.lvalue_write_target() {
-            match lv {
-                HirLValue::Local(id) => {
-                    self.locals.insert(id.0);
-                }
-                HirLValue::Param(id) => {
-                    self.params.insert(id.0);
-                }
-                _ => {}
+        match e.lvalue_write_target() {
+            Some(HirLValue::Local(id)) => {
+                self.locals.insert(*id);
             }
+            Some(HirLValue::Param(id)) => {
+                self.params.insert(*id);
+            }
+            _ => {}
         }
         walk_hir_expr(self, e);
     }

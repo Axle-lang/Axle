@@ -33,14 +33,14 @@ State of every protocol method `axle_lsp` advertises (or could). The advertised 
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/publishDiagnostics` (push) | Implemented | Lex / parse / sema errors converted via `diagnostics::collect`. Each sema error keeps its `ErrorCode` (encoded via `ErrorCode::stable_id()`), `Span`, message, optional hint, and a machine-readable `SemanticErrorData` payload in `Diagnostic.data` (consumed by `codeAction`). The LSP-computed lints (`axle.unused`, `axle.unused-var` — see [`lints.md`](lints.md)) are appended to the published set. |
+| `textDocument/publishDiagnostics` (push) | Implemented | Lex / parse / sema errors converted via `diagnostics::collect_for_source`. Each sema error keeps its `ErrorCode` (encoded via `ErrorCode::stable_id()`), `Span`, message, optional hint, and a machine-readable `SemanticErrorData` payload in `Diagnostic.data` (consumed by `codeAction`). The LSP-computed lints (`axle.unused`, `axle.unused-var` — see [`lints.md`](lints.md)) are appended to the published set. |
 | `textDocument/diagnostic` (pull, LSP 3.17) | Implemented | Returns the same lex / parse / sema / lint set the push path publishes, built from the cached analysis as a `FullDocumentDiagnosticReport`. Advertised via `DiagnosticOptions` (no inter-file or workspace pull). |
 
 ## Navigation
 
 | Method | Status | Notes |
 |---|---|---|
-| `textDocument/hover` | Implemented | Expression hover + declaration-identifier hover. Renders the type via the `render::render_type` SSOT, appends the symbol's doc comment (user + stdlib) and, for locals/params, a memory-behaviour block read off sema's stamps. See [`hover.md`](hover.md). |
+| `textDocument/hover` | Implemented | Expression hover + declaration-identifier hover. Renders the type via the `render::render_type` SSOT, appends the symbol's doc comment (user + stdlib), whether a call waits, whether a `spawn` keeps a stack, and who holds a local or a parameter. Vector operations, word accesses and compiler builtins have a signature and a description of their own. See [`hover.md`](hover.md). |
 | `textDocument/definition` | Partial | Locals, parameters, free-function calls, fields, struct literals, scoped paths, casts (`as Type`) and `is` type-checks land. Methods resolve via `HirCallTarget::Method` to the owning class. Type targets land on the declaration head via `HirProgram::type_def_span` (so member-less types are reachable too). **Cross-file** targets resolve: the target URI comes from the span's source in the project-unit source map. Lambda captures are not covered. |
 | `textDocument/declaration` | Implemented | Aliased to `definition` — Axle has no header/impl split, so a declaration and a definition are the same site. |
 | `textDocument/typeDefinition` | Implemented (`navigation/type_nav.rs`) | Expression / binding under the cursor → its type's declaration head (`type_def_span`). |
@@ -110,7 +110,7 @@ State of every protocol method `axle_lsp` advertises (or could). The advertised 
 |---|---|---|
 | `textDocument/linkedEditingRange` | Not planned | Low priority. |
 | `textDocument/documentLink` | Implemented (`outline/document_link.rs`) | Advertised with `resolve_provider: false` (links ship fully resolved). |
-| `textDocument/codeLens` | Implemented (`outline/code_lens.rs`) | An "N references" lens above every user function and an "N declarers" lens above every user class / trait. A generic instantiation gets no lens; its methods share the template's lens. The initial pass emits only ranges + a `data` tag; the count is computed lazily in `codeLens/resolve` (`resolve_provider: true`), so the O(uses) walk runs once per *visible* lens. |
+| `textDocument/codeLens` | Implemented (`outline/code_lens.rs`) | An "N references" lens above every user function and an "N declarers" lens above every user class / trait. A generic declaration carries one lens, which counts the uses of every instance. An imported name gets none on its `use` line. The initial pass emits only ranges + a `data` tag; the count is given by `codeLens/resolve` (`resolve_provider: true`). The first count walks the program once and keeps every call site (`navigation/call_sites.rs`), so the others are a lookup. |
 | `textDocument/moniker` | Not planned | Out of scope. |
 | `textDocument/inlineValue` | Not planned | Debugger scope. |
 

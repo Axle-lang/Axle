@@ -20,14 +20,8 @@ impl AxleLanguageServer {
         &self,
         params: TypeHierarchyPrepareParams,
     ) -> LspResult<Option<Vec<TypeHierarchyItem>>> {
-        let uri = params
-            .text_document_position_params
-            .text_document
-            .uri
-            .clone();
-        let pos = params.text_document_position_params.position;
-        let out = self.with_doc(&uri, None, |doc| type_hierarchy::prepare(doc, &uri, pos));
-        Ok(out)
+        let cursor = params.text_document_position_params;
+        Ok(self.at_cursor(&cursor, type_hierarchy::prepare))
     }
 
     #[instrument(skip_all)]

@@ -12,7 +12,7 @@ use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_program, HirVisit};
 
 use super::references::classify_cursor;
@@ -78,32 +78,23 @@ impl UnitView<'_> {
     fn call_target_span(&self, target: &HirCallTarget) -> Option<Span> {
         use HirCallTarget::*;
         match target {
-            Function(id) => self.hir.functions.get(id.0 as usize).map(|f| f.span),
+            Function(id) => self.hir.try_function(*id).map(|f| f.span),
             Method { class, .. } => self.hir.type_def_span(*class),
             TraitMethod {
                 trait_id,
                 method_index,
-            } => {
-                // Navigate to the specific method contract span when available;
-                // fall back to the trait head so goto always lands somewhere.
-                self.hir
-                    .types
-                    .get(trait_id.0 as usize)
-                    .and_then(|(_, def)| match def {
-                        HirTypeDef::Trait { methods, .. } => {
-                            methods.get(*method_index as usize).map(|m| m.span)
-                        }
-                        _ => None,
-                    })
-                    .or_else(|| self.hir.type_def_span(*trait_id))
-            }
+            } => self
+                .hir
+                .trait_method_at(*trait_id, *method_index)
+                .map(|method| method.span)
+                .or_else(|| self.hir.type_def_span(*trait_id)),
             Constructor(id) => self.hir.type_def_span(*id),
             Builtin(_) | VectorBuiltin { .. } | Indirect(_) | Import(_) => None,
         }
     }
 
     fn field_span(&self, class: TypeId, index: u32) -> Option<Span> {
-        let (_, def) = self.hir.types.get(class.0 as usize)?;
+        let def = self.hir.try_type_def(class)?;
         def.declared_fields().get(index as usize).map(|f| f.span)
     }
 
@@ -138,9 +129,7 @@ pub(crate) fn find_expr_with_fn(
     };
     walk_hir_program(&mut v, hir);
     let found = v.found?;
-    let enclosing = v
-        .fn_of_match
-        .and_then(|fid| hir.functions.get(fid.0 as usize));
+    let enclosing = v.fn_of_match.and_then(|fid| hir.try_function(fid));
     Some((found, enclosing))
 }
 

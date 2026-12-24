@@ -66,12 +66,19 @@ pub(in crate::hir_builder) use synthesize_trait::{
     synthesize_declarers, synthesize_enum, synthesize_trait,
 };
 
-use axle_diagnostics::Span;
+use axle_diagnostics::{Span, SyntheticReason};
 use axle_hir_core::naming;
 
 use axle_hir_exports::{HirFunctionExport, HirTypeRef};
 
 use super::ctx::LowerCtx;
+
+/// The span of a declaration imported from the compiled stdlib at `site`, the
+/// `use` or the call that reached it: a diagnostic still points there, and no
+/// reader takes the declaration for one the file wrote.
+fn imported_at(site: Span) -> Span {
+    Span::inherited_from(site, SyntheticReason::StdlibImport)
+}
 
 /// Register a Rust-style module-import namespace (`use std::math;` or `use std;`)
 /// and pre-synthesise every stdlib free function in the matching modules under

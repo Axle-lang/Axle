@@ -153,6 +153,15 @@
 | `§1132` | `as` truncates, wraps or saturates, while `T::from`, `T::clamp` and `T::exact` already name the lossy case | 🟡 | Syntax review of the design branch |
 | `§1133` | Starting an OS thread that nobody joins, and joining several, have no written spelling | 🟡 | Syntax review of the design branch |
 | `§1134` | The low-level surface stops at `ptr<T>`: no layout annotation, no alignment annotation, no masked value type | 🟢 | Syntax review of the design branch |
+| `§1154` | No float mode for a whole package: `strict` is written function by function | 🟠 | Requested by `cubecore` |
+| `§1155` | A panic in one task ends the whole process: nothing contains it | 🟠 | Requested by `cubecore` |
+| `§1156` | `ServerSocket` listens on loopback only: no Axle program can serve another machine | 🟠 | Requested by `cubecore` |
+| `§1157` | TLS is client-only: no server side, no client certificate, no private authority | 🟠 | Requested by `cubecore` |
+| `§1158` | No UDP socket | 🟡 | Requested by `cubecore` |
+| `§1159` | `std/crypto` does not exist: no SHA, HMAC, AES, secure random or big integers | 🟡 | Requested by `cubecore` |
+| `§1162` | A top-level constant cannot be an array, nor two constant strings joined | 🟡 | Requested by `cubecore` |
+| `§1196` | No carry-less multiply, and no way for a program to ask what the processor has | 🟡 | Requested by `cubecore` |
+| `§1197` | `shuffle` takes only a constant mask: no byte permutation chosen at run time | 🟡 | Requested by `cubecore` |
 
 ---
 
@@ -3425,6 +3434,8 @@ of the mantissa, and a float hash goes through a conversion.
 **What is needed.** `x.bits() : u32` / `f32.fromBits(u)` (and the `f64` / `u64` twins), lowered to
 `bitcast`. No semantics to invent: no trap, no canonical NaN.
 
+**A third program asks for it (`cubecore`, 2026-12-22).** Both directions, `f32` and `f64`: the binary world format and the network protocol carry floats as big-endian bits, a float hash must equal Java's `floatToIntBits`, and a parity test against a reference compares bits, since `==` hides the sign of zero and refuses a NaN. `§1066` asks for the same builtin from the stdlib side: one change closes the float half of both.
+
 **Workaround.** `u32x4.reinterpret(f32x4.splat(x))[0]`, not measured.
 
 **Guard.** A `compile_pass`: `f32.fromBits(x.bits()) == x` for values including a NaN with payload and `-0.0`; an IR test: a single `bitcast`.
@@ -3938,6 +3949,8 @@ MISSING FACT: the decision that the monitor belongs to the object (not to the ha
 
 The runtime's signed-division magic number (`strength_reduce.rs`) needs the high half of a 64-bit product, and copies `axle_common`'s algorithm only because it must compile as one standalone file. Written in Axle it needs a high-multiply builtin or `u128`. Blocks the conversion of that file (`docs/internal/runtime/migration-to-axle.md`).
 
+Second need (`cubecore`, 2026-12-22): RSA through big integers (each limb product is 64 x 64 -> 128) and the bounded draws of 64-bit random generators. `let x : i128 = 1;` is E0014, `Undefined type: i128`. The high half as a builtin covers both; `u128` as a type is not needed for them.
+
 **Guard**: a `compile_pass` sample whose result is pinned against known products, and the existing `magic_matches_axle_common` test ported.
 **Where**: `crates/4-runtime/axle_runtime/src/strength_reduce.rs`, the numeric builtins of sema.
 **Size**: M
@@ -4081,3 +4094,159 @@ REPRO: `@repr(C)`, `@align(64)` and `Mask<V>` appear nowhere under `docs/`, and 
 **Size**: M
 
 **Source**: the syntax review of the design branch, round on the low-level surface.
+
+## Requested by `cubecore`
+
+### §1154 — No float mode for a whole package: `strict` is written function by function 🟠
+
+A program whose output must be bit-identical to a reference (a world generator checked against another implementation, a lockstep simulation, a replay) needs every float operation strict. The only spelling is `@float(strict)` on each function, and the default is `contract`: one forgotten function is silent, and shows only on a target that fuses.
+
+**Repro**: `[profile.release]` with `float = "strict"` is refused by the manifest (`TOML parse error`, unknown field).
+
+**Shape**: a package-level key whose value is one of the `@float` words, read as the default of every function of **that** package; an annotation on a function still wins. It belongs to the package and not to the final build: a strict library stays strict in a program that is not, and a dependency is not changed by its user.
+
+**What blocks**: where the key lives (`[package]` says it is a property of the code, `[profile.*]` that it is a build choice; the need above is the first), and what a generic or `@inline` body of a strict package becomes when it is instantiated elsewhere. `§1153` comes first: without it the default is lost at the first inlined call.
+**Guard**: an IR test on a two-package project: no float operation of the strict package carries a flag, those of the other keep `contract`; a manifest test refuses an unknown word by naming the three accepted.
+**Where**: `crates/6-tools/axle_project/src/manifest.rs` (`ProfileSection`, the package table), `crates/2-sema/axle_sema_lowering/src/hir_builder/function/declared.rs` (`fp_mode`, today `unwrap_or_default`).
+**Size**: M
+**Depends on**: `§1153`.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1155 — A panic in one task ends the whole process: nothing contains it 🟠
+
+`panicMsg`, an out-of-bounds index, a division by zero and a narrowing that does not fit all leave through libc's `exit(1)`. A server that holds a hundred players in as many tasks loses all of them for one bad index in one task, and no `catch` sees it. A `throw` does cross `await`: the two failures of one program follow opposite rules.
+
+**Repro**:
+
+```axle
+fn pick(xs : i32[], i : i32) : i32 { return xs[i]; }
+fn main() : void {
+    let xs = new i32[3];
+    let t = spawn pick(xs, 7);
+    try { let r = await t; println(r); } catch e : Exception { println("caught"); }
+    println("still alive");
+}
+```
+
+prints `axle: index 7 out of bounds for length 3` and exits 1; neither line of `main` runs.
+
+**What is needed**: a boundary the program asks for. A panic inside a task started under it ends that task only, and its `await` raises a named exception. Outside the boundary the process still ends: that default is right and must not change.
+
+**What blocks**: a design, to be approved before any work. (1) What the dead task owned: its arena can be freed whole, its heap objects and `Shared` counts need an unwinding path or an accepted, documented leak. (2) A lock it held protects a state nobody finished writing: poison it or refuse containment. (3) The trap is `noreturn nounwind` in codegen; a contained one needs either the exception path or a stack switch away from the task. (4) A native frame on the stack cannot be unwound.
+**Guard**: the program above under the boundary prints `caught` and `still alive`; a twin where the task holds a lock shows the chosen lock rule; the same program without the boundary still exits 1.
+**Where**: `crates/4-runtime/axle_runtime/src/exception/panic.rs`, `crates/4-runtime/axle_runtime/src/concurrency/coro/`.
+**Size**: L
+**Depends on**: `§1055` (containment of a Rust panic in a native), `§497` (the name of the hard abort), `§1004` (an index fails four ways).
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1156 — `ServerSocket` listens on loopback only: no Axle program can serve another machine 🟠
+
+`ServerSocket(port)` binds `127.0.0.1`, by a constant, and no overload takes an address. The comment gives the reason, and it holds: being reachable from the network is a decision a program states. The language gives no way to state it.
+
+**Repro**: `new ServerSocket(25565)`, `bind()`, then a connection from another host is refused. `BIND_INTERFACE` is the only address in the bind path.
+
+**Shape**: a second constructor that names the interface (an address to bind, IPv4 or IPv6, all interfaces included), the present one unchanged. The accepted `Socket` already reports its peer.
+
+**What blocks**: nothing technical. Decide the spelling of "all interfaces", dual-stack behaviour on `::` (it differs between Windows and Linux) and whether address reuse is exposed.
+**Guard**: a test that binds a named address and reads it back from the listener; the one-argument constructor still reports loopback. The check from a second machine is manual.
+**Where**: `crates/5-stdlib/axle_stdlib/native/net/server_socket.rs` (`BIND_INTERFACE`), `crates/5-stdlib/axle_stdlib/axle/net/net.axle` (`class ServerSocket`).
+**Size**: S
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1157 — TLS is client-only: no server side, no client certificate, no private authority 🟠
+
+The archive exports `connect`, `read`, `write`, `close` and `last_error`. A program cannot accept a TLS connection, present a certificate of its own, or trust an authority that is not in the default roots. An HTTPS endpoint, and mutual TLS between the nodes of a cluster, both need a foreign library today.
+
+**What is needed**: a server configuration (certificate chain and private key), an accept over an accepted `Socket`, a client configuration that adds a private root and presents a certificate, and on the server the request for the peer's certificate and its verified identity.
+
+**What blocks**: the surface, not the protocol: `rustls`, already linked, implements both sides. Decide how a private key enters the program and is erased, and fix the error channel first (`§414`: every failure is `-1` plus a text), since a server must tell a refused certificate from a closed socket.
+**Guard**: a loopback pair in one process: a handshake that succeeds, one refused for an unknown authority, one refused for a missing client certificate, each with its own error. This is also the loopback TLS fixture `§1081` says is missing.
+**Where**: `crates/5-stdlib/axle_tls/src/lib.rs`, `crates/5-stdlib/axle_stdlib/axle/net/tls.axle`.
+**Size**: L
+**Depends on**: `§414`; `§1156` for a server reachable from another machine.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1158 — No UDP socket 🟡
+
+Nothing in the runtime, the reactor or the standard library opens a datagram socket. Game transports (RakNet), DNS written in Axle, discovery on a local network and QUIC are out of reach without FFI.
+
+**What is needed**: bind to an address, send to an address, receive with the sender's address, in blocking and suspending forms, on buffers the caller owns. A datagram longer than the buffer must be reported, never silently cut.
+
+**What blocks**: the reactor waits on streams and listeners; a datagram receive needs its own operation on each backend (IOCP and the unix ones). Do not add a separate public verb for the suspending form: a launched function waits through the verb's `__poll…` twin.
+**Guard**: a loopback exchange that checks the sender's address, an empty datagram, and one longer than the buffer.
+**Where**: `crates/5-stdlib/axle_stdlib/native/net/`, `crates/4-runtime/axle_reactor/src/`, `crates/5-stdlib/axle_stdlib/axle/net/net.axle`.
+**Size**: M
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1159 — `std/crypto` does not exist: no SHA, HMAC, AES, secure random or big integers 🟡
+
+`§11.2` lists the module as not started, and `text/checksum.axle` sends the reader to it. The need, now concrete and in order of use:
+
+1. **Secure random bytes.** The runtime already asks the system for a hash seed; no Axle function gives those bytes to a program, and `Random` is not made for secrets (`§1050`).
+2. **SHA-1, SHA-256, SHA-512 and HMAC** in streaming form over bytes. SHA-1 for compatibility with existing protocols only, and its page says so, as `§X16` does for MD5.
+3. **AES** (CFB8, CTR, GCM), with the processor's instructions when present and a constant-time form when not.
+4. **Big integers** with modular exponentiation, for RSA. `§1039` sets its speed.
+5. A **constant-time comparison** of two byte buffers.
+
+**What blocks**: the split between Axle and the library `rustls` already links. Hashes and HMAC can be pure Axle; RSA and AES without instructions are where a hand-written version leaks through timing, and need a review before being called safe.
+**Guard**: the published vectors (FIPS 180, RFC 4231, the AES vectors of NIST) per algorithm; for streaming, the same digest whatever the cutting of the input.
+**Where**: a new module under `crates/5-stdlib/axle_stdlib/axle/`.
+**Docs**: `docs/internal/stdlib/`.
+**Size**: L (S for random bytes and the comparison, M for the hashes)
+**Depends on**: `§1039` for big integers.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1162 — A top-level constant cannot be an array, nor two constant strings joined 🟡
+
+`const TABLE : i32[] = [1, 2, 3];` and `const JOINED : string = "ab" + "cd";` are both refused with E0720, "must be initialised by a constant expression".
+
+**Cost to a program**: a fixed table (the length and distance bases of deflate, the round constants of MD5 and SHA-256) becomes a class field filled in a constructor, so each decoder allocates and fills its own copy. A long text constant has to stay on one line.
+
+**What is needed**: an array literal of constant elements accepted at top level and emitted as read-only data, shared by every thread; `+` between constant strings folded at compile time.
+
+**What blocks**: writing through such a table must be refused at compile time, including through a parameter it is passed to.
+**Guard**: a `compile_pass` sample reading a table from two threads, a `compile_fail` sample writing to one.
+**Where**: `crates/2-sema/axle_sema_core/src/error/msg/globals.rs` holds the refusal.
+**Size**: M
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1196 — No carry-less multiply, and no way for a program to ask what the processor has 🟡
+
+A program cannot reach `PCLMULQDQ`, the 64 by 64 bit multiply without carries, on any vector type. It cannot either ask at run time whether the processor has an instruction: the probe of `simd_dispatch/cpu_features.rs` serves the runtime's own kernels only.
+
+**Cost to a program**: a CRC-32 (gzip, zip) stays on lookup tables. Measured in CubeCore on one buffer: 44.4 µs with slicing-by-8 tables, 1.4 µs for the JVM.
+
+**What is needed**: a carry-less multiply on `u64x2` that names the half of each operand; a feature query answered once at startup, one name per feature (`pclmul`, not a level); and `§1043`, so that only the function behind the query is compiled with the feature.
+
+**Compatibility — read before writing any of it**:
+- **`PCLMULQDQ` is in no x86-64 level.** `x86-64-v2`, the default target, does not promise it: Nehalem Xeons (2009) are v2 machines without it, Westmere (2010) brought it, and a hypervisor may hide it. `CpuLevel::V2` or `V3` must never stand for it: it needs its own probe bit (`cpuid` leaf 1, ECX bit 1).
+- **Running it where it is missing kills the process** (`#UD`). The default build must keep working on such a machine, so the table version always ships and the choice is made at run time. Raising the default target is not a fix.
+- **The feature must stay out of the rest of the module.** Enabled for the whole module, it lets the back end use it outside the guarded function.
+- **The SSE4.2 `crc32` instruction is not a substitute.** It is in v2, but it computes CRC-32C, another polynomial: gzip and zip would get wrong sums.
+- **The wide forms are another feature.** `VPCLMULQDQ` on YMM or ZMM has its own `cpuid` bit and needs the operating system to save that state (`XCR0`).
+- **Other targets**: on aarch64 `PMULL` is optional and needs its own query, and the optional `CRC32` instructions do use the gzip polynomial; wasm has neither, nor a run-time query. There the operation falls back to a software version with the same bits.
+
+**What blocks**: `§1043`.
+**Guard**: the operation against a bit-by-bit reference on random operands, with the instruction and with the fallback forced; a CRC-32 giving the same sums on both paths; an IR test that no function outside the guarded one carries `+pclmul`; a run under a processor model without it (Nehalem in an emulator).
+**Where**: `crates/4-runtime/axle_runtime/src/simd_dispatch/cpu_features.rs`, `crates/0-base/axle_hir_core/src/vector/op.rs`, `docs/public/vectorisation/simd-cpu-dispatch.md`.
+**Size**: L
+**Depends on**: `§1043`.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+
+### §1197 — `shuffle` takes only a constant mask: no byte permutation chosen at run time 🟡
+
+`v.shuffle([…])` needs a literal mask and refuses a computed one with E0716. The advice in the docs, store the vector, reorder it in memory and reload it, gives up the vector.
+
+**Cost to a program**: a 16-entry table cannot be looked up for 16 bytes at once. That lookup is the usual kernel for unpacking 4-bit palette indices, finding character classes in text and moving bytes by a computed order. The gain is not measured in CubeCore yet.
+
+**What is needed**: a separate method on `u8x16`, such as `table.lookup(indices)`, so that the cost of a computed mask stays visible beside `shuffle`.
+
+**Compatibility — the instruction is safe, its meaning is not the same everywhere**:
+- **x86-64**: `PSHUFB` is SSSE3, which `x86-64-v2` includes, so the default target needs no run-time choice. A build lowered to the v1 baseline does not have it and needs a scalar version.
+- **An index past 15 differs by target**: `PSHUFB` gives 0 only when bit 7 is set and otherwise keeps the low 4 bits, so 16 reads entry 0; aarch64 `TBL` and wasm `i8x16.swizzle` give 0 for every index past 15. The language must state one answer, and pay for the correction where the target disagrees.
+- **32 bytes are not one table**: AVX2 `VPSHUFB` looks up inside each 128-bit half. A `u8x32` form must say so or be left out.
+
+**Guard**: all 256 index values against the scalar loop, on x86-64 and aarch64; an IR test of one `pshufb` on the default target when the indices are proven below 16.
+**Where**: `crates/0-base/axle_hir_core/src/vector/op.rs`, `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/`, `docs/public/vectorisation/simd.md`.
+**Size**: M
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.

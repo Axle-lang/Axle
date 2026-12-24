@@ -76,10 +76,9 @@ impl<'a> TokenCollector<'a> {
     /// struct, a trait and an enum distinctly. An id outside the table
     /// falls back to the generic type.
     pub(super) fn type_token_for(&self, id: TypeId) -> Tok {
-        match self.hir.types.get(id.0 as usize) {
-            Some((_, def)) => Tok::of_type_def(def),
-            None => Tok::Type,
-        }
+        self.hir
+            .try_type_def(id)
+            .map_or(Tok::Type, Tok::of_type_def)
     }
 
     /// Token type for a registered type named `name` (class / trait /
@@ -89,13 +88,8 @@ impl<'a> TokenCollector<'a> {
         self.hir
             .types
             .iter()
-            .enumerate()
-            .find_map(|(idx, (_, def))| {
-                if render::type_name(self.hir, TypeId::new(idx as u32)).as_deref() != Some(name) {
-                    return None;
-                }
-                Some(Tok::of_type_def(def))
-            })
+            .find(|(id, _)| render::type_name(self.hir, *id).as_deref() == Some(name))
+            .map(|(_, def)| Tok::of_type_def(def))
     }
 
     /// Emit token(s) for a call's `callee_span`. A static-path callee
@@ -172,7 +166,7 @@ impl<'a> TokenCollector<'a> {
     /// like a `::` path.
     pub(super) fn push_scoped_path(&mut self, span: Span, namespace: TypeId) {
         let ns_token = self.type_token_for(namespace);
-        let leaf_token = match self.hir.types.get(namespace.0 as usize).map(|(_, d)| d) {
+        let leaf_token = match self.hir.try_type_def(namespace) {
             Some(HirTypeDef::Enum { .. }) => Tok::EnumMember,
             _ => Tok::Property,
         };

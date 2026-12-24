@@ -12,40 +12,56 @@
 //! test re-lexes every key and rejects any that the grammar would read as
 //! a plain identifier, so the table can't drift away from `axle_lexer`.
 
-use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind};
-
 use axle_diagnostics::SourceId;
 use axle_lexer::tokenize_recovering;
 
 use crate::session::document::Document;
 
-/// A resolved keyword / operator hover, tagged with whether the token is an
-/// operator. The caller gives operators precedence over the enclosing
-/// expression (punctuation has no useful value hover — the operands already
-/// show their types) but treats word keywords as a fallback, so `self` and
-/// the like keep their richer typed expression hover.
-pub struct KeywordHover {
-    pub hover: Hover,
-    pub is_operator: bool,
+use super::card::Card;
+
+/// How a construct reads, which decides whether it is explained before the
+/// expression around it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Role {
+    /// Explained last: `self` says more as a typed expression.
+    Keyword,
+    /// Explained first: its operands already show their types.
+    Operator,
 }
 
-/// Resolve the keyword / operator at byte `offset`, or `None` when the token
-/// there isn't a documented construct.
-pub fn resolve(doc: &Document, offset: u32) -> Option<KeywordHover> {
+impl Role {
+    /// `as` and `is` are words that read as operators.
+    fn of(spelling: &str) -> Self {
+        let is_word = spelling.starts_with(char::is_alphabetic);
+        match is_word && !matches!(spelling, "as" | "is") {
+            true => Self::Keyword,
+            false => Self::Operator,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Keyword => "keyword",
+            Self::Operator => "operator",
+        }
+    }
+}
+
+/// A documented construct under the cursor.
+pub(super) struct Construct {
+    pub(super) role: Role,
+    pub(super) card: Card,
+}
+
+/// The construct at byte `offset`, `None` when the token there is not documented.
+pub(super) fn resolve(doc: &Document, offset: u32) -> Option<Construct> {
     let text = token_at(doc, offset)?;
-    let body = lookup(&text)?;
-    let category = category_of(&text);
-    let value = format!("```axle\n{text}\n```\n\n*{category}*\n\n{body}");
-    Some(KeywordHover {
-        hover: Hover {
-            contents: HoverContents::Markup(MarkupContent {
-                kind: MarkupKind::Markdown,
-                value,
-            }),
-            range: None,
-        },
-        is_operator: category == "operator",
-    })
+    let meaning = lookup(&text)?;
+    let role = Role::of(&text);
+    let card = Card::of_code(&text)
+        .with_role(role.label())
+        .with_section(Some(meaning.to_string()));
+    Some(Construct { role, card })
 }
 
 /// The spelling of the token at `offset`, located in the document's cached
@@ -61,18 +77,6 @@ fn token_at(doc: &Document, offset: u32) -> Option<String> {
     })?;
     text.get(hit.span.start() as usize..hit.span.end() as usize)
         .map(str::to_string)
-}
-
-/// A one-word category for the hover subtitle. Word-shaped spellings are
-/// keywords, except `as` / `is` which read as operators; everything else
-/// is punctuation.
-fn category_of(spelling: &str) -> &'static str {
-    let word = spelling.chars().next().is_some_and(char::is_alphabetic);
-    if word && spelling != "as" && spelling != "is" {
-        "keyword"
-    } else {
-        "operator"
-    }
 }
 
 /// The documentation paragraph for a keyword / operator spelling.
@@ -108,7 +112,7 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("drop", "As a member, the destructor — runs when an `own` instance leaves scope or a `shared` refcount reaches zero. As a statement, `drop p;` ends the life of an owned value now: its destructor and element teardown run, then its storage is released."),
     ("static", "A `static fn` class method has no implicit `self`; it is called through the class (`Class::method(...)`), not an instance."),
     // — Memory —
-    ("defer", "Schedules an expression to run at function exit, in reverse order — the idiomatic place for cleanup that must happen on every return path."),
+    ("defer", "Runs a statement when the enclosing block ends, however it ends: the end of its body, a `return`, a `break` or an exception. Several run in reverse order."),
     ("unsafe", "Opens a block where raw-pointer (`ptr`) operations are permitted. The author takes responsibility for the memory safety the checker can't prove."),
     ("ptr", "A raw, unmanaged pointer tier — no ownership, no automatic free. Dereferencing one is only allowed inside `unsafe`."),
     ("readonly", "Marks a field that may be assigned only in the constructor and never reassigned afterwards."),

@@ -2,6 +2,7 @@
 //! call hierarchies, all resolved against one cursor identity.
 
 pub mod call_hierarchy;
+pub(crate) mod call_sites;
 pub mod goto;
 pub mod highlight;
 pub mod identifier_at;

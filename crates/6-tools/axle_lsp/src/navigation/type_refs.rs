@@ -119,7 +119,7 @@ pub(crate) fn type_by_name(hir: &HirProgram, name: &str) -> Option<TypeId> {
 /// The bare, un-qualified, un-parameterised name of a user type
 /// (`Box` for `mathx::Box<i32>`), or `None` when it isn't registered.
 pub(crate) fn type_short_name(hir: &HirProgram, id: TypeId) -> Option<String> {
-    let (_, def) = hir.types.get(id.0 as usize)?;
+    let def = hir.try_type_def(id)?;
     let short = bare_name(def.name());
     (!short.is_empty()).then(|| short.to_string())
 }

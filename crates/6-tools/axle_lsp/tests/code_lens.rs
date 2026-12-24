@@ -159,3 +159,20 @@ fn test_code_lens_generic_instances_share_one_lens_per_declaration() {
         "a declaration carries one lens per kind, found {crowded:?}"
     );
 }
+
+/// The lens over a generic's method counts the calls of every instance.
+#[test]
+fn test_code_lens_generic_method_counts_the_uses_of_every_instance() {
+    let source = GENERIC_BOX.replace("return a.get() + 0;", "b.get(); return a.get();");
+    let doc = doc_with(&source);
+    let line = source
+        .lines()
+        .position(|line| line.contains("fn get"))
+        .expect("the method") as u32;
+    let lens = code_lens::code_lens(&doc, &uri())
+        .into_iter()
+        .find(|lens| lens.range.start.line == line)
+        .expect("a lens over the method");
+    let command = code_lens::resolve(&doc, &uri(), lens).command;
+    assert_eq!(command.expect("a command").title, "2 references");
+}

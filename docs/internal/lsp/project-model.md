@@ -13,7 +13,7 @@ Both consumers render each file separately and keep its spans. They differ in ho
 | **CLI** | Walks from an entry with the build's ports: `unit`, `unit_at`, `workspace_units`. | A build starts from a known entry and the set it reaches. |
 | **LSP** | `discover`, then `compilation_unit` (the unit `model::file_set` also enumerates), with the host's ports, through `analysis::analyze_project`. | An editor analyses files nobody has imported yet. |
 
-The LSP serves the active buffer from its unsaved text and reads siblings from disk.
+The LSP serves every open file from its buffer, saved or not, and reads the others from disk.
 
 Both share one **import-discovery graph**, which maps each `use` path to a file:
 
@@ -102,7 +102,7 @@ The builder follows `[dependencies]` edges and the `[workspace]` members. It loa
 
 With no manifest at all, `fallback` takes the nearest ancestor `src/` as the root, and its `main.axle` as the entry when that file exists. If there is no `src/` ancestor, the file's own directory becomes the root and the file itself the entry. A loose folder still resolves its sibling imports this way.
 
-`ProjectModel { root, entry, deps, fmt, ports }` is cheap to clone. The LSP rediscovers it on every re-analysis inside `dispatch::reanalyze`; nothing caches it across edits (see [Limits](#limits--uncabled)).
+`ProjectModel { root, entry, deps, fmt, ports }` is cheap to clone. The LSP rediscovers it on every re-analysis inside `server/reanalysis.rs`; nothing caches it across edits (see [Limits](#limits--uncabled)).
 
 ## `unit` — the compilation unit, one file at a time
 
@@ -132,12 +132,12 @@ Tests: `crates/6-tools/axle_lsp/tests/project.rs` (LSP side), plus the crate's o
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `ProjectModel` caching | Not cached across edits. Discovery reruns on each re-analysis. | `dispatch::reanalyze`, where `axle_project::model::discover` is called. |
+| `ProjectModel` caching | Not cached across edits. Discovery reruns on each re-analysis. | `reports_covering` in `server/reanalysis.rs`, where `axle_project::model::discover` is called. |
 | Doc of `ProjectModel` says the LSP caches it | The struct's own doc comment claims caching that the LSP does not perform. | `crates/6-tools/axle_project/src/model.rs`, the `ProjectModel` doc comment. |
 
-A save, and a watched-file change on disk, re-analyse every open document
-(`did_save` and `did_change_watched_files` in `server/server.rs`), so a sibling
-edited outside the editor reaches the open files.
+A save, and a watched-file change on disk, ask for a new analysis of every open
+document (`Reanalysis::disk_changed`), so a sibling edited outside the editor
+reaches the open files. The documents of one project share one analysis.
 
 ## Uncabled / Unwired
 

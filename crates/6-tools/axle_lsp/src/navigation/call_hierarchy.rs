@@ -82,7 +82,7 @@ pub fn outgoing(doc: &Document, item: &CallHierarchyItem) -> Vec<CallHierarchyOu
     let Some(unit) = UnitView::of_document(doc) else {
         return Vec::new();
     };
-    let target = fid_of_item(item).and_then(|id| unit.hir.functions.get(id.0 as usize));
+    let target = fid_of_item(item).and_then(|id| unit.hir.try_function(id));
     let Some(f) = target else {
         return Vec::new();
     };
@@ -100,7 +100,7 @@ pub fn outgoing(doc: &Document, item: &CallHierarchyItem) -> Vec<CallHierarchyOu
     by_callee
         .into_iter()
         .filter_map(|(callee, from_ranges)| {
-            let cf = unit.hir.functions.get(callee.0 as usize)?;
+            let cf = unit.hir.try_function(callee)?;
             if naming::is_synthetic_function(&cf.name) {
                 return None;
             }
@@ -118,7 +118,7 @@ impl Analysis {
     fn cursor_function(&self, source: SourceId, offset: u32) -> Option<&HirFunction> {
         if let Some(node) = self.span_index.smallest_enclosing(source, offset) {
             if let Some(RefTarget::Function(fid)) = classify_cursor(&self.hir, node) {
-                return self.hir.functions.get(fid.0 as usize);
+                return self.hir.try_function(fid);
             }
         }
         self.hir.user_function_at(source, offset)

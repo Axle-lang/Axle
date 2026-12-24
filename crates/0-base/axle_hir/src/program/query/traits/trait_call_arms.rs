@@ -38,6 +38,15 @@ pub struct TraitCallSlot {
 pub struct TraitRowTooShort;
 
 impl HirProgram {
+    /// The slot `f` dispatches, when `f` is a shared dispatcher: a call to it is
+    /// a call through that trait.
+    pub fn slot_dispatched_by(&self, f: FunctionId) -> Option<TraitCallSlot> {
+        self.trait_call_dispatchers
+            .iter()
+            .find(|(_, &dispatcher)| dispatcher == f)
+            .map(|(&slot, _)| slot)
+    }
+
     /// The arms of a call to slot `method_index` of `trait_id` on `receiver`,
     /// sorted by class id so the emitted `switch` has a fixed case order.
     ///

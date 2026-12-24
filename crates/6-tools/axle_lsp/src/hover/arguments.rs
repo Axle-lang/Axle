@@ -11,28 +11,12 @@
 //! Exit invariant: the parameter block as Markdown, or `None` when the
 //! cursor isn't inside a resolvable argument.
 
-use axle_hir::expr::HirExprKind;
+use axle_hir::program::HirFunction;
 
 use crate::hover::hover_docs::DocCtx;
 use crate::hover::render;
 use crate::signature_help;
 use crate::signature_help::call_site::{CallArguments, UserArgIndex};
-
-/// Whether `kind` is a bare literal value — the expressions whose hover
-/// carries no information beyond the type already shown elsewhere, so they
-/// are suppressed unless they fill a call argument.
-pub(super) fn is_pure_literal(kind: &HirExprKind) -> bool {
-    use HirExprKind::*;
-    matches!(
-        kind,
-        IntLiteral(_)
-            | FloatLiteral(_)
-            | BoolLiteral(_)
-            | CharLiteral(_)
-            | StringLiteral(_)
-            | NullLiteral
-    )
-}
 
 impl DocCtx<'_> {
     /// The "expected parameter" Markdown block for the argument under the
@@ -42,8 +26,8 @@ impl DocCtx<'_> {
     /// (the comma/whitespace fallback index doesn't earn a block — only a
     /// cursor contained in an `args[i]` span does).
     pub(super) fn expected_param_block(&self, rope: &ropey::Rope, offset: u32) -> Option<String> {
-        let hir = self.hir;
-        let source = self.active;
+        let hir = self.hir();
+        let source = self.active();
         let (call, index) = signature_help::enclosing_argument(hir, rope, source, offset)?;
         let arg = CallArguments::of(&call).get(index)?;
         if !arg.span.contains(source, offset) {
@@ -66,14 +50,8 @@ impl DocCtx<'_> {
     /// The `@param` description bound to the callee's parameter at `idx`,
     /// looked up by the parameter's raw name. `None` when the slot carries no
     /// documented description.
-    fn param_description(
-        &self,
-        callee: &axle_hir::program::HirFunction,
-        index: UserArgIndex,
-    ) -> Option<String> {
-        let name = render::param_names(self.hir, callee)
-            .into_iter()
-            .nth(index.slot)?;
+    fn param_description(&self, callee: &HirFunction, index: UserArgIndex) -> Option<String> {
+        let name = render::param_names(callee).into_iter().nth(index.slot)?;
         let (_, desc) = self
             .comments
             .params_for(self.src_text, callee.span.start())

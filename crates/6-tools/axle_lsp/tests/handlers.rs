@@ -582,7 +582,8 @@ fn document_with_sema_error_still_publishes_the_report() {
 fn diagnostics_carry_a_source_range() {
     let src = "fn main() : void { let x = undefined_var; }";
     let doc = doc_with(src);
-    let diags = diagnostics::collect(doc.report.as_ref().unwrap());
+    let report = doc.report.as_ref().unwrap();
+    let diags = diagnostics::collect_for_source(report, report.source_id);
     assert!(!diags.is_empty());
     // Range must lie inside line 0 (the single-line source).
     assert_eq!(diags[0].range.start.line, 0);

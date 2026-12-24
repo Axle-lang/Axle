@@ -144,10 +144,10 @@ impl CursorSite<'_> {
         }) else {
             return;
         };
-        let Some(f) = hir.functions.get(fid.0 as usize) else {
+        let Some(f) = hir.try_function(fid) else {
             return;
         };
-        let names = render::param_names(hir, f);
+        let names = render::param_names(f);
         let have = call.args.len();
         if names.len() <= have {
             return;
@@ -211,12 +211,9 @@ struct ClassTarget<'a> {
 impl ClassTarget<'_> {
     /// The declared fields of the type, empty for the field-less shapes.
     fn fields(&self) -> &[HirField] {
-        match self.hir.types.get(self.tid.0 as usize) {
-            Some((_, HirTypeDef::Class { fields, .. }))
-            | Some((_, HirTypeDef::Exception { fields, .. }))
-            | Some((_, HirTypeDef::Struct { fields, .. })) => fields,
-            _ => &[],
-        }
+        self.hir
+            .try_type_def(self.tid)
+            .map_or(&[], HirTypeDef::declared_fields)
     }
 
     /// Insert a `constructor` initialising every field, when the type has
@@ -253,25 +250,21 @@ impl ClassTarget<'_> {
     /// but does not yet define.
     fn implement_methods(&self, out: &mut Vec<CodeActionOrCommand>) {
         let hir = self.hir;
-        let Some((
-            _,
-            HirTypeDef::Class {
-                traits, methods, ..
-            },
-        )) = hir.types.get(self.tid.0 as usize)
+        let Some(HirTypeDef::Class {
+            traits, methods, ..
+        }) = hir.try_type_def(self.tid)
         else {
             return;
         };
         let existing: HashSet<&str> = methods
             .iter()
-            .filter_map(|m| hir.functions.get(m.0 as usize))
+            .filter_map(|m| hir.try_function(*m))
             .map(|f| short_name(&f.name))
             .collect();
 
         let mut stubs = String::new();
         for iface in traits {
-            let Some((_, HirTypeDef::Trait { methods: req, .. })) = hir.types.get(iface.0 as usize)
-            else {
+            let Some(HirTypeDef::Trait { methods: req, .. }) = hir.try_type_def(*iface) else {
                 continue;
             };
             for m in req {

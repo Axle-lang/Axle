@@ -44,6 +44,7 @@ pub(in crate::hir_builder) fn synthesize_trait(
     if let Some(id) = ctx.synthesized_type(iface_name) {
         return Some(id);
     }
+    let span = super::imported_at(span);
 
     // Reserve the TypeId and register the name early so recursive
     // method-signature lowering can resolve self-references (an
@@ -186,6 +187,7 @@ pub(in crate::hir_builder) fn synthesize_enum(
     if let Some(id) = ctx.synthesized_type(enum_name) {
         return Some(id);
     }
+    let span = super::imported_at(span);
     let backing = lower_type_ref(ctx, &backing_ref, span);
     let variants: Vec<HirEnumVariant> = raw_variants
         .iter()

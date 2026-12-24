@@ -261,7 +261,7 @@ src/
 src/
   lib.rs                                      26
   source.rs                                  244
-  span.rs                                    296
+  span.rs                                    310
 ```
 
 `axle_ast`:
@@ -408,9 +408,10 @@ src/
   cast_between.rs                            129
   ids.rs                                     419
   lib.rs                                      36
-  naming.rs                                   64
-  naming/                                    849  (6 files)
+  naming.rs                                   66
+  naming/                                    861  (7 files)
     handles.rs                               137
+    intrinsics.rs                             12
     iteration.rs                              74
     lang_names.rs                            108
     member_keys.rs                           242
@@ -672,7 +673,7 @@ src/
       mod.rs                                 275
       ops.rs                                  45
       stmt.rs                                430
-  program/                                  7406  (60 files)
+  program/                                  7415  (60 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            274
@@ -718,7 +719,7 @@ src/
         mod.rs                                 6
         object_address.rs                    147
         value_type.rs                        425
-    query/                                  2005  (22 files)
+    query/                                  2014  (22 files)
       function_scan.rs                        40
       mod.rs                                  18
       queries.rs                             373
@@ -738,19 +739,19 @@ src/
         class_shape.rs                        69
         hierarchy.rs                         155
         mod.rs                                 6
-      traits/                                573  (6 files)
+      traits/                                582  (6 files)
         mod.rs                                 9
-        trait_call_arms.rs                    95
+        trait_call_arms.rs                   104
         trait_conformance.rs                 113
         trait_edges.rs                       126
         trait_queries.rs                     117
         trait_slot.rs                        113
-  query/                                    4163  (46 files)
+  query/                                    4219  (47 files)
     mod.rs                                    37
-    classes/                                 271  (3 files)
+    classes/                                 286  (3 files)
       exception_coverage.rs                  121
       mod.rs                                   5
-      type_relations.rs                      145
+      type_relations.rs                      160
     flow/                                   1072  (11 files)
       call_result.rs                          75
       control_flow.rs                        301
@@ -775,11 +776,12 @@ src/
       local_mentions.rs                       58
       mod.rs                                   7
       param_copies.rs                        125
-    lookup/                                  392  (4 files)
+    lookup/                                  433  (5 files)
       function_extent.rs                      87
       indices.rs                             161
-      mod.rs                                   6
+      mod.rs                                   7
       span_index.rs                          138
+      written_declarations.rs                 40
     memory/                                  477  (6 files)
       array_fill.rs                           89
       borrowed_return.rs                      68

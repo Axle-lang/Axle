@@ -25,7 +25,10 @@ fn hover_on_defer_keyword_explains_it() {
     let doc = doc_with(src);
     let col = src.find("defer").unwrap() as u32 + 1;
     let text = hover_text(&doc, Position::new(0, col)).expect("keyword hover");
-    assert!(text.contains("function exit"), "defer doc missing: {text}");
+    assert!(
+        text.contains("enclosing block ends"),
+        "defer doc missing: {text}"
+    );
     assert!(
         text.contains("*keyword*"),
         "expected keyword category: {text}"

@@ -655,9 +655,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1141` | A `synchronized` block cannot make a coroutine wait | [`colorless-concurrency.md`](colorless-concurrency.md) |
 | `§1145` | `machine_lowering` cannot cut a `defer`, a `finally` or an arena | [`colorless-concurrency.md`](colorless-concurrency.md) |
 | `§1150` | The idle-task baseline is Windows-only and has no waiting-connection half | [`colorless-concurrency.md`](colorless-concurrency.md) |
-| `§1186` | A raise that leaves the body before the await leaks what it lent to the task | [`colorless-concurrency.md`](colorless-concurrency.md) |
-| `§1187` | `Walker::for_function` derives every fact of `drop_insertion` in one body | [`refactor.md`](refactor.md) |
-| `§1188` | An object made for a call awaited with a `.timeout(ms)` leaks when the result may name it | [`colorless-concurrency.md`](colorless-concurrency.md) |
 | `§1091` | A pushed release tag still starts a signed release with no protected environment | [`tooling.md`](tooling.md) |
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | [`tooling.md`](tooling.md) |
 | `§1095` | Build tools and base images are downloaded without an integrity check | [`tooling.md`](tooling.md) |
@@ -685,11 +682,68 @@ The table below says where each id lives today. It is the only place to update w
 | `§1134` | The low-level surface stops at `ptr<T>`: no layout annotation, no alignment annotation, no masked value type | [`features.md`](features.md) |
 | `§1130` | A `while (i <= n)` whose `n` the call sites bound is runtime-unrolled with a remainder: the ceiling `short_trip` proves arrives after `loop_unroll` decided | [`perf.md`](perf.md) |
 | `§1135` | An `await` drops every length guard, including those over a local array no other task can reach | [`perf.md`](perf.md) |
+| `§1153` | `@float(strict)` is lost when a small function is inlined into a caller of another mode | [`bugs.md`](bugs.md) |
+| `§1154` | No float mode for a whole package: `strict` is written function by function | [`features.md`](features.md) |
+| `§1155` | A panic in one task ends the whole process: nothing contains it | [`features.md`](features.md) |
+| `§1156` | `ServerSocket` listens on loopback only: no Axle program can serve another machine | [`features.md`](features.md) |
+| `§1157` | TLS is client-only: no server side, no client certificate, no private authority | [`features.md`](features.md) |
+| `§1158` | No UDP socket | [`features.md`](features.md) |
+| `§1159` | `std/crypto` does not exist: no SHA, HMAC, AES, secure random or big integers | [`features.md`](features.md) |
+| `§1160` | Diagnostics are drawn for a human eye: consolidate them for an agent | [`tooling.md`](tooling.md) |
+| `§1161` | No MCP server for people who write Axle: it is not shipped, and nothing asks the language server | [`tooling.md`](tooling.md) |
+| `§1162` | A top-level constant cannot be an array, nor two constant strings joined | [`features.md`](features.md) |
+| `§1165` | `1 << n` in an `i64` context shifts 32 bits: the constant form is right, the variable form is silently wrong | [`bugs.md`](bugs.md) |
+| `§1166` | A generic class built inside a generic `Thread::run` entry fails LLVM verification | [`bugs.md`](bugs.md) |
+| `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | [`bugs.md`](bugs.md) |
+| `§1168` | A class with a base class never frees the array a field assignment replaces | [`bugs.md`](bugs.md) |
+| `§1169` | A generic class that implements a trait cannot be passed as that trait | [`bugs.md`](bugs.md) |
+| `§1170` | A static call on a generic class does not parse as a statement | [`bugs.md`](bugs.md) |
+| `§1171` | Memory safety: an array field returned through an identity function is freed while the caller holds it | [`bugs.md`](bugs.md) |
+| `§1172` | Nine shapes of plain code whose objects are never freed | [`bugs.md`](bugs.md) |
+| `§1173` | A string literal holding `\0` stops codegen with an internal error | [`bugs.md`](bugs.md) |
+| `§1174` | `new S()` on a struct zero-fills and ignores the field defaults | [`bugs.md`](bugs.md) |
+| `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | [`bugs.md`](bugs.md) |
+| `§1176` | Overwriting an element of a `Shared<T>[]` does not release the old one | [`bugs.md`](bugs.md) |
+| `§1177` | A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces | [`bugs.md`](bugs.md) |
+| `§1178` | Memory safety: a class with no field, once shared, crashes | [`bugs.md`](bugs.md) |
+| `§1179` | Memory safety: a `Shared` element read at a call-result index and returned is not retained | [`bugs.md`](bugs.md) |
+| `§1180` | A string built from a field of a factory-made object leaks the object | [`bugs.md`](bugs.md) |
+| `§1181` | Whether an array frees its class elements depends on how each value reached it | [`bugs.md`](bugs.md) |
+| `§1182` | `getMessage()` leaks one block per catch below `-O3` | [`bugs.md`](bugs.md) |
+| `§1183` | `ArrayList<Shared<T>>` as a field type is refused | [`bugs.md`](bugs.md) |
+| `§1184` | A value-returning body that ends in a void call passes `check` and breaks codegen | [`bugs.md`](bugs.md) |
+| `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | [`bugs.md`](bugs.md) |
+| `§1186` | A raise that leaves the body before the await leaks what it lent to the task | [`colorless-concurrency.md`](colorless-concurrency.md) |
+| `§1187` | `Walker::for_function` derives every fact of `drop_insertion` in one body | [`refactor.md`](refactor.md) |
+| `§1188` | An object made for a call awaited with a `.timeout(ms)` leaks when the result may name it | [`colorless-concurrency.md`](colorless-concurrency.md) |
+| `§1189` | A runtime-built `string` is never freed in fourteen plain shapes | [`bugs.md`](bugs.md) |
+| `§1190` | An atomic held by a class field is never freed | [`bugs.md`](bugs.md) |
+| `§1191` | A class local replaced by a call that reads it keeps the old value and the new one | [`bugs.md`](bugs.md) |
+| `§1192` | An `own` parameter returned on one path only is never freed on the other | [`bugs.md`](bugs.md) |
 | `§1194` | An enum or a closure held by an abandoned task keeps what it owns | [`bugs.md`](bugs.md) |
 | `§1210` | A named object is leaked when a cleanup raises over its `return` | [`bugs.md`](bugs.md) |
 | `§1211` | A local filled by a stack object, then by a call in a loop, frees none of them | [`bugs.md`](bugs.md) |
+| `§1200` | An object checked against `null` and given with `own` is freed twice | [`bugs.md`](bugs.md) |
+| `§1201` | A field of type `B : Port` cannot be passed where a `Port` is expected | [`bugs.md`](bugs.md) |
+| `§1202` | A generic class given as argument to a generic trait loses its own arguments | [`bugs.md`](bugs.md) |
+| `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | [`bugs.md`](bugs.md) |
+| `§1204` | A class field read into a local anywhere is never freed again when it is replaced | [`bugs.md`](bugs.md) |
+| `§1212` | One checked nullable stored in an array, or one conditional `drop` of an element, and no element is freed any more | [`bugs.md`](bugs.md) |
+| `§1213` | `field?.method()` on a method that returns nothing stops the build with a codegen error | [`bugs.md`](bugs.md) |
+| `§1214` | A method that takes a generic instance cannot be called from a method declared above it | [`bugs.md`](bugs.md) |
+| `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | [`bugs.md`](bugs.md) |
+| `§1216` | A class local lent to a call is never freed when the function returns the `enum` that call made | [`bugs.md`](bugs.md) |
+| `§1217` | A class local assigned to a nullable local that the function returns is never freed | [`bugs.md`](bugs.md) |
+| `§1218` | `drop self.items[i]` in a method frees the element twice; written outside the class, it stops the release of every element | [`bugs.md`](bugs.md) |
 | `§1219` | An array literal kept in a local and returned is released by nobody | [`bugs.md`](bugs.md) |
 | `§1220` | An `https://` exchange blocks the carrier that runs its task | [`bugs.md`](bugs.md) |
+| `§1221` | A `Shared` made by a getter and passed straight to a method that stores it is never released | [`bugs.md`](bugs.md) |
+| `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | [`bugs.md`](bugs.md) |
+| `§1223` | A local array of `enum` values is never freed when the function returns one of its elements | [`bugs.md`](bugs.md) |
+| `§1224` | A `Shared` local lent to a call whose struct result is returned at once is never released | [`bugs.md`](bugs.md) |
+| `§1195` | A `string` has no word read: eight `byteAt` are eight loads and sixteen tests | [`perf.md`](perf.md) |
+| `§1196` | No carry-less multiply, and no way for a program to ask what the processor has | [`features.md`](features.md) |
+| `§1197` | `shuffle` takes only a constant mask: no byte permutation chosen at run time | [`features.md`](features.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

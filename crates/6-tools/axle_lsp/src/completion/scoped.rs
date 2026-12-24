@@ -50,7 +50,7 @@ pub(super) fn scoped_items(
                     if name == namespace_text =>
                 {
                     for &fid in methods {
-                        let Some(f) = hir.functions.get(fid.0 as usize) else {
+                        let Some(f) = hir.try_function(fid) else {
                             continue;
                         };
                         if !f.kind.is_static_method() || naming::is_synthetic_function(&f.name) {
@@ -67,7 +67,7 @@ pub(super) fn scoped_items(
                             item,
                             snippets,
                             bare,
-                            &render::param_names(hir, f),
+                            &render::param_names(f),
                         ));
                     }
                     return out;

@@ -7,14 +7,11 @@
 //! byte arithmetic.
 
 use ropey::Rope;
-use tower_lsp::lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position};
+use tower_lsp::lsp_types::Position;
 
 use axle_diagnostics::{SourceId, SourceMap, Span};
-use axle_hir::stmt::HirVariableDecl;
 use axle_lexer::{brackets, tokenize_recovering, Token};
 
-use super::Collector;
-use crate::hover::render::render_type;
 use crate::session::conversions::to_tower_range;
 
 /// The editor position of byte offset `byte` of `source`, or `None` when the
@@ -26,50 +23,6 @@ pub(super) fn position_at(source_map: &SourceMap, source: SourceId, byte: u32) -
         line: start.line,
         character: start.character,
     })
-}
-
-impl Collector<'_> {
-    /// A `: T` type hint on an inferred `let` / `const` declaration, anchored
-    /// just before the assignment `=`. `None` when the declaration has no
-    /// initializer, already spells its type, or the anchor can't be mapped to
-    /// an LSP position.
-    pub(super) fn declaration_hint(
-        &self,
-        stmt_span: Span,
-        decl: &HirVariableDecl,
-    ) -> Option<InlayHint> {
-        // Anchor the hint just before the assignment `=`, bounding the search to the
-        // declaration's left-hand side (statement start to initializer start), so a
-        // `=` inside an RHS string literal past `lhs_end` is never mistaken for it.
-        // Without an initializer there is no `=`, hence no hint.
-        let lhs_end = decl.init.as_ref().map(|e| e.span.start())?;
-        let head = rope_slice(self.rope, stmt_span.start(), lhs_end)?;
-        let eq_off = head.find('=')?;
-        // Skip a declaration that already carries an explicit type: in the
-        // `let`/`const` grammar the only `:` before `=` is the annotation
-        // separator, and inferred declarations have none — only those get a hint,
-        // else the label would echo the type already on screen.
-        if head.get(..eq_off).is_some_and(|h| h.contains(':')) {
-            return None;
-        }
-        // A zero-width span at the `=` byte; the hint renders just before it.
-        // Drop the hint (rather than mis-anchor at column 0) if the offset
-        // can't be represented — unreachable for a real LHS, but cheap.
-        let anchor_byte = stmt_span.start() + u32::try_from(eq_off).ok()?;
-        let position = position_at(self.source_map, stmt_span.source(), anchor_byte)?;
-        let ty_str = render_type(self.hir, &decl.ty);
-
-        Some(InlayHint {
-            position,
-            label: InlayHintLabel::String(format!(": {} ", ty_str)),
-            kind: Some(InlayHintKind::TYPE),
-            text_edits: None,
-            tooltip: None,
-            padding_left: None,
-            padding_right: None,
-            data: None,
-        })
-    }
 }
 
 /// A lambda head longer than this isn't a real parameter list — bail out
@@ -151,7 +104,7 @@ pub(super) fn name_end_anchor(segment: &str, seg_start: usize, region_start: u32
 
 /// The document slice `[start, end)` as an owned `String`, or `None` when
 /// `end` runs past the buffer.
-fn rope_slice(rope: &Rope, start: u32, end: u32) -> Option<String> {
+pub(super) fn rope_slice(rope: &Rope, start: u32, end: u32) -> Option<String> {
     let s = start as usize;
     let e = end as usize;
     if e > rope.len_bytes() {

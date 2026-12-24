@@ -403,6 +403,7 @@ dependencies = [
  "bincode",
  "dashmap 6.2.1",
  "ropey",
+ "serde",
  "serde_json",
  "tokio",
  "tower-lsp",

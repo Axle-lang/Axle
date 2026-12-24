@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             50914  (299 files)
+  hir_builder/                             50925  (299 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -397,7 +397,7 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  22131  (136 files)
+    expr/                                  22124  (136 files)
       layout_query.rs                        161
       mod.rs                                 393
       tests.rs                               328  [test]
@@ -454,10 +454,10 @@ src/
           pattern_lower.rs                   448
           pattern_variant.rs                 153
           tests.rs                           853  [test]
-      dispatch/                             7209  (57 files)
+      dispatch/                             7202  (57 files)
         concurrency.rs                       138
         mod.rs                                 6
-        calls/                              7065  (55 files)
+        calls/                              7058  (55 files)
           called_method.rs                    20
           method.rs                          438
           mod.rs                              47
@@ -469,15 +469,15 @@ src/
             resolution.rs                    203
             return_ty.rs                      79
             signature.rs                     244
-          intrinsics/                       2961  (24 files)
-            checked_narrow.rs                156
+          intrinsics/                       2954  (24 files)
+            checked_narrow.rs                153
             future_all.rs                    101
             integer_intents.rs               109
             mod.rs                            26
             primitives.rs                    175
             shared_call.rs                   158
             task_methods.rs                  115
-            unchecked_index.rs               207
+            unchecked_index.rs               203
             weak_call.rs                      29
             word_access.rs                   170
             vector_builtins/                1715  (14 files)
@@ -600,24 +600,24 @@ src/
       target_filter.rs                       280
       use_tree.rs                            129
       xcrate.rs                               75
-    stdlib_class/                           8411  (40 files)
+    stdlib_class/                           8429  (40 files)
       abstract_instances.rs                   86
       body_remap.rs                          164
       ctor_shape.rs                          153
       definition.rs                          106
-      free_function.rs                       255
+      free_function.rs                       261
       generic_template.rs                    343
       handle_verdict.rs                      156
-      mod.rs                                 181
+      mod.rs                                 188
       native_fn.rs                           199
       register.rs                            390
       register_dtor.rs                        72
       register_methods.rs                    114
-      synthesize.rs                          411
-      synthesize_const.rs                     74
-      synthesize_struct.rs                   132
+      synthesize.rs                          412
+      synthesize_const.rs                     75
+      synthesize_struct.rs                   133
       synthesize_tests.rs                    468
-      synthesize_trait.rs                    209
+      synthesize_trait.rs                    211
       type_ref.rs                            198
       instantiate/                          4700  (22 files)
         args.rs                              159
@@ -1890,7 +1890,7 @@ src/
   lib.rs                                      63
   scope.rs                                   142
   test_support.rs                             40  [test]
-  call/                                     2833  (19 files)
+  call/                                     3009  (20 files)
     mod.rs                                    27
     writes.rs                                286
     writes_tests.rs                          519
@@ -1904,9 +1904,10 @@ src/
       mod.rs                                   5
       resolve.rs                             322
       trait_rows.rs                          134
-    suspending/                              696  (8 files)
+    suspending/                              872  (9 files)
       derive.rs                               96
-      mod.rs                                  75
+      first_wait.rs                          174
+      mod.rs                                  77
       seed.rs                                 40
       site_wait.rs                           203
       stack_needs.rs                         100

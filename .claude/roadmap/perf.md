@@ -3524,3 +3524,13 @@ The relational kill rule treats any hand-off to another task as a mutation of ev
 **Guard.** The `idle_tasks` IR-floor row drops to 0 traps, and a `kill.rs` unit test: an `await` keeps a guard whose receiver is a non-escaping local and kills one over a field.
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/fault/fault_lower/kill.rs`; the escape fact that says a local never left the frame.
 **Size**: M
+
+### §1195 — Eight `byteAt` of a `string` in a row are eight loads and sixteen tests: a `string` has no word read 🟡
+
+`getU64LE` and its family read a word of an array behind one span check; nothing does the same for a `string`. A word built from `byteAt(at)` to `byteAt(at + 7)` keeps, for each byte, the test `i < 0` and the test `i >= length`, each with its own exit value `-1`, so the back end never merges the eight loads into one, even right after a test that all eight bytes exist. Hashing and comparing strings by words then costs more than a loop over the bytes. A user program can only get the load by reading the address out of `&text` inside `unsafe`, which rests on the layout of `string`.
+
+**Repro**: `fn word(s : string, at : i32) : u64 { var w : u64 = 0; for (k of 0..8) { w |= (s.byteAt(at + k) as u64) << ((k * 8) as u64); } return w; }` called under `while (i + 8 <= s.byteLength)`; `axle build -O 2 --emit=llvm` shows eight `load i8`, each behind an `or`/`select` of two compares. Measured in CubeCore with one `memcpy` of 8 bytes instead: `String.hashCode` 0.53 to 0.136 ns per character, the hash of a short name 11.3 to 5.4 ns.
+**Guard.** An IR-floor row: one `load i64` and one check for a word read of a `string`.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`__stringByteAt`), `crates/4-runtime/axle_runtime/src/ffi/marshal/byte_at.rs`.
+**Size**: S
+> **To reconfirm:** whether the better answer is `getU64LE` accepting a `string`, or `byteAt` losing its tests under a proven range.

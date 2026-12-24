@@ -101,6 +101,8 @@
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | 🟡 | Security and supply chain |
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
 | `§1105` | The fact layer's tests lower sources through a second harness with a narrower prelude | 🟢 | tests · sema |
+| `§1160` | Diagnostics are drawn for a human eye: consolidate them for an agent | 🟠 | Requested by `cubecore` |
+| `§1161` | No MCP server for people who write Axle: it is not shipped, and nothing asks the language server | 🟠 | Requested by `cubecore` |
 
 ---
 
@@ -3200,3 +3202,68 @@ prelude.
 **Where**: `crates/2-sema/axle_sema_facts/src/test_support.rs`
 **Size**: S
 
+## Requested by `cubecore`
+
+### §1160 — Diagnostics are drawn for a human eye: consolidate them for an agent 🟠
+
+An agent that writes Axle lives in the loop write, `check`, correct. That loop is its main cost and its main source of wrong turns, since it has seen very little Axle: its errors are mostly the syntax of another language. The output today is a picture.
+
+**Findings (verified, axle 0.25.0)**
+
+- **Colour is written into a pipe, and `NO_COLOR` is ignored.** Three errors on a two-line file: 6124 bytes redirected, 1717 once the escape codes are removed.
+- **No machine form on the CLI** (`§963`).
+- **The MCP record has no file.** `DiagnosticJson` carries code, severity, message, span, hint and labels; in a project of several modules the agent must guess which one.
+- **Lexer and parser errors all share one code**, `LEX` or `PARSE`. The most frequent errors of a beginner cannot be looked up or counted. `§1009` is the same gap in sema.
+- **The facts are only in the prose**: "declared i32, initializer is string" has no `expected` / `found` field.
+- **No applicable correction.** The language server already builds edits (`code_actions/`); neither the CLI nor the MCP server gives them.
+- **A wrong guess is not answered.** `catch (e : Exception)` says "expected an identifier, found `(`" and never shows `catch e : Exception { … }`; a second error on the same clause then advises a `let`.
+
+**What is needed**: one record, built once, that every surface projects: file, span, stable code, severity, message, structured facts (expected and found type, candidate names, arity), labels, the correction as an edit with a confidence (safe to apply, or a suggestion), the id of the error it follows from, and the compiler's fingerprint (`§X2`).
+
+**In order, each useful alone**:
+
+1. No colour outside a terminal, and `NO_COLOR` honoured. S.
+2. `axle check --format json`, one record per line, with the file (`§963`). S.
+3. A code per lexer and parser cause, and the split of `E0001` (`§1009`). M.
+4. The language server's edits in the record, then `axle check --fix` for the safe ones (shares its engine with `§865`). M.
+5. Root cause first: errors that follow from another are attached to it, not counted beside it. M.
+6. `axle explain E0501` and its MCP twin (`§X11`), from the same page. S.
+7. A **foreign-syntax table**: the constructions of Rust, C++, Java and TypeScript an agent writes by habit, each answered by the Axle form. Fed by real failures (`§X13`), not by imagination. M.
+
+**What blocks**: the single record (`§X1`): writing the JSON three times is how the three surfaces would diverge. Nothing blocks step 1.
+**Guard**: for one failing fixture, the CLI, the MCP server and the language server give the same records field for field; redirected output holds no escape byte; every safe edit of the corpus, once applied, makes its error disappear and creates none; the measure is the number of `check` turns an agent needs (`§X13`), and it must not rise.
+**Where**: `crates/6-tools/axle_cli/src/errors.rs`, `crates/7-dev/axle_mcp/src/compile/diag.rs`, `crates/6-tools/axle_lsp/src/diagnostics.rs` and `code_actions/`, `crates/2-sema/axle_sema_core/src/error/`.
+**Docs**: `docs/internal/errors/README.md`.
+**Size**: L in total; step 1 and step 2 are S each.
+**Depends on**: `§963`, `§1009`, `§X1`, `§X2`.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+
+### §1161 — No MCP server for people who write Axle: it is not shipped, and nothing asks the language server 🟠
+
+`axle-mcp` answers the question of a compiler developer: what HIR, what IR, who frees this. An agent working on an ordinary Axle project has other questions: where is this declared, who calls it, what is its type, rename it everywhere, what does this package export, which function of the library does that. It answers them by reading files and searching text.
+
+**Findings (verified)**
+
+- **Not shipped.** The crate is under `crates/7-dev/`; the release workflow packs `axle` and `axle-lsp`, not `axle-mcp`. Its own page asks to run it from a checkout of the compiler.
+- **The language server knows the answers.** `definition_at`, `references_at`, `prepare` / `rename`, hover, outline, call and type hierarchies exist and are shipped, for editors only.
+- **No tool reaches them.** `axle_mcp` does not depend on `axle_lsp`.
+
+**What is needed**: one server, generic to the language, that works in any directory holding an `axle.toml`, with no checkout.
+
+| Family | Tools |
+|---|---|
+| Navigate | definition, references, callers and callees, implementers of a trait, outline of a file, exported surface of a package |
+| Understand | type and documentation at a position or for a **name**, signature, who owns a value |
+| Change | rename, apply a correction, format; each gives the edit first and writes only when asked |
+| Verify | check, run, test, on the project or on one file, with the records of `§1160` |
+| Learn | search the standard library by name or by need, `error.explain`, the page of a concept (`§X11`) |
+
+Two rules that differ from an editor: a tool accepts a **qualified name** as well as a position, since an agent does not hold a cursor; and every answer is bounded and says when it is cut. The present compiler-facing tools stay, behind an option, so that the list an ordinary agent reads is short.
+
+**What blocks**: `§234` and `§X1` (one registry, two facades) decide where the tools are declared. The functions of `axle_lsp::navigation` take an open `Document` and protocol types: the query must be separated from the LSP envelope, not copied. A server kept alive between two edits must see the file on disk and say which compiler answers (`§210`).
+**Guard**: on a two-package fixture, definition, references and rename give the same locations through the MCP server and the language server; the shipped archive contains `axle-mcp`, and it starts and answers `axle_check` in a directory with no compiler sources.
+**Where**: `crates/7-dev/axle_mcp/src/tools/`, `crates/6-tools/axle_lsp/src/navigation/`, `.github/workflows/build.yml` (packaging).
+**Docs**: `crates/7-dev/axle_mcp/README.md`, `docs/internal/overview/introspection.md`.
+**Size**: L; shipping the present server and adding definition and references is M, and is the first step.
+**Depends on**: `§X1`, `§X11`, `§210`, `§1160`.
+**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.

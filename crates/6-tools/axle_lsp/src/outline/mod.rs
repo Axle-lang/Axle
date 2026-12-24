@@ -5,4 +5,5 @@ pub mod document_link;
 pub mod document_symbols;
 pub mod folding;
 pub mod selection;
+pub(crate) mod symbol_kind;
 pub mod workspace_symbols;

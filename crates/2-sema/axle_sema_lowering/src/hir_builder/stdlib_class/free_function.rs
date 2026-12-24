@@ -19,6 +19,7 @@ use axle_hir::program::{HirFunction, HirParameter};
 use axle_hir::stmt::HirBlock;
 use axle_hir_exports::HirFunctionExport;
 
+use super::imported_at;
 use super::type_ref::{lower_type_ref, resolve_throws_names};
 use crate::hir_builder::ctx::LowerCtx;
 
@@ -170,7 +171,12 @@ fn bind(
     if let Some(fid) = ctx.naming.ids.lookup_synth_binding(&binding) {
         return fid;
     }
-    let fid = push_native_fn(ctx, export, ffi_symbol_for(module_path, export), span);
+    let fid = push_native_fn(
+        ctx,
+        export,
+        ffi_symbol_for(module_path, export),
+        imported_at(span),
+    );
     ctx.naming.ids.insert_synth_binding(binding, fid);
     if let Some((twin_module, twin)) = suspend_form_of(ctx, export) {
         bind(ctx, &twin_module, &twin, span);

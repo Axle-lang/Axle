@@ -120,6 +120,9 @@ pub enum SyntheticReason {
     /// Node synthesised by the monotonic-break rewrite (the `if (flag)
     /// break` guard injected for a once-set monotonic loop flag).
     MonotonicBreak,
+    /// Declaration brought in from the compiled stdlib, which carries no
+    /// source position: it sits at the `use` or the call that reached it.
+    StdlibImport,
 }
 
 /// Span of a HIR (or AST) node. Three variants only.
@@ -203,6 +206,17 @@ impl Span {
     /// True iff this span is directly from source.
     pub fn is_source(self) -> bool {
         matches!(self, Span::Source(_))
+    }
+
+    /// Whether `source` holds the text this span covers, as its author wrote
+    /// it. A synthesised node *points* into a source without being written
+    /// there, so a question about what a file declares asks this and not
+    /// [`Self::source`].
+    pub fn is_written_in(self, source: SourceId) -> bool {
+        match self {
+            Span::Source(s) => s.source == source,
+            Span::Inherited { .. } | Span::RuntimeSynth { .. } => false,
+        }
     }
 
     /// Compatibility accessor: byte offset of the start of the
@@ -303,6 +317,23 @@ mod tests {
         let left = SourceSpan::new(SourceId::new(0), 2, 5);
         let right = SourceSpan::new(SourceId::new(1), 0, 40);
         assert_eq!(left.merge(right), left);
+    }
+
+    #[test]
+    fn test_is_written_in_accepts_only_the_text_of_that_file() {
+        let here = SourceId::new(1);
+        let written = Span::with_source(here, 4, 9);
+        assert!(written.is_written_in(here));
+        assert!(!written.is_written_in(SourceId::new(2)));
+
+        let imported = Span::inherited_from(written, SyntheticReason::StdlibImport);
+        assert_eq!(imported.source(), here, "it still points at the import");
+        assert!(!imported.is_written_in(here));
+
+        let thunk = Span::RuntimeSynth {
+            function: written.primary(),
+        };
+        assert!(!thunk.is_written_in(here));
     }
 
     #[test]

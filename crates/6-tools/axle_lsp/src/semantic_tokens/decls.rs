@@ -131,7 +131,7 @@ fn color_named(c: &mut TokenCollector, anchor: Span, name: &str, ty: Tok, mods: 
 pub(super) fn color_globals(c: &mut TokenCollector, program: &HirProgram) {
     let mods = Mod::Declaration.bit() | Mod::Readonly.bit();
     for g in &program.globals {
-        if g.span.source() != c.source {
+        if !g.span.is_written_in(c.source) {
             continue;
         }
         if let Some(span) = binding_name_span(c, g.span, &g.name) {
@@ -145,7 +145,7 @@ pub(super) fn color_globals(c: &mut TokenCollector, program: &HirProgram) {
 /// have no user-written name token (the `constructor` keyword and the
 /// generated bodies), so only their parameters / locals are coloured.
 pub(super) fn color_function_decl(c: &mut TokenCollector, f: &HirFunction) {
-    if f.span.source() != c.source {
+    if !f.span.is_written_in(c.source) {
         return;
     }
     if let Some((name_ty, name_mods)) = name_token_kind(f) {
@@ -185,11 +185,11 @@ pub(super) fn color_function_decl(c: &mut TokenCollector, f: &HirFunction) {
 /// binding name (its own initialiser can only mention `name` *after* the
 /// binding position).
 ///
-/// `None` for a span of another source (a stdlib or synthesised declaration),
-/// whose offsets index a different text. The lex recovers from a stray
+/// `None` for a declaration this document does not write: a sibling file's, or
+/// a stdlib one that only sits at its import. The lex recovers from a stray
 /// character, so a half-typed declaration keeps its name.
 fn binding_name_span(c: &TokenCollector, decl_span: Span, name: &str) -> Option<Span> {
-    if decl_span.source() != c.source {
+    if !decl_span.is_written_in(c.source) {
         return None;
     }
     let start = decl_span.start() as usize;
