@@ -78,10 +78,10 @@ fn test_fmt_off_keeps_the_semicolon_of_an_item_with_a_brace() {
     );
 }
 
-/// A string literal may span lines, and its trailing spaces are part of its value.
+/// A backtick string may span lines, and its trailing spaces are part of its value.
 #[test]
 fn test_fmt_off_keeps_trailing_spaces_inside_a_multi_line_string() {
-    let src = "// fmt: off\nconst S : string = \"a   \nb\";\n// fmt: on\n";
+    let src = "// fmt: off\nconst S : string = `a   \nb`;\n// fmt: on\n";
     assert_formats(src, src);
 }
 

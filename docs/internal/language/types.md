@@ -82,8 +82,7 @@ carries a present flag so a stored `0` is never confused with `null`.
 ### String literals
 
 A `string` literal has two interchangeable spellings that lex to the **same**
-token and feed the same machinery — the classic double-quote form and the
-TS-style backtick form:
+token — the double-quote form and the backtick form:
 
 ```axle
 let a : string = "hello";
@@ -91,7 +90,7 @@ let b : string = `hello`;             // identical token to "hello"
 ```
 
 Both support `${…}` **interpolation** — the embedded expression is evaluated
-and rendered inline (resolved by the parser, not the lexer):
+and rendered inline:
 
 ```axle
 let n : i32 = 42;
@@ -102,25 +101,44 @@ println(`the answer is ${n}`);   // same result
 The only difference: a backtick literal additionally **spans newlines**, so a
 multi-line template keeps its line breaks verbatim.
 
-**A hole is a second program, read in the enclosing file's coordinates.** The
-parser opens a fresh lexer and parser on the text between `${` and the first
-`}`, and both of them count from zero. Before that sub-parser runs, its tokens
-are moved to where the hole was written and its node ids are minted from the
-enclosing parser's counter — so a diagnostic about `${user.nmae}` underlines
-that name, and no two nodes in one program answer to the same id. Where an
-escape earlier in the literal makes the two coordinate spaces impossible to
-line up — `\n` is two bytes written and one byte decoded, and the parser holds
-only the decoded content — the hole takes the span of the whole literal, which
-is coarse and true rather than precise and wrong.
+**The lexer finds the holes, the parser reads them.** One string is one token, whose
+parts are plain text and holes:
 
-**A hole holds one expression, whole.** The sub-parser reads one expression and
-then must stand at the end of the hole: `"${a b}"` is refused at `b`, because
-an expression parser stops where its expression ends and anything after it
-would leave the program unread.
+```text
+"a\t${x + 1} \${y}"
+   │ axle_lexer: a bare `${` opens a hole, an escaped `$` does not
+   ▼
+Plain("a⇥")  Hole { code: "x + 1", written: 6..11 }  Plain(" ${y}")
+   │ axle_parser: a second lexer and parser read the code
+   ▼
+StringInterpolation [ Literal, Expression, Literal ]
+```
+
+Only the lexer can tell `\$` from `$`: once the escapes are read, both are a dollar.
+
+**A hole is read in the enclosing file's coordinates.** The second lexer and parser
+count from zero, so the hole's tokens are moved to where the hole was written, and
+its nodes take their ids from the enclosing parser's counter. A diagnostic about
+`${user.nmae}` underlines that name, whatever precedes it in the string.
+
+**The code of a hole is written as anywhere else**, with one exception: the quote of
+the string around it takes a backslash, or it would close the string.
+
+| Written | The hole holds |
+|---|---|
+| `` `${words.join("\n")}` `` | `words.join("\n")` |
+| `"${words.join(\"\n\")}"` | `words.join("\n")` |
+
+In the second form a byte of the code is no longer a byte of the file, so an error in
+it underlines the whole hole: coarse and true, rather than precise and wrong.
+
+**A hole holds one expression, whole.** `"${a b}"` is refused at `b`: an expression
+parser stops where its expression ends, and anything after it would leave the program
+unread.
 
 **A hole ends at the `}` that closes it.** A `}` inside a string, character or
 template literal written in the hole, or one that closes a brace the hole itself
-opened, belongs to the expression: `"${ f("}") }"` is one hole.
+opened, belongs to the expression: `` `${ f("}") }` `` is one hole.
 
 **An escape names a character or is refused**, so a typo never becomes text:
 
@@ -128,6 +146,7 @@ opened, belongs to the expression: `"${ f("}") }"` is one hole.
 |---|---|---|
 | `\n` `\t` `\r` `\0` | line feed, tab, carriage return, NUL | every literal |
 | `\\` `\"` | the character itself | every literal |
+| `\$` `` \` `` | the character itself; `\${` is the text `${`, not a hole | a string |
 | `\'` | `'` | a `char` |
 | `\u{…}` | the character of that hexadecimal code; a surrogate or a code past `10FFFF` names none | every literal |
 

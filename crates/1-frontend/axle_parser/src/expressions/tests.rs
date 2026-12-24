@@ -309,11 +309,6 @@ mod tests {
     }
 
     #[test]
-    fn unterminated_string_interpolation_is_an_error() {
-        assert!(parse_expr_is_err("\"${x\""));
-    }
-
-    #[test]
     fn string_interpolation_hole_parses_a_full_binary_expression() {
         // The `${…}` hole is re-entrantly lexed and parsed with a fresh
         // `Parser`; it must accept more than a bare identifier — a full
@@ -354,25 +349,50 @@ mod tests {
         assert_eq!(&src[start..end], "name", "the span must cover the hole");
     }
 
-    #[test]
-    fn string_interpolation_hole_falls_back_to_the_literal_when_an_escape_shifts_it() {
-        // An escape makes the decoded content shorter than what was written,
-        // and the parser holds only the decoded content — so the two spaces
-        // cannot be lined up. The literal's own span is coarse and true,
-        // where a computed offset would be precise and point elsewhere.
-        let src = "\"a\\tb ${name}\"";
+    /// What the first hole of the string `src` underlines.
+    fn underlined_by_the_hole(src: &str) -> &str {
         let expr = parse_expr_ok(src);
         let ExpressionKind::StringInterpolation(parts) = &expr.kind else {
             panic!("expected StringInterpolation, got {:?}", expr.kind);
         };
-        let StringPart::Expression(hole) = &parts[1] else {
-            panic!("expected an Expression part, got {:?}", parts[1]);
-        };
-        assert_eq!(
-            (hole.span.start(), hole.span.end()),
-            (expr.span.start(), expr.span.end()),
-            "an unmappable hole takes the literal's span"
-        );
+        let hole = parts.iter().find_map(|part| match part {
+            StringPart::Expression(hole) => Some(hole),
+            StringPart::Literal(_) => None,
+        });
+        let span = hole.expect("the string has a hole").span;
+        &src[span.start() as usize..span.end() as usize]
+    }
+
+    #[test]
+    fn test_string_interpolation_hole_after_an_escape_keeps_its_span() {
+        for src in [
+            r#""a\tb ${name}""#,
+            r#""\u{1F600}${name}""#,
+            r"`\`${name}\``",
+        ] {
+            assert_eq!(underlined_by_the_hole(src), "name", "{src}");
+        }
+    }
+
+    #[test]
+    fn test_string_interpolation_hole_with_escaped_quotes_spans_the_hole() {
+        // A byte of the code is then no longer a byte of the file, so the span
+        // is the whole hole: coarse and true, where an offset would be precise
+        // and wrong.
+        let src = r#""a ${ f(\"x\") } b""#;
+        assert_eq!(underlined_by_the_hole(src), r#" f(\"x\") "#);
+    }
+
+    #[test]
+    fn test_string_interpolation_escaped_dollar_is_text() {
+        for src in [r#""\${x}""#, r#""\u{24}{x}""#, r"`\${x}`"] {
+            let expr = parse_expr_ok(src);
+            assert!(
+                matches!(&expr.kind, ExpressionKind::StringLiteral(text) if text == "${x}"),
+                "{src}: {:?}",
+                expr.kind
+            );
+        }
     }
 
     #[test]
@@ -410,15 +430,6 @@ mod tests {
             }
             _ => {}
         }
-    }
-
-    #[test]
-    fn string_interpolation_unterminated_hole_reports_canonical_message() {
-        let tokens = tokenize("\"${x\"").expect("Lexer failed");
-        let err = Parser::new(tokens)
-            .parse_expression()
-            .expect_err("unterminated interpolation must error");
-        assert_eq!(err.message, "this `${` has no closing `}`");
     }
 
     #[test]

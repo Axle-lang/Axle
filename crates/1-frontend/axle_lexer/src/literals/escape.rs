@@ -1,13 +1,13 @@
 //! Escapes: the table that reads them, and the one that writes them.
 //!
-//! The two are inverses: whatever [`escape_body`] writes, [`decode`] reads back.
-//! A printer re-quoting a literal and the lexer share this file so that they
+//! The two are inverses: whatever [`escape_body`] writes, the lexer reads back as
+//! the text it was given. A printer re-quoting a literal and the lexer share this file so that they
 //! cannot disagree.
 
 use crate::refusal::{Reason, Refusal};
 
 /// What starts an escape.
-const BACKSLASH: char = '\\';
+pub(super) const BACKSLASH: char = '\\';
 
 /// What surrounds a character's code in `\u{…}`.
 const CODE_OPEN: &str = "\\u{";
@@ -25,29 +25,46 @@ pub enum Quote {
 }
 
 impl Quote {
+    /// The quote itself.
+    pub const fn character(self) -> char {
+        match self {
+            Self::Double => '"',
+            Self::Backtick => '`',
+            Self::Single => '\'',
+        }
+    }
+
     /// The character a backslash and `letter` stand for between these quotes.
+    /// The two quotes a string may take escape alike, so that a string can change
+    /// quotes and keep its text.
     fn escaped(self, letter: char) -> Option<char> {
         match (self, letter) {
             (_, 'n') => Some('\n'),
             (_, 't') => Some('\t'),
             (_, 'r') => Some('\r'),
             (_, '0') => Some('\0'),
-            (_, BACKSLASH | '"') | (Self::Single, '\'') => Some(letter),
+            (_, BACKSLASH | '"') => Some(letter),
+            (Self::Double | Self::Backtick, '`' | '$') => Some(letter),
+            (Self::Single, '\'') => Some(letter),
             _ => None,
         }
     }
 }
 
 /// One escape, read.
-struct Escape {
-    character: char,
+pub(super) struct Escape {
+    pub(super) character: char,
     /// How many bytes it is written with, the backslash included.
-    len: usize,
+    pub(super) len: usize,
 }
 
 impl Escape {
     /// The escape `written` starts with.
-    fn read(written: &str, quote: Quote) -> Result<Self, Refusal> {
+    ///
+    /// # Errors
+    ///
+    /// An escape that means nothing, placed from the start of `written`.
+    pub(super) fn read(written: &str, quote: Quote) -> Result<Self, Refusal> {
         let letter = written.chars().nth(1).unwrap_or_default();
         if letter == 'u' {
             return Self::read_code(written);
@@ -83,37 +100,22 @@ fn code_len(written: &str) -> usize {
     }
 }
 
-/// The text `body` stands for, `body` being what is written between `quote`s.
-///
-/// # Errors
-///
-/// The first escape that means nothing, placed from the start of `body`.
-pub fn decode(body: &str, quote: Quote) -> Result<String, Refusal> {
-    let mut text = String::with_capacity(body.len());
-    let mut at = 0;
-    while let Some(plain) = body[at..].find(BACKSLASH) {
-        text.push_str(&body[at..at + plain]);
-        at += plain;
-        let escape = Escape::read(&body[at..], quote).map_err(|refusal| refusal.moved_by(at))?;
-        text.push(escape.character);
-        at += escape.len;
-    }
-    text.push_str(&body[at..]);
-    Ok(text)
-}
-
-/// Write `body` so that quoting it with `quote` gives a literal that reads back
-/// as `body`. A character no escape stands for is left as it is.
-pub fn escape_body(body: &str, quote: char) -> String {
+/// Write `body` so that, between `quote`s, it reads back as `body`. A character
+/// that needs no escape is left as it is.
+pub fn escape_body(body: &str, quote: Quote) -> String {
     let mut out = String::with_capacity(body.len());
-    for character in body.chars() {
+    let mut characters = body.chars().peekable();
+    while let Some(character) = characters.next() {
         match character {
             BACKSLASH => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
             '\0' => out.push_str("\\0"),
-            _ if character == quote => out.extend([BACKSLASH, character]),
+            '$' if quote != Quote::Single && characters.peek() == Some(&'{') => {
+                out.push_str("\\$");
+            }
+            _ if character == quote.character() => out.extend([BACKSLASH, character]),
             _ => out.push(character),
         }
     }
@@ -122,7 +124,7 @@ pub fn escape_body(body: &str, quote: char) -> String {
 
 /// [`escape_body`] for the inside of a double-quoted string literal.
 pub fn escape_string_body(body: &str) -> String {
-    escape_body(body, '"')
+    escape_body(body, Quote::Double)
 }
 
 #[cfg(test)]
@@ -131,73 +133,85 @@ mod tests {
 
     const QUOTES: [Quote; 3] = [Quote::Double, Quote::Backtick, Quote::Single];
 
-    /// The bytes of `body` its first bad escape covers, and what is wrong.
-    fn refused(body: &str, quote: Quote) -> (&str, Reason) {
-        let refusal = decode(body, quote).expect_err("a bad escape");
-        let at = refusal.at.expect("an escape is placed");
-        (&body[at], refusal.reason)
-    }
-
-    #[test]
-    fn test_decode_reads_the_escapes_every_literal_shares() {
-        for quote in QUOTES {
-            let read = decode(r#"a\n\t\r\0\\\"\u{41}\u{1F600}é"#, quote);
-            assert_eq!(read.as_deref(), Ok("a\n\t\r\0\\\"A😀é"));
+    /// What `written` stands for, or why it stands for nothing. Either way, on the
+    /// bytes it takes.
+    fn read(written: &str, quote: Quote) -> (Result<char, Reason>, &str) {
+        match Escape::read(written, quote) {
+            Ok(escape) => (Ok(escape.character), &written[..escape.len]),
+            Err(refusal) => {
+                let at = refusal.at.expect("an escape is placed");
+                (Err(refusal.reason), &written[at])
+            }
         }
     }
 
     #[test]
-    fn test_decode_leaves_a_text_without_escapes_alone() {
-        assert_eq!(
-            decode("plain → text", Quote::Double).as_deref(),
-            Ok("plain → text")
-        );
-        assert_eq!(decode("", Quote::Double).as_deref(), Ok(""));
+    fn test_read_an_escape_every_literal_shares() {
+        let shared = [
+            (r"\n", '\n'),
+            (r"\t", '\t'),
+            (r"\r", '\r'),
+            (r"\0", '\0'),
+            (r"\\", '\\'),
+            (r#"\""#, '"'),
+            (r"\u{41}", 'A'),
+            (r"\u{0041}", 'A'),
+            (r"\u{1F600}", '😀'),
+        ];
+        for (escape, character) in shared {
+            for quote in QUOTES {
+                let written = format!("{escape} and more");
+                assert_eq!(read(&written, quote), (Ok(character), escape));
+            }
+        }
     }
 
     #[test]
-    fn test_decode_escapes_a_single_quote_only_between_single_quotes() {
-        assert_eq!(decode(r"\'", Quote::Single).as_deref(), Ok("'"));
-        assert_eq!(
-            refused(r"\'", Quote::Double),
-            (r"\'", Reason::UnknownEscape)
-        );
+    fn test_read_an_escape_that_depends_on_the_quotes() {
+        for (escape, character) in [(r"\`", '`'), (r"\$", '$')] {
+            assert_eq!(read(escape, Quote::Double).0, Ok(character));
+            assert_eq!(read(escape, Quote::Backtick).0, Ok(character));
+            assert_eq!(read(escape, Quote::Single).0, Err(Reason::UnknownEscape));
+        }
+        assert_eq!(read(r"\'", Quote::Single).0, Ok('\''));
+        assert_eq!(read(r"\'", Quote::Double).0, Err(Reason::UnknownEscape));
     }
 
     #[test]
-    fn test_decode_places_the_first_bad_escape() {
-        assert_eq!(
-            refused(r"é\n\q\w", Quote::Double),
-            (r"\q", Reason::UnknownEscape)
-        );
-        assert_eq!(
-            refused(r"\é", Quote::Double),
-            (r"\é", Reason::UnknownEscape)
-        );
+    fn test_read_an_unknown_escape_is_one_character_long() {
+        for (written, escape) in [(r"\q\w", r"\q"), (r"\éa", r"\é"), ("\\\n", "\\\n")] {
+            let refused = (Err(Reason::UnknownEscape), escape);
+            assert_eq!(read(written, Quote::Double), refused, "{written}");
+        }
     }
 
     #[test]
-    fn test_decode_a_malformed_code_stops_at_the_end_of_the_word() {
+    fn test_read_a_malformed_code_stops_at_the_end_of_the_word() {
         let malformed = [
             (r"\u{zz} b", r"\u{zz}"),
             (r"\u{} b", r"\u{}"),
+            (r"\u{+41}", r"\u{+41}"),
             (r"\u{D800}", r"\u{D800}"),
             (r"\u{110000}", r"\u{110000}"),
-            (r"\u{-1}", r"\u{-1}"),
             (r"\u41}", r"\u41}"),
             (r"\u{41 and }", r"\u"),
             (r"\u{41", r"\u"),
             (r"\u", r"\u"),
         ];
-        for (body, escape) in malformed {
-            let expected = (escape, Reason::MalformedUnicodeEscape);
-            assert_eq!(refused(body, Quote::Double), expected, "{body}");
+        for (written, escape) in malformed {
+            let refused = (Err(Reason::MalformedUnicodeEscape), escape);
+            assert_eq!(read(written, Quote::Double), refused, "{written}");
         }
     }
 
     #[test]
-    fn test_escape_string_body_leaves_a_single_quote_alone() {
-        assert_eq!(escape_string_body("it's"), "it's");
-        assert_eq!(escape_string_body("\""), "\\\"");
+    fn test_escape_body_leaves_what_needs_no_escape() {
+        assert_eq!(escape_string_body("it's 5$, `x`"), "it's 5$, `x`");
+        assert_eq!(escape_body("\"$", Quote::Single), "\"$");
+    }
+
+    #[test]
+    fn test_escape_body_keeps_a_dollar_from_opening_a_hole() {
+        assert_eq!(escape_string_body("${x} $ {"), r"\${x} $ {");
     }
 }

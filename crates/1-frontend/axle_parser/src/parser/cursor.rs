@@ -109,6 +109,17 @@ impl Parser {
         }
     }
 
+    /// Consume a string that says one fixed text, and answer that text. A string
+    /// with a `${…}` is an expression: where a text is asked for, it is not one.
+    pub(crate) fn match_fixed_text(&mut self) -> Option<String> {
+        let Token::StringLiteral(text) = self.peek() else {
+            return None;
+        };
+        let fixed = text.plain()?.to_string();
+        self.advance();
+        Some(fixed)
+    }
+
     /// Expect specific token or error.
     pub fn expect(&mut self, expected: Token) -> Result<SpannedToken, ParseError> {
         if self.check(&expected) {

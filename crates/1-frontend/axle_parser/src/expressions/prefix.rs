@@ -31,7 +31,7 @@ impl Parser {
             Token::SelfKw => self.parse_leaf(ExpressionKind::SelfExpr, start),
             Token::StringLiteral(s) => {
                 self.advance();
-                self.parse_string_or_interpolation(s, start)
+                self.parse_string(&s, start)
             }
             // A legal identifier in expression position: a field or a local
             // named `ptr`.

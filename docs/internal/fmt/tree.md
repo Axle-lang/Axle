@@ -120,9 +120,9 @@ src/
     config_check.rs                          162
     mod.rs                                    11
     project.rs                                67
-  doc/                                       351  (2 files)
+  doc/                                       347  (2 files)
     layout.rs                                218
-    mod.rs                                   133
+    mod.rs                                   129
   edits/                                     321  (4 files)
     diff.rs                                  169
     edit.rs                                  105
@@ -132,12 +132,12 @@ src/
     mod.rs                                     4
     source.rs                                 61
     walk.rs                                   59
-  gate/                                      593  (4 files)
+  gate/                                      578  (4 files)
     budget.rs                                 83
     checked.rs                               131
-    identity.rs                              374
+    identity.rs                              359
     mod.rs                                     5
-  lower/                                    4246  (28 files)
+  lower/                                    4273  (28 files)
     mod.rs                                   204
     stmts.rs                                 423
     decls/                                  1762  (14 files)
@@ -155,12 +155,12 @@ src/
       types.rs                               168
       use_decl.rs                             67
       uses.rs                                235
-    exprs/                                  1109  (6 files)
-      atoms.rs                               120
+    exprs/                                  1136  (6 files)
+      atoms.rs                               114
       calls.rs                               346
       from_source.rs                         117
       matching.rs                             57
-      mod.rs                                 412
+      mod.rs                                 445
       patterns.rs                             57
     layout/                                  748  (6 files)
       align.rs                                33

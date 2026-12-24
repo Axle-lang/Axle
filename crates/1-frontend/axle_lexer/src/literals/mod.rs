@@ -8,6 +8,7 @@
 pub mod escape;
 pub mod number;
 pub mod quoted;
+pub mod text;
 
 use logos::Lexer;
 

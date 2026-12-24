@@ -6,7 +6,7 @@ use axle_diagnostics::{SourceId, Span};
 
 use axle_lexer::{
     escape_body, escape_string_body, scan_doc_blocks, scan_line_doc_blocks, tokenize,
-    tokenize_recovering, tokenize_with_trivia, CommentForm, SpannedToken, Token,
+    tokenize_recovering, tokenize_with_trivia, CommentForm, Quote, SpannedToken, Token,
 };
 
 const FILE: SourceId = SourceId(7);
@@ -189,7 +189,11 @@ fn test_an_escaped_string_reads_back_as_itself() {
                 let body: String = [first, second, third].iter().collect();
                 let source = format!("\"{}\"", escape_string_body(&body));
                 let tokens = tokenize(&source).expect("an escaped body lexes");
-                assert_eq!(tokens[0].token, Token::StringLiteral(body), "{source}");
+                assert_eq!(
+                    tokens[0].token,
+                    Token::StringLiteral(body.as_str().into()),
+                    "{source}"
+                );
             }
         }
     }
@@ -198,7 +202,7 @@ fn test_an_escaped_string_reads_back_as_itself() {
 #[test]
 fn test_an_escaped_char_reads_back_as_itself() {
     for character in LITERAL_CHARACTERS {
-        let source = format!("'{}'", escape_body(&character.to_string(), '\''));
+        let source = format!("'{}'", escape_body(&character.to_string(), Quote::Single));
         let tokens = tokenize(&source).expect("an escaped character lexes");
         assert_eq!(tokens[0].token, Token::CharLiteral(character), "{source}");
     }

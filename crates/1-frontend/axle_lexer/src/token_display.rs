@@ -3,6 +3,7 @@
 
 use std::fmt::{self, Display, Formatter};
 
+use crate::literals::escape::escape_string_body;
 use crate::token::Token;
 
 impl Display for Token {
@@ -11,7 +12,10 @@ impl Display for Token {
             Token::Identifier(name) => write!(f, "`{name}`"),
             Token::IntLiteral(value) => write!(f, "`{value}`"),
             Token::FloatLiteral(value) => write!(f, "`{value}`"),
-            Token::StringLiteral(text) => write!(f, "\"{}\"", text.escape_default()),
+            Token::StringLiteral(text) => match text.plain() {
+                Some(plain) => write!(f, "\"{}\"", escape_string_body(plain)),
+                None => write!(f, "a string with a `${{…}}`"),
+            },
             Token::CharLiteral(character) => write!(f, "'{}'", character.escape_default()),
             Token::DocComment(_) => write!(f, "a doc comment"),
             Token::Eof => write!(f, "end of input"),

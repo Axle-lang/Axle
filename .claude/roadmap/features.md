@@ -98,7 +98,6 @@
 | `§1076` | No shared-library output: an Axle library cannot be loaded by a host that loads DLLs (Node addon, Python `ctypes`, a plugin host) | 🟡 | Project, CLI, modules and entry point |
 | `§232` | Unified annotation engine (`axle_attr`) — design not built, never taken up | — | Project, CLI, modules and entry point |
 | `§8` | SIMD — follow-ups | — | SIMD |
-| `§847` | A string keeps an unknown escape as is, and `${` cannot be written literally | 🟢 | Language surface — types, syntax, ergonomics |
 | `§852` | Assigning a non-null value does not make the variable non-null (`n = 7;`, `n ??= 7;`) | 🟢 | Language surface — types, syntax, ergonomics |
 | `§472` | The findings of review RFC-AXLE-2026-11 (the language surface) | — | Language surface — types, syntax, ergonomics |
 | `§548` | No floating ↔ integer scalar reinterpretation (`f32` ↔ `u32`) | — | SIMD |
@@ -1660,37 +1659,6 @@ tests, not execution samples.
 **Depends on**: §112 (tuple patterns, for multidimensional destructuring), §230 (`for…of`),
 §484 (memory surface and storage of matrices),
 `../audit/proposals/types-and-contracts/refinement-contracts.md` (contracts).
-
-### §847 — A string keeps an unknown escape as written, and `${` cannot be written literally 🟢
-
-```axle
-println("a\qb");      // prints a\qb: a typo (\q for \t) becomes text
-let x = 2;
-println("\${x}");     // prints \2: `\$` is not an escape, the hole opens anyway
-```
-
-A `char` refuses any escape it does not know (lexer error); a string keeps it as written.
-This is a written choice (`docs/internal/language/types.md`, "An escape names a character
-or is refused") and frozen by `test_unescape_string_unknown_escape_is_kept_as_written`
-(`crates/1-frontend/axle_lexer/src/literals.rs`). It has two consequences:
-
-- an error in an escape passes without a diagnostic;
-- no form writes a literal `${` in a string. The workaround is `"$" + "{x}"`.
-
-**What blocks**: a language decision, between two paths that can be combined:
-
-| Path | Effect | Cost |
-|---|---|---|
-| refuse an unknown escape in a string, as in a `char` | the mistake becomes an error; `"\${x}"` is refused, which leads back to the workaround | no syntax; count beforehand the `\` in the corpus followed by a character outside the list |
-| add `\$` to the escapes | `"\${x}"` writes `${x}` | a new form, to be approved |
-
-**Where**: `crates/1-frontend/axle_lexer/src/literals.rs` (`unescape_string`),
-`docs/internal/language/types.md`, `docs/public/language/tour.md` (strings).
-
-**Guard**: the lexer test above inverted according to the path chosen; a `compile_fail` on
-`"a\qb"` if the unknown escape is refused.
-
-**Size**: S. **Severity**: 🟢 (surface; no compilation fault).
 
 ### §852 — Assigning a non-null value does not make the variable non-null 🟢
 

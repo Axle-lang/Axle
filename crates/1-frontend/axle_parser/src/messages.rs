@@ -95,7 +95,9 @@ pub const HINT_ENUM_BACKING_AFTER_COLON: &str = "write `enum Level as i8 { … }
 pub const ERR_EXPECTED_TYPE: &str = "expected a type";
 pub const ERR_ARRAY_SIZE_NEGATIVE: &str = "the size of an array cannot be negative";
 pub const ERR_ARRAY_SIZE_NOT_LITERAL: &str = "the size in an array type must be an integer literal";
-pub const ERR_UNTERMINATED_INTERPOLATION: &str = "this `${` has no closing `}`";
+
+pub const ERR_INTERPOLATION_IN_PATTERN: &str =
+    "a pattern is a fixed text: a string with a `${…}` cannot be one";
 
 /// "unexpected `<token>` after the expression in a `${…}` hole".
 pub fn trailing_in_interpolation(found: &Token) -> String {

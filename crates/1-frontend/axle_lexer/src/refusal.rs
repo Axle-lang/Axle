@@ -44,6 +44,8 @@ pub enum Reason {
     UnknownEscape,
     /// A `\u` that names no character.
     MalformedUnicodeEscape,
+    /// A `${` with no `}` in its string.
+    UnclosedHole,
 }
 
 impl Refusal {
@@ -90,6 +92,7 @@ impl Reason {
             Self::SeveralCharacters => msg::several_characters(refused),
             Self::UnknownEscape => msg::unknown_escape(refused),
             Self::MalformedUnicodeEscape => msg::malformed_unicode_escape(refused),
+            Self::UnclosedHole => msg::UNCLOSED_HOLE.to_string(),
         }
     }
 }

@@ -12,8 +12,8 @@ a diagnostic quotes and, for a word, its place in `KEYWORDS`. A word is added in
 that one place. `keywords.rs` says what a name may be.
 
 `literals/` owns the places a byte sequence stops being itself: numbers in four
-radixes (`number.rs`), what stands between quotes (`quoted.rs`) and escapes
-(`escape.rs`), with the encoder (`escape_body`, `escape_string_body`) beside the
+radixes (`number.rs`), what stands between quotes (`quoted.rs`), the `${…}` holes of
+a string (`text.rs`) and escapes (`escape.rs`), with the encoder (`escape_body`, `escape_string_body`) beside the
 decoder, so a printer re-quoting a literal and the lexer reading it back share one
 table. A rule that refuses what it matched answers a `Refusal` (`refusal.rs`): a
 reason and the bytes at fault. `error.rs` holds the words of each reason.

@@ -73,20 +73,20 @@ fn test_float_with_underscores() {
 
 #[test]
 fn test_string_empty() {
-    assert_lex(r#""""#, Token::StringLiteral("".to_string()));
+    assert_lex(r#""""#, Token::StringLiteral("".into()));
 }
 
 #[test]
 fn test_string_simple() {
-    assert_lex(r#""hello""#, Token::StringLiteral("hello".to_string()));
-    assert_lex(r#""world""#, Token::StringLiteral("world".to_string()));
+    assert_lex(r#""hello""#, Token::StringLiteral("hello".into()));
+    assert_lex(r#""world""#, Token::StringLiteral("world".into()));
 }
 
 #[test]
 fn test_string_with_spaces() {
     assert_lex(
         r#""hello world""#,
-        Token::StringLiteral("hello world".to_string()),
+        Token::StringLiteral("hello world".into()),
     );
 }
 
@@ -94,7 +94,7 @@ fn test_string_with_spaces() {
 fn test_string_with_escape_newline() {
     assert_lex(
         r#""hello\nworld""#,
-        Token::StringLiteral("hello\nworld".to_string()),
+        Token::StringLiteral("hello\nworld".into()),
     );
 }
 
@@ -102,7 +102,7 @@ fn test_string_with_escape_newline() {
 fn test_string_with_escape_tab() {
     assert_lex(
         r#""hello\tworld""#,
-        Token::StringLiteral("hello\tworld".to_string()),
+        Token::StringLiteral("hello\tworld".into()),
     );
 }
 
@@ -110,7 +110,7 @@ fn test_string_with_escape_tab() {
 fn test_string_with_escape_quote() {
     assert_lex(
         r#""escaped \"quote\"""#,
-        Token::StringLiteral("escaped \"quote\"".to_string()),
+        Token::StringLiteral("escaped \"quote\"".into()),
     );
 }
 
@@ -118,29 +118,26 @@ fn test_string_with_escape_quote() {
 fn test_string_with_backslash() {
     assert_lex(
         r#""back\\slash""#,
-        Token::StringLiteral("back\\slash".to_string()),
+        Token::StringLiteral("back\\slash".into()),
     );
 }
 
+/// The quotes are a choice of the writer, not a part of the text: holes and
+/// escapes read alike between both.
 #[test]
-fn test_backtick_string_lexes_as_string_literal() {
-    // A backtick template is the same token as a double-quoted string; the
-    // `${…}` interpolation is resolved later, in the parser.
-    assert_lex("`hello`", Token::StringLiteral("hello".to_string()));
-}
-
-#[test]
-fn test_backtick_string_keeps_interpolation_marker_verbatim() {
-    // The lexer does not resolve `${…}` — it hands the raw content to the
-    // parser, exactly as it does for a double-quoted interpolation.
-    assert_lex("`x=${a}`", Token::StringLiteral("x=${a}".to_string()));
+fn test_a_string_says_the_same_between_either_quotes() {
+    for body in ["hello", "x=${a}", r"\${a}", r"\`", r#"\""#, r"\n"] {
+        let double = tokenize(&format!("\"{body}\"")).unwrap();
+        let backtick = tokenize(&format!("`{body}`")).unwrap();
+        assert_eq!(double[0].token, backtick[0].token, "{body}");
+    }
 }
 
 #[test]
 fn test_backtick_string_spans_newlines() {
     assert_lex(
         "`line1\nline2`",
-        Token::StringLiteral("line1\nline2".to_string()),
+        Token::StringLiteral("line1\nline2".into()),
     );
 }
 

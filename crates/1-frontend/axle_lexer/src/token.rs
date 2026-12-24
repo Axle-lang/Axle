@@ -12,6 +12,7 @@
 use logos::Logos;
 
 use crate::literals::escape::Quote;
+use crate::literals::text::Text;
 use crate::literals::{doc_comment, number, quoted};
 use crate::refusal::{unclosed_comment, Refusal};
 
@@ -53,13 +54,13 @@ macro_rules! token_rules {
             #[regex(r"[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?[a-zA-Z][a-zA-Z0-9_]*", number::run_into_letters, priority = 1)]
             FloatLiteral(f64),
 
-            /// A string, written `"…"` or `` `…` ``. Both feed the same `${…}`
-            /// interpolation; the backtick form also spans lines.
+            /// A string, written `"…"` or `` `…` ``. Both may hold
+            /// `${…}` holes; the backtick form also spans lines.
             #[regex(r#""([^"\\\r\n]|\\[^\r\n])*""#, |lexer| quoted::text(lexer, Quote::Double))]
             #[regex(r#""([^"\\\r\n]|\\[^\r\n])*\\?"#, quoted::unclosed_on_its_line)]
             #[regex(r"`([^`\\]|\\[\s\S])*`", |lexer| quoted::text(lexer, Quote::Backtick))]
             #[regex(r"`", quoted::unclosed_template)]
-            StringLiteral(String),
+            StringLiteral(Text),
 
             /// One character, written `'c'`.
             #[regex(r"'([^'\\\r\n]|\\[^\r\n])*'", quoted::character)]

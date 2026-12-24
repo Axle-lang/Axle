@@ -108,10 +108,11 @@ impl Parser {
                 }
                 Ok(Pattern::Literal(start_expr))
             }
-            Token::StringLiteral(s) => {
-                let s = s.clone();
-                self.advance();
-                let expr = self.make_expr(ExpressionKind::StringLiteral(s), start);
+            Token::StringLiteral(_) => {
+                let text = self
+                    .match_fixed_text()
+                    .ok_or_else(|| self.error(messages::ERR_INTERPOLATION_IN_PATTERN))?;
+                let expr = self.make_expr(ExpressionKind::StringLiteral(text), start);
                 Ok(Pattern::Literal(expr))
             }
             Token::CharLiteral(c) => {

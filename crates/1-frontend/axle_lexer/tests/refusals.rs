@@ -97,6 +97,12 @@ fn test_a_malformed_unicode_escape_is_refused_on_the_escape_alone() {
 }
 
 #[test]
+fn test_a_hole_nothing_closes_is_refused_on_its_opener() {
+    assert_refused(r#"let s = "a ${x b";"#, "${", "no closing `}`");
+    assert_refused("let s = `a ${ {x} b`;", "${", "no closing `}`");
+}
+
+#[test]
 fn test_a_number_run_into_letters_is_refused_whole() {
     assert_refused(
         "let a = 123abc;",

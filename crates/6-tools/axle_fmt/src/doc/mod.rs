@@ -82,27 +82,23 @@ impl Doc {
         Doc::Indent(Box::new(self))
     }
 
-    /// This document with every break resolved flat, so the renderer can never
-    /// put a newline inside it.
+    /// This document as text, every break resolved flat.
     ///
     /// A [`Doc::Group`] only *prefers* one line; the width decides. That is the
     /// wrong contract for a document that is part of a token rather than part
-    /// of the layout — the `${…}` hole of a string literal, where a break the
-    /// renderer chose lands between the quotes and rewrites the literal.
-    /// Resolving the breaks here rather than at render time means the
-    /// flattened document carries none: nothing downstream has a decision left
-    /// to take, and the fitting scan measures it as the text it is.
-    pub fn flattened(self) -> Doc {
+    /// of the layout: the `${…}` hole of a string, where a break the renderer
+    /// chose would land between the quotes.
+    pub fn one_line(&self) -> String {
         match self {
-            Doc::Nil | Doc::Text(_) | Doc::Verbatim(_) => self,
+            Doc::Nil | Doc::SoftLine => String::new(),
+            Doc::Text(text) | Doc::Verbatim(text) => text.clone(),
             // A hard line is forced against the *layout*; inside a token there
             // is no layout to force. A space keeps the two sides apart, which
             // is all the break was carrying.
-            Doc::Line | Doc::HardLine => Doc::Text(" ".to_string()),
-            Doc::SoftLine => Doc::Nil,
-            Doc::Concat(parts) => Doc::Concat(parts.into_iter().map(Doc::flattened).collect()),
-            Doc::Group(inner) | Doc::Indent(inner) => inner.flattened(),
-            Doc::IfBreak(_, when_flat) => when_flat.flattened(),
+            Doc::Line | Doc::HardLine => " ".to_string(),
+            Doc::Concat(parts) => parts.iter().map(Doc::one_line).collect(),
+            Doc::Group(inner) | Doc::Indent(inner) => inner.one_line(),
+            Doc::IfBreak(_, when_flat) => when_flat.one_line(),
         }
     }
 
@@ -175,23 +171,16 @@ mod tests {
     }
 
     #[test]
-    fn test_flattened_resolves_breaks_and_unwraps_groups() {
+    fn test_one_line_resolves_every_break_flat() {
         let d = Doc::concat(vec![
             Doc::text("a"),
-            Doc::Line,
+            Doc::HardLine,
             Doc::SoftLine,
-            Doc::text("b").indent().group(),
+            Doc::concat(vec![Doc::text("b"), Doc::Line, Doc::Nil])
+                .indent()
+                .group(),
             Doc::if_break(Doc::text("!"), Doc::text("?")),
         ]);
-        assert_eq!(
-            d.flattened(),
-            Doc::Concat(vec![
-                Doc::Text("a".into()),
-                Doc::Text(" ".into()),
-                Doc::Nil,
-                Doc::Text("b".into()),
-                Doc::Text("?".into()),
-            ])
-        );
+        assert_eq!(d.one_line(), "a b ?");
     }
 }

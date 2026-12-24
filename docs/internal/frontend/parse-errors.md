@@ -105,6 +105,7 @@ bytes to be read as other tokens. A `LexError` is one message and one span: the 
 | a backtick or a `/*` nothing closes | the opener | nothing: the opener encloses the rest of the file |
 | `''`, `'ab'` | the literal | what follows it |
 | `"\q"`, `"\u{zz}"` | the escape alone | what follows the literal |
+| a `${` with no `}` in its string | the `${` | what follows the literal |
 | `123abc`, `1e10`, `0b12` | the digits and the letters stuck to them | what follows them |
 | `99999999999999999999` | the number | what follows it |
 | `#`, an accented letter, an invisible space | the character | what follows it |

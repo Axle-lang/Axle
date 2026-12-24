@@ -36,6 +36,8 @@ pub(crate) mod msg {
     pub(crate) const UNCLOSED_TEMPLATE: &str =
         "this string is never closed: add a backtick at its end";
     pub(crate) const UNCLOSED_COMMENT: &str = "this comment is never closed: add `*/` at its end";
+    pub(crate) const UNCLOSED_HOLE: &str =
+        "this `${` has no closing `}` in its string: add it, or write `\\${` for the text itself";
     pub(crate) const EMPTY_CHAR: &str =
         "this `char` holds no character: an empty text is a string, `\"\"`";
 
