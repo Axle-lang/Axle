@@ -84,7 +84,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§987` | A user function that wraps `panicMsg` is not known never to return | 🟡 | Open items consolidated from the audits |
 | `§1011` | `preserves_caller_locals` keeps the codegen caches across a scalar-argument call without proving that no global reaches a caller local | 🟠 | Open items consolidated from the audits |
 | `§1013` | The out-of-memory policy differs by tier | 🟡 | Open items consolidated from the audits |
-| `§1029` | A `Matcher` keeps only the id of its `Pattern`, so a released pattern leaves it a dangling handle | 🟠 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
 | `§1030` | `handles::with` and `with_mut` are safe functions that dereference an arbitrary `i64` | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
 | `§1031` | The `HashMap` key is drawn from the same generator user code can read and reseed | 🟠 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
 | `§1032` | `Pattern.matches` recompiles the pattern on every call and reads a compile error as `false`; `split` joins by newline | 🟡 | Found while writing the calx library (2026-12-05, Axle 0.24.0) |
@@ -1792,17 +1791,6 @@ class P { pub a : i32[]; pub b : i32[];
 **Where**: ownership of field moves; stdlib.
 **Size**: S
 **Source**: calx `tests/src/scalar/swap_suite.axle`.
-
-### §1029 — A `Matcher` keeps only the id of its `Pattern`, so a released pattern leaves it a dangling handle 🟠
-
-`Pattern.matcher` stores the pattern's handle (an `i64` box address) in the matcher's state and re-resolves it on every `find`; nothing extends the pattern's life, and the Axle `Matcher` class holds no reference to its `Pattern`. A `Pattern` released at its scope exit while a matcher built from it is still used makes the next `find` read a freed box.
-
-> **To reconfirm:** `fn make(s : string) : Matcher { let p : Pattern = new Pattern("a+"); return p.matcher(s); }` then `make("aaa").find()` in `main` exits 0 at `-O 0` (a use-after-free does not have to crash). The release order was read in the code, not observed under a checker.
-
-**Guard**: a `compile_pass` sample with the repro above run under `--alloc-stats`, plus a native test that releases the pattern then calls the matcher; red before the fix. The fix is to give the matcher its own `Arc<Regex>` (the native side) so the pattern's release is independent.
-**Where**: `crates/5-stdlib/axle_stdlib/native/text/regex.rs` (`Pattern_matcher`, `matcher_with`), `crates/5-stdlib/axle_stdlib/axle/text/regex.axle`.
-**Size**: S
-**Source**: scout hunt of stdlib and runtime natives.
 
 ### §1030 — `handles::with` and `with_mut` are safe functions that dereference an arbitrary `i64` 🟡
 

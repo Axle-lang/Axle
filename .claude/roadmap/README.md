@@ -595,7 +595,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1026` | No lint holds the stdout discipline of `axle_lsp` or the identifier-span choice of its handlers | [`tooling.md`](tooling.md) |
 | `§1027` | Ledger ids collide across files, and a heading form defeats lookup by `§` | [`tooling.md`](tooling.md) |
 | `§1028` | `axle_own` reports a `StringBuilder` binding with no release | [`tooling.md`](tooling.md) |
-| `§1029` | A `Matcher` keeps only the id of its `Pattern`, so a released pattern leaves it a dangling handle | [`bugs.md`](bugs.md) |
 | `§1030` | `handles::with` and `with_mut` are safe functions that dereference an arbitrary `i64` | [`bugs.md`](bugs.md) |
 | `§1031` | The `HashMap` key is drawn from the same generator user code can read and reseed | [`bugs.md`](bugs.md) |
 | `§1032` | `Pattern.matches` recompiles the pattern on every call and reads a compile error as `false`; `split` joins by newline | [`bugs.md`](bugs.md) |
