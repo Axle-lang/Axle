@@ -54,6 +54,8 @@ Total header: 16 bytes, aligned on 16. The pointer handed to the user points at 
 - `weak` — atomic weak count; the strong refs collectively hold **one** implicit weak, so it starts at 1 and each live `Weak<T>` adds one. The **block** is freed only when this reaches 0 (`std::sync::Arc`/`Weak` model). Cycle-breaking: make one edge `Weak<T>` and the block is reclaimed when the strong owners drop.
 - `size` — user-payload size in bytes, written once by `axle_shared_alloc` and read back on dealloc to rebuild the matching `Layout` without trusting a caller-supplied size.
 
+A class with no field has an empty payload, and its block is the header alone: `axle_shared_alloc(0)` answers a counted block like any other. A `Shared<T>` handle is non-null by type, so its counts are read with no null guard.
+
 The counts are `u32` (4 billion refs is unreachable before OOM), so adding `Weak<T>` kept the header at **16 bytes** and the payload 16-byte aligned — **zero ABI cost** vs the strong-only header.
 
 ## Public ABI

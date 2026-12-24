@@ -102,8 +102,8 @@ thread_local! {
 /// **base** pointer of an uninitialised, `ALIGN`-aligned block of at least
 /// `total` bytes — from this thread's free-list when a matching class is
 /// cached, else from the global allocator. **Out-of-memory aborts the
-/// process**, the same policy as `axle_shared_alloc` / `Rc::new`. `total` must
-/// be `> 0` (the caller rejects zero-size requests).
+/// process**, the same policy as `axle_shared_alloc` / `Rc::new`. `total` counts
+/// the reference-count header, so it is never zero, even for an empty payload.
 ///
 /// # Safety
 /// `extern "C"` ABI boundary. The returned block is owned by the caller, which

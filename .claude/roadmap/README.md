@@ -705,7 +705,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | [`bugs.md`](bugs.md) |
 | `§1176` | Overwriting an element of a `Shared<T>[]` does not release the old one | [`bugs.md`](bugs.md) |
 | `§1177` | A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces | [`bugs.md`](bugs.md) |
-| `§1178` | Memory safety: a class with no field, once shared, crashes | [`bugs.md`](bugs.md) |
 | `§1179` | Memory safety: a `Shared` element read at a call-result index and returned is not retained | [`bugs.md`](bugs.md) |
 | `§1180` | A string built from a field of a factory-made object leaks the object | [`bugs.md`](bugs.md) |
 | `§1181` | Whether an array frees its class elements depends on how each value reached it | [`bugs.md`](bugs.md) |

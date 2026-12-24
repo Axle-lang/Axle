@@ -117,7 +117,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | 🟠 | Requested by `cubecore` |
 | `§1176` | Overwriting an element of a `Shared<T>[]` does not release the old one | 🟠 | Requested by `cubecore` |
 | `§1177` | A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces | 🟠 | Requested by `cubecore` |
-| `§1178` | Memory safety: a class with no field, once shared, crashes | 🟠 | Requested by `cubecore` |
 | `§1179` | Memory safety: a `Shared` element read at a call-result index and returned is not retained | 🟠 | Requested by `cubecore` |
 | `§1180` | A string built from a field of a factory-made object leaks the object | 🟠 | Requested by `cubecore` |
 | `§1181` | Whether an array frees its class elements depends on how each value reached it | 🟠 | Requested by `cubecore` |
@@ -2864,29 +2863,6 @@ fn main() : void {
 **Workaround**: one assignment per function; other paths call that function.
 **Guard**: the program above, frees equal to allocations.
 **Size**: to be measured.
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
-
-### §1178 — Memory safety: a class with no field, once shared, crashes 🟠
-
-Accepted without a word; the program segfaults at `-O0` and `-O1`.
-
-**Repro**:
-
-```axle
-class Src {
-    constructor() {}
-    pub fn ask(self) : i32 { return 3; }
-}
-fn main() : i32 {
-    let s : Shared<Src> = share new Src();
-    return s.ask() - 3;
-}
-```
-
-Exit 139 instead of 0.
-**Workaround**: give the class a field.
-**Guard**: the program above exits 0.
-**Size**: S.
 **Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
 
 ### §1179 — Memory safety: a `Shared` element read at a call-result index and returned is not retained 🟠
