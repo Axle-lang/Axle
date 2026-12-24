@@ -154,6 +154,8 @@ what a silent refusal costs, not by where the code was easy.
 | `call_convention` | a body-holding function moved to `fastcc`, or the edge keeping it on C |
 | `loop_arena_scope` | a loop whose arena storage is confined to one iteration, or the route the first arena value left by ([`loops-and-calls.md`](lowering-stamps/loops-and-calls.md), [`abi.md`](lowering-stamps/abi.md), [`layout-and-dispatch.md`](lowering-stamps/layout-and-dispatch.md#call_convention), [`tail-call-inline.md`](tail-call-inline.md#tail_call)) |
 | `launch_check` | each plain function whose frame waits: a state machine, or a stack of its own and the first reason — a declared park with no suspend form, a wait a machine cannot resume into, an unnameable call, or the callee that needs one ([`spawn-backing.md`](../../concurrency/spawn-backing.md#step-1-the-frame-form)) |
+| `machine_clone` | each function that waits and that a `spawn` would run: copied into a state machine, or the first thing that keeps it on its stack ([`machine-clone.md`](../../concurrency/machine-clone.md#what-the-journal-says)) |
+| `machine_lowering` | each machine: run on the carrier that resumes it, or on a task's stack, and the wait or the callee that needs one ([`spawn-backing.md`](../../concurrency/spawn-backing.md#how-to-read-the-verdict-on-a-program)) |
 | the refcount decisions | `param_rc_convention`, `refcount_balance`, below |
 | the observer's own `pass/watch` | the observer's own hook |
 

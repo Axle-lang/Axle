@@ -435,6 +435,15 @@ impl Blocker {
             Blocker::WaitsThroughAnUnawaitableCall => {
                 "move the wait into a free function called by name, which a machine can await"
             }
+            Blocker::NoBodyToCopy => {
+                "nothing — a machine is a copy of a body this program writes, and this function has none"
+            }
+            Blocker::ReleaseMayWait => {
+                "keep the wait out of the destructor, or the object out of the function"
+            }
+            Blocker::HoldsScopedStorageAcrossAWait => {
+                "move the arena or the closure into a function that does not wait"
+            }
         }
     }
 }
@@ -644,6 +653,9 @@ mod tests {
             Blocker::ReachesAnUnnameableCall,
             Blocker::CallsABodyThatNeedsAStack,
             Blocker::WaitsThroughAnUnawaitableCall,
+            Blocker::NoBodyToCopy,
+            Blocker::ReleaseMayWait,
+            Blocker::HoldsScopedStorageAcrossAWait,
         ];
         let answers: HashSet<&str> = blockers
             .into_iter()

@@ -586,6 +586,16 @@ pub enum Blocker {
     /// A frame reaches a wait through a call no `await` can stand in for: a
     /// method, a trait slot, a constructor or a teardown.
     WaitsThroughAnUnawaitableCall,
+    /// The function has no body this build may copy: a native, a template, a
+    /// body the standard library carries, one bound to another symbol, or the
+    /// program's entry point.
+    NoBodyToCopy,
+    /// A release in the body may run a destructor that waits, at a point the
+    /// deciding pass runs too early to see.
+    ReleaseMayWait,
+    /// The body holds storage its scopes give back, and a machine leaves its
+    /// scopes at every wait: an arena allocation, or a captured environment.
+    HoldsScopedStorageAcrossAWait,
 }
 
 #[cfg(test)]

@@ -28,7 +28,7 @@
           └──► no machine clone is made for it ──► Task
                 (machine-clone.md)
 
- step 2: launch_backing, after machine_lowering has cut the machine
+ step 2: the launch backing, once machine_lowering has cut the machine
    │
    ├── the machine, and every machine it can run on its own stack,
    │   waits only between segments ─────────────────► Coroutine
@@ -97,7 +97,7 @@ cuttable by one and cut otherwise by the other.
 
 ## Step 2: the launch backing
 
-Step 2 runs on a `spawn` whose target is a machine. The pass is `launch_backing` in `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/launch/backing.rs`.
+Step 2 runs on a `spawn` whose target is a machine. The decision is `StacklessMachines`, a step of `machine_lowering`, in `crates/2-sema/axle_sema_passes/src/hir_passes/concurrency/machine_lowering/launch/backing.rs`.
 
 It asks two questions of the finished machine.
 
@@ -131,7 +131,7 @@ A `spawn` in the body does not count. Only a call does.
 
 ### The stamp
 
-`launch_backing` stamps `SpawnRuntime::Coroutine` on each `spawn` of a machine that passes both questions. Every other pooled `spawn` keeps `SpawnRuntime::Task`.
+`StacklessMachines::stamp_launches` stamps `SpawnRuntime::Coroutine` on each `spawn` of a machine that passes both questions. Every other pooled `spawn` keeps `SpawnRuntime::Task`.
 
 | Machine | Question A | Question B | Stamp |
 |---|---|---|---|
@@ -140,12 +140,11 @@ A `spawn` in the body does not count. Only a call does.
 | calls, at any depth, a machine that holds an inline wait | `BetweenSegments` | yes | `Task` |
 | only spawns such a machine | `BetweenSegments` | no | `Coroutine`, because the launch has a stack of its own |
 
-The verdict is `launch_backing` in the lowering's folder. It reads the call
-graph under `EdgeSemantics::CallerStack` before the call sites become
+The verdict reads the call graph under `EdgeSemantics::CallerStack` before the call sites become
 `CoroCreate`. A graph that cannot be built leaves every launch a `Task` and is
 reported as E0001.
 
-The guards are `test_spawn_of_a_machine_that_waits_between_segments_has_no_stack`, `test_spawn_of_a_machine_that_times_a_wait_out_has_no_stack` and `test_spawn_of_a_machine_that_waits_inside_a_segment_keeps_its_stack`, all in `launch_backing.rs`.
+The guards are `test_spawn_of_a_machine_that_waits_between_segments_has_no_stack`, `test_spawn_of_a_machine_that_times_a_wait_out_has_no_stack` and `test_spawn_of_a_machine_that_waits_inside_a_segment_keeps_its_stack`, all in `launch/backing.rs`.
 
 ## What differs at run time
 
@@ -176,7 +175,7 @@ The stack pool is described in [`thread-world.md`](thread-world.md). The frame l
 |---|---|---|---|
 | `FrameForm` of a plain function | `axle_sema_facts::call::suspending` | the suspension fact, read through `frame_form` | `machine_clone` plan, `launch_check` journal |
 | which plain functions get a clone | `machine_clone::plan` | the clone table | `retarget` |
-| the launch backing | `launch_backing` | `HirSpawn::set_runtime` | codegen |
+| the launch backing | `StacklessMachines::among` | `HirSpawn::set_runtime` | codegen |
 | the door | nobody: `SpawnDoor::of(runtime)` | none | `spawn_door.rs` |
 
 Codegen does not walk the HIR to decide a backing. `SpawnDoor::of` maps the stamp to a runtime door, and that mapping is total, so a new backing breaks compilation there. This is the rule of CONV-001.
@@ -193,9 +192,19 @@ Three ways, in order of cost.
 
    Look at the body of `main`. `@axle_coro_launch(` means a `Coroutine`. `@axle_task_spawn_releasing(` means a `Task`. A `Thread::run` is `@axle_thread_spawn(`. The tests in `crates/6-tools/axle_cli/tests/integration/launch_door_ir.rs` read the IR this way.
 
-2. **The decision journal.** `launch_check` files one line per plain function whose frame waits, under the subject `frame form`. A frame that runs to completion is not filed. The line is written after `drop_insertion` has copied each `defer` to the exits of its scope, so a function whose only obstacle is a `defer` reads there as a machine while its `spawn` keeps a stack.
+2. **The decision journal.** Three subjects, one question each. `axle_why` and `--emit=decisions` print them.
 
-3. **The tests.** When the question is why one shape got one backing, read the test of that shape in `stack_needs.rs` or `launch_backing.rs`.
+   | Subject | Pass | Question |
+   |---|---|---|
+   | `frame form` | `launch_check` | could this function's body wait without a stack? Asked of every function that waits, spawned or not |
+   | `machine clone` | `machine_clone` | is it copied into a machine for the `spawn`s that run it? |
+   | `launch backing` | `machine_lowering` | does that machine run on the carrier's stack, or on a task's? |
+
+   A refusal names its first reason, and the callee it comes from when there is one. A function that never waits files nothing.
+
+   The first two lines can disagree, and the second is the one that ran. `launch_check` reads the body once `drop_insertion` has copied each `defer` to the exits of its scope, so a wait in a `defer` reads there as an ordinary wait. `machine_clone` runs earlier, and refuses for what a machine cannot hold: see [what the plan declines](machine-clone.md#a-second-body-for-a-spawned-plain-function).
+
+3. **The tests.** When the question is why one shape got one backing, read the test of that shape in `call/suspending/` or `launch/backing.rs`.
 
 ## Guards
 

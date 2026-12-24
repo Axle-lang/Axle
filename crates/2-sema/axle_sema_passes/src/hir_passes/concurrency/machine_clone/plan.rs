@@ -26,10 +26,10 @@
 //! Entry: the built HIR and its suspension fact. Exit: the plan; the program
 //! is unchanged.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use axle_hir_core::ids::FunctionId;
-use axle_hir_core::verdict::FrameForm;
+use axle_hir_core::verdict::{FrameForm, StackReason, UnawaitableCall};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -38,7 +38,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_expr_on_frame, H
 
 use axle_sema_facts::call::from_hir::TraitPolicy;
 use axle_sema_facts::call::suspending::{self, SiteWait, SuspendingFrames};
-use axle_sema_kernel::dataflow;
+use axle_sema_kernel::dataflow::{self, Entry};
 
 use crate::hir_checks::closure_capture;
 
@@ -49,6 +49,33 @@ pub(super) struct ClonePlan {
     /// Natural function → its clone. Ordered by the natural id, which is the
     /// order the clones are appended in, so the ids follow the table.
     clone_of: BTreeMap<FunctionId, FunctionId>,
+    /// Why each other function a `spawn` or a clone would run gets none.
+    refused: BTreeMap<FunctionId, CloneRefusal>,
+}
+
+/// Why a function that waits, reached from a `spawn`, gets no clone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CloneRefusal {
+    /// Its frame form is a stack.
+    KeepsAStack(StackReason),
+    /// Nothing could `await` the clone where the function is called.
+    CannotBeAwaited(UnawaitableCall),
+    /// The body is not one this build writes.
+    NoBodyToCopy,
+    /// It may release an object whose destructor lets another task run.
+    ReleaseMayWait,
+    /// It holds an arena allocation or a captured environment.
+    HoldsScopedStorage,
+    /// Its clone would await this function, which gets none.
+    AwaitsAFunctionWithoutOne(FunctionId),
+}
+
+/// The functions reached from the spawns, each judged on its own.
+#[derive(Default)]
+struct Reached {
+    /// Those that may be cut, with the callees their clone would await.
+    callees: HashMap<FunctionId, Vec<FunctionId>>,
+    refused: BTreeMap<FunctionId, CloneRefusal>,
 }
 
 impl ClonePlan {
@@ -65,7 +92,15 @@ impl ClonePlan {
             traits,
             teardowns: WaitingTeardowns::of(program, frames, traits).ok()?,
         };
-        let cloned = planner.closed_over_awaits(&planner.reached_from_spawns());
+        let Reached {
+            callees,
+            mut refused,
+        } = planner.reached_from_spawns();
+        refused.extend(struck_by_a_callee(&callees));
+        let cloned: BTreeSet<FunctionId> = callees
+            .into_keys()
+            .filter(|fid| !refused.contains_key(fid))
+            .collect();
         let first = program.functions.len();
         let clone_of = cloned
             .into_iter()
@@ -75,7 +110,7 @@ impl ClonePlan {
                 Some((natural, FunctionId::new(id)))
             })
             .collect::<Option<_>>()?;
-        Some(ClonePlan { clone_of })
+        Some(ClonePlan { clone_of, refused })
     }
 
     /// Whether the plan clones nothing.
@@ -86,6 +121,11 @@ impl ClonePlan {
     /// The clone of `natural`, when the plan cuts one.
     pub(super) fn clone_of(&self, natural: FunctionId) -> Option<FunctionId> {
         self.clone_of.get(&natural).copied()
+    }
+
+    /// Each function that waits and gets no clone, with the reason.
+    pub(super) fn refusals(&self) -> impl Iterator<Item = (FunctionId, CloneRefusal)> + '_ {
+        self.refused.iter().map(|(&fid, &refusal)| (fid, refusal))
     }
 
     /// Each natural function with the id its clone takes, in append order.
@@ -105,68 +145,47 @@ struct Planner<'a> {
 }
 
 impl Planner<'_> {
-    /// The eligible functions a pooled `spawn` runs, and every eligible
-    /// function their clones would await, each with the callees it awaits.
-    fn reached_from_spawns(&self) -> HashMap<FunctionId, Vec<FunctionId>> {
-        let mut reached: HashMap<FunctionId, Vec<FunctionId>> = HashMap::new();
+    /// The functions a pooled `spawn` runs, and every function their clones
+    /// would await, judged one by one. One that never waits is neither cut nor
+    /// refused: it has nothing to cut.
+    fn reached_from_spawns(&self) -> Reached {
+        let mut reached = Reached::default();
         let mut pending: Vec<FunctionId> = self.spawned_functions();
+        let mut seen: HashSet<FunctionId> = HashSet::new();
         while let Some(fid) = pending.pop() {
-            if reached.contains_key(&fid) {
+            let waits = self.frames.frame_form(fid) != FrameForm::RunsToCompletion;
+            if !waits || !seen.insert(fid) {
                 continue;
             }
-            let Some(f) = self.eligible(fid) else {
+            let Some(f) = self.program.try_function(fid) else {
                 continue;
             };
+            if let Some(refusal) = self.refusal(f) {
+                reached.refused.insert(fid, refusal);
+                continue;
+            }
             let callees = self.awaited_callees(f);
             pending.extend(callees.iter().copied());
-            reached.insert(fid, callees);
+            reached.callees.insert(fid, callees);
         }
         reached
     }
 
-    /// The candidates that can all be cut: a clone awaits the clone of its
-    /// callee, so a callee that gets none strikes whoever awaits it, up the
-    /// chain.
-    fn closed_over_awaits(
-        &self,
-        reached: &HashMap<FunctionId, Vec<FunctionId>>,
-    ) -> BTreeSet<FunctionId> {
-        let mut awaited_by: HashMap<u32, Vec<u32>> = HashMap::new();
-        for (caller, callees) in reached {
-            for callee in callees {
-                awaited_by.entry(callee.0).or_default().push(caller.0);
-            }
+    /// Why `f` gets no clone, before its callees are asked.
+    fn refusal(&self, f: &HirFunction) -> Option<CloneRefusal> {
+        if let FrameForm::NeedsStack(reason) = self.frames.frame_form(f.id) {
+            return Some(CloneRefusal::KeepsAStack(reason));
         }
-        let without_a_clone = reached
-            .values()
-            .flatten()
-            .filter(|callee| !reached.contains_key(callee))
-            .map(|callee| callee.0);
-        let struck = dataflow::propagate(without_a_clone, |callee| {
-            awaited_by.get(&callee).cloned().unwrap_or_default()
-        });
-        reached
-            .keys()
-            .copied()
-            .filter(|fid| !struck.contains(&fid.0))
-            .collect()
-    }
-
-    /// The function `fid`, when it may have a clone at all, before its callees
-    /// are asked.
-    fn eligible(&self, fid: FunctionId) -> Option<&HirFunction> {
-        let f = self.program.try_function(fid)?;
-        let own_body = f.is_rewritable_body()
-            && !f.is_template_body
-            && f.type_params.is_empty()
-            && f.link_symbol.is_none();
-        let cuttable = suspending::cut_refusal(self.program, f).is_none()
-            && own_body
-            && !f.is_program_entry()
-            && self.frames.frame_form(fid) == FrameForm::Machine
-            && !self.teardowns.may_run_in(fid)
-            && !holds_what_a_wait_would_release(f);
-        cuttable.then_some(f)
+        if let Some(call) = suspending::cut_refusal(self.program, f) {
+            return Some(CloneRefusal::CannotBeAwaited(call));
+        }
+        if !has_a_body_to_copy(f) {
+            return Some(CloneRefusal::NoBodyToCopy);
+        }
+        if self.teardowns.may_run_in(f.id) {
+            return Some(CloneRefusal::ReleaseMayWait);
+        }
+        holds_what_a_wait_would_release(f).then_some(CloneRefusal::HoldsScopedStorage)
     }
 
     /// Every function a pooled `spawn` names, in any body.
@@ -190,6 +209,46 @@ impl Planner<'_> {
         walk_hir_block(&mut walk, &f.body);
         walk.found
     }
+}
+
+/// The candidates struck because a callee their clone would await gets none, up
+/// the chain, each with that callee.
+fn struck_by_a_callee(
+    candidates: &HashMap<FunctionId, Vec<FunctionId>>,
+) -> Vec<(FunctionId, CloneRefusal)> {
+    let mut awaited_by: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+    for (caller, callees) in candidates {
+        for callee in callees {
+            awaited_by.entry(callee.0).or_default().insert(caller.0);
+        }
+    }
+    let without_a_clone: Vec<u32> = awaited_by
+        .keys()
+        .copied()
+        .filter(|&callee| !candidates.contains_key(&FunctionId::new(callee)))
+        .collect();
+    let struck = dataflow::propagate_traced(without_a_clone, |callee| {
+        awaited_by.get(&callee).cloned().unwrap_or_default()
+    });
+    struck
+        .into_iter()
+        .filter_map(|(caller, entry)| match entry {
+            Entry::Seed => None,
+            Entry::From(callee) => Some((
+                FunctionId::new(caller),
+                CloneRefusal::AwaitsAFunctionWithoutOne(FunctionId::new(callee)),
+            )),
+        })
+        .collect()
+}
+
+/// Whether `f`'s body is the source's own, whole, and emitted here.
+fn has_a_body_to_copy(f: &HirFunction) -> bool {
+    f.is_rewritable_body()
+        && !f.is_template_body
+        && f.type_params.is_empty()
+        && f.link_symbol.is_none()
+        && !f.is_program_entry()
 }
 
 /// Whether `f`'s body holds a value its scopes release and a machine would have

@@ -16,11 +16,13 @@
 //! lower, keep the stack.
 //!
 //! Entry: every machine built, their call sites still plain calls. Exit: every `spawn`
-//! of a machine that qualifies is stamped [`SpawnRuntime::Coroutine`].
+//! of a machine that qualifies is stamped [`SpawnRuntime::Coroutine`], and the
+//! journal says for each machine which backing it has, and why.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::FunctionId;
+use axle_hir_core::stamp::Reason;
 use axle_hir_core::verdict::{SpawnRuntime, SuspensionKind};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -31,11 +33,14 @@ use axle_hir::visitor::{
     HirVisitMut,
 };
 
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::call::from_hir::{self, EdgeSemantics, TraitPolicy};
 use axle_sema_facts::call::trait_rows::TraitRows;
+use axle_sema_kernel::dataflow::Entry;
 use axle_sema_kernel::graph::cfg::CfgError;
 
 use super::super::frame::layout::FrameLayout;
+use super::super::PASS_NAME;
 
 /// Where a machine waits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,12 +130,18 @@ impl StacklessMachines {
             .zip(&program.functions)
             .filter(|(_, f)| ResumeWaits::may_be_inside(f, waits))
             .map(|(node, _)| node);
-        let need_a_stack = sites.graph.reaching(may_wait_inside);
-        let machines = (0u32..)
-            .zip(sites.graph.nodes())
-            .filter(|(node, fid)| waits.contains_key(fid) && !need_a_stack.contains(node))
-            .map(|(_, &fid)| fid)
-            .collect();
+        let roads = sites.graph.roads_to(may_wait_inside, |_| true);
+        let mut machines = HashSet::new();
+        for (node, &machine) in (0u32..).zip(sites.graph.nodes()) {
+            if !waits.contains_key(&machine) {
+                continue;
+            }
+            let backing = LaunchBacking::at_the_end_of(roads.get(&node).copied());
+            backing.file(program, machine);
+            if backing == LaunchBacking::Carrier {
+                machines.insert(machine);
+            }
+        }
         Ok(Self { machines })
     }
 
@@ -144,6 +155,71 @@ impl StacklessMachines {
             walk_hir_block_mut(&mut stamper, &mut f.body);
         }
     }
+}
+
+/// The stack a `spawn` of one machine runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LaunchBacking {
+    /// The carrier's own: every wait returns to it.
+    Carrier,
+    /// A task's: the machine waits inside a segment.
+    WaitsInside,
+    /// A task's: the machine calls this function, which needs one.
+    Calls(FunctionId),
+}
+
+impl LaunchBacking {
+    /// What `road` leads to: a wait inside a segment, the machine's own or a
+    /// callee's, or none.
+    fn at_the_end_of(road: Option<Entry>) -> Self {
+        match road {
+            None => LaunchBacking::Carrier,
+            Some(Entry::Seed) => LaunchBacking::WaitsInside,
+            Some(Entry::From(callee)) => LaunchBacking::Calls(FunctionId::new(callee)),
+        }
+    }
+
+    /// File this verdict on `machine`.
+    fn file(self, program: &HirProgram, machine: FunctionId) {
+        record(|| Decision {
+            pass: PASS_NAME,
+            function: Some(machine),
+            node: None,
+            subject: Subject::LaunchBacking,
+            outcome: self.outcome(),
+            detail: format!("`{}` {}", name_of(program, machine), self.words(program)),
+        });
+    }
+
+    fn outcome(self) -> Outcome {
+        match self {
+            LaunchBacking::Carrier => Outcome::Applied(Reason::EveryWaitHasAMachineForm),
+            LaunchBacking::WaitsInside => Outcome::Declined(Blocker::WaitWhereAMachineCannotResume),
+            LaunchBacking::Calls(_) => Outcome::Declined(Blocker::CallsABodyThatNeedsAStack),
+        }
+    }
+
+    fn words(self, program: &HirProgram) -> String {
+        match self {
+            LaunchBacking::Carrier => {
+                "needs no stack: every wait returns to the carrier that resumed it".to_string()
+            }
+            LaunchBacking::WaitsInside => {
+                "runs on a task's stack: it waits in a `catch` or in the guard of a `match`"
+                    .to_string()
+            }
+            LaunchBacking::Calls(callee) => format!(
+                "runs on a task's stack: it calls `{}`, which needs one",
+                name_of(program, callee)
+            ),
+        }
+    }
+}
+
+fn name_of(program: &HirProgram, function: FunctionId) -> &str {
+    program
+        .try_function(function)
+        .map_or("?", |f| f.name.as_str())
 }
 
 struct LaunchStamper<'a> {
@@ -169,6 +245,8 @@ impl HirVisitMut for LaunchStamper<'_> {
 mod tests {
     use axle_hir_core::naming::machine_clone_name;
     use axle_hir_core::verdict::MachineForm;
+
+    use axle_sema_decisions::recorder;
 
     use super::*;
     use crate::tests::analyze_code;
@@ -277,5 +355,41 @@ mod tests {
             backings(&source).get(&machine_clone_name("gives_up")),
             Some(&SpawnRuntime::Coroutine)
         );
+    }
+
+    /// Each machine files which stack it runs on, and names the wait or the
+    /// callee that keeps a task's.
+    #[test]
+    fn test_journal_names_the_stack_each_machine_runs_on() {
+        let recording = recorder().expect("a fresh thread is not recording");
+        analyze_code(PROGRAM).expect("the guard program must compile");
+        let lines: Vec<Decision> = recording
+            .take()
+            .into_iter()
+            .filter(|decision| decision.subject == Subject::LaunchBacking)
+            .collect();
+        for (name, outcome) in [
+            ("cut", Outcome::Applied(Reason::EveryWaitHasAMachineForm)),
+            (
+                "inline_wait",
+                Outcome::Declined(Blocker::WaitWhereAMachineCannotResume),
+            ),
+            (
+                "calls_inline_wait",
+                Outcome::Declined(Blocker::CallsABodyThatNeedsAStack),
+            ),
+            (
+                "spawns_inline_wait",
+                Outcome::Applied(Reason::EveryWaitHasAMachineForm),
+            ),
+        ] {
+            let opening = format!("`{}` ", machine_clone_name(name));
+            let filed: Vec<Outcome> = lines
+                .iter()
+                .filter(|line| line.detail.starts_with(&opening))
+                .map(|line| line.outcome)
+                .collect();
+            assert_eq!(filed, [outcome], "{name}: {lines:#?}");
+        }
     }
 }

@@ -120,7 +120,7 @@ them, gated), 11 HIR-rewriting transforms, interleaved, and one closing stamp:
 ownership · ⟂own_arg_temps · ⟂rebound_shared_params · ⟂param_rc_convention · ⟂local_nullability
 ⟂refcount_balance · ⟂shared_trait_call · ⟂drop_insertion · ⟂shared_trait_destroy
 exception_check · flow · ctor_field_init · return_type
-⟂return_widening · range_check · double_await · async_check · closeable_check
+⟂return_widening · range_check · double_await · launch_check · closeable_check
 closure_capture · trait_edge_arity · trait_conformance · trait_qualified_members · trait_redeclared_methods
 impl_target_shape
 impl_unsupported_call · type_circuit · enum_payload · nullable_repr · shared_value_type
@@ -1181,7 +1181,7 @@ src/
         walk/                                301  (2 files)
           alias.rs                           128
           control.rs                         173
-  hir_checks/                              13555  (94 files)
+  hir_checks/                              13587  (95 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
@@ -1190,18 +1190,19 @@ src/
     mod.rs                                    56
     unsupported_features.rs                  143
     zero_init_owner.rs                        91
-    concurrency/                            1379  (11 files)
+    concurrency/                            1411  (12 files)
       closure_capture.rs                     216
       double_await.rs                         27
       handle_origins.rs                      405
-      launch_check.rs                         51
+      launch_check.rs                         52
       mod.rs                                  15
       type_reach.rs                          139
       double_await/                            0  (1 files)
         tests.rs                             940  [test]
-      launch_check/                          526  (4 files)
-        frame_form_journal.rs                 95
+      launch_check/                          557  (5 files)
+        frame_form_journal.rs                 51
         handle_transport.rs                   84
+        kept_stack.rs                         75
         lent_launch.rs                       347
         tests.rs                             234  [test]
     ctor_field_init/                         423  (5 files)
@@ -1293,7 +1294,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              76763  (450 files)
+  hir_passes/                              77019  (452 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1304,18 +1305,20 @@ src/
       pass.rs                                 64
       region.rs                              193
       tests.rs                               604  [test]
-    concurrency/                            5555  (39 files)
+    concurrency/                            5811  (41 files)
       lent_arguments.rs                       61
       mod.rs                                   9
       native_launch.rs                        68
-      machine_clone/                         611  (6 files)
+      machine_clone/                         791  (8 files)
         cut.rs                               108
-        mod.rs                                75
-        plan.rs                              234
+        journal.rs                           116
+        journal_tests.rs                     105  [test]
+        mod.rs                                80
+        plan.rs                              293
         retarget.rs                           66
         tests.rs                             211  [test]
         waiting_teardowns.rs                 128
-      machine_lowering/                     4806  (30 files)
+      machine_lowering/                     4882  (30 files)
         machine.rs                           205
         mod.rs                               113
         test_hir.rs                           83  [test]
@@ -1330,8 +1333,8 @@ src/
           release.rs                         366
           release_nulling.rs                 399
           rewrite.rs                         211
-        launch/                              310  (3 files)
-          backing.rs                         167
+        launch/                              386  (3 files)
+          backing.rs                         243
           call_sites.rs                      137
           mod.rs                               6
         waits/                              2267  (14 files)
@@ -1989,17 +1992,17 @@ The derivations several pass families read. Its membership rule is on its
 src/
   lib.rs                                      43
   recorder.rs                                 48
-  blocker/                                  1391  (5 files)
-    all.rs                                   162
-    classify.rs                              189
-    kind.rs                                  590
+  blocker/                                  1416  (5 files)
+    all.rs                                   165
+    classify.rs                              192
+    kind.rs                                  600
     mod.rs                                     9
-    repair.rs                                441
-  entry/                                     276  (4 files)
+    repair.rs                                450
+  entry/                                     286  (4 files)
     decision.rs                               37
     mod.rs                                    10
     outcome.rs                                43
-    subject.rs                               186
+    subject.rs                               196
 ```
 
 ## Limits / Uncabled

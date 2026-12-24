@@ -1,8 +1,8 @@
 //! The machine clone: a second body, cut as a state machine, for each plain
 //! function a `spawn` runs whose frame form is `Machine`.
 //!
-//! Pipeline role: the first stage of the program run, before any transform or
-//! check, and only when code is emitted. The clone is a machine the
+//! Pipeline role: a row of the pre-check table, after `native_launch` and before
+//! every check and every other transform, only when code is emitted. The clone is a machine the
 //! compiler wrote, so every later pass reads it as one: drop insertion, the
 //! machine checks and `machine_lowering` see it as any other body.
 //!
@@ -14,9 +14,13 @@
 //! calls a machine is one this pass knows how to cut.
 //!
 //! Entry: the built HIR. Exit: the clones appended to the function table and
-//! every eligible `spawn` naming one; no other node changed.
+//! every eligible `spawn` naming one, no other node changed, and one journal
+//! line per function judged.
 
 mod cut;
+mod journal;
+#[cfg(test)]
+mod journal_tests;
 mod plan;
 mod retarget;
 #[cfg(test)]
@@ -46,6 +50,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     let Some(plan) = ClonePlan::of(program, &frames, traits) else {
         return;
     };
+    journal::file(program, &plan);
     if plan.is_empty() {
         return;
     }

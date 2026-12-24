@@ -67,6 +67,22 @@ A diagnostic names a clone by its natural function
 (`naming::natural_function_name`). A fault of the shared body found in both is
 reported once.
 
+## What the journal says
+
+Each function the plan judged files one line under the subject `machine clone`
+(`machine_clone/journal.rs`). `CloneRefusal` is the list of reasons:
+
+| Reason | The line reads |
+|---|---|
+| `KeepsAStack` | the frame form's own reason, in the same words |
+| `CannotBeAwaited` | the kind of call no `await` can stand in for |
+| `NoBodyToCopy` | it has no body of its own to copy |
+| `ReleaseMayWait` | it may release an object whose destructor waits |
+| `HoldsScopedStorage` | it holds an arena or a closure's environment |
+| `AwaitsAFunctionWithoutOne` | it calls a function that keeps its stack, by name |
+
+Guard: `machine_clone/journal_tests.rs`, one program per reason.
+
 ## A spawned native is its suspend form
 
 `spawn sleep(ms)` has no body to run. `hir_passes::native_launch` replaces the
