@@ -1,0 +1,97 @@
+// EXPECTED_EXIT: 0
+// Each field whose zero is no value of its type is filled on every path: a
+// function, a struct stored whole on one path and field by field on the other, a
+// tuple, an enum whose first variant holds an object. A nullable field, and an
+// enum whose first variant is empty, have a zero and may be left alone.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+struct Held {
+    n   : Node;
+    tag : i32;
+}
+
+enum Slot {
+    Full(Node),
+
+    Empty,
+}
+
+enum Later {
+    Nothing,
+
+    Something(Node),
+}
+
+fn seven() : i32 {
+    return 7;
+}
+
+fn eight() : i32 {
+    return 8;
+}
+
+class Box {
+    pub call      : () => i32;
+    pub held      : Held;
+    pub pair      : (string, i32);
+    pub slot      : Slot;
+    pub maybeCall : (() => i32) | null;
+    pub maybeNode : Node | null;
+    pub later     : Later;
+
+    constructor(whole : bool) {
+        self.pair = ("three", 4);
+        if (whole) {
+            self.call = seven;
+            self.held = Held { n: new Node(1), tag: 5 };
+            self.slot = Slot::Empty;
+        } else {
+            self.call = eight;
+            self.held.n = new Node(2);
+            self.slot = Slot::Full(new Node(6));
+        }
+    }
+}
+
+fn slotValue(b : Box) : i32 {
+    return match (b.slot) {
+        Slot::Full(n) => n.v,
+        Slot::Empty => 0,
+    };
+}
+
+fn laterValue(b : Box) : i32 {
+    return match (b.later) {
+        Later::Something(n) => n.v,
+        Later::Nothing => 9,
+    };
+}
+
+fn main() : i32 {
+    let a = new Box(true);
+    let b = new Box(false);
+    if (a.call() != 7 || b.call() != 8) { return 1; }
+    if (a.held.n.v != 1 || b.held.n.v != 2) {
+        return 2;
+    }
+    if (a.held.tag != 5 || b.held.tag != 0) {
+        return 3;
+    }
+    if (a.pair.0 != "three" || b.pair.1 != 4) {
+        return 4;
+    }
+    if (slotValue(a) != 0 || slotValue(b) != 6) {
+        return 5;
+    }
+    if (a.maybeCall != null || b.maybeNode != null) {
+        return 6;
+    }
+    if (laterValue(a) != 9) { return 7; }
+    return 0;
+}

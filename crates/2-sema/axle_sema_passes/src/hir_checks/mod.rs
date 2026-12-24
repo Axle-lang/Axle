@@ -12,9 +12,8 @@
 //! carry).
 //!
 //! A check with no sibling family — [`allocation_count`], [`main_present`],
-//! [`unsupported_features`] — sits at this root, as do the shared mechanisms
-//! [`harness`] (the per-function driver) and [`zero_init_owner`] (the
-//! zero-init-owner predicate): mechanisms, not checks.
+//! [`unsupported_features`] — sits at this root, as does the shared mechanism
+//! [`harness`] (the per-function driver).
 //!
 //! The `pub use` re-exports below keep every `hir_checks::<name>` path
 //! resolving: `driver` names each check through this module, and
@@ -35,7 +34,6 @@ pub mod impl_target_shape;
 pub mod impl_unsupported_call;
 pub mod main_present;
 pub mod unsupported_features;
-mod zero_init_owner;
 
 pub(crate) use concurrency::{closure_capture, double_await, launch_check};
 pub use exceptions::{exception_check, type_circuit};

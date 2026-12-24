@@ -402,8 +402,8 @@ impl SemanticError {
         "Constructor may leave `{class}.{field} : {ty}` unassigned on a path \
          that completes construction",
         label = "this path ends without assigning `{field}`",
-        hint = "A heap field that is never assigned stays null, and releasing it \
-                when the object is destroyed would crash. Assign `self.{field} = …` \
+        hint = "`{field}` would stay null, and its type says it never is: reading \
+                it, calling it or releasing it would crash. Assign `self.{field} = …` \
                 on every branch before the constructor returns, or declare the \
                 field `T | null` if it is genuinely optional."
     );
@@ -420,8 +420,8 @@ impl SemanticError {
     def_error!(
         class_field_never_initialised(class: &str, field: &str, ty: &str) = E0740,
         "`{class}` declares no constructor, so `{class}.{field} : {ty}` is never \
-         assigned — a non-nullable heap field left unset is zero-initialised to \
-         null, and its teardown dereferences that null",
+         assigned: it would stay null, and reading it, calling it or releasing \
+         it would crash",
         hint = "Give `{class}` a constructor that assigns `self.{field} = …` \
                 (or declare the field `T | null` if it is genuinely optional)."
     );

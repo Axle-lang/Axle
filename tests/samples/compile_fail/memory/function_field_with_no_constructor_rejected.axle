@@ -1,0 +1,14 @@
+// EXPECT_ERROR: E0740
+// Without a constructor nothing fills the field, and calling it calls nothing.
+class Button {
+    onClick : () => i32;
+
+    pub fn click(self) : i32 {
+        return self.onClick();
+    }
+}
+
+fn main() : i32 {
+    let b = new Button();
+    return b.click();
+}

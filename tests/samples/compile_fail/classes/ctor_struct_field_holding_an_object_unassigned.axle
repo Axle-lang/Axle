@@ -1,0 +1,29 @@
+// EXPECT_ERROR: E0740
+// Zero is not a value of a struct that holds an object: its object is missing.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+struct Held {
+    n     : Node;
+    other : Node;
+}
+
+class Box {
+    held : Held;
+
+    constructor() {}
+
+    pub fn first(self) : i32 {
+        return self.held.n.v;
+    }
+}
+
+fn main() : i32 {
+    let b = new Box();
+    return b.first();
+}

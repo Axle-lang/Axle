@@ -57,7 +57,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1018` | Two files of one package that import each other cannot see each other's struct fields (E0016) | 🟡 | sema · module resolution |
 | `§1072` | A `void` call is accepted as a call argument and as the arm of a value `match` | 🟠 | sema · assignability |
 | `§1073` | A `catch` of a pointer-like non-class type is accepted silently | 🟡 | sema · hir_checks/exceptions |
-| `§1074` | E0740 may treat a trait-typed or closure-typed unassigned constructor field as inert | 🟡 | sema · hir_checks (constructor) |
 | `§1019` | A module or directory named `f32` cannot appear in a `use` path | 🟢 | front-end · parser (same family as §281) |
 | `§1020` | Two owned fields of a class cannot be swapped (E0765) | 🟢 | sema · ownership |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | 🟢 | stdlib · security review |
@@ -2006,16 +2005,6 @@ fn main() : i32 { try { } catch e : Shared<E> { } return 0; }   // compiles
 
 **Guard**: a `compile_fail` `catch_pointer_like_type.axle` expecting E0001 (or the dedicated code §1009 settles).
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/exceptions/`.
-**Size**: S
-
-### §1074 — E0740 may treat a trait-typed or closure-typed unassigned constructor field as inert 🟡
-
-`zero_init_is_a_dangling_owner` classifies `Function` and `TraitObject` fields as needing no assignment. A constructor that leaves such a field unassigned then compiles, and the teardown of the zeroed environment or box is not probed.
-
-> **To reconfirm:** `class C { f : () => i32; constructor() { } }` passes sema and the LLVM verifier; the runtime teardown was not run.
-
-**Guard**: a `compile_fail` `ctor_field/closure_field_unassigned.axle` expecting E0740 and its trait twin, if the teardown crashes or leaks.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/ctor_field_init/`, `hir_checks/zero_init_owner.rs`.
 **Size**: S
 
 ## Security review of the tree (2026-12-07)

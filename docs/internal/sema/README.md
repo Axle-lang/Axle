@@ -166,7 +166,7 @@ Blocking diagnostics, sequenced by the `checks_schedule.rs` table (run by the ke
 | `ffi/` | `extern_layout`, `catalogued_import`, `bounded_foreign` (E0822) |
 | `flow/` | reachability, missing return, definite assignment, break/continue, non-bool condition |
 | `ctor_field_init/` | E0740 (a ctor that may leave a non-nullable heap field uninitialised, and the class that declares no constructor to fill one); E0777 (a derived constructor that may complete without reaching `super(...)`) |
-| root | `impl_target_shape` E0783 / E0784 (a block target read through its resolved definition), `impl_unsupported_call` (a bound call to a method an impl marks `unsupported`), `zero_init_owner` (the E0740 predicate: whether a field left at zero is a live pointer that is not there), `allocation_count` E0762, `unsupported_features`, `main_present` |
+| root | `impl_target_shape` E0783 / E0784 (a block target read through its resolved definition), `impl_unsupported_call` (a bound call to a method an impl marks `unsupported`), `allocation_count` E0762, `unsupported_features`, `main_present` |
 
 Detail on the less obvious rows:
 

@@ -461,7 +461,7 @@ codegen.
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
 | E0027 | A static member reached with `.` instead of `::` | `static member `{method}` on `{receiver}` must be reached with `::`, not `.`` | `error::msg::oop` (`static_access_via_dot`) | `static_access_via_dot.axle` |
-| E0740 | A constructor may complete with a non-nullable heap field unassigned on some path | ``Constructor may leave `{class}.{field} : {ty}` unassigned on a path that completes construction``; for a class with no constructor: `` `{class}` declares no constructor, so `{class}.{field} : {ty}` is never assigned `` | `hir_checks/ctor_field_init/` (`zero_init_owner`) | `classes/ctor_shared_field_conditionally_unassigned.axle` |
+| E0740 | A constructor may complete with a non-nullable heap field unassigned on some path | ``Constructor may leave `{class}.{field} : {ty}` unassigned on a path that completes construction``; for a class with no constructor: `` `{class}` declares no constructor, so `{class}.{field} : {ty}` is never assigned `` | `hir_checks/ctor_field_init/` (`HirProgram::null_places_when_zeroed`) | `classes/ctor_shared_field_conditionally_unassigned.axle` |
 | E0741 | `ClassName { field: … }` brace initialisation on a `class` or `exception` | `` `{name} { ... }` brace-initialisation is not allowed — `{name}` is a class, not a struct `` | `error::msg::oop` (`brace_init_on_class`) | `oop/brace_init_on_class.axle` |
 | E0743 | `Name { … }` omits one or more fields of a struct | `` `{name} { ... }` does not supply {missing} — a brace literal is the whole value `` | `hir_builder/expr/mem/struct_literal.rs` | `structs/partial_literal.axle` |
 | E0744 | `Name { f: a, f: b }` names the same field twice | `` `{name} { ... }` sets `{field}` twice — both writes reach the same slot `` | `hir_builder/expr/mem/struct_literal.rs` | `structs/duplicate_literal_field.axle` (raises E0744 and E0743 together) |
@@ -481,6 +481,16 @@ change is the field, not a constructor that does not exist. A `struct` is exempt
 metadata, whose constructor lives in the stdlib build. An exhaustive `match` whose
 every arm writes the field counts as writing it; one arm that does not still raises
 E0740.
+
+Which types have no zero is one question, `HirProgram::null_places_when_zeroed`:
+
+| Field type | Owed by the constructor |
+|---|---|
+| object, array, `string`, `Shared<T>`, `Weak<T>`, function | the field |
+| struct | each such place inside it, paid by `self.pair = …` or by `self.pair.left = …` |
+| tuple holding one | the whole tuple |
+| enum whose variant numbered zero holds one | the whole enum |
+| number, `bool`, `T \| null`, `T[N]`, enum whose variant numbered zero is empty | nothing: zero is a value |
 
 **E0743 and E0744.** A brace literal stores the slots it names and no others, so an
 omitted field keeps its zero bytes: `0` for a number, null for a `string`, an array

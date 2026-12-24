@@ -638,7 +638,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1071` | Codegen lowerers answer a quiet default where a refusal is due | [`refactor.md`](refactor.md) |
 | `§1072` | A `void` call is accepted as a call argument and as the arm of a value `match` | [`bugs.md`](bugs.md) |
 | `§1073` | A `catch` of a pointer-like non-class type is accepted silently | [`bugs.md`](bugs.md) |
-| `§1074` | E0740 may treat a trait-typed or closure-typed unassigned constructor field as inert | [`bugs.md`](bugs.md) |
 | `§1075` | Sema doors that answer a quiet default, a second spelling, or a hole nobody pins | [`refactor.md`](refactor.md) |
 | `§1076` | No shared-library output: an Axle library cannot be loaded by a host that loads DLLs | [`features.md`](features.md) |
 | `§1079` | isLoopback answers false for loopback spellings the connection resolves | [`bugs.md`](bugs.md) |

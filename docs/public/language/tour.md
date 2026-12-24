@@ -1063,8 +1063,16 @@ class and **E0760** on a struct.
 
 And the constructor must *actually* assign the fields that need it. A field
 whose type is a reference — `Shared<T>`, `Weak<T>`, an owned object, an array,
-a `string` — cannot hold "nothing": an unassigned one starts as a null pointer
-that its type says can never be null, and the object's teardown dereferences it.
+a `string`, a function — cannot hold "nothing": an unassigned one starts as a null
+pointer that its type says can never be null, and reading, calling or releasing it
+would crash. The rule looks inside a struct, a tuple and an enum:
+
+| Field | What the constructor owes |
+|---|---|
+| a struct holding a reference | `self.pair = …`, or `self.pair.left = …` for each one |
+| a tuple holding a reference | the whole tuple |
+| an enum whose first variant holds a reference | a value; an enum whose first variant is empty starts there |
+
 So a constructor that leaves such a field unwritten on a path that completes is
 **E0740**, and so is a class that declares one of those fields with **no**
 constructor at all:
@@ -1795,7 +1803,7 @@ states is enforced at compile time unless marked otherwise.
 | `@derive` on an `exception` | Refused | An exception declares no trait |
 | `@derive(Ord, ToString, Clone)` on a `struct` or `enum` | Refused | `@derive(Eq, Hashable)` are the traits a struct or enum derives |
 | A `struct` default that is not a constant | Refused (**E0760**) | Use a literal, operators over literals, or a `::` path |
-| A class field of a reference type left unassigned on a completing path | Refused (**E0740**) | Assign it in every branch of the constructor. `T \| null`, numbers and booleans are exempt |
+| A class field of a reference type, or holding one, left unassigned on a completing path | Refused (**E0740**) | Assign it in every branch of the constructor. `T \| null`, numbers and booleans are exempt |
 | Implicit float → integer conversion | Refused | Name the rounding: `as` (toward zero, saturating), `round()`, `floorToInt()`, `ceilToInt()` |
 | `==` on a struct, an enum with a payload or a class without `equals` | Refused (**E0761**) | `@derive(Eq)` on the type, or `===` for identity |
 | `==` on a tuple, `T[N]`, SIMD vector or function value | Refused (**E0761**) | Compare the parts |

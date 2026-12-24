@@ -1,0 +1,33 @@
+// EXPECT_ERROR: E0740
+// Zero selects the first variant, whose object is missing.
+class Node {
+    pub v : i32;
+
+    constructor(v : i32) {
+        self.v = v;
+    }
+}
+
+enum Slot {
+    Full(Node),
+
+    Empty,
+}
+
+class Box {
+    slot : Slot;
+
+    constructor() {}
+
+    pub fn value(self) : i32 {
+        return match (self.slot) {
+            Slot::Full(n) => n.v,
+            Slot::Empty => 0,
+        };
+    }
+}
+
+fn main() : i32 {
+    let b = new Box();
+    return b.value();
+}
