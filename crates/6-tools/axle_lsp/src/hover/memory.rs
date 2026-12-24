@@ -47,10 +47,9 @@ impl Binding {
             Self::Local(id) => holder_of(&function.local(id)?.ty),
             Self::Param(id) => {
                 let param = function.params.iter().find(|p| p.id == id)?;
-                match (param.ty.is_value_primitive(), param.ownership) {
-                    (true, _) => None,
-                    (false, OwnershipKind::Owned) => Some(TAKEN),
-                    (false, lent) => holder_of(&param.ty).or(Some(lender_of(lent))),
+                match param.ty.is_value_primitive() {
+                    true => None,
+                    false => Some(parameter_holder(&param.ty, param.ownership)),
                 }
             }
         }
@@ -74,16 +73,23 @@ impl Binding {
     }
 }
 
-/// An `own` parameter. Asked before its type, which reads as owned too and would
-/// not say who gave the value.
-const TAKEN: &str = "**Taken with `own`** · this function releases it.";
+/// Who holds the value of a parameter. An object lent to the function has the type
+/// of an owned one, so its type speaks only when it names another holder.
+fn parameter_holder(ty: &HirType, ownership: OwnershipKind) -> &'static str {
+    match (ownership, ty.peel_nullable().type_tier()) {
+        (OwnershipKind::Owned, _) | (_, Some(Tier::Heap)) => lender_of(ownership),
+        (OwnershipKind::Borrowed | OwnershipKind::Mutable, _) => {
+            holder_of(ty).unwrap_or(lender_of(ownership))
+        }
+    }
+}
 
 /// How a parameter came in.
 fn lender_of(ownership: OwnershipKind) -> &'static str {
     match ownership {
         OwnershipKind::Borrowed => "**Borrowed** · read only here, the caller keeps it.",
         OwnershipKind::Mutable => "**Borrowed as `mut`** · the caller sees every change.",
-        OwnershipKind::Owned => TAKEN,
+        OwnershipKind::Owned => "**Taken with `own`** · this function releases it.",
     }
 }
 

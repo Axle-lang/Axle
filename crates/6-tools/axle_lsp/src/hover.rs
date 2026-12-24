@@ -187,7 +187,7 @@ fn main() : i32 {
             .expect("hover must resolve over `Future::all(...)`");
         let text = hover_markdown(&hover);
         assert!(
-            text.contains("join of futures"),
+            text.contains("one future for several"),
             "expected the JoinCreate role line, got: {text}"
         );
     }
@@ -219,7 +219,7 @@ fn run() : i32 {
             .expect("hover must resolve over `Future::all(...)`");
         let text = hover_markdown(&hover);
         assert!(
-            text.contains("join of futures"),
+            text.contains("one future for several"),
             "expected the JoinCreate role line, got: {text}"
         );
     }

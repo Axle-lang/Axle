@@ -40,10 +40,18 @@ impl DocCtx<'_> {
     }
 
     fn parameter_card(&self, function: &HirFunction, offset: u32) -> Option<Card> {
+        let word = self.word_at(offset)?;
         let param = function
             .params
             .iter()
-            .find(|p| self.is_named_at(offset, p.span, &p.name))?;
+            .filter(|p| p.name == word && p.span.is_written_in(self.active()))
+            .find(|p| {
+                let declared = RefTarget::Param {
+                    fn_id: function.id,
+                    param: p.id,
+                };
+                self.is_declared_at(offset, declared)
+            })?;
         let memory = Binding::Param(param.id).memory_section(function);
         Some(self.bound_value_card(&param.ty, "parameter", memory))
     }
@@ -86,14 +94,17 @@ impl DocCtx<'_> {
 
     fn function_named_at(&self, offset: u32) -> Option<&HirFunction> {
         let word = self.word_at(offset)?;
-        let unit = self.unit();
         self.hir()
             .functions_written_in(self.active())
             .filter(|f| f.member_name() == word)
-            .find(|f| {
-                let name = RefTarget::Function(f.id).declaration_name_span(&unit);
-                name.is_some_and(|name| name.start() <= offset && offset <= name.end())
-            })
+            .find(|f| self.is_declared_at(offset, RefTarget::Function(f.id)))
+    }
+
+    /// Whether `offset` is on the name `target` is declared under. The span sema
+    /// stamps may start before the name, on the `mut` of a parameter.
+    fn is_declared_at(&self, offset: u32, target: RefTarget) -> bool {
+        let name = target.declaration_name_span(&self.unit());
+        name.is_some_and(|name| name.start() <= offset && offset <= name.end())
     }
 
     /// A type declaration, from its keyword through its name.

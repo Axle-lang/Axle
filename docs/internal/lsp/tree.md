@@ -142,17 +142,17 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    2616  (18 files)
+  hover/                                    2633  (18 files)
     arguments.rs                              63
     card.rs                                   54
-    declaration.rs                           152
+    declaration.rs                           163
     doc_comments.rs                          210
     doc_tags.rs                              125
     hover_docs.rs                            280
     hover_import.rs                          258
     hover_keyword.rs                         152
     kinds.rs                                 124
-    memory.rs                                112
+    memory.rs                                118
     render.rs                                181
     value.rs                                 128
     waiting.rs                               193
