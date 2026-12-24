@@ -745,7 +745,7 @@ src/
         trait_edges.rs                       126
         trait_queries.rs                     117
         trait_slot.rs                        113
-  query/                                    4143  (46 files)
+  query/                                    4163  (46 files)
     mod.rs                                    37
     classes/                                 271  (3 files)
       exception_coverage.rs                  121
@@ -787,12 +787,12 @@ src/
       mod.rs                                  10
       recomputable.rs                        121
       window_checks.rs                        60
-    places/                                  298  (5 files)
+    places/                                  318  (5 files)
       field_chain.rs                          49
       field_slot_writes.rs                    55
       mod.rs                                   8
       named_type.rs                           42
-      place_peel.rs                          144
+      place_peel.rs                          164
     vectors/                                 478  (7 files)
       float_values.rs                         34
       gather_lanes.rs                        142

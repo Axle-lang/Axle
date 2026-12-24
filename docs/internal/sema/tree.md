@@ -1293,7 +1293,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              76749  (450 files)
+  hir_passes/                              76763  (450 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1471,7 +1471,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                43506  (258 files)
+    memory/                                43520  (258 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           126
       exception_message.rs                   325
@@ -1485,7 +1485,7 @@ src/
       refcount_balance.rs                    447
       result_alias.rs                        144
       retention.rs                            58
-      drop_insertion/                      28176  (166 files)
+      drop_insertion/                      28190  (166 files)
         awaited_tests.rs                     375  [test]
         driver.rs                            157
         exit_paths_tests.rs                  934  [test]
@@ -1544,12 +1544,12 @@ src/
           sites.rs                           229
           store_sites.rs                      80
           table.rs                           117
-        elements/                           3349  (21 files)
+        elements/                           3363  (21 files)
           appearance_modes.rs                 50
           array_aliases.rs                   101
           binding_life.rs                    175
           deferred_buffer.rs                  93
-          elem_disqualifier.rs               422
+          elem_disqualifier.rs               436
           elem_ownership.rs                  411
           element_reclaim.rs                 348
           fresh_arrays.rs                     99
@@ -1564,7 +1564,7 @@ src/
           unrowed_kinds.rs                   127
           elem_disqualifier/                 154  (3 files)
             stores.rs                         94
-            tests.rs                         189  [test]
+            tests.rs                         241  [test]
             through_slot.rs                   60
           unique_array_params/                 0  (1 files)
             tests.rs                         118  [test]

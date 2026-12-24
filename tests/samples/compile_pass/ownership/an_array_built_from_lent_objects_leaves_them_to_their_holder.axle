@@ -1,0 +1,60 @@
+// EXPECTED_EXIT: 0
+// An array literal a function returns may hold objects somebody else keeps. The
+// caller gives the buffer back, and leaves each object to its holder: `alive`
+// counts the objects no destructor has run for, and goes back to zero once.
+class Alive { pub(file) count : i32; constructor() { self.count = 0; } }
+
+class Node {
+    pub(file) v : i32;
+    alive : Shared<Alive>;
+    constructor(v : i32, alive : Shared<Alive>) {
+        self.v = v;
+        self.alive = alive;
+        alive.count = alive.count + 1;
+    }
+    drop() { self.alive.count = self.alive.count - 1; }
+}
+
+class Holder {
+    pub(file) n : Node;
+    constructor(alive : Shared<Alive>) { self.n = new Node(7, alive); }
+}
+
+fn held(h : Shared<Holder>) : Node { return h.n; }
+
+fn lent(h : Shared<Holder>) : Node[] { return [ held(h) ]; }
+
+fn lentTwice(h : Shared<Holder>) : Node[] { return [ held(h), held(h) ]; }
+
+fn made(alive : Shared<Alive>) : Node[] { return [ new Node(1, alive), new Node(2, alive) ]; }
+
+fn borrowsThem(alive : Shared<Alive>) : i32 {
+    let h : Shared<Holder> = share new Holder(alive);
+    var sum : i32 = 0;
+    {
+        let one : Node[] = lent(h);
+        let two : Node[] = lentTwice(h);
+        sum = one[0].v + two[0].v + two[1].v;
+    }
+    if (alive.count != 1) { return 0; }
+    {
+        let awaited : Node[] = await spawn lent(h);
+        sum = sum + awaited[0].v;
+    }
+    if (alive.count != 1) { return 0; }
+    return sum + h.n.v;
+}
+
+fn ownsThem(alive : Shared<Alive>) : i32 {
+    let xs : Node[] = made(alive);
+    return xs[0].v + xs[1].v + alive.count;
+}
+
+fn main() : i32 {
+    let alive : Shared<Alive> = share new Alive();
+    if (borrowsThem(alive) != 35) { return 1; }
+    if (alive.count != 0) { return 2; }
+    if (ownsThem(alive) != 5) { return 3; }
+    if (alive.count != 0) { return 4; }
+    return 0;
+}

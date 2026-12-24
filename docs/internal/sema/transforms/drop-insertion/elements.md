@@ -161,7 +161,7 @@ allowlist.
 
 | Appearance | Verdict | Why |
 |---|---|---|
-| `return <candidate>` under `Returns::HandOver` | cleared | the buffer and its slots leave together, and the caller's own proof is what the producer verdict asks about; any other return expression is walked |
+| `return <candidate>` under `Returns::HandOver` | cleared | the buffer and its slots leave together, and the caller's own proof is what the producer verdict asks about; any other return expression is walked. `return [ held(h) ]` reaches this row as a block that fills the buffer and names it, so the block's own statements are judged first: a lent object stored there leaves the slots to its holder |
 | Statement-position `arr[i] = <fresh owner>` | cleared | the store discards its own value, so the object reaches nothing but the slot. As a block tail the object also goes to whatever consumes the block |
 | Value-position store (`Assign`) | disqualifies | the assignment's value is the pointer just parked in the slot, so its consumer is a second owner |
 | `all = list();` on a binding declared without a value, or `let all = await h;` | cleared | that store is where the buffer arrives; the producer verdict judges its value, not the rebinding rule. For a handle kept in a local, it judges every function the handle may have launched |

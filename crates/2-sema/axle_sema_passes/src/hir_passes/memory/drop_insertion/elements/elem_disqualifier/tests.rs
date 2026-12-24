@@ -187,3 +187,55 @@ fn test_disqualify_buffer_array_rebound_to_another_name_walks_nothing() {
     ));
     assert_eq!(FreeArrays::of(&program, "main").walking, 0);
 }
+
+/// Objects a holder keeps, and two ways to lend one.
+const LENDING: &str = "class Node {
+    pub n : i32;
+    constructor(n : i32) { self.n = n; }
+    drop() { self.n = 0; }
+}
+class Holder { pub n : Node; constructor() { self.n = new Node(7); } }
+fn held(h : Shared<Holder>) : Node { return h.n; }
+fn fresh() : Node { return new Node(3); }
+";
+
+/// How many arrays `main` releases object by object, `made` handing it one built
+/// by `body`.
+fn arrays_walked_by_the_caller(body: &str) -> usize {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{LENDING}fn made(h : Shared<Holder>, some : bool) : Node[] {{ {body} }}
+fn main() : i32 {{
+    let h : Shared<Holder> = share new Holder();
+    let got : Node[] = made(h, true);
+    return got[0].n + h.n.n;
+}}
+"
+    ));
+    FreeArrays::of(&program, "main").walking
+}
+
+/// A returned literal fills its slots on the way to the array it names, and a
+/// slot filled with a lent object is still its holder's.
+#[test]
+fn test_disqualify_a_returned_literal_of_lent_objects_walks_nothing() {
+    for body in [
+        "return [ held(h) ];",
+        "return [ new Node(1), held(h) ];",
+        "return [ held(h), fresh() ];",
+        "let xs : Node[] = [ held(h) ]; return xs;",
+        "if (some) { return [ new Node(1) ]; } return [ held(h) ];",
+    ] {
+        assert_eq!(arrays_walked_by_the_caller(body), 0, "{body}");
+    }
+}
+
+#[test]
+fn test_disqualify_a_returned_literal_of_new_objects_walks_them() {
+    for body in [
+        "return [ new Node(1) ];",
+        "return [ new Node(1), fresh() ];",
+        "if (some) { return [ new Node(1) ]; } return [ fresh(), fresh() ];",
+    ] {
+        assert_eq!(arrays_walked_by_the_caller(body), 1, "{body}");
+    }
+}
