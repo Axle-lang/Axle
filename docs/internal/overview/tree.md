@@ -309,19 +309,19 @@ src/
 ```
 src/
   brackets.rs                                142
-  doc_scan.rs                                225
+  doc_scan.rs                                122
   error.rs                                   121
   keywords.rs                                 17
-  lexer.rs                                   154
-  lib.rs                                      50
+  lexer.rs                                   168
+  lib.rs                                      35
   refusal.rs                                 103
-  token.rs                                   351
+  token.rs                                   358
   token_display.rs                            26
-  trivia.rs                                  142
-  literals/                                  555  (5 files)
+  trivia.rs                                   89
+  literals/                                  556  (5 files)
     escape.rs                                129
-    mod.rs                                    25
-    number.rs                                121
+    mod.rs                                    27
+    number.rs                                120
     quoted.rs                                 58
     text.rs                                  222
 ```
@@ -334,7 +334,7 @@ src/
   lib.rs                                      60
   messages.rs                                387
   operator.rs                                 99
-  patterns.rs                                284
+  patterns.rs                                285
   types.rs                                   362
   declarations/                             3431  (23 files)
     annotations.rs                            79
@@ -362,18 +362,18 @@ src/
       trait_decl.rs                          133
       trait_impl.rs                          129
       type_alias.rs                           20
-  expressions/                              1876  (19 files)
+  expressions/                              1879  (19 files)
     alloc.rs                                 165
     array_literal.rs                          45
     infix.rs                                 181
     lambda.rs                                142
     match_expr.rs                             69
-    mod.rs                                   284
+    mod.rs                                   286
     name.rs                                  102
     ownership_verb.rs                         95
     ownership_verbs_tests.rs                 364  [test]
-    postfix.rs                               223
-    prefix.rs                                 91
+    postfix.rs                               219
+    prefix.rs                                 96
     primitive_type.rs                        148
     primitive_type_tests.rs                   85  [test]
     strings.rs                               116
@@ -386,26 +386,26 @@ src/
     constructors.rs                           51
     foreign_spellings.rs                      87
     receivers.rs                              25
-  parser/                                   1109  (6 files)
-    cursor.rs                                348
+  parser/                                   1085  (6 files)
+    cursor.rs                                326
     mod.rs                                   273
     nesting_tests.rs                         381  [test]
     recovery.rs                              316
-    skip.rs                                  172
-    tests.rs                                 702  [test]
+    skip.rs                                  170
+    tests.rs                                 709  [test]
   statements/                               1325  (10 files)
-    foreign.rs                               232
+    foreign.rs                               233
     foreign_tests.rs                         241  [test]
     if_stmt.rs                                49
     jumps.rs                                  94
     loops.rs                                 298
     match_stmt.rs                             47
-    mod.rs                                   284
+    mod.rs                                   283
     tests.rs                                 867  [test]
     throw_try.rs                             125
     variables.rs                             196
-  types/                                     202  (2 files)
-    bounded.rs                                99
+  types/                                     203  (2 files)
+    bounded.rs                               100
     paren.rs                                 103
 ```
 

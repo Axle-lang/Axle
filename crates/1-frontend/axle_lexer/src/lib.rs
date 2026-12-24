@@ -1,32 +1,17 @@
 //! Layer: L2 — front-end — source bytes to tokens, pure over the L1 structures.
 //! Depends on: axle_diagnostics (L0).
 //!
-//! Axle Lexer — Tokenizer for the Axle Programming Language
+//! Entry: any text. Exit: its tokens, each with where it is written, or every
+//! error of it. No input panics, and an error costs the bytes it names and
+//! nothing around them ([`tokenize_recovering`]).
 //!
-//! This crate provides lexical analysis (tokenization) for Axle source code.
-//! It supports 80+ keywords, operators, literals, and generates spanned tokens
-//! with position information for error reporting.
-//!
-//! # Features
-//!
-//! - **80+ tokens**: Keywords, operators, literals, identifiers
-//! - **Literal support**: Integers (dec, hex, bin, oct), floats, strings, chars
-//! - **Position tracking**: Byte offsets for accurate error messages
-//! - **Comment handling**: Line and block comments (skipped), doc comments (kept)
-//! - **Error recovery**: Collects all errors instead of failing fast
-//!
-//! # Example
-//!
-//! ```ignore
-//! use axle_lexer::tokenize;
-//!
-//! let source = "fn main() : i32 { return 42; }";
-//! let tokens = tokenize(source)?;
-//!
-//! for token in tokens {
-//!     println!("{}", token);
-//! }
-//! ```
+//! | To know | Read |
+//! |---|---|
+//! | which words and symbols exist | the table of [`token`] |
+//! | what a number, a string or a `char` holds | `literals` |
+//! | why a text is refused, and the words of it | `refusal`, [`error`] |
+//! | where the comments are | [`trivia`], [`doc_scan`] |
+//! | which bracket closes which | [`brackets`] |
 
 pub mod brackets;
 pub mod doc_scan;

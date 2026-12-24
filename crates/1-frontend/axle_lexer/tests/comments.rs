@@ -1,112 +1,82 @@
+//! Comments leave the token stream, and only what a comment covers leaves with
+//! it. A `///` line stays, as a token of its own.
+
 use axle_lexer::{tokenize, Token};
 
-#[test]
-fn test_line_comment_ignored() {
-    let tokens = tokenize("const x // this is a comment\nconst y").unwrap();
-    // Should have: const x const y EOF
-    assert_eq!(tokens[0].token, Token::Const);
-    assert_eq!(tokens[1].token, Token::Identifier("x".to_string()));
-    assert_eq!(tokens[2].token, Token::Const);
-    assert_eq!(tokens[3].token, Token::Identifier("y".to_string()));
-    assert_eq!(tokens[4].token, Token::Eof);
+fn tokens(source: &str) -> Vec<Token> {
+    let spanned = tokenize(source).unwrap_or_else(|errors| panic!("{source:?}: {errors:?}"));
+    spanned.into_iter().map(|spanned| spanned.token).collect()
+}
+
+fn name(text: &str) -> Token {
+    Token::Identifier(text.to_string())
+}
+
+fn doc(text: &str) -> Token {
+    Token::DocComment(text.into())
 }
 
 #[test]
-fn test_block_comment_ignored() {
-    let tokens = tokenize("const /* skip this */ x").unwrap();
-    // Should have: const x EOF
-    assert_eq!(tokens[0].token, Token::Const);
-    assert_eq!(tokens[1].token, Token::Identifier("x".to_string()));
-    assert_eq!(tokens[2].token, Token::Eof);
-}
-
-#[test]
-fn test_nested_block_comment() {
-    let tokens = tokenize("const /* outer /* inner */ still skipping */ x").unwrap();
-    // Note: block comments don't really nest in this regex, but we handle up to one level
-    // Ensure basic block comments work
-    assert_eq!(tokens[0].token, Token::Const);
-}
-
-#[test]
-fn test_block_comment_multiline() {
-    let source = "const x\n/*\n  This is a\n  multiline comment\n*/\nconst y";
-    let tokens = tokenize(source).unwrap();
-    assert_eq!(tokens[0].token, Token::Const);
-    assert_eq!(tokens[1].token, Token::Identifier("x".to_string()));
-    assert_eq!(tokens[2].token, Token::Const);
-    assert_eq!(tokens[3].token, Token::Identifier("y".to_string()));
-}
-
-#[test]
-fn test_doc_comment_preserved() {
-    let tokens = tokenize("/// This is a doc comment\nfn foo() : void {}").unwrap();
-    assert_eq!(
-        tokens[0].token,
-        Token::DocComment("This is a doc comment".into())
-    );
-    assert_eq!(tokens[1].token, Token::Fn);
-    assert_eq!(tokens[2].token, Token::Identifier("foo".to_string()));
-}
-
-#[test]
-fn test_multiple_doc_comments() {
-    let tokens = tokenize("/// First doc\nconst x\n/// Second doc\nconst y").unwrap();
-    // First doc comment
-    let mut idx = 0;
-    assert_eq!(tokens[idx].token, Token::DocComment("First doc".into()));
-    idx += 1;
-    // const x
-    assert_eq!(tokens[idx].token, Token::Const);
-    idx += 1;
-    assert_eq!(tokens[idx].token, Token::Identifier("x".to_string()));
-    idx += 1;
-    // const y (note: second doc might not appear - check if regex works)
-    if tokens.len() > idx && matches!(tokens[idx].token, Token::DocComment(_)) {
-        assert_eq!(tokens[idx].token, Token::DocComment("Second doc".into()));
-        idx += 1;
+fn test_a_comment_leaves_the_tokens_around_it() {
+    let sources = [
+        "a // to the end of the line\nb",
+        "a\n// a line of its own\nb",
+        "a // `quote \" and /* opener\nb",
+        "a /* inside a line */ b",
+        "a/**/b",
+        "a/***/b",
+        "a /* one */ /* two */ b",
+        "a /* over\n several\r\n * lines\n **/ b",
+        "a /* `quote \" and // opener */ b",
+        "a /** documentation **/ b",
+        "a b // the end of the file",
+        "a b /* the end of the file */",
+    ];
+    for source in sources {
+        assert_eq!(
+            tokens(source),
+            [name("a"), name("b"), Token::Eof],
+            "{source:?}"
+        );
     }
-    assert_eq!(tokens[idx].token, Token::Const);
+}
+
+/// The first `*/` closes the comment, whatever was opened inside it.
+#[test]
+fn test_a_block_comment_does_not_nest() {
+    assert_eq!(
+        tokens("/* outer /* inner */ a"),
+        [name("a"), Token::Eof],
+        "one opener is enough for one closer"
+    );
+    assert_eq!(
+        tokens("/* outer /* inner */ a */"),
+        [name("a"), Token::Star, Token::Slash, Token::Eof],
+        "the second closer closes nothing"
+    );
 }
 
 #[test]
-fn test_comment_at_line_end() {
-    let tokens = tokenize("fn main() : i32 { // entry point\n}").unwrap();
-    let has_fn = tokens.iter().any(|t| t.token == Token::Fn);
-    let has_doc = tokens
-        .iter()
-        .any(|t| matches!(t.token, Token::DocComment(_)));
-    assert!(has_fn);
-    assert!(!has_doc); // Regular comment is skipped
+fn test_a_documentation_line_is_a_token() {
+    assert_eq!(
+        tokens("/// First.\na\n    ///   Second.  \r\nb ///"),
+        [
+            doc("First."),
+            name("a"),
+            doc("Second."),
+            name("b"),
+            doc(""),
+            Token::Eof
+        ]
+    );
 }
 
 #[test]
-fn test_multiple_line_comments() {
-    let source = "const a // comment 1\nconst b // comment 2\nconst c";
-    let tokens = tokenize(source).unwrap();
-    let var_count = tokens.iter().filter(|t| t.token == Token::Const).count();
-    assert_eq!(var_count, 3);
-}
-
-#[test]
-fn test_comment_only_line() {
-    let tokens = tokenize("const x\n// entire line is comment\nconst y").unwrap();
-    assert_eq!(tokens[0].token, Token::Const);
-    assert_eq!(tokens[1].token, Token::Identifier("x".to_string()));
-    assert_eq!(tokens[2].token, Token::Const);
-    assert_eq!(tokens[3].token, Token::Identifier("y".to_string()));
-}
-
-#[test]
-fn test_block_comment_adjacent_to_code() {
-    let tokens = tokenize("const /*comment*/ x").unwrap();
-    assert_eq!(tokens[0].token, Token::Const);
-    assert_eq!(tokens[1].token, Token::Identifier("x".to_string()));
-}
-
-#[test]
-fn test_consecutive_block_comments() {
-    let tokens = tokenize("const /* first */ /* second */ x").unwrap();
-    assert_eq!(tokens[0].token, Token::Const);
-    assert_eq!(tokens[1].token, Token::Identifier("x".to_string()));
+fn test_a_comment_inside_a_string_is_text() {
+    for text in ["// no", "/* no */", "/// no", "/** no"] {
+        for source in [format!("\"{text}\""), format!("`{text}`")] {
+            let string = Token::StringLiteral(text.into());
+            assert_eq!(tokens(&source), [string, Token::Eof], "{source}");
+        }
+    }
 }
