@@ -15,7 +15,7 @@
 use axle_diagnostics::{SourceId, Span};
 
 use crate::error::LexError;
-use crate::lexer::{saturate_usize_to_u32, tokenize_recovering, SpannedToken};
+use crate::lexer::{span_offset, tokenize_recovering, SpannedToken};
 use crate::token::Token;
 
 const LINE_COMMENT_OPEN: &[u8; 2] = b"//";
@@ -134,8 +134,8 @@ fn comment(
     CommentSpan {
         span: Span::with_source(
             source_id,
-            saturate_usize_to_u32(base + start),
-            saturate_usize_to_u32(base + end),
+            span_offset(base + start),
+            span_offset(base + end),
         ),
         form,
     }

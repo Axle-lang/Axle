@@ -131,7 +131,7 @@ fn test_the_strict_and_the_recovering_doors_agree() {
 }
 
 /// Nothing of an accepted source is lost: what no token and no comment covers is
-/// white space.
+/// white space, after the byte order mark a file may start with.
 #[test]
 fn test_tokens_and_comments_cover_all_but_the_white_space() {
     each_triple(|source| {
@@ -139,6 +139,9 @@ fn test_tokens_and_comments_cover_all_but_the_white_space() {
             return;
         };
         let mut bytes = source.as_bytes().to_vec();
+        if source.starts_with('\u{feff}') {
+            bytes[..'\u{feff}'.len_utf8()].fill(b' ');
+        }
         let tokens = lexed.tokens.iter().map(|t| t.span);
         for span in tokens.chain(lexed.comments.iter().map(|c| c.span)) {
             bytes[span.start() as usize..span.end() as usize].fill(b' ');

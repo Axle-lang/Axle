@@ -53,8 +53,8 @@ pub(crate) mod msg {
         format!("number literal `{}` is out of range", slice)
     }
 
-    /// A byte the lexer could not start any token from.
-    pub(crate) fn unexpected_character(display: &str) -> String {
-        format!("unexpected character '{}'", display)
+    /// Bytes no token starts with.
+    pub(crate) fn unexpected_character(refused: &str) -> String {
+        format!("unexpected character '{refused}'")
     }
 }
