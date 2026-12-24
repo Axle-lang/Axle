@@ -24,6 +24,13 @@ class Door {
     constructor() { self.n = 0; }
     pub(file) fn enter(self) : i32 { synchronized (self) { return self.n; } }
 }
+trait Rests { fn rest(self) : i32; }
+class Cat : Rests {
+    pub(file) n : i32;
+    constructor() { self.n = 1; }
+    pub fn rest(self) : i32 { sleep(1); return self.n; }
+}
+fn lets_rest(r : Rests) : i32 { return r.rest(); }
 fn main() : i32 {
     let light = spawn through();
     let heavy = spawn guarded();
@@ -49,6 +56,15 @@ fn test_hover_function_name_says_what_it_waits_on_and_where() {
 fn test_hover_method_name_says_it_enters_a_lock() {
     let text = hover_on(SOURCE, "fn enter");
     assert!(text.contains("enters a `synchronized` block"), "{text}");
+}
+
+#[test]
+fn test_hover_function_calling_through_a_trait_names_the_trait_method() {
+    let text = hover_on(SOURCE, "fn lets_rest");
+    assert!(
+        text.contains("calls `Rests.rest`, which waits in one of its types (line 25)"),
+        "{text}"
+    );
 }
 
 #[test]

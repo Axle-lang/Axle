@@ -1890,7 +1890,7 @@ src/
   lib.rs                                      63
   scope.rs                                   142
   test_support.rs                             40  [test]
-  call/                                     2998  (20 files)
+  call/                                     3009  (20 files)
     mod.rs                                    27
     writes.rs                                286
     writes_tests.rs                          519
@@ -1904,9 +1904,9 @@ src/
       mod.rs                                   5
       resolve.rs                             322
       trait_rows.rs                          134
-    suspending/                              861  (9 files)
+    suspending/                              872  (9 files)
       derive.rs                               96
-      first_wait.rs                          163
+      first_wait.rs                          174
       mod.rs                                  77
       seed.rs                                 40
       site_wait.rs                           203

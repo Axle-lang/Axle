@@ -92,13 +92,14 @@ What a call or a statement waits on is one classification, `SiteWait`
 | `NeedsAStack` | reaches a wait only a stack can hold |
 | `Unawaitable` | waits through a call no machine can await |
 
-`SuspendingFrames::first_wait` reads the same classification over one body, in
-evaluation order, and answers the first site that waits and what it waits on: an
-`await`, a lock, a call, a constructor or a destructor. No pass reads it. It is
-for whoever explains a function to its author, the editor's hover first.
-
 The frame form and the machine clone both read it, so a body is never judged
 cuttable by one and cut otherwise by the other.
+
+`SuspendingFrames::first_wait` reads the same classification over one body, in
+evaluation order, and answers the first site that waits and what it waits on: an
+`await`, a lock, a call, a constructor or a destructor. A call to a trait's shared
+dispatcher is answered as the trait method it stands for. No pass reads it. It is
+for whoever explains a function to its author, the editor's hover first.
 
 ## Step 2: the launch backing
 

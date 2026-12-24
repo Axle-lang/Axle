@@ -128,7 +128,18 @@ impl Search<'_> {
             | HirCallTarget::Import(_) => self
                 .program
                 .resolve_call_fid(&call.target)
-                .map(WaitCause::Calls),
+                .map(|callee| self.callee_cause(callee)),
+        }
+    }
+
+    /// A shared dispatcher stands for the trait method the author called.
+    fn callee_cause(&self, callee: FunctionId) -> WaitCause {
+        match self.program.slot_dispatched_by(callee) {
+            Some(slot) => WaitCause::CallsThroughATrait {
+                trait_id: slot.slot_trait,
+                method_index: slot.method_index,
+            },
+            None => WaitCause::Calls(callee),
         }
     }
 }
