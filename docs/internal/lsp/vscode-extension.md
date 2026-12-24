@@ -223,7 +223,7 @@ Words that are not reserved (`extends`, `copy`, `share`, `unshare`) are patterns
 | `i32<0..28>` | `support.type.primitive`, `punctuation.brackets.angle`, `constant.numeric`, `keyword.operator.range` |
 | `fn Shape::v` | `storage.type.function`, `entity.name.type`, `punctuation.separator.path`, `entity.name.function` |
 | `Color::Red`, `Math::PI` | `variable.other.enummember`, `variable.other.constant` |
-| `"a ${x} \n"` | `string.quoted.double`, `punctuation.section.embedded`, `constant.character.escape` |
+| `"a ${x} \n"`, `` `a ${x}` `` | `string.quoted.double`, `string.quoted.other.template`, `punctuation.section.embedded`, `constant.character.escape` |
 | `@derive` | `meta.decorator`, `entity.name.function.decorator` |
 
 The `operators` patterns list multi-character operators (`===`, `!==`, `==`, `=>`, `<=`, `>=`, `<<`, `>>`, `>>=`, `..=`, `...`, `??`, `?.`) before their single-character prefixes (`=`, `<`, `>`, `&`, `|`, `.`, `?`).
