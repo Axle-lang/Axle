@@ -30,8 +30,8 @@
 //!   `skip_balanced_braces`, `try_parse_field`,
 //!   `try_parse_iface_method`, `consume_generics`,
 //!   `consume_until_lbrace`, `consume_identifier`, `peek_token`).
-//! - `block_doc.rs` — `/** … */` source scanner ([`BlockDoc`],
-//!   `scan_block_docs`, `clean_block_doc`).
+//! - `block_doc.rs` — the `/** … */` blocks of the source ([`BlockDoc`],
+//!   `scan_block_docs`).
 
 mod block_doc;
 mod tokens;

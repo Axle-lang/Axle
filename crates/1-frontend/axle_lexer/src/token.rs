@@ -15,6 +15,7 @@ use crate::literals::escape::Quote;
 use crate::literals::text::Text;
 use crate::literals::{doc_comment, number, quoted};
 use crate::refusal::{unclosed_comment, Refusal};
+use crate::trivia::{CommentForm, Comments};
 
 /// Builds [`Token`] and the tables that mirror it from one row per spelling.
 ///
@@ -28,12 +29,12 @@ macro_rules! token_rules {
     ) => {
         /// One token of a source file.
         #[derive(Logos, Debug, Clone, PartialEq)]
-        #[logos(error = Refusal)]
+        #[logos(error = Refusal, extras = Comments)]
         #[logos(skip r"[ \t\r\n]+")]
-        #[logos(skip(r"//[^\n]*", allow_greedy = true))]
+        #[logos(skip(r"//[^\n]*", |lexer| Comments::meet(lexer, CommentForm::Line), allow_greedy = true))]
         // The non-nested comment grammar, spelled out so that a run of stars
         // before the closing slash (`**/`) and an empty `/**/` both close.
-        #[logos(skip r"/\*[^*]*\*+([^/*][^*]*\*+)*/")]
+        #[logos(skip(r"/\*[^*]*\*+([^/*][^*]*\*+)*/", |lexer| Comments::meet(lexer, CommentForm::Block)))]
         // The longest match reaches this rule only when no `*/` follows.
         #[logos(skip(r"/\*", unclosed_comment))]
         pub enum Token {

@@ -29,15 +29,18 @@ hover: appended after a `---` rule       completion::resolve / doc_markup
                               the same renderer for both sources
 ```
 
-## The shared primitives — `axle_lexer::doc_scan`
+## The shared primitive: `axle_lexer::scan_doc_blocks`
 
-Two light scanners return blocks in source order. Both track string, char and comment state, so a `/*` inside a `"…"`, or a `///` inside a string, is not taken for a doc comment:
+It returns the documentation of a source in source order. The comments are the ones the lexer itself met, so a `/**` or a `///` inside a string is never one of them, and a buffer with an error keeps the documentation around it.
 
-- `scan_doc_blocks(source) -> Vec<DocBlock>` returns every `/** … */` block.
-- `scan_line_doc_blocks(source) -> Vec<DocBlock>` returns every maximal run of consecutive `///` lines, collapsed into one block. The leading `///` and one following space are stripped from each line.
+| Form | One block is | Taken off each line |
+|---|---|---|
+| `CommentForm::Block` | one `/** … */` | the leading ` * ` |
+| `CommentForm::Doc` | a run of `///` lines with nothing between them, not even a blank line | the `///` and one space |
 
 ```rust
 pub struct DocBlock {
+    pub form: CommentForm,   // Block or Doc
     pub start: usize,        // byte offset of the opening `/`
     pub end: usize,          // byte offset just past the block's last text
     pub lines: Vec<String>,  // framing-stripped lines
@@ -68,7 +71,7 @@ See [Limits](#limits--uncabled) for what this means for a gap that holds a keywo
 
 `axle_lsp::doc_comments::DocComments` scans the open document source and binds a block to the hovered declaration by byte adjacency:
 
-- `DocComments::scan(source)` collects the blocks of both kinds, merged and sorted by start offset.
+- `DocComments::scan(source)` keeps the blocks of both forms, in source order.
 - `markdown_for(source, decl_start)` returns the Markdown for the declaration starting at byte `decl_start` (a `HirFunction`, field or type span), or `None`. It uses `lines_for`, which picks the closest preceding block whose gap passes the binding rule.
 
 `hover.rs` appends the result after a `---` separator, below the type signature.

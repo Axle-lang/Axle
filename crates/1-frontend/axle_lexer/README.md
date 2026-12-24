@@ -25,10 +25,11 @@ reason and the bytes at fault. `error.rs` holds the words of each reason.
 inside a string, a char literal or a comment is never seen, which is why a
 consumer asks here instead of scanning text.
 
-`doc_scan.rs` is the odd one and deliberately separate: `/** … */` blocks and
-`///` runs are skipped by the lexer proper, and recovered here for [`axle_doc`](../../7-dev/axle_doc/)
-and for the LSP's hover. A doc comment is not a token, so it does not belong in
-the token stream — but it does belong to the position it was written at.
+`trivia.rs` keeps the comments: the rule that skips one notes down where it is,
+so nobody reads the source a second time to find them. The formatter takes them
+beside the tokens (`tokenize_with_trivia`). `doc_scan.rs` makes documentation of
+them, `/** … */` blocks and runs of `///`, for [`axle_doc`](../../7-dev/axle_doc/),
+the stdlib build and the LSP's hover.
 
 ## Invariants
 
@@ -38,7 +39,7 @@ the token stream — but it does belong to the position it was written at.
   never an abort — the LSP lexes half-typed lines continuously.
 - `Token::Eof` terminates every successful tokenisation, so the parser's
   lookahead never runs off the end.
-- Comments are skipped, not emitted.
+- `//` and `/* … */` give no token; a `///` line gives a `Token::DocComment`.
 
 ## See also
 

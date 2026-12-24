@@ -355,7 +355,7 @@ The lexer discards comments and the parser stores none on AST nodes, so
 the formatter would delete every comment if it printed the AST alone.
 The lexer reports every comment span beside its tokens
 (`axle_lexer::tokenize_with_trivia`, `crates/1-frontend/axle_lexer/src/trivia.rs`):
-a comment can only sit in the gap between two tokens, so the lexer's own string
+the rule that skips a comment notes it down, so the lexer's own string
 forms (a backtick template holding `'` or `//`) can never be misread as one.
 `comments::Trivia` turns those spans into a cursor sorted by start offset. The
 sequencer drains it in source order, re-emitting each comment ahead of the

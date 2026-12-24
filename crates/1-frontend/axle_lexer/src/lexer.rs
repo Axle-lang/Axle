@@ -14,6 +14,7 @@ use axle_diagnostics::{SourceId, Span};
 use crate::error::LexError;
 use crate::keywords::continues_name;
 use crate::token::Token;
+use crate::trivia::{Comments, Lexed};
 
 /// A token and where it is written.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,10 +91,17 @@ pub fn tokenize_recovering(
     source: &str,
     source_id: SourceId,
 ) -> (Vec<SpannedToken>, Vec<LexError>) {
+    let (lexed, errors) = lex(source, source_id);
+    (lexed.tokens, errors)
+}
+
+/// The one reading of a source: its tokens, its comments and its errors.
+pub(crate) fn lex(source: &str, source_id: SourceId) -> (Lexed, Vec<LexError>) {
     let span_of = |start: usize, end: usize| {
         Span::with_source(source_id, span_offset(start), span_offset(end))
     };
-    let mut lexer = lexer_at(source, first_byte_of_text(source));
+    let comments = Comments::none_in(source_id);
+    let mut lexer = lexer_at(source, first_byte_of_text(source), comments);
     let mut tokens = Vec::new();
     let mut errors = Vec::new();
 
@@ -103,7 +111,7 @@ pub fn tokenize_recovering(
             Ok(Token::NotIs) if goes_on_as_a_name(lexer.remainder()) => {
                 let name = start + NEGATION.len();
                 tokens.push(SpannedToken::new(Token::Not, span_of(start, name)));
-                lexer = lexer_at(source, name);
+                lexer = lexer_at(source, name, lexer.extras);
             }
             Ok(token) => tokens.push(SpannedToken::new(token, span_of(start, end))),
             Err(refusal) => {
@@ -116,7 +124,8 @@ pub fn tokenize_recovering(
 
     let end = span_of(source.len(), source.len());
     tokens.push(SpannedToken::new(Token::Eof, end));
-    (tokens, errors)
+    let comments = lexer.extras.into_spans();
+    (Lexed { tokens, comments }, errors)
 }
 
 /// What stands before the name in `!isnew`.
@@ -135,9 +144,9 @@ fn first_byte_of_text(source: &str) -> usize {
 }
 
 /// A lexer that reads `source` from byte `start`, and counts from the start of
-/// the source.
-fn lexer_at(source: &str, start: usize) -> Lexer<'_, Token> {
-    let mut lexer = Token::lexer(source);
+/// the source. `comments` are the ones met before.
+fn lexer_at(source: &str, start: usize, comments: Comments) -> Lexer<'_, Token> {
+    let mut lexer = Token::lexer_with_extras(source, comments);
     lexer.bump(start);
     lexer
 }

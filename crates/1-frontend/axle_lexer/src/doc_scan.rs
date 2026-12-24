@@ -1,226 +1,123 @@
-//! `/** … */` doc-block recovery from raw source.
+//! The documentation comments of a source, ready to read.
 //!
-//! The tokenizer treats JSDoc / TS-doc `/** … */` comments the same as
-//! any other block comment and **skips** them — they never reach the
-//! token stream (only `///` runs survive as [`crate::Token::DocComment`]).
-//! Tools that surface documentation (the API-reference generator, the
-//! LSP hover / completion) therefore re-read the raw source through
-//! this module to recover every block with its byte range and
-//! framing-stripped lines.
+//! The comments are the ones the lexer met ([`crate::trivia`]), so a `/**`
+//! inside a string is never one of them, and a file with an error keeps the
+//! documentation around it.
 //!
-//! Entry invariant: input is the verbatim source string.
-//! Exit invariant: a position-sorted list of blocks, each with the byte
-//! offset just past its closing `*/` and the cleaned lines ready for a
-//! `@param` / `@return` tag parser.
+//! Entry: any text. Exit: its documentation in source order, each piece with
+//! where it is written and its lines, ready for a `@param` / `@return` parser.
 
-/// One `/** … */` block recovered from the source.
+use std::ops::Range;
+
+use axle_diagnostics::SourceId;
+
+use crate::lexer::lex;
+use crate::trivia::CommentForm;
+
+/// One piece of documentation: a `/** … */`, or a run of `///` lines.
 #[derive(Debug, Clone)]
 pub struct DocBlock {
+    /// [`CommentForm::Block`] or [`CommentForm::Doc`].
+    pub form: CommentForm,
     /// Byte offset of the opening `/`.
     pub start: usize,
-    /// Byte offset just past the closing `*/`. Used to test adjacency
-    /// to a following declaration (only whitespace may sit between).
+    /// Byte offset just past the last byte of the comment. Used to test
+    /// adjacency to a following declaration.
     pub end: usize,
-    /// Framing-stripped lines (leading ` * ` removed), ready to feed a
-    /// `@param` / `@return` tag parser.
+    /// The text without its framing (`/**`, the `*` of each line, `///`), and
+    /// without blank lines at either end. Never empty.
     pub lines: Vec<String>,
 }
 
-/// Recover every `/** … */` block from `source`, in source order.
-///
-/// A light scanner that tracks string / char / line-comment state so a
-/// `/*` inside a `"…"` literal or after `//` is not mistaken for a doc
-/// block. Only `/**` blocks (not plain `/* */`, not the empty `/**/`)
-/// are recorded; empty blocks (no prose) are dropped.
+/// The documentation written in `source`, in source order. A piece that says
+/// nothing is left out.
 pub fn scan_doc_blocks(source: &str) -> Vec<DocBlock> {
-    let bytes = source.as_bytes();
-    let len = bytes.len();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < len {
-        match bytes[i] {
-            b'"' => i = skip_quoted(bytes, i, b'"'),
-            b'`' => i = skip_quoted(bytes, i, b'`'),
-            b'\'' => i = skip_quoted(bytes, i, b'\''),
-            b'/' if i + 1 < len && bytes[i + 1] == b'/' => {
-                i += 2;
-                while i < len && bytes[i] != b'\n' {
-                    i += 1;
+    let (lexed, _errors) = lex(source, SourceId::ANONYMOUS);
+    let mut blocks: Vec<DocBlock> = Vec::new();
+    for comment in lexed.comments {
+        let written = comment.span.start() as usize..comment.span.end() as usize;
+        let text = &source[written.clone()];
+        match comment.form {
+            CommentForm::Line => {}
+            CommentForm::Block => blocks.extend(DocBlock::of_a_block(text, written)),
+            CommentForm::Doc => match blocks.last_mut() {
+                Some(run) if run.goes_on_at(written.start, source) => {
+                    run.lines.push(line_text(text));
+                    run.end = written.end;
                 }
-            }
-            b'/' if i + 1 < len && bytes[i + 1] == b'*' => {
-                i = scan_one_block(source, bytes, i, &mut out);
-            }
-            _ => i += 1,
+                _ => blocks.push(DocBlock::of_a_line(text, written)),
+            },
         }
     }
-    out
+    for block in &mut blocks {
+        trim_blank_ends(&mut block.lines);
+    }
+    blocks.retain(|block| !block.lines.is_empty());
+    blocks
 }
 
-/// Recover every run of consecutive `///` line-doc comments from
-/// `source`, in source order, as [`DocBlock`]s — the line-comment
-/// counterpart to [`scan_doc_blocks`].
-///
-/// The lexer keeps `///` runs as [`crate::Token::DocComment`] tokens, but
-/// a tool binding documentation to a declaration wants the same
-/// byte-range + cleaned-lines shape it gets for `/** … */` blocks. Each
-/// maximal run of adjacent `///` lines (only whitespace before each `//`)
-/// collapses into one block: `start` at the first slash, `end` just past
-/// the last line's text, `lines` with the leading `///` (and one space)
-/// stripped. The same string / `//` / `/* */` state tracking as
-/// [`scan_doc_blocks`] keeps a `///` inside a literal or comment from
-/// being mistaken for a doc line.
-pub fn scan_line_doc_blocks(source: &str) -> Vec<DocBlock> {
-    let bytes = source.as_bytes();
-    let len = bytes.len();
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < len {
-        match bytes[i] {
-            b'"' => i = skip_quoted(bytes, i, b'"'),
-            b'`' => i = skip_quoted(bytes, i, b'`'),
-            b'\'' => i = skip_quoted(bytes, i, b'\''),
-            b'/' if i + 1 < len && bytes[i + 1] == b'*' => i = skip_block_comment(bytes, i),
-            b'/' if i + 2 < len && bytes[i + 1] == b'/' && bytes[i + 2] == b'/' => {
-                i = scan_one_line_run(source, bytes, i, &mut out);
-            }
-            b'/' if i + 1 < len && bytes[i + 1] == b'/' => {
-                i += 2;
-                while i < len && bytes[i] != b'\n' {
-                    i += 1;
-                }
-            }
-            _ => i += 1,
-        }
-    }
-    out
-}
-
-/// Advance past a `/* … */` block comment opened at `start`. Returns the
-/// index just past the closing `*/` (or end of input if unterminated).
-fn skip_block_comment(bytes: &[u8], start: usize) -> usize {
-    let len = bytes.len();
-    let mut j = start + 2;
-    while j + 1 < len && !(bytes[j] == b'*' && bytes[j + 1] == b'/') {
-        j += 1;
-    }
-    if j + 1 < len {
-        j + 2
-    } else {
-        len
-    }
-}
-
-/// Collect the maximal run of `///` lines starting at `start` (where
-/// `bytes[start..start + 3] == "///"`). Returns the index just past the
-/// run; pushes a non-empty [`DocBlock`] for it.
-fn scan_one_line_run(source: &str, bytes: &[u8], start: usize, out: &mut Vec<DocBlock>) -> usize {
-    let len = bytes.len();
-    let mut lines: Vec<String> = Vec::new();
-    // Assigned on every iteration (the `loop` always runs once) before
-    // any break, so the post-loop read always sees a real value.
-    let mut end;
-    let mut i = start;
-    loop {
-        let mut k = i;
-        while k < len && bytes[k] != b'\n' {
-            k += 1;
-        }
-        let raw = &source[i + 3..k];
-        lines.push(raw.strip_prefix(' ').unwrap_or(raw).trim_end().to_string());
-        end = k;
-        i = if k < len { k + 1 } else { len };
-        // Continue only if the next line is also a `///` doc line
-        // (leading horizontal whitespace allowed).
-        let mut p = i;
-        while p < len && (bytes[p] == b' ' || bytes[p] == b'\t') {
-            p += 1;
-        }
-        if p + 2 < len && bytes[p] == b'/' && bytes[p + 1] == b'/' && bytes[p + 2] == b'/' {
-            i = p;
-        } else {
-            break;
-        }
-    }
-    while lines.first().is_some_and(|l| l.is_empty()) {
-        lines.remove(0);
-    }
-    while lines.last().is_some_and(|l| l.is_empty()) {
-        lines.pop();
-    }
-    if !lines.is_empty() {
-        out.push(DocBlock { start, end, lines });
-    }
-    i
-}
-
-/// Strip the JSDoc framing of a block's inner text into clean lines.
-///
-/// Each line typically reads ` * text`; we drop the leading whitespace,
-/// one `*`, and one following space, then right-trim. Content
-/// indentation *after* the `* ` is preserved so ASCII diagrams inside a
-/// block survive. Leading and trailing blank lines are dropped.
-pub fn clean_block_doc(inner: &str) -> Vec<String> {
-    let mut lines: Vec<String> = inner
-        .lines()
-        .map(|line| {
-            let body = line.trim_start();
-            let body = match body.strip_prefix('*') {
-                Some(rest) => rest.strip_prefix(' ').unwrap_or(rest),
-                None => body,
-            };
-            body.trim_end().to_string()
+impl DocBlock {
+    /// The `/** … */` written as `text`; `None` for a plain `/* … */` and for
+    /// `/**/`, which is an empty comment.
+    fn of_a_block(text: &str, written: Range<usize>) -> Option<Self> {
+        let inner = text.strip_prefix("/**")?.strip_suffix("*/")?;
+        Some(Self {
+            form: CommentForm::Block,
+            start: written.start,
+            end: written.end,
+            lines: inner.lines().map(block_line_text).collect(),
         })
-        .collect();
-    while lines.first().is_some_and(|l| l.is_empty()) {
-        lines.remove(0);
     }
-    while lines.last().is_some_and(|l| l.is_empty()) {
-        lines.pop();
-    }
-    lines
-}
 
-/// Advance past a `"…"` / `'…'` / `` `…` `` literal opened at `open`, honouring
-/// backslash escapes. Returns the index just past the closing quote
-/// (or end of input on an unterminated literal).
-fn skip_quoted(bytes: &[u8], open: usize, quote: u8) -> usize {
-    let len = bytes.len();
-    let mut i = open + 1;
-    while i < len {
-        match bytes[i] {
-            b'\\' => i += 2,
-            c if c == quote => return i + 1,
-            _ => i += 1,
+    /// A run that starts with the `///` line written as `text`.
+    fn of_a_line(text: &str, written: Range<usize>) -> Self {
+        Self {
+            form: CommentForm::Doc,
+            start: written.start,
+            end: written.end,
+            lines: vec![line_text(text)],
         }
     }
-    len
+
+    /// Whether a `///` at byte `start` is the next line of this run.
+    fn goes_on_at(&self, start: usize, source: &str) -> bool {
+        let between = &source[self.end..start];
+        self.form == CommentForm::Doc
+            && between.trim().is_empty()
+            && between.matches('\n').count() == 1
+    }
 }
 
-/// Scan the block comment opening at `start` (`bytes[start] == '/'`,
-/// `bytes[start + 1] == '*'`). Pushes a [`DocBlock`] when it is a
-/// non-empty `/**` doc block. Returns the index just past the closing
-/// `*/`.
-fn scan_one_block(source: &str, bytes: &[u8], start: usize, out: &mut Vec<DocBlock>) -> usize {
-    let len = bytes.len();
-    let mut j = start + 2;
-    while j + 1 < len && !(bytes[j] == b'*' && bytes[j + 1] == b'/') {
-        j += 1;
-    }
-    let (content_end, close_end) = if j + 1 < len { (j, j + 2) } else { (len, len) };
-    // `/**` opener, and not the degenerate empty `/**/`.
-    let is_doc = start + 2 < len && bytes[start + 2] == b'*' && close_end - start > 4;
-    if is_doc {
-        let lines = clean_block_doc(&source[start + 2..content_end]);
-        if !lines.is_empty() {
-            out.push(DocBlock {
-                start,
-                end: close_end,
-                lines,
-            });
-        }
-    }
-    close_end
+/// What a `///` line says. Only the space after the slashes is framing: any
+/// other indentation belongs to the text.
+fn line_text(line: &str) -> String {
+    let text = line.strip_prefix("///").unwrap_or(line);
+    text.strip_prefix(' ')
+        .unwrap_or(text)
+        .trim_end()
+        .to_string()
+}
+
+/// What a line of a `/** … */` says, without the ` * ` it may start with. The
+/// indentation after it is kept, so a diagram survives.
+fn block_line_text(line: &str) -> String {
+    let line = line.trim_start();
+    let text = match line.strip_prefix('*') {
+        Some(framed) => framed.strip_prefix(' ').unwrap_or(framed),
+        None => line,
+    };
+    text.trim_end().to_string()
+}
+
+fn trim_blank_ends(lines: &mut Vec<String>) {
+    let blank_at_the_end = lines
+        .iter()
+        .rev()
+        .take_while(|line| line.is_empty())
+        .count();
+    lines.truncate(lines.len() - blank_at_the_end);
+    let blank_at_the_start = lines.iter().take_while(|line| line.is_empty()).count();
+    lines.drain(..blank_at_the_start);
 }
 
 #[cfg(test)]
@@ -255,9 +152,9 @@ mod tests {
     }
 
     #[test]
-    fn test_scan_line_doc_blocks_template_with_quote_does_not_derail_recovery() {
+    fn test_scan_doc_blocks_line_template_with_quote_does_not_derail_recovery() {
         let src = "const T = `it's`;\n/// Real.\nfn f() {}";
-        let blocks = scan_line_doc_blocks(src);
+        let blocks = scan_doc_blocks(src);
         assert_eq!(blocks.len(), 1);
         assert_eq!(blocks[0].lines, vec!["Real.".to_string()]);
     }
@@ -268,9 +165,9 @@ mod tests {
     }
 
     #[test]
-    fn test_scan_line_doc_blocks_collapses_consecutive_run() {
+    fn test_scan_doc_blocks_line_collapses_consecutive_run() {
         let src = "/// First line.\n/// @param a the arg\nfn f() {}";
-        let blocks = scan_line_doc_blocks(src);
+        let blocks = scan_doc_blocks(src);
         assert_eq!(blocks.len(), 1);
         assert_eq!(
             blocks[0].lines,
@@ -281,17 +178,75 @@ mod tests {
     }
 
     #[test]
-    fn test_scan_line_doc_blocks_ignores_plain_and_string_slashes() {
+    fn test_scan_doc_blocks_line_ignores_plain_and_string_slashes() {
         // A normal `//` comment and a `///` inside a string must not be
         // recovered as doc blocks.
         let src = "// not a doc\nfn g() : string { return \"http:///x\"; }";
-        assert!(scan_line_doc_blocks(src).is_empty());
+        assert!(scan_doc_blocks(src).is_empty());
     }
 
     #[test]
-    fn test_scan_line_doc_blocks_separate_runs_split_on_code() {
+    fn test_scan_doc_blocks_line_separate_runs_split_on_code() {
         let src = "/// header\nlet x = 1;\n/// body\nfn f() {}";
-        let blocks = scan_line_doc_blocks(src);
+        let blocks = scan_doc_blocks(src);
         assert_eq!(blocks.len(), 2, "a statement between runs splits them");
+    }
+
+    fn scanned(source: &str) -> Vec<(CommentForm, Vec<String>)> {
+        scan_doc_blocks(source)
+            .into_iter()
+            .map(|block| (block.form, block.lines))
+            .collect()
+    }
+
+    fn lines(text: &[&str]) -> Vec<String> {
+        text.iter().map(|line| (*line).to_string()).collect()
+    }
+
+    #[test]
+    fn test_scan_doc_blocks_mixes_both_forms_in_source_order() {
+        let source = "/** One. */\n/// Two.\n/** Three. */\n/// Four.";
+        assert_eq!(
+            scanned(source),
+            [
+                (CommentForm::Block, lines(&["One."])),
+                (CommentForm::Doc, lines(&["Two."])),
+                (CommentForm::Block, lines(&["Three."])),
+                (CommentForm::Doc, lines(&["Four."])),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_scan_doc_blocks_a_run_stops_at_a_blank_line_or_a_comment() {
+        for between in ["\n\n", "\r\n\r\n", "\n// note\n", "\n/* note */\n"] {
+            let source = format!("/// One.{between}/// Two.");
+            let expected = [
+                (CommentForm::Doc, lines(&["One."])),
+                (CommentForm::Doc, lines(&["Two."])),
+            ];
+            assert_eq!(scanned(&source), expected, "{between:?}");
+        }
+    }
+
+    #[test]
+    fn test_scan_doc_blocks_keeps_the_layout_of_the_text() {
+        let block = "/**\r\n *\r\n * a\r\n *\r\n *   b\r\n */";
+        let run = "    ///\r\n    /// a\r\n    ///\r\n    ///   b";
+        assert_eq!(scanned(block)[0].1, lines(&["a", "", "  b"]));
+        assert_eq!(scanned(run)[0].1, lines(&["a", "", "  b"]));
+    }
+
+    #[test]
+    fn test_scan_doc_blocks_survives_an_error_around_it() {
+        let source = "let a = #;\n/** One. */\nlet b = \"open;\n/// Two.\n'";
+        assert_eq!(scanned(source).len(), 2);
+    }
+
+    #[test]
+    fn test_scan_doc_blocks_an_unclosed_opener_documents_nothing() {
+        for source in ["/** never closed", "/* open /** a */", "` /** a */"] {
+            assert!(scan_doc_blocks(source).is_empty(), "{source}");
+        }
     }
 }

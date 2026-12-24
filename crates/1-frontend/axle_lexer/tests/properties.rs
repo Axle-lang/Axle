@@ -5,8 +5,8 @@
 use axle_diagnostics::{SourceId, Span};
 
 use axle_lexer::{
-    escape_body, escape_string_body, scan_doc_blocks, scan_line_doc_blocks, tokenize,
-    tokenize_recovering, tokenize_with_trivia, CommentForm, Quote, SpannedToken, Token,
+    escape_body, escape_string_body, tokenize, tokenize_recovering, tokenize_with_trivia, Quote,
+    SpannedToken, Token,
 };
 
 const FILE: SourceId = SourceId(7);
@@ -150,29 +150,6 @@ fn test_tokens_and_comments_cover_all_but_the_white_space() {
             bytes.iter().all(u8::is_ascii_whitespace),
             "{source:?}: {lexed:?}"
         );
-    });
-}
-
-/// The documentation scanners read the text by themselves: where they see a
-/// block, the lexer has to see a comment.
-#[test]
-fn test_the_doc_scanners_see_comments_where_the_lexer_does() {
-    each_triple(|source| {
-        let Ok(lexed) = tokenize_with_trivia(source) else {
-            return;
-        };
-        let starts_a = |form: CommentForm, at: usize| {
-            lexed
-                .comments
-                .iter()
-                .any(|c| c.form == form && c.span.start() as usize == at)
-        };
-        for block in scan_doc_blocks(source) {
-            assert!(starts_a(CommentForm::Block, block.start), "{source:?}");
-        }
-        for run in scan_line_doc_blocks(source) {
-            assert!(starts_a(CommentForm::Doc, run.start), "{source:?}");
-        }
     });
 }
 
