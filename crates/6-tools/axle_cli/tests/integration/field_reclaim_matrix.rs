@@ -7,6 +7,9 @@
 //! writes reads out of the number: a release made ahead of the value moves a
 //! digit, and one made twice adds one.
 
+use axle_codegen::OptLevel;
+
+use super::alloc_stats::tally_at;
 use super::drop_support::assert_drop_count;
 
 /// A callee that runs while the old value is still the field's.
@@ -178,4 +181,90 @@ fn scenario(log : Shared<Log>) : void {
 }
 "#;
     assert_drop_count("field_reclaim_nullable_swap_clear", EXPECTED_LOG, SCENARIO);
+}
+
+/// A field handed out through a function returning its argument.
+///
+/// Replacing the field leaves the array to whoever received it, as when the
+/// field is returned directly. No name owes its release then, so the program is
+/// held to the values it reads and to releasing nothing twice.
+#[test]
+fn test_field_reclaim_field_returned_through_a_call_outlives_the_store() {
+    const PROGRAM: &str = r#"
+fn same(a : i32[]) : i32[] {
+    return a;
+}
+
+fn again(a : i32[]) : i32[] {
+    return same(a);
+}
+
+class Buffer {
+    data : i32[];
+
+    constructor(first : i32) {
+        self.data = new i32[64];
+        self.data[0] = first;
+    }
+
+    pub fn throughOne(self) : i32[] {
+        return same(self.data);
+    }
+
+    pub fn throughTwo(self) : i32[] {
+        return again(self.data);
+    }
+
+    pub fn onOneBranch(self, wanted : bool) : i32[] {
+        return wanted ? same(self.data) : new i32[1];
+    }
+
+    pub fn throughALocal(self) : i32[] {
+        let view = same(self.data);
+        return view;
+    }
+
+    pub fn replace(mut self) : void {
+        self.data = new i32[64];
+    }
+}
+
+fn marked() : i32[] {
+    var block = new i32[64];
+    block[0] = 99;
+    return block;
+}
+
+/// Take back the block a wrong release would have returned, and write over it.
+fn overwrite() : i32 {
+    var sum : i32 = 0;
+    for (k of 0..8) {
+        let block = marked();
+        sum = sum + block[0];
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    for (shape of 0..4) {
+        var buffer = new Buffer(7);
+        let held = match (shape) {
+            0 => buffer.throughOne(),
+            1 => buffer.throughTwo(),
+            2 => buffer.onOneBranch(true),
+            _ => buffer.throughALocal(),
+        };
+        buffer.replace();
+        if (overwrite() != 792) { return 9; }
+        if (held[0] != 7) { return shape as i32 + 1; }
+    }
+    return 0;
+}
+"#;
+    let tag = "field_returned_through_a_call";
+    let (allocs, frees) = tally_at(PROGRAM, tag, OptLevel::O0);
+    assert!(
+        frees <= allocs,
+        "{tag}: {allocs} allocations against {frees} releases"
+    );
 }

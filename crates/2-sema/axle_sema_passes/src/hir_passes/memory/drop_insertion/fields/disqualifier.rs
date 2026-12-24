@@ -118,9 +118,9 @@ impl FieldDisqualifier<'_> {
     ///
     /// Every value `expr` can be is judged, so a field reached through a
     /// branch (`c ? h.data : x`, `a ?? h.f`, a `match` arm) escapes as surely
-    /// as a bare read.
+    /// as a bare read; so does one a call hands back (`same(h.data)`).
     fn disqualify_escaping(&mut self, expr: &HirExpr) {
-        self.disqualified.extend(expr.field_leaf_keys());
+        self.disqualified.extend(self.callees.fields_named_by(expr));
         self.views.bind_result(&self.callees, expr);
     }
 
@@ -210,7 +210,8 @@ impl FieldDisqualifier<'_> {
     /// (`h.slot`, not `make().slot`, whose temporary is released at the end of
     /// the statement under the view).
     fn field_views(&self, init: &HirExpr) -> Vec<FieldSlot> {
-        init.value_leaves_through_casts()
+        self.callees
+            .values_named_by(init)
             .into_iter()
             .filter(|leaf| self.is_viewable(&leaf.ty))
             .filter(|leaf| {
@@ -238,16 +239,14 @@ impl FieldDisqualifier<'_> {
         ty.is_scalar_buffer() || matches!(ty, HirType::User(id) if self.enum_types.contains(id))
     }
 
-    /// `expr` leaves the function as its result. A leaf that is a bare field
-    /// read makes this function an accessor of it; every other leaf escapes as
-    /// usual.
+    /// `expr` leaves the function as its result. A field it may name makes this
+    /// function an accessor of it, whether the field is returned bare or through
+    /// a call that hands it back; a view another accessor gave is kept.
     fn escape_through_return(&mut self, expr: &HirExpr) {
-        for leaf in expr.value_leaves_through_casts() {
-            match leaf.whole_field_key() {
-                Some(key) => self.views.record_return(self.function, key),
-                None => self.disqualify_escaping(leaf),
-            }
+        for key in self.callees.fields_named_by(expr) {
+            self.views.record_return(self.function, key);
         }
+        self.views.bind_result(&self.callees, expr);
     }
 }
 
@@ -298,7 +297,8 @@ impl HirVisit for FieldDisqualifier<'_> {
                 if !self.is_release_copy(decl.local, init) {
                     let viewed = self.field_views(init);
                     self.disqualified.extend(
-                        init.field_leaf_keys()
+                        self.callees
+                            .fields_named_by(init)
                             .into_iter()
                             .filter(|key| !viewed.contains(key)),
                     );

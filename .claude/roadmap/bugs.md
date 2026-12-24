@@ -109,8 +109,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1168` | A class with a base class never frees the array a field assignment replaces | 🟠 | Requested by `cubecore` |
 | `§1169` | A generic class that implements a trait cannot be passed as that trait | 🟠 | Requested by `cubecore` |
 | `§1170` | A static call on a generic class does not parse as a statement | 🟡 | Requested by `cubecore` |
-| `§1171` | Memory safety: an array field returned through an identity function is freed while the caller holds it | 🟠 | Requested by `cubecore` |
-| `§1172` | Nine shapes of plain code whose objects are never freed | 🟠 | Requested by `cubecore` |
+| `§1172` | Ten shapes of plain code whose objects are never freed | 🟠 | Requested by `cubecore` |
 | `§1173` | A string literal holding `\0` stops codegen with an internal error | 🟡 | Requested by `cubecore` |
 | `§1174` | `new S()` on a struct zero-fills and ignores the field defaults | 🟠 | Requested by `cubecore` |
 | `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | 🟠 | Requested by `cubecore` |
@@ -2366,53 +2365,7 @@ Seen with `axle run`.
 **Size**: S
 **Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
 
-### §1171 — Memory safety: an array field returned through an identity function is freed while the caller holds it 🟠
-
-`raw` returns `same(self.data)` instead of `self.data`. When the object later replaces its array, the old one is freed although the caller still reads it. No `unsafe` in the program.
-
-**Repro**:
-
-```axle
-// S1b (memory safety): with `raw` returning the field through an identity function, growth frees the old array
-// while the caller still holds it. `badReads` must be 0.
-fn same(a : u8[]) : u8[] { return a; }
-fn grown(old : u8[], used : i32, room : i32) : u8[] {
-    var b : u8[] = new u8[room as i64];
-    for (i of 0..used) { b[i] = old[i]; }
-    return b;
-}
-
-class Buf { data : u8[]; used : i32 = 0;
-    constructor() { self.data = new u8[64]; }
-    pub fn raw(self) : u8[] { return same(self.data); }
-    pub fn push(mut self, v : i32) : void {
-        if (self.used == (self.data.length as i32)) { self.data = grown(self.data, self.used, self.used * 2); }
-        self.data[self.used] = v as u8;
-        self.used = self.used + 1;
-    } }
-
-fn main() : void {
-    var bad : i32 = 0;
-    for (i of 0..200) {
-        let b : Buf = new Buf(); b.push(7);
-        let held : u8[] = b.raw();
-        for (k of 0..100) { b.push(k); }
-        for (n of 0..50) {
-            let other : Buf = new Buf(); for (j of 0..64) { other.push(99); }
-            if ((held[0] as i32) != 7) { bad = bad + 1; }
-        }
-    }
-    println("badReads=${bad}");
-}
-```
-
-Prints `badReads=6609` with `axle run` and `badReads=7415` at `-O 3`; expected 0. Without the identity function the array is kept (and leaks, `§1172`).
-
-**Guard**: the program above prints 0 at `-O0` and `-O3`.
-**Size**: to be measured.
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
-
-### §1172 — Nine shapes of plain code whose objects are never freed 🟠
+### §1172 — Ten shapes of plain code whose objects are never freed 🟠
 
 Each row is ordinary code, accepted without a word, whose objects are never freed. All were met in one real program of a few thousand lines, where they are the main cost of writing it: a server runs for weeks. They may share one cause in `drop_insertion` (a value that is borrowed, projected or possibly returned is treated as retained). `§344`, `§824` and `§1168` look like neighbours.
 
@@ -2421,6 +2374,7 @@ Measured with `axle build --alloc-stats` (allocations / frees):
 | Shape | Measure | Workaround |
 |---|---|---|
 | a method returns an array field, the caller binds or passes it; that field later grows through a function call | CASE=grow: 200 / 100 | give the class a copy method; no accessor that hands the array out |
+| the same field returned through a function (`return same(self.f);`), then replaced by a store | 2 / 1 | return a copy |
 | the `return` expression borrows from a local, or nests a temporary | borrowBad 150 / 100, nestBad 200 / 100 | bind each step to a local, return the last |
 | a local is lent to a call whose result is then returned, even through a `let` | 350 / 250 | `drop` the local before `return` |
 | a field receives the enum returned by a method of a local object | 100 / 0 | none found but to avoid the field |

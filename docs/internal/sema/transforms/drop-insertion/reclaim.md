@@ -104,7 +104,10 @@ a field.
 ### A field a method returns
 
 A function that returns `recv.f` (an accessor: `return self.f`, or the body's own
-tail) hands the caller a view, and does not by itself make `f` ineligible. The
+tail) hands the caller a view, and does not by itself make `f` ineligible. It is an
+accessor too when the field leaves through a call that may hand its argument back
+(`return same(self.f)`), at any depth: `CalleeReturns::fields_named_by` follows the
+arguments a result may name, and a callee whose result is its own allocation names none. The
 field is disqualified where a call to an accessor has its result **kept**
 (`fields/accessor_views.rs`):
 

@@ -418,7 +418,7 @@ mod tests {
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::ty::{ArraySize, ScalarSignedness};
-    use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy};
+    use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy, ResultAlias};
 
     use axle_hir::expr::{
         HirAllocation, HirAssignExpr, HirAwait, HirCallExpr, HirCallTarget, HirCastExpr,
@@ -1747,6 +1747,132 @@ mod tests {
         assert!(
             solve(&p).lookup(label, 0).is_none(),
             "a field the stamp says owns no buffer must not be reclaimed"
+        );
+    }
+
+    /// `fn identity(xs) { return xs; }`, whose result is its one argument.
+    fn push_identity(p: &mut HirProgram, alias: ResultAlias) -> FunctionId {
+        let xs = expr(dyn_array_ty(), HirExprKind::Param(ParamId::new(0)));
+        let ret = HirStmt::new(HirStmtKind::Return(Some(xs)), sp());
+        let mut identity = fn_with_body("identity", vec![ret]);
+        identity.return_type = dyn_array_ty();
+        identity.set_result_alias(alias);
+        p.push_function(identity)
+    }
+
+    fn array_call(function: FunctionId, arg: HirExpr) -> HirExpr {
+        expr(
+            dyn_array_ty(),
+            HirExprKind::Call(HirCallExpr {
+                target: HirCallTarget::Function(function),
+                args: vec![arg],
+                callee_span: sp(),
+                effect: Default::default(),
+            }),
+        )
+    }
+
+    /// The plan of `Buffer.data` when a body made of `body(class, identity)`
+    /// runs beside the writer `grow`.
+    fn plan_beside_identity(
+        alias: ResultAlias,
+        body: impl FnOnce(TypeId, FunctionId) -> Vec<HirStmt>,
+    ) -> (FieldPlan, TypeId) {
+        let mut p = HirProgram::new();
+        let class = array_field_class(&mut p, "Buffer", None);
+        p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
+        let identity = push_identity(&mut p, alias);
+        p.push_function(fn_with_body("user", body(class, identity)));
+        (solve(&p), class)
+    }
+
+    fn return_of(value: HirExpr) -> Vec<HirStmt> {
+        vec![HirStmt::new(HirStmtKind::Return(Some(value)), sp())]
+    }
+
+    const FIRST_ARGUMENT: ResultAlias = ResultAlias::Input { index: 0 };
+
+    #[test]
+    fn test_field_plan_field_returned_through_a_call_makes_an_accessor() {
+        let (plan, class) = plan_beside_identity(FIRST_ARGUMENT, |class, same| {
+            return_of(array_call(same, field_read(class)))
+        });
+        assert!(plan.is_viewed(class, 0), "the caller receives the field");
+    }
+
+    #[test]
+    fn test_field_plan_field_returned_through_two_calls_makes_an_accessor() {
+        let (plan, class) = plan_beside_identity(FIRST_ARGUMENT, |class, same| {
+            return_of(array_call(same, array_call(same, field_read(class))))
+        });
+        assert!(plan.is_viewed(class, 0));
+    }
+
+    #[test]
+    fn test_field_plan_field_returned_through_a_call_on_one_branch_is_an_accessor() {
+        let (plan, class) = plan_beside_identity(FIRST_ARGUMENT, |class, same| {
+            let branch = expr(
+                dyn_array_ty(),
+                HirExprKind::Ternary(HirConditional {
+                    cond: Box::new(expr(HirType::Bool, HirExprKind::BoolLiteral(true))),
+                    then_expr: Box::new(array_call(same, field_read(class))),
+                    else_expr: Box::new(fresh_array()),
+                }),
+            );
+            return_of(branch)
+        });
+        assert!(plan.is_viewed(class, 0));
+    }
+
+    /// An unread callee may hand its argument back: the field must not be
+    /// released under a caller that may hold it.
+    #[test]
+    fn test_field_plan_field_returned_through_an_unread_callee_is_an_accessor() {
+        for alias in [ResultAlias::AnyInput, ResultAlias::Unread] {
+            let (plan, class) = plan_beside_identity(alias, |class, callee| {
+                return_of(array_call(callee, field_read(class)))
+            });
+            assert!(plan.is_viewed(class, 0), "{alias:?}");
+        }
+    }
+
+    /// The control: a callee that names no argument read the field and gave back
+    /// storage of its own, so the field keeps its release.
+    #[test]
+    fn test_field_plan_field_lent_to_a_callee_naming_no_argument_is_no_accessor() {
+        let (plan, class) = plan_beside_identity(ResultAlias::NoInput, |class, copy| {
+            return_of(array_call(copy, field_read(class)))
+        });
+        assert!(!plan.is_viewed(class, 0));
+        assert!(
+            plan.lookup(class, 0).is_some(),
+            "the displaced value is freed"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_field_stored_through_a_call_disqualifies() {
+        let (plan, class) = plan_beside_identity(FIRST_ARGUMENT, |class, same| {
+            vec![store_stmt(class, array_call(same, field_read(class)))]
+        });
+        assert!(
+            plan.lookup(class, 0).is_none(),
+            "a second holder of the buffer"
+        );
+    }
+
+    #[test]
+    fn test_field_plan_field_bound_through_a_call_across_a_store_disqualifies() {
+        let (plan, class) = plan_beside_identity(FIRST_ARGUMENT, |class, same| {
+            vec![
+                bind_stmt(array_call(same, field_read(class))),
+                store_stmt(class, fresh_array()),
+                statement(held_view_slot_read()),
+            ]
+        });
+        assert!(
+            plan.lookup(class, 0).is_none(),
+            "the store would free the buffer the local reads"
         );
     }
 }
