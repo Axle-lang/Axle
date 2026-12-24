@@ -449,4 +449,76 @@ mod tests {
             );
         });
     }
+
+    /// Open a loop body in which `t` is declared as a second name of `a`.
+    fn declare_alias_in_a_loop_body(w: &mut Walker<'_>, slot: u32, of: u32) {
+        w.exits.enter_loop();
+        push_scope(w);
+        declare_alias(w, slot, of);
+    }
+
+    /// `for (..) { let t = a; a = b; }` — from the second turn `t` reads the
+    /// buffer `a` and `b` share, so a release given to it would free `b`'s.
+    #[test]
+    fn test_name_declared_in_a_loop_body_inherits_nothing_from_a_lent_target() {
+        with_walker(|w| {
+            push_scope(w);
+            declare_owner(w, 0);
+            declare_owner(w, 1);
+            declare_alias_in_a_loop_body(w, 2, 0);
+            w.reclaim_locals.insert(LocalId::new(0));
+            let released = store(w, &assign(0, 1));
+            assert_eq!(pending(w), vec![LocalId::new(1)], "`b` alone releases");
+            assert!(released.is_empty(), "`t` still reads the displaced buffer");
+        });
+    }
+
+    /// `for (..) { let t = a; let n = new T[..]; a = n; }` — the target leaves
+    /// the store owning its value alone, so each turn starts as the first did
+    /// and `t` releases the buffer it took over.
+    #[test]
+    fn test_name_declared_in_a_loop_body_inherits_when_the_target_owns_its_new_value() {
+        with_walker(|w| {
+            push_scope(w);
+            declare_owner(w, 0);
+            declare_alias_in_a_loop_body(w, 2, 0);
+            declare_owner(w, 1);
+            let _ = store(w, &assign(0, 1));
+            assert_eq!(
+                pending(w),
+                vec![LocalId::new(0), LocalId::new(2)],
+                "the target takes the release of what it joined, `t` that of what it left",
+            );
+        });
+    }
+
+    /// Outside a loop the block runs once: the name inherits.
+    #[test]
+    fn test_name_declared_in_a_branch_inherits_from_a_lent_target() {
+        with_walker(|w| {
+            push_scope(w);
+            declare_owner(w, 0);
+            declare_owner(w, 1);
+            push_scope(w);
+            declare_alias(w, 2, 0);
+            let _ = store(w, &assign(0, 1));
+            assert_eq!(pending(w), vec![LocalId::new(1), LocalId::new(2)]);
+        });
+    }
+
+    /// `let c = a; for (..) { a = b; }` — a second name declared before the loop
+    /// is bound once, and releases the first buffer once.
+    #[test]
+    fn test_name_declared_before_the_loop_inherits_from_a_store_inside_it() {
+        with_walker(|w| {
+            push_scope(w);
+            declare_owner(w, 0);
+            declare_owner(w, 1);
+            declare_alias(w, 2, 0);
+            w.exits.enter_loop();
+            push_scope(w);
+            let _ = store(w, &assign(0, 1));
+            assert_eq!(pending(w), vec![LocalId::new(1), LocalId::new(2)]);
+        });
+    }
 }

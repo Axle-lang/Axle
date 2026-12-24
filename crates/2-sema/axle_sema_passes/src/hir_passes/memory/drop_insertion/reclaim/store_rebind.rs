@@ -5,7 +5,11 @@
 //! alike, and every path to `x`'s exit either runs the store or leaves `x`
 //! holding a value it owned alone: then it passes to `x`, because `c`'s block
 //! ends first and a release left there frees a buffer `x` still reads. The
-//! buffer `x` leaves is handed to a name that still reaches it, when one does.
+//! buffer `x` leaves is handed to a name that still reaches it, when one does,
+//! unless that name is declared again on each turn of a loop `x` outlives.
+//!
+//! A run of stores that only trades values between owners is settled before the
+//! first of them is read here ([`super::exchange`]).
 //!
 //! Entry: the store, with the ledger and the scope stack at its walk position.
 //! Exit: the ledger files `x` on its new backing and the scope stack registers
@@ -16,7 +20,7 @@ use axle_hir_core::ty::HirType;
 
 use axle_sema_ownership::ledger::Repointed;
 
-use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
+use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, Withheld};
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignedName;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -27,6 +31,8 @@ pub(in super::super) enum DisplacedBacking {
     /// A name that still reaches it inherited its release: the store must not
     /// release it as well.
     HandedOn,
+    /// A name still reaches it and cannot release it: neither may the store.
+    StillNamed,
     /// No name reaches it, or the name did not move: whatever releases it is
     /// the store.
     Abandoned,
@@ -64,6 +70,22 @@ struct TransferEvidence {
     on_every_path: bool,
     /// `target` held the release of the backing it leaves.
     target_held: bool,
+    /// `src` is declared in the store's own block: each run of the block binds
+    /// it to a value of its own.
+    src_is_local_to_the_block: bool,
+}
+
+/// Who reaches the backing a store left, seen from the block the store sits in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LeftBacking {
+    /// No name.
+    Unreached,
+    /// A name declared in the store's own block, ahead of the store: it goes out
+    /// of scope on the paths that ran the store, and on no other.
+    ReachedInsideOnly,
+    /// A name some path that skips the store reads too, or none that was owed
+    /// the release.
+    ReachedOutside,
 }
 
 impl TransferEvidence {
@@ -72,11 +94,18 @@ impl TransferEvidence {
     ///
     /// A store some path skips is safe to pass the release through only when
     /// `target` owned its old value alone: on the skipping path its exit then
-    /// releases that value, which nobody else does. A value another name still
-    /// reaches is handed to that name on every path, so the skipping path
-    /// would release it twice.
-    fn verdict(self, moved: &Repointed<Backed>) -> ReleaseTransfer {
-        let skipping_path_is_safe = self.target_held && moved.abandoned.is_some();
+    /// releases that value, which nobody else does. A name of the store's own
+    /// block that inherits it is not there on that path either, as long as `src`
+    /// is not: a `src` from outside would lose its release to `target` on a path
+    /// that never stored it. A value a name outside still reaches is handed to
+    /// that name on every path, so the skipping path would release it twice.
+    fn verdict(self, left: LeftBacking) -> ReleaseTransfer {
+        let only_run_paths_release_it = match left {
+            LeftBacking::Unreached => true,
+            LeftBacking::ReachedInsideOnly => self.src_is_local_to_the_block,
+            LeftBacking::ReachedOutside => false,
+        };
+        let skipping_path_is_safe = self.target_held && only_run_paths_release_it;
         let reaches_every_exit = self.on_every_path || skipping_path_is_safe;
         match self.alike && reaches_every_exit {
             true => ReleaseTransfer::Passes,
@@ -112,7 +141,8 @@ impl Walker<'_> {
         if moved.left == moved.joined {
             return DisplacedBacking::Abandoned;
         }
-        match evidence.verdict(&moved) {
+        let transfer = evidence.verdict(self.left_backing(&moved, site));
+        match transfer {
             ReleaseTransfer::Passes => self.pass_release_to(target, src),
             // The scope stack is a second structure: a name left on it is
             // emitted whatever the ledger decided. `target` is off both
@@ -120,23 +150,67 @@ impl Walker<'_> {
             // longer holds (a no-op when it never did).
             ReleaseTransfer::Stays => self.drop_scope_entry(target),
         }
-        let inherited = match moved.successor {
-            Some(Backed::Local(next)) => self.inherit_release(next),
-            Some(_) | None => false,
-        };
-        // A buffer the store leaves behind with a releaser of its own is not
-        // the reclaim's to free as well.
-        let handoff = match inherited {
-            true => {
-                self.handed_on.insert(pair.at);
-                DisplacedBacking::HandedOn
-            }
-            false => DisplacedBacking::Abandoned,
+        let handoff = match moved.successor {
+            Some(Backed::Local(next)) => self.hand_left_backing_to(next, pair, transfer),
+            Some(_) | None => DisplacedBacking::Abandoned,
         };
         if let Some(reason) = by_hand {
             self.carry_withholding(target, reason);
         }
         handoff
+    }
+
+    /// Give the release of the backing `pair` left to `next`, which still
+    /// reaches it.
+    ///
+    /// A name declared again on each turn of a loop the target outlives takes it
+    /// only when the target left the store with a release of its own
+    /// ([`ReleaseTransfer::Passes`]). Otherwise the target shares its new value
+    /// with the name it was read from, `next` reads that shared value on the
+    /// following turn, and its release would free storage still owed one.
+    fn hand_left_backing_to(
+        &mut self,
+        next: LocalId,
+        pair: AssignedName,
+        transfer: ReleaseTransfer,
+    ) -> DisplacedBacking {
+        let redeclared_each_turn = match (
+            self.decl_scope.get(&pair.target),
+            self.decl_scope.get(&next),
+        ) {
+            (Some(outer), Some(inner)) => self.exits.repeats_within(*outer, *inner),
+            (None, _) | (_, None) => false,
+        };
+        if redeclared_each_turn && transfer == ReleaseTransfer::Stays {
+            let displaced = self
+                .releases
+                .withhold(Backed::Local(next), Withheld::LentOnSomePaths);
+            self.honour(displaced);
+            return DisplacedBacking::StillNamed;
+        }
+        match self.inherit_release(next) {
+            true => {
+                self.handed_on.insert(pair.at);
+                DisplacedBacking::HandedOn
+            }
+            false => DisplacedBacking::Abandoned,
+        }
+    }
+
+    /// Who reaches the backing `moved` left. A store nested in an expression may
+    /// be skipped by a path that still runs the rest of its block.
+    fn left_backing(&self, moved: &Repointed<Backed>, site: StoreSite) -> LeftBacking {
+        if moved.abandoned.is_some() {
+            return LeftBacking::Unreached;
+        }
+        let heir_scope = match (&moved.successor, site) {
+            (Some(Backed::Local(next)), StoreSite::Statement) => self.decl_scope.get(next),
+            (Some(_) | None, StoreSite::Nested) | (Some(_) | None, StoreSite::Statement) => None,
+        };
+        match heir_scope == Some(&self.current_scope()) {
+            true => LeftBacking::ReachedInsideOnly,
+            false => LeftBacking::ReachedOutside,
+        }
     }
 
     /// What decides whether the release of `src`'s storage passes to `target`
@@ -179,6 +253,7 @@ impl Walker<'_> {
             alike: same_plan && same_type && src_holds && !withheld && outlives,
             on_every_path,
             target_held: self.releases.holder(&target_name) == Some(&target_name),
+            src_is_local_to_the_block: self.decl_scope.get(&src) == Some(&self.current_scope()),
         }
     }
 

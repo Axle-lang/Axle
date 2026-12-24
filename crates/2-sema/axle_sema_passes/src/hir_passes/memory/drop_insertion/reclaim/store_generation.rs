@@ -143,6 +143,7 @@ impl Walker<'_> {
         };
         match self.rebind_stored_name(pair, StoreSite::Statement) {
             DisplacedBacking::HandedOn => displaced_handed_on_site(),
+            DisplacedBacking::StillNamed => displaced_leaked_site(LeakReason::DisplacedValueShared),
             DisplacedBacking::Abandoned => {
                 out.push(release);
                 displaced_released_site()
@@ -180,6 +181,7 @@ impl Walker<'_> {
         };
         match self.rebind_stored_name(pair, StoreSite::Statement) {
             DisplacedBacking::HandedOn => displaced_handed_on_site(),
+            DisplacedBacking::StillNamed => displaced_leaked_site(LeakReason::DisplacedValueShared),
             DisplacedBacking::Abandoned => refused,
         }
     }

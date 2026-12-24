@@ -71,7 +71,9 @@ pub(in crate::hir_passes::memory::drop_insertion) enum Withheld {
     CallerOwned,
     /// A store on some paths only gives the name storage of another owner
     /// (`if (c) { b = param; }`), and no flag can say which path ran: the exit
-    /// releases nothing, on either path.
+    /// releases nothing, on either path. A store in a loop does the same to a
+    /// name the body declares: the next turn binds it to a value two outer names
+    /// already share.
     LentOnSomePaths,
     /// The value a field store displaces, left alone for this reason — see
     /// `field_store`. A decision rather than an oversight, so it is filed.

@@ -29,7 +29,9 @@
 //!   both. [`ReleaseLedger::repoint`] is the reassignment: it moves one name,
 //!   and the release does not travel with it — it passes to the first name still
 //!   reaching the backing, reported as [`Repointed::successor`] so the consumer
-//!   can emit it where *that* name lives.
+//!   can emit it where *that* name lives. [`ReleaseLedger::exchange`] is the
+//!   run of reassignments after which the same owners hold the same storage in
+//!   another order, and no release passes at all.
 //! * **Withholding** — [`ReleaseLedger::withhold`] records that something
 //!   outside the ledger releases the storage, and carries the caller's reason
 //!   (`R`): an exactly-*balanced* discipline keeps its release through a move
@@ -61,12 +63,16 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::backing::Backings;
 
+mod exchange;
+#[cfg(test)]
+mod exchange_tests;
 mod read;
 mod report;
 #[cfg(test)]
 mod tests;
 mod write;
 
+pub use exchange::{Exchange, StoredName};
 pub use report::{Claim, Displaced, Origin, Repointed};
 
 /// The exactly-once release registry. See the module documentation.

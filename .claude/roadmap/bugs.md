@@ -52,7 +52,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§855` | E0004 carries two meanings: writing an immutable, reaching a member not visible | 🟢 | sema · diagnostic codes |
 | `§860` | A diagnostic does not say which crate a same-named trait comes from | 🟢 | sema · type rendering |
 | `§864` | A struct or a `pub(file)` method declared further down the file cannot be found | 🟢 | sema · declaration order |
-| `§1015` | A swap whose temporary is declared inside a loop body corrupts the heap (exit `0xC0000374`) | 🟠 | sema · drop_insertion × loops |
 | `§1016` | A field assigned from a local array that then leaves scope is left dangling, with no diagnostic | 🟠 | sema · ownership (field store) |
 | `§1017` | `--target-cpu x86-64-v4`: a pivot search loop yields a garbage index | 🟠 | codegen · AVX-512 |
 | `§1018` | Two files of one package that import each other cannot see each other's struct fields (E0016) | 🟡 | sema · module resolution |
@@ -1693,31 +1692,6 @@ MISSING FACT: the policy per tier, written as one rule, and the decision whether
 ## Found while writing the calx library (2026-12-05, Axle 0.24.0)
 
 Reported from `calx` (math/SIMD library, about 11 million checks at `x86-64-v2`, `v3` and `v4`). Each repro was run on 0.24.0 unless it says otherwise.
-
-### §1015 — A swap whose temporary is declared inside a loop body corrupts the heap 🟠
-
-```axle
-fn main() : i32 {
-    var a : i32[] = new i32[4];
-    var b : i32[] = new i32[4];
-    a[0] = 1; b[0] = 2;
-    for (k of 0..3) {
-        let t = a;
-        a = b;
-        b = t;
-    }
-    return a[0] + b[0];
-}
-```
-
-Observed: builds, then the process dies with `0xC0000374` (Git Bash reports exit 127) at `-O0` and at `-O2`, from the second iteration. The same program with `var t : i32[] = a;` declared before the loop and `t = a;` inside returns 3 (correct). A straight-line `let t = a; a = b; b = t;`, even twice in a row, is correct. The 0.23.0 report of the same swap ("freed twice") is the same defect: it is not fixed, only no longer visible in straight-line code.
-
-Expected: a swap through a body-local `let` behaves as through an outer `var`: each array released once.
-
-**Guard**: a `compile_pass` of the repro with `EXPECTED_EXIT` 3, red today; the same at `-O0` and `-O2`.
-**Where**: drop insertion for a local that is assigned from an owned local inside a loop body (`crates/2-sema/axle_sema_passes/src/hir_analyses/` drop plan); to be confirmed.
-**Size**: M
-**Source**: calx `tests/src/scalar/swap_suite.axle` (which can pin only the working form), `LuDecomposition32` and `Cholesky` swaps rewritten with an outer `var`.
 
 ### §1016 — A field assigned from a local array that then leaves scope is left dangling 🟠
 

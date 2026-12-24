@@ -189,6 +189,20 @@ impl<E, H> ExitFrames<E, H> {
         }
     }
 
+    /// `true` when a loop body was entered between `outer` and `inner`: the block
+    /// `inner` names closes and opens again while the one `outer` names stays
+    /// open. A serial that names no open frame answers `false`.
+    pub fn repeats_within(&self, outer: FrameSerial, inner: FrameSerial) -> bool {
+        let position = |serial: FrameSerial| self.frames.iter().position(|f| f.serial == serial);
+        match (position(outer), position(inner)) {
+            (Some(outer_depth), Some(inner_depth)) => self
+                .loops
+                .iter()
+                .any(|floor| outer_depth < *floor && *floor <= inner_depth),
+            (None, _) | (_, None) => false,
+        }
+    }
+
     /// How many frames are open.
     pub fn depth(&self) -> usize {
         self.frames.len()

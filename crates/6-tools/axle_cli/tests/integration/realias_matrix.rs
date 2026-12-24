@@ -494,3 +494,266 @@ fn main() : i32 {
         600,
     );
 }
+
+/// A temporary the body declares, over three turns.
+#[test]
+fn test_realias_swap_in_a_loop_body() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    var a = new i64[4];
+    var b = new i64[4];
+    a[0] = 1;
+    b[0] = 2;
+    for (k of 0..3) {
+        let t = a;
+        a = b;
+        b = t;
+    }
+    if (a[0] != 2 || b[0] != 1) { return 1; }
+    return 0;
+}
+"#,
+        "realias_swap_in_a_loop_body",
+        2,
+    );
+}
+
+/// The path that skips the body releases what the names were declared with.
+#[test]
+fn test_realias_swap_in_a_loop_that_never_runs() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    var a = new i64[4];
+    var b = new i64[4];
+    a[0] = 1;
+    b[0] = 2;
+    for (k of 0..0) {
+        let t = a;
+        a = b;
+        b = t;
+    }
+    if (a[0] != 1 || b[0] != 2) { return 1; }
+    return 0;
+}
+"#,
+        "realias_swap_in_a_loop_that_never_runs",
+        2,
+    );
+}
+
+/// The run is walked once and executed once per inner turn.
+#[test]
+fn test_realias_swap_in_nested_loops() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    var a = new i64[4];
+    var b = new i64[4];
+    a[0] = 1;
+    b[0] = 2;
+    for (i of 0..2) {
+        for (k of 0..3) {
+            let t = a;
+            a = b;
+            b = t;
+        }
+    }
+    if (a[0] != 1 || b[0] != 2) { return 1; }
+    return 0;
+}
+"#,
+        "realias_swap_in_nested_loops",
+        2,
+    );
+}
+
+/// The second run starts from the names as the first left them.
+#[test]
+fn test_realias_swap_twice_in_one_body() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    var a = new i64[4];
+    var b = new i64[4];
+    a[0] = 1;
+    b[0] = 2;
+    for (k of 0..3) {
+        let t = a;
+        a = b;
+        b = t;
+        let u = a;
+        a = b;
+        b = u;
+    }
+    if (a[0] != 1 || b[0] != 2) { return 1; }
+    return 0;
+}
+"#,
+        "realias_swap_twice_in_one_body",
+        2,
+    );
+}
+
+/// An exit ahead of the run sees every owner holding one buffer.
+#[test]
+fn test_realias_swap_after_a_conditional_break() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    var a = new i64[4];
+    var b = new i64[4];
+    a[0] = 1;
+    b[0] = 2;
+    for (k of 0..5) {
+        if (k == 3) { break; }
+        let t = a;
+        a = b;
+        b = t;
+    }
+    if (a[0] != 2 || b[0] != 1) { return 1; }
+    return 0;
+}
+"#,
+        "realias_swap_after_a_conditional_break",
+        2,
+    );
+}
+
+/// So does an exit behind it.
+#[test]
+fn test_realias_swap_ahead_of_a_continue() {
+    exactly_once(
+        r#"
+fn main() : i32 {
+    var a = new i64[4];
+    var b = new i64[4];
+    a[0] = 1;
+    b[0] = 2;
+    var sum : i64 = 0;
+    for (k of 0..4) {
+        let t = a;
+        a = b;
+        b = t;
+        if (k == 1) { continue; }
+        sum = sum + a[0];
+    }
+    if (sum != 5) { return 1; }
+    return 0;
+}
+"#,
+        "realias_swap_ahead_of_a_continue",
+        2,
+    );
+}
+
+/// The buffers trade places with the objects in their slots. A re-bound array
+/// keeps no proof about its slots, so the objects leak; each buffer goes back once.
+#[test]
+fn test_realias_swap_of_arrays_of_objects() {
+    never_twice_at(
+        r#"
+class Cell {
+    pub words : i64[];
+    constructor(first : i64) {
+        self.words = new i64[2];
+        self.words[0] = first;
+    }
+}
+fn main() : i32 {
+    var a = new Cell[2];
+    var b = new Cell[2];
+    a[0] = new Cell(1);
+    b[0] = new Cell(2);
+    for (k of 0..3) {
+        let t = a;
+        a = b;
+        b = t;
+    }
+    if (a[0].words[0] != 2 || b[0].words[0] != 1) { return 1; }
+    return 0;
+}
+"#,
+        "realias_swap_of_arrays_of_objects",
+        2,
+        OptLevel::O0,
+    );
+}
+
+/// `a` and `b` share a buffer from the first turn: the displaced one leaks, and the shared one goes back once.
+#[test]
+fn test_realias_copy_in_a_loop_body() {
+    never_twice_at(
+        r#"
+fn main() : i32 {
+    var a = new i64[4];
+    var b = new i64[4];
+    a[0] = 1;
+    b[0] = 2;
+    for (k of 0..3) {
+        let t = a;
+        a = b;
+    }
+    if (a[0] != 2) { return 1; }
+    return 0;
+}
+"#,
+        "realias_copy_in_a_loop_body",
+        2,
+        OptLevel::O0,
+    );
+}
+
+/// A statement between two stores of the run could leave the body there.
+#[test]
+fn test_realias_swap_broken_by_a_statement() {
+    never_twice_at(
+        r#"
+fn main() : i32 {
+    var a = new i64[4];
+    var b = new i64[4];
+    a[0] = 1;
+    b[0] = 2;
+    var sum : i64 = 0;
+    for (k of 0..3) {
+        let t = a;
+        a = b;
+        sum = sum + a[0];
+        b = t;
+    }
+    if (sum != 5) { return 1; }
+    return 0;
+}
+"#,
+        "realias_swap_broken_by_a_statement",
+        2,
+        OptLevel::O0,
+    );
+}
+
+/// The `break` leaves with both names on one buffer.
+#[test]
+fn test_realias_swap_left_halfway_by_a_break() {
+    never_twice_at(
+        r#"
+fn main() : i32 {
+    var a = new i64[4];
+    var b = new i64[4];
+    a[0] = 1;
+    b[0] = 2;
+    for (k of 0..3) {
+        let t = a;
+        a = b;
+        if (k == 1) { break; }
+        b = t;
+    }
+    if (a[0] != 1) { return 1; }
+    return 0;
+}
+"#,
+        "realias_swap_left_halfway_by_a_break",
+        2,
+        OptLevel::O0,
+    );
+}

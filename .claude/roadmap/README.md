@@ -583,7 +583,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1012` | Four cleanup mechanisms with four scopes: `defer` per block, `finally` per construction, scope destructor, arena rewind | [`refactor.md`](refactor.md) |
 | `§1013` | The out-of-memory policy differs by tier | [`bugs.md`](bugs.md) |
 | `§1014` | `synchronized` on a `Shared<T>` locks the object's identity, not the type | [`features.md`](features.md) |
-| `§1015` | A swap whose temporary is declared inside a loop body corrupts the heap | [`bugs.md`](bugs.md) |
 | `§1016` | A field assigned from a local array that then leaves scope is left dangling | [`bugs.md`](bugs.md) |
 | `§1017` | `x86-64-v4`: a pivot search loop yields a garbage index | [`bugs.md`](bugs.md) |
 | `§1018` | Two files of one package that import each other cannot see each other's struct fields | [`bugs.md`](bugs.md) |

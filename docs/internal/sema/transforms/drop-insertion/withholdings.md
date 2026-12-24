@@ -87,6 +87,8 @@ decline reason is recorded with it.
 
 ### 7. Lent on some paths
 
+Two shapes reach it. In the first, a branch gives a name storage of another owner:
+
 ```
 let c = b;
 if (k > 0) { b = param; }      // b holds the caller's object on this path only
@@ -96,6 +98,17 @@ A flag says which path ran wherever one can follow the name
 ([`drop-flags.md`](drop-flags.md)). Where none can, an exit that released `b` would free
 what the lender still holds. `DropFlags::settle_withheld` therefore withholds the name for
 the whole body: the value it was declared with leaks, and nothing is freed twice.
+
+In the second, the path is a turn of a loop:
+
+```
+for (k of 0..n) { let t = a; a = b; }   // from the second turn, t holds what a and b share
+```
+
+The store hands the buffer `a` leaves to `t`, and `t`'s release would run on every turn. The
+rebind withholds it instead (`Walker::hand_left_backing_to`), unless `a` leaves the store
+owning its new value alone. A swap is not this shape
+([`reclaim.md`](reclaim.md#owners-that-trade-their-values)).
 
 ### The frame owns it until it leaves
 

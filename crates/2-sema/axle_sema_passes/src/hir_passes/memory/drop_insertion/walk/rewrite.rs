@@ -84,8 +84,9 @@ impl HirStmtRewrite for Walker<'_> {
         }
 
         let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
-        let stmts = mem::take(&mut block.stmts);
-        for mut stmt in stmts {
+        let mut stmts = mem::take(&mut block.stmts).into_iter();
+        while let Some(mut stmt) = stmts.next() {
+            self.settle_exchange(&stmt, stmts.as_slice(), block.result.as_deref());
             self.release_leaving_bindings_before(&stmt);
             let declared = match &stmt.kind {
                 HirStmtKind::VariableDecl(decl) => Some(decl.local),

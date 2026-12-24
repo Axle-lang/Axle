@@ -1,0 +1,117 @@
+// EXPECTED_EXIT: 0
+//
+// `let t = a; a = b; b = t;` moves no release: `a` and `b` each hold one buffer
+// before the run and one after it. A temporary the loop body declares ends with
+// each turn, and must not take a buffer an outer name still holds with it.
+
+class Node {
+    pub words : i32[];
+
+    constructor(first : i32) {
+        self.words = new i32[4];
+        self.words[0] = first;
+    }
+}
+
+fn filled(first : i32) : i32[] {
+    var xs = new i32[4];
+    xs[0] = first;
+    return xs;
+}
+
+fn swapped(turns : i32) : i32 {
+    var a = filled(1);
+    var b = filled(2);
+    for (k of 0..turns) {
+        let t = a;
+        a = b;
+        b = t;
+    }
+    return a[0] * 10 + b[0];
+}
+
+fn rotated(turns : i32) : i32 {
+    var a = filled(1);
+    var b = filled(2);
+    var c = filled(3);
+    for (k of 0..turns) {
+        let t = a;
+        a = b;
+        b = c;
+        c = t;
+    }
+    return a[0] * 100 + b[0] * 10 + c[0];
+}
+
+fn swappedWhen(wanted : bool) : i32 {
+    var a = filled(1);
+    var b = filled(2);
+    if (wanted) {
+        let t = a;
+        a = b;
+        b = t;
+    }
+    return a[0] * 10 + b[0];
+}
+
+fn swappedNodes(turns : i32) : i32 {
+    var a = new Node(1);
+    var b = new Node(2);
+    for (k of 0..turns) {
+        let t = a;
+        a = b;
+        b = t;
+    }
+    return a.words[0] * 10 + b.words[0];
+}
+
+fn readAfter(turns : i32) : i32 {
+    var a = filled(1);
+    var b = filled(2);
+    var sum : i32 = 0;
+    for (k of 0..turns) {
+        let t = a;
+        a = b;
+        b = t;
+        sum = sum + t[0];
+    }
+    return sum;
+}
+
+fn leftEarly(at : i32) : i32 {
+    var a = filled(1);
+    var b = filled(2);
+    for (k of 0..5) {
+        if (k == at) { break; }
+        let t = a;
+        a = b;
+        b = t;
+    }
+    return a[0] * 10 + b[0];
+}
+
+fn replacedEachTurn(turns : i32) : i32 {
+    var a = filled(1);
+    var sum : i32 = 0;
+    for (k of 0..turns) {
+        let old = a;
+        let next = filled(k as i32);
+        a = next;
+        sum = sum + old[0];
+    }
+    return sum * 10 + a[0];
+}
+
+fn main() : i32 {
+    if (swapped(0) != 12) { return 1; }
+    if (swapped(3) != 21) { return 2; }
+    if (swapped(4) != 12) { return 3; }
+    if (rotated(4) != 231) { return 4; }
+    if (swappedWhen(true) != 21) { return 5; }
+    if (swappedWhen(false) != 12) { return 6; }
+    if (swappedNodes(3) != 21) { return 7; }
+    if (readAfter(3) != 4) { return 8; }
+    if (leftEarly(3) != 21) { return 9; }
+    if (replacedEachTurn(3) != 22) { return 10; }
+    return 0;
+}

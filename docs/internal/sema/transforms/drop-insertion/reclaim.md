@@ -288,12 +288,34 @@ store (`TransferEvidence::verdict`).
 |---|---|---|
 | a statement (or tail) of `s`'s own block | any | passes: no path reaches `s`'s exit around it |
 | under a branch or in a loop body | `s` owned it alone | passes: a path that skips the store leaves `s` releasing a value only it held |
-| under a branch or in a loop body | another name reaches it (`let b = s`) | stays with `c`: that name inherits the old value, and a skipping path would release it twice |
+| under a branch or in a loop body | only a name of the store's own block still reaches it, and `c` is declared there too (`{ let t = s; let c = mk(); s = c; }`) | passes: `t` inherits the old value, and a path that skips the store has neither `t` nor `c` |
+| under a branch or in a loop body | a name declared outside that block reaches it (`let b = s`), or `c` is | stays with `c`: the other name inherits the old value, and a skipping path would release it twice |
 | nested inside a larger expression | any | stays with `c`: it may sit under one arm |
 
 `let b = a; while (..) { let c = new T[n]; a = c; }` is the third row. `b`
 inherits the first buffer, each `c` is released at the end of its round, and `a`
 reads a released buffer once the loop has ended (Limits).
+
+### Owners that trade their values
+
+`let t = a; a = b; b = t;` moves no release. Each of `a` and `b` held one buffer
+before the three statements and holds one after them, so "each releases what it
+holds" is true whether the body ran or not, and on every turn of a loop.
+
+`reclaim/exchange.rs` reads the run of stores, and `ReleaseLedger::exchange` proves
+it: the names that hold a release end on the backings they started from, one each.
+The run must be consecutive statements that each store a bare local into another, so
+that nothing between two of them can raise or leave the block.
+
+| The run | Verdict |
+|---|---|
+| a swap, a rotation of any length, a temporary declared inside or outside the loop | settled: the ledger moves the names, and no release passes |
+| a statement between two of its stores (`a = b; f(); b = t;`) | refused: an exit there would see `a` and `b` on one buffer |
+| a store that only copies (`let t = a; a = b;`) | refused: `a` and `b` end on one buffer |
+
+A refused run is read one store at a time. A name the loop body declares then
+inherits nothing (`Withheld::LentOnSomePaths`): on the next turn it would be bound to
+a buffer `a` and `b` share. The displaced buffer leaks once, and is never freed twice.
 
 ### A second name inherits the old value
 
