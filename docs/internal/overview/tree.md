@@ -409,13 +409,13 @@ src/
   ids.rs                                     419
   lib.rs                                      36
   naming.rs                                   66
-  naming/                                    874  (7 files)
+  naming/                                    881  (7 files)
     handles.rs                               137
     intrinsics.rs                             12
     iteration.rs                              74
     lang_names.rs                            108
     member_keys.rs                           242
-    temporaries.rs                           272
+    temporaries.rs                           279
     visibility.rs                             29
   ops/                                       399  (3 files)
     mod.rs                                     8
@@ -596,7 +596,7 @@ src/
     type_id_rewrite.rs                       352
     type_id_rewrite/                           0  (1 files)
       tests.rs                              1175  [test]
-  expr/                                     7997  (55 files)
+  expr/                                     8088  (55 files)
     kind.rs                                  471
     mod.rs                                    77
     node.rs                                   64
@@ -611,8 +611,8 @@ src/
       hand_off.rs                            114
       mod.rs                                  11
       unwind_edge.rs                         302
-    memory/                                 1119  (10 files)
-      aggregate_flow.rs                      186
+    memory/                                 1181  (10 files)
+      aggregate_flow.rs                      248
       allocation.rs                           69
       allocation_site.rs                     256
       arena_placement.rs                      27
@@ -635,14 +635,14 @@ src/
       tests.rs                               159  [test]
       type_ops.rs                            137
       window_check.rs                         39
-    places/                                  834  (9 files)
+    places/                                  863  (9 files)
       access_bytes.rs                         26
       buffer_scalar.rs                        67
       field_leaves.rs                         67
       field_write.rs                          80
       mod.rs                                  12
       place_root.rs                          186
-      projection_root.rs                      64
+      projection_root.rs                      93
       store_shape.rs                          83
       writes.rs                              249
     values/                                 1537  (11 files)
