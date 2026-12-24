@@ -7,7 +7,9 @@
 //! aggregate or forwards one has to be classified here before the workspace
 //! compiles.
 
-use crate::expr::{HirExpr, HirExprKind};
+use axle_hir_core::ids::LocalId;
+
+use crate::expr::{HirExpr, HirExprKind, HirFieldInit};
 
 /// What an expression does with the operands it is made of.
 #[derive(Debug)]
@@ -25,6 +27,31 @@ pub enum AggregateFlow<'a> {
 }
 
 impl HirExpr {
+    /// The locals whose storage the struct literals `self` can be hold: each
+    /// name written in a field, nested literals included.
+    ///
+    /// A strong `Shared` is left out: the field raises a count of its own, and
+    /// the name keeps the one it had.
+    pub fn locals_held_by_literals(&self) -> Vec<LocalId> {
+        self.value_leaves_through_casts()
+            .into_iter()
+            .flat_map(HirExpr::literal_fields)
+            .filter(|field| !field.value.ty.is_strong_refcounted())
+            .flat_map(|field| match field.value.peel_to_local() {
+                Some(local) => vec![local],
+                None => field.value.locals_held_by_literals(),
+            })
+            .collect()
+    }
+
+    /// The fields `self` writes when it is a struct literal, none otherwise.
+    fn literal_fields(&self) -> &[HirFieldInit] {
+        let HirExprKind::StructInit(literal) = &self.kind else {
+            return &[];
+        };
+        &literal.fields
+    }
+
     /// The [`AggregateFlow`] of `self`.
     pub fn aggregate_flow(&self) -> AggregateFlow<'_> {
         match &self.kind {
@@ -226,7 +253,7 @@ mod tests {
     use axle_hir_core::ty::HirType;
 
     use super::*;
-    use crate::expr::{HirFieldInit, HirStructInit};
+    use crate::expr::HirStructInit;
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)
@@ -273,6 +300,37 @@ mod tests {
         let mut seen = 0;
         value.for_each_stored_operand_mut(&mut |_| seen += 1);
         seen
+    }
+
+    fn name(local: u32, ty: HirType) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            ty,
+            HirExprKind::Local(LocalId::new(local)),
+        )
+    }
+
+    #[test]
+    fn test_locals_held_by_literals_reaches_a_nested_literal() {
+        let inner = literal_of(vec![name(2, HirType::I32), number(1)]);
+        let outer = literal_of(vec![name(1, HirType::I32), inner]);
+        assert_eq!(
+            outer.locals_held_by_literals(),
+            vec![LocalId::new(1), LocalId::new(2)]
+        );
+    }
+
+    #[test]
+    fn test_locals_held_by_literals_leaves_a_counted_handle_out() {
+        let shared = HirType::HeapShared(Box::new(HirType::User(TypeId::new(1))));
+        let literal = literal_of(vec![name(1, shared)]);
+        assert!(literal.locals_held_by_literals().is_empty());
+    }
+
+    #[test]
+    fn test_locals_held_by_literals_a_bare_name_is_no_literal() {
+        assert!(name(1, HirType::I32).locals_held_by_literals().is_empty());
     }
 
     #[test]

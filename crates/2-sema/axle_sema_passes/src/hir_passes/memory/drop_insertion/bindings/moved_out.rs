@@ -29,6 +29,7 @@ use super::call_moves::CallMoves;
 use super::departure_doors::{DepartureDoors, Door};
 use super::door_tally::{DoorReach, DoorTally, ObjectTeardown};
 
+mod held_by_literals;
 mod walk;
 
 /// The locals a body gives away, split by how they leave.
@@ -92,6 +93,10 @@ pub(in super::super) fn collect_moved_out(
         doors,
         teardown,
         declaring: None,
+        held_by: HashMap::new(),
+        declared_in: HashMap::new(),
+        open_block: BlockSerial::default(),
+        blocks_opened: BlockSerial::default(),
     };
     v.visit_block(body);
     v.finish()
@@ -142,12 +147,30 @@ struct MovedOutCollector<'a> {
     /// The local this allocation is being bound to, when the site is a
     /// declaration's initialiser.
     declaring: Option<LocalId>,
+    /// The locals each struct local holds through the literals it is given.
+    held_by: HashMap<LocalId, HashSet<LocalId>>,
+    /// The block each local is declared in.
+    declared_in: HashMap<LocalId, BlockSerial>,
+    open_block: BlockSerial,
+    /// The serial of the last block opened, whether or not it is still open.
+    blocks_opened: BlockSerial,
+}
+
+/// A block of the body, numbered as the visit opens it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct BlockSerial(usize);
+
+impl BlockSerial {
+    fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
 }
 
 impl MovedOutCollector<'_> {
     /// Close the visit: the moved set, the part of it only calls on a spine
     /// move, and the names every door of which the walk marks.
-    fn finish(self) -> MovedLocals {
+    fn finish(mut self) -> MovedLocals {
+        self.move_what_moved_structs_hold();
         let rebindable = self
             .moved
             .iter()
@@ -260,6 +283,7 @@ impl MovedOutCollector<'_> {
             if arg.value.ty.is_strong_refcounted() || !arg.retains() {
                 continue;
             }
+            self.move_what_literals_hold(arg.value);
             if let Some(id) = arg.value.peel_to_local() {
                 self.move_beyond_calls(id);
             }
@@ -286,6 +310,9 @@ mod support {
         moved_locals_of(program, f).all
     }
 }
+
+#[cfg(test)]
+mod held_by_literals_tests;
 
 #[cfg(test)]
 mod narrowed_tests;

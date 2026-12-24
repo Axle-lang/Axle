@@ -6,6 +6,8 @@
 //! counted. The enumeration is exhaustive on purpose, so a new
 //! `HirExprKind` breaks the build here and forces a move-or-not decision.
 
+use std::mem;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -15,6 +17,10 @@ use super::MovedOutCollector;
 impl HirVisit for MovedOutCollector<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
+            self.declared_in.insert(d.local, self.open_block);
+            if let Some(init) = &d.init {
+                self.note_held_by(d.local, init);
+            }
             let outer = self.declaring.replace(d.local);
             walk_hir_stmt(self, stmt);
             self.declaring = outer;
@@ -22,6 +28,7 @@ impl HirVisit for MovedOutCollector<'_> {
         }
         if let HirStmtKind::Expression(expr) = &stmt.kind {
             self.count_spine(expr);
+            self.forget_what_a_store_replaces(expr);
         }
         // A deferred statement is scheduled onto the exits, not walked where it
         // is written.
@@ -41,7 +48,10 @@ impl HirVisit for MovedOutCollector<'_> {
         if let Some(result) = &block.result {
             self.count_spine(result);
         }
+        self.blocks_opened = self.blocks_opened.next();
+        let outer = mem::replace(&mut self.open_block, self.blocks_opened);
         walk_hir_block(self, block);
+        self.open_block = outer;
     }
 
     /// Rebinding a local (`h = new Holder(..)`) allocates into the same slot a
@@ -52,6 +62,7 @@ impl HirVisit for MovedOutCollector<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Assign(a) = &expr.kind {
             if let HirLValue::Local(id) = &a.target {
+                self.note_held_by(*id, &a.value);
                 let outer = self.declaring.replace(*id);
                 walk_hir_expr(self, expr);
                 self.declaring = outer;
@@ -74,7 +85,12 @@ impl HirVisit for MovedOutCollector<'_> {
         self.count_doors(expr);
         match &expr.kind {
             HirExprKind::Prefetch(_) => {}
-            HirExprKind::Call(_) => {
+            HirExprKind::Call(call) => {
+                for (index, arg) in call.args.iter().enumerate() {
+                    if self.calls.keeps_argument(expr, index) {
+                        self.move_what_literals_hold(arg);
+                    }
+                }
                 for id in self.calls.moved_arguments(expr) {
                     self.note_departure(id);
                     *self.call_departures.entry(id).or_default() += 1;
@@ -120,6 +136,7 @@ impl HirVisit for MovedOutCollector<'_> {
                     if arg.ty.is_strong_refcounted() {
                         continue;
                     }
+                    self.move_what_literals_hold(arg);
                     if let Some(id) = arg.peel_to_local() {
                         self.move_beyond_calls(id);
                     }
@@ -140,6 +157,7 @@ impl HirVisit for MovedOutCollector<'_> {
                 // stored into a `T | null` field arrives as `a as T | null`, and
                 // reading only a bare local left the scope releasing storage the
                 // field's owner releases too.
+                self.move_what_literals_hold(&a.value);
                 if let Some(id) = a.value.peel_to_local() {
                     self.move_beyond_calls(id);
                 }
