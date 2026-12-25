@@ -719,7 +719,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52423  (394 files)
+  hir_analyses/                            52516  (398 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -755,7 +755,7 @@ src/
         journal.rs                            44
         mod.rs                               154
         tests.rs                             250  [test]
-    arithmetic/                             2611  (24 files)
+    arithmetic/                             2608  (24 files)
       div_guard.rs                           309
       loop_invariant_divisor.rs              346
       mod.rs                                  16
@@ -778,13 +778,13 @@ src/
         journal.rs                            64
         journal_tests.rs                     260  [test]
         verdict.rs                            48
-      nonneg_params/                         460  (5 files)
+      nonneg_params/                         457  (5 files)
         call_sites.rs                        108
         mod.rs                                60
-        plan.rs                              153
+        plan.rs                              118
         tests.rs                             270  [test]
-        tours.rs                             139
-    bounds/                                22777  (149 files)
+        tours.rs                             171
+    bounds/                                22900  (153 files)
       adversarial_tests.rs                   776  [test]
       affine.rs                              112
       bounds_dom.rs                          404
@@ -805,8 +805,8 @@ src/
         spine.rs                             133
         scan/                                  0  (1 files)
           tests.rs                           177  [test]
-      range/                                4663  (31 files)
-        callees.rs                           229
+      range/                                4684  (31 files)
+        callees.rs                           250
         carry.rs                             316
         collect.rs                           195
         counter.rs                           162
@@ -838,13 +838,13 @@ src/
           tests.rs                           977  [test]
           unbound.rs                          29
           uses.rs                            369
-      relational/                          15758  (102 files)
+      relational/                          15860  (106 files)
         constructor_solves_tests.rs          160  [test]
         interproc_tests.rs                   197  [test]
         invariant_tests.rs                   575  [test]
         methods.rs                            64
         mod.rs                               117
-        run.rs                               270
+        run.rs                               276
         test_support.rs                      317  [test]
         trace.rs                             319
         whole_program_tests.rs               276  [test]
@@ -857,15 +857,18 @@ src/
           positivity.rs                      273
           positivity_discharge.rs            250
           positivity_local.rs                219
-        dataflow/                           2043  (10 files)
+        dataflow/                           2105  (13 files)
+          bridged_access.rs                   41
           call_site_verdicts.rs              121
           flow.rs                            445
           guarded_steps.rs                    89
+          harvest.rs                          56
+          interface_facts.rs                  97
           merge.rs                            65
-          mod.rs                              19
+          mod.rs                              25
           nonneg.rs                          378
-          read_solved.rs                     372
-          units.rs                           240
+          read_solved.rs                     265
+          units.rs                           209
           width_stamp.rs                     130
           nonneg/                            184  (1 files)
             def_scan.rs                      184
@@ -919,11 +922,12 @@ src/
             tests.rs                         549  [test]
             window_scan.rs                    85
             wire.rs                          121
-        interproc/                          3059  (17 files)
+        interproc/                          3093  (18 files)
           accessor_stamp.rs                  104
+          call_world.rs                       63
           interface.rs                       145
-          mod.rs                              20
-          sealed_callees.rs                  268
+          mod.rs                              22
+          sealed_callees.rs                  234
           sealed_callees_tests.rs            113  [test]
           size_ctx.rs                        373
           whole_program.rs                    53
@@ -931,14 +935,14 @@ src/
             derive.rs                        338
             mod.rs                           318
             tracked.rs                       132
-          whole_program/                    1308  (7 files)
+          whole_program/                    1311  (7 files)
             assumed.rs                        90
             candidate.rs                     125
             fixpoint.rs                      239
             keys.rs                          184
             propose.rs                       329
             sites.rs                         195
-            unit.rs                          146
+            unit.rs                          149
         invariant/                          1720  (15 files)
           class_derivation.rs                173
           class_invariant.rs                  76
@@ -1161,7 +1165,7 @@ src/
         run.rs                                44
         seed.rs                              358
         stamp.rs                             275
-    shared/                                 2993  (18 files)
+    shared/                                 2966  (18 files)
       call_graph.rs                           74
       callee_lists.rs                        117
       div_facts.rs                           179
@@ -1172,7 +1176,7 @@ src/
       mul_induction.rs                       272
       nonneg_facts.rs                        196
       purity_compose.rs                      119
-      return_summary.rs                      319
+      return_summary.rs                      292
       handle_flow/                          1290  (7 files)
         flow.rs                              292
         handles.rs                            98

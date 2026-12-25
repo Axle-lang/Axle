@@ -42,6 +42,8 @@
 //! - **Handler entry** ([`handler_entry`]) — which state a `catch` starts from,
 //!   stated once per lattice as the policy its question calls for, and built
 //!   from what the walk of the protected block observed.
+//! - **Last inputs** ([`last_inputs`]) — which nodes of a repeated sweep are worth
+//!   visiting again: those whose inputs moved since their last visit.
 //! - **Loop cycle** ([`loop_cycle`]) — the turn cap of a loop header's fixpoint,
 //!   argued from the caller's lattice height, and a verdict that is a settled
 //!   state or a refusal carrying the entry state back, never a truncated ascent
@@ -67,6 +69,7 @@ pub mod conjunctive;
 pub mod forward;
 pub mod gfp;
 pub mod handler_entry;
+pub mod last_inputs;
 pub mod lattice;
 pub mod loop_cycle;
 pub mod loop_invariant;

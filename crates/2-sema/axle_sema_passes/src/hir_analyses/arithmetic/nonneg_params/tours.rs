@@ -10,12 +10,13 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
 use axle_interval::Interval;
 
 use axle_hir::program::{HirLoopGuardRanges, HirProgram};
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
+use axle_sema_kernel::dataflow::last_inputs::LastInputs;
 
 use super::plan::SeedingPlan;
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
@@ -25,7 +26,7 @@ use crate::hir_analyses::return_summary::ReturnSummaries;
 /// How many times the seeding is repeated — a bound on call-chain depth, not on
 /// convergence: the loop stops as soon as a tour adds nothing. Each tour carries
 /// the fact one call **hop** further, and costs one extra `range` interpretation
-/// of the newly-seeded functions.
+/// of the bodies it reaches.
 const MAX_SEED_TOURS: u32 = 8;
 
 /// Seed the integer parameters of every fully-visible function from their call
@@ -72,12 +73,26 @@ impl FactCounts {
     }
 }
 
-/// What the tours of one run carry from one tour to the next: the completeness
-/// oracle and the shape of the program, both read once, and the summary table
-/// that remembers what each function was derived from.
+/// Everything the interpretation of one body reads that a tour can grow.
+///
+/// The summaries matter as much as the seeds. One is consumed at the call site, and
+/// the caller need not have a seed of its own: `main` never does, its callers being
+/// outside the program, and `main` is where a driver loop threading `s = mix(s)`
+/// usually lives.
+#[derive(PartialEq)]
+struct BodyInputs {
+    /// The proven interval of each seeded parameter; an absent one reads ⊤.
+    seeds: HashMap<ParamId, Interval>,
+    summaries: CalleeSummaries,
+}
+
+/// What the tours of one run carry from one tour to the next: what is read of the
+/// program once, and what each body was last read under.
 struct SeedingTours {
     enumerated: EnumeratedCalls,
     plan: SeedingPlan,
+    declared: CalleeSummaries,
+    interpreted_under: LastInputs<FunctionId, BodyInputs>,
     summaries: ReturnSummaries,
 }
 
@@ -92,48 +107,65 @@ impl SeedingTours {
             .functions
             .iter()
             .any(|f| f.is_program_entry() && !f.is_native);
-        // The call graph does not change across tours, so the completeness answer
-        // is computed once and re-read.
-        is_final_binary.then(|| Self {
-            enumerated: EnumeratedCalls::build(program),
-            plan: SeedingPlan::of(program),
-            summaries: ReturnSummaries::of(program),
+        is_final_binary.then(|| {
+            let declared = CalleeSummaries::declared_windows_of(program);
+            Self {
+                enumerated: EnumeratedCalls::build(program),
+                plan: SeedingPlan::of(program),
+                interpreted_under: Self::after_range(program, &declared),
+                declared,
+                summaries: ReturnSummaries::of(program),
+            }
         })
     }
 
+    /// Where `range` left every body: interpreted under no seed and no summary, so
+    /// a body the tours prove nothing new for is never read again.
+    fn after_range(
+        program: &HirProgram,
+        declared: &CalleeSummaries,
+    ) -> LastInputs<FunctionId, BodyInputs> {
+        LastInputs::after(program.functions.iter().map(|f| {
+            let inputs = BodyInputs {
+                seeds: HashMap::new(),
+                summaries: declared.clone(),
+            };
+            (f.id, inputs)
+        }))
+    }
+
     /// One seeding tour: compute every parameter seed from the current facts,
-    /// re-interpret the bodies that can consume one, and publish the return
-    /// summaries the next tour reads.
+    /// re-interpret the bodies whose inputs moved, and publish the return summaries
+    /// the next tour reads.
     ///
     /// The seeds are computed in full, under a shared borrow, before any body is
     /// touched, so the re-interpretation can take `&mut` on each function in turn;
     /// node ids are program-globally unique, so the per-function marks merge flat.
-    /// A function with no seed row reads its parameters as ⊤ — the conservative
-    /// fact — and the callers of a summarised callee land there. One snapshot of
-    /// the summaries serves the whole tour: only the final publication writes them.
+    /// One snapshot of the summaries serves the whole tour: only the final
+    /// publication writes them.
     fn run_one(&mut self, program: &mut HirProgram) {
-        let seeds = self.plan.param_seeds(program, &self.enumerated);
-        let known = CalleeSummaries::of(program);
-        if seeds.is_empty() && known.is_empty() {
-            // Nothing to seed and nothing to consume, but a summary can still be
-            // derived from the bodies as they are — the first one ever published
-            // comes from here. Leaving the counts untouched when none is derivable
-            // is what tells the engine this is the fixpoint.
-            self.summaries.publish(program, self.plan.callees(), &known);
-            return;
-        }
+        let mut seeds = self.plan.param_seeds(program, &self.enumerated);
+        let known = self.declared.refreshed_from(program);
+        let callees = self.plan.callees();
+
         let mut new_marks: HashMap<HirNodeId, Interval> = HashMap::new();
         let mut new_guards: HashMap<HirNodeId, HirLoopGuardRanges> = HashMap::new();
-        for fid in self.plan.bodies_to_reinterpret(program, &seeds, &known) {
-            let param_seeds = seeds.get(&fid).cloned().unwrap_or_default();
-            if let Some(f) = program.functions.get_mut(fid.0 as usize) {
-                let marks = range::interpret_with_param_seeds(f, param_seeds, &known);
-                new_marks.extend(marks.nonneg);
-                new_guards.extend(marks.loop_guards);
-            }
+        for f in &mut program.functions {
+            let inputs = BodyInputs {
+                seeds: seeds.remove(&f.id).unwrap_or_default(),
+                summaries: known.read_by(f.id, callees),
+            };
+            let Some(inputs) = self.interpreted_under.moved(f.id, inputs) else {
+                continue;
+            };
+            let marks =
+                range::interpret_with_param_seeds(f, inputs.seeds.clone(), &inputs.summaries);
+            new_marks.extend(marks.nonneg);
+            new_guards.extend(marks.loop_guards);
         }
+
         program.extend_nonneg_values(new_marks);
         program.extend_loop_guard_ranges(new_guards);
-        self.summaries.publish(program, self.plan.callees(), &known);
+        self.summaries.publish(program, callees, &known);
     }
 }

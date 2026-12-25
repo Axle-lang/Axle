@@ -14,6 +14,7 @@ what is the answer shaped as?
    ├─ a set refined down from a guess ───▶ refine_greatest_fixpoint[_batch] · assume_verify_loop_invariants
    ├─ the same, each verdict an "all of" ─▶ conjunctive::Requirements
    ├─ a state folded round by round ─────▶ iterate_to_fixpoint · loop_cycle::settle_loop_cycle
+   ├─ did a node's inputs move since its last visit ─▶ last_inputs::LastInputs
    ├─ the state a `catch` starts from ───▶ handler_entry::ProtectedBlock::handler_entry
    └─ which nodes lie on a cycle ────────▶ nodes_on_cycle
 ```
@@ -31,6 +32,7 @@ what is the answer shaped as?
 | `forward_dataflow_widened` | forward solve with delayed widening at loop headers | terminates by `max_iters` per stretch; settles a loop before reading the code after it; re-evaluates only nodes whose inputs moved | `meet`, `transfer`, `widen` pure; `widen` over-approximates the join and has finite height | `bounds::relational::dataflow::flow` |
 | `loop_cycle::settle_loop_cycle` | a loop header's state walked to its fixpoint | the cap is a `TurnBound` argued from the lattice height and the loop size; an unsettled walk is a `#[must_use] CycleVerdict::Unsettled` that hands the untouched entry back | the ascent steps given to `TurnBound::for_ascent` are an honest bound; `step` is monotone | `hir_checks::ownership::flow`, `hir_checks::ownership::place_aliases`, `hir_checks::ownership::closeable_check` |
 | `iterate_to_fixpoint` | fold of one state under a step function | at most `max_iters` rounds; `Fixpoint::trusted` returns the state only when converged | the consumer decides what an unconverged run means | `arithmetic::nonneg_params::tours`, `bounds::relational::fault::fault_lower` (`inline_locals`), `hir_passes::dispatch::inline_trivial` |
+| `last_inputs::LastInputs` | which nodes of a repeated sweep to visit again | `moved` answers the inputs once and `None` until they change; a visit made before the sweep counts (`after`) | the inputs hold everything the visit reads: one left out keeps a stale answer | `arithmetic::nonneg_params::tours`, `shared::return_summary` |
 | `refine_greatest_fixpoint[_batch]` | largest self-consistent subset of candidates | candidate set shrinks monotonically; bounded by the candidate count | the `check` predicate is sound for the set it keeps | `bounds::relational::invariant` (batch), `bounds::relational::container::positivity` |
 | `conjunctive::Requirements` | largest self-consistent subset when a candidate holds iff everything it needs holds | one propagation from the refuted nodes, `O(nodes + edges)`; a need outside the universe refutes its node | every need of a node is posted: an omitted edge lets a node hold unchecked | `hir_passes::nullability` (`body_reading`, `param_nullability`) |
 | `assume_verify_loop_invariants` | greatest fixpoint: assume at header, verify at back edge | at most `n + 1` solves; the active set strictly shrinks | `solve` returns `n` verdicts and is monotone in the assumed set | `bounds::relational::interproc::whole_program::fixpoint` |
@@ -338,6 +340,7 @@ result. The kernel states this contract explicitly in every interface.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/` — `solve_forward` (`forward.rs`), `FixpointSpec` / `Solved` (`spec.rs`), `propagate_bounded` / `propagate_joined` / `grow_worklist` (`sets.rs`).
 - `crates/2-sema/axle_sema_kernel/src/dataflow/loop_cycle.rs` — `settle_loop_cycle`, `TurnBound`, `CycleVerdict`, `Unsettled`.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/forward/` — `forward_dataflow_widened` (`widened.rs`) and the building blocks the forward solvers share (`meet_all`, `in_state_from`, `EdgeKind`, in `arrival.rs`).
+- `crates/2-sema/axle_sema_kernel/src/dataflow/last_inputs.rs` — `LastInputs`.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/gfp.rs` and `dataflow/loop_invariant.rs` — the downward drivers.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/handler_entry.rs` — `HandlerEntry`, `HandlerLattice`, `ProtectedBlock`.
 

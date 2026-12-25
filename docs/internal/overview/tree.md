@@ -922,19 +922,23 @@ src/
     window.rs                                 76
     facts/                                     0  (1 files)
       tests.rs                               673  [test]
-  dataflow/                                 3233  (20 files)
+  dataflow/                                 3424  (23 files)
     conjunctive.rs                           136
-    forward.rs                               332
     gfp.rs                                    93
     handler_entry.rs                         122
+    last_inputs.rs                            53
     lattice.rs                               393
     loop_cycle.rs                             90
     loop_invariant.rs                        155
     loop_jumps.rs                            155
-    mod.rs                                   364
+    mod.rs                                   367
     must_assigned.rs                          84
     tests.rs                                 617  [test]
     transitive.rs                            123
+    forward/                                 467  (3 files)
+      arrival.rs                             116
+      mod.rs                                  15
+      widened.rs                             336
     pending/                                 406  (3 files)
       mod.rs                                 308
       obligations.rs                          98
