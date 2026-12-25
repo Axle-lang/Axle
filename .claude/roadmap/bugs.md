@@ -147,6 +147,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1229` | What a loop that mixes two owners still leaks | 🟠 | `sema · drop_insertion × loops` |
 | `§1230` | Four ownership leaks met while fixing others | 🟠 | `sema · drop_insertion` |
 | `§1231` | A nullable function cannot be called after its null check | 🟢 | `sema · calls × narrowing` |
+| `§1233` | A `match` whose arms return, in a function that answers `T \| null`, fails LLVM verification | 🟡 | Requested by a server program |
 
 ## Leaks and memory releases
 
@@ -2345,7 +2346,7 @@ Measured with `axle build --alloc-stats` (allocations / frees):
 | the same field returned through a function (`return same(self.f);`), then replaced by a store | 2 / 1 | return a copy |
 | the `return` expression borrows from a local, or nests a temporary | borrowBad 150 / 100, nestBad 200 / 100 | bind each step to a local, return the last |
 | a local is lent to a call whose result is then returned, even through a `let` | 350 / 250 | `drop` the local before `return` |
-| a field receives the enum returned by a method of a local object | 100 / 0 | none found but to avoid the field |
+| a field receives the enum returned by a method of a local object | 100 / 0 | pass `x.method() as i32` to a function that answers a literal of the enum, and store that: 1000 / 1000 |
 | one element-to-element move (`a[i] = a[j]`) exists anywhere for that array field: its objects are never freed, even where the move does not run | 250 / 50 in both cases; the same through a generic container that has a `swapRemove`, never called: 500 / 100 | never move; keep a `live` flag per slot |
 | a temporary is made to the right of `||` | 50 / 0 | bind it first |
 | an array element that was used is overwritten by a new object | 350 / 150 | `drop` the element first |
@@ -3704,3 +3705,168 @@ Measured with `--alloc-stats`, the same at `-O 0`, `-O 1` and `-O 2`: 1000 alloc
 **Guard**: the program above frees as many blocks as it allocates.
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-24.
+
+### §1233 — A `match` whose arms return, in a function that answers `T | null`, fails LLVM verification 🟡
+
+```axle
+fn pick(kind : i32) : i32 | null {
+    match kind {
+        0 => { return 5; },
+        _ => { return null; },
+    }
+}
+
+fn main() : void {
+    println("${pick(0) == null}");
+}
+```
+
+`axle build` answers « module failed LLVM verification: Invalid InsertValueInst operands! `%nullable.value =
+insertvalue { i1, i32 } { i1 true, i32 undef }, i8 %match.val, 1` ». Same failure when the answer is an enum. The value
+of the `match` itself, an `i8` that no arm produces, is wrapped as the result of the function. `axle check` accepts the
+program; it is refused only once lowered.
+
+**Workaround**: an `if` chain of `return`, which builds and answers right.
+**Guard**: the program above builds and prints `false`; the same with an enum.
+**Severity**: 🟡 (valid program refused by codegen, never a wrong binary).
+**Source**: requested by a server program, axle 0.25.0, 2026-12-24.
+
+### §1243 — A loop that copies an array of `Shared` becomes a raw copy that counts no reference: the handles are freed while in use 🔴
+
+Memory corruption in a program with no `unsafe`, from `-O 1` up. Growing a list of `Shared` by hand is enough:
+
+```axle
+class Cell {
+    pub n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+}
+
+class Cells {
+    items : Shared<Cell>[];
+
+    constructor(count : i32) {
+        self.items = new Shared<Cell>[count];
+        for (i of 0..count) {
+            self.items[i] = share new Cell(i);
+        }
+    }
+
+    pub fn grow(mut self, used : i32, capacity : i32) : void {
+        var bigger : Shared<Cell>[] = new Shared<Cell>[capacity];
+        for (i of 0..used) {
+            bigger[i] = self.items[i];
+        }
+        self.items = bigger;
+    }
+
+    pub fn first(self) : i32 {
+        return self.items[0].n;
+    }
+}
+
+fn main() : i32 {
+    var sum : i64 = 0;
+    for (r of 0..1000) {
+        var cells : Cells = new Cells(8);
+        cells.grow(8, 16);
+        sum += cells.first() + 1;
+    }
+    println("${sum}");
+    return 0;
+}
+```
+
+| Level | Result |
+|---|---|
+| `-O 0` | prints 1000, 2,000 allocations, 2,000 frees |
+| `-O 1`, `-O 2`, `-O 3` | aborts: « axle: shared refcount: strong count underflow » |
+
+In a larger program nothing says so: a server died with `0xC0000374` (heap corruption) at the first client that connected, and the same list written as a generic `Vec<T>` died of a segmentation fault (exit 139).
+
+**Cause**, read in `--emit=hir -O 1`:
+
+```
+var bigger : Shared<Cell>[] = new Shared<Cell>[param#2];
+local#0[0..param#1] = self.field#0[0..param#1];
+var __ret2 : Shared<Cell>[] = self.field#0;
+self.field#0 = local#0;
+free_array(local#2) [refcount_dec];
+```
+
+The loop has become a range copy, which adds no reference, while the old array is still released with `refcount_dec`: each handle loses a count that was never taken.
+
+| Variant | At `-O 1` to `-O 3` |
+|---|---|
+| `bigger[i] = self.items[i];` | corrupts |
+| the same, with `new Shared<Cell>[capacity as i64]` | corrupts |
+| `bigger[i as i64] = self.items[i as i64];` | right |
+| `let held : Shared<Cell> = self.items[i]; bigger[i] = held;` | right |
+
+The two right forms are not recognised as a copy. `string[]` copied by the same loop is right.
+
+**Fix**: the idiom refuses an element whose copy must do something (`Shared`, and any struct or enum that holds one), or the range copy takes one reference per element. The second keeps the speed for a grown list only if the pair with `refcount_dec` cancels: old array given up whole, nothing to count and nothing to drop.
+**Workaround**: name the element before it is stored.
+**Guard**: the program above at every level, frees equal to allocations; the same with a struct that holds a `Shared`, with a generic `Vec<T>`, and with a source array that stays in use after the copy.
+**Severity**: 🔴 (valid program, memory freed while in use, silent).
+**Size**: S
+**See also** `§1244`: the same idiom, on numbers, loses an object.
+**Source**: requested by a server program, axle 0.25.0, Windows 11, 2026-12-25.
+
+### §1244 — An object is never freed when the function returns the plain array copy one of its methods made 🟠
+
+```axle
+class List {
+    items : i32[];
+    size : i32;
+
+    constructor(size : i32) {
+        self.items = new i32[size];
+        self.size = size;
+    }
+
+    pub fn toArray(self) : i32[] {
+        var out : i32[] = new i32[self.size];
+        for (i of 0..self.size) {
+            out[i] = self.items[i];
+        }
+        return out;
+    }
+}
+
+@inline(never)
+fn copyOfNew(size : i32) : i32[] {
+    let list : List = new List(size);
+    return list.toArray();
+}
+
+fn main() : i32 {
+    var sum : i64 = 0;
+    for (i of 0..100) {
+        let a : i32[] = copyOfNew(8);
+        sum += a[1];
+    }
+    println("${sum}");
+    return 0;
+}
+```
+
+Measured with `--alloc-stats`:
+
+| Form | `-O 0` | `-O 1` |
+|---|---|---|
+| the program above | 200 allocations, 200 frees | 200 and **100** |
+| `out[i as i64] = self.items[i as i64]`, `new i32[self.size as i64]` | 200, 200 | 200, 200 |
+| `out[i] = self.items[i] + 1` | 200, 200 | 200, 200 |
+| `let r : i32[] = list.toArray(); return r;` | 200, 200 | 200, 200 |
+
+At `-O 2` LLVM removes the object of this small program. With a list filled by `push`, the loss stays: 400 allocations and 300 frees at `-O 1`, `-O 2` and `-O 3`.
+
+**Probable cause**, not proved: once the loop is a range copy, the result is no longer seen as fresh but as a part of the receiver, so the receiver is kept for it. Same family as `§1203`.
+**Workaround**: name the result before the `return`.
+**Guard**: the four rows, frees equal to allocations; the list filled by `push` at `-O 2`.
+**Severity**: 🟠 (silent leak, one object a call).
+**Size**: to be measured.
+**Source**: requested by a server program, axle 0.25.0, Windows 11, 2026-12-25.

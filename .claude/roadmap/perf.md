@@ -148,6 +148,15 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 959 | A new `HashMap` allocates three arrays at construction, even when it stays empty | 🟢 | Open items consolidated from the audits |
 | 960 | The SIMD probe loop is copied in seven methods of the map; a shared helper is blocked by a memory-ownership rule | 🟢 | Open items consolidated from the audits |
 | 973 | Design targets without a measurement: per-task memory ceiling, carrier local queues | 🟢 | Open items consolidated from the audits |
+| 1234 | Making and dropping an array costs time in proportion to its size, a hundred times the C cost at 8 KiB | 🔴 | Requested by a server program |
+| 1235 | A loop that leaves at the first match is never vectorised: search, equality, first difference | 🔴 | Requested by a server program |
+| 1236 | A method loop that reads `self.w` and stores through `self.out[i]` stays scalar: five times slower than with two locals | 🔴 | Requested by a server program |
+| 1237 | A `string` does not remember its hash: a map lookup reads the whole key again each time | 🟠 | Requested by a server program |
+| 1238 | Two stores side by side, `out[2 * i]` and `out[2 * i + 1]`, are not vectorised: ten times slower than an interleaving shuffle | 🟠 | Requested by a server program |
+| 1239 | A division by a number that does not change in the loop is done in full at every turn | 🟡 | Requested by a server program |
+| 1240 | A graph of objects dropped together is released one block at a time | 🟠 | Requested by a server program |
+| 1241 | An array filled whole by a copy loop is zeroed first | 🟡 | Requested by a server program |
+| 1242 | The position of the least element, and a copy in reverse order, are left to scalar code | 🟢 | Requested by a server program |
 
 ---
 
@@ -3531,3 +3540,146 @@ The relational kill rule treats any hand-off to another task as a mutation of ev
 **Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`__stringByteAt`), `crates/4-runtime/axle_runtime/src/ffi/marshal/byte_at.rs`.
 **Size**: S
 > **To reconfirm:** whether the better answer is `getU64LE` accepting a `string`, or `byteAt` losing its tests under a proven range.
+
+### §1234 — Making and dropping an array costs time in proportion to its size, a hundred times the C cost at 8 KiB 🔴
+
+A program that makes a `u8[]`, writes one byte in it and drops it pays for every byte. The same loop in C (`clang -O2`, default runtime of the system) does not:
+
+| Bytes | Axle | C, `malloc` + `free` | C, `calloc` + `free` |
+|---|---|---|---|
+| 16 | 24 ns | 15 ns | 16 ns |
+| 256 | 91 ns | 15 ns | 17 ns |
+| 1,024 | 197 ns | 16 ns | 20 ns |
+| 4,096 | 1,060 ns | 16 ns | 34 ns |
+| 8,192 | 1,873 ns | 16 ns | 46 ns |
+| 65,536 | 19,544 ns | 73 ns | 421 ns |
+
+The zeroing asked by `new` does not explain it: C with `calloc` stays at 46 ns for 8 KiB, and an Axle array filled whole, which goes through `malloc`, costs the same as one made by `calloc`. The IR of the maker holds one `calloc` and nothing else; the release goes through `__axle_runtime_huge_free`. So the time is spent under one of these two calls.
+
+What it does to a program: copying 512 `i64` into a new array takes 850 ns, into an array kept 28 ns. Every codec, chunk or packet that returns a fresh array pays it, and the only remedy is to pass buffers around by hand.
+
+**Repro**: `fn made(n : i64) : u8[] { let out : u8[] = new u8[n]; out[n - 1] = 1; return out; }` marked `@inline(never)`, called 4,000 times for each size and timed with `nanoTime()`.
+**Missing fact.** Not established: which call spends the time. To look at first: the C runtime the program is linked with (a debug heap fills blocks on both calls), then `__axle_runtime_huge_free`.
+**Guard.** A bench row: 8 KiB made and dropped under 100 ns on Windows, and the ratio between 256 B and 8 KiB under 3 below the "huge" tier.
+**Size**: to be measured.
+**See also** `§800` (every array release goes through the huge path), `§1241`.
+> **To reconfirm:** Linux was not measured.
+**Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
+
+### §1235 — A loop that leaves at the first match is never vectorised: search, equality, first difference 🔴
+
+`indexOf`, "are these two arrays equal", "is one negative", "how many bytes match" all stay scalar, one element a turn, though nothing in the body has an effect. LLVM does not vectorise these shapes from the IR it is given, and the sema rewrite takes no loop with a `return` or a `break`. These are the inner loops of maps, parsers, compressors and palettes.
+
+| Shape, 1,024 and 4,096 `i32` | Plain loop | Written with `i32x4` | |
+|---|---|---|---|
+| position of a value | 0.198 ns | 0.051 ns | 3.9x |
+| two arrays equal | 0.233 ns | 0.046 ns | 5.1x |
+
+**Repro**: `for (i of 0..a.length) { if (a[i] == wanted) { return i as i32; } } return -1;`, and `for (i of 0..a.length) { if (a[i] != b[i]) { return false; } } return true;`: no vector type in the `-O 2` IR.
+**Fix to study**: blocks of lanes compared, `movemask` tested once a block, and the scalar loop for the block that answers. Reading ahead is safe when the length of each array is known to cover the whole block, which the bounds analyses already prove. Equality of two whole arrays can become one `memcmp`.
+**Guard.** An IR test per shape (`vector.body` or `memcmp` present), a run test with the match at every position of a block, and a loop whose body has an effect that must stay scalar.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/auto_vectorize/`.
+**Size**: L
+**Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
+
+### §1236 — A method loop that reads `self.w` and stores through `self.out[i]` stays scalar: five times slower than with two locals 🔴
+
+```axle
+for (i of 0..self.w) { self.sums[i] = self.cells[i] * 3 + self.w; }     // 0.250 ns an element, scalar
+let w = self.w; let from = self.cells;
+for (i of 0..w) { self.sums[i] = from[i] * 3 + w; }                      // 0.050 ns an element, vectorised
+```
+
+The store of an `i32` element may, for LLVM, overwrite the `i32` field `w` and the array field, so both are read again at each turn and the loop cannot be widened. No Axle program can make an element of a `new i32[]` overlap a field of an object. The natural way to write a method is the slow one, and the hot loops of three large programs bind their fields by hand for this reason.
+
+**Missing fact.** The same as `§322` (an element leaf disjoint from the field leaf), measured there on one `len` load and called invisible: here it decides whether the loop is vectorised at all, hence 🔴. Hoisting the fields in sema, when the body holds no call and no store to that field, would do as well.
+**Repro**: the two loops above as methods of a class with `w : i32`, `cells : i32[]`, `sums : i32[]`, marked `@inline(never)`.
+**Guard.** An IR test: the first form contains `vector.body` and no load of `w` in the loop; a body that writes `self.w` keeps its reads.
+**Where**: see `§322`; `crates/2-sema/axle_sema_passes/src/hir_passes/loops/licm/`.
+**Size**: M
+**Depends on**: `§322`; `§308` is the same family through a raw pointer.
+**Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
+
+### §1237 — A `string` does not remember its hash: a map lookup reads the whole key again each time 🟠
+
+`HashMap<string, V>.getOrDefault` on a map of eight entries, same key objects at every turn:
+
+| Key | Time |
+|---|---|
+| `i32` | 1.7 ns |
+| `string` of 5 letters | 7.5 to 8.3 ns |
+| `string` of 66 letters | 14.2 to 14.6 ns |
+
+The time grows with the length: the key is hashed, then compared, over all its bytes, even when the object looked for is the one stored. The JVM keeps the hash in the string and compares the references first. The difference was measured on the search of a tag by its name: 6.2 ns against 1.3 ns.
+
+**Fix to study**: (1) compare the addresses before the bytes; (2) a hash word in the header of heap strings, filled at the first use; (3) for a literal key, the hash worked out at compile time. The seed of the map (`§1031`) must be mixed in after the kept hash, and the kept hash must itself resist chosen keys: a weak one would let a client fill one bucket.
+**Repro**: two maps with the keys `name0`..`name7` and a 66-letter prefix followed by the number, 1,024 lookups a round.
+**Guard.** A bench row: a lookup with a 66-letter key kept by the caller costs less than 1.3 times one with a 5-letter key.
+**Where**: `crates/5-stdlib/axle_stdlib/axle/collections/hashmap.axle`, the string header in `crates/4-runtime/axle_runtime/src/`.
+**Size**: L
+**See also** `§811` (the hash called twice in a turn).
+**Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
+
+### §1238 — Two stores side by side, `out[2 * i]` and `out[2 * i + 1]`, are not vectorised: ten times slower than an interleaving shuffle 🟠
+
+Splitting bytes into nibbles takes 0.252 ns a byte with the plain loop and 0.024 ns with two `shuffle` on `u8x16`. Same shape: grey to RGBA, mono to stereo, UTF-8 to UTF-16, complex numbers. LLVM has the transformation (interleaved access groups), but one bounds test stays in the loop even though `out.length < a.length * 2` returned above it, and a loop with a trap is not widened.
+
+**Repro**: `if (out.length < a.length * 2) { return; } for (i of 0..a.length) { out[i * 2] = a[i] & 15; out[i * 2 + 1] = a[i] >> 4; }` over `u8[]`: one `axle_panic_oob` and no vector type at `-O 2`.
+**Missing fact.** `i < n` and `2 * n <= out.length` give `2 * i + 1 < out.length`: a scaled index against a scaled length.
+**Guard.** An IR test: no trap and a `vector.body`; with `out.length < a.length * 2 - 1` the test stays.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/`.
+**Size**: M
+**See also** `§931` (strided and gather accesses), `§1112` (`i * n + j`).
+> **To reconfirm:** that LLVM widens the loop once the trap is gone.
+**Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
+
+### §1239 — A division by a number that does not change in the loop is done in full at every turn 🟡
+
+A constant divisor becomes a multiplication; a divisor read before the loop does not. `out[i] = a[i] / d` over `i32` takes 1.07 ns an element and stays scalar, since the baseline has no vector division. With the reciprocal worked out once before the loop it takes 0.44 ns, 2.4x. Grids, palettes, buckets, tables and tick intervals all divide by a size read from a field.
+
+**Fix to study**: the magic number and shift of the divisor worked out once in the preheader (the algorithm is in `axle_common`, used for constants, and in `strength_reduce.rs`), then a high multiply in the body, with the zero and `-1` tests hoisted. Only when the loop runs enough turns to repay it.
+**Repro**: `for (i of 0..n) { out[i] = a[i] / d; }`, `d` a parameter: `sdiv` in the body at `-O 2`. The 0.44 ns were measured with a product by an `f64` reciprocal, right only for the values of the bench: it gives the order of the gain, not the fix.
+**Guard.** An IR test: no `sdiv` in the loop; a run test over every sign, `d` = 1, -1, the least integer, and the abort on 0.
+**Size**: L
+**Depends on**: `§1039` (high multiply) for 64-bit divisors.
+**Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
+
+### §1240 — A graph of objects dropped together is released one block at a time 🟠
+
+An object holding 256 `Shared` leaves, each with one array of 8 `i64`, costs 42 ns a leaf to make and drop, and the drop runs on the thread that lets go of the root. Loading 14,324 such objects in a server takes 76 to 80 ms on eight workers, and 122 to 130 ms once they are freed: freeing costs more than half as much as loading.
+
+**Fix to study**: (1) a region a value owns, so that a tree whose parts never leave it is dropped as a whole (`§6.1` widens this for frames only, not for a tree that is returned); (2) handing a large drop to an idle worker, when no destructor has an effect; (3) inline storage of an owned array of fixed length, which removes one block per leaf.
+**Repro**: `class Leaf { pub data : i64[]; }`, `class Tree { pub parts : Shared<Leaf>[]; }`, 1,000 trees of 256 leaves.
+**Guard.** A bench row for the tree, and the balance of `--alloc-stats`.
+**Size**: XL
+**See also** `§6.1`, `§672`, `§1234` (part of the 42 ns is the cost of the blocks themselves).
+**Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
+
+### §1241 — An array filled whole by a copy loop is zeroed first 🟡
+
+`let out : i64[] = new i64[n]; for (i of 0..n) { out[i] = v + i; }` allocates with `malloc`: the analysis sees that every cell is written. Put `out[i] = a[i]` in the body, with `n = a.length`, and the loop becomes one `llvm.memcpy` over the whole block, but the allocation stays a `calloc`: the block is written twice. It is the most common way to fill a new array.
+
+**Cost** 🟡: in C, `calloc` over `malloc` is 30 ns at 8 KiB and 350 ns at 64 KiB. In Axle it is hidden today behind `§1234`.
+**Missing fact.** `unzeroed_alloc` reads the element stores and not the copy the idiom pass has made of them.
+**Guard.** An IR test: `malloc` for the copy of `n` cells into an array of `n`; `calloc` when the copy is shorter.
+**Where**: the `unzeroed_alloc` analysis and the array copy idiom of `axle_sema_passes`.
+**Size**: S
+**See also** `§801`, `§810`: other fills the same proof misses.
+**Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
+
+### §1242 — The position of the least element, and a copy in reverse order, are left to scalar code 🟢
+
+Two short loops every program holds. Over 4,096 `i32`:
+
+| Shape | Plain loop | By hand | |
+|---|---|---|---|
+| position of the least element | 0.125 ns | 0.078 ns (the least first, then its position) | 1.6x |
+| `out[i] = a[n - 1 - i]` | 0.093 ns | 0.049 ns (`shuffle([3, 2, 1, 0])`) | 1.9x |
+
+The least value alone is vectorised; adding `at = i` beside it is what stops the loop.
+
+**Repro**: `if (a[i] < low) { low = a[i]; at = i as i32; }`, and the reversed copy after `if (out.length < n) { return; }`: no vector type in the `-O 2` IR of either.
+**Guard.** An IR test per shape; for the position, a run test with equal least values (the first must win).
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/auto_vectorize/`.
+**Size**: M
+**Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.

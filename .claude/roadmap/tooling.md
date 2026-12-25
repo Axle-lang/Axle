@@ -46,6 +46,7 @@
 | `§18.5` | Long-tail | — | Benchmarks and measurement |
 | `§42` | The two sides of the allocation counter do not cover the same paths | — | Benchmarks and measurement |
 | `§1232` | The live blocks of `--alloc-stats` do not say which line allocated them | 🟡 | Benchmarks and measurement |
+| `§1245` | No MCP tool answers « what does the compiler make of this region, and what can go wrong there » with the project around it | 🟠 | MCP server, introspection and tools for agents |
 | `§492` | No MCP profiling tool: an agent reads a terminal report | 🟡 | Benchmarks and measurement |
 | `§493` | What the instrumented tree does not see | 🟡 | Benchmarks and measurement |
 | `§494` | `axle profile --sample`: Windows ignores `--frequency` and `--timeout`, the other platforms have nothing | 🟢 | Benchmarks and measurement |
@@ -3301,3 +3302,57 @@ axle-alloc-stats: live size=40 count=3 kind=block
 **Where**: `crates/3-codegen/axle_codegen/src/compiler/alloc_stats.rs`, `crates/4-runtime/axle_runtime/src/mem/stats/`.
 **Docs**: `docs/internal/runtime/modules/memory.md`, `docs/internal/overview/introspection.md`.
 **Size**: M.
+
+### §1245 — No MCP tool answers « what does the compiler make of this region, and what can go wrong there » with the project around it 🟠
+
+`axle_hir`, `axle_llvm`, `axle_own` and `axle_facts` each show one side of one function, by its name. An agent that reviews a change holds a file and some lines. It must find the functions, call four tools, and match the answers to the source by hand; so it does not, and reads the source alone.
+
+**What it cost** (a server, 2026-12-25). A change that only removed `as i64` from indexes passed the review of the source, every test and 48.9 million compared lines. The server then died at the first client. The HIR of one function showed it at once: a loop turned into a range copy that takes no reference, next to `free_array [refcount_dec]` (`§1243`). The same change had made an object unfreed in another file (`§1244`). Finding both took a bisection by commit, then by file, then by function, each step a full build.
+
+**What is needed**: one tool, `axle_inspect`, asked by **scope**.
+
+| Scope | Example |
+|---|---|
+| lines of a file | `vec.axle:253-262` |
+| a function, a class | `Vec.grow` |
+| a file, a folder, a package | `src/collections/`, `my_package` |
+| a change | the working tree against `HEAD`, or between two commits |
+
+**The project stays around it.** The whole project is compiled as `axle build` does it: `axle.toml`, dependencies, profile, optimisation level. Only the answer is cut to the scope. A file analysed alone would lie: a generic has no body before it is instantiated, and inlining, ownership of a parameter and `noalias` depend on the callers. So the answer names, for the scope:
+
+- the instances really built, and by whom (`Vec<Shared<Block>>`, from `cache.axle:41`), since only some of them may be wrong;
+- the callers and callees outside the scope whose facts decided something inside it;
+- the level and the target it was read at.
+
+**The answer**, one row a source line, worst first, bounded:
+
+| Group | What is said of a line |
+|---|---|
+| Memory | a handle copied with no count taken, a count given back twice, an owner never released and why, a borrowed part that outlives its owner |
+| Stops | what may abort here: index test kept, division, null, narrowing, panic reached by a call |
+| Errors | what may be raised and is not declared or not caught; what an exit by error leaves unfreed |
+| Rewrites | which pass changed the line and into what (loop to range copy, call removed, function inlined), from the decision journal |
+| Cost | allocation in a loop, loop not vectorised and the reason, field read again each turn, call kept in a hot loop |
+| Raw | the HIR and the IR of these lines, side by side with the source, on request only |
+
+Each row carries its certainty: **proved** by a fact of the compiler, or **to check**. No guess is shown as a defect: a list that cries wolf is read once.
+
+**The change scope** is the most useful one: same project compiled twice, and only what differs is said, « this loop is now a range copy », « this allocation is no longer released », « this index test came back ». On the change above it answers with two lines.
+
+**A check that needs no new analysis**: for each array of counted handles, the HIR must take as many references as it gives back on every path. It would have refused `§1243` in the compiler itself, for every program: worth running in debug builds of the compiler, whatever becomes of the tool.
+
+**Steps**
+
+1. scope to functions and instances, and HIR and IR cut to source lines (M);
+2. the groups Memory, Stops and Rewrites, joined from `axle_own`, `axle_facts` and the decision journal (M);
+3. the change scope (M);
+4. Errors and Cost (L).
+
+**What blocks**: IR lines need their source position, which an ordinary build does not carry (see `§1232`). The answer must say which compiler gave it (`§210`), and be paged (`§962`).
+**Not wanted**: a search engine or an index of the code; other tools do it. This one says only what the compiler knows.
+**Guard**: a fixture of two packages with the program of `§1243` in a generic class: asked for the lines of `grow`, the tool names the wrong instance, its caller in the other package and the missing count; asked for the change that removes the cast, it gives that row and no other. A sound file gives no row in Memory.
+**Where**: `crates/7-dev/axle_mcp/src/tools/`, the query declared once for the command line and the server (`§X1`).
+**Docs**: `crates/7-dev/axle_mcp/README.md`, `docs/internal/overview/introspection.md`.
+**Size**: L, in four steps that each serve alone.
+**Depends on**: `§X1`; **see also** `§234`, `§492`, `§1161`, `§1232`.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-25.

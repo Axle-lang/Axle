@@ -739,6 +739,19 @@ The table below says where each id lives today. It is the only place to update w
 | `§1195` | A `string` has no word read: eight `byteAt` are eight loads and sixteen tests | [`perf.md`](perf.md) |
 | `§1196` | No carry-less multiply, and no way for a program to ask what the processor has | [`features.md`](features.md) |
 | `§1197` | `shuffle` takes only a constant mask: no byte permutation chosen at run time | [`features.md`](features.md) |
+| `§1233` | A `match` whose arms return, in a function that answers `T \| null`, fails LLVM verification | [`bugs.md`](bugs.md) |
+| `§1234` | Making and dropping an array costs time in proportion to its size, a hundred times the C cost at 8 KiB | [`perf.md`](perf.md) |
+| `§1235` | A loop that leaves at the first match is never vectorised: search, equality, first difference | [`perf.md`](perf.md) |
+| `§1236` | A method loop that reads `self.w` and stores through `self.out[i]` stays scalar: five times slower than with two locals | [`perf.md`](perf.md) |
+| `§1237` | A `string` does not remember its hash: a map lookup reads the whole key again each time | [`perf.md`](perf.md) |
+| `§1238` | Two stores side by side, `out[2 * i]` and `out[2 * i + 1]`, are not vectorised: ten times slower than an interleaving shuffle | [`perf.md`](perf.md) |
+| `§1239` | A division by a number that does not change in the loop is done in full at every turn | [`perf.md`](perf.md) |
+| `§1240` | A graph of objects dropped together is released one block at a time | [`perf.md`](perf.md) |
+| `§1241` | An array filled whole by a copy loop is zeroed first | [`perf.md`](perf.md) |
+| `§1242` | The position of the least element, and a copy in reverse order, are left to scalar code | [`perf.md`](perf.md) |
+| `§1243` | A loop that copies an array of `Shared` becomes a raw copy that counts no reference: the handles are freed while in use | [`bugs.md`](bugs.md) |
+| `§1244` | An object is never freed when the function returns the plain array copy one of its methods made | [`bugs.md`](bugs.md) |
+| `§1245` | No MCP tool answers « what does the compiler make of this region, and what can go wrong there » with the project around it | [`tooling.md`](tooling.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |
