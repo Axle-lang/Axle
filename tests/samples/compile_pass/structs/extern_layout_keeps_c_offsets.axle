@@ -37,7 +37,7 @@ extern "C" class External {
     pub w : i64;
     pub b : i8;
 
-    constructor(x : i8, y : i64, z : i8) {
+    External(x : i8, y : i64, z : i8) {
         self.a = x;
         self.w = y;
         self.b = z;
@@ -49,7 +49,7 @@ class Packed {
     pub w : i64;
     pub b : i8;
 
-    constructor(x : i8, y : i64, z : i8) {
+    Packed(x : i8, y : i64, z : i8) {
         self.a = x;
         self.w = y;
         self.b = z;

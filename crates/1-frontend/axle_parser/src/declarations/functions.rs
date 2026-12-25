@@ -61,7 +61,6 @@ impl Parser {
         &mut self,
         start: Span,
         header: FunctionHeader,
-        check_where: bool,
     ) -> Result<DeclarationKind, ParseError> {
         // Error set: `! E1, E2` declares the return type's failure
         // component, parsed right after the return type, before the body.
@@ -73,13 +72,9 @@ impl Parser {
             vec![]
         };
 
-        if check_where {
-            if let Token::Identifier(w) = self.peek() {
-                if w == "where" {
-                    return Err(
-                        self.error_hint(ERR_WHERE_CLAUSES_UNIMPLEMENTED, HINT_WHERE_CLAUSES)
-                    );
-                }
+        if let Token::Identifier(w) = self.peek() {
+            if w == "where" {
+                return Err(self.error_hint(ERR_WHERE_CLAUSES_UNIMPLEMENTED, HINT_WHERE_CLAUSES));
             }
         }
 
@@ -176,7 +171,6 @@ impl Parser {
                 is_static: mods.is_static,
                 visibility: mods.visibility,
             },
-            false,
         )
     }
 
@@ -261,6 +255,7 @@ impl Parser {
                     continue;
                 }
 
+                self.refuse_type_before_parameter()?;
                 let name = self.expect_identifier()?;
                 self.expect(Token::Colon)?;
                 let param_type = self.parse_type()?;
@@ -280,6 +275,20 @@ impl Parser {
         }
 
         Ok(params)
+    }
+
+    /// A parameter written `Type name`: the name comes first, then its type.
+    fn refuse_type_before_parameter(&self) -> Result<(), ParseError> {
+        let ty = self.peek();
+        let is_type = Self::is_type_token(&ty) || matches!(ty, Token::Identifier(_));
+        match self.peek_ahead(1) {
+            Token::Identifier(name) if is_type => Err(ParseError::with_hint(
+                messages::type_before_parameter(&name),
+                self.current_span(),
+                messages::hint_type_before_parameter(&name, ty.to_string().trim_matches('`')),
+            )),
+            _ => Ok(()),
+        }
     }
 
     /// `true` when the cursor is on a method receiver: the `self` keyword

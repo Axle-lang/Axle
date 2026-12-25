@@ -14,7 +14,7 @@ const PROBE : string = "axle_sample_stream_teardown.tmp";
 class Source {
     reader : BufferedReader;
 
-    constructor(path : string) ! FileNotFoundException {
+    Source(path : string) ! FileNotFoundException {
         self.reader = new BufferedReader(new FileInputStream(path));
     }
 }
@@ -22,7 +22,7 @@ class Source {
 class Sink {
     writer : BufferedWriter;
 
-    constructor(path : string) ! IOException {
+    Sink(path : string) ! IOException {
         self.writer = new BufferedWriter(new FileOutputStream(path, FileOpenMode::WRITE));
     }
 }

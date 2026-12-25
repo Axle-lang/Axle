@@ -5,7 +5,7 @@
 // a marker. Exit 2 if the propagation breaks.
 
 exception ConfigError extends ParseException {
-    constructor(message : string) {
+    ConfigError(message : string) {
         super(message);
     }
 }

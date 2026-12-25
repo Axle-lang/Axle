@@ -3,7 +3,7 @@
 class Node {
     pub v : i32;
 
-    constructor(v : i32) {
+    Node(v : i32) {
         self.v = v;
     }
 }
@@ -17,7 +17,7 @@ enum Slot {
 class Box {
     slot : Slot;
 
-    constructor() {}
+    Box() {}
 
     pub fn value(self) : i32 {
         return match (self.slot) {

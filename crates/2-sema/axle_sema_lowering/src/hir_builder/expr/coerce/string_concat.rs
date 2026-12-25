@@ -576,7 +576,7 @@ mod tests {
     fn test_concat_non_coercible_operand_errors() {
         let src = "\
 class Foo {\n\
-    constructor() {}\n\
+    Foo() {}\n\
 }\n\
 fn f() : string {\n\
     let x : Foo = new Foo();\n\

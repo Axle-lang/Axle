@@ -938,7 +938,7 @@ fn caller(n : i64) : i64 {
             "class Bytes {
     pub data : i8[];
     pub size : i64;
-    constructor(own data : i8[], size : i64) { self.data = data; self.size = size; }
+    Bytes(own data : i8[], size : i64) { self.data = data; self.size = size; }
 }
 fn refill(n : i64) : i64 {
     var buf : i8[] = new i8[4];

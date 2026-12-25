@@ -26,7 +26,7 @@
 class Holder {
     pub(file) buf : i64[];
 
-    constructor(buf : i64[]) {
+    Holder(buf : i64[]) {
         self.buf = buf;
     }
 

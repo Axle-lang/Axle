@@ -6,19 +6,19 @@
 
 exception Boom {
     pub at : i32;
-    constructor(at : i32) { super("boom"); self.at = at; }
+    Boom(at : i32) { super("boom"); self.at = at; }
 }
 
 class Log {
     pub text : string;
-    constructor() { self.text = ""; }
+    Log() { self.text = ""; }
     pub fn add(mut self, entry : string) : void { self.text = self.text + entry + " "; }
 }
 
 class Node {
     pub name : string;
     log : Shared<Log>;
-    constructor(name : string, log : Shared<Log>) { self.name = name; self.log = log; }
+    Node(name : string, log : Shared<Log>) { self.name = name; self.log = log; }
     drop() { self.log.add("-" + self.name); }
 }
 

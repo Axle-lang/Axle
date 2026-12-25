@@ -7,7 +7,7 @@
 // or escapes the parent catch at runtime (exit 2).
 
 exception MyIO extends IOException {
-    constructor(message : string) {
+    MyIO(message : string) {
         super(message);
     }
 }

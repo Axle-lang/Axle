@@ -21,7 +21,7 @@ class Box {
     len : i64;
     ch : UnboundedChannel;
     ready : UnboundedChannel;
-    constructor() {
+    Box() {
         self.data = new i64[8];
         self.len = 8;
         self.ch = new UnboundedChannel();

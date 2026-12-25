@@ -174,7 +174,7 @@ mod tests {
         pub(file) r : i32;
         pub(file) g : i32;
         pub(file) b : i32;
-        constructor(red : i32, green : i32, blue : i32) {
+        Colour(red : i32, green : i32, blue : i32) {
             self.r = red;
             self.g = green;
             self.b = blue;
@@ -253,7 +253,7 @@ mod tests {
                    pub(file) r : i32;
                    pub(file) g : i32;
                    pub(file) b : i32;
-                   constructor(red : i32, green : i32, blue : i32) {
+                   Colour(red : i32, green : i32, blue : i32) {
                        self.r = red; self.g = green; self.b = blue;
                    }
                    pub fn blend(self, weight : i32, bias : i32) : i32 {

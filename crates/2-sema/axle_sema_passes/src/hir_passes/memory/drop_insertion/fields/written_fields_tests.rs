@@ -61,18 +61,18 @@ fn field_releases_in(program: &HirProgram, class: &str) -> Vec<u32> {
 const PRELUDE: &str = "
 exception Boom {
     pub(file) message : string;
-    constructor(m : string) { self.message = m; }
+    Boom(m : string) { self.message = m; }
 }
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 fn raise_if(fail : bool) ! Boom {
     if (fail) { throw Boom(\"x\"); }
 }
 class Registry {
     pub last : Holder | null;
-    constructor() { self.last = null; }
+    Registry() { self.last = null; }
 }
 fn park(mut reg : Registry, n : Holder) { reg.last = n; }
 fn main() : i32 { return 0; }
@@ -90,7 +90,7 @@ fn test_written_field_released_at_the_raise_after_its_store() {
         "
 class Holder {
     pub a : Node;
-    constructor(fail : bool) ! Boom {
+    Holder(fail : bool) ! Boom {
         self.a = new Node(1);
         if (fail) { throw Boom(\"x\"); }
     }
@@ -107,7 +107,7 @@ fn test_written_field_not_released_at_a_raise_before_its_store() {
         "
 class Holder {
     pub a : Node;
-    constructor(fail : bool) ! Boom {
+    Holder(fail : bool) ! Boom {
         if (fail) { throw Boom(\"x\"); }
         self.a = new Node(1);
     }
@@ -124,7 +124,7 @@ fn test_written_fields_released_only_once_written() {
 class Holder {
     pub a : Node;
     pub b : Node;
-    constructor(fail : bool) ! Boom {
+    Holder(fail : bool) ! Boom {
         self.a = new Node(1);
         if (fail) { throw Boom(\"x\"); }
         self.b = new Node(2);
@@ -143,7 +143,7 @@ fn test_written_field_in_a_branch_is_not_released() {
         "
 class Holder {
     pub a : Node;
-    constructor(fail : bool) ! Boom {
+    Holder(fail : bool) ! Boom {
         if (fail) {
             self.a = new Node(1);
             throw Boom(\"x\");
@@ -163,7 +163,7 @@ fn test_written_field_only_in_a_branch_is_filed_as_written_off_spine() {
         "
 class Holder {
     pub a : Node;
-    constructor(fail : bool) ! Boom {
+    Holder(fail : bool) ! Boom {
         if (fail) {
             self.a = new Node(1);
         } else {
@@ -199,7 +199,7 @@ fn test_written_field_of_a_parked_receiver_is_not_released() {
         "
 class Holder {
     pub a : Node;
-    constructor(mut reg : Registry, fail : bool) ! Boom {
+    Holder(mut reg : Registry, fail : bool) ! Boom {
         self.a = new Node(1);
         park(mut reg, self);
         if (fail) { throw Boom(\"x\"); }
@@ -224,7 +224,7 @@ fn test_unwind_owner_names_the_owning_fields_only() {
 class Holder {
     pub count : i32;
     pub a : Node;
-    constructor(fail : bool) ! Boom {
+    Holder(fail : bool) ! Boom {
         self.count = 3;
         self.a = new Node(1);
         if (fail) { throw Boom(\"x\"); }
@@ -247,7 +247,7 @@ fn test_written_field_not_released_on_the_normal_exit() {
         "
 class Holder {
     pub a : Node;
-    constructor(fail : bool) ! Boom {
+    Holder(fail : bool) ! Boom {
         self.a = new Node(1);
         raise_if(fail);
     }

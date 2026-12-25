@@ -9,7 +9,7 @@ class Pair<K, V> {
     key   : K;
     value : V;
 
-    constructor(k : K, v : V) {
+    Pair(k : K, v : V) {
         self.key = k;
         self.value = v;
     }

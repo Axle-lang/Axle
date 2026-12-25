@@ -12,7 +12,7 @@
 //             7 — the exception was swallowed (the miscompile).
 
 exception Boom {
-    constructor(message : string) {
+    Boom(message : string) {
         super(message);
     }
 }
@@ -20,7 +20,7 @@ exception Boom {
 class Widget {
     id : i32;
 
-    constructor(id : i32) ! Exception {
+    Widget(id : i32) ! Exception {
         if (id < 0) {
             throw Boom("negative id");
         }

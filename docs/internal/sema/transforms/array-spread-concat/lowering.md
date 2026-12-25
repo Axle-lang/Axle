@@ -289,9 +289,9 @@ The three codes are declared with `def_error!` in
 
 | Code | Factory | Message and hint, as declared |
 |---|---|---|
-| E0735 | `spread_outside_array_literal(span)` | "a `...` spread is only allowed inside an array literal `[ … ]`"; hint: wrap the spread in an array literal, e.g. `[ ...arr ]`, or drop the `...` to use the value directly |
+| E0735 | `spread_outside_array_literal(span)` | "`...` spreads an array only inside `[ … ]`"; hint: write `[...values]`, or drop the `...` to use the array itself |
 | E0736 | `spread_operand_not_array(found, span)` | "a spread / `+` / `.concat` needs an array; `<found>` is not `T[]`" |
-| E0737 | `array_copy_owned_element(elem, span)` | "cannot copy `<elem>[]`: its elements own a resource, so a copy would create two owners and double-free at scope exit"; hint: wrap the elements in `Shared<…>` |
+| E0737 | `array_copy_owned_element(elem, span)` | "Cannot copy `<elem>[]`: the copy and the original would both release the same elements"; hint: store `Shared<…>` elements |
 
 E0001 (`array_heterogeneous`) is reused for an element-type mismatch.
 

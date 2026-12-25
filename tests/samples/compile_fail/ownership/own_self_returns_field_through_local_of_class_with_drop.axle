@@ -3,7 +3,7 @@
 // branch: both are the same move out of the consumed receiver.
 class Handle {
     pub(file) buf : i32[];
-    constructor() {
+    Handle() {
         self.buf = new i32[2];
     }
     drop() {

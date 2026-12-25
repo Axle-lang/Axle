@@ -251,7 +251,7 @@ than a dataflow.
 ### The count a constructor parameter supplies
 
 A count that arrives as a **constructor parameter** adds one more premise:
-`self.rows = new T[n]` from `constructor(n)` has no count at the write. The
+`self.rows = new T[n]` from the constructor `Rows(n)` has no count at the write. The
 value lives at the *construction sites*. So the count is a property of the class
 only when **every** site passes the same compile-time constant.
 

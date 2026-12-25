@@ -3,20 +3,20 @@
 // also holds an owning-enum field.
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 enum Slot { Empty, Full(Node) }
 
 class Inner {
     pub slot : Slot;
-    constructor(v : i32) { self.slot = Slot::Full(new Node(v)); }
+    Inner(v : i32) { self.slot = Slot::Full(new Node(v)); }
 }
 
 class Outer {
     pub inner : Inner;
     pub tail : Slot;
-    constructor() {
+    Outer() {
         self.inner = new Inner(4);
         self.tail = Slot::Full(new Node(5));
     }

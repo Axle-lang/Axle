@@ -130,7 +130,7 @@ trait Sink {
 
 class Counter : Sink {
     total : i32;
-    constructor() { self.total = 0; }
+    Counter() { self.total = 0; }
     pub fn take(mut self, n : i32) : void { self.total = self.total + n; }
 }
 

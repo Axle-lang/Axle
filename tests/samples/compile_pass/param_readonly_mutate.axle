@@ -6,7 +6,7 @@
 // optimising build delete the store and return the stale `0`.
 class Counter {
     n : i32,
-    constructor() { self.n = 0; }
+    Counter() { self.n = 0; }
     pub fn bump(mut self) { self.n = self.n + 1; }
     pub fn get(self) : i32 { return self.n; }
 }

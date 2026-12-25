@@ -10,7 +10,7 @@ use std::sys::process;
 class Cell {
     pub(file) n : i32;
 
-    constructor(v : i32) {
+    Cell(v : i32) {
         self.n = v;
     }
 }

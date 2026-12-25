@@ -8,7 +8,7 @@ use std::collections::ArrayList;
 
 class Cursor {
     n : i32;
-    constructor() {
+    Cursor() {
         self.n = 0;
     }
     pub fn next(mut self) : i32 {

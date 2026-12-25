@@ -17,6 +17,9 @@ use crate::messages::{
 };
 use crate::parser::Parser;
 
+/// A member spelled with this word is not a constructor: the refusal names the class's own name instead.
+const RETIRED_CONSTRUCTOR_WORD: &str = "constructor";
+
 /// One parsed class/exception body item: a regular member, or a
 /// `when T is Bound { … }` conditional-method group. Routed into the
 /// matching collection by `parse_class_body`'s recovering loop.
@@ -42,7 +45,7 @@ impl Parser {
         let base_class = self.parse_extends()?;
         let traits = self.parse_declared_traits()?;
 
-        let (members, when_blocks) = self.parse_class_body()?;
+        let (members, when_blocks) = self.parse_class_body(&name)?;
 
         Ok(DeclarationKind::Class(ClassDecl {
             name,
@@ -94,30 +97,32 @@ impl Parser {
         })
     }
 
-    /// Parse a brace-delimited class body — fields, methods, and an
-    /// explicit `constructor` — and return its members. Shared by
+    /// Parse a brace-delimited class body — fields, methods, and the
+    /// constructors, each named `class_name` — and return its members. Shared by
     /// `parse_class_decl` and `parse_exception_decl` so an `exception`
     /// body is parsed exactly like a `class` body.
     pub(crate) fn parse_class_body(
         &mut self,
+        class_name: &str,
     ) -> Result<(Vec<ClassMember>, Vec<WhenBlock>), ParseError> {
         self.expect(Token::LBrace)?;
         let mut members = vec![];
         let mut when_blocks = vec![];
 
         while !self.check(&Token::RBrace) && !self.is_at_end() {
+            let start = self.pos;
             // Recover per body item: a malformed member / `when` block is recorded
             // and the body resyncs to the next member start, so one stray token never
             // discards the whole class (unregistering its name and reddening every
             // reference). The error still lands in the accumulator, so `parse` rejects.
-            match self.parse_class_body_item() {
+            match self.parse_class_body_item(class_name) {
                 Ok(BodyItem::Member(member)) => members.push(member),
                 Ok(BodyItem::When(block)) => when_blocks.push(block),
                 Err(e) => {
                     let resync = e.resynchronises();
                     self.add_error(e);
                     if resync {
-                        self.synchronize_in_type_body();
+                        self.skip_type_member_from(start);
                     }
                 }
             }
@@ -132,7 +137,7 @@ impl Parser {
     /// method, or field). Leading doc comments are consumed; a method's or a
     /// field's annotations travel onto its own node, and one before any other
     /// item is refused rather than silently dropped.
-    fn parse_class_body_item(&mut self) -> Result<BodyItem, ParseError> {
+    fn parse_class_body_item(&mut self, class_name: &str) -> Result<BodyItem, ParseError> {
         self.skip_doc_comments();
         let start = self.current_span();
         let member_annotations = self.parse_annotations()?;
@@ -147,7 +152,7 @@ impl Parser {
             return Ok(BodyItem::When(self.parse_when_block()?));
         }
 
-        if self.check(&Token::Constructor) {
+        if self.at_named_constructor(class_name) {
             refuse_orphan_annotations(&member_annotations, OrphanAnnotationSite::Constructor)?;
             return Ok(BodyItem::Member(ClassMember::Constructor(
                 self.parse_constructor(start)?,
@@ -160,6 +165,9 @@ impl Parser {
                 self.parse_destructor(start)?,
             )));
         }
+
+        self.refuse_marked_constructor(class_name)?;
+        self.refuse_member_call_without_fn(class_name)?;
 
         let head = self.current_span();
         match self.try_parse_member(start)? {
@@ -181,6 +189,69 @@ impl Parser {
             } => Ok(BodyItem::Member(ClassMember::Field(
                 self.parse_struct_field(member_annotations, is_static, visibility)?,
             ))),
+        }
+    }
+
+    /// Whether the body item starts with the class's own name followed by `(`:
+    /// the constructor, which is named after its class.
+    fn at_named_constructor(&self, class_name: &str) -> bool {
+        matches!(self.peek(), Token::Identifier(name) if name == class_name)
+            && matches!(self.peek_ahead(1), Token::LParen)
+    }
+
+    /// A constructor takes no `pub`, `pub(…)` or `static`: `new` reaches it
+    /// wherever the class itself is visible.
+    fn refuse_marked_constructor(&self, class_name: &str) -> Result<(), ParseError> {
+        let after_marker = match (self.peek(), self.peek_ahead(1)) {
+            (Token::Pub, Token::LParen) => 4,
+            (Token::Pub | Token::Static, _) => 1,
+            _ => return Ok(()),
+        };
+        let names_class =
+            matches!(self.peek_ahead(after_marker), Token::Identifier(n) if n == class_name);
+        match names_class && matches!(self.peek_ahead(after_marker + 1), Token::LParen) {
+            true => Err(ParseError::with_hint(
+                messages::marked_constructor(class_name, &self.peek()),
+                self.current_span(),
+                messages::hint_marked_constructor(class_name),
+            )),
+            false => Ok(()),
+        }
+    }
+
+    /// A name followed by `(` that is not the class's name and has no `fn`
+    /// before it. With a `self` it is a method that lost its `fn`; without one it
+    /// may also be a constructor given the wrong name.
+    fn refuse_member_call_without_fn(&self, class_name: &str) -> Result<(), ParseError> {
+        let (Token::Identifier(name), Token::LParen) = (self.peek(), self.peek_ahead(1)) else {
+            return Ok(());
+        };
+        let (message, hint) = if name == RETIRED_CONSTRUCTOR_WORD {
+            (
+                messages::constructor_keyword_retired(class_name),
+                messages::hint_constructor_keyword_retired(class_name),
+            )
+        } else if self.first_parameter_is_self() {
+            (
+                messages::method_without_fn(&name),
+                messages::hint_method_without_fn(&name),
+            )
+        } else {
+            (
+                messages::member_call_without_fn(&name, class_name),
+                messages::hint_member_call_without_fn(&name, class_name),
+            )
+        };
+        Err(ParseError::with_hint(message, self.current_span(), hint))
+    }
+
+    /// Whether the member at the cursor, `name(…)`, takes `self`, `mut self` or
+    /// `own self` first.
+    fn first_parameter_is_self(&self) -> bool {
+        match self.peek_ahead(2) {
+            Token::SelfKw => true,
+            Token::Mut | Token::Own => matches!(self.peek_ahead(3), Token::SelfKw),
+            _ => false,
         }
     }
 
@@ -273,11 +344,12 @@ impl Parser {
     }
     /// Parse a class field declaration: [visibility] [const] name : type
     /// Wrapper around parse_struct_field with empty annotations.
-    /// Parse `constructor(params) { body }`. A base constructor is
-    /// invoked from inside the body with a `super(args);` statement (the
-    /// first statement of a derived constructor), never as an initializer.
+    /// Parse `Name(params) { body }`, `Name` being the class's own name. A base
+    /// constructor is invoked from inside the body with a `super(args);`
+    /// statement (the first statement of a derived constructor), never as an
+    /// initializer.
     pub(crate) fn parse_constructor(&mut self, start: Span) -> Result<ConstructorDecl, ParseError> {
-        self.expect(Token::Constructor)?;
+        self.expect_identifier()?;
         self.expect(Token::LParen)?;
         let params = self.parse_parameter_list()?;
         self.expect(Token::RParen)?;
@@ -367,14 +439,13 @@ mod destructor_tests {
 
     #[test]
     fn test_parse_annotation_before_constructor_is_rejected() {
-        let tokens = tokenize("class C { @fastt constructor() { return; } }").expect("lex");
+        let tokens = tokenize("class C { @fastt C() { return; } }").expect("lex");
         assert!(crate::parse(tokens).is_err());
     }
 
     #[test]
     fn test_parse_annotation_before_destructor_is_rejected() {
-        let tokens =
-            tokenize("class C { constructor() {} @fastt drop() { return; } }").expect("lex");
+        let tokens = tokenize("class C { C() {} @fastt drop() { return; } }").expect("lex");
         assert!(crate::parse(tokens).is_err());
     }
 
@@ -382,7 +453,7 @@ mod destructor_tests {
     #[test]
     fn test_parse_annotation_before_when_header_is_rejected() {
         let tokens = tokenize(
-            "class C<T> { constructor() {} @fastt when T is Ord { fn m(self) : i32 { return 1; } } }",
+            "class C<T> { C() {} @fastt when T is Ord { fn m(self) : i32 { return 1; } } }",
         )
         .expect("lex");
         assert!(crate::parse(tokens).is_err());
@@ -596,5 +667,152 @@ mod visibility_tests {
             .expect("a field");
         assert_eq!(f.visibility, Visibility::File);
         assert!(f.is_static);
+    }
+}
+
+#[cfg(test)]
+mod constructor_tests {
+    use axle_ast::declaration::{ClassMember, DeclarationKind};
+
+    use axle_lexer::tokenize;
+
+    use crate::Parser;
+
+    fn constructor_count(src: &str) -> usize {
+        let tokens = tokenize(src).expect("lex");
+        let mut parser = Parser::new(tokens);
+        let kind = parser.parse_declaration().expect("parse").kind;
+        let members = match kind {
+            DeclarationKind::Class(class) => class.members,
+            DeclarationKind::Exception(exception) => exception.members,
+            other => panic!("expected a class or an exception, got {other:?}"),
+        };
+        members
+            .iter()
+            .filter(|m| matches!(m, ClassMember::Constructor(_)))
+            .count()
+    }
+
+    fn refusal(src: &str) -> String {
+        let errors = crate::parse(tokenize(src).expect("lex")).expect_err("must be refused");
+        errors[0].message.clone()
+    }
+
+    /// The constructor carries the name of its class.
+    #[test]
+    fn test_parse_class_constructor_named_after_its_class() {
+        assert_eq!(
+            constructor_count("class Point { Point(x : i32) { return; } }"),
+            1
+        );
+    }
+
+    /// Overloads are several members with the same name, told apart by their parameters.
+    #[test]
+    fn test_parse_class_constructor_overloads_are_each_a_member() {
+        let src = "class Point { Point() { return; } Point(x : i32) { return; } }";
+        assert_eq!(constructor_count(src), 2);
+    }
+
+    /// A generic class names its constructor without the parameter list.
+    #[test]
+    fn test_parse_class_constructor_of_a_generic_class() {
+        assert_eq!(
+            constructor_count("class Box<T> { Box(v : T) { return; } }"),
+            1
+        );
+    }
+
+    /// An exception body is a class body: its constructor is named after it too.
+    #[test]
+    fn test_parse_exception_constructor_named_after_its_exception() {
+        let src = "exception Bad extends Exception { Bad(message : string) { super(message); } }";
+        assert_eq!(constructor_count(src), 1);
+    }
+
+    /// The error set follows the parameters, as a function's does.
+    #[test]
+    fn test_parse_class_constructor_keeps_its_error_set() {
+        let src = "class File { File(path : string) ! IoError { return; } }";
+        assert_eq!(constructor_count(src), 1);
+    }
+
+    /// A member written `constructor(…)` is refused with the class's own name.
+    #[test]
+    fn test_parse_class_constructor_word_names_its_replacement() {
+        let message = refusal("class Point { constructor(x : i32) { return; } }");
+        assert!(message.contains("written `Point(…)`"), "{message}");
+    }
+
+    /// A name that is not the class's, with no `fn` before it, is refused with
+    /// both spellings the writer may have meant.
+    #[test]
+    fn test_parse_class_member_call_without_fn_is_refused_with_both_spellings() {
+        let message = refusal("class Point { Pointt(x : i32) { return; } }");
+        assert!(message.contains("`Pointt`"), "{message}");
+        assert!(message.contains("constructor of `Point`"), "{message}");
+    }
+
+    /// A visibility in front of a constructor is refused by name.
+    #[test]
+    fn test_parse_class_constructor_with_pub_says_it_takes_none() {
+        for marker in ["pub", "pub(file)", "static"] {
+            let message = refusal(&format!("class P {{ {marker} P(x : i32) {{ return; }} }}"));
+            assert!(
+                message.starts_with("the constructor of `P` takes no"),
+                "{message}"
+            );
+        }
+    }
+
+    /// A method that lost its `fn` is told apart from a constructor by its name.
+    #[test]
+    fn test_parse_class_method_without_fn_is_refused() {
+        for receiver in ["self", "mut self", "own self"] {
+            let message = refusal(&format!("class Point {{ run({receiver}) {{ return; }} }}"));
+            assert_eq!(message, "method `run` is missing its `fn`");
+        }
+    }
+
+    fn errors_of(src: &str) -> usize {
+        crate::parse_recovering(tokenize(src).expect("lex")).1.len()
+    }
+
+    /// One malformed member earns one error, whatever its parameters and its body
+    /// hold, and the members after it are still read.
+    #[test]
+    fn test_parse_class_malformed_member_earns_one_error() {
+        for member in [
+            "constructor(x : i32, y : i32) { self.x = x; self.y = y; }",
+            "run(self, n : i32) : i32 { let a = n; return a; }",
+            "fn run(self, n i32, m : i32) : i32 { return n; }",
+            "fn run(self) -> i32 { return 1; }",
+            "x i32;",
+        ] {
+            let src = format!("class P {{ {member} fn last(self) {{ return; }} }}");
+            assert_eq!(errors_of(&src), 1, "{member}");
+        }
+    }
+
+    /// A malformed field that lacks its `;` does not take the next one with it.
+    #[test]
+    fn test_parse_class_malformed_field_without_semicolon_keeps_the_next_member() {
+        let tokens = tokenize("class P { x i32 y : i32; }").expect("lex");
+        let (program, errors) = crate::parse_recovering(tokens);
+        assert_eq!(errors.len(), 1);
+        assert!(format!("{program:?}").contains("\"y\""), "{program:?}");
+    }
+
+    /// A field named like its class stays a field: only a `(` makes a constructor.
+    #[test]
+    fn test_parse_class_field_named_like_its_class_is_a_field() {
+        assert_eq!(constructor_count("class Point { Point : i32; }"), 0);
+    }
+
+    /// A struct has no constructors: its body keeps the method grammar.
+    #[test]
+    fn test_parse_struct_does_not_read_a_named_constructor() {
+        let tokens = tokenize("struct Point { Point(x : i32) { return; } }").expect("lex");
+        assert!(crate::parse(tokens).is_err());
     }
 }

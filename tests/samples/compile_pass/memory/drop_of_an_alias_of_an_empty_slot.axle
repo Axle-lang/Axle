@@ -4,7 +4,7 @@
 // destructor nor the block's free sees the null.
 class Node {
     pub v : i32;
-    constructor() { self.v = 1; }
+    Node() { self.v = 1; }
     drop() { self.v = 0; }
 }
 fn main() : i32 {

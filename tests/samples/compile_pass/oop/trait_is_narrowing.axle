@@ -22,18 +22,18 @@ trait Flies {
 }
 
 class Bird : Mob, Flies {
-    constructor() {}
+    Bird() {}
     fn power(self) : i32 { return 1; }
     fn flee(self) : i32 { return 10; }
 }
 
 class Goblin : Mob {
-    constructor() {}
+    Goblin() {}
     fn power(self) : i32 { return 2; }
 }
 
 class Bat : Mob, Flies {
-    constructor() {}
+    Bat() {}
     fn power(self) : i32 { return 4; }
     fn flee(self) : i32 { return 20; }
 }

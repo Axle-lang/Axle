@@ -17,7 +17,7 @@ use super::{analyze_code, count_stmts};
 const SLOT: &str = "class Named {\n\
                         pub name : string;\n\
                         pub tags : i64[];\n\
-                        constructor(name : string) {\n\
+                        Named(name : string) {\n\
                             self.name = name;\n\
                             self.tags = new i64[4];\n\
                         }\n\

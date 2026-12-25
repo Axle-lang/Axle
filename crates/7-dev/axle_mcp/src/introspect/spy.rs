@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use axle_hir_core::ids::{GlobalId, LocalId, ParamId};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
-use axle_hir::pretty::pretty_type;
+use axle_hir::pretty::pretty_stored_type;
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
@@ -179,7 +179,7 @@ fn resolve<'a>(hir: &'a HirProgram, func: &'a HirFunction, binding: &str) -> Opt
         return Some(Resolved {
             target: Target::Local(l.id),
             kind: "local",
-            ty: pretty_type(&hir.types, &l.ty),
+            ty: pretty_stored_type(&hir.types, &l.ty),
             scope: Scope::Function(func),
         });
     }
@@ -187,7 +187,7 @@ fn resolve<'a>(hir: &'a HirProgram, func: &'a HirFunction, binding: &str) -> Opt
         return Some(Resolved {
             target: Target::Param(p.id),
             kind: "param",
-            ty: pretty_type(&hir.types, &p.ty),
+            ty: pretty_stored_type(&hir.types, &p.ty),
             scope: Scope::Function(func),
         });
     }
@@ -195,7 +195,7 @@ fn resolve<'a>(hir: &'a HirProgram, func: &'a HirFunction, binding: &str) -> Opt
     Some(Resolved {
         target: Target::Global(g.id),
         kind: "global",
-        ty: pretty_type(&hir.types, &g.ty),
+        ty: pretty_stored_type(&hir.types, &g.ty),
         scope: Scope::Program,
     })
 }

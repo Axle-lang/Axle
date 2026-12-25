@@ -103,7 +103,7 @@ fn test_loop_hoist_call_to_an_arg_mem_read_callee_elides_the_guard() {
         "class QTable {\n\
              pub(file) half : i32;\n\
              pub(file) step : i32;\n\
-             constructor(h : i32, s : i32) {\n\
+             QTable(h : i32, s : i32) {\n\
                  self.half = h;\n\
                  self.step = s;\n\
              }\n\
@@ -140,7 +140,7 @@ fn test_loop_hoist_call_to_a_callee_that_stores_a_scalar_through_its_param_elide
     let h = hoist(
         "class Holder {\n\
              pub(file) x : i32;\n\
-             constructor(v : i32) {\n\
+             Holder(v : i32) {\n\
                  self.x = v;\n\
              }\n\
          }\n\
@@ -169,7 +169,7 @@ fn test_loop_hoist_call_to_a_read_only_method_elides_the_guard() {
     let h = hoist(
         "class Quantizer {\n\
              pub(file) step : i32;\n\
-             constructor(s : i32) {\n\
+             Quantizer(s : i32) {\n\
                  self.step = s;\n\
              }\n\
              pub fn apply(self, v : i32) : i32 {\n\
@@ -203,7 +203,7 @@ fn test_loop_hoist_call_to_a_branching_method_that_stores_a_field_elides_the_gua
     let h = hoist(
         "class Gate {\n\
              pub(file) hits : i32;\n\
-             constructor() {\n\
+             Gate() {\n\
                  self.hits = 0;\n\
              }\n\
              pub fn pass(mut self, v : i32) : i32 {\n\
@@ -233,7 +233,7 @@ fn test_loop_hoist_call_to_a_branching_method_that_stores_a_field_elides_the_gua
 const CURSOR: &str = "class Cursor {\n\
          pub(file) limit : i32;\n\
          pub(file) hits : i32;\n\
-         constructor(l : i32) {\n\
+         Cursor(l : i32) {\n\
              self.limit = l;\n\
              self.hits = 0;\n\
          }\n\
@@ -286,7 +286,7 @@ fn test_loop_hoist_call_that_stores_the_field_the_bound_reads_keeps_the_guard() 
 const BUF: &str = "class Buf {\n\
          pub(file) data : i32[];\n\
          pub(file) hits : i32;\n\
-         constructor(d : i32[]) {\n\
+         Buf(d : i32[]) {\n\
              self.data = d;\n\
              self.hits = 0;\n\
          }\n\
@@ -376,7 +376,7 @@ fn test_loop_hoist_call_that_overwrites_the_indexed_field_of_a_struct_parameter_
 fn test_loop_hoist_call_to_a_callee_that_may_not_return_keeps_the_guard() {
     let source = "class Gate {\n\
              pub(file) hits : i32;\n\
-             constructor() {\n\
+             Gate() {\n\
                  self.hits = 0;\n\
              }\n\
              pub fn spin(mut self, v : i32) : i32 {\n\

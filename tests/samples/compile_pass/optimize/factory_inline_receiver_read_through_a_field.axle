@@ -17,7 +17,7 @@ class Xoro {
     pub lo : i64;
     pub hi : i64;
 
-    constructor(lo : i64, hi : i64) {
+    Xoro(lo : i64, hi : i64) {
         self.lo = lo;
         self.hi = hi;
     }
@@ -34,7 +34,7 @@ class XoroFactory {
     lo : i64;
     hi : i64;
 
-    constructor(lo : i64, hi : i64) {
+    XoroFactory(lo : i64, hi : i64) {
         self.lo = lo;
         self.hi = hi;
     }
@@ -48,7 +48,7 @@ class XoroFactory {
 class Terrain {
     pub random : XoroFactory;
 
-    constructor() {
+    Terrain() {
         self.random = new XoroFactory(7, 11);
     }
 

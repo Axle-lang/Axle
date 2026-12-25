@@ -16,7 +16,7 @@
 class Written {
     pub mem : u8[128] = u8[128](4);
 
-    constructor() {
+    Written() {
         self.mem = u8[128](9);
     }
 

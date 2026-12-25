@@ -19,7 +19,7 @@ fn markI32(v : i32) : i32 {
 
 class Tagged<K: Marker> {
     v : K,
-    constructor(v : K) { self.v = v; }
+    Tagged(v : K) { self.v = v; }
 }
 
 fn use_it(t : Tagged<f64>) : i32 {

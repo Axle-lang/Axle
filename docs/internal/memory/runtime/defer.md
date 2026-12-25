@@ -59,7 +59,7 @@ every release of its own scope:
 ```axle
 class Buffer {
     cells : i32[];
-    constructor(n : i64) { self.cells = new i32[n]; }
+    Buffer(n : i64) { self.cells = new i32[n]; }
     fn close(self) : void { drop self.cells; }
 }
 

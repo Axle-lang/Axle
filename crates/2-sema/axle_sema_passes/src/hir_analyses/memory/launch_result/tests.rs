@@ -14,11 +14,11 @@ use crate::tests;
 
 const PRELUDE: &str = "class Node {
     pub(file) v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 class Holder {
     pub(file) n : Node;
-    constructor(own n : Node) { self.n = n; }
+    Holder(own n : Node) { self.n = n; }
 }
 fn fresh(v : i32) : Node { return new Node(v); }
 fn alias(h : Holder) : Node { return h.n; }

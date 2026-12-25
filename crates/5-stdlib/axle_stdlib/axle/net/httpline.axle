@@ -44,7 +44,7 @@ class LineRead {
      */
     atEof    : bool;
 
-    constructor(line : string, spill : i8[], spillLen : i64, atEof : bool) {
+    LineRead(line : string, spill : i8[], spillLen : i64, atEof : bool) {
         self.line = line;
         self.spill = spill;
         self.spillLen = spillLen;

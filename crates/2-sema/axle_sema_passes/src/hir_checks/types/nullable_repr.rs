@@ -240,7 +240,7 @@ fn main() : i32 { return 0; }
     fn test_nullable_repr_nullable_class_is_accepted() {
         let source = r#"class Cell {
     pub(file) n : i32;
-    constructor(v : i32) { self.n = v; }
+    Cell(v : i32) { self.n = v; }
 }
 fn take(c : Cell | null) : i32 { return 0; }
 fn main() : i32 { return 0; }

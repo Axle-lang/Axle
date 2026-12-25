@@ -80,7 +80,8 @@ fn lower_named_alloc(
             // non-generic `lookup_type_or_err` E0014 path, which would
             // otherwise pass under the radar.
             None => {
-                ctx.err(SemanticError::undefined_type(class_name, span));
+                let unknown = ctx.naming.ids.undefined_type(class_name, span);
+                ctx.err(unknown);
                 None
             }
             // Any other instantiated shape is an internal inconsistency, not a
@@ -95,7 +96,7 @@ fn lower_named_alloc(
     };
     let Some(ty_id) = resolved else {
         ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     // An argument label on `new Foo(x: 1)` is checked against the constructor
     // that will actually run, then removed. `skip: 1` because a ctor's
@@ -122,7 +123,7 @@ fn lower_named_alloc(
                     class_name, span,
                 ));
                 ctx.walk_args_for_errors(args);
-                return ctx.make_error(span, HirType::Unit);
+                return ctx.make_error(span, HirType::Error);
             }
             let ctor =
                 ctor_check::check_ctor_signature_on(ctx, class_name, ty_id, &mut hir_args, span);
@@ -278,7 +279,7 @@ pub(crate) fn new_array(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Sp
     // instead. `Error` is a post-error sentinel: skip it to avoid a duplicate.
     if matches!(elem, HirType::Unit) {
         ctx.err(SemanticError::array_element_unsized(span));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     // An owning element type needs no guard here: `strategy::decide_new_array`
     // picks the tier and `drop_insertion` walks the slots. The result type is

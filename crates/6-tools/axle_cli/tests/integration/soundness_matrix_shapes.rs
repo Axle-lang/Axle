@@ -52,7 +52,7 @@ class Pair {
     pub a : Node;
     pub b : Node;
     log : Shared<Log>;
-    constructor(own x : Node, own y : Node, log : Shared<Log>) { self.a = x; self.b = y; self.log = log; }
+    Pair(own x : Node, own y : Node, log : Shared<Log>) { self.a = x; self.b = y; self.log = log; }
     drop() { self.log.n = self.log.n * 10 + self.a.v + self.b.v; }
 }
 fn scenario(log : Shared<Log>) : i32 {
@@ -71,7 +71,7 @@ fn test_shape_two_owners_in_sequence_each_release_their_own_node() {
         r#"
 class Wrap {
     pub(file) n : Node;
-    constructor(own n : Node) { self.n = n; }
+    Wrap(own n : Node) { self.n = n; }
 }
 fn scenario(log : Shared<Log>) : i32 {
     let w : Wrap = new Wrap(new Node(1, log));
@@ -94,7 +94,7 @@ fn test_shape_explicit_drop_of_an_owner_with_a_destructor_releases_its_field_too
 class Outer {
     inner : Node;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; self.inner = new Node(5, log); }
+    Outer(log : Shared<Log>) { self.log = log; self.inner = new Node(5, log); }
     pub fn peek(self) : i32 { return self.inner.v; }
     drop() { self.log.n = self.log.n + 100; }
 }

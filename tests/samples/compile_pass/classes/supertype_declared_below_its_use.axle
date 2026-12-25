@@ -11,7 +11,7 @@ trait Kern {
 class Base {
     pub v : i32 = 3;
 
-    constructor() {}
+    Base() {}
 }
 
 fn viaShared(k : Shared<Kern>) : i32 {
@@ -29,7 +29,7 @@ fn viaBase(b : Base) : i32 {
 class Owner {
     pub total : i32;
 
-    constructor() {
+    Owner() {
         let shared : Shared<Sum> = share new Sum();
         let plain : Sum = new Sum();
         let derived : Der = new Der();
@@ -38,7 +38,7 @@ class Owner {
 }
 
 class Sum : Kern {
-    constructor() {}
+    Sum() {}
 
     fn get(self) : i32 {
         return 7;
@@ -46,7 +46,7 @@ class Sum : Kern {
 }
 
 class Der extends Base {
-    constructor() {
+    Der() {
         super();
     }
 }

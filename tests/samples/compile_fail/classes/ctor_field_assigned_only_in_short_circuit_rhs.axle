@@ -6,12 +6,12 @@
 // statement `if`.
 class Node {
     v : i32;
-    constructor(x : i32) { self.v = x; }
+    Node(x : i32) { self.v = x; }
 }
 fn holds(n : Shared<Node>) : bool { return true; }
 class Holder {
     child : Shared<Node>;
-    constructor(a : bool) {
+    Holder(a : bool) {
         let ok = a && holds(self.child = share new Node(1));
     }
 }

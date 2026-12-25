@@ -55,7 +55,7 @@ impl Copies {
 const THROWS: &str = "exception Boom {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Boom(m : string) {
         self.message = m;
     }
 }
@@ -114,14 +114,14 @@ fn test_acquire_copies_a_store_that_is_not_the_bound_parameter() {
         "exception Bound {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Bound(m : string) {
         self.message = m;
     }
 }
 exception Reread {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Reread(m : string) {
         println(m);
         self.message = m;
     }
@@ -129,7 +129,7 @@ exception Reread {
 exception Other {
     pub(file) message : string;
 
-    constructor(m : string, o : string) {
+    Other(m : string, o : string) {
         self.message = o;
     }
 }
@@ -158,12 +158,12 @@ fn test_acquire_copies_once_across_a_super_chain() {
         "exception Base {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Base(m : string) {
         self.message = m;
     }
 }
 exception Derived extends Base {
-    constructor(m : string) {
+    Derived(m : string) {
         super(m);
     }
 }
@@ -184,7 +184,7 @@ fn main() : i32 { return 0; }
 const VIEWS: &str = "exception Boom {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Boom(m : string) {
         self.message = m;
     }
 }
@@ -248,7 +248,7 @@ fn test_acquire_copies_a_view_in_a_branch_of_the_returned_value() {
 const ESCAPING_VIEWS: &str = "exception Boom {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Boom(m : string) {
         self.message = m;
     }
 }

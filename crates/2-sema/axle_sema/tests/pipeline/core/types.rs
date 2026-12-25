@@ -118,7 +118,7 @@ fn test_forward_referenced_class_return_is_heap_owned() {
     use axle_hir_core::ty::HirType;
     let prog = analyze_code(
         "class Fl { fn make(self) : Strm { return new Strm(); } } \
-         class Strm { constructor() {} }",
+         class Strm { Strm() {} }",
     )
     .expect("forward-referenced class return should type-check");
     let make = prog
@@ -143,7 +143,7 @@ fn test_narrowing_cast_provably_out_of_range_errors() {
         .expect_err("300 is no 8-bit value, so the cast is refused");
     assert!(
         errs.iter()
-            .any(|e| e.message.contains("cannot represent the operand")),
+            .any(|e| e.message.contains("does not fit in `i8`")),
         "{errs:?}"
     );
 }

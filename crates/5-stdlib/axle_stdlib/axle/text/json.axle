@@ -773,7 +773,7 @@ class Json {
      * neutral value on a shape it cannot read, so an unchecked cursor simply
      * answers nothing rather than reading past anything.
      */
-    constructor(text : string) {
+    Json(text : string) {
         self.src = text;
         self.len = text.byteLength;
     }

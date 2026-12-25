@@ -4,7 +4,7 @@
 //!
 //! A `Debug` dump of the HIR spends one line per field per node, far more than
 //! the structural shape needs; this printer keeps one line per
-//! statement / expression and reuses [`super::pretty_type`] so types read as
+//! statement / expression and reuses [`super::pretty_stored_type`] so types read as
 //! `Point*` instead of `HeapOwned(User(TypeId(3)))`.
 //!
 //! Split into:
@@ -27,7 +27,7 @@ use std::fmt::Write;
 use crate::expr::HirExpr;
 use crate::program::{HirFunction, HirProgram, HirTypeDef};
 
-use super::pretty_type;
+use super::pretty_stored_type;
 use stmt::StatementWriter;
 
 /// Pretty-print an entire [`HirProgram`] in a dense, indented shape
@@ -85,7 +85,7 @@ pub fn pretty_hir_with(program: &HirProgram, detail: DumpDetail) -> String {
                 "    GlobalId({}): {} : {}",
                 i,
                 g.name,
-                pretty_type(&program.types, &g.ty),
+                pretty_stored_type(&program.types, &g.ty),
             );
         }
         out.push_str("  ],\n");
@@ -124,7 +124,12 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
                 if i > 0 {
                     out.push_str(", ");
                 }
-                let _ = write!(out, "{}: {}", f.name, pretty_type(&program.types, &f.ty));
+                let _ = write!(
+                    out,
+                    "{}: {}",
+                    f.name,
+                    pretty_stored_type(&program.types, &f.ty)
+                );
             }
             let _ = write!(out, "], traits: {} traits }}", traits.len());
         }
@@ -151,7 +156,12 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
                 if i > 0 {
                     out.push_str(", ");
                 }
-                let _ = write!(out, "{}: {}", f.name, pretty_type(&program.types, &f.ty));
+                let _ = write!(
+                    out,
+                    "{}: {}",
+                    f.name,
+                    pretty_stored_type(&program.types, &f.ty)
+                );
             }
             let _ = write!(out, "], methods: [{} fns] }}", methods.len());
         }
@@ -174,7 +184,12 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
                 if i > 0 {
                     out.push_str(", ");
                 }
-                let _ = write!(out, "{}: {}", f.name, pretty_type(&program.types, &f.ty));
+                let _ = write!(
+                    out,
+                    "{}: {}",
+                    f.name,
+                    pretty_stored_type(&program.types, &f.ty)
+                );
             }
             let _ = write!(out, "], methods: [{} fns] }}", methods.len());
         }
@@ -203,7 +218,7 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
                 out,
                 "Alias {{ name: {:?}, target: {} }}",
                 name,
-                pretty_type(&program.types, target)
+                pretty_stored_type(&program.types, target)
             );
         }
     }
@@ -232,7 +247,7 @@ fn write_function(
             format!(
                 "{}: {} ({:?})",
                 p.name,
-                pretty_type(&program.types, &p.ty),
+                pretty_stored_type(&program.types, &p.ty),
                 p.ownership
             )
         })
@@ -247,13 +262,13 @@ fn write_function(
     let _ = writeln!(
         out,
         "      returns: {}",
-        pretty_type(&program.types, &f.return_type)
+        pretty_stored_type(&program.types, &f.return_type)
     );
     if !f.throws.is_empty() {
         let throws: Vec<String> = f
             .throws
             .iter()
-            .map(|t| pretty_type(&program.types, t))
+            .map(|t| pretty_stored_type(&program.types, t))
             .collect();
         let _ = writeln!(out, "      throws: [{}]", throws.join(", "));
     }

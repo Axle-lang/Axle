@@ -162,7 +162,7 @@ fn build(yes : bool) : Pack ! Boom {
                 r#"
 class Nest {
     pub cell : Cell | null;
-    constructor() {
+    Nest() {
         self.cell = null;
     }
 }"#
@@ -195,7 +195,7 @@ fn work() : i32 {
             Journey::StaticFactory => {
                 r#"
 class Mill {
-    constructor() {
+    Mill() {
     }
     pub static fn press(v : i32) : Cell {
         return new Cell(make(v));
@@ -206,7 +206,7 @@ class Mill {
                 r#"
 class Crate<T> {
     pub item : T;
-    constructor(own item : T) {
+    Crate(own item : T) {
         self.item = item;
     }
 }"#

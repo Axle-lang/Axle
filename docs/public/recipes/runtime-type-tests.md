@@ -41,14 +41,14 @@ fn measure(s : Shape) : i32 {
 ```axle
 class Animal {
     pub legs : i32;
-    constructor(legs : i32) {
+    Animal(legs : i32) {
         self.legs = legs;
     }
 }
 
 class Dog extends Animal {
     pub barks : i32;
-    constructor(barks : i32) {
+    Dog(barks : i32) {
         super(4);
         self.barks = barks;
     }
@@ -89,13 +89,13 @@ trait Flies {
 
 class Goblin : Mob {
     hp : i32;
-    constructor() { self.hp = 10; }
+    Goblin() { self.hp = 10; }
     pub fn hit(mut self) : void { self.hp = self.hp - 1; }
 }
 
 class Bat : Mob, Flies {
     hp : i32;
-    constructor() { self.hp = 3; }
+    Bat() { self.hp = 3; }
     pub fn hit(mut self) : void { self.hp = self.hp - 1; }
     pub fn flee(mut self) : void { self.hp = 0; }
 }

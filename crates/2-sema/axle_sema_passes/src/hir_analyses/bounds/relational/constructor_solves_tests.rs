@@ -19,7 +19,7 @@ const RING: &str = r#"
 class Ring {
     cap : i64;
     mask : i64;
-    constructor(n : i64) {
+    Ring(n : i64) {
         self.cap = n;
         self.mask = n - 1;
     }
@@ -40,7 +40,7 @@ const RING_WITH_A_BREAKING_METHOD: &str = r#"
 class Ring {
     cap : i64;
     mask : i64;
-    constructor(n : i64) {
+    Ring(n : i64) {
         self.cap = n;
         self.mask = n - 1;
     }

@@ -58,7 +58,7 @@ fn calls(program: &HirProgram, f: &HirFunction, callee: &str) -> bool {
 const GROWABLE: &str = "class Sink {
     pub bytes : u8[];
     pub length : i32;
-    constructor() { self.bytes = new u8[4]; self.length = 0; }
+    Sink() { self.bytes = new u8[4]; self.length = 0; }
     pub fn reserve(mut self, count : i32) : void {
         var needed : i32 = self.length + count;
         if (needed <= self.bytes.length) {
@@ -200,7 +200,7 @@ fn test_branch_outline_stamps_after_a_split_match_a_fresh_derivation() {
 const BRANCHES: &str = "class Buf {
     pub data : i32[];
     pub used : i32;
-    constructor() { self.data = new i32[2]; self.used = 0; }
+    Buf() { self.data = new i32[2]; self.used = 0; }
     pub fn ensure(mut self, extra : i32) : void {
         let want : i32 = self.used + extra;
         if (want > (self.data.length as i32)) {
@@ -316,7 +316,7 @@ fn main() : i32 {
 fn test_branch_outline_throwing_callee_stays_without_licm() {
     let src = format!(
         "exception Boom extends IOException {{
-    constructor(message : string) {{
+    Boom(message : string) {{
         super(message);
     }}
 }}

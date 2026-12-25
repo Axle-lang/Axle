@@ -15,7 +15,7 @@ struct Pair {
 class Table {
     pub(file) entries : Pair[];
 
-    constructor() {
+    Table() {
         self.entries = new Pair[16];
     }
 }

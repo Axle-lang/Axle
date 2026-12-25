@@ -11,7 +11,7 @@
 class Widget {
     id : i32;
 
-    constructor(id : i32) ! IOException {
+    Widget(id : i32) ! IOException {
         if (id < 0) {
             throw IOException("bad id");
         }

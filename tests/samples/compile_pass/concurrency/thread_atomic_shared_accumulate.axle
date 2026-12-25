@@ -15,7 +15,7 @@ use std::lang::IllegalStateException;
 class Node {
     pub(file) v : i64;
 
-    constructor(val : i64) {
+    Node(val : i64) {
         self.v = val;
     }
 }

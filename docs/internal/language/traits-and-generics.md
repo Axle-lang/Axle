@@ -42,7 +42,7 @@ trait Reader {
 }
 class Mem : Reader {                 // class Mem : Reader, Other for more supertypes
     v : i32;
-    constructor(v : i32) {
+    Mem(v : i32) {
         self.v = v;
     }
     fn read(self) : i32 {
@@ -93,7 +93,7 @@ free function, switching on a type parameter in scope:
 ```axle
 class Tag<T> {
     v : T;
-    constructor(v : T) {
+    Tag(v : T) {
         self.v = v;
     }
     fn tag(self) : i32 {
@@ -118,7 +118,7 @@ duplicate an object held by a struct
 class Point {
     x : i32;
     y : i32;
-    constructor(x : i32, y : i32) {
+    Point(x : i32, y : i32) {
         self.x = x;
         self.y = y;
     }

@@ -12,7 +12,7 @@
 class Grow {
     pub(file) buf : i8[];
 
-    constructor() {
+    Grow() {
         self.buf = new i8[4];
         self.buf[0] = 10 as i8;
     }

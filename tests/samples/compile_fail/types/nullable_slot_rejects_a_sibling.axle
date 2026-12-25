@@ -4,15 +4,15 @@
 // completes an assignability rather than accepting everything.
 class Left {
     pub t : i32;
-    constructor(t : i32) { self.t = t; }
+    Left(t : i32) { self.t = t; }
 }
 class Right {
     pub t : i32;
-    constructor(t : i32) { self.t = t; }
+    Right(t : i32) { self.t = t; }
 }
 class Base {
     pub t : i32;
-    constructor(t : i32) { self.t = t; }
+    Base(t : i32) { self.t = t; }
 }
 fn main() : i32 {
     let r : Right = new Right(2);

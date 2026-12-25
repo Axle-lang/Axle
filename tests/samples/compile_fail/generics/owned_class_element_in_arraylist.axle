@@ -10,7 +10,7 @@ use std::collections::ArrayList;
 class Inner {
     n : i32;
 
-    constructor(v : i32) {
+    Inner(v : i32) {
         self.n = v;
     }
 }
@@ -18,7 +18,7 @@ class Inner {
 class Node {
     inner : Inner;
 
-    constructor() {
+    Node() {
         self.inner = new Inner(0);
     }
 }

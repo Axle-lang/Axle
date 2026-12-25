@@ -6,18 +6,18 @@ use crate::hir_passes::memory::drop_insertion::test_support::flagged_names;
 use crate::tests;
 
 /// The classes and callees every case gives its object to.
-const RECEIVERS: &str = "class Box { pub data : i32[]; constructor() { self.data = new i32[4]; } }
+const RECEIVERS: &str = "class Box { pub data : i32[]; Box() { self.data = new i32[4]; } }
 class Holder {
     pub box : Box;
     pub n : i32;
-    constructor(own box : Box, n : i32) {
+    Holder(own box : Box, n : i32) {
         if (n > 0) { self.box = box; self.n = n; } else { self.box = box; self.n = 0; }
     }
 }
 enum Slot { Empty, Full(Box) }
 class Shelf {
     pub(file) box : Box | null;
-    constructor() {}
+    Shelf() {}
 }
 fn make(yes : bool) : Box | null { if (!yes) { return null; } return new Box(); }
 fn eat(own box : Box) : i32 { return box.data[0]; }

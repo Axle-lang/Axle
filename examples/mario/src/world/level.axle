@@ -37,7 +37,7 @@ class Level {
     grid : i32[];
 
     /** A fresh level: all air, then the course is painted feature by feature. */
-    constructor() {
+    Level() {
         let w : i32 = levelWidth;
         let h : i32 = levelHeight;
         self.grid = new i32[w * h];

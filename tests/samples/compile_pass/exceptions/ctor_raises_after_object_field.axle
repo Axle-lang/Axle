@@ -6,12 +6,12 @@
 // object rather than storage inside the holder.
 exception Boom {
     pub(file) message : string;
-    constructor(m : string) { self.message = m; }
+    Boom(m : string) { self.message = m; }
 }
 
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 
     drop() {
         self.v = 0;
@@ -20,7 +20,7 @@ class Node {
 
 class Holder {
     pub node : Node;
-    constructor(mode : i32) ! Boom {
+    Holder(mode : i32) ! Boom {
         self.node = new Node(1);
         check(mode + self.node.v - 1);
         if (mode == 2) {

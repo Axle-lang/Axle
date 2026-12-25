@@ -89,7 +89,7 @@ pub struct DestructorDecl {
 
 #[derive(Debug, Clone)]
 pub struct ConstructorDecl {
-    /// From the member's first token — an annotation or `constructor` —
+    /// From the member's first token — an annotation or the class's name —
     /// through the body. See [`DestructorDecl::span`].
     pub span: Span,
     pub params: Vec<Parameter>,

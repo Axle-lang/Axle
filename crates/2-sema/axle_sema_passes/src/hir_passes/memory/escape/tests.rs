@@ -1850,7 +1850,7 @@ fn method_named<'a>(program: &'a HirProgram, last: &str) -> &'a HirFunction {
 /// makes it, so the allocation it stores stays heap-resident.
 #[test]
 fn test_escape_field_store_through_a_mut_receiver_keeps_alloc_heap() {
-    let src = "class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+    let src = "class Node { pub(file) v : i32; Node(v : i32) { self.v = v; } }
 class Holder {
     pub(file) n : Node | null;
     pub fn put(mut self, v : i32) : void { self.n = new Node(v); }
@@ -1868,7 +1868,7 @@ class Holder {
 /// so it stays promotable.
 #[test]
 fn test_escape_loop_local_never_leaving_its_iteration_promotes() {
-    let src = "class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+    let src = "class Node { pub(file) v : i32; Node(v : i32) { self.v = v; } }
 fn sumOf(n : i32) : i32 {
     var sum : i32 = 0;
     var i : i32 = 0;
@@ -1891,14 +1891,14 @@ fn sumOf(n : i32) : i32 {
 /// The classes the two tests below share: an `Owner` holding a `Shared<Table>`
 /// and a `Keeper` whose constructor keeps the handle it is given.
 const SHARED_FIELD_CLASSES: &str = "class Child { pub(file) v : i32 = 1; }
-class Table { pub(file) child : Child; constructor() { self.child = new Child(); } }
+class Table { pub(file) child : Child; Table() { self.child = new Child(); } }
 class Owner {
     pub(file) table : Shared<Table>;
-    constructor(t : Shared<Table>) { self.table = t; }
+    Owner(t : Shared<Table>) { self.table = t; }
 }
 class Keeper {
     pub(file) table : Shared<Table>;
-    constructor(t : Shared<Table>) { self.table = t; }
+    Keeper(t : Shared<Table>) { self.table = t; }
 }
 ";
 
@@ -1949,7 +1949,7 @@ const TORN_DOWN_CLASSES: &str = "class Log { pub n : i32 = 0; }
 class Tag {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Tag(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     drop() { self.log.n = self.log.n * 10 + self.v; }
 }
 ";
@@ -1988,7 +1988,7 @@ fn scenario(log : Shared<Log>) : void {{
 #[test]
 fn test_escape_loop_slot_reassigned_from_an_alias_keeps_one_tier() {
     let program = crate::tests::analyze_code(
-        "class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+        "class Node { pub v : i32; Node(v : i32) { self.v = v; } }
 fn scenario() : i32 {
     var prev : Node = new Node(0);
     var acc : i32 = 0;
@@ -2016,7 +2016,7 @@ fn scenario() : i32 {
 #[test]
 fn test_escape_loop_slot_reassigned_from_a_named_call_result_joins_it_on_the_heap() {
     let program = crate::tests::analyze_code(
-        "class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+        "class Node { pub v : i32; Node(v : i32) { self.v = v; } }
 fn make(v : i32) : Node {
     if (v > 2) { return new Node(v); }
     return new Node(0);

@@ -2,7 +2,7 @@
 //!
 //! One responsibility: the join between a construct's head and the block it
 //! opens, and the `else` join between an `if` block and its tail. Every
-//! compound form (`if`, loops, `try`, `synchronized`, `constructor`, `drop`,
+//! compound form (`if`, loops, `try`, `synchronized`, constructors, `drop`,
 //! the aggregate bodies) routes through here so `brace_on_same_line` is read
 //! in exactly one place.
 //!

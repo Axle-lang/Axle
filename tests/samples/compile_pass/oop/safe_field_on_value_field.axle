@@ -14,7 +14,7 @@
 // present 0 — which is why this asserts both halves and both values.
 class Box {
     pub value : i32,
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
 }
 
 fn main() : i32 {

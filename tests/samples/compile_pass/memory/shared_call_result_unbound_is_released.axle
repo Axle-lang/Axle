@@ -15,7 +15,7 @@
 class Store {
     vox : i32[];
 
-    constructor() {
+    Store() {
         self.vox = new i32[8];
         self.vox[1] = 5;
     }

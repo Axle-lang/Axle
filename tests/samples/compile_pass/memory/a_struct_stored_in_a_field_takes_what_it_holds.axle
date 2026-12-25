@@ -10,7 +10,7 @@ struct Pack {
 class Shelf {
     pub kept : Pack;
 
-    constructor(v : i32) {
+    Shelf(v : i32) {
         let xs = filled(v);
         let pack = Pack { xs: xs, weight: v };
         self.kept = own pack;
@@ -20,7 +20,7 @@ class Shelf {
 class Rack {
     pub rows : Pack[];
 
-    constructor(n : i32) {
+    Rack(n : i32) {
         self.rows = new Pack[n];
     }
 }

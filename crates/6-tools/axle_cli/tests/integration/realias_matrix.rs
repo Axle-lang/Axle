@@ -456,7 +456,7 @@ fn main() : i32 {
 fn test_array_literal_of_objects_releases_its_buffer() {
     let (allocs, frees) = tally(
         r#"
-class Item { pub(file) v : i32; constructor(x : i32) { self.v = x; } }
+class Item { pub(file) v : i32; Item(x : i32) { self.v = x; } }
 
 fn main() : i32 {
     var a : Item[] = [new Item(1), new Item(2)];
@@ -669,7 +669,7 @@ fn test_realias_swap_of_arrays_of_objects() {
         r#"
 class Cell {
     pub words : i64[];
-    constructor(first : i64) {
+    Cell(first : i64) {
         self.words = new i64[2];
         self.words[0] = first;
     }

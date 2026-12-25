@@ -119,7 +119,7 @@ axle fmt                      # format in place (--check to verify)
 class Point {
     x : f64,
     y : f64,
-    constructor(x : f64, y : f64) { self.x = x; self.y = y; }
+    Point(x : f64, y : f64) { self.x = x; self.y = y; }
 
     pub fn dist(self, other : Point) : f64 {
         let dx = self.x - other.x;

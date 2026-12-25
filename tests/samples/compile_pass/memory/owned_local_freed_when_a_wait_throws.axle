@@ -9,7 +9,7 @@ use std::ffi::libc::libc_free;
 class Res {
     cell : i64;
 
-    constructor(c : i64) {
+    Res(c : i64) {
         self.cell = c;
     }
     drop() {

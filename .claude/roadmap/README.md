@@ -322,7 +322,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§561` | An AST `Statement` weighs 384 bytes and an `ExpressionKind` 112: every node pays for its largest variant | [`perf.md`](perf.md) |
 | `§562` | Each codegen unit adds some thirty MB to the peak of a build | [`perf.md`](perf.md) |
 | `§563` | The conditionals that sema passes produce have arms of different widths, reconciled at emission | [`refactor.md`](refactor.md) |
-| `§564` | Diagnostics still display `Point*`, `&T` and `arena<T>`, and the completion `[T; n]` | [`refactor.md`](refactor.md) |
+| `§564` | Diagnostics still display `&T` and `arena<T>`, and the completion `[T; n]` | [`refactor.md`](refactor.md) |
 | `§565` | A local alias of a `Shared<T>` field keeps its atomic inc/dec pair on every pass, whereas `self` holds the object | [`perf.md`](perf.md) |
 | `§566` | The array length load stays in the loop behind the first guard | [`perf.md`](perf.md) |
 | `§567` | The `--emit decisions` log names neither the function nor the line of a verdict | [`tooling.md`](tooling.md) |
@@ -490,7 +490,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§901` | `ctor_inline` decides on a pre-splice escape verdict that the post-splice run may reverse | [`refactor.md`](refactor.md) |
 | `§903` | The `DefScan` write scan classifies writes by hand instead of `ExprWrite` | [`refactor.md`](refactor.md) |
 | `§904` | The `synchronized` monitor exclusion keys its sets on bare `u32` ids | [`refactor.md`](refactor.md) |
-| `§907` | Primary constructor in the class header (`class Point(pub x : i32)`) | [`features.md`](features.md) |
 | `§908` | Record the `===` decision in the decisions register (review D8 is superseded by §582) | [`docs.md`](docs.md) |
 | `§909` | Read-only handle: `Shared<readonly T>` (write through a shared handle is unchecked) | [`features.md`](features.md) |
 | `§910` | `--emit=ownership` flow view and the `strict-ownership` lint (move and tier visibility) | [`tooling.md`](tooling.md) |

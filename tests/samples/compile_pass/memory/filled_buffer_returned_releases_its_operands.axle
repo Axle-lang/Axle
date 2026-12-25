@@ -38,12 +38,12 @@ class Seeds {
 
 class Rng {
     pub lo : i64;
-    constructor(lo : i64) { self.lo = lo; }
+    Rng(lo : i64) { self.lo = lo; }
 }
 
 class Factory {
     base : i64;
-    constructor(b : i64) { self.base = b; }
+    Factory(b : i64) { self.base = b; }
     pub fn fromHashOf(self, h : i64[]) : Rng { return new Rng(h[0] + h[1] + self.base); }
 }
 

@@ -1,12 +1,12 @@
 // EXPECTED_EXIT: 0
 // A function answering nothing but a failure: the tag is the whole return.
 exception Stop extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Stop(m : string) { super(m); }
 }
 
 class Hits {
     pub n : i32;
-    constructor() { self.n = 0; }
+    Hits() { self.n = 0; }
     pub fn bump(mut self) : void { self.n = self.n + 1; }
 }
 

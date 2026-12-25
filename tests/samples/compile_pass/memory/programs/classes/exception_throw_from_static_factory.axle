@@ -3,7 +3,7 @@
 // stored. The caller holds a live object across the failing call, and the built object must be
 // released on the throw path without a double free.
 exception Refused extends RuntimeException {
-    constructor(m : string) {
+    Refused(m : string) {
         super(m);
     }
 }
@@ -12,7 +12,7 @@ class Ticket {
     pub code : i32;
     pub pad  : i32[];
 
-    constructor(code : i32) {
+    Ticket(code : i32) {
         self.code = code;
         self.pad = new i32[code as i64 + 3];
     }

@@ -28,7 +28,7 @@ fn bound_names(program: &HirProgram, function: &str) -> Vec<String> {
 #[test]
 fn test_bound_locals_every_binder_form_is_named() {
     let source = "exception Boom {
-    constructor(message : string) { super(message); }
+    Boom(message : string) { super(message); }
 }
 enum Shape {
     Circle(i64),

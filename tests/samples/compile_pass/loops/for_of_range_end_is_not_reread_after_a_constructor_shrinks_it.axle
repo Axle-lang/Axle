@@ -9,12 +9,12 @@
 
 class Counter {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Counter(n : i32) { self.n = n; }
 }
 
 class Shrinker {
     pub seen : i32;
-    constructor(c : Counter) {
+    Shrinker(c : Counter) {
         c.n = 1;
         self.seen = c.n;
     }

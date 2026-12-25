@@ -25,7 +25,7 @@ fn test_field_reclaim_value_computed_before_the_displaced_value_is_released() {
 class Holder {
     pub cur : Tag;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; self.cur = new Tag(1, log); }
+    Holder(log : Shared<Log>) { self.log = log; self.cur = new Tag(1, log); }
     fn replacement(mut self) : Tag {
         self.log.n = self.log.n * 10 + 9;
         return new Tag(2, self.log);
@@ -54,7 +54,7 @@ fn test_field_reclaim_value_that_raises_keeps_the_old_value_in_the_field() {
 class Holder {
     pub cur : Tag;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; self.cur = new Tag(1, log); }
+    Holder(log : Shared<Log>) { self.log = log; self.cur = new Tag(1, log); }
     fn replacement(mut self, fail : bool) : Tag ! IllegalArgumentException {
         if (fail) {
             throw IllegalArgumentException("refused");
@@ -93,7 +93,7 @@ fn test_field_reclaim_shared_field_value_that_raises_keeps_the_old_value() {
 class Holder {
     pub cur : Shared<Tag>;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; self.cur = share new Tag(1, log); }
+    Holder(log : Shared<Log>) { self.log = log; self.cur = share new Tag(1, log); }
     fn replacement(mut self, fail : bool) : Shared<Tag> ! IllegalArgumentException {
         if (fail) {
             throw IllegalArgumentException("refused");
@@ -135,7 +135,7 @@ fn test_field_reclaim_nullable_owner_field_replaced_in_a_loop() {
     const SCENARIO: &str = r#"
 class Maybe {
     pub cur : Tag | null = null;
-    constructor() {}
+    Maybe() {}
 }
 
 @inline(never)
@@ -165,7 +165,7 @@ fn test_field_reclaim_nullable_owner_field_replaced_then_cleared() {
 class Holder {
     pub cur : Tag | null = null;
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; self.cur = new Tag(1, log); }
+    Holder(log : Shared<Log>) { self.log = log; self.cur = new Tag(1, log); }
     fn replacement(mut self) : Tag {
         self.log.n = self.log.n * 10 + 9;
         return new Tag(2, self.log);
@@ -202,7 +202,7 @@ fn again(a : i32[]) : i32[] {
 class Buffer {
     data : i32[];
 
-    constructor(first : i32) {
+    Buffer(first : i32) {
         self.data = new i32[64];
         self.data[0] = first;
     }

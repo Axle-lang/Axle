@@ -3,10 +3,10 @@
 // clause without a test; each class must still reach its own clause, the first
 // one included.
 exception Alpha extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Alpha(m : string) { super(m); }
 }
 exception Beta extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Beta(m : string) { super(m); }
 }
 
 fn raiser(which : i32) : i32 ! Alpha, Beta {

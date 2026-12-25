@@ -13,7 +13,7 @@ class Vec<T> {
     len  : i32;
     cap  : i32;
 
-    constructor() {
+    Vec() {
         unsafe {
             self.data = libc_malloc(128) as i64;
         }

@@ -10,7 +10,7 @@
 class Cell {
     pub(file) n : i32;
 
-    constructor(v : i32) {
+    Cell(v : i32) {
         self.n = v;
     }
 }
@@ -18,7 +18,7 @@ class Cell {
 class Holder {
     w : Weak<Cell>;
 
-    constructor(c : Shared<Cell>) {
+    Holder(c : Shared<Cell>) {
         self.w = downgrade c;
     }
     pub fn peek(self) : i32 {

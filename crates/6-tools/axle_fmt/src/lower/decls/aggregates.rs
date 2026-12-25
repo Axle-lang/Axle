@@ -37,7 +37,7 @@ pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
     // running it to the body's end would lift the groups' comments above them.
     let members_end = c.when_blocks.first().map_or(body_end, |w| w.span.start());
     let inner = cx.indented(|cx| {
-        let members = members_doc(cx, &c.members, members_end);
+        let members = members_doc(cx, &c.name, &c.members, members_end);
         let mut parts: Vec<Doc> = Vec::new();
         if !matches!(&members, Doc::Concat(v) if v.is_empty()) {
             parts.push(members);
@@ -61,12 +61,12 @@ pub fn class_doc(cx: &mut LowerCtx, c: &ClassDecl, body_end: u32) -> Doc {
 /// The member sequence a `class` and an `exception` body share: fields first,
 /// with a blank line guaranteed at the field→non-field boundary even when the
 /// author glued them together.
-fn members_doc(cx: &mut LowerCtx, members: &[ClassMember], end_pos: u32) -> Doc {
+fn members_doc(cx: &mut LowerCtx, class_name: &str, members: &[ClassMember], end_pos: u32) -> Doc {
     lower_seq_spaced(
         cx,
         members,
         |m| zero(member_start(m)),
-        member_doc,
+        |cx, m| member_doc(cx, class_name, m),
         end_pos,
         |prev, cur| {
             if matches!(prev, ClassMember::Field(_)) && !matches!(cur, ClassMember::Field(_)) {
@@ -84,7 +84,7 @@ fn members_doc(cx: &mut LowerCtx, members: &[ClassMember], end_pos: u32) -> Doc 
 pub fn exception_doc(cx: &mut LowerCtx, e: &ExceptionDecl, body_end: u32) -> Doc {
     let head = exception_head(e);
     populate_decl_field_cols_class(cx, &e.members);
-    let inner = cx.indented(|cx| members_doc(cx, &e.members, body_end));
+    let inner = cx.indented(|cx| members_doc(cx, &e.name, &e.members, body_end));
     braced(cx, head, inner)
 }
 

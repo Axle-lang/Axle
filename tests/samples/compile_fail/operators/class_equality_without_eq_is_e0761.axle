@@ -5,7 +5,7 @@
 class Tag {
     n : i32;
 
-    constructor(v : i32) {
+    Tag(v : i32) {
         self.n = v;
     }
 }

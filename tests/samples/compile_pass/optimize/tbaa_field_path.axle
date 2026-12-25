@@ -27,7 +27,7 @@ class Box {
     pub(file) a : i32;
     pub(file) b : i32;
 
-    constructor(pa : i32, pb : i32) {
+    Box(pa : i32, pb : i32) {
         self.a = pa;
         self.b = pb;
     }

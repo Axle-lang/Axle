@@ -793,7 +793,7 @@ fn formatI32Padded(v : i32, width : i32) : string {
 class Point {
     x : i32;
     y : i32;
-    constructor(x : i32, y : i32) {
+    Point(x : i32, y : i32) {
         self.x = x;
         self.y = y;
     }

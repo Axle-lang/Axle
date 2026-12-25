@@ -6,7 +6,7 @@
 // the third reads the result: one object, released once.
 class VoxStore {
     vox : i32[],
-    constructor(n : i32) {
+    VoxStore(n : i32) {
         self.vox = new i32[n];
     }
 
@@ -21,7 +21,7 @@ class VoxStore {
 
 class Light {
     store : Shared<VoxStore>,
-    constructor(own s : Shared<VoxStore>) {
+    Light(own s : Shared<VoxStore>) {
         self.store = s;
     }
 

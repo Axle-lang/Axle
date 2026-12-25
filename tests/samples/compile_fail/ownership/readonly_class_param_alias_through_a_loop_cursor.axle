@@ -6,7 +6,7 @@ class Node {
     pub value : i32;
     pub next : Node | null;
 
-    constructor(value : i32) {
+    Node(value : i32) {
         self.value = value;
         self.next = null;
     }

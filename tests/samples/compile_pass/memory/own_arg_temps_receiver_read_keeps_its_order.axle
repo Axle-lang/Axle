@@ -9,7 +9,7 @@
 class Counter {
     pub(file) hits : i32;
 
-    constructor() {
+    Counter() {
         self.hits = 0;
     }
 }
@@ -17,7 +17,7 @@ class Counter {
 class Store {
     pub(file) v : i32;
 
-    constructor(x : i32) {
+    Store(x : i32) {
         self.v = x;
     }
 

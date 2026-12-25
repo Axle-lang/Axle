@@ -21,7 +21,7 @@ class Box {
     pub(file) slots : i64[4];
     pub(file) n     : i64;
 
-    constructor() {
+    Box() {
         self.n = 0;
     }
     pub fn push(mut self, v : i64) : void {
@@ -39,7 +39,7 @@ class Outer {
     pub(file) inner : Box;
     pub(file) tag   : i64;
 
-    constructor(t : i64) {
+    Outer(t : i64) {
         self.inner = new Box();
         self.tag = t;
     }

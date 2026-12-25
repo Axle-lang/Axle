@@ -1,10 +1,10 @@
 // EXPECTED_EXIT: 0
 // A handler that throws leaves past its own clause and is caught one frame up.
 exception First extends RuntimeException {
-    constructor(m : string) { super(m); }
+    First(m : string) { super(m); }
 }
 exception Second extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Second(m : string) { super(m); }
 }
 
 fn source() : i32 ! First { throw First("f"); }

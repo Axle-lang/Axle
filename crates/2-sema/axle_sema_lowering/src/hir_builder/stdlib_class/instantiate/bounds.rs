@@ -97,13 +97,7 @@ pub(super) fn verify(
         let Some(arg) = args.get(i) else { continue };
         for &bound in bounds {
             if !satisfies(ctx, arg, bound) {
-                let arg_name = ctx.pretty_type(arg);
-                let trait_name = ctx.pretty_type_id(bound);
-                ctx.errors.push(SemanticError::trait_bound_not_satisfied(
-                    &arg_name,
-                    &trait_name,
-                    span,
-                ));
+                ctx.err_missing_trait(arg, bound, span);
                 return false;
             }
         }

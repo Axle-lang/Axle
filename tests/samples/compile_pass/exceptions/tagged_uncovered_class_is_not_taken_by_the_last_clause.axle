@@ -3,13 +3,13 @@
 // the inner `try` names, so the chain must keep falling through to the outer
 // one instead of entering the last clause with an object of another class.
 exception Alpha extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Alpha(m : string) { super(m); }
 }
 exception Beta extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Beta(m : string) { super(m); }
 }
 exception Gamma extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Gamma(m : string) { super(m); }
 }
 
 fn raiser(which : i32) : i32 ! Alpha, Beta, Gamma {

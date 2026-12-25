@@ -6,7 +6,7 @@ trait Reader {
     fn read(self) : i32;
 }
 class Bad : Reader {
-    constructor() {}
+    Bad() {}
     static fn read() : i32 { return 1; }
 }
 fn main() : i32 { return 0; }

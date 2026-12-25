@@ -467,7 +467,7 @@ use std::collections::HashMap;
 
 class Session {
     token : string;
-    constructor(token : string) {
+    Session(token : string) {
         self.token = token;
     }
 }
@@ -572,7 +572,7 @@ use std::collections::ArrayList;
 class Job {
     pub id   : i32;
     pub body : string;
-    constructor(id : i32, body : string) {
+    Job(id : i32, body : string) {
         self.id = id;
         self.body = body;
     }
@@ -619,7 +619,7 @@ class Index {
     byId   : HashMap<i64, string>,
     byName : HashMap<string, i64>,
 
-    constructor() {
+    Index() {
         self.byId   = new HashMap<i64, string>();
         self.byName = new HashMap<string, i64>();
     }

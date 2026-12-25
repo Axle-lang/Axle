@@ -21,7 +21,7 @@
 class Tally {
     pub(file) count : i32;
 
-    constructor() {
+    Tally() {
         self.count = 0;
     }
     pub fn bump(mut self) : void {

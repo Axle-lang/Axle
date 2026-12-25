@@ -5,7 +5,7 @@
 // consumer that expects `own`.
 class Widget {
     id: i32,
-    constructor(v: i32) {
+    Widget(v: i32) {
         self.id = v;
     }
 }

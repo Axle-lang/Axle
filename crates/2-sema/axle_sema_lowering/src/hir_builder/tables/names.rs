@@ -13,8 +13,12 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
+use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, GlobalId, TypeId};
+use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
+
+use crate::error::{KnownNames, SemanticError};
 
 /// Which of the table's two name views a registration lands in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -268,6 +272,50 @@ impl IdTable {
     /// (`is_name_taken`, `try_insert_*`).
     fn probe<'a, V>(&'a self, sel: impl Fn(&'a NameMaps) -> Option<&'a V>) -> Option<&'a V> {
         sel(&self.local).or_else(|| sel(&self.base))
+    }
+
+    /// The keys `sel` reads in either view.
+    fn names_in<'a, V: 'a>(
+        &'a self,
+        sel: impl Fn(&'a NameMaps) -> &'a HashMap<String, V>,
+    ) -> impl Iterator<Item = &'a str> {
+        let keys = sel(&self.local).keys().chain(sel(&self.base).keys());
+        keys.map(String::as_str)
+    }
+
+    /// E0014 for `name`, with the type it was most likely meant to be.
+    pub(crate) fn undefined_type(&self, name: &str, span: Span) -> SemanticError {
+        let known: KnownNames = self
+            .names_in(|m| &m.types_by_name)
+            .chain(naming::BUILTIN_TYPE_NAMES)
+            .collect();
+        SemanticError::undefined_type(name, span).suggesting(name, &known)
+    }
+
+    /// E0017 for `name::…`, with the type or the module it was most likely meant
+    /// to be.
+    pub(crate) fn undefined_namespace(&self, name: &str, span: Span) -> SemanticError {
+        let known: KnownNames = self
+            .names_in(|m| &m.types_by_name)
+            .chain(self.names_in(|m| &m.module_aliases))
+            .collect();
+        SemanticError::undefined_namespace(name, span).suggesting(name, &known)
+    }
+
+    /// E0002 for a call to `name`, with the function it was most likely meant to
+    /// be.
+    pub(crate) fn undefined_function(&self, name: &str, span: Span) -> SemanticError {
+        let known: KnownNames = self
+            .names_in(|m| &m.functions_by_name)
+            .chain(self.names_in(|m| &m.imports_by_name))
+            .collect();
+        SemanticError::undefined_function(name, span).suggesting(name, &known)
+    }
+
+    /// The top-level names a value position may read.
+    pub(crate) fn value_names(&self) -> impl Iterator<Item = &str> {
+        self.names_in(|m| &m.globals_by_name)
+            .chain(self.names_in(|m| &m.functions_by_name))
     }
 
     /// Look up a module-form `use` alias (`local` then `base`). Returns

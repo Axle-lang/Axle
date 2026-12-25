@@ -25,7 +25,7 @@ use std::collections::HashMap;
 class Node {
     v : i32;
 
-    constructor(val : i32) {
+    Node(val : i32) {
         self.v = val;
     }
 }

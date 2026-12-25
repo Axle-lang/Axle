@@ -5,12 +5,12 @@
 
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 class Holder {
     pub node : Node;
-    constructor(own node : Node) { self.node = node; }
+    Holder(own node : Node) { self.node = node; }
 }
 
 fn view(h : Holder) : Node {

@@ -6,7 +6,7 @@
 
 class Payload {
     pub a : i64;
-    constructor(v : i64) { self.a = v; }
+    Payload(v : i64) { self.a = v; }
 }
 
 fn make(v : i64) : Payload {

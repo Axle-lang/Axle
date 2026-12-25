@@ -28,7 +28,7 @@ class Counter : Iterator<i32> {
     cursor : i32;
     stop   : i32;
 
-    constructor(lo : i32, hi : i32) {
+    Counter(lo : i32, hi : i32) {
         self.cursor = lo;
         self.stop = hi;
     }

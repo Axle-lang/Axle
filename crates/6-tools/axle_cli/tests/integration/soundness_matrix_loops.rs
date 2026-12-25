@@ -167,7 +167,7 @@ fn test_loop_plain_object_carried_to_the_next_round_reads_its_old_value() {
         r#"
 class Wrap {
     pub value : i32;
-    constructor(v : i32) { self.value = v; }
+    Wrap(v : i32) { self.value = v; }
 }
 fn scenario(log : Shared<Log>) : i32 {
     var prev : Wrap = new Wrap(0);

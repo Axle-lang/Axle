@@ -9,7 +9,7 @@
 class Vehicle {
     pub(file) wheels : i32;
 
-    constructor(wheels : i32) {
+    Vehicle(wheels : i32) {
         self.wheels = wheels;
     }
 }
@@ -17,7 +17,7 @@ class Vehicle {
 class Car extends Vehicle {
     pub(file) doors : i32;
 
-    constructor(doors : i32) {
+    Car(doors : i32) {
         super(4);
         self.doors = doors;
     }
@@ -26,7 +26,7 @@ class Car extends Vehicle {
 class SportsCar extends Car {
     pub(file) topSpeed : i32;
 
-    constructor(topSpeed : i32) {
+    SportsCar(topSpeed : i32) {
         super(2);
         self.topSpeed = topSpeed;
     }

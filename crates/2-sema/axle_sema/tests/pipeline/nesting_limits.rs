@@ -41,7 +41,7 @@ fn survives_on_the_smallest_stack(source: String) {
 }
 
 fn program(statements: &str) -> String {
-    format!("class K {{ pub n : i32; pub f : K; constructor() {{ self.n = 0; }} pub fn me(self) : K {{ return self; }} }}\nfn main() : i32 {{ {statements} return 0; }}")
+    format!("class K {{ pub n : i32; pub f : K; K() {{ self.n = 0; }} pub fn me(self) : K {{ return self; }} }}\nfn main() : i32 {{ {statements} return 0; }}")
 }
 
 const DEEPEST_NEST: usize = MAX_STATEMENT_DEPTH - 1;

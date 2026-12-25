@@ -12,283 +12,299 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         mut_param_never_mutated(name: &str) = E0281,
-        "`mut` parameter `{name}` is never mutated",
+        "`{name}` is declared `mut` but is never changed",
         label = "declared `mut` here, but never written",
         hint = "Remove `mut` from `{name}`, or write to it in the body."
     );
 
     def_error!(
         receiver_readonly_write(in_method: &str) = E0283,
-        "Cannot mutate through a read-only `self` receiver in `{in_method}`",
+        "`{in_method}` changes the object, but takes a read-only `self`",
         label = "written through the read-only `self` here",
-        hint = "Declare the method `mut self` to write the receiver's fields."
+        hint = "Write `mut self` in the declaration of `{in_method}`: with `self`, a \
+                method only reads the object."
     );
 
     def_error!(
         receiver_readonly_call(in_method: &str, method: &str) = E0283,
-        "Cannot call the mutating method `{method}` on a read-only `self` receiver in `{in_method}`",
+        "`{in_method}` calls `{method}`, which changes the object, but takes a read-only \
+         `self`",
         label = "mutating method called on `self` here",
-        hint = "Declare the calling method `mut self` (a `self` receiver is read-only)."
+        hint = "Write `mut self` in the declaration of `{in_method}`: with `self`, a \
+                method only reads the object."
     );
 
     def_error!(
         param_readonly_write(name: &str, in_function: &str) = E0283,
         "Cannot write through the read-only parameter `{name}` in `{in_function}`",
         label = "written here, through a read-only parameter",
-        hint = "Declare it `mut {name}` to write through it; an ordinary parameter is a read-only borrow."
+        hint = "Declare the parameter `mut {name}`: without `mut`, a function only reads \
+                what it receives."
     );
 
     def_error!(
         param_readonly_call(name: &str, method: &str, in_function: &str) = E0283,
-        "Cannot call the mutating method `{method}` on the read-only parameter `{name}` in `{in_function}`",
+        "Cannot call the mutating method `{method}` on the read-only parameter `{name}` \
+         in `{in_function}`",
         label = "mutating method called here",
-        hint = "Declare it `mut {name}`; an ordinary parameter is a read-only borrow."
+        hint = "Declare the parameter `mut {name}`: without `mut`, a function only reads \
+                what it receives."
     );
 
     def_error!(
         readonly_param_lent_to_mut(name: &str, in_function: &str) = E0283,
         "Cannot pass the read-only parameter `{name}` to a `mut` parameter in `{in_function}`",
         label = "passed here to a `mut` parameter",
-        hint = "Declare it `mut {name}`: the callee writes the struct it is handed, and a \
-                read-only `{name}` is a copy the caller of `{in_function}` never sees."
+        hint = "Declare the parameter `mut {name}`. Without `mut` it is a copy, so the \
+                caller of `{in_function}` would never see the change."
     );
 
     def_error!(
         mut_struct_param_in_constructor(name: &str, function: &str) = E0793,
-        "`mut {name}` cannot write the caller's struct in the constructor `{function}`",
+        "A constructor cannot take a `mut` struct (`{name}` of `{function}`): it receives \
+         a copy",
         label = "constructor takes a `mut` struct parameter",
-        hint = "A constructor is handed a copy of each argument by the allocation site. \
-                Take `{name}` by value and keep what the object needs in a field."
+        hint = "Take `{name}` without `mut`, and keep what the object needs in a field: \
+                `new` gives the constructor a copy of each struct, so the caller would see \
+                no change."
     );
 
     def_error!(
         mut_struct_param_in_extern_fn(name: &str, function: &str) = E0793,
-        "`mut {name}` cannot write the caller's struct in the `extern \"C\"` function `{function}`",
+        "An `extern \"C\"` function cannot take a `mut` struct (`{name}` of \
+         `{function}`): it receives a copy",
         label = "`extern \"C\"` function takes a `mut` struct parameter",
-        hint = "The C convention passes a struct by value. Take a `ptr<T>` to write through, \
-                or return the new struct."
+        hint = "Take a `ptr<T>` to write through, or return the new struct: C receives a \
+                struct as a copy."
     );
 
     def_error!(
         mut_struct_param_in_lambda(name: &str) = E0793,
-        "`mut {name}` cannot write the caller's struct in a lambda",
+        "A lambda cannot take a `mut` struct (`{name}`): it receives a copy",
         label = "lambda takes a `mut` struct parameter",
-        hint = "A lambda is called through a function value, which hands every argument \
-                over by value. Take `{name}` by value and return the new struct."
+        hint = "Take `{name}` without `mut` and return the new struct: a lambda always \
+                receives its arguments as copies."
     );
 
     def_error!(
         mut_struct_param_spawned(function: &str, name: &str) = E0793,
-        "`{function}` cannot be spawned: its `mut` parameter `{name}` writes the caller's struct",
+        "`{function}` cannot be spawned, because its `mut` parameter `{name}` changes the \
+         caller's struct",
         label = "spawned here",
-        hint = "A spawned task runs on a copy of its arguments, which the launching frame \
-                may not outlive. Give the task a function that takes `{name}` by value and \
-                returns the new struct."
+        hint = "Use a function that takes `{name}` without `mut` and returns the new \
+                struct: a task works on a copy of its arguments, because it may run longer \
+                than the function that launched it."
     );
 
     def_error!(
         use_after_consume(name: &str) = E0501,
-        "Use of `{name}` after it was consumed by an `own` argument earlier on this path",
-        label = "used here, after the call that took it",
-        hint = "Move the read above the consuming call, or clone the value before passing it."
+        "`{name}` is used after it was given away to an `own` parameter",
+        label = "used here, after it was given away",
+        hint = "Use `{name}` before that call, or make a copy first and give the copy away."
     );
 
     def_error!(
         use_after_store(name: &str) = E0501,
-        "Use of `{name}` after it was stored into another object earlier on this path",
+        "`{name}` is used after it was stored in another object, which owns it now",
         label = "used here, after the store that took it",
-        hint = "Read the value before the store, or read it back through the place that now holds it."
+        hint = "Use `{name}` before it is stored, or read it from the object that holds it."
     );
 
     def_error!(
         element_view_released(name: &str) = E0501,
-        "`{name}` names an element of the container, and an earlier call on this path may have released it",
-        label = "read here, after a call that may have released the element",
-        hint = "Read what you need from `{name}` before the call that modifies the container, \
-                or keep a copy of it."
+        "`{name}` is an element of a collection, and a call above may have removed it",
+        label = "read here, after that call",
+        hint = "Read what you need from `{name}` before that call, or keep a copy."
     );
 
     def_error!(
         payload_moved_out(name: &str) = E0501,
-        "Use of `{name}` after a `match` took its payload out earlier on this path",
+        "`{name}` is used after a `match` took its content",
         label = "used here, after the `match` took the payload",
-        hint = "Match the value once. A later `match`, or passing the value on, would read a \
-                payload another owner already released."
+        hint = "Match the value once, and do everything that needs its content in that \
+                `match`: its new owner may have released it since."
     );
 
     def_error!(
         field_transferred_while_owned(place: &str) = E0502,
-        "`{place}` is handed to a new owner here, and the object it was read out of still releases it at teardown",
-        label = "handed to a new owner here",
-        hint = "Two owners release one allocation. Move the whole object, or assign `{place}` a value of its own so only one owner releases the original."
+        "`{place}` is given to a new owner, but the object it belongs to still owns it",
+        label = "given away here",
+        hint = "Give the whole object away, or put a new value in `{place}` right after. \
+                Otherwise two owners would release the same value."
     );
 
     def_error!(
         own_from_borrow(name: &str) = E0504,
-        "Cannot transfer ownership of `{name}` to an `own` parameter, because the caller only borrowed it",
-        label = "passed here to an `own` parameter",
-        hint = "Receive the binding as `own` yourself, or clone before passing."
+        "`{name}` cannot be given away: this function only borrows it",
+        label = "given to an `own` parameter here",
+        hint = "Declare the parameter `own {name}`, so that this function owns it, or \
+                give a copy away."
     );
 
     def_error!(
         own_self_through_shared(method: &str) = E0504,
-        "Cannot call `{method}` on a `Shared<T>` handle — it takes `own self`, \
-         and other handles may still hold the object",
+        "`{method}` takes the object away (`own self`), and a `Shared<T>` may have other \
+         owners",
         label = "`own self` method called on the handle here",
-        hint = "A handle lends its object for the call (`self`, `mut self`); it cannot \
-                give it away. Declare the method `self` or `mut self`, or call it on \
-                an owned object."
+        hint = "A `Shared<T>` only lends its object for the call. Declare the method with \
+                `self` or `mut self`, or call it on an object that has one owner."
     );
 
     def_error!(
         conditional_consume(name: &str) = E0505,
-        "Use of `{name}` after a conditional consume: one branch consumed it, another did not",
-        label = "read here, after the branch that consumed it",
-        hint = "Either consume in both branches, or read before the branch."
+        "`{name}` is used here, but one branch above gave it away",
+        label = "used here, after the branch that gave it away",
+        hint = "Use `{name}` before the branch, or give it away in every branch and not \
+                use it after."
     );
 
     def_error!(
         conditional_drop(name: &str) = E0506,
-        "`{name}` is dropped on some paths only, and a path that leaves it alive releases nothing",
+        "`{name}` is dropped in some branches only, so the other ones would never release it",
         label = "dropped here, on only some paths",
-        hint = "A `drop` withdraws the automatic release of `{name}` on every path, so drop it on all of them, or leave the release to the scope end. \
-                To release it conditionally, declare it `T | null` and assign `null`."
+        hint = "Drop it in every branch, or remove the `drop`: it is released by itself \
+                at the end of its scope. To release it early in one branch, declare it `T \
+                | null` and write `{name} = null;`."
     );
 
     def_error!(
         use_after_drop(name: &str) = E0506,
-        "Use of `{name}` after `drop`: the binding was released earlier on this path",
+        "`{name}` is used after it was dropped",
         label = "used here, after the `drop`",
-        hint = "Move the read above the `drop` statement, or rebind the value before reading it."
+        hint = "Use it before the `drop`, or give it a new value first."
     );
 
     def_error!(
         drop_of_borrowed_param(name: &str) = E0514,
-        "Cannot drop `{name}`: the parameter is borrowed, so the caller still owns the buffer and releases it too",
+        "`{name}` cannot be dropped: this function only borrows it, and the caller releases it",
         label = "dropped here, but the caller owns it",
-        hint = "Declare it `own {name} : …` to take the transfer, or let the owner drop it."
+        hint = "Remove the `drop`, or declare the parameter `own {name}` so that the \
+                function owns it."
     );
 
     def_error!(
         share_of_lent_param(name: &str) = E0521,
-        "Cannot `share` `{name}`: the function only borrows it, so its owner releases it too",
+        "`{name}` cannot be shared: this function only borrows it",
         label = "handed to `share` here",
-        hint = "`share` gives the object to a counted handle that releases it. Declare it \
-                `own {name} : …` (`own self` for a receiver) so the function owns what it \
-                shares, or share a fresh object with `share new …`."
+        hint = "`share` needs an object this function owns, or its owner would release it \
+                too. Declare the parameter `own {name}` (`own self` for a method), or \
+                share a new object with `share new …`."
     );
 
     def_error!(
         share_of_lent_storage(name: &str, owner: &str) = E0521,
-        "Cannot `share` `{name}`: it names an object the function borrows through `{owner}`, so its owner releases it too",
+        "`{name}` cannot be shared: it belongs to `{owner}`, which this function only borrows",
         label = "handed to `share` here",
-        hint = "Declare it `own {owner} : …` so the function owns what it shares, or share a \
-                fresh object with `share new …`."
+        hint = "`share` needs an object this function owns, or its owner would release it \
+                too. Declare the parameter `own {owner}`, or share a new object with \
+                `share new …`."
     );
 
     def_error!(
         share_of_a_part(name: &str, holder: &str) = E0521,
-        "Cannot `share` `{name}`: it is held inside `{holder}`, which still releases it at teardown",
+        "`{name}` cannot be shared: it belongs to `{holder}`",
         label = "handed to `share` here",
-        hint = "Only an object the function owns whole can become a `Shared<T>`. Hold the part \
-                as a `Shared<T>` from the start (`share new …`), or share `{holder}` itself."
+        hint = "`{holder}` would still release it. Share `{holder}` itself, or declare \
+                the part `Shared<T>` and fill it with `share new …`."
     );
 
     def_error!(
         share_of_a_field(place: &str) = E0521,
-        "Cannot `share` `{place}`: the object it is read out of still releases it at teardown",
-        label = "field read here, handed to `share`",
-        hint = "A field belongs to its object. Declare the field `Shared<T>` and fill it with \
-                `share new …`, or share the whole object when the function owns it."
+        "`{place}` cannot be shared: it belongs to the object that holds it",
+        label = "field given to `share`",
+        hint = "That object would still release it. Declare the field `Shared<T>` and \
+                fill it with `share new …`, or share the whole object if this function \
+                owns it."
     );
 
     def_error!(
         share_of_an_element() = E0521,
-        "Cannot `share` an element: the array that holds it still releases it at teardown",
-        label = "element read here, handed to `share`",
-        hint = "An element belongs to its array. Store `Shared<T>` elements filled with \
-                `share new …`, or share an object the function owns whole."
+        "An element of an array cannot be shared: it belongs to the array",
+        label = "element given to `share`",
+        hint = "The array would still release it. Declare the array `Shared<T>[]` and \
+                fill it with `share new …`, or share an object this function owns whole."
     );
 
     def_error!(
         unshare_of_a_param(name: &str) = E0521,
-        "Cannot `unshare` `{name}`: a `Shared<T>` parameter holds its caller's reference, which the caller releases too",
+        "`{name}` cannot be unshared: the handle belongs to the caller",
         label = "handed to `unshare` here",
-        hint = "`unshare` releases the reference it is given, whether or not it recovers the \
-                object, and `own` does not change whose reference a handle parameter holds. \
-                Return the handle and unshare it in the caller, or copy it into a local \
-                (`let mine = {name};`), whose `unshare` answers null while the caller holds \
-                `{name}`."
+        hint = "`unshare` gives up the handle it receives, and the caller gives up the \
+                same one. Return the handle and unshare it in the caller, or make one of \
+                your own: `let mine = {name};`. Its `unshare` gives `null` while the \
+                caller still holds `{name}`."
     );
 
     def_error!(
         unshare_of_a_field(place: &str) = E0521,
-        "Cannot `unshare` `{place}`: the object it is read out of holds that reference and releases it at teardown",
-        label = "field read here, handed to `unshare`",
-        hint = "`unshare` releases the reference it is given. Copy the handle into a local \
-                (`let s = {place};`), which holds a count of its own, and unshare the local."
+        "`{place}` cannot be unshared: the handle belongs to the object that holds it",
+        label = "field given to `unshare`",
+        hint = "`unshare` gives up the handle it receives, and that object would give it \
+                up again. Make a handle of your own first, `let s = {place};`, and unshare \
+                `s`."
     );
 
     def_error!(
         unshare_of_an_element() = E0521,
-        "Cannot `unshare` an element: the array that holds it releases that reference at teardown",
-        label = "element read here, handed to `unshare`",
-        hint = "`unshare` releases the reference it is given. Copy the element into a local, \
-                which holds a count of its own, and unshare the local."
+        "An element of an array cannot be unshared: the handle belongs to the array",
+        label = "element given to `unshare`",
+        hint = "`unshare` gives up the handle it receives, and the array would give it up \
+                again. Make a handle of your own first, `let s = items[i];`, and unshare \
+                `s`."
     );
 
     def_error!(
         closeable_not_closed(name: &str) = E0511,
-        "Resource `{name}` declares `Closeable`, but no `close()` call is visible on this path",
-        label = "opened here, never closed on this path",
-        hint = "Close `{name}` on every path that ends its life: declare it with `try ({name} : T = …) {{ … }}`, \
-                or write `defer {name}.close();` right after the declaration. \
-                Handing it on (`return {name}`, an `own` parameter) moves the duty to the receiver."
+        "`{name}` is opened here and never closed on some path",
+        label = "opened here",
+        hint = "Write `defer {name}.close();` right after this line, or declare it with \
+                `try ({name} : T = …) {{ … }}`: both close it on every path. Returning it, \
+                or giving it to an `own` parameter, leaves the closing to the receiver."
     );
 
     def_error!(
         move_out_of_receiver(field: &str) = E0765,
-        "`{field}` is handed to a new owner here, but `self` still owns it",
-        label = "moved out of `self` here",
-        hint = "`self` releases `{field}` when it is destroyed, and so does the owner \
-                it is handed to. Create the value where it is to live, give the new \
-                owner a fresh one, or share it as a `Shared<T>`."
+        "`{field}` is given to a new owner, but `self` still owns it",
+        label = "given away here",
+        hint = "Two owners would release the same value. Create it where it will live, \
+                give the new owner a copy or a new object, or declare the field \
+                `Shared<T>`."
     );
 
     def_error!(
         owner_drop_skipped_by_field_move(field: &str) = E0788,
-        "`{field}` is moved out of `self`, and its class's `drop()` would never run",
-        label = "field moved out of `self` here",
-        hint = "Returning a field from a method taking `own self` hands that storage \
-                on without tearing the object down, so the user-written `drop()` is \
-                skipped. Return a value created for the caller instead of the field, \
-                give this owner a value of its own, or hold the field as a `Shared<T>`."
+        "Taking `{field}` out of `self` would skip the `drop()` of its class",
+        label = "field taken out here",
+        hint = "The object would be taken apart instead of dropped, so the `drop()` you \
+                wrote would not run. Return a copy or a new object, or declare the field \
+                `Shared<T>`."
     );
 
     def_error!(
         struct_copy_unwritten(ty: &str) = E0794,
-        "`{ty}` holds an array, an object or a `Shared<T>`, so this line must say what happens to it",
+        "`{ty}` holds an array, an object or a `Shared<T>`, so this line must say whether \
+         to copy it or give it away",
         label = "struct read here, without `copy` or `own`",
-        hint = "Write `copy <value>` to duplicate it and keep the original readable, or \
-                `own <value>` to hand it over and stop using the original."
+        hint = "Write `copy value` to have two of them, or `own value` to give this one \
+                away and stop using it."
     );
 
     def_error!(
         gesture_has_nothing_to_act_on(gesture: &str, found: &str) = E0795,
-        "`{gesture}` has nothing to say about a `{found}`",
+        "`{gesture}` has no meaning on a `{found}`",
         label = "`{gesture}` written on this value",
-        hint = "Remove `{gesture}`. A number, a `string` or an enum is copied by the \
-                assignment itself, a `Shared<T>` is shared by the call itself (the callee \
-                takes a reference of its own), and `copy` takes a struct. `own` takes a \
-                struct, an object or an array; `mut` takes a value the callee can write."
+        hint = "Remove `{gesture}`. A number, a `string` or an enum is copied, and a \
+                `Shared<T>` is shared, without a word. `copy` takes a struct; `own` takes \
+                a struct, an object or an array; `mut` takes a value the function can \
+                change."
     );
 
     def_error!(
         own_of_a_projection() = E0795,
-        "`own` takes a variable or an `own` parameter, not a field or an element",
+        "`own` takes a variable, not a field or an element",
         label = "`own` written before this field or element",
-        hint = "A field handed on would stay inside a value that still releases it. \
-                Write `copy` to duplicate it, or hand over the whole value."
+        hint = "The value around it would still release it. Write `copy` to give a copy, \
+                or give away the whole value."
     );
 
     def_error!(
@@ -324,69 +340,72 @@ impl SemanticError {
 
     def_error!(
         call_grant_on_a_temporary(gesture: &str) = E0795,
-        "`{gesture}` names a variable the caller still holds, and this is a temporary",
+        "`{gesture}` is written on a new value, which has no other owner",
         label = "`{gesture}` written on this temporary",
-        hint = "Remove `{gesture}`: a value built in the argument is the callee's already, \
-                and nothing of the caller's is written or given up."
+        hint = "Remove `{gesture}`: a value created in the argument already belongs to \
+                the function that receives it."
     );
 
     def_error!(
         call_grant_outside_an_argument(gesture: &str) = E0795,
-        "`{gesture}` is written where no declared parameter claims it",
+        "`{gesture}` is written where no parameter asks for it",
         label = "`{gesture}` written outside any argument",
-        hint = "`{gesture}` goes in front of an argument of a call whose parameter is \
-                declared `{gesture}`. Remove it here."
+        hint = "Remove `{gesture}`. It goes in front of an argument whose parameter is \
+                declared `{gesture}`."
     );
 
     def_error!(
         call_grant_missing(gesture: &str, verb: &str, callee: &str, parameter: &str) = E0798,
-        "`{callee}` {verb} its argument `{parameter}`: write `{gesture}` before it at the call site",
+        "`{callee}` {verb} its argument `{parameter}`: write `{gesture}` before it at the \
+         call site",
         label = "passed here without `{gesture}`",
-        hint = "The parameter `{parameter}` is declared `{gesture}`, so the caller grants it \
-                the same way: `{callee}({gesture} value)`."
+        hint = "Write `{callee}({gesture} value)`: the parameter `{parameter}` is \
+                declared `{gesture}`, and the call says so too."
     );
 
     def_error!(
         write_into_a_silent_copy(name: &str) = E0799,
-        "`{name}` is a copy of the place it was read from, and this write changes the copy only",
+        "This write changes only `{name}`, which is a copy, not the original",
         label = "written here, into the copy",
-        hint = "Say which one you mean: `var {name} = copy …;` for a copy of your own, or write \
-                the place itself (`items[i].x = …`) to change it."
+        hint = "Write `var {name} = copy …;` if you want a copy, or change the original \
+                directly: `items[i].x = …;`."
     );
 
     def_error!(
         mut_parameter_has_nothing_to_write(parameter: &str, ty: &str) = E0797,
-        "The parameter `{parameter}` is declared `mut`, and a `{ty}` has nothing a callee can write through",
+        "`{parameter}` is declared `mut`, but a `{ty}` is passed as a copy, so the caller \
+         would see no change",
         label = "`mut` declared on this parameter",
-        hint = "`mut` says the callee writes the caller's struct, object or array. Remove \
-                it: the callee reads the `{ty}`, and copies it into a `var` of its own name \
-                to change it."
+        hint = "Remove `mut`. Return the new value, or copy the parameter into a `var` to \
+                change it inside the function. `mut` is for a struct, an object or an \
+                array."
     );
 
     def_error!(
         value_has_no_copy(field: &str, held: &str) = E0796,
-        "This struct cannot be copied: its field `{field}` is a `{held}`, which has no duplicate",
+        "This struct cannot be copied: nothing says how to copy its field `{field}`, a \
+         `{held}`",
         label = "copy requested here",
-        hint = "A class says how its objects are duplicated by declaring `clone()`. \
-                Otherwise build the new value field by field, hand the original over \
-                with `own`, or hold the field as a `Shared<T>` so both values can name it."
+        hint = "Add `@derive(Clone)` or a `clone()` method to the class, build the new \
+                struct field by field, give this one away with `own`, or declare the field \
+                `Shared<T>` so that both structs hold it."
     );
 
     def_error!(
         owned_field_of_borrow_escapes(field: &str, via: &str) = E0513,
-        "`{field}` is owned by a borrowed object, and it is {via} here",
-        label = "field read here, escapes its owner",
-        hint = "The object `{field}` belongs to releases it, and so would its new owner. \
-                Take the parameter as `own` to move the field out, give this owner a \
-                value of its own, or hold it as a `Shared<T>`."
+        "`{field}` belongs to a borrowed object, and it is {via} here",
+        label = "the field leaves its object here",
+        hint = "The object still releases `{field}`, and its new owner would too. Declare \
+                the parameter `own` to take the field out, use a copy, or declare the \
+                field `Shared<T>`."
     );
 
     def_error!(
         borrow_escapes_owner(name: &str, via: &str) = E0513,
-        "Borrowed reference `{name}` may not escape its owner: it is {via} here, but a `borrowed` / `mut` reference is only valid for the duration of the call",
+        "`{name}` is only borrowed for this call, and it is {via} here",
         label = "borrowed value leaves the call here",
-        hint = "Take `{name}` as `own` (transfer ownership) or `Shared<T>` (co-ownership) \
-                if it must outlive this function; a plain borrow cannot be returned or stored."
+        hint = "The caller may release it right after the call. Declare the parameter \
+                `own {name}`, or `Shared<T>` if the caller keeps it too."
     );
 }
 

@@ -6,7 +6,7 @@
 class Buf {
     data : i32[],
 
-    constructor() {
+    Buf() {
         self.data = new i32[4];
     }
 

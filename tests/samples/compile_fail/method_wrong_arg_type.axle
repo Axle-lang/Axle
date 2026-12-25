@@ -2,7 +2,7 @@
 // Method argument type mismatch: passing a string where i32 is expected.
 class Accumulator {
     total : i32,
-    constructor(start : i32) {
+    Accumulator(start : i32) {
         self.total = start;
     }
     fn add(mut self, x : i32) : i32 {

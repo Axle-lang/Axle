@@ -15,12 +15,12 @@ use crate::tests;
 /// A holder whose destructor releases the object it was built with.
 const CLASSES: &str = "class Leaf {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Leaf(v : i32) { self.v = v; }
 }
 class Branch {
     pub leaf : Leaf;
     pub n : i32;
-    constructor(own l : Leaf) { self.leaf = l; self.n = 3; }
+    Branch(own l : Leaf) { self.leaf = l; self.n = 3; }
 }
 ";
 
@@ -174,7 +174,7 @@ fn test_taken_field_a_holder_with_a_user_drop_keeps_its_field() {
     let source = "class Watched {
     pub leaf : Leaf;
     pub seen : i32;
-    constructor(own l : Leaf) { self.leaf = l; self.seen = 0; }
+    Watched(own l : Leaf) { self.leaf = l; self.seen = 0; }
     drop() { self.seen = self.leaf.v; }
 }
 fn watched() : Leaf {
@@ -194,7 +194,7 @@ fn test_taken_field_a_getter_relayed_through_a_local_never_releases_the_returned
     let source = format!(
         "{CLASSES}class Holder {{
     pub leaf : Leaf;
-    constructor(own l : Leaf) {{ self.leaf = l; }}
+    Holder(own l : Leaf) {{ self.leaf = l; }}
     pub fn leafOf(self) : Leaf {{ return self.leaf; }}
 }}
 fn relayed() : Leaf {{

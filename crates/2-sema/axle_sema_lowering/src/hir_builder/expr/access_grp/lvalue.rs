@@ -51,7 +51,7 @@ fn identifier_lvalue(ctx: &mut LowerCtx, name: &str, span: Span) -> HirLValue {
         if let Some(lv) = try_self_field_lvalue(ctx, name, span) {
             return lv;
         }
-        ctx.err(SemanticError::undefined_variable(name, span));
+        ctx.err_unknown_variable(name, span);
         return HirLValue::Error;
     };
     // Re-binding a `let` (`x = v`, `x += v`, `x++`) is E0004, and so is
@@ -108,19 +108,11 @@ fn field_access_lvalue(
         WrittenThrough::Other
     };
     let Some(id) = receiver.ty.peel_class_id() else {
-        ctx.err(SemanticError::field_not_found(
-            access::NON_OBJECT_TYPE_LABEL,
-            field,
-            span,
-        ));
+        ctx.err_unknown_field(&receiver.ty, field, span);
         return HirLValue::Error;
     };
     let Some((index, _ty)) = access::lookup_field(ctx, id, field, span) else {
-        ctx.err(SemanticError::field_not_found(
-            &ctx.pretty_type_id(id),
-            field,
-            span,
-        ));
+        ctx.err_unknown_field(&receiver.ty, field, span);
         return HirLValue::Error;
     };
     // The write is gated by the same rule as the read, which

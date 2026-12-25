@@ -13,7 +13,7 @@ use super::{analyze_code, analyze_code_recovering};
 
 const ITEM: &str = "class Item {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Item(n : i32) { self.n = n; }
     drop() { }
 }
 ";
@@ -98,7 +98,7 @@ fn test_object_sharing_owned_parameter_moved_into_a_field_is_a_unique_transfer()
         "{ITEM}
 class Holder {{
     item : Item;
-    constructor(own it : Item) {{ self.item = it; }}
+    Holder(own it : Item) {{ self.item = it; }}
 }}
 "
     );
@@ -114,7 +114,7 @@ fn test_object_sharing_borrowed_parameter_stored_in_a_field_counts_the_class() {
         "{ITEM}
 class Holder {{
     item : Item;
-    constructor() {{ self.item = new Item(0); }}
+    Holder() {{ self.item = new Item(0); }}
     pub fn keep(mut self, it : Item) : void {{ self.item = it; }}
 }}
 "
@@ -290,7 +290,7 @@ fn test_object_sharing_trait_call_with_one_aliasing_declarer_counts_the_class() 
         "{ITEM}{MAKERS}
 class Keeper : Maker {{
     held : Item;
-    constructor() {{ self.held = new Item(3); }}
+    Keeper() {{ self.held = new Item(3); }}
     pub fn make(self) : Item {{ return self.held; }}
 }}
 class Holder {{

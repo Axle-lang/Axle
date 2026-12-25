@@ -16,7 +16,7 @@
 class Inner {
     pub(file) n : i32;
 
-    constructor(v : i32) {
+    Inner(v : i32) {
         self.n = v;
     }
 }
@@ -24,7 +24,7 @@ class Inner {
 class Base {
     pub(file) inner : Inner;
 
-    constructor(v : i32) {
+    Base(v : i32) {
         self.inner = new Inner(v);
     }
 }
@@ -32,7 +32,7 @@ class Base {
 class Derived extends Base {
     tag : i32;
 
-    constructor(v : i32) {
+    Derived(v : i32) {
         super(v);
         self.tag = 7;
     }

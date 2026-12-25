@@ -5,8 +5,8 @@
 //! stores apart:
 //!
 //! ```axle
-//! class Box { pub(file) xs : i64[]; constructor(xs : i64[]) { self.xs = xs; } }
-//! class Node { pub(file) next : Shared<Node>; constructor(n : Shared<Node>) { self.next = n; } }
+//! class Box { pub(file) xs : i64[]; Box(xs : i64[]) { self.xs = xs; } }
+//! class Node { pub(file) next : Shared<Node>; Node(n : Shared<Node>) { self.next = n; } }
 //! ```
 //!
 //! `new Box(buf)` takes `buf`: the caller's binding is dead and a read of it

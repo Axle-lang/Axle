@@ -55,6 +55,6 @@ pub(crate) mod msg {
 
     /// A byte the lexer could not start any token from.
     pub(crate) fn unexpected_character(display: &str) -> String {
-        format!("Unexpected character: '{}'", display)
+        format!("unexpected character '{}'", display)
     }
 }

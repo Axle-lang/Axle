@@ -60,6 +60,7 @@ mod loop_hoist_purity;
 mod loop_shapes;
 mod match_scrutinee_release;
 mod method_return_summary;
+mod name_refusals;
 mod nesting_limits;
 mod never_returning_call;
 mod nullable_owner_release;

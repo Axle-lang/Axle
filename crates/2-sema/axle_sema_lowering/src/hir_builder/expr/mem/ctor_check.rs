@@ -78,23 +78,17 @@ pub(super) fn check_ctor_signature_on(
     let arg_types = arg_types_of(args);
     match choose_ctor(ctx, &candidates, &arg_types) {
         CtorChoice::Unique(fid) => {
-            validate_against(ctx, fid, args, span);
+            validate_against(ctx, class_name, fid, args, span);
             Some(fid)
         }
         CtorChoice::NoMatch(rep) => {
             // Arity is right, types are not: report each mismatch against the
             // representative so the user sees *why*, not a bare count.
-            validate_against(ctx, rep, args, span);
+            validate_against(ctx, class_name, rep, args, span);
             Some(rep)
         }
         CtorChoice::ArityMismatch(rep) => {
-            if let Some(expected) = user_arity(ctx, rep) {
-                ctx.err(SemanticError::wrong_argument_count(
-                    expected,
-                    args.len(),
-                    span,
-                ));
-            }
+            ctx.err_argument_count(rep, class_name, &[], args.len(), span);
             Some(rep)
         }
         CtorChoice::Ambiguous(fids) => {
@@ -252,16 +246,18 @@ fn maybe_append_default_message(
 
 /// Check arity and per-argument assignability against one resolved ctor, then
 /// apply the same implicit widening a regular call site gets.
-fn validate_against(ctx: &mut LowerCtx, fid: FunctionId, args: &mut [HirExpr], span: Span) {
+fn validate_against(
+    ctx: &mut LowerCtx,
+    class_name: &str,
+    fid: FunctionId,
+    args: &mut [HirExpr],
+    span: Span,
+) {
     let Some(params) = user_param_types(ctx, fid) else {
         return;
     };
     if params.len() != args.len() {
-        ctx.err(SemanticError::wrong_argument_count(
-            params.len(),
-            args.len(),
-            span,
-        ));
+        ctx.err_argument_count(fid, class_name, &[], args.len(), span);
         return;
     }
     check_arg_types(ctx, args, &params);

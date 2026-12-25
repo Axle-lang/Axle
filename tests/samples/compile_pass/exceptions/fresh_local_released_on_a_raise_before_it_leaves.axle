@@ -7,12 +7,12 @@
 // parameter. On the raising path nobody else has seen the leaf, so the
 // builder's unwind edge releases it; on the normal path it leaves as written.
 exception Boom {
-    constructor(message : string) { super(message); }
+    Boom(message : string) { super(message); }
 }
 
 class Leaf {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Leaf(v : i32) { self.v = v; }
     drop() { self.v = 0; }
 }
 

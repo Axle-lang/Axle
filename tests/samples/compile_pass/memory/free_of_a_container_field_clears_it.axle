@@ -22,7 +22,7 @@
 class Box {
     pub(file) data : i64[];
 
-    constructor(data : i64[]) {
+    Box(data : i64[]) {
         self.data = data;
     }
 
@@ -35,7 +35,7 @@ class Box {
 class Owned {
     pub(file) data : i64[];
 
-    constructor(data : i64[]) {
+    Owned(data : i64[]) {
         self.data = data;
     }
 

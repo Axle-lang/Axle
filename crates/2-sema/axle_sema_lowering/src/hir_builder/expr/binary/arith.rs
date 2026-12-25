@@ -67,7 +67,11 @@ pub(crate) fn check_with(
     if !operand_ok(&lhs) || !operand_ok(&rhs) {
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
-        ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
+        let culprit = match operand_ok(&lhs) {
+            true => &rhs.ty,
+            false => &lhs.ty,
+        };
+        ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, culprit, span));
     }
     // SIMD shape compatibility is owned by `promote_numeric`: it returns `Some`
     // exactly when both sides are the same vector shape (lanes + element +
@@ -78,7 +82,7 @@ pub(crate) fn check_with(
     if any_vec && promote_numeric(&lhs.ty, &rhs.ty).is_none() {
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
-        ctx.err(SemanticError::arithmetic_non_numeric(&l, &r, span));
+        ctx.err(SemanticError::vector_operand_mismatch(&l, &r, span));
     }
     // Promote to the wider of the two operand types; a non-numeric side (already
     // diagnosed) keeps the LHS type so an `Error`-tainted subtree spawns no

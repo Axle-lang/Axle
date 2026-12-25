@@ -24,7 +24,7 @@
 class Box {
     pub(file) s : string;
 
-    constructor(own s : string) {
+    Box(own s : string) {
         self.s = s;
     }
 }

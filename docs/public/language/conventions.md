@@ -74,7 +74,7 @@ prefix only when the contract really differs:
 class Rectangle {
     pub w : f64;      // `pub` — `area` reads them from outside the class
     pub h : f64;
-    constructor(w : f64, h : f64) {
+    Rectangle(w : f64, h : f64) {
         self.w = w;
         self.h = h;
     }
@@ -123,7 +123,7 @@ explicitly are heap (`new T(…)`) and shared (`share new T(…)`).
 class Point {
     pub x : f64;
     pub y : f64;
-    constructor(x : f64, y : f64) {
+    Point(x : f64, y : f64) {
         self.x = x;
         self.y = y;
     }
@@ -171,7 +171,7 @@ hard-abort with `std::ffi::panic::panicMsg`.
 class Config {
     name : string,
 
-    constructor(name : string) {
+    Config(name : string) {
         self.name = name;
     }
 
@@ -314,7 +314,7 @@ value with no section around it:
 ```axle
 class Counter {
     pub value : i32;
-    constructor() {
+    Counter() {
         self.value = 0;
     }
 }
@@ -432,7 +432,7 @@ class User {
     role : Role;
 
     // 2. Constructor(s)
-    constructor(id : i64, name : string, own role : Role) {
+    User(id : i64, name : string, own role : Role) {
         self.id = id;
         self.name = name;
         self.role = role;

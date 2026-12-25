@@ -69,7 +69,7 @@ mod tests {
     use super::*;
     use crate::tests;
 
-    const READ: &str = "class Obj { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+    const READ: &str = "class Obj { pub(file) v : i32; Obj(v : i32) { self.v = v; } }
 fn read(o : Obj) : i32 { sleep(1); return o.v; }
 ";
 

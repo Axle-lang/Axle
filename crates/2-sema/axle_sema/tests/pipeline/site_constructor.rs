@@ -94,7 +94,7 @@ fn test_site_constructor_subclass_site_names_the_inherited_constructor() {
     let program = analyze_code(
         "class Base {
              n : i64;
-             constructor(n : i64) { self.n = n; }
+             Base(n : i64) { self.n = n; }
          }
          class Leaf extends Base { }
          fn main() : i32 {

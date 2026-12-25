@@ -20,7 +20,7 @@ use std::io::File;
 class Pipe : Closeable {
     fd : i64;
 
-    constructor(fd : i64) {
+    Pipe(fd : i64) {
         self.fd = fd;
     }
 

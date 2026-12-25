@@ -17,7 +17,7 @@ class Wrap {
 
 class Pair {
     pub(file) a : Wrap;
-    constructor() { self.a = new Wrap(); }
+    Pair() { self.a = new Wrap(); }
 }
 
 fn main() : i32 {

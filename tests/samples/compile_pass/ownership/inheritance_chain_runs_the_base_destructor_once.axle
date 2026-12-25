@@ -9,7 +9,7 @@ class Base {
     pub v : i32;
     log : Shared<Log>;
 
-    constructor(v : i32, log : Shared<Log>) {
+    Base(v : i32, log : Shared<Log>) {
         self.v = v;
         self.log = log;
     }
@@ -20,13 +20,13 @@ class Base {
 }
 
 class Mid extends Base {
-    constructor(v : i32, log : Shared<Log>) {
+    Mid(v : i32, log : Shared<Log>) {
         super(v, log);
     }
 }
 
 class Leaf extends Mid {
-    constructor(v : i32, log : Shared<Log>) {
+    Leaf(v : i32, log : Shared<Log>) {
         super(v, log);
     }
 }

@@ -117,11 +117,11 @@ pub(super) fn reject_capture(
 ) -> Option<HirExpr> {
     if scan.captures_self || nesting == LambdaNesting::Nested {
         ctx.err(SemanticError::lambda_not_implemented(span));
-        return Some(ctx.make_error(span, HirType::Unit));
+        return Some(ctx.make_error(span, HirType::Error));
     }
     if scan.writes_capture {
         ctx.err(SemanticError::closure_capture_written(span));
-        return Some(ctx.make_error(span, HirType::Unit));
+        return Some(ctx.make_error(span, HirType::Error));
     }
     for c in &scan.captures {
         // A `Shared<T>` is a refcounted handle: capturing it co-owns the
@@ -132,7 +132,7 @@ pub(super) fn reject_capture(
         }
         if !c.ty.is_by_value_scalar() {
             ctx.err(SemanticError::closure_capture_owning_value(span));
-            return Some(ctx.make_error(span, HirType::Unit));
+            return Some(ctx.make_error(span, HirType::Error));
         }
     }
     None
@@ -333,7 +333,7 @@ mod tests {
         // `self` is not in the by-value capture subset.
         let source = "class C { \
                           v : i32; \
-                          constructor(v : i32) { self.v = v; } \
+                          C(v : i32) { self.v = v; } \
                           fn adder(self) : (i32) => i32 { return (x : i32) => x + self.v; } \
                       } \
                       fn main() : i32 { return 0; }";

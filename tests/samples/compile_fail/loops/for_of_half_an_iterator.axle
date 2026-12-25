@@ -6,7 +6,7 @@
 // body has nothing to read.
 
 class Guard {
-    constructor() { }
+    Guard() { }
 
     pub fn hasNext(self) : bool {
         return false;
@@ -14,7 +14,7 @@ class Guard {
 }
 
 class Slots {
-    constructor() { }
+    Slots() { }
 
     pub fn nextSlot(self, start : i64) : i64 {
         return -1;

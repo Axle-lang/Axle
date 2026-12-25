@@ -142,8 +142,8 @@ pub(super) fn color_globals(c: &mut TokenCollector, program: &HirProgram) {
 
 /// Colour a function's name, its parameters, and its locals at their
 /// declaration sites. Constructors / destructors / synthesised functions
-/// have no user-written name token (the `constructor` keyword and the
-/// generated bodies), so only their parameters / locals are coloured.
+/// have no user-written name token (the constructor's name is the
+/// class's own, and the bodies are generated), so only their parameters / locals are coloured.
 pub(super) fn color_function_decl(c: &mut TokenCollector, f: &HirFunction) {
     if !f.span.is_written_in(c.source) {
         return;

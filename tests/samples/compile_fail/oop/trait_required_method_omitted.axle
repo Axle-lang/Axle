@@ -9,7 +9,7 @@ trait Sink {
 }
 
 class Drain : Sink {
-    constructor() {}
+    Drain() {}
 }
 
 fn main() : i32 {

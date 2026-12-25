@@ -11,7 +11,7 @@
 class C {
     pub(file) buf : i8[];
 
-    constructor() {
+    C() {
         self.buf = new i8[3000000];
         self.buf[0] = 7 as i8;
     }

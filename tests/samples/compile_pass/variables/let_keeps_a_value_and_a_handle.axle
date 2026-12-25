@@ -18,7 +18,7 @@
 struct Point { x : i32; y : i32;
     pub fn bump(mut self) : void { self.x = self.x + 1; }
 }
-class Box { pub x : i32; constructor(x : i32) { self.x = x; } pub fn bump(mut self) : void { self.x = self.x + 1; } }
+class Box { pub x : i32; Box(x : i32) { self.x = x; } pub fn bump(mut self) : void { self.x = self.x + 1; } }
 struct Holder { b : Box; n : i32; }
 
 fn fill(n : i32) : i32 {

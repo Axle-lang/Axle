@@ -14,7 +14,7 @@
 class C {
     n : i32;
 
-    constructor() {
+    C() {
         self.n = 1;
     }
 

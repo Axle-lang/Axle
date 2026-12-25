@@ -7,7 +7,7 @@ use crate::tests::{self, FreeArrays};
 /// The element class every fixture shares.
 const ITEM: &str = "class Item {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Item(v : i32) { self.v = v; }
     drop() { self.v = 0; }
 }
 ";

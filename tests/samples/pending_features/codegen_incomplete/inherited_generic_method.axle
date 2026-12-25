@@ -11,12 +11,12 @@
 
 class Box<T> {
     value : T,
-    constructor(v : T) { self.value = v; }
+    Box(v : T) { self.value = v; }
     pub fn get(self) : T { return self.value; }
 }
 
 class IntBox extends Box<i32> {
-    constructor(v : i32) { super(v); }
+    IntBox(v : i32) { super(v); }
 }
 
 fn main() : i32 {

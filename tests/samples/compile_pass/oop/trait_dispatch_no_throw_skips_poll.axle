@@ -18,7 +18,7 @@ trait Scorer {
 class Flat : Scorer {
     base : i32;
 
-    constructor(base : i32) {
+    Flat(base : i32) {
         self.base = base;
     }
 
@@ -30,7 +30,7 @@ class Flat : Scorer {
 class Doubled : Scorer {
     base : i32;
 
-    constructor(base : i32) {
+    Doubled(base : i32) {
         self.base = base;
     }
 

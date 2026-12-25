@@ -89,7 +89,7 @@ fn is_i32_widened_to_i64(value: &HirExpr) -> bool {
 const WIDENING_POSITIONS: &str = "struct Pair { a : i64; b : i64; }
  class Holder {
      pub total : i64;
-     constructor() { self.total = 0; }
+     Holder() { self.total = 0; }
      pub fn put(mut self, small : i32) : void { self.total = small; }
  }
  fn bind(small : i32) : i64 {

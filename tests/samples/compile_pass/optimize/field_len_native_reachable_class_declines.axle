@@ -29,7 +29,7 @@ class Rows {
     a : i32[],
     b : i32[],
 
-    constructor() {
+    Rows() {
         self.a = new i32[CAP as i64];
         self.b = new i32[CAP as i64];
     }

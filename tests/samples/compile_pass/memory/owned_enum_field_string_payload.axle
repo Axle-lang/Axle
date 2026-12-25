@@ -9,7 +9,7 @@ enum Label {
 
 class Holder {
     pub label : Label;
-    constructor(n : i32) {
+    Holder(n : i32) {
         self.label = Label::Text("label-" + n.toString());
     }
 }

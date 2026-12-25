@@ -14,7 +14,7 @@
 class Big {
     pub(file) v : i64;
 
-    constructor(v : i64) {
+    Big(v : i64) {
         self.v = v;
     }
     drop() {}
@@ -23,7 +23,7 @@ class Big {
 class Row {
     pub(file) cells : Big[];
 
-    constructor() {
+    Row() {
         self.cells = new Big[2];
         self.cells[0] = new Big(10);
         self.cells[1] = new Big(20);

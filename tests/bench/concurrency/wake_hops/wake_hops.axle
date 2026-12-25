@@ -35,7 +35,7 @@ class Crew {
     pub woke : i64[],
     pub done : i64[],
 
-    constructor() {
+    Crew() {
         self.woke = new i64[WORKERS];
         self.done = new i64[WORKERS];
     }

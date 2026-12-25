@@ -20,7 +20,7 @@
 //             2 — the guarded frame's `defer` did not run.
 
 exception Boom {
-    constructor(message : string) {
+    Boom(message : string) {
         super(message);
     }
 }
@@ -28,7 +28,7 @@ exception Boom {
 class Witness {
     pub(file) hit : i32;
 
-    constructor() {
+    Witness() {
         self.hit = 0;
     }
 }

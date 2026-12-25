@@ -8,7 +8,7 @@ class Item {
     pub v   : i32;
     pub pad : i32[];
 
-    constructor(v : i32) {
+    Item(v : i32) {
         self.v = v;
         self.pad = new i32[v as i64 % 4 + 1];
     }

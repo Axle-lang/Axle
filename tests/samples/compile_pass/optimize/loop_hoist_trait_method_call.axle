@@ -12,7 +12,7 @@ trait Scale {
 class Half : Scale {
     bias : i32;
 
-    constructor(b : i32) {
+    Half(b : i32) {
         self.bias = b;
     }
     fn apply(self, v : i32) : i32 {
@@ -23,7 +23,7 @@ class Half : Scale {
 class Triple : Scale {
     bias : i32;
 
-    constructor(b : i32) {
+    Triple(b : i32) {
         self.bias = b;
     }
     fn apply(self, v : i32) : i32 {

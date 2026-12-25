@@ -20,7 +20,7 @@ trait Marked {
 class Counted : Marked {
     pub(file) v : i32;
 
-    constructor(v : i32) {
+    Counted(v : i32) {
         self.v = v;
     }
     fn mark(self) : i32 {
@@ -33,7 +33,7 @@ class Holder<T : Marked> {
     base : i32;
     item : T;
 
-    constructor(base : i32, item : T) {
+    Holder(base : i32, item : T) {
         self.base = base;
         self.item = item;
     }

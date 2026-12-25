@@ -7,7 +7,7 @@ class Buf {
     pub n    : i32;
     pub vals : i32[];
 
-    constructor(n : i32) {
+    Buf(n : i32) {
         self.n = n;
         self.vals = new i32[4];
     }

@@ -8,7 +8,7 @@ enum Data {
 
 class Holder {
     pub data : Data;
-    constructor(n : i32) {
+    Holder(n : i32) {
         self.data = Data::Ints([1, 2, n, 4]);
     }
     pub fn refill(mut self, n : i32) : void {

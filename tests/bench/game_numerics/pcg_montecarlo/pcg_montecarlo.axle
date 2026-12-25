@@ -24,7 +24,7 @@ const INV32 : f64 = 2.3283064365386963e-10;
 class Pcg {
     state : u64;
 
-    constructor(seed : u64) {
+    Pcg(seed : u64) {
         self.state = seed;
     }
 

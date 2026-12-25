@@ -6,7 +6,7 @@
 // and the program must end with every allocation released exactly once.
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 enum Slot {

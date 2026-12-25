@@ -8,7 +8,7 @@ class Vec<T> {
     used : i32 = 0;
     room : i32;
 
-    constructor() {
+    Vec() {
         self.room = 2;
         self.items = new T[2];
     }
@@ -41,7 +41,7 @@ class Vec<T> {
 
 class Node {
     pub v : i32;
-    constructor(v : i32) {
+    Node(v : i32) {
         self.v = v;
     }
 }

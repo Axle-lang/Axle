@@ -19,7 +19,7 @@ use super::tier_matrix_support::{assert_balanced, assert_counted, counted_source
 /// aggregate rather than a value a pass could fold into a scalar.
 const CELL: &str = "class Cell {
     pub v : i64;
-    constructor(v : i64) { self.v = v; }
+    Cell(v : i64) { self.v = v; }
     pub fn bump(mut self) : void { self.v = self.v + 1; }
 }
 ";
@@ -318,7 +318,7 @@ fn scenario(log : Shared<Log>) : void {
 fn test_stack_objects_drop_in_reverse_order_when_a_throw_unwinds() {
     const EXPECTED_LOG: i32 = 21;
     const SCENARIO: &str = r#"
-exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { Boom(m : string) { super(m); } }
 
 @inline(never)
 fn risky(log : Shared<Log>) : void ! Boom {

@@ -6,7 +6,7 @@
 class Cell {
     pub v : i32<1..5>;
 
-    constructor(start : i32<1..5>) {
+    Cell(start : i32<1..5>) {
         self.v = start;
     }
 }

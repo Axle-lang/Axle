@@ -10,7 +10,7 @@
 //  2 — the boxed struct's value was wrong
 //  3 — the boxed struct's exception was not caught
 exception Negative extends ParseException {
-    constructor(message : string) {
+    Negative(message : string) {
         super(message);
     }
 }
@@ -22,7 +22,7 @@ trait Scorer {
 class Flat : Scorer {
     base : i32;
 
-    constructor(base : i32) {
+    Flat(base : i32) {
         self.base = base;
     }
 

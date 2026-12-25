@@ -18,7 +18,7 @@ fn describe<T>(x : T) : i32 {
 class Wrap<U> {
     value : U;
 
-    constructor(v : U) {
+    Wrap(v : U) {
         self.value = v;
     }
 

@@ -442,7 +442,7 @@ mod tests {
         assert!(
             errors
                 .iter()
-                .any(|e| e.code == ErrorCode::E0001 && e.message.contains("it declares 1,")),
+                .any(|e| e.code == ErrorCode::E0001 && e.message.contains("takes 1 type argument")),
             "{:?}",
             errors
         );
@@ -798,7 +798,7 @@ mod tests {
         check(&p, &mut errors);
         assert_eq!(codes(&errors), vec![ErrorCode::E0026], "{:?}", errors);
         assert!(
-            errors[0].message.contains("default was not applied"),
+            errors[0].message.contains("has no method `describe`"),
             "{:?}",
             errors
         );
@@ -1031,7 +1031,7 @@ trait Sink {
     fn emit(self) : i32;
 }
 class Drain : Sink {
-    constructor() {}
+    Drain() {}
 }
 fn main() : i32 {
     return 0;
@@ -1043,7 +1043,7 @@ trait Sink {
     fn emit(self) : i32;
 }
 class Drain : Sink {
-    constructor() {}
+    Drain() {}
     fn emit(self) : i32 { return 1; }
 }
 fn main() : i32 {
@@ -1057,7 +1057,7 @@ trait Reader {
 }
 class Mem : Reader {
     v : i32,
-    constructor(v : i32) { self.v = v; }
+    Mem(v : i32) { self.v = v; }
     fn read(self) : i64 { return 0; }
 }
 fn main() : i32 {
@@ -1073,7 +1073,7 @@ trait Reader {
 }
 class Mem : Reader {
     v : i32,
-    constructor(v : i32) { self.v = v; }
+    Mem(v : i32) { self.v = v; }
     fn read(self) : i32 { return self.v; }
     fn write(self) : i32 { return 0; }
 }
@@ -1092,7 +1092,7 @@ trait Reader {
 }
 class Mem : Reader {
     v : i32,
-    constructor(v : i32) { self.v = v; }
+    Mem(v : i32) { self.v = v; }
     fn read(self) : i32 { return self.v; }
 }
 fn use_reader(r : Reader) : i32 {
@@ -1112,7 +1112,7 @@ trait Greet {
     fn greet(self) : i32;
 }
 exception Boom extends BaseErr : Greet {
-    constructor() {}
+    Boom() {}
     fn greet(self) : i32 { return 1; }
 }
 fn main() : i32 {
@@ -1174,7 +1174,7 @@ trait Reader {
     fn read(self) : i32;
 }
 class Mem : Reader {
-    constructor() {}
+    Mem() {}
     fn read(self) : i32 ! IOException {
         throw IOException("read failed");
     }
@@ -1196,7 +1196,7 @@ trait Reader {
     fn read(self) : i32;
 }
 class Mem : Reader {
-    constructor() {}
+    Mem() {}
     fn read(self, extra : i32) : i32 {
         return extra;
     }

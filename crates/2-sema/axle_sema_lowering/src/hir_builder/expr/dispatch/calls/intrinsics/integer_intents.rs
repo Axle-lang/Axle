@@ -47,7 +47,7 @@ pub(crate) fn lower(
             extra_args.len(),
             span,
         ));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     let receiver_ty = receiver.ty.clone();
     let node = match intent.operation {

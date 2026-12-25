@@ -378,7 +378,7 @@ mod tests {
 
     const READS_ONLY: &str = "class Tree {
     pub lo : i64[];
-    constructor(bounds : i64[], count : i32) {
+    Tree(bounds : i64[], count : i32) {
         self.lo = new i64[count as i64];
         for (i of 0..count) { self.lo[i] = bounds[i]; }
     }
@@ -391,7 +391,7 @@ fn make(n : i32) : Tree {
 
     const STORES_ARGUMENT: &str = "class Tree {
     pub lo : i64[];
-    constructor(bounds : i64[]) { self.lo = bounds; }
+    Tree(bounds : i64[]) { self.lo = bounds; }
 }
 fn make(n : i32) : Tree {
     var bounds : i64[] = new i64[n as i64];
@@ -401,7 +401,7 @@ fn make(n : i32) : Tree {
 
     const TAKES_ARGUMENT: &str = "class Tree {
     pub n : i64;
-    constructor(own bounds : i64[]) { self.n = bounds.length; }
+    Tree(own bounds : i64[]) { self.n = bounds.length; }
 }
 fn make(n : i32) : Tree {
     var bounds : i64[] = new i64[n as i64];
@@ -411,11 +411,11 @@ fn make(n : i32) : Tree {
 
     const STORES_AN_ELEMENT: &str = "class Node {
     pub v : i64;
-    constructor(v : i64) { self.v = v; }
+    Node(v : i64) { self.v = v; }
 }
 class Holder {
     pub first : Node;
-    constructor(nodes : Node[]) { self.first = nodes[0]; }
+    Holder(nodes : Node[]) { self.first = nodes[0]; }
 }
 fn build() : Node[] {
     var made : Node[] = new Node[2];

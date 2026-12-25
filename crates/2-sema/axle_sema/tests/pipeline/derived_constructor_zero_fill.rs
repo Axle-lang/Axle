@@ -21,12 +21,12 @@ const TOTAL_BASE: &str = r#"
 class Base {
     pub a : i32;
     pub b : i32;
-    constructor(a : i32) { self.a = a; self.b = 2; }
+    Base(a : i32) { self.a = a; self.b = 2; }
 }
 class Derived extends Base {
     pub c : i32;
     pub d : i32;
-    constructor(a : i32) { super(a); self.c = 3; self.d = 4; }
+    Derived(a : i32) { super(a); self.c = 3; self.d = 4; }
 }
 fn main() : i32 {
     var s : i32 = 0;
@@ -46,11 +46,11 @@ const PARTIAL_BASE: &str = r#"
 class Base {
     pub a : i32;
     pub b : i32;
-    constructor(a : i32) { self.a = a; }
+    Base(a : i32) { self.a = a; }
 }
 class Derived extends Base {
     pub c : i32;
-    constructor(a : i32) { super(a); self.c = 3; }
+    Derived(a : i32) { super(a); self.c = 3; }
 }
 fn main() : i32 {
     let o = new Derived(1);
@@ -68,12 +68,12 @@ fn test_derived_constructor_after_a_partial_base_constructor_keeps_the_zero_fill
 const BASE_CALLS_A_METHOD: &str = r#"
 class Base {
     pub a : i32;
-    constructor(a : i32) { self.a = a; self.describe(); }
+    Base(a : i32) { self.a = a; self.describe(); }
     pub fn describe(self) : void { }
 }
 class Derived extends Base {
     pub c : i32;
-    constructor(a : i32) { super(a); self.c = 3; }
+    Derived(a : i32) { super(a); self.c = 3; }
 }
 fn main() : i32 {
     let o = new Derived(1);

@@ -16,7 +16,7 @@
 // program is not a trade at all.
 class Box {
     pub(file) v : i64;
-    constructor(v : i64) { self.v = v; }
+    Box(v : i64) { self.v = v; }
 }
 
 fn tick(mut log : i64[], slot : i64) : i64 {

@@ -11,7 +11,7 @@
 //             2/3/4  a widening value did not land in its slot
 
 exception Io {
-    constructor(m : string) {
+    Io(m : string) {
         super(m);
     }
 }
@@ -19,7 +19,7 @@ exception Io {
 class Holder {
     pub c : Exception | null;
 
-    constructor(own c : Exception | null) {
+    Holder(own c : Exception | null) {
         self.c = c;
     }
 

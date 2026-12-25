@@ -7,7 +7,7 @@ use std::lang::IllegalStateException;
 class Node {
     pub v : i32;
 
-    constructor(v : i32) {
+    Node(v : i32) {
         self.v = v;
     }
 }
@@ -19,7 +19,7 @@ fn work(n : Node) : void {
 class Holder {
     pub node : Node;
 
-    constructor(own n : Node) {
+    Holder(own n : Node) {
         self.node = n;
     }
 

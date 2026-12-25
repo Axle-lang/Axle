@@ -18,7 +18,7 @@ class Thrower {
     stop   : i32;
     failAt : i32;
 
-    constructor(stop : i32, failAt : i32) {
+    Thrower(stop : i32, failAt : i32) {
         self.cursor = 0;
         self.stop = stop;
         self.failAt = failAt;

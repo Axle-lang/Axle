@@ -268,7 +268,7 @@ impl Parser {
                     let recovery = e.recovery;
                     self.add_error(e);
                     match recovery {
-                        Recovery::Resync => self.synchronize_in_block(),
+                        Recovery::Resync => self.synchronize_in_block(statement_start),
                         Recovery::DiscardStatement => {
                             self.discard_statement_from(statement_start, splits_at_start)
                         }

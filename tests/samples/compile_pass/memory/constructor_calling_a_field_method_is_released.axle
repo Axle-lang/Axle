@@ -21,7 +21,7 @@ class Boot {
     pub problem : string = "";
     vals        : i32[];
 
-    constructor(dir : string) {
+    Boot(dir : string) {
         self.spot = Spot { dir: dir };
         self.vals = new i32[4];
         let r : string = self.spot.root();

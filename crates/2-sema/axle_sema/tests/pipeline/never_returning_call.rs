@@ -15,7 +15,7 @@ use crate::error::ErrorCode;
 
 const BOX: &str = "class Box {\n\
                        pub value : i32;\n\
-                       constructor(value : i32) { self.value = value; }\n\
+                       Box(value : i32) { self.value = value; }\n\
                    }\n";
 
 /// How many calls in `function` are stamped as never returning.

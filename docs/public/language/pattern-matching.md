@@ -299,7 +299,7 @@ an expression does:
 class Point {
     pub x : i32;
     pub y : i32;
-    constructor(x : i32, y : i32) {
+    Point(x : i32, y : i32) {
         self.x = x;
         self.y = y;
     }
@@ -320,12 +320,12 @@ and a deep binding captures the innermost value:
 ```axle
 class Inner {
     pub value : i32;
-    constructor(v : i32) { self.value = v; }
+    Inner(v : i32) { self.value = v; }
 }
 
 class Outer {
     pub inner : Inner;
-    constructor(own i : Inner) { self.inner = i; }
+    Outer(own i : Inner) { self.inner = i; }
 }
 
 fn dig(o : Outer) : i32 {
@@ -370,7 +370,7 @@ non-null binding can never equal `null`, so the compiler rejects the
 pattern on a non-nullable type (**E0001**):
 
 ```axle
-class Box { pub value : i32, constructor(v : i32) { self.value = v; } }
+class Box { pub value : i32, Box(v : i32) { self.value = v; } }
 
 fn unwrap(b : Box | null) : i32 {
     return match b {
@@ -462,7 +462,7 @@ enum Direction { North, East, South, West }
 class Point {
     pub x : i32;
     pub y : i32;
-    constructor(x : i32, y : i32) {
+    Point(x : i32, y : i32) {
         self.x = x;
         self.y = y;
     }
@@ -513,7 +513,7 @@ fails to compile — the compiler becomes your checklist.
 
 | Feature | State | Detail / workaround |
 |---|---|---|
-| Float literal in pattern position (`1.5 => …`) | Not parsed: `1.5 =>` is a syntax error (*Expected pattern*) | Compare floats with an `if` chain, where the tolerance is written down |
+| Float literal in pattern position (`1.5 => …`) | Not parsed: `1.5 =>` is a syntax error (*expected a pattern*) | Compare floats with an `if` chain, where the tolerance is written down |
 | `const` of type `f64` (or a class type) in pattern position | Binds instead of comparing (the arm is irrefutable) | Compare with an `if`, or use an integer or `char` constant |
 | `Name { field: … }` on a value-type `struct` | Refused (**E0776**) | Read the fields directly: `if (p.x == 0)`. An empty pattern `Vec2 {}` is accepted and reads nothing |
 | Class pattern reading a computed property | Not supported | Only stored fields can be listed; a computed property has no slot for the pattern to load |

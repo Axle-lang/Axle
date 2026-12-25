@@ -38,7 +38,7 @@ fn firstByte(host : string) : i32 ! IOException {
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(host, port)` | `(string, i32)` | — |
+| `Socket(host, port)` | `(string, i32)` | — |
 | `connect` | `() : void` | `IOException` (including a port outside `0..=65535`) |
 | `read(max)` | `(i32) : string` — the next chunk, `max` clamped to `1..=SOCKET_READ_MAX_BYTES`; `""` when the peer closed | `IOException`, `IllegalArgumentException` |
 | `write(data)` | `(string) : void` — every byte | `IOException` |
@@ -312,7 +312,7 @@ count above the FFI's width is ever narrowed silently.
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor(port)` | `(i32)` | — |
+| `ServerSocket(port)` | `(i32)` | — |
 | `bind` | `() : void` | `IOException` (including a port outside `0..=65535`) |
 | `accept` | `() : Socket` | `IOException` |
 | `getLocalPort` | `() : i32` | — |
@@ -372,7 +372,7 @@ wrote. Eight modules, split by what each one is responsible for:
 
 | Method | Signature | Throws |
 |---|---|---|
-| `constructor()` | `()` | — |
+| `HttpClient()` | `()` | — |
 | `request(url)` | `(string) : HttpRequest` — the entry point of the chain | — |
 | `timeoutMillis(millis)` | `(i32) : HttpClient` — the client, so configuration chains | — |
 | `header(name, value)` | `(string, string) : HttpClient` — **replaces** a field of the same name | `IllegalArgumentException` (CR, LF or NUL in either half) |
@@ -518,7 +518,7 @@ past the buffer is an `IOException`, never a write past the end.
 
 | `Wire` member | Signature | Throws |
 |---|---|---|
-| `constructor(handle, secure)` | `(i64, bool)` — a stream handle, or a TLS connection handle when `secure` | — |
+| `Wire(handle, secure)` | `(i64, bool)` — a stream handle, or a TLS connection handle when `secure` | — |
 | `readBytes(buf, offset, len)` | `(i8[], i64, i64) : i64` — `0` at end of stream; a window wider than one native call carries is served a call's worth at a time | `IOException` |
 | `writeString(data)` | `(string) : void` — all of it | `IOException` |
 

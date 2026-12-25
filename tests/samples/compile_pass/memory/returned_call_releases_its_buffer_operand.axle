@@ -8,7 +8,7 @@
 class Res {
     pub(file) a : i64[];
 
-    constructor(n : i64) {
+    Res(n : i64) {
         self.a = new i64[n];
         self.a[0] = 1;
     }
@@ -21,7 +21,7 @@ class Res {
 class Buf {
     pub(file) block : i64[];
 
-    constructor(n : i64) {
+    Buf(n : i64) {
         self.block = new i64[n];
         self.block[0] = 7;
     }

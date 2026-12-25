@@ -6,7 +6,7 @@ class Base {
     pub label : string;
     pub cells : i32[];
 
-    constructor(n : i32) {
+    Base(n : i32) {
         self.label = "base" + n.toString();
         self.cells = new i32[n as i64];
         for (i of 0..n) {
@@ -31,7 +31,7 @@ class Base {
 class Middle extends Base {
     pub extra : i32[];
 
-    constructor(n : i32) {
+    Middle(n : i32) {
         super(n);
         self.extra = new i32[2];
         self.extra[0] = n;
@@ -45,7 +45,7 @@ class Middle extends Base {
 class Leaf extends Middle {
     pub note : string;
 
-    constructor(n : i32) {
+    Leaf(n : i32) {
         super(n + 1);
         self.note = "leaf" + (n * 2).toString();
     }

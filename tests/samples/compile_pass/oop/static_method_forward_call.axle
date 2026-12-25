@@ -21,7 +21,7 @@
 class Limiter {
     ceiling : i32;
 
-    constructor(ceiling : i32) {
+    Limiter(ceiling : i32) {
         self.ceiling = ceiling;
     }
 

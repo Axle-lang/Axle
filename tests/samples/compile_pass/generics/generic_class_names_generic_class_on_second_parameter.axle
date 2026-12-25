@@ -7,7 +7,7 @@
 class Wrapper<T> {
     value : T;
 
-    constructor(value : T) {
+    Wrapper(value : T) {
         self.value = value;
     }
 
@@ -20,7 +20,7 @@ class Pair<K, V> {
     key : K;
     cell : Wrapper<V>;
 
-    constructor(key : K, value : V) {
+    Pair(key : K, value : V) {
         self.key = key;
         self.cell = new Wrapper<V>(value);
     }

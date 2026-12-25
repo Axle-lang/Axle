@@ -170,12 +170,12 @@ fn test_dependency_destructor_of_a_constructed_class_is_kept_before_the_checks()
     let program = analyze(
         "pub class Handle {
     pub(crate) fd : i32;
-    constructor(fd : i32) { self.fd = fd; }
+    Handle(fd : i32) { self.fd = fd; }
     drop() { self.fd = 0; }
 }
 pub class Spare {
     pub(crate) fd : i32;
-    constructor(fd : i32) { self.fd = fd; }
+    Spare(fd : i32) { self.fd = fd; }
     drop() { self.fd = 0; }
 }
 ",

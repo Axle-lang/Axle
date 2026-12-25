@@ -7,7 +7,7 @@
 class RingView {
     pub(file) span : i32;
 
-    constructor(span : i32) {
+    RingView(span : i32) {
         self.span = span;
     }
 

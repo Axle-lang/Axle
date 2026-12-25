@@ -7,7 +7,7 @@
 class Animal {
     legs : i32;
 
-    constructor(legs : i32) {
+    Animal(legs : i32) {
         self.legs = legs;
     }
 }
@@ -15,7 +15,7 @@ class Animal {
 class Dog extends Animal {
     pub(file) barks : i32;
 
-    constructor(barks : i32) {
+    Dog(barks : i32) {
         super(4);
         self.barks = barks;
     }

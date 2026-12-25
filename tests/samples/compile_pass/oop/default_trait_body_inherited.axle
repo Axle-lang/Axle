@@ -14,7 +14,7 @@ trait Printable {
 
 class Label : Printable {
     text : string,
-    constructor(t : string) { self.text = t; }
+    Label(t : string) { self.text = t; }
     fn show(self) : string { return self.text; }
 }
 

@@ -6,7 +6,7 @@
 // machinery as `throws` (exit 1 if the catch is missed, 2 if no throw).
 
 exception ConfigError extends ParseException {
-    constructor(message : string) {
+    ConfigError(message : string) {
         super(message);
     }
 }

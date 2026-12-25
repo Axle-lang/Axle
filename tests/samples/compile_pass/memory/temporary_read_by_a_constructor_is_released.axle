@@ -19,7 +19,7 @@ class Tag {
     pub v : i32;
     log : Shared<Log>;
 
-    constructor(v : i32, log : Shared<Log>) {
+    Tag(v : i32, log : Shared<Log>) {
         self.v = v;
         self.log = log;
     }
@@ -32,7 +32,7 @@ class Tag {
 class Reader {
     pub n : i32;
 
-    constructor(t : Tag) {
+    Reader(t : Tag) {
         self.n = t.v;
     }
 }
@@ -40,7 +40,7 @@ class Reader {
 class Middle {
     pub n : i32;
 
-    constructor(t : Tag) {
+    Middle(t : Tag) {
         self.n = t.v;
     }
 }
@@ -48,7 +48,7 @@ class Middle {
 class Outer {
     pub n : i32;
 
-    constructor(m : Middle) {
+    Outer(m : Middle) {
         self.n = m.n;
     }
 }
@@ -56,7 +56,7 @@ class Outer {
 class Keeper {
     t : Tag;
 
-    constructor(own t : Tag) {
+    Keeper(own t : Tag) {
         self.t = t;
     }
 }

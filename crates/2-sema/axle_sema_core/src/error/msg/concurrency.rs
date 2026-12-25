@@ -29,18 +29,18 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         spawn_borrows_caller_local(name: &str) = E0509,
-        "`spawn` argument borrows the caller's local `{name}`, which the task may outlive",
+        "The task uses `{name}`, which this function may release before the task ends",
         label = "borrowed from this frame",
-        hint = "Pass `{name}` by ownership instead, cloning it or moving it to the \
-                heap. A reference to a local cannot outlive the frame that owns it."
+        hint = "Give `{name}` to the task with an `own` parameter, or pass a copy: a task \
+                may run longer than the function that launched it."
     );
 
     def_error!(
         launch_argument_borrowed(name: &str) = E0509,
-        "`{name}` is only borrowed here, but the thread or task launched with it keeps reading it",
+        "`{name}` belongs to the caller, which may release it before this task or thread ends",
         label = "borrowed here, not handed over",
-        hint = "Hold `{name}` as a `Shared<T>`, so the task keeps its own count, or \
-                take it as `own` and hand it over. The task then owns it and \
+        hint = "Pass a `Shared<T>`, so that the task keeps the object alive, or declare \
+                the parameter `own {name}` and give it away: the task then owns it and \
                 releases it when it ends."
     );
 
@@ -61,67 +61,67 @@ impl SemanticError {
 
     def_error!(
         handle_type_not_portable(verb: &str, found: &str) = E0729,
-        "`{verb}` of a `{found}` is not allowed, because its result cannot cross a task boundary",
-        hint = "Return a number, `bool`, `char`, `string`, pointer, class, tuple or \
-                array instead. A SIMD vector, a function value, a range, a nullable \
-                or a nested `Future` cannot leave a task, so wrap it in a class \
-                built with `new` and return that."
+        "`{verb}` of a `{found}` is not allowed: a task cannot give back this type",
+        hint = "Return a number, `bool`, `char`, `string`, `ptr`, an object, a tuple or \
+                an array. A SIMD vector, a function, a range, a `T | null` or another \
+                `Future` cannot leave a task: put it in a field of a class, and return the \
+                object."
     );
 
     def_error!(
         future_handle_crosses_launch(verb: &str, found: &str) = E0729,
-        "`{verb}` passes a `{found}` to another task, but a `Future<T>` cannot leave the task that created it",
+        "`{verb}` passes a `{found}` to another task, but a `Future<T>` cannot leave the \
+         task that created it",
         label = "a future handed to another task",
-        hint = "A handle is a key into its minter's own table, and the key does not \
-                migrate: on another carrier it names nothing. Consume it here \
-                (`let v = await f;`) and pass the value, or launch the work from the \
-                task that will consume the handle."
+        hint = "A future can be awaited only where it was created. Await it here and pass \
+                the result (`let v = await f;`), or launch the work from the task that \
+                will await it."
     );
 
     def_error!(
         timeout_arity(got: usize) = E0006,
         "`timeout` takes one argument, the time in milliseconds, but got {got}",
-        hint = "Write `await t.timeout(500)` — it yields the handle's value, or \
-                throws `TimeoutException` on expiry (catch it with \
-                `try`/`catch`)."
+        hint = "Write `await f.timeout(500)`, with the limit in milliseconds. It gives \
+                the result, or raises `TimeoutException` when the time is up."
     );
 
     def_error!(
         timeout_without_await() = E0728,
-        "`.timeout(ms)` bounds a wait, and nothing here waits for it",
+        "`.timeout(ms)` does nothing without an `await`",
         label = "a deadline with no `await`",
-        hint = "Write `await t.timeout(500)`: `await` is the one word that waits, \
-                and `.timeout(ms)` gives it the deadline."
+        hint = "Write `await f.timeout(500)`: `await` is what waits, and `.timeout(ms)` \
+                only says for how long."
     );
 
     def_error!(
         join_on_future() = E0719,
         "`join()` is not a method of `Future<T>`",
         label = "`join` called on a future",
-        hint = "Write `let v = await t;` to consume a future. `join()` is for \
-                `Thread`: it blocks the calling thread until the thread ends."
+        hint = "Write `let v = await f;`. `join()` is for a `Thread`: it blocks the \
+                calling thread until the other one ends."
     );
 
     def_error!(
         await_on_thread() = E0719,
         "`await` is not a method of `Thread`",
         label = "`await` applied to a thread",
-        hint = "Write `t.join()` to wait for a thread. `await` is for `Future<T>`, \
-                which parks the task without blocking its thread."
+        hint = "Write `t.join()` to wait for a thread. `await` is for a `Future<T>`: it \
+                suspends the task and leaves its thread free."
     );
 
     def_error!(
         future_method_not_found(method: &str) = E0001,
         "`Future<T>` has no method `{method}`",
-        hint = "A future is consumed with `await`. Its other methods are the \
-                non-consuming `.isAlive()` and `.timeout(ms)`, the deadline an \
-                `await` waits for (`await t.timeout(ms)`)."
+        hint = "Read the result with `await f`, bound the wait with `await \
+                f.timeout(ms)`, or ask whether the work is still running with \
+                `f.isAlive()`."
     );
 
     def_error!(
         is_alive_arity(got: usize) = E0006,
         "`isAlive` takes no arguments, but got {got}",
-        hint = "Write `t.isAlive()` — it is a non-consuming liveness peek."
+        hint = "Write `f.isAlive()`. It only asks whether the work is still running, and \
+                the future can still be awaited after."
     );
 
     def_error!(
@@ -143,8 +143,8 @@ impl SemanticError {
         thread_run_entry_not_named(verb: &str) = E0001,
         "`{verb}` needs a named function or static method as its entry",
         label = "not a named function",
-        hint = "Pass a function name as `f`, as in `{verb}(f, args…)`. A closure or \
-                a function value carries an environment a thread cannot receive, so \
-                pass the values it needs as arguments after `f`."
+        hint = "Pass the name of a function: `{verb}(f, args…)`. A lambda may hold \
+                variables of this function, which a thread cannot receive, so pass the \
+                values it needs as arguments after `f`."
     );
 }

@@ -266,12 +266,12 @@ mod tests {
     const CLASSES: &str = "
 class Cell {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Cell(n : i32) { self.n = n; }
 }
 class Holder {
     pub cell : Cell;
     pub next : Holder | null;
-    constructor(own cell : Cell) { self.cell = cell; self.next = null; }
+    Holder(own cell : Cell) { self.cell = cell; self.next = null; }
     pub fn inner(self) : Cell { return self.cell; }
 }
 struct Plain { pub x : i32; }
@@ -385,12 +385,12 @@ struct Plain { pub x : i32; }
     const ACCESSORS: &str = "
 class Cell {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Cell(n : i32) { self.n = n; }
     pub fn fresh(self) : Cell { return new Cell(self.n); }
 }
 class Holder {
     pub cell : Cell;
-    constructor(own cell : Cell) { self.cell = cell; }
+    Holder(own cell : Cell) { self.cell = cell; }
     pub fn inner(self) : Cell { return self.cell; }
 }
 ";

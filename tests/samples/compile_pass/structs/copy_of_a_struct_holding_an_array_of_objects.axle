@@ -8,7 +8,7 @@
 
 class P {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    P(v : i32) { self.v = v; }
     pub fn clone(self) : P { return new P(self.v); }
 }
 

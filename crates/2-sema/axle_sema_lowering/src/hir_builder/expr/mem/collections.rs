@@ -277,7 +277,7 @@ pub(crate) fn index_access(
     let receiver = convert_expression(ctx, object);
     let receiver = shared_array::array_view(ctx, receiver);
     if !access::require_non_null_indexable(ctx, &receiver, span) {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
 
     // Reading through a raw `ptr<T>` index is unchecked pointer arithmetic —

@@ -186,7 +186,7 @@ use std::lang::IllegalStateException;
 class Node {
     pub n : i64;
 
-    constructor(n : i64) {
+    Node(n : i64) {
         self.n = n;
     }
 
@@ -267,7 +267,7 @@ fn main() : i32 {
 class Holder {
     pub node : Node;
 
-    constructor(own n : Node) {
+    Holder(own n : Node) {
         self.node = n;
     }
 
@@ -285,7 +285,7 @@ fn main() : i32 {
 class Holder {
     pub node : Node;
 
-    constructor(own n : Node) {
+    Holder(own n : Node) {
         self.node = n;
     }
 }
@@ -293,7 +293,7 @@ class Holder {
 class Outer {
     pub inner : Holder;
 
-    constructor(own h : Holder) {
+    Outer(own h : Holder) {
         self.inner = h;
     }
 
@@ -311,7 +311,7 @@ fn main() : i32 {
 class Boxed {
     pub n : i64;
 
-    constructor(n : i64) {
+    Boxed(n : i64) {
         self.n = n;
     }
 
@@ -333,7 +333,7 @@ fn main() : i32 {
 class Holder {
     pub node : Node;
 
-    constructor(own n : Node) {
+    Holder(own n : Node) {
         self.node = n;
     }
 
@@ -455,7 +455,7 @@ fn main() : i32 {
 class Holder {
     pub node : Shared<Node>;
 
-    constructor(n : Shared<Node>) {
+    Holder(n : Shared<Node>) {
         self.node = n;
     }
 
@@ -495,7 +495,7 @@ fn main() : i32 {
 class Holder {
     pub node : Node;
 
-    constructor(own n : Node) {
+    Holder(own n : Node) {
         self.node = n;
     }
 }
@@ -512,7 +512,7 @@ fn main() : i32 {
 class Boxed {
     pub n : i64;
 
-    constructor(n : i64) {
+    Boxed(n : i64) {
         self.n = n;
     }
 

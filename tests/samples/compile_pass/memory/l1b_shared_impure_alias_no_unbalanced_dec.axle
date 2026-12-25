@@ -20,7 +20,7 @@
 class Cell {
     pub(file) n : i32;
 
-    constructor(v : i32) {
+    Cell(v : i32) {
         self.n = v;
     }
 }
@@ -28,7 +28,7 @@ class Cell {
 class Box {
     pub(file) item : Shared<Cell>;
 
-    constructor(p : Shared<Cell>) {
+    Box(p : Shared<Cell>) {
         self.item = p;
     }
     pub fn me(self) : Box {

@@ -18,12 +18,12 @@
 
 class Root {
     pub(file) a : i32;
-    constructor(v : i32) { self.a = v; }
+    Root(v : i32) { self.a = v; }
 }
 
 class Mid extends Root {
     pub(file) b : i32;
-    constructor(v : i32) {
+    Mid(v : i32) {
         super(v);
         self.b = v;
     }
@@ -31,7 +31,7 @@ class Mid extends Root {
 
 class Leaf extends Mid {
     pub(file) c : i32;
-    constructor(v : i32) {
+    Leaf(v : i32) {
         super(v);
         self.c = v;
     }
@@ -39,7 +39,7 @@ class Leaf extends Mid {
 
 class Other extends Root {
     pub(file) d : i32;
-    constructor(v : i32) {
+    Other(v : i32) {
         super(v);
         self.d = v;
     }

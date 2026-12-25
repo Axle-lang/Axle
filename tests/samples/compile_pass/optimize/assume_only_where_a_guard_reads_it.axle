@@ -22,7 +22,7 @@
 class Sink {
     pub(file) total : i64;
 
-    constructor() {
+    Sink() {
         self.total = 0;
     }
 

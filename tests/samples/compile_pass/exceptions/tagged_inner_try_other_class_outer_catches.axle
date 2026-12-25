@@ -2,10 +2,10 @@
 // Nested `try`: the inner one answers a different class, so the failure the
 // callee raises passes it and reaches the outer clause.
 exception Alpha extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Alpha(m : string) { super(m); }
 }
 exception Beta extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Beta(m : string) { super(m); }
 }
 
 fn raiser(which : i32) : i32 ! Alpha, Beta {

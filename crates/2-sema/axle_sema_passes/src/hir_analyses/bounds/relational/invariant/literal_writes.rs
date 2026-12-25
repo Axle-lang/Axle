@@ -221,7 +221,7 @@ mod tests {
 class Stack {
     items : i32[];
     n : i32;
-    constructor() {
+    Stack() {
         self.items = new i32[64];
         self.n = 0;
     }

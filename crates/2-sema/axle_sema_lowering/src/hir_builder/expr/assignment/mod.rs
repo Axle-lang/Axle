@@ -49,7 +49,7 @@ pub(crate) fn assign(
     // and stack a second diagnostic on the same span.
     if matches!(lv, HirLValue::Error) {
         let _ = convert_expression(ctx, value);
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     // The expression type of an assignment is the *target* type,
     // not the RHS: `int_field = 42` where `int_field: i64` must
@@ -153,7 +153,7 @@ pub(crate) fn inc_dec(
     // numeric gate so `++undefined` surfaces exactly one diagnostic —
     // mirroring `assign` / `compound`.
     if matches!(lv, HirLValue::Error) {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     // A step stores with no window check, so a bounded slot refuses it.
     if let Some(refusal) = bounded_slot::refuse_step(ctx, &lv, span) {

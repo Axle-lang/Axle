@@ -273,7 +273,7 @@ trait Area {\n\
     fn describe(self) : i32 { return self.base() + 1; }\n\
 }\n\
 class Shape : Area {\n\
-    constructor() {}\n\
+    Shape() {}\n\
     fn base(self) : i32 { return 5; }\n\
 }\n\
 fn use_it(s : Shape) : i32 { return s.describe(); }\n\
@@ -310,7 +310,7 @@ trait Area {\n\
     fn describe(self) : i32 { return self.base() + 1; }\n\
 }\n\
 class Shape : Area {\n\
-    constructor() {}\n\
+    Shape() {}\n\
     fn base(self) : i32 { return 5; }\n\
     fn describe(self) : i32 { return 100; }\n\
 }\n\
@@ -334,11 +334,11 @@ class Shape : Area {\n\
     fn describe(self) : i32 { return self.base() + 1; }
 }
 class Shape {
-    constructor() {}
+    Shape() {}
     fn describe(self) : i32 { return 999; }
 }
 class Circle extends Shape : Area {
-    constructor() {}
+    Circle() {}
     fn base(self) : i32 { return 6; }
 }
 ";
@@ -365,7 +365,7 @@ trait B {\n\
     fn describe(self) : i32 { return self.base() + 2; }\n\
 }\n\
 class Combo : A, B {\n\
-    constructor() {}\n\
+    Combo() {}\n\
     fn A::base(self) : i32 { return 1; }\n\
     fn B::base(self) : i32 { return 1; }\n\
 }\n\
@@ -403,7 +403,7 @@ trait B {
     fn describe(self) : i32 { return 200; }
 }
 class Combo : A, B {
-    constructor() {}
+    Combo() {}
 }
 ";
         let hir = analyze_code(src).expect("diamond program compiles");
@@ -440,7 +440,7 @@ trait Sub : Base {\n\
     fn y(self) : i32;\n\
 }\n\
 class Impl : Sub {\n\
-    constructor() {}\n\
+    Impl() {}\n\
     fn x(self) : i32 { return 1; }\n\
     fn y(self) : i32 { return 2; }\n\
 }\n\
@@ -469,7 +469,7 @@ class Impl : Sub {\n\
     fn test_trait_default_metadata_graft_created_for_stdlib_trait_default() {
         let src = "\
 class Ranked : Rankable {\n\
-    constructor() {}\n\
+    Ranked() {}\n\
 }\n\
 ";
         let hir = analyze_code(src).expect("Rankable-implementing program compiles");
@@ -521,7 +521,7 @@ class Ranked : Rankable {\n\
     fn test_trait_default_no_metadata_graft_when_class_overrides_stdlib_default() {
         let src = "\
 class Ranked : Rankable {\n\
-    constructor() {}\n\
+    Ranked() {}\n\
     fn rank(self) : i32 { return 7; }\n\
 }\n\
 ";

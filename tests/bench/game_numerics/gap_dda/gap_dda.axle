@@ -76,7 +76,7 @@ class Walker {
     pub cBase : i64;
     pub cCls : i32;
 
-    constructor(classes : u8[], cache : u16[], gaps : u8[]) {
+    Walker(classes : u8[], cache : u16[], gaps : u8[]) {
         self.classes = classes;
         self.cache = cache;
         self.gaps = gaps;

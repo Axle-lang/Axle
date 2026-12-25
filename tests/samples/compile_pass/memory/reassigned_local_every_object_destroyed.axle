@@ -14,7 +14,7 @@
 class Counter {
     pub(file) hits : i64;
 
-    constructor() {
+    Counter() {
         self.hits = 0;
     }
 }
@@ -23,7 +23,7 @@ class Tracker {
     pub(file) id : i64;
     pub(file) c : Shared<Counter>;
 
-    constructor(v : i64, ctr : Shared<Counter>) {
+    Tracker(v : i64, ctr : Shared<Counter>) {
         self.id = v;
         self.c = ctr;
     }

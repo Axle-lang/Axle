@@ -30,7 +30,7 @@ fn work() : i32 {
 class ScalarBox {
     pub(file) f : Future<i32>;
 
-    constructor() {}
+    ScalarBox() {}
 }
 
 fn runScalar(take : bool) : ScalarBox {
@@ -45,7 +45,7 @@ fn runScalar(take : bool) : ScalarBox {
 class Counter {
     pub(file) hits : i32;
 
-    constructor() {
+    Counter() {
         self.hits = 0;
     }
 }
@@ -54,7 +54,7 @@ class Payload {
     pub(file) v : i32;
     c           : Shared<Counter>;
 
-    constructor(v : i32, ctr : Shared<Counter>) {
+    Payload(v : i32, ctr : Shared<Counter>) {
         self.v = v;
         self.c = ctr;
     }
@@ -66,7 +66,7 @@ class Payload {
 class Holder {
     pub(file) f : Future<Payload>;
 
-    constructor() {}
+    Holder() {}
 }
 
 fn receiveLate(ch : UnboundedChannel, ctr : Shared<Counter>) : Payload ! InterruptedException {

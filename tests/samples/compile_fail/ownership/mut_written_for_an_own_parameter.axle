@@ -5,7 +5,7 @@
 class Cell {
     pub v : i32;
 
-    constructor(v : i32) {
+    Cell(v : i32) {
         self.v = v;
     }
 }

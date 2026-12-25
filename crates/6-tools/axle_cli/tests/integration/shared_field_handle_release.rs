@@ -24,12 +24,12 @@ const CLASSES: &str = "class Table { pub n : i32 = 1; }
 class Owner {
     pub table : Shared<Table>;
     pub data : i64[];
-    constructor(t : Shared<Table>) { self.table = t; self.data = new i64[8]; }
+    Owner(t : Shared<Table>) { self.table = t; self.data = new i64[8]; }
 }
 
 class Keeper {
     pub table : Shared<Table>;
-    constructor(t : Shared<Table>) { self.table = t; }
+    Keeper(t : Shared<Table>) { self.table = t; }
 }
 ";
 

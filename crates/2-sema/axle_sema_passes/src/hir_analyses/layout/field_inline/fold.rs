@@ -315,16 +315,16 @@ mod tests {
     fn test_a_folded_parents_destructor_releases_no_child() {
         let src = "class Wrap {
     pub(file) value : i64;
-    constructor(v : i64) { self.value = v; }
+    Wrap(v : i64) { self.value = v; }
 }
 class Pair {
     pub(file) a : Wrap;
     pub(file) b : Wrap;
-    constructor(v : i64) { self.a = new Wrap(v); self.b = new Wrap(v); }
+    Pair(v : i64) { self.a = new Wrap(v); self.b = new Wrap(v); }
 }
 class Loose {
     pub(file) a : Wrap;
-    constructor(v : i64) { self.a = new Wrap(v); }
+    Loose(v : i64) { self.a = new Wrap(v); }
 }
 fn main() : i32 {
     let p = new Pair(1);
@@ -377,11 +377,11 @@ fn main() : i32 {
     #[test]
     fn test_unwind_cleanup_of_a_folded_child_is_deleted() {
         let src = r#"exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 class Leaf {
     pub(file) v : i32;
-    constructor(v : i32) ! Boom {
+    Leaf(v : i32) ! Boom {
         self.v = v;
         if (v < 0) { throw Boom("negative"); }
     }
@@ -389,7 +389,7 @@ class Leaf {
 class Pair {
     pub(file) a : Leaf;
     pub(file) b : Leaf;
-    constructor(x : i32, y : i32) ! Boom {
+    Pair(x : i32, y : i32) ! Boom {
         self.a = new Leaf(x);
         self.b = new Leaf(y);
     }

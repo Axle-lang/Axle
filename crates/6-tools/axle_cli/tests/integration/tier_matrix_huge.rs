@@ -205,7 +205,7 @@ fn test_huge_field_buffer_is_released_by_the_owners_destructor() {
     const SOURCE: &str = r#"
 class Slab {
     pub(file) buf : i8[];
-    constructor() {
+    Slab() {
         self.buf = new i8[3000000];
         self.buf[0] = 7 as i8;
         self.buf[2999999] = 9 as i8;

@@ -11,7 +11,7 @@
 //! `mangle_method(module, "Math", "new")` for every `Math.X(...)`
 //! lookup, so the symbol `__axle_stdlib_math_Math_new() -> i64` must
 //! exist. Naming a class constructor `_new` is not derived from the
-//! Axle-declared `constructor` (which lowers to `Math::__ctor`), so
+//! Axle-declared constructor (which lowers to `Math::__ctor`), so
 //! this factory supplies the symbol sema asks for.
 
 use axle_stdlib_macros::axle_native;

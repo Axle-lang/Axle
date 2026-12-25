@@ -19,7 +19,7 @@ class Repeat<T> : Iterator<T> {
     value : T;
     left  : i32;
 
-    constructor(value : T, times : i32) {
+    Repeat(value : T, times : i32) {
         self.value = value;
         self.left = times;
     }

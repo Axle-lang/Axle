@@ -11,7 +11,7 @@ class Tally {
     pub(file) total : i32;
     pub(file) log : i32[];
 
-    constructor(l : i32[]) {
+    Tally(l : i32[]) {
         self.hits = 0;
         self.total = 0;
         self.log = l;

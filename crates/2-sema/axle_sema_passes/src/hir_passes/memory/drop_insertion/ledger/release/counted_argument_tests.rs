@@ -8,8 +8,8 @@ use axle_hir::visitor::{self, HirVisit};
 
 use crate::tests;
 
-const LOGGED: &str = "class Log { pub n : i32; constructor() { self.n = 0; } }
-class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+const LOGGED: &str = "class Log { pub n : i32; Log() { self.n = 0; } }
+class Node { pub v : i32; Node(v : i32) { self.v = v; } }
 struct Pair { left : Node; right : Node; }
 fn build(k : i32, log : Shared<Log>) : Pair {
     let left = new Node(k + log.n);

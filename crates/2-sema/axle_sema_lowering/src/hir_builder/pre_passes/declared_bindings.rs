@@ -120,7 +120,7 @@ mod tests {
     fn test_declared_bindings_native_method_parks_under_its_lowered_name() {
         let bindings = stdlib_bindings(
             "class Chan {\n\
-             \x20   constructor() {}\n\
+             \x20   Chan() {}\n\
              \x20   @wait(parks)\n\
              \x20   extern \"C\" fn receive(self) : i32;\n\
              }\n",

@@ -5,7 +5,7 @@
 // twice for one reference and the object would be released while `main` holds it.
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 fn take(s : Shared<Node>) : i32 {

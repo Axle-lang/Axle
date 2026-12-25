@@ -10,6 +10,8 @@ use axle_diagnostics::Span;
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
 
+use super::access::counted_arguments;
+
 impl SemanticError {
     def_error!(
         vector_method_unknown(vec_type: &str, method: &str) = E0714,
@@ -21,21 +23,32 @@ impl SemanticError {
     def_error!(
         vector_op_needs_instance_receiver(vec_type: &str, method: &str) = E0714,
         "`{method}` operates on a vector value, not the `{vec_type}` type",
-        hint = "Call it on the vector value: `v.{method}(…)` instead of `{vec_type}.{method}(v, …)`.",
+        hint = "Call it on the vector value: `v.{method}(…)` instead of `{vec_type}::{method}(v, …)`.",
     );
 
     def_error!(
         vector_op_needs_type_receiver(vec_type: &str, method: &str) = E0714,
         "`{method}` constructs a `{vec_type}` value; call it on the type, not on a value",
-        hint = "Use the type form: `{vec_type}.{method}(…)`.",
+        hint = "Write `{vec_type}::{method}(…)`.",
     );
 
-    def_error!(
-        vector_method_arity(vec_type: &str, method: &str, expected: usize, got: usize) = E0715,
-        "`{vec_type}.{method}` expects {expected} argument(s), but got {got}",
-        label = "called with {got} argument(s)",
-        hint = "Pass exactly {expected} argument(s) to `{vec_type}.{method}`."
-    );
+    /// E0715: a vector method called with the wrong number of arguments.
+    pub fn vector_method_arity(
+        vec_type: &str,
+        method: &str,
+        expected: usize,
+        got: usize,
+        span: Span,
+    ) -> Self {
+        let expected = counted_arguments(expected);
+        Self::new(
+            ErrorCode::E0715,
+            format!("`{vec_type}.{method}` takes {expected}, but this call passes {got}"),
+            span,
+        )
+        .with_primary_label(format!("{} here", counted_arguments(got)))
+        .with_hint(format!("Pass exactly {expected}."))
+    }
 
     def_error!(
         vector_method_arg_type(vec_type: &str, method: &str, expected: &str, got: &str) = E0716,
@@ -54,7 +67,7 @@ impl SemanticError {
     def_error!(
         vector_lane_index_out_of_range(vec_type: &str, idx: i128, lanes: u32) = E0716,
         "Lane index {idx} is out of range for `{vec_type}` (valid lanes: 0..{lanes})",
-        hint = "Lane indices are 0-based; use a literal in `[0, lanes)`.",
+        hint = "Write a lane from 0 up to, not including, {lanes}.",
     );
 
     def_error!(
@@ -92,7 +105,7 @@ impl SemanticError {
             from_lanes: u32,
             to_lanes: u32
         ) = E0716,
-        "`{to}.{method}` keeps the lane count, but `{from}` has {from_lanes} lanes \
+        "`{to}::{method}` keeps the lane count, but `{from}` has {from_lanes} lanes \
          and `{to}` has {to_lanes}",
         hint = "Split or join the vector with `shuffle` first.",
     );
@@ -140,7 +153,7 @@ impl SemanticError {
         vectorize_width_unsupported(width: u32, max: u32) = E0292,
         "`@vectorize(width: {width})` asks for more lanes than the target of \
          this build can execute (at most {max})",
-        hint = "Drop the explicit width to let LLVM pick a supported \
+        hint = "Drop the explicit width to let the compiler pick a supported \
                 lane count, lower it to {max} or fewer, or build for a \
                 target (`--target-cpu`, `--target-features`) with wider \
                 vector registers."

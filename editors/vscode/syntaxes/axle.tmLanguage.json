@@ -408,7 +408,7 @@
                 },
                 {
                     "name": "keyword.other.special-method.axle",
-                    "match": "\\b(?:constructor|drop)\\b"
+                    "match": "\\bdrop\\b"
                 },
                 {
                     "name": "constant.language.boolean.true.axle",

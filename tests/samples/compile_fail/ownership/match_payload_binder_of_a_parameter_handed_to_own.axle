@@ -8,7 +8,7 @@
 class Guard {
     cell : i64;
 
-    constructor() {
+    Guard() {
         self.cell = 0;
     }
 }

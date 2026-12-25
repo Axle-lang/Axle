@@ -9,7 +9,7 @@
 
 class Buf {
     pub data : i32[];
-    constructor(n : i32) {
+    Buf(n : i32) {
         self.data = new i32[n as i64];
         self.data[0] = n;
     }
@@ -18,7 +18,7 @@ class Buf {
 class Owner {
     kept : Buf;
     out : Buf;
-    constructor(n : i32) {
+    Owner(n : i32) {
         self.kept = new Buf(n);
         self.out = new Buf(n);
     }

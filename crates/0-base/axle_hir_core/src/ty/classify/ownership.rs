@@ -146,7 +146,7 @@ impl HirType {
     /// - **`Array` (`T[]`)** — a dynamic array is a pointer, but an array
     ///   parameter is not modelled as a second-class borrow: the stdlib
     ///   forwards and stores array parameters as an ownership transfer
-    ///   (`ByteArrayInputStream.constructor(data : i8[])` stores `data`), and
+    ///   (`ByteArrayInputStream(data : i8[])` stores `data`), and
     ///   array lifetime is governed by the tier / owned-field model.
     /// - **`Function` / `Future`** — an escaping closure or handle is
     ///   governed by capture ownership and the concurrency handle model.

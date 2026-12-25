@@ -408,7 +408,7 @@ mod source_ownership_tests {
         let ys : ArrayList<i32> = new ArrayList<i32>(); return 0; }";
 
     const TWO_USES_OF_ONE_CLASS_ELEMENT: &str = "use std::collections::ArrayList;\n\
-        class Wrap { pub a : i32; constructor() { self.a = 1; } }\n\
+        class Wrap { pub a : i32; Wrap() { self.a = 1; } }\n\
         fn main() : i32 { let xs : ArrayList<Wrap> = new ArrayList<Wrap>(); \
         let ys : ArrayList<Wrap> = new ArrayList<Wrap>(); return 0; }";
 

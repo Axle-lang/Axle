@@ -16,7 +16,7 @@ use crate::program::HirProgram;
 
 use super::expr::write_expr;
 use super::ops::{arith_op_str, bit_op_str, cmp_op_str, logic_op_str};
-use crate::pretty::{pretty_type, pretty_type_id};
+use crate::pretty::{pretty_stored_type, pretty_type_id};
 
 pub(super) fn write_field(out: &mut String, program: &HirProgram, f: &HirFieldExpr, sep: &str) {
     write_expr(out, program, &f.receiver);
@@ -151,7 +151,11 @@ pub(super) fn write_new_array(out: &mut String, program: &HirProgram, m: &HirNew
         DataInit::Zeroed => "",
         DataInit::Unzeroed => "unzeroed ",
     };
-    let _ = write!(out, "new {start}{}[", pretty_type(&program.types, &m.elem));
+    let _ = write!(
+        out,
+        "new {start}{}[",
+        pretty_stored_type(&program.types, &m.elem)
+    );
     write_expr(out, program, &m.count);
     out.push(']');
 }

@@ -28,7 +28,7 @@ class Game : World {
     over             : bool;
 
     /** A fresh game: snake centred, first food placed, score zero. */
-    constructor() {
+    Game() {
         self.snake = new Snake(boardWidth / 2, boardHeight / 2);
         self.food = placeFood(self.snake);
         self.score = 0;

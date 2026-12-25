@@ -7,17 +7,17 @@ trait Drawable {
 }
 
 class Sprite : Drawable {
-    constructor() {}
+    Sprite() {}
     fn draw(self) : i32 { return 1; }
 }
 
 class Plain {
-    constructor() {}
+    Plain() {}
 }
 
 class Box<T: Drawable> {
     item : T,
-    constructor(item : T) { self.item = item; }
+    Box(item : T) { self.item = item; }
 }
 
 fn use_box(b : Box<Plain>) : i32 {

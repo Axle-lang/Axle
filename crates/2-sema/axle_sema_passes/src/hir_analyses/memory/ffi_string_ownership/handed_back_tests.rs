@@ -11,7 +11,7 @@ use crate::tests;
 const CALLEES: &str = "struct Line { pub src : string = \"\"; }
 class Kept {
     pub(file) s : string;
-    constructor() { self.s = \"\"; }
+    Kept() { self.s = \"\"; }
     pub fn keep(mut self, own s : string) : void { self.s = s; }
 }
 fn made(n : i32) : string { return \"value \" + n.toString(); }

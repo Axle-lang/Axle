@@ -6,7 +6,7 @@
 // (`next()` with a missing argument) the author never wrote.
 
 class Odd {
-    constructor() { }
+    Odd() { }
 
     pub fn hasNext(self) : bool {
         return false;

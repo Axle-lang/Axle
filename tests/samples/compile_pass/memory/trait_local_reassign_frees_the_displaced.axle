@@ -10,7 +10,7 @@ trait Cell {
 class Big : Cell {
     pub n : i32;
 
-    constructor(n : i32) {
+    Big(n : i32) {
         self.n = n;
     }
 

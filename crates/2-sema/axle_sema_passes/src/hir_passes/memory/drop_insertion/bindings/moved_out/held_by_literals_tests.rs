@@ -5,14 +5,14 @@ use super::support::moved_locals_of;
 use crate::tests;
 
 /// The struct every case builds, and the places and callees it can leave for.
-const HOLDERS: &str = "class Node { pub v : i32; constructor(v : i32) { self.v = v; } }
+const HOLDERS: &str = "class Node { pub v : i32; Node(v : i32) { self.v = v; } }
 struct Pack { pub xs : i32[]; pub weight : i32; }
 struct Crate { pub pack : Pack; }
 struct Handles { pub node : Shared<Node>; }
 class Shelf {
     pub kept : Pack;
     pub handles : Handles;
-    constructor() {
+    Shelf() {
         self.kept = Pack { xs: new i32[1], weight: 0 };
         self.handles = Handles { node: share new Node(0) };
     }

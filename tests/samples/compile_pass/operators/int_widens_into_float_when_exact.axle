@@ -20,7 +20,7 @@
 class Scale {
     pub factor : f64;
 
-    constructor() {
+    Scale() {
         self.factor = 1.0;
     }
 }

@@ -9,7 +9,7 @@ class Node {
     pub v : i32;
     log : Shared<Log>;
 
-    constructor(v : i32, log : Shared<Log>) {
+    Node(v : i32, log : Shared<Log>) {
         self.v = v;
         self.log = log;
     }
@@ -22,7 +22,7 @@ class Node {
 class Holder {
     pub cur : Shared<Node>;
 
-    constructor(log : Shared<Log>) {
+    Holder(log : Shared<Log>) {
         self.cur = share new Node(0, log);
     }
 }

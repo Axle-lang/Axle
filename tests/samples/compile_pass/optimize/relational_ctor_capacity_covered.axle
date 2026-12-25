@@ -25,7 +25,7 @@ class Map {
     cap  : i64;
     len  : i64;
 
-    constructor(c : i64) {
+    Map(c : i64) {
         // `cap >= 1` — without this the doubling below cannot grow (`0 * 2`),
         // and the first `put` writes past a zero-length buffer.
         var n : i64 = c;

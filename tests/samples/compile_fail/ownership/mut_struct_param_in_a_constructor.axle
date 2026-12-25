@@ -5,7 +5,7 @@ struct P { x : i32; }
 
 class Holder {
     v : i32;
-    constructor(mut p : P) { p.x = 9; self.v = p.x; }
+    Holder(mut p : P) { p.x = 9; self.v = p.x; }
 }
 
 fn main() : i32 {

@@ -13,7 +13,7 @@ impl SemanticError {
     pub fn undefined_variable(name: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0002,
-            format!("Undefined variable: {name}"),
+            format!("Undefined variable: `{name}`"),
             span,
         )
         .with_primary_label("no variable of this name in scope")
@@ -30,7 +30,7 @@ impl SemanticError {
     pub fn undefined_function(name: &str, span: Span) -> Self {
         Self::new(
             ErrorCode::E0002,
-            format!("Undefined function: {name}"),
+            format!("Undefined function: `{name}`"),
             span,
         )
         .with_primary_label("no function of this name in scope")
@@ -115,7 +115,7 @@ impl SemanticError {
 
     def_error!(
         duplicate_declaration(name: &str) = E0003,
-        "Duplicate declaration: {name}",
+        "`{name}` is declared twice",
         label = "declared a second time here",
         hint = "Rename one of the two declarations of `{name}`, or remove the duplicate."
     );

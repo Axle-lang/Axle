@@ -24,12 +24,12 @@ use journeys::Journey;
 
 /// The declarations every program shares; the marks are [`program`]'s.
 const COMMON: &str = r#"
-exception Boom { constructor(m : string) { super(m); } }
+exception Boom { Boom(m : string) { super(m); } }
 
 class Node {
     pub v : i32;
     pub words : i32[];
-    constructor(v : i32) {
+    Node(v : i32) {
         self.v = v;
         self.words = new i32[4];
         self.words[0] = v;
@@ -40,7 +40,7 @@ enum Slot { Empty, Full(Node), }
 struct Inner { pub node : Node; pub tag : i32; }
 class Holder {
     pub node : Node;
-    constructor(own node : Node) { self.node = node; }
+    Holder(own node : Node) { self.node = node; }
 }
 
 fn filled(v : i32) : i32[] {
@@ -66,11 +66,11 @@ fn make(v : i32) : {ty} { return {made}; }
 struct Pack { pub item : {ty}; pub weight : i32; }
 class Shelf {
     pub kept : Pack;
-    constructor() { self.kept = Pack { item: make(1), weight: 1 }; }
+    Shelf() { self.kept = Pack { item: make(1), weight: 1 }; }
 }
 class Cell {
     pub item : {ty};
-    constructor(own item : {ty}) { self.item = {moved}item; }
+    Cell(own item : {ty}) { self.item = {moved}item; }
 }
 
 fn readItem(it : {ty}) : i32 { return {read_it}; }

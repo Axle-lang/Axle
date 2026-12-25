@@ -16,15 +16,15 @@ impl SemanticError {
 
     def_error!(
         trait_qualified_member_serves_nothing(target: &str, path: &str, method: &str) = E0801,
-        "`{target}` names `{path}::{method}`, but serves no trait `{path}` that declares `{method}`",
+        "`{target}` writes `fn {path}::{method}`, but has no trait `{path}` that declares `{method}`",
         hint = "Add `{path}` to the trait list in the header of `{target}`, or drop the \
                 `{path}::` prefix."
     );
 
     def_error!(
         trait_shared_method_unqualified(target: &str, method: &str, first: &str, second: &str) = E0802,
-        "`{target}` answers `{method}` of both `{first}` and `{second}` with one method",
-        hint = "Write each body with its trait, as `fn {first}::{method}(…)` and \
+        "`{first}` and `{second}` both declare `{method}`, and `{target}` writes it only once",
+        hint = "Write one method for each trait, as `fn {first}::{method}(…)` and \
                 `fn {second}::{method}(…)`."
     );
 
@@ -44,13 +44,13 @@ impl SemanticError {
 
     def_error!(
         impl_method_unknown(method: &str, target: &str, trait_name: &str) = E0781,
-        "`{target}` names `{method}`, which trait `{trait_name}` does not declare",
+        "`{target}` writes `{method}`, which trait `{trait_name}` does not declare",
         hint = "Rename the method to one that `{trait_name}` declares, or remove it from the block."
     );
 
     def_error!(
         impl_method_missing(method: &str, target: &str, trait_name: &str) = E0782,
-        "`{target}` does not answer `{method}`, a required method of `{trait_name}`",
+        "`{target}` does not write `{method}`, a method trait `{trait_name}` requires",
         hint = "Write `{method}` in the block, or give it a default body in `{trait_name}`."
     );
 
@@ -84,7 +84,7 @@ impl SemanticError {
 
     def_error!(
         impl_method_duplicate(method: &str, target: &str, trait_name: &str) = E0786,
-        "`{target}` answers `{method}` twice in the impl block of `{trait_name}`",
+        "`{target}` writes `{method}` twice in the impl block of `{trait_name}`",
         hint = "Keep one `{method}` in the block, and remove the other."
     );
 }

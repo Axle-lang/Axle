@@ -14,12 +14,12 @@ trait Flies {
 }
 
 class Goblin : Mob {
-    constructor() {}
+    Goblin() {}
     fn hit(self) : i32 { return 1; }
 }
 
 class Bat : Mob, Flies {
-    constructor() {}
+    Bat() {}
     fn hit(self) : i32 { return 1; }
     fn flee(self) : i32 { return 10; }
 }

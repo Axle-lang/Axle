@@ -11,7 +11,7 @@ class Board {
     cells : i32[];
 
     /** An empty well. */
-    constructor() {
+    Board() {
         let n : i32 = boardWidth * boardHeight;
         self.cells = new i32[n];
         var i : i32 = 0;

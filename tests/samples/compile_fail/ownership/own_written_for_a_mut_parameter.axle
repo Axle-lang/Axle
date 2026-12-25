@@ -5,7 +5,7 @@
 class Counter {
     pub n : i32;
 
-    constructor() {
+    Counter() {
         self.n = 0;
     }
 }

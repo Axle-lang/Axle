@@ -16,7 +16,6 @@ const KEYWORDS = new Set([
   'return',
   'new',
   'this',
-  'constructor',
   'for',
   'of',
   'in',

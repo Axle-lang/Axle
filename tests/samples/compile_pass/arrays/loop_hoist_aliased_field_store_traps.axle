@@ -7,7 +7,7 @@
 class Plane {
     pub(file) samples : i32[];
 
-    constructor(s : i32[]) {
+    Plane(s : i32[]) {
         self.samples = s;
     }
 }

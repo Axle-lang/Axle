@@ -14,7 +14,7 @@ fn use_it(c : Cell) : i32 {
 class Cell : Named {
     v : i32;
 
-    constructor(v : i32) {
+    Cell(v : i32) {
         self.v = v;
     }
 

@@ -85,7 +85,7 @@ fn test_trait_typed_receiver_resolves_contract_method() {
     let src = "trait Reader { fn read(self) : i32; } \
                class Mem : Reader { \
                    v : i32, \
-                   constructor(v : i32) { self.v = v; } \
+                   Mem(v : i32) { self.v = v; } \
                    fn read(self) : i32 { return self.v; } \
                } \
                fn use_reader(r : Reader) : i32 { return r.read(); } \
@@ -104,7 +104,7 @@ fn test_trait_typed_receiver_unknown_method_rejected() {
     let src = "trait Reader { fn read(self) : i32; } \
                class Mem : Reader { \
                    v : i32, \
-                   constructor(v : i32) { self.v = v; } \
+                   Mem(v : i32) { self.v = v; } \
                    fn read(self) : i32 { return self.v; } \
                } \
                fn use_reader(r : Reader) : i32 { return r.write(); } \
@@ -287,7 +287,7 @@ fn test_method_of_a_class_declared_later_resolves() {
         } \
         fn viaFree(n : i32) : i32 { return Later::inc(n); } \
         class Later { \
-            constructor() {} \
+            Later() {} \
             pub static fn inc(n : i32) : i32 { return n + 1; } \
             pub fn twice(self, n : i32) : i32 { return n * 2; } \
         } \
@@ -310,7 +310,7 @@ fn test_static_shadowed_by_same_arity_instance_method_is_refused() {
     let src = "\
         class C { \
             n : i32; \
-            constructor() { self.n = 1; } \
+            C() { self.n = 1; } \
             pub fn get(self, x : i32) : i32 { return self.n + x; } \
             pub static fn get(x : i32) : i32 { return 40 + x; } \
         } \
@@ -331,7 +331,7 @@ fn test_static_and_instance_overload_by_arity_is_accepted() {
     let src = "\
         class C { \
             n : i32; \
-            constructor() { self.n = 1; } \
+            C() { self.n = 1; } \
             pub fn m(self, a : i32, b : i32) : i32 { return self.n + a + b; } \
             pub static fn m(a : i32) : i32 { return 40 + a; } \
         } \
@@ -372,7 +372,7 @@ fn test_static_call_on_generic_template_is_refused() {
     let src = "\
         class Box<T> { \
             v : T; \
-            constructor(v : T) { self.v = v; } \
+            Box(v : T) { self.v = v; } \
             pub fn get(self) : T { return self.v; } \
             pub static fn kindName() : string { return \"box\"; } \
         } \
@@ -393,7 +393,7 @@ fn test_a_poisoned_receiver_reports_no_second_diagnostic() {
     let src = "\
         class Box<T> { \
             v : T; \
-            constructor(v : T) { self.v = v; } \
+            Box(v : T) { self.v = v; } \
             pub static fn kindName() : string { return \"box\"; } \
         } \
         fn main() : void { var b : bool = Box::kindName().equals(\"box\"); }";

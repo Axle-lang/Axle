@@ -250,7 +250,7 @@ fn main() : i32 {
 
     const MINE_PRELUDE: &str = "exception Mine {
     pub(file) message : string;
-    constructor(m : string) { self.message = m; }
+    Mine(m : string) { self.message = m; }
 }
 fn throwBuilt(i : i64) : void ! Mine {
     throw Mine(\"bad \" + i.toString());

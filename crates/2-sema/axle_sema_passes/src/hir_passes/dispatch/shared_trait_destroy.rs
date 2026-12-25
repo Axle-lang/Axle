@@ -254,7 +254,7 @@ trait Cell { fn size(self) : i32; }
 class Big : Cell {
     pad : i64[];
 
-    constructor() {
+    Big() {
         self.pad = new i64[4];
     }
 
@@ -329,7 +329,7 @@ trait Source<T> {
 class Counter : Source<i32> {
     n : i32;
 
-    constructor(n : i32) {
+    Counter(n : i32) {
         self.n = n;
     }
 
@@ -375,7 +375,7 @@ fn main() : i32 {
 trait Cell { fn size(self) : i32; }
 
 class Big : Cell {
-    constructor() {}
+    Big() {}
     pub fn size(self) : i32 { return 1; }
 }
 
@@ -400,7 +400,7 @@ trait Cell { fn size(self) : i32; }
 class Big : Cell {
     pad : i64[];
 
-    constructor() {
+    Big() {
         self.pad = new i64[4];
     }
 
@@ -439,7 +439,7 @@ trait Shape { fn sides(self) : i32; }
 class Big : Cell {
     pad : i64[];
 
-    constructor() {
+    Big() {
         self.pad = new i64[4];
     }
 
@@ -451,7 +451,7 @@ class Big : Cell {
 class Tile : Shape {
     pad : i64[];
 
-    constructor() {
+    Tile() {
         self.pad = new i64[4];
     }
 
@@ -499,7 +499,7 @@ fn main() : i32 {
 trait Shape { fn sides(self) : i32; }
 class Tile : Shape {
     pad : i64[];
-    constructor() { self.pad = new i64[4]; }
+    Tile() { self.pad = new i64[4]; }
     pub fn sides(self) : i32 { return 4; }
 }
 fn makeShape() : Shape { return new Tile(); }

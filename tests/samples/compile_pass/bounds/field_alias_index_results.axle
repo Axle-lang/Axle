@@ -16,7 +16,7 @@ class Table {
     cap  : i64;
     acc  : i64;
 
-    constructor(n : i64) {
+    Table(n : i64) {
         self.cap = n;
         self.keys = new i64[n];
         self.acc = 0;

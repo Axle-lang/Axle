@@ -11,7 +11,7 @@ use std::collections::HashMap;
 class HashMap {
     pub v : i32,
 
-    constructor(x : i32) {
+    HashMap(x : i32) {
         self.v = x;
     }
 }

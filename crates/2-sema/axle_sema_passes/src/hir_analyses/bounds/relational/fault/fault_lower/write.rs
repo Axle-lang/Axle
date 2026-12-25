@@ -999,7 +999,7 @@ mod tests {
 class Vec {
     data : i64[64];
     len : i32;
-    constructor() { self.len = 0; }
+    Vec() { self.len = 0; }
     pub fn size(self) : i32 { return self.len; }
     pub fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }

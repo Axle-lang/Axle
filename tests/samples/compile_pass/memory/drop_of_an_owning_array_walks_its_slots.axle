@@ -11,7 +11,7 @@
 class Store {
     pub data : i32[];
 
-    constructor() {
+    Store() {
         self.data = new i32[2];
     }
 }

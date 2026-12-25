@@ -15,7 +15,7 @@
 class Table {
     pub(file) slots : i64[];
 
-    constructor(size : i64) {
+    Table(size : i64) {
         self.slots = new i64[size];
         self.slots[0] = 5;
     }

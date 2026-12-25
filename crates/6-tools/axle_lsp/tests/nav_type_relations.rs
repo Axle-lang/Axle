@@ -14,7 +14,7 @@ fn doc_with(source: &str) -> Document {
     d
 }
 
-const AREA_SRC: &str = "trait Area {\n    fn area(self) : i32;\n}\nstruct Rect : Area {\n    w : i32;\n    fn area(self) : i32 {\n        return self.w;\n    }\n}\nclass Disc : Area {\n    r : i32,\n    constructor(r : i32) { self.r = r; }\n    fn area(self) : i32 {\n        return self.r;\n    }\n}\nfn main() : i32 {\n    return 0;\n}\n";
+const AREA_SRC: &str = "trait Area {\n    fn area(self) : i32;\n}\nstruct Rect : Area {\n    w : i32;\n    fn area(self) : i32 {\n        return self.w;\n    }\n}\nclass Disc : Area {\n    r : i32,\n    Disc(r : i32) { self.r = r; }\n    fn area(self) : i32 {\n        return self.r;\n    }\n}\nfn main() : i32 {\n    return 0;\n}\n";
 
 fn type_name(def: &HirTypeDef) -> &str {
     match def {

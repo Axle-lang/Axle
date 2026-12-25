@@ -14,7 +14,7 @@ class Log { pub n : i32 = 0; }
 class Node {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Node(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 enum Slot { Empty, Full(Node) }
@@ -22,19 +22,19 @@ struct Pair { s : Slot, k : i32 }
 struct Boxed { n : Node, k : i32 }
 class Other {
     pub t : Slot;
-    constructor(own s : Slot) { self.t = s; }
+    Other(own s : Slot) { self.t = s; }
 }
 class OtherPair {
     pub p : Pair;
-    constructor(own p : Pair) { self.p = own p; }
+    OtherPair(own p : Pair) { self.p = own p; }
 }
 class OtherBoxed {
     pub b : Boxed;
-    constructor(own b : Boxed) { self.b = own b; }
+    OtherBoxed(own b : Boxed) { self.b = own b; }
 }
 class Reader {
     pub k : i32 = 0;
-    constructor(s : Slot) {
+    Reader(s : Slot) {
         match (s) {
             Slot::Full(n) => { self.k = n.v; }
             Slot::Empty => { self.k = 0; }

@@ -12,7 +12,7 @@ trait Shape {
 class Sq : Shape {
     log : Shared<Log>;
 
-    constructor(log : Shared<Log>) {
+    Sq(log : Shared<Log>) {
         self.log = log;
     }
 
@@ -28,7 +28,7 @@ class Sq : Shape {
 class Tri : Shape {
     log : Shared<Log>;
 
-    constructor(log : Shared<Log>) {
+    Tri(log : Shared<Log>) {
         self.log = log;
     }
 

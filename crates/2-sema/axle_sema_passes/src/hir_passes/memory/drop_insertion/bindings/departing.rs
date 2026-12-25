@@ -282,8 +282,8 @@ mod bare_return_tests {
     /// parameter picks the path.
     fn releases_past_the_branch(body: &str) -> usize {
         let source = format!(
-            "class Node {{ pub v : i32; constructor(v : i32) {{ self.v = v; }} drop() {{}} }}
-class Kept {{ pub node : Node; constructor(own node : Node) {{ self.node = node; }} }}
+            "class Node {{ pub v : i32; Node(v : i32) {{ self.v = v; }} drop() {{}} }}
+class Kept {{ pub node : Node; Kept(own node : Node) {{ self.node = node; }} }}
 fn scenario(c : i32) : Node {{ {body} }}
 "
         );

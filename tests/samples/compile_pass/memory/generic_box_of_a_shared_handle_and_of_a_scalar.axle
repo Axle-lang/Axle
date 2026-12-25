@@ -10,7 +10,7 @@ class Node {
     pub v : i32;
     log : Shared<Log>;
 
-    constructor(v : i32, log : Shared<Log>) {
+    Node(v : i32, log : Shared<Log>) {
         self.v = v;
         self.log = log;
     }
@@ -23,7 +23,7 @@ class Node {
 class Box<T> {
     pub item : T;
 
-    constructor(v : T) {
+    Box(v : T) {
         self.item = v;
     }
 }

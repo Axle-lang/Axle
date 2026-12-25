@@ -56,7 +56,7 @@ mod tests {
     pub fn bump(mut self) : void { self.x = self.x + 1; }
     pub fn len(self) : i32 { return self.x; }
 }
-class Box { pub at : P; constructor() { self.at = P { x: 0, y: 0 }; } }
+class Box { pub at : P; Box() { self.at = P { x: 0, y: 0 }; } }
 ";
 
     fn codes_of(body: &str) -> Vec<ErrorCode> {

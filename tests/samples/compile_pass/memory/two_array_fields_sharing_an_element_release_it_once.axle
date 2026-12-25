@@ -17,7 +17,7 @@ use std::ffi::libc::libc_free;
 class Item {
     cell : i64;
 
-    constructor(c : i64) {
+    Item(c : i64) {
         self.cell = c;
     }
 

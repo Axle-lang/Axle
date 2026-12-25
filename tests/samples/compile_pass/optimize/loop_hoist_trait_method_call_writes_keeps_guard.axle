@@ -12,7 +12,7 @@ trait Mover {
 class Buf : Mover {
     pub(file) data : i32[];
 
-    constructor() {
+    Buf() {
         self.data = [10, 20];
     }
     fn shift(mut self) : i32 {

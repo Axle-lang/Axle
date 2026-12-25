@@ -7,7 +7,7 @@
 class Node {
     pub v : i32;
 
-    constructor(v : i32) {
+    Node(v : i32) {
         self.v = v;
     }
 }
@@ -17,7 +17,7 @@ enum Slot { Empty, Full(Node) }
 class Holder {
     pub s : Slot;
 
-    constructor() {
+    Holder() {
         self.s = Slot::Full(new Node(1));
     }
 }

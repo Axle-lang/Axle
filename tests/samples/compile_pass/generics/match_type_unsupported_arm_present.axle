@@ -10,7 +10,7 @@
 class Width<T> {
     value : T;
 
-    constructor(v : T) {
+    Width(v : T) {
         self.value = v;
     }
     pub fn bytes(self) : i32 {

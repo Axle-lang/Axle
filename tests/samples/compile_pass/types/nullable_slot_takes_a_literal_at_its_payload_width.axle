@@ -5,7 +5,7 @@
 // widen); a constant has no width of its own to keep.
 class Holder {
     pub slot : i64 | null;
-    constructor() { self.slot = 9; }
+    Holder() { self.slot = 9; }
     pub fn put(mut self) : void { self.slot = 11; }
 }
 fn give() : i64 | null { return 7; }

@@ -8,13 +8,23 @@
 //! `Tile t = …;` both parse as *something*, and the diagnostic would then
 //! point at the wrong thing.
 
+use axle_common::edit_distance;
+
 use axle_ast::declaration::{DestructureBinding, DestructureDecl, Mutability, VariableDecl};
 
 use axle_lexer::Token;
 
 use crate::error::ParseError;
-use crate::messages::{ERR_DECLARATION_NEEDS_KEYWORD, ERR_LET_MUT_IS_VAR, HINT_LET_MUT_IS_VAR};
+use crate::messages::{
+    self, ERR_DECLARATION_NEEDS_KEYWORD, ERR_LET_MUT_IS_VAR, HINT_LET_MUT_IS_VAR,
+};
 use crate::parser::Parser;
+
+/// The words that begin a statement and are followed by a name: what a misspelt
+/// first word is compared with.
+const STATEMENT_KEYWORDS: [&str; 10] = [
+    "return", "throw", "await", "spawn", "drop", "defer", "let", "var", "const", "match",
+];
 
 /// Which declaration site a variable declaration is being parsed at.
 ///
@@ -152,8 +162,29 @@ impl Parser {
                 self.advance();
                 Ok(Mutability::Immutable)
             }
-            _ => Err(self.error(ERR_DECLARATION_NEEDS_KEYWORD)),
+            _ => Err(self.declaration_without_keyword()),
         }
+    }
+
+    /// The refusal of `word name …`: a misspelt keyword when `word` is close to
+    /// one, and otherwise a declaration that lacks its `let`.
+    fn declaration_without_keyword(&self) -> ParseError {
+        if let Token::Identifier(word) = self.peek() {
+            if let Some(keyword) = edit_distance::closest(&word, STATEMENT_KEYWORDS) {
+                return self.error_hint(
+                    &messages::misspelled_keyword(&word),
+                    &messages::hint_misspelled_keyword(keyword),
+                );
+            }
+        }
+        let name = match self.peek_ahead(1) {
+            Token::Identifier(name) => name,
+            _ => "name".to_string(),
+        };
+        self.error_hint(
+            ERR_DECLARATION_NEEDS_KEYWORD,
+            &messages::hint_declaration_needs_keyword(&name),
+        )
     }
 
     /// Parse a variable declaration, terminating `;` included.

@@ -14,7 +14,7 @@ trait Shape {
 class Circle : Shape {
     r : i64;
 
-    constructor(r : i64) {
+    Circle(r : i64) {
         self.r = r;
     }
 
@@ -26,7 +26,7 @@ class Circle : Shape {
 class Square : Shape {
     side : i64;
 
-    constructor(side : i64) {
+    Square(side : i64) {
         self.side = side;
     }
 

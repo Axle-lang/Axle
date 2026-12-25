@@ -36,7 +36,7 @@ pub(super) fn dispatch_method(
             span,
         ));
         ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
 
     match op {
@@ -97,7 +97,7 @@ pub(super) fn dispatch_method(
                 span,
             ));
             ctx.walk_args_for_errors(args);
-            ctx.make_error(span, HirType::Unit)
+            ctx.make_error(span, HirType::Error)
         }
         VectorOp::EqMovemask => {
             ctx.err(SemanticError::vector_op_has_no_method_form(
@@ -106,7 +106,7 @@ pub(super) fn dispatch_method(
                 span,
             ));
             ctx.walk_args_for_errors(args);
-            ctx.make_error(span, HirType::Unit)
+            ctx.make_error(span, HirType::Error)
         }
         // Built by `convert::build_conversion` and `shuffle::build_shuffle`
         // from their method names, never by `VectorOp::from_method_name`.
@@ -119,7 +119,7 @@ pub(super) fn dispatch_method(
         | VectorOp::LoadInterleaved { .. } => {
             internal_dispatch_invariant(ctx, shape, op, span);
             ctx.walk_args_for_errors(args);
-            ctx.make_error(span, HirType::Unit)
+            ctx.make_error(span, HirType::Error)
         }
     }
 }

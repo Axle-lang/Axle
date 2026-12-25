@@ -9,7 +9,7 @@ use std::collections::Iterator;
 class Counter : Iterator<i32, i32> {
     cursor : i32;
 
-    constructor() {
+    Counter() {
         self.cursor = 0;
     }
     pub fn hasNext(self) : bool {

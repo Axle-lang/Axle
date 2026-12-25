@@ -11,7 +11,7 @@
 class Payload {
     pub a : i64;
     pub b : i64;
-    constructor(v : i64) {
+    Payload(v : i64) {
         self.a = v;
         self.b = v * 2;
     }

@@ -335,7 +335,8 @@ class Counter : Source<i32> { pub fn next(self) : i32 { return 1; } }
     assert!(
         errors
             .iter()
-            .any(|e| e.code == ErrorCode::E0026 && e.message.contains("generic")),
+            .any(|e| e.code == ErrorCode::E0026
+                && e.message.contains("the trait has type parameters")),
         "{errors:?}"
     );
 }

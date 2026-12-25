@@ -15,7 +15,7 @@ trait Flies {
 }
 
 class Bird : Mob, Flies {
-    constructor() {}
+    Bird() {}
     fn power(self) : i32 { return 1; }
     fn flee(self) : i32 { return 10; }
 }

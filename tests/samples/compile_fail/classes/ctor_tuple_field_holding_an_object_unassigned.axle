@@ -3,7 +3,7 @@
 class Node {
     pub v : i32;
 
-    constructor(v : i32) {
+    Node(v : i32) {
         self.v = v;
     }
 }
@@ -11,7 +11,7 @@ class Node {
 class Box {
     pair : (Node, i32);
 
-    constructor() {}
+    Box() {}
 
     pub fn first(self) : i32 {
         return self.pair.0.v;

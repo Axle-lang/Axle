@@ -18,7 +18,7 @@ struct Point {
 
 class Holder {
     pub(file) tag : i8 | null,
-    constructor(v : i8) { self.tag = v; }   // an assignment
+    Holder(v : i8) { self.tag = v; }   // an assignment
 }
 
 fn main() : i32 {

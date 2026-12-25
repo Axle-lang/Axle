@@ -86,7 +86,7 @@ pub(in crate::hir_builder) fn offset_of(
     let index = match field_index(ctx, id, field) {
         Some(i) => i,
         None => {
-            ctx.err(SemanticError::field_not_found(&rendered, field, span));
+            ctx.err_unknown_field(&ty, field, span);
             0
         }
     };
@@ -235,7 +235,7 @@ mod tests {
             .iter()
             .find(|e| e.code == ErrorCode::E0016)
             .expect("an undeclared field must be reported as E0016");
-        assert_eq!(missing.message, "Field `z` not found on type `Point`");
+        assert_eq!(missing.message, "`Point` has no field `z`");
     }
 
     #[test]

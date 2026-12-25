@@ -23,7 +23,7 @@ class Tracked {
     pub v : i64;
     log : Shared<Log>;
 
-    constructor(v : i64, log : Shared<Log>) {
+    Tracked(v : i64, log : Shared<Log>) {
         self.v = v;
         self.log = log;
     }
@@ -37,7 +37,7 @@ class Holder {
     pub t : Tracked;
     pub tag : i64;
 
-    constructor(n : i64, log : Shared<Log>) {
+    Holder(n : i64, log : Shared<Log>) {
         self.t = new Tracked(n, log);
         self.tag = n;
     }

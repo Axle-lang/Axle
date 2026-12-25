@@ -7,16 +7,18 @@
 //!
 //! Entry invariant: a type reaches a message through
 //! [`axle_hir::pretty::pretty_type`] and never through `{:?}` (CONV-009), so the
-//! user sees `Point*` and not `HeapOwned(User(TypeId(3)))`. The canonical
+//! user sees `Point` and not `HeapOwned(User(TypeId(3)))`. The canonical
 //! renderers live in `axle_hir::pretty` so the late-pass checkers, which hold no
 //! `&LowerCtx`, format identically.
 
+use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::pretty;
 
 use super::lower_ctx::LowerCtx;
+use crate::error::TraitGrant;
 use crate::hir_builder::expr;
 use crate::SemanticError;
 
@@ -33,15 +35,12 @@ impl LowerCtx {
     /// reserved for the pre-seeded primitive types in `axle_hir`, so
     /// minting it as a fallback aliases unrelated values onto the
     /// same type slot and lets the silent mismatch reach codegen.
-    pub(crate) fn lookup_type_or_err(
-        &mut self,
-        name: &str,
-        span: axle_diagnostics::Span,
-    ) -> Option<TypeId> {
+    pub(crate) fn lookup_type_or_err(&mut self, name: &str, span: Span) -> Option<TypeId> {
         match self.naming.ids.lookup_type(name) {
             Some(id) => Some(id),
             None => {
-                self.err(SemanticError::undefined_type(name, span));
+                let unknown = self.naming.ids.undefined_type(name, span);
+                self.err(unknown);
                 None
             }
         }
@@ -58,22 +57,39 @@ impl LowerCtx {
         }
     }
 
-    /// Render a [`TypeId`] for user-facing diagnostics. Thin wrapper
-    /// over [`axle_hir::pretty::pretty_type_id`].
+    /// Render a [`TypeId`] for user-facing diagnostics, as [`Self::pretty_type`]
+    /// renders the type it names.
     pub(crate) fn pretty_type_id(&self, id: TypeId) -> String {
-        pretty::pretty_type_id(&self.program.types, id)
+        self.pretty_type(&HirType::User(id))
     }
 
     /// Pretty-print a [`HirType`] for user-facing diagnostics.
-    /// Recurses through pointer / collection wrappers so a
-    /// `HeapOwned(User(TypeId(3)))` shows as `Point*`.
+    /// Recurses through pointer / collection wrappers, so a
+    /// `HeapOwned(User(TypeId(3)))` shows as `Point`, and a type parameter
+    /// shows under the name its declaration gives it.
     ///
-    /// Thin wrapper around [`axle_hir::pretty::pretty_type`] — the
+    /// Thin wrapper around [`axle_hir::pretty::pretty_type_named`] — the
     /// canonical implementation lives there so late-pass checkers
     /// (`flow`, `return_type`, …) can format diagnostics without
     /// holding a `&LowerCtx`.
     pub(crate) fn pretty_type(&self, ty: &axle_hir_core::ty::HirType) -> String {
-        pretty::pretty_type(&self.program.types, ty)
+        pretty::pretty_type_named(&self.program.types, ty, &self.type_param_scope)
+    }
+
+    /// Report that `ty` lacks the trait `bound`, with the declaration that grants
+    /// it to a type of its kind.
+    pub(crate) fn err_missing_trait(&mut self, ty: &HirType, bound: TypeId, span: Span) {
+        let declared = ty
+            .peel_class_id()
+            .and_then(|id| Some((id, self.program.resolved_def(id)?.trait_header_keyword()?)));
+        let (name, grant) = match declared {
+            Some((id, keyword)) => (self.pretty_type_id(id), TraitGrant::Header { keyword }),
+            None => (self.pretty_type(ty), TraitGrant::ImplBlock),
+        };
+        let bound = self.pretty_type_id(bound);
+        self.err(SemanticError::trait_bound_not_satisfied(
+            &name, &bound, grant, span,
+        ));
     }
 
     /// Render a `(from, to)` type pair for a cast / coercion diagnostic —
@@ -95,7 +111,7 @@ impl LowerCtx {
         &self,
         from: &HirType,
         to: &HirType,
-        span: axle_diagnostics::Span,
+        span: Span,
         generic: impl FnOnce(&str, &str) -> SemanticError,
     ) -> SemanticError {
         let (from_p, to_p) = self.pretty_pair(from, to);
@@ -111,12 +127,7 @@ impl LowerCtx {
     /// `expected` is the parameter slot (`to`), `found` is the argument that was
     /// passed (`from`) — the natural reading of a call mismatch. (`from` flows
     /// into `to`, so the assignability order is the reverse of the diagnostic's.)
-    pub(crate) fn err_argument_mismatch(
-        &mut self,
-        from: &HirType,
-        to: &HirType,
-        span: axle_diagnostics::Span,
-    ) {
+    pub(crate) fn err_argument_mismatch(&mut self, from: &HirType, to: &HirType, span: Span) {
         let refusal = self.slot_mismatch(from, to, span, |from_p, to_p| {
             SemanticError::argument_type_mismatch(to_p, from_p, span)
         });

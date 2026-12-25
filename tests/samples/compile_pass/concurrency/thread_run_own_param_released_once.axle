@@ -13,7 +13,7 @@ class Kernel {
     pub value : i32 = 0;
     log : Shared<Log>;
 
-    constructor(log : Shared<Log>) {
+    Kernel(log : Shared<Log>) {
         self.log = log;
     }
 

@@ -186,7 +186,7 @@ fn test_object_fresh_temporary_handed_to_a_borrowing_constructor_drops_once() {
         r#"
 class Reader {
     pub v : i32;
-    constructor(n : Node) { self.v = n.v; }
+    Reader(n : Node) { self.v = n.v; }
 }
 fn scenario(log : Shared<Log>) : i32 {
     let r : Reader = new Reader(new Node(5, log));
@@ -221,7 +221,7 @@ fn test_object_temporary_with_a_destructor_tail_digits_spell_the_order() {
         r#"
 class Reader {
     pub v : i32;
-    constructor(t : Tag) { self.v = t.v; }
+    Reader(t : Tag) { self.v = t.v; }
 }
 fn scenario(log : Shared<Log>) : i32 {
     let r : Reader = new Reader(new Tag(5, log));
@@ -335,7 +335,7 @@ fn test_object_in_a_generic_box_drops_once_and_reads_back() {
         r#"
 class Box<T> {
     pub(file) item : T;
-    constructor(own item : T) { self.item = item; }
+    Box(own item : T) { self.item = item; }
 }
 fn scenario(log : Shared<Log>) : i32 {
     let b : Box<Node> = new Box<Node>(new Node(9, log));
@@ -369,11 +369,11 @@ fn test_object_three_level_inheritance_runs_the_base_drop_once() {
 class Base {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Base(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
-class Mid extends Base { constructor(v : i32, log : Shared<Log>) { super(v, log); } }
-class Leaf extends Mid { constructor(v : i32, log : Shared<Log>) { super(v, log); } }
+class Mid extends Base { Mid(v : i32, log : Shared<Log>) { super(v, log); } }
+class Leaf extends Mid { Leaf(v : i32, log : Shared<Log>) { super(v, log); } }
 fn scenario(log : Shared<Log>) : i32 {
     let l : Leaf = new Leaf(3, log);
     return l.v;
@@ -390,11 +390,11 @@ fn test_object_subclass_owning_a_second_object_drops_both_fields() {
         r#"
 class Base {
     pub(file) n : Node;
-    constructor(own n : Node) { self.n = n; }
+    Base(own n : Node) { self.n = n; }
 }
 class Sub extends Base {
     pub(file) m : Node;
-    constructor(log : Shared<Log>) { super(new Node(1, log)); self.m = new Node(2, log); }
+    Sub(log : Shared<Log>) { super(new Node(1, log)); self.m = new Node(2, log); }
 }
 fn scenario(log : Shared<Log>) : i32 {
     let s : Sub = new Sub(log);

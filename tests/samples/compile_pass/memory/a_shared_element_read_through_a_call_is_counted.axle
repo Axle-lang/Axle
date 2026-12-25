@@ -5,7 +5,7 @@
 class Slot {
     pub x : i32;
 
-    constructor(x : i32) {
+    Slot(x : i32) {
         self.x = x;
     }
 }
@@ -13,7 +13,7 @@ class Slot {
 class Calls {
     pub made : i32 = 0;
 
-    constructor() {}
+    Calls() {}
 
     pub fn next(mut self) : i32 {
         self.made = self.made + 1;
@@ -24,7 +24,7 @@ class Calls {
 class Keeper {
     pub kept : Shared<Slot>;
 
-    constructor(kept : Shared<Slot>) {
+    Keeper(kept : Shared<Slot>) {
         self.kept = kept;
     }
 }
@@ -36,7 +36,7 @@ fn zero() : i32 {
 class Map {
     pub slots : Shared<Slot>[];
 
-    constructor() {
+    Map() {
         self.slots = new Shared<Slot>[2];
         self.slots[0] = share new Slot(1);
         self.slots[1] = share new Slot(2);

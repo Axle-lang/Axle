@@ -14,7 +14,7 @@ class StrMap {
     len    : i32;
     mask   : i32; // cap - 1, recomputed once per resize
 
-    constructor(initial_cap : i32) {
+    StrMap(initial_cap : i32) {
         var c : i32 = initial_cap;
         if (c < 4) { c = 4; }
         // Round c up to next power of two (open addressing requires it).

@@ -103,7 +103,7 @@ fn exception_message_must_be_the_first_field() {
             code : i32;
             message : string;
 
-            constructor(c : i32, m : string) {
+            Coded(c : i32, m : string) {
                 self.code = c;
                 self.message = m;
             }
@@ -117,8 +117,8 @@ fn exception_message_must_be_the_first_field() {
     assert!(
         refused.iter().any(|e| {
             format!("{}", e.code) == "E0001"
-                && e.message.contains("`exception Coded` starts with a `")
-                && e.message.contains("first field is its `message : string`")
+                && e.message
+                    .contains("first field of `exception Coded` must be `message : string`")
         }),
         "expected the message-slot diagnostic for `Coded`. Got: {:?}",
         refused.iter().map(|e| &e.message).collect::<Vec<_>>()
@@ -129,7 +129,7 @@ fn exception_message_must_be_the_first_field() {
             message : string;
             code : i32;
 
-            constructor(c : i32, m : string) {
+            Coded(c : i32, m : string) {
                 self.code = c;
                 self.message = m;
             }
@@ -184,7 +184,7 @@ fn escape_runs_before_slot_class() {
         class Box {
             pub(file) value: i32,
 
-            constructor(v: i32) {
+            Box(v: i32) {
                 self.value = v;
             }
         }
@@ -247,7 +247,7 @@ fn container_move_arg_not_stack_promoted() {
 
         class Box {
             pub(file) v : i64;
-            constructor(x : i64) { self.v = x; }
+            Box(x : i64) { self.v = x; }
         }
         fn main() : i32 {
             let l : ArrayList<Box> = new ArrayList<Box>();
@@ -315,7 +315,7 @@ fn ctor_invoking_alloc_carries_unwind_cleanup_stamp() {
         class Bomb {
             pub(file) n: i32,
 
-            constructor(v: i32) ! RuntimeException {
+            Bomb(v: i32) ! RuntimeException {
                 if (v > 0) {
                     throw RuntimeException("ctor boom");
                 }
@@ -399,7 +399,7 @@ fn spawn_launch_carries_unwind_cleanup_stamp() {
         class Res {
             pub(file) tag : i32;
 
-            constructor(t : i32) {
+            Res(t : i32) {
                 self.tag = t;
             }
 
@@ -488,7 +488,7 @@ fn nullable_shared_alias_emits_balancing_inc() {
     let src = r#"
         class Cell {
             pub(file) n: i32,
-            constructor(v: i32) { self.n = v; }
+            Cell(v: i32) { self.n = v; }
         }
         fn main() : i32 {
             var s : Shared<Cell> = share new Cell(42);
@@ -572,12 +572,12 @@ fn container_acquires_a_string_element_by_clone_and_moves_only_an_owned_class() 
 
         class Guard {
             v : i32;
-            constructor(x : i32) { self.v = x; }
+            Guard(x : i32) { self.v = x; }
         }
 
         class Plain {
             v : i32;
-            constructor(x : i32) { self.v = x; }
+            Plain(x : i32) { self.v = x; }
         }
 
         fn main() : void {
@@ -671,7 +671,7 @@ fn base_edges_never_cross_the_class_exception_circuits() {
     let hir = analyze_hir(
         r#"
         exception AppFailure extends IOException {
-            constructor(message : string) {
+            AppFailure(message : string) {
                 super(message);
             }
         }
@@ -855,7 +855,7 @@ fn array_concat_copy_inc_iff_shared_element() {
         r#"
         class Node {
             pub(file) n : i32;
-            constructor(v : i32) { self.n = v; }
+            Node(v : i32) { self.n = v; }
         }
         fn main() : i32 {
             var a : Shared<Node> = share new Node(1);
@@ -1059,12 +1059,12 @@ fn loop_bounds_hoist_reaches_a_nested_field_array() {
         r#"
         class Plane {
             pub(file) samples : i32[];
-            constructor(s : i32[]) { self.samples = s; }
+            Plane(s : i32[]) { self.samples = s; }
         }
 
         class Rows {
             pub(file) luma : Plane;
-            constructor(own p : Plane) { self.luma = p; }
+            Rows(own p : Plane) { self.luma = p; }
 
             pub fn sum(self, n : i32) : i32 {
                 var total : i32 = 0;
@@ -1143,15 +1143,15 @@ fn loop_bounds_hoist_reaches_a_nested_field_array() {
 fn every_class_agrees_on_whether_its_teardown_does_anything() {
     let hir = analyze_hir(
         r#"
-        class Pod { pub(file) n : i64; constructor(v : i64) { self.n = v; } }
+        class Pod { pub(file) n : i64; Pod(v : i64) { self.n = v; } }
         class Closes {
             pub(file) n : i64;
-            constructor(v : i64) { self.n = v; }
+            Closes(v : i64) { self.n = v; }
             drop() { Console::println(self.n); }
         }
         class OwnsAField {
             pub(file) child : Pod;
-            constructor(v : i64) { self.child = new Pod(v); }
+            OwnsAField(v : i64) { self.child = new Pod(v); }
         }
         fn main() : i32 {
             var a : Pod = new Pod(1);
@@ -1219,7 +1219,7 @@ fn defer_body_is_scheduled_before_the_scope_release() {
         r#"
 class Buffer {
     cells : i32[];
-    constructor(n : i64) { self.cells = new i32[n]; }
+    Buffer(n : i64) { self.cells = new i32[n]; }
     pub fn close(self) : void { drop self.cells; }
 }
 
@@ -1301,7 +1301,7 @@ fn a_declaration_under_a_library_class_name_reserves_nothing() {
         class HashMap {
             pub v : i32,
 
-            constructor(x : i32) {
+            HashMap(x : i32) {
                 self.v = x;
             }
 
@@ -1352,7 +1352,7 @@ fn a_refused_declaration_leaves_the_library_class_intact() {
         class HashMap {
             pub v : i32,
 
-            constructor(x : i32) {
+            HashMap(x : i32) {
                 self.v = x;
             }
 
@@ -1469,7 +1469,7 @@ fn a_conditionally_stored_handle_is_cleared_by_the_store() {
 
         class Box {
             pub(file) f : Future<i32>;
-            constructor() { }
+            Box() { }
         }
 
         fn run(take : bool) : Box {

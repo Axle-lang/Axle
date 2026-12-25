@@ -11,7 +11,7 @@ use crate::tests;
 /// The class the literals hold and the struct of two of them.
 const TWO: &str = "class Node {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Node(n : i32) { self.n = n; }
 }
 struct Two { a : Node; b : Node; }
 fn keep(n : i32) : Node { return new Node(n); }

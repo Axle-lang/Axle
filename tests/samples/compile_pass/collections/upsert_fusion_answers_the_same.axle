@@ -28,7 +28,7 @@ class Tally {
     vals : i64[];
     used : i64;
 
-    constructor() {
+    Tally() {
         self.keys = new i64[8];
         self.vals = new i64[8];
         self.used = 0;
@@ -109,7 +109,7 @@ class Audited {
     used : i64;
     writes : i64;
 
-    constructor() {
+    Audited() {
         self.keys = new i64[8];
         self.vals = new i64[8];
         self.used = 0;

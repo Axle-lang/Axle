@@ -5,7 +5,7 @@
 class Node {
     pub n : i32;
 
-    constructor() { self.n = 1; }
+    Node() { self.n = 1; }
 
     pub fn cell(self) : Node { return self; }
 }

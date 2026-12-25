@@ -5,7 +5,7 @@
 
 class Widget {
     side : i32,
-    constructor(side : i32) {
+    Widget(side : i32) {
         self.side = side;
     }
     fn area(self) : i32 {

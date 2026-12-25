@@ -139,17 +139,20 @@ that build an export.
 
 ## E0004
 
-The message names the field, the class that declared it, the rung, and
-who that rung admits; the hint names the markers that widen it. Built by
-`SemanticError::field_not_visible`
-([`error/msg/access.rs`](/crates/2-sema/axle_sema_core/src/error/msg/access.rs)).
+The message says whose member it is and who reaches it. The help writes the
+marker to add, on the member itself. Built by `SemanticError::field_not_visible`
+and `SemanticError::method_not_visible`
+([`error/msg/access.rs`](/crates/2-sema/axle_sema_core/src/error/msg/access.rs)),
+one text for the two.
 
+```text
+`value` is private to `Counter`
+Help: Write `pub value : …` in `Counter` to open it everywhere. `pub(derived)`,
+`pub(file)` and `pub(crate)` open it to fewer places.
 ```
-Cannot access field `value` of `Counter`: it is unmarked, so only
-`Counter` itself reaches it.
-Help: Mark it `pub(derived)`, `pub(file)`, `pub(crate)` or `pub` on its
-declaration to widen it.
-```
+
+A member that cannot be reached is never offered as the near name of a
+misspelt one: the list `ctx/known_names.rs` builds asks `is_visible_here` first.
 
 ## Not covered
 

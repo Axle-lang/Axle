@@ -42,7 +42,7 @@ pub(crate) fn share(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> 
         if ctx.program.stdlib_handle_classes.contains(id) {
             let name = ctx.pretty_type(&elem_ty);
             ctx.err(SemanticError::shared_wrap_handle_class(&name, span));
-            return ctx.make_error(span, HirType::Unit);
+            return ctx.make_error(span, HirType::Error);
         }
     }
     // The transition copies an object's fields behind a refcount header, so a
@@ -53,7 +53,7 @@ pub(crate) fn share(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -> 
         ctx.err(SemanticError::shared_transition_non_class(
             "share", &found, span,
         ));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     let result_ty = HirType::HeapShared(Box::new(elem_ty));
     ctx.make_expr(span, result_ty, HirExprKind::ShareOwned(Box::new(inner)))
@@ -65,7 +65,7 @@ pub(crate) fn unshare(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -
     let inner = convert_expression(ctx, operand);
     if matches!(&inner.ty, HirType::HeapShared(payload) if payload.is_dynamic_array()) {
         ctx.err(SemanticError::shared_array_try_unwrap(span));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     if !matches!(inner.ty, HirType::Error) && !inner.ty.is_strong_refcounted() {
         return refuse_operand_tier(ctx, "unshare", "a `Shared<T>`", &inner.ty, span);
@@ -81,7 +81,7 @@ pub(crate) fn unshare(ctx: &mut LowerCtx, operand: &AstExpression, span: Span) -
         ctx.err(SemanticError::shared_transition_non_class(
             "unshare", &found, span,
         ));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     let result_ty = HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(owned_ty))));
     ctx.make_expr(
@@ -124,7 +124,7 @@ pub(super) fn refuse_operand_tier(
     ctx.err(SemanticError::ownership_verb_wrong_tier(
         verb, &rendered, takes, span,
     ));
-    ctx.make_error(span, HirType::Unit)
+    ctx.make_error(span, HirType::Error)
 }
 
 /// `share new T[n]` — the allocation itself, typed as the shared handle, which
@@ -140,18 +140,18 @@ fn share_array_allocation(ctx: &mut LowerCtx, mut inner: HirExpr, span: Span) ->
     if !(elem.is_value_primitive() || ctx.program.is_inert_value_ty(&elem)) {
         let rendered = ctx.pretty_type(&elem);
         ctx.err(SemanticError::shared_array_element_owns(&rendered, span));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     if shared_array::element_over_aligned(&ctx.program, &elem) {
         let rendered = ctx.pretty_type(&elem);
         ctx.err(SemanticError::shared_array_element_over_aligned(
             &rendered, span,
         ));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     if !matches!(inner.kind, HirExprKind::NewArray(_)) {
         ctx.err(SemanticError::shared_array_not_allocated_here(span));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     inner.ty = HirType::HeapShared(Box::new(inner.ty));
     inner

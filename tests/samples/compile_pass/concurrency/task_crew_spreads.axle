@@ -47,7 +47,7 @@ class Crew {
     pub started : Semaphore = new Semaphore(0),
     pub home : i64[],
 
-    constructor() {
+    Crew() {
         self.home = new i64[WORKERS];
     }
 }

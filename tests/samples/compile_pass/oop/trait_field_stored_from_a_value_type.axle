@@ -19,7 +19,7 @@ struct P : Show {
 class Holder {
     pub item : Show;
 
-    constructor() {
+    Holder() {
         self.item = P { v: 7 };
     }
 }

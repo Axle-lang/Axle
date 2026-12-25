@@ -225,7 +225,7 @@ fn main() : i32 {
 
 | Method | Signature | Notes |
 |---|---|---|
-| `constructor(initial)` | `(i32)` | creates the cell |
+| `AtomicI32(initial)` | `(i32)` | creates the cell |
 | `get()` | `() : i32` | atomic load |
 | `set(v)` | `(i32) : void` | atomic store |
 | `getAcquire()` | `() : i32` | load with acquire ordering |

@@ -24,7 +24,7 @@ use super::{analyze_code, analyze_code_uninlined, user_fn};
 
 const CLASSES: &str = "class Wrap {
     pub(file) value : i64;
-    constructor(v : i64) { self.value = v; }
+    Wrap(v : i64) { self.value = v; }
 }
 ";
 
@@ -214,9 +214,8 @@ fn test_arena_local_lent_to_a_reading_callee_keeps_the_loop_scope() {
     assert_eq!(arena.released, Vec::<LocalId>::new());
 }
 
-const SPLICED_CONTAINER_SOURCE: &str =
-    "class W { pub v : i32; constructor(v : i32) { self.v = v; } }
-class P { pub a : W; pub n : i32; constructor(n : i32) { self.a = new W(n); self.n = n; } }
+const SPLICED_CONTAINER_SOURCE: &str = "class W { pub v : i32; W(v : i32) { self.v = v; } }
+class P { pub a : W; pub n : i32; P(n : i32) { self.a = new W(n); self.n = n; } }
 fn pick(k : i32) : i32 {
     var out = new P(1);
     var acc = 0;

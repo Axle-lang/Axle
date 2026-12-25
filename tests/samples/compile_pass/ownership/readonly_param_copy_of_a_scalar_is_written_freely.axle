@@ -5,7 +5,7 @@
 class Counter {
     pub n : i32;
 
-    constructor(n : i32) { self.n = n; }
+    Counter(n : i32) { self.n = n; }
 }
 
 fn next(c : Counter) : i32 {

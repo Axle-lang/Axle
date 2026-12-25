@@ -13,7 +13,7 @@ use crate::stmt::{
 use super::expr::expr_to_str;
 use crate::pretty::hir_dump::decisions::{stmt_decisions, write_decisions};
 use crate::pretty::hir_dump::DumpDetail;
-use crate::pretty::pretty_type;
+use crate::pretty::pretty_stored_type;
 
 /// Writes statements and blocks of one function body into `out`.
 ///
@@ -57,7 +57,7 @@ impl StatementWriter<'_> {
             "{} {} : {}",
             kw,
             v.name,
-            pretty_type(&self.program.types, &v.ty)
+            pretty_stored_type(&self.program.types, &v.ty)
         );
         if let Some(init) = &v.init {
             let _ = write!(self.out, " = {}", expr_to_str(self.program, init));
@@ -399,7 +399,7 @@ impl StatementWriter<'_> {
             let types = catch
                 .exception_types
                 .iter()
-                .map(|ty| pretty_type(&self.program.types, ty))
+                .map(|ty| pretty_stored_type(&self.program.types, ty))
                 .collect::<Vec<_>>()
                 .join(" | ");
             let _ = writeln!(self.out, "}} catch {} : {} {{", catch.variable_name, types);

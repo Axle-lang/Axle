@@ -5,7 +5,7 @@
 class List<T> {
     items : T[];
 
-    constructor(items : T[]) {
+    List(items : T[]) {
         self.items = items;
     }
 
@@ -17,7 +17,7 @@ class List<T> {
 class ListIterator<T> {
     list : List<T>;
 
-    constructor(list : List<T>) {
+    ListIterator(list : List<T>) {
         self.list = list;
     }
 }

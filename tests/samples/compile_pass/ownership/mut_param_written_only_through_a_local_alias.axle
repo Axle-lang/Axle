@@ -6,7 +6,7 @@
 class Counter {
     pub n : i32;
 
-    constructor(n : i32) { self.n = n; }
+    Counter(n : i32) { self.n = n; }
 }
 
 fn set(mut c : Counter) : void {

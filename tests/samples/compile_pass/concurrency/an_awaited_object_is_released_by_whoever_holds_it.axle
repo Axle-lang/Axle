@@ -11,12 +11,12 @@
 //  5, 15 — an object given up in one branch only
 class Node {
     pub n : i32;
-    constructor(v : i32) { self.n = v; }
+    Node(v : i32) { self.n = v; }
 }
 
 class Box {
     pub node : Node;
-    constructor(own n : Node) { self.node = n; }
+    Box(own n : Node) { self.node = n; }
 }
 
 fn make(v : i32) : Node { sleep(1); return new Node(v); }

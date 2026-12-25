@@ -22,7 +22,7 @@ class Pool {
     done : CountDownLatch;
     worker : Thread;
 
-    constructor(own k : Kernel) {
+    Pool(own k : Kernel) {
         self.done = new CountDownLatch(1);
         self.worker = Thread::create(work, self.done, mut k);
         try {

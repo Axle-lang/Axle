@@ -33,7 +33,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
     // `is_stdlib_module`.
     if !ctx.opts.is_stdlib_module && name.starts_with(stdlib_naming::INTERNAL_PREFIX) {
         ctx.err(SemanticError::reserved_internal_identifier(name, span));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
 
     let resolved = ctx.fn_ctx.scope.lookup(name).cloned();
@@ -79,8 +79,8 @@ pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
             if let Some(hir) = try_resolve_as_fn_value(ctx, name, span) {
                 return hir;
             }
-            ctx.err(SemanticError::undefined_variable(name, span));
-            ctx.make_error(span, HirType::Unit)
+            ctx.err_unknown_variable(name, span);
+            ctx.make_error(span, HirType::Error)
         }
     }
 }
@@ -256,7 +256,7 @@ mod tests {
         let mut ctx = LowerCtx::new();
         let e = check(&mut ctx, "ghost", sp());
         assert!(matches!(e.kind, HirExprKind::Error));
-        assert_eq!(e.ty, HirType::Unit);
+        assert_eq!(e.ty, HirType::Error);
         let errs = ctx.take_errors();
         assert_eq!(errs.len(), 1);
         assert!(errs[0].message.contains("ghost"));

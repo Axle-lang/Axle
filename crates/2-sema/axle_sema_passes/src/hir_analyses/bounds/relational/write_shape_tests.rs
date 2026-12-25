@@ -45,7 +45,7 @@ const DIRECT_STORE: &str = r#"
 class Vec {
     data : i64[64];
     len : i32;
-    constructor() { self.len = 0; }
+    Vec() { self.len = 0; }
     pub fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         self.data[i] = v;
@@ -71,7 +71,7 @@ const BOUND_LOCAL_AND_RETURN: &str = r#"
 class Vec {
     data : i64[64];
     len : i32;
-    constructor() { self.len = 0; }
+    Vec() { self.len = 0; }
     pub fn put(mut self, i : i32, v : i64) : i64 ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         let slot : i32 = i;
@@ -97,7 +97,7 @@ class Vec {
     data : i64[64];
     seen : i64[64];
     len : i32;
-    constructor() { self.len = 0; }
+    Vec() { self.len = 0; }
     pub fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         self.data[i] = v;
@@ -119,7 +119,7 @@ class Vec {
     data : i64[64];
     len : i32;
     writes : i32;
-    constructor() { self.len = 0; self.writes = 0; }
+    Vec() { self.len = 0; self.writes = 0; }
     pub fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         self.data[i] = v;
@@ -141,7 +141,7 @@ const DERIVED_VALUE: &str = r#"
 class Vec {
     data : i64[64];
     len : i32;
-    constructor() { self.len = 0; }
+    Vec() { self.len = 0; }
     pub fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         self.data[i] = v + 1;
@@ -161,7 +161,7 @@ const CONDITIONAL_STORE: &str = r#"
 class Vec {
     data : i64[64];
     len : i32;
-    constructor() { self.len = 0; }
+    Vec() { self.len = 0; }
     pub fn put(mut self, i : i32, v : i64) : void ! IndexOutOfBoundsException {
         if (i < 0 || i >= self.len) { throw IndexOutOfBoundsException("out of range"); }
         if (v > 0) { self.data[i] = v; }
@@ -256,7 +256,7 @@ const ALL_THREE_SHAPES: &str = r#"
 class Vec {
     data : i64[64];
     len : i32;
-    constructor() { self.len = 0; }
+    Vec() { self.len = 0; }
     pub fn size(self) : i32 { return self.len; }
     pub fn get(self, i : i32) : i64 | null {
         if (i < 0 || i >= self.len) { return null; }

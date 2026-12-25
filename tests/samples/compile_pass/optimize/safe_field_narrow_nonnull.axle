@@ -18,7 +18,7 @@ class Leaf {
 class Node {
     pub leaf : Leaf;
 
-    constructor(own leaf : Leaf) {
+    Node(own leaf : Leaf) {
         self.leaf = leaf;
     }
 }

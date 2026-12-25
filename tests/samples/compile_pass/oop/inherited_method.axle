@@ -18,7 +18,7 @@ class Greeter {
 class Bot extends Greeter {
     pub(file) value : i32;
 
-    constructor(v : i32) {
+    Bot(v : i32) {
         self.value = v;
     }
 }

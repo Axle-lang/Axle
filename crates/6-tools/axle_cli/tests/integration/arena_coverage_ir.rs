@@ -291,7 +291,7 @@ fn test_arena_coverage_method_borrowing_the_array_is_bumped() {
         prelude: "
 class Acc {
     pub k : i64;
-    constructor(k : i64) { self.k = k; }
+    Acc(k : i64) { self.k = k; }
     pub fn sum(self, xs : i64[]) : i64 {
         var s : i64 = 0; var i : i64 = 0;
         while (i < xs.length) { s = s + xs[i] * self.k; i = i + 1; }

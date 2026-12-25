@@ -17,7 +17,7 @@ fn make() : i32 {
 
 class Box {
     pub x : i32;
-    constructor(v : i32) { self.x = v; }
+    Box(v : i32) { self.x = v; }
 }
 
 fn main() : i32 { return make(); }

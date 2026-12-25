@@ -28,7 +28,7 @@ class StrMap {
     len    : i32;
     mask   : i32;
 
-    constructor(initial_cap : i32) {
+    StrMap(initial_cap : i32) {
         var c : i32 = initial_cap;
         if (c < 4) { c = 4; }
         var p : i32 = 1;

@@ -6,7 +6,7 @@ class Inner {
     pub v   : i64;
     pub buf : i64[];
 
-    constructor(v : i64, n : i64) {
+    Inner(v : i64, n : i64) {
         self.v = v;
         self.buf = new i64[n];
         self.buf[0] = v;
@@ -27,7 +27,7 @@ class Owner {
     pub keep  : Inner;
     log       : Shared<Tally>;
 
-    constructor(v : i64, n : i64, log : Shared<Tally>) {
+    Owner(v : i64, n : i64, log : Shared<Tally>) {
         self.inner = new Inner(v, n);
         self.keep = new Inner(v * 2, n + 1);
         self.log = log;

@@ -4,21 +4,21 @@
 // it again — the same escape as storing the borrow `m` itself.
 class Store {
     pub buf : i32[],
-    constructor() {
+    Store() {
         self.buf = new i32[4096];
     }
 }
 
 class Owner {
     pub store : Store,
-    constructor() {
+    Owner() {
         self.store = new Store();
     }
 }
 
 class Alias {
     store : Store,
-    constructor(m : Owner) {
+    Alias(m : Owner) {
         self.store = m.store;
     }
 }

@@ -1035,7 +1035,7 @@ fn prediscover_stdlib_classes(
                 && !ctor_throws.is_empty()
             {
                 panic!(
-                    "axle_stdlib build: handle class `{}` in `{}` declares `constructor(...) ! {}`; \
+                    "axle_stdlib build: handle class `{}` in `{}` declares a constructor with `! {}`; \
                      a handle class's constructor is its native `_new` shim, whose call edge \
                      `may_throw` trusts to raise nothing, so the exception would cross every \
                      `new {}(...)` without a poll. Model the fallible step as a method with a \

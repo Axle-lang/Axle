@@ -6,8 +6,9 @@
 //! - **Fill function arguments** — on a free-function call carrying fewer
 //!   arguments than the callee declares, insert the missing parameter names
 //!   as placeholders just inside the closing paren.
-//! - **Generate constructor** — on a class / struct header that has fields
-//!   but no `constructor`, insert one that takes and assigns every field.
+//! - **Generate constructor** — on a class header that has fields but no
+//!   constructor, insert one, named after the class, that takes and assigns
+//!   every field.
 //! - **Implement trait methods** — on a class header whose declared
 //!   traits require methods the class does not yet define, insert a stub
 //!   for each missing method.
@@ -216,10 +217,17 @@ impl ClassTarget<'_> {
             .map_or(&[], HirTypeDef::declared_fields)
     }
 
-    /// Insert a `constructor` initialising every field, when the type has
-    /// fields and declares none.
+    /// Insert a constructor initialising every field, when the class has
+    /// fields and declares none. A struct has no constructor: it is built by a
+    /// literal.
     fn generate_constructor(&self, out: &mut Vec<CodeActionOrCommand>) {
         if self.body.has_ctor {
+            return;
+        }
+        if matches!(
+            self.hir.types.get(self.tid.0 as usize),
+            Some((_, HirTypeDef::Struct { .. }))
+        ) {
             return;
         }
         let hir = self.hir;
@@ -237,7 +245,8 @@ impl ClassTarget<'_> {
             .map(|f| format!("        self.{} = {};", f.name, f.name))
             .collect::<Vec<_>>()
             .join("\n");
-        let text = format!("\n    constructor({params}) {{\n{assigns}\n    }}\n");
+        let name = &self.body.name;
+        let text = format!("\n    {name}({params}) {{\n{assigns}\n    }}\n");
         if let Some(edit) = self
             .insertion
             .edit(self.body.source, self.body.insert_at, text)
@@ -304,9 +313,12 @@ impl ClassTarget<'_> {
 }
 
 /// The opening brace of a type body and whether it already holds a
-/// `constructor`. Recovered by lexing forward from the declaration head and
-/// tracking brace depth, so string / char content can't fool the scan.
+/// constructor, which is named after the type. Recovered by lexing forward from
+/// the declaration head and tracking brace depth, so string / char content
+/// can't fool the scan.
 struct ClassBody {
+    /// The declared type's name, which the constructor repeats.
+    name: String,
     source: SourceId,
     /// Byte offset of the opening `{` — the upper bound of the header guard.
     header_brace: u32,
@@ -326,7 +338,15 @@ impl ClassBody {
         let mut depth = 0i32;
         let mut brace: Option<(u32, u32)> = None;
         let mut has_ctor = false;
-        for t in &toks {
+        let keyword = toks
+            .iter()
+            .position(|t| matches!(t.token, Token::Class | Token::Exception | Token::Struct))?;
+        let name = match &toks.get(keyword + 1)?.token {
+            Token::Identifier(name) => name.clone(),
+            _ => return None,
+        };
+        for (index, t) in toks.iter().enumerate() {
+            let opens_call = matches!(toks.get(index + 1).map(|n| &n.token), Some(Token::LParen));
             match &t.token {
                 Token::LBrace => {
                     if brace.is_none() {
@@ -340,12 +360,15 @@ impl ClassBody {
                         break;
                     }
                 }
-                Token::Constructor if brace.is_some() => has_ctor = true,
+                Token::Identifier(word) if depth == 1 && opens_call && *word == name => {
+                    has_ctor = true
+                }
                 _ => {}
             }
         }
         let (header_brace, insert_at) = brace?;
         Some(Self {
+            name,
             source: decl.source(),
             header_brace,
             insert_at,

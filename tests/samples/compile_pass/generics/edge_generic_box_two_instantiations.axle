@@ -8,7 +8,7 @@
 class Box<T> {
     value : T;
 
-    constructor(v : T) {
+    Box(v : T) {
         self.value = v;
     }
     pub fn get(self) : T {

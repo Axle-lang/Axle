@@ -7,12 +7,12 @@ trait Drawable {
 
 class NoDraw {
     n : i32,
-    constructor(n : i32) { self.n = n; }
+    NoDraw(n : i32) { self.n = n; }
 }
 
 class Holder<T: Drawable> {
     tag : i32,
-    constructor() { self.tag = 0; }
+    Holder() { self.tag = 0; }
 }
 
 fn use_it(h : Holder<NoDraw>) : i32 {

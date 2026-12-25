@@ -15,18 +15,18 @@ class Log { pub n : i32 = 0; }
 
 class Node {
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Node(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 
 class Token {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Token(v : i32) { self.v = v; }
     drop() { }
 }
 
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 
 @inline(never)

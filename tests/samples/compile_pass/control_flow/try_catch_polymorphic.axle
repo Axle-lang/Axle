@@ -17,7 +17,7 @@ exception AppError {}
 exception BadInput extends AppError {
     detail : i32;
 
-    constructor(message : string, detail : i32) {
+    BadInput(message : string, detail : i32) {
         super(message);
         self.detail = detail;
     }

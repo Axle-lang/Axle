@@ -142,7 +142,7 @@ fn test_const_min_divided_by_minus_one_is_the_division_overflow() {
     let errors = errors_of("const M : i32 = -2147483648;\nconst X : i32 = M / -1;\n");
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
-        errors[0].message.contains("INT_MIN"),
+        errors[0].message.contains("smallest integer by -1"),
         "{}",
         errors[0].message
     );

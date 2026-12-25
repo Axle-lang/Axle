@@ -32,9 +32,9 @@ struct Shape {
 /// What every shape calls. `churn` takes the blocks an early release gave back and
 /// overwrites them, so that reading one answers a wrong value.
 const COMMON: &str = r#"
-class Node { pub n : i32; constructor(v : i32) { self.n = v; } drop() { gone(self.n); } }
+class Node { pub n : i32; Node(v : i32) { self.n = v; } drop() { gone(self.n); } }
 fn gone(v : i32) : void { if (v < 0) { println("bad ${v}"); } }
-class Box { pub kept : i32[]; constructor(own x : i32[]) { self.kept = x; } }
+class Box { pub kept : i32[]; Box(own x : i32[]) { self.kept = x; } }
 fn mk(v : i32) : i32[] { var x = new i32[4]; x[0] = v; return x; }
 fn churn() : i32 {
     let a = mk(-9);
@@ -61,7 +61,7 @@ fn churnText(n : i32) : i32 {
     let third = "x9x9x9${n}";
     return (first.length + second.length + third.length) as i32;
 }
-exception Boom { constructor() { super("boom"); } }
+exception Boom { Boom() { super("boom"); } }
 fn boom(k : i32) : void ! Boom { if (k == 1) { throw Boom(); } }
 "#;
 

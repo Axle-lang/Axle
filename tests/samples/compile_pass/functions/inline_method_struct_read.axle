@@ -12,7 +12,7 @@ class Table {
     pub(file) ys : i32[];
     pub(file) label : string;
 
-    constructor() {
+    Table() {
         self.xs = new i32[64];
         self.ys = new i32[64];
         for (k of 0..64) {

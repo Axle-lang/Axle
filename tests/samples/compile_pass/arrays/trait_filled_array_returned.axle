@@ -13,7 +13,7 @@ class List<T : Copy> {
     used : i32 = 0;
     room : i32;
 
-    constructor() {
+    List() {
         self.room = 16;
         self.rows = new T[self.room as i64];
     }
@@ -34,7 +34,7 @@ class List<T : Copy> {
 
 class Item : Copy<Item> {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Item(v : i32) { self.v = v; }
     pub fn copy(self) : Item { return new Item(self.v); }
     drop() { self.v = 0; }
 }

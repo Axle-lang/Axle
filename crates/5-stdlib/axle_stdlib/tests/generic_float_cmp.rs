@@ -34,7 +34,7 @@ fn test_generic_eq_f64_instantiation_lowers_to_bitcode() {
     let src = r#"
         class Box<T> {
             pub(file) value : T,
-            constructor(v : T) { self.value = v; }
+            Box(v : T) { self.value = v; }
             pub fn matches(self, other : T) : bool { return self.value == other; }
             pub fn differs(self, other : T) : bool { return self.value != other; }
         }
@@ -56,7 +56,7 @@ fn test_generic_eq_i64_instantiation_still_lowers() {
     let src = r#"
         class Box<T> {
             pub(file) value : T,
-            constructor(v : T) { self.value = v; }
+            Box(v : T) { self.value = v; }
             pub fn matches(self, other : T) : bool { return self.value == other; }
         }
         fn main() : i32 {

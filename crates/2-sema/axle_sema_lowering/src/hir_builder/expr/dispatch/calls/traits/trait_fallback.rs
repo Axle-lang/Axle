@@ -93,8 +93,8 @@ pub(crate) fn impl_row_call(
     params.extend(contract.params.iter().map(|p| p.ty.clone()));
     if call_args.len() != params.len() {
         ctx.err(SemanticError::wrong_argument_count(
-            params.len(),
-            call_args.len(),
+            contract.params.len(),
+            call_args.len() - 1,
             span,
         ));
         return Some(ctx.make_error(span, HirType::Error));
@@ -189,8 +189,8 @@ pub(crate) fn try_trait_default_method(
     params.extend(contract.params.iter().map(|p| p.ty.clone()));
     if call_args.len() != params.len() {
         ctx.err(SemanticError::wrong_argument_count(
-            params.len(),
-            call_args.len(),
+            contract.params.len(),
+            call_args.len() - 1,
             span,
         ));
         return Some(ctx.make_error(span, HirType::Error));

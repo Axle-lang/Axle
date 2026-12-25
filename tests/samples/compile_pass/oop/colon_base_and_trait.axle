@@ -14,7 +14,7 @@
 class Shape {
     pub(file) sides : i32;
 
-    constructor(sides : i32) {
+    Shape(sides : i32) {
         self.sides = sides;
     }
 }
@@ -26,7 +26,7 @@ trait Renderable {
 class Sprite extends Shape : Renderable {
     depth : i32;
 
-    constructor(depth : i32) {
+    Sprite(depth : i32) {
         super(4);
         self.depth = depth;
     }

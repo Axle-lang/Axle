@@ -68,7 +68,7 @@ fn test_owner_body_runs_before_its_fields_are_released() {
         r#"
 class Owner {
     inner : Tag; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.inner = new Tag(1, log); self.log = log; }
+    Owner(log : Shared<Log>) { self.inner = new Tag(1, log); self.log = log; }
     drop() { self.log.n = self.log.n * 10 + 5; }
 }
 fn scenario(log : Shared<Log>) : void { let o : Owner = new Owner(log); }
@@ -84,7 +84,7 @@ fn test_owner_fields_released_in_reverse_declaration_order() {
         r#"
 class Owner {
     a : Tag; b : Tag;
-    constructor(log : Shared<Log>) { self.a = new Tag(1, log); self.b = new Tag(2, log); }
+    Owner(log : Shared<Log>) { self.a = new Tag(1, log); self.b = new Tag(2, log); }
 }
 fn scenario(log : Shared<Log>) : void { let o : Owner = new Owner(log); }
 "#,
@@ -99,7 +99,7 @@ fn test_owner_with_drop_fields_in_reverse_order_after_the_body() {
         r#"
 class Owner {
     a : Tag; b : Tag; log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.a = new Tag(1, log); self.b = new Tag(2, log); self.log = log; }
+    Owner(log : Shared<Log>) { self.a = new Tag(1, log); self.b = new Tag(2, log); self.log = log; }
     drop() { self.log.n = self.log.n * 10 + 5; }
 }
 fn scenario(log : Shared<Log>) : void { let o : Owner = new Owner(log); }
@@ -115,11 +115,11 @@ fn test_subclass_drop_runs_before_the_base_drop() {
         r#"
 class Base {
     pub log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Base(log : Shared<Log>) { self.log = log; }
     drop() { self.log.n = self.log.n * 10 + 2; }
 }
 class Sub extends Base {
-    constructor(log : Shared<Log>) { super(log); }
+    Sub(log : Shared<Log>) { super(log); }
     drop() { self.log.n = self.log.n * 10 + 1; }
 }
 fn scenario(log : Shared<Log>) : void { let s : Sub = new Sub(log); }
@@ -135,12 +135,12 @@ fn test_subclass_fields_then_base_drop_then_base_fields() {
         r#"
 class Base {
     pub log : Shared<Log>; bf : Tag;
-    constructor(log : Shared<Log>) { self.log = log; self.bf = new Tag(4, log); }
+    Base(log : Shared<Log>) { self.log = log; self.bf = new Tag(4, log); }
     drop() { self.log.n = self.log.n * 10 + 2; }
 }
 class Sub extends Base {
     sf : Tag;
-    constructor(log : Shared<Log>) { super(log); self.sf = new Tag(3, log); }
+    Sub(log : Shared<Log>) { super(log); self.sf = new Tag(3, log); }
     drop() { self.log.n = self.log.n * 10 + 1; }
 }
 fn scenario(log : Shared<Log>) : void { let s : Sub = new Sub(log); }

@@ -83,7 +83,7 @@ fn scenario(log : Shared<Log>) : i32 {
 const HELD_VIEW_ACROSS_GROWTH: &str = r#"
 class ByteBuf {
     data : i8[]; pub used : i32; room : i32;
-    constructor() { self.data = new i8[16]; self.used = 0; self.room = 16; }
+    ByteBuf() { self.data = new i8[16]; self.used = 0; self.room = 16; }
     pub fn raw(self) : i8[] { return self.data; }
     pub fn push(mut self, b : i8) : void {
         if (self.used == self.room) { self.grow(self.room * 2); }
@@ -133,7 +133,7 @@ fn test_field_buffer_replaced_by_a_copy_that_reads_the_old_buffer() {
         r#"
 class Buf {
     pub data : i32[];
-    constructor() {
+    Buf() {
         self.data = new i32[4];
         for (i of 0..4) { self.data[i] = i; }
     }

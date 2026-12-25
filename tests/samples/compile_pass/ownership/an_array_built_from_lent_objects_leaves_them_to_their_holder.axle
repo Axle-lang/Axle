@@ -2,12 +2,12 @@
 // An array literal a function returns may hold objects somebody else keeps. The
 // caller gives the buffer back, and leaves each object to its holder: `alive`
 // counts the objects no destructor has run for, and goes back to zero once.
-class Alive { pub(file) count : i32; constructor() { self.count = 0; } }
+class Alive { pub(file) count : i32; Alive() { self.count = 0; } }
 
 class Node {
     pub(file) v : i32;
     alive : Shared<Alive>;
-    constructor(v : i32, alive : Shared<Alive>) {
+    Node(v : i32, alive : Shared<Alive>) {
         self.v = v;
         self.alive = alive;
         alive.count = alive.count + 1;
@@ -17,7 +17,7 @@ class Node {
 
 class Holder {
     pub(file) n : Node;
-    constructor(alive : Shared<Alive>) { self.n = new Node(7, alive); }
+    Holder(alive : Shared<Alive>) { self.n = new Node(7, alive); }
 }
 
 fn held(h : Shared<Holder>) : Node { return h.n; }

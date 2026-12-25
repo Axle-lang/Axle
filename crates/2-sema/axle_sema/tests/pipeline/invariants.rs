@@ -328,8 +328,9 @@ fn f(mut p : P) : void { let a : i32 = p.v; }",
     assert!(result.is_err(), "expected mut warning, got {:?}", result);
     let errs = result.unwrap_err();
     assert!(
-        errs.iter().any(|e| e.message.contains("never mutated")),
-        "expected 'never mutated' diagnostic in {:?}",
+        errs.iter()
+            .any(|e| e.message.contains("declared `mut` but is never changed")),
+        "expected the unused-`mut` diagnostic in {:?}",
         errs
     );
 }

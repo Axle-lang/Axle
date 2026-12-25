@@ -32,7 +32,7 @@ class Node {
     pub(file) v : i64;
     cell        : i64;
 
-    constructor(v : i64, c : i64) {
+    Node(v : i64, c : i64) {
         self.v = v;
         self.cell = c;
         unsafe {

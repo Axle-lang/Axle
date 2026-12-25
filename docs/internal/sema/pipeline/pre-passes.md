@@ -90,7 +90,7 @@ as missing, in a cascade after the one error that mattered.
   silenced here, since pass 3 covers the same members on the same spans.
 - Without it, a type's table would exist only while that type was lowered, so
   a call written **above** the declaration it names would find no table and be
-  refused with `E0015 Method \`m\` not found on type \`C\``: the type
+  refused with `E0015` (`C` has no method `m`): the type
   resolved, the method denied beside it. It would strike a static body, an
   instance body and a free function alike, on a static callee or an instance
   one.
@@ -192,7 +192,7 @@ decide whether to synthesise one — so leaving it at the `Free` default
 until pass 3 makes every `static fn` read as an instance method for as
 long as it is undeclared. A call written above the declaration is then
 lowered with a receiver in front of the user arguments, and the mismatch
-surfaces as `E0006 Wrong number of arguments: expected N, but the call passes N+1`
+surfaces as `E0006`, one argument too many,
 against the callee, whose count is the one correct number in sight.
 
 So pass 2 stamps the kind from the same descriptor the arity comes from

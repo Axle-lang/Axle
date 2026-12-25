@@ -58,7 +58,7 @@ class HttpResponse {
      * time anyone asks for the payload. One copy per response is the
      * price of each class owning what it holds.
      */
-    constructor(status : i32, headerBlock : string, data : i8[], len : i64) {
+    HttpResponse(status : i32, headerBlock : string, data : i8[], len : i64) {
         self.status = status;
         self.headerBlock = headerBlock;
         self.length = len;

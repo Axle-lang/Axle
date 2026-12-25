@@ -74,7 +74,7 @@ derives `Exception` and inherits `message`:
 
 ```axle
 exception MyError {
-    constructor(message : string) {
+    MyError(message : string) {
         super(message);
     }
 }
@@ -160,19 +160,19 @@ fn dot(a : f64, b : f64) : f64 {
 
 ```
 ✗ E0011 — `@floatt` is not a recognised annotation
-  Help: did you mean `@float`? The recognised annotations are @target,
+  Help: Did you mean `@float`? The recognised annotations are @target,
         @link, @float, @heat, @inline, @layout, @upsert, @derive.
 ```
 
 A value written as an annotation of its own is refused the same way, and the
 suggestion is the annotation that takes it — `@fast` answers
-``did you mean `@float(fast)`?``, `@cold` answers ``did you mean `@heat(cold)`?``.
+``Did you mean `@float(fast)`?``, `@cold` answers ``Did you mean `@heat(cold)`?``.
 
 The same code covers a value an axis annotation does not have:
 
 ```
 ✗ E0011 — `strcit` is not a value of `@float`
-  Help: did you mean `@float(strict)`? It takes one of `@float(fast)`,
+  Help: Did you mean `@float(strict)`? It takes one of `@float(fast)`,
         `@float(strict)`, `@float(contract)`.
 ```
 
@@ -261,7 +261,7 @@ trait Shape { fn v(self) : i32; }
 trait Score { fn v(self) : i32; }
 
 class Board : Shape, Score {   // E0802
-    constructor() { }
+    Board() { }
     fn v(self) : i32 { return 1; }
 }
 ```

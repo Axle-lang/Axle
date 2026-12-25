@@ -2,12 +2,12 @@
 // A recursive fallible function raises at the bottom; every frame forwards the
 // failure and runs its `finally` on the way out.
 exception Deep extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Deep(m : string) { super(m); }
 }
 
 class Unwound {
     pub n : i32;
-    constructor() { self.n = 0; }
+    Unwound() { self.n = 0; }
     pub fn bump(mut self) : void { self.n = self.n + 1; }
 }
 

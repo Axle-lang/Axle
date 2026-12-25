@@ -3,14 +3,14 @@
 // keeps it: `Holder` releases it, and so does `Owner`'s destructor.
 class Store {
     pub buf : i32[],
-    constructor() {
+    Store() {
         self.buf = new i32[4096];
     }
 }
 
 class Holder {
     store : Store,
-    constructor(own s : Store) {
+    Holder(own s : Store) {
         self.store = s;
     }
 }
@@ -18,7 +18,7 @@ class Holder {
 class Owner {
     pub store : Store,
     holder : Holder,
-    constructor() {
+    Owner() {
         self.store = new Store();
         self.holder = new Holder(own self.store);
     }

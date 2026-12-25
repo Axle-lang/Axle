@@ -3,7 +3,7 @@
 // synthesised teardown still releases both payloads once.
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 enum Slot { Empty, Full(Node) }
@@ -12,7 +12,7 @@ class Holder {
     pub kept : Slot;
     pub other : Slot;
     pub dropped : i32 = 0;
-    constructor() {
+    Holder() {
         self.kept = Slot::Full(new Node(1));
         self.other = Slot::Full(new Node(2));
     }

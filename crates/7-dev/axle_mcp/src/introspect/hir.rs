@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use axle_hir_core::verdict::SlotClass;
 
-use axle_hir::pretty::{pretty_hir_with, pretty_type, DumpDetail};
+use axle_hir::pretty::{pretty_hir_with, pretty_stored_type, DumpDetail};
 use axle_hir::program::{HirConstValue, HirGlobal, HirProgram, HirTypeDef};
 
 use crate::compile::Unit;
@@ -122,7 +122,7 @@ fn const_init_json(hir: &HirProgram, init: &HirConstValue) -> Value {
 fn global_json(hir: &HirProgram, g: &HirGlobal) -> Value {
     json!({
         "name": g.name,
-        "ty": pretty_type(&hir.types, &g.ty),
+        "ty": pretty_stored_type(&hir.types, &g.ty),
         "init": const_init_json(hir, &g.init),
     })
 }
@@ -142,7 +142,7 @@ fn function_json(hir: &HirProgram, f: &axle_hir::program::HirFunction) -> Value 
         "params": f.params.len(),
         "locals_immutable": immutable,
         "locals_mutable": f.locals.len() - immutable,
-        "returns": pretty_type(&hir.types, &f.return_type),
+        "returns": pretty_stored_type(&hir.types, &f.return_type),
         "may_throw": f.may_throw(),
         "uses_arena": f.uses_arena,
     })

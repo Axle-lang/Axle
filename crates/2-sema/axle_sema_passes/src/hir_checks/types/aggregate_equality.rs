@@ -350,7 +350,7 @@ fn main() : i32 {
     /// is refused and `===` is the spelling for identity.
     #[test]
     fn test_aggregate_equality_class_without_eq_refused_and_identity_accepted() {
-        let refused = r#"class Tag { n : i32; constructor(v : i32) { self.n = v; } }
+        let refused = r#"class Tag { n : i32; Tag(v : i32) { self.n = v; } }
 fn main() : i32 {
     let a : Tag = new Tag(1);
     let b : Tag = new Tag(1);
@@ -368,7 +368,7 @@ fn main() : i32 {
     #[test]
     fn test_aggregate_equality_derived_class_is_accepted() {
         let source = r#"@derive(Eq)
-class Tag { n : i32; constructor(v : i32) { self.n = v; } }
+class Tag { n : i32; Tag(v : i32) { self.n = v; } }
 fn main() : i32 {
     let a : Tag = new Tag(1);
     let b : Tag = new Tag(1);

@@ -3,7 +3,7 @@
 // that declares no base has none — the call has nowhere to go, so it is refused
 // at the `super(...)` span rather than at codegen with no span at all.
 class Orphan {
-    constructor() {
+    Orphan() {
         super();
     }
 }

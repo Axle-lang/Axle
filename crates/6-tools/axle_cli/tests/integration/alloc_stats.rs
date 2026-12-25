@@ -56,11 +56,11 @@ use super::support::workspace_root;
 const ITERATIONS: u64 = 100;
 
 const CHURN: &str = r#"
-class Wrap { pub(file) value : i64; constructor(v : i64) { self.value = v; } }
+class Wrap { pub(file) value : i64; Wrap(v : i64) { self.value = v; } }
 class Pair {
     pub(file) a : Wrap;
     pub(file) b : Wrap;
-    constructor(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
+    Pair(v1 : i64, v2 : i64) { self.a = new Wrap(v1); self.b = new Wrap(v2); }
 }
 
 @inline(never)
@@ -379,7 +379,7 @@ fn main() : i32 {
 }
 "#;
     const OWN_OBJECT: &str = r#"
-class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }
+class Box { pub(file) v : i64; Box(v : i64) { self.v = v; } }
 
 fn make(v : i64) : Box { return new Box(v); }
 pub fn take(own b : Box) : i64 { return b.v; }
@@ -413,7 +413,7 @@ fn main() : i32 {
 }
 "#;
     const REBOUND_OBJECT: &str = r#"
-class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }
+class Box { pub(file) v : i64; Box(v : i64) { self.v = v; } }
 
 fn make(v : i64) : Box { return new Box(v); }
 pub fn take(own b : Box) : i64 { var c = b; let d = c; return d.v; }
@@ -450,7 +450,7 @@ fn main() : i32 {
 #[test]
 fn test_alloc_stats_runtime_release_of_a_module_block_is_counted() {
     const WAITING_OWN_OBJECT: &str = r#"
-class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+class Node { pub(file) v : i32; Node(v : i32) { self.v = v; } }
 
 fn work(own n : Node) : i32 {
     sleep(1);
@@ -464,7 +464,7 @@ fn main() : i32 {
 }
 "#;
     const FUTURE_ALL_OBJECTS: &str = r#"
-class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+class Node { pub(file) v : i32; Node(v : i32) { self.v = v; } }
 
 fn make(v : i32) : Node {
     sleep(1);
@@ -502,7 +502,7 @@ fn main() : i32 {
 #[test]
 fn test_alloc_stats_own_parameter_handed_on_is_released_once() {
     const GIVEN_AWAY: &str = r#"
-class Holder { pub(file) buf : i64[]; constructor(buf : i64[]) { self.buf = buf; } }
+class Holder { pub(file) buf : i64[]; Holder(buf : i64[]) { self.buf = buf; } }
 
 fn sink(own xs : i64[]) : i64 { var b = xs; return b[0]; }
 fn by_hand(own xs : i64[]) : i64 { var c = xs; let v = c[0]; drop xs; return v; }
@@ -550,7 +550,7 @@ fn main() : i32 {
 #[test]
 fn test_alloc_stats_object_handed_back_from_an_own_param_is_released() {
     const HANDED_BACK: &str = r#"
-class Node { pub(file) v : i64; constructor(v : i64) { self.v = v; } drop() { } }
+class Node { pub(file) v : i64; Node(v : i64) { self.v = v; } drop() { } }
 
 fn make(v : i64) : Node { return new Node(v); }
 fn hand_back(own n : Node) : Node { return n; }
@@ -608,12 +608,12 @@ fn test_alloc_stats_superseded_constructor_store_is_released() {
     const SUPERSEDED: &str = r#"
 class Defaulted {
     pub(file) buf : i64[] = new i64[4];
-    constructor() { self.buf = new i64[8]; }
+    Defaulted() { self.buf = new i64[8]; }
 }
 
 class ByHand {
     pub(file) buf : i64[];
-    constructor() {
+    ByHand() {
         self.buf = new i64[4];
         self.buf = new i64[8];
     }
@@ -621,7 +621,7 @@ class ByHand {
 
 class Once {
     pub(file) buf : i64[];
-    constructor() { self.buf = new i64[8]; }
+    Once() { self.buf = new i64[8]; }
 }
 
 fn main() : i32 {
@@ -672,7 +672,7 @@ fn main() : i32 {
 #[test]
 fn test_alloc_stats_owned_argument_temporary_is_released() {
     const TEMPORARIES: &str = r#"
-class Box { pub(file) v : i64; constructor(v : i64) { self.v = v; } }
+class Box { pub(file) v : i64; Box(v : i64) { self.v = v; } }
 
 fn mk(v : i64) : Box { return new Box(v); }
 fn borrowed(b : Box) : i64 { return b.v; }
@@ -802,7 +802,7 @@ fn main() : i32 {
 const READ_ONLY_CONSTRUCTOR_ARGUMENT: &str = r#"
 class Tree {
     pub lo : i64[];
-    constructor(bounds : i64[], count : i32) {
+    Tree(bounds : i64[], count : i32) {
         self.lo = new i64[count as i64];
         for (i of 0..count) { self.lo[i] = bounds[i]; }
     }
@@ -867,11 +867,11 @@ fn test_alloc_stats_constructor_storing_an_element_does_not_free_it_under_the_ob
     const STORES_AN_ELEMENT: &str = r#"
 class Node {
     pub v : i64;
-    constructor(v : i64) { self.v = v; }
+    Node(v : i64) { self.v = v; }
 }
 class Holder {
     pub first : Node;
-    constructor(nodes : Node[]) { self.first = nodes[0]; }
+    Holder(nodes : Node[]) { self.first = nodes[0]; }
 }
 fn make() : Holder {
     var nodes : Node[] = new Node[2];

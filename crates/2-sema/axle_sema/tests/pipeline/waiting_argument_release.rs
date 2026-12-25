@@ -53,11 +53,11 @@ fn frame_owned_off_the_stack(program: &HirProgram, function: &str) -> usize {
 /// of it.
 const VIEWS: &str = "class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 class Holder {
     pub node : Node;
-    constructor(own node : Node) { self.node = node; }
+    Holder(own node : Node) { self.node = node; }
 }
 fn viewWaiting(h : Holder) : Node {
     sleep(1);
@@ -109,11 +109,11 @@ fn scalarStored() : i32 {
 /// The view's callee, for the fixtures below that each hold one caller.
 const VIEW_CALLEE: &str = "class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 class Holder {
     pub node : Node;
-    constructor(own node : Node) { self.node = node; }
+    Holder(own node : Node) { self.node = node; }
 }
 fn viewWaiting(h : Holder) : Node {
     sleep(1);

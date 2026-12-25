@@ -6,14 +6,14 @@
 // a use after move — and every count raised by a store is released once.
 class Data {
     pub v : i32,
-    constructor() {
+    Data() {
         self.v = 7;
     }
 }
 
 class Slot {
     d : Shared<Data> | null,
-    constructor() {
+    Slot() {
         self.d = null;
     }
 

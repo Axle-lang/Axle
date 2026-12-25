@@ -3,7 +3,7 @@
 // caller to answer for: the call into `swallows` carries no exception poll.
 // exit 1 / 2 if the caught value did not come back.
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }

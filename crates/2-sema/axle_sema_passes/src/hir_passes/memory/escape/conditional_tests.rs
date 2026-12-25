@@ -14,11 +14,11 @@ use super::tests::{
 };
 use crate::tests::{analyze_code, user_fn};
 
-const CLASSES: &str = "class A { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+const CLASSES: &str = "class A { pub(file) v : i32; A(v : i32) { self.v = v; } }
 class Holder {
     pub(file) n : A | null;
     pub(file) kept : A | null;
-    constructor() { }
+    Holder() { }
     pub fn take(mut self, own a : A) : void { self.kept = a; }
 }
 ";

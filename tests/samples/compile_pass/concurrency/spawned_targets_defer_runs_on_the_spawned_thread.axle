@@ -23,7 +23,7 @@ use std::text::i64ToString;
 class Ledger {
     pub(file) defers : i32;
 
-    constructor() {
+    Ledger() {
         self.defers = 0;
     }
 }

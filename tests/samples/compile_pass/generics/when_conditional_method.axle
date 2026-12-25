@@ -17,13 +17,13 @@ trait Printable {
 
 class Label : Printable {
     text : string,
-    constructor(t : string) { self.text = t; }
+    Label(t : string) { self.text = t; }
     fn show(self) : string { return self.text; }
 }
 
 class Holder<T> {
     count : i32,
-    constructor(c : i32) { self.count = c; }
+    Holder(c : i32) { self.count = c; }
 
     when T is Printable {
         fn boosted(self) : i32 {

@@ -7,7 +7,7 @@
 class Counter {
     pub calls : i32,
     pub data : i32[],
-    constructor() {
+    Counter() {
         self.calls = 0;
         self.data = new i32[8];
         for (k of 0..8) {

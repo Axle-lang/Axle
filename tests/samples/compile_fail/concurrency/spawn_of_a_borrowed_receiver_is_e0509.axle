@@ -4,7 +4,7 @@
 class Boxed {
     pub n : i64;
 
-    constructor(n : i64) {
+    Boxed(n : i64) {
         self.n = n;
     }
 

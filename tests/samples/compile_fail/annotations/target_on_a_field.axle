@@ -6,7 +6,7 @@ class Handle {
     @target(os = windows)
     raw : i64,
 
-    constructor(raw : i64) {
+    Handle(raw : i64) {
         self.raw = raw;
     }
 }

@@ -752,7 +752,7 @@ fn main() : i32 { return chain() - 5; }
     #[test]
     fn test_pipeline_a_discarded_launch_is_named_once() {
         const LAUNCHED: &str = "
-class Node { pub n : i32; constructor(n : i32) { self.n = n; } }
+class Node { pub n : i32; Node(n : i32) { self.n = n; } }
 fn object(n : i32) : Node { sleep(1); return new Node(n); }
 fn nothing() : void { sleep(1); }
 fn plain(n : i32) : i32 { return n; }
@@ -957,7 +957,7 @@ fn main() : i32 { return chain() - 3; }
 
     const TAG: &str = "class Tag {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Tag(v : i32) { self.v = v; }
     drop() {}
 }
 fn make(v : i32) : Tag { return new Tag(v); }
@@ -985,7 +985,7 @@ fn make(v : i32) : Tag { return new Tag(v); }
     fn test_bind_args_names_a_temporary_a_constructor_only_reads() {
         let source = "class Holder {
     pub n : i32;
-    constructor(t : Tag) { self.n = t.v; }
+    Holder(t : Tag) { self.n = t.v; }
 }
 fn scenario() : void { let h : Holder = new Holder(new Tag(5)); }
 ";
@@ -997,7 +997,7 @@ fn scenario() : void { let h : Holder = new Holder(new Tag(5)); }
     fn test_bind_args_names_a_call_result_a_constructor_only_reads() {
         let source = "class Holder {
     pub n : i32;
-    constructor(t : Tag) { self.n = t.v; }
+    Holder(t : Tag) { self.n = t.v; }
 }
 fn scenario() : void { let h : Holder = new Holder(make(5)); }
 ";
@@ -1010,7 +1010,7 @@ fn scenario() : void { let h : Holder = new Holder(make(5)); }
     fn test_bind_args_leaves_a_temporary_a_constructor_parks() {
         let source = "class Keeper {
     pub t : Tag;
-    constructor(own t : Tag) { self.t = t; }
+    Keeper(own t : Tag) { self.t = t; }
 }
 fn scenario() : void { let k : Keeper = new Keeper(new Tag(5)); }
 ";
@@ -1022,7 +1022,7 @@ fn scenario() : void { let k : Keeper = new Keeper(new Tag(5)); }
     fn test_bind_args_leaves_a_temporary_an_own_constructor_parameter_takes() {
         let source = "class Taker {
     pub n : i32;
-    constructor(own t : Tag) { self.n = t.v; }
+    Taker(own t : Tag) { self.n = t.v; }
 }
 fn scenario() : void { let k : Taker = new Taker(new Tag(5)); }
 ";
@@ -1035,11 +1035,11 @@ fn scenario() : void { let k : Taker = new Taker(new Tag(5)); }
     fn test_bind_args_names_the_temporaries_of_nested_constructors() {
         let source = "class Mid {
     pub n : i32;
-    constructor(t : Tag) { self.n = t.v; }
+    Mid(t : Tag) { self.n = t.v; }
 }
 class Outer {
     pub n : i32;
-    constructor(m : Mid) { self.n = m.n; }
+    Outer(m : Mid) { self.n = m.n; }
 }
 fn scenario() : void { let o : Outer = new Outer(new Mid(new Tag(5))); }
 ";
@@ -1058,7 +1058,7 @@ fn scenario() : void { let n : i32 = peek(new Tag(5)); }
     const CELL: &str = "fn peek(t : Tag) : i32 { return t.v; }
 class Cell {
     t : Tag;
-    constructor() { self.t = new Tag(1); }
+    Cell() { self.t = new Tag(1); }
     pub fn view(self) : Tag { return self.t; }
     pub fn fresh(self) : Tag { return new Tag(2); }
 }

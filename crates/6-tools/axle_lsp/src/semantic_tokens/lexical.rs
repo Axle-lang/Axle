@@ -124,7 +124,6 @@ fn keyword_kind(token: &Token) -> Option<(Tok, u32)> {
         | Token::Pub
         | Token::New
         | Token::Super
-        | Token::Constructor
         | Token::SizeOf
         | Token::OffsetOf
         | Token::Ptr

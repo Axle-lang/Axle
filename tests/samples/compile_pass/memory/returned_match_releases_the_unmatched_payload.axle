@@ -7,7 +7,7 @@
 // count tells: two objects per round, both freed.
 class Guard {
     pub cell : i64;
-    constructor(cell : i64) { self.cell = cell; }
+    Guard(cell : i64) { self.cell = cell; }
 }
 
 enum Slot {

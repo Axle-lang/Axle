@@ -12,7 +12,7 @@ trait Reader {
 
 class Mem : Reader {
     v : i32,
-    constructor(v : i32) {
+    Mem(v : i32) {
         self.v = v;
     }
     fn read(self) : i32 {
@@ -21,7 +21,7 @@ class Mem : Reader {
 }
 
 class Const : Reader {
-    constructor() {}
+    Const() {}
     fn read(self) : i32 {
         return 12;
     }

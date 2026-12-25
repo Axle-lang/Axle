@@ -19,7 +19,7 @@
 class Box {
     pub(file) fired : i32;
 
-    constructor() {
+    Box() {
         self.fired = 0;
     }
 }

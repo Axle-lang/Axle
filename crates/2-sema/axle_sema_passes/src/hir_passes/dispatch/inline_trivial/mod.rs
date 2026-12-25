@@ -917,7 +917,7 @@ mod tests {
             class Table {
     pub(file) xs : i32[];
     pub(file) label : string;
-            constructor() { self.xs = new i32[4]; self.label = \"t\"; }
+            Table() { self.xs = new i32[4]; self.label = \"t\"; }
             pub(file) fn at(self, p : i32) : Pair { return Pair { a: self.xs[p], b: self.xs[p] }; }
             pub(file) fn name(self) : string { return self.label; }
             pub(file) fn first(self) : i32 { return self.xs[0]; }
@@ -1073,7 +1073,7 @@ fn main() : i32 {{
     const TOKEN_CLASS: &str = "
 class Token {
     pub(file) v : i32;
-    constructor(v : i32) { self.v = v; }
+    Token(v : i32) { self.v = v; }
     pub(file) fn plus(self, k : i32) : i32 { return k + 1; }
 }
 fn make_token() : Token { return new Token(1); }

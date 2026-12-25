@@ -24,7 +24,7 @@ class Pair<A, B> {
      * @param first   value stored in the `first` field
      * @param second  value stored in the `second` field
      */
-    constructor(first : A, second : B) {
+    Pair(first : A, second : B) {
         self.first = first;
         self.second = second;
     }
@@ -50,7 +50,7 @@ class Optional<T> {
      * @param present   `true` if `v` is a real value, `false` if absent
      * @param v         the held value; ignored placeholder when `present` is false
      */
-    constructor(present : bool, v : T) {
+    Optional(present : bool, v : T) {
         self.has = present;
         self.value = v;
     }
@@ -94,7 +94,7 @@ class OptionalCell<T> {
      * @param present   `true` if `v` is a real value, `false` for an empty cell
      * @param v         the held value; ignored placeholder when `present` is false
      */
-    constructor(present : bool, v : T) {
+    OptionalCell(present : bool, v : T) {
         self.held = new Optional<T>(present, v);
     }
 

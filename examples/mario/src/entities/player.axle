@@ -33,7 +33,7 @@ class Player {
     pub(crate) bonkY    : i32;
 
     /** Place the player at subunit position `(sx, sy)`, at rest. */
-    constructor(sx : i32, sy : i32) {
+    Player(sx : i32, sy : i32) {
         self.x = sx;
         self.y = sy;
         self.vx = 0;

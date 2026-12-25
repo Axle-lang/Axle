@@ -10,7 +10,7 @@ trait Feed : Closeable {
 }
 
 class Pipe : Feed {
-    constructor() { }
+    Pipe() { }
 
     fn next(self) : i32 {
         return 7;

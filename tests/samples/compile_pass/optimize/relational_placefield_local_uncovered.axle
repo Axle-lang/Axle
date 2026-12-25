@@ -8,7 +8,7 @@ class Ring {
     pub(file) count : i64;
     cap             : i64;
 
-    constructor() {
+    Ring() {
         self.cap = 8;
         self.count = 0;
         self.data = new i64[self.cap];

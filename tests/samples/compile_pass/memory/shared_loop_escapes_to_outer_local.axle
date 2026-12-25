@@ -27,7 +27,7 @@
 class Wrap {
     pub(file) value : i32;
 
-    constructor(v : i32) {
+    Wrap(v : i32) {
         self.value = v;
     }
 }

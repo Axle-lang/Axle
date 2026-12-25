@@ -111,7 +111,7 @@ of it. Here one class is used two ways:
 class Point {
     pub x : i64;
     pub y : i64;
-    constructor(x : i64, y : i64) {
+    Point(x : i64, y : i64) {
         self.x = x;
         self.y = y;
     }
@@ -144,7 +144,7 @@ frame pop:
 class Point {
     pub x : i64;
     pub y : i64;
-    constructor(x : i64, y : i64) {
+    Point(x : i64, y : i64) {
         self.x = x;
         self.y = y;
     }
@@ -245,7 +245,7 @@ class Inner  { value : i32 }
 
 class Outer {
     a : Inner;
-    constructor() { self.a = new Inner(); }   // one allocation, not two
+    Outer() { self.a = new Inner(); }   // one allocation, not two
 }
 ```
 

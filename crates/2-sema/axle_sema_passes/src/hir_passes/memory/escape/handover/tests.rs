@@ -104,7 +104,7 @@ fn test_handover_buffer_read_after_the_launch_stays_with_the_frame() {
 /// A `Shared<T>` the frame keeps is co-owned: raised for the task.
 #[test]
 fn test_handover_shared_name_is_co_owned_and_raised() {
-    let src = "class Cell { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+    let src = "class Cell { pub(file) v : i32; Cell(v : i32) { self.v = v; } }
 fn read(c : Shared<Cell>) : i32 { return c.v; }
 fn start() : Future<i32> {
     var c : Shared<Cell> = share new Cell(4);
@@ -181,10 +181,10 @@ fn start(x : string) : Future<i32> {
     );
 }
 
-const HOLDER: &str = "class Node { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+const HOLDER: &str = "class Node { pub(file) v : i32; Node(v : i32) { self.v = v; } }
 class Holder {
     pub(file) n : Node;
-    constructor(own n : Node) { self.n = n; }
+    Holder(own n : Node) { self.n = n; }
 }
 fn child(h : Holder) : Node { return h.n; }
 fn readNode(n : Node) : i32 { return n.v; }
@@ -242,7 +242,7 @@ fn test_handover_awaited_alias_is_not_handed_on() {
 /// An object made at the launch and named nowhere is the task's.
 #[test]
 fn test_handover_fresh_object_argument_is_transferred() {
-    let src = "class Box { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+    let src = "class Box { pub(file) v : i32; Box(v : i32) { self.v = v; } }
 fn read(b : Box) : i32 { return b.v; }
 fn start() : Future<i32> {
     return spawn read(new Box(3));
@@ -330,7 +330,7 @@ fn start() : i32 ! IllegalStateException {
 
 const OBJECT_ENTRIES: &str = "use std::concurrent::Thread;
 use std::lang::IllegalStateException;
-class Box { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+class Box { pub(file) v : i32; Box(v : i32) { self.v = v; } }
 fn forward(own b : Box) : Box { return b; }
 fn fresh(v : i32) : Box { return new Box(v); }
 ";
@@ -431,7 +431,7 @@ fn start() : Future<i32[]> {
 /// object's only holder, so the task is handed its release.
 #[test]
 fn test_handover_call_result_argument_is_transferred() {
-    let src = "class Box { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+    let src = "class Box { pub(file) v : i32; Box(v : i32) { self.v = v; } }
 fn read(b : Box) : i32 { return b.v; }
 fn make(v : i32) : Box { return new Box(v); }
 fn start() : Future<i32> {
@@ -480,7 +480,7 @@ fn test_handover_buffer_launched_twice_is_lent_to_both_tasks() {
 /// handed that one count.
 #[test]
 fn test_handover_fresh_shared_argument_hands_its_one_count_over() {
-    let src = "class Cell { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+    let src = "class Cell { pub(file) v : i32; Cell(v : i32) { self.v = v; } }
 fn read(c : Shared<Cell>) : i32 { return c.v; }
 fn start() : Future<i32> {
     return spawn read(share new Cell(4));
@@ -513,7 +513,7 @@ fn object_releases(program: &HirProgram, function: &str) -> usize {
     })
 }
 
-const CELL: &str = "class Cell { pub(file) v : i32; constructor(v : i32) { self.v = v; } }
+const CELL: &str = "class Cell { pub(file) v : i32; Cell(v : i32) { self.v = v; } }
 fn read(c : Cell) : i32 { return c.v; }
 fn take(own c : Cell) : i32 { return c.v; }
 ";
@@ -665,8 +665,8 @@ fn start(own j : Job) : Future<i32> { return spawn execute(j); }
     assert_eq!(object_releases(&hir, "start"), 0);
 }
 
-const JOB: &str = "class Inner { pub(file) x : i32; constructor(x : i32) { self.x = x; } }
-class Job { pub(file) inner : Inner; constructor(own i : Inner) { self.inner = i; } }
+const JOB: &str = "class Inner { pub(file) x : i32; Inner(x : i32) { self.x = x; } }
+class Job { pub(file) inner : Inner; Job(own i : Inner) { self.inner = i; } }
 fn work(i : Inner) : i32 { return i.x; }
 ";
 

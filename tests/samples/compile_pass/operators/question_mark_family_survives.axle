@@ -5,7 +5,7 @@
 // parser that confuses one with another goes red here.
 class Box {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Box(v : i32) { self.v = v; }
 }
 fn pick(c : bool, a : i32, b : i32) : i32 { return c ? a : b; }
 fn main() : i32 {

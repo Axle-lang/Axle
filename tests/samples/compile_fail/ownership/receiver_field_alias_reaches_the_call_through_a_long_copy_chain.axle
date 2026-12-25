@@ -5,7 +5,7 @@
 // ninth: a loop walked for fewer turns than its chain is long never sees it.
 class Store {
     pub buf : i32[],
-    constructor() {
+    Store() {
         self.buf = new i32[16];
     }
 }
@@ -16,7 +16,7 @@ fn keep(own s : Store) : i32 {
 
 class Owner {
     store : Store,
-    constructor() {
+    Owner() {
         self.store = new Store();
     }
 

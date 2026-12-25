@@ -12,7 +12,7 @@ class Plan {
     pub r    : Range;
     pub hist : i32[];
 
-    constructor(lo : i32, hi : i32) {
+    Plan(lo : i32, hi : i32) {
         self.r = Range { lo: lo, hi: hi, label: "r" + lo.toString() };
         self.hist = new i32[hi as i64 - lo as i64 + 1];
     }

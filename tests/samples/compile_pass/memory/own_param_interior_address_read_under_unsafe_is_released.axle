@@ -7,7 +7,7 @@ extern "C" fn memchr(p : ptr, c : i32, n : i64) : ptr;
 
 class Tally {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Tally(v : i32) { self.v = v; }
 }
 
 fn firstThrough(own xs : i32[]) : i32 {

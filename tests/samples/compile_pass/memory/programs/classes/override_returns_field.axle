@@ -5,7 +5,7 @@
 class Source {
     pub buf : i32[];
 
-    constructor(n : i32) {
+    Source(n : i32) {
         self.buf = new i32[n as i64];
         for (i of 0..n) {
             self.buf[i as i64] = i * 3;
@@ -31,7 +31,7 @@ class Source {
 }
 
 class Fresh extends Source {
-    constructor(n : i32) {
+    Fresh(n : i32) {
         super(n);
     }
 

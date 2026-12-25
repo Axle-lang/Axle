@@ -7,7 +7,7 @@ trait Speak {
     fn say(self) : i32;
 }
 class Dog : Speak {
-    constructor() { }
+    Dog() { }
     pub fn say(self) : i32 { return 1; }
 }
 fn main() : i32 {

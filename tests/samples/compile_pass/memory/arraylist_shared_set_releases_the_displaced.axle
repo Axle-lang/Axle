@@ -21,7 +21,7 @@ use std::collections::ArrayList;
 class Counter {
     pub(file) hits : i32;
 
-    constructor() {
+    Counter() {
         self.hits = 0;
     }
 }
@@ -29,7 +29,7 @@ class Counter {
 class Guard {
     c : Shared<Counter>;
 
-    constructor(ctr : Shared<Counter>) {
+    Guard(ctr : Shared<Counter>) {
         self.c = ctr;
     }
 

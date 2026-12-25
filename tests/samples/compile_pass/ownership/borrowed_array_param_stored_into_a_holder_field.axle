@@ -5,7 +5,7 @@
 class Holder {
     pub data : i32[];
 
-    constructor(d : i32[]) {
+    Holder(d : i32[]) {
         self.data = d;
     }
 }

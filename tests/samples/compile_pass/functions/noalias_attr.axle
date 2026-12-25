@@ -11,7 +11,7 @@ class Pair {
     pub(file) a : i32;
     pub(file) b : i32;
 
-    constructor(a : i32, b : i32) {
+    Pair(a : i32, b : i32) {
         self.a = a;
         self.b = b;
     }

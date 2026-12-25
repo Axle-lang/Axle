@@ -17,13 +17,13 @@
 
 class Node {
     pub v : i64;
-    constructor(v : i64) { self.v = v; }
+    Node(v : i64) { self.v = v; }
 }
 
 class Holder {
     pub node : Node;
     pub tag : i64;
-    constructor(n : i64) {
+    Holder(n : i64) {
         self.node = new Node(n * 10);
         self.tag = n;
     }

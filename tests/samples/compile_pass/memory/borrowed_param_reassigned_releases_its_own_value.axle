@@ -7,7 +7,7 @@
 // leak.
 class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
 }
 
 fn replaceOnce(a : i32[]) : i32 {

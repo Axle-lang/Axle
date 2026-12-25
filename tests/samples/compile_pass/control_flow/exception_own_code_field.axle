@@ -8,7 +8,7 @@
 exception HttpError {
     pub(file) code : i32;
 
-    constructor(message : string, code : i32) {
+    HttpError(message : string, code : i32) {
         super(message);
         self.code = code;
     }

@@ -110,7 +110,7 @@ in front of the allocation (`stack` vs a bare `new` for heap):
 ```axle
 class Box {
     pub v : i64;
-    constructor(v : i64) { self.v = v; }
+    Box(v : i64) { self.v = v; }
 }
 
 // Does NOT escape: b is read and dropped inside the function.

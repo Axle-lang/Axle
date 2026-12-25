@@ -9,12 +9,12 @@ use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 
 use super::analyze_code;
 
-const NODE: &str = "class Node { pub v : i32; constructor(v : i32) { self.v = v; } drop() {} }
+const NODE: &str = "class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() {} }
 fn made(v : i32) : Node { return new Node(v); }
 ";
 
 const BOX: &str = "class Box { pub item : Node;
-    constructor(c : i32) { if (c > 0) { self.item = made(1); } self.item = made(2); } }
+    Box(c : i32) { if (c > 0) { self.item = made(1); } self.item = made(2); } }
 ";
 
 /// The release lines filed while `NODE` and `source` are analysed, beside the

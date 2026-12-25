@@ -9,7 +9,7 @@
 class Box<T> {
     value : T;
 
-    constructor(own value : T) {
+    Box(own value : T) {
         self.value = value;
     }
     pub fn get(self) : T {
@@ -20,7 +20,7 @@ class Box<T> {
 class Tag {
     pub(file) id : i32;
 
-    constructor(id : i32) {
+    Tag(id : i32) {
         self.id = id;
     }
 }
@@ -28,7 +28,7 @@ class Tag {
 class Note {
     pub(file) n : i32;
 
-    constructor(n : i32) {
+    Note(n : i32) {
         self.n = n;
     }
 }

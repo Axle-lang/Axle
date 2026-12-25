@@ -19,7 +19,7 @@ trait Sink {
 class Box : Sink {
     pub(file) data : i64[];
 
-    constructor() {
+    Box() {
         self.data = new i64[1];
     }
     pub fn take(mut self, xs : i64[]) : void {

@@ -200,7 +200,7 @@ holding prose, reached from a diagnostic construction, plus the
 `axle_hir::pretty::pretty_type(types, ty)`; never `format!("{:?}", *_ty)`.
 
 **Why**: `{:?}` exposes the internal representation (`HeapOwned(User(TypeId(3)))`)
-instead of the source form (`Point*`), making the diagnostic unreadable.
+instead of the source form (`Point`), making the diagnostic unreadable.
 
 **✅**: `crates/0-base/axle_hir/src/pretty/mod.rs` `pretty_type`.
 

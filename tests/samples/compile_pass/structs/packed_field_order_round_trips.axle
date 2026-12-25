@@ -31,7 +31,7 @@ class Boxed {
     pub(file) right : i64;
     pub(file) small : i32;
 
-    constructor(t : i8, l : i64, f : bool, r : i64, s : i32) {
+    Boxed(t : i8, l : i64, f : bool, r : i64, s : i32) {
         self.tag = t;
         self.left = l;
         self.flag = f;

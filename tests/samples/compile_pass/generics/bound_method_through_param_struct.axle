@@ -18,7 +18,7 @@ trait Area {
 
 class Holder<T : Area> {
     base : i32,
-    constructor(base : i32) { self.base = base; }
+    Holder(base : i32) { self.base = base; }
     pub fn total(self, item : T) : i32 {
         return self.base + item.area();
     }

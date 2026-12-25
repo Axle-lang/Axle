@@ -9,7 +9,7 @@ use std::text::i64ToString;
 class Doc {
     pub title : string;
 
-    constructor(n : i32) {
+    Doc(n : i32) {
         self.title = "doc" + n.toString();
     }
 

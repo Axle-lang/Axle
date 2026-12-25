@@ -3,7 +3,7 @@
 // with a visible side effect, separated by constants that merge around them.
 class Ticker {
     pub calls : i32,
-    constructor() {
+    Ticker() {
         self.calls = 0;
     }
 

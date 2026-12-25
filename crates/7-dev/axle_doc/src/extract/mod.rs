@@ -174,10 +174,10 @@ mod tests {
     #[test]
     fn test_extract_exception_renders_as_class() {
         // An `exception` body uses class grammar — fields, a
-        // `constructor`, and methods all render like a class.
+        // constructor, and methods all render like a class.
         let src = "exception Foo extends IOException {\n\
                    code : i32,\n\
-                   constructor(code : i32) { self.code = code; }\n\
+                   Foo(code : i32) { self.code = code; }\n\
                    fn detail(self) : i32 { return self.code; }\n}";
         let module = extract_module("std/test", src).expect("extract");
         assert_eq!(module.classes.len(), 1, "exception renders as one class");
@@ -212,7 +212,7 @@ mod tests {
         // the grammar.
         let src = "exception Foo extends IOException {
                    code : i32,
-                   constructor(code : i32) { self.code = code; }
+                   Foo(code : i32) { self.code = code; }
 }";
         let tokens = axle_lexer::tokenize(src).expect("lex");
         Parser::new(tokens)
@@ -392,20 +392,17 @@ mod tests {
 
     #[test]
     fn test_extract_constructor_with_error_set_signature() {
-        // `parse_constructor` (walker.rs) must splice the `constructor`
-        // keyword back onto the parenthesised parameter list *and* the
-        // trailing `! ErrorType` error-set clause.
+        // `parse_constructor` (walker.rs) must splice the class name back
+        // onto the parenthesised parameter list *and* the trailing
+        // `! ErrorType` error-set clause.
         let src = "class C {\n\
-                   constructor(code : i32) ! Oops { self.code = code; }\n\
+                   C(code : i32) ! Oops { self.code = code; }\n\
                    }";
         let module = extract_module("std/test", src).expect("extract");
         assert_eq!(module.classes.len(), 1);
         let class = &module.classes[0];
         assert_eq!(class.constructors.len(), 1);
-        assert_eq!(
-            class.constructors[0].signature,
-            "constructor(code : i32) ! Oops"
-        );
+        assert_eq!(class.constructors[0].signature, "C(code : i32) ! Oops");
     }
 
     #[test]

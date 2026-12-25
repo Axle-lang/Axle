@@ -4,8 +4,8 @@
 // caller must not read it afterwards.
 class Len {
     pub n : i32;
-    constructor(own s : string) { self.n = s.length; }
-    constructor(k : i32) { self.n = k; }
+    Len(own s : string) { self.n = s.length; }
+    Len(k : i32) { self.n = k; }
 }
 fn main() : i32 {
     let a : Len = new Len("four");

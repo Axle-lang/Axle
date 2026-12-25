@@ -11,7 +11,7 @@
 class Buf {
     pub(file) data : i32[];
 
-    constructor(d : i32[]) {
+    Buf(d : i32[]) {
         self.data = d;
     }
 }
@@ -19,7 +19,7 @@ class Buf {
 class Shrink {
     x : i32;
 
-    constructor(b : Buf) {
+    Shrink(b : Buf) {
         b.data = [9, 9];
         self.x = 0;
     }

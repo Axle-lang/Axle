@@ -46,7 +46,7 @@ fn viaFree(n : i32) : i32 {
 }
 
 class Later {
-    constructor() {}
+    Later() {}
 
     pub static fn inc(n : i32) : i32 {
         return n + 1;

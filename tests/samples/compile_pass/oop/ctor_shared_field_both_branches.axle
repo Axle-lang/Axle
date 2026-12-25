@@ -8,14 +8,14 @@
 class Node {
     pub(file) v : i32;
 
-    constructor(x : i32) {
+    Node(x : i32) {
         self.v = x;
     }
 }
 class Holder {
     child : Shared<Node>;
 
-    constructor(pick : bool) {
+    Holder(pick : bool) {
         if (pick) {
             self.child = share new Node(1);
         } else {

@@ -96,7 +96,7 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("let", "Declares a local binding that is never reassigned: `let x : T = value;`. `x = …` is refused (E0004); writing a field, an element or calling a `mut self` method through it is not reassigning it. Write `var x` for a binding the body reassigns."),
     ("var", "Declares a local binding the body may reassign: `var n = 0;` allows `n = n + 1;`. A binding never reassigned is a `let`."),
     ("const", "Declares a file-scope constant. The value must fold at compile time (E0720) and is inlined at every use site, not stored."),
-    ("class", "Declares a heap-allocatable reference type with fields, methods, a `constructor`, and an optional `drop`. Instances are created with `new` and live in the `own` / `shared` tiers."),
+    ("class", "Declares a heap-allocatable reference type with fields, methods, constructors named after the class, and an optional `drop`. Instances are created with `new` and live in the `own` / `shared` tiers."),
     ("struct", "Declares a value type laid out inline — copied by value, no heap allocation, no destructor."),
     ("trait", "Declares a capability contract: a set of method signatures a type satisfies, optionally with default bodies and impl blocks. Used as a polymorphic parameter / field type and a `<T : Trait>` bound."),
     ("enum", "Declares a tagged union. A payload-free enum is a plain integer tag; a variant may also carry fields."),
@@ -108,7 +108,6 @@ const KEYWORD_DOCS: &[(&str, &str)] = &[
     ("mut", "On a parameter or a receiver: the callee writes what the caller passed — `fn reset(mut c : Counter)`, `fn bump(mut self)`. A parameter without it is read only (E0283). A number, a `bool` or a `string` has nothing to write through, so `mut` on one is refused (E0797). The caller grants it in front of the argument: `reset(mut c)` (E0798 when left out)."),
     ("self", "The receiver of the enclosing instance method — the object the method was called on. Read-only unless declared `mut self`; `own self` consumes it."),
     ("super", "Refers to the base class — `super.method(...)` calls the overridden implementation, `super(...)` chains the base constructor."),
-    ("constructor", "The initialiser run by `new` — assigns the object's fields. A class with no explicit constructor gets a default one."),
     ("drop", "As a member, the destructor — runs when an `own` instance leaves scope or a `shared` refcount reaches zero. As a statement, `drop p;` ends the life of an owned value now: its destructor and element teardown run, then its storage is released."),
     ("static", "A `static fn` class method has no implicit `self`; it is called through the class (`Class::method(...)`), not an instance."),
     // — Memory —

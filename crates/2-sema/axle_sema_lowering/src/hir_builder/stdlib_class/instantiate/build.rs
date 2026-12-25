@@ -19,6 +19,7 @@ use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
 
+use axle_hir::pretty;
 use axle_hir::program::{HirField, HirTypeDef};
 
 use super::method_clone::{clone_method_for_instance, Instantiation};
@@ -255,11 +256,13 @@ impl Cut<'_> {
                 visibility: f.visibility,
             })
             .collect();
-        // Named by the arguments (`ArrayList<File>`), not the FFI dimension.
+        // Named by the arguments (`ArrayList<File>`), not the FFI dimension. The
+        // name identifies the instance in the name table, so it takes the
+        // spelling that tells two instances apart, not the one a user reads.
         let arg_names: Vec<String> = self
             .resolved_args
             .iter()
-            .map(|a| ctx.pretty_type(a))
+            .map(|a| pretty::pretty_stored_type(&ctx.program.types, a))
             .collect();
         let pretty_name = format!("{}<{}>", self.name, arg_names.join(", "));
         let origin = queries::template_origin(ctx, self.template_id);

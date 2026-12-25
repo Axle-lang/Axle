@@ -11,16 +11,16 @@ fn adopt_tiers(source: &str) -> Vec<&'static str> {
 }
 
 const PARKS_THEN_RAISES: &str = "\
-exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { Boom(m : string) { super(m); } }
 @inline(never)
 fn refuse() : string ! Boom { throw Boom(\"refused\"); }
 class Registry {
     pub last : Pinned | null;
-    constructor() { self.last = null; }
+    Registry() { self.last = null; }
 }
 class Pinned {
     pub tag : i32;
-    constructor(mut reg : Registry) ! Boom {
+    Pinned(mut reg : Registry) ! Boom {
         self.tag = 7;
         reg.last = self;
         let reason = refuse();
@@ -40,11 +40,11 @@ fn test_escape_constructor_parking_its_receiver_then_raising_stays_on_the_heap()
 const PARKS_WITHOUT_RAISING: &str = "\
 class Registry {
     pub last : Pinned | null;
-    constructor() { self.last = null; }
+    Registry() { self.last = null; }
 }
 class Pinned {
     pub tag : i32;
-    constructor(mut reg : Registry) {
+    Pinned(mut reg : Registry) {
         self.tag = 7;
         reg.last = self;
     }
@@ -63,11 +63,11 @@ fn test_escape_constructor_parking_its_receiver_without_raising_stays_on_the_hea
 const KEEPS_NOTHING: &str = "\
 class Registry {
     pub last : Pinned | null;
-    constructor() { self.last = null; }
+    Registry() { self.last = null; }
 }
 class Pinned {
     pub tag : i32;
-    constructor(mut reg : Registry) {
+    Pinned(mut reg : Registry) {
         self.tag = 7;
         reg.last = null;
     }
@@ -109,7 +109,7 @@ struct Spot {
 class Boot {
     pub spot : Spot;
     pub problem : string = \"\";
-    constructor(dir : string) {
+    Boot(dir : string) {
         self.spot = Spot { dir: dir };
         let r : string = self.spot.root();
         self.problem = r;
@@ -130,13 +130,13 @@ fn test_escape_constructor_calling_a_field_method_is_stack_promoted() {
 const HANDS_ITSELF_TO_A_KEEPER: &str = "\
 class Registry {
     pub last : Pinned | null;
-    constructor() { self.last = null; }
+    Registry() { self.last = null; }
 }
 @inline(never)
 fn park(mut reg : Registry, p : Pinned) : void { reg.last = p; }
 class Pinned {
     pub tag : i32;
-    constructor(mut reg : Registry) {
+    Pinned(mut reg : Registry) {
         self.tag = 7;
         park(mut reg, self);
     }

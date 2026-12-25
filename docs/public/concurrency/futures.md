@@ -119,7 +119,7 @@ fn work(n : i32) : i32 {
 
 fn main() : i32 {
     let t : Future<i32> = spawn work(100);
-    let v : i32 = await t;              // 4950, the handle is consumed here
+    let v : i32 = await t;              // 4950, the future is awaited here
     if (t.isAlive()) { return 3; }      // consumed, so not alive
     return v - 4950;
 }
@@ -325,7 +325,7 @@ the handle, so the parameter must be `own`:
 ```axle
 class Obj {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Obj(v : i32) { self.v = v; }
 }
 
 fn read(o : Obj) : i32 {

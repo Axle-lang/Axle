@@ -3,7 +3,7 @@
 class Button {
     onClick : () => i32;
 
-    constructor() {}
+    Button() {}
 
     pub fn click(self) : i32 {
         return self.onClick();

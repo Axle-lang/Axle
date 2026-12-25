@@ -5,7 +5,7 @@
 class Node {
     pub n : i64;
 
-    constructor(n : i64) {
+    Node(n : i64) {
         self.n = n;
     }
 }
@@ -17,7 +17,7 @@ fn read(h : Node) : i64 {
 class Holder {
     pub node : Node;
 
-    constructor(own n : Node) {
+    Holder(own n : Node) {
         self.node = n;
     }
 

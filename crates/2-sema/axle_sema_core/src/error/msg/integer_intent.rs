@@ -2,8 +2,11 @@
 //! `a.checkedSub(b)` called with an operand that is not the receiver's own type,
 //! or with the wrong number of arguments.
 
+use axle_diagnostics::Span;
+
+use super::access::counted_arguments;
 use crate::error::diag::def_error;
-use crate::error::SemanticError;
+use crate::error::{ErrorCode, SemanticError};
 
 impl SemanticError {
     def_error!(
@@ -14,13 +17,22 @@ impl SemanticError {
                 an operand, so both sides must have the same integer width."
     );
 
-    def_error!(
-        integer_intent_arity(method: &str, expected: usize, found: usize) = E0811,
-        "`{method}` takes {expected} argument(s), but got {found}",
-        label = "{found} argument(s) given",
-        hint = "Pass {expected} argument(s). `wrappingAdd`, `saturatingMul`, `checkedSub` \
-                and similar methods take one other operand, and `wrappingNeg` takes none."
-    );
+    /// E0811, for a method of the `wrappingAdd` family.
+    pub fn integer_intent_arity(method: &str, expected: usize, found: usize, span: Span) -> Self {
+        Self::new(
+            ErrorCode::E0811,
+            format!(
+                "`{method}` takes {}, but this call passes {found}",
+                counted_arguments(expected)
+            ),
+            span,
+        )
+        .with_primary_label(format!("{} here", counted_arguments(found)))
+        .with_hint(
+            "`wrappingAdd`, `saturatingMul`, `checkedSub` and similar methods take one \
+             other operand, and `wrappingNeg` takes none.",
+        )
+    }
 }
 
 #[cfg(test)]

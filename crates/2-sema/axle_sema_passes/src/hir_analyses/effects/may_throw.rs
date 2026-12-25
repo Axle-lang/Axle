@@ -518,7 +518,7 @@ mod tests {
 
     const SWALLOWS: &str = "\
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 fn swallows(x : i32) : i32 {
     try {
@@ -546,7 +546,7 @@ fn swallows(x : i32) : i32 {
 
     const LETS_OUT: &str = "\
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 fn lets_out() : i32 ! Boom {
     throw Boom(\"x\");
@@ -567,10 +567,10 @@ fn lets_out() : i32 ! Boom {
 
     const WRONG_CLAUSE: &str = "\
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 exception Bag extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Bag(m : string) { super(m); }
 }
 fn mismatched() : i32 ! Boom {
     try {
@@ -953,7 +953,7 @@ fn mismatched() : i32 ! Boom {
     fn test_may_throw_super_into_opaquely_tainted_base_taints_the_derived_ctor() {
         let src = "class Base {
     n : i32;
-    constructor(x : i32) {
+    Base(x : i32) {
         var f = () => { };
         f();
         self.n = x;
@@ -961,7 +961,7 @@ fn mismatched() : i32 ! Boom {
 }
 class Derived extends Base {
     m : i32;
-    constructor(x : i32) {
+    Derived(x : i32) {
         super(x);
         self.m = x;
     }
@@ -1055,7 +1055,7 @@ class Derived extends Base {
     fn test_call_caught_at_the_site_does_not_mark_the_caller() {
         let src = "\
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
@@ -1097,12 +1097,12 @@ fn caller() : i32 { return swallows(); }
     fn test_call_caught_only_in_part_marks_the_caller() {
         let src = "\
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
 exception Bang extends RuntimeException {
-    constructor(m : string) {
+    Bang(m : string) {
         super(m);
     }
 }
@@ -1198,7 +1198,7 @@ fn partial() : i32 ! Bang {
     fn test_escapes_of_a_body_that_throws_names_the_thrown_class_rank() {
         let src = "\
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 fn risky() : i32 ! Boom { throw Boom(\"x\"); }
 ";
@@ -1216,7 +1216,7 @@ fn risky() : i32 ! Boom { throw Boom(\"x\"); }
     fn test_escapes_reaches_a_caller_that_leaves_the_call_uncaught() {
         let src = "\
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 fn risky() : i32 ! Boom { throw Boom(\"x\"); }
 fn relay() : i32 ! Boom { return risky(); }
@@ -1235,7 +1235,7 @@ fn relay() : i32 ! Boom { return risky(); }
     fn test_escapes_of_a_caller_that_catches_the_class_at_the_site_is_empty() {
         let src = "\
 exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 fn risky() : i32 ! Boom { throw Boom(\"x\"); }
 fn swallows() : i32 {
@@ -1277,10 +1277,10 @@ fn runner() : i32 {
     }
 
     const TWO_CLASSES: &str = "exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 exception Child extends Boom {
-    constructor(m : string) { super(m); }
+    Child(m : string) { super(m); }
 }
 ";
 
@@ -1334,8 +1334,8 @@ exception Child extends Boom {
     /// Two raisers of different classes: a caller carries exactly the union.
     #[test]
     fn test_escapes_of_a_caller_is_the_union_of_what_its_callees_leave() {
-        let src = "exception A extends RuntimeException { constructor(m : string) { super(m); } }
-exception B extends RuntimeException { constructor(m : string) { super(m); } }
+        let src = "exception A extends RuntimeException { A(m : string) { super(m); } }
+exception B extends RuntimeException { B(m : string) { super(m); } }
 fn ra() : i32 ! A { throw A(\"a\"); }
 fn rb() : i32 ! B { throw B(\"b\"); }
 fn both() : i32 ! A, B { return ra() + rb(); }
@@ -1367,7 +1367,7 @@ fn pure() : i32 {{ return 1; }}
     #[test]
     fn test_may_throw_doors_report_a_raiser_and_a_quiet_function_on_a_real_program() {
         let src = "exception Boom extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Boom(m : string) { super(m); }
 }
 fn risky() : i32 ! Boom { throw Boom(\"x\"); }
 fn swallows() : i32 {

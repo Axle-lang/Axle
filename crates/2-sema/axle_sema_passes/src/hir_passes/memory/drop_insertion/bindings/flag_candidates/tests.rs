@@ -360,8 +360,7 @@ fn test_flag_a_store_of_a_parameter_asks_for_a_flag() {
 
 #[test]
 fn test_flag_a_store_of_a_field_asks_for_a_flag() {
-    let source =
-        "class Holder { pub kept : i64[]; constructor(kept : i64[]) { self.kept = kept; } }
+    let source = "class Holder { pub kept : i64[]; Holder(kept : i64[]) { self.kept = kept; } }
 fn caller(n : i64, mut holder : Holder) : i64 {
     var a : i64[] = new i64[4];
     a[0] = 1;

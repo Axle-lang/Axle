@@ -4,7 +4,7 @@
 // handle still holding it.
 class Pair {
     pub a : i32,
-    constructor() {
+    Pair() {
         self.a = 1;
     }
 

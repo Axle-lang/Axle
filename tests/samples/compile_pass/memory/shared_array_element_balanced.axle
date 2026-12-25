@@ -21,7 +21,7 @@ class Guard {
     cell          : i64;
     pub(file) val : i32;
 
-    constructor(c : i64) {
+    Guard(c : i64) {
         self.cell = c;
         self.val = 77;
     }

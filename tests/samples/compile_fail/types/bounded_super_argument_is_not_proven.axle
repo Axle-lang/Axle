@@ -4,13 +4,13 @@
 class Base {
     pub v : i32<0..28>;
 
-    constructor(w : i32<0..28>) {
+    Base(w : i32<0..28>) {
         self.v = w;
     }
 }
 
 class Child extends Base {
-    constructor(x : i32) {
+    Child(x : i32) {
         super(x);
     }
 }

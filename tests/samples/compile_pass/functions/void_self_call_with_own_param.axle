@@ -7,7 +7,7 @@
 
 class Node {
     pub v : i32;
-    constructor() { self.v = 0; }
+    Node() { self.v = 0; }
 }
 
 fn descend(own a : Node, n : i32) : void {

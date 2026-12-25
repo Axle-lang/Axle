@@ -7,19 +7,19 @@
 // cannot prove was placed. Each value is released once, never twice.
 class Node {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Node(n : i32) { self.n = n; }
 }
 
 class Holder {
     pub node : Node;
-    constructor(n : i32) {
+    Holder(n : i32) {
         self.node = new Node(n);
     }
 }
 
 class Rewritten {
     pub node : Node;
-    constructor(n : i32) {
+    Rewritten(n : i32) {
         self.node = new Node(n);
         self.node = new Node(n + 1);
     }
@@ -27,7 +27,7 @@ class Rewritten {
 
 class Branchy {
     pub node : Node;
-    constructor(c : i32) {
+    Branchy(c : i32) {
         if (c > 100) {
             self.node = new Node(c);
         }

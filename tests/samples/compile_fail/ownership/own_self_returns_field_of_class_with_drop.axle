@@ -3,7 +3,7 @@
 // without tearing it down, so the class's user-written `drop()` would be skipped.
 class Handle {
     pub(file) buf : i32[];
-    constructor() {
+    Handle() {
         self.buf = new i32[2];
         self.buf[0] = 5;
     }

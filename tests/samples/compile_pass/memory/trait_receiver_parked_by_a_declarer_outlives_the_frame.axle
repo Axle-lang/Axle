@@ -14,7 +14,7 @@ trait Shape {
 class Registry {
     pub last : Circle | null;
 
-    constructor() {
+    Registry() {
         self.last = null;
     }
 }
@@ -22,7 +22,7 @@ class Registry {
 class Circle : Shape {
     pub r : i64;
 
-    constructor(r : i64) {
+    Circle(r : i64) {
         self.r = r;
     }
 

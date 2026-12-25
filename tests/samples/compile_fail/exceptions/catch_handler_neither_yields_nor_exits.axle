@@ -16,7 +16,7 @@
 
 class Port {
     pub(file) v : i32;
-    constructor(x : i32) ! Exception {
+    Port(x : i32) ! Exception {
         if (x < 0) { throw Exception("neg"); }
         self.v = x;
     }

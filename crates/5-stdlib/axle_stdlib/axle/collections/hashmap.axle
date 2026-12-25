@@ -59,7 +59,7 @@ class HashMap<K, V> {
      * Build an empty map sized to one 16-slot SIMD group, its meta
      * array (plus 16-byte mirror) splatted to the empty sentinel.
      */
-    constructor() {
+    HashMap() {
         // 16 = GROUP_WIDTH, the initial slot capacity (one SIMD group).
         let initialCap : i64 = 16;
         // META_MIRROR = GROUP_WIDTH trailing mirror bytes appended to

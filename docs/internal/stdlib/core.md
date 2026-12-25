@@ -126,7 +126,7 @@ An immutable pair. `first` and `second` are set once at construction.
 
 | Method | Signature |
 |---|---|
-| `constructor(first, second)` | `(A, B)`, stores both fields |
+| `Pair(first, second)` | `(A, B)`, stores both fields |
 
 ### `class Optional<T>`
 
@@ -139,7 +139,7 @@ A value or an absence. The `map`, `filter` and `ifPresent` methods take a functi
 
 | Method | Signature | Notes |
 |---|---|---|
-| `constructor(present, v)` | `(bool, T)` | `present` says whether `v` is a real value |
+| `Optional(present, v)` | `(bool, T)` | `present` says whether `v` is a real value |
 | `isPresent` / `isEmpty` | `() : bool` | the two halves of the same test |
 | `orElse(fallback)` | `(T) : T` | the contained value when present, else `fallback` |
 
@@ -153,7 +153,7 @@ A cell that may be empty, kept in an `Optional<T>` of its own. It is the library
 
 | Method | Signature | Notes |
 |---|---|---|
-| `constructor(present, v)` | `(bool, T)` | builds the held `Optional<T>` |
+| `OptionalCell(present, v)` | `(bool, T)` | builds the held `Optional<T>` |
 | `isPresent` | `() : bool` | forwards to the held value |
 | `orElse(fallback)` | `(T) : T` | the held value when present, else `fallback` |
 

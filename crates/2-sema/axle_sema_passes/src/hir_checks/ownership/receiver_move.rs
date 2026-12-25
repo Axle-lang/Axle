@@ -252,7 +252,7 @@ mod source_tests {
     const OWN_SELF_RETURNS_FIELD_OF_CLASS_WITH_DROP: &str = r#"
 class Handle {
     pub(file) buf : i32[];
-    constructor() {
+    Handle() {
         self.buf = new i32[2];
         self.buf[0] = 5;
     }
@@ -275,7 +275,7 @@ fn main() : i32 {
     const OWN_SELF_RETURNS_FIELD_OF_CLASS_WITHOUT_DROP: &str = r#"
 class Handle {
     pub(file) buf : i32[];
-    constructor() {
+    Handle() {
         self.buf = new i32[2];
         self.buf[0] = 5;
     }
@@ -293,20 +293,20 @@ fn main() : i32 {
     const FIELD_HANDED_TO_AN_OWN_PARAMETER_IN_A_CONSTRUCTOR: &str = r#"
 class Store {
     pub buf : i32[],
-    constructor() {
+    Store() {
         self.buf = new i32[4096];
     }
 }
 class Holder {
     store : Store,
-    constructor(own s : Store) {
+    Holder(own s : Store) {
         self.store = s;
     }
 }
 class Owner {
     pub store : Store,
     holder : Holder,
-    constructor() {
+    Owner() {
         self.store = new Store();
         self.holder = new Holder(own self.store);
     }
@@ -323,7 +323,7 @@ fn main() : i32 {
     const FIELD_ALIAS_HANDED_ON_ON_TWO_TURNS: &str = r#"
 class Store {
     pub buf : i32[],
-    constructor() {
+    Store() {
         self.buf = new i32[16];
     }
 }
@@ -333,7 +333,7 @@ fn keep(own s : Store) : i32 {
 class Owner {
     store : Store,
     spare : Store,
-    constructor() {
+    Owner() {
         self.store = new Store();
         self.spare = new Store();
     }
@@ -370,7 +370,7 @@ fn main() : i32 {
             r#"
 class Store {{
     pub buf : i32[],
-    constructor() {{
+    Store() {{
         self.buf = new i32[16];
     }}
 }}
@@ -379,7 +379,7 @@ fn keep(own s : Store) : i32 {{
 }}
 class Owner {{
     store : Store,
-    constructor() {{
+    Owner() {{
         self.store = new Store();
     }}
     pub fn spend(self) : i32 {{
@@ -409,7 +409,7 @@ fn main() : i32 {{
             r#"
 class Store {{
     pub buf : i32[],
-    constructor() {{
+    Store() {{
         self.buf = new i32[16];
     }}
 }}
@@ -419,7 +419,7 @@ fn keep(own s : Store) : i32 {{
 class Owner {{
     left : Store,
     right : Store,
-    constructor() {{
+    Owner() {{
         self.left = new Store();
         self.right = new Store();
     }}

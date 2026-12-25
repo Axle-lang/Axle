@@ -28,13 +28,6 @@ use crate::hir_builder::expr::mem::shared_array;
 use crate::hir_builder::null_scope;
 use crate::hir_builder::visibility::is_visible_here;
 
-/// Placeholder "type name" passed to [`SemanticError::field_not_found`]
-/// when a field access targets a non-object receiver (a primitive, a
-/// pointer, …). Shared by the rvalue (`access`) and lvalue paths so the
-/// two report the same wording. The real class name is used whenever the
-/// receiver *is* an object whose field is simply missing.
-pub(super) const NON_OBJECT_TYPE_LABEL: &str = "(non-object type)";
-
 pub(crate) fn field_access(
     ctx: &mut LowerCtx,
     object: &AstExpression,
@@ -47,7 +40,7 @@ pub(crate) fn field_access(
     // stay quiet to avoid a second cascade diagnostic (the same
     // anti-cascade guard `tuple_access` carries). Return the error node.
     if matches!(receiver.ty, HirType::Error) {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
 
     // Strict null discipline: a `Nullable<T>` receiver is dereferenced only
@@ -62,7 +55,7 @@ pub(crate) fn field_access(
         ctx.err(SemanticError::field_on_nullable_receiver(
             field, &pretty, span,
         ));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
 
     // Built-in property (`arr.length`, `string.length`) — resolved from the
@@ -87,7 +80,7 @@ pub(crate) fn field_access(
         return range_field_access(ctx, receiver, index, span);
     }
     let Some((index, ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span) else {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     ctx.make_expr(
         span,
@@ -104,7 +97,7 @@ pub(crate) fn field_access(
 /// wrote the names on the wrong declaration is told which tuple was reached.
 fn tuple_label_access(ctx: &mut LowerCtx, receiver: HirExpr, field: &str, span: Span) -> HirExpr {
     let HirType::Tuple(shape) = &receiver.ty else {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     let Some(index) = shape.index_of(field) else {
         if shape.is_labelled() {
@@ -119,10 +112,10 @@ fn tuple_label_access(ctx: &mut LowerCtx, receiver: HirExpr, field: &str, span: 
         } else {
             ctx.err(SemanticError::tuple_has_no_labels(field, shape.len(), span));
         }
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     let Some(elem_ty) = shape.get(index as usize).cloned() else {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     ctx.make_expr(
         span,
@@ -156,12 +149,12 @@ pub(crate) fn tuple_access(
             let pretty = ctx.pretty_type(&base.ty);
             ctx.err(SemanticError::tuple_access_on_non_tuple(&pretty, span));
         }
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     let Some(elem_ty) = elems.get(index as usize).cloned() else {
         let arity = elems.len();
         ctx.err(SemanticError::tuple_index_out_of_bounds(index, arity, span));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     ctx.make_expr(
         span,
@@ -191,7 +184,7 @@ pub(crate) fn safe_field_access(
     // A prior error already produced `HirType::Error` — stay quiet to avoid a
     // second cascade diagnostic (the `field_access` anti-cascade guard).
     if matches!(receiver.ty, HirType::Error) {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
 
     // Built-in property under `?.` (`s?.length`) — null-guarded like
@@ -217,7 +210,7 @@ pub(crate) fn safe_field_access(
     }
     let Some((index, base_ty, class_id)) = resolve_field_or_error(ctx, &receiver, field, span)
     else {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
 
     // `?.` returns `Nullable<T>` — the receiver may be null, in which
@@ -241,7 +234,7 @@ pub(crate) fn safe_field_access(
 ///
 /// On failure, emits `field_not_found` (E0016) and returns `None`.
 /// Both call sites then propagate the error by returning
-/// `ctx.make_error(span, HirType::Unit)`.
+/// `ctx.make_error(span, HirType::Error)`.
 fn resolve_field_or_error(
     ctx: &mut LowerCtx,
     receiver: &HirExpr,
@@ -249,21 +242,13 @@ fn resolve_field_or_error(
     span: Span,
 ) -> Option<(u32, HirType, TypeId)> {
     let Some(class_id) = receiver.ty.peel_class_id() else {
-        ctx.err(SemanticError::field_not_found(
-            NON_OBJECT_TYPE_LABEL,
-            field,
-            span,
-        ));
+        ctx.err_unknown_field(&receiver.ty, field, span);
         return None;
     };
     match lookup_field(ctx, class_id, field, span) {
         Some((idx, ty)) => Some((idx, ty, class_id)),
         None => {
-            ctx.err(SemanticError::field_not_found(
-                &ctx.pretty_type_id(class_id),
-                field,
-                span,
-            ));
+            ctx.err_unknown_field(&receiver.ty, field, span);
             None
         }
     }
@@ -559,7 +544,8 @@ mod source_access_tests {
 
     /// `a` is readable from anywhere; `secret` is readable only inside `Wrap`.
     /// The constructor writes both so neither is left unassigned.
-    const WRAP_CLASS: &str = r#"class Wrap { pub a : i32; secret : i32; constructor() { self.a = 1; self.secret = 2; } }"#;
+    const WRAP_CLASS: &str =
+        r#"class Wrap { pub a : i32; secret : i32; Wrap() { self.a = 1; self.secret = 2; } }"#;
 
     /// `size` returns a labelled tuple, the shape the tuple-label cases read.
     const LABELLED_SIZE: &str = "fn size() : (w: i32, h: i32) { return (1280, 720); }\n";
@@ -688,7 +674,7 @@ mod source_access_tests {
         assert_refused_with_message(
             "fn main() : i32 { let t : (i32, i32) = (1, 2); return t.w; }",
             ErrorCode::E0016,
-            "were not named",
+            "have no names",
         );
     }
 

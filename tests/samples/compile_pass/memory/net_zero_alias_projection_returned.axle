@@ -11,7 +11,7 @@
 class Leaf {
     pub(file) v : i64;
 
-    constructor(v : i64) {
+    Leaf(v : i64) {
         self.v = v;
     }
 }
@@ -19,7 +19,7 @@ class Leaf {
 class Node {
     pub(file) child : Shared<Leaf>;
 
-    constructor(c : Shared<Leaf>) {
+    Node(c : Shared<Leaf>) {
         self.child = c;
     }
 }

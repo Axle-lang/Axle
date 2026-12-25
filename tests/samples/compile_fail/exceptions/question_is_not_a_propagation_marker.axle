@@ -7,7 +7,7 @@
 // "expected `:`" would name the wrong cause.
 
 exception ConfigError extends ParseException {
-    constructor(message : string) {
+    ConfigError(message : string) {
         super(message);
     }
 }

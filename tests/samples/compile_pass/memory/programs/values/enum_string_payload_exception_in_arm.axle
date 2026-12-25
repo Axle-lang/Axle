@@ -5,7 +5,7 @@
 exception Refused {
     pub(file) code : i32;
 
-    constructor(c : i32) {
+    Refused(c : i32) {
         super("refused");
         self.code = c;
     }

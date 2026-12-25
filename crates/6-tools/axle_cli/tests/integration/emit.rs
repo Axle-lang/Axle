@@ -76,7 +76,7 @@ class Point {
     pub(file) x: i32,
     pub(file) y: i32,
 
-    constructor(a: i32, b: i32) {
+    Point(a: i32, b: i32) {
         self.x = a;
         self.y = b;
     }

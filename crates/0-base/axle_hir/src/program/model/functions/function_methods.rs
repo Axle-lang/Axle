@@ -114,6 +114,16 @@ impl HirFunction {
         self.params.first().map(|p| p.id)
     }
 
+    /// The name as its declaration writes it: a method is registered under its
+    /// class, and a static function is reached with `::`.
+    pub fn written_name(&self) -> String {
+        let name = self.name.rsplit("::").next().unwrap_or(&self.name);
+        match self.kind.is_static_method() {
+            true => name.replacen('.', "::", 1),
+            false => name.to_owned(),
+        }
+    }
+
     /// The ids of the locals whose `stamp` reads `true`.
     ///
     /// The shape every `LocalId`-keyed verdict a pass is handed takes: read off

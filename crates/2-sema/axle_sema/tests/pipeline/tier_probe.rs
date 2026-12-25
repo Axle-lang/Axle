@@ -26,11 +26,11 @@ use super::{analyze_code_uninlined, user_fn};
 /// back.
 pub(super) const CLASSES: &str = "class Wrap {
     pub(file) value : i64;
-    constructor(v : i64) { self.value = v; }
+    Wrap(v : i64) { self.value = v; }
 }
 class Pair {
     pub(file) n : i64;
-    constructor(a : Wrap, b : Wrap) { self.n = a.value + b.value; }
+    Pair(a : Wrap, b : Wrap) { self.n = a.value + b.value; }
 }
 fn peek(w : Wrap) : i64 { return w.value; }
 fn eat(own w : Wrap) : i64 { return w.value; }

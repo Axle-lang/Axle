@@ -7,7 +7,7 @@
 exception A {
     pub(file) message : string;
 
-    constructor(m : string) {
+    A(m : string) {
         self.message = m;
     }
 }
@@ -15,7 +15,7 @@ exception A {
 exception B {
     pub(file) message : string;
 
-    constructor(m : string) {
+    B(m : string) {
         self.message = m;
     }
 }

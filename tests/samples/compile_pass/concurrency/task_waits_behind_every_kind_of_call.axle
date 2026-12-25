@@ -21,7 +21,7 @@ fn outer(k : i32) : i32 {
 class Relay {
     pub(file) tag : i32;
 
-    constructor(tag : i32) {
+    Relay(tag : i32) {
         sleep(1);
         self.tag = tag;
     }
@@ -36,7 +36,7 @@ trait Step {
 }
 
 class Stair : Step {
-    constructor() {}
+    Stair() {}
 
     pub fn step(self, k : i32) : i32 {
         return nap(k) * 2;
@@ -67,7 +67,7 @@ fn through_a_function_value(k : i32) : i32 {
 class Pair {
     pub(file) sum : i32;
 
-    constructor(a : i32, b : i32) {
+    Pair(a : i32, b : i32) {
         self.sum = a + b;
     }
 }

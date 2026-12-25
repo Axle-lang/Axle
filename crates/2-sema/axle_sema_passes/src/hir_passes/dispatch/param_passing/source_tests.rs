@@ -114,7 +114,7 @@ fn test_param_passing_launch_target_and_constructor_refuse_a_mut_struct() {
         "struct P { x : i32; }
 class Holder {
     pub n : i32;
-    constructor(mut p : P) { p.x = 1; self.n = p.x; }
+    Holder(mut p : P) { p.x = 1; self.n = p.x; }
 }
 fn task(mut p : P) : i32 { p.x = p.x + 1; return p.x; }
 fn main() : i32 {
@@ -145,7 +145,7 @@ struct P { x : i32; }
 trait Shifter { fn shift(self, mut p : P) : void; }
 class Adder : Shifter {
     pub step : i32;
-    constructor(step : i32) { self.step = step; }
+    Adder(step : i32) { self.step = step; }
     fn shift(self, mut p : P) : void { p.x = p.x + self.step; }
 }
 fn run(s : Shifter, mut p : P) : void { s.shift(p); }
@@ -218,7 +218,7 @@ fn test_param_passing_wide_struct_keeps_its_convention_where_a_caller_may_not_kn
 trait Scorer {{ fn score(self, h : Hit) : f32; }}
 class Flat : Scorer {{
     pub k : f32;
-    constructor(k : f32) {{ self.k = k; }}
+    Flat(k : f32) {{ self.k = k; }}
     fn score(self, h : Hit) : f32 {{ return h.t * self.k; }}
 }}
 fn read_a(h : Hit) : i32 {{ return h.a; }}
@@ -346,7 +346,7 @@ fn test_param_passing_trait_default_body_keeps_the_contracts_convention() {
 trait Scorer {{ fn score(self, h : Hit) : f32 {{ return h.t; }} }}
 class Flat : Scorer {{
     pub k : f32;
-    constructor(k : f32) {{ self.k = k; }}
+    Flat(k : f32) {{ self.k = k; }}
 }}
 fn use_scorer(s : Scorer, h : Hit) : f32 {{ return s.score(h); }}
 fn main() : i32 {{

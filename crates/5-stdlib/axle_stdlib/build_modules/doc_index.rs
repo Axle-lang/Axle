@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use axle_lexer::{scan_doc_blocks, tokenize, DocBlock, Token};
 
-/// Method-table key under which a class's explicit `constructor(...)` doc
+/// Method-table key under which a class's explicit constructor doc
 /// is stored. A constructor has no identifier name of its own, so its doc
 /// is bound to `(class, CTOR_KEY)`; the key is a reserved spelling no real
 /// method can collide with (Axle methods are declared with `fn name`).
@@ -55,7 +55,7 @@ impl ModuleDocs {
             .cloned()
     }
 
-    /// Doc for a class's explicit `constructor(...)`, bound under the
+    /// Doc for a class's explicit constructor, bound under the
     /// reserved [`CTOR_KEY`]. Backs the `new ClassName(` signature popup.
     pub(crate) fn for_ctor(&self, class: &str) -> Option<String> {
         self.by_method
@@ -108,9 +108,17 @@ pub(crate) fn scan_module_docs(source: &str) -> ModuleDocs {
                 }
                 i += 1;
             }
-            Token::Constructor => {
-                // A constructor has no name token of its own; its doc binds
-                // to the enclosing class under the reserved CTOR_KEY so the
+            Token::Identifier(word)
+                if class_stack
+                    .last()
+                    .is_some_and(|(class, body_depth)| class == word && *body_depth == depth)
+                    && matches!(
+                        tokens.get(i + 1).map(|next| &next.token),
+                        Some(Token::LParen)
+                    ) =>
+            {
+                // A constructor repeats its class's name; its doc binds to
+                // the enclosing class under the reserved CTOR_KEY so the
                 // LSP can surface it on the `new ClassName(` popup.
                 let kw_start = tokens[i].span.start() as usize;
                 if let (Some((class, _)), Some(doc)) =

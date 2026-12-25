@@ -42,7 +42,7 @@ fn add(a : i32, b : i32) : i32 {     // free function
 
 class Counter {
     value : i32;                     // field
-    constructor(initial : i32) {
+    Counter(initial : i32) {
         self.value = initial;
     }
     pub fn bump(self, delta : i32) : i32 {     // method
@@ -58,7 +58,7 @@ trait Greeter {                      // trait — the capability contract
 class Point {
     x : i32;
     y : i32;
-    constructor(x : i32, y : i32) {
+    Point(x : i32, y : i32) {
         self.x = x;
         self.y = y;
     }
@@ -74,7 +74,7 @@ enum Shape {                         // value-type enum — a variant is reached
 | Shape | Keyword | Notes |
 |---|---|---|
 | Free function | `fn` | Lives at file scope |
-| Class | `class` | Fields, `constructor`, optional `drop()` destructor, methods |
+| Class | `class` | Fields, constructors named after the class, optional `drop()` destructor, methods |
 | Struct | `struct` | Plain data, copied field by field on assignment — see [Structs](#structs--value-semantics) |
 | Trait | `trait` | A capability contract — see [Generics and traits](./generics-and-traits.md) |
 | Enum | `enum` | Value type; tag plus optional payload — see [Enums](./enums.md) |
@@ -84,7 +84,7 @@ enum Shape {                         // value-type enum — a variant is reached
 
 Free functions, classes, structs, traits, and `enum` declarations all
 live at the top level of a `.axle` file. Inside a class, fields come
-first, then the `constructor` (and an optional `drop()` destructor),
+first, then the constructors (and an optional `drop()` destructor),
 then the methods. Fields are separated by `;` (or `,`, which the
 parser also accepts).
 
@@ -95,8 +95,8 @@ can be built two ways without inventing a `static fn` for the second:
 ```axle
 class Texture {
     pub px : i32;
-    constructor(size : i32) { self.px = size; }
-    constructor(name : string) { self.px = name.length; }
+    Texture(size : i32) { self.px = size; }
+    Texture(name : string) { self.px = name.length; }
 }
 
 fn main() : i32 {
@@ -461,7 +461,7 @@ so the result is nullable and pairs with `??`:
 ```axle
 class Box {
     pub value : i32;
-    constructor(v : i32) { self.value = v; }
+    Box(v : i32) { self.value = v; }
     pub fn doubled(self) : i32 { return self.value * 2; }
 }
 
@@ -581,7 +581,7 @@ type parameter, folded to the matching branch per instantiation:
 ```axle
 class Tag<T> {
     v : T;
-    constructor(v : T) {
+    Tag(v : T) {
         self.v = v;
     }
     pub fn name(self) : string {
@@ -606,7 +606,7 @@ The usual arithmetic (`+ - * / %`), comparison
 (`& | ^ ~ << >> >>>`, integer operands) sets, plus:
 
 ```axle
-class Box { v : i32; constructor(v : i32) { self.v = v; } }
+class Box { v : i32; Box(v : i32) { self.v = v; } }
 
 fn lookup() : Box | null { return null; }
 fn fallback() : Box { return new Box(0); }
@@ -1088,7 +1088,7 @@ class Holder {
 
 class Holder {
     r : Shared<Leaf>;
-    constructor(r : Shared<Leaf>) { self.r = r; }   // ✓ always assigned
+    Holder(r : Shared<Leaf>) { self.r = r; }   // ✓ always assigned
 }
 ```
 
@@ -1106,7 +1106,7 @@ assigning it shares that object:
 | Assignment (`let b = a`) | copies the fields (an array or object field is copied as a handle, see [Structs](#structs--value-semantics)) | shares the object |
 | Identity | none — equal fields are equal | each `new` is a distinct object |
 | Methods (`fn m(self)`) | yes | yes |
-| Constructor | no — the `{ … }` literal is how one is built | yes, `constructor(…)` |
+| Constructor | no — the `{ … }` literal is how one is built | yes, `Name(…)` inside the class |
 | Traits (`: TraitName`) | yes | yes |
 | Base class (`: Base`) | no | yes |
 | Created with | a `{ … }` literal | `new T(…)` |
@@ -1167,7 +1167,7 @@ class Account {
     balance         : i64 = 0,   // no marker = this class only; runs in every ctor
     readonly id     : i64,       // assignable only in the constructor
 
-    constructor(owner : string, id : i64) {
+    Account(owner : string, id : i64) {
         self.owner = owner;
         self.cache = 0;
         self.id = id;            // ✓ readonly write — inside the ctor
@@ -1268,7 +1268,7 @@ struct Point {
 class Box {
     pub v : i64;
 
-    constructor(v : i64) {
+    Box(v : i64) {
         self.v = v;
     }
 }
@@ -1330,7 +1330,7 @@ struct Colour {
 
 class Texture {
     pub px : i32;
-    constructor(px : i32) { self.px = px; }
+    Texture(px : i32) { self.px = px; }
     pub static fn checker(size : i32, cells : i32, a : Colour, b : Colour) : Texture {
         return new Texture(size * cells);
     }
@@ -1478,7 +1478,7 @@ position a call on the exception type constructs **and** throws it
 ```axle
 exception NotFound {
     path : string,                       // `message` is inherited
-    constructor(path : string) {
+    NotFound(path : string) {
         super("not found: " + path);     // forward the message
         self.path = path;
     }

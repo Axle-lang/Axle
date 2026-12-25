@@ -11,7 +11,7 @@
 class Card {
     v : i32;
 
-    constructor(v : i32) {
+    Card(v : i32) {
         self.v = v;
     }
 
@@ -24,7 +24,7 @@ class Holder {
     kid : Card[];
     pub(file) seen : i32;
 
-    constructor() {
+    Holder() {
         self.kid = new Card[1];
         self.kid[0] = new Card(1);
         self.seen = 0;

@@ -24,7 +24,7 @@ fn param_of(program: &HirProgram, function: &str) -> PointerNullability {
 
 const CELL: &str = "class Cell {\n\
     pub(file) n : i32;\n\
-    constructor(v : i32) { self.n = v; }\n\
+    Cell(v : i32) { self.n = v; }\n\
 }\n";
 
 /// Every call passes a fresh allocation: the parameter is proven.

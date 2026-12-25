@@ -5,6 +5,8 @@ use axle_diagnostics::Span;
 use crate::error::diag::def_error;
 use crate::error::{ErrorCode, SemanticError};
 
+use super::access::counted;
+
 impl SemanticError {
     /// Generic "expected X, got Y" used by callers that compose
     /// their own message; prefer one of the named factories below
@@ -58,11 +60,9 @@ impl SemanticError {
 
     def_error!(
         nullable_owning_value_type(ty: &str) = E0001,
-        "`{ty} | null` has no representation: `{ty}` is a value type that owns a \
-         resource, and its release would have to be gated on the present flag",
-        hint = "A value type holding a `string`, an object, a `Shared` / `Weak` \
-                handle or an array cannot be made nullable yet. Make it a class \
-                — a class reference is nullable through the null pointer."
+        "`{ty} | null` is not supported: `{ty}` is a struct or an enum that owns memory",
+        hint = "A struct or an enum that holds a `string`, an array, an object or a \
+                handle cannot be `null`. Declare `{ty}` as a `class`, which can."
     );
     def_error!(
         return_expr_type_mismatch(expected: &str, found: &str) = E0001,
@@ -136,9 +136,9 @@ impl SemanticError {
     );
     def_error!(
         array_element_unsized() = E0001,
-        "Array element type has no storage representation",
-        hint = "allocate an array of a sized type: a primitive \
-                (i32/i64/f64/bool) or a class type."
+        "An array cannot hold elements of this type",
+        hint = "Use a number, `bool`, `char`, `string`, a struct, an enum or a class as \
+                the element type."
     );
     def_error!(
         array_index_not_integer(found: &str) = E0001,
@@ -154,32 +154,30 @@ impl SemanticError {
     );
     def_error!(
         spread_outside_array_literal() = E0735,
-        "A `...` spread is only allowed inside an array literal `[ … ]`",
-        hint = "wrap the spread in an array literal, e.g. `[ ...arr ]`, or \
-                drop the `...` to use the value directly."
+        "`...` spreads an array only inside `[ … ]`",
+        hint = "Write `[...values]`, or drop the `...` to use the array itself."
     );
     def_error!(
         spread_operand_not_array(found: &str) = E0736,
-        "A spread / `+` / `.concat` needs an array; `{found}` is not `T[]`",
-        hint = "spread and array concatenation apply only to arrays. \
-                Check the operand's type."
+        "Joining or spreading needs an array, but this value is `{found}`",
+        hint = "Use a `T[]`, or put the value in one: `[value]`."
     );
     def_error!(
         array_copy_owned_element(elem: &str) = E0737,
-        "Cannot copy `{elem}[]`: its elements own a resource, so a copy \
-         would create two owners and double-free at scope exit",
-        hint = "wrap the elements in `Shared<…>` so a copy co-owns the \
-                referent (refcounted) instead of duplicating ownership."
+        "Cannot copy `{elem}[]`: the copy and the original would both release the same \
+         elements",
+        hint = "Store `Shared<{elem}>` elements, so that both arrays hold them: the last \
+                one releases them."
     );
     def_error!(
         future_all_operand_not_future_array(found: &str) = E0738,
-        "`Future::all` needs a `Future<T>[]`; `{found}` is not an array of futures",
-        hint = "pass an array literal or variable whose element type is `Future<T>`."
+        "`Future::all` takes a `Future<T>[]`, but this value is `{found}`",
+        hint = "Pass an array of futures: `Future::all([spawn a(), spawn b()])`."
     );
     def_error!(
         future_all_arity(count: usize) = E0739,
-        "`Future::all` takes exactly one argument (the futures array), found {count}",
-        hint = "call it as `Future::all(futures)`."
+        "`Future::all` takes one argument, the array of futures, but got {count}",
+        hint = "Write `Future::all([a, b])`."
     );
     def_error!(
         argument_type_mismatch(expected: &str, found: &str) = E0001,
@@ -189,9 +187,8 @@ impl SemanticError {
     );
     def_error!(
         fixed_array_into_buffer_slot(expected: &str, found: &str) = E0001,
-        "A `{found}` is laid out where it is declared and cannot fill a `{expected}`, \
-         which holds a buffer of its own",
-        hint = "Write `[...value]` to copy the elements into a new buffer."
+        "A `{found}` has a fixed size and cannot be used as a `{expected}`",
+        hint = "Write `[...value]` to copy the elements into a new array."
     );
     def_error!(
         invalid_cast(from: &str, to: &str) = E0001,
@@ -202,61 +199,52 @@ impl SemanticError {
 
     def_error!(
         cast_void_operand(to: &str) = E0001,
-        "The operand of this cast has type `void`, so there is no value to cast to `{to}`",
+        "This expression gives no value, so it cannot be cast to `{to}`",
         label = "produces no value",
-        hint = "This is usually a call to a function with no return type. Give that \
-                function a `: T` return annotation so it returns a value."
+        hint = "Give the function a return type, such as `: {to}`, and return a value."
     );
 
     def_error!(
         cast_void_call_operand(callee: &str, to: &str) = E0001,
-        "`{callee}(...)` returns `void`, so there is no value to cast to `{to}`",
+        "`{callee}(...)` gives no value, so it cannot be cast to `{to}`",
         label = "returns `void`",
-        hint = "`{callee}` is declared with no return type, which defaults to \
-                `void`. Add one, for example `fn {callee}(...) : {to}`."
+        hint = "Give it a return type, `fn {callee}(…) : {to}`, and return a value."
     );
 
     def_error!(
         implicit_float_to_int_forbidden(from: &str, to: &str) = E0001,
-        "Cannot use `{from}` where `{to}` is expected: an implicit \
-         float-to-int conversion is lossy, and the rounding it would take \
-         has to be named at the site",
-        hint = "Write the conversion: `x as {to}` truncates toward zero and \
-                saturates out of range, or name another rounding with \
-                `x.round()` (nearest), `x.floorToInt()`, `x.ceilToInt()`."
+        "Cannot use `{from}` where `{to}` is expected: the fraction would be lost",
+        hint = "Write the conversion: `x as {to}` drops the fraction, and gives the \
+                nearest bound when the value is too large. `x.round()`, `x.floorToInt()` \
+                and `x.ceilToInt()` round another way."
     );
 
     def_error!(
         string_concat_non_string(found: &str) = E0001,
-        "Cannot concatenate {found} with a string — no implicit \
-         conversion to `string` is available for this type",
-        hint = "Wrap the operand with one of the `std/text` stringify \
-                helpers: `i32ToString(...)`, `i64ToString(...)`, \
-                `f64ToString(...)`, `boolToString(...)`."
+        "A `{found}` cannot be joined to a `string`: it has no text form",
+        label = "not a number, a `bool`, a `char` or a `string`",
+        hint = "Give the type a `toString(self) : string` method and call it, or join one \
+                of its fields."
     );
 
     def_error!(
         downcast_without_is_proof(from: &str, to: &str) = E0001,
-        "Downcast `{from} as {to}` is only allowed where an `is` test has \
-         already proven the type",
-        hint = "Guard the cast with an `is` test: `if (x is T) {{ … }}`. Inside \
-                that block the value is seen as the subclass, so the downcast \
-                is a checked, zero-cost narrowing."
+        "`{from}` may not be a `{to}` here, so the cast needs a test first",
+        hint = "Write `if (x is {to}) {{ … }}`: inside the block, `x` already is a \
+                `{to}`, so the cast is safe and often not needed."
     );
 
     def_error!(
         cast_unrelated_classes(from: &str, to: &str) = E0001,
-        "Cast `{from} as {to}` is impossible — the two classes are not related \
-         by inheritance, so the conversion can never succeed at runtime",
-        hint = "Check the class hierarchy: only upcasts (subclass to ancestor) \
-                are permitted. If you actually need a sibling reinterpret, route \
-                through a common base class."
+        "Cannot cast `{from}` to `{to}`: neither class extends the other",
+        hint = "A cast goes from a class to one it extends, or back after an `is` test. \
+                Give both classes a common base or trait, and use that type."
     );
     def_error!(
         refcount_non_shared(found: &str) = E0001,
-        "This operation needs a `Shared<T>` value, but the operand is `{found}`",
+        "This operation needs a `Shared<T>`, but the value is `{found}`",
         label = "not a `Shared` value",
-        hint = "Share the value first with `share`, or pass a `Shared<T>` handle."
+        hint = "Make it shared first, with `share x` or `share new T(…)`."
     );
 
     // ── Generic-class instantiation (try_instantiate) ─────────────
@@ -270,46 +258,50 @@ impl SemanticError {
 
     def_error!(
         generic_struct_forwarded_params(name: &str) = E0001,
-        "Struct `{name}` cannot be instantiated with another generic's type \
-         parameters — a value type needs its concrete layout here",
-        hint = "instantiate it with concrete types, or hold it behind a class"
+        "Struct `{name}` cannot take the type parameter of another generic type",
+        hint = "Write a concrete type, such as `{name}<i32>`, or declare `{name}` as a class."
     );
 
-    def_error!(
-        generic_arity_mismatch(name: &str, expected: usize, found: usize) = E0001,
-        "Class `{name}` expects {expected} type argument(s), got {found}",
-        hint = "supply {expected} type argument(s) inside `<...>`"
-    );
+    /// E0001: a generic type written with the wrong number of type arguments.
+    pub fn generic_arity_mismatch(name: &str, expected: usize, found: usize, span: Span) -> Self {
+        let expected = counted(expected, "type argument");
+        Self::new(
+            ErrorCode::E0001,
+            format!("`{name}` takes {expected}, but got {found}"),
+            span,
+        )
+        .with_hint(format!("Write {expected} between `<` and `>`."))
+    }
 
     def_error!(
         generic_arg_no_flat_abi(name: &str, position: usize) = E0001,
-        "Type argument #{position} of `{name}` has no flat ABI representation",
-        hint = "use a primitive (i32/i64/f64/string) or a class type"
+        "Type argument {position} of `{name}` is a type that a generic class cannot hold",
+        hint = "Use a number, `bool`, `char`, `string`, a struct, an enum or a class. Put \
+                an array or a tuple in a field of a class, and use that class."
     );
 
     def_error!(
         generic_arg_future_handle(name: &str, position: usize) = E0001,
-        "Type argument #{position} of `{name}` is a `Future<T>` handle, which a \
-         generic container cannot hold",
-        hint = "Collect the handles in a `Future<T>[]` array: `await Future::all(fs)` consumes \
-                them together, `await fs[i]` one at a time."
+        "Type argument {position} of `{name}` is a `Future<T>`, which a generic class \
+         cannot hold",
+        hint = "Keep the futures in an array, `Future<T>[]`. Join them all with `await \
+                Future::all(fs)`, or one at a time with `await fs[i]`."
     );
 
     def_error!(
         generic_call_on_open_class_argument(name: &str) = E0001,
-        "Generic function `{name}` cannot be called with a value whose type is a \
-         generic class applied to the enclosing class's type parameter",
-        hint = "call a method of that value instead, or give `{name}` a concrete \
-                parameter type"
+        "`{name}` cannot take a value whose type depends on the type parameter of the \
+         class around this call",
+        hint = "Call a method of the value instead, or give `{name}` a parameter of a \
+                concrete type."
     );
 
     def_error!(
         generic_instantiation_too_deep(name: &str, max_depth: u32) = E0001,
-        "Generic instantiation of `{name}` exceeds the maximum nesting \
-         depth ({max_depth} levels) — likely a self-referential generic",
-        hint = "break the recursion by introducing a non-generic wrapper \
-                class or using a boxed indirection \
-                (`shared<T>`/`HeapOwned<T>`) on the recursive field."
+        "`{name}` is nested in itself more than {max_depth} times: its type arguments \
+         never stop growing",
+        hint = "Put a class that is not generic between two uses of `{name}`, so that its \
+                type arguments stop growing."
     );
 
     /// `T[count]` requires a non-negative integer literal count —
@@ -325,12 +317,10 @@ impl SemanticError {
 
     def_error!(
         inline_array_place_needs_constant_fill(count: u64, elem: &str) = E0773,
-        "An inline `{elem}[{count}]` place can only be initialised from a constant, \
-         and this fill is not one",
-        hint = "The place holds its {count} elements itself, so the initializer \
-                becomes {count} copies of the fill — a fill that reads or calls \
-                would run that many times. Store the fill in a local and write \
-                the elements with an index loop instead."
+        "A `{elem}[{count}]` can only be filled with a constant",
+        hint = "The value is written {count} times, so a call here would run {count} \
+                times. Write a literal, then set the elements in a loop: `for (i of \
+                0..{count}) {{ values[i] = …; }}`."
     );
 }
 

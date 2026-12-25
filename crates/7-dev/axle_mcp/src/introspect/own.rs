@@ -43,7 +43,7 @@ use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::HirAllocStrategy;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
-use axle_hir::pretty::pretty_type;
+use axle_hir::pretty::pretty_stored_type;
 use axle_hir::program::{HirFunction, HirLocal};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor;
@@ -311,7 +311,7 @@ fn local_report(
     json!({
         "name": l.name,
         "id": l.id.0,
-        "type": pretty_type(types, &l.ty),
+        "type": pretty_stored_type(types, &l.ty),
         "owns_storage": owns_storage(l, life),
         "slot_class": format!("{:?}", l.slot_class),
         "sharing": sharing_of(unit, &l.ty),

@@ -32,7 +32,7 @@ pub const HINT_ELSE_IF_SPELLING: &str = "chain a condition with `else if (condit
 /// A static of a primitive type written with `.`: the type's statics are
 /// reached with `::`.
 pub fn type_statics_spelling(type_name: &str, member: &str) -> String {
-    format!("`{type_name}.{member}` reaches a static of the type `{type_name}` with `.`")
+    format!("`{type_name}.{member}` uses `.` on the type `{type_name}`")
 }
 
 /// The spelling that replaces [`type_statics_spelling`]'s `.`.

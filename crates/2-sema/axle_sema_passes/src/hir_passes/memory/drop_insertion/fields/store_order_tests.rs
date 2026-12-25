@@ -16,7 +16,7 @@ use crate::tests;
 
 const RING: &str = "class Ring {
     pub(file) cells : i64[];
-    constructor(size : i64) { self.cells = new i64[size]; }
+    Ring(size : i64) { self.cells = new i64[size]; }
     fn enlarged(mut self, size : i64) : i64[] { return new i64[size]; }
     pub fn grow(mut self, size : i64) : void { self.cells = self.enlarged(size); }
 }

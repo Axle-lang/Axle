@@ -85,7 +85,7 @@ them and the shims must follow in lock-step or the linker looks for symbols
 nobody emits.
 
 The build also refuses a **handle class** that declares a fallible constructor
-(`constructor(...) ! E`): a handle class's constructor is its native `_new`
+(`Name(...) ! E`): a handle class's constructor is its native `_new`
 shim, and the call graph trusts that edge to raise nothing, so the exception
 would cross every `new C(...)` without a poll.
 

@@ -135,7 +135,7 @@ where
     // is a *proof* and is recorded as one — see `with_proven_non_null`.
     let member = ctx.with_proven_non_null(NullKey::Local(tmp), |ctx| build_member(ctx, &binding));
     if matches!(member.ty, HirType::Error) {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     let ternary = null_guard_ternary(ctx, tmp, recv_ty, member, span);
     let result_ty = ternary.ty.clone();

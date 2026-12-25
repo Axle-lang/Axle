@@ -243,8 +243,8 @@ mod tests {
         };
         assert!(
             error.message.contains("`Source`")
-                && error.message.contains("it declares 1,")
-                && error.message.contains("writes 2"),
+                && error.message.contains("takes 1 type argument")
+                && error.message.contains("got 2"),
             "{}",
             error.message
         );

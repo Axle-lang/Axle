@@ -1200,7 +1200,7 @@ mod tests {
     /// The tail-expression rule and the statement rule are one rule, not two:
     /// a ctor whose ONLY body position is the trailing `self.f0 = v` of a
     /// one-field class is total. This is the minimal shape the real lowerer
-    /// produces for `constructor(a) { self.a = a }`.
+    /// produces for `Name(a) { self.a = a }`.
     #[test]
     fn test_ctor_init_single_field_written_only_in_tail_flips_flag() {
         let mut prog = HirProgram::new();

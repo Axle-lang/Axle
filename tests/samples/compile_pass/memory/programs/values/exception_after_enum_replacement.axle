@@ -3,7 +3,7 @@
 // the empty variant on another. A throw must leave the previous payload in the local, and every
 // payload must be released exactly once.
 exception Boom {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
@@ -16,7 +16,7 @@ class Node {
     pub v : i32;
     log   : Shared<Log>;
 
-    constructor(v : i32, log : Shared<Log>) {
+    Node(v : i32, log : Shared<Log>) {
         self.v = v;
         self.log = log;
     }

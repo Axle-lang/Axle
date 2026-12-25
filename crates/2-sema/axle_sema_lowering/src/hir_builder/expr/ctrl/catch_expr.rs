@@ -334,7 +334,7 @@ mod source_catch_tests {
     /// A function that throws on one input and returns on the other, so the
     /// guarded call is a real protected call.
     const THROWING_READ: &str = r#"exception ConfigError extends ParseException {
-    constructor(message : string) {
+    ConfigError(message : string) {
         super(message);
     }
 }
@@ -368,7 +368,7 @@ fn readRaw(fail : bool) : i32 ! ConfigError {
             &with_reader(
                 "fn main() : i32 { let a : i32 = readRaw(true) catch e { \"oops\"; }; return a; }",
             ),
-            "yields `string`",
+            "gives a `string`",
         );
     }
 
@@ -376,7 +376,7 @@ fn readRaw(fail : bool) : i32 ! ConfigError {
     fn test_catch_handler_that_neither_yields_nor_exits_is_refused() {
         assert_refused_with_message(
             &with_reader("fn main() : i32 { let a : i32 = readRaw(true) catch e { }; return a; }"),
-            "neither produces a value nor exits",
+            "gives no value to replace the call",
         );
     }
 

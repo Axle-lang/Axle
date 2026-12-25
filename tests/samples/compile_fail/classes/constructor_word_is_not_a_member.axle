@@ -1,0 +1,14 @@
+// EXPECT_ERROR: PARSE
+// `constructor` is not a word of the language: the initialiser carries the
+// name of its class.
+class Counter {
+    n : i32;
+
+    constructor(n : i32) {
+        self.n = n;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

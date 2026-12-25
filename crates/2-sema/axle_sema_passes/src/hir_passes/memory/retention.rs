@@ -98,7 +98,7 @@ mod tests {
     const FIELD_ONLY: &str = "\
 class Gauge {
     pub level : i32;
-    constructor(level : i32) { self.level = level; }
+    Gauge(level : i32) { self.level = level; }
 }
 fn main() : i32 { let g = new Gauge(1); return g.level; }
 ";
@@ -121,13 +121,13 @@ class Registry {
 }
 class Node {
     pub tag : i32;
-    constructor(mut reg : Registry) { self.tag = 1; park(mut reg, self); }
+    Node(mut reg : Registry) { self.tag = 1; park(mut reg, self); }
 }
 @inline(never)
 fn park(mut reg : Registry, n : Node) : void { reg.last = n; }
 class Gauge {
     pub level : i32;
-    constructor(level : i32) { self.level = level; }
+    Gauge(level : i32) { self.level = level; }
 }
 fn main() : i32 { let g = new Gauge(1); return g.level; }
 ";
@@ -159,7 +159,7 @@ fn main() : i32 { let g = new Gauge(1); return g.level; }
     const RESULT_NAMES_THE_RECEIVER: &str = "\
 class Node {
     pub tag : i32;
-    constructor() { self.tag = 1; var me = self.me(); me.tag = 2; }
+    Node() { self.tag = 1; var me = self.me(); me.tag = 2; }
     fn me(self) : Node { return self; }
 }
 fn main() : i32 { let n = new Node(); return n.tag - 2; }
@@ -187,7 +187,7 @@ struct Spot {
 class Boot {
     pub spot : Spot;
     pub problem : string = \"\";
-    constructor(dir : string) {
+    Boot(dir : string) {
         self.spot = Spot { dir: dir };
         let r : string = self.spot.root();
         self.problem = r;
@@ -214,7 +214,7 @@ struct Spot {
 }
 class Boot {
     pub spot : Spot;
-    constructor() {
+    Boot() {
         self.spot = Spot { n: 1 };
         let p : ptr<i32> = self.spot.at();
     }
@@ -243,12 +243,12 @@ struct Spot {
 }
 class Registry {
     pub last : Spot;
-    constructor() { self.last = Spot { dir: \"\" }; }
+    Registry() { self.last = Spot { dir: \"\" }; }
 }
 class Boot {
     pub spot : Spot;
     pub problem : string = \"\";
-    constructor(mut reg : Registry) {
+    Boot(mut reg : Registry) {
         self.spot = Spot { dir: \"x\" };
         let r : string = self.spot.park(mut reg);
         self.problem = r;
@@ -277,7 +277,7 @@ class Registry {
 }
 class Node {
     pub tag : i32;
-    constructor(mut reg : Registry) { self.tag = 1; reg.last = self; }
+    Node(mut reg : Registry) { self.tag = 1; reg.last = self; }
 }
 fn main() : i32 { return 0; }
 ";
@@ -314,10 +314,10 @@ fn main() : i32 { return 0; }
     const SUPER_CHAIN: &str = "\
 class Base {
     pub a : i32;
-    constructor(a : i32) { self.a = a; }
+    Base(a : i32) { self.a = a; }
 }
 class Derived extends Base {
-    constructor(a : i32) { super(a); }
+    Derived(a : i32) { super(a); }
 }
 fn main() : i32 { let d = new Derived(2); return d.a; }
 ";
@@ -335,12 +335,12 @@ class Registry {
 }
 class Base {
     pub a : i32;
-    constructor(mut reg : Registry) { self.a = 1; park(mut reg, self); }
+    Base(mut reg : Registry) { self.a = 1; park(mut reg, self); }
 }
 @inline(never)
 fn park(mut reg : Registry, b : Base) : void { reg.last = b; }
 class Derived extends Base {
-    constructor(mut reg : Registry) { super(mut reg); }
+    Derived(mut reg : Registry) { super(mut reg); }
 }
 fn main() : i32 { return 0; }
 ";

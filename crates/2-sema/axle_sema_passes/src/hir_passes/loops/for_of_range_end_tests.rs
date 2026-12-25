@@ -407,11 +407,11 @@ fn main_binds_a_range_end(source: &str) -> bool {
 /// node names it, yet it runs on every iteration.
 const CONSTRUCTOR_SHRINKS_THE_END: &str = "class Counter {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Counter(n : i32) { self.n = n; }
 }
 class Shrinker {
     pub seen : i32;
-    constructor(c : Counter) { c.n = 1; self.seen = c.n; }
+    Shrinker(c : Counter) { c.n = 1; self.seen = c.n; }
 }
 fn main() : i32 {
     let c = new Counter(5);

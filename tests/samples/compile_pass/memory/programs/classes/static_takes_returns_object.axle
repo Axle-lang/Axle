@@ -6,7 +6,7 @@ class Counter {
     pub n   : i32;
     pub pad : i32[];
 
-    constructor(n : i32) {
+    Counter(n : i32) {
         self.n = n;
         self.pad = new i32[n as i64 % 5 + 1];
     }

@@ -289,7 +289,7 @@ class ProcessBuilder {
      * Begin building a command.
      * @param command  the program to run (looked up via `$PATH` if not a path).
      */
-    constructor(command : string) {
+    ProcessBuilder(command : string) {
         self.handle = 0;
     }
 

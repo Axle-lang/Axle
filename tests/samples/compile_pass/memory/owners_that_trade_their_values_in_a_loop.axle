@@ -7,7 +7,7 @@
 class Node {
     pub words : i32[];
 
-    constructor(first : i32) {
+    Node(first : i32) {
         self.words = new i32[4];
         self.words[0] = first;
     }

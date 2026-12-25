@@ -12,7 +12,7 @@
 exception MyError {
     ctx : string;
 
-    constructor(message : string, ctx : string) {
+    MyError(message : string, ctx : string) {
         super(message);
         self.ctx = ctx;
     }

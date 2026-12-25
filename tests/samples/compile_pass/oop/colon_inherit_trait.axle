@@ -9,7 +9,7 @@ trait Drawable {
 class Square : Drawable {
     side : i32;
 
-    constructor(side : i32) {
+    Square(side : i32) {
         self.side = side;
     }
     fn draw(self) : i32 {

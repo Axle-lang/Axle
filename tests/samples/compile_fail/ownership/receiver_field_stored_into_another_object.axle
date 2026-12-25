@@ -3,21 +3,21 @@
 // `Mirror`'s destructor releases it, and so does `Owner`'s.
 class Store {
     pub buf : i32[],
-    constructor() {
+    Store() {
         self.buf = new i32[16];
     }
 }
 
 class Mirror {
     pub store : Store,
-    constructor() {
+    Mirror() {
         self.store = new Store();
     }
 }
 
 class Owner {
     store : Store,
-    constructor() {
+    Owner() {
         self.store = new Store();
     }
 

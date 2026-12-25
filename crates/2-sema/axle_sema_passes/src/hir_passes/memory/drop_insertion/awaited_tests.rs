@@ -12,16 +12,16 @@ use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
 use crate::tests;
 
-const HOLDER: &str = "class Counter { pub(file) hits : i32; constructor() { self.hits = 0; } }
+const HOLDER: &str = "class Counter { pub(file) hits : i32; Counter() { self.hits = 0; } }
 class Node {
     pub(file) v : i32;
     c           : Shared<Counter>;
-    constructor(v : i32, ctr : Shared<Counter>) { self.v = v; self.c = ctr; }
+    Node(v : i32, ctr : Shared<Counter>) { self.v = v; self.c = ctr; }
     drop() { self.c.hits = self.c.hits + 1; }
 }
 class Holder {
     pub(file) n : Node;
-    constructor(own n : Node) { self.n = n; }
+    Holder(own n : Node) { self.n = n; }
 }
 fn child(h : Holder) : Node { return h.n; }
 fn fresh(v : i32, ctr : Shared<Counter>) : Node { return new Node(v, ctr); }
@@ -142,7 +142,7 @@ fn main() : i32 {
 
 /// A holder whose `Future` field is only ever given a launch: the value awaited
 /// through the field is its awaiter's, as through a local handle.
-const FIELD_CONSUMER: &str = "class Slot { pub(file) f : Future<Node>; constructor() {} }
+const FIELD_CONSUMER: &str = "class Slot { pub(file) f : Future<Node>; Slot() {} }
 fn consume(ctr : Shared<Counter>) : i32 {
     var s : Slot = new Slot();
     s.f = spawn fresh(7, ctr);
@@ -167,7 +167,7 @@ fn test_drop_insertion_awaited_field_stored_only_from_launches_is_released() {
 #[test]
 fn test_drop_insertion_awaited_field_with_a_store_from_a_parameter_is_not_released() {
     let released = object_releases(
-        "class Slot { pub(file) f : Future<Node>; constructor() {} }
+        "class Slot { pub(file) f : Future<Node>; Slot() {} }
 fn rebind(mut s : Slot, f : Future<Node>) : void { s.f = f; }
 fn consume(ctr : Shared<Counter>) : i32 {
     var s : Slot = new Slot();
@@ -225,7 +225,7 @@ fn main() : i32 { return joined() - 2; }
 #[test]
 fn test_drop_insertion_join_of_borrowed_strings_leaves_its_slots() {
     let cleanup = joined_string_cleanup(
-        "class Named { pub(file) s : string; constructor(s : string) { self.s = s; } }
+        "class Named { pub(file) s : string; Named(s : string) { self.s = s; } }
 fn nameOf(n : Named) : string { return n.s; }
 fn makeNamed() : Named { return new Named(\"a\" + \"b\"); }
 fn joined() : i32 {

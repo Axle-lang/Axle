@@ -56,7 +56,7 @@ class Game : World {
     coyote            : i32;
 
     /** A fresh game: level built, hero and goombas placed. */
-    constructor() {
+    Game() {
         self.level = new Level();
         self.startX = 2;
         self.startY = levelHeight - 2 - playerH;

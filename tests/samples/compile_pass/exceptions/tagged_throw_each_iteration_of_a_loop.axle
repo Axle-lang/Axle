@@ -2,7 +2,7 @@
 // The same fallible call fails on some iterations and answers on others; the
 // tag is read afresh at every site.
 exception Odd extends RuntimeException {
-    constructor(m : string) { super(m); }
+    Odd(m : string) { super(m); }
 }
 
 fn even_only(n : i32) : i32 ! Odd {

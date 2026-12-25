@@ -11,13 +11,13 @@ use crate::error::ErrorCode;
 
 const NODE: &str = "class Node {
     pub v : i64;
-    constructor(v : i64) { self.v = v; }
+    Node(v : i64) { self.v = v; }
 }
 ";
 
 const CELL: &str = "class Cell {
     pub n : i64;
-    constructor() { self.n = 1; }
+    Cell() { self.n = 1; }
     pub fn same(self) : Cell { return self; }
     pub fn copy(self) : Cell {
         var c : Cell = new Cell();
@@ -264,7 +264,7 @@ fn test_read_before_an_own_argument_consumes_the_binding_is_accepted() {
 /// The classes an argument can be widened into: a child of `Node`, handed to a
 /// parameter typed by the parent or by a nullable slot.
 const LEAF: &str = "class Leaf extends Node {
-    constructor(v : i64) { super(v); }
+    Leaf(v : i64) { super(v); }
 }
 fn take_maybe(own n : Node | null) : i64 { return n?.v ?? -1; }
 fn read_maybe(n : Node | null) : i64 { return n?.v ?? -1; }
@@ -309,7 +309,7 @@ fn test_binding_widened_into_two_owning_ctors_is_refused() {
         LEAF,
         "class Holder {
             pub slot : Node | null;
-            constructor(own n : Node | null) { self.slot = n; }
+            Holder(own n : Node | null) { self.slot = n; }
         }
         fn f() : i64 {
             let a : Leaf = new Leaf(1);
@@ -376,7 +376,7 @@ fn test_borrowed_param_stored_into_an_owning_field_is_refused() {
         NODE,
         "class Holder {
             pub n : Node;
-            constructor(n : Node) { self.n = n; }
+            Holder(n : Node) { self.n = n; }
         }",
     ]));
     assert!(found.contains(&ErrorCode::E0513), "{found:?}");

@@ -7,7 +7,7 @@ use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 
 use crate::tests::analyze_code;
 
-const COMMON: &str = "class Slow { constructor() {} drop() { sleep(1); } }
+const COMMON: &str = "class Slow { Slow() {} drop() { sleep(1); } }
 struct Point {
     pub x : i32 = 0;
     pub fn slowly(self) : i32 { sleep(1); return self.x; }

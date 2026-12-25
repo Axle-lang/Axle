@@ -10,7 +10,7 @@ use std::collections::ArrayList;
 
 class Counter {
     n : i32;
-    constructor() {
+    Counter() {
         self.n = 0;
     }
     pub fn bump(mut self) : i64 {

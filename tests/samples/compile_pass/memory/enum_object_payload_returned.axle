@@ -7,7 +7,7 @@
 class Node {
     pub(file) value : i32;
 
-    constructor(own value : i32) {
+    Node(own value : i32) {
         self.value = value;
     }
 }

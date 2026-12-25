@@ -13,12 +13,12 @@ use crate::tests;
 /// The class the cases read a field of, with the enum payload it owns.
 const HOLDER: &str = "class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 enum Slot { Empty, Full(Node) }
 class Holder {
     pub slot : Slot;
-    constructor(n : i32) { self.slot = Slot::Full(new Node(n)); }
+    Holder(n : i32) { self.slot = Slot::Full(new Node(n)); }
 }
 fn make(n : i32) : Holder {
     let h : Holder = new Holder(n);

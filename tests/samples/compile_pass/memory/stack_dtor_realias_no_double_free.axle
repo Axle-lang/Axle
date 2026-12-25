@@ -20,7 +20,7 @@ use std::ffi::libc::libc_free;
 class Bag2 {
     buf : i64;
 
-    constructor() {
+    Bag2() {
         unsafe {
             self.buf = libc_malloc(16) as i64;
         }

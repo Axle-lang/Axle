@@ -3,7 +3,7 @@
 // above the store releases each array once, whatever the number of turns that ran.
 
 exception Stop {
-    constructor() {
+    Stop() {
         super("stop");
     }
 }

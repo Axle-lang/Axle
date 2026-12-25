@@ -29,7 +29,7 @@ class Glyph {
     pub(file) code : char;
     label          : i32;
 
-    constructor(code : char, label : i32) {
+    Glyph(code : char, label : i32) {
         self.code = code;
         self.label = label;
     }

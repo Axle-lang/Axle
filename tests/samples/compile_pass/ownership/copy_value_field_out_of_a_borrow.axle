@@ -4,14 +4,14 @@
 // the borrow it was read from.
 class Stats {
     pub count : i32,
-    constructor() {
+    Stats() {
         self.count = 7;
     }
 }
 
 class Reader {
     n : i32,
-    constructor(s : Stats) {
+    Reader(s : Stats) {
         self.n = s.count;
     }
 

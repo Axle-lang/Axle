@@ -5,7 +5,7 @@
 
 class Node {
     pub v : i32;
-    constructor() { self.v = 0; }
+    Node() { self.v = 0; }
 }
 
 fn consume(own a : Node) : void {

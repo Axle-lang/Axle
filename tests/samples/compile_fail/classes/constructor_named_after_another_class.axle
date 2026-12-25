@@ -1,0 +1,14 @@
+// EXPECT_ERROR: PARSE
+// A constructor is named after its own class: `Counte` is not `Counter`, so
+// the member is read as a method that lost its `fn` and refused.
+class Counter {
+    n : i32;
+
+    Counte(n : i32) {
+        self.n = n;
+    }
+}
+
+fn main() : i32 {
+    return 0;
+}

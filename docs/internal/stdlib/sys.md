@@ -162,7 +162,7 @@ permission) the platform does not distinguish.
 
 | Method | Signature |
 |---|---|
-| `constructor(command)` | `(string)` |
+| `ProcessBuilder(command)` | `(string)` |
 | `addArg(arg)` | `(string) : ProcessBuilder` |
 | `setDirectory(dir)` | `(string) : ProcessBuilder` |
 | `setEnv(key, value)` | `(string, string) : ProcessBuilder` |

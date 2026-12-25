@@ -64,7 +64,7 @@ Root of every reference type. The `handle : i32` field is the layout marker code
 
 The root of the throwable circuit, and the only declaration in the language that derives nothing — an `exception` with no `: Base` clause derives `Exception`, which this one cannot do without deriving itself. The parser skips the injection for exactly that self-reference (`declarations/structs/exception.rs`), which is what `HirTypeDef::Exception { base: None }` models.
 
-Field: `message : string`. Methods: `constructor(m : string)`, `getMessage() : string`.
+Field: `message : string`. Methods: `Exception(m : string)`, `getMessage() : string`.
 
 Every throwable descends from here, so `catch e : Exception` is the catch-all and the LUB of any multi-catch union. An exception that needs an integer code declares its own `code` field — a code is not a base concept.
 

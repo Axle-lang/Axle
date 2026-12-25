@@ -8,11 +8,11 @@ use super::analyze_code;
 const DECLARATIONS: &str = "
 class Counter {
     pub hits : i32;
-    constructor() { self.hits = 0; }
+    Counter() { self.hits = 0; }
 }
 class Holder {
     c : Shared<Counter>;
-    constructor(c : Shared<Counter>) { self.c = c; }
+    Holder(c : Shared<Counter>) { self.c = c; }
 }
 ";
 

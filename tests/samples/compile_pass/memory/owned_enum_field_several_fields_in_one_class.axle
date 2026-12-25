@@ -4,7 +4,7 @@
 // away at compile time.
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 enum Slot { Empty, Full(Node) }
@@ -15,7 +15,7 @@ class Holder {
     pub slot : Slot;
     pub label : Label;
     pub data : Data;
-    constructor(n : i32) {
+    Holder(n : i32) {
         self.slot = Slot::Full(new Node(n));
         self.label = Label::Text("x" + n.toString());
         self.data = Data::Ints([n, n + 1]);

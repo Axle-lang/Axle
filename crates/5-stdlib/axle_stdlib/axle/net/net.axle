@@ -2,7 +2,7 @@
  * std/net — TCP sockets + HTTP client.
  *
  * Handle-backed classes — single `handle : i64` field,
- * ctor params surfaced through explicit `constructor(...)`.
+ * ctor params surfaced through an explicit constructor.
  * Host-side queries (DNS resolve, reachability probes, IP literal
  * classification) live in `std/dns` as free functions.
  *
@@ -75,7 +75,7 @@ class Wire {
     /** `true` when `handle` names a TLS connection. */
     secure : bool;
 
-    constructor(handle : i64, secure : bool) {
+    Wire(handle : i64, secure : bool) {
         self.handle = handle;
         self.secure = secure;
     }
@@ -405,7 +405,7 @@ class Socket : Closeable {
      * @param host  hostname or IP literal of the peer
      * @param port  TCP port (1..65535)
      */
-    constructor(host : string, port : i32) {
+    Socket(host : string, port : i32) {
         self.handle = 0;
     }
 
@@ -540,7 +540,7 @@ class ServerSocket : Closeable {
      * Records the listen port; claims nothing until `bind()`.
      * @param port  TCP port to listen on (1..65535; 0 lets the OS pick)
      */
-    constructor(port : i32) {
+    ServerSocket(port : i32) {
         self.handle = 0;
     }
 

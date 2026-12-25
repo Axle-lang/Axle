@@ -44,7 +44,7 @@ pub(crate) fn dispatch_vec_instance(
             span,
         ));
         ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
 
     // A producer names the shape it makes, and `select`'s receiver is its
@@ -82,7 +82,7 @@ fn needs_type_receiver(
         span,
     ));
     ctx.walk_args_for_errors(args);
-    ctx.make_error(span, HirType::Unit)
+    ctx.make_error(span, HirType::Error)
 }
 
 /// The routing table: one arm per `VectorOp`, each building its call from
@@ -175,7 +175,7 @@ fn route(ctx: &mut LowerCtx, call: VectorCall) -> HirExpr {
         | VectorOp::LoadInterleaved { .. }
         | VectorOp::Select => {
             internal_dispatch_invariant(ctx, shape, op, span);
-            ctx.make_error(span, HirType::Unit)
+            ctx.make_error(span, HirType::Error)
         }
     }
 }

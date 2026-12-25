@@ -17,7 +17,7 @@ impl Maths for i32 {
 
 class Summer<T : Maths> {
     base : i32,
-    constructor(base : i32) { self.base = base; }
+    Summer(base : i32) { self.base = base; }
     pub fn total(self, v : T) : i32 {
         return self.base + v.twice() + v.thrice();
     }

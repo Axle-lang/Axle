@@ -21,7 +21,7 @@ impl D for i32 {
 
 class Holder {
     item : D
-    constructor(own x : D) {
+    Holder(own x : D) {
         self.item = x;
     }
     pub fn val(self) : i32 {

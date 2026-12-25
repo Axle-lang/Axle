@@ -6,7 +6,7 @@ use crate::tests::{self, FreeArrays};
 /// A producer whose result's slots the caller alone owns.
 const MK: &str = "class Node {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Node(n : i32) { self.n = n; }
     drop() { self.n = 0; }
 }
 @inline(never)
@@ -191,10 +191,10 @@ fn test_disqualify_buffer_array_rebound_to_another_name_walks_nothing() {
 /// Objects a holder keeps, and two ways to lend one.
 const LENDING: &str = "class Node {
     pub n : i32;
-    constructor(n : i32) { self.n = n; }
+    Node(n : i32) { self.n = n; }
     drop() { self.n = 0; }
 }
-class Holder { pub n : Node; constructor() { self.n = new Node(7); } }
+class Holder { pub n : Node; Holder() { self.n = new Node(7); } }
 fn held(h : Shared<Holder>) : Node { return h.n; }
 fn fresh() : Node { return new Node(3); }
 ";

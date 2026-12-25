@@ -20,7 +20,7 @@
 class Keeper {
     pub s : string;
 
-    constructor() {
+    Keeper() {
         self.s = "";
     }
 

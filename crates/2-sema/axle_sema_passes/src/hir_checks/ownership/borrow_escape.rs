@@ -685,7 +685,7 @@ mod tests {
 
     const BOX_CLASS: &str = r#"class Box {
     pub(file) n : i32;
-    constructor(v : i32) { self.n = v; }
+    Box(v : i32) { self.n = v; }
 }
 "#;
 
@@ -757,7 +757,7 @@ fn main() : i32 { return 0; }
     #[test]
     fn test_borrow_escape_owned_field_of_a_borrow_returned_is_clean() {
         let source = format!(
-            "{BOX_CLASS}class Holder {{\n    pub(file) item : Box;\n    constructor(own it : Box) {{ self.item = it; }}\n}}\nfn get(h : Holder) : Box {{\n    return h.item;\n}}\nfn main() : i32 {{ return 0; }}\n"
+            "{BOX_CLASS}class Holder {{\n    pub(file) item : Box;\n    Holder(own it : Box) {{ self.item = it; }}\n}}\nfn get(h : Holder) : Box {{\n    return h.item;\n}}\nfn main() : i32 {{ return 0; }}\n"
         );
         assert!(source_escapes(&source).is_empty());
     }
@@ -767,7 +767,7 @@ fn main() : i32 { return 0; }
     #[test]
     fn test_borrow_escape_alias_stored_into_a_constructor_field_refused_once() {
         let source = format!(
-            "{BOX_CLASS}class Holder {{\n    pub(file) item : Box;\n    constructor(it : Box) {{\n        let r = it;\n        self.item = r;\n    }}\n}}\nfn main() : i32 {{ return 0; }}\n"
+            "{BOX_CLASS}class Holder {{\n    pub(file) item : Box;\n    Holder(it : Box) {{\n        let r = it;\n        self.item = r;\n    }}\n}}\nfn main() : i32 {{ return 0; }}\n"
         );
         assert_eq!(source_escapes(&source).len(), 1);
     }

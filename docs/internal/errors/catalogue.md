@@ -122,7 +122,7 @@ and keeps no variant.
 | `E0709` | A trait-typed field (`source : Trait`, incl. `own` / `shared` spellings) whose trait has a genuine (non-box) class declarer. The field storage lowers to a plain object… | live | `error/msg/unsupported.rs` |
 | `E0710` | `spawn` cannot schedule a `#[axle_native]` function that has no suspend form — the Rust-side ABI does not match the spawn thunk's argument unpack. | live | `error/msg/unsupported.rs` |
 | `E0711` | `spawn` cannot schedule a method on a stdlib handle class (the receiver is the class's `i64` registry handle, not an object pointer). | live | `error/msg/unsupported.rs` |
-| `E0712` | `spawn new T(...)` is not supported when `T` is a stdlib handle class — its constructor answers an `i64` registry handle, which the spawn thunk's constructor sequence does not build. | live | `error/msg/unsupported.rs` |
+| `E0712` | `spawn new T(…)` does not work with this library class — its constructor answers an `i64` registry handle, which the spawn thunk's constructor sequence does not build. | live | `error/msg/unsupported.rs` |
 | `E0713` | `spawn` requires a direct function / method call or `new ClassName(...)`. Constructor / builtin / lambda / import targets are not lowered. | live | `error/msg/unsupported.rs` |
 | `E0714` | `f32x8::frobnicate()` — method name not in the SIMD builtin table for the given vector type. | live | `error/msg/simd.rs` |
 | `E0715` | `a.fma(b)` — wrong number of arguments for a SIMD vector builtin. | live | `error/msg/simd.rs` |
@@ -148,8 +148,8 @@ and keeps no variant.
 | `E0735` | A `...expr` spread element appears outside an array literal (not an element of `[ … ]`, a `+` operand, or a `.concat` argument). Hint: wrap it in `[ … ]`, or drop the `...`. | live | `error/msg/types.rs` |
 | `E0736` | A spread / `+` / `.concat` operand is not an array `T[]`. Hint: spread only applies to arrays. | live | `error/msg/types.rs` |
 | `E0737` | An array spread / concat would copy elements whose type owns a resource (a class with a destructor or an owned heap field), so a copy would create two owners → double free.… | live | `error/msg/types.rs` |
-| `E0738` | `Future::all(x)` where `x` is not a `Future<T>[]` (not an array, or an array of a non-`Future` element type). Hint: pass an array literal or variable whose element type is `Future<T>`. | live | `error/msg/types.rs` |
-| `E0739` | `Future::all` called with the wrong number of arguments — it takes exactly one (the futures array). Hint: call it as `Future::all(futures)`. | live | `error/msg/types.rs` |
+| `E0738` | `Future::all(x)` where `x` is not a `Future<T>[]` (not an array, or an array of a non-`Future` element type). Hint: Pass an array of futures: `Future::all([spawn a(), spawn b()])`. | live | `error/msg/types.rs` |
+| `E0739` | `Future::all` called with the wrong number of arguments — it takes exactly one (the futures array). Hint: Write `Future::all([a, b])`. | live | `error/msg/types.rs` |
 | `E0740` | A constructor may leave a non-nullable heap field (`Shared<T>` / `Weak<T>` / owned object / array / string / function, or a struct, tuple or enum holding one) unassigned on a path that completes construction — the field is then… Also its degenerate case: a class that declares **no** constructor, reported at each such field's declaration | live | `error/msg/flow.rs` |
 | `E0741` | `ClassName { field: value, ... }` brace-initialisation applied to a class (or exception): a class carries a runtime type tag and a constructor that brace-init cannot populate,… | live | `error/msg/oop.rs` |
 | `E0742` | A class declares a base whose field layout could not be resolved, so the derived class cannot be laid out: composing without the base shifts every own field down by the number… | live | `error/msg/oop.rs` |

@@ -6,7 +6,7 @@
 class Node {
     pub n : i32;
 
-    constructor(v : i32) {
+    Node(v : i32) {
         self.n = v;
     }
 }

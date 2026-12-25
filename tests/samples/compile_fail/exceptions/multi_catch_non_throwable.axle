@@ -5,7 +5,7 @@ exception ErrA {}
 
 class Plain {
     v: i32,
-    constructor(v: i32) {
+    Plain(v: i32) {
         self.v = v;
     }
 }

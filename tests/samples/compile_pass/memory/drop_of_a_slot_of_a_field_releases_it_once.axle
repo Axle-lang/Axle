@@ -7,7 +7,7 @@
 class Item {
     pub words : i32[];
 
-    constructor(first : i32) {
+    Item(first : i32) {
         self.words = new i32[8];
         self.words[0] = first;
     }
@@ -16,7 +16,7 @@ class Item {
 class Holder {
     pub items : Item[];
 
-    constructor(count : i64) {
+    Holder(count : i64) {
         self.items = new Item[count];
         for (i of 0..count) {
             self.items[i] = new Item(i as i32);

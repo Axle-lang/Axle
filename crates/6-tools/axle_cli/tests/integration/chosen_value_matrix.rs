@@ -318,9 +318,9 @@ fn program(shape: Shape, cases: &[Case]) -> String {
         }
     }
     format!(
-        "class Node {{ pub n : i32; constructor(n : i32) {{ self.n = n; }} drop() {{ self.n = -1; }} }}
+        "class Node {{ pub n : i32; Node(n : i32) {{ self.n = n; }} drop() {{ self.n = -1; }} }}
 enum Got {{ Full(Node), Empty }}
-class Holder {{ pub kept : {ty}; constructor(own kept : {ty}) {{ self.kept = kept; }} }}
+class Holder {{ pub kept : {ty}; Holder(own kept : {ty}) {{ self.kept = kept; }} }}
 fn made(n : i32) : {ty} {{ return {made}; }}
 fn made_late(n : i32) : {ty} {{ sleep(1); return {made}; }}
 fn read(x : {ty}) : i32 {{ {read} }}

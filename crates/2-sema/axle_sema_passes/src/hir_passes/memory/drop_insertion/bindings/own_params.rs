@@ -439,7 +439,7 @@ mod tests {
     const HOLD: &str = "class Hold {
     pub(file) data : i64[];
 
-    constructor(xs : i64[]) {
+    Hold(xs : i64[]) {
         self.data = xs;
     }
 
@@ -635,7 +635,7 @@ fn relaySink(own xs : i64[]) : i64 {
             "class Res {
     pub(file) a : i64[];
 
-    constructor(n : i64) {
+    Res(n : i64) {
         self.a = new i64[n];
     }
 
@@ -654,7 +654,7 @@ fn readObject(own r : Res) : i64 {
     /// An enum whose payload owns an object, the one the parameter cases share.
     const OWNING_ENUM: &str = "class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 enum Slot { Empty, Full(Node) }
 ";
@@ -824,7 +824,7 @@ fn identity(own xs : i64[], skipped : i64) : i64[] {
         let program = tests::analyze_code_uninlined(
             "class Item {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Item(v : i32) { self.v = v; }
     drop() { self.v = 0; }
 }
 fn pick(own items : Item[]) : Item {

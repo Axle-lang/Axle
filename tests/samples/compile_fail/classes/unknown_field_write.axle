@@ -2,7 +2,7 @@
 // Writing to a field that the class doesn't declare is rejected.
 class Counter {
     value : i32,
-    constructor() {
+    Counter() {
         self.value = 0;
     }
 }

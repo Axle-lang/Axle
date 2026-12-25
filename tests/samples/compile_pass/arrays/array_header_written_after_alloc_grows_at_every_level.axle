@@ -6,7 +6,7 @@
 class Log { pub n : i32 = 0; }
 class Buf {
     pub data : i32[];
-    constructor() {
+    Buf() {
         self.data = new i32[4];
         for (i of 0..4) { self.data[i] = i; }
     }

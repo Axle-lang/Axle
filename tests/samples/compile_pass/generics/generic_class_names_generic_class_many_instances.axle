@@ -7,7 +7,7 @@
 class Wrapper<T> {
     value : T;
 
-    constructor(value : T) {
+    Wrapper(value : T) {
         self.value = value;
     }
 
@@ -19,7 +19,7 @@ class Wrapper<T> {
 class Box<T> {
     inner : Wrapper<T>;
 
-    constructor(value : T) {
+    Box(value : T) {
         self.inner = new Wrapper<T>(value);
     }
 

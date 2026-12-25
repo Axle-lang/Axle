@@ -15,7 +15,7 @@
 class Surface {
     pub cells : i64[];
 
-    constructor(seed : i64) {
+    Surface(seed : i64) {
         self.cells = new i64[4];
         self.cells[0] = seed;
         self.cells[1] = seed * 2;
@@ -26,7 +26,7 @@ class Graph {
     pub surface : Surface;
     pub size : i64;
 
-    constructor(seed : i64) {
+    Graph(seed : i64) {
         self.surface = new Surface(seed);
         self.size = seed + 1;
     }
@@ -35,7 +35,7 @@ class Graph {
 class Source {
     shared : Shared<Graph>;
 
-    constructor(seed : i64) {
+    Source(seed : i64) {
         self.shared = share new Graph(seed);
     }
 

@@ -13,7 +13,7 @@ class Grid {
     cap             : i64;
     mask            : i64;
 
-    constructor() {
+    Grid() {
         self.cap = 32;
         self.mask = 31;
         self.count = 0;

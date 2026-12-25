@@ -95,16 +95,16 @@ fn test_reach_trait_call_keeps_every_declarer_and_an_unmentioned_trait_none() {
          trait Idle { fn rest(self) : i64; }
          class Square : Shape {
              side : i64;
-             constructor(side : i64) { self.side = side; }
+             Square(side : i64) { self.side = side; }
              pub fn area(self) : i64 { return self.side * self.side; }
          }
          class Strip : Shape {
              length : i64;
-             constructor(length : i64) { self.length = length; }
+             Strip(length : i64) { self.length = length; }
              pub fn area(self) : i64 { return self.length; }
          }
          class Sleeper : Idle {
-             constructor() { }
+             Sleeper() { }
              pub fn rest(self) : i64 { return 0; }
          }
          fn measure(shape : Shape) : i64 { return shape.area(); }
@@ -129,7 +129,7 @@ fn test_reach_destructor_of_a_released_object_keeps_what_it_calls() {
          fn never() : void { }
          class Guard {
              code : i64;
-             constructor(code : i64) { self.code = code; }
+             Guard(code : i64) { self.code = code; }
              drop() { record(self.code); }
          }
          fn main() : i32 {
@@ -207,7 +207,7 @@ fn test_reach_function_called_only_by_a_constructor_is_kept() {
         "fn helper() : i32 { let k : i32 = 3; return k; }
 class Holder {
     pub(file) n : i32;
-    constructor() { self.n = helper(); }
+    Holder() { self.n = helper(); }
 }
 fn main() : i32 {
     let h : Holder = new Holder();
@@ -259,7 +259,7 @@ fn test_reach_helper_of_a_never_allocated_constructor_is_dropped() {
         "fn helper() : i32 { let k : i32 = 3; return k; }
 class Holder {
     pub(file) n : i32;
-    constructor() { self.n = helper(); }
+    Holder() { self.n = helper(); }
 }
 fn main() : i32 { return 0; }
 ",

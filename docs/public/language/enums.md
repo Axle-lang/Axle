@@ -236,14 +236,14 @@ releases the last one:
 ```axle
 class Node {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Node(v : i32) { self.v = v; }
 }
 
 enum Slot { Empty, Full(Node) }
 
 class Holder {
     pub s : Slot;
-    constructor() { self.s = Slot::Full(new Node(1)); }
+    Holder() { self.s = Slot::Full(new Node(1)); }
 }
 
 fn main() : i32 {

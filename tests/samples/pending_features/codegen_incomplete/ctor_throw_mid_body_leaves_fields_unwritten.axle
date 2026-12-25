@@ -22,7 +22,7 @@
 // whenever `may_throw` holds on the constructor — has not landed.
 
 exception Boom {
-    constructor(message : string) {
+    Boom(message : string) {
         super(message);
     }
 }
@@ -35,7 +35,7 @@ class Rec {
     pub(file) a : i32;
     pub(file) b : i32;
 
-    constructor(h : Holder, x : i32) ! Boom {
+    Rec(h : Holder, x : i32) ! Boom {
         // Publish the half-built object BEFORE the raise, so the handler can
         // observe its fields after the unwind.
         h.leaked = self;
@@ -47,7 +47,7 @@ class Rec {
 class Holder {
     pub(file) leaked : Rec | null;
 
-    constructor() {
+    Holder() {
         self.leaked = null;
     }
 }

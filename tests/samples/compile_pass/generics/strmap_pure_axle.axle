@@ -11,7 +11,7 @@ class StrMap {
     cap    : i32;
     len    : i32;
 
-    constructor() {
+    StrMap() {
         self.cap = 16;
         self.len = 0;
         self.keys = new string[16];

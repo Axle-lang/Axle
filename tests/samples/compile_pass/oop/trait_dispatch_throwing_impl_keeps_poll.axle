@@ -9,7 +9,7 @@
 // reading the concrete receiver rather than the vtable rows.
 
 exception Negative extends ParseException {
-    constructor(message : string) {
+    Negative(message : string) {
         super(message);
     }
 }
@@ -21,7 +21,7 @@ trait Scorer {
 class Flat : Scorer {
     base : i32;
 
-    constructor(base : i32) {
+    Flat(base : i32) {
         self.base = base;
     }
 
@@ -33,7 +33,7 @@ class Flat : Scorer {
 class Guarded : Scorer {
     base : i32;
 
-    constructor(base : i32) {
+    Guarded(base : i32) {
         self.base = base;
     }
 

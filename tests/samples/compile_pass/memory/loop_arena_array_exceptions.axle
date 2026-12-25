@@ -14,7 +14,7 @@
 use std::sys::process::argc;
 
 exception Stop extends RuntimeException {
-    constructor(m : string) {
+    Stop(m : string) {
         super(m);
     }
 }

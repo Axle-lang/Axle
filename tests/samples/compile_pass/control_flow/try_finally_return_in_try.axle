@@ -6,7 +6,7 @@
 class Box {
     pub(file) value : i32;
 
-    constructor() {
+    Box() {
         self.value = 0;
     }
 }

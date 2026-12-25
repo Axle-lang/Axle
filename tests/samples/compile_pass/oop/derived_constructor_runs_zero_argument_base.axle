@@ -14,7 +14,7 @@ class Base {
     pub enabled : bool;
     pub runs : i32;
 
-    constructor() {
+    Base() {
         self.enabled = true;
         self.runs = self.runs + 1;
     }
@@ -23,7 +23,7 @@ class Base {
 class Derived extends Base {
     pub n : i32;
 
-    constructor(n : i32) {
+    Derived(n : i32) {
         self.n = n;
     }
 }
@@ -31,17 +31,17 @@ class Derived extends Base {
 class Plain extends Base { }
 
 class Explicit extends Base {
-    constructor() {
+    Explicit() {
         super();
     }
 }
 
 class Middle extends Base {
-    constructor() { }
+    Middle() { }
 }
 
 class Grandchild extends Middle {
-    constructor() { }
+    Grandchild() { }
 }
 
 fn main() : i32 {

@@ -3,7 +3,7 @@
 // through it is still a write the other holders see, and asks for `mut`.
 class Cell {
     pub v : i32;
-    constructor(v : i32) { self.v = v; }
+    Cell(v : i32) { self.v = v; }
 }
 
 fn poke(s : Shared<Cell>) : void {

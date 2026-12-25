@@ -76,9 +76,9 @@ pub(crate) fn function_call(
             if matches!(lowered.ty, HirType::Function(_)) {
                 return indirect_call(ctx, lowered, args, span);
             }
-            ctx.err(SemanticError::callee_not_callable(callee.span));
+            ctx.err_not_callable(&lowered);
             ctx.walk_args_for_errors(args);
-            return ctx.make_error(span, HirType::Unit);
+            return ctx.make_error(span, HirType::Error);
         }
     };
     lower_resolved_call(ctx, target, callee, args, generic_args, span)
@@ -131,14 +131,14 @@ fn lower_resolved_call(
             &callee_name(callee),
             span,
         ));
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     }
     // A generic free function (`fn id<T>(…)`) dispatches to a per-call
     // monomorphised copy: infer the concrete type arguments from the argument
     // types and retarget the call to the specialised function. The abstract
     // template is skipped by codegen, so the call must reach the instance.
     let Some(target) = monomorphised_target(ctx, target, &hir_args, &explicit, span) else {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     // Arity + arg-type checks so callers with the wrong shape surface
     // E0006 / E0001 here rather than blowing up in codegen.
@@ -207,7 +207,7 @@ fn indirect_call(
 ) -> HirExpr {
     let HirType::Function(sig) = callee.ty.clone() else {
         // The caller only enters here for a `Function`-typed callee value.
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     let mut hir_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
     check_indirect_signature(ctx, &sig, &mut hir_args, span);
@@ -249,7 +249,7 @@ fn resolve_identifier_target(
             callee_span,
         ));
         ctx.walk_args_for_errors(args);
-        return IdentTarget::Ready(ctx.make_error(span, HirType::Unit));
+        return IdentTarget::Ready(ctx.make_error(span, HirType::Error));
     }
     // Trusted unchecked array access `getUnchecked(arr, i)` /
     // `setUnchecked(arr, i, v)`: lowers to an `Elided`-guard index
@@ -288,9 +288,9 @@ fn resolve_identifier_target(
         // sentinel `Import` target would defer a resolution nothing later
         // performs: `check` would pass and codegen would refuse.
         CallableResolution::Unknown => {
-            ctx.err(SemanticError::undefined_function(name, callee_span));
+            ctx.err_unknown_function(name, callee_span);
             ctx.walk_args_for_errors(args);
-            IdentTarget::Ready(ctx.make_error(span, HirType::Unit))
+            IdentTarget::Ready(ctx.make_error(span, HirType::Error))
         }
         CallableResolution::MethodImport { class, method } => {
             ctx.err(SemanticError::imported_name_is_method(
@@ -299,7 +299,7 @@ fn resolve_identifier_target(
                 callee_span,
             ));
             ctx.walk_args_for_errors(args);
-            IdentTarget::Ready(ctx.make_error(span, HirType::Unit))
+            IdentTarget::Ready(ctx.make_error(span, HirType::Error))
         }
     }
 }

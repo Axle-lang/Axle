@@ -28,7 +28,7 @@ const TURNS: u64 = 100;
 
 /// The program, with a hole for the turn count and one for the middle element.
 const PROGRAM: &str = r#"
-exception Boom { constructor(message : string) { super(message); } }
+exception Boom { Boom(message : string) { super(message); } }
 
 fn boom() : i32 ! Boom { throw Boom("x"); }
 fn base() : i32 { return 1; }

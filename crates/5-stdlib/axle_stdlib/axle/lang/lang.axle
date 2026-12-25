@@ -7,7 +7,7 @@
  *
  *   exception ThingError extends IOException {
  *       path: string,
- *       constructor(message: string, path: string) {
+ *       ThingError(message: string, path: string) {
  *          super(message);
  *          self.path = path;
  *       }
@@ -120,7 +120,7 @@ trait Rankable {
 class DefaultRankable : Rankable {
     handle : i32;
 
-    constructor() {
+    DefaultRankable() {
         self.handle = 0;
     }
 }

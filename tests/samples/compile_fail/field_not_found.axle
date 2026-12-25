@@ -4,7 +4,7 @@
 class Counter {
     value: i32,
 
-    constructor(initial: i32) {
+    Counter(initial: i32) {
         self.value = initial;
     }
 }

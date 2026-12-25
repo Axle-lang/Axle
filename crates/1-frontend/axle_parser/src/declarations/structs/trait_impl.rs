@@ -38,13 +38,14 @@ impl Parser {
         self.expect(Token::LBrace)?;
         let mut methods = Vec::new();
         while !self.check(&Token::RBrace) && !self.is_at_end() {
+            let start = self.pos;
             match self.parse_impl_method() {
                 Ok(method) => methods.push(method),
                 Err(e) => {
                     let resync = e.resynchronises();
                     self.add_error(e);
                     if resync {
-                        self.synchronize_in_type_body();
+                        self.skip_type_member_from(start);
                     }
                 }
             }

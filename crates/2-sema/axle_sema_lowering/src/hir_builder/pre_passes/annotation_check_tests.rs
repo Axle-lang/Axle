@@ -95,7 +95,7 @@ fn test_check_refuses_an_unknown_field_annotation() {
     let ast = parse(
         "class Point {\n\
              \x20   @packd\n    x : i32,\n\
-             \x20   constructor(x : i32) { self.x = x; }\n\
+             \x20   Point(x : i32) { self.x = x; }\n\
              }\n",
     );
     let errors = check(&ast, Vocabulary::program());
@@ -107,7 +107,7 @@ fn test_check_refuses_an_unknown_field_annotation() {
 fn test_check_refuses_an_unknown_when_block_method_annotation() {
     let ast = parse(
         "class Vec<T> {\n\
-             \x20   constructor() {}\n\
+             \x20   Vec() {}\n\
              \x20   when T is Ord {\n\
              \x20     @fastt\n      fn sort(self) { return; }\n\
              \x20   }\n\
@@ -122,7 +122,7 @@ fn test_check_refuses_an_unknown_when_block_method_annotation() {
 fn test_check_refuses_an_unknown_method_annotation() {
     let ast = parse(
         "class C {\n\
-             \x20   constructor() {}\n\
+             \x20   C() {}\n\
              \x20   @strictt\n    fn m(self) : i32 { return 1; }\n\
              }\n",
     );
@@ -135,14 +135,14 @@ fn test_check_refuses_an_unknown_method_annotation() {
 #[test]
 fn test_check_accepts_every_known_annotation() {
     let ast = parse(
-            "@derive(Eq)\nclass Point { x : i32, constructor(x : i32) { self.x = x; } }\n\
+        "@derive(Eq)\nclass Point { x : i32, Point(x : i32) { self.x = x; } }\n\
              @float(fast)\nfn a() : f64 { return 1.0; }\n\
              @heat(cold)\nfn b() : f64 { return 1.0; }\n\
              @target(os = linux)\nfn c() : i32 { return 1; }\n\
-             class Map { constructor() {} @upsert(\"lookup\") fn d(self, k : i32) : i32 { return k; } }\n\
+             class Map { Map() {} @upsert(\"lookup\") fn d(self, k : i32) : i32 { return k; } }\n\
              @link(symbol = \"getpid\")\nextern \"C\" fn e() : i32;\n\
-             @layout(packed)\nextern \"C\" class Raw { x : i32, constructor(x : i32) { self.x = x; } }\n",
-        );
+             @layout(packed)\nextern \"C\" class Raw { x : i32, Raw(x : i32) { self.x = x; } }\n",
+    );
     assert!(check(&ast, Vocabulary::program()).is_empty());
 }
 
@@ -153,7 +153,7 @@ fn test_check_accepts_every_known_annotation() {
 fn test_check_accepts_method_annotations_on_a_native_method() {
     let ast = parse(
         "class C {\n\
-             \x20   constructor() {}\n\
+             \x20   C() {}\n\
              \x20   @float(fast)\n\
              \x20   @heat(cold)\n\
              \x20   @upsert(\"lookup\")\n\
@@ -174,7 +174,7 @@ fn test_check_suggests_the_closest_known_name() {
     assert!(errors[0]
         .hint
         .as_deref()
-        .is_some_and(|h| h.starts_with("did you mean `@float`")));
+        .is_some_and(|h| h.starts_with("Did you mean `@float`")));
 }
 
 /// An axis value written as a name of its own is refused, and answered
@@ -188,7 +188,7 @@ fn test_check_refuses_an_axis_value_as_a_name_and_suggests_the_axis() {
     assert!(errors[0]
         .hint
         .as_deref()
-        .is_some_and(|h| h.starts_with("did you mean `@float(fast)`")));
+        .is_some_and(|h| h.starts_with("Did you mean `@float(fast)`")));
 }
 
 /// A known annotation where nothing reads it is refused as E0012, one per
@@ -197,20 +197,20 @@ fn test_check_refuses_an_axis_value_as_a_name_and_suggests_the_axis() {
 fn test_check_refuses_an_annotation_off_its_sites() {
     for source in [
         "@layout(packed)\nfn f() : i32 { return 1; }\n",
-        "@float(fast)\nclass C { constructor() {} }\n",
+        "@float(fast)\nclass C { C() {} }\n",
         "@derive(Eq)\nfn f() : i32 { return 1; }\n",
         "@upsert(\"lookup\")\nfn f(k : i32) : i32 { return k; }\n",
         "class C {\n\
-             \x20   constructor() {}\n\
+             \x20   C() {}\n\
              \x20   @link(symbol = \"m\")\n    fn m(self) : i32 { return 1; }\n\
              }\n",
         "class C {\n\
              \x20   @heat(cold)\n    x : i32,\n\
-             \x20   constructor(x : i32) { self.x = x; }\n\
+             \x20   C(x : i32) { self.x = x; }\n\
              }\n",
         "class C {\n\
              \x20   @target(os = linux)\n    x : i32,\n\
-             \x20   constructor(x : i32) { self.x = x; }\n\
+             \x20   C(x : i32) { self.x = x; }\n\
              }\n",
     ] {
         let errors = check(&parse(source), Vocabulary::program());
@@ -258,7 +258,7 @@ fn test_check_refuses_wait_in_a_program_as_unknown() {
         "@wait(parks)\nfn f() : i32 { return 1; }\n",
         "@wait(parks)\nextern \"C\" fn g() : i32;\n",
         "class C {\n\
-             \x20   constructor() {}\n\
+             \x20   C() {}\n\
              \x20   @wait(parks)\n\
              \x20   extern \"C\" fn m(self) : void;\n\
              }\n",
@@ -281,7 +281,7 @@ fn test_check_refuses_wait_on_a_body_in_the_stdlib_as_misplaced() {
     for source in [
         "@wait(parks)\nfn f() : i32 { return 1; }\n",
         "class C {\n\
-             \x20   constructor() {}\n\
+             \x20   C() {}\n\
              \x20   @wait(parks)\n\
              \x20   fn m(self) : i32 { return 1; }\n\
              }\n",
@@ -297,7 +297,7 @@ fn test_check_accepts_wait_on_a_stdlib_native_function_and_method() {
     let ast = parse(
         "@wait(parks)\nextern \"C\" fn g() : i32;\n\
              class C {\n\
-             \x20   constructor() {}\n\
+             \x20   C() {}\n\
              \x20   @wait(parks)\n\
              \x20   extern \"C\" fn m(self) : void;\n\
              }\n",

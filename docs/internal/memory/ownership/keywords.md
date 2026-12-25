@@ -91,7 +91,7 @@ any other write is **E0004**.
 ```axle
 class Counter {
     n : i32;
-    constructor()          { self.n = 0 }        // implicit mutable receiver
+    Counter()          { self.n = 0 }        // implicit mutable receiver
     fn get(self) : i32     { return self.n }      // read-only borrow
     fn bump(mut self)      { self.n = self.n + 1 } // mutating receiver
 }
@@ -104,7 +104,7 @@ class Counter {
   is not `own`, `self`, a field of either) to `spawn`, `Thread::run` or
   `Thread::create`. The task can outlive the caller's frame: hold the object as a
   `Shared<T>` or take it `own`.
-- A lambda cannot capture an owning or non-scalar value by value: **E0731**,
+- A lambda captures only numbers, `bool`, `char` and `Shared<T>` handles: **E0731**,
   an unsupported-feature refusal. Only by-value scalars and `Shared<T>` handles are captured today.
 - **E0280** was the counter-based check that predates the flow walker. It is
   retired and its slot is not reused. **E0501** covers the same family with

@@ -5,8 +5,8 @@
 class Box<T> {
     pub v : T;
     pub tag : i32;
-    constructor(v : T) { self.v = v; self.tag = 1; }
-    constructor(v : T, tag : i32) { self.v = v; self.tag = tag; }
+    Box(v : T) { self.v = v; self.tag = 1; }
+    Box(v : T, tag : i32) { self.v = v; self.tag = tag; }
 }
 fn main() : i32 {
     let a : Box<i32> = new Box<i32>(7);

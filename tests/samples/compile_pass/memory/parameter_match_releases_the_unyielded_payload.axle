@@ -9,7 +9,7 @@ const TURNS : i32 = 100;
 class Guard {
     pub weight : i64;
 
-    constructor(weight : i64) {
+    Guard(weight : i64) {
         self.weight = weight;
     }
 }

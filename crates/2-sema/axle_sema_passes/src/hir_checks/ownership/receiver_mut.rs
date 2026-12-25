@@ -249,7 +249,7 @@ mod source_tests {
     const CLASSES: &str = r#"
 class Node {
     pub n : i32;
-    constructor() { self.n = 1; }
+    Node() { self.n = 1; }
     pub fn cell(self) : Node { return self; }
     pub fn fresh(self) : Node {
         var r = new Node();
@@ -261,7 +261,7 @@ class Node {
 }
 class Wrap {
     pub inner : Node;
-    constructor(own inner : Node) { self.inner = inner; }
+    Wrap(own inner : Node) { self.inner = inner; }
     pub fn get(self) : Node { return self.inner; }
     pub fn deeper(self) : Node { return self.get(); }
 }

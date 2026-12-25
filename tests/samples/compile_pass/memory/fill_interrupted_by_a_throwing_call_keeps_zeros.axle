@@ -11,7 +11,7 @@
 // raise never lets the zero-fill be dropped.
 
 exception StopFill {
-    constructor(message : string) {
+    StopFill(message : string) {
         super(message);
     }
 }

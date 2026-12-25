@@ -8,7 +8,7 @@ use super::analyze_code;
 
 const CELL: &str = "class Cell {
         pub buf : i32[];
-        constructor() { self.buf = new i32[2]; }
+        Cell() { self.buf = new i32[2]; }
     }";
 
 #[test]
@@ -47,7 +47,7 @@ fn test_drop_of_a_field_of_a_shared_value_is_refused() {
     assert!(
         errors.iter().any(|e| e
             .message
-            .contains("cannot release a field of a `Shared<T>`")),
+            .contains("cannot release a field of an object held by a `Shared<T>`")),
         "{errors:?}"
     );
 }

@@ -33,7 +33,7 @@ fn sig_label(help: &SignatureHelp) -> String {
 
 #[test]
 fn test_signature_at_stdlib_ctor_shows_param_types() {
-    // `Socket`'s ctor is `constructor(host : string, port : i32)`; its synthetic
+    // `Socket`'s ctor is `Socket(host : string, port : i32)`; its synthetic
     // ctor is FFI-named, so the popup is recovered from the stdlib metadata's
     // `ctor_params`.
     let src = "use std::net::Socket;\nfn main() : void { new Socket( }\n";
@@ -49,7 +49,7 @@ fn test_signature_at_stdlib_ctor_shows_param_types() {
 
 #[test]
 fn test_signature_at_stdlib_ctor_shows_param_names_and_docs() {
-    // `Socket`'s ctor is `constructor(host : string, port : i32)` with a
+    // `Socket`'s ctor is `Socket(host : string, port : i32)` with a
     // `/** … @param host … @param port … */` doc. The popup must surface the
     // real names (not `p1`/`p2`) and carry the `@param` descriptions.
     let src = "use std::net::Socket;\nfn main() : void { new Socket( }\n";

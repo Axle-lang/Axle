@@ -3,7 +3,7 @@
 // callee write an object this function promised only to read.
 class Counter {
     pub n : i32;
-    constructor() { self.n = 0; }
+    Counter() { self.n = 0; }
 }
 
 fn reset(mut c : Counter) : void { c.n = 0; }

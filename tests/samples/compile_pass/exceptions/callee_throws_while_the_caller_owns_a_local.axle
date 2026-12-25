@@ -9,7 +9,7 @@ class Node {
     pub v : i32;
     log : Shared<Log>;
 
-    constructor(v : i32, log : Shared<Log>) {
+    Node(v : i32, log : Shared<Log>) {
         self.v = v;
         self.log = log;
     }
@@ -20,7 +20,7 @@ class Node {
 }
 
 exception Boom {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }

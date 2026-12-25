@@ -20,7 +20,7 @@ const SLOT: &str = "enum Slot { Empty, Full(Node) }
 /// field through a match binder without taking anything from it.
 const HOLDER: &str = "class Holder {
     pub s : Slot;
-    constructor(log : Shared<Log>) { self.s = Slot::Full(new Node(1, log)); }
+    Holder(log : Shared<Log>) { self.s = Slot::Full(new Node(1, log)); }
 
     pub fn peek(self) : i32 {
         match self.s {
@@ -201,7 +201,7 @@ class Log { pub n : i32 = 0; }
 class Node {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Node(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 
@@ -372,7 +372,7 @@ class Log { pub n : i32 = 0; }
 class Node {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Node(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 
@@ -380,7 +380,7 @@ enum Slot { Empty, Full(Node) }
 
 class Holder {
     pub s : Slot;
-    constructor(log : Shared<Log>) { self.s = Slot::Full(new Node(1, log)); }
+    Holder(log : Shared<Log>) { self.s = Slot::Full(new Node(1, log)); }
 }
 
 fn scenario(log : Shared<Log>) : i32 {

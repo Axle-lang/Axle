@@ -39,7 +39,7 @@ fn copyOf(buf : i8[], len : i64) : i8[] {
 class Buf {
     data : i8[];
 
-    constructor() {
+    Buf() {
         self.data = new i8[1];
     }
 

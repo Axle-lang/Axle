@@ -19,7 +19,7 @@ fn object_releases(program: &HirProgram, function: &str) -> usize {
 }
 
 const FACTORIES: &str = "use std::text::json::Json;\n\
-     class Cell { pub(file) v : i32; constructor() { self.v = 1; } }\n\
+     class Cell { pub(file) v : i32; Cell() { self.v = 1; } }\n\
      fn parsed() : i32 ! ParseException {\n\
          let j : Json = Json::parse(\"{}\");\n\
          return 0;\n\

@@ -15,7 +15,7 @@ use std::ffi::libc::libc_free;
 class Loud {
     cell : i64;
 
-    constructor(c : i64) {
+    Loud(c : i64) {
         self.cell = c;
     }
     drop() {
@@ -29,7 +29,7 @@ class Loud {
 class Quiet extends Loud {
     tag : i32;
 
-    constructor(c : i64) {
+    Quiet(c : i64) {
         super(c);
         self.tag = 7;
     }

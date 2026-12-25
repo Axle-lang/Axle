@@ -658,7 +658,7 @@ fn main() : i32 {
     /// A catch of an unrelated class leaves the checked throw uncovered.
     const CHECKED_CALL_CAUGHT_BY_THE_WRONG_CLASS: &str = r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
@@ -679,7 +679,7 @@ fn main() : i32 {
     /// its declared set and `main` catches what `wrap` does declare.
     const CHECKED_THROW_OUTSIDE_THE_DECLARED_SET: &str = r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
@@ -738,7 +738,7 @@ fn main() : i32 {
     const CONSTRUCTOR_CHECKED_THROW_UNHANDLED: &str = r#"
 class Widget {
     id : i32;
-    constructor(id : i32) ! IOException {
+    Widget(id : i32) ! IOException {
         if (id < 0) {
             throw IOException("bad id");
         }
@@ -757,7 +757,7 @@ fn main() : i32 {
     const CONSTRUCTOR_CHECKED_THROW_CAUGHT: &str = r#"
 class Widget {
     id : i32;
-    constructor(id : i32) ! IOException {
+    Widget(id : i32) ! IOException {
         if (id < 0) {
             throw IOException("bad id");
         }
@@ -845,7 +845,7 @@ fn main() : i32 {
     fn test_exception_check_subclass_caught_by_its_parent_is_accepted() {
         const SUBCLASS_CAUGHT_BY_PARENT: &str = r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
@@ -874,12 +874,12 @@ fn main() : i32 {
     fn test_exception_check_sibling_catch_does_not_cover_a_thrown_class_is_e0005() {
         const SIBLING_CATCH: &str = r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
 exception Other extends RuntimeException {
-    constructor(m : string) {
+    Other(m : string) {
         super(m);
     }
 }
@@ -904,7 +904,7 @@ fn main() : i32 {
     fn test_exception_check_subclass_catch_does_not_cover_a_parent_throw_is_e0005() {
         const SUBCLASS_CATCH_FOR_PARENT_THROW: &str = r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }
@@ -952,7 +952,7 @@ fn main() : i32 {
     fn test_exception_check_inner_miss_covered_by_outer_catch_is_accepted() {
         const INNER_MISS_OUTER_CATCH: &str = r#"
 exception Boom extends RuntimeException {
-    constructor(m : string) {
+    Boom(m : string) {
         super(m);
     }
 }

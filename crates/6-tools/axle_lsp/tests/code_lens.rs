@@ -122,7 +122,7 @@ fn test_code_lens_far_method_anchors_on_its_own_line() {
 
 const GENERIC_BOX: &str = "class Box<T> {
     pub v : T;
-    constructor(v : T) { self.v = v; }
+    Box(v : T) { self.v = v; }
     pub fn get(self) : T { return self.v; }
 }
 fn main() : i32 {

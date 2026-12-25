@@ -72,7 +72,7 @@ trait Job { fn spin(self) : void; }
 
 class Counted : Job {
     log : Shared<Log>;
-    constructor(log : Shared<Log>) { self.log = log; }
+    Counted(log : Shared<Log>) { self.log = log; }
     pub fn spin(self) : void { let n : i32 = self.log.n; }
     drop() { self.log.n = self.log.n + 1; }
 }
@@ -245,7 +245,7 @@ class Gate {
     pub v : i32 = 1;
     log : Shared<Log>;
 
-    constructor(log : Shared<Log>) { self.log = log; }
+    Gate(log : Shared<Log>) { self.log = log; }
 
     drop() {
         synchronized (self.log) {
@@ -259,7 +259,7 @@ fn worker(gate : Shared<Gate>) : void { let v : i32 = gate.v; }
 class Pool {
     gate : Shared<Gate>;
 
-    constructor(log : Shared<Log>) {
+    Pool(log : Shared<Log>) {
         self.gate = share new Gate(log);
         try {
             Thread::run(worker, self.gate);
@@ -271,7 +271,7 @@ class Pool {
 class Holder {
     pub pool : Pool;
 
-    constructor(log : Shared<Log>) { self.pool = new Pool(log); }
+    Holder(log : Shared<Log>) { self.pool = new Pool(log); }
 
     pub fn resume(mut self, log : Shared<Log>) : void { self.pool = new Pool(log); }
 }
@@ -304,7 +304,7 @@ class Log { pub n : i32 = 0; }
 class Node {
     pub v : i32;
     log : Shared<Log>;
-    constructor(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
+    Node(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
     drop() { self.log.n = self.log.n + 1; }
 }
 

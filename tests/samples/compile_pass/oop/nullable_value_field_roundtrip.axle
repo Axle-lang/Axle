@@ -7,7 +7,7 @@
 // into the field and reading it back through `??` must round-trip.
 class Holder {
     value : i32 | null;
-    constructor(v : i32 | null) {
+    Holder(v : i32 | null) {
         self.value = v;
     }
     pub fn get(self) : i32 {

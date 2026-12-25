@@ -3,11 +3,11 @@
 // field returned out of a consumed subclass receiver skips it all the same.
 class A {
     pub(file) buf : i32[];
-    constructor() { self.buf = new i32[2]; }
+    A() { self.buf = new i32[2]; }
     drop() { println("A drop"); }
 }
 class B extends A {
-    constructor() { super(); }
+    B() { super(); }
     pub fn take(own self) : i32[] { return self.buf; }
 }
 fn main() : i32 {

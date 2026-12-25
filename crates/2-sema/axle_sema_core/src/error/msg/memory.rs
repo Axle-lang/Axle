@@ -13,72 +13,69 @@ use crate::error::SemanticError;
 impl SemanticError {
     def_error!(
         shared_array_not_allocated_here() = E0766,
-        "`share` takes an array only as it is allocated",
-        hint = "Write the allocation inside the call — `share new T[n]`: the \
-                array is then allocated in the shared tier, where its count lives. An \
-                array allocated elsewhere is released by its own tier."
+        "`share` takes a new array, not one that already exists",
+        hint = "Write `share new T[n]` where the array is created. A shared array keeps a \
+                count of its owners beside its elements, and an array made with `new T[n]` \
+                has no place for it."
     );
 
     def_error!(
         shared_array_element_owns(elem: &str) = E0766,
-        "A `Shared<{elem}[]>` cannot release its elements",
-        hint = "A shared array's last owner frees the buffer and nothing inside it, so \
-                its elements must own nothing — numbers, `bool`, `char`, or a struct of \
-                those. Share a class holding the array instead."
+        "A shared array cannot hold `{elem}` elements, because they own memory",
+        hint = "The last owner of a shared array frees the array, not what its elements \
+                hold, so they must be numbers, `bool`, `char` or structs of those. \
+                Otherwise put the array in a field of a class, and share an object of that \
+                class."
     );
 
     def_error!(
         shared_array_element_over_aligned(elem: &str) = E0766,
-        "A `Shared<{elem}[]>` cannot align its elements",
-        hint = "A shared array's elements sit at a 16-byte alignment, and `{elem}` holds a \
-                SIMD vector wider than that. Share a class holding the array instead, or \
-                store the lanes as scalars."
+        "A shared array cannot hold `{elem}` elements: the vector in them is too wide",
+        hint = "The elements of a shared array are aligned on 16 bytes. Put the array in \
+                a field of a class and share an object of that class, or store the lanes \
+                one by one."
     );
 
     def_error!(
         shared_array_try_unwrap() = E0766,
-        "`unshare` does not take a `Shared<T[]>`",
-        hint = "The transition copies a class payload out of the shared block; an array \
-                has no class layout to copy. Read or write the array through the handle."
+        "`unshare` cannot take an array back",
+        hint = "`unshare` gives back an object, not an array. Read and write the elements \
+                through the shared array, or copy them into a new array."
     );
 
     def_error!(
         raw_ptr_op_outside_unsafe(op: &str) = E0707,
-        "{op} is a raw-pointer operation and is only allowed inside an \
-         `unsafe {{ … }}` block",
-        hint = "Wrap the operation in `unsafe {{ … }}` once you have checked its \
-                safety, or use a bounds-checked `Buffer` or array instead of a raw \
-                `ptr<T>`."
+        "{op} works on a raw pointer, which is allowed only inside `unsafe {{ … }}`",
+        hint = "Write it inside `unsafe {{ … }}` once you know that the pointer is valid, \
+                or use an array or a `Buffer`, whose accesses are checked."
     );
 
     def_error!(
         word_access_not_a_byte_array(name: &str, ty_pretty: &str) = E0763,
-        "`{name}` reads or writes a byte buffer, and `{ty_pretty}` is not one",
-        hint = "Pass a `u8[]` or `i8[]`. A word access spans bytes, so the buffer \
-                must hold bytes and have a known length."
+        "`{name}` works on an array of bytes, but this value is `{ty_pretty}`",
+        hint = "Pass a `u8[]` or an `i8[]`: one access covers several bytes, and the \
+                length of the array is needed to check it."
     );
 
     def_error!(
         word_access_buffer_not_a_place(name: &str) = E0763,
-        "`{name}` needs its buffer as a variable or a field, not a computed value",
-        hint = "Bind the buffer to a local first. The access reads the buffer's length \
-                and address, so the expression must not be evaluated twice."
+        "`{name}` needs its array in a variable or a field",
+        hint = "Store the array in a variable first, then pass the variable: both its \
+                length and its content are read, so a call written here would run twice."
     );
 
     def_error!(
         unzeroed_allocation_outside_unsafe() = E0787,
-        "`new unzeroed` leaves its slots unwritten and is only allowed inside an \
-         `unsafe {{ … }}` block",
-        hint = "Write `new T[n]` for slots that start zeroed, or wrap the allocation \
-                in `unsafe {{ … }}` once every slot is written before it is read."
+        "`new unzeroed` gives an array with no defined values, which is allowed only \
+         inside `unsafe {{ … }}`",
+        hint = "Write `new T[n]` for an array filled with zeros, or write it inside \
+                `unsafe {{ … }}` and fill every element before reading it."
     );
 
     def_error!(
         unchecked_index_outside_unsafe(name: &str) = E0708,
-        "`{name}` skips the array bounds guard and is only allowed inside an \
-         `unsafe {{ … }}` block",
-        hint = "Index with `arr[i]` for a bounds-checked read or write. To skip the \
-                guard, wrap the call in `unsafe {{ … }}` after proving `0 ≤ i < \
-                arr.length` yourself."
+        "`{name}` does not check its index, so it is allowed only inside `unsafe {{ … }}`",
+        hint = "Write `values[i]`, which checks the index, or call `{name}` inside \
+                `unsafe {{ … }}` once you know that the index is valid."
     );
 }

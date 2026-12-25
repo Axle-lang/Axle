@@ -15,7 +15,7 @@ use std::lang::IllegalStateException;
 exception Bloom {
     pub(file) message : string;
 
-    constructor(m : string) {
+    Bloom(m : string) {
         self.message = m;
     }
 }

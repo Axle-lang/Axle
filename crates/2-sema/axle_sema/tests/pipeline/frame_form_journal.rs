@@ -6,12 +6,12 @@ use axle_sema_decisions::{recorder, Subject};
 use super::analyze_code;
 
 const PROGRAM: &str = r#"
-class Napping { pub(file) n : i32; constructor() { sleep(1); self.n = 1; } }
-class Dozing { pub(file) n : i32; constructor() { self.n = 1; } drop() { sleep(1); } }
+class Napping { pub(file) n : i32; Napping() { sleep(1); self.n = 1; } }
+class Dozing { pub(file) n : i32; Dozing() { self.n = 1; } drop() { sleep(1); } }
 trait Rests { fn rest(self) : i32; }
 class Rester : Rests {
     pub(file) n : i32;
-    constructor() { self.n = 1; }
+    Rester() { self.n = 1; }
     fn rest(self) : i32 { sleep(1); return self.n; }
 }
 fn sleeps() : i32 { sleep(1); return 1; }

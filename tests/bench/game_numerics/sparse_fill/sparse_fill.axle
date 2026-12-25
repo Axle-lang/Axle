@@ -114,7 +114,7 @@ class Frame {
     pub n1 : i64;
     pub n2 : i64;
 
-    constructor(sid : i32[], pos : f32[], light : f32[], out : f32[]) {
+    Frame(sid : i32[], pos : f32[], light : f32[], out : f32[]) {
         self.sid = sid;
         self.pos = pos;
         self.light = light;

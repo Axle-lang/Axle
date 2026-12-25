@@ -12,7 +12,7 @@
 class Accumulator {
     total : i32;
 
-    constructor(seed : i32) {
+    Accumulator(seed : i32) {
         self.total = seed;
     }
 

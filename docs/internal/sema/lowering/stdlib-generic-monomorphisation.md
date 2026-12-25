@@ -249,7 +249,7 @@ through the per-slot release, with sole ownership on `get` and `clear`.
 
 This `carried_body` limitation is **distinct** from a *user-defined*
 generic class owning a single `own` class-typed field (`class Box<T> {
-value : T, constructor(own value : T) … }` at `Box<Point>`). That body is
+value : T, Box(own value : T) … }` at `Box<Point>`). That body is
 not carried — it is the user's own function, so the standard
 escape-promotion and drop passes run on it: the `own`-into-field argument
 is held heap-resident (the arena escape walker reads the constructor's

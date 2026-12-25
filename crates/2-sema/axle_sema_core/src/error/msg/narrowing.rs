@@ -19,8 +19,7 @@ impl SemanticError {
             span,
         )
         .with_hint(
-            "The target type is what the check is against, so it is written \
-             rather than inferred.",
+            "Write the type to convert to between `<` and `>`, and the value between `(` and `)`.",
         )
     }
 
@@ -32,10 +31,7 @@ impl SemanticError {
             format!("`narrowChecked` converts between integers, not `{from}` to `{to}`"),
             span,
         )
-        .with_hint(
-            "Use `as` for a float or a pointer conversion; a checked narrowing \
-             compares against the target's integer range.",
-        )
+        .with_hint("Use `as` to convert a float or a pointer.")
     }
 
     /// `narrowChecked<T>(x)` where `T` holds every value of `x`'s type. The trap
@@ -46,10 +42,7 @@ impl SemanticError {
             format!("`narrowChecked<{to}>` checks nothing here: `{to}` holds every `{from}`"),
             span,
         )
-        .with_hint(
-            "Drop the `narrowChecked` — the conversion is lossless — or narrow to a \
-             type that cannot hold every value of the source.",
-        )
+        .with_hint("Assign the value directly: no value can be lost.")
     }
 
     /// `narrowChecked<T>(x)` whose operand sema proved is never a `T`: the trap
@@ -64,16 +57,13 @@ impl SemanticError {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "`narrowChecked<{}>` always traps here: the operand is {}, and `{}` \
+                "`narrowChecked<{}>` always fails here: the value is {}, and `{}` \
                  holds {}..={}",
                 ty_name, proven, ty_name, range.0, range.1
             ),
             span,
         )
-        .with_hint(
-            "The check would fail on every execution — the belief this asserts \
-             is wrong, not merely unproven.",
-        )
+        .with_hint("Use a wider type, or correct the value.")
     }
 
     /// A narrowing `as` whose operand sema proved no reading of the target's
@@ -101,17 +91,13 @@ impl SemanticError {
         Self::new(
             ErrorCode::E0001,
             format!(
-                "Cast to `{}` cannot represent the operand: it is {}, and no \
-                 {}-bit value is in that range (`{}..={}`, read signed or \
-                 unsigned)",
+                "This value does not fit in `{}`: it is {}, and {} bits hold only \
+                 {}..={}",
                 ty_name, proven, bits, window.0, window.1
             ),
             span,
         )
-        .with_hint(
-            "Widen the target type, or mask the operand first (`(x & 0xff) as i8`) \
-             when a truncation is what you mean.",
-        )
+        .with_hint("Use a wider type, or keep only the low bits first: `(x & 0xff) as i8`.")
     }
 
     /// Integer literal value doesn't fit the declared sized integer type
@@ -136,7 +122,7 @@ impl SemanticError {
             ),
             span,
         )
-        .with_hint("Use a wider integer type or pick a value within range.")
+        .with_hint("Use a wider integer type, or a value inside the range.")
     }
 }
 

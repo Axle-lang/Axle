@@ -46,9 +46,8 @@ fn test_trailing_comment_on_an_expanded_guard_stays_on_its_closing_brace() {
 
 #[test]
 fn test_trailing_comment_on_an_expanded_constructor_stays_on_its_closing_brace() {
-    let out = fixed_point(
-        "class Holder {\n    constructor(v : i8) { self.tag = v; }   // an assignment\n}\n",
-    );
+    let out =
+        fixed_point("class Holder {\n    Holder(v : i8) { self.tag = v; }   // an assignment\n}\n");
     assert_eq!(
         line_with(&out, "// an assignment").trim(),
         "} // an assignment"

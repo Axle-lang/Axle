@@ -48,7 +48,7 @@ pub(crate) fn check(
     };
     // On miss we return `HirExpr::Error` rather than a sentinel `TypeId(0)`.
     let Some((ns_id, name)) = resolved else {
-        return ctx.make_error(span, HirType::Unit);
+        return ctx.make_error(span, HirType::Error);
     };
     // A payload-bearing enum's value is the `{ tag, storage }` union, so
     // even a nullary variant must lower to `EnumCtor` (codegen builds the
@@ -88,8 +88,8 @@ pub(crate) fn check(
     // `ns_id` is an enum, `name` must be a real variant, or a typo like
     // `Color::NotAVariant` reaches codegen as well-typed-but-wrong HIR. The bare
     // `ScopedPath` is reserved for genuine non-enum namespaces.
-    if let Some(enum_name) = enum_name_if_missing_variant(ctx, ns_id, name) {
-        ctx.err(SemanticError::unknown_enum_variant(&enum_name, name, span));
+    if is_enum_without_variant(ctx, ns_id, name) {
+        ctx.err_unknown_variant(ns_id, name, span);
         return ctx.make_error(span, HirType::User(ns_id));
     }
     ctx.make_expr(
@@ -178,7 +178,8 @@ fn axis_enum(ctx: &mut LowerCtx, enum_name: &str, span: Span) -> Option<TypeId> 
     }
     // Only reachable with no stdlib metadata at all — a bare-bones test
     // harness. Reported rather than silently typed as something else.
-    ctx.err(SemanticError::undefined_namespace(enum_name, span));
+    let unknown = ctx.naming.ids.undefined_namespace(enum_name, span);
+    ctx.err(unknown);
     None
 }
 
@@ -248,7 +249,8 @@ fn resolve_namespace(ctx: &mut LowerCtx, namespace: &AstExpression) -> Option<Ty
             return Some(id);
         }
     }
-    ctx.err(SemanticError::undefined_namespace(ns_name, namespace.span));
+    let unknown = ctx.naming.ids.undefined_namespace(ns_name, namespace.span);
+    ctx.err(unknown);
     None
 }
 
@@ -267,27 +269,21 @@ fn render_scoped_path(expr: &AstExpression) -> Option<String> {
     }
 }
 
-/// When `ns_id` is an enum that has **no** variant named `name`, return
-/// the enum's name (so the caller can emit `unknown_enum_variant`).
-/// `None` when `ns_id` is not an enum (genuine associated-constant
-/// namespace) or `name` is a real variant.
+/// Whether `ns_id` is an enum that has **no** variant named `name`. `false` for
+/// a namespace that is not an enum (a genuine associated constant).
 ///
 /// The variant list is a *contents* question, so it is asked of
 /// [`axle_hir::program::HirProgram::resolved_def`]: a declaration lowered before the
 /// enum it names — `Button::Right` in a method body above `enum Button` —
 /// still holds pass 1's reservation, whose variant list is empty. Reading it
 /// directly would report every variant of a forward-declared enum missing.
-/// The `None` routes the caller to the bare-tag `ScopedPath`, which the enum's
+/// `false` routes the caller to the bare-tag `ScopedPath`, which the enum's
 /// own lowering later completes.
-fn enum_name_if_missing_variant(ctx: &LowerCtx, ns_id: TypeId, name: &str) -> Option<String> {
-    ctx.program.resolved_def(ns_id).and_then(|def| match def {
-        HirTypeDef::Enum {
-            name: enum_name,
-            variants,
-            ..
-        } if !variants.iter().any(|v| v.name == name) => Some(enum_name.clone()),
-        _ => None,
-    })
+fn is_enum_without_variant(ctx: &LowerCtx, ns_id: TypeId, name: &str) -> bool {
+    matches!(
+        ctx.program.resolved_def(ns_id),
+        Some(HirTypeDef::Enum { variants, .. }) if !variants.iter().any(|v| v.name == name)
+    )
 }
 
 /// When `ns_id` is a **payload-bearing** enum and `name` one of its
@@ -299,7 +295,7 @@ fn payload_enum_variant(
     ns_id: TypeId,
     name: &str,
 ) -> Option<(u32, i64, usize, String)> {
-    // A *contents* question — see `enum_name_if_missing_variant` for why a
+    // A *contents* question — see `is_enum_without_variant` for why a
     // reservation must not answer it.
     ctx.program.resolved_def(ns_id).and_then(|def| match def {
         HirTypeDef::Enum {
@@ -533,7 +529,7 @@ mod tests {
     /// Pins the not-found path of the `.get` swap: a `ns_id` past the
     /// end of `types` (an out-of-range id) must degrade to `None` in
     /// both helpers — exactly as the previous `.find` miss did — so
-    /// neither `payload_enum_variant` nor `enum_name_if_missing_variant`
+    /// neither `payload_enum_variant` nor `is_enum_without_variant`
     /// fires, and the access falls through to a bare `ScopedPath`
     /// (associated-constant namespace). Guards against `.get` ever being
     /// replaced by a panicking direct index.

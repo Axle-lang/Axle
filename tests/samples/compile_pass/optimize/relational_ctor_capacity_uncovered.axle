@@ -18,7 +18,7 @@ class Map {
     cap  : i64;
     len  : i64;
 
-    constructor(c : i64) {
+    Map(c : i64) {
         // No clamp: nothing here makes `cap >= 1` true, so the class invariant
         // does not hold and every access below must keep its check.
         self.cap = c;

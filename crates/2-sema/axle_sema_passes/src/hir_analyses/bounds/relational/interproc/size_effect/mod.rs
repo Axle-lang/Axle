@@ -329,7 +329,7 @@ class MiniVec {
     data : i64[];
     len  : i64;
     cap  : i64;
-    constructor() {
+    MiniVec() {
         self.cap = 8;
         self.len = 0;
         self.data = new i64[8];
@@ -492,13 +492,13 @@ fn readOnly(v : MiniVec) : i64 { return v.size(); }
         const COUNTERS: &str = r#"
 class Gauge {
     n : i64;
-    constructor() { self.n = 0; }
+    Gauge() { self.n = 0; }
     pub fn size(self) : i64 { return self.n; }
 }
 class Seed {
     state : i64;
     data : i64[];
-    constructor() { self.state = 0; self.data = new i64[1]; }
+    Seed() { self.state = 0; self.data = new i64[1]; }
     pub fn current(self) : i64 { return self.state; }
 }
 "#;
@@ -525,7 +525,7 @@ class Bag {
     pub data : i64[];
     pub len : i64;
     pub cap : i64;
-    constructor() {
+    Bag() {
         self.cap = 8;
         self.len = 0;
         self.data = new i64[8];

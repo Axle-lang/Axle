@@ -11,7 +11,7 @@
 class Tagged<T> {
     value : T;
 
-    constructor(v : T) {
+    Tagged(v : T) {
         self.value = v;
     }
     pub fn tag(self) : i32 {

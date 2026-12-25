@@ -158,7 +158,7 @@ fn test_ternary_is_released_when_an_exception_unwinds() {
         "branch_ternary_unwinds",
         1,
         r#"
-exception Boom extends RuntimeException { constructor(m : string) { super(m); } }
+exception Boom extends RuntimeException { Boom(m : string) { super(m); } }
 fn risky(log : Shared<Log>) : void ! Boom {
     let c = true;
     let n : Node = c ? new Node(1, log) : new Node(2, log);
@@ -173,7 +173,7 @@ fn scenario(log : Shared<Log>) : void {
 
 /// A constructor that reads `t.v` and keeps nothing lends its argument.
 const READING_HOLDER: &str = r#"
-class Holder { pub n : i32; constructor(t : Tag) { self.n = t.v; } }
+class Holder { pub n : i32; Holder(t : Tag) { self.n = t.v; } }
 fn make(v : i32, log : Shared<Log>) : Tag { return new Tag(v, log); }
 "#;
 
@@ -224,8 +224,8 @@ fn test_nested_reading_constructors_release_the_innermost_temporary() {
         "branch_nested_reading_constructors",
         5,
         r#"
-class Mid { pub n : i32; constructor(t : Tag) { self.n = t.v; } }
-class Outer { pub n : i32; constructor(m : Mid) { self.n = m.n; } }
+class Mid { pub n : i32; Mid(t : Tag) { self.n = t.v; } }
+class Outer { pub n : i32; Outer(m : Mid) { self.n = m.n; } }
 fn scenario(log : Shared<Log>) : void {
     let o : Outer = new Outer(new Mid(new Tag(5, log)));
 }
@@ -241,7 +241,7 @@ fn test_temporary_an_own_constructor_parameter_parks_is_released_once() {
         "branch_ctor_parks_a_temporary",
         5,
         r#"
-class Keeper { t : Tag; constructor(own t : Tag) { self.t = t; } }
+class Keeper { t : Tag; Keeper(own t : Tag) { self.t = t; } }
 fn scenario(log : Shared<Log>) : void { let k : Keeper = new Keeper(new Tag(5, log)); }
 "#,
     );
@@ -253,7 +253,7 @@ fn test_temporary_an_own_constructor_parameter_only_reads_is_released_once() {
         "branch_ctor_takes_a_temporary",
         5,
         r#"
-class Taker { pub n : i32; constructor(own t : Tag) { self.n = t.v; } }
+class Taker { pub n : i32; Taker(own t : Tag) { self.n = t.v; } }
 fn scenario(log : Shared<Log>) : void { let k : Taker = new Taker(new Tag(5, log)); }
 "#,
     );

@@ -128,7 +128,7 @@ instantiation is compiled on demand:
 ```axle
 class Box<T> {
     value : T;
-    constructor(value : T) {
+    Box(value : T) {
         self.value = value;
     }
     pub fn get(self) : T {
@@ -149,7 +149,7 @@ Several type parameters are monomorphised independently:
 class Pair<K, V> {
     key   : K;
     value : V;
-    constructor(k : K, v : V) {
+    Pair(k : K, v : V) {
         self.key = k;
         self.value = v;
     }
@@ -178,7 +178,7 @@ generic class a body uses:
 ```axle
 class Wrapper<T> {
     value : T;
-    constructor(value : T) {
+    Wrapper(value : T) {
         self.value = value;
     }
     pub fn get(self) : T {
@@ -188,7 +188,7 @@ class Wrapper<T> {
 
 class Box<T> {
     inner : Wrapper<T>;
-    constructor(value : T) {
+    Box(value : T) {
         self.inner = new Wrapper<T>(value);
     }
     pub fn get(self) : T {
@@ -227,7 +227,7 @@ fn markI32(x : i32) : i32 {
 
 class Tagged<K : Marker> {
     v : K;
-    constructor(v : K) {
+    Tagged(v : K) {
         self.v = v;
     }
 }
@@ -323,7 +323,7 @@ The arm arrow is `=>`.
 ```axle
 class Tag<T> {
     v : T;
-    constructor(v : T) {
+    Tag(v : T) {
         self.v = v;
     }
 
@@ -364,7 +364,7 @@ compile-time error at the instantiation that selects it:
 
 ```axle
 class Width<T> {
-    constructor() {}
+    Width() {}
     pub fn bytes(self) : i32 {
         return match type T {
             i32 => 4,
@@ -451,7 +451,7 @@ trait Shape { fn v(self) : i32; }
 trait Score { fn v(self) : i32; }
 
 class Board : Shape, Score {
-    constructor() { }
+    Board() { }
     fn Shape::v(self) : i32 { return 1; }
     fn Score::v(self) : i32 { return 2; }
 }
@@ -495,7 +495,7 @@ trait Printable {
 
 class Label : Printable {
     text : string;
-    constructor(t : string) {
+    Label(t : string) {
         self.text = t;
     }
     pub fn print(self) : void {
@@ -505,7 +505,7 @@ class Label : Printable {
 
 class Wrapper<T> {
     value : T;
-    constructor(own v : T) {                 // `own` — a class-typed T moves into the field
+    Wrapper(own v : T) {                 // `own` — a class-typed T moves into the field
         self.value = v;
     }
 
@@ -543,7 +543,7 @@ the class evolves:
 class Point {
     x : i32;
     y : i32;
-    constructor(x : i32, y : i32) {
+    Point(x : i32, y : i32) {
         self.x = x;
         self.y = y;
     }
@@ -620,7 +620,7 @@ class Counter : Iterator<i32> {
     cursor : i32;
     stop   : i32;
 
-    constructor(lo : i32, hi : i32) {
+    Counter(lo : i32, hi : i32) {
         self.cursor = lo;
         self.stop = hi;
     }

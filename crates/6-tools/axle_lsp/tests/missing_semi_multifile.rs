@@ -26,12 +26,12 @@ const MAIN: &str = "\
 use crate::world::util::noop;
 class Game {
   x : i32,
-  constructor() { self.x = 0; }
+  Game() { self.x = 0; }
   fn moveBy(mut self, dx : i32, dy : i32) : void { self.x = dx; }
 }
 class Socket {
   h : i32,
-  constructor(host : string, port : i32) { self.h = port; }
+  Socket(host : string, port : i32) { self.h = port; }
 }
 fn run() : void {
   let g : Game = new Game();

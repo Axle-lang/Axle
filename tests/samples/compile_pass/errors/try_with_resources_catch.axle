@@ -19,7 +19,7 @@
 //   7 — the clean path missed a close
 
 exception Boom {
-    constructor(message : string) {
+    Boom(message : string) {
         super(message);
     }
 }
@@ -32,7 +32,7 @@ class Log {
     pub(file) catchAt : i32;
     pub(file) finallyAt : i32;
 
-    constructor() {
+    Log() {
         self.step = 0;
         self.closeAt = -1;
         self.catchAt = -1;
@@ -43,7 +43,7 @@ class Log {
 class Res {
     log : Shared<Log>;
 
-    constructor(l : Shared<Log>) {
+    Res(l : Shared<Log>) {
         self.log = l;
     }
 

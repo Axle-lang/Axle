@@ -38,8 +38,8 @@ struct W { c : C; }
 struct G { e : E; k : i32; }
 enum E { A, B }
 enum EP { N(i32), M(string) }
-class C { pub n : i32; constructor() { self.n = 0; } }
-class Box<T> { pub v : T; constructor(v : T) { self.v = v; } }
+class C { pub n : i32; C() { self.n = 0; } }
+class Box<T> { pub v : T; Box(v : T) { self.v = v; } }
 "##;
 
 /// One row per type shape a construct is instantiated with.
@@ -112,9 +112,9 @@ fn main() : i32 { let a = f(); return 0; }"## },
     Construct { name: "ret_ternary", template: r##"fn f(c : bool) : {T} { {pre} return c ? {mk} : {mk}; }
 fn main() : i32 { let a = f(true); return 0; }"## },
     Construct { name: "let_copy", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; let b = a; return 0; }"## },
-    Construct { name: "class_field", template: r##"class H { pub v : {T}; constructor() { {pre} self.v = {mk}; } }
+    Construct { name: "class_field", template: r##"class H { pub v : {T}; H() { {pre} self.v = {mk}; } }
 fn main() : i32 { let h = new H(); return 0; }"## },
-    Construct { name: "field_store", template: r##"class H { pub v : {T}; constructor() { {pre} self.v = {mk}; } pub fn set(mut self, x : {T}) : void { self.v = x; } }
+    Construct { name: "field_store", template: r##"class H { pub v : {T}; H() { {pre} self.v = {mk}; } pub fn set(mut self, x : {T}) : void { self.v = x; } }
 fn main() : i32 { {pre} let h = new H(); h.set({mk}); return 0; }"## },
     Construct { name: "struct_field", template: r##"struct HS { pub v : {T}; }
 fn main() : i32 { {pre} let h = HS { v: {mk} }; return 0; }"## },
@@ -145,7 +145,7 @@ fn main() : i32 { {pre} let a : {T} = {mk}; let b = id(a); return 0; }"## },
     Construct { name: "ternary", template: r##"fn main() : i32 { {pre} let c = true; let a : {T} = c ? {mk} : {mk}; return 0; }"## },
     Construct { name: "print", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; println(a); return 0; }"## },
     Construct { name: "interp", template: r##"fn main() : i32 { {pre} let a : {T} = {mk}; let s = `v=${a}`; return 0; }"## },
-    Construct { name: "try_throw", template: r##"exception X { constructor() { super("x"); } }
+    Construct { name: "try_throw", template: r##"exception X { X() { super("x"); } }
 fn f() : {T} ! X { {pre} return {mk}; }
 fn main() : i32 { let a = f() catch e { return 1; }; return 0; }"## },
     Construct { name: "while_assign", template: r##"fn main() : i32 { {pre} var a : {T} = {mk}; var i = 0; while (i < 2) { a = {mk}; i = i + 1; } return 0; }"## },

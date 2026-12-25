@@ -21,13 +21,13 @@ class Base {
     pub(file) tag : i32 = 1;
     pub(file) shared : i32 = 2;
 
-    constructor() {}
+    Base() {}
 }
 
 class Derived extends Base {
     pub(file) extra : i32 = 30;
 
-    constructor() {
+    Derived() {
         super();
         self.tag = 100;
     }

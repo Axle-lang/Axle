@@ -42,53 +42,49 @@ impl SemanticError {
 
     def_error!(
         constant_outside_window(value: i128, ty: &str) = E0808,
-        "The value `{value}` is outside the window of `{ty}`",
-        hint = "A slot of a bounded type holds only the values of its window. \
-                Store a value inside it, or widen the window."
+        "The value `{value}` does not fit in `{ty}`",
+        hint = "`{ty}` holds only the values inside its bounds. Write one of those, or \
+                widen the bounds."
     );
 
     def_error!(
         value_not_proven_inside_window(ty: &str) = E0820,
         "The value stored here is not proven to be inside `{ty}`",
-        hint = "A bounded type is a contract the compiler proves, never one it checks \
-                at run time. Prove it with a guard — `if (x >= 0 && x < 28) {{ … }}`, or \
-                an early `return` on the opposite test — or bring the value inside \
-                first: `x.min(27).max(0)`."
+        hint = "The compiler must be sure before the program runs; it adds no check while \
+                it runs. Test the value first with `if (x >= 0 && x < 28) {{ … }}`, return \
+                early on the opposite test, or bring it inside with `x.max(0).min(27)`."
     );
 
     def_error!(
         cast_into_bounded(ty: &str) = E0821,
-        "`as {ty}` would put a value into a bounded type without proving it fits",
+        "`as {ty}` does not check that the value fits",
         label = "this cast skips the window check",
-        hint = "A cast says what a value is, not that it belongs to a window. Cast to \
-                the base integer, then prove the window with a guard before storing \
-                the value into the bounded slot."
+        hint = "Cast to the plain integer type, test the value with an `if`, then store \
+                it: inside the `if`, the compiler knows that it fits."
     );
 
     def_error!(
         bounded_across_the_foreign_boundary(ty: &str) = E0822,
-        "`{ty}` is a bounded integer on a function a foreign caller can reach",
-        hint = "A caller outside Axle is not checked against the window. Write the \
-                base integer on the `extern` signature and prove the window inside \
-                Axle, before the value reaches a bounded slot."
+        "`{ty}` cannot be used on an `extern` function: code outside Axle is not checked",
+        hint = "Write the plain integer type in the signature, and check the value inside \
+                the function."
     );
 
     def_error!(
         step_of_bounded_slot(ty: &str) = E0809,
-        "This read-modify-write stores into `{ty}`, a bounded integer, with no \
-         check of its window",
+        "This update stores into `{ty}` without a check that the result fits",
         label = "stored without a window check",
-        hint = "Write the store out so it is checked: `x = x + 1`. `++` / `--` and \
-                a compound assignment whose target is not a plain path to a binding \
-                or field cannot be held to the window."
+        hint = "Write it as an assignment, which is checked: `x = x + 1`. `++`, `--` and \
+                `+=` are checked only on a variable or a field, not on an element or a \
+                computed target."
     );
 
     def_error!(
         window_where_nothing_checks_it(ty: &str) = E0809,
-        "`{ty}` is a bounded integer, written where no store checks its window",
-        hint = "A window is declared on the type of a parameter, a local, a field \
-                or a return value. Inside a type argument, an element type, a \
-                pointee or a function type, write the base integer instead."
+        "`{ty}` cannot be used here, because nothing would check the values stored",
+        hint = "Bounds are allowed on a parameter, a variable, a field and a return type. \
+                In a type argument, an array element, a `ptr<T>` or a function type, write \
+                the plain integer type."
     );
 }
 

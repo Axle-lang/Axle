@@ -11,7 +11,7 @@
 class Wrapper {
     pub(file) w : i8[];
 
-    constructor(b : i8[]) {
+    Wrapper(b : i8[]) {
         self.w = b;
     }
 }

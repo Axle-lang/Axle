@@ -185,15 +185,15 @@ mod tests {
         fn waits_in_an_argument() : i32 { return add(1, nap()); }\n\
         fn awaits() : i32 { let f : Future<i32> = spawn nap(); return await f; }\n\
         fn launches() : i32 { let f : Future<i32> = spawn nap(); return 0; }\n\
-        class Door { pub(file) n : i32; constructor() { self.n = 1; } }\n\
+        class Door { pub(file) n : i32; Door() { self.n = 1; } }\n\
         fn enters(d : Door) : i32 { synchronized (d) { return d.n; } }\n\
         trait Rests { fn rest(self) : i32; }\n\
-        class Cat : Rests { pub(file) n : i32; constructor() { self.n = 1; } pub fn rest(self) : i32 { sleep(1); return self.n; } }\n\
+        class Cat : Rests { pub(file) n : i32; Cat() { self.n = 1; } pub fn rest(self) : i32 { sleep(1); return self.n; } }\n\
         fn through_a_trait(r : Rests) : i32 { return r.rest(); }\n\
         fn pure() : i32 { return add(1, 2); }\n\
-        class Slow { pub(file) n : i32; constructor() { sleep(1); self.n = 1; } }\n\
+        class Slow { pub(file) n : i32; Slow() { sleep(1); self.n = 1; } }\n\
         fn builds() : i32 { let s = new Slow(); return s.n; }\n\
-        class Last { pub(file) n : i32; constructor() { self.n = 1; } drop() { sleep(1); } }\n\
+        class Last { pub(file) n : i32; Last() { self.n = 1; } drop() { sleep(1); } }\n\
         fn releases() : i32 { let l = share new Last(); return l.n; }\n\
         fn main() : i32 { return 0; }\n";
 

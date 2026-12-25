@@ -95,7 +95,7 @@ Every `plus*` returns a fresh `LocalDateTime`, so a chain of calls never alters 
 
 | Method | Signature |
 |---|---|
-| `constructor(millis)` | `(i64)` |
+| `LocalDateTime(millis)` | `(i64)` |
 | `static now()` / `static fromMillis(millis)` | `() : LocalDateTime` / `(i64) : LocalDateTime` |
 | `static fromComponents(year, month, day, hour, minute, second)` | `(i32, i32, i32, i32, i32, i32) : LocalDateTime`, with zero milliseconds |
 | `getYear` / `getMonth` / `getDay` / `getHour` / `getMinute` / `getSecond` | `() : i32` |

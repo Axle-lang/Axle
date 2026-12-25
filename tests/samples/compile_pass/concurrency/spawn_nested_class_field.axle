@@ -15,7 +15,7 @@ use std::concurrent::AtomicI32;
 class DayState {
     pub(file) x : i32;
 
-    constructor(x : i32) {
+    DayState(x : i32) {
         self.x = x;
     }
 }
@@ -23,7 +23,7 @@ class DayState {
 class Job {
     pub(file) dayState : DayState;
 
-    constructor(own ds : DayState) {
+    Job(own ds : DayState) {
         self.dayState = ds;
     }
 }

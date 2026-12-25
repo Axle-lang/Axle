@@ -114,8 +114,7 @@ mod tests {
     use crate::tests;
     use crate::tests::user_fn;
 
-    const PRELUDE: &str =
-        "class Node { pub v : i32; constructor(v : i32) { self.v = v; } drop() {} }
+    const PRELUDE: &str = "class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() {} }
 fn make(v : i32) : Node { return new Node(v); }
 fn arr(v : i32) : i32[] { return [v, 5]; }
 ";

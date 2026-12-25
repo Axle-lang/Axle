@@ -91,12 +91,10 @@ pub(crate) fn check_call_signature_subst(
         return;
     };
     let receiver = LeadingReceiver::of(func.receiver_param());
-    let expected = func.params.len();
-    let found = args.len();
-    if expected != found {
-        ctx.err(SemanticError::wrong_argument_count(
-            expected, found, call_span,
-        ));
+    if func.params.len() != args.len() {
+        let callee = func.written_name();
+        let found = args.len().saturating_sub(receiver.slots());
+        ctx.err_argument_count(fid, &callee, subst, found, call_span);
         return;
     }
     // Clone the param types so we can release the immutable borrow on

@@ -9,7 +9,7 @@
 class Box<T> {
     v : T;
 
-    constructor(v : T) {
+    Box(v : T) {
         self.v = v;
     }
 
