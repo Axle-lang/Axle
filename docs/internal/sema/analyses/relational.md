@@ -218,6 +218,7 @@ The `graph/cfg/` files are split by responsibility:
 | `relational/container/positivity.rs` + `{positivity_discharge,positivity_local}.rs` | interprocedural `cap >= 1` (write path), gated on `is_private`; the caller-side and the local-definition halves of its discharge |
 | `relational/container/grow.rs` | grow-helper recognition + the capacity-doubling transfer |
 | `relational/container/grow_precondition.rs` | the `len <= newCap` discharge that transfer leaves behind |
+| `relational/container/field_guard.rs` | the dominating `q > self.field`, read once for the two discharges that carry it to a call |
 | `relational/container/field_write.rs` | the one "which fields does this body rewrite?" walk, shared by the tiers above; a bare read becomes a term through `Term::named_by` / `Place::named_by` (`domain/terms.rs`) |
 
 ### `interproc/` and `fault/`

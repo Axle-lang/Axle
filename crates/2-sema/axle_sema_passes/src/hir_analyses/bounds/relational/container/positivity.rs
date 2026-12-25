@@ -45,6 +45,7 @@ use axle_sema_kernel::dataflow::refine_greatest_fixpoint;
 use super::field_write::{for_each_self_field_write, FieldOwner};
 use super::positivity_discharge::all_call_sites_discharge;
 use super::positivity_local::every_written_value;
+use crate::hir_analyses::callee_lists::CallerLists;
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::nonneg_facts::literal_proves_nonneg;
 use crate::hir_analyses::relational::domain::decompose::is_self;
@@ -159,15 +160,16 @@ fn rebind_keeps_positive(
 }
 
 /// The class under verification and everything a discharge needs to look outside
-/// it: its own methods, the program they sit in, and the answer to "are this
-/// method's call sites all of them" (CONV-014 — the four travel together through
-/// the whole fixpoint, and two of them are references easy to swap).
+/// it: its own methods, the program they sit in, the answer to "are this
+/// method's call sites all of them", and the bodies those sites are in. They travel
+/// together through the whole fixpoint.
 #[derive(Clone, Copy)]
 pub(crate) struct ClassScope<'a> {
     pub(crate) class: TypeId,
     pub(crate) fns: &'a [&'a HirFunction],
     pub(crate) program: &'a HirProgram,
     pub(crate) calls: &'a EnumeratedCalls,
+    pub(crate) callers: &'a CallerLists,
 }
 
 /// How many local bindings a `>= 1` proof may look through.

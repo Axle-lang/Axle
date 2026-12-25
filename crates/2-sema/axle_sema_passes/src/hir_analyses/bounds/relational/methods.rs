@@ -24,12 +24,11 @@ use axle_hir::program::{HirProgram, HirTypeDef};
 /// *every* `Method` call goes through — the single-class consumer
 /// (`grow_precondition::is_target`) and the program-wide ones alike
 /// (`size_ctx::call_record`, `sealed_callees::callees_of_unrecorded_bodies`).
-/// Only `positivity_discharge::resolve_method_fid` reads the wider
-/// [`HirProgram::resolve_method`], which indexes classes, exceptions, structs
-/// and enums, because its whole-program walk treats a method-bearing definition
-/// it cannot answer as a call site it never sees. A consumer that must not miss
-/// a `Method` site reads `resolve_method`; one that reads this table accepts the
-/// class-only coverage.
+/// Only `positivity_discharge` reads the wider [`HirProgram::resolve_call_fid`],
+/// which indexes classes, exceptions, structs and enums, because its
+/// whole-program walk treats a method-bearing definition it cannot answer as a
+/// call site it never sees. A consumer that must not miss a `Method` site reads
+/// `resolve_call_fid`; one that reads this table accepts the class-only coverage.
 #[derive(Debug, Default)]
 pub(crate) struct MethodTable {
     slots: HashMap<(TypeId, MethodId), FunctionId>,

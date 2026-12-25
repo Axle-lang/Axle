@@ -19,9 +19,23 @@ sets `cap = newCap` from an unconstrained parameter.
 argument preconditions**. It assumes `cap >= 1`, then discharges at every call
 site that the argument bound to the rebinding parameter is itself `>= 1`.
 
-- `positivity_discharge.rs` enumerates the call sites (`all_call_sites_discharge`).
+- `positivity_discharge.rs` reads the call sites (`all_call_sites_discharge`).
+- `hir_analyses/shared/callee_lists.rs` names the bodies holding them
+  (`CallerLists`), once per run: a round of the fixpoint reads the callers of the
+  rebinding method, never the whole program.
 - `positivity.rs` owns the fixpoint and the `>= 1` proof (`expr_ge_one`).
 - The constructor is the unconditional base case.
+
+Two questions stand behind "every call site", and each has one answer:
+
+| Question | Who answers |
+|---|---|
+| Can a walk of this program list every call into the method? | `EnumeratedCalls::complete` |
+| Which bodies hold those calls? | `CallerLists::callers_of`, lambdas and other classes included |
+
+A caller the second one missed would pass unrefused, so
+`axle_sema/tests/pipeline/relational_positivity_callers.rs` hides a `regrow(0)` in
+each place a caller can stand.
 
 Only `cap >= 1` is produced. `mask >= 0` follows from it together with the
 verified `mask == cap − 1`.

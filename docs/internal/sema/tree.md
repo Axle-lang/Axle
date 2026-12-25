@@ -719,7 +719,7 @@ has no edge to the AST and none to the lowering.
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_analyses/                            52372  (394 files)
+  hir_analyses/                            52414  (394 files)
     mod.rs                                   150
     schedule.rs                              425
     schedule_bounds.rs                       132
@@ -784,7 +784,7 @@ src/
         plan.rs                              153
         tests.rs                             270  [test]
         tours.rs                             139
-    bounds/                                22768  (149 files)
+    bounds/                                22777  (149 files)
       adversarial_tests.rs                   776  [test]
       affine.rs                              112
       bounds_dom.rs                          404
@@ -838,7 +838,7 @@ src/
           tests.rs                           977  [test]
           unbound.rs                          29
           uses.rs                            369
-      relational/                          15749  (102 files)
+      relational/                          15758  (102 files)
         constructor_solves_tests.rs          160  [test]
         interproc_tests.rs                   197  [test]
         invariant_tests.rs                   575  [test]
@@ -849,13 +849,13 @@ src/
         trace.rs                             319
         whole_program_tests.rs               276  [test]
         write_shape_tests.rs                 310  [test]
-        container/                          1578  (7 files)
+        container/                          1582  (7 files)
           field_write.rs                     149
           grow.rs                            304
           grow_precondition.rs               368
           mod.rs                              19
-          positivity.rs                      271
-          positivity_discharge.rs            248
+          positivity.rs                      273
+          positivity_discharge.rs            250
           positivity_local.rs                219
         dataflow/                           2043  (10 files)
           call_site_verdicts.rs              121
@@ -939,14 +939,14 @@ src/
             propose.rs                       329
             sites.rs                         195
             unit.rs                          146
-        invariant/                          1715  (15 files)
-          class_derivation.rs                170
+        invariant/                          1720  (15 files)
+          class_derivation.rs                173
           class_invariant.rs                  76
           consume.rs                         155
           edge_fields.rs                      60
           external_write.rs                   93
           field_mutation.rs                   70
-          invariant.rs                       171
+          invariant.rs                       173
           invariant_solve.rs                 270
           invariant_solve_tests.rs            59
           literal_writes.rs                  195
@@ -1161,9 +1161,9 @@ src/
         run.rs                                44
         seed.rs                              358
         stamp.rs                             275
-    shared/                                 2960  (18 files)
+    shared/                                 2993  (18 files)
       call_graph.rs                           74
-      callee_lists.rs                         84
+      callee_lists.rs                        117
       div_facts.rs                           179
       enumerated_calls.rs                    262
       enumerated_calls_tests.rs              103  [test]

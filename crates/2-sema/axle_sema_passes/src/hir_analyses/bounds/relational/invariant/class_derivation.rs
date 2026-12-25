@@ -37,6 +37,7 @@ use super::invariant_solve::{ConstructorSolves, SolveTables};
 use super::static_lengths::static_length_edges;
 use super::verify::{verify, VerifyScope};
 use super::{HelperPreconditions, InvEdge};
+use crate::hir_analyses::callee_lists::CallerLists;
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::relational::container::grow_precondition::{
     precondition_edges, GrowScope,
@@ -49,6 +50,7 @@ use crate::hir_analyses::relational::trace;
 pub(super) struct ProgramScope<'a> {
     pub(super) program: &'a HirProgram,
     pub(super) calls: EnumeratedCalls,
+    pub(super) callers: CallerLists,
     pub(super) writes: FieldWrites,
     pub(super) tables: SolveTables<'a>,
 }
@@ -156,6 +158,7 @@ impl ClassDerivation<'_> {
             fns: self.fns,
             program: self.scope.program,
             calls: &self.scope.calls,
+            callers: &self.scope.callers,
         }
     }
 

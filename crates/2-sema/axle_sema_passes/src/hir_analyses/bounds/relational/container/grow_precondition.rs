@@ -29,7 +29,6 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
-use axle_hir_core::ops::CmpOp;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -37,9 +36,9 @@ use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
+use super::field_guard::FieldGuard;
 use super::field_write::{FieldOwner, SelfFieldWrites};
 use super::grow::{scaled_self_field, GrowHelper};
-use crate::hir_analyses::relational::domain::decompose::is_self;
 use crate::hir_analyses::relational::domain::terms::Term;
 use crate::hir_analyses::relational::graph::extract::self_alias_locals;
 use crate::hir_analyses::relational::invariant::InvEdge;
@@ -200,9 +199,10 @@ impl Discharge<'_> {
         match &s.kind {
             HirStmtKind::If(f) => {
                 let mut then_guards = guards.to_vec();
-                if let Some(g) = self.guard_term(&f.condition) {
-                    if !self.reassigned.contains(&g) {
-                        then_guards.push(g);
+                if let Some(guard) = FieldGuard::proven_by(&f.condition, self.receiver) {
+                    let still_holds = !self.reassigned.contains(&guard.term);
+                    if guard.field == self.field && still_holds {
+                        then_guards.push(guard.term);
                     }
                 }
                 self.block(&f.then_block, &then_guards, *tainted);
@@ -271,27 +271,6 @@ impl Discharge<'_> {
             return guards.contains(&t);
         }
         false
-    }
-
-    /// The bare term a dominating `if (q > self.field)` / `if (self.field < q)`
-    /// proves greater than `self.field`, or `None`.
-    fn guard_term(&self, cond: &HirExpr) -> Option<Term> {
-        let HirExprKind::CmpBinary(b) = &cond.kind else {
-            return None;
-        };
-        match b.op {
-            CmpOp::Greater => Term::named_by(&b.lhs).filter(|_| self.is_self_field(&b.rhs)),
-            CmpOp::Less => Term::named_by(&b.rhs).filter(|_| self.is_self_field(&b.lhs)),
-            _ => None,
-        }
-    }
-
-    fn is_self_field(&self, e: &HirExpr) -> bool {
-        matches!(
-            &e.kind,
-            HirExprKind::Field(fa)
-                if is_self(&fa.receiver, self.receiver) && fa.index == self.field
-        )
     }
 
     fn rebinds_xf_block(&self, b: &HirBlock) -> bool {
