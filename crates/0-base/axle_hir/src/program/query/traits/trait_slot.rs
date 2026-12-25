@@ -14,7 +14,7 @@
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
 
-use crate::program::{HirProgram, HirTypeDef};
+use crate::program::HirProgram;
 
 /// The separator of a path, between a trait and the member it names.
 const PATH_SEP: &str = "::";
@@ -43,14 +43,24 @@ impl HirProgram {
     ) -> Option<FunctionId> {
         self.base_chain(type_id)
             .find_map(|owner| {
-                self.own_methods(owner).iter().copied().find(|&fid| {
-                    self.trait_named_member(owner, fid)
-                        .is_some_and(|(path, member)| {
-                            member == method && self.path_names_trait(path, trait_id)
-                        })
-                })
+                self.type_def(owner)
+                    .method_slots()
+                    .iter()
+                    .copied()
+                    .find(|&fid| {
+                        self.trait_named_member(owner, fid)
+                            .is_some_and(|(path, member)| {
+                                member == method && self.path_names_trait(path, trait_id)
+                            })
+                    })
             })
-            .or_else(|| self.resolve_class_method_fid(type_id, method))
+            .or_else(|| self.plain_member(type_id, method))
+    }
+
+    /// The member `type_id` declares as a plain `method`, naming no trait: a
+    /// class's up its base chain, or a struct's or an enum's own.
+    pub fn plain_member(&self, type_id: TypeId, method: &str) -> Option<FunctionId> {
+        self.resolve_class_method_fid(type_id, method)
             .or_else(|| self.resolve_value_method_fid(type_id, method))
     }
 
@@ -60,7 +70,7 @@ impl HirProgram {
     pub fn trait_qualified_members(&self, type_id: TypeId, method: &str) -> Vec<String> {
         let mut keys: Vec<String> = Vec::new();
         for owner in self.base_chain(type_id) {
-            for &fid in self.own_methods(owner) {
+            for &fid in self.type_def(owner).method_slots() {
                 let Some((path, member)) = self.trait_named_member(owner, fid) else {
                     continue;
                 };
@@ -71,17 +81,6 @@ impl HirProgram {
             }
         }
         keys
-    }
-
-    /// The methods a type declares itself, without its bases.
-    fn own_methods(&self, type_id: TypeId) -> &[FunctionId] {
-        match self.type_def(type_id) {
-            HirTypeDef::Class { methods, .. }
-            | HirTypeDef::Exception { methods, .. }
-            | HirTypeDef::Struct { methods, .. }
-            | HirTypeDef::Enum { methods, .. } => methods,
-            HirTypeDef::Trait { .. } | HirTypeDef::Alias { .. } => &[],
-        }
     }
 
     /// Whether a trait path written before a member's name (`geo::Shape`)

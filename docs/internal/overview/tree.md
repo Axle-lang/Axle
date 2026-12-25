@@ -682,7 +682,7 @@ src/
       mod.rs                                 293
       ops.rs                                  45
       stmt.rs                                430
-  program/                                  7591  (62 files)
+  program/                                  7598  (64 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            274
@@ -728,7 +728,7 @@ src/
         mod.rs                                 6
         object_address.rs                    147
         value_type.rs                        425
-    query/                                  2166  (24 files)
+    query/                                  2173  (26 files)
       function_scan.rs                        40
       mod.rs                                  19
       queries.rs                             373
@@ -737,28 +737,30 @@ src/
         binding_queries.rs                   117
         mod.rs                                 5
         written_value.rs                      40
-      calls/                                 433  (5 files)
+      calls/                                 358  (5 files)
         accessor.rs                           77
-        call_resolve.rs                      239
+        call_resolve.rs                      164
         launch_storage.rs                     31
         mod.rs                                 9
         native_result.rs                      77
-      classes/                               374  (4 files)
+      classes/                               420  (5 files)
+        class_members.rs                      44
         class_queries.rs                     144
         class_shape.rs                        69
         hierarchy.rs                         155
-        mod.rs                                 6
-      traits/                                582  (6 files)
-        mod.rs                                 9
+        mod.rs                                 8
+      traits/                                618  (7 files)
+        mod.rs                                10
         trait_call_arms.rs                   104
         trait_conformance.rs                 113
         trait_edges.rs                       126
         trait_queries.rs                     117
-        trait_slot.rs                        113
+        trait_slot.rs                        106
+        value_type_traits.rs                  42
       zeroed_value/                          151  (2 files)
         mod.rs                               151
         tests.rs                             187  [test]
-  query/                                    4242  (47 files)
+  query/                                    4239  (47 files)
     mod.rs                                    37
     classes/                                 286  (3 files)
       exception_coverage.rs                  121
@@ -788,9 +790,9 @@ src/
       local_mentions.rs                       81
       mod.rs                                   7
       param_copies.rs                        125
-    lookup/                                  433  (5 files)
+    lookup/                                  430  (5 files)
       function_extent.rs                      87
-      indices.rs                             161
+      indices.rs                             158
       mod.rs                                   7
       span_index.rs                          138
       written_declarations.rs                 40

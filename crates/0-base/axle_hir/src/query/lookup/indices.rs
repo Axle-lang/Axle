@@ -1,11 +1,9 @@
-//! Pre-computed indices over an `HirProgram`.
+//! The types of a program, indexed by id and by name, with the constructors and
+//! the destructor of each class.
 //!
-//! Centralises the `constructors`, `class_bases`, `class_by_name`,
-//! and `class_defs` maps so the invariant "rebuilt once, then
-//! read-only" lives with the type. Rebuilding them inline inside
-//! [`ProgramCodegen`] would cost an O(T + F) scan per compile.
-//!
-//! [`ProgramCodegen`]: ../../../axle_codegen_lowering/src/mod.rs
+//! Entry: a program whose type and function tables are settled. Exit: maps that
+//! borrow it and are never written again, so a pass that adds a type or a
+//! function builds its own afterwards.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -16,8 +14,7 @@ use crate::program::{HirProgram, HirTypeDef};
 
 /// Derived read-only indices over an [`HirProgram`].
 ///
-/// Borrows the program for `'hir`. Rebuilt every time the codegen
-/// enters [`crate::program::HirProgram`] — never mutated after
+/// Borrows the program for `'hir`, and is never mutated after
 /// [`TypeIndices::compute`] returns.
 #[derive(Debug, Default, Clone)]
 pub struct TypeIndices<'hir> {
@@ -109,18 +106,15 @@ impl<'hir> TypeIndices<'hir> {
         // each class's name is resolved through the shared member index.
         let constructors = program.member_by_class_name(CTOR_SUFFIX);
         let destructors = program.member_by_class_name(DTOR_SUFFIX);
-        for (class_id, def) in &program.types {
-            if let HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } = def {
-                if !indices.constructors.contains_key(class_id) {
-                    if let Some(fid) = constructors.get(name.as_str()) {
-                        indices.constructors.insert(*class_id, vec![*fid]);
-                    }
-                }
-                if !indices.destructors.contains_key(class_id) {
-                    if let Some(fid) = destructors.get(name.as_str()) {
-                        indices.destructors.insert(*class_id, *fid);
-                    }
-                }
+        for (class, def) in program.class_like() {
+            if let Some(constructor) = constructors.get(def.name()) {
+                indices
+                    .constructors
+                    .entry(class)
+                    .or_insert_with(|| vec![*constructor]);
+            }
+            if let Some(destructor) = destructors.get(def.name()) {
+                indices.destructors.entry(class).or_insert(*destructor);
             }
         }
 

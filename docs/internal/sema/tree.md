@@ -363,7 +363,7 @@ resolved HIR, and has no edge to the passes that run on it. Its door is on its
 src/
   lib.rs                                      30
   tests.rs                                     4  [test]
-  hir_builder/                             51157  (300 files)
+  hir_builder/                             51150  (300 files)
     declaration_visitor.rs                   120
     mod.rs                                    44
     module_key.rs                             46
@@ -398,7 +398,7 @@ src/
       snapshot.rs                            168
       synthesis_guards.rs                    119
       type_declarations.rs                   144
-    expr/                                  22074  (136 files)
+    expr/                                  22067  (136 files)
       layout_query.rs                        161
       mod.rs                                 393
       tests.rs                               328  [test]
@@ -455,20 +455,20 @@ src/
           pattern_lower.rs                   444
           pattern_variant.rs                 149
           tests.rs                           853  [test]
-      dispatch/                             7186  (57 files)
+      dispatch/                             7179  (57 files)
         concurrency.rs                       138
         mod.rs                                 6
-        calls/                              7042  (55 files)
+        calls/                              7035  (55 files)
           called_method.rs                    20
           method.rs                          433
           mod.rs                              47
           thread_call.rs                      93
-          args/                              860  (6 files)
+          args/                              853  (6 files)
             arg_slots.rs                     157
             mod.rs                            23
             named_args.rs                    156
             resolution.rs                    203
-            return_ty.rs                      79
+            return_ty.rs                      72
             signature.rs                     242
           intrinsics/                       2950  (24 files)
             checked_narrow.rs                153
@@ -1186,11 +1186,11 @@ src/
         walk/                                301  (2 files)
           alias.rs                           128
           control.rs                         173
-  hir_checks/                              13605  (97 files)
+  hir_checks/                              13602  (97 files)
     allocation_count.rs                       98
     harness.rs                                28
     impl_target_shape.rs                      53
-    impl_unsupported_call.rs                 124
+    impl_unsupported_call.rs                 121
     main_present.rs                           66
     mod.rs                                    54
     unsupported_features.rs                  143
@@ -1302,7 +1302,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              79899  (473 files)
+  hir_passes/                              79900  (473 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1482,7 +1482,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                46400  (279 files)
+    memory/                                46401  (279 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           127
       exception_message.rs                   325
@@ -1496,7 +1496,7 @@ src/
       refcount_balance.rs                    406
       result_alias.rs                        144
       retention.rs                            58
-      drop_insertion/                      30694  (184 files)
+      drop_insertion/                      30695  (184 files)
         awaited_tests.rs                     375  [test]
         driver.rs                            149
         exit_paths_tests.rs                  934  [test]
@@ -1590,7 +1590,7 @@ src/
             named_slots.rs                   110
           unique_array_params/                 0  (1 files)
             tests.rs                         118  [test]
-        fields/                             2976  (19 files)
+        fields/                             2977  (19 files)
           accessor_views.rs                  279
           array_view_tests.rs                122  [test]
           caller_reach.rs                    148
@@ -1599,7 +1599,7 @@ src/
           enum_view_tests.rs                 142  [test]
           field_plan.rs                      413
           field_store.rs                     360
-          field_writers.rs                   247
+          field_writers.rs                   248
           mod.rs                              31
           own_param_moves.rs                  59
           snapshot.rs                         63
