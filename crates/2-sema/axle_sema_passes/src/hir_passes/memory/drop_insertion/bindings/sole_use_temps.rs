@@ -49,16 +49,6 @@ pub(in crate::hir_passes) struct SoleUseTemps<'a> {
 }
 
 impl<'a> SoleUseTemps<'a> {
-    /// The set for a function nothing was scanned in: no local is a temp, and
-    /// a literal's fields are still read against `types`.
-    #[cfg(test)]
-    pub(in crate::hir_passes) fn without_temps(types: &'a OwnershipFacts) -> SoleUseTemps<'a> {
-        SoleUseTemps {
-            ids: HashSet::new(),
-            types,
-        }
-    }
-
     /// Scan `f` for them: a `string` binding whose initialiser is a fresh
     /// owned allocation — or a call `strings` proves mints one — and which the
     /// body reads exactly once.

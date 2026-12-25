@@ -65,7 +65,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 - **Answers.** the shared-borrow facts every body reads, computed once before
   the first body is rewritten
 - **Files.** `program_facts`, `program_tables`, `collectors`, `returns_fresh`,
-  `path_verdict`, `callee_returns`, `closure_env`, `join_ownership`,
+  `return_paths`, `path_verdict`, `callee_returns`, `closure_env`, `join_ownership`,
   `owned_object`, `fresh_locals`, `enum_teardown_check`, `unwind_owners`
 
 **Folder.** `bindings/`

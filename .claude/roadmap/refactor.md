@@ -2359,7 +2359,6 @@ Found on re-reading the branch, without changing any proof.
 | the `Walker` has about fifty fields, of which sixteen are references already held by `ProgramTables` | `walk/walker.rs`, `walk/for_function.rs` | keep the whole `ProgramTables` in the `Walker` (`self.tables.x`) |
 | `binding_writes` walks the body twice per function | `for_function.rs` and `IndexOnlyLocals::of` | pass the set already computed |
 | three analyses are empty without any `await` or launch, three others without a local array or string | `AwaitedValues::of`, `HandleStores::of`, `abandoned_future_handles`, `sole_object_owners`, `LocalElementOwners::of`, `StringAccumulators::of` | a shape survey of the body, and each analysis skipped when it reports it empty |
-| `returns_fresh::compute` redoes at each round four computations that do not read the verdicts | `program/returns_fresh.rs` | take them out of the loop, like `temps` |
 | `OwnedStringProducers` is built three times in the pass | `program_facts.rs`, `returns_fresh.rs`, `OwnedStringFacts` | an accessor on `OwnedStringFacts` |
 | the literal `CalleeReturns { facts, proven, dispatch }` is written in seven places, and two `impl FreshTemps` are identical | `ledger/acquisition.rs`, `returns_fresh.rs`, `walker_ops.rs`, `elements/` | one constructor, and a single carrier of `FreshTemps` |
 | `Withheld::ReleasedByHand` also covers a release in a deferred body | `ledger/withheld.rs` | a name that says both |

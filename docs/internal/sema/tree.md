@@ -1298,7 +1298,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              79811  (471 files)
+  hir_passes/                              79829  (472 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1478,7 +1478,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                46312  (277 files)
+    memory/                                46330  (278 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           127
       exception_message.rs                   325
@@ -1492,7 +1492,7 @@ src/
       refcount_balance.rs                    406
       result_alias.rs                        144
       retention.rs                            58
-      drop_insertion/                      30606  (182 files)
+      drop_insertion/                      30624  (183 files)
         awaited_tests.rs                     375  [test]
         driver.rs                            149
         exit_paths_tests.rs                  934  [test]
@@ -1500,7 +1500,7 @@ src/
         mod.rs                               101
         test_support.rs                      217  [test]
         tests.rs                            2053  [test]
-        bindings/                           8477  (48 files)
+        bindings/                           8467  (48 files)
           beyond_use.rs                      206
           borrow_alias.rs                     89
           call_moves.rs                      275
@@ -1530,7 +1530,7 @@ src/
           partly_owned_choice.rs             108
           reclaimable_ty.rs                  105
           result_names.rs                    119
-          sole_use_temps.rs                  180
+          sole_use_temps.rs                  170
           split_store.rs                     394
           surrendered_scrutinees.rs           71
           transferred.rs                      94
@@ -1625,20 +1625,21 @@ src/
             lookup.rs                        132
             plan.rs                          126
             vocab.rs                         159
-        program/                            2704  (14 files)
+        program/                            2732  (15 files)
           callee_returns.rs                  288
           closure_env.rs                     325
           collectors.rs                      158
           enum_teardown_check.rs             159
           fresh_locals.rs                    174
           join_ownership.rs                   43
-          mod.rs                              20
+          mod.rs                              21
           owned_object.rs                    105
           path_verdict.rs                    258
           program_facts.rs                   343
           program_facts_tests.rs             281
           program_tables.rs                  180
-          returns_fresh.rs                   329
+          return_paths.rs                    136
+          returns_fresh.rs                   220
           unwind_owners.rs                    41
         reclaim/                            3604  (21 files)
           alias_handoff.rs                    97

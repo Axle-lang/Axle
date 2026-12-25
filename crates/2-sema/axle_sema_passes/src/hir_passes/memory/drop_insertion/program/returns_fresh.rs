@@ -35,31 +35,21 @@
 //! conservative `Unproven`, so an unreached callee's result is never freed by its
 //! caller.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
-use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::{ArraySize, HirType};
 
-use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::query::BindingWrites;
-use axle_hir::visitor;
 
-use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
-use crate::hir_passes::memory::drop_insertion::bindings::parked_locals::ParkedLocals;
-use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
-use crate::hir_passes::memory::drop_insertion::bindings::transferred::Transferred;
 use crate::hir_passes::memory::drop_insertion::elements::taken_element::TakenElementOwners;
-use crate::hir_passes::memory::drop_insertion::fields::taken_field::TakenFields;
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
-use super::fresh_locals::FreshLocals;
-use super::path_verdict::PathCtx;
+use super::return_paths::ReturnPaths;
 
 /// What each function leaves the caller holding, at index `fid.0`.
 ///
@@ -93,43 +83,30 @@ pub(in crate::hir_passes) fn compute_taking(
     dispatch: &TraitDispatch,
     taken: &TakenElementOwners,
 ) -> Vec<ReturnedStorage> {
-    let verdicts: Vec<ReturnedStorage> = program.functions.iter().map(imported_verdict).collect();
-    // The temps a struct literal on a return path may take a buffer over from
-    // — the reading `acquisition` gives the same literal bound by a `let`.
+    let imported: Vec<ReturnedStorage> = program.functions.iter().map(imported_verdict).collect();
     let strings = OwnedStringProducers::build(program);
-    let temps: Vec<SoleUseTemps<'_>> = program
+    let bodies: Vec<(usize, ReturnPaths<'_>)> = program
         .functions
         .iter()
-        .map(|f| SoleUseTemps::of(f, facts, &strings))
-        .collect();
-    // The fields a `return` takes out of a holder the walk releases — the
-    // answer `walk::return_exit` empties the field by.
-    let fields: Vec<TakenFields> = program
-        .functions
-        .iter()
-        .map(|f| TakenFields::of(f, &program.types))
+        .enumerate()
+        .filter_map(|(index, f)| {
+            let paths = ReturnPaths::of(f, facts, &strings, &program.types)?;
+            Some((index, paths))
+        })
         .collect();
     let rounds = u32::try_from(program.functions.len()).unwrap_or(u32::MAX);
-    iterate_to_fixpoint(verdicts, rounds.saturating_add(1), |verdicts| {
+    iterate_to_fixpoint(imported, rounds.saturating_add(1), |proven| {
         let callees = CalleeReturns {
             facts,
-            proven: verdicts,
+            proven,
             dispatch,
         };
-        program
-            .functions
-            .iter()
-            .zip(&temps)
-            .zip(&fields)
-            .zip(verdicts.iter().copied())
-            .map(|(((f, temps), fields), verdict)| {
-                let taken_out = TakenOut {
-                    elements: taken,
-                    fields,
-                };
-                verdict.max(returned_storage_under(f, temps, callees, taken_out))
-            })
-            .collect()
+        let mut climbed = proven.to_vec();
+        for (index, paths) in &bodies {
+            let verdict = &mut climbed[*index];
+            *verdict = (*verdict).max(paths.verdict(callees, taken));
+        }
+        climbed
     })
     .widened()
 }
@@ -241,92 +218,6 @@ pub(super) fn returns_single_owner(ty: &HirType) -> bool {
     )
 }
 
-/// What a `return` of one function takes out of a container the walk releases
-/// before it hands the value over: an object slot of a walked array, or an
-/// object field of a holder.
-#[derive(Clone, Copy)]
-struct TakenOut<'a> {
-    elements: &'a TakenElementOwners,
-    fields: &'a TakenFields,
-}
-
-impl TakenOut<'_> {
-    /// `true` when `value`, returned by `f`, is taken out of its container
-    /// first: the caller is then its only owner.
-    fn takes_out(&self, f: &HirFunction, value: &HirExpr) -> bool {
-        self.elements.takes_out(f.id, value) || self.fields.takes_out(value)
-    }
-}
-
-/// The weakest verdict any of `f`'s return paths earns under the callee
-/// verdicts proven so far, when its declared return is a single-owner type. A
-/// function with no return at all (e.g. an `extern "C"` declaration) is
-/// [`ReturnedStorage::Unproven`].
-fn returned_storage_under(
-    f: &HirFunction,
-    temps: &SoleUseTemps<'_>,
-    callees: CalleeReturns<'_>,
-    taken: TakenOut<'_>,
-) -> ReturnedStorage {
-    if !returns_single_owner(&f.return_type) {
-        return ReturnedStorage::Unproven;
-    }
-    let BindingWrites {
-        locals: written_locals,
-        params: written_params,
-    } = f.body.binding_writes();
-    let transferred = Transferred::of(f, &written_locals, &written_params);
-    let parked = ParkedLocals::of(&f.body, callees.facts, &|target, position| {
-        callees.retains_arg(target, position)
-    });
-    let payload_binders = f.locals_stamped(|local| local.binder_owns_payload);
-    let carried = IndexOnlyLocals::lending_and_carried_out(&f.body, callees.facts);
-    let carried_out: HashSet<LocalId> = f
-        .body
-        .locals_declared_with_new_scalar_buffers()
-        .into_iter()
-        .filter(|local| carried.holds(*local))
-        .collect();
-    let mut ctx = PathCtx {
-        callees,
-        temps,
-        transferred: &transferred,
-        written: &written_locals,
-        parked: &parked,
-        payload_binders: &payload_binders,
-        carried_out: &carried_out,
-        fresh_locals: HashMap::new(),
-    };
-    // The locals that hold a proven value: declared from one and either never
-    // written again or only overwritten by proven stores. Collected in
-    // statement order, so a local declared from another proven local is
-    // proven too.
-    let mut binder = FreshLocals::new(&mut ctx);
-    visitor::walk_hir_block(&mut binder, &f.body);
-    binder.settle();
-    // Explicit returns and the body's own tail; nested block tails are
-    // intermediate values and are not enumerated.
-    let mut verdict = ReturnedStorage::FreshAlloc;
-    let mut saw_return = false;
-    // A stable object slot of a walked array, or an object field of a holder
-    // the walk releases, is taken out before the teardown, and only on the
-    // `return` itself: the same read bound to a local first is not, so it is
-    // asked here rather than in `PathCtx::storage_of`, which also judges initialisers.
-    f.for_each_return_value(|value| {
-        saw_return = true;
-        let path = match taken.takes_out(f, value) {
-            true => ReturnedStorage::SoleOwner,
-            false => ctx.storage_of(value),
-        };
-        verdict = verdict.meet(path);
-    });
-    if saw_return {
-        verdict
-    } else {
-        ReturnedStorage::Unproven
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
@@ -345,23 +236,21 @@ mod tests {
 
     use super::*;
 
-    /// [`returned_storage_under`] for one function on its own: no callee
-    /// verdict is known, so a call on a return path is `Unproven`.
+    /// The verdict of one function on its own: no callee verdict is known, so a
+    /// call on a return path is `Unproven`.
     fn returned_storage(f: &HirFunction) -> ReturnedStorage {
-        let facts = OwnershipFacts::build(&HirProgram::new());
-        returned_storage_under(
-            f,
-            &SoleUseTemps::without_temps(&facts),
-            CalleeReturns {
-                facts: &facts,
-                proven: &[],
-                dispatch: &TraitDispatch::default(),
-            },
-            TakenOut {
-                elements: &TakenElementOwners::default(),
-                fields: &TakenFields::default(),
-            },
-        )
+        let program = HirProgram::new();
+        let facts = OwnershipFacts::build(&program);
+        let strings = OwnedStringProducers::build(&program);
+        let callees = CalleeReturns {
+            facts: &facts,
+            proven: &[],
+            dispatch: &TraitDispatch::default(),
+        };
+        ReturnPaths::of(f, &facts, &strings, &program.types)
+            .map_or(ReturnedStorage::Unproven, |paths| {
+                paths.verdict(callees, &TakenElementOwners::default())
+            })
     }
 
     fn sp() -> Span {
