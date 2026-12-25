@@ -151,7 +151,9 @@ opened, belongs to the expression: `` `${ f("}") }` `` is one hole.
 | `\u{…}` | the character of that hexadecimal code; a surrogate or a code past `10FFFF` names none | every literal |
 
 **A `"…"` string and a `char` end on their line.** A missing quote is reported on
-the line that lacks it, and the lines after it are read as they were written.
+the line that lacks it, and the lines after it are read as they were written. It
+also keeps a line break out of a `"…"`, where its bytes would be the checkout's
+(LF or CRLF) and not the author's: `"\r\n"` says which one is meant.
 
 ### Methods on primitive values
 
