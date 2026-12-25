@@ -12,13 +12,14 @@ use axle_lexer::{is_identifier, tokenize, Token, KEYWORDS};
 const TOKEN_RULES: &str = include_str!("../src/token.rs");
 
 /// What opens the table of the fixed spellings.
-const TABLE: &str = "\ntoken_rules! {\n";
+const TABLE: &str = "token_rules! {";
 
-/// The spelling of every `"…" => Variant,` row of the table.
+/// The spelling of every `"…" => Variant,` row of the table, read line by line:
+/// a checkout may end them in CRLF.
 fn declared_spellings() -> BTreeSet<&'static str> {
-    let (_, table) = TOKEN_RULES.split_once(TABLE).expect("the table is there");
-    let spellings: BTreeSet<&str> = table
+    let spellings: BTreeSet<&str> = TOKEN_RULES
         .lines()
+        .skip_while(|line| *line != TABLE)
         .take_while(|line| *line != "}")
         .filter_map(|line| line.trim_start().strip_prefix('"'))
         .filter_map(|row| row.split_once("\" => "))
