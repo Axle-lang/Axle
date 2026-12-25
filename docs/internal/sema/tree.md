@@ -1959,7 +1959,7 @@ src/
     cursor.rs                                263
     mod.rs                                    31
     tests.rs                                 403  [test]
-  ownership/                                5102  (29 files)
+  ownership/                                5198  (30 files)
     huge_tier.rs                              51
     mod.rs                                    60
     reclaim.rs                               404
@@ -1970,18 +1970,19 @@ src/
       index_only.rs                          271
       mod.rs                                   7
       released_elsewhere.rs                  255
-    param/                                  1856  (10 files)
+    param/                                  1952  (11 files)
       keep.rs                                211
       mod.rs                                  26
       receiver.rs                            136
-      store_away.rs                          445
+      store_away.rs                          369
       capture/                               797  (2 files)
         mod.rs                               399
         walk.rs                              398
-      store_away/                            241  (4 files)
-        forward.rs                            78
-        launch.rs                             52
-        payload_transfer.rs                   41
+      store_away/                            413  (5 files)
+        body_flows.rs                        193
+        forward.rs                            71
+        launch.rs                             45
+        payload_transfer.rs                   34
         target.rs                             70
     retention/                               582  (5 files)
       aliases.rs                             153

@@ -1564,10 +1564,7 @@ The simple case gains almost nothing: two consecutive check passes, which take t
 
 What is needed is dependency-based invalidation: each pass declares what it changes (bodies, signatures, parameter stamps), and the snapshot is rebuilt only if one of its three sources has moved. A stale snapshot costs a leak or a double release.
 
-**Two leads that do not require a cache.**
-
-1. `store_away` still re-reads a body a second time as soon as it binds a parameter to a local. A one-walk survey (bindings and stores as edges) followed by a propagation would give the same table without a second round: this is the form that `nullability::body_reading` took.
-2. `returns_fresh::compute` re-evaluates all functions at each round. Only the callers of a function whose verdict has risen need re-evaluation.
+**A lead that does not require a cache.** `returns_fresh::compute` asks every candidate body again at each round. Only the callers of a function whose verdict has risen need re-evaluation.
 
 **Guard.** The compile-and-run corpus and `opt_floor_equivalence` unchanged; a test that, after each pass, compares the cached snapshot to a rebuilt snapshot; the raw IR byte-for-byte identical on the benches and `compile_pass`.
 

@@ -36,9 +36,9 @@
 //! only co-owned, and a consumer on the boolean would reject every
 //! `Shared`-storing constructor (see [`super::keep`]).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::{FunctionId, LocalId, ParamId, TypeId};
+use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
@@ -57,6 +57,9 @@ use crate::place::escape::trivial_struct_types;
 
 use super::keep::Keep;
 
+use body_flows::{BodyFlows, Forward, Slot};
+
+mod body_flows;
 mod forward;
 mod launch;
 mod payload_transfer;
@@ -92,11 +95,12 @@ pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTa
     let mut seeds: Vec<(u32, Keep)> = Vec::new();
 
     for (fid, f) in program.functions.iter().enumerate() {
-        let mut scan = Scan::new(f.params.len(), program, &tables)
-            .with_payload_binders(f)
-            .with_imported_keeps(f);
-        scan.walk_until_aliases_settle(f);
-        for (param, &keep) in scan.stored.iter().enumerate() {
+        // Nothing passed, nothing to keep.
+        if f.params.is_empty() {
+            continue;
+        }
+        let (stored, forwards) = Scan::new(program, &tables).keeps_of(f);
+        for (param, &keep) in stored.iter().enumerate() {
             if keep.retains() {
                 if let Some(n) = index.of(fid, param) {
                     seeds.push((n as u32, keep));
@@ -105,26 +109,18 @@ pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTa
         }
 
         // The edge runs callee → our parameter (`add_edge(from, to)` makes `to`
-        // inherit). `forwards` names its callee by id and `ParamIndex` is
-        // positional, so the conversion goes through `FunctionIndex`, not dense
-        // ids. The refusals below are unreachable but written out, since a dropped
-        // edge is a retention nobody learns.
-        for &Forward {
-            callee,
-            callee_param,
-            ours,
-        } in &scan.forwards
-        {
-            let (Some(callee_node), Some(to)) =
-                (functions.of(callee), index.of(fid, ours.0 as usize))
-            else {
+        // inherit). An edge that cannot be made is a retention nobody learns, so
+        // our parameter reads as retained instead.
+        for forward in &forwards {
+            let Some(ours) = index.of(fid, forward.ours.0 as usize) else {
                 continue;
             };
-            let Some(from) = index.of(callee_node, callee_param) else {
-                continue;
-            };
-            if edges.add_edge(from, to).is_err() {
-                continue;
+            let theirs = functions
+                .of(forward.callee)
+                .and_then(|callee| index.of(callee, forward.callee_param));
+            let inherits = theirs.is_some_and(|theirs| edges.add_edge(theirs, ours).is_ok());
+            if !inherits {
+                seeds.push((ours as u32, Keep::Retained));
             }
         }
     }
@@ -151,43 +147,11 @@ pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTa
     index.explode_labels(&labels)
 }
 
-/// A frame slot a value can be parked in on its way to the store.
-///
-/// A [`LocalId`] and a [`ParamId`] index disjoint spaces; a map keyed on the
-/// raw integer would answer about local 3 what was proven about parameter 3.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Slot {
-    /// A `let` binding of the callee.
-    Local(LocalId),
-    /// A parameter slot the callee writes to (`ys = xs;`).
-    Param(ParamId),
-}
-
-/// One forwarding edge: a parameter of *this* body reaching a callee's.
-///
-/// Named, not a `(FunctionId, usize, u32)`, whose two parameter positions in
-/// different functions would be told apart only by order.
-#[derive(Debug, Clone, Copy)]
-struct Forward {
-    /// The body the argument reaches.
-    callee: FunctionId,
-    /// Which of the callee's parameters it lands on.
-    callee_param: usize,
-    /// The parameter of this body that was handed over.
-    ours: ParamId,
-}
-
+/// The walk of one body, recording where each value it may own goes.
 struct Scan<'a> {
-    stored: Vec<Keep>,
-    /// The parameters each frame slot may hold; the commonest way a parameter
-    /// reaches a field unspelled at the store.
-    aliases: HashMap<Slot, BTreeSet<ParamId>>,
-    /// Whether the round added an alias, which is what a walk reads back.
-    aliases_grew: bool,
-    /// One per argument position this body forwards a parameter into.
-    forwards: Vec<Forward>,
-    /// The shared call-site resolver every interprocedural pass reads, so none
-    /// disagrees about which body a site enters.
+    flows: BodyFlows,
+    /// The tables a call target is resolved in and a stored type is read
+    /// against.
     program: &'a HirProgram,
     ctors: &'a CtorIndex,
     /// The bodies a trait slot can run, which turn a call through one into
@@ -235,12 +199,9 @@ impl<'r> ScanTables<'r> {
 }
 
 impl<'a> Scan<'a> {
-    fn new(params: usize, program: &'a HirProgram, tables: &'a ScanTables<'a>) -> Self {
+    fn new(program: &'a HirProgram, tables: &'a ScanTables<'a>) -> Self {
         Self {
-            stored: vec![Keep::Nothing; params],
-            aliases: HashMap::new(),
-            aliases_grew: false,
-            forwards: Vec::new(),
+            flows: BodyFlows::default(),
             program,
             ctors: &tables.ctors,
             trait_rows: tables.trait_rows,
@@ -252,21 +213,10 @@ impl<'a> Scan<'a> {
         }
     }
 
-    /// Start each parameter at what the build that compiled the body derived
-    /// ([`HirParameter::body_keep`](axle_hir::program::HirParameter::body_keep)). A
-    /// declaration with no body here has nothing else to be read from, and a
-    /// row left at `Nothing` is the claim "the callee does not keep this".
-    fn with_imported_keeps(mut self, f: &HirFunction) -> Self {
-        for (stored, param) in self.stored.iter_mut().zip(&f.params) {
-            *stored = stored.join(Keep::imported(param.body_keep));
-        }
-        self
-    }
-
-    /// Seed the binders whose declared type owns a payload — the arm values
-    /// whose yield takes a payload out of its enum — and the receiver slot a
-    /// `self` scrutinee names.
-    fn with_payload_binders(mut self, f: &'a HirFunction) -> Self {
+    /// Take in what `f` declares: the binders whose type owns a payload (the arm
+    /// values whose yield takes it out of its enum), the receiver slot a `self`
+    /// scrutinee names, and the type of every slot.
+    fn enter_frame_of(&mut self, f: &'a HirFunction) {
         self.payload_binders = f
             .locals
             .iter()
@@ -276,117 +226,99 @@ impl<'a> Scan<'a> {
         self.self_param = f.receiver_param();
         self.param_tys = f.params.iter().map(|p| &p.ty).collect();
         self.local_tys = f.locals.iter().map(|local| (local.id, &local.ty)).collect();
-        self
     }
 
-    /// Walk `f`'s body until a round adds no alias.
+    /// The rung `f` keeps each of its parameters at, and the callees it hands
+    /// them to.
     ///
-    /// The alias table is the only thing a walk reads back: a store seen
-    /// before the binding it reads misses the parameters that binding holds.
-    /// A round that adds no alias saw the complete table at every node, so
-    /// what it stored and the edges it recorded are final; the edges are
-    /// cleared first because an earlier round recorded them under less.
-    ///
-    /// **No round cap, deliberately**: a cap would stop at a table *smaller*
-    /// than the truth, a retention never learned and then released twice.
-    /// The table only gains entries, so the body's bindings bound the rounds.
-    fn walk_until_aliases_settle(&mut self, f: &HirFunction) {
-        loop {
-            self.aliases_grew = false;
-            self.forwards.clear();
-            walk_hir_block(self, &f.body);
-            if !self.aliases_grew {
-                break;
-            }
-        }
+    /// Each parameter starts at what the build that compiled the body derived
+    /// ([`HirParameter::body_keep`](axle_hir::program::HirParameter::body_keep)). A
+    /// declaration with no body here has nothing else to be read from, and a
+    /// row left at `Nothing` is the claim "the callee does not keep this".
+    fn keeps_of(mut self, f: &'a HirFunction) -> (Vec<Keep>, Vec<Forward>) {
+        self.enter_frame_of(f);
+        walk_hir_block(&mut self, &f.body);
+        let mut stored: Vec<Keep> = f
+            .params
+            .iter()
+            .map(|param| Keep::imported(param.body_keep))
+            .collect();
+        let forwards = self.flows.settle(&mut stored);
+        (stored, forwards)
     }
 
-    /// Raise one of *this* body's parameters to `keep`.
-    ///
-    /// The rung is **joined**, not assigned: a parameter parked as a co-owned
-    /// `Shared` and as an owned buffer is consumed, and the second store must not
-    /// lower what the first proved.
-    ///
-    /// An out-of-range `param` is unreachable (`stored` is sized `f.params.len()`
-    /// and every id came from this body) and checked rather than indexed, since
-    /// dropping it would leave `Nothing`, the double-free direction.
-    fn mark_stored(&mut self, param: ParamId, keep: Keep) {
-        if let Some(slot) = self.stored.get_mut(param.0 as usize) {
-            *slot = slot.join(keep);
-        }
-    }
-
-    /// The parameters `value` **is**, following forms that carry a value
-    /// unchanged; one that computes a new value yields nothing.
+    /// The slots `value` is read from, following the forms that carry a value
+    /// unchanged; one that computes a new value yields none.
     ///
     /// Neither carrier family is spelled here: the wrappers come from
     /// [`HirExpr::peel_transparent`] and the value-out branches from
     /// `ControlFlowRef::for_each_branch`, both total. A hand-kept list leaves a
-    /// value-position `match` unfollowed, answering `false`, the double-free
-    /// direction.
-    fn params_carried_by(&self, value: &HirExpr, out: &mut BTreeSet<ParamId>) {
+    /// value-position `match` unfollowed, answering "no parameter", the
+    /// double-free direction.
+    fn slots_read_by(&self, value: &HirExpr) -> Vec<Slot> {
+        let mut slots = Vec::new();
+        self.collect_slots(value, &mut slots);
+        slots
+    }
+
+    fn collect_slots(&self, value: &HirExpr, slots: &mut Vec<Slot>) {
         let value = value.peel_transparent();
         match &value.kind {
-            HirExprKind::Param(id) => {
-                out.insert(*id);
-                self.extend_from_slot(Slot::Param(*id), out);
-            }
-            HirExprKind::Local(id) => self.extend_from_slot(Slot::Local(*id), out),
-            HirExprKind::SelfExpr => {
-                if let Some(id) = self.self_param {
-                    out.insert(id);
-                }
-            }
+            HirExprKind::Param(id) => slots.push(Slot::Param(*id)),
+            HirExprKind::Local(id) => slots.push(Slot::Local(*id)),
+            HirExprKind::SelfExpr => slots.extend(self.self_param.map(Slot::Param)),
             // Safe as a default only because both carrier sets are closed: a new
             // wrapper breaks `peel_transparent`, a new control-flow variant
             // `ControlFlowRef`.
             _ => {}
         }
         if let Some(cf) = value.as_control_flow() {
-            cf.for_each_branch(|branch| self.params_carried_by(branch, out));
-        }
-    }
-
-    /// Add the parameters already recorded for `slot`, if any.
-    fn extend_from_slot(&self, slot: Slot, out: &mut BTreeSet<ParamId>) {
-        if let Some(known) = self.aliases.get(&slot) {
-            out.extend(known.iter().copied());
+            cf.for_each_branch(|branch| self.collect_slots(branch, slots));
         }
     }
 
     /// Record that `slot` may hold whatever `value` carries.
     fn bind(&mut self, slot: Slot, value: &HirExpr) {
-        let mut carried = BTreeSet::new();
-        self.params_carried_by(value, &mut carried);
-        if carried.is_empty() {
-            return;
-        }
-        let known = self.aliases.entry(slot).or_default();
-        for p in carried {
-            self.aliases_grew |= known.insert(p);
-        }
+        let sources = self.slots_read_by(value);
+        self.flows.bind(slot, sources);
+    }
+
+    /// Record that whatever parameter `value` carries outlives the call at `keep`.
+    fn keep(&mut self, value: &HirExpr, keep: Keep) {
+        let sources = self.slots_read_by(value);
+        self.flows.keep(sources, keep);
     }
 
     /// Record a store of `value` into `target`. A target outliving the call marks
-    /// every parameter the value carries; a frame slot records the alias so a later
+    /// every parameter the value carries; a frame slot records the alias so a
     /// store through it is seen. A parameter slot carries a value as a local does
     /// (`ys = xs;` then `bx.data = ys` parks `xs`).
     fn note(&mut self, target: &HirLValue, value: &HirExpr) {
         match target {
-            HirLValue::Local(id) => return self.bind(Slot::Local(*id), value),
-            HirLValue::Param(id) => return self.bind(Slot::Param(*id), value),
-            _ => {}
+            HirLValue::Local(id) => self.bind(Slot::Local(*id), value),
+            HirLValue::Param(id) => self.bind(Slot::Param(*id), value),
+            HirLValue::Field { .. }
+            | HirLValue::Index { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => {
+                if self.target_outlives(target) {
+                    // The rung comes from the **stored** value's type, not the
+                    // peeled form's, which a cast may have changed.
+                    self.keep(value, Keep::of_stored_type(&value.ty, self.program));
+                }
+            }
         }
-        if !self.target_outlives(target) {
-            return;
-        }
-        let mut carried = BTreeSet::new();
-        self.params_carried_by(value, &mut carried);
-        // The rung comes from the **stored** value's type, not the peeled
-        // form's, which a cast may have changed.
-        let keep = Keep::of_stored_type(&value.ty, self.program);
-        for p in carried {
-            self.mark_stored(p, keep);
+    }
+
+    /// Record the arguments an allocation passes its constructor, whose
+    /// parameter 0 is the object being built. Any other expression runs none.
+    ///
+    /// Asked of every form no other rule claims: `resolve_alloc` answers for
+    /// every tier, so a new one is read here rather than silently missed.
+    fn note_allocation(&mut self, expr: &HirExpr) {
+        let constructor = resolve_alloc(self.program, self.ctors, expr);
+        if let (Some(edge), Some(args)) = (constructor, expr.allocation_args()) {
+            self.note_forward(edge, args, ALLOC_SELF_OFFSET);
         }
     }
 }
@@ -409,23 +341,10 @@ impl HirVisit for Scan<'_> {
             // Retained here too if the callee retains it; this body alone cannot say.
             HirExprKind::Call(c) => {
                 let edge = resolve_target(self.program, self.ctors, &c.target);
-                self.note_call(edge, &c.args)
+                self.note_call(edge, &c.args);
             }
             HirExprKind::Match(m) => self.note_arm_value_transfer(m),
-            // `new Class(args)` enters the constructor (parameter 0 is the receiver).
-            // The default arm, not a list: `resolve_alloc` answers every tier, so a
-            // fifth tier arrives here instead of a silently missing edge.
-            _ => {
-                let Some(edge) = resolve_alloc(self.program, self.ctors, e) else {
-                    walk_hir_expr(self, e);
-                    return;
-                };
-                let Some(args) = e.allocation_args() else {
-                    walk_hir_expr(self, e);
-                    return;
-                };
-                self.note_forward(edge, args, ALLOC_SELF_OFFSET)
-            }
+            _ => self.note_allocation(e),
         }
         walk_hir_expr(self, e);
     }
@@ -436,15 +355,23 @@ impl HirVisit for Scan<'_> {
 /// A write to the callee's own `Local` or `Param` slot dies with the frame.
 /// **Everything else is assumed to survive** (a field, an element, a global, a
 /// deref, any lvalue added later): an unrecognised shape must read as "escapes",
-/// since guessing the other way is a double free. Read here and by the ownership
-/// walk (where the same place makes the store a move), so the two cannot disagree
-/// about which stores outlive a frame.
+/// since guessing the other way is a double free. The ownership checks and
+/// `payload_binder_move` read it to call a store a move, so they cannot disagree
+/// about which stores outlive a frame. The scan above asks the finer
+/// `Scan::target_outlives`, which also knows the struct values of the frame.
 pub fn outlives_the_binding(target: &HirLValue) -> bool {
     !matches!(target, HirLValue::Local(_) | HirLValue::Param(_))
 }
 
 #[cfg(test)]
 mod tests {
+    use axle_diagnostics::Span;
+    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::{AccessBytes, BodyKeep};
+
+    use axle_hir::program::HirParameter;
+
     use super::*;
     use crate::test_support::analyze_code;
 
@@ -453,12 +380,13 @@ mod tests {
     fn empty_program() -> HirProgram {
         HirProgram::default()
     }
-    use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
-    use axle_hir_core::ty::{ArraySize, HirType};
-    use axle_hir_core::verdict::{AccessBytes, BodyKeep};
 
-    use axle_hir::program::HirParameter;
+    /// What a hand-built scan keeps of each of `params` parameters.
+    fn stored_by(scan: &Scan<'_>, params: usize) -> Vec<Keep> {
+        let mut stored = vec![Keep::Nothing; params];
+        scan.flows.settle(&mut stored);
+        stored
+    }
 
     fn param(id: u32) -> HirExpr {
         HirExpr::new(
@@ -527,7 +455,7 @@ mod tests {
         let program = empty_program();
         let rows = TraitRows::default();
         let tables = ScanTables::build(&program, &rows);
-        let mut scan = Scan::new(2, &program, &tables);
+        let mut scan = Scan::new(&program, &tables);
         let buffer = HirExpr::new(
             HirNodeId::new(0),
             Span::new(0, 1),
@@ -538,7 +466,7 @@ mod tests {
             HirExprKind::Param(ParamId::new(1)),
         );
         scan.note(&field_target(), &buffer);
-        assert_eq!(scan.stored, vec![Keep::Nothing, Keep::Sole]);
+        assert_eq!(stored_by(&scan, 2), vec![Keep::Nothing, Keep::Sole]);
     }
 
     /// A field store of a scalar is seen and claims nothing: the callee copies
@@ -550,9 +478,9 @@ mod tests {
         let program = empty_program();
         let rows = TraitRows::default();
         let tables = ScanTables::build(&program, &rows);
-        let mut scan = Scan::new(2, &program, &tables);
+        let mut scan = Scan::new(&program, &tables);
         scan.note(&field_target(), &param(1));
-        assert_eq!(scan.stored, vec![Keep::Nothing, Keep::Nothing]);
+        assert_eq!(stored_by(&scan, 2), vec![Keep::Nothing, Keep::Nothing]);
     }
 
     #[test]
@@ -560,9 +488,9 @@ mod tests {
         let program = empty_program();
         let rows = TraitRows::default();
         let tables = ScanTables::build(&program, &rows);
-        let mut scan = Scan::new(2, &program, &tables);
+        let mut scan = Scan::new(&program, &tables);
         scan.note(&HirLValue::Local(LocalId::new(0)), &param(1));
-        assert_eq!(scan.stored, vec![Keep::Nothing, Keep::Nothing]);
+        assert_eq!(stored_by(&scan, 2), vec![Keep::Nothing, Keep::Nothing]);
     }
 
     #[test]
@@ -570,7 +498,7 @@ mod tests {
         let program = empty_program();
         let rows = TraitRows::default();
         let tables = ScanTables::build(&program, &rows);
-        let mut scan = Scan::new(1, &program, &tables);
+        let mut scan = Scan::new(&program, &tables);
         let local = HirExpr::new(
             HirNodeId::new(0),
             Span::new(0, 1),
@@ -578,7 +506,7 @@ mod tests {
             HirExprKind::Local(LocalId::new(0)),
         );
         scan.note(&field_target(), &local);
-        assert_eq!(scan.stored, vec![Keep::Nothing]);
+        assert_eq!(stored_by(&scan, 1), vec![Keep::Nothing]);
     }
 
     /// The rung is read off the **stored value's type**, which is the whole
@@ -606,13 +534,13 @@ mod tests {
             HirExprKind::Param(ParamId::new(1)),
         );
 
-        let mut takes = Scan::new(2, &program, &tables);
+        let mut takes = Scan::new(&program, &tables);
         takes.note(&field_target(), &buffer);
-        assert_eq!(takes.stored, vec![Keep::Nothing, Keep::Sole]);
+        assert_eq!(stored_by(&takes, 2), vec![Keep::Nothing, Keep::Sole]);
 
-        let mut co_owns = Scan::new(2, &program, &tables);
+        let mut co_owns = Scan::new(&program, &tables);
         co_owns.note(&field_target(), &shared);
-        assert_eq!(co_owns.stored, vec![Keep::Nothing, Keep::Retained]);
+        assert_eq!(stored_by(&co_owns, 2), vec![Keep::Nothing, Keep::Retained]);
     }
 
     /// A parameter parked twice is read at the strongest rung either store
@@ -623,7 +551,7 @@ mod tests {
         let program = empty_program();
         let rows = TraitRows::default();
         let tables = ScanTables::build(&program, &rows);
-        let mut scan = Scan::new(2, &program, &tables);
+        let mut scan = Scan::new(&program, &tables);
 
         let shared = HirExpr::new(
             HirNodeId::new(0),
@@ -642,10 +570,10 @@ mod tests {
         );
 
         scan.note(&field_target(), &shared);
-        assert_eq!(scan.stored, vec![Keep::Nothing, Keep::Retained]);
+        assert_eq!(stored_by(&scan, 2), vec![Keep::Nothing, Keep::Retained]);
         scan.note(&field_target(), &buffer);
         assert_eq!(
-            scan.stored,
+            stored_by(&scan, 2),
             vec![Keep::Nothing, Keep::Sole],
             "one sole store is enough"
         );
