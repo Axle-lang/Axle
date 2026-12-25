@@ -12,7 +12,7 @@
     ├─► reach probe: whole-program module, lowered serially ─► defined_symbols
     │                                                          (live bodies only)
     ▼
- units::plan  (LPT by expanded_size; foldable bodies Replicated into every unit)
+ units::plan  (stretches of equal expanded_size; foldable bodies Replicated into every unit)
     │
     ├──────────────┬──────────────┬─────────── …
     ▼              ▼              ▼
@@ -78,9 +78,21 @@ not that number and is not a usable proxy: a function that reads as a few dozen
 statements arrives as tens of thousands of IR lines once the Axle-side folding
 has happened.
 
-Placement is longest-processing-time-first: heaviest function into the lightest
-unit so far. `units::plan` sorts the bodies by `(weight descending, index
-ascending)`, and `lightest_unit` answers the earliest unit on a tie.
+Each unit owns one **stretch** of the program: `units::neighbouring_runs` cuts the
+bodies, in program order, into consecutive runs of comparable weight.
+
+```text
+ program order   a  b  c  d  │  e  │  f  g  h  i  j
+ weight          3  2  4  3  │ 14  │  2  3  2  4  1
+                 └─ unit 0 ─┘ unit 1 └── unit 2 ──┘
+```
+
+| Question | Answer |
+|---|---|
+| Why neighbours | every unit folds its own copy of each replicated and library body it reaches; bodies declared together tend to reach the same ones, so they share a copy |
+| Where a run stops | at the body that would carry it further past its share than leaving it out falls short |
+| A body heavier than a share | it ends its run, and the share of the next runs is taken again from what is left |
+| What balance it gives up | a run can miss its share by half a body, where dealing out the heaviest first evens the units more finely |
 
 The
 same program at the same unit count therefore yields the same partition, the
