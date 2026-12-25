@@ -3870,3 +3870,72 @@ At `-O 2` LLVM removes the object of this small program. With a list filled by `
 **Severity**: 🟠 (silent leak, one object a call).
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, Windows 11, 2026-12-25.
+
+### §1246 — The value a field held is never freed once any function names that field's value 🟠
+
+```axle
+class Pool {
+    pub items : i32[];
+
+    Pool() {
+        self.items = new i32[8];
+    }
+}
+
+class Tree {
+    pub pool : Pool;
+
+    Tree() {
+        self.pool = new Pool();
+    }
+}
+
+class Input {
+    pub tree : Tree;
+
+    Input() {
+        self.tree = new Tree();
+    }
+
+    pub static fn over(own tree : Tree) : Input {
+        var out : Input = new Input();
+        out.tree = tree;
+        return out;
+    }
+}
+@inline(never)
+fn step(i : i32) : i64 {
+    var tree : Tree = new Tree();
+    tree.pool.items[1] = i;
+    let input : Input = Input::over(own tree);
+    let t : Tree = input.tree;
+    return t.pool.items[1] as i64;
+}
+
+fn main() : i32 {
+    var sum : i64 = 0;
+    for (i of 0..100) {
+        sum += step(i);
+    }
+    println("${sum}");
+    return 0;
+}
+```
+
+| Level | Allocations | Frees |
+|---|---|---|
+| `-O 0`, `-O 1` | 700 | 400 |
+| `-O 2` | 400 | 400 (the unused object is never made) |
+
+The installed 0.25.0 and 0.25.0-dev (`bc9f595`) give the same counts. The constructor makes a `Tree`, `out.tree = tree` replaces it, and the replaced one is lost: three blocks a call. Reading `input.tree.pool.items[1]` without the name `t`, 700 are freed out of 700, at every level.
+
+**What the compiler says** (`--emit=decisions`, on the larger program below): « drop_insertion declined(DisplacedValueShared): keep the value in the field alone: read it out without keeping a second name for it ». The name `t` is made after the store, on another object than the one displaced, and the displaced one has just been made by `new Input()` in the same body: nothing else can hold it.
+
+**Regression in a larger program**: a decoder with this shape lost nothing with the installed 0.25.0 and loses the whole displaced object with 0.25.0-dev (`591dfe8`, then `bc9f595`), 278,000 blocks for one load of its tables. Which read of the field changed the verdict there is not known; the program above leaks with both.
+
+**Fix**: a value displaced from an object made in the same body, whose field nothing has read since, is owned alone whatever the rest of the program does with the field. The verdict is taken per store, not per field.
+**Workaround**: give the value to the constructor, so that nothing is displaced.
+**Guard**: the program above at every level, frees equal to allocations; and its opposite, where the field is named before the store and the name used after it, must not free early.
+**Severity**: 🟠 (silent leak, one object graph a call).
+**Size**: to be measured.
+**Source**: requested by a server program, Windows 11, 2026-12-25.

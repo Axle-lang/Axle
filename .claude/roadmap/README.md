@@ -752,6 +752,8 @@ The table below says where each id lives today. It is the only place to update w
 | `§1243` | A loop that copies an array of `Shared` becomes a raw copy that counts no reference: the handles are freed while in use | [`bugs.md`](bugs.md) |
 | `§1244` | An object is never freed when the function returns the plain array copy one of its methods made | [`bugs.md`](bugs.md) |
 | `§1245` | No MCP tool answers « what does the compiler make of this region, and what can go wrong there » with the project around it | [`tooling.md`](tooling.md) |
+| `§1246` | The value a field held is never freed once any function names that field's value | [`bugs.md`](bugs.md) |
+| `§1247` | Splitting into codegen units makes LLVM do several times the work: a server never finishes at the default | [`perf.md`](perf.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

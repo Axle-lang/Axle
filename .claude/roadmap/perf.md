@@ -157,6 +157,7 @@ size and build time. Each entry carries a **Cost** (🔴 hot path, 🟡 occasion
 | 1240 | A graph of objects dropped together is released one block at a time | 🟠 | Requested by a server program |
 | 1241 | An array filled whole by a copy loop is zeroed first | 🟡 | Requested by a server program |
 | 1242 | The position of the least element, and a copy in reverse order, are left to scalar code | 🟢 | Requested by a server program |
+| 1247 | Splitting into codegen units makes LLVM do several times the work: a server never finishes at the default | 🔴 | Requested by a server program |
 
 ---
 
@@ -3683,3 +3684,26 @@ The least value alone is vectorised; adding `at = i` beside it is what stops the
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/auto_vectorize/`.
 **Size**: M
 **Source**: requested by a server program, axle 0.25.0, Windows 11, Ryzen 9 9900X, `-O 2`, 2026-12-25. Best of nine rounds or more.
+
+### §1247 — Splitting into codegen units makes LLVM do several times the work: a server never finishes at the default 🔴
+
+Whole build at `-O 2`, 24 logical cores. « Default » is no `--codegen-units`.
+
+| Program | 0.25.0 installed, default | 0.25.0-dev `bc9f595`, default | the same, `--codegen-units 1` |
+|---|---|---|---|
+| a server | 22 s | stopped at 100 s, not finished | **36 s** (LLVM 20.8 s) |
+| one test program | 12.2 s | 26.9 s (LLVM 22.1 s) | **8.9 s** (LLVM 4.5 s) |
+
+With `591dfe8` the server was stopped at 900 s, and the test program took 77 s by default against 17 s in one unit, 57 s in four. `bc9f595` holds « a unit is a stretch of the program », which helps and does not settle it.
+
+**It is not the program that grew**: the raw IR of the test program goes from 108,887 to 114,211 instructions (+5 %) between the two compilers. The builds ran beside others, so read the ratios, not the seconds.
+
+**Likely cause, not proven**: every unit folds its own copy of each library and replicated body it reaches, and optimises it again (`§1125` measures the same thing in machine code).
+
+**Direction**: the default stays at one unit when the copies outweigh the split; a body is optimised once and the other units see only its declaration, or a copy small enough to inline.
+**Workaround**: `--codegen-units 1`.
+**Guard**: a bench of build time on a program of several packages: the default is never slower than one unit.
+**Where**: `crates/3-codegen/axle_codegen_lowering/src/units.rs`.
+**Size**: M
+**See also** `§1125`, `§625`.
+**Source**: requested by a server program, Windows 11, Ryzen 9 9900X, 2026-12-25.
