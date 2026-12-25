@@ -1302,7 +1302,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              79834  (472 files)
+  hir_passes/                              79899  (473 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1482,7 +1482,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                46335  (278 files)
+    memory/                                46400  (279 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           127
       exception_message.rs                   325
@@ -1496,7 +1496,7 @@ src/
       refcount_balance.rs                    406
       result_alias.rs                        144
       retention.rs                            58
-      drop_insertion/                      30629  (183 files)
+      drop_insertion/                      30694  (184 files)
         awaited_tests.rs                     375  [test]
         driver.rs                            149
         exit_paths_tests.rs                  934  [test]
@@ -1590,16 +1590,17 @@ src/
             named_slots.rs                   110
           unique_array_params/                 0  (1 files)
             tests.rs                         118  [test]
-        fields/                             2911  (18 files)
-          accessor_views.rs                  276
+        fields/                             2976  (19 files)
+          accessor_views.rs                  279
           array_view_tests.rs                122  [test]
+          caller_reach.rs                    148
           decline.rs                          35
           disqualifier.rs                    389
           enum_view_tests.rs                 142  [test]
-          field_plan.rs                      412
+          field_plan.rs                      413
           field_store.rs                     360
-          field_writers.rs                   335
-          mod.rs                              30
+          field_writers.rs                   247
+          mod.rs                              31
           own_param_moves.rs                  59
           snapshot.rs                         63
           store_order_tests.rs               123  [test]

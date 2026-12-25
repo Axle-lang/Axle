@@ -19,47 +19,68 @@
 //! answer only ever grows, so a doubt keeps the field disqualified — a leak,
 //! never a release under a live view.
 //!
-//! Entry: filled while each body is walked. Exit: read once, after the last
-//! body, by the solve that decides eligibility.
+//! Entry: filled while each body is walked. Exit: read once, after the last body,
+//! through the [`CallerReach`](super::caller_reach::CallerReach) that closes it over
+//! the call graph.
 
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::verdict::{FieldSlot, Wait};
+use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_kernel::dataflow::propagate_bounded;
+
+/// The functions that do something to an object's storage, told apart by whose
+/// object it is.
+#[derive(Default)]
+pub(super) struct Doers {
+    /// They do it to an object that may be anybody's: whoever runs them feels it.
+    pub(super) anywhere: HashSet<FunctionId>,
+    /// Constructors, on the object they are building. The object is new, so no view
+    /// of it exists outside the constructor: a function that merely builds one feels
+    /// nothing, and one that calls the body on its own object does.
+    pub(super) own_object: HashSet<FunctionId>,
+}
+
+impl Doers {
+    fn note(&mut self, function: FunctionId, target: Target) {
+        match target {
+            Target::Anybodys => self.anywhere.insert(function),
+            Target::UnderConstruction => self.own_object.insert(function),
+        };
+    }
+}
+
+/// Whose object a write lands on.
+#[derive(Clone, Copy)]
+enum Target {
+    Anybodys,
+    /// The one the running constructor is building.
+    UnderConstruction,
+}
 
 /// What the walked bodies say about which functions store into which fields.
 #[derive(Default)]
 pub(super) struct FieldWriters {
-    /// The fields each function stores into itself, by function id.
-    stores: HashMap<FunctionId, HashSet<FieldSlot>>,
+    /// The functions that store into each field themselves.
+    pub(super) stores: HashMap<FieldSlot, Doers>,
     /// The functions that may store into any field: they run code the walk
     /// cannot follow.
-    unbounded: HashSet<FunctionId>,
+    pub(super) unbounded: HashSet<FunctionId>,
     /// The functions that call each callee, by callee id.
-    callers_of: HashMap<FunctionId, HashSet<FunctionId>>,
+    pub(super) callers_of: HashMap<FunctionId, HashSet<FunctionId>>,
     /// The functions that build an object by running each constructor, by
     /// constructor id.
-    constructed_by: HashMap<FunctionId, HashSet<FunctionId>>,
+    pub(super) constructed_by: HashMap<FunctionId, HashSet<FunctionId>>,
     /// The constructors of the program.
     constructors: HashSet<FunctionId>,
-    /// The fields a constructor stores into on the object it is building. The
-    /// object is new, so no view of it exists outside the constructor and a
-    /// function that merely builds one rebinds nothing it could be viewing.
-    fresh_stores: HashMap<FunctionId, HashSet<FieldSlot>>,
-    /// The constructors that overwrite a pointer-carrying field of the object
-    /// they are building.
-    fresh_releasers: HashSet<FunctionId>,
     /// The functions that may release an object they did not allocate: one that
     /// overwrites a pointer-carrying place, runs a release statement or passes a
     /// pointer to a callee that takes it over.
-    releasers: HashSet<FunctionId>,
+    pub(super) releasers: Doers,
     /// The classes some class extends: a method call on one may run a
     /// descendant's override, a body the call does not name.
     overridable_classes: HashSet<TypeId>,
@@ -67,8 +88,7 @@ pub(super) struct FieldWriters {
 
 impl FieldWriters {
     /// A walk that has recorded nothing yet, where a method call on one of
-    /// `overridable_classes` may run an override it does not name. The tables
-    /// stay private: only the walk fills them.
+    /// `overridable_classes` may run an override it does not name.
     pub(super) fn over(
         overridable_classes: HashSet<TypeId>,
         constructors: HashSet<FunctionId>,
@@ -80,9 +100,9 @@ impl FieldWriters {
         }
     }
 
-    /// The classes some class extends, as the walk was given them.
-    pub(super) fn overridable_classes(&self) -> &HashSet<TypeId> {
-        &self.overridable_classes
+    /// The classes some class extends, handed back once the walk is over.
+    pub(super) fn into_overridable_classes(self) -> HashSet<TypeId> {
+        self.overridable_classes
     }
 
     /// `function` evaluates `expr`; record what that node alone lets it write.
@@ -92,30 +112,21 @@ impl FieldWriters {
         expr: &HirExpr,
         facts: &OwnershipFacts,
     ) {
-        let builds_itself = |target: &HirExpr| {
-            self.constructors.contains(&function)
-                && matches!(target.peel_casts().kind, HirExprKind::SelfExpr)
+        let write = expr.field_write();
+        let target = match write.as_ref() {
+            Some(write) if self.builds(function, write.receiver) => Target::UnderConstruction,
+            Some(_) | None => Target::Anybodys,
         };
-        let fresh = expr
-            .field_write()
-            .is_some_and(|write| builds_itself(write.receiver));
-        if let Some(write) = expr.field_write() {
-            let stores = match fresh {
-                true => &mut self.fresh_stores,
-                false => &mut self.stores,
-            };
-            stores.entry(function).or_default().insert(write.slot());
+        if let Some(write) = write {
+            let storing = self.stores.entry(write.slot()).or_default();
+            storing.note(function, target);
         }
         if expr.kind.runs_code_the_walk_cannot_follow() {
             self.unbounded.insert(function);
         }
         if let HirExprKind::Assign(assign) = &expr.kind {
             if !assign.value.ty.names_no_storage() {
-                let releasers = match fresh {
-                    true => &mut self.fresh_releasers,
-                    false => &mut self.releasers,
-                };
-                releasers.insert(function);
+                self.releasers.note(function, target);
             }
         }
         if let HirExprKind::Call(call) = &expr.kind {
@@ -124,18 +135,18 @@ impl FieldWriters {
                 !arg.ty.names_no_storage() && !facts.lends_arg(&call.target, i, &expr.ty)
             });
             if takes_over {
-                self.releasers.insert(function);
+                self.releasers.note(function, Target::Anybodys);
             }
         }
-        if let HirExprKind::HeapAlloc(site)
-        | HirExprKind::StackAlloc(site)
-        | HirExprKind::SharedAlloc(site) = &expr.kind
-        {
-            self.note_construction(function, site.ctor_fid);
+        if expr.alloc_tier().is_some() {
+            self.note_construction(function, expr.allocation_ctor_fid());
         }
-        if let HirExprKind::ArenaAlloc(site) = &expr.kind {
-            self.note_construction(function, site.ctor_fid);
-        }
+    }
+
+    /// Whether `receiver` is the object `function` is building.
+    fn builds(&self, function: FunctionId, receiver: &HirExpr) -> bool {
+        self.constructors.contains(&function)
+            && matches!(receiver.peel_casts().kind, HirExprKind::SelfExpr)
     }
 
     /// `function` runs `stmt`; record what the statement alone lets it write.
@@ -162,7 +173,7 @@ impl FieldWriters {
                 | HirStmtKind::DropClosureEnv { .. }
                 | HirStmtKind::ReclaimSlot { .. }
         ) {
-            self.releasers.insert(function);
+            self.releasers.note(function, Target::Anybodys);
         }
     }
 
@@ -176,15 +187,10 @@ impl FieldWriters {
             }
         }
         if let Some(callee) = facts.resolve(target).map(FunctionId::new) {
-            match target {
-                HirCallTarget::Constructor(_) => self.add_construction(function, callee),
-                HirCallTarget::TraitMethod { .. }
-                | HirCallTarget::Indirect(_)
-                | HirCallTarget::Function(_)
-                | HirCallTarget::Method { .. }
-                | HirCallTarget::Builtin(_)
-                | HirCallTarget::VectorBuiltin { .. }
-                | HirCallTarget::Import(_) => self.add_edge(function, callee),
+            let constructs = matches!(target, HirCallTarget::Constructor(_));
+            match constructs {
+                true => self.add_construction(function, callee),
+                false => self.add_edge(function, callee),
             }
             return;
         }
@@ -216,7 +222,7 @@ impl FieldWriters {
     }
 
     /// `caller` runs the body of function `callee`.
-    fn add_edge(&mut self, caller: FunctionId, callee: FunctionId) {
+    pub(super) fn add_edge(&mut self, caller: FunctionId, callee: FunctionId) {
         self.callers_of.entry(callee).or_default().insert(caller);
     }
 
@@ -226,209 +232,5 @@ impl FieldWriters {
             .entry(constructor)
             .or_default()
             .insert(builder);
-    }
-
-    /// The functions that may store into `key` while they run, as a mask over
-    /// `program.functions`: a function that stores it, one that may store
-    /// anything, and every caller of either.
-    ///
-    /// A callee with no body in this build is a writer of everything, unless it
-    /// is a native shim that returns, which cannot reach an Axle field. A shim
-    /// declared `@wait(parks)` is a writer of everything too: while the task is
-    /// parked another one runs and stores.
-    pub(super) fn may_rebind(&self, program: &HirProgram, key: FieldSlot) -> Vec<bool> {
-        let storing = |stores: &HashMap<FunctionId, HashSet<FieldSlot>>| -> Vec<FunctionId> {
-            stores
-                .iter()
-                .filter(|(_, fields)| fields.contains(&key))
-                .map(|(function, _)| *function)
-                .collect()
-        };
-        self.reaching_callers(
-            program,
-            Seeds {
-                anywhere: storing(&self.stores),
-                own_object: storing(&self.fresh_stores),
-            },
-        )
-    }
-
-    /// The functions that may release an object while they run, as a mask over
-    /// `program.functions`: a releaser, a function that may run anything, and
-    /// every caller of either.
-    pub(super) fn may_release_a_holder(&self, program: &HirProgram) -> Vec<bool> {
-        self.reaching_callers(
-            program,
-            Seeds {
-                anywhere: self.releasers.iter().copied().collect(),
-                own_object: self.fresh_releasers.iter().copied().collect(),
-            },
-        )
-    }
-
-    /// The seeds, the functions that may run anything, and every caller of
-    /// either, as a mask over `program.functions`.
-    ///
-    /// A seed of the object a constructor is building reaches its callers but
-    /// not the functions that build an object with it.
-    fn reaching_callers(&self, program: &HirProgram, seeds: Seeds) -> Vec<bool> {
-        let runs_unseen_code = |callee: FunctionId| {
-            program.functions.get(callee.0 as usize).is_none_or(|f| {
-                match (f.holds_a_body(), f.is_native, f.wait) {
-                    (true, _, _) => false,
-                    (false, false, _) => true,
-                    // A shim cannot reach an Axle field itself, but one that
-                    // parks the task lets another task store into it meanwhile.
-                    (false, true, Wait::Parks) => true,
-                    (false, true, Wait::Returns) => false,
-                }
-            })
-        };
-        let callers_of_unseen = self
-            .callers_of
-            .iter()
-            .chain(&self.constructed_by)
-            .filter(|(callee, _)| runs_unseen_code(**callee))
-            .flat_map(|(_, callers)| callers.iter().copied());
-        let anywhere: Vec<u32> = seeds
-            .anywhere
-            .into_iter()
-            .chain(self.unbounded.iter().copied())
-            .chain(callers_of_unseen)
-            .map(|function| function.0)
-            .collect();
-        let count = program.functions.len();
-        let mut mask = propagate_bounded(count, anywhere, |index| {
-            let function = FunctionId::new(index);
-            self.callers_of
-                .get(&function)
-                .into_iter()
-                .chain(self.constructed_by.get(&function))
-                .flatten()
-                .map(|caller| caller.0)
-                .collect::<Vec<u32>>()
-        });
-        let own_object = seeds.own_object.into_iter().map(|function| function.0);
-        let through_calls = propagate_bounded(count, own_object, |index| {
-            self.callers_of
-                .get(&FunctionId::new(index))
-                .into_iter()
-                .flatten()
-                .map(|caller| caller.0)
-                .collect::<Vec<u32>>()
-        });
-        for (reached, other) in mask.iter_mut().zip(through_calls) {
-            *reached |= other;
-        }
-        mask
-    }
-}
-
-/// The functions a reach query starts from.
-struct Seeds {
-    /// Functions whose effect is felt by whoever runs them.
-    anywhere: Vec<FunctionId>,
-    /// Constructors whose effect lands on the object they build: felt by their
-    /// callers, not by the functions that construct an object with them.
-    own_object: Vec<FunctionId>,
-}
-
-#[cfg(test)]
-mod tests {
-    use axle_hir::program::HirFunction;
-
-    use super::*;
-
-    const KEY: FieldSlot = FieldSlot {
-        origin: TypeId::new(1),
-        index: 0,
-    };
-    const OTHER_KEY: FieldSlot = FieldSlot {
-        origin: TypeId::new(1),
-        index: 1,
-    };
-
-    /// A program of `count` functions, each with a body.
-    fn program_of(count: usize) -> HirProgram {
-        let mut program = HirProgram::new();
-        for _ in 0..count {
-            program.push_function(Default::default());
-        }
-        program
-    }
-
-    #[test]
-    fn test_field_writers_store_reaches_its_callers_and_no_one_else() {
-        let program = program_of(3);
-        let mut writers = FieldWriters::default();
-        writers
-            .stores
-            .entry(FunctionId::new(2))
-            .or_default()
-            .insert(KEY);
-        writers.add_edge(FunctionId::new(1), FunctionId::new(2));
-        assert_eq!(
-            writers.may_rebind(&program, KEY),
-            vec![false, true, true],
-            "the storing function and its caller may rebind the field; a bystander may not"
-        );
-        assert_eq!(
-            writers.may_rebind(&program, OTHER_KEY),
-            vec![false, false, false],
-            "a store of one field says nothing about another"
-        );
-    }
-
-    /// A native shim that parks the task lets another task store into any field
-    /// while the caller waits, so the caller may rebind it; the same shim that
-    /// returns reaches no Axle field. Reddens when the `Wait::Parks` arm of
-    /// `runs_unseen_code` is removed: the first assertion then reads `[false, false]`.
-    #[test]
-    fn test_field_writers_parking_native_callee_rebinds_every_field() {
-        let native = |wait| HirFunction {
-            id: FunctionId::new(1),
-            is_native: true,
-            wait,
-            ..Default::default()
-        };
-        for (wait, expected) in [(Wait::Parks, true), (Wait::Returns, false)] {
-            let mut program = program_of(1);
-            program.push_function(native(wait));
-            let mut writers = FieldWriters::default();
-            writers.add_edge(FunctionId::new(0), FunctionId::new(1));
-            assert_eq!(
-                writers.may_rebind(&program, KEY),
-                vec![expected, false],
-                "a caller of a native shim that {wait:?} may rebind a field only when it parks"
-            );
-        }
-    }
-
-    #[test]
-    fn test_field_writers_unbounded_function_rebinds_every_field() {
-        let program = program_of(2);
-        let mut writers = FieldWriters::default();
-        writers.unbounded.insert(FunctionId::new(1));
-        assert_eq!(writers.may_rebind(&program, OTHER_KEY), vec![false, true]);
-    }
-
-    #[test]
-    fn test_field_writers_call_to_a_function_with_no_body_makes_the_caller_unbounded() {
-        let program = program_of(1);
-        let mut writers = FieldWriters::default();
-        writers.add_edge(FunctionId::new(0), FunctionId::new(9));
-        assert_eq!(
-            writers.may_rebind(&program, KEY),
-            vec![true],
-            "a callee the program holds no function for may run anything"
-        );
-    }
-
-    #[test]
-    fn test_field_writers_edge_to_a_pure_body_leaves_the_caller_clear() {
-        let program = program_of(2);
-        let mut writers = FieldWriters::default();
-        writers.add_edge(FunctionId::new(0), FunctionId::new(1));
-        assert_eq!(writers.may_rebind(&program, KEY), vec![false, false]);
     }
 }
