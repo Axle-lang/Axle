@@ -102,8 +102,8 @@
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | 🟡 | Security and supply chain |
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
 | `§1105` | The fact layer's tests lower sources through a second harness with a narrower prelude | 🟢 | tests · sema |
-| `§1160` | Diagnostics are drawn for a human eye: consolidate them for an agent | 🟠 | Requested by `cubecore` |
-| `§1161` | No MCP server for people who write Axle: it is not shipped, and nothing asks the language server | 🟠 | Requested by `cubecore` |
+| `§1160` | Diagnostics are drawn for a human eye: consolidate them for an agent | 🟠 | Requested by a server program |
+| `§1161` | No MCP server for people who write Axle: it is not shipped, and nothing asks the language server | 🟠 | Requested by a server program |
 
 ---
 
@@ -412,7 +412,7 @@ fix.
 
 Each recent break was migrated by throwaway scripts that read the diagnostics: `let mut`
 → `var`, the `mut` / `own` marks at call sites (E0798, more than 500 sites in the samples, the tests
-Rust and the docs), `copy` (E0799). ludax still has 6 145 `let mut`, 4 703 `mut` parameters whose
+Rust and the docs), `copy` (E0799). A game engine still has 6 145 `let mut`, 4 703 `mut` parameters whose
 calls must write `mut`, and D2 (§866) adds more (`extends`, `enum E as T`, `impl … for`).
 
 **Target**: `axle fix [--check] [paths]` applies the corrections the compiler already knows,
@@ -1731,7 +1731,7 @@ its fingerprint.
 
 The level-1 findings of §X28 (« the compiler could do it alone ») are not
 requests made to users: they are **missing optimisations**. Aggregated over the corpus
-(`tests/samples`, `tests/bench`, smalt), they say which to implement first:
+(`tests/samples`, `tests/bench`, a window library), they say which to implement first:
 « automatic reordering of fields: 41 types concerned,
 of which 9 in hot loops ».
 
@@ -2129,7 +2129,7 @@ Principles:
 ```toml
 [dependencies]
 mathx = { path = "../mathx" }
-smalt = { git = "https://github.com/x/smalt", version = "^0.3" }   # range, resolved on the tags
+window = { git = "https://github.com/x/window", version = "^0.3" } # range, resolved on the tags
 json  = { git = "ssh://git@git.corp/libs/json.git", tag = "v1.4.2" }
 fast  = { git = "…", rev = "a1b2c3d" }
 edge  = { git = "…", branch = "main" }
@@ -2565,7 +2565,7 @@ expected Unix link line with `--target`; the existing test covers only the absen
 What is needed: PATHEXT in the probe, a `--target` derived from the
 target, and a `--sysroot` that the user supplies (or `zig cc`, which
 embeds the glibc and the CRTs). For a program that names native
-libraries — smalt names `X11` and `asound` — the `.so` files of the target are
+libraries — a window library names `X11` and `asound` — the `.so` files of the target are
 needed in any case: that remains the burden of whoever cross-builds.
 
 **What it is worth.** Little, in practice: a cross-built ELF binary only *runs*
@@ -2840,7 +2840,7 @@ the same command on just one of the three.
 **The fact.** On Windows, `axle profile --sample` requires an Administrator shell, and the
 instrumented profile makes the program unrecognisable: every small method (`Vec3.plus`, an accessor)
 becomes a counted call, and the report ranks at the top functions that no longer exist in the
-`-O 3` binary. On the Ludax game, this cost half a day: three wrong hypotheses in a row about
+`-O 3` binary. On a voxel game, this cost half a day: three wrong hypotheses in a row about
 "what costs 400 ns per ray underwater" (the height of the fluid, the length of the ray,
 the uniform sections), settled only by adding counters by hand in the loop
 (115 iterations per ray, 13 passes through the slow path), then removing them.
@@ -2858,7 +2858,7 @@ more than 80 % of the samples to its lines, without special rights.
 
 ### §567 — The `--emit decisions` journal names neither the function nor the line of a verdict 🟡
 
-**The fact.** `axle build --emit decisions` on the `games/blockland` set of Ludax writes 91,865
+**The fact.** `axle build --emit decisions` on a voxel game writes 91,865
 verdicts (`axle 0.20.0-dev cc52237`, `-O 3`). Each is identified by a number:
 
 ```text
@@ -2869,15 +2869,15 @@ loop_bounds_hoist [bounds check] node 2675 declined(LoopContainsCall) — hoist 
 
 Neither a function name, nor a file, nor a line: only 145 of the 91,865 records cite a name, in
 their message. During the IR audit of 2026-11-12 (`perf.md`), three questions therefore stayed
-unanswerable from the journal: why `McTracer.resolve` is not inlined in the walking loop
+unanswerable from the journal: why `Tracer.resolve` is not inlined in the walking loop
 (`perf.md` §547), which verdict applied `unroll.count 8` to the four loops of
-`McLight.copyNibble` (`optimisations.md` §2.3), and which of the 1,280 loops declined by
+`Light.copyNibble` (`optimisations.md` §2.3), and which of the 1,280 loops declined by
 `LoopContainsCall` are the rendering ones. Moreover no pass journals the inc/dec pair
 of a `Shared` alias (`perf.md` §565): the journal has `param_rc_convention` and `thread_locality`,
 nothing for `refcount_pair_is_net_zero`.
 
 **What is needed.** The qualified name of the function and `file:line` on each text
-record, and a filter (`--emit decisions=McTracer.trace`, or an option of the subcommand); a
+record, and a filter (`--emit decisions=Tracer.trace`, or an option of the subcommand); a
 verdict for the refcount pair of an alias, with the missing premise.
 
 > **To reconfirm:** `perf.md` §6.8 says that `decision_json` prints "both locators";
@@ -3213,7 +3213,7 @@ prelude.
 **Where**: `crates/2-sema/axle_sema_facts/src/test_support.rs`
 **Size**: S
 
-## Requested by `cubecore`
+## Requested by a server program
 
 ### §1160 — Diagnostics are drawn for a human eye: consolidate them for an agent 🟠
 
@@ -3247,7 +3247,7 @@ An agent that writes Axle lives in the loop write, `check`, correct. That loop i
 **Docs**: `docs/internal/errors/README.md`.
 **Size**: L in total; step 1 and step 2 are S each.
 **Depends on**: `§963`, `§1009`, `§X1`, `§X2`.
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1161 — No MCP server for people who write Axle: it is not shipped, and nothing asks the language server 🟠
 
@@ -3277,7 +3277,7 @@ Two rules that differ from an editor: a tool accepts a **qualified name** as wel
 **Docs**: `crates/7-dev/axle_mcp/README.md`, `docs/internal/overview/introspection.md`.
 **Size**: L; shipping the present server and adding definition and references is M, and is the first step.
 **Depends on**: `§X1`, `§X11`, `§210`, `§1160`.
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1232 — The live blocks of `--alloc-stats` do not say which line allocated them 🟡
 

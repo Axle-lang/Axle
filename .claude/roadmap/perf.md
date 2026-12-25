@@ -238,7 +238,7 @@ decision), or the proof on the sema side (§6.8).
 **Guard.** A count of traps per level on a real program, tail calls included; red if the
 total at `-O1` or `-O3` exceeds that of `-O2`.
 
-**Secondary observations, not concluded.** `VkLayout_verify` (smalt) weighs far more than
+**Secondary observations, not concluded.** `VkLayout_verify`, in a window library, weighs far more than
 the following function in raw IR: source shape or emission bloat, not settled. A raw `diff`
 between `-O1` and a level ≥ 2 is dominated by the renumbering of the `!tbaa` / `!prof`
 metadata: knowing this avoids a false regression.
@@ -258,7 +258,7 @@ reasons in differences and in length equalities between fields; a product of two
 not a form it knows how to write.
 
 **Where.** `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/relational/invariant/invariant_solve.rs`
-(`field_edges`); repro source in `smalt/src/render/soft/target.axle` (external repository).
+(`field_edges`).
 
 **Docs.** `docs/internal/sema/analyses/relational/invariants.md` (section « Class invariants »).
 
@@ -295,7 +295,7 @@ half "a single field ≤ constant").
 (`items : i32[8]`); the residue is the count field whose bound is a constant set at each write.
 
 **Repro.** Voxel build `-O2`: two sites `axle_panic_oob(…, 65536)` on the pop of a bounded
-queue; `8|16|32` literals in `smalt` (`Scene.lightAt`, `addLight`).
+queue; `8|16|32` literals in a software renderer (`Scene.lightAt`, `addLight`).
 
 **Missing fact.** `field ≤ constant` at all write sites, already guaranteed by the guard of
 each write.
@@ -642,11 +642,11 @@ module: 90 against `9469952` (the local voxel index) and 508 against a dynamic l
 **Guard.** A `compile_pass` of `for (i of 0..n) c[i] = a[i] + b[i]` over arrays of dynamic length,
 whose `-O3` IR contains `<4 x i32>` and no `axle_panic_oob` in the vector loop; to be seen red today.
 
-**Measurement (blockland, 2026-11-12).** `--emit decisions` at `-O 3` (dev compiler `cc52237`) on the
-`games/blockland` project from Ludax: `loop_bounds_hoist` returns 725 `HoistedPrecheck`, 1 280
+**Measurement (a voxel game, 2026-11-12).** `--emit decisions` at `-O 3` (dev compiler `cc52237`) on the
+voxel game: `loop_bounds_hoist` returns 725 `HoistedPrecheck`, 1 280
 `LoopContainsCall`, 692 `NoUpperRelation`, 52 `BoundNotLoopInvariant`; `auto_vectorize` returns 60
 `LoopInvariantVerified` against 2 162 `LoopShapeNotVectorisable`. In the display blurs
-(`pkBlurAcross`, `pkBlurDown` of `ludax/src/render/pathlight/pathlight_post.axle`), the per-pixel body
+(`pkBlurAcross`, `pkBlurDown`), the per-pixel body
 keeps 15 traps (five taps across three channels, the abscissa of each tap going through a `clamp`)
 and no vector instruction; `pkFoldRows` keeps six. These bodies have no call: only the guards keep
 them out of the vectoriser.
@@ -717,13 +717,13 @@ lowering without changing the semantics is a miscompile.
 **Guard.** A sample that fixes the value of `1e12.floorToInt() as i32`, green before and after
 the decision.
 
-**Measurement (blockland, 2026-11-12).** For lack of an `f32 → i32` floor, Ludax writes it by
-hand, four times under four names (`mctFloor`, `mcfFloor`, `mcbFloor`, `lnFloor`:
+**Measurement (a voxel game, 2026-11-12).** For lack of an `f32 → i32` floor, the game writes it by
+hand, four times under four names (`tFloor`, `fFloor`, `bFloor`, `lnFloor`:
 `let i = v as i32; if ((i as f32) > v) { return i - 1; } return i;`). Each site gives
-`fptosi.sat.i32.f32`, `sitofp`, `fcmp olt`, `sext`, `add`: three at the entry of `McTracer.trace`,
-three per box step, three in `McBake.sample`, two in `SkyGrid.look`. The baseline target
+`fptosi.sat.i32.f32`, `sitofp`, `fcmp olt`, `sext`, `add`: three at the entry of `Tracer.trace`,
+three per box step, three in `Bake.sample`, two in `SkyGrid.look`. The baseline target
 (`x86-64-v2`) has `roundss`: a `llvm.floor` followed by an `fptosi` would make two instructions.
-The 64-bit variant of this entry is on the same path: `sinD`, `cosD` and `lightExp2` of Ludax
+The 64-bit variant of this entry is on the same path: `sinD`, `cosD` and `lightExp2` of the game
 reduce their argument by `llvm.round.f64` then `fptosi.sat.i64.f64` (64 `llvm.round.f64` and
 95 `fptosi.sat.i64.f64` in the module at `-O 3`).
 
@@ -805,12 +805,12 @@ is taken must keep the old convention. Nothing small, so nothing is committed ha
 **Guard.** An IR test: the function with five structures no longer has an `extractvalue` in its
 prologue.
 
-**Measurement (blockland, 2026-11-12).** `-O 3`, dev compiler (`9dff274`). `McTracer.trace` returns
-a `McHit` of sixteen fields including a `Vec3` (`{ float, i32, i32, i32, i32, float, float, float,
+**Measurement (a voxel game, 2026-11-12).** `-O 3`, dev compiler (`9dff274`). `Tracer.trace` returns
+a `Hit` of sixteen fields including a `Vec3` (`{ float, i32, i32, i32, i32, float, float, float,
 i32, i32, i32, i32, float, i32, %T.Vec3, i1 }`): 112 `insertvalue` in its body, 31 `extractvalue` in
-`McPixelWorker.plain`, which immediately stores it into a field. `radianceOf`, which receives this
-`McHit` and two `Vec3` by value, carries 224 `extractvalue` and 225 `insertvalue` for 1 585 lines.
-`faceShare` passes the same `McHit` by value to `pointLight` at eleven call sites. None of these
+`PixelWorker.plain`, which immediately stores it into a field. `radianceOf`, which receives this
+`Hit` and two `Vec3` by value, carries 224 `extractvalue` and 225 `insertvalue` for 1 585 lines.
+`faceShare` passes the same `Hit` by value to `pointLight` at eleven call sites. None of these
 calls is inlined. What this costs in machine instructions (return through hidden memory, arguments
 on the stack) has not been measured; the `hit_record` bench of the section dated 2026-11-11 says
 the return alone is not a cost.
@@ -854,9 +854,9 @@ removing it from the text only gains text and loses that verdict. Left in place.
 
 **Guard.** (1) A sample that fixes `(-0.0) + 0.0`.
 
-**Measurement (blockland, 2026-11-12).** For (1), the line « no run-time effect measured » does not
+**Measurement (a voxel game, 2026-11-12).** For (1), the line « no run-time effect measured » does not
 hold on this program: 49 `fadd contract x, 0.0` in the module at `-O 3` (`9dff274`), of which seven
-in the body of the per-pixel loop of `McFrame.fill`, executed as soon as the first corner
+in the body of the per-pixel loop of `Frame.fill`, executed as soon as the first corner
 contributes. They come from the accumulator `var sum : Vec3 = Vec3::zero(); … sum = sum.plus(v.scale(w));`
 of `LumenSparse.blendNear`: the first corner adds to zero, on the dependency chain of the result.
 A C compiler without `-fno-signed-zeros` keeps the same addition; so this is a gap only with
@@ -945,8 +945,8 @@ element (an inline `struct` in an array keeps the field tag; an element of an in
 `-O3` (zero after the store), with, as counter-check, an array reached through `ptr<T>` that keeps
 the reload.
 
-**Measurement (blockland, 2026-11-12).** `-O 3`, dev compiler (`9dff274`). Two sites on the ray and
-pixel path. In `McTracer.resolve`, `self.view.colTop[slot]` is read, compared, then reread just after
+**Measurement (a voxel game, 2026-11-12).** `-O 3`, dev compiler (`9dff274`). Two sites on the ray and
+pixel path. In `Tracer.resolve`, `self.view.colTop[slot]` is read, compared, then reread just after
 the store of an `i32` field of `self`:
 
 ```llvm
@@ -956,7 +956,7 @@ the store of an `i32` field of `self`:
   %idx.load74 = load i32, ptr %idx58, align 4, !tbaa !29, !noundef !8
 ```
 
-In the per-pixel loop of `McFrame.fill`, which writes `self.sid[i]` (an `i32[]`), the bound `self.w`
+In the per-pixel loop of `Frame.fill`, which writes `self.sid[i]` (an `i32[]`), the bound `self.w`
 is reloaded at the foot of each round, and `self.sparse.stride`, `gw`, `gh` and `w` at the head: the
 divisor of the pixel's integer divisions (four `srem` and two `sdiv` in the IR) is therefore never
 invariant, and those that depend only on the row do not leave the inner loop. The non-inlined calls
@@ -985,7 +985,7 @@ In the other direction, `-O1` beats `-O3` on `euler9` (6 %).
 add `licm` and `loop-rotate` to the `-O1` spec; or keep `-O1` and state it at the top of
 `docs/public/toolchain/cli.md`.
 
-**What blocks.** A decision, and the measurement of the compile time on large projects (smalt) before moving the default.
+**What blocks.** A decision, and the measurement of the compile time on large projects before moving the default.
 
 **Guard.** `axle bench` on `euler1`, `nucleotides`, `licm_hoist`: the published `-O1` / `-O3` report does not exceed the chosen threshold.
 
@@ -1266,7 +1266,7 @@ This is not a defect: the guards are correct, weighted cold, and cheap next to t
 
 **Cost** 🟡 (raw buffer accesses in numeric loops).
 
-**The fact.** A pointer rebuilt by `inttoptr` from an integer is opaque to alias analysis. `ptr_offset` reduces `(p as i64 + k) as ptr<T>` to a `getelementptr inbounds`, visible to SCEV, but the **base** always comes from an `i64` (smalt's `Raw` / `Mem.addressOf` API), so two buffers remain indistinguishable. Raw accesses are emitted without an alias tag and at `align 1`: this is the deliberate fix of a punning miscompile (`metadata.md`, "Guards for raw-pointer accesses").
+**The fact.** A pointer rebuilt by `inttoptr` from an integer is opaque to alias analysis. `ptr_offset` reduces `(p as i64 + k) as ptr<T>` to a `getelementptr inbounds`, visible to SCEV, but the **base** always comes from an `i64` (the `Mem.addressOf` API), so two buffers remain indistinguishable. Raw accesses are emitted without an alias tag and at `align 1`: this is the deliberate fix of a punning miscompile (`metadata.md`, "Guards for raw-pointer accesses").
 
 **Where.** `crates/3-codegen/axle_codegen_lowering/src/mem/` (`mem/`: the emission path); the fusion `(p as i64 + k) as ptr<T>` is `crates/2-sema/axle_sema_passes/src/hir_passes/memory/ptr_offset.rs`, its IR guard `crates/3-codegen/axle_codegen/tests/ptr_offset_ir.rs`.
 
@@ -2310,7 +2310,7 @@ synthesises one function per `(trait, method)` and the sites call it, so the
 
 **Guard**: to write: an IR test that counts the `trait.case` labels of a
 method called on an applied trait (the `switch` must stay unique per
-pair) and the module size on netaudit; an applied trait that would go back to
+pair) and the module size on a large application; an applied trait that would go back to
 inline `switch` for all its methods must be readable in `--emit=llvm`.
 
 **Cost** 🟡 (module size and backend time).
@@ -2445,9 +2445,9 @@ Each `removeAt` does `new T[self.cap]` (zero-initialising the whole buffer) + co
 
 ---
 
-## Audit: Ludax software rendering (2026-11-11)
+## Audit: software rendering of a game engine (2026-11-11)
 
-Noted while optimising the tracer and the display of the `games/blockland` game of Ludax (`ludax`), with `axle 0.20.0` (the release on the PATH, `-O 3
+Noted while optimising the tracer and the display of a voxel game, with `axle 0.20.0` (the release on the PATH, `-O 3
 --codegen-units 1`). Each entry has its bench in `tests/bench/game_numerics/`, in four languages with identical output.
 
 > **To reconfirm:** the IR cited is that of release 0.20.0; none of these entries has been re-read on the dev compiler.
@@ -2466,22 +2466,22 @@ What the table says: where Axle loses, Rust loses as much (both check their indi
 
 ### 640. An image stencil keeps a trap per load when the index is not the counter 🔴
 
-**Cost** 🔴 (Ludax's display loop: 21 loads per pixel, 921,600 pixels, every frame).
+**Cost** 🔴 (the display loop: 21 loads per pixel, 921,600 pixels, every frame).
 
-**The fact.** `LumenPost.composeWords` (`ludax/src/render/pathlight/pathlight_post.axle`) reads, per pixel, fifteen floats of the image (`hdr[at]`, `hdr[at ± 3]`, `hdr[at ± row]`, and their two channel neighbours) and six of the bloom level (`lv1[rowA + k]`, `lv1[rowB + k]`). `at` is a carried variable (`at = at + 3` at the end of the turn), `row`, `rowA`, `rowB` are invariant over the inner loop, `k` is `clamp((x >> 1) + 1, hw) * 3`. None of these indices is the counter `x`: each keeps its `icmp ult` + `br` to `axle_panic_oob`. The older form, a bilinear helper (`pkAcross`), showed twelve of them in a row in its IR, one per load, all against the same invariant length.
+**The fact.** `LumenPost.composeWords` reads, per pixel, fifteen floats of the image (`hdr[at]`, `hdr[at ± 3]`, `hdr[at ± row]`, and their two channel neighbours) and six of the bloom level (`lv1[rowA + k]`, `lv1[rowB + k]`). `at` is a carried variable (`at = at + 3` at the end of the turn), `row`, `rowA`, `rowB` are invariant over the inner loop, `k` is `clamp((x >> 1) + 1, hw) * 3`. None of these indices is the counter `x`: each keeps its `icmp ult` + `br` to `axle_panic_oob`. The older form, a bilinear helper (`pkAcross`), showed twelve of them in a row in its IR, one per load, all against the same invariant length.
 
 **Measure.** `tests/bench/game_numerics/display_compose`: 561 ms against 405 ms in C (1,37×), 595 ms in Rust. `sparse_fill` (four-corner interpolation, same computed indices): 353 against 279. `bicubic_sample` and `probe_trilinear` are of the same family.
 
 **Missing fact.** (1) Recognise a hand-written induction variable (`at = at0 + 3 * x`) as affine in the counter, so that `loop_bounds_hoist` (§309) can set its precondition on `at ± c`; (2) bound `base + clamp(e, n) * c` by `base + (n - 1) * c` without looking at `e`; (3) group the guards on one array within one iteration into a single guard on the largest index.
 
-(2) is delivered for the form the language writes: `e.min(hi).max(lo)` (or the reverse order) on `i32` / `i64` carries an extremum fact on the call, which the range analysis and the relational analysis read. The index is then bounded by `hi` as soon as a dominating guard links `hi` to the length (`relational_min_bound_covered.axle`, read by `relational_bound_ir.rs`). Remaining for (2): a `clamp` written as a user helper (Ludax's `clamp(e, hw)`) does not carry the fact until it is written as `min` / `max`, and neither does a `min` / `max` in an embedded stdlib body (the fact is not serialised in the metadata).
+(2) is delivered for the form the language writes: `e.min(hi).max(lo)` (or the reverse order) on `i32` / `i64` carries an extremum fact on the call, which the range analysis and the relational analysis read. The index is then bounded by `hi` as soon as a dominating guard links `hi` to the length (`relational_min_bound_covered.axle`, read by `relational_bound_ir.rs`). Remaining for (2): a `clamp` written as a user helper (`clamp(e, hw)`) does not carry the fact until it is written as `min` / `max`, and neither does a `min` / `max` in an embedded stdlib body (the fact is not serialised in the metadata).
 
 **What blocks.** (1) requires an analysis of recurrences (the variable is assigned, not declared by the loop); (3) changes the index reported by the trap, hence the message.
 
 **Guard.** An IR test on `display_compose.axle`: the inner loop no longer has a call to `axle_panic_oob`.
 
-**Measure (blockland, 2026-11-12).** Re-read on the dev compiler (`0.20.0-dev`, `cc52237` then `9dff274`, `-O 3 --codegen-units 1`); the "to reconfirm" caveat of the section header does not apply to this entry. `composeWords`: 34 guards at `-O0` as in the raw `-O3` IR (sema does not remove any
-of them), 26 in the body of the inner loop after the pipeline. `SkyGrid.look`: 24 loads, 24 guards at `-O0`, in the raw IR and after the pipeline. Loop body per pixel of `McFrame.fill`: 104 guards, including 40 in the inlined `LumenSparse.blendNear` (per corner: `keys[g]`, then three on `place`, three on `light`, three on `fog`). `McTracer.trace`: 12 guards of its own, 41 after inlining, 37 in the marching loop; a step through a cached section pays three of them (`gaps[base + i]`, `cache[base + i]`, `kinds[s]`), and `McTracer.resolve`, called at each section crossed, seven out of seven arrays (four indexed by the same `slot`, three by the same `at`). `McAtlas.texel`: seven, including four on `texRect[r]`, `[r + 1]`, `[r + 2]`, `[r + 3]`.
+**Measure (a voxel game, 2026-11-12).** Re-read on the dev compiler (`0.20.0-dev`, `cc52237` then `9dff274`, `-O 3 --codegen-units 1`); the "to reconfirm" caveat of the section header does not apply to this entry. `composeWords`: 34 guards at `-O0` as in the raw `-O3` IR (sema does not remove any
+of them), 26 in the body of the inner loop after the pipeline. `SkyGrid.look`: 24 loads, 24 guards at `-O0`, in the raw IR and after the pipeline. Loop body per pixel of `Frame.fill`: 104 guards, including 40 in the inlined `LumenSparse.blendNear` (per corner: `keys[g]`, then three on `place`, three on `light`, three on `fog`). `Tracer.trace`: 12 guards of its own, 41 after inlining, 37 in the marching loop; a step through a cached section pays three of them (`gaps[base + i]`, `cache[base + i]`, `kinds[s]`), and `Tracer.resolve`, called at each section crossed, seven out of seven arrays (four indexed by the same `slot`, three by the same `at`). `Atlas.texel`: seven, including four on `texRect[r]`, `[r + 1]`, `[r + 2]`, `[r + 3]`.
 
 The dominant form is the triplet of a `Vec3` stored flat: `a[3g]`, `a[3g + 1]`, `a[3g + 2]`, three guards against the same length. The indices already carry `mul nuw nsw` and `add nuw nsw`; LLVM does not fold them away because they are emitted in increasing order, where no guard dominates a guard that implies it. Experiment (`9dff274`, `-O 3`): the same reading written in decreasing order (`a[3g + 2]` first), after a guard that bounds `g` by zero, keeps **one** trap instead of three. Point (3) of the missing fact therefore reduces, for a block of reads with no effect between them, to an emission order: the guard of the largest index first. Without a lower bound on `g` (an arbitrary `i64`), the order is not enough: `3g + 2 < len` does not exclude `3g` being negative in LLVM's eyes.
 
@@ -2497,7 +2497,7 @@ The dominant form is the triplet of a `Vec3` stored flat: `a[3g]`, `a[3g + 1]`, 
 
 **Guard.** An IR test: `(saturate(x) * 255.0 + 0.5) as i32` does not contain `fptosi.sat`.
 
-**Measure (blockland, 2026-11-12).** Re-read on the dev compiler (`9dff274`, `-O 3`). The module contains no bare `fptosi`: 123 `fptosi.sat.i32.f32`, 181 `fptosi.sat.i32.f64`, 95 `fptosi.sat.i64.f64`, 12 `fptosi.sat.i64.f32`. Per displayed pixel, `composeWords` keeps four of them (the tone-table index, bounded by `max(…, 0.0)` and a threshold, and the three indices of `pkWordIndex`, bounded by `min(max(x, 0.0), 1.0)`). Per ray, `McTracer.trace` carries ten: three at entry, three in the box skip of the marching loop (the floor written by hand, see §312), four in the model-element loop; `McAtlas.texel` two (`(u / 16 * w) as i32`, bounded afterwards by two comparisons). Per dithered pixel, `LumenRng.next` pays one `fptosi.sat.i64.f64` followed by a `sitofp` for the fractional part of an `f64` which equals `(u >>> 11) * 2^-53 + frame * step`, hence positive and small by construction: twice per pixel in `fill`, four times in `trace`.
+**Measure (a voxel game, 2026-11-12).** Re-read on the dev compiler (`9dff274`, `-O 3`). The module contains no bare `fptosi`: 123 `fptosi.sat.i32.f32`, 181 `fptosi.sat.i32.f64`, 95 `fptosi.sat.i64.f64`, 12 `fptosi.sat.i64.f32`. Per displayed pixel, `composeWords` keeps four of them (the tone-table index, bounded by `max(…, 0.0)` and a threshold, and the three indices of `pkWordIndex`, bounded by `min(max(x, 0.0), 1.0)`). Per ray, `Tracer.trace` carries ten: three at entry, three in the box skip of the marching loop (the floor written by hand, see §312), four in the model-element loop; `Atlas.texel` two (`(u / 16 * w) as i32`, bounded afterwards by two comparisons). Per dithered pixel, `LumenRng.next` pays one `fptosi.sat.i64.f64` followed by a `sitofp` for the fractional part of an `f64` which equals `(u >>> 11) * 2^-53 + frame * step`, hence positive and small by construction: twice per pixel in `fill`, four times in `trace`.
 
 **Depends on.** §312.
 
@@ -2511,12 +2511,12 @@ The dominant form is the triplet of a `Vec3` stored flat: `a[3g]`, `a[3g + 1]`, 
 
 **Guard.** An IR test on a bilinear helper called twice in a loop: no `call` in the loop at `-O 3`.
 
-**Measure (blockland, 2026-11-12).** Re-read on the dev compiler (`9dff274`, `-O 3
---codegen-units 1`). `call fastcc`s remain in hot loops: `McTracer.resolve` (262 lines of IR including seven trap blocks, no aggregate parameter) is called from the marching loop of `McTracer.trace` at each section crossed, so almost at each turn of a sky ray, and returns its six results through fields of `self` that the caller reads back straight away (five `load` after the call); `McAtlas.texel` (139 lines, seven trap blocks) has three sites in `trace`; `pkBilinear` (twelve trap blocks) remains a call in two loops of the display (the general path, not `composeWords`); `McFrame.waterBlend` (19 trap blocks) receives a `SparseCorners` of twelve fields by value, twice per non-flat pixel. The case of `resolve` shows that the by-value struct is not necessary for the refusal: a body of fifty source lines, with no aggregate, remains a call.
+**Measure (a voxel game, 2026-11-12).** Re-read on the dev compiler (`9dff274`, `-O 3
+--codegen-units 1`). `call fastcc`s remain in hot loops: `Tracer.resolve` (262 lines of IR including seven trap blocks, no aggregate parameter) is called from the marching loop of `Tracer.trace` at each section crossed, so almost at each turn of a sky ray, and returns its six results through fields of `self` that the caller reads back straight away (five `load` after the call); `Atlas.texel` (139 lines, seven trap blocks) has three sites in `trace`; `pkBilinear` (twelve trap blocks) remains a call in two loops of the display (the general path, not `composeWords`); `Frame.waterBlend` (19 trap blocks) receives a `SparseCorners` of twelve fields by value, twice per non-flat pixel. The case of `resolve` shows that the by-value struct is not necessary for the refusal: a body of fifty source lines, with no aggregate, remains a call.
 
 > **To reconfirm:** the reason LLVM's inliner gives for `resolve` and `texel` (cost at the threshold, or size of the caller) was not read in its remarks.
 
-The language already has the "annotation" half of the missing fact: `@inline(always)` (`docs/internal/language/declarations.md`), which sema's journal itself proposes ("mark the function `inline` to ask anyway"). Ludax does not write it anywhere; its effect on these four functions has not been tried. What remains specific to this entry is the cost inflated by the trap blocks.
+The language already has the "annotation" half of the missing fact: `@inline(always)` (`docs/internal/language/declarations.md`), which sema's journal itself proposes ("mark the function `inline` to ask anyway"). The game does not write it anywhere; its effect on these four functions has not been tried. What remains specific to this entry is the cost inflated by the trap blocks.
 
 **Depends on.** §316, §6.8.
 
@@ -2562,13 +2562,13 @@ unit »).
 
 ---
 
-## IR audit: blockland, render loop (2026-11-12)
+## IR audit: a voxel game, render loop (2026-11-12)
 
-Reading of the LLVM IR that the compiler produces for Ludax's `games/blockland` game (`ludax`), function by function, over the loops that carry the image: the ray traversal (`McTracer.trace`, `resolve`, `McAtlas.texel`), the per-pixel fill (`McFrame.fill` and `trace`, inlined into `McFrame.runRange`), the workers (`McPixelWorker.*`), the baked light (`McBake.sample`), the display (`LumenPost.composeWords`) and the sky (`SkyGrid.look`). Nothing there is timed: these are findings of shape, counted in the IR.
+Reading of the LLVM IR that the compiler produces for a voxel game, function by function, over the loops that carry the image: the ray traversal (`Tracer.trace`, `resolve`, `Atlas.texel`), the per-pixel fill (`Frame.fill` and `trace`, inlined into `Frame.runRange`), the workers (`PixelWorker.*`), the baked light (`Bake.sample`), the display (`LumenPost.composeWords`) and the sky (`SkyGrid.look`). Nothing there is timed: these are findings of shape, counted in the IR.
 
-**Compiler.** `axle 0.20.0-dev (cc52237)` for the first emission (`target/debug/axle.exe`), then `axle 0.20.0-dev (9dff274)` after a rebuild of the compiler during the session: the counts below were re-read on the second. The `axle 0.20.0` release on the PATH gives the same shapes for everything cited (the same 41 traps in `McTracer.trace`, the same 5 `atomicrmw` in `McBake.sample`, the same size of `McLight.copyNibble`).
+**Compiler.** `axle 0.20.0-dev (cc52237)` for the first emission (`target/debug/axle.exe`), then `axle 0.20.0-dev (9dff274)` after a rebuild of the compiler during the session: the counts below were re-read on the second. The `axle 0.20.0` release on the PATH gives the same shapes for everything cited (the same 41 traps in `Tracer.trace`, the same 5 `atomicrmw` in `Bake.sample`, the same size of `Light.copyNibble`).
 
-**Commands**, from `games/blockland`:
+**Commands**, from the folder of the game:
 
 ```sh
 axle build -O 3 --codegen-units 1 --emit llvm     -o o3.ll     # 59 MB, 21 to 27 s
@@ -2581,13 +2581,13 @@ then `llvm-extract --func=…` and `opt -passes='print<loops>'` (LLVM 21) to cou
 
 **The module in numbers.** Calls to `axle_panic_oob`: 3 663 at `-O0`, 3 179 in the raw `-O3` IR (sema removes 13 % of them), 5 212 after the pipeline (inlining copies them). 485 functions survive `-O3`. No bare `fptosi` in the module: 123 `fptosi.sat.i32.f32`, 181 `fptosi.sat.i32.f64`, 95 `fptosi.sat.i64.f64`. No floating division guard. No reference-count operation in the ray traversal nor in the per-pixel loop itself.
 
-**Ranking by estimated cost.** (1) §565, the atomic pair of a `Shared` alias in the baked light: sixteen locked operations per sample on a word that twelve threads write. (2) The measurement added to `optimisations.md` §2.3: `unroll.count 8` set at each level of a nest of four loops makes `McLight.copyNibble` (17 lines of source) 1,5 MB of code, 46 % of the program's text. (3) The measurements added to §640: 104 guards in the per-pixel loop body, of which 85 are a member of a triplet `a[3g]`, `a[3g + 1]`, `a[3g + 2]`. (4) The measurements added to §546 and §312 (saturating conversions), §547 and §316 (calls and aggregates), §322 (reloads of `i32` fields). (5) §566, the length load that remains in the loop.
+**Ranking by estimated cost.** (1) §565, the atomic pair of a `Shared` alias in the baked light: sixteen locked operations per sample on a word that twelve threads write. (2) The measurement added to `optimisations.md` §2.3: `unroll.count 8` set at each level of a nest of four loops makes `Light.copyNibble` (17 lines of source) 1,5 MB of code, 46 % of the program's text. (3) The measurements added to §640: 104 guards in the per-pixel loop body, of which 85 are a member of a triplet `a[3g]`, `a[3g + 1]`, `a[3g + 2]`. (4) The measurements added to §546 and §312 (saturating conversions), §547 and §316 (calls and aggregates), §322 (reloads of `i32` fields). (5) §566, the length load that remains in the loop.
 
 ### 565. A local alias of a `Shared<T>` field keeps its atomic inc/dec pair at every turn, although `self` holds the object 🔴
 
 **Cost** 🔴 (the game's baked light: eight pairs per sample, on a counter that all the render threads write; not timed).
 
-**The fact.** `McBake.cellAt` (`ludax/games/blockland/src/render/render_bake.axle`) begins with `let v : Shared<McView> = self.view;` then reads five fields of `v`. The method is `self` (not `mut self`), stores `v` nowhere and passes it to no call that retains it. Inlined into the eight-turn loop of `McBake.sample`, it gives per turn:
+**The fact.** `Bake.cellAt` begins with `let v : Shared<View> = self.view;` then reads five fields of `v`. The method is `self` (not `mut self`), stores `v` nowhere and passes it to no call that retains it. Inlined into the eight-turn loop of `Bake.sample`, it gives per turn:
 
 ```llvm
   %f.load.i = load ptr, ptr %0, align 8, !tbaa !19, !align !96, !noundef !8
@@ -2605,11 +2605,11 @@ rc.inc.do.rc.inc.cont_crit_edge.i:
   %rc.dec.at_most_last.i = icmp ult i32 %rc.dec.i, 2
 ```
 
-that is one `atomicrmw add` and one `atomicrmw sub` (four exit sites), a null test, an overflow test, a "last holder" test, an underflow test, and the destruction path (`McView::__dtor`, `axle_shared_cache_free`) inlined into the loop. Sixteen locked operations per call of `sample`. The counted word is at `-16` from the object pointer, so less than 64 bytes from its first fields: each thread that reads `view.colCx`, `view.colCz`, `view.colLive` (at `+24`, `+32`, `+40`, read by `McTracer.resolve` at each section crossed) probably shares the cache line that the pair writes.
+that is one `atomicrmw add` and one `atomicrmw sub` (four exit sites), a null test, an overflow test, a "last holder" test, an underflow test, and the destruction path (`View::__dtor`, `axle_shared_cache_free`) inlined into the loop. Sixteen locked operations per call of `sample`. The counted word is at `-16` from the object pointer, so less than 64 bytes from its first fields: each thread that reads `view.colCx`, `view.colCz`, `view.colLive` (at `+24`, `+32`, `+40`, read by `Tracer.resolve` at each section crossed) probably shares the cache line that the pair writes.
 
 > **To reconfirm:** the alignment of the shared block, hence whether the counter and the first fields are on the same cache line; and the actual frequency of `sample` per frame (it is called per recomputed face point, once or nine times per face, not per pixel).
 
-The direct form (`self.view.colLive[slot]`, without a local) takes no such count: `McTracer.resolve`, which reads the same fields through `self.view.…`, has not a single `atomicrmw`. `McBakeKernel.runRange` carries two `atomicrmw` in a loop of depth 4; `render_bake.axle` writes the same alias in six methods, but which of them is inlined into it has not been traced back.
+The direct form (`self.view.colLive[slot]`, without a local) takes no such count: `Tracer.resolve`, which reads the same fields through `self.view.…`, has not a single `atomicrmw`. `BakeKernel.runRange` carries two `atomicrmw` in a loop of depth 4; the baked light writes the same alias in six methods, but which of them is inlined into it has not been traced back.
 
 **Repro.** Two threads, one class reached by both, a `self` method:
 
@@ -2640,7 +2640,7 @@ parameter or `self` »).
 
 **Cost** 🟢 (one load per guard, folded into the comparison; not measured).
 
-**The fact.** An index guard compares against `load i64, ptr %arr - 8`, without `!invariant.load`: the header is written after the allocation, and the marking would have let LLVM propagate the zero of `calloc` across its writes. When the array is invariant in the loop, this load leaves the loop only if it is certain to run at each turn, and any store that LLVM does not prove disjoint forces a reload. Now every guard that precedes it in the body is an exit (`br` to `axle_panic_oob`), and the data pointer is not `dereferenceable` at `-8`: LICM can neither prove it executed, nor speculate it. In the inner loop of `LumenPost.composeWords`, where the five arrays are locals bound before the loop, the length of `hdr` is hoisted (its first access opens the body) and those of `lv1`, `tone`, `grain`, `out` and `word` are reloaded at each pixel. In the marching loop of `McTracer.trace`, three per step (`gaps`, `cache`, `kinds`, all three locals bound before the loop):
+**The fact.** An index guard compares against `load i64, ptr %arr - 8`, without `!invariant.load`: the header is written after the allocation, and the marking would have let LLVM propagate the zero of `calloc` across its writes. When the array is invariant in the loop, this load leaves the loop only if it is certain to run at each turn, and any store that LLVM does not prove disjoint forces a reload. Now every guard that precedes it in the body is an exit (`br` to `axle_panic_oob`), and the data pointer is not `dereferenceable` at `-8`: LICM can neither prove it executed, nor speculate it. In the inner loop of `LumenPost.composeWords`, where the five arrays are locals bound before the loop, the length of `hdr` is hoisted (its first access opens the body) and those of `lv1`, `tone`, `grain`, `out` and `word` are reloaded at each pixel. In the marching loop of `Tracer.trace`, three per step (`gaps`, `cache`, `kinds`, all three locals bound before the loop):
 
 ```llvm
 if.then524:
@@ -2650,7 +2650,7 @@ if.then524:
   br i1 %idx.bounds.cmp543.not, label %idx.bounds.ok545, label %idx.bounds.panic544, !prof !18
 ```
 
-In the body of the per-pixel loop of `McFrame.fill`: 35 length loads for 104 guards.
+In the body of the per-pixel loop of `Frame.fill`: 35 length loads for 104 guards.
 
 **Missing fact.** The length of an array held by a local or a parameter is a value of the binding: load it once where the binding dominates the loop, and compare against that value.
 
@@ -2904,7 +2904,7 @@ The largest bodies after folding are constructors and start-up routines of 4 000
 
 ## §668 to §672 — The arena as soon as it is safe
 
-A whole game (`ludax/games/blockland`) emits no arena allocation at `-O1` nor at `-O3`. The design, the rules to relax, those to keep and the proof of each phase are in [`audit/proposals/memory/arena-placement.md`](../audit/proposals/memory/arena-placement.md).
+A whole game emits no arena allocation at `-O1` nor at `-O3`. The design, the rules to relax, those to keep and the proof of each phase are in [`audit/proposals/memory/arena-placement.md`](../audit/proposals/memory/arena-placement.md).
 
 | id | Phase | Guard |
 |---|---|---|
@@ -2917,15 +2917,15 @@ A whole game (`ludax/games/blockland`) emits no arena allocation at `-O1` nor at
 
 ## §674 — A small object returned then released by the caller goes through the heap
 
-`McWorld.update` (`ludax/games/blockland`) returns a fresh `McStreamReport` that the caller reads then releases: one `malloc` and one `free` per frame. This is not the arena: the value leaves the function that creates it; it is a placement in the caller's frame (return slot, `sret`).
+`World.update` returns a fresh `StreamReport` that the caller reads then releases: one `malloc` and one `free` per frame. This is not the arena: the value leaves the function that creates it; it is a placement in the caller's frame (return slot, `sret`).
 
 **Guard**: an IR test where the call emits neither `malloc` nor `free` for the result, and a balanced sample.
 
 **Cost**: 🟡 per call in a frame loop.
 
-## §798 to §803 — What the HIR/IR reading of blockland left after the widening of `factory_inline`
+## §798 to §803 — What the HIR/IR reading of a voxel game left after the widening of `factory_inline`
 
-Surveyed on `ludax/games/blockland` at `-O0`, `-O1` and `-O3`. Each line has its reproduction attempt and the guard that would hold it; none is fixed.
+Surveyed on a voxel game at `-O0`, `-O1` and `-O3`. Each line has its reproduction attempt and the guard that would hold it; none is fixed.
 
 | id | Subject | Reproduction | Guard |
 |---|---|---|---|
@@ -2934,7 +2934,7 @@ Surveyed on `ludax/games/blockland` at `-O0`, `-O1` and `-O3`. Each line has its
 | `§800` | Any release of a dynamic array goes through `__axle_runtime_huge_free` (`alloc/array_free.rs`, `free_dynamic_array_buffer`), because a buffer may migrate to a mapping through `__axle_runtime_buffer_realloc`. A local that is only indexed, never re-bound nor grown, does not change tier and would call `free`. To confirm first that no `new T[n]` with a non-constant count takes `HugeUnzeroed` at run time. | `new i8[n]` released at end of scope: `call @__axle_runtime_huge_free` | a test on `classify_constant_libc_buffer` for the dynamic count with `index_only`, and a sample that grows the buffer and keeps the by-type path |
 | `§801` | Does the proof `unzeroed_alloc` reach `DataText.fromBytes` (`new i8[n]` filled by `raw[i] = b.get(from + i) as i8`)? The fill value is a call and a cast. Not verified. | `for (i of 0..n) raw[i] = g(i) as i8;` after `new i8[n]`: does the `calloc` keep its zero? | a test `unzeroed_alloc` on this fill |
 | `§802` | A call whose result is not bound by a `let` (`f(..).m()`, an argument, a receiver) is not opened by `factory_inline`: a temporary is needed to place the object, and the evaluation order of the other operands of the instruction must be proven. | `let n = Maker::fresh(3).v;`: the call remains | a sema test where the call becomes a `StackAlloc` bound to a temporary |
-| `§803` | `McWorld.update` returns a report that `settle` discards: a factory does not open (body of nineteen instructions, object passed `mut` to three calls). A return slot provided by the caller is needed: a stamp `returns_into_slot` on the function (the only escape of the owned local: `return local`, other uses borrowed), the caller allocates in `StackAlloc` and passes the address as a hidden parameter, `return local` becomes a store. The ABI changes in the stamped `FunctionSig`. To verify: that no call in the body throws; otherwise the slot is released on the exception edge. Extends `§674`. | `let _ = world.update(..)` in a loop: one `malloc(160)` per call | an IR test without `malloc` for the result, and a balanced sample (`--alloc-stats`) |
+| `§803` | `World.update` returns a report that `settle` discards: a factory does not open (body of nineteen instructions, object passed `mut` to three calls). A return slot provided by the caller is needed: a stamp `returns_into_slot` on the function (the only escape of the owned local: `return local`, other uses borrowed), the caller allocates in `StackAlloc` and passes the address as a hidden parameter, `return local` becomes a store. The ABI changes in the stamped `FunctionSig`. To verify: that no call in the body throws; otherwise the slot is released on the exception edge. Extends `§674`. | `let _ = world.update(..)` in a loop: one `malloc(160)` per call | an IR test without `malloc` for the result, and a balanced sample (`--alloc-stats`) |
 
 ## §804 to §817 — What the IR reading of the benches left
 
@@ -3364,7 +3364,7 @@ The fix is a stamp, not a codegen shortcut: a per-lane verdict on the call (a se
 
 The scalar `x & 255` and an unsigned value (`src[i] as i64` over a `u8` buffer) are proved against a table whose length is established before the loop (`table.length >= 256`). A **lane of a masked vector** is not: `r = p & i32x8.splat(255)` then `table[r[0]]`, the mask applied to the whole vector before the lane is read, so the index is a lane read of a local, not a bare `x & c`. The refusals name `range NoRecognisedLengthAccessor` (the table is a parameter, its length is not constant) and, for the lane form, `bounds_dom` ("access is not a bare `base[index]` this walk can key on").
 
-Consumer: `calx` `SrgbRows32.decodeRgba`, written as a vector mask followed by lane reads. The scalar-lane form `table[p[0] & 255]` is proved.
+Consumer: an sRGB decoder, written as a vector mask followed by lane reads. The scalar-lane form `table[p[0] & 255]` is proved.
 
 **Repro** (`axle build -O 3 --emit checks`, one entry per line in `## kept`):
 
@@ -3384,7 +3384,7 @@ fn laneMask(src : i32[], table : f32[], mut out : f32[], n : i64) : void {
 
 ### §1111 — A `for (i of 0..n)` counter is not proved non-negative after an `n < 0` exit: the inventory keeps the guard, and `-O1` pays it 🟢
 
-An access `b.p[i]` (or `o[i]` over a parameter array) in `for (i of 0..n)`, with `if (n < 0 || n > b.p.length || n > b.z.length) { return; }` above, stays in `## kept`: the upper bound is established, the **lower is not** (`relational IndexNotProvenNonNegative … upper=true lower=false`, `range OperandIntervalTooWide`: the index is read as the full `i128` interval). A counter that starts at `0` and only increases is `>= 0` by construction. Measured scope: at `-O3` LLVM recovers it (the repro below has no `axle_panic_oob` and is vectorised); at `-O1`, the default of `axle build`, the raw guards remain (9 `panic` references in the repro). So it is a cost of the default level and of the inventory's honesty, not a vectoriser blocker at `-O3`. `calx` `SparseCg.solveFromCurrent` lists 4 such access guards in `## kept` (the `for` loops over `self.p`, `self.z`); binding the fields to locals and guarding with `n <= zl.length` first does **not** remove them from the inventory (tried).
+An access `b.p[i]` (or `o[i]` over a parameter array) in `for (i of 0..n)`, with `if (n < 0 || n > b.p.length || n > b.z.length) { return; }` above, stays in `## kept`: the upper bound is established, the **lower is not** (`relational IndexNotProvenNonNegative … upper=true lower=false`, `range OperandIntervalTooWide`: the index is read as the full `i128` interval). A counter that starts at `0` and only increases is `>= 0` by construction. Measured scope: at `-O3` LLVM recovers it (the repro below has no `axle_panic_oob` and is vectorised); at `-O1`, the default of `axle build`, the raw guards remain (9 `panic` references in the repro). So it is a cost of the default level and of the inventory's honesty, not a vectoriser blocker at `-O3`. A conjugate-gradient solver lists 4 such access guards in `## kept` (the `for` loops over `self.p`, `self.z`); binding the fields to locals and guarding with `n <= zl.length` first does **not** remove them from the inventory (tried).
 
 **Repro**:
 
@@ -3403,20 +3403,20 @@ fn field(mut b : Box, n : i64) : void {
 
 ### §1112 — An index `i * n + j` is proved by a precheck redone at every turn of the outer loop, not once before it 🟢
 
-With `n * n <= m.length` established before a double loop, `m[i * n + j]` loses its per-access guard but pays a **precheck for the inner loop at each `i`** (`## kept`: `[loop 1] … precheck for (j of 0..n)`). A relation `i < n && j < n` ⇒ `i * n + j < n * n` (a bound on a product of two bounded counters) would discharge it once, before the outer loop, or not at all. The linearised dense kernels of `calx` hold the family: `Svd.decompose` (17 access guards in loops), `Gauss32.invert` (5: `a[col * n + col]`, `a[r * n + col]`), `BlockSparseSpd.factor` (47), `MinDegree.orderGraph` (27), counted in `## kept` of the committed tree without the precheck lines. The same gap as `§805` (the product `(y * 129 + z) * 129 + x` is outside the affine form) from the other side: here the length is known, the index is the product.
+With `n * n <= m.length` established before a double loop, `m[i * n + j]` loses its per-access guard but pays a **precheck for the inner loop at each `i`** (`## kept`: `[loop 1] … precheck for (j of 0..n)`). A relation `i < n && j < n` ⇒ `i * n + j < n * n` (a bound on a product of two bounded counters) would discharge it once, before the outer loop, or not at all. The linearised dense kernels of a maths library hold the family: `Svd.decompose` (17 access guards in loops), `Gauss32.invert` (5: `a[col * n + col]`, `a[r * n + col]`), `BlockSparseSpd.factor` (47), `MinDegree.orderGraph` (27), counted in `## kept` of the committed tree without the precheck lines. The same gap as `§805` (the product `(y * 129 + z) * 129 + x` is outside the affine form) from the other side: here the length is known, the index is the product.
 
 **Repro**: `product(m, n, s)` summing `m[i * n + j] * s` under `n * n > m.length → return`; `--emit checks` shows the inner-loop precheck, once per `i`. At `-O3` LLVM removes every trap (0 `panic` in the IR); at `-O1` 6 remain. The cost is therefore the default level's, and the `-O3` IR of the real kernels (`Svd`, `Gauss32`, `BlockSparseSpd`) has not been read.
 **Guard.** An IR test: the precheck is hoisted out of the outer loop (one comparison before it); `m[i * n + j]` with `n * n > m.length` allowed keeps its guard.
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/` (`loop_bounds_hoist`, the affine form of `relational`).
 **Size**: M
 **Depends on**: `§805`, `§807`.
-> **To reconfirm:** whether any of these kernels keeps a trap in its `-O3` IR (this is what would make the entry 🔴), and the share of the 86 dense-algebra guards `calx` reports (`doc/handbook/performance.md`) that is this form rather than the `§805` interprocedural one, by reading the `.checks` of `SymmetricEigen::decompose` and the QR/LU pivot-column reads.
+> **To reconfirm:** whether any of these kernels keeps a trap in its `-O3` IR (this is what would make the entry 🔴), and the share of the 86 dense-algebra guards that library reports that is this form rather than the `§805` interprocedural one, by reading the `.checks` of `SymmetricEigen::decompose` and the QR/LU pivot-column reads.
 
 ### §1114 — A field allocated with a constant count in a generic class has no known length, so a table class cannot be generic over its element 🟡
 
 `field_len` reads "every write to this field allocates N elements" for a class field, and that fact makes `cells[k & 255]` provable without a guard. It does not apply when the class is generic over the element: `new T[256]` in `GenTab<T>` leaves `self.cells` with no recognised length (`range NoRecognisedLengthAccessor`), and the guard survives to `-O3`. The same class written for a concrete element type (`new f32[256]`) is proved, in a direct access (`t.cells[x & 255]`) and through a method (`t.at(x)`), with or without a fill loop in the constructor. A library therefore cannot ship one `Lut<T>` and has to repeat the class per element type, which is the repetition a generic exists to avoid.
 
-Consumer: `calx`, a constant-size table for the sRGB kernels (`§1110`). It applies to tables whose size is a literal; the registry tables of `ludax`, sized at run time, are another problem. The workaround in the library is one non-generic class per element type.
+Consumer: a maths library, a constant-size table for the sRGB kernels (`§1110`). It applies to tables whose size is a literal; the registry tables of a game engine, sized at run time, are another problem. The workaround in the library is one non-generic class per element type.
 
 **Repro**: `GenTab<T>` with `constructor() { self.cells = new T[256]; }` and `at(self, k : i32) : T { return self.cells[k & 255]; }`, instantiated at `f32`: `--emit checks` keeps `read self.cells[k & 255]` and the `-O3` IR of a caller holds 4 `axle_panic_oob`; the same class with `f32` in place of `T` has none.
 **Guard.** An IR test: `GenTab<f32>.at` and a direct `t.cells[k & 255]` have no `axle_panic_oob` at `-O3`; a class that allocates `new T[n]` with a variable `n` keeps its guard.
@@ -3428,7 +3428,7 @@ Consumer: `calx`, a constant-size table for the sRGB kernels (`§1110`). It appl
 
 `Uncopyable::ResultNeedsRelease` refuses the copy of any function whose result owns storage. A caller such as `Cholesky.factor` (returns `Cholesky | null`) therefore stays whole and calls `Blas64.dotAt$v3` once per inner iteration: a byte load, a compare and a call the inliner cannot see through, where the build without multiversioning folded `dotAt` in. Its hot loop cannot be moved out either (`return null` leaves the function, and the wide accumulators are mutable locals read outside the loop). `hot loop move` lines in the journal now name both refusals.
 
-**Repro**: the calx mini bench, `Cholesky.factor` at 24×24 (about ×1.7 slower than the installed 0.24.0, which has no multiversion pass), 48×48 (×1.4); equal at 100×100, faster from 200×200. A micro `dotAt` loop at n=4 is about ×1.3 slower, equal at n=15, faster from n≥200. `axle why --function dotAt` and `axle why --function factor` give the verdicts.
+**Repro**: a small bench of a Cholesky factorisation, `Cholesky.factor` at 24×24 (about ×1.7 slower than the installed 0.24.0, which has no multiversion pass), 48×48 (×1.4); equal at 100×100, faster from 200×200. A micro `dotAt` loop at n=4 is about ×1.3 slower, equal at n=15, faster from n≥200. `axle why --function dotAt` and `axle why --function factor` give the verdicts.
 
 **Fix to study**: lift `ResultNeedsRelease` for an entry whose copy is called as `return copy(args)`, after reading `runtime/destructors.md` and the drop insertion for a returned owned value; the alternative placements (a switch at the first certain wide branch, counting wide work only when every path reaches it) are weaker.
 **Guard.** `--alloc-stats` balance on a sample returning an owned value through a copy, the `alloc_balanced` sweep, and a bench row where dev is not slower than 0.24.0 at 24×24 and 48×48. The commit that brings it runs `cargo test --workspace` and `cargo test -p axle_cli --test integration` with their `--ignored` sweeps, which the journal commit did not.
@@ -3437,9 +3437,9 @@ Consumer: `calx`, a constant-size table for the sRGB kernels (`§1110`). It appl
 
 ### §1120 — A hot loop whose body is too large to inline still has its cold hit tails inlined into it by LLVM, and the loop-carried state spills to the stack 🔴
 
-`McTracer.traceBlocks` (the DDA walker of `blockland`) is declined for inlining (`BodyTooLarge`, 763 statements), yet LLVM inlines the cold hit tails (resolve result handling, fluid, model, texel) into it. The frame is 0x2c8 bytes, the air step runs about 80 instructions of which about 15 are stack loads and stores, and the `tm += td` chain goes through store-to-load forwarding. No stamp tells codegen which regions are cold, so nothing outlines them `noinline cold`. A branchless axis choice was tried and is 1.4 to 1.6 times slower: the branches are predictable and stay.
+`Tracer.traceBlocks` (the DDA walker of a voxel game) is declined for inlining (`BodyTooLarge`, 763 statements), yet LLVM inlines the cold hit tails (resolve result handling, fluid, model, texel) into it. The frame is 0x2c8 bytes, the air step runs about 80 instructions of which about 15 are stack loads and stores, and the `tm += td` chain goes through store-to-load forwarding. No stamp tells codegen which regions are cold, so nothing outlines them `noinline cold`. A branchless axis choice was tried and is 1.4 to 1.6 times slower: the branches are predictable and stay.
 
-**Repro**: the asm of `traceBlocks` in `blockland` at `-O3` (`--emit=asm`, a debug-info build): `tmx/tmy/tmz` at `0xcc/0xd0/0x100(%rsp)`.
+**Repro**: the asm of `traceBlocks` in the voxel game at `-O3` (`--emit=asm`, a debug-info build): `tmx/tmy/tmz` at `0xcc/0xd0/0x100(%rsp)`.
 **Guard.** An IR test on a loop with a large cold tail: the tail is a `noinline cold` call, and the loop's phis stay in registers; the bench row of the walker.
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/` (a cold-region stamp beside `cold_fn`/`unpredictable_branch`), `crates/3-codegen/axle_codegen_lowering/src/optimization/` (the attribute the stamp drives).
 **Size**: M
@@ -3447,9 +3447,9 @@ Consumer: `calx`, a constant-size table for the sRGB kernels (`§1110`). It appl
 
 ### §1121 — A loop re-reads what does not change: an array length, a guard on a second array, a result returned through fields 🟡
 
-In `traceBlocks`: the length of a local array not reassigned in the loop is reloaded every iteration (length loads carry only `!range`, by design in `mem/index/length.rs`); `gaps[at]` and `cache[at]` are both checked (`DominatingGuardOnAnotherArray`); `kinds[s]` keeps `NoUpperRelation`; the same gap byte is loaded twice across the back edge; `McTraceHits.resolve` (not inlined) returns through five tracer-field stores and five reloads instead of values. In the DFG lookup the `at` and `at + 1` check pairs are not merged (four nodes, eight checks). In `McEnv.probe`, `lightAt` is called eight times, not inlined, with `curve` reloaded after each call (`lightAt` has `inlinehint nofree nounwind` and no `memory`/`nosync`; cause unknown).
+In `traceBlocks`: the length of a local array not reassigned in the loop is reloaded every iteration (length loads carry only `!range`, by design in `mem/index/length.rs`); `gaps[at]` and `cache[at]` are both checked (`DominatingGuardOnAnotherArray`); `kinds[s]` keeps `NoUpperRelation`; the same gap byte is loaded twice across the back edge; `TraceHits.resolve` (not inlined) returns through five tracer-field stores and five reloads instead of values. In the DFG lookup the `at` and `at + 1` check pairs are not merged (four nodes, eight checks). In `Env.probe`, `lightAt` is called eight times, not inlined, with `curve` reloaded after each call (`lightAt` has `inlinehint nofree nounwind` and no `memory`/`nosync`; cause unknown).
 
-**Repro**: `--emit checks` and the `-O3` IR of `traceBlocks` in `blockland` (43 `axle_panic_oob` sites).
+**Repro**: `--emit checks` and the `-O3` IR of `traceBlocks` in the voxel game (43 `axle_panic_oob` sites).
 **Guard.** IR tests: an invariant-length stamp hoists the length load; a pair of adjacent indexes is one check.
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/`, `crates/3-codegen/axle_codegen_lowering/src/mem/index/length.rs`.
 **Size**: M
@@ -3457,7 +3457,7 @@ In `traceBlocks`: the length of a local array not reassigned in the loop is relo
 
 ### §1122 — A large result is copied field by field 🟡
 
-A 12-field result is demoted to `sret`; `McHit` (17 fields) is copied 72 bytes at a time into a global and `radianceOf` holds 15 such copies.
+A 12-field result is demoted to `sret`; `Hit` (17 fields) is copied 72 bytes at a time into a global and `radianceOf` holds 15 such copies.
 
 **Repro**: an `@inline(never)` callee that returns a 12-field `struct Hit`: the IR shows the result copied field by field into its destination.
 **Guard.** An IR test: the result is written through the `sret` pointer, with no intermediate copy.
@@ -3466,7 +3466,7 @@ A 12-field result is demoted to `sret`; `McHit` (17 fields) is copied 72 bytes a
 
 ### §1123 — `v as i32` used as a floor costs nine instructions, and an `f32` compared with an inexact literal is widened to `f64` 🟡
 
-`let i : i32 = v as i32; if ((i as f32) > v) { return i - 1; }` lowers to `fptosi.sat`, `sitofp` and three compares (asm: `cvttss2si, ucomiss, cmovbe, ucomiss, cmovnp, cvtsi2ss, ucomiss, seta, sub`), where `roundss` (SSE4.1, present at the default baseline) plus `cvttss2si` does it; `traceBlocks` has ten such sites. `w < 0.0001` on an `f32` becomes `fpext` and an `fcmp olt double`. About 34 `fdiv` by constants (`/3`, `/15`, `/31`, `/255`) stay divisions because `FpMode::Contract` has no reciprocal licence (the reciprocal is inexact for 31, 15 and 255; replacing one in `blockland` changed nothing measurable, so low value).
+`let i : i32 = v as i32; if ((i as f32) > v) { return i - 1; }` lowers to `fptosi.sat`, `sitofp` and three compares (asm: `cvttss2si, ucomiss, cmovbe, ucomiss, cmovnp, cvtsi2ss, ucomiss, seta, sub`), where `roundss` (SSE4.1, present at the default baseline) plus `cvttss2si` does it; `traceBlocks` has ten such sites. `w < 0.0001` on an `f32` becomes `fpext` and an `fcmp olt double`. About 34 `fdiv` by constants (`/3`, `/15`, `/31`, `/255`) stay divisions because `FpMode::Contract` has no reciprocal licence (the reciprocal is inexact for 31, 15 and 255; replacing one in the game changed nothing measurable, so low value).
 
 **Repro**: `cellOf(v : f32)` and `tiny(w : f32)` as above, two `@inline(never)` functions, `-O3`.
 **Guard.** An IR test per shape: the floor idiom becomes `llvm.floor` or `roundss`, the `f32` compare stays in `float`.
@@ -3475,9 +3475,9 @@ A 12-field result is demoted to `sret`; `McHit` (17 fields) is copied 72 bytes a
 
 ### §1124 — Scalar shading code is compiled for the baseline x86-64-v2 only, and the per-CPU copies cover vector loops alone 🟡
 
-`blockland` built with `--target-cpu znver5` shades a pixel in 219 to 223 ns where the default build takes 240 to 276 ns, and the shaded sample goes from 445–532 to 388–458 ns a pixel; the DDA walker does not move. The shading functions (`mcShade`, `fogUnder`, `sky.view`) are scalar `f32` and `f64` code with `fma` and `libm` calls (`exp2` goes through the `f64` `Pure64::exp2`, 74 double operations), and no copy is selected at run time because the multiversion pass only copies functions holding a vectorisable loop.
+A voxel game built with `--target-cpu znver5` shades a pixel in 219 to 223 ns where the default build takes 240 to 276 ns, and the shaded sample goes from 445–532 to 388–458 ns a pixel; the DDA walker does not move. The shading functions (`shade`, `fogUnder`, `sky.view`) are scalar `f32` and `f64` code with `fma` and `libm` calls (`exp2` goes through the `f64` `Pure64::exp2`, 74 double operations), and no copy is selected at run time because the multiversion pass only copies functions holding a vectorisable loop.
 
-**Repro**: the interleaved `--bench` of `blockland` built at the default and at `--target-cpu znver5`.
+**Repro**: the interleaved `--bench` of the game built at the default and at `--target-cpu znver5`.
 **Guard.** A bench row; an IR test that a scalar function with a fusable multiply-add earns a copy under the rule of the pass and keeps its result bit for bit.
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/` (what earns a copy), `docs/internal/simd/multiversion.md`.
 **Size**: L
@@ -3485,9 +3485,9 @@ A 12-field result is demoted to `sret`; `McHit` (17 fields) is copied 72 bytes a
 
 ### §1125 — With eight codegen units the dev build emits about 1.8 times the machine code of the installed compiler for the same program 🟡
 
-`blockland` at `-O3`: the eight Axle units hold 2.96 MB of code in dev against 1.89 MB in 0.24.0 (4.5 MB against 3.0 MB on disk), and with `--codegen-units 1` the binaries are 2.82 and 2.70 MB. The growth is the split alone: dev exports fewer functions (1 047 against 1 282), which fits more bodies being defined as internal copies in every unit.
+A voxel game at `-O3`: the eight Axle units hold 2.96 MB of code in dev against 1.89 MB in 0.24.0 (4.5 MB against 3.0 MB on disk), and with `--codegen-units 1` the binaries are 2.82 and 2.70 MB. The growth is the split alone: dev exports fewer functions (1 047 against 1 282), which fits more bodies being defined as internal copies in every unit.
 
-**Repro**: `axle build -O3` and `axle build -O3 --codegen-units 1` of `blockland` with each compiler, then the section sizes.
+**Repro**: `axle build -O3` and `axle build -O3 --codegen-units 1` of the game with each compiler, then the section sizes.
 **Guard.** A test counting the `BodyRole::Replicated` bodies of a plan against a ceiling, and the size of the bench binaries.
 **Where**: `crates/3-codegen/axle_codegen_lowering/src/units.rs` (`plan`, the foldable-body rule).
 **Size**: M
@@ -3497,7 +3497,7 @@ A 12-field result is demoted to `sret`; `McHit` (17 fields) is copied 72 bytes a
 
 The pass probes each function of the program with a scratch rewrite to learn whether a copy would gain, then runs the body scan over all of them again after the second outlining round. A prefilter now skips a function whose body holds no float, but nothing shows what the pass costs on a project of thousands of bodies once it is in place, nor that the cost was ever the probe of bodies the program never calls: that attribution was read from the code, not profiled.
 
-**Repro**: `axle build -O3 -v` on `ludax/games/blockland`, the `sema/post-check/simd_multiversion` timing line, against the same build with the pass disabled.
+**Repro**: `axle build -O3 -v` on a voxel game, the `sema/post-check/simd_multiversion` timing line, against the same build with the pass disabled.
 **Guard.** A build-time row in the bench that fails above a ratio of the pass-free build, and a test that a function the program never calls gets no probe.
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/loops/simd_multiversion/` (`mod.rs::run`, `GainingLoops::of`, `Selection::of`).
 **Size**: S
@@ -3526,7 +3526,7 @@ The relational kill rule treats any hand-off to another task as a mutation of ev
 
 `getU64LE` and its family read a word of an array behind one span check; nothing does the same for a `string`. A word built from `byteAt(at)` to `byteAt(at + 7)` keeps, for each byte, the test `i < 0` and the test `i >= length`, each with its own exit value `-1`, so the back end never merges the eight loads into one, even right after a test that all eight bytes exist. Hashing and comparing strings by words then costs more than a loop over the bytes. A user program can only get the load by reading the address out of `&text` inside `unsafe`, which rests on the layout of `string`.
 
-**Repro**: `fn word(s : string, at : i32) : u64 { var w : u64 = 0; for (k of 0..8) { w |= (s.byteAt(at + k) as u64) << ((k * 8) as u64); } return w; }` called under `while (i + 8 <= s.byteLength)`; `axle build -O 2 --emit=llvm` shows eight `load i8`, each behind an `or`/`select` of two compares. Measured in CubeCore with one `memcpy` of 8 bytes instead: `String.hashCode` 0.53 to 0.136 ns per character, the hash of a short name 11.3 to 5.4 ns.
+**Repro**: `fn word(s : string, at : i32) : u64 { var w : u64 = 0; for (k of 0..8) { w |= (s.byteAt(at + k) as u64) << ((k * 8) as u64); } return w; }` called under `while (i + 8 <= s.byteLength)`; `axle build -O 2 --emit=llvm` shows eight `load i8`, each behind an `or`/`select` of two compares. Measured in a server with one `memcpy` of 8 bytes instead: `String.hashCode` 0.53 to 0.136 ns per character, the hash of a short name 11.3 to 5.4 ns.
 **Guard.** An IR-floor row: one `load i64` and one check for a word read of a `string`.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/text/text.axle` (`__stringByteAt`), `crates/4-runtime/axle_runtime/src/ffi/marshal/byte_at.rs`.
 **Size**: S

@@ -145,21 +145,21 @@
 | `§1066` | No `i32` bit-reverse or rotate builtin, no float to integer bit cast, no string to pointer decay | 🟡 | Open items consolidated from the audits |
 | `§1067` | A generic `T` cannot require `Hashable`, so `hash_key` cannot be written for `i32` and `i64` in Axle | 🟢 | Open items consolidated from the audits |
 | `§1068` | The runtime cannot call Axle code, so its pure logic stays Rust | 🟡 | Open items consolidated from the audits |
-| `§1113` | `getUnchecked` has no switch that makes it checked again | 🟡 | Requested by `ludax` |
-| `§1127` | `getUnchecked` is reserved at both ends, so a library cannot re-export it for use in an expression | 🟡 | Requested by `ludax` |
-| `§1128` | `Mem` has no element-typed views of its own blocks | 🟢 | Requested by `ludax` |
+| `§1113` | `getUnchecked` has no switch that makes it checked again | 🟡 | Requested by a game engine |
+| `§1127` | `getUnchecked` is reserved at both ends, so a library cannot re-export it for use in an expression | 🟡 | Requested by a game engine |
+| `§1128` | `Mem` has no element-typed views of its own blocks | 🟢 | Requested by a game engine |
 | `§1132` | `as` truncates, wraps or saturates, while `T::from`, `T::clamp` and `T::exact` already name the lossy case | 🟡 | Syntax review of the design branch |
 | `§1133` | Starting an OS thread that nobody joins, and joining several, have no written spelling | 🟡 | Syntax review of the design branch |
 | `§1134` | The low-level surface stops at `ptr<T>`: no layout annotation, no alignment annotation, no masked value type | 🟢 | Syntax review of the design branch |
-| `§1154` | No float mode for a whole package: `strict` is written function by function | 🟠 | Requested by `cubecore` |
-| `§1155` | A panic in one task ends the whole process: nothing contains it | 🟠 | Requested by `cubecore` |
-| `§1156` | `ServerSocket` listens on loopback only: no Axle program can serve another machine | 🟠 | Requested by `cubecore` |
-| `§1157` | TLS is client-only: no server side, no client certificate, no private authority | 🟠 | Requested by `cubecore` |
-| `§1158` | No UDP socket | 🟡 | Requested by `cubecore` |
-| `§1159` | `std/crypto` does not exist: no SHA, HMAC, AES, secure random or big integers | 🟡 | Requested by `cubecore` |
-| `§1162` | A top-level constant cannot be an array, nor two constant strings joined | 🟡 | Requested by `cubecore` |
-| `§1196` | No carry-less multiply, and no way for a program to ask what the processor has | 🟡 | Requested by `cubecore` |
-| `§1197` | `shuffle` takes only a constant mask: no byte permutation chosen at run time | 🟡 | Requested by `cubecore` |
+| `§1154` | No float mode for a whole package: `strict` is written function by function | 🟠 | Requested by a server program |
+| `§1155` | A panic in one task ends the whole process: nothing contains it | 🟠 | Requested by a server program |
+| `§1156` | `ServerSocket` listens on loopback only: no Axle program can serve another machine | 🟠 | Requested by a server program |
+| `§1157` | TLS is client-only: no server side, no client certificate, no private authority | 🟠 | Requested by a server program |
+| `§1158` | No UDP socket | 🟡 | Requested by a server program |
+| `§1159` | `std/crypto` does not exist: no SHA, HMAC, AES, secure random or big integers | 🟡 | Requested by a server program |
+| `§1162` | A top-level constant cannot be an array, nor two constant strings joined | 🟡 | Requested by a server program |
+| `§1196` | No carry-less multiply, and no way for a program to ask what the processor has | 🟡 | Requested by a server program |
+| `§1197` | `shuffle` takes only a constant mask: no byte permutation chosen at run time | 🟡 | Requested by a server program |
 
 ---
 
@@ -178,7 +178,7 @@ fn grow(mut self) : void {
 ```
 
 **Today**: nothing copies a range of one `T[]` into another, nor enlarges it. The stdlib has only
-`bytesCopy` (bytes) and `libc_memcpy` on a `ptr`. ludax counts about twenty growth loops
+`bytesCopy` (bytes) and `libc_memcpy` on a `ptr`. A game engine counts about twenty growth loops
 in its engine and 145 in its programs, plus a growth redone per owner
 (`image_assets.axle`, `scene_assets.axle`, `vfs.axle`, `voxel/world/store.axle`, `region.axle`,
 `stardrift/sim/pool.axle`…); `vec.axle:183-186` notes that no `memcpy` is possible for a generic `T[]`.
@@ -206,8 +206,7 @@ class Vec<T> {
 ```
 
 **Repro**: `new Vec<Node>()` then a call to `getOr` → E0513 « Borrowed reference 'fallback' may not
-escape its owner ». `Vec<i32>` compiles. Reported by ludax (`Vec<LuxCache>`, handbook
-`render/12-lux-layers.md:144`).
+escape its owner ». `Vec<i32>` compiles. Reported by a game engine.
 
 **Why**: returning a borrowed parameter is refused for an object (a second-class reference
 does not leave the call); the generic is checked only at instantiation, so the library author sees the
@@ -1044,7 +1043,7 @@ that declares an `of` method on a user class.
 `type`, `super`, `drop`, `of`), `crates/1-frontend/axle_parser/src/parser/cursor.rs`
 (`expect_identifier`, which already accepts `shared` / `ptr` / `new` / `self` as names),
 `crates/1-frontend/axle_parser/src/messages.rs`.
-**Docs**: `docs/internal/language/` (reserved-word surface); `tests/programs/smalt/LIMITATIONS.md` §2.3 (case encountered).
+**Docs**: `docs/internal/language/` (reserved-word surface).
 **Repro**: `BitmapFont::of(face)` or `let of = 1;` — the parser rejects the name.
 **What blocks**: a surface decision (which words stay reserved; `of` and `drop`
 contextual). The diagnostic message: `> **To reconfirm:**` the exact text of
@@ -2709,7 +2708,7 @@ an `async fn`) but not `Thread`: the two halves of the same concurrency model th
 follow two rules, and every file that joins a thread writes `use std::concurrent::Thread;`.
 
 **Repro**: `crates/5-stdlib/axle_stdlib/axle/prelude.toml` — `Thread` must be imported;
-`tests/programs/smalt` names it file by file.
+The window library under `tests/programs/` names it file by file.
 
 **The counter-argument is already settled elsewhere**: `sqrt` / `round` / `pow` / `seed` /
 `sin` stay out of the prelude **because a program is entitled to define them** — it does
@@ -2733,12 +2732,12 @@ and `Future` model).
 
 ### §583 — `Path` cannot list a folder 🟠
 
-**Finding (ludax, 2026-11-12).** `std::io::path::Path` answers `exists`, `isFile`, `isDirectory`, `size`,
+**Finding (a game engine, 2026-11-12).** `std::io::path::Path` answers `exists`, `isFile`, `isDirectory`, `size`,
 `mkdirs`, `delete`, but nothing gives the *contents* of a folder: neither `Path::list()`, nor an iterator, nor an equivalent
 in `std::ffi::libc::fs`. A program that offers a choice of saves, levels or mods therefore cannot be written in portable Axle.
 
-**Workaround in place.** smalt received a seam `platform::sys_dir` (one file per port) and a facade
-`smalt::Folder` (`folders(path)`, `files(path)`, `readable(path)`):
+**Workaround in place.** A window library received a seam `platform::sys_dir` (one file per port) and a facade
+`Folder` (`folders(path)`, `files(path)`, `readable(path)`):
 
 - Windows: `FindFirstFileW` / `FindNextFileW` / `FindClose` on `path\*`, `WIN32_FIND_DATAW` read by offsets
   (attributes at 0, `cFileName` at 44, 592 bytes), names converted from UTF-16.
@@ -3321,13 +3320,13 @@ migrated annotation.
 
 ### §1076 — No shared-library output: an Axle library cannot be loaded by a host that loads DLLs 🟡
 
-Exporting is done (`extern "C"` with a body, `--emit=object`, `--emit=header`: `docs/public/interop/exporting.md`), but the only artefacts are an executable and a relocatable object. There is no `--emit=shared` / `kind = "cdylib"`, so a program that wants to *load* Axle code instead of linking it has nothing to load. The case that surfaced it: `smalt` (a window, 2-D and software-3-D library written in Axle) wants a Node.js package, and the natural shape is a native addon (`.node` is a DLL exporting `napi_register_module_v1`, importing `napi_*` from `node.exe`). Without a shared output the package has to ship a separate executable and talk to it over stdin/stdout (`smalt/nodejs/host`), which costs a process, a copy of every pixel buffer and the loss of in-process calls. The same gap blocks `ctypes` / `dlopen` consumers and plugin hosts.
+Exporting is done (`extern "C"` with a body, `--emit=object`, `--emit=header`: `docs/public/interop/exporting.md`), but the only artefacts are an executable and a relocatable object. There is no `--emit=shared` / `kind = "cdylib"`, so a program that wants to *load* Axle code instead of linking it has nothing to load. The case that surfaced it: a window, 2-D and software-3-D library written in Axle wants a Node.js package, and the natural shape is a native addon (`.node` is a DLL exporting `napi_register_module_v1`, importing `napi_*` from `node.exe`). Without a shared output the package has to ship a separate executable and talk to it over stdin/stdout, which costs a process, a copy of every pixel buffer and the loss of in-process calls. The same gap blocks `ctypes` / `dlopen` consumers and plugin hosts.
 
 What a shared output needs, none of it verified:
 - **The link step**: `.dll` on Windows (an import library beside it), `.so` on Linux, from the object plus the four runtime archives (`axle_stdlib`, `axle_runtime`, `axle_tls`, `axle_reactor`), with the exported symbols and nothing else visible.
 - **Runtime initialisation**: the runtime assumes it owns the process (allocator, refcounting, exception state, task scheduler, `axle_simd_init`). Loaded into somebody else's process it needs an explicit init/teardown pair the host calls (or runs from `DllMain` / a constructor), and a statement of what is thread-safe when the host calls in from several threads.
 - **Unload**: what happens to tasks and timers still running when the library is unloaded.
-- **Imports resolved against the host**: an `extern "C" from "node"` block names a module with no import library on Windows (the symbols live in `node.exe`); either a delay-load/`GetProcAddress` idiom (the one smalt's Vulkan loader already uses) or an `@link` form that leaves a symbol unresolved until load.
+- **Imports resolved against the host**: an `extern "C" from "node"` block names a module with no import library on Windows (the symbols live in `node.exe`); either a delay-load/`GetProcAddress` idiom (the one a Vulkan loader written in Axle already uses) or an `@link` form that leaves a symbol unresolved until load.
 
 **Repro**: `axle build lib.axle --emit=shared` is not a spelling; `--emit=object` then a hand-written `link /DLL` has not been tried against the runtime archives.
 **Guard**: to write — a sample that builds a library exporting one function, loads it from a C program with `dlopen` / `LoadLibrary`, calls it twice from two threads, unloads it, and exits clean; plus a leak check on the runtime state.
@@ -3335,7 +3334,7 @@ What a shared output needs, none of it verified:
 **Docs**: `docs/public/interop/exporting.md`.
 **What blocks**: the runtime-initialisation contract above, not the linker command.
 **Size**: M (link step), L (runtime init and unload).
-**Source**: smalt Node.js package, 2026-12-06.
+**Source**: the Node.js package of a window library, 2026-12-06.
 
 ---
 
@@ -3392,7 +3391,7 @@ Open follow-ups:
 ### 548. No floating ↔ integer scalar reinterpretation (`f32` ↔ `u32`)
 
 **The fact.** Nothing reads the bits of an `f32` as a `u32` nor the reverse. Vectors have it
-(`u32x4.reinterpret(f32x4)`), scalars do not. Found in Ludax in three places:
+(`u32x4.reinterpret(f32x4)`), scalars do not. Found in a game engine in three places:
 `src/data/model/ieee.axle` rebuilds a binary float "by hand" (sign, exponent,
 mantissa), the display's sRGB table was first indexed by a square root (three `sqrt`
 per pixel) then by two linear segments, for lack of the ability to index it by the exponent and the high bits
@@ -3401,14 +3400,14 @@ of the mantissa, and a float hash goes through a conversion.
 **What is needed.** `x.bits() : u32` / `f32.fromBits(u)` (and the `f64` / `u64` twins), lowered to
 `bitcast`. No semantics to invent: no trap, no canonical NaN.
 
-**A third program asks for it (`cubecore`, 2026-12-22).** Both directions, `f32` and `f64`: the binary world format and the network protocol carry floats as big-endian bits, a float hash must equal Java's `floatToIntBits`, and a parity test against a reference compares bits, since `==` hides the sign of zero and refuses a NaN. `§1066` asks for the same builtin from the stdlib side: one change closes the float half of both.
+**A third program asks for it (a server, 2026-12-22).** Both directions, `f32` and `f64`: the binary world format and the network protocol carry floats as big-endian bits, a float hash must equal Java's `floatToIntBits`, and a parity test against a reference compares bits, since `==` hides the sign of zero and refuses a NaN. `§1066` asks for the same builtin from the stdlib side: one change closes the float half of both.
 
 **Workaround.** `u32x4.reinterpret(f32x4.splat(x))[0]`, not measured.
 
 **Guard.** A `compile_pass`: `f32.fromBits(x.bits()) == x` for values including a NaN with payload and `-0.0`; an IR test: a single `bitcast`.
 
-**Measurement (blockland, 2026-11-12).** A fourth place, on the per-pixel path of the game
-`games/blockland`: `lightExp2` (`ludax/src/render/light/light_math.axle`), called one to three times
+**Measurement (a voxel game, 2026-11-12).** A fourth place, on the per-pixel path of the
+game: `lightExp2`, called one to three times
 per haze pixel. For lack of being able to write a float's exponent, `lmathPow2Int` builds
 `2^n` through eleven squaring steps; in the `-O 3` IR (`axle 0.20.0-dev 9dff274`) this makes
 20 `select` and eleven `fmul double` after a series of which ten `fdiv double` remain (119 lines for
@@ -3423,7 +3422,7 @@ With `f64.fromBits`, `2^n` is a shift and a `bitcast`.
 `laneMax`, integer ↔ float conversion, negation), an image kernel written in `f32x8`
 runs into two absences: `sqrt` per lane (`llvm.sqrt.v8f32`) and the read of a table by a
 vector of indices (gather; `optimisations.md` cites it for the auto-vectoriser, not for the
-manual surface). Ludax's display loop (sharpening, bloom, tone curve by table,
+manual surface). The display loop of a game engine (sharpening, bloom, tone curve by table,
 sRGB code by table, dithering) therefore cannot be written in manual SIMD, and the auto-vectoriser
 does not take it (§640).
 
@@ -3752,7 +3751,7 @@ MISSING FACT: the surface decision (one spelling for the length of a collection,
 
 ### §999 — `ArrayList`, `HashMap`, `HashSet` and `Path` need an import in every file, while `Future` is in the prelude 🟢
 
-§300 covers `Thread` alone. The review's counter-argument: the language already keeps `sqrt`, `round`, `pow` out of the prelude because a program may define them; that argument does not apply to `HashMap` or `Thread`, and only marginally to `ArrayList` and `Path`. The review asks to measure the import cost (in smalt, `use` opens almost every file) before deciding.
+§300 covers `Thread` alone. The review's counter-argument: the language already keeps `sqrt`, `round`, `pow` out of the prelude because a program may define them; that argument does not apply to `HashMap` or `Thread`, and only marginally to `ArrayList` and `Path`. The review asks to measure the import cost (in a window library, `use` opens almost every file) before deciding.
 
 MISSING FACT: the decision on the prelude policy for collections and `Path`, and the measure of the import cost on a real library.
 
@@ -3902,7 +3901,7 @@ MISSING FACT: the decision that the monitor belongs to the object (not to the ha
 
 The runtime's signed-division magic number (`strength_reduce.rs`) needs the high half of a 64-bit product, and copies `axle_common`'s algorithm only because it must compile as one standalone file. Written in Axle it needs a high-multiply builtin or `u128`. Blocks the conversion of that file (`docs/internal/runtime/migration-to-axle.md`).
 
-Second need (`cubecore`, 2026-12-22): RSA through big integers (each limb product is 64 x 64 -> 128) and the bounded draws of 64-bit random generators. `let x : i128 = 1;` is E0014, `Undefined type: i128`. The high half as a builtin covers both; `u128` as a type is not needed for them.
+Second need (a server, 2026-12-22): RSA through big integers (each limb product is 64 x 64 -> 128) and the bounded draws of 64-bit random generators. `let x : i128 = 1;` is E0014, `Undefined type: i128`. The high half as a builtin covers both; `u128` as a type is not needed for them.
 
 **Guard**: a `compile_pass` sample whose result is pinned against known products, and the existing `magic_matches_axle_common` test ported.
 **Where**: `crates/4-runtime/axle_runtime/src/strength_reduce.rs`, the numeric builtins of sema.
@@ -3984,27 +3983,27 @@ A library that wraps `getUnchecked` behind a sealed type (a slice-of-cells conta
 **Where**: `crates/0-base/axle_hir_core/src/verdict/access/bounds_check.rs`, `crates/6-tools/axle_cli/` (the option).
 **Size**: M
 **Depends on**: `§1110` to `§1112`: the less a program needs `getUnchecked`, the fewer sites the switch must cover.
-**Source**: requested by `ludax` (the voxel renderer), to adopt a sealed `Cells<T>` and a `Table<T>` with private ids; none of it is worth adopting without the switch.
+**Source**: requested by a game engine (the voxel renderer), to adopt a sealed `Cells<T>` and a `Table<T>` with private ids; none of it is worth adopting without the switch.
 
 ### §1127 — `getUnchecked` is reserved at both ends, so a library cannot re-export it for use in an expression 🟡
 
-`getUnchecked` is reserved, so a library cannot offer it as a plain function under another name: it is used through the statement form `var x = 0; unsafe { x = getUnchecked(a, i); }`. Reported by `ludax`, not re-verified here.
+`getUnchecked` is reserved, so a library cannot offer it as a plain function under another name: it is used through the statement form `var x = 0; unsafe { x = getUnchecked(a, i); }`. Reported by a game engine, not re-verified here.
 
 **Shape.** An `unsafe` that is an expression, so the unchecked read can sit inside one.
 **Guard.** A sample that reads an unchecked element inside an expression, refused outside `unsafe`.
 **Where**: the parser (the expression form), `crates/2-sema/axle_sema_lowering/src/hir_builder/` (the unsafe gate).
 **Size**: M
-**Source**: requested by `ludax`.
+**Source**: requested by a game engine.
 
 ### §1128 — `Mem` has no element-typed views of its own blocks 🟢
 
-A `Mem` block has no view typed `u8`, `u16`, `i32` or `f32` of a given length, so every renderer writes its own word and float casts. Reported by `ludax`, not re-verified here.
+A `Mem` block has no view typed `u8`, `u16`, `i32` or `f32` of a given length, so every renderer writes its own word and float casts. Reported by a game engine, not re-verified here.
 
 **Shape.** Element-typed views on a `Mem` block, bounds-checked against the block's length.
 **Guard.** A sample that writes `f32` through a view and reads the bytes back, and an out-of-range view that traps.
 **Where**: `crates/5-stdlib/axle_stdlib/axle/` (`Mem`).
 **Size**: M
-**Source**: requested by `ludax`.
+**Source**: requested by a game engine.
 
 ### §1132 — `as` truncates, wraps or saturates, while `T::from`, `T::clamp` and `T::exact` already name the lossy case 🟡
 
@@ -4048,7 +4047,7 @@ REPRO: `@repr(C)`, `@align(64)` and `Mask<V>` appear nowhere under `docs/`, and 
 
 **Source**: the syntax review of the design branch, round on the low-level surface.
 
-## Requested by `cubecore`
+## Requested by a server program
 
 ### §1154 — No float mode for a whole package: `strict` is written function by function 🟠
 
@@ -4063,7 +4062,7 @@ A program whose output must be bit-identical to a reference (a world generator c
 **Where**: `crates/6-tools/axle_project/src/manifest.rs` (`ProfileSection`, the package table), `crates/2-sema/axle_sema_lowering/src/hir_builder/function/declared.rs` (`fp_mode`, today `unwrap_or_default`).
 **Size**: M
 **Depends on**: `§1153`.
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1155 — A panic in one task ends the whole process: nothing contains it 🟠
 
@@ -4090,7 +4089,7 @@ prints `axle: index 7 out of bounds for length 3` and exits 1; neither line of `
 **Where**: `crates/4-runtime/axle_runtime/src/exception/panic.rs`, `crates/4-runtime/axle_runtime/src/concurrency/coro/`.
 **Size**: L
 **Depends on**: `§1055` (containment of a Rust panic in a native), `§497` (the name of the hard abort), `§1004` (an index fails four ways).
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1156 — `ServerSocket` listens on loopback only: no Axle program can serve another machine 🟠
 
@@ -4104,7 +4103,7 @@ prints `axle: index 7 out of bounds for length 3` and exits 1; neither line of `
 **Guard**: a test that binds a named address and reads it back from the listener; the one-argument constructor still reports loopback. The check from a second machine is manual.
 **Where**: `crates/5-stdlib/axle_stdlib/native/net/server_socket.rs` (`BIND_INTERFACE`), `crates/5-stdlib/axle_stdlib/axle/net/net.axle` (`class ServerSocket`).
 **Size**: S
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1157 — TLS is client-only: no server side, no client certificate, no private authority 🟠
 
@@ -4117,7 +4116,7 @@ The archive exports `connect`, `read`, `write`, `close` and `last_error`. A prog
 **Where**: `crates/5-stdlib/axle_tls/src/lib.rs`, `crates/5-stdlib/axle_stdlib/axle/net/tls.axle`.
 **Size**: L
 **Depends on**: `§414`; `§1156` for a server reachable from another machine.
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1158 — No UDP socket 🟡
 
@@ -4129,7 +4128,7 @@ Nothing in the runtime, the reactor or the standard library opens a datagram soc
 **Guard**: a loopback exchange that checks the sender's address, an empty datagram, and one longer than the buffer.
 **Where**: `crates/5-stdlib/axle_stdlib/native/net/`, `crates/4-runtime/axle_reactor/src/`, `crates/5-stdlib/axle_stdlib/axle/net/net.axle`.
 **Size**: M
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1159 — `std/crypto` does not exist: no SHA, HMAC, AES, secure random or big integers 🟡
 
@@ -4147,7 +4146,7 @@ Nothing in the runtime, the reactor or the standard library opens a datagram soc
 **Docs**: `docs/internal/stdlib/`.
 **Size**: L (S for random bytes and the comparison, M for the hashes)
 **Depends on**: `§1039` for big integers.
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1162 — A top-level constant cannot be an array, nor two constant strings joined 🟡
 
@@ -4161,13 +4160,13 @@ Nothing in the runtime, the reactor or the standard library opens a datagram soc
 **Guard**: a `compile_pass` sample reading a table from two threads, a `compile_fail` sample writing to one.
 **Where**: `crates/2-sema/axle_sema_core/src/error/msg/globals.rs` holds the refusal.
 **Size**: M
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1196 — No carry-less multiply, and no way for a program to ask what the processor has 🟡
 
 A program cannot reach `PCLMULQDQ`, the 64 by 64 bit multiply without carries, on any vector type. It cannot either ask at run time whether the processor has an instruction: the probe of `simd_dispatch/cpu_features.rs` serves the runtime's own kernels only.
 
-**Cost to a program**: a CRC-32 (gzip, zip) stays on lookup tables. Measured in CubeCore on one buffer: 44.4 µs with slicing-by-8 tables, 1.4 µs for the JVM.
+**Cost to a program**: a CRC-32 (gzip, zip) stays on lookup tables. Measured in a server on one buffer: 44.4 µs with slicing-by-8 tables, 1.4 µs for the JVM.
 
 **What is needed**: a carry-less multiply on `u64x2` that names the half of each operand; a feature query answered once at startup, one name per feature (`pclmul`, not a level); and `§1043`, so that only the function behind the query is compiled with the feature.
 
@@ -4184,13 +4183,13 @@ A program cannot reach `PCLMULQDQ`, the 64 by 64 bit multiply without carries, o
 **Where**: `crates/4-runtime/axle_runtime/src/simd_dispatch/cpu_features.rs`, `crates/0-base/axle_hir_core/src/vector/op.rs`, `docs/public/vectorisation/simd-cpu-dispatch.md`.
 **Size**: L
 **Depends on**: `§1043`.
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-23.
 
 ### §1197 — `shuffle` takes only a constant mask: no byte permutation chosen at run time 🟡
 
 `v.shuffle([…])` needs a literal mask and refuses a computed one with E0716. The advice in the docs, store the vector, reorder it in memory and reload it, gives up the vector.
 
-**Cost to a program**: a 16-entry table cannot be looked up for 16 bytes at once. That lookup is the usual kernel for unpacking 4-bit palette indices, finding character classes in text and moving bytes by a computed order. The gain is not measured in CubeCore yet.
+**Cost to a program**: a 16-entry table cannot be looked up for 16 bytes at once. That lookup is the usual kernel for unpacking 4-bit palette indices, finding character classes in text and moving bytes by a computed order. The gain is not measured yet.
 
 **What is needed**: a separate method on `u8x16`, such as `table.lookup(indices)`, so that the cost of a computed mask stays visible beside `shuffle`.
 
@@ -4202,4 +4201,4 @@ A program cannot reach `PCLMULQDQ`, the 64 by 64 bit multiply without carries, o
 **Guard**: all 256 index values against the scalar loop, on x86-64 and aarch64; an IR test of one `pshufb` on the default target when the indices are proven below 16.
 **Where**: `crates/0-base/axle_hir_core/src/vector/op.rs`, `crates/2-sema/axle_sema_lowering/src/hir_builder/expr/dispatch/calls/intrinsics/vector_builtins/`, `docs/public/vectorisation/simd.md`.
 **Size**: M
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-23.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-23.

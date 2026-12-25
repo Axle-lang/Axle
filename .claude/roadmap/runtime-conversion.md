@@ -350,7 +350,7 @@ that carries the panic hook and the backtrace reader. The doc of `lib.rs` also s
 replacing `polling` with a hand-written `epoll` / `kqueue` / IOCP
 changes **only this crate**.
 
-**The conversion.** One module per OS, like smalt (`tests/programs/smalt`, whose `axle.toml`
+**The conversion.** One module per OS, like the window library under `tests/programs/` (whose `axle.toml`
 declares `[port.win32]`, `[port.x11]`, `[port.wayland]`, and whose backends call the system
 through `extern "C" from "…"` and `extern "C" struct`):
 

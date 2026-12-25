@@ -480,7 +480,7 @@ hidden edge, with its measurement**: `axle_stdlib/Cargo.toml` depends on `axle_r
 ## 5. Explicitly out of scope
 
 - **`axle_runtime` / `axle_stdlib`** — block 3 of the original prompt (§0.4), set aside for a following workstream.
-- **The v0.14.1 bump** — applied (manifest, `CHANGELOG.md`, `README.md` badge), **not committed**, and the definition-of-done never ran on it. The submodule pointer `tests/programs/smalt` is also uncommitted.
+- **The v0.14.1 bump** — applied (manifest, `CHANGELOG.md`, `README.md` badge), **not committed**, and the definition-of-done never ran on it. One submodule pointer under `tests/programs/` is also uncommitted.
 
 ---
 

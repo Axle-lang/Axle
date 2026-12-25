@@ -55,7 +55,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§716` | Storage decision-makers still outside the centre (remainder of batch D) | [`refactor.md`](refactor.md) |
 | `§753` | The cleanup from the diff review of `fix/ledger-sweep` is not finished | [`refactor.md`](refactor.md) |
 | `§792` | What the review of `hir_checks`, `codegen`, `lint` and `cli/tests` left | [`refactor.md`](refactor.md) |
-| `§798` | What the HIR/IR reading of blockland left: `-O1`, header TBAA, `huge_free`, `unzeroed_alloc`, unlinked calls, return slot (`§798`–`§803`) | [`perf.md`](perf.md) |
+| `§798` | What the HIR/IR reading of a voxel game left: `-O1`, header TBAA, `huge_free`, `unzeroed_alloc`, unlinked calls, return slot (`§798`–`§803`) | [`perf.md`](perf.md) |
 | `§804` | What the IR reading of the benches left: array contents, caller facts, fields, relations, sign of divisions, `-O1` inlining, zeros, collections, atomic bound, guards outside `Index`, exactness of an index proven without precheck (`§804`–`§817`) | [`perf.md`](perf.md) |
 | `§0.06` | Latent assumptions, healthy today | [`reference.md`](reference.md) |
 | `§0.07` | Narrowing casts — what the proof does not reach yet | [`features.md`](features.md) |

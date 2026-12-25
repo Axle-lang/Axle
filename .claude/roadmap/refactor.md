@@ -2656,7 +2656,7 @@ the reverse lookup its own ordered access.
 **Where** : `crates/2-sema/axle_sema_kernel/src/scope.rs` (`ScopeStack::iter`) ;
 `crates/3-codegen/axle_codegen_lowering/src/ctx/scope_stacks.rs`.
 
-**Guard** : the `scope.rs` tests on key order; the compile time of `blockland` before
+**Guard** : the `scope.rs` tests on key order; the compile time of a large game before
 and after.
 
 **Size** : S.
