@@ -161,18 +161,17 @@ impl HirProgram {
     /// Every class's constructor, as `TypeId → FunctionId`.
     ///
     /// Resolves by constructor name, so a class declaring several constructors
-    /// maps to the first. One pass over `functions` indexes by name and one over
-    /// `types` resolves, O(F + T) rather than O(F·T). Held here once so the
-    /// ctor-naming convention has a single copy for `call_graph`, `may_throw`
-    /// and `nofree` alike.
+    /// maps to the first: a later one is named after the class and its index.
+    /// Held here once so the ctor-naming convention has a single copy for
+    /// `call_graph`, `may_throw` and `nofree` alike.
     pub fn ctor_fid_by_class(&self) -> HashMap<TypeId, FunctionId> {
-        let by_name = self.fn_id_by_name();
+        let constructors = self.member_by_class_name(naming::CTOR_SUFFIX);
         self.types
             .iter()
             .filter_map(|(class, def)| match def {
-                HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => by_name
-                    .get(naming::ctor_of(name).as_str())
-                    .map(|fid| (*class, *fid)),
+                HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } => {
+                    constructors.get(name.as_str()).map(|fid| (*class, *fid))
+                }
                 HirTypeDef::Struct { .. }
                 | HirTypeDef::Trait { .. }
                 | HirTypeDef::Enum { .. }
@@ -181,16 +180,17 @@ impl HirProgram {
             .collect()
     }
 
-    /// Every top-level function by its (qualified) name, in one pass.
+    /// The function named `{class}{suffix}`, by class name: `suffix` is
+    /// [`naming::CTOR_SUFFIX`] or [`naming::DTOR_SUFFIX`].
     ///
-    /// The index behind every "resolve these names" batch: one pass instead of
-    /// a scan per type, O(T + F) rather than O(T·F). Names are borrowed from the
-    /// program, so the map cannot outlive a program that more pushes would
-    /// change.
-    pub fn fn_id_by_name(&self) -> HashMap<&str, FunctionId> {
+    /// The index behind "resolve this member of every class": one pass over the
+    /// functions instead of a scan per class, and only the functions that carry
+    /// the suffix enter the map. A program holds far more functions than
+    /// constructors, and every pass that follows a call builds this.
+    pub fn member_by_class_name(&self, suffix: &str) -> HashMap<&str, FunctionId> {
         self.functions
             .iter()
-            .map(|f| (f.name.as_str(), f.id))
+            .filter_map(|f| Some((f.name.strip_suffix(suffix)?, f.id)))
             .collect()
     }
 
@@ -763,16 +763,31 @@ mod tests {
         assert_eq!(program.ctor_fid_by_class().get(&oops), Some(&ctor));
     }
 
-    /// Every function is indexed by its own name, and a method by its qualified
-    /// spelling. An empty program indexes nothing.
+    /// A member is found under its class's name, the module it is written in
+    /// included, and each suffix lists its own members alone.
     #[test]
-    fn test_fn_id_by_name_indexes_each_function_by_its_qualified_name() {
-        let f = fixture();
-        let index = f.program.fn_id_by_name();
-        assert_eq!(index.len(), 2);
-        assert_eq!(index.get("take"), Some(&f.take));
-        assert_eq!(index.get("Counter.bump"), Some(&f.bump));
-        assert!(HirProgram::new().fn_id_by_name().is_empty());
+    fn test_member_by_class_name_lists_only_the_members_with_the_suffix() {
+        const QUALIFIED: &str = "geometry::Box";
+        let mut program = HirProgram::new();
+        let ctor = program.push_function(free_fn(&naming::ctor_of(QUALIFIED), Vec::new()));
+        let dtor = program.push_function(free_fn(&naming::dtor_of(QUALIFIED), Vec::new()));
+        program.push_function(free_fn("take", Vec::new()));
+
+        let constructors = program.member_by_class_name(naming::CTOR_SUFFIX);
+        assert_eq!(constructors, HashMap::from([(QUALIFIED, ctor)]));
+        let destructors = program.member_by_class_name(naming::DTOR_SUFFIX);
+        assert_eq!(destructors, HashMap::from([(QUALIFIED, dtor)]));
+    }
+
+    /// A second constructor carries its index in the class part, so it is not
+    /// taken for the class's first one.
+    #[test]
+    fn test_member_by_class_name_keeps_an_overloaded_constructor_apart() {
+        let mut program = HirProgram::new();
+        let first = program.push_function(free_fn(&naming::ctor_of_indexed("Box", 0), Vec::new()));
+        program.push_function(free_fn(&naming::ctor_of_indexed("Box", 1), Vec::new()));
+        let boxed = program.push_type(class_def("Box", Vec::new(), Vec::new()));
+        assert_eq!(program.ctor_fid_by_class(), HashMap::from([(boxed, first)]));
     }
 
     /// Two traits both extending a third list the third once: the closure is a set

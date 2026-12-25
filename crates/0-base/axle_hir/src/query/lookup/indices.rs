@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::naming::{ctor_of, dtor_of};
+use axle_hir_core::naming::{CTOR_SUFFIX, DTOR_SUFFIX};
 
 use crate::program::{HirProgram, HirTypeDef};
 
@@ -106,18 +106,18 @@ impl<'hir> TypeIndices<'hir> {
             }
         }
         // The by-kind pass misses a ctor / dtor registered as plain `Free`, so
-        // each class's name is resolved through the shared name index — a
-        // per-class `find` here would be O(T·F) and grow quadratically.
-        let by_name = program.fn_id_by_name();
+        // each class's name is resolved through the shared member index.
+        let constructors = program.member_by_class_name(CTOR_SUFFIX);
+        let destructors = program.member_by_class_name(DTOR_SUFFIX);
         for (class_id, def) in &program.types {
             if let HirTypeDef::Class { name, .. } | HirTypeDef::Exception { name, .. } = def {
                 if !indices.constructors.contains_key(class_id) {
-                    if let Some(fid) = by_name.get(ctor_of(name).as_str()) {
+                    if let Some(fid) = constructors.get(name.as_str()) {
                         indices.constructors.insert(*class_id, vec![*fid]);
                     }
                 }
                 if !indices.destructors.contains_key(class_id) {
-                    if let Some(fid) = by_name.get(dtor_of(name).as_str()) {
+                    if let Some(fid) = destructors.get(name.as_str()) {
                         indices.destructors.insert(*class_id, *fid);
                     }
                 }
