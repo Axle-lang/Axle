@@ -82,19 +82,19 @@ pub const STDLIB_CONTAINER_SIZE_MAX: i64 = 1 << 62;
 /// assignments per function) where a bounds query runs at every access.
 pub const REL_PRODUCT_CEILING_HOPS: u32 = 12;
 
-/// Rounds of plain join iteration a relational solve runs **before** it starts
-/// widening at loop headers, over and above the CFG's own node count.
+/// Rounds of plain join iteration a relational solve runs over a loop **before** it
+/// starts widening at its header.
 ///
 /// Delayed widening exists so a loop that reaches its precise fixed point does
 /// so *untouched*: within the delay the solve is the exact join fixpoint, and
 /// only a bound still loosening afterwards is forced to ⊤. The delay is
 /// therefore a precision/latency dial — too small and a converging loop gets
 /// widened early (facts lost, checks kept); too large and a non-converging one
-/// burns rounds before the widening rescues it. Scaled per function as
-/// `node_count + REL_WIDEN_DELAY_BASE`.
+/// burns rounds before the widening rescues it. It is spent loop by loop, so a
+/// function with many of them needs no larger one.
 pub const REL_WIDEN_DELAY_BASE: u32 = 8;
 
-/// Hard cap on rounds of a relational per-function solve, over and above its
+/// Hard cap on the rounds a relational solve spends on one loop, over and above its
 /// widening delay. Past the delay every widening node's bound climbs a chain of
 /// height at most 2 per key (`finite → ⊤`), so this is reached only by a
 /// pathological CFG — and a solve that reaches it is **discarded** (a

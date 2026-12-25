@@ -121,7 +121,7 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "euler1_multiples_sum", o1: Level { traps: 0, instructions: 19 }, o2: Level { traps: 0, instructions: 33 } },
     Budget { bench: "euler20_factorial_digit_sum", o1: Level { traps: 3, instructions: 138 }, o2: Level { traps: 2, instructions: 317 } },
     Budget { bench: "euler21_amicable_sum", o1: Level { traps: 0, instructions: 67 }, o2: Level { traps: 0, instructions: 57 } },
-    Budget { bench: "euler23_non_abundant_sums", o1: Level { traps: 4, instructions: 105 }, o2: Level { traps: 4, instructions: 157 } },
+    Budget { bench: "euler23_non_abundant_sums", o1: Level { traps: 2, instructions: 97 }, o2: Level { traps: 2, instructions: 157 } },
     Budget { bench: "euler26_reciprocal_cycles", o1: Level { traps: 0, instructions: 41 }, o2: Level { traps: 0, instructions: 42 } },
     Budget { bench: "euler27_quadratic_primes", o1: Level { traps: 0, instructions: 55 }, o2: Level { traps: 0, instructions: 52 } },
     Budget { bench: "euler31_coin_ways_dp", o1: Level { traps: 1, instructions: 59 }, o2: Level { traps: 1, instructions: 46 } },
@@ -173,5 +173,5 @@ pub(super) const BUDGETS: &[Budget] = &[
     Budget { bench: "trig_poly", o1: Level { traps: 0, instructions: 249 }, o2: Level { traps: 0, instructions: 227 } },
     Budget { bench: "voxel_dda", o1: Level { traps: 1, instructions: 373 }, o2: Level { traps: 1, instructions: 764 } },
     Budget { bench: "wake_hops", o1: Level { traps: 7, instructions: 868 }, o2: Level { traps: 3, instructions: 790 } },
-    Budget { bench: "word_freq_topk", o1: Level { traps: 6, instructions: 963 }, o2: Level { traps: 5, instructions: 877 } },
+    Budget { bench: "word_freq_topk", o1: Level { traps: 5, instructions: 963 }, o2: Level { traps: 4, instructions: 877 } },
 ];

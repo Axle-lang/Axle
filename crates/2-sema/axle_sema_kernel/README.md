@@ -155,7 +155,7 @@ panic. Design: [`pass-scheduler.md`](/docs/internal/overview/kernels/pass-schedu
 | `arriving_at` | — | the in-state a node is entered with, merged through the solve's own `meet` and the graph's `seeds` |
 | `iterate_to_fixpoint` → `Fixpoint` | upward | folds an arbitrary state under a caller step and a hard cap; reports whether it converged |
 | `loop_cycle::settle_loop_cycle` (`TurnBound`, `CycleVerdict`) | upward | a loop header's state walked to its fixpoint under a cap argued from the lattice height and the loop size; an unsettled walk is a `#[must_use]` value that hands the entry state back, never a truncated ascent |
-| `forward_dataflow_widened` (one `WidenedSolve`) | upward | per-node state over predecessor lists, with delayed widening at loop headers, so an infinite-height lattice terminates by construction |
+| `forward_dataflow_widened` (one `WidenedSolve`) | upward | per-node state over predecessor lists, with delayed widening at loop headers, so an infinite-height lattice terminates by construction; a loop settles before the code after it is read |
 | `refine_greatest_fixpoint` / `refine_greatest_fixpoint_batch` | downward | refines a candidate set to its largest self-consistent subset |
 | `conjunctive::Requirements` | downward | the same largest subset when each verdict is "everything it needs holds": one propagation from the refuted nodes |
 | `assume_verify_loop_invariants` → `LoopInvariants` | downward | assume at the header, verify at the back edge, drop what does not survive |

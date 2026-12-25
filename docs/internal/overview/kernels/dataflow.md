@@ -28,7 +28,7 @@ what is the answer shaped as?
 | `grow_worklist` | closure of a candidate set under declared dependencies | each candidate admitted once; `admits` called `O(candidates + edges)` times | `depends_on` over-declares: an omitted edge drops a candidate | no production reader located |
 | `solve_forward` | least fixpoint of a forward problem over a `BuiltCfg` | converges within `nodes + height · edges + 1` re-evaluations, or reports `Capped` / `NonMonotone` | `init` is ⊥; `meet` and `transfer` monotone; `lattice_height` honest | `hir_passes::memory::drop_insertion::reclaim::local_flow` |
 | `pending::solve_pending` | the obligations a point may still owe, over a `BuiltCfg`: every normal exit checked, an obligation opened while open recorded | solved on `solve_forward` over the set of what is open, so no number of obligations is refused; a refusal is a value (`NotConverged`, `NonMonotone`, `MissingExitState`), never a truncated answer; an exit that unwinds is not checked | `ObligationEffect::{opened, settled, exit_kind}` honest; the caller refuses the control flow its graph does not model (the descent wires a `try` handler from the try's entry only) | `hir_passes::memory::escape::handover::joined_tasks` |
-| `forward_dataflow_widened` | forward solve with delayed widening at loop headers | terminates by `max_iters`; re-evaluates only nodes whose inputs moved | `meet`, `transfer`, `widen` pure; `widen` over-approximates the join and has finite height | `bounds::relational::dataflow::flow` |
+| `forward_dataflow_widened` | forward solve with delayed widening at loop headers | terminates by `max_iters` per stretch; settles a loop before reading the code after it; re-evaluates only nodes whose inputs moved | `meet`, `transfer`, `widen` pure; `widen` over-approximates the join and has finite height | `bounds::relational::dataflow::flow` |
 | `loop_cycle::settle_loop_cycle` | a loop header's state walked to its fixpoint | the cap is a `TurnBound` argued from the lattice height and the loop size; an unsettled walk is a `#[must_use] CycleVerdict::Unsettled` that hands the untouched entry back | the ascent steps given to `TurnBound::for_ascent` are an honest bound; `step` is monotone | `hir_checks::ownership::flow`, `hir_checks::ownership::place_aliases`, `hir_checks::ownership::closeable_check` |
 | `iterate_to_fixpoint` | fold of one state under a step function | at most `max_iters` rounds; `Fixpoint::trusted` returns the state only when converged | the consumer decides what an unconverged run means | `arithmetic::nonneg_params::tours`, `bounds::relational::fault::fault_lower` (`inline_locals`), `hir_passes::dispatch::inline_trivial` |
 | `refine_greatest_fixpoint[_batch]` | largest self-consistent subset of candidates | candidate set shrinks monotonically; bounded by the candidate count | the `check` predicate is sound for the set it keeps | `bounds::relational::invariant` (batch), `bounds::relational::container::positivity` |
@@ -248,19 +248,34 @@ forward_dataflow_widened(WidenedSolve { preds, entry, init, widen_at, widen_dela
   ├─ preds: predecessor lists (CFG shape; `BuiltCfg::preds()` is the usual source)
   ├─ entry: in-state at a node with no predecessors
   ├─ init: round-zero state of every node (the lattice ⊥)
-  ├─ widen_at / widen_delay: where widening applies, and after how many rounds
+  ├─ widen_at / widen_delay: where widening applies, and after how many rounds of a stretch
   ├─ meet: branch merge, told which predecessor each state came from
   ├─ transfer: per-node state transform
-  └─ max_iters: round cap
+  └─ max_iters: round cap of a stretch
 ```
 
-The solver takes one `WidenedSolve` struct, so no call site
-spells nine positional arguments; it sweeps in place (Gauss–Seidel), lends the
-predecessor states to `meet` rather than copying them, hands `transfer` its
-in-state by value, and skips a node none of whose predecessors changed since it
-was last evaluated — exact because `meet`, `transfer` and `widen` must be pure; a
-widening point is always recomputed once widening is on, since its result also
-reads its own previous value. A **new** consumer should reach for `solve_forward` instead: it
+**A loop settles before the code after it is read.** The nodes are cut wherever no
+back edge crosses, and each stretch is swept until it stops moving:
+
+```
+ node      0     1 ─▶ 2 ─▶ 3     4     5 ─▶ 6     7
+                 ▲─────────┘           ▲────┘
+ stretch  [0]   [1  ·  2  · 3]  [4]   [5  · 6]   [7]
+```
+
+A counter that climbs until it is widened would otherwise carry everything after
+its loop through every round, to states nobody keeps. The widening delay and the
+cap are counted per stretch, so a loop reached late has the whole delay to
+converge.
+
+| Rule | Why it holds |
+|---|---|
+| states update in place (Gauss–Seidel) | a fact crosses a straight line in one round |
+| a node none of whose predecessors changed is skipped | `meet`, `transfer` and `widen` must be pure |
+| a widening point is always recomputed once widening is on | its result also reads its own previous value |
+| `meet` borrows the predecessor states, `transfer` takes its in-state by value | nothing is copied to be read |
+
+A **new** consumer should reach for `solve_forward` instead: it
 re-evaluates only what a change reached, its budget is a proved bound rather
 than a caller-chosen round count, and its outcome type refuses a truncated
 ascent instead of returning it behind a flag.
@@ -322,7 +337,7 @@ result. The kernel states this contract explicitly in every interface.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/mod.rs` — `grow_fixpoint`, `propagate`, `iterate_to_fixpoint`, `nodes_on_cycle`.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/worklist/` — `solve_forward` (`forward.rs`), `FixpointSpec` / `Solved` (`spec.rs`), `propagate_bounded` / `propagate_joined` / `grow_worklist` (`sets.rs`).
 - `crates/2-sema/axle_sema_kernel/src/dataflow/loop_cycle.rs` — `settle_loop_cycle`, `TurnBound`, `CycleVerdict`, `Unsettled`.
-- `crates/2-sema/axle_sema_kernel/src/dataflow/forward.rs` — `forward_dataflow_widened` and the building blocks the forward solvers share (`meet_all`, `in_state_from`, `EdgeKind`).
+- `crates/2-sema/axle_sema_kernel/src/dataflow/forward/` — `forward_dataflow_widened` (`widened.rs`) and the building blocks the forward solvers share (`meet_all`, `in_state_from`, `EdgeKind`, in `arrival.rs`).
 - `crates/2-sema/axle_sema_kernel/src/dataflow/gfp.rs` and `dataflow/loop_invariant.rs` — the downward drivers.
 - `crates/2-sema/axle_sema_kernel/src/dataflow/handler_entry.rs` — `HandlerEntry`, `HandlerLattice`, `ProtectedBlock`.
 

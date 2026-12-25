@@ -238,8 +238,9 @@ body that only passes values on has nothing to prove.
 
 The merge is the kernel's branch meet (`Dbc::join`), applied per predecessor by
 `meet_at` and, at real merges, wrapped by `meet_states_closing` (see below).
-Loop headers widen: the first rounds are a plain join, and a bound that is still
-loosening after that widens to `⊤`. Widening only loosens, so the must-analysis
+Loop headers widen: the first rounds of a loop are a plain join, and a bound that is
+still loosening after that widens to `⊤`. The code after a loop is read once the loop
+has settled. Widening only loosens, so the must-analysis
 stays sound.
 
 The result is trusted **only on convergence**. A solve that does not converge
