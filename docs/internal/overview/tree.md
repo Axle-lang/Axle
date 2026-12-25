@@ -917,13 +917,13 @@ src/
     written.rs                                37
     resolve/                                   0  (1 files)
       tests.rs                               491  [test]
-  bounds/                                    478  (5 files)
-    facts.rs                                 341
+  bounds/                                    487  (5 files)
+    facts.rs                                 350
     intervals.rs                              61
     tests.rs                                1390  [test]
     window.rs                                 76
     facts/                                     0  (1 files)
-      tests.rs                               673  [test]
+      tests.rs                               707  [test]
   dataflow/                                 3424  (23 files)
     conjunctive.rs                           136
     gfp.rs                                    93
@@ -977,7 +977,7 @@ src/
     contract.rs                              242
     order.rs                                 290
     pipeline.rs                              232
-  relational/                               2134  (19 files)
+  relational/                               2139  (19 files)
     access_fact.rs                            48
     coincident.rs                             38
     feasibility.rs                            36
@@ -985,7 +985,7 @@ src/
     graph.rs                                 188
     guarantee.rs                              30
     keys.rs                                  140
-    mod.rs                                   330
+    mod.rs                                   335
     rows.rs                                   45
     soundness_tests.rs                      1082  [test]
     step.rs                                   91

@@ -39,6 +39,7 @@
 //! Pure, language-agnostic mechanism (L0, R-09): keys are opaque `u32`s in the
 //! caller's numbering and a source is an opaque [`SourceTag`].
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use axle_interval::{Interval, NEG_INF, POS_INF};
@@ -176,7 +177,15 @@ impl FactStore {
 /// Only finite endpoints become edges: `±∞` is the absence of a bound, and ⊥
 /// deposits nothing, so a contradictory term stays unproven here exactly as it
 /// does through [`bound_of`].
-fn with_deposits_as_edges(s: Stores<'_>) -> Dbc {
+///
+/// With no relation to walk onto, a deposit's edge could only restate what
+/// [`super::diff_ub`] reads off the interval itself, so the store is handed back
+/// as it is. That is the shape of every question about one term alone.
+fn with_deposits_as_edges(s: Stores<'_>) -> Cow<'_, Dbc> {
+    if s.diffs.is_empty() {
+        return Cow::Borrowed(s.diffs);
+    }
+
     let mut merged = s.diffs.clone();
     for (&key, iv) in s.intervals.iter() {
         let Interval::Range { lo, hi } = *iv else {
@@ -195,7 +204,7 @@ fn with_deposits_as_edges(s: Stores<'_>) -> Dbc {
             tighten(&mut merged, DiffKey::new(key, SENTINEL_KEY), hi);
         }
     }
-    merged
+    Cow::Owned(merged)
 }
 
 /// `true` when `key ≥ 0` is **proven** by the two stores together.

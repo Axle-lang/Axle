@@ -216,7 +216,12 @@ pub enum DiffBound {
 /// at every discharge site; the two witnesses above are free. So this narrows
 /// the vacuous reading to what a single row can see, and does not claim to
 /// close it.
+///
+/// A store that relates nothing answers without laying out a graph.
 pub fn query_diff_bound(dbc: &Dbc, hi: u32, lo: u32, max_hops: u32) -> DiffBound {
+    if hi != lo && dbc.is_empty() {
+        return DiffBound::Unproven;
+    }
     query_diff_bound_traced(dbc, hi, lo, max_hops).0
 }
 

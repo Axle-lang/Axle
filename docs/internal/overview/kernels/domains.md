@@ -267,6 +267,15 @@ pass composes with a ceiling from another into a window neither concluded.
 against κ0 that the obligation's lower half already runs, so "non-negative" and
 "the lower half discharged" cannot drift apart — they are the same call.
 
+What that call costs follows the relations in the store:
+
+| The difference store | What the question reads |
+|---|---|
+| relates some terms | the deposits restated as edges, then the bounded walk |
+| relates nothing | the term's own interval; no graph is laid out |
+
+The second row is every question about one term alone, which is most of them.
+
 A crossed `Range { lo: 5, hi: 3 }` — the unnormalised spelling of ⊥ — becomes
 `Interval::Empty` on the way in, so the store never holds a range that denotes no
 value while answering as though it denoted one.
