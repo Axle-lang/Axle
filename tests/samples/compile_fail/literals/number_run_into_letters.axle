@@ -1,0 +1,6 @@
+// EXPECT_ERROR: LEX
+// `1e10` is one mistake, a missing decimal point, not a number and a name.
+fn main() : i32 {
+    let big : f64 = 1e10;
+    return 0;
+}

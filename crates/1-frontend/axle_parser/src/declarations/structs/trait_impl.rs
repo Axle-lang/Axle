@@ -118,10 +118,9 @@ impl Parser {
         }
         self.advance(); // `{`
         self.advance(); // `unsupported`
-        let Token::StringLiteral(message) = self.peek().clone() else {
+        let Some(message) = self.match_fixed_text() else {
             return Err(self.error(messages::ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED));
         };
-        self.advance();
         self.match_token(&Token::Semicolon);
         self.expect(Token::RBrace)?;
         Ok(TraitImplBody::Unsupported(message))

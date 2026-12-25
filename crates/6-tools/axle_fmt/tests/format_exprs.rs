@@ -206,6 +206,26 @@ fn test_string_interpolation_reconstructs_dollar_brace() {
     );
 }
 
+/// The code of a hole is written as anywhere else, so the quotes around it are
+/// the ones it does not use.
+#[test]
+fn test_string_interpolation_holding_a_string_takes_backticks() {
+    let formatted = "fn f() : string {\n    return `a \\` \"${g(\"x\\n\")}\"`;\n}\n";
+    assert_formats(formatted, formatted);
+    assert_formats(
+        "fn f() : string { return \"a ` \\\"${g(\\\"x\\n\\\")}\\\"\"; }\n",
+        formatted,
+    );
+}
+
+#[test]
+fn test_a_dollar_that_opens_no_hole_stays_escaped() {
+    assert_formats(
+        "fn f() : string { return `\\${x} ${y}`; }\n",
+        "fn f() : string {\n    return \"\\${x} ${y}\";\n}\n",
+    );
+}
+
 #[test]
 fn test_match_expression_with_guard() {
     let out = fmt("fn f(n : i32) : i32 { return match n { x if x>0 => 1, _ => 0, }; }\n");
@@ -631,6 +651,6 @@ fn test_a_call_named_like_a_verb_is_left_a_call() {
 /// list there, so the output is a fixed point.
 #[test]
 fn test_a_stacked_array_inside_an_interpolation_is_idempotent() {
-    let once = fmt("fn f() : string { return \"${[\na,\nb][0]}\"; }\n");
+    let once = fmt("fn f() : string { return `${[\na,\nb][0]}`; }\n");
     assert_eq!(fmt(&once), once);
 }

@@ -9,7 +9,7 @@ Part of `axle-guide-bug-hunt`; load that first for the mindset and the fix disci
 
 ## The region
 
-`axle_lexer` (tokens, keyword table, doc-comment recovery, offsets → line/column) and
+`axle_lexer` (tokens, keyword table, doc-comment recovery) and
 `axle_parser` (`parser/` cursor and recovery primitives; `declarations/`, `statements/`,
 `expressions/` with the Pratt table, `types/`, `patterns.rs`, `operator.rs`, `error.rs` +
 `messages.rs`). Contract: the parser decides **shape only**; whatever it emits, right or wrong,

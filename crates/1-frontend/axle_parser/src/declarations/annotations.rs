@@ -11,7 +11,7 @@ use crate::parser::{Parser, Speculation};
 impl Parser {
     /// Parse a single annotation argument: `key = value` (named) or `value` (positional).
     pub(crate) fn parse_annotation_arg(&mut self) -> Result<AnnotationArg, ParseError> {
-        if let Token::Identifier(key) = &self.peek() {
+        if let Token::Identifier(key) = self.peek() {
             let key = key.clone();
             match self.with_speculation(|p| {
                 p.advance();

@@ -28,7 +28,7 @@
 use std::fmt::{self, Display, Formatter};
 use std::mem;
 
-use axle_lexer::Token;
+use axle_lexer::{Text, TextPart, Token};
 
 use crate::config::{FmtConfig, UseSort};
 
@@ -297,35 +297,20 @@ impl Fingerprint {
     }
 }
 
-/// A string literal's comparison key: the text outside `${…}` holes is
-/// compared exactly, the text inside is compared without whitespace,
-/// parentheses and commas, because a hole's expression is reformatted like
-/// any other.
-fn string_key(value: &str) -> String {
-    let mut key = String::with_capacity(value.len());
-    let mut chars = value.chars().peekable();
-    let mut hole_depth = 0usize;
-    while let Some(c) = chars.next() {
-        match (hole_depth, c) {
-            (0, '$') if chars.peek() == Some(&'{') => {
-                chars.next();
-                key.push_str("${");
-                hole_depth = 1;
-            }
-            (0, _) => key.push(c),
-            (_, '{') => {
-                hole_depth += 1;
-                key.push(c);
-            }
-            (_, '}') => {
-                hole_depth = hole_depth.saturating_sub(1);
-                key.push(c);
-            }
-            (_, _) if c.is_whitespace() || matches!(c, '(' | ')' | ',') => {}
-            (_, _) => key.push(c),
-        }
-    }
-    format!("StringLiteral({key:?})")
+/// A string literal's comparison key: its text is compared exactly, the code of
+/// its holes without whitespace, parentheses and commas, because a hole's
+/// expression is reformatted like any other.
+fn string_key(text: &Text) -> String {
+    let reformatted = |c: char| c.is_whitespace() || matches!(c, '(' | ')' | ',');
+    let parts: Vec<String> = text
+        .parts()
+        .iter()
+        .map(|part| match part {
+            TextPart::Plain(plain) => format!("{plain:?}"),
+            TextPart::Hole(hole) => format!("${{{}}}", hole.code.replace(reformatted, "")),
+        })
+        .collect();
+    format!("StringLiteral({})", parts.join(" "))
 }
 
 /// Check that `after` is `before` reformatted under `cfg`. A `before` that

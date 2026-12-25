@@ -1,5 +1,5 @@
 #![allow(clippy::approx_constant)]
-use axle_lexer::{tokenize, Token};
+use axle_lexer::{tokenize, Hole, TextPart, Token};
 
 #[test]
 fn test_simple_function() {
@@ -224,10 +224,20 @@ fn test_complex_expression_with_all_ops() {
 fn test_string_interpolation_basic() {
     let source = r#""Hello ${name}!""#;
     let tokens = tokenize(source).unwrap();
-    // Parser will handle interpolation, lexer just returns the whole string
+    let Token::StringLiteral(text) = &tokens[0].token else {
+        panic!("a string is one token, holes included: {tokens:?}");
+    };
+    let hole = Hole {
+        code: "name".into(),
+        written: 9..13,
+    };
     assert_eq!(
-        tokens[0].token,
-        Token::StringLiteral("Hello ${name}!".to_string())
+        text.parts(),
+        [
+            TextPart::Plain("Hello ".into()),
+            TextPart::Hole(hole),
+            TextPart::Plain("!".into()),
+        ]
     );
 }
 

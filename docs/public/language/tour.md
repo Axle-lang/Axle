@@ -300,18 +300,32 @@ The refused windows:
 `++` and `--` on a bounded slot are refused too: write
 `x = x + 1`; `x += 1` is the same store.
 
-A `string` literal has two interchangeable spellings — the classic
-double-quote and the TS-style backtick — that lex to the same token and
-both support `${…}` interpolation:
+A `string` literal is written between double quotes or between backticks. The
+two mean the same, and both support `${…}` interpolation:
 
 ```axle
 fn main() : i32 {
     let name = "Ada";
     println("hi ${name}");      // hi Ada
     println(`hi ${name}`);     // identical; backticks also span newlines
+    println("price: \${name}"); // price: ${name}
     return 0;
 }
 ```
+
+A backslash writes what cannot be typed as it is. Any other `\x` is an error, so a
+typo never ends up in the text:
+
+| Escape | Stands for | Written in |
+|---|---|---|
+| `\n` `\t` `\r` `\0` | line feed, tab, carriage return, NUL | strings and `char` |
+| `\\` `\"` | a backslash, a double quote | strings and `char` |
+| `\u{1F600}` | the character with that hexadecimal code | strings and `char` |
+| `\$` `` \` `` | a dollar that opens no `${…}`, a backtick | strings |
+| `\'` | a single quote | `char` |
+
+Inside a `${…}`, the quote that surrounds the string takes a backslash. The other
+one does not: `` `${names.join(", ")}` ``.
 
 ## Variables
 

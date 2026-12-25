@@ -1,8 +1,7 @@
 //! `tokenize_with_trivia`: comment spans come from the lexer's own rules, so
 //! a string form the lexer knows can never be misread as a comment.
 
-use axle_diagnostics::SourceId;
-use axle_lexer::{tokenize, tokenize_with_trivia, tokenize_with_trivia_in, CommentForm};
+use axle_lexer::{tokenize, tokenize_with_trivia, CommentForm};
 
 fn comment_texts(source: &str) -> Vec<(CommentForm, String)> {
     tokenize_with_trivia(source)
@@ -65,12 +64,14 @@ fn test_trivia_invalid_source_is_refused() {
     assert!(tokenize_with_trivia("var x = \u{1};").is_err());
 }
 
+/// `!isnew` is read again from its name: the comments met before must still be
+/// there, each once.
 #[test]
-fn test_trivia_comment_spans_carry_the_given_source_id() {
-    let file = SourceId(3);
-    let lexed = tokenize_with_trivia_in("// a\nfn f() {} /* b */", file).expect("source lexes");
-    assert_eq!(lexed.comments.len(), 2);
-    for comment in &lexed.comments {
-        assert_eq!(comment.span.source(), file);
-    }
+fn test_trivia_a_negated_name_keeps_the_comments_around_it() {
+    let source = "/* a */ if (!isnew /* b */) {} // c";
+    let texts: Vec<String> = comment_texts(source)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect();
+    assert_eq!(texts, ["/* a */", "/* b */", "// c"]);
 }

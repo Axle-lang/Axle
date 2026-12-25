@@ -77,7 +77,7 @@ impl Parser {
     /// which is a statement that starts with an expression and not with a
     /// declaration.
     pub(crate) fn at_ownership_verb_here(&self) -> bool {
-        matches!(self.peek(), Token::Identifier(name) if self.at_ownership_verb(&name).is_some())
+        matches!(self.peek(), Token::Identifier(name) if self.at_ownership_verb(name).is_some())
     }
 
     /// Parse an ownership verb and its operand. The operand binds like a

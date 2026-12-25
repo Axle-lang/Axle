@@ -14,19 +14,21 @@ mod from_source;
 mod matching;
 mod patterns;
 
-use calls::{lower_args, method_call, struct_init};
+use std::mem;
 
 use axle_ast::expression::{
     BinaryOp, Expression, ExpressionKind, LambdaBody, LambdaParam, StringPart,
     MEMBER_BINDING_POWER, PREFIX_BINDING_POWER,
 };
 use axle_ast::DataInit;
+use axle_lexer::{escape_body, Quote};
 
 use crate::doc::Doc;
 use crate::lower::decls::types::{element_str, generics, type_str};
 use crate::lower::layout::verbatim::verbatim_expr;
 use crate::lower::{authored_layout, lower_block, Layout, LowerCtx};
-use atoms::{escape_char, escape_in_interp, escape_string, expr_prec};
+use atoms::{escape_char, escape_string, expr_prec};
+use calls::{lower_args, method_call, struct_init};
 use from_source::{array_repeat_doc, float_lit, int_lit};
 use patterns::lower_pattern;
 
@@ -387,26 +389,57 @@ fn match_expr(
     ])
 }
 
-/// Reconstruct an interpolated string `"…${expr}…"` from its parts.
+/// An interpolated string, its text and the code of its `${…}` holes.
 ///
-/// A hole is lowered like any other expression and then [`Doc::flattened`]: what
-/// sits between the quotes is the *literal's* text, so a break the renderer
-/// chose there would not be a layout choice but an edit to the string — and
-/// the lexer, which stops a literal at the closing quote and not at a line
-/// end, accepts the result without a word.
+/// A hole is lowered like any other expression and then laid out as one line
+/// ([`Doc::one_line`]): it sits inside a token, where a break would be an edit
+/// to the program and not a layout choice.
+///
+/// Between double quotes, a string written in a hole would close the one around
+/// it, so such an interpolation takes backticks.
 fn interpolation(cx: &mut LowerCtx, parts: &[StringPart]) -> Doc {
-    let mut out = vec![Doc::text("\"")];
-    for part in parts {
-        match part {
-            StringPart::Literal(s) => out.push(Doc::text(escape_in_interp(s))),
-            StringPart::Expression(e) => {
-                let was = std::mem::replace(&mut cx.in_interpolation, true);
-                let inner = lower_expr(cx, e).flattened();
-                cx.in_interpolation = was;
-                out.push(Doc::concat(vec![Doc::text("${"), inner, Doc::text("}")]));
+    let parts: Vec<LoweredPart> = parts
+        .iter()
+        .map(|part| match part {
+            StringPart::Literal(text) => LoweredPart::Text(text),
+            StringPart::Expression(code) => LoweredPart::Hole(hole_code(cx, code)),
+        })
+        .collect();
+    let holds_a_string = |part: &LoweredPart| match part {
+        LoweredPart::Text(_) => false,
+        LoweredPart::Hole(code) => code.contains('"'),
+    };
+    let quote = match parts.iter().any(holds_a_string) {
+        true => Quote::Backtick,
+        false => Quote::Double,
+    };
+    let body: String = parts.iter().map(|part| part.written(quote)).collect();
+    let mark = quote.character();
+    Doc::text(format!("{mark}{body}{mark}"))
+}
+
+fn hole_code(cx: &mut LowerCtx, code: &Expression) -> String {
+    let around = mem::replace(&mut cx.in_interpolation, true);
+    let code = lower_expr(cx, code).one_line();
+    cx.in_interpolation = around;
+    code
+}
+
+/// A part of an interpolated string, before its quotes are chosen.
+enum LoweredPart<'a> {
+    Text(&'a str),
+    Hole(String),
+}
+
+impl LoweredPart<'_> {
+    /// This part as written in a string between `quote`s.
+    fn written(&self, quote: Quote) -> String {
+        match self {
+            Self::Text(text) => escape_body(text, quote),
+            Self::Hole(code) => {
+                let mark = quote.character();
+                format!("${{{}}}", code.replace(mark, &format!("\\{mark}")))
             }
         }
     }
-    out.push(Doc::text("\""));
-    Doc::concat(out)
 }

@@ -1,0 +1,18 @@
+// EXPECTED_EXIT: 0
+// A `$` written with a backslash, or by its code, is text: it opens no `${…}`.
+// The code of a hole keeps its own escapes, whatever quotes surround the string.
+fn main() : i32 {
+    let x = 5;
+    if (!"\${x}".equals("$" + "{x}")) { return 1; }
+    if (!"\u{24}{x}".equals("$" + "{x}")) { return 2; }
+    if (!`\${x}`.equals("$" + "{x}")) { return 3; }
+    if (!"\$${x}".equals("$" + "5")) { return 4; }
+    if (!`a \` b`.equals("a ` b")) { return 5; }
+    if (!`${"a\nb"}`.equals("a\nb")) { return 6; }
+    if (!"${\"a\nb\"}".equals("a\nb")) { return 7; }
+    if (!`${ "}" }`.equals("}")) { return 8; }
+    if ("\\d".byteLength != 2) { return 9; }
+    let isnew = false;
+    if (!isnew) { return 0; }
+    return 10;
+}

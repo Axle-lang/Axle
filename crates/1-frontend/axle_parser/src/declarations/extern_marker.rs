@@ -39,12 +39,11 @@ impl Parser {
         if !self.match_token(&Token::Extern) {
             return Ok(None);
         }
-        let Token::StringLiteral(spelling) = self.peek() else {
+        let Some(spelling) = self.match_fixed_text() else {
             return Err(
                 self.error_hint(messages::ERR_EXTERN_ABI_MISSING, messages::HINT_EXTERN_ABI)
             );
         };
-        self.advance();
         ExternAbi::from_spelling(&spelling)
             .map(Some)
             .ok_or_else(|| {
@@ -66,7 +65,7 @@ impl Parser {
     pub(crate) fn extern_marker_precedes(&self, token: &Token) -> bool {
         matches!(self.peek(), Token::Extern)
             && matches!(self.peek_ahead(1), Token::StringLiteral(_))
-            && self.peek_ahead(2) == *token
+            && self.peek_ahead(2) == token
     }
 
     /// One member of an `extern` block: a body-less `fn` under the
@@ -153,13 +152,12 @@ impl Parser {
             .parse_extern_marker()?
             .ok_or_else(|| self.error(messages::ERR_EXTERN_ABI_MISSING))?;
         self.expect_identifier_value(messages::EXTERN_FROM)?;
-        let Token::StringLiteral(lib) = self.peek() else {
+        let Some(lib) = self.match_fixed_text() else {
             return Err(self.error_hint(
                 messages::ERR_EXTERN_BLOCK_LIB_MISSING,
                 messages::HINT_EXTERN_BLOCK_LIB,
             ));
         };
-        self.advance();
         self.expect(Token::LBrace)?;
 
         let mut decls = Vec::new();

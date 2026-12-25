@@ -116,7 +116,7 @@ pub fn from_lex(errors: &[axle_lexer::LexError], source: &str) -> Vec<Value> {
                 message: e.message.clone(),
                 span: span_json(source, e.span),
                 hint: None,
-                labels: labels_json(source, &e.labels),
+                labels: Vec::new(),
             })
         })
         .collect()

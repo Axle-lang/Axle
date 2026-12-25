@@ -1,11 +1,11 @@
 //! `/** … */` block-doc binding for the extractor.
 //!
-//! The raw scan lives in [`axle_lexer::doc_scan`] (shared with the LSP);
+//! The scan is [`axle_lexer::scan_doc_blocks`], shared with the LSP;
 //! this module wraps each recovered block with a `consumed` flag so the
 //! [`super::Walker`] can bind each block to exactly one declaration (or
 //! the module header) as it walks the token stream.
 
-use axle_lexer::scan_doc_blocks;
+use axle_lexer::{scan_doc_blocks, CommentForm};
 
 /// One `/** … */` block, tagged with whether a declaration has claimed
 /// it yet.
@@ -21,10 +21,12 @@ pub(super) struct BlockDoc {
     pub(super) consumed: bool,
 }
 
-/// Recover every `/** … */` block from `source`, in source order.
+/// Recover every `/** … */` block from `source`, in source order. A `///` line
+/// reaches the walker as a token.
 pub(super) fn scan_block_docs(source: &str) -> Vec<BlockDoc> {
     scan_doc_blocks(source)
         .into_iter()
+        .filter(|b| b.form == CommentForm::Block)
         .map(|b| BlockDoc {
             end: b.end,
             lines: b.lines,

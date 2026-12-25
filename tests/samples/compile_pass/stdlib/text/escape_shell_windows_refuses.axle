@@ -26,7 +26,7 @@ fn main() : i32 ! IllegalArgumentException {
     if (!shellQuoteWindows("a\\").equals("\"a\\\\\"")) { return 5; }
     if (!shellQuoteWindows("a\\\\").equals("\"a\\\\\\\\\"")) { return 6; }
     // A backslash inside the argument, away from a quote, is left alone.
-    if (!shellQuoteWindows("C:\tmp\x").equals("\"C:\tmp\x\"")) { return 7; }
+    if (!shellQuoteWindows("C:\\tmp\\x").equals("\"C:\\tmp\\x\"")) { return 7; }
     // An inner quote is doubled; the empty argument is still one token.
     if (!shellQuoteWindows("a\"b").equals("\"a\"\"b\"")) { return 8; }
     if (!shellQuoteWindows("").equals("\"\"")) { return 9; }

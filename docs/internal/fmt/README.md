@@ -67,7 +67,7 @@ fixed point.
 
 A final pass trims trailing whitespace and guarantees a single terminating newline.
 
-`Doc::flattened` (`d.flattened()`) resolves every break in `d` at build time:
+`Doc::one_line` (`d.one_line()`) gives the text of `d` with every break resolved flat:
 
 | Break | Flattened to |
 |---|---|
@@ -76,12 +76,16 @@ A final pass trims trailing whitespace and guarantees a single terminating newli
 | `SoftLine` | nothing |
 | `IfBreak` | its flat side |
 
-What comes back carries no decision for the renderer to take. It is for a
-document that is part of a *token* rather than part of the layout.
+It is for a document that is part of a *token* rather than part of the layout: the
+code of a `${…}`. The quotes of the string around it follow from that code:
 
-Inside the `${…}` hole of a string literal, a break the renderer chose does not lay the
-expression out. It edits the literal, and the lexer — which ends a string at
-the closing quote and not at a line end — accepts the result in silence.
+| A hole holds | Quotes | Why |
+|---|---|---|
+| a string | backticks | the `"` of the code would close a `"…"` |
+| no string | `"…"` | the one spelling of a plain string |
+
+A break the renderer chose there would not lay the expression out: it would edit
+the string, or cut it at the end of the line.
 
 A `Group` is the only decision the renderer takes. The same document lays out
 one way or the other depending on the width left on its line:
@@ -131,7 +135,7 @@ cannot answer:
   renderer runs (the other is the run alignment in `lower/layout/align.rs`), and its
   answer decides where a trailing comment goes.
 - `in_interpolation` marks a node inside a `${…}` hole, where neither the
-  author's line breaks nor the renderer's mean anything. See `Doc::flattened`.
+  author's line breaks nor the renderer's mean anything. See `Doc::one_line`.
 
 Because parentheses are **not** stored on the AST, the expression lowerer
 reconstructs them from a precedence table (`exprs/atoms.rs`) that maps each
@@ -351,7 +355,7 @@ The lexer discards comments and the parser stores none on AST nodes, so
 the formatter would delete every comment if it printed the AST alone.
 The lexer reports every comment span beside its tokens
 (`axle_lexer::tokenize_with_trivia`, `crates/1-frontend/axle_lexer/src/trivia.rs`):
-a comment can only sit in the gap between two tokens, so the lexer's own string
+the rule that skips a comment notes it down, so the lexer's own string
 forms (a backtick template holding `'` or `//`) can never be misread as one.
 `comments::Trivia` turns those spans into a cursor sorted by start offset. The
 sequencer drains it in source order, re-emitting each comment ahead of the

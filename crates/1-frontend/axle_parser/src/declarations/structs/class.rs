@@ -211,7 +211,7 @@ impl Parser {
             matches!(self.peek_ahead(after_marker), Token::Identifier(n) if n == class_name);
         match names_class && matches!(self.peek_ahead(after_marker + 1), Token::LParen) {
             true => Err(ParseError::with_hint(
-                messages::marked_constructor(class_name, &self.peek()),
+                messages::marked_constructor(class_name, self.peek()),
                 self.current_span(),
                 messages::hint_marked_constructor(class_name),
             )),
@@ -233,13 +233,13 @@ impl Parser {
             )
         } else if self.first_parameter_is_self() {
             (
-                messages::method_without_fn(&name),
-                messages::hint_method_without_fn(&name),
+                messages::method_without_fn(name),
+                messages::hint_method_without_fn(name),
             )
         } else {
             (
-                messages::member_call_without_fn(&name, class_name),
-                messages::hint_member_call_without_fn(&name, class_name),
+                messages::member_call_without_fn(name, class_name),
+                messages::hint_member_call_without_fn(name, class_name),
             )
         };
         Err(ParseError::with_hint(message, self.current_span(), hint))
@@ -285,7 +285,7 @@ impl Parser {
             Token::Identifier(word) => {
                 word == "shared"
                     && (matches!(self.peek_ahead(1), Token::Identifier(_))
-                        || Self::is_type_token(&self.peek_ahead(1)))
+                        || Self::is_type_token(self.peek_ahead(1)))
             }
             _ => false,
         }

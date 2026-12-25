@@ -12,7 +12,7 @@
 //! lexer's, the inverse of its decoder.
 
 use axle_ast::expression::{ExpressionKind, MEMBER_BINDING_POWER, PREFIX_BINDING_POWER};
-use axle_lexer::{escape_body, escape_string_body};
+use axle_lexer::{escape_body, escape_string_body, Quote};
 
 /// Precedence of an atom or a tightly-binding postfix chain — above every
 /// operator, so atoms never take parentheses.
@@ -109,13 +109,7 @@ pub(crate) fn escape_string(s: &str) -> String {
 
 /// Re-quote a char literal.
 pub(crate) fn escape_char(c: char) -> String {
-    format!("'{}'", escape_body(&c.to_string(), '\''))
-}
-
-/// Escape the body of a string-interpolation literal segment (the same
-/// rules as a plain string, kept inside the surrounding quotes).
-pub(crate) fn escape_in_interp(s: &str) -> String {
-    escape_string_body(s)
+    format!("'{}'", escape_body(&c.to_string(), Quote::Single))
 }
 
 #[cfg(test)]

@@ -10,9 +10,8 @@
 #
 # with real CR and LF bytes inside the two spans, so the rendered paragraph
 # read "A ⏎`, `⏎` or NUL in either half is refused" and named neither
-# character. It is the defect `check_no_raw_newline_in_string.sh` holds for a
-# `"…"` literal, one region over — and the same author reflex, since both
-# forms accept the break silently.
+# character. The lexer refuses the same break inside a `"…"` literal; nothing
+# but this gate reads the prose of a comment.
 #
 # A fenced block inside a doc comment is exempt by design: ``` opens a region
 # whose line breaks are what the author asked for, and the closing fence ends

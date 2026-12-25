@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use axle_lexer::{scan_doc_blocks, tokenize, DocBlock, Token};
+use axle_lexer::{scan_doc_blocks, tokenize, CommentForm, DocBlock, Token};
 
 /// Method-table key under which a class's explicit constructor doc
 /// is stored. A constructor has no identifier name of its own, so its doc
@@ -66,7 +66,8 @@ impl ModuleDocs {
 
 /// Scan `source` for doc blocks and bind each to its declaration.
 pub(crate) fn scan_module_docs(source: &str) -> ModuleDocs {
-    let blocks = scan_doc_blocks(source);
+    let mut blocks = scan_doc_blocks(source);
+    blocks.retain(|block| block.form == CommentForm::Block);
     let mut docs = ModuleDocs::default();
     let Ok(tokens) = tokenize(source) else {
         return docs;

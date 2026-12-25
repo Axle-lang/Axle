@@ -56,7 +56,6 @@ this list exists so nothing is reachable only by `ls`.
 | `check_workflows_pin_actions_by_commit.sh` | every external `uses:` in a workflow or composite action is a full commit SHA, and `.github/dependabot.yml` carries the `github-actions` ecosystem that moves the pins |
 | `check_workflows_hold_least_privilege.sh` | no workflow-level `contents: write`, and no `github.ref_name` / `github.head_ref` inside a `run:` script, and no package fetched at run time (`npx`, `pnpm dlx`) |
 | `axle_doccheck` `stale-inventory` | each area's `tree.md` module inventory is generated from the tree, and says so in line counts (production for a Rust tree, raw for the `.axle` surface) |
-| `check_no_raw_newline_in_string.sh` | no `"…"` literal spans a line break — its content would be the checkout’s, not the author’s |
 | `check_no_split_backtick_in_doc.sh` | no `` `…` `` span in a doc comment spans a line break — a span names a token, and a break inside one means the token was typed instead of named; a ``` fence is the exemption |
 | `axle_internal_lint` `env-read-is-not-primed` | every environment read happens before a second thread exists. Each row of the pass's table pairs a reader file with the prime `os_thread::spawn` calls for it, and the table is held to the code: a row whose file is gone, or no longer reads the environment, fails — a row is a licence to read, and a stale one lets an unprimed read return under its path |
 | `check_facade_delegates.sh` | a stateless façade class delegates rather than re-declaring an FFI symbol |

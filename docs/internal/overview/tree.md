@@ -309,15 +309,21 @@ src/
 ```
 src/
   brackets.rs                                142
-  doc_scan.rs                                225
-  error.rs                                    60
-  keywords.rs                                112
-  lexer.rs                                   240
-  lib.rs                                      50
-  literals.rs                                260
-  token.rs                                   428
-  token_display.rs                           168
-  trivia.rs                                  142
+  doc_scan.rs                                122
+  error.rs                                   121
+  keywords.rs                                 17
+  lexer.rs                                   168
+  lib.rs                                      35
+  refusal.rs                                 103
+  token.rs                                   358
+  token_display.rs                            26
+  trivia.rs                                   89
+  literals/                                  556  (5 files)
+    escape.rs                                129
+    mod.rs                                    27
+    number.rs                                120
+    quoted.rs                                 58
+    text.rs                                  222
 ```
 
 `axle_parser`:
@@ -326,13 +332,13 @@ src/
 src/
   error.rs                                   142
   lib.rs                                      60
-  messages.rs                                385
+  messages.rs                                387
   operator.rs                                 99
-  patterns.rs                                283
+  patterns.rs                                285
   types.rs                                   362
-  declarations/                             3434  (23 files)
+  declarations/                             3431  (23 files)
     annotations.rs                            79
-    extern_marker.rs                         205
+    extern_marker.rs                         203
     functions.rs                             327
     mod.rs                                   240
     retired_spelling.rs                       76
@@ -346,7 +352,7 @@ src/
       ord.rs                                  64
       tostring.rs                             56
       value.rs                               257
-    structs/                                1363  (9 files)
+    structs/                                1362  (9 files)
       class.rs                               391
       enum_decl.rs                           185
       enum_from.rs                           155
@@ -354,52 +360,52 @@ src/
       mod.rs                                 183
       struct_decl.rs                         106
       trait_decl.rs                          133
-      trait_impl.rs                          130
+      trait_impl.rs                          129
       type_alias.rs                           20
-  expressions/                              1951  (19 files)
+  expressions/                              1879  (19 files)
     alloc.rs                                 165
     array_literal.rs                          45
     infix.rs                                 181
     lambda.rs                                142
-    match_expr.rs                             70
-    mod.rs                                   284
+    match_expr.rs                             69
+    mod.rs                                   286
     name.rs                                  102
     ownership_verb.rs                         95
     ownership_verbs_tests.rs                 364  [test]
-    postfix.rs                               223
-    prefix.rs                                 91
+    postfix.rs                               219
+    prefix.rs                                 96
     primitive_type.rs                        148
     primitive_type_tests.rs                   85  [test]
-    strings.rs                               190
+    strings.rs                               116
     struct_literal.rs                         88
     suspension.rs                             70
-    tests.rs                                 643  [test]
+    tests.rs                                 654  [test]
     unary.rs                                  57
     unzeroed_array_tests.rs                   68  [test]
   messages/                                  163  (3 files)
     constructors.rs                           51
     foreign_spellings.rs                      87
     receivers.rs                              25
-  parser/                                   1098  (6 files)
-    cursor.rs                                337
+  parser/                                   1085  (6 files)
+    cursor.rs                                326
     mod.rs                                   273
     nesting_tests.rs                         381  [test]
     recovery.rs                              316
-    skip.rs                                  172
-    tests.rs                                 702  [test]
+    skip.rs                                  170
+    tests.rs                                 709  [test]
   statements/                               1325  (10 files)
-    foreign.rs                               232
+    foreign.rs                               233
     foreign_tests.rs                         241  [test]
     if_stmt.rs                                49
     jumps.rs                                  94
     loops.rs                                 298
     match_stmt.rs                             47
-    mod.rs                                   284
+    mod.rs                                   283
     tests.rs                                 867  [test]
     throw_try.rs                             125
     variables.rs                             196
-  types/                                     202  (2 files)
-    bounded.rs                                99
+  types/                                     203  (2 files)
+    bounded.rs                               100
     paren.rs                                 103
 ```
 

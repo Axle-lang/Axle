@@ -74,30 +74,41 @@
         "strings": {
             "patterns": [
                 {
+                    "comment": "A `\"` string ends on its line, so a missing quote does not colour the rest of the file.",
                     "name": "string.quoted.double.axle",
                     "begin": "\"",
-                    "end": "\"",
+                    "end": "\"|$",
+                    "patterns": [{ "include": "#string-body" }]
+                },
+                {
+                    "name": "string.quoted.other.template.axle",
+                    "begin": "`",
+                    "end": "`",
+                    "patterns": [{ "include": "#string-body" }]
+                }
+            ]
+        },
+        "string-body": {
+            "patterns": [
+                {
+                    "comment": "Ahead of the interpolation, so that `\\${` opens none.",
+                    "name": "constant.character.escape.axle",
+                    "match": "\\\\(?:[\\\\\"`$nrt0]|u\\{[0-9A-Fa-f]+\\})"
+                },
+                {
+                    "comment": "Interpolation `${expr}`: the body is ordinary Axle, with nested braces balanced so a block inside does not end it early.",
+                    "name": "meta.interpolation.axle",
+                    "begin": "\\$\\{",
+                    "end": "\\}",
+                    "beginCaptures": {
+                        "0": { "name": "punctuation.section.embedded.begin.axle" }
+                    },
+                    "endCaptures": {
+                        "0": { "name": "punctuation.section.embedded.end.axle" }
+                    },
                     "patterns": [
-                        {
-                            "comment": "Interpolation `${expr}`: the body is ordinary Axle, with nested braces balanced so a block inside does not end it early.",
-                            "name": "meta.interpolation.axle",
-                            "begin": "\\$\\{",
-                            "end": "\\}",
-                            "beginCaptures": {
-                                "0": { "name": "punctuation.section.embedded.begin.axle" }
-                            },
-                            "endCaptures": {
-                                "0": { "name": "punctuation.section.embedded.end.axle" }
-                            },
-                            "patterns": [
-                                { "include": "#interpolation-braces" },
-                                { "include": "$self" }
-                            ]
-                        },
-                        {
-                            "name": "constant.character.escape.axle",
-                            "match": "\\\\(?:[\\\\\"nrt0]|u\\{[0-9A-Fa-f]+\\})"
-                        }
+                        { "include": "#interpolation-braces" },
+                        { "include": "$self" }
                     ]
                 }
             ]

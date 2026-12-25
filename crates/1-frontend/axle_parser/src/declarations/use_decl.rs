@@ -69,7 +69,7 @@ impl Parser {
             match self.peek() {
                 Token::Identifier(_) => path.push(self.parse_path_segment()?),
                 _ => {
-                    return Err(self.error(&messages::expected_use_path_segment(&self.peek())));
+                    return Err(self.error(&messages::expected_use_path_segment(self.peek())));
                 }
             }
         }

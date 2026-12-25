@@ -55,6 +55,7 @@ under **Breaking**.
 - **Every builtin has a real hover.** Vector operations (`i8x16::splat`, `v.sum()`), word accesses (`getU64LE`, `setU32BE`), unchecked accesses and the arithmetic methods (`wrappingAdd`, `checkedMul`) show a signature and what they do. `text.byteAt(i)` shows as `fn string.byteAt(i: i64) : i32` instead of the library function behind it.
 - **Hover on the name of a function or a method** in its own declaration shows its signature and its doc comment.
 - **A call through a trait shows the method it calls**: `fn rest() : i32`, read from the trait, where the hover only gave the type of the result.
+- **`\$` writes a dollar in a string, and `` \` `` a backtick.** `"\${x}"` is the text `${x}`; there was no way to write it.
 
 ### Breaking
 
@@ -96,6 +97,10 @@ under **Breaking**.
 - **A constructor must set a field that holds a function.** A field typed `(i32) => i32` and left unset compiled, and the program crashed at its first call. It is refused with E0740, and so is an unset struct, tuple or enum field with a function or an object inside. Migration: set the field on every path of the constructor, or type it `((i32) => i32) | null` and read it with `??`.
 - **An object the caller still owns cannot be given away under another name.** `let b = p; eat(own b);`, with `p` a borrowed parameter or a field read, released the object twice. It is refused as `eat(own p)` is, with E0504 or E0502. Migration: take the parameter as `own`, or give a copy.
 - **On a `return`, a `finally` runs before a `defer` written around its `try`.** The innermost block now finishes first whichever way it is left, as it already did at a normal end and on an exception; a `return` ran the `defer` first, so the `finally` met what the `defer` had already closed. Migration: a `defer` that must run before the `finally` moves inside the `try`.
+- **An escape that does not exist is refused in a string, as it was in a `char`.** `"\d"` kept its backslash in silence. *Migration*: write `"\\d"`.
+- **A `"…"` string ends on its line.** *Migration*: write a text that spans lines between backticks, or with `\n`.
+- **`"\u{24}{x}"` is a text**: a dollar written by its code no longer opens a `${…}`.
+- **Letters stuck to a number are one error.** `123abc` was read as a number and then a name.
 
 ### Changed
 
@@ -124,9 +129,18 @@ under **Breaking**.
   - *A private member* is called private: `` `audit` is private to `Account` ``, with the marker to add.
   - *A type is shown as you write it*: `Point` and `T`, where some messages said `Point*` and `T0`.
 - **One syntax mistake gives one error.** What is left of a malformed statement or class member is skipped, so a wrong token in a parameter list or a literal no longer reports the lines after it.
+- **A character, a string or a number the compiler cannot read gets a message about it**, on the exact place, where most said `unexpected character` followed by half the file:
+  - a missing quote: `` this string is never closed: add a `"` at its end `` on its own line, and the lines after it are read normally;
+  - `''`, `'ab'`, `"\q"`, `"\u{zz}"`, a `/*` or a `${` nothing closes: each says what is wrong and what to write;
+  - `1e10`: `` an exponent needs a decimal point before it: write `1.0e10` ``.
+- **Reading a source takes about half the time and 40 % of the memory.** On the standard library, tokens and syntax tree together go from 12 ms to 7 ms, and the tokens from 9.3 MB to 3.6 MB at the peak.
 
 ### Fixed
 
+- **A name that starts with `is` can follow a `!`.** `!isnew`, `!isnull` and `!is3D` were refused.
+- **A file that starts with a byte order mark compiles.**
+- **`axle fmt` keeps a string written inside a `${…}`.** `` `${f("x")}` `` came out between double quotes, which no longer parsed; it stays between backticks.
+- **The VS Code extension colours strings between backticks**, with their `${…}` and escapes.
 - **A `finally` reads live values on every way out.** On a `return`, a `break` or a `continue`, what is declared around the `try` was released before the `finally` ran, which then read freed memory. It is released after it, as on an exception.
 - **A `finally` or a `defer` that throws on a `return` leaves the function once.** The exception went back into the `try` being left: its `catch` could take it, or the same `finally` ran again without end.
 - **A `finally` or a `defer` that takes over an exit releases what that exit held**: the exception in flight when it returns, the object the `return` had made when it throws, and every `defer` registered before it still runs.

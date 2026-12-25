@@ -93,6 +93,26 @@ A `do â€¦ while (cond);` ends at the `;` after its condition. An `@annotation(â€
 The refusals are signposted (a hint names the way out: a `let`, a function, a `match`), so a speculative parse
 reports one instead of retrying another reading of the same text.
 
+## What the lexer refuses
+
+A token rule that knows the mistake says so (`Refusal`: a reason and the bytes at fault), instead of leaving the
+bytes to be read as other tokens. A `LexError` is one message and one span: the message carries what to write.
+
+| Written | Span | What is read next |
+|---|---|---|
+| `"abc` with no closing `"` on its line | from the quote to the end of the line | the next line |
+| `'a` with no closing `'` on its line | from the quote to the end of the line | the next line |
+| a backtick or a `/*` nothing closes | the opener | nothing: the opener encloses the rest of the file |
+| `''`, `'ab'` | the literal | what follows it |
+| `"\q"`, `"\u{zz}"` | the escape alone | what follows the literal |
+| a `${` with no `}` in its string | the `${` | what follows the literal |
+| `123abc`, `1e10`, `0b12` | the digits and the letters stuck to them | what follows them |
+| `99999999999999999999` | the number | what follows it |
+| `#`, an accented letter, an invisible space | the character | what follows it |
+
+The rule for an opener that nothing closes costs nothing on a sound file: the longest match reaches it only when the
+rule for the closed form fails.
+
 ## Adding a refusal
 
 1. Name the shape that cannot be anything else; write the **negative** test first.

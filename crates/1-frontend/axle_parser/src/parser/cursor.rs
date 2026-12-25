@@ -7,7 +7,7 @@ use axle_ast::expression::BinaryOp;
 use axle_ast::Span;
 
 use axle_lexer::token::kw;
-use axle_lexer::{SpannedToken, Token};
+use axle_lexer::Token;
 
 use super::Parser;
 use crate::error::ParseError;
@@ -54,44 +54,26 @@ impl Parser {
 
     /// Get the current token without consuming it.
     /// Returns `Token::Eof` if at end of input.
-    pub(crate) fn peek(&self) -> Token {
-        if self.pos >= self.tokens.len() {
-            Token::Eof
-        } else {
-            self.tokens[self.pos].token.clone()
-        }
+    pub(crate) fn peek(&self) -> &Token {
+        self.peek_ahead(0)
     }
 
     /// Lookahead at the token `offset` positions ahead.
     /// Returns `Token::Eof` if the offset runs past the end.
-    pub(crate) fn peek_ahead(&self, offset: usize) -> Token {
-        let idx = self.pos + offset;
-        if idx >= self.tokens.len() {
-            Token::Eof
-        } else {
-            self.tokens[idx].token.clone()
-        }
+    pub(crate) fn peek_ahead(&self, offset: usize) -> &Token {
+        self.tokens
+            .get(self.pos + offset)
+            .map_or(&Token::Eof, |spanned| &spanned.token)
     }
 
-    /// Consume and return current token.
-    pub(crate) fn advance(&mut self) -> SpannedToken {
-        if self.pos < self.tokens.len() {
-            let token = self.tokens[self.pos].clone();
-            self.pos += 1;
-            token
-        } else {
-            // Past the end the Eof keeps the span of the last token, so a
-            // diagnostic built from it still points into the file.
-            SpannedToken {
-                token: Token::Eof,
-                span: self.end_span(),
-            }
-        }
+    /// Step over the current token; at the end of the input, stay there.
+    pub(crate) fn advance(&mut self) {
+        self.pos = self.tokens.len().min(self.pos + 1);
     }
 
     /// Check if the current token matches the expected token without consuming.
     pub(crate) fn check(&self, expected: &Token) -> bool {
-        mem::discriminant(&self.peek()) == mem::discriminant(expected)
+        mem::discriminant(self.peek()) == mem::discriminant(expected)
     }
 
     /// Check if current token is any identifier (without consuming).
@@ -109,13 +91,24 @@ impl Parser {
         }
     }
 
+    /// Consume a string that says one fixed text, and answer that text. A string
+    /// with a `${…}` is an expression: where a text is asked for, it is not one.
+    pub(crate) fn match_fixed_text(&mut self) -> Option<String> {
+        let Token::StringLiteral(text) = self.peek() else {
+            return None;
+        };
+        let fixed = text.plain()?.to_string();
+        self.advance();
+        Some(fixed)
+    }
+
     /// Expect specific token or error.
-    pub fn expect(&mut self, expected: Token) -> Result<SpannedToken, ParseError> {
-        if self.check(&expected) {
-            Ok(self.advance())
+    pub fn expect(&mut self, expected: Token) -> Result<(), ParseError> {
+        if self.match_token(&expected) {
+            Ok(())
         } else {
             Err(ParseError::new(
-                messages::expected_token(&expected, &self.peek()),
+                messages::expected_token(&expected, self.peek()),
                 self.current_span(),
             ))
         }
@@ -147,7 +140,7 @@ impl Parser {
             Token::UShrAssign => Token::ShrAssign,
             other => {
                 return Err(ParseError::new(
-                    messages::expected_token(&Token::Greater, &other),
+                    messages::expected_token(&Token::Greater, other),
                     self.current_span(),
                 ));
             }
@@ -166,9 +159,9 @@ impl Parser {
 
     /// Expect the arm arrow of a `match` / `match type` / an impl-block arm
     /// table / lambda. The arm arrow is `=>`, the single canonical spelling.
-    pub(crate) fn expect_arm_arrow(&mut self) -> Result<SpannedToken, ParseError> {
-        if self.check(&Token::FatArrow) {
-            Ok(self.advance())
+    pub(crate) fn expect_arm_arrow(&mut self) -> Result<(), ParseError> {
+        if self.match_token(&Token::FatArrow) {
+            Ok(())
         } else {
             Err(self.error(messages::ERR_EXPECTED_ARM_ARROW))
         }
@@ -176,7 +169,7 @@ impl Parser {
 
     /// Expect identifier token.
     pub fn expect_identifier(&mut self) -> Result<String, ParseError> {
-        match &self.peek() {
+        match self.peek() {
             Token::Identifier(name) => {
                 let name = name.clone();
                 self.advance();
@@ -198,7 +191,7 @@ impl Parser {
                 Ok(kw::SELF.to_string())
             }
             _ => Err(ParseError::new(
-                messages::expected_identifier(&self.peek()),
+                messages::expected_identifier(self.peek()),
                 self.current_span(),
             )),
         }
@@ -206,18 +199,14 @@ impl Parser {
 
     /// Expect specific identifier value.
     pub fn expect_identifier_value(&mut self, expected: &str) -> Result<String, ParseError> {
-        match &self.peek() {
+        match self.peek() {
             Token::Identifier(name) if name == expected => {
                 let name = name.clone();
                 self.advance();
                 Ok(name)
             }
-            Token::Identifier(name) => Err(ParseError::new(
-                messages::expected_named_identifier(expected, &Token::Identifier(name.clone())),
-                self.current_span(),
-            )),
             _ => Err(ParseError::new(
-                messages::expected_named_identifier(expected, &self.peek()),
+                messages::expected_named_identifier(expected, self.peek()),
                 self.current_span(),
             )),
         }
@@ -253,7 +242,7 @@ impl Parser {
 
     /// Check if at end of tokens.
     pub fn is_at_end(&self) -> bool {
-        self.peek() == Token::Eof
+        *self.peek() == Token::Eof
     }
 
     /// The cursor's index, which is what a speculation records to roll back to.
@@ -275,7 +264,7 @@ impl Parser {
     pub fn is_variable_decl_start(&self) -> bool {
         match self.peek() {
             Token::Let | Token::Var | Token::Const => true,
-            ref t if Self::is_type_token(t) => matches!(self.peek_ahead(1), Token::Identifier(_)),
+            t if Self::is_type_token(t) => matches!(self.peek_ahead(1), Token::Identifier(_)),
             // An ownership verb or `not` followed by a name is an expression
             // statement (`unshare s;`), and so is a word operator between two names.
             Token::Identifier(_) if self.at_ownership_verb_here() => false,
@@ -331,7 +320,7 @@ impl Parser {
 
     /// Check if the token at `offset` positions ahead is a type token.
     pub fn is_type_token_at(&self, offset: usize) -> bool {
-        Self::is_type_token(&self.peek_ahead(offset))
+        Self::is_type_token(self.peek_ahead(offset))
     }
 }
 

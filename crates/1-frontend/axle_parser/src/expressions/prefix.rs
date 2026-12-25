@@ -22,16 +22,17 @@ impl Parser {
     pub fn parse_prefix(&mut self) -> Result<Expression, ParseError> {
         let start = self.current_span();
         match self.peek() {
-            Token::IntLiteral(v) => self.parse_leaf(ExpressionKind::IntLiteral(v), start),
-            Token::FloatLiteral(v) => self.parse_leaf(ExpressionKind::FloatLiteral(v), start),
-            Token::CharLiteral(c) => self.parse_leaf(ExpressionKind::CharLiteral(c), start),
+            &Token::IntLiteral(v) => self.parse_leaf(ExpressionKind::IntLiteral(v.into()), start),
+            &Token::FloatLiteral(v) => self.parse_leaf(ExpressionKind::FloatLiteral(v), start),
+            &Token::CharLiteral(c) => self.parse_leaf(ExpressionKind::CharLiteral(c), start),
             Token::True => self.parse_leaf(ExpressionKind::BoolLiteral(true), start),
             Token::False => self.parse_leaf(ExpressionKind::BoolLiteral(false), start),
             Token::Null => self.parse_leaf(ExpressionKind::NullLiteral, start),
             Token::SelfKw => self.parse_leaf(ExpressionKind::SelfExpr, start),
-            Token::StringLiteral(s) => {
+            Token::StringLiteral(text) => {
+                let text = text.clone();
                 self.advance();
-                self.parse_string_or_interpolation(s, start)
+                self.parse_string(&text, start)
             }
             // A legal identifier in expression position: a field or a local
             // named `ptr`.
@@ -40,7 +41,10 @@ impl Parser {
                 self.parse_leaf(name, start)
             }
 
-            Token::Identifier(name) => self.parse_name_led(&name, start),
+            Token::Identifier(name) => {
+                let name = name.clone();
+                self.parse_name_led(&name, start)
+            }
             // Reserved for the parameter prefix, so in an expression each word
             // can only be the grant a call site writes.
             Token::Own => self.parse_ownership_verb(OwnershipVerb::Own, start),
@@ -70,16 +74,17 @@ impl Parser {
 
             // `i8::from(x)`, `u8::MAX`: the postfix loop builds the call or
             // the access.
-            ref token if self.at_primitive_member_head(token) => {
-                self.parse_primitive_type_head(token, start)
+            token if self.at_primitive_member_head(token) => {
+                let type_name = token.clone();
+                self.parse_primitive_type_head(&type_name, start)
             }
             // `T[count]` / `T[count](value)`: the only place a type keyword
             // appears in expression position besides a member head.
-            ref token if self.at_typed_array_constructor(token) => {
+            token if self.at_typed_array_constructor(token) => {
                 self.parse_typed_array_constructor(start)
             }
 
-            token => Err(self.error(&messages::unexpected_in_expression(&token))),
+            token => Err(self.error(&messages::unexpected_in_expression(token))),
         }
     }
 

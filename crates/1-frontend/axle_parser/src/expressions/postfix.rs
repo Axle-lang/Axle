@@ -19,20 +19,18 @@ impl Parser {
         self.advance(); // consume .
 
         // `expr.0` / `expr.1` — a numeric selector is a tuple element
-        // access, not a named field. The lexer never produces a
-        // negative `IntLiteral` (a leading `-` is its own token), so
-        // the only invalid case here is an index too large for `u32`.
-        if let Token::IntLiteral(n) = self.peek() {
+        // access, not a named field.
+        if let &Token::IntLiteral(n) = self.peek() {
             let index_span = self.current_span();
             self.advance();
             let span = start.merge(self.previous_span());
-            if !(0..=i128::from(u32::MAX)).contains(&n) {
+            let Ok(index) = u32::try_from(n) else {
                 return Err(self.error_at(messages::ERR_TUPLE_INDEX_TOO_LARGE, index_span));
-            }
+            };
             return Ok(self.make_expr(
                 ExpressionKind::TupleAccess {
                     object: Box::new(left),
-                    index: n as u32,
+                    index,
                 },
                 span,
             ));
@@ -74,7 +72,7 @@ impl Parser {
     /// Parse postfix operators
     pub(super) fn parse_postfix(&mut self, left: Expression) -> Result<Expression, ParseError> {
         let start = left.span;
-        match self.peek().clone() {
+        match self.peek() {
             Token::Dot => self.parse_postfix_dot(left, start),
             Token::SafeNav => {
                 self.advance();
@@ -201,12 +199,10 @@ impl Parser {
     /// `:` is the type-annotation and map-entry separator, neither of which
     /// appears here. So a two-token lookahead settles it with no backtracking.
     fn parse_call_arg(&mut self) -> Result<Expression, ParseError> {
-        let Token::Identifier(name) = self.peek().clone() else {
+        let (Token::Identifier(name), Token::Colon) = (self.peek(), self.peek_ahead(1)) else {
             return self.parse_expression();
         };
-        if !matches!(self.peek_ahead(1), Token::Colon) {
-            return self.parse_expression();
-        }
+        let name = name.clone();
         let name_span = self.current_span();
         self.advance(); // the name
         self.advance(); // the `:`

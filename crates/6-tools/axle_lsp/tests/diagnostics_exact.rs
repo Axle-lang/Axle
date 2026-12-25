@@ -12,7 +12,7 @@ const PATH: &str = "/tmp/scratch.axle";
 
 #[test]
 fn test_lex_error_carries_lex_code_and_exact_range() {
-    // A backtick starts no token the lexer recognises.
+    // Nothing closes the backtick: the error is on it, not on what it encloses.
     let src = "fn main() : void { `; }";
     let report = analyze_once(src, PATH);
     let diags = collect_for_source(&report, report.source_id);
@@ -24,7 +24,7 @@ fn test_lex_error_carries_lex_code_and_exact_range() {
     assert_eq!(lex.source.as_deref(), Some("axle"));
     assert_eq!(
         lex.range,
-        Range::new(Position::new(0, 19), Position::new(0, 23))
+        Range::new(Position::new(0, 19), Position::new(0, 20))
     );
 }
 

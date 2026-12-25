@@ -39,11 +39,12 @@ axle_ast::program::Program  +  Vec<ParseError>        no semantic checks: sema s
 
 | Piece | Role |
 |---|---|
-| `axle_lexer/src/lexer.rs` | the `logos` driver; tracks spans and recovers rather than stopping, so one bad escape still yields the tokens around it |
-| `axle_lexer/src/token.rs`, `axle_lexer/src/keywords.rs` | the token set and the keyword table, held in lock-step by a completeness gate |
-| `axle_lexer/src/literals.rs` | string escapes and numeric forms, the two places bytes stop being themselves; also the encoder of the string alphabet (`escape_body`, `escape_string_body`), so the formatter re-quotes with the table the decoder reads |
+| `axle_lexer/src/lexer.rs` | the `logos` driver; tracks spans and recovers rather than stopping, so one bad escape still yields the tokens around it. It settles the one boundary a rule cannot see: `!is` before a byte that continues a name is `!` and that name (`!isnew`). A byte order mark at the start of the file is stepped over |
+| `axle_lexer/src/token.rs` | the token set, as one table with a row per spelling: the lexer's rule, the text a diagnostic quotes (`Token::spelling`) and the reserved words (`KEYWORDS`) all come from it |
+| `axle_lexer/src/refusal.rs` | why a rule refused what it matched, and on which bytes; the wording is in `axle_lexer/src/error.rs` ([the table](parse-errors.md#what-the-lexer-refuses)) |
+| `axle_lexer/src/literals/` | numbers (`number.rs`), what stands between quotes (`quoted.rs`), the holes of a string (`text.rs`) and escapes (`escape.rs`), the places bytes stop being themselves; also the encoder of the string alphabet (`escape_body`, `escape_string_body`), so the formatter re-quotes with the table the decoder reads |
 | `axle_lexer/src/brackets.rs` | bracket matching over tokens: `matching_close` (a refusal is a value) and `innermost_open_before` (stray closers tolerated), three families kept apart |
-| `axle_lexer/src/doc_scan.rs` | `/** … */` blocks are skipped by the lexer proper and recovered here for `axle_doc` and the LSP |
+| `axle_lexer/src/doc_scan.rs` | the documentation of a source, made of the comments `trivia.rs` noted down, for `axle_doc`, the stdlib build and the LSP |
 | `axle_parser/src/parser/` | the cursor (`cursor.rs`), the recovery primitives (`recovery.rs`), `parse_program` |
 | `axle_parser/src/declarations/`, `statements/`, `expressions/`, `types/` | one directory per syntactic family |
 | `axle_parser/src/operator.rs` | precedence and associativity, in one table (token-keyed; `axle_ast`'s `BinaryOp::binding_power` is the node-keyed twin a printer reads, and the two must agree) |

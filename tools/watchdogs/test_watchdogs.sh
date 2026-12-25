@@ -82,14 +82,6 @@ expect_gate() {
 
 echo "== watchdog self-test =="
 
-# check_no_raw_newline_in_string — a `"…"` literal that spans a line break is
-# one character whose identity is the checkout's, not the author's. The two
-# accepted shapes are the escape and the backtick form, and the scanner has to
-# tell a `"//"` literal from a comment to say so.
-expect_gate fail check_no_raw_newline_in_string.sh     "${FIXTURES}/no_raw_newline_in_string/bad_spanning_literal"     "a double-quoted literal spanning a line break is rejected"
-expect_gate pass check_no_raw_newline_in_string.sh     "${FIXTURES}/no_raw_newline_in_string/good_escape"     "an escaped terminator is accepted, and a \"//\" literal is not read as a comment"
-expect_gate pass check_no_raw_newline_in_string.sh     "${FIXTURES}/no_raw_newline_in_string/good_backtick"     "a multi-line backtick template is accepted"
-
 # check_handle_release_is_compiler_owned — the two directions the two
 # releases collapse back into one. A Closeable handle class with no
 # `__release` gets no teardown stamped at all, so the box is never freed and
@@ -292,19 +284,17 @@ expect_gate pass check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_ful
 expect_gate pass check_no_manual_full_hir_walk.sh     "${FIXTURES}/no_manual_full_hir_walk/good_exhaustive_classifier"     "an exhaustive classifier that binds no loop body is not a walk"
 
 
+# check_no_split_backtick_in_doc — prose names a token inside a `…` span, so a
+# break inside one means the author typed the token instead of naming it. A
+# fence is the exemption, and its own three backticks must not read as a span.
+expect_gate fail check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_backtick_in_doc/bad_split_span"     "a doc-comment span carrying the real CR and LF it means to name is rejected"
+expect_gate pass check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_backtick_in_doc/good_wrapped"     "the same sentence with the bytes written as escapes is accepted"
+expect_gate pass check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_backtick_in_doc/good_fenced"     "a fenced block's breaks, and the fence's own backticks, are accepted"
+
 # check_staticlib_set_is_complete — the reject case is the line that shipped:
 # two of three archives, in a CI job that links programs. A single `-p` is a
 # targeted rebuild and must stay accepted, or the gate forbids the recipe
 # CLAUDE.md gives for a stale runtime.
-expect_gate fail check_no_raw_newline_in_string.sh     "${FIXTURES}/no_raw_newline_in_string/bad_sample_head"     "a spanning literal in the sample corpus is rejected, not only in the stdlib"
-
-# check_no_split_backtick_in_doc — the neighbour of the gate above, one region
-# over: prose names a token inside a `…` span, so a break inside one means the
-# author typed the token instead of naming it. A fence is the exemption, and
-# its own three backticks must not read as a span.
-expect_gate fail check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_backtick_in_doc/bad_split_span"     "a doc-comment span carrying the real CR and LF it means to name is rejected"
-expect_gate pass check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_backtick_in_doc/good_wrapped"     "the same sentence with the bytes written as escapes is accepted"
-expect_gate pass check_no_split_backtick_in_doc.sh     "${FIXTURES}/no_split_backtick_in_doc/good_fenced"     "a fenced block's breaks, and the fence's own backticks, are accepted"
 expect_gate fail check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/bad_two_of_three"     "a build line naming two of the three archives is rejected"
 expect_gate pass check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/good_all_three"     "a build line naming every archive is accepted, cargo xwin included"
 expect_gate fail check_staticlib_set_is_complete.sh     "${FIXTURES}/staticlib_set_is_complete/bad_installer_ships_two"     "an installer manifest laying down a subset is rejected — no CI job installs a package"

@@ -88,7 +88,7 @@ impl Parser {
             return Ok(traits);
         }
         loop {
-            if Self::is_type_token(&self.peek()) {
+            if Self::is_type_token(self.peek()) {
                 return Err(self.error_hint(
                     messages::ERR_ENUM_BACKING_AFTER_COLON,
                     messages::HINT_ENUM_BACKING_AFTER_COLON,

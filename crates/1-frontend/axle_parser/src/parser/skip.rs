@@ -97,25 +97,23 @@ impl Parser {
             open.read(&self.tokens[at].token);
         }
         if self.pos == start && !self.check(&Token::RBrace) {
-            open.read(&self.peek());
+            open.read(self.peek());
             self.advance();
         }
 
         while !self.is_at_end() {
-            let token = self.peek();
-            if open.braces == 0 && matches!(token, Token::RBrace) {
+            if open.braces == 0 && self.check(&Token::RBrace) {
                 return;
             }
             if open.is_empty() && starts_next(self) {
                 return;
             }
-            open.read(&token);
+            open.read(self.peek());
+            let ends_a_statement = self.check(&Token::Semicolon);
+            let closes_a_body = self.check(&Token::RBrace);
             self.advance();
-            let ends_construct = match token {
-                Token::Semicolon => true,
-                Token::RBrace => !self.continues_after_brace(),
-                _ => false,
-            };
+            let ends_construct =
+                ends_a_statement || (closes_a_body && !self.continues_after_brace());
             if ends_construct && open.braces == 0 {
                 return;
             }

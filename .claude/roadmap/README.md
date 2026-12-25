@@ -443,7 +443,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§457` | The sema→codegen fact table (pass 4 GLM, 2026-11-01) | [`reference.md`](reference.md) |
 | `§471` | The formatter rebuilds comments, blank lines and extents from the bytes: the AST does not carry them | [`tooling.md`](tooling.md) |
 | `§472` | The findings of the review RFC-AXLE-2026-11 (language surface) | [`features.md`](features.md) |
-| `§847` | A string keeps an unknown escape as is, and `${` cannot be written literally | [`features.md`](features.md) |
 | `§848` | A `catch` clause already covered by an earlier clause is accepted and never runs | [`bugs.md`](bugs.md) |
 | `§849` | `use … as Alias` is ignored when the imported name is a type | [`bugs.md`](bugs.md) |
 | `§850` | A function bearing the name of an imported symbol produces a "compiler bug" message | [`bugs.md`](bugs.md) |

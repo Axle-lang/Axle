@@ -239,7 +239,7 @@ pub fn print_lex_errors(path: &str, source: &str, errors: &[axle_lexer::LexError
             "LEX",
             &error.message,
             Primary::at(error.span, None),
-            &error.labels,
+            &[],
             None,
         );
     }

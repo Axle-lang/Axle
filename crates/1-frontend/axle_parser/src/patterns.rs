@@ -87,9 +87,9 @@ impl Parser {
                     Ok(Pattern::Binding(name))
                 }
             }
-            Token::IntLiteral(v) => {
+            &Token::IntLiteral(v) => {
                 self.advance();
-                let start_expr = self.make_expr(ExpressionKind::IntLiteral(v), start);
+                let start_expr = self.make_expr(ExpressionKind::IntLiteral(v.into()), start);
                 // Check for range pattern: 1..10, 1..=10, or 1..MAX,
                 // 1..=MAX. The end bound now accepts identifiers as
                 // well as int literals — sema resolves the name and
@@ -108,13 +108,14 @@ impl Parser {
                 }
                 Ok(Pattern::Literal(start_expr))
             }
-            Token::StringLiteral(s) => {
-                let s = s.clone();
-                self.advance();
-                let expr = self.make_expr(ExpressionKind::StringLiteral(s), start);
+            Token::StringLiteral(_) => {
+                let text = self
+                    .match_fixed_text()
+                    .ok_or_else(|| self.error(messages::ERR_INTERPOLATION_IN_PATTERN))?;
+                let expr = self.make_expr(ExpressionKind::StringLiteral(text), start);
                 Ok(Pattern::Literal(expr))
             }
-            Token::CharLiteral(c) => {
+            &Token::CharLiteral(c) => {
                 self.advance();
                 let start_expr = self.make_expr(ExpressionKind::CharLiteral(c), start);
                 // `'a'..'z'` / `'a'..='z'` — the same range shape the
@@ -149,7 +150,7 @@ impl Parser {
                 let expr = self.make_expr(ExpressionKind::NullLiteral, start);
                 Ok(Pattern::Literal(expr))
             }
-            _ => Err(self.error(&messages::expected_pattern(&self.peek()))),
+            _ => Err(self.error(&messages::expected_pattern(self.peek()))),
         }
     }
 
@@ -168,25 +169,26 @@ impl Parser {
         &mut self,
     ) -> Result<axle_ast::expression::Expression, ParseError> {
         let start = self.current_span();
-        match self.peek().clone() {
-            Token::IntLiteral(v) => {
+        match self.peek() {
+            &Token::IntLiteral(v) => {
                 self.advance();
-                Ok(self.make_expr(ExpressionKind::IntLiteral(v), start))
+                Ok(self.make_expr(ExpressionKind::IntLiteral(v.into()), start))
             }
-            Token::CharLiteral(c) => {
+            &Token::CharLiteral(c) => {
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::CharLiteral(c), start))
             }
             Token::Minus => {
                 self.advance();
-                if let Token::IntLiteral(v) = self.peek().clone() {
+                if let &Token::IntLiteral(v) = self.peek() {
                     self.advance();
-                    Ok(self.make_expr(ExpressionKind::IntLiteral(-v), start))
+                    Ok(self.make_expr(ExpressionKind::IntLiteral(-i128::from(v)), start))
                 } else {
                     Err(self.error("expected integer literal after `-` in range pattern"))
                 }
             }
             Token::Identifier(name) => {
+                let name = name.clone();
                 self.advance();
                 Ok(self.make_expr(ExpressionKind::Identifier(name), start))
             }

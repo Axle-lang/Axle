@@ -1,26 +1,17 @@
-//! Comment spans — the trivia the token stream drops.
+//! Comments: what the token stream leaves out and a formatter has to keep.
 //!
-//! The token rules skip `//` and `/* */`, so a tool that must keep comments
-//! (the formatter) cannot recover them from the tokens alone. Re-scanning the
-//! raw bytes is a second lexer that disagrees with the first the moment a
-//! string form it does not know (a backtick template holding `'` or `//`)
-//! appears. This module reads the comments out of the one place the lexer
-//! guarantees can only hold whitespace and comments: the gap between two
-//! consecutive tokens. A `///` run is itself a token, so it is reported from
-//! the token list.
-//!
-//! Entry: source text. Exit: the token stream and every comment span in source
-//! order; a source that does not lex is refused with the lexer's own errors.
+//! The rules that match a comment note it down as they do ([`Comments`]), so
+//! there is one reading of a source and nobody looks for comments in the text
+//! again: a second reading disagrees with the first as soon as a string holds
+//! `//` or a quote.
+
+use logos::Lexer;
 
 use axle_diagnostics::{SourceId, Span};
 
 use crate::error::LexError;
-use crate::lexer::{saturate_usize_to_u32, tokenize_recovering, SpannedToken};
+use crate::lexer::{lex, span_offset, SpannedToken};
 use crate::token::Token;
-
-const LINE_COMMENT_OPEN: &[u8; 2] = b"//";
-const BLOCK_COMMENT_OPEN: &[u8; 2] = b"/*";
-const BLOCK_COMMENT_CLOSE: &str = "*/";
 
 /// How a comment was written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +20,7 @@ pub enum CommentForm {
     Line,
     /// `/* … */`, possibly over several lines.
     Block,
-    /// `/// …` — the form the lexer keeps as a [`Token::DocComment`].
+    /// `/// …`, which is a [`Token::DocComment`] as well.
     Doc,
 }
 
@@ -49,7 +40,7 @@ pub struct Lexed {
     /// The tokens, ending with [`Token::Eof`], exactly as [`crate::tokenize`]
     /// returns them.
     pub tokens: Vec<SpannedToken>,
-    /// Every comment, sorted by start offset.
+    /// Every comment, in source order.
     pub comments: Vec<CommentSpan>,
 }
 
@@ -59,84 +50,40 @@ pub struct Lexed {
 ///
 /// Every lexer error, as [`crate::tokenize`] would return them.
 pub fn tokenize_with_trivia(source: &str) -> Result<Lexed, Vec<LexError>> {
-    tokenize_with_trivia_in(source, SourceId::ANONYMOUS)
-}
-
-/// [`tokenize_with_trivia`] tagging every token and comment span with
-/// `source_id`, so a caller holding a `SourceMap` resolves them to the file.
-///
-/// # Errors
-///
-/// Every lexer error, as [`crate::tokenize_with_source`] would return them.
-pub fn tokenize_with_trivia_in(source: &str, source_id: SourceId) -> Result<Lexed, Vec<LexError>> {
-    let (tokens, errors) = tokenize_recovering(source, source_id);
-    if !errors.is_empty() {
-        return Err(errors);
-    }
-    let comments = comment_spans(source, source_id, &tokens);
-    Ok(Lexed { tokens, comments })
-}
-
-fn comment_spans(source: &str, source_id: SourceId, tokens: &[SpannedToken]) -> Vec<CommentSpan> {
-    let mut out = Vec::new();
-    let mut cursor = 0usize;
-    for token in tokens {
-        let start = token.span.start() as usize;
-        let end = token.span.end() as usize;
-        if let Some(gap) = source.get(cursor..start) {
-            scan_gap(gap, cursor, source_id, &mut out);
-        }
-        if matches!(token.token, Token::DocComment(_)) {
-            out.push(CommentSpan {
-                span: token.span,
-                form: CommentForm::Doc,
-            });
-        }
-        cursor = cursor.max(end);
-    }
-    out
-}
-
-/// Read the comments out of `gap`, which starts at byte `base` of the source
-/// and holds nothing but whitespace and comments.
-fn scan_gap(gap: &str, base: usize, source_id: SourceId, out: &mut Vec<CommentSpan>) {
-    let bytes = gap.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let opener = bytes.get(i..i + 2);
-        if opener == Some(LINE_COMMENT_OPEN.as_slice()) {
-            let end = gap
-                .get(i..)
-                .and_then(|rest| rest.find('\n'))
-                .map_or(bytes.len(), |p| i + p);
-            out.push(comment(source_id, base, i, end, CommentForm::Line));
-            i = end;
-        } else if opener == Some(BLOCK_COMMENT_OPEN.as_slice()) {
-            let end = gap
-                .get(i + 2..)
-                .and_then(|rest| rest.find(BLOCK_COMMENT_CLOSE))
-                .map_or(bytes.len(), |p| i + 2 + p + BLOCK_COMMENT_CLOSE.len());
-            out.push(comment(source_id, base, i, end, CommentForm::Block));
-            i = end;
-        } else {
-            i += 1;
-        }
+    let (lexed, errors) = lex(source, SourceId::ANONYMOUS);
+    match errors.is_empty() {
+        true => Ok(lexed),
+        false => Err(errors),
     }
 }
 
-fn comment(
-    source_id: SourceId,
-    base: usize,
-    start: usize,
-    end: usize,
-    form: CommentForm,
-) -> CommentSpan {
-    CommentSpan {
-        span: Span::with_source(
-            source_id,
-            saturate_usize_to_u32(base + start),
-            saturate_usize_to_u32(base + end),
-        ),
-        form,
+/// The comments met so far; what the lexer carries from one token to the next.
+#[derive(Debug)]
+pub struct Comments {
+    source: SourceId,
+    met: Vec<CommentSpan>,
+}
+
+impl Comments {
+    /// No comment yet, in the file `source`.
+    pub(crate) fn none_in(source: SourceId) -> Self {
+        Self {
+            source,
+            met: Vec::new(),
+        }
+    }
+
+    pub(crate) fn into_spans(self) -> Vec<CommentSpan> {
+        self.met
+    }
+
+    /// Note down what `lexer` just matched, a comment.
+    pub(crate) fn meet(lexer: &mut Lexer<Token>, form: CommentForm) {
+        let at = lexer.span();
+        let source = lexer.extras.source;
+        lexer.extras.met.push(CommentSpan {
+            span: Span::with_source(source, span_offset(at.start), span_offset(at.end)),
+            form,
+        });
     }
 }

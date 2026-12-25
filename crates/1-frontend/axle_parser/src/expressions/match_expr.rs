@@ -58,11 +58,10 @@ impl Parser {
     fn parse_match_type_body(&mut self) -> Result<MatchTypeBody, ParseError> {
         if matches!(self.peek(), Token::Identifier(s) if s == "unsupported") {
             self.advance();
-            if let Token::StringLiteral(msg) = self.peek().clone() {
-                self.advance();
-                return Ok(MatchTypeBody::Unsupported(msg));
-            }
-            return Err(self.error(messages::ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED));
+            return match self.match_fixed_text() {
+                Some(message) => Ok(MatchTypeBody::Unsupported(message)),
+                None => Err(self.error(messages::ERR_EXPECTED_MESSAGE_AFTER_UNSUPPORTED)),
+            };
         }
         Ok(MatchTypeBody::Expr(Box::new(self.parse_expression()?)))
     }

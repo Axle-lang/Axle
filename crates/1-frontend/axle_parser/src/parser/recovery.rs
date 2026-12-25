@@ -134,7 +134,7 @@ impl Parser {
     fn skip_statement(&mut self) {
         let head = self.statement_head();
         let started_with_do = matches!(head, Token::Do);
-        let ends_at_brace = Self::carries_a_block(&head);
+        let ends_at_brace = Self::carries_a_block(head);
         let mut seeking_semicolon = false;
         // Braces and the other two families are counted apart: an unclosed `(`
         // must not make the `}` that closes the enclosing block look nested.
@@ -179,7 +179,7 @@ impl Parser {
 
     /// The token that says what kind of statement is at the cursor: the first one
     /// after any `@annotation(…)` and `defer` that decorate it.
-    fn statement_head(&self) -> Token {
+    fn statement_head(&self) -> &Token {
         let mut at = 0;
         loop {
             match self.peek_ahead(at) {
@@ -193,7 +193,7 @@ impl Parser {
                             match self.peek_ahead(at) {
                                 Token::LParen => depth += 1,
                                 Token::RParen => depth = depth.saturating_sub(1),
-                                Token::Eof => return Token::Eof,
+                                Token::Eof => return &Token::Eof,
                                 _ => {}
                             }
                             at += 1;

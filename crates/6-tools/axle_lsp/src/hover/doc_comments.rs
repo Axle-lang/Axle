@@ -1,9 +1,8 @@
 //! Doc-comment recovery for the open document.
 //!
 //! Both documentation syntaxes are recovered from source and bound to
-//! the declaration each precedes: `/** … */` blocks (skipped by the
-//! lexer) via [`axle_lexer::scan_doc_blocks`], and `///` line runs via
-//! [`axle_lexer::scan_line_doc_blocks`]. Hover and completion turn the
+//! the declaration each precedes: `/** … */` blocks and `///` line runs
+//! ([`axle_lexer::scan_doc_blocks`]). Hover and completion turn the
 //! bound lines — description plus `@param` / `@return` / `@throws` tags
 //! — into Markdown.
 //!
@@ -11,25 +10,23 @@
 //! Exit invariant: per-declaration Markdown documentation, keyed by the
 //! declaration's start byte (a `HirFunction` / field / type span).
 
-use axle_lexer::{scan_doc_blocks, scan_line_doc_blocks, DocBlock};
+use axle_lexer::{scan_doc_blocks, DocBlock};
 
 use super::doc_tags::{DocTag, DocTagRole};
 
-/// Every `/** … */` block in the open document, ready to bind to a
+/// Every piece of documentation in the open document, ready to bind to a
 /// declaration by byte adjacency.
 pub struct DocComments {
     blocks: Vec<DocBlock>,
 }
 
 impl DocComments {
-    /// Scan `source` for all doc blocks — both `/** … */` blocks and
-    /// `///` line runs — sorted by start offset so the binding scan in
-    /// [`Self::lines_for`] (closest preceding block wins) stays correct.
+    /// The documentation of `source`, in source order, which
+    /// [`Self::lines_for`] relies on (the closest preceding block wins).
     pub fn scan(source: &str) -> Self {
-        let mut blocks = scan_doc_blocks(source);
-        blocks.extend(scan_line_doc_blocks(source));
-        blocks.sort_by_key(|b| b.start);
-        Self { blocks }
+        Self {
+            blocks: scan_doc_blocks(source),
+        }
     }
 
     /// Markdown documentation for the declaration starting at byte

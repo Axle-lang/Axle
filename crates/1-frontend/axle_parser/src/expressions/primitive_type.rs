@@ -68,13 +68,13 @@ impl Parser {
     fn dotted_type_static(&self, name: PrimitiveTypeName) -> ParseError {
         let member = match self.peek_ahead(2) {
             Token::Identifier(member) => member,
-            _ => String::from("member"),
+            _ => "member",
         };
         let type_name = name.spelling();
         ParseError::with_hint(
-            messages::type_statics_spelling(type_name, &member),
+            messages::type_statics_spelling(type_name, member),
             self.current_span(),
-            messages::hint_type_statics_spelling(type_name, &member),
+            messages::hint_type_statics_spelling(type_name, member),
         )
     }
 
