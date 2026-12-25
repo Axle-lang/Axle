@@ -2356,11 +2356,10 @@ Found on re-reading the branch, without changing any proof.
 
 | Finding | Where | Lead |
 |---|---|---|
-| the `Walker` has about fifty fields, of which sixteen are references already held by `ProgramTables` | `walk/walker.rs`, `walk/for_function.rs` | keep the whole `ProgramTables` in the `Walker` (`self.tables.x`) |
-| `binding_writes` walks the body twice per function | `for_function.rs` and `IndexOnlyLocals::of` | pass the set already computed |
-| three analyses are empty without any `await` or launch, three others without a local array or string | `AwaitedValues::of`, `HandleStores::of`, `abandoned_future_handles`, `sole_object_owners`, `LocalElementOwners::of`, `StringAccumulators::of` | a shape survey of the body, and each analysis skipped when it reports it empty |
+| two analyses are empty without any `await` or launch, three others without a local array or string | `HandleStores::of`, `abandoned_future_handles`, `sole_object_owners`, `LocalElementOwners::of`, `StringAccumulators::of` | a shape survey of the body, and each analysis skipped when it reports it empty |
 | `OwnedStringProducers` is built three times in the pass | `program_facts.rs`, `returns_fresh.rs`, `OwnedStringFacts` | an accessor on `OwnedStringFacts` |
 | the literal `CalleeReturns { facts, proven, dispatch }` is written in seven places, and two `impl FreshTemps` are identical | `ledger/acquisition.rs`, `returns_fresh.rs`, `walker_ops.rs`, `elements/` | one constructor, and a single carrier of `FreshTemps` |
+| the `own_params` set and the `FrameFacts` are built twice | `elements/element_reclaim.rs` | one builder both element proofs read |
 | `Withheld::ReleasedByHand` also covers a release in a deferred body | `ledger/withheld.rs` | a name that says both |
 
 **Guard** : raw IR identical on the benchmarks and `compile_pass`, and the binary
@@ -2582,28 +2581,6 @@ on the same array.
 red without it.
 
 **Size** : M.
-
-### §781 — `clean_move_in_locals` is re-derived by three readers of `drop_insertion` 🟡
-
-`LocalElementOwners::of` (`elements/element_reclaim.rs`), `owned_array_producers.rs`
-and `unique_array_params.rs` (`with_element_facts`) call back `clean_move_in_locals(f, ..)` and walk
-the body again, whereas `CleanMoveIns` announces that each reader reads its table. The table is
-built in `program/program_facts.rs` after `OwnedArrayProducers::compute` and `UniqueArrayParams::compute`:
-it must be built before them, carried by `OwnedArrayInputs` and by the entries
-of `walk/for_function.rs`, then read `in_body(f)`. The same `own_params` and `FrameFacts` sets
-are built twice in `element_reclaim.rs`. To verify: the table is computed on the body before any rewriting,
-`walk/for_function.rs` reads the body at the moment of the walk.
-
-**Repro** : no symptom; the cost is a re-traversal per body and per caller.
-
-**Where** : `elements/element_reclaim.rs`, `elements/owned_array_producers.rs`,
-`elements/unique_array_params.rs`, `program/program_facts.rs`, `walk/for_function.rs`, all under
-`crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/`.
-
-**Guard** : the `alloc_balanced` sweep and the tests of `element_reclaim` (a body rewritten between the
-construction of the table and the walk must not change the verdict).
-
-**Size** : S.
 
 ### §818 — The fixpoint of `purity` is hand-written, and its ceiling exit is silent 🟡
 

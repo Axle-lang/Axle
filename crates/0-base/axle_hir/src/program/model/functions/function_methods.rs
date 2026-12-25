@@ -114,6 +114,13 @@ impl HirFunction {
         self.params.first().map(|p| p.id)
     }
 
+    /// The parameters the caller hands over for good (`own`).
+    pub fn own_params(&self) -> impl Iterator<Item = &HirParameter> {
+        self.params
+            .iter()
+            .filter(|param| param.ownership == OwnershipKind::Owned)
+    }
+
     /// The name as its declaration writes it: a method is registered under its
     /// class, and a static function is reached with `::`.
     pub fn written_name(&self) -> String {

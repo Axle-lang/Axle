@@ -32,34 +32,18 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ids::FunctionId;
 
 use axle_hir::expr::{HirCallTarget, StorageOrigin};
-use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
+use axle_hir::program::{HirFunction, HirProgram};
 
-use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
-use crate::hir_analyses::memory::launch_result::{AwaitedValues, ResultProofs};
-use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::TraitDispatch;
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_analyses::memory::launch_result::AwaitedValues;
 
-/// The program-level tables the verdict reads.
-#[derive(Clone, Copy)]
-pub(in super::super) struct OwnedArrayInputs<'a> {
-    pub(in super::super) facts: &'a OwnershipFacts,
-    pub(in super::super) returns_fresh: &'a [ReturnedStorage],
-    pub(in super::super) trait_dispatch: &'a TraitDispatch,
-    pub(in super::super) has_dtor: &'a HashSet<TypeId>,
-    pub(in super::super) traits: &'a HashSet<TypeId>,
-    pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
-    /// Every stdlib class whose value is a registry index — see
-    /// [`axle_hir::program::HirProgram::stdlib_handle_classes`].
-    pub(in super::super) handle_classes: &'a HashSet<TypeId>,
-    pub(in super::super) results: ResultProofs<'a>,
-}
+use super::elem_ownership::ElementTables;
+use super::slot_shapes::AskedOf;
 
 /// The functions whose every return path hands back a fresh array whose live
 /// slots are the caller's alone.
@@ -82,14 +66,29 @@ impl OwnedArrayProducers {
 impl OwnedArrayProducers {
     /// The producers of `program`, as a monotone fixpoint: a chained one
     /// (`return make(n)`) is proven once its callee is.
-    pub(in super::super) fn compute(program: &HirProgram, inputs: OwnedArrayInputs<'_>) -> Self {
-        let rounds = u32::try_from(program.functions.len()).unwrap_or(u32::MAX);
+    ///
+    /// Only the verdict of a call moves between two rounds, so what a body awaits
+    /// is followed once, and only in a body that returns an array of objects.
+    pub(in super::super) fn compute(program: &HirProgram, tables: ElementTables<'_>) -> Self {
+        let candidates: Vec<Candidate<'_>> = program
+            .functions
+            .iter()
+            .filter(|f| f.reads_as_written())
+            .filter(|f| tables.slots.covers(AskedOf::ObjectArrays, &f.return_type))
+            .map(|f| Candidate {
+                function: f,
+                awaited: AwaitedValues::of(f, tables.results),
+            })
+            .collect();
+        let rounds = u32::try_from(candidates.len()).unwrap_or(u32::MAX);
         iterate_to_fixpoint(Self::default(), rounds.saturating_add(1), |proven| Self {
-            functions: program
-                .functions
+            functions: candidates
                 .iter()
-                .filter(|f| proven.contains(f.id) || hands_back_owned_array(f, &inputs, proven))
-                .map(|f| f.id)
+                .filter(|candidate| {
+                    proven.contains(candidate.function.id)
+                        || candidate.hands_back_owned_array(&tables, proven)
+                })
+                .map(|candidate| candidate.function.id)
                 .collect(),
         })
         .widened()
@@ -112,39 +111,110 @@ impl OwnedArrayProducers {
     }
 }
 
-/// Every return path of `f` hands back a buffer `sole_object_owners` proved, a
-/// direct allocation, or what a proven producer returned.
-fn hands_back_owned_array(
-    f: &HirFunction,
-    inputs: &OwnedArrayInputs<'_>,
-    proven: &OwnedArrayProducers,
-) -> bool {
-    if !f.reads_as_written() {
-        return false;
+/// A function returning an array of objects, asked again each round.
+struct Candidate<'a> {
+    function: &'a HirFunction,
+    awaited: AwaitedValues<'a>,
+}
+
+impl Candidate<'_> {
+    /// Every return path hands back a buffer `sole_object_owners` proved, a direct
+    /// allocation, or what a proven producer returned.
+    fn hands_back_owned_array(
+        &self,
+        tables: &ElementTables<'_>,
+        proven: &OwnedArrayProducers,
+    ) -> bool {
+        let f = self.function;
+        let element = tables.element_facts(f, &self.awaited, proven, AskedOf::ObjectArrays);
+        let sole = element.sole_object_owners_handed_over(f);
+        f.returns_every(|value| {
+            let value = value.peel_transparent();
+            element.allocates_fresh_buffer(value)
+                || element.is_returned_by_a_producer(value)
+                || matches!(value.storage_origin(), StorageOrigin::LocalRead(id) if sole.contains(&id))
+        })
     }
-    let awaited = AwaitedValues::of(f, inputs.results);
-    let clean_temps = clean_move_in_locals(f, inputs.facts);
-    let element_facts = ElementFacts {
-        facts: inputs.facts,
-        returns_fresh: inputs.returns_fresh,
-        trait_dispatch: inputs.trait_dispatch,
-        has_dtor: inputs.has_dtor,
-        traits: inputs.traits,
-        awaited: &awaited,
-        owned_arrays: proven,
-        types: inputs.types,
-        handle_classes: inputs.handle_classes,
-        clean_temps: &clean_temps,
-        asked_of: AskedOf::ObjectArrays,
-    };
-    if !element_facts.asked_about(&f.return_type) {
-        return false;
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::hir_passes::memory::drop_insertion::test_support::with_program_tables;
+    use crate::tests;
+
+    const ITEM: &str = "class Item {
+    pub v : i32;
+    Item(v : i32) { self.v = v; }
+    drop() { self.v = 0; }
+}
+";
+
+    /// Whether the caller of `name` owns every slot of the array it gets.
+    fn is_producer(body: &str, name: &str) -> bool {
+        let program = tests::analyze_code_uninlined(&format!("{ITEM}{body}"));
+        with_program_tables(&program, |tables| {
+            let id = tests::user_fn(&program, name).id;
+            tables.owned_arrays.contains(id)
+        })
     }
-    let sole = element_facts.sole_object_owners_handed_over(f);
-    f.returns_every(|value| {
-        let value = value.peel_transparent();
-        element_facts.allocates_fresh_buffer(value)
-            || element_facts.is_returned_by_a_producer(value)
-            || matches!(value.storage_origin(), StorageOrigin::LocalRead(id) if sole.contains(&id))
-    })
+
+    /// Each caller is written before its callee, so a round proves one more link
+    /// and the chain needs as many rounds as it has links.
+    const CHAIN: &str = "@inline(never)
+fn outer() : Item[] { return middle(); }
+@inline(never)
+fn middle() : Item[] { return inner(); }
+@inline(never)
+fn inner() : Item[] {
+    var items : Item[] = new Item[1];
+    items[0] = new Item(3);
+    return items;
+}
+fn main() : i32 { return outer()[0].v - 3; }
+";
+
+    #[test]
+    fn test_owned_array_producers_chain_written_backwards_is_proven_to_its_end() {
+        for name in ["inner", "middle", "outer"] {
+            assert!(is_producer(CHAIN, name), "{name}");
+        }
+    }
+
+    #[test]
+    fn test_owned_array_producers_array_of_a_parameter_is_refused() {
+        let body = "@inline(never)
+fn same(items : Item[]) : Item[] { return items; }
+@inline(never)
+fn relay(items : Item[]) : Item[] { return same(items); }
+fn main() : i32 {
+    var items : Item[] = new Item[1];
+    items[0] = new Item(3);
+    return relay(items)[0].v - 3;
+}
+";
+        for name in ["same", "relay"] {
+            assert!(!is_producer(body, name), "{name}");
+        }
+    }
+
+    /// An awaited array is the frame's own, and the local that keeps the handle is
+    /// followed though the function returns no handle.
+    #[test]
+    fn test_owned_array_producers_awaited_array_is_proven_through_its_handle() {
+        let body = "@inline(never)
+fn make() : Item[] {
+    var items : Item[] = new Item[1];
+    items[0] = new Item(3);
+    return items;
+}
+@inline(never)
+fn wait() : Item[] {
+    var handle : Future<Item[]> = spawn make();
+    return await handle;
+}
+fn main() : i32 { return wait()[0].v - 3; }
+";
+        assert!(is_producer(body, "make"));
+        assert!(is_producer(body, "wait"));
+    }
 }

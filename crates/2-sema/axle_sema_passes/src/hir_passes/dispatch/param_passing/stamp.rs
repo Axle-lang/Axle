@@ -55,12 +55,7 @@ pub(super) fn run(program: &mut HirProgram) -> HashSet<FunctionId> {
 impl Stamper {
     fn of(program: &HirProgram) -> Self {
         Self {
-            structs: program
-                .types
-                .iter()
-                .filter(|(_, def)| matches!(def, HirTypeDef::Struct { .. }))
-                .map(|(id, _)| *id)
-                .collect(),
+            structs: program.type_ids_where(|def| matches!(def, HirTypeDef::Struct { .. })),
             spawned: Self::spawn_targets(program),
         }
     }

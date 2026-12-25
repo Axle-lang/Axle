@@ -26,7 +26,6 @@
 
 use std::collections::HashSet;
 
-use axle_common::OwnershipKind;
 use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 
 use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, StorageOrigin};
@@ -69,12 +68,7 @@ impl<'a> WholeValues<'a> {
             program,
             callees,
             function: function.id,
-            owned_params: function
-                .params
-                .iter()
-                .filter(|p| p.ownership == OwnershipKind::Owned)
-                .map(|p| p.id)
-                .collect(),
+            owned_params: function.own_params().map(|p| p.id).collect(),
             excused: HashSet::new(),
             holders,
         }

@@ -47,8 +47,9 @@ use crate::hir_passes::memory::drop_insertion::bindings::result_names::withheld_
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
 use crate::hir_passes::memory::drop_insertion::elements::array_aliases::ArrayAliases;
-use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::{AskedOf, ElementFacts};
+use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::ElementFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
+use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::AskedOf;
 use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
 use crate::hir_passes::memory::drop_insertion::fields::taken_field::TakenFields;
 use crate::hir_passes::memory::drop_insertion::fields::written_fields::WrittenFields;
@@ -79,6 +80,68 @@ pub(in super::super) struct WalkSinks<'a> {
     pub(in super::super) unwind_stamps: &'a mut HashMap<HirNodeId, UnwindCleanups>,
 }
 
+/// Who owns the objects the arrays of one body hold.
+struct ElementOwners<'a> {
+    /// The awaited values the proofs follow.
+    awaited: AwaitedValues<'a>,
+    /// The locals whose slots hold objects nothing else can reach.
+    locals: HashSet<LocalId>,
+    /// The `own` parameters every caller handed such an array to.
+    params: HashSet<ParamId>,
+    /// The locals whose displaced element is released at the store.
+    reclaimed_at_overwrite: LocalElementOwners,
+}
+
+impl<'a> ElementOwners<'a> {
+    fn of(f: &HirFunction, tables: &ProgramTables<'a>) -> Self {
+        let callees = tables.callee_returns();
+        let awaited = AwaitedValues::of(f, tables.results);
+        // Asked of this body as folded: the program's table read the one the
+        // author wrote.
+        let clean_temps = clean_move_in_locals(f, callees.facts);
+        let element = ElementFacts {
+            callees,
+            slots: tables.slots(),
+            awaited: &awaited,
+            owned_arrays: tables.owned_arrays,
+            clean_temps: &clean_temps,
+            asked_of: AskedOf::TeardownArrays,
+        };
+
+        let locals = element.sole_object_owners(f);
+        let handed_by_callers: Vec<ParamId> = f
+            .params
+            .iter()
+            .filter(|p| p.caller_elements == CallerElements::SolelyOwned)
+            .map(|p| p.id)
+            .collect();
+        let params = element
+            .sole_owners_with_params(f, &handed_by_callers, OwnArgs::Keep)
+            .params;
+
+        let seeds = Self::reached_by_one_name(f, &locals);
+        let reclaimed_at_overwrite = LocalElementOwners::of(f, &seeds, callees, &clean_temps);
+        Self {
+            awaited,
+            locals,
+            params,
+            reclaimed_at_overwrite,
+        }
+    }
+
+    /// The locals an overwrite may be judged on. Its release runs mid-scope, where
+    /// a second name would be left dangling, and the rows that judge it read one
+    /// name at a time.
+    fn reached_by_one_name(f: &HirFunction, locals: &HashSet<LocalId>) -> HashSet<LocalId> {
+        let aliases = ArrayAliases::of(f, locals);
+        locals
+            .iter()
+            .copied()
+            .filter(|local| !aliases.is_grouped(*local))
+            .collect()
+    }
+}
+
 impl<'a> Walker<'a> {
     /// The walker for `f` under `tables`, with no scope open.
     pub(in super::super) fn for_function(
@@ -106,7 +169,8 @@ impl<'a> Walker<'a> {
         // answer. A local already given away (an `own` argument, a store into an
         // outliving place, a `spawn` operand) must not have its superseded value
         // reclaimed while its holder still reads it.
-        let rebound_locals = f.body.binding_writes().locals;
+        let index_only = IndexOnlyLocals::of(&f.body);
+        let rebound_locals = index_only.rebound().clone();
         let MovedLocals {
             all: mut moved_out,
             rebindable: rebindable_moves,
@@ -163,49 +227,7 @@ impl<'a> Walker<'a> {
         );
         let released_by_name =
             departing.without_departing_moves(drop_flags.settle_withheld(withheld_by_text));
-        let awaited = AwaitedValues::of(f, tables.results);
-        let clean_temps = clean_move_in_locals(f, retention.facts);
-        let element_facts = ElementFacts {
-            facts: retention.facts,
-            returns_fresh: tables.returns_owned_fresh,
-            trait_dispatch: tables.trait_dispatch,
-            has_dtor: tables.destructors,
-            traits: tables.trait_ids,
-            awaited: &awaited,
-            owned_arrays: tables.owned_arrays,
-            types: tables.types,
-            handle_classes: tables.handle_classes,
-            clean_temps: &clean_temps,
-            asked_of: AskedOf::TeardownArrays,
-        };
-        let sole_object_owners = element_facts.sole_object_owners(f);
-        let handed_sole_elements: Vec<ParamId> = f
-            .params
-            .iter()
-            .filter(|p| p.caller_elements == CallerElements::SolelyOwned)
-            .map(|p| p.id)
-            .collect();
-        let sole_object_params = element_facts
-            .sole_owners_with_params(f, &handed_sole_elements, OwnArgs::Keep)
-            .params;
-
-        // The stricter question an element overwrite asks: a release that runs
-        // mid-scope may not leave a second name dangling. Seeded by the teardown
-        // proof, refined by the reclaim rows; a buffer two names reach is not
-        // seeded, since the rows judge one name at a time.
-        let array_aliases = ArrayAliases::of(f, &sole_object_owners);
-        let reclaim_seeds: HashSet<LocalId> = sole_object_owners
-            .iter()
-            .copied()
-            .filter(|local| !array_aliases.is_grouped(*local))
-            .collect();
-        let element_reclaim_locals = LocalElementOwners::of(
-            f,
-            &reclaim_seeds,
-            retention.facts,
-            tables.returns_owned_fresh,
-            tables.trait_dispatch,
-        );
+        let elements = ElementOwners::of(f, &tables);
         let net_zero_pairs = f.locals_stamped(|l| l.refcount_pair_is_net_zero);
         let shared_roots = shared_alias_roots(f, &local_tys, &net_zero_pairs, &rebound_locals);
         let net_zero_sources = net_zero_alias::sources_of(f, &net_zero_pairs);
@@ -263,7 +285,7 @@ impl<'a> Walker<'a> {
             abandoned_futures,
             machine: f.machine,
             handle_stores,
-            index_only: IndexOnlyLocals::of(&f.body),
+            index_only,
             rebound_locals,
             sole_use_temps,
 
@@ -285,11 +307,11 @@ impl<'a> Walker<'a> {
                 },
             ),
             reclaim_flow_sites,
-            sole_object_owners,
+            sole_object_owners: elements.locals,
             sole_closure_names: ClosureNames::of(f, tables.closure_returns()).kept_to_themselves(),
-            sole_object_params,
-            element_reclaim_locals,
-            awaited,
+            sole_object_params: elements.params,
+            element_reclaim_locals: elements.reclaimed_at_overwrite,
+            awaited: elements.awaited,
             moved_out,
             named_field_stores: NamedFieldStores::of(&f.body),
             taken_fields: TakenFields::of(f, tables.types),

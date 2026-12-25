@@ -412,7 +412,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§825` | One hundred and seventy-eight internal rustdoc links do not resolve, and no gate sees it | [`tooling.md`](tooling.md) |
 | `§635` | The teardown of a `T[N]` of structs emits one instruction per slot, with no ceiling | [`refactor.md`](refactor.md) |
 | `§780` | The two occurrence walks of `elements/` each carry their own line table | [`refactor.md`](refactor.md) |
-| `§781` | `clean_move_in_locals` is re-derived by three readers of `drop_insertion` | [`refactor.md`](refactor.md) |
 | `§818` | The fixpoint of `purity` is written by hand, and its output at the ceiling is silent | [`refactor.md`](refactor.md) |
 | `§819` | The rule "a shift is taken modulo the width" is derived twice | [`refactor.md`](refactor.md) |
 | `§820` | `ExitFrames` holds three parallel stacks that nothing binds | [`refactor.md`](refactor.md) |

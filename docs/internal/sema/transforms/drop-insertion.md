@@ -148,8 +148,24 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
   | Table | Derived once, read by |
   |---|---|
   | `OwnedStringFacts`, which holds the callee `OwnershipFacts` | every table of the pass |
-  | `CleanMoveIns` (`axle_sema_facts::ownership::reclaim`), the clean move-in temps of every body | `FieldPlan::build`, both `FieldElementOwners` proofs |
+  | `CleanMoveIns` (`axle_sema_facts::ownership::reclaim`), the clean move-in temps of every body | the element proofs below, `FieldPlan::build`, both `FieldElementOwners` proofs |
+  | `ElementTables` (`elements/elem_ownership.rs`): the callee verdicts, the slot tables, the clean temps | `OwnedArrayProducers`, `UniqueArrayParams` |
   | `value_destructors`, the structs that carry a teardown | every body's reclaim and its `own` parameters |
+
+  A body the walk is about to rewrite is read as it stands: `ElementOwners`
+  (`walk/for_function.rs`) derives its clean temps from it, not from the table above.
+
+  Which slots owe a release is one question with one owner,
+  `SlotTables::covers` (`elements/slot_shapes.rs`), asked by a declared type:
+
+  | Slots hold | a teardown asks | a producer verdict asks |
+  |---|---|---|
+  | objects, whether or not their class has a destructor | yes | yes |
+  | a trait value | yes | yes |
+  | buffers (`T[][]`) | yes | yes |
+  | `Shared<U>` / `Weak<U>` | yes | no: a count frees no storage |
+  | structs laid in a frame's `T[N]`, with a destructor | yes | no |
+  | scalars | no | no |
 
   What a field owns of its payload (an owned `string`, slots no other owner holds) is
   not derived here: `FieldPlan::build` reads `HirProgram::ownership_proofs`, the

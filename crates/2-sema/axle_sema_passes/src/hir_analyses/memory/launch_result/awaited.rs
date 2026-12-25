@@ -47,8 +47,12 @@ impl<'a> AwaitedValues<'a> {
         }
     }
 
-    /// Follow every handle-carrying local of `f`.
+    /// Follow every handle-carrying local of `f`; a body that keeps no handle in a
+    /// local has none to follow, and is not walked.
     pub(crate) fn of(f: &HirFunction, proofs: ResultProofs<'a>) -> Self {
+        if !f.locals.iter().any(|local| keeps_a_handle(&local.ty)) {
+            return Self::untraced(proofs);
+        }
         let writes = Writes::of(f, proofs);
         Self {
             proofs,
@@ -169,12 +173,17 @@ struct Write {
     join: JoinSource,
 }
 
+/// `true` for a handle, or an array of them.
+fn keeps_a_handle(ty: &HirType) -> bool {
+    matches!(ty.peel_nullable(), HirType::Future(_)) || is_handle_array(ty)
+}
+
 /// `true` for an array whose elements are handles, at any depth.
 fn is_handle_array(ty: &HirType) -> bool {
     let HirType::Array { elem, .. } = ty.peel_nullable() else {
         return false;
     };
-    matches!(elem.peel_nullable(), HirType::Future(_)) || is_handle_array(elem)
+    keeps_a_handle(elem)
 }
 
 /// Every write into a local, and every local whose contents could change without

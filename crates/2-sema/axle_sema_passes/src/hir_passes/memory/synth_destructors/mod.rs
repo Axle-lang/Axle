@@ -91,7 +91,10 @@ pub(crate) fn run(program: &mut HirProgram) {
     let payloads = field_payloads::decide(program, &string_facts);
     let teardowns = TeardownSet::of(program, &payloads.owned_strings);
     let (plans, tails) = {
-        let trait_ids = trait_ids(program);
+        // A `Trait[]` field releases its slots through the trait's run-time
+        // dispatch, and the element type alone (`User(id)`) cannot tell such a
+        // slot from a class slot.
+        let trait_ids = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
         let facts = DtorFacts {
             explicit: teardowns.explicit(),
             all_dtors: teardowns.all(),
@@ -150,18 +153,6 @@ pub(crate) fn run(program: &mut HirProgram) {
         program.restore_node_id_allocator(ids);
     }
     stamp_dtor_origins(program, &synthesised);
-}
-
-/// Every type that names a trait: a `Trait[]` field releases its slots
-/// through the trait's run-time dispatch, so the element type alone
-/// (`User(id)`) cannot tell such a slot from a class slot.
-fn trait_ids(program: &HirProgram) -> HashSet<TypeId> {
-    program
-        .types
-        .iter()
-        .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
-        .map(|(id, _)| *id)
-        .collect()
 }
 
 /// The plan of every destructor this run synthesises.

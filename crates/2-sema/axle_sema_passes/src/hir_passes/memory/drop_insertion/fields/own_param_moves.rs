@@ -11,7 +11,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_common::OwnershipKind;
 use axle_hir_core::ids::ParamId;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -29,9 +28,7 @@ impl OwnParamMoves {
         let mut mentions = Mentions::default();
         walk_hir_function(&mut mentions, function);
         let once = function
-            .params
-            .iter()
-            .filter(|param| param.ownership == OwnershipKind::Owned)
+            .own_params()
             .filter(|param| mentions.counts.get(&param.id) == Some(&1))
             .map(|param| param.id)
             .collect();

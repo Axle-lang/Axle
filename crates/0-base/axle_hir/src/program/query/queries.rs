@@ -155,6 +155,15 @@ impl HirProgram {
         self.functions.get(fid.0 as usize)
     }
 
+    /// The types whose definition `keep` accepts.
+    pub fn type_ids_where(&self, keep: impl Fn(&HirTypeDef) -> bool) -> HashSet<TypeId> {
+        self.types
+            .iter()
+            .filter(|(_, def)| keep(def))
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
     /// Every `(definition, method)` pair with the function it resolves to — the
     /// table [`Self::resolve_method`] indexes, for a pass that must look methods
     /// up while it holds the type table mutably.
@@ -479,6 +488,15 @@ mod tests {
             p.type_def_span(TypeId::new(999)).is_none(),
             "out-of-range id yields None, not a panic"
         );
+    }
+
+    #[test]
+    fn test_type_ids_where_keeps_the_accepted_definitions_alone() {
+        let (p, _, _, shape, _, alias) = fixture();
+        let classes = p.type_ids_where(|def| matches!(def, HirTypeDef::Class { .. }));
+        assert!(classes.contains(&shape));
+        assert!(!classes.contains(&alias));
+        assert!(p.type_ids_where(|_| false).is_empty());
     }
 
     #[test]

@@ -39,74 +39,72 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, SlotFill};
-use axle_hir::program::{HirFunction, HirTypeDef};
+use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 
-use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, FreshTemps};
-use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, CleanMoveIns, FreshTemps};
 
-use crate::hir_analyses::memory::launch_result::AwaitedValues;
-use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
-    CalleeReturns, TraitDispatch,
-};
-use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_analyses::memory::launch_result::{AwaitedValues, ResultProofs};
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 use super::appearance_modes::{OwnArgs, Returns};
 use super::array_aliases::ArrayAliases;
 use super::deferred_buffer::deferred_acquired;
 use super::elem_disqualifier::DisqualifyInputs;
 use super::owned_array_producers::OwnedArrayProducers;
-use super::slot_shapes::{
-    has_per_slot_teardown, has_refcount_slot, holds_heap_class, holds_owned_buffers,
-    InlineValueElements,
-};
+use super::slot_shapes::{AskedOf, SlotTables};
 
-/// What `T[]` bindings an element-ownership proof is asked about.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in super::super) enum AskedOf {
-    /// The arrays whose slots owe a per-slot release — the question a cleanup
-    /// asks, and the only arrays it has anything to emit for.
-    TeardownArrays,
-    /// Every array of class objects. A producer verdict is about what its
-    /// result can *name*, not about what a teardown would free: a result built
-    /// over fresh objects names no operand's storage whether or not the element
-    /// class has a destructor.
-    ObjectArrays,
+/// The program's tables every element-ownership proof reads, whichever body it
+/// is asked about.
+#[derive(Clone, Copy)]
+pub(in super::super) struct ElementTables<'a> {
+    pub(in super::super) callees: CalleeReturns<'a>,
+    pub(in super::super) slots: SlotTables<'a>,
+    /// The clean move-in temps of every body, as the author wrote it.
+    pub(in super::super) clean_move_ins: &'a CleanMoveIns,
+    pub(in super::super) results: ResultProofs<'a>,
+}
+
+impl<'a> ElementTables<'a> {
+    /// The proof over `f`, whose awaited values the caller has followed.
+    pub(super) fn element_facts<'f>(
+        &self,
+        f: &HirFunction,
+        awaited: &'f AwaitedValues<'a>,
+        owned_arrays: &'f OwnedArrayProducers,
+        asked_of: AskedOf,
+    ) -> ElementFacts<'f, 'a>
+    where
+        'a: 'f,
+    {
+        ElementFacts {
+            callees: self.callees,
+            slots: self.slots,
+            awaited,
+            owned_arrays,
+            clean_temps: self.clean_move_ins.in_body(f),
+            asked_of,
+        }
+    }
 }
 
 /// What the element-ownership proof reads besides the body.
-///
-/// `has_dtor` is the destructor registry and `traits` the trait set: together
-/// they name the slots whose teardown dispatches, which is one half of "does
-/// this slot owe a release". A heap class with no `drop()` owes one anyway, so
-/// [`holds_heap_class`] is asked beside them. `awaited` says which joins hand
-/// every child's value over.
 #[derive(Clone, Copy)]
 pub(in super::super) struct ElementFacts<'a, 'b> {
-    pub(in super::super) facts: &'a OwnershipFacts,
-    pub(in super::super) returns_fresh: &'a [ReturnedStorage],
-    /// The bodies a trait-typed call may run, so a trait call's verdict is the
-    /// join over its declarers rather than an unresolved target.
-    pub(in super::super) trait_dispatch: &'a TraitDispatch,
-    pub(in super::super) has_dtor: &'a HashSet<TypeId>,
-    /// Every type that names a trait: a `Trait` element owes a per-slot
-    /// teardown too, dispatched on the slot's runtime tag.
-    pub(in super::super) traits: &'a HashSet<TypeId>,
+    /// What each call hands its caller, and the callee conventions behind it.
+    pub(in super::super) callees: CalleeReturns<'a>,
+    /// Which slots owe a release, by their declared type.
+    pub(in super::super) slots: SlotTables<'a>,
+    /// Which joins hand every child's value over.
     pub(in super::super) awaited: &'a AwaitedValues<'b>,
     /// The callees whose returned array's
     /// slots they proved the caller owns.
     pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
-    /// The program's type table, to tell a heap class from a value type.
-    pub(in super::super) types: &'a [(TypeId, HirTypeDef)],
-    /// Every stdlib class whose value is a registry index rather than an
-    /// address ([`axle_hir::program::HirProgram::stdlib_handle_classes`]). A slot of one
-    /// is not a heap object and must not be freed.
-    pub(in super::super) handle_classes: &'a HashSet<TypeId>,
     /// The locals of the body holding an allocation nothing else reads and that
     /// owe no release of their own (`clean_move_in_locals`): the one kind of
     /// local a literal may take over as a unique owner.
@@ -117,25 +115,8 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
 
 impl ElementFacts<'_, '_> {
     /// Whether the proof is asked about a binding declared `ty`.
-    pub(in super::super) fn asked_about(&self, ty: &HirType) -> bool {
-        let owns_objects = has_per_slot_teardown(ty, self.has_dtor, self.traits);
-        // A heap class with no destructor owes a slot free all the same: its
-        // objects are `new`'d allocations. `has_per_slot_teardown` is the
-        // narrower destructor/trait question and stays so for its other reader.
-        let heap_objects = holds_heap_class(ty, self.types, self.handle_classes);
-        // A `T[][]`'s slots are allocations as an object's are, and a producer
-        // returning one hands its inner buffers over with it.
-        let buffers = holds_owned_buffers(ty);
-        match self.asked_of {
-            AskedOf::TeardownArrays => {
-                owns_objects
-                    || has_refcount_slot(ty)
-                    || heap_objects
-                    || buffers
-                    || InlineValueElements::of(ty, self.has_dtor, self.types).is_some()
-            }
-            AskedOf::ObjectArrays => owns_objects || heap_objects || buffers,
-        }
+    fn asked_about(&self, ty: &HirType) -> bool {
+        self.slots.covers(self.asked_of, ty)
     }
 
     /// Every local of `f` whose `T[]` slots hold objects — or, for an awaited
@@ -207,7 +188,7 @@ impl ElementFacts<'_, '_> {
     pub(super) fn is_returned_by_a_producer(&self, value: &HirExpr) -> bool {
         let called = value.produced_by_call().is_some_and(|result| {
             self.owned_arrays
-                .call_returns(&result.call.target, self.facts)
+                .call_returns(&result.call.target, self.callees.facts)
         });
         called
             || self
@@ -249,7 +230,7 @@ impl ElementFacts<'_, '_> {
     fn literal_element_is_unique(&self, elem: &HirExpr) -> bool {
         match elem.slot_fill() {
             SlotFill::LocalRead(local) => self.clean_temps.contains(&local.0),
-            SlotFill::Call(call) => self.call_hands_over(&call.target),
+            SlotFill::Call(call) => self.callees.hands_over(&call.target),
             SlotFill::NewObject
             | SlotFill::Null
             | SlotFill::StructLiteral(_)
@@ -325,16 +306,11 @@ impl FreshTemps for ElementFacts<'_, '_> {
     }
 
     fn owns_nothing(&self, ty: &HirType) -> bool {
-        self.facts.store_holds_nothing(ty)
+        self.callees.facts.store_holds_nothing(ty)
     }
 
     fn call_hands_over(&self, target: &HirCallTarget) -> bool {
-        CalleeReturns {
-            facts: self.facts,
-            proven: self.returns_fresh,
-            dispatch: self.trait_dispatch,
-        }
-        .hands_over(target)
+        self.callees.hands_over(target)
     }
 }
 
