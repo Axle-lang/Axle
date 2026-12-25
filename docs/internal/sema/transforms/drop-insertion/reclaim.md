@@ -128,7 +128,7 @@ field. A whole field read straight into a local is the same view without the cal
 for a buffer of scalars (`let data = self.data;`, indexed in a hot loop) and for an
 enum (`let t = h.s`), as long as the holder is a name and not a temporary; such a
 view is also lost when the function may release its holder
-(`FieldWriters::may_release_a_holder`).
+(`CallerReach::may_release_a_holder`).
 
 A buffer whose slots hold objects is never a view. Its slots are released by the
 holder's destructor on the field's shared-slot proof, which sees the stores into the

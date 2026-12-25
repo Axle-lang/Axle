@@ -64,7 +64,7 @@ use axle_hir::visitor::walk_hir_function;
 use axle_sema_facts::ownership::reclaim::CleanMoveIns;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
-use axle_sema_ownership::sharing::Arity;
+use axle_sema_ownership::sharing::{Arity, Sharing};
 
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{
     LiteralSources, SoleUseTemps,
@@ -79,6 +79,7 @@ use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedS
 use crate::hir_passes::synth_destructors::field_cleanup::{owned_field_cleanup, FieldCleanup};
 
 use super::accessor_views::AccessorViews;
+use super::caller_reach::CallerReach;
 use super::disqualifier::FieldDisqualifier;
 use super::field_writers::FieldWriters;
 use super::own_param_moves::OwnParamMoves;
@@ -176,153 +177,33 @@ impl FieldPlan {
         fields
     }
 
-    /// Solve eligibility across the whole program.
+    /// Solve eligibility across the whole program: a field some function stores
+    /// into, that nothing disqualifies, and whose type a single owner releases.
     pub(in super::super) fn build(inputs: FieldPlanInputs) -> Self {
-        let FieldPlanInputs {
-            program,
-            ownership,
-            returns_owned_fresh,
-            dispatch,
-            clean_move_ins,
-            strings,
-        } = inputs;
-        let dtor_classes = program.destructor_classes();
+        let evidence = FieldEvidence::gathered(inputs);
+        let releases = FieldReleases::of(inputs.program);
 
-        // A `Trait[]` field's slots are released by the same run-time
-        // dispatch the synthesised destructor emits, so the element type must
-        // be read with the program's trait set in hand.
-        let trait_ids: HashSet<TypeId> = program
-            .types
-            .iter()
-            .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
-            .map(|(id, _)| *id)
-            .collect();
-        let callees = CalleeReturns {
-            facts: ownership,
-            proven: returns_owned_fresh,
-            dispatch,
-        };
-        // What a field owns of its payload is the decision its destructor was
-        // written from; asking again here could answer differently.
-        let payloads = &program.ownership_proofs;
-        let base_of: HashMap<TypeId, Option<TypeId>> = program
-            .types
-            .iter()
-            .map(|(id, _)| (*id, program.class_base(*id)))
-            .collect();
-        let base_classes: HashSet<TypeId> = base_of.values().flatten().copied().collect();
-
-        // Whole-program accumulation: a field disqualified in ANY function
-        // stays disqualified; a field stored in ANY function is a candidate.
-        let mut disqualified: HashSet<FieldSlot> = HashSet::new();
-        let mut stored: HashSet<FieldSlot> = HashSet::new();
-
-        // One family per struct type: a struct some value of which has a second
-        // holder carries its fields' handles to that holder.
-        let mut holders = StructHolders::new();
-        let mut views = AccessorViews::default();
-        let enum_types: HashSet<TypeId> = program
-            .types
-            .iter()
-            .filter(|(_, def)| matches!(def, HirTypeDef::Enum { .. }))
-            .map(|(id, _)| *id)
-            .collect();
-        // Moved into the writers, which hand the set back once the walk is done.
-        let constructors: HashSet<FunctionId> = program
-            .iter_user_functions()
-            .filter(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
-            .map(|f| f.id)
-            .collect();
-        let mut writers = FieldWriters::over(base_classes, constructors);
-        for f in program.iter_user_functions() {
-            let own_params = OwnParamMoves::of(f);
-            let temps = SoleUseTemps::of(f, ownership, strings);
-            let mut d = FieldDisqualifier {
-                enum_types: &enum_types,
-                values: WholeValues::new(program, callees, f, &mut holders),
-                callees,
-                clean: clean_move_ins.in_body(f),
-                literals: LiteralSources {
-                    temps: &temps,
-                    callees,
-                },
-                own_params: &own_params,
-                function: f.id,
-                body: &f.body,
-                release_copies: f.locals_stamped(|local| local.role == LocalRole::FieldReleaseCopy),
-                disqualified: &mut disqualified,
-                stored: &mut stored,
-                views: &mut views,
-                writers: &mut writers,
-                read_in_place: HashSet::new(),
-            };
-            d.values.enter_body(&f.body);
-            walk_hir_function(&mut d, f);
-        }
-        let overridable_classes = writers.overridable_classes();
-        disqualified.extend(views.disqualified_keys(&writers, program));
-        let viewed = views.viewed();
-
-        // Finalise: a stored, non-disqualified field of a standalone class
-        // whose type classifies to a single-owner free.
         let mut eligible = HashMap::new();
-
         // The eligible fields whose release would walk their element slots.
         let mut owned_element_fields: HashSet<FieldSlot> = HashSet::new();
-        let holders = holders.close();
-        for key in stored {
-            let FieldSlot { origin, index } = key;
-            if disqualified.contains(&key) {
+        for &field in &evidence.stored {
+            if !evidence.has_one_holder(inputs.program, field) {
                 continue;
             }
-            if holders.arity(&origin) != Arity::Sole {
-                continue;
-            }
-            let standalone = base_of.get(&origin).copied().flatten().is_none()
-                && !overridable_classes.contains(&origin);
-            if !standalone {
-                continue;
-            }
-            let Some(ty) = program
-                .type_def(origin)
-                .declared_fields()
-                .get(index as usize)
-                .map(|f| f.ty.clone())
-            else {
+            let Some(release) = releases.of_field(field) else {
                 continue;
             };
-            let elements = ElementOwnership {
-                strings: string_elem_ownership(program, origin, index),
-                objects: if payloads.slots_may_be_shared(key) {
-                    SlotOwnership::Borrowed
-                } else {
-                    SlotOwnership::Owned
-                },
-                // No field proof reaches a `T[][]`'s inner buffers.
-                buffers: SlotOwnership::Borrowed,
-            };
-            let owns_string = payloads.owns_string_field(key);
-            let Some(cleanup) = owned_field_cleanup(
-                &ty,
-                &dtor_classes,
-                &trait_ids,
-                &program.types,
-                &program.stdlib_handle_classes,
-                elements,
-                owns_string,
-            ) else {
-                continue;
-            };
-            if !is_field_single_owner_free(&cleanup) {
-                continue;
-            }
-            if matches!(&cleanup, FieldCleanup::FreeArray(elem) if elem.releases_a_moved_element())
+            if matches!(&release.cleanup, FieldCleanup::FreeArray(elem) if elem.releases_a_moved_element())
             {
-                owned_element_fields.insert(key);
+                owned_element_fields.insert(field);
             }
-            eligible.insert(key, FieldRelease { ty, cleanup });
+            eligible.insert(field, release);
         }
-        let mut plan = FieldPlan { eligible, viewed };
+
+        let mut plan = FieldPlan {
+            eligible,
+            viewed: evidence.viewed,
+        };
         plan.free_bare_where_elements_moved(inputs, &owned_element_fields);
         plan
     }
@@ -373,6 +254,148 @@ impl FieldPlan {
     }
 }
 
+/// What the bodies of the program say about its fields: a field disqualified in
+/// **any** function stays disqualified, a field stored in **any** function is a
+/// candidate.
+struct FieldEvidence {
+    stored: HashSet<FieldSlot>,
+    disqualified: HashSet<FieldSlot>,
+    /// The fields some function returns bare.
+    viewed: HashSet<FieldSlot>,
+    /// One family per struct type: a struct some value of which has a second
+    /// holder carries its fields' handles to that holder.
+    holders: Sharing<TypeId, FunctionId>,
+    /// The classes some class extends.
+    base_classes: HashSet<TypeId>,
+}
+
+impl FieldEvidence {
+    /// Walk every user body once.
+    fn gathered(inputs: FieldPlanInputs) -> Self {
+        let FieldPlanInputs {
+            program,
+            ownership,
+            returns_owned_fresh,
+            dispatch,
+            clean_move_ins,
+            strings,
+        } = inputs;
+        let callees = CalleeReturns {
+            facts: ownership,
+            proven: returns_owned_fresh,
+            dispatch,
+        };
+        let enum_types = program.type_ids_where(|def| matches!(def, HirTypeDef::Enum { .. }));
+        let constructors: HashSet<FunctionId> = program
+            .iter_user_functions()
+            .filter(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
+            .map(|f| f.id)
+            .collect();
+
+        let mut stored = HashSet::new();
+        let mut disqualified = HashSet::new();
+        let mut holders = StructHolders::new();
+        let mut views = AccessorViews::default();
+        let mut writers = FieldWriters::over(program.base_class_ids(), constructors);
+        for f in program.iter_user_functions() {
+            let own_params = OwnParamMoves::of(f);
+            let temps = SoleUseTemps::of(f, ownership, strings);
+            let mut body = FieldDisqualifier {
+                enum_types: &enum_types,
+                values: WholeValues::new(program, callees, f, &mut holders),
+                callees,
+                clean: clean_move_ins.in_body(f),
+                literals: LiteralSources {
+                    temps: &temps,
+                    callees,
+                },
+                own_params: &own_params,
+                function: f.id,
+                body: &f.body,
+                release_copies: f.locals_stamped(|local| local.role == LocalRole::FieldReleaseCopy),
+                disqualified: &mut disqualified,
+                stored: &mut stored,
+                views: &mut views,
+                writers: &mut writers,
+                read_in_place: HashSet::new(),
+            };
+            body.values.enter_body(&f.body);
+            walk_hir_function(&mut body, f);
+        }
+
+        disqualified.extend(views.disqualified_keys(CallerReach::of(&writers, program)));
+        Self {
+            stored,
+            disqualified,
+            viewed: views.viewed(),
+            holders: holders.close(),
+            base_classes: writers.into_overridable_classes(),
+        }
+    }
+
+    /// `true` when `field` is the only name of every value it holds: nothing
+    /// disqualifies it, no copy of its struct carries its handle away, and no
+    /// base or derived view reaches it under another key.
+    fn has_one_holder(&self, program: &HirProgram, field: FieldSlot) -> bool {
+        let standalone = program.class_base(field.origin).is_none()
+            && !self.base_classes.contains(&field.origin);
+        standalone
+            && !self.disqualified.contains(&field)
+            && self.holders.arity(&field.origin) == Arity::Sole
+    }
+}
+
+/// The release each field's type calls for, read as its destructor reads it.
+struct FieldReleases<'a> {
+    program: &'a HirProgram,
+    destructor_classes: HashSet<TypeId>,
+    /// A `Trait[]` field's slots are released by the run-time dispatch the
+    /// synthesised destructor emits, so its element type is read against these.
+    traits: HashSet<TypeId>,
+}
+
+impl<'a> FieldReleases<'a> {
+    fn of(program: &'a HirProgram) -> Self {
+        Self {
+            program,
+            destructor_classes: program.destructor_classes(),
+            traits: program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. })),
+        }
+    }
+
+    /// The release of a value `field` alone holds, `None` when its type owns no
+    /// allocation one owner frees.
+    ///
+    /// What a field owns of its payload is the decision its destructor was
+    /// written from: asking the program again here could answer differently.
+    fn of_field(&self, field: FieldSlot) -> Option<FieldRelease> {
+        let program = self.program;
+        let declared = program.type_def(field.origin).declared_fields();
+        let ty = declared.get(field.index as usize)?.ty.clone();
+
+        let proofs = &program.ownership_proofs;
+        let elements = ElementOwnership {
+            strings: string_elem_ownership(program, field),
+            objects: match proofs.slots_may_be_shared(field) {
+                true => SlotOwnership::Borrowed,
+                false => SlotOwnership::Owned,
+            },
+            // No field proof reaches a `T[][]`'s inner buffers.
+            buffers: SlotOwnership::Borrowed,
+        };
+        let cleanup = owned_field_cleanup(
+            &ty,
+            &self.destructor_classes,
+            &self.traits,
+            &program.types,
+            &program.stdlib_handle_classes,
+            elements,
+            proofs.owns_string_field(field),
+        )?;
+        is_field_single_owner_free(&cleanup).then_some(FieldRelease { ty, cleanup })
+    }
+}
+
 /// `true` for the field cleanup shapes whose release frees a single-owner
 /// allocation outright — the ones safe to run on a displaced value. A
 /// refcounted `RefcountDec` / `WeakDec` is excluded: overwriting the slot
@@ -399,14 +422,10 @@ fn is_field_single_owner_free(cleanup: &FieldCleanup) -> bool {
 }
 
 /// Whether a `string[]` field owns its elements (stamped at instantiation).
-fn string_elem_ownership(program: &HirProgram, origin: TypeId, index: u32) -> SlotOwnership {
-    if program
-        .owned_string_array_fields
-        .contains(&FieldSlot { origin, index })
-    {
-        SlotOwnership::Owned
-    } else {
-        SlotOwnership::Borrowed
+fn string_elem_ownership(program: &HirProgram, field: FieldSlot) -> SlotOwnership {
+    match program.owned_string_array_fields.contains(&field) {
+        true => SlotOwnership::Owned,
+        false => SlotOwnership::Borrowed,
     }
 }
 

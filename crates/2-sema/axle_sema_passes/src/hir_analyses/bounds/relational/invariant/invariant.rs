@@ -43,6 +43,7 @@ use super::class_derivation::{ClassDerivation, ProgramScope};
 use super::external_write::FieldWrites;
 use super::invariant_solve::SolveTables;
 use super::template_instances::TemplateInstances;
+use crate::hir_analyses::callee_lists::CallerLists;
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::relational::container::grow::GrowHelper;
 use crate::hir_analyses::relational::domain::terms::Term;
@@ -120,6 +121,7 @@ pub(crate) fn class_invariants(
     let scope = ProgramScope {
         program,
         calls: EnumeratedCalls::build(program),
+        callers: CallerLists::of(program),
         writes: FieldWrites::build(program),
         tables: SolveTables {
             program,

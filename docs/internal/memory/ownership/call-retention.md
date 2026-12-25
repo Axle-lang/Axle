@@ -22,6 +22,18 @@ The HIR is unambiguous — `keep`'s entire body is `param#0.field#0 = param#1` �
 so `axle_sema_facts::ownership::param::store_away` derives it, and `retains_arg` reads that
 table **before** the convention.
 
+The body is walked **once**. The walk records what each value is read from and
+where it goes, and `BodyFlows::settle` resolves the names afterwards:
+
+```text
+ ys = xs;         bind  ys   ◄─ xs
+ bx.data = ys;    keep  ys                 settle ─►  ys may be xs
+ fill(ys);        hand  ys ─► fill, #0                xs is kept; xs flows into fill, #0
+```
+
+So a store above the binding it reads (a loop's second turn) is answered like one
+below it, and a function that takes no parameter is not walked at all.
+
 A constructor is the same body under another spelling, and the commonest one:
 
 ```axle
@@ -117,7 +129,7 @@ released it too. So the verdict travels with the declaration:
    for a constructor, which is not a function export.
 2. The stdlib synthesis restates each entry on the parameter it builds
    (`HirParameter::set_body_keep`, a `BodyKeep`).
-3. `store_away` starts every row from that stamp (`with_imported_keeps`), so a
+3. `store_away` starts every row from that stamp (`Scan::keeps_of`), so a
    body-less function answers what its own build derived and a caller that
    forwards to it inherits the rung through the ordinary edge.
 

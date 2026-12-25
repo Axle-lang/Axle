@@ -12,6 +12,7 @@ use axle_sema_kernel::relational::Dbc;
 use super::assumed::Assumed;
 use crate::hir_analyses::relational::container::grow::GrowHelper;
 use crate::hir_analyses::relational::dataflow::flow::{self, NodeFacts, SolveInputs};
+use crate::hir_analyses::relational::dataflow::harvest::Harvest;
 use crate::hir_analyses::relational::graph::cfg::Cfg;
 use crate::hir_analyses::relational::invariant::InvEdge;
 use crate::hir_analyses::relational::methods::MethodTable;
@@ -56,6 +57,8 @@ pub(crate) struct Unit<'a> {
     /// fixpoint decides it once for the whole solve; an undecided or open unit
     /// has no sites.
     pub(crate) sealed: SealState,
+    /// What the passes downstream read off the solved unit.
+    pub(crate) harvest: Harvest,
 }
 
 /// What every solve needs besides the unit: the capacity-setting helpers and

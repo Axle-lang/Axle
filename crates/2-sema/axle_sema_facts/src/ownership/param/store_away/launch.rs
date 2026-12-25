@@ -10,8 +10,6 @@
 //! claim would reject valid programs. A leak at the caller is the price of the
 //! direction — the other reading is a use after free under a live task.
 
-use std::collections::BTreeSet;
-
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::HirExpr;
@@ -27,13 +25,8 @@ impl Scan<'_> {
     /// launch handover; and a type with no storage behind it.
     pub(super) fn note_launch(&mut self, args: &[HirExpr]) {
         for arg in args {
-            if !self.launch_keeps(&arg.ty) {
-                continue;
-            }
-            let mut carried = BTreeSet::new();
-            self.params_carried_by(arg, &mut carried);
-            for p in carried {
-                self.mark_stored(p, Keep::Retained);
+            if self.launch_keeps(&arg.ty) {
+                self.keep(arg, Keep::Retained);
             }
         }
     }

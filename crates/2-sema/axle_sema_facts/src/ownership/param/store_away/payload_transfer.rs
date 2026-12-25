@@ -1,8 +1,6 @@
 //! A `match` arm that yields its own payload binder hands the payload out of
 //! the scrutinee, so the callee takes sole possession of it.
 
-use std::collections::BTreeSet;
-
 use axle_hir::expr::{HirExprKind, HirMatch};
 use axle_hir::pattern::HirPattern;
 
@@ -29,13 +27,8 @@ impl Scan<'_> {
             let owns_payload = self.payload_binders.contains(body);
             owns_payload && bindings.iter().any(|(_, binder)| binder == body)
         });
-        if !yields_binder {
-            return;
-        }
-        let mut carried = BTreeSet::new();
-        self.params_carried_by(&m.scrutinee, &mut carried);
-        for p in carried {
-            self.mark_stored(p, Keep::Sole);
+        if yields_binder {
+            self.keep(&m.scrutinee, Keep::Sole);
         }
     }
 }

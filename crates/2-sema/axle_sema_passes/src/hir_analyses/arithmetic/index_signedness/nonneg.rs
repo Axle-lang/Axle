@@ -40,11 +40,15 @@ use crate::hir_analyses::nonneg_facts::{term_key, NonNegFacts, SRC_INDEX_SIGNEDN
 /// write is safe and refuses them all. That argument belongs to the deposit and
 /// stays here: the reader is given a floor, not a story about how it survived.
 pub(crate) fn compute_nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
-    let written = body.binding_writes().locals;
     let mut seeds = NonNegSeeds {
         nonneg: HashSet::new(),
     };
     walk_hir_block(&mut seeds, body);
+    if seeds.nonneg.is_empty() {
+        return seeds.nonneg;
+    }
+
+    let written = body.binding_writes().locals;
 
     // A seed a write touches is never deposited, so it never reaches the
     // reader — the demotion is the rule, not a filter applied to a verdict.

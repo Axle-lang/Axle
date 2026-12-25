@@ -33,6 +33,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUse
 use crate::hir_passes::memory::drop_insertion::bindings::value_positions::PositionFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
+use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::SlotTables;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 use crate::hir_passes::memory::drop_insertion::walk::exit_retention::ExitRetention;
@@ -144,6 +145,16 @@ impl<'a> ProgramTables<'a> {
             value_destructors: self.value_destructors,
             traits: self.trait_ids,
             owning_enums: self.owning_enums,
+        }
+    }
+
+    /// What the slots of a declared array hold, under these tables.
+    pub(in super::super) fn slots(&self) -> SlotTables<'a> {
+        SlotTables {
+            destructors: self.destructors,
+            traits: self.trait_ids,
+            types: self.types,
+            handle_classes: self.handle_classes,
         }
     }
 

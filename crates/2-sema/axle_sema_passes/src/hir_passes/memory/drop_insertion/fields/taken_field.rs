@@ -44,6 +44,7 @@
 //!
 //! Entry: one function's body, before the walk. Exit: answers only.
 
+use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{LocalId, TypeId};
@@ -121,7 +122,8 @@ impl TakenFields {
         }
         let mut census = Census::default();
         walk_hir_block(&mut census, &f.body);
-        let rebound = f.body.binding_writes().locals;
+        // Most bodies hold no field to take out, and never ask.
+        let rebound = LazyCell::new(|| f.body.binding_writes().locals);
         let teardowns = Teardowns { types };
         let leaves_its_holder = |field: &HeldField| {
             let releases_fields_only = census
@@ -129,16 +131,16 @@ impl TakenFields {
                 .get(&field.holder)
                 .is_some_and(|class| teardowns.release_fields_only(*class));
             releases_fields_only
-                && !rebound.contains(&field.holder)
                 && census.reads_of(field.holder) == 0
                 && census.field_reads.get(field) == Some(&1)
                 && !census.field_stores.contains(field)
+                && !rebound.contains(&field.holder)
         };
         let through_names = census
             .names
             .iter()
             .filter(|(name, field)| {
-                leaves_its_holder(field) && !rebound.contains(*name) && census.reads_of(**name) == 1
+                leaves_its_holder(field) && census.reads_of(**name) == 1 && !rebound.contains(*name)
             })
             .map(|(name, field)| (*name, *field))
             .collect();

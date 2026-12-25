@@ -1,18 +1,16 @@
 //! Where a call site sends the parameters it is handed: one forwarding edge
 //! per argument position, or a retention on the spot when no body can be named.
 //!
-//! Entry: a resolved [`CallEdge`] and the site's arguments. Exit: `forwards`
-//! gains an edge per parameter an argument carries, which the saturation in
+//! Entry: a resolved [`CallEdge`] and the site's arguments. Exit: the
+//! flows of the body gain one hand-over per argument, whose edges the saturation in
 //! [`super::build`] closes over; a parameter handed to an unnameable callee is
-//! raised to [`Keep::Retained`] in `stored`.
-
-use std::collections::BTreeSet;
+//! recorded as kept at [`Keep::Retained`].
 
 use axle_hir::expr::HirExpr;
 
 use crate::call::edge::CallEdge;
 
-use super::{Forward, Keep, Scan};
+use super::{Keep, Scan};
 
 impl Scan<'_> {
     /// Record a call site: its arguments reach `edge`'s callee, or every body
@@ -61,17 +59,12 @@ impl Scan<'_> {
         }
         let callee = edge.callee();
         for (i, a) in args.iter().enumerate() {
-            let mut carried = BTreeSet::new();
-            self.params_carried_by(a, &mut carried);
-            for p in carried {
-                match callee {
-                    Some(callee) => self.forwards.push(Forward {
-                        callee,
-                        callee_param: i + self_offset,
-                        ours: p,
-                    }),
-                    None => self.mark_stored(p, Keep::Retained),
+            match callee {
+                Some(callee) => {
+                    let sources = self.slots_read_by(a);
+                    self.flows.hand(sources, callee, i + self_offset);
                 }
+                None => self.keep(a, Keep::Retained),
             }
         }
     }

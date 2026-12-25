@@ -16,5 +16,6 @@ pub(super) mod owned_object;
 mod path_verdict;
 pub(super) mod program_facts;
 pub(super) mod program_tables;
+mod return_paths;
 pub(in crate::hir_passes) mod returns_fresh;
 pub(super) mod unwind_owners;

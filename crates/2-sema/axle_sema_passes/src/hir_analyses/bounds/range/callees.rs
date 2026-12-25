@@ -23,21 +23,41 @@ use axle_interval::Interval;
 use axle_hir::expr::HirCallTarget;
 use axle_hir::program::{HirProgram, HirReturnBound};
 
+use crate::hir_analyses::callee_lists::CalleeLists;
+
 /// The function each `(class, method)` slot of the program runs.
 type MethodTable = HashMap<(TypeId, MethodId), FunctionId>;
 
-/// The published return summaries, with the table that resolves a method call to
-/// the function a summary is keyed by.
+/// The published return summaries, with what the program declares about its calls
+/// and fields.
 ///
-/// Cloned once per interpreted body, so the table is shared rather than copied.
+/// Cloned once per interpreted body, so the declarations are shared rather than
+/// copied.
 #[derive(Clone, Default)]
 pub(crate) struct CalleeSummaries {
     bounds: HashMap<FunctionId, HirReturnBound>,
-    methods: Rc<MethodTable>,
+    declared: Rc<Declarations>,
+}
+
+/// Two values are equal when a body interpreted under either reads the same. The
+/// declarations are compared by identity: two readings of one program are told
+/// apart, which costs a visit and never an answer.
+impl PartialEq for CalleeSummaries {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.declared, &other.declared) && self.bounds == other.bounds
+    }
+}
+
+/// What the signatures and the field types of a program declare, which no analysis
+/// changes.
+#[derive(Default)]
+struct Declarations {
+    /// Resolves a method call to the function a summary is keyed by.
+    methods: MethodTable,
     /// The window each function's signature declares for its result. Every
     /// `return` stores through the window check, so a call to the function yields
     /// a value inside it whatever any summary says.
-    return_windows: Rc<HashMap<FunctionId, Interval>>,
+    return_windows: HashMap<FunctionId, Interval>,
     /// The window each bounded field declares, by the slot a field read names.
     /// Like a result window it is a premise: every store into the slot — a
     /// literal, an assignment, a constructor argument — passes the store check,
@@ -49,16 +69,16 @@ pub(crate) struct CalleeSummaries {
     /// a class no constructor assigns it, a struct left default — and that
     /// implicit store passes no check, so a window excluding `0` is not a promise
     /// about every read of the slot.
-    field_windows: Rc<HashMap<FieldSlot, Interval>>,
+    field_windows: HashMap<FieldSlot, Interval>,
 }
 
 impl CalleeSummaries {
-    /// The summaries `program` carries so far, its method table and the result
-    /// windows its signatures declare.
-    pub(crate) fn of(program: &HirProgram) -> Self {
+    /// The summaries `program` carries now, over the declarations already read from
+    /// it.
+    pub(in crate::hir_analyses) fn refreshed_from(&self, program: &HirProgram) -> Self {
         Self {
             bounds: program.fn_return_bounds.clone(),
-            ..Self::declared_windows_of(program)
+            declared: Rc::clone(&self.declared),
         }
     }
 
@@ -75,28 +95,27 @@ impl CalleeSummaries {
                 Some((f.id, window.interval()))
             })
             .collect();
-        let field_windows = program
-            .types
-            .iter()
-            .flat_map(|(origin, def)| {
-                (0..def.declared_fields().len()).filter_map(move |slot| {
-                    let index = u32::try_from(slot).ok()?;
-                    let window = program.field_window(*origin, index)?.window()?;
-                    Self::field_premise(
-                        FieldSlot {
-                            origin: *origin,
-                            index,
-                        },
-                        window.interval(),
-                    )
-                })
-            })
-            .collect();
+        let mut field_windows = HashMap::new();
+        for (origin, def) in &program.types {
+            for (index, _) in (0..).zip(def.declared_fields()) {
+                let declared = program.field_window(*origin, index);
+                let Some(window) = declared.and_then(|field| field.window()) else {
+                    continue;
+                };
+                let slot = FieldSlot {
+                    origin: *origin,
+                    index,
+                };
+                field_windows.extend(Self::field_premise(slot, window.interval()));
+            }
+        }
         Self {
             bounds: HashMap::new(),
-            methods: Rc::new(program.method_functions().collect()),
-            return_windows: Rc::new(return_windows),
-            field_windows: Rc::new(field_windows),
+            declared: Rc::new(Declarations {
+                methods: program.method_functions().collect(),
+                return_windows,
+                field_windows,
+            }),
         }
     }
 
@@ -112,14 +131,10 @@ impl CalleeSummaries {
     /// The window the field `index` of `origin` declares and every read of it
     /// holds, `None` for a field with none or one that excludes `0`.
     pub(crate) fn field_window(&self, origin: TypeId, index: u32) -> Option<Interval> {
-        self.field_windows
+        self.declared
+            .field_windows
             .get(&FieldSlot { origin, index })
             .copied()
-    }
-
-    /// `true` when no function carries a summary yet.
-    pub(crate) fn is_empty(&self) -> bool {
-        self.bounds.is_empty()
     }
 
     /// The summary of the one function `target` names, or `None` when it names
@@ -131,7 +146,7 @@ impl CalleeSummaries {
     /// The one function `target` names — the resolution every reader of a
     /// summary shares, so a call is never resolved two ways.
     fn callee_of(&self, target: &HirCallTarget) -> Option<FunctionId> {
-        target.named_function(|class, method| self.methods.get(&(class, method)).copied())
+        target.named_function(|class, method| self.declared.methods.get(&(class, method)).copied())
     }
 
     /// The summary `function` carries, or `None` when it has none yet.
@@ -142,26 +157,29 @@ impl CalleeSummaries {
         self.bounds.get(&function).copied()
     }
 
-    /// These summaries cut down to the ones `callees` carry, over the same method
-    /// table. A body interpreted under the result can read no summary outside
-    /// `callees`, so what it derives is a function of the body and of
-    /// `callees`' summaries alone.
-    pub(in crate::hir_analyses) fn restricted_to(&self, callees: &[FunctionId]) -> Self {
-        Self {
-            bounds: callees
-                .iter()
-                .filter_map(|callee| Some((*callee, self.summary_of_function(*callee)?)))
-                .collect(),
-            methods: Rc::clone(&self.methods),
-            return_windows: Rc::clone(&self.return_windows),
-            field_windows: Rc::clone(&self.field_windows),
+    /// These summaries cut down to the ones the body of `function` can read: those of
+    /// the functions it calls by name. What the body derives under the result is
+    /// then a function of the body and of the result alone.
+    ///
+    /// A function `callees` does not know may read any of them, so it keeps them all.
+    pub(in crate::hir_analyses) fn read_by(
+        &self,
+        function: FunctionId,
+        callees: &CalleeLists,
+    ) -> Self {
+        let Some(named) = callees.callees_of(function) else {
+            return self.clone();
+        };
+        let mut bounds = HashMap::new();
+        for &callee in named {
+            if let Some(summary) = self.summary_of_function(callee) {
+                bounds.insert(callee, summary);
+            }
         }
-    }
-
-    /// Whether `other` carries the same summaries — the method table is shared
-    /// by construction, so only the bounds are compared.
-    pub(in crate::hir_analyses) fn carries_same_summaries(&self, other: &Self) -> bool {
-        self.bounds == other.bounds
+        Self {
+            bounds,
+            declared: Rc::clone(&self.declared),
+        }
     }
 
     /// What a call to `target` returns, given that every integer argument at the
@@ -189,7 +207,7 @@ impl CalleeSummaries {
     /// or the function declares no window.
     fn declared_result(&self, target: &HirCallTarget) -> Interval {
         self.callee_of(target)
-            .and_then(|function| self.return_windows.get(&function).copied())
+            .and_then(|function| self.declared.return_windows.get(&function).copied())
             .unwrap_or(Interval::top())
     }
 
@@ -202,9 +220,10 @@ impl CalleeSummaries {
     ) -> Self {
         Self {
             bounds: bounds.into_iter().collect(),
-            methods: Rc::new(methods.into_iter().collect()),
-            return_windows: Rc::default(),
-            field_windows: Rc::default(),
+            declared: Rc::new(Declarations {
+                methods: methods.into_iter().collect(),
+                ..Declarations::default()
+            }),
         }
     }
 
@@ -215,14 +234,16 @@ impl CalleeSummaries {
         self,
         windows: impl IntoIterator<Item = (FieldSlot, Interval)>,
     ) -> Self {
+        let field_windows = windows
+            .into_iter()
+            .filter_map(|(slot, window)| Self::field_premise(slot, window))
+            .collect();
         Self {
-            field_windows: Rc::new(
-                windows
-                    .into_iter()
-                    .filter_map(|(slot, window)| Self::field_premise(slot, window))
-                    .collect(),
-            ),
-            ..self
+            bounds: self.bounds,
+            declared: Rc::new(Declarations {
+                field_windows,
+                ..Declarations::default()
+            }),
         }
     }
 }
@@ -408,7 +429,6 @@ mod tests {
     #[test]
     fn test_summary_of_an_empty_table_is_none() {
         let callees = CalleeSummaries::default();
-        assert!(callees.is_empty());
         assert!(callees.summary_of(&method(CLASS_A)).is_none());
     }
 }

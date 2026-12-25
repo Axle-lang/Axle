@@ -46,6 +46,7 @@
 | `§18.5` | Long-tail | — | Benchmarks and measurement |
 | `§42` | The two sides of the allocation counter do not cover the same paths | — | Benchmarks and measurement |
 | `§1232` | The live blocks of `--alloc-stats` do not say which line allocated them | 🟡 | Benchmarks and measurement |
+| `§1245` | No MCP tool answers « what does the compiler make of this region, and what can go wrong there » with the project around it | 🟠 | MCP server, introspection and tools for agents |
 | `§492` | No MCP profiling tool: an agent reads a terminal report | 🟡 | Benchmarks and measurement |
 | `§493` | What the instrumented tree does not see | 🟡 | Benchmarks and measurement |
 | `§494` | `axle profile --sample`: Windows ignores `--frequency` and `--timeout`, the other platforms have nothing | 🟢 | Benchmarks and measurement |
@@ -102,8 +103,8 @@
 | `§1093` | Release artifacts carry unsigned checksums, no provenance, and a missing GPG key only warns | 🟡 | Security and supply chain |
 | `§1095` | Build tools and base images are downloaded without an integrity check | 🟢 | Security and supply chain |
 | `§1105` | The fact layer's tests lower sources through a second harness with a narrower prelude | 🟢 | tests · sema |
-| `§1160` | Diagnostics are drawn for a human eye: consolidate them for an agent | 🟠 | Requested by `cubecore` |
-| `§1161` | No MCP server for people who write Axle: it is not shipped, and nothing asks the language server | 🟠 | Requested by `cubecore` |
+| `§1160` | Diagnostics are drawn for a human eye: consolidate them for an agent | 🟠 | Requested by a server program |
+| `§1161` | No MCP server for people who write Axle: it is not shipped, and nothing asks the language server | 🟠 | Requested by a server program |
 
 ---
 
@@ -412,7 +413,7 @@ fix.
 
 Each recent break was migrated by throwaway scripts that read the diagnostics: `let mut`
 → `var`, the `mut` / `own` marks at call sites (E0798, more than 500 sites in the samples, the tests
-Rust and the docs), `copy` (E0799). ludax still has 6 145 `let mut`, 4 703 `mut` parameters whose
+Rust and the docs), `copy` (E0799). A game engine still has 6 145 `let mut`, 4 703 `mut` parameters whose
 calls must write `mut`, and D2 (§866) adds more (`extends`, `enum E as T`, `impl … for`).
 
 **Target**: `axle fix [--check] [paths]` applies the corrections the compiler already knows,
@@ -1731,7 +1732,7 @@ its fingerprint.
 
 The level-1 findings of §X28 (« the compiler could do it alone ») are not
 requests made to users: they are **missing optimisations**. Aggregated over the corpus
-(`tests/samples`, `tests/bench`, smalt), they say which to implement first:
+(`tests/samples`, `tests/bench`, a window library), they say which to implement first:
 « automatic reordering of fields: 41 types concerned,
 of which 9 in hot loops ».
 
@@ -2129,7 +2130,7 @@ Principles:
 ```toml
 [dependencies]
 mathx = { path = "../mathx" }
-smalt = { git = "https://github.com/x/smalt", version = "^0.3" }   # range, resolved on the tags
+window = { git = "https://github.com/x/window", version = "^0.3" } # range, resolved on the tags
 json  = { git = "ssh://git@git.corp/libs/json.git", tag = "v1.4.2" }
 fast  = { git = "…", rev = "a1b2c3d" }
 edge  = { git = "…", branch = "main" }
@@ -2565,7 +2566,7 @@ expected Unix link line with `--target`; the existing test covers only the absen
 What is needed: PATHEXT in the probe, a `--target` derived from the
 target, and a `--sysroot` that the user supplies (or `zig cc`, which
 embeds the glibc and the CRTs). For a program that names native
-libraries — smalt names `X11` and `asound` — the `.so` files of the target are
+libraries — a window library names `X11` and `asound` — the `.so` files of the target are
 needed in any case: that remains the burden of whoever cross-builds.
 
 **What it is worth.** Little, in practice: a cross-built ELF binary only *runs*
@@ -2840,7 +2841,7 @@ the same command on just one of the three.
 **The fact.** On Windows, `axle profile --sample` requires an Administrator shell, and the
 instrumented profile makes the program unrecognisable: every small method (`Vec3.plus`, an accessor)
 becomes a counted call, and the report ranks at the top functions that no longer exist in the
-`-O 3` binary. On the Ludax game, this cost half a day: three wrong hypotheses in a row about
+`-O 3` binary. On a voxel game, this cost half a day: three wrong hypotheses in a row about
 "what costs 400 ns per ray underwater" (the height of the fluid, the length of the ray,
 the uniform sections), settled only by adding counters by hand in the loop
 (115 iterations per ray, 13 passes through the slow path), then removing them.
@@ -2858,7 +2859,7 @@ more than 80 % of the samples to its lines, without special rights.
 
 ### §567 — The `--emit decisions` journal names neither the function nor the line of a verdict 🟡
 
-**The fact.** `axle build --emit decisions` on the `games/blockland` set of Ludax writes 91,865
+**The fact.** `axle build --emit decisions` on a voxel game writes 91,865
 verdicts (`axle 0.20.0-dev cc52237`, `-O 3`). Each is identified by a number:
 
 ```text
@@ -2869,15 +2870,15 @@ loop_bounds_hoist [bounds check] node 2675 declined(LoopContainsCall) — hoist 
 
 Neither a function name, nor a file, nor a line: only 145 of the 91,865 records cite a name, in
 their message. During the IR audit of 2026-11-12 (`perf.md`), three questions therefore stayed
-unanswerable from the journal: why `McTracer.resolve` is not inlined in the walking loop
+unanswerable from the journal: why `Tracer.resolve` is not inlined in the walking loop
 (`perf.md` §547), which verdict applied `unroll.count 8` to the four loops of
-`McLight.copyNibble` (`optimisations.md` §2.3), and which of the 1,280 loops declined by
+`Light.copyNibble` (`optimisations.md` §2.3), and which of the 1,280 loops declined by
 `LoopContainsCall` are the rendering ones. Moreover no pass journals the inc/dec pair
 of a `Shared` alias (`perf.md` §565): the journal has `param_rc_convention` and `thread_locality`,
 nothing for `refcount_pair_is_net_zero`.
 
 **What is needed.** The qualified name of the function and `file:line` on each text
-record, and a filter (`--emit decisions=McTracer.trace`, or an option of the subcommand); a
+record, and a filter (`--emit decisions=Tracer.trace`, or an option of the subcommand); a
 verdict for the refcount pair of an alias, with the missing premise.
 
 > **To reconfirm:** `perf.md` §6.8 says that `decision_json` prints "both locators";
@@ -3213,7 +3214,7 @@ prelude.
 **Where**: `crates/2-sema/axle_sema_facts/src/test_support.rs`
 **Size**: S
 
-## Requested by `cubecore`
+## Requested by a server program
 
 ### §1160 — Diagnostics are drawn for a human eye: consolidate them for an agent 🟠
 
@@ -3247,7 +3248,7 @@ An agent that writes Axle lives in the loop write, `check`, correct. That loop i
 **Docs**: `docs/internal/errors/README.md`.
 **Size**: L in total; step 1 and step 2 are S each.
 **Depends on**: `§963`, `§1009`, `§X1`, `§X2`.
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1161 — No MCP server for people who write Axle: it is not shipped, and nothing asks the language server 🟠
 
@@ -3277,7 +3278,7 @@ Two rules that differ from an editor: a tool accepts a **qualified name** as wel
 **Docs**: `crates/7-dev/axle_mcp/README.md`, `docs/internal/overview/introspection.md`.
 **Size**: L; shipping the present server and adding definition and references is M, and is the first step.
 **Depends on**: `§X1`, `§X11`, `§210`, `§1160`.
-**Source**: requested by `cubecore` (a Minecraft server and client core), axle 0.25.0, 2026-12-22.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1232 — The live blocks of `--alloc-stats` do not say which line allocated them 🟡
 
@@ -3301,3 +3302,57 @@ axle-alloc-stats: live size=40 count=3 kind=block
 **Where**: `crates/3-codegen/axle_codegen/src/compiler/alloc_stats.rs`, `crates/4-runtime/axle_runtime/src/mem/stats/`.
 **Docs**: `docs/internal/runtime/modules/memory.md`, `docs/internal/overview/introspection.md`.
 **Size**: M.
+
+### §1245 — No MCP tool answers « what does the compiler make of this region, and what can go wrong there » with the project around it 🟠
+
+`axle_hir`, `axle_llvm`, `axle_own` and `axle_facts` each show one side of one function, by its name. An agent that reviews a change holds a file and some lines. It must find the functions, call four tools, and match the answers to the source by hand; so it does not, and reads the source alone.
+
+**What it cost** (a server, 2026-12-25). A change that only removed `as i64` from indexes passed the review of the source, every test and 48.9 million compared lines. The server then died at the first client. The HIR of one function showed it at once: a loop turned into a range copy that takes no reference, next to `free_array [refcount_dec]` (`§1243`). The same change had made an object unfreed in another file (`§1244`). Finding both took a bisection by commit, then by file, then by function, each step a full build.
+
+**What is needed**: one tool, `axle_inspect`, asked by **scope**.
+
+| Scope | Example |
+|---|---|
+| lines of a file | `vec.axle:253-262` |
+| a function, a class | `Vec.grow` |
+| a file, a folder, a package | `src/collections/`, `my_package` |
+| a change | the working tree against `HEAD`, or between two commits |
+
+**The project stays around it.** The whole project is compiled as `axle build` does it: `axle.toml`, dependencies, profile, optimisation level. Only the answer is cut to the scope. A file analysed alone would lie: a generic has no body before it is instantiated, and inlining, ownership of a parameter and `noalias` depend on the callers. So the answer names, for the scope:
+
+- the instances really built, and by whom (`Vec<Shared<Block>>`, from `cache.axle:41`), since only some of them may be wrong;
+- the callers and callees outside the scope whose facts decided something inside it;
+- the level and the target it was read at.
+
+**The answer**, one row a source line, worst first, bounded:
+
+| Group | What is said of a line |
+|---|---|
+| Memory | a handle copied with no count taken, a count given back twice, an owner never released and why, a borrowed part that outlives its owner |
+| Stops | what may abort here: index test kept, division, null, narrowing, panic reached by a call |
+| Errors | what may be raised and is not declared or not caught; what an exit by error leaves unfreed |
+| Rewrites | which pass changed the line and into what (loop to range copy, call removed, function inlined), from the decision journal |
+| Cost | allocation in a loop, loop not vectorised and the reason, field read again each turn, call kept in a hot loop |
+| Raw | the HIR and the IR of these lines, side by side with the source, on request only |
+
+Each row carries its certainty: **proved** by a fact of the compiler, or **to check**. No guess is shown as a defect: a list that cries wolf is read once.
+
+**The change scope** is the most useful one: same project compiled twice, and only what differs is said, « this loop is now a range copy », « this allocation is no longer released », « this index test came back ». On the change above it answers with two lines.
+
+**A check that needs no new analysis**: for each array of counted handles, the HIR must take as many references as it gives back on every path. It would have refused `§1243` in the compiler itself, for every program: worth running in debug builds of the compiler, whatever becomes of the tool.
+
+**Steps**
+
+1. scope to functions and instances, and HIR and IR cut to source lines (M);
+2. the groups Memory, Stops and Rewrites, joined from `axle_own`, `axle_facts` and the decision journal (M);
+3. the change scope (M);
+4. Errors and Cost (L).
+
+**What blocks**: IR lines need their source position, which an ordinary build does not carry (see `§1232`). The answer must say which compiler gave it (`§210`), and be paged (`§962`).
+**Not wanted**: a search engine or an index of the code; other tools do it. This one says only what the compiler knows.
+**Guard**: a fixture of two packages with the program of `§1243` in a generic class: asked for the lines of `grow`, the tool names the wrong instance, its caller in the other package and the missing count; asked for the change that removes the cast, it gives that row and no other. A sound file gives no row in Memory.
+**Where**: `crates/7-dev/axle_mcp/src/tools/`, the query declared once for the command line and the server (`§X1`).
+**Docs**: `crates/7-dev/axle_mcp/README.md`, `docs/internal/overview/introspection.md`.
+**Size**: L, in four steps that each serve alone.
+**Depends on**: `§X1`; **see also** `§234`, `§492`, `§1161`, `§1232`.
+**Source**: requested by a server program, axle 0.25.0, 2026-12-25.

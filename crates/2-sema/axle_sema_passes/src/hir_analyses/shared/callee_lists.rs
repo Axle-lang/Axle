@@ -1,4 +1,5 @@
-//! The functions each body of a program calls by name, derived once.
+//! The functions each body of a program calls by name, and the bodies calling each
+//! function, derived once.
 //!
 //! Role: a pass that revisits the same bodies tour after tour asks two things of
 //! each — "does it call a function that now has a summary" and "did a summary it
@@ -15,8 +16,10 @@
 //! table is append-only, so the function at position `i` has id `i`. Exit
 //! invariant: the entry of a function lists the callees of its body, sorted and
 //! without repeats; a target that names no single body (a trait slot, an indirect
-//! call) is absent, and so is a call inside a lambda, which belongs to no
-//! function's body.
+//! call) is absent. A lambda's body is a function of its own, hoisted out of the one
+//! that writes it: what it calls is listed under the hoisted function.
+
+use std::collections::HashMap;
 
 use axle_hir_core::ids::FunctionId;
 
@@ -50,6 +53,36 @@ impl CalleeLists {
         function: FunctionId,
     ) -> Option<&[FunctionId]> {
         self.by_function.get(function.0 as usize).map(Vec::as_slice)
+    }
+}
+
+/// Per function, the functions whose body calls it by name: [`CalleeLists`] read
+/// the other way.
+///
+/// A pass that asks what the callers of one function pass reads those bodies and
+/// no other. Whether they are *all* its callers is another question, the one
+/// [`EnumeratedCalls`](super::enumerated_calls::EnumeratedCalls) answers.
+pub(in crate::hir_analyses) struct CallerLists {
+    by_callee: HashMap<FunctionId, Vec<FunctionId>>,
+}
+
+impl CallerLists {
+    /// Walk every body of `program` once.
+    pub(in crate::hir_analyses) fn of(program: &HirProgram) -> Self {
+        let callees = CalleeLists::of(program);
+        let mut by_callee: HashMap<FunctionId, Vec<FunctionId>> = HashMap::new();
+        for (caller, named) in program.functions.iter().zip(&callees.by_function) {
+            for &callee in named {
+                by_callee.entry(callee).or_default().push(caller.id);
+            }
+        }
+        Self { by_callee }
+    }
+
+    /// The functions calling `callee` by name, in program order; empty when none
+    /// does.
+    pub(in crate::hir_analyses) fn callers_of(&self, callee: FunctionId) -> &[FunctionId] {
+        self.by_callee.get(&callee).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -151,5 +184,21 @@ mod tests {
         program.push_function(caller());
         let lists = CalleeLists::of(&program);
         assert_eq!(lists.callees_of(FunctionId::new(UNKNOWN_FUNCTION)), None);
+    }
+
+    /// Every body naming a function is found from it, once however many times it
+    /// calls, and a function nobody names has no caller.
+    #[test]
+    fn test_caller_lists_names_each_calling_body_once_in_program_order() {
+        let mut program = HirProgram::new();
+        let first = program.push_function(caller());
+        let callee = program.push_function(HirFunction::default());
+        let second = program.push_function(caller());
+        assert_eq!(callee, FunctionId::new(CALLEE));
+
+        let lists = CallerLists::of(&program);
+        assert_eq!(lists.callers_of(callee), &[first, second][..]);
+        assert_eq!(lists.callers_of(first), &[][..]);
+        assert_eq!(lists.callers_of(FunctionId::new(UNKNOWN_FUNCTION)), &[][..]);
     }
 }

@@ -6,11 +6,13 @@
 //! the other passes read. [`grow`] recognises a
 //! capacity-setting helper and carries its transfer across the domain's blind spot
 //! for a product; [`grow_precondition`] discharges the `len <= newCap` precondition
-//! that transfer leaves behind. [`positivity`] proves a field `>= 1` from what is
+//! that transfer leaves behind. [`field_guard`] is the dominating `q > self.field`
+//! both discharges carry to a call. [`positivity`] proves a field `>= 1` from what is
 //! stored into it, asking the callers when the store is a parameter
 //! ([`positivity_discharge`]) and the local's own definitions when it is one
 //! ([`positivity_local`]).
 
+mod field_guard;
 pub(crate) mod field_write;
 pub(crate) mod grow;
 pub(crate) mod grow_precondition;

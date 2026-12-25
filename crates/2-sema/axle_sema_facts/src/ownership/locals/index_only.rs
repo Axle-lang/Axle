@@ -110,6 +110,11 @@ impl IndexOnlyLocals {
         }
     }
 
+    /// The locals the body stores into after their declaration.
+    pub fn rebound(&self) -> &HashSet<LocalId> {
+        &self.rebound
+    }
+
     /// `true` when `local` is never re-bound and only ever indexed or measured
     /// (or lent): it holds the value its declaration gave it, and no other
     /// name, kept argument, return, store, capture or address can reach what

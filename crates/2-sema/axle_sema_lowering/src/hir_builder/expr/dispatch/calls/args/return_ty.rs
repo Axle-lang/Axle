@@ -39,17 +39,10 @@ pub(crate) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
         HirCallTarget::TraitMethod {
             trait_id,
             method_index,
-        } => match ctx.program.type_def(*trait_id) {
-            HirTypeDef::Trait { methods, .. } => methods
-                .get(*method_index as usize)
-                .map(|m| m.return_type.clone())
-                .unwrap_or(NO_DECLARED_RESULT),
-            HirTypeDef::Class { .. }
-            | HirTypeDef::Exception { .. }
-            | HirTypeDef::Struct { .. }
-            | HirTypeDef::Enum { .. }
-            | HirTypeDef::Alias { .. } => NO_DECLARED_RESULT,
-        },
+        } => ctx
+            .program
+            .trait_method_at(*trait_id, *method_index)
+            .map_or(NO_DECLARED_RESULT, |contract| contract.return_type.clone()),
         HirCallTarget::Builtin(id) => builtins::return_type_for(*id).unwrap_or(NO_DECLARED_RESULT),
         HirCallTarget::Constructor(ty_id) => HirType::User(*ty_id),
         HirCallTarget::VectorBuiltin { shape, op } => op.result_type(*shape),

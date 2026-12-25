@@ -50,9 +50,9 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
         .keys()
         .copied()
         .collect();
-    let classes = type_ids(program, |def| matches!(def, HirTypeDef::Class { .. }));
-    let structs = type_ids(program, |def| matches!(def, HirTypeDef::Struct { .. }));
-    let traits = type_ids(program, |def| matches!(def, HirTypeDef::Trait { .. }));
+    let classes = program.type_ids_where(|def| matches!(def, HirTypeDef::Class { .. }));
+    let structs = program.type_ids_where(|def| matches!(def, HirTypeDef::Struct { .. }));
+    let traits = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
     let HirProgram {
         functions,
         stdlib_handle_classes,
@@ -83,16 +83,6 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
         let beyond = escapes_beyond_launches(body, calls, torn_down);
         joined_tasks::stamp_joined_launches(function, &cx, &beyond);
     }
-}
-
-/// The `TypeId`s whose definition `kind` accepts.
-fn type_ids(program: &HirProgram, kind: impl Fn(&HirTypeDef) -> bool) -> HashSet<TypeId> {
-    program
-        .types
-        .iter()
-        .filter(|(_, def)| kind(def))
-        .map(|(id, _)| *id)
-        .collect()
 }
 
 /// The per-function half of the question: each local's type, and which locals

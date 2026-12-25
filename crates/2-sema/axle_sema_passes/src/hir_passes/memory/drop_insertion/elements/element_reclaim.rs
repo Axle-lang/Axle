@@ -32,7 +32,6 @@
 
 use std::collections::HashSet;
 
-use axle_common::OwnershipKind;
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::ty::{ArraySize, ElementClassFacts, HirType};
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, FieldSlot, HirFunctionKind};
@@ -40,7 +39,7 @@ use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, FieldSlot, H
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
 
-use axle_sema_facts::ownership::reclaim::{clean_move_in_locals, CleanMoveIns};
+use axle_sema_facts::ownership::reclaim::CleanMoveIns;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::escape::{
     inert_value_types, trivial_struct_types, FrameEscapes, FrameFacts,
@@ -112,6 +111,11 @@ impl FieldElementOwners {
         if fields.is_empty() {
             return Self::default();
         }
+        let callees = CalleeReturns {
+            facts: ownership,
+            proven: returns_fresh,
+            dispatch,
+        };
         let trivial = trivial_struct_types(program);
         let inert = inert_value_types(program);
         let candidates: HashSet<Place> = fields
@@ -129,17 +133,7 @@ impl FieldElementOwners {
             if matches!(f.kind, HirFunctionKind::Destructor { .. }) || f.carried_body {
                 continue;
             }
-            let own_params: HashSet<ParamId> = f
-                .params
-                .iter()
-                .filter(|p| p.ownership == OwnershipKind::Owned)
-                .map(|p| p.id)
-                .collect();
-            let callees = CalleeReturns {
-                facts: ownership,
-                proven: returns_fresh,
-                dispatch,
-            };
+            let own_params: HashSet<ParamId> = f.own_params().map(|p| p.id).collect();
             let escapes = (read_policy == ReadPolicy::NonEscapingBinding).then(|| {
                 FrameEscapes::of(
                     f,
@@ -211,9 +205,8 @@ impl LocalElementOwners {
     pub(in super::super) fn of(
         f: &HirFunction,
         seeds: &HashSet<LocalId>,
-        ownership: &OwnershipFacts,
-        returns_fresh: &[ReturnedStorage],
-        dispatch: &TraitDispatch,
+        callees: CalleeReturns<'_>,
+        clean_temps: &HashSet<u32>,
     ) -> Self {
         if seeds.is_empty() {
             return Self {
@@ -222,29 +215,19 @@ impl LocalElementOwners {
         }
         let candidates: HashSet<Place> = seeds.iter().copied().map(Place::Local).collect();
         let mut rejected: HashSet<Place> = HashSet::new();
-        let clean = clean_move_in_locals(f, ownership);
-        let own_params: HashSet<ParamId> = f
-            .params
-            .iter()
-            .filter(|p| p.ownership == OwnershipKind::Owned)
-            .map(|p| p.id)
-            .collect();
+        let own_params: HashSet<ParamId> = f.own_params().map(|p| p.id).collect();
         let escapes = FrameEscapes::of(
             f,
             &FrameFacts {
                 is_trivial_struct: &|_| false,
                 owns_nothing: &|_| false,
-                retains_arg: &|target, index| ownership.retains_arg_or_frames_it(target, index),
+                retains_arg: &|target, index| callees.facts.retains_arg_or_frames_it(target, index),
             },
         );
         let mut scan = OwnershipScan {
             candidates: &candidates,
-            callees: CalleeReturns {
-                facts: ownership,
-                proven: returns_fresh,
-                dispatch,
-            },
-            clean: &clean,
+            callees,
+            clean: clean_temps,
             rejected: &mut rejected,
             body_returns_unit: matches!(f.return_type, HirType::Unit),
             at_body: true,
@@ -365,6 +348,8 @@ mod tests {
     use axle_hir::program::{HirField, HirFunction, HirLocal, HirProgram, HirTypeDef};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
+    use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
+
     use super::*;
 
     fn sp() -> Span {
@@ -461,11 +446,26 @@ mod tests {
         }
     }
 
+    /// The verdict of `f` on its own: no callee is proven, and the clean temps are
+    /// the ones of its body.
+    fn owners_among(
+        f: &HirFunction,
+        seeds: &HashSet<LocalId>,
+        ownership: &OwnershipFacts,
+    ) -> LocalElementOwners {
+        let callees = CalleeReturns {
+            facts: ownership,
+            proven: &[],
+            dispatch: &TraitDispatch::default(),
+        };
+        LocalElementOwners::of(f, seeds, callees, &clean_move_in_locals(f, ownership))
+    }
+
     fn destinations(f: &HirFunction) -> HashSet<u32> {
         let program = HirProgram::new();
         let ownership = OwnershipFacts::build(&program);
         let seeds = HashSet::from([LocalId::new(0)]);
-        let owners = LocalElementOwners::of(f, &seeds, &ownership, &[], &TraitDispatch::default());
+        let owners = owners_among(f, &seeds, &ownership);
         let mut out = HashSet::new();
         if owners.owns(LocalId::new(0)) {
             out.insert(LocalId::new(0).0);
@@ -490,13 +490,7 @@ mod tests {
     fn test_element_reclaim_unseeded_body_owns_nothing() {
         let f = body(vec![statement(element_store(int(0), fresh_object()))]);
         let ownership = OwnershipFacts::build(&HirProgram::new());
-        let owners = LocalElementOwners::of(
-            &f,
-            &HashSet::new(),
-            &ownership,
-            &[],
-            &TraitDispatch::default(),
-        );
+        let owners = owners_among(&f, &HashSet::new(), &ownership);
         assert!(!owners.owns(LocalId::new(0)));
     }
 
@@ -762,13 +756,7 @@ mod tests {
         let f = body(vec![statement(element_store(int(0), fresh_object()))]);
         let program = HirProgram::new();
         let ownership = OwnershipFacts::build(&program);
-        let owners = LocalElementOwners::of(
-            &f,
-            &HashSet::new(),
-            &ownership,
-            &[],
-            &TraitDispatch::default(),
-        );
+        let owners = owners_among(&f, &HashSet::new(), &ownership);
         assert!(!owners.owns(LocalId::new(0)));
     }
 

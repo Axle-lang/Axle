@@ -80,11 +80,7 @@ impl DisqualifyInputs<'_, '_, '_> {
         let fresh_by_shape = |value: &HirExpr| facts.stores_fresh_object_shape(value);
         let mut d = Disqualifier {
             candidates,
-            callees: CalleeReturns {
-                facts: facts.facts,
-                proven: facts.returns_fresh,
-                dispatch: facts.trait_dispatch,
-            },
+            callees: facts.callees,
             // The same question the candidate set asks: a `null` binding filled by
             // a store the producer verdict clears is an acquisition, not a
             // rebinding of storage this walk never examined.

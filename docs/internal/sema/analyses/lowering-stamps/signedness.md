@@ -218,8 +218,17 @@ never that an applied seed is in doubt.
 
 A tour recomputes only what the tours grow. The shape of the program — which function
 each call site enters, which arguments it passes, which functions a body names — is read
-once into a plan and evaluated against the intervals proven so far, and a function's
-return summary is derived again only when a summary of a function it calls moved.
+once into a plan and evaluated against the intervals proven so far. A body is
+interpreted again only when its inputs moved, and a return summary is derived again on
+the same terms (`axle_sema_kernel::dataflow::last_inputs`):
+
+| Read by the interpretation of a body | Moves when |
+|---|---|
+| the seed of each of its parameters | a tour proves a tighter interval at the call sites |
+| the return summary of each function it names | that function's summary is published |
+
+`range` counts as the first visit, under no seed and no summary, so a body the tours
+prove nothing for is never read again.
 
 ## See also
 

@@ -20,7 +20,7 @@ use axle_hir::query::indices::TypeIndices;
 
 use axle_sema_facts::ownership::reclaim::CleanMoveIns;
 
-use super::callee_returns::TraitDispatch;
+use super::callee_returns::{CalleeReturns, TraitDispatch};
 use super::closure_env::{compute_returns_owned_closure, ClosureEnvDrop};
 use super::collectors::collect_owning_enums;
 use super::enum_teardown_check;
@@ -30,13 +30,13 @@ use super::unwind_owners;
 use crate::error::SemanticError;
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 use crate::hir_analyses::memory::launch_result::ResultFacts;
+use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::ElementTables;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     ElementProofInputs, FieldElementOwners,
 };
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
-use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::{
-    OwnedArrayInputs, OwnedArrayProducers,
-};
+use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
+use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::SlotTables;
 use crate::hir_passes::memory::drop_insertion::elements::unique_array_params::UniqueArrayParams;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldPlanInputs};
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
@@ -105,16 +105,33 @@ pub(in super::super) struct ProgramFacts {
     declared_throws: Vec<Raised>,
 }
 
+/// `FunctionId.0` of every function `keep` accepts.
+fn function_ids(program: &HirProgram, keep: impl Fn(&HirFunction) -> bool) -> HashSet<u32> {
+    program
+        .functions
+        .iter()
+        .filter(|f| keep(f))
+        .map(|f| f.id.0)
+        .collect()
+}
+
+/// The functions `early` proves hand their result over and `refined` does not.
+fn lost_by_refinement(
+    program: &HirProgram,
+    early: &[ReturnedStorage],
+    refined: &[ReturnedStorage],
+) -> Vec<FunctionId> {
+    let mut lost = Vec::new();
+    for ((f, early), refined) in program.functions.iter().zip(early).zip(refined) {
+        if early.caller_solely_owns() && !refined.caller_solely_owns() {
+            lost.push(f.id);
+        }
+    }
+    lost
+}
+
 impl ProgramFacts {
     pub(in super::super) fn of(program: &HirProgram) -> Self {
-        let function_ids = |keep: &dyn Fn(&HirFunction) -> bool| -> HashSet<u32> {
-            program
-                .functions
-                .iter()
-                .filter(|f| keep(f))
-                .map(|f| f.id.0)
-                .collect()
-        };
         let string_facts = OwnedStringFacts::build(program);
         let ownership = string_facts.ownership();
         let trait_dispatch = TraitDispatch::of(program);
@@ -124,66 +141,54 @@ impl ProgramFacts {
             .keys()
             .copied()
             .collect();
-        let trait_ids: HashSet<TypeId> = program
-            .types
-            .iter()
-            .filter(|(_, def)| matches!(def, HirTypeDef::Trait { .. }))
-            .map(|(id, _)| *id)
-            .collect();
-        let struct_values: HashSet<TypeId> = program
-            .types
-            .iter()
-            .filter(|(_, def)| matches!(def, HirTypeDef::Struct { .. }))
-            .map(|(id, _)| *id)
-            .collect();
+        let trait_ids = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
+        let struct_values = program.type_ids_where(|def| matches!(def, HirTypeDef::Struct { .. }));
         let value_destructors = struct_values.intersection(&destructors).copied().collect();
         let handle_classes = program.stdlib_handle_classes.clone();
         let sole_owner = returns_fresh::sole_owner_fids(&returns_owned_fresh);
         let results = ResultFacts::proving(program, ownership, sole_owner);
 
-        // After `returns_fresh` (its element proof reads that verdict) and before
-        // any body is rewritten: whether a call's result can enter the element
-        // proof, and whether an exit may prune its operands.
-        let owned_array_inputs = OwnedArrayInputs {
-            facts: ownership,
-            returns_fresh: &returns_owned_fresh,
-            trait_dispatch: &trait_dispatch,
-            has_dtor: &destructors,
-            traits: &trait_ids,
-            types: &program.types,
-            handle_classes: &handle_classes,
+        // Before any body is rewritten, for every proof below: what a store takes
+        // over is asked of the stores the author wrote.
+        let clean_move_ins = CleanMoveIns::of(program, ownership);
+
+        // After `returns_fresh`, whose verdict the element proof reads: whether a
+        // call's result can enter it, and whether an exit may prune its operands.
+        let element_tables = ElementTables {
+            callees: CalleeReturns {
+                facts: ownership,
+                proven: &returns_owned_fresh,
+                dispatch: &trait_dispatch,
+            },
+            slots: SlotTables {
+                destructors: &destructors,
+                traits: &trait_ids,
+                types: &program.types,
+                handle_classes: &handle_classes,
+            },
+            clean_move_ins: &clean_move_ins,
             results: results.proofs(ownership),
         };
-        let owned_arrays = OwnedArrayProducers::compute(program, owned_array_inputs);
+        let owned_arrays = OwnedArrayProducers::compute(program, element_tables);
 
         // After the producer verdict, which a call argument may lean on: whether
         // every caller hands an `own` array parameter a sole owner.
         let unique_array_params =
-            UniqueArrayParams::compute(program, owned_array_inputs, &owned_arrays);
+            UniqueArrayParams::compute(program, element_tables, &owned_arrays);
 
         // After both element verdicts: a `return arr[i]` out of an array the
         // walk will tear down hands its object over. The readers above keep the
         // earlier table, which proves less; everything below reads this one.
-        let taken = unique_array_params.taken_elements(program, &owned_array_inputs, &owned_arrays);
+        let taken = unique_array_params.taken_elements(program, &element_tables, &owned_arrays);
         let early = returns_owned_fresh;
         let returns_owned_fresh = match taken.is_empty() {
             true => early.clone(),
             false => returns_fresh::compute_taking(program, ownership, &trait_dispatch, &taken),
         };
-        let lost_by_refinement = program
-            .functions
-            .iter()
-            .zip(early.iter().zip(&returns_owned_fresh))
-            .filter(|(_, (early, refined))| {
-                early.caller_solely_owns() && !refined.caller_solely_owns()
-            })
-            .map(|(f, _)| f.id)
-            .collect();
+        let lost_by_refinement = lost_by_refinement(program, &early, &returns_owned_fresh);
 
-        // Before any body is rewritten: whether a field is single-owner, and
-        // whether its element slots can be released at an overwrite, are asked
-        // of the stores the author wrote.
-        let clean_move_ins = CleanMoveIns::of(program, ownership);
+        // Whether a field is single-owner, and whether its element slots can be
+        // released at an overwrite.
         let field_plan = FieldPlan::build(FieldPlanInputs {
             program,
             ownership,
@@ -217,12 +222,14 @@ impl ProgramFacts {
             returns_owned_closure: compute_returns_owned_closure(program, ownership),
             owned_arrays,
             unique_array_params,
-            native_fns: function_ids(&|f| f.is_native),
+            native_fns: function_ids(program, |f| f.is_native),
             unminted_returns: program.unminted_stdlib_results().map(|f| f.0).collect(),
 
             // The member name is qualified (`SocketInputStream.rawHandle`) like
             // every method's, hence `member_name`.
-            raw_index_fns: function_ids(&|f| f.member_name() == naming::HANDLE_RAW_INDEX_METHOD),
+            raw_index_fns: function_ids(program, |f| {
+                f.member_name() == naming::HANDLE_RAW_INDEX_METHOD
+            }),
             declared_throws: program
                 .functions
                 .iter()

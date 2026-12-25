@@ -17,7 +17,6 @@
 
 use std::collections::HashSet;
 
-use axle_common::OwnershipKind;
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::{ArraySize, HirType};
 
@@ -36,9 +35,8 @@ impl OwnedStringArrays {
     /// The owned `string[]` bindings of `f`.
     pub(super) fn of(f: &HirFunction) -> Self {
         let params: HashSet<ParamId> = f
-            .params
-            .iter()
-            .filter(|p| p.ownership == OwnershipKind::Owned && is_string_array(&p.ty))
+            .own_params()
+            .filter(|p| is_string_array(&p.ty))
             .map(|p| p.id)
             .collect();
         let mut scan = FreshArrayDecls {

@@ -214,7 +214,7 @@ or a lent argument whose result names no storage.
 
 It disqualifies the field when the copy
 escapes, when a store the function can reach rebinds the field, or when the function can
-release an object (`FieldWriters::may_release_a_holder`: it overwrites a pointer-carrying place,
+release an object (`CallerReach::may_release_a_holder`: it overwrites a pointer-carrying place,
 runs a release statement or passes a pointer to a callee that takes it over), which would run
 the holder's destructor under the view.
 

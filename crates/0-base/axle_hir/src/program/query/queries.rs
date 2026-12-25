@@ -155,6 +155,15 @@ impl HirProgram {
         self.functions.get(fid.0 as usize)
     }
 
+    /// The types whose definition `keep` accepts.
+    pub fn type_ids_where(&self, keep: impl Fn(&HirTypeDef) -> bool) -> HashSet<TypeId> {
+        self.types
+            .iter()
+            .filter(|(_, def)| keep(def))
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
     /// Every `(definition, method)` pair with the function it resolves to — the
     /// table [`Self::resolve_method`] indexes, for a pass that must look methods
     /// up while it holds the type table mutably.
@@ -193,35 +202,6 @@ impl HirProgram {
             .iter()
             .find(|f| f.is_native && f.name == key)
             .map(|f| f.id)
-    }
-
-    /// Return the `FunctionId` of the first method named `method_name`
-    /// on class `class_id`. Checks `methods` on the `Class` variant;
-    /// returns `None` if the type is not a class or has no such method.
-    ///
-    /// Compares name suffixes via slices against the `LLVM_SEP`
-    /// byte — zero allocations per candidate, O(M) scan.
-    pub fn method_fn_id(&self, class_id: TypeId, method_name: &str) -> Option<FunctionId> {
-        let (HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. }) =
-            &self.types.get(class_id.0 as usize)?.1
-        else {
-            return None;
-        };
-        let sep = naming::LLVM_SEP.as_bytes();
-        debug_assert_eq!(sep.len(), 1, "LLVM_SEP must be single-byte ASCII");
-        let sep_byte = sep[0];
-        methods.iter().copied().find(|&fid| {
-            let Some(f) = self.functions.get(fid.0 as usize) else {
-                return false;
-            };
-            let suffix_len = method_name.len() + 1; // +1 for the separator
-            if f.name.len() < suffix_len {
-                return false;
-            }
-            let start = f.name.len() - suffix_len;
-            let bytes = f.name.as_bytes();
-            bytes[start] == sep_byte && &f.name[start + 1..] == method_name
-        })
     }
 
     /// `true` iff `id` denotes an `exception` type — the single,
@@ -327,12 +307,6 @@ impl HirProgram {
         })
     }
 
-    /// The grafted trait-default `FunctionId` for `method` on `class_id` (or a
-    /// base in its chain), recorded in `trait_default_impls` when the class
-    /// omits a defaulted contract method. The single lookup shared by static
-    /// dispatch (`try_trait_default_method`) and the RTTI vtable build, so a
-    /// call through a trait-typed receiver and a direct `recv.method()` land
-    /// on the same body.
     /// The reserved `trait_default_impls` row for `method` on `class_id` or a
     /// base in its chain.
     pub fn trait_default_row(&self, class_id: TypeId, method: &str) -> Option<&TraitDefaultImpl> {
@@ -342,6 +316,12 @@ impl HirProgram {
             .find(|d| d.method_name == method && chain.contains(&d.class_id))
     }
 
+    /// The grafted trait-default `FunctionId` for `method` on `class_id` (or a
+    /// base in its chain), recorded in `trait_default_impls` when the class
+    /// omits a defaulted contract method. The single lookup shared by static
+    /// dispatch (`try_trait_default_method`) and the RTTI vtable build, so a
+    /// call through a trait-typed receiver and a direct `recv.method()` land
+    /// on the same body.
     pub fn trait_default_impl_for(&self, class_id: TypeId, method: &str) -> Option<FunctionId> {
         self.trait_default_row(class_id, method).map(|d| d.function)
     }
@@ -364,7 +344,7 @@ fn method_name_matches(fn_name: &str, class_name: &str, method: &str) -> bool {
 
 /// Simple method name (`"read"`) from a mangled function name (`"Mem.read"`).
 /// Falls back to the whole name when no separator is present.
-fn simple_method_name(name: &str) -> &str {
+pub(super) fn simple_method_name(name: &str) -> &str {
     match name.rsplit_once(naming::LLVM_SEP) {
         Some((_, m)) => m,
         None => name,
@@ -482,6 +462,15 @@ mod tests {
     }
 
     #[test]
+    fn test_type_ids_where_keeps_the_accepted_definitions_alone() {
+        let (p, _, _, shape, _, alias) = fixture();
+        let classes = p.type_ids_where(|def| matches!(def, HirTypeDef::Class { .. }));
+        assert!(classes.contains(&shape));
+        assert!(!classes.contains(&alias));
+        assert!(p.type_ids_where(|_| false).is_empty());
+    }
+
+    #[test]
     fn test_resolve_method_in_range_and_rejects_oob_and_non_class() {
         let (p, _, area_fid, shape, _, alias) = fixture();
         let m = p.resolve_method(shape, MethodId::new(0));
@@ -497,23 +486,6 @@ mod tests {
             p.resolve_method(alias, MethodId::new(0)).is_none(),
             "non-class type has no methods"
         );
-    }
-
-    #[test]
-    fn test_method_fn_id_matches_suffix_and_rejects_unknown() {
-        let (p, _, area_fid, shape, _, alias) = fixture();
-        assert_eq!(p.method_fn_id(shape, "area"), Some(area_fid));
-        assert_eq!(
-            p.method_fn_id(shape, "perimeter"),
-            None,
-            "no method with that name"
-        );
-        assert_eq!(
-            p.method_fn_id(shape, "rea"),
-            None,
-            "a partial suffix must not match — the separator byte guards it"
-        );
-        assert_eq!(p.method_fn_id(alias, "area"), None, "non-class yields None");
     }
 
     // ── set_* mutators (pre-reserved-slot invariant) ────────────────

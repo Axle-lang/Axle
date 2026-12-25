@@ -55,7 +55,6 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
-use axle_common::OwnershipKind;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
 
@@ -103,12 +102,7 @@ pub(crate) fn owned_string_fields(
     for f in &program.functions {
         let mut scan = Scan {
             facts,
-            own_params: f
-                .params
-                .iter()
-                .filter(|p| p.ownership == OwnershipKind::Owned)
-                .map(|p| p.id.0)
-                .collect(),
+            own_params: f.own_params().map(|p| p.id.0).collect(),
             stores: Vec::new(),
             fresh_locals: HashSet::new(),
             local_reads: HashMap::new(),

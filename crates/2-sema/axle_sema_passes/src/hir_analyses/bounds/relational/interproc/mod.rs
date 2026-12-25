@@ -8,9 +8,11 @@
 //! recognises each container-accessor shape once and stamps it on the function, so
 //! its consumers read a field instead of each walking every body.
 //! [`sealed_callees`] is the single gate for concluding an entry fact from recorded
-//! call sites.
+//! call sites, and [`call_world`] the premise it rests on: whether the direct calls
+//! are all the calls.
 
 pub(crate) mod accessor_stamp;
+pub(crate) mod call_world;
 pub(crate) mod interface;
 pub(crate) mod sealed_callees;
 #[cfg(test)]

@@ -24,7 +24,7 @@ use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::pretty;
-use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 
 use crate::error::SemanticError;
@@ -95,10 +95,7 @@ impl UnsupportedCalls<'_> {
     }
 
     fn check_call(&mut self, trait_id: TypeId, method_index: u32, receiver: &HirType, span: Span) {
-        let HirTypeDef::Trait { methods, .. } = self.program.type_def(trait_id) else {
-            return;
-        };
-        let Some(method) = methods.get(method_index as usize) else {
+        let Some(method) = self.program.trait_method_at(trait_id, method_index) else {
             return;
         };
         let name = method.name.clone();

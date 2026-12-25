@@ -561,17 +561,17 @@ every loop); the verdict is `crates/0-base/axle_hir_core/src/verdict/control/loo
 **Cost**: 🟢 (gain in IR and binary size, not in run time).
 **Depends on**: none.
 
-**Measurement (blockland, 2026-11-12).** The case is not handled, and it compounds: the directive is set at
-**each level** of a nest, so the factors multiply. `McLight.copyNibble`
-(`ludax/games/blockland/src/render/render_light.axle`, 17 lines: four nested loops
+**Measurement (a voxel game, 2026-11-12).** The case is not handled, and it compounds: the directive is set at
+**each level** of a nest, so the factors multiply. `Light.copyNibble`
+(17 lines: four nested loops
 `sec`, `ly`, `lz`, `lx`, the three inner ones with a count of 16, a body of two accesses) comes out of codegen
 as 194 lines of IR, of which the four latches carry `!{!"llvm.loop.unroll.count", i32 8}`. After
 `-O 3`: 284 527 lines, 25 914 blocks, 8^4 = 4 096 copies of the body (8 194 `axle_panic_oob`
 guards, 17 408 stores). That is 36 % of the module's lines and, passed through `llc -O3`,
 1 501 793 bytes of code out of the 3 285 653 of the whole program, that is 46 % of the text for a
 function that runs twice per lit column. Same shape, smaller: `pkShrink`
-(`ludax/src/render/pathlight/pathlight_post.axle`, two stamped latches) goes from 184 to 15 632
-lines and 100 KB; `McView.fillCache` (three stamped latches) from 403 to 27 509 lines. Measured on
+(two stamped latches) goes from 184 to 15 632
+lines and 100 KB; `View.fillCache` (three stamped latches) from 403 to 27 509 lines. Measured on
 `axle 0.20.0-dev` (`cc52237` then `9dff274`) and identical on the `0.20.0` release. The cost is therefore
 not only size: build time (`-O 3`: 59 s for the binary) and the instruction cache of the thread that runs
 1.5 MB of linear code are to be measured, and the **Cost** line above is to be revised accordingly. Minimal

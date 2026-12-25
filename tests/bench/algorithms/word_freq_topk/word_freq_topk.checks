@@ -1,4 +1,4 @@
-# bounds checks — 7 kept (5 in loops), 0 other guards, 23 proven, 0 waived
+# bounds checks — 6 kept (4 in loops), 0 other guards, 24 proven, 0 waived
 ## kept
 [loop 1] main word_freq_topk.axle:63 store seen[nseen] = idx
     length constant 200000; index sign unknown
@@ -6,12 +6,6 @@
     refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: -170141183460469231731687303715884105728, hi: 170141183460469231731687303715884105727 } is not contained in [0, 200000)
     refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
     refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #2 idx=k4 shift=None off=0 bound=Key(15) upper=false lower=true
-[loop 2] main word_freq_topk.axle:80 read seen[i]
-    length constant 200000; index sign unknown
-    knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 200000
-    refused: range OperandIntervalTooWide — narrow the operand's range, or widen the target type: index in Range { lo: 0, hi: 9223372036854775806 } is not contained in [0, 200000)
-    refused: bounds_dom NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): first access of its signature — nothing dominates it
-    refused: relational NoUpperRelation — relate the index to the bound (a guard, or a caller precondition): #3 idx=k25 shift=None off=0 bound=Key(15) upper=false lower=true
 [loop 2] main word_freq_topk.axle:81 read taken[vi]
     length constant 200000; index sign unknown
     knows: len_source DeclaringInitConstCount: the declaring initialiser fixes the count at 200000
@@ -41,6 +35,8 @@
     Elided by Range (StaticRangeBelowLength)
 [loop 1] main word_freq_topk.axle:59 read words[idx]
     Elided by Range (StaticRangeBelowLength)
+[loop 2] main word_freq_topk.axle:80 read seen[i]
+    Elided by Relational (RelationalUpperAndLower)
 [loop 2] HashMap<string, i64>.put - read self.field#1[local#22]
     Elided by Relational (RelationalUpperAndLower)
 [loop 2] HashMap<string, i64>.put - read self.field#1[local#22]

@@ -6,6 +6,16 @@
 
 **How.** `returns_fresh::compute` solves one verdict per function over the program, and `CalleeReturns::arguments_named_by` reads that verdict at a call's result. `drop_insertion` reads the verdict rather than resolving callees on its own.
 
+```text
+ once per body                                 every round, until no verdict climbs
+ ReturnPaths::of ──────────────────────────►  ReturnPaths::verdict(callee verdicts)
+ what the body writes, parks, transfers in,    what each `return` hands over, a call
+ takes out of a field                          reading its callee's current verdict
+```
+
+A body whose return type no single owner can hold (`returns_single_owner`) has no
+`ReturnPaths`: no round can prove anything of it.
+
 ## What a call's result may be made of
 
 A scope exit has to know which of its locals the returned value may name, and

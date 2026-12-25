@@ -225,16 +225,14 @@ impl NonnegPremise {
         // non-negative under the set built so far plus itself. The predicate is monotone in
         // the set (a wider set only turns a `Local` arm from ⊤ into a floor), so the converged
         // set is well defined; the engine bounds termination by the candidate count.
-        let candidates: Vec<u32> = defs.defs.keys().map(|l| l.0).collect();
-        grow_fixpoint(&candidates, |l, set| {
+        grow_fixpoint(&defs.candidates(), |l, set| {
             let local = LocalId::new(l);
 
-            // Every arm that is not "a definition list, none excluded, all proven" answers
-            // `false` — *not proven*, never *negative*: a `true` here elides a lower bound
-            // and writes out of bounds, while a `false` only keeps an unneeded check. The
-            // candidates come from `defs.defs`' own keys, so `None` is spelled out, not defaulted.
+            // `false` is *not proven*, never *negative*: a `true` here elides a lower
+            // bound and writes out of bounds, while a `false` only keeps an unneeded
+            // check. A candidate has definitions, so `None` is spelled out, not defaulted.
             match defs.defs.get(&local) {
-                Some(exprs) if !exprs.is_empty() && !defs.excluded.contains(&local) => {
+                Some(exprs) if !exprs.is_empty() => {
                     let induction = Induction {
                         local,
                         start_ceiling: self.start_ceiling(exprs, set, local),
@@ -242,7 +240,7 @@ impl NonnegPremise {
                     defs.steps_cannot_wrap(self, induction)
                         && exprs.iter().all(|e| self.is_nonneg(e, set, induction))
                 }
-                _ => false,
+                Some(_) | None => false,
             }
         })
         .into_iter()
@@ -458,8 +456,7 @@ mod tests {
         );
         // `i % k` with an unknown-sign divisor `k` IS proven: Axle's `%` lowers
         // to `srem` / `urem`, whose remainder carries the **dividend's** sign,
-        // so a non-negative dividend settles it on its own. The hand table
-        // refused this, hedging against a floored `%` Axle does not have.
+        // so a non-negative dividend settles it on its own, whatever `k` is.
         let by_unknown = arith(ArithOp::Mod, local(0), local(9));
         assert!(
             BOUNDED.is_nonneg(&by_unknown, &empty(), from_zero(0)),
@@ -748,6 +745,35 @@ mod tests {
         assert!(
             !BOUNDED.nonneg_locals(&body).contains(&LocalId::new(0)),
             "a local demoted `i = i - 100` in the block tail must not be proven ≥ 0"
+        );
+    }
+
+    /// One definition with no interval leaves the local unproven, whether it is met
+    /// before or after a definition that proves it.
+    #[test]
+    fn test_nonneg_locals_excludes_a_local_with_one_unbounded_definition() {
+        let assign = |value: HirExpr| {
+            let write = HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
+                target: HirLValue::Local(LocalId::new(0)),
+                value: Box::new(value),
+            });
+            HirStmt::new(HirStmtKind::Expression(node(write)), Span::dummy())
+        };
+        for (first, second) in [(lit(5), param(0)), (param(0), lit(5))] {
+            let body = HirBlock::new(
+                vec![let_decl(0, Some(first)), assign(second)],
+                Span::dummy(),
+            );
+            assert!(BOUNDED.nonneg_locals(&body).is_empty());
+        }
+
+        let body = HirBlock::new(
+            vec![let_decl(0, Some(lit(5))), assign(lit(7))],
+            Span::dummy(),
+        );
+        assert_eq!(
+            BOUNDED.nonneg_locals(&body),
+            HashSet::from([LocalId::new(0)])
         );
     }
 

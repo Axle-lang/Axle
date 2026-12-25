@@ -38,7 +38,6 @@
 
 use std::collections::HashSet;
 
-use axle_common::OwnershipKind;
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 
@@ -180,9 +179,7 @@ impl<'a> OwningValues<'a> {
                 callees,
                 awaited: AwaitedValues::of(f, proofs),
                 handed_back: f
-                    .params
-                    .iter()
-                    .filter(|p| p.ownership == OwnershipKind::Owned)
+                    .own_params()
                     .filter(|p| matches!(p.ty, HirType::String) && !writes.params.contains(&p.id))
                     .map(|p| p.id)
                     .collect(),

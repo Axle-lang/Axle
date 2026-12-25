@@ -316,6 +316,40 @@ fn test_lower_of_is_neg_inf_when_nothing_proves_a_floor() {
     );
 }
 
+/// A store that relates nothing answers off the interval alone. A relation
+/// between two other terms forces the walk, and both must read the same floor
+/// and ceiling for every interval, ⊥ and ⊤ included.
+#[test]
+fn test_bounds_read_the_same_with_and_without_a_relation_to_walk() {
+    const ASKED: u32 = 1;
+    const NEIGHBOUR: u32 = 2;
+    const ENDPOINTS: [i128; 7] = [NEG_INF, -3, -1, 0, 1, 3, POS_INF];
+    let mut elsewhere = Dbc::new();
+    edge(&mut elsewhere, 8, 9, 5);
+
+    for lo in ENDPOINTS {
+        for hi in ENDPOINTS {
+            let mut f = FactStore::new();
+            f.meet_in(ASKED, Interval::range(lo, hi), SRC_A);
+            f.meet_in(NEIGHBOUR, Interval::range(-7, 7), SRC_B);
+            let alone = Dbc::new();
+
+            for key in [SENTINEL_KEY, ASKED, NEIGHBOUR] {
+                assert_eq!(
+                    lower_of(key, f.with(&alone), HOPS),
+                    lower_of(key, f.with(&elsewhere), HOPS),
+                    "floor of {key} under [{lo}, {hi}]"
+                );
+                assert_eq!(
+                    upper_of(key, f.with(&alone), HOPS),
+                    upper_of(key, f.with(&elsewhere), HOPS),
+                    "ceiling of {key} under [{lo}, {hi}]"
+                );
+            }
+        }
+    }
+}
+
 // ─────────────────────────────────────────────────────────────────
 // The justification: three refusals, told apart.
 // ─────────────────────────────────────────────────────────────────

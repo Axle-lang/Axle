@@ -76,6 +76,7 @@ use axle_hir::program::{HirFunction, HirProgram, HirReturnBound};
 use axle_hir::query::return_sites;
 
 use axle_sema_facts::int::ty_range::int_type_range;
+use axle_sema_kernel::dataflow::last_inputs::LastInputs;
 
 use crate::hir_analyses::range::{self, CalleeSummaries};
 
@@ -84,49 +85,32 @@ use super::callee_lists::CalleeLists;
 /// The summaries of one program, derived incrementally across the tours of the
 /// seeding fixpoint.
 ///
-/// A function's summary is a function of its body and of the summaries of the
-/// functions it calls **by name**: it is derived under a [`CalleeSummaries`]
-/// restricted to those callees, so a body cannot read anything else, and the
-/// interpretation runs on a clone that [`interpret_under`] throws away. A tour
-/// that left every named callee's summary as it was would re-derive the same
-/// answer, so the derivation — a ladder of interpretations of a body clone — is
-/// skipped instead of repeated. The first tour derives everything, because
-/// nothing has been seen yet.
+/// A function's summary is a function of its body and of the summaries its body can
+/// read ([`CalleeSummaries::read_by`]), and the interpretation runs on a clone that
+/// [`interpret_under`] throws away. A tour that left those summaries as they were
+/// would re-derive the same answer, so the derivation — a ladder of
+/// interpretations of a body clone — is skipped instead of repeated.
 ///
 /// Staleness would cost precision and never soundness: every published summary is
 /// a true premise-to-result claim on its own, and a looser one is not a false one.
 pub(in crate::hir_analyses) struct ReturnSummaries {
-    entries: Vec<SummaryEntry>,
-}
-
-/// One summarisable function and what its last derivation was made from.
-struct SummaryEntry {
-    function: FunctionId,
-    derivation: Derivation,
-}
-
-/// Whether a function has been derived, and from which callee summaries.
-enum Derivation {
-    /// Never derived, or derived from a table that does not know its callees —
-    /// so it is derived again every tour.
-    Pending,
-    /// Derived under exactly these summaries of its callees.
-    From(CalleeSummaries),
+    summarisable: Vec<FunctionId>,
+    /// What each function was last derived from.
+    derived_from: LastInputs<FunctionId, CalleeSummaries>,
 }
 
 impl ReturnSummaries {
-    /// One entry per summarisable function of `program`.
+    /// The summarisable functions of `program`, none derived yet.
     pub(in crate::hir_analyses) fn of(program: &HirProgram) -> Self {
-        let entries = program
-            .functions
-            .iter()
-            .filter(|f| is_summarisable(f))
-            .map(|f| SummaryEntry {
-                function: f.id,
-                derivation: Derivation::Pending,
-            })
-            .collect();
-        Self { entries }
+        Self {
+            summarisable: program
+                .functions
+                .iter()
+                .filter(|f| is_summarisable(f))
+                .map(|f| f.id)
+                .collect(),
+            derived_from: LastInputs::default(),
+        }
     }
 
     /// Derive and publish the summary of every function whose callees' summaries
@@ -141,35 +125,24 @@ impl ReturnSummaries {
     ) {
         let mut published: HashMap<FunctionId, HirReturnBound> = HashMap::new();
 
-        for entry in &mut self.entries {
-            let Some(function) = program.try_function(entry.function) else {
+        for &id in &self.summarisable {
+            let Some(function) = program.try_function(id) else {
                 continue;
             };
-
-            let restricted = callees
-                .callees_of(entry.function)
-                .map(|named| known.restricted_to(named));
-            if let (Derivation::From(last), Some(now)) = (&entry.derivation, &restricted) {
-                if last.carries_same_summaries(now) {
-                    continue;
-                }
-            }
+            let Some(under) = self.derived_from.moved(id, known.read_by(id, callees)) else {
+                continue;
+            };
 
             // The shared enumeration, never a local walk: both return carriers are
             // listed there, and a summary derived from a subset of them is a claim
             // the omitted path breaks.
             let ret_nodes = return_sites::return_value_nodes(function);
-            if !ret_nodes.is_empty() {
-                let under = restricted.as_ref().unwrap_or(known);
-
-                if let Some(bound) = derive_return_bound(function, &ret_nodes, under) {
-                    published.insert(function.id, bound);
-                }
+            if ret_nodes.is_empty() {
+                continue;
             }
-            entry.derivation = match restricted {
-                Some(now) => Derivation::From(now),
-                None => Derivation::Pending,
-            };
+            if let Some(bound) = derive_return_bound(function, &ret_nodes, under) {
+                published.insert(id, bound);
+            }
         }
 
         program.fn_return_bounds.extend(published);
@@ -195,18 +168,14 @@ fn derive_return_bound(
 ) -> Option<HirReturnBound> {
     let conditional = conditional_bound(f, ret_nodes, known);
     let unconditional = interpret_under(f, Interval::top(), ret_nodes, known)
-        .filter(|iv| says_more_than_the_type(f, *iv));
+        .filter(|result| says_more_than_the_type(f, *result))
+        .map(|result| HirReturnBound {
+            premise: Interval::top(),
+            result,
+        });
     match (conditional, unconditional) {
-        (Some(c), Some(u)) if u.le(c.result) => Some(HirReturnBound {
-            premise: Interval::top(),
-            result: u,
-        }),
-        (Some(c), _) => Some(c),
-        (None, Some(u)) => Some(HirReturnBound {
-            premise: Interval::top(),
-            result: u,
-        }),
-        (None, None) => None,
+        (Some(c), Some(u)) if !u.result.le(c.result) => Some(c),
+        (conditional, unconditional) => unconditional.or(conditional),
     }
 }
 
@@ -291,18 +260,14 @@ fn interpret_under(
     let mut probe = f.clone();
     let marks = range::interpret_with_param_seeds(&mut probe, seeds, known).returns;
 
-    let mut joined: Option<Interval> = None;
-    for node in ret_nodes {
-        // An unrecorded return is one the interpretation never reached, and a
-        // single such path is enough to make the summary false — so nothing is
-        // published rather than the join of the rest.
-        let iv = marks.get(node).copied()?;
-        joined = Some(match joined {
-            Some(acc) => acc.join(iv),
-            None => iv,
-        });
-    }
-    joined
+    // An unrecorded return is one the interpretation never reached, and a single
+    // such path is enough to make the summary false — so nothing is published
+    // rather than the join of the rest.
+    let returned: Option<Vec<Interval>> = ret_nodes
+        .iter()
+        .map(|node| marks.get(node).copied())
+        .collect();
+    returned.map(Interval::join_all)
 }
 
 /// Whether a body may be interpreted for a return summary. Deliberately *not*
@@ -331,10 +296,15 @@ mod tests {
 
     use super::*;
 
+    /// The summaries `program` carries, over what it declares.
+    fn known_of(program: &HirProgram) -> CalleeSummaries {
+        CalleeSummaries::declared_windows_of(program).refreshed_from(program)
+    }
+
     /// A fresh table over `program`, published once from the program as it is.
     fn publish_once(program: &mut HirProgram) {
         let callees = CalleeLists::of(program);
-        let known = CalleeSummaries::of(program);
+        let known = known_of(program);
         ReturnSummaries::of(program).publish(program, &callees, &known);
     }
 
@@ -481,7 +451,7 @@ mod tests {
         let callees = CalleeLists::of(&p);
         let mut summaries = ReturnSummaries::of(&p);
 
-        let known = CalleeSummaries::of(&p);
+        let known = known_of(&p);
         summaries.publish(&mut p, &callees, &known);
         assert!(
             !p.fn_return_bounds.contains_key(&caller),
@@ -489,7 +459,7 @@ mod tests {
         );
         assert!(p.fn_return_bounds.contains_key(&callee));
 
-        let known = CalleeSummaries::of(&p);
+        let known = known_of(&p);
         summaries.publish(&mut p, &callees, &known);
         let bound = p
             .fn_return_bounds
@@ -501,19 +471,46 @@ mod tests {
             .le(Interval::range(CALLEE_RESULT, CALLEE_RESULT)));
     }
 
-    /// With nothing moved, a second `publish` leaves the published table as it
-    /// was: skipping a derivation must not change what a derivation would say.
+    /// A function that calls nothing has the inputs it had: the emptied table stays
+    /// empty, so the second `publish` derived nothing.
     #[test]
-    fn test_publish_unchanged_inputs_leave_the_table_as_it_was() {
+    fn test_publish_unchanged_inputs_derives_nothing_again() {
         let mut p = HirProgram::new();
-        p.push_function(returning("callee", lit(1, CALLEE_RESULT)));
+        let leaf = p.push_function(returning("leaf", lit(1, CALLEE_RESULT)));
         let callees = CalleeLists::of(&p);
         let mut summaries = ReturnSummaries::of(&p);
-        let known = CalleeSummaries::of(&p);
+        let declared = CalleeSummaries::declared_windows_of(&p);
+
+        summaries.publish(&mut p, &callees, &declared);
+        assert!(p.fn_return_bounds.contains_key(&leaf));
+        let known = declared.refreshed_from(&p);
+        p.fn_return_bounds.clear();
         summaries.publish(&mut p, &callees, &known);
-        let first = p.fn_return_bounds.clone();
-        let known = CalleeSummaries::of(&p);
-        summaries.publish(&mut p, &callees, &known);
-        assert_eq!(p.fn_return_bounds, first);
+        assert!(p.fn_return_bounds.is_empty());
+    }
+
+    /// What a body reads moves with the summary of a function it names, and with no
+    /// other one.
+    #[test]
+    fn test_read_by_moves_with_the_named_callees_alone() {
+        const CALLEE: FunctionId = FunctionId::new(1);
+        const STRANGER: FunctionId = FunctionId::new(2);
+        let mut p = HirProgram::new();
+        let caller = p.push_function(returning("caller", call_of(CALLEE, 1)));
+        p.push_function(returning("callee", lit(2, CALLEE_RESULT)));
+        p.push_function(returning("stranger", lit(3, CALLEE_RESULT)));
+        let callees = CalleeLists::of(&p);
+        let declared = CalleeSummaries::declared_windows_of(&p);
+        let bound = HirReturnBound {
+            premise: Interval::top(),
+            result: Interval::constant(CALLEE_RESULT),
+        };
+        let read_by_caller = |p: &HirProgram| declared.refreshed_from(p).read_by(caller, &callees);
+
+        let before = read_by_caller(&p);
+        p.fn_return_bounds.insert(STRANGER, bound);
+        assert!(read_by_caller(&p) == before);
+        p.fn_return_bounds.insert(CALLEE, bound);
+        assert!(read_by_caller(&p) != before);
     }
 }

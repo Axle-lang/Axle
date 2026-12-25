@@ -99,8 +99,8 @@ therefore ⊤, and ⊤ is never published.
 
 **A summary depends on the body and on the summaries of the functions it calls by name, and on
 nothing else.** `ReturnSummaries` derives each function under a `CalleeSummaries` restricted to
-those callees (`hir_analyses/shared/callee_lists.rs` names them, once per run) and remembers the
-table it derived from. A later tour finding every named callee's summary unchanged skips the
+those callees (`CalleeSummaries::read_by`; `hir_analyses/shared/callee_lists.rs` names them, once
+per run) and remembers the table it derived from. A later tour finding every named callee's summary unchanged skips the
 function, since the answer would be the same.
 
 Two facts hold this:

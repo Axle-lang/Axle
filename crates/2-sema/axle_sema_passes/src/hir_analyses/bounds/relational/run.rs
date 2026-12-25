@@ -22,11 +22,13 @@ use axle_hir::program::HirProgram;
 
 use super::container::grow::{grow_helpers, GrowHelper};
 use super::dataflow::call_site_verdicts::CallSiteVerdicts;
+use super::dataflow::harvest::Harvest;
 use super::dataflow::read_solved::{solve, SolveOutcome};
 use super::dataflow::units::{Tier, UnitSources};
 use super::dataflow::width_stamp;
 use super::graph::field_barrier::WriteFacts;
 use super::graph::parking_callees::ParkingCallees;
+use super::interproc::call_world::CallWorld;
 use super::interproc::sealed_callees::{RecordedCallers, SealedCallees};
 use super::interproc::size_ctx::SizeCtx;
 use super::interproc::size_effect::{size_effects, SizeEffects};
@@ -63,6 +65,8 @@ pub(super) struct RelationalInputs {
     /// The functions a call to which may park the task, lifted for the same
     /// reason; a call to one is a field barrier whatever it was handed.
     parking: ParkingCallees,
+    /// Whether the direct calls are all the calls of the program.
+    world: CallWorld,
 }
 
 impl RelationalInputs {
@@ -87,6 +91,7 @@ impl RelationalInputs {
             effects,
             writes_nothing,
             parking,
+            world: CallWorld::of(program),
         }
     }
 
@@ -112,6 +117,7 @@ impl RelationalInputs {
             invariants: &self.invariants,
             helper_preconditions: &self.helper_preconditions,
             write_facts: WriteFacts::new(&self.table, &self.writes_nothing, &self.parking),
+            harvest: Harvest::of(tier, self.world),
         };
         sources.units(program, tier)
     }
@@ -138,8 +144,13 @@ impl RelationalInputs {
         program: &HirProgram,
         units: &mut [Unit],
     ) -> Option<(Vec<UnitState>, usize)> {
-        let solved: HashSet<FunctionId> = units.iter().map(|u| u.fid).collect();
-        let sealed = SealedCallees::build(program, &self.table, RecordedCallers::Only(&solved));
+        let recorded: HashSet<FunctionId> = units.iter().map(|unit| unit.fid).collect();
+        let sealed = SealedCallees::build(
+            program,
+            self.world,
+            &self.table,
+            RecordedCallers::Only(&recorded),
+        );
         if !sealed.is_first_order() {
             trace::wp_open_world();
             return None;
@@ -157,9 +168,9 @@ impl RelationalInputs {
     /// harvested as soon as it is solved, so the units' states never all coexist.
     fn solve_whole_program(&self, program: &HirProgram, units: &mut [Unit]) -> Vec<SolveOutcome> {
         match self.whole_program_states(program, units) {
-            Some((solved, _verified)) => units
+            Some((states, _candidates_verified)) => units
                 .iter()
-                .zip(&solved)
+                .zip(&states)
                 .map(|(unit, state)| solve(unit, state))
                 .collect(),
             None => self

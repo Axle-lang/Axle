@@ -23,16 +23,15 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{FunctionId, MethodId, ParamId, TypeId};
-use axle_hir_core::ops::CmpOp;
+use axle_hir_core::ids::{FunctionId, ParamId};
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
+use super::field_guard::FieldGuard;
 use super::positivity::{expr_ge_one, ClassScope, PosCtx};
-use crate::hir_analyses::relational::domain::decompose::is_self;
 use crate::hir_analyses::relational::domain::terms::Term;
 
 /// `true` when method `target` is called at least once in the program and
@@ -43,11 +42,12 @@ use crate::hir_analyses::relational::domain::terms::Term;
 /// `reserve(capacity)` → `if (capacity > self.cap) { __growTo(capacity) }` shape.
 /// A target with no call site certifies nothing → `false`.
 ///
-/// The walk covers **every** function and lambda in the program, not the class's
-/// own methods: the caller has already established that a program walk lists
-/// every edge into `target` ([`ClassScope::calls`]), and a public grow helper
-/// called from one place is exactly the case that makes the wider walk worth
-/// having.
+/// The callers are looked for in the **whole program**, not among the class's own
+/// methods: a public grow helper called from one place is the case that needs it.
+/// Two answers of the scope make that sound. [`ClassScope::calls`] has
+/// established that a program walk lists every edge into `target`, and
+/// [`ClassScope::callers`] is that walk, so only the bodies holding such an edge
+/// are read here.
 pub(crate) fn all_call_sites_discharge(
     target: FunctionId,
     arg_pos: usize,
@@ -59,14 +59,14 @@ pub(crate) fn all_call_sites_discharge(
         arg_pos,
         positive,
         program: scope.program,
-        class: scope.class,
         receiver: None,
         reassigned: HashSet::new(),
         body: None,
         found: false,
         all_ok: true,
     };
-    for m in scope.program.functions.iter() {
+    for &caller in scope.callers.callers_of(target) {
+        let m = scope.program.function(caller);
         // A guard `q > self.F` is trustworthy only if `q` is not reassigned in
         // this method (Axle allows reassigning a non-`mut` param).
         d.receiver = m.receiver_param();
@@ -86,7 +86,6 @@ struct Discharge<'p> {
     arg_pos: usize,
     positive: &'p HashSet<u32>,
     program: &'p HirProgram,
-    class: TypeId,
     /// The receiver of the body currently being walked — a `self.<f>` guard term
     /// is `Field(f)` only for that parameter.
     receiver: Option<ParamId>,
@@ -102,7 +101,7 @@ struct Discharge<'p> {
 }
 
 impl Discharge<'_> {
-    fn block(&mut self, b: &HirBlock, guards: &[(Term, u32)]) {
+    fn block(&mut self, b: &HirBlock, guards: &[FieldGuard]) {
         for s in &b.stmts {
             self.stmt(s, guards);
         }
@@ -111,18 +110,18 @@ impl Discharge<'_> {
         }
     }
 
-    fn stmt(&mut self, s: &HirStmt, guards: &[(Term, u32)]) {
+    fn stmt(&mut self, s: &HirStmt, guards: &[FieldGuard]) {
         if let HirStmtKind::If(f) = &s.kind {
             // A target call can hide in the guard condition itself — scan it (so
             // no call site is ever missed, which would be *un*sound: an
             // unchecked call could set the field non-positive).
             self.scan(&f.condition, guards);
             let mut then_guards = guards.to_vec();
-            if let Some(g) = guard_gt_field(&f.condition, self.receiver) {
+            if let Some(guard) = FieldGuard::proven_by(&f.condition, self.receiver) {
                 // Drop the guard if its term is reassigned in this method — its
                 // value at the dominated call need not be the guarded one.
-                if !self.reassigned.contains(&g.0) {
-                    then_guards.push(g);
+                if !self.reassigned.contains(&guard.term) {
+                    then_guards.push(guard);
                 }
             }
             self.block(&f.then_block, &then_guards);
@@ -142,7 +141,7 @@ impl Discharge<'_> {
         }
     }
 
-    fn scan(&mut self, e: &HirExpr, guards: &[(Term, u32)]) {
+    fn scan(&mut self, e: &HirExpr, guards: &[FieldGuard]) {
         self.check_call(e, guards);
         let mut calls = GuardedCalls {
             discharge: self,
@@ -151,27 +150,13 @@ impl Discharge<'_> {
         walk_hir_expr(&mut calls, e);
     }
 
-    fn check_call(&mut self, e: &HirExpr, guards: &[(Term, u32)]) {
+    fn check_call(&mut self, e: &HirExpr, guards: &[FieldGuard]) {
         let HirExprKind::Call(c) = &e.kind else {
             return;
         };
-        // A same-class method call resolves either as `Method` (virtual table
-        // entry) or, for a stdlib helper grafted to a free function, as
-        // `Function(fid)` directly — match both.
-        let hits = match &c.target {
-            HirCallTarget::Function(fid) => *fid == self.target,
-            HirCallTarget::Method { class, method } => {
-                *class == self.class
-                    && resolve_method_fid(self.program, *class, *method) == Some(self.target)
-            }
-            HirCallTarget::TraitMethod { .. }
-            | HirCallTarget::Builtin(_)
-            | HirCallTarget::Constructor(_)
-            | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::Indirect(_)
-            | HirCallTarget::Import(_) => false,
-        };
-        if !hits {
+        // The resolution `CallerLists` found the bodies by. A site this walk
+        // missed would leave the floor certified from the others alone.
+        if self.program.resolve_call_fid(&c.target) != Some(self.target) {
             return;
         }
         self.found = true;
@@ -182,7 +167,7 @@ impl Discharge<'_> {
         self.all_ok &= ok;
     }
 
-    fn arg_ge_one(&self, a: &HirExpr, guards: &[(Term, u32)]) -> bool {
+    fn arg_ge_one(&self, a: &HirExpr, guards: &[FieldGuard]) -> bool {
         if expr_ge_one(a, PosCtx::new(self.positive, self.body, self.receiver)) {
             return true;
         }
@@ -190,7 +175,7 @@ impl Discharge<'_> {
         match Term::named_by(a) {
             Some(t) => guards
                 .iter()
-                .any(|(g, f)| *g == t && self.positive.contains(f)),
+                .any(|guard| guard.term == t && self.positive.contains(&guard.field)),
             None => false,
         }
     }
@@ -199,140 +184,12 @@ impl Discharge<'_> {
 /// A walk that checks every call it meets under one fixed guard set.
 struct GuardedCalls<'a, 'p> {
     discharge: &'a mut Discharge<'p>,
-    guards: &'a [(Term, u32)],
+    guards: &'a [FieldGuard],
 }
 
 impl HirVisit for GuardedCalls<'_, '_> {
     fn visit_expr(&mut self, e: &HirExpr) {
         self.discharge.check_call(e, self.guards);
         walk_hir_expr(self, e);
-    }
-}
-
-/// The bare term a guard `q > self.field` / `self.field < q` proves greater than
-/// `self.<field>`, as `(q, field)`, or `None`.
-fn guard_gt_field(cond: &HirExpr, recv: Option<ParamId>) -> Option<(Term, u32)> {
-    let HirExprKind::CmpBinary(b) = &cond.kind else {
-        return None;
-    };
-    let (bare, field_side) = match b.op {
-        CmpOp::Greater => (&b.lhs, &b.rhs),
-        CmpOp::Less => (&b.rhs, &b.lhs),
-        _ => return None,
-    };
-    let field = match &field_side.kind {
-        HirExprKind::Field(fa) if is_self(&fa.receiver, recv) => fa.index,
-        _ => return None,
-    };
-    Term::named_by(bare).map(|t| (t, field))
-}
-
-/// Resolve `Method { class, method }` to the callee's `FunctionId`.
-///
-/// [`HirProgram::resolve_method`] is the one table reading — it answers for
-/// every method-bearing definition (class, exception, struct, enum), and a walk
-/// that answered for only one of them would drop the call sites declared on the
-/// others. Dropping a site is not conservative here: [`Discharge::check_call`]
-/// lowers `all_ok` only for the sites it *sees*, so an invisible call passing
-/// `0` leaves a `>= 1` floor certified and the bounds check it discharges gone.
-///
-/// This is the deliberately wider of the two relational method resolutions:
-/// the walk here covers every function and lambda in the program, so a call it
-/// meets may name a method on any method-bearing definition.
-/// `grow_precondition`'s `is_target` resolves through `MethodTable::method`
-/// (classes only) instead, because it walks only the class's own methods, whose
-/// `Method` targets are that class — where the narrow table is already complete.
-fn resolve_method_fid(program: &HirProgram, class: TypeId, method: MethodId) -> Option<FunctionId> {
-    program.resolve_method(class, method).map(|f| f.id)
-}
-
-#[cfg(test)]
-mod tests {
-    use axle_diagnostics::Span;
-    use axle_hir_core::ids::MethodId;
-
-    use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
-    use axle_hir::stmt::HirBlock;
-
-    use super::resolve_method_fid;
-
-    /// A program holding one class and one exception, each with a single
-    /// method, plus a spare function so the two method ids differ.
-    fn fixture() -> (
-        HirProgram,
-        axle_hir_core::ids::TypeId,
-        axle_hir_core::ids::TypeId,
-    ) {
-        let mut p = HirProgram::new();
-        let filler = p.push_function(HirFunction {
-            name: "filler".into(),
-            body: HirBlock::empty(Span::dummy()),
-            ..Default::default()
-        });
-        let class_m = p.push_function(HirFunction {
-            name: "Box.grow".into(),
-            body: HirBlock::empty(Span::dummy()),
-            ..Default::default()
-        });
-        let exc_m = p.push_function(HirFunction {
-            name: "Boom.grow".into(),
-            body: HirBlock::empty(Span::dummy()),
-            ..Default::default()
-        });
-        let _ = filler;
-        let class = p.push_type(HirTypeDef::Class {
-            name: "Box".into(),
-            base: None,
-            traits: Vec::new(),
-            fields: Vec::new(),
-            methods: vec![class_m],
-            type_params: Vec::new(),
-            type_args: Vec::new(),
-            template_id: None,
-            span: Span::dummy(),
-            facts: Default::default(),
-        });
-        let exception = p.push_type(HirTypeDef::Exception {
-            name: "Boom".into(),
-            base: None,
-            traits: Vec::new(),
-            fields: Vec::new(),
-            methods: vec![exc_m],
-            span: Span::dummy(),
-        });
-        (p, class, exception)
-    }
-
-    /// The nominal path: a class's method table answers.
-    #[test]
-    fn test_resolve_method_fid_class_method_resolves_to_its_function() {
-        let (p, class, _) = fixture();
-        let fid = resolve_method_fid(&p, class, MethodId::new(0));
-        assert_eq!(fid.map(|f| p.function(f).name.as_str()), Some("Box.grow"));
-    }
-
-    /// An **exception** carries a method table too, and a `Method` call whose
-    /// class is one must resolve — a walk that answered only for
-    /// `HirTypeDef::Class` returned `None` here, and a call site this discharge
-    /// cannot see is a call site whose argument never lowers `all_ok`. That is
-    /// the anti-conservative direction: a `>= 1` floor certified from the
-    /// visible sites alone, and the bounds check it discharges gone.
-    #[test]
-    fn test_resolve_method_fid_exception_method_resolves_to_its_function() {
-        let (p, _, exception) = fixture();
-        let fid = resolve_method_fid(&p, exception, MethodId::new(0));
-        assert_eq!(
-            fid.map(|f| p.function(f).name.as_str()),
-            Some("Boom.grow"),
-            "an exception's method table must answer like a class's"
-        );
-    }
-
-    /// The error case: a method index the table does not carry resolves to
-    /// nothing rather than to a neighbouring slot.
-    #[test]
-    fn test_resolve_method_fid_out_of_range_method_resolves_to_none() {
-        let (p, class, _) = fixture();
-        assert!(resolve_method_fid(&p, class, MethodId::new(7)).is_none());
     }
 }

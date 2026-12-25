@@ -64,7 +64,7 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 use axle_sema_decisions::{record, Decision, Outcome, Subject};
 
-use super::read_solved::BRIDGED_INDEX_POSITION;
+use super::bridged_access::BRIDGED_INDEX_POSITION;
 use crate::hir_analyses::relational;
 
 /// Stamp [`NarrowingFit::SignedValue`] on the index-argument truncation of

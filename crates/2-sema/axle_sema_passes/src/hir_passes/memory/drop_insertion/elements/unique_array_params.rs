@@ -40,7 +40,6 @@ use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirParameter, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 
-use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_ownership::handover::{CallerHandovers, Handed, UniqueHandovers};
 
@@ -48,9 +47,10 @@ use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::memory::launch_result::AwaitedValues;
 
 use super::appearance_modes::OwnArgs;
-use super::elem_ownership::{AskedOf, ElementFacts};
-use super::owned_array_producers::{OwnedArrayInputs, OwnedArrayProducers};
+use super::elem_ownership::{ElementFacts, ElementTables};
+use super::owned_array_producers::OwnedArrayProducers;
 use super::param_elements::SoleOwners;
+use super::slot_shapes::AskedOf;
 use super::taken_element::{TakenElement, TakenElementOwners};
 
 /// One parameter of one function: the key the kernel solves over.
@@ -70,10 +70,10 @@ impl UniqueArrayParams {
     /// producer verdict a call argument may lean on.
     pub(in super::super) fn compute(
         program: &HirProgram,
-        inputs: OwnedArrayInputs<'_>,
+        tables: ElementTables<'_>,
         owned_arrays: &OwnedArrayProducers,
     ) -> Self {
-        let slots = eligible_slots(program, &inputs, owned_arrays);
+        let slots = eligible_slots(program, &tables);
         let mut handovers = CallerHandovers::default();
         let enumerated = EnumeratedCalls::build(program);
         for slot in slots.keys() {
@@ -83,7 +83,7 @@ impl UniqueArrayParams {
         }
         if !slots.is_empty() {
             for caller in &program.functions {
-                record_sites(caller, &slots, &inputs, owned_arrays, &mut handovers);
+                record_sites(caller, &slots, &tables, owned_arrays, &mut handovers);
             }
         }
         Self {
@@ -115,7 +115,7 @@ impl UniqueArrayParams {
     pub(in super::super) fn taken_elements(
         &self,
         program: &HirProgram,
-        inputs: &OwnedArrayInputs<'_>,
+        tables: &ElementTables<'_>,
         owned_arrays: &OwnedArrayProducers,
     ) -> TakenElementOwners {
         let mut taken = TakenElementOwners::default();
@@ -137,85 +137,57 @@ impl UniqueArrayParams {
                 })
                 .map(|(_, p)| p.id)
                 .collect();
-            let owners = with_element_facts(f, inputs, owned_arrays, |element| SoleOwners {
+            let awaited = AwaitedValues::of(f, tables.results);
+            let element = tables.element_facts(f, &awaited, owned_arrays, AskedOf::TeardownArrays);
+            let owners = SoleOwners {
                 locals: element.sole_object_owners(f),
                 params: element
                     .sole_owners_with_params(f, &handed, OwnArgs::Keep)
                     .params,
-            });
+            };
             taken.record(f.id, owners);
         }
         taken
     }
 }
 
-/// The element proof's inputs for one body.
-fn with_element_facts<R>(
-    f: &HirFunction,
-    inputs: &OwnedArrayInputs<'_>,
-    owned_arrays: &OwnedArrayProducers,
-    ask: impl FnOnce(ElementFacts<'_, '_>) -> R,
-) -> R {
-    let awaited = AwaitedValues::of(f, inputs.results);
-    let clean_temps = clean_move_in_locals(f, inputs.facts);
-    ask(ElementFacts {
-        facts: inputs.facts,
-        returns_fresh: inputs.returns_fresh,
-        trait_dispatch: inputs.trait_dispatch,
-        has_dtor: inputs.has_dtor,
-        traits: inputs.traits,
-        awaited: &awaited,
-        owned_arrays,
-        types: inputs.types,
-        handle_classes: inputs.handle_classes,
-        clean_temps: &clean_temps,
-        asked_of: AskedOf::TeardownArrays,
-    })
-}
-
 /// Every `own` array parameter of a free function with a body this pass
 /// rewrites, whose slots owe a per-slot release, keyed to its `ParamId`.
 fn eligible_slots(
     program: &HirProgram,
-    inputs: &OwnedArrayInputs<'_>,
-    owned_arrays: &OwnedArrayProducers,
+    tables: &ElementTables<'_>,
 ) -> HashMap<ArrayParamSlot, ParamId> {
-    program
-        .functions
-        .iter()
-        .filter(|f| f.is_rewritable_body() && !f.c_export && f.receiver_param().is_none())
-        .filter(|f| f.params.iter().any(HirParameter::is_own_dynamic_array))
-        .flat_map(|f| {
-            with_element_facts(f, inputs, owned_arrays, |element| {
-                f.params
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, p)| p.is_own_dynamic_array())
-                    .filter(|(_, p)| element.asked_about(&p.ty))
-                    .map(|(position, p)| {
-                        let slot = ArrayParamSlot {
-                            function: f.id,
-                            position,
-                        };
-                        (slot, p.id)
-                    })
-                    .collect::<Vec<_>>()
-            })
-        })
-        .collect()
+    let owes_slots = |p: &HirParameter| {
+        p.is_own_dynamic_array() && tables.slots.covers(AskedOf::TeardownArrays, &p.ty)
+    };
+    let mut slots = HashMap::new();
+    for f in &program.functions {
+        if !f.is_rewritable_body() || f.c_export || f.receiver_param().is_some() {
+            continue;
+        }
+        for (position, p) in f.params.iter().enumerate().filter(|(_, p)| owes_slots(p)) {
+            let slot = ArrayParamSlot {
+                function: f.id,
+                position,
+            };
+            slots.insert(slot, p.id);
+        }
+    }
+    slots
 }
 
 /// Record what every call in `caller` hands an eligible slot.
 fn record_sites(
     caller: &HirFunction,
     slots: &HashMap<ArrayParamSlot, ParamId>,
-    inputs: &OwnedArrayInputs<'_>,
+    tables: &ElementTables<'_>,
     owned_arrays: &OwnedArrayProducers,
     handovers: &mut CallerHandovers<ArrayParamSlot>,
 ) {
+    let facts = tables.callees.facts;
     let mut reaching = ReachesSlot {
         slots,
-        facts: inputs.facts,
+        facts,
         found: false,
     };
     walk_hir_function(&mut reaching, caller);
@@ -237,29 +209,27 @@ fn record_sites(
         .map(|(_, param)| *param)
         .collect();
     let readable = caller.is_rewritable_body();
-    with_element_facts(caller, inputs, owned_arrays, |element| {
-        let owners = match readable {
-            true => {
-                element.sole_owners_with_params(caller, &own_slots, OwnArgs::HandOver(&is_slot))
-            }
-            false => SoleOwners {
-                locals: HashSet::new(),
-                params: HashSet::new(),
-            },
-        };
-        let mut sites = Sites {
-            caller,
-            slots,
-            facts: inputs.facts,
-            element: &element,
-            sole_locals: &owners.locals,
-            sole_params: &owners.params,
-            readable,
-            under_spawn: 0,
-            handovers,
-        };
-        walk_hir_function(&mut sites, caller);
-    });
+    let awaited = AwaitedValues::of(caller, tables.results);
+    let element = tables.element_facts(caller, &awaited, owned_arrays, AskedOf::TeardownArrays);
+    let owners = match readable {
+        true => element.sole_owners_with_params(caller, &own_slots, OwnArgs::HandOver(&is_slot)),
+        false => SoleOwners {
+            locals: HashSet::new(),
+            params: HashSet::new(),
+        },
+    };
+    let mut sites = Sites {
+        caller,
+        slots,
+        facts,
+        element: &element,
+        sole_locals: &owners.locals,
+        sole_params: &owners.params,
+        readable,
+        under_spawn: 0,
+        handovers,
+    };
+    walk_hir_function(&mut sites, caller);
 }
 
 /// Whether a body calls an eligible function at all: the caller's own element

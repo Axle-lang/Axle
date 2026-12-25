@@ -46,12 +46,13 @@ use std::collections::HashSet;
 use axle_hir_core::ids::FunctionId;
 use axle_hir_core::stamp::Reason;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 
+use super::call_world::CallWorld;
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
 use crate::hir_analyses::relational::methods::MethodTable;
 use crate::hir_analyses::relational::PASS_NAME;
@@ -70,19 +71,20 @@ pub(crate) enum RecordedCallers<'a> {
 
 /// The functions whose entry facts may be concluded from recorded call sites.
 pub(crate) struct SealedCallees {
-    first_order: bool,
+    world: CallWorld,
     sealed: HashSet<FunctionId>,
 }
 
 impl SealedCallees {
-    /// Classify every function of `program` against the callers `recorded` names.
+    /// Classify every function of `program`, whose calls make up `world`, against
+    /// the callers `recorded` names.
     pub(crate) fn build(
         program: &HirProgram,
+        world: CallWorld,
         table: &MethodTable,
         recorded: RecordedCallers<'_>,
     ) -> Self {
-        let first_order = is_first_order(program);
-        if !first_order {
+        if world == CallWorld::Open {
             // The tier stands down as one piece, so the premise is program-wide
             // and filed once: repeating it per function would bury the per-callee
             // refusals it is not comparable to.
@@ -97,7 +99,7 @@ impl SealedCallees {
                     .to_string(),
             });
             return Self {
-                first_order,
+                world,
                 sealed: HashSet::new(),
             };
         }
@@ -124,10 +126,7 @@ impl SealedCallees {
             }
             file(f.id, outcome, detail, scope);
         }
-        Self {
-            first_order,
-            sealed,
-        }
+        Self { world, sealed }
     }
 
     /// `true` when every call into `id` is one the consumer records.
@@ -138,7 +137,7 @@ impl SealedCallees {
     /// `false` when an indirect or trait-dispatched call exists anywhere, or there is
     /// no `main`: nothing is sealed and a whole-program tier has nothing to rest on.
     pub(crate) fn is_first_order(&self) -> bool {
-        self.first_order
+        self.world == CallWorld::FirstOrder
     }
 }
 
@@ -188,38 +187,6 @@ fn file(function: FunctionId, outcome: Outcome, detail: &'static str, scope: &'s
         outcome,
         detail: format!("{detail} ({scope})"),
     });
-}
-
-/// A first-order executable: a `main` exists and no call anywhere is
-/// indirect or trait-dispatched, so the program's call graph is the one its direct calls draw.
-fn is_first_order(program: &HirProgram) -> bool {
-    if !program.iter_user_functions().any(|f| f.is_program_entry()) {
-        return false;
-    }
-    let mut scan = DispatchScan { dynamic: false };
-    for f in program.iter_user_functions() {
-        walk_hir_function(&mut scan, f);
-    }
-    !scan.dynamic
-}
-
-/// Whether any call seen so far is indirect or trait-dispatched.
-struct DispatchScan {
-    dynamic: bool,
-}
-
-impl HirVisit for DispatchScan {
-    fn visit_expr(&mut self, e: &HirExpr) {
-        if let HirExprKind::Call(c) = &e.kind {
-            if matches!(
-                c.target,
-                HirCallTarget::Indirect(_) | HirCallTarget::TraitMethod { .. }
-            ) {
-                self.dynamic = true;
-            }
-        }
-        walk_hir_expr(self, e);
-    }
 }
 
 /// Every function directly called from a body the consumer does not record.
@@ -276,7 +243,7 @@ mod tests {
     use axle_hir::program::{HirFunction, HirProgram};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
-    use super::{Blocker, Outcome, Reason, RecordedCallers, SealedCallees};
+    use super::{Blocker, CallWorld, Outcome, Reason, RecordedCallers, SealedCallees};
     use crate::hir_analyses::relational::methods::MethodTable;
     use crate::hir_analyses::relational::PASS_NAME;
 
@@ -319,7 +286,12 @@ mod tests {
         });
 
         let table = MethodTable::build(&program);
-        let sealed = SealedCallees::build(&program, &table, RecordedCallers::EveryBody);
+        let sealed = SealedCallees::build(
+            &program,
+            CallWorld::of(&program),
+            &table,
+            RecordedCallers::EveryBody,
+        );
 
         assert!(!sealed.is_first_order());
         assert!(!sealed.permits(g));
@@ -344,7 +316,12 @@ mod tests {
 
         let table = MethodTable::build(&program);
         let r = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
-        let sealed = SealedCallees::build(&program, &table, RecordedCallers::EveryBody);
+        let sealed = SealedCallees::build(
+            &program,
+            CallWorld::of(&program),
+            &table,
+            RecordedCallers::EveryBody,
+        );
         let log = r.take();
 
         assert!(sealed.permits(g));
@@ -377,7 +354,12 @@ mod tests {
 
         let table = MethodTable::build(&program);
         let r = axle_sema_decisions::recorder().expect("a fresh thread is not recording");
-        let sealed = SealedCallees::build(&program, &table, RecordedCallers::EveryBody);
+        let sealed = SealedCallees::build(
+            &program,
+            CallWorld::of(&program),
+            &table,
+            RecordedCallers::EveryBody,
+        );
         let log = r.take();
 
         assert!(!sealed.permits(g));

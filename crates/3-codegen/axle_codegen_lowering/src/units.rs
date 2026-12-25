@@ -129,13 +129,13 @@ impl UnitPlan {
     }
 }
 
-/// Split `hir` across `count` codegen units by stamped `expanded_size`,
-/// longest-processing-time-first: heaviest body into the lightest unit so far.
-/// Round-robin would leave the two heaviest together, and the wall clock where
-/// it was.
+/// Split `hir` across `count` codegen units: each owns a stretch of the program
+/// ([`neighbouring_runs`]), weighed by stamped `expanded_size`. Counting bodies
+/// instead would let one stretch hold the few heavy ones, and the wall clock is
+/// the heaviest unit's.
 ///
-/// Deterministic — sort key `(weight descending, index ascending)`, ties to the
-/// lowest unit index — so one program yields one partition and one binary.
+/// The order is the program's own, so one program yields one partition and one
+/// binary.
 ///
 /// `count` is bounded here, on the one path every request takes, by
 /// [`axle_common::limits::CODEGEN_UNITS_MAX`] and by the number of bodies
@@ -145,81 +145,122 @@ impl UnitPlan {
 /// A bounded `count <= 1` returns the whole-program plan. Bodies outside
 /// `emitted` are defined by no unit.
 pub fn plan(hir: &HirProgram, count: usize, emitted: &EmittedSet) -> Vec<UnitPlan> {
-    let n = hir.functions.len();
-    let replicated: Vec<bool> = hir
-        .functions
-        .iter()
-        .enumerate()
-        .map(|(i, f)| emitted.contains(i) && is_replicated(f))
-        .collect();
-    let mut items: Vec<(u64, usize)> = hir
-        .functions
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| emitted.contains(*i) && !replicated.get(*i).copied().unwrap_or(false))
-        .map(|(i, f)| (u64::from(f.expanded_size), i))
-        .collect();
-    let count = count.min(limits::CODEGEN_UNITS_MAX).min(items.len());
+    let bodies = ProgramBodies::of(hir, emitted);
+    let count = count
+        .min(limits::CODEGEN_UNITS_MAX)
+        .min(bodies.single_owner.len());
     if count <= 1 {
         return vec![UnitPlan::whole_program()];
     }
-    // Heaviest first, index ascending on a tie: both halves of the key are
-    // needed for a stable partition, since `sort_unstable_by` may reorder
-    // equal elements and equal weights are common among small functions.
-    items.sort_unstable_by(|(weight_a, index_a), (weight_b, index_b)| {
-        weight_b.cmp(weight_a).then(index_a.cmp(index_b))
-    });
 
-    let seed: Vec<BodyRole> = replicated
-        .iter()
-        .map(|is_replicated| match is_replicated {
-            true => BodyRole::Replicated,
-            false => BodyRole::Absent,
-        })
-        .collect();
-    let mut roles: Vec<Vec<BodyRole>> = vec![seed; count];
-    debug_assert_eq!(roles.first().map(Vec::len), Some(n));
-    let mut load: Vec<u64> = vec![0; count];
-    for (weight, idx) in items {
-        let target = lightest_unit(&load);
-        if let Some(slot) = load.get_mut(target) {
-            *slot = slot.saturating_add(weight);
-        }
-        if let Some(row) = roles.get_mut(target) {
-            if let Some(slot) = row.get_mut(idx) {
-                *slot = BodyRole::Owned;
-            }
-        }
-    }
-
-    roles
+    neighbouring_runs(&bodies.single_owner, count)
         .into_iter()
         .enumerate()
-        .map(|(i, row)| UnitPlan {
-            bodies: BodySelection::Selected(row.into()),
-            // Unit 0 owns the binary's shared module state: any unit would do,
-            // and fixing it means the owner exists whatever the partition is.
-            shared_state: if i == 0 {
-                GlobalScope::BinaryOwner
-            } else {
-                GlobalScope::BinaryImport
-            },
+        .map(|(unit, run)| UnitPlan {
+            bodies: BodySelection::Selected(bodies.roles_owning(run).into()),
+            shared_state: shared_state_of(unit),
         })
         .collect()
 }
 
-/// Index of the least-loaded unit, earliest index on a tie.
+/// Unit 0 owns the binary's shared module state: any unit would do, and fixing
+/// it means the owner exists whatever the partition is.
+fn shared_state_of(unit: usize) -> GlobalScope {
+    match unit {
+        0 => GlobalScope::BinaryOwner,
+        _ => GlobalScope::BinaryImport,
+    }
+}
+
+/// A body exactly one unit owns, and what emitting it is expected to cost.
+#[derive(Debug, Clone, Copy)]
+struct WeightedBody {
+    /// Its position in the program's function table.
+    index: usize,
+    /// Its stamped `expanded_size`.
+    weight: u64,
+}
+
+/// The emitted bodies of a program, told apart by how many units define them.
+struct ProgramBodies {
+    /// The role of every body in a unit that owns none of them.
+    unowned_roles: Vec<BodyRole>,
+    /// The bodies to share out, in program order.
+    single_owner: Vec<WeightedBody>,
+}
+
+impl ProgramBodies {
+    fn of(hir: &HirProgram, emitted: &EmittedSet) -> Self {
+        let mut bodies = ProgramBodies {
+            unowned_roles: vec![BodyRole::Absent; hir.functions.len()],
+            single_owner: Vec::new(),
+        };
+        for (index, f) in hir.functions.iter().enumerate() {
+            match (emitted.contains(index), is_replicated(f)) {
+                (false, _) => {}
+                (true, true) => bodies.unowned_roles[index] = BodyRole::Replicated,
+                (true, false) => bodies.single_owner.push(WeightedBody {
+                    index,
+                    weight: u64::from(f.expanded_size),
+                }),
+            }
+        }
+        bodies
+    }
+
+    /// The role of every body in the unit that owns `run`.
+    fn roles_owning(&self, run: &[WeightedBody]) -> Vec<BodyRole> {
+        let mut roles = self.unowned_roles.clone();
+        for body in run {
+            roles[body.index] = BodyRole::Owned;
+        }
+        roles
+    }
+}
+
+/// `bodies` cut into `count` consecutive runs of comparable weight, none empty when
+/// there are at least `count` bodies.
 ///
-/// The tie rule is `min_by_key`'s own — it answers the first of several equal
-/// minima — and it is half of [`plan`]'s determinism: equal weights are common
-/// among small functions, so a rule that picked an arbitrary one of them would
-/// partition the same program two ways.
-fn lightest_unit(load: &[u64]) -> usize {
-    load.iter()
-        .enumerate()
-        .min_by_key(|(_, l)| **l)
-        .map(|(i, _)| i)
-        .unwrap_or(0)
+/// Neighbours stay together because they tend to use the same things: every unit
+/// folds its own copy of each replicated and library body it reaches, so bodies
+/// sharing theirs cost one copy where bodies dealt out across the units cost one
+/// each.
+///
+/// A run stops at the body that would carry it further past its share than leaving
+/// it out falls short. The share is taken again from what is left, so a body heavier
+/// than a whole share does not starve the runs after it.
+fn neighbouring_runs(bodies: &[WeightedBody], count: usize) -> Vec<&[WeightedBody]> {
+    let mut runs = Vec::with_capacity(count);
+    let mut rest = bodies;
+    for units_left in (1..=count).rev() {
+        let (run, after) = rest.split_at(run_length(rest, units_left));
+        runs.push(run);
+        rest = after;
+    }
+    runs
+}
+
+/// How many of `bodies` the next of `units_left` runs takes.
+fn run_length(bodies: &[WeightedBody], units_left: usize) -> usize {
+    // One body at least is left to each run still to come.
+    let longest = bodies.len().saturating_sub(units_left - 1);
+    if units_left == 1 {
+        return longest;
+    }
+
+    let weight_left: u64 = bodies.iter().map(|body| body.weight).sum();
+    let share = weight_left / units_left as u64;
+    let mut taken = 0;
+    let mut length = 0;
+    for body in &bodies[..longest] {
+        let overshoots = 2 * taken + body.weight > 2 * share;
+        if length > 0 && overshoots {
+            break;
+        }
+        taken += body.weight;
+        length += 1;
+    }
+    length
 }
 
 /// Whether a function is emitted in every unit rather than one.
@@ -575,28 +616,56 @@ mod tests {
         assert!(plans[0].is_whole_program());
     }
 
-    /// The tie rule is half of [`plan`]'s determinism: equal weights are
-    /// common among small functions, so a rule that picked an arbitrary one of
-    /// several equal minima would partition the same program two ways between
-    /// builds.
-    #[test]
-    fn test_lightest_unit_answers_the_earliest_of_several_equal_minima() {
-        assert_eq!(lightest_unit(&[5, 5, 5]), 0);
-        assert_eq!(lightest_unit(&[9, 2, 2, 7]), 1);
-        assert_eq!(lightest_unit(&[9, 7, 2]), 2);
+    /// The weight of each run, and the bodies each holds, for a cut of `weights`.
+    fn cut(weights: &[u64], count: usize) -> Vec<Vec<u64>> {
+        let bodies: Vec<WeightedBody> = weights
+            .iter()
+            .enumerate()
+            .map(|(index, &weight)| WeightedBody { index, weight })
+            .collect();
+        neighbouring_runs(&bodies, count)
+            .into_iter()
+            .map(|run| run.iter().map(|body| body.weight).collect())
+            .collect()
     }
 
-    /// A single unit is the whole answer, and no unit at all is index 0 rather
-    /// than a panic — the shape a driver asking for zero units would hand over.
+    /// Bodies declared side by side stay side by side: a run is a stretch of the
+    /// program, never a selection from it.
     #[test]
-    fn test_lightest_unit_degenerate_loads() {
-        assert_eq!(lightest_unit(&[4]), 0);
-        assert_eq!(lightest_unit(&[]), 0);
+    fn test_neighbouring_runs_keep_the_program_order() {
+        assert_eq!(cut(&[1, 2, 3, 3, 2, 1], 2), [vec![1, 2, 3], vec![3, 2, 1]]);
     }
 
-    /// Strictly lighter wins, so the scan is a minimum and not a first-fit.
+    /// A body whose middle falls just past the share is left to the next run, an odd
+    /// weight included.
     #[test]
-    fn test_lightest_unit_prefers_a_strictly_lighter_unit_however_late() {
-        assert_eq!(lightest_unit(&[3, 3, 3, 1]), 3);
+    fn test_neighbouring_runs_weigh_an_odd_body_exactly() {
+        assert_eq!(cut(&[4, 3, 3], 2), [vec![4], vec![3, 3]]);
+    }
+
+    /// A body heavier than a fair share takes a run of its own wherever it stands,
+    /// and the rest is shared again without it.
+    #[test]
+    fn test_neighbouring_runs_give_a_dominant_body_a_run_of_its_own() {
+        assert_eq!(cut(&[900, 5, 5, 5, 5], 3)[0], [900]);
+        assert_eq!(cut(&[5, 5, 900, 5, 5], 3)[1], [900]);
+        assert_eq!(cut(&[5, 5, 5, 5, 900], 3)[2], [900]);
+    }
+
+    /// Every run holds a body, weightless ones included: a unit with nothing to emit
+    /// would pay its fixed cost for an empty object.
+    #[test]
+    fn test_neighbouring_runs_leave_no_run_empty() {
+        for weights in [[0, 0, 0, 0], [1, 1, 1, 1000], [1000, 0, 0, 0]] {
+            for count in 1..=weights.len() {
+                let runs = cut(&weights, count);
+                assert_eq!(runs.len(), count);
+                assert!(
+                    runs.iter().all(|run| !run.is_empty()),
+                    "{weights:?} in {count}"
+                );
+                assert_eq!(runs.concat(), weights);
+            }
+        }
     }
 }

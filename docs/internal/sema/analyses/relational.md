@@ -196,7 +196,10 @@ The `graph/cfg/` files are split by responsibility:
 | `relational/dataflow/flow.rs` | the forward-dataflow engine — `run_dataflow`, transfer, meet and widen, `node_kills`, `solve_unit`, the `cs >= 0` floor |
 | `relational/dataflow/merge.rs` | the pinned merge and `in_state`, the in-state read the solve and `read_solved` share |
 | `relational/dataflow/units.rs` | which bodies are analysed and what each may assume at entry — the tier split and the invariant-seeding filters, both **cost** decisions |
+| `relational/dataflow/harvest.rs` | what is read off a solve, hence which bodies are worth one |
 | `relational/dataflow/read_solved.rs` | the single reader of a converged unit state (`solve` = access elision) |
+| `relational/dataflow/bridged_access.rs` | the slot access a `recv.get(i)` shaped call stands for, and where its index sits |
+| `relational/dataflow/interface_facts.rs` | what a call proves about its actuals, restated over the callee's canonical keys |
 | `relational/dataflow/nonneg.rs` | the nonneg fixpoint — the lower-bound witness the upper bound needs |
 | `relational/dataflow/{call_site_verdicts,guarded_steps}.rs` | described in [`relational/dataflow.md`](relational/dataflow.md) |
 | `relational/dataflow/width_stamp.rs` | the width witness projected onto the narrowing casts it justifies |
@@ -218,6 +221,7 @@ The `graph/cfg/` files are split by responsibility:
 | `relational/container/positivity.rs` + `{positivity_discharge,positivity_local}.rs` | interprocedural `cap >= 1` (write path), gated on `is_private`; the caller-side and the local-definition halves of its discharge |
 | `relational/container/grow.rs` | grow-helper recognition + the capacity-doubling transfer |
 | `relational/container/grow_precondition.rs` | the `len <= newCap` discharge that transfer leaves behind |
+| `relational/container/field_guard.rs` | the dominating `q > self.field`, read once for the two discharges that carry it to a call |
 | `relational/container/field_write.rs` | the one "which fields does this body rewrite?" walk, shared by the tiers above; a bare read becomes a term through `Term::named_by` / `Place::named_by` (`domain/terms.rs`) |
 
 ### `interproc/` and `fault/`
@@ -225,6 +229,7 @@ The `graph/cfg/` files are split by responsibility:
 | File | Role |
 |---|---|
 | `relational/interproc/interface.rs` | the interface term set and the canonical key layout every stored summary is written in |
+| `relational/interproc/call_world.rs` | whether the direct calls are all the calls (`CallWorld`) |
 | `relational/interproc/sealed_callees.rs` | the gate for which functions' entry facts may be concluded from the recorded call sites |
 | `relational/interproc/size_ctx.rs` + `interproc/size_effect/` | `ContainerSize` recognition (value-preserving cast peel) + per-call size effects |
 | `relational/interproc/whole_program.rs` + `whole_program/{unit,assumed,candidate,fixpoint,keys,propose,sites}.rs` | the greatest fixpoint over loop invariants and entry preconditions together, one file per step listed below the table |

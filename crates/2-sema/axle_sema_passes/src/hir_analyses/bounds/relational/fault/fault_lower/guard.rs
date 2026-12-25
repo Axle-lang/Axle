@@ -22,7 +22,7 @@ use axle_sema_kernel::relational::query_diff;
 use super::lower::{LenGuard, Lower};
 use super::recognise::BoundSpec;
 use super::splice::idx_binding;
-use crate::hir_analyses::relational::dataflow::read_solved::BRIDGED_INDEX_POSITION;
+use crate::hir_analyses::relational::dataflow::bridged_access::BRIDGED_INDEX_POSITION;
 use crate::hir_analyses::relational::domain::terms::{Place, Term};
 use crate::hir_analyses::relational::interproc::interface;
 

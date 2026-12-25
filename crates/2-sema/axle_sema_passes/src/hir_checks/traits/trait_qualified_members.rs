@@ -95,10 +95,7 @@ fn check_shared_names(
         .collect();
     shared.sort_by(|a, b| a.0.cmp(b.0));
     for (method, owners) in shared {
-        let plain = program
-            .resolve_class_method_fid(type_id, method)
-            .or_else(|| program.resolve_value_method_fid(type_id, method));
-        let Some(plain) = plain else {
+        let Some(plain) = program.plain_member(type_id, method) else {
             continue;
         };
         let answered_by_plain: Vec<TypeId> = unrelated(program, &owners)
