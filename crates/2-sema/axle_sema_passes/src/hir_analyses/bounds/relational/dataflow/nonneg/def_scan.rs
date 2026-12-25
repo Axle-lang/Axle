@@ -4,7 +4,8 @@
 //! Entry: a body, scanned statement by statement. Exit: a [`DefScan`] the
 //! fixpoint in [`super`] reads; it proves nothing itself. A write it cannot
 //! model (an address-of, a decrement, a non-`+=` compound) excludes the local,
-//! so an unproven index keeps its bounds check.
+//! and so does a value with no interval of its own (a call, a field, a cast), so
+//! an unproven index keeps its bounds check.
 
 use std::collections::{HashMap, HashSet};
 
@@ -14,6 +15,8 @@ use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
+
+use axle_sema_facts::int::ty_range::int_type_range;
 
 use super::{Induction, NonnegPremise};
 use crate::hir_analyses::bounds::relational::dataflow::guarded_steps::GuardedSteps;
@@ -29,9 +32,9 @@ pub(super) struct DefScan {
     /// which the fixpoint knows and the scan does not.
     pub(super) steps: HashMap<LocalId, i128>,
     pub(super) excluded: HashSet<LocalId>,
-    /// The declared type of each local the scan met a declaration for: the width
-    /// that decides whether an increment can wrap. A local without one (a
-    /// parameter written in the body) has no width to judge by.
+    /// The declared type of each integer local the scan met a declaration for:
+    /// the width that decides whether an increment can wrap. A local without one
+    /// (a parameter written in the body) has no width to judge by.
     pub(super) types: HashMap<LocalId, axle_hir_core::ty::HirType>,
     /// The increments a loop header keeps from wrapping: they define nothing and
     /// exclude nothing, whatever the counter's width.
@@ -39,6 +42,42 @@ pub(super) struct DefScan {
 }
 
 impl DefScan {
+    /// Whether [`NonnegPremise::interval_of`] can read an interval off `value`.
+    /// A shape missing here costs a proof, never a wrong one.
+    fn may_be_bounded(value: &HirExpr) -> bool {
+        matches!(
+            value.kind,
+            HirExprKind::IntLiteral(_)
+                | HirExprKind::ArrayLen(_)
+                | HirExprKind::Local(_)
+                | HirExprKind::ArithBinary(_)
+                | HirExprKind::BitBinary(_)
+        )
+    }
+
+    /// Records `value` as a definition of `local`. One definition that proves
+    /// nothing excludes the local, whatever the others say, so only the values
+    /// the fixpoint can judge are kept.
+    fn define(&mut self, local: LocalId, value: &HirExpr) {
+        if self.excluded.contains(&local) {
+            return;
+        }
+        if !Self::may_be_bounded(value) {
+            self.excluded.insert(local);
+            return;
+        }
+        self.defs.entry(local).or_default().push(value.clone());
+    }
+
+    /// The locals the fixpoint has to judge: defined, and excluded by no write.
+    pub(super) fn candidates(&self) -> Vec<u32> {
+        self.defs
+            .keys()
+            .filter(|local| !self.excluded.contains(local))
+            .map(|local| local.0)
+            .collect()
+    }
+
     /// Whether the in-place steps of `induction`'s local keep it `≥ 0`: none,
     /// or a declared width with room for its largest step above its starts.
     pub(super) fn steps_cannot_wrap(&self, premise: NonnegPremise, induction: Induction) -> bool {
@@ -60,9 +99,11 @@ impl DefScan {
 impl HirVisit for DefScan {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            self.types.insert(d.local, d.ty.clone());
+            if int_type_range(&d.ty).is_some() {
+                self.types.insert(d.local, d.ty.clone());
+            }
             match d.init.as_ref() {
-                Some(init) => self.defs.entry(d.local).or_default().push(init.clone()),
+                Some(init) => self.define(d.local, init),
                 // An uninitialised local has an unknown first value.
                 None => {
                     self.excluded.insert(d.local);
@@ -80,7 +121,7 @@ impl HirVisit for DefScan {
         match &expr.kind {
             HirExprKind::Assign(a) => {
                 if let HirLValue::Local(l) = &a.target {
-                    self.defs.entry(*l).or_default().push((*a.value).clone());
+                    self.define(*l, &a.value);
                 }
             }
             HirExprKind::Compound(c) => {

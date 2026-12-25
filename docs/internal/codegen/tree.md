@@ -268,7 +268,7 @@ src/
   options.rs                                  97
   program.rs                                  85
   test_support.rs                            102
-  units.rs                                   310
+  units.rs                                   341
   aggregates/                               1540  (16 files)
     enum_ctor.rs                             102
     enum_layout.rs                            64
