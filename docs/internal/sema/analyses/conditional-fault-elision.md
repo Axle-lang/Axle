@@ -267,7 +267,8 @@ three ways, any one of which suffices:
 
 The dataflow witness is harvested by the per-function solve of `relational::run`,
 the same forward dataflow the pass already runs for elision. It is published on
-`HirProgram::call_interface_facts`, which `interproc_fault::entry_facts` reads.
+`HirProgram::call_interface_facts`, which `interproc_fault::entry_facts` reads. An
+open world publishes none, since the reader concludes nothing there.
 
 The fact fails closed. `main` must be present, and there must be **no**
 `HirCallTarget::Indirect` or `TraitMethod` call anywhere. The fact is also dropped

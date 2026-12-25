@@ -15,6 +15,7 @@ use axle_sema_kernel::relational::{forget_keys, intersect, Dbc};
 
 use super::call_site::{collect_call_sites, site_facts, CallArgs};
 use crate::hir_analyses::relational::domain::terms::{Place, Term};
+use crate::hir_analyses::relational::interproc::call_world::CallWorld;
 use crate::hir_analyses::relational::interproc::interface;
 use crate::hir_analyses::relational::interproc::sealed_callees::{RecordedCallers, SealedCallees};
 use crate::hir_analyses::relational::interproc::size_effect::{
@@ -28,7 +29,12 @@ use crate::hir_analyses::relational::trace::{self, rel_trace};
 /// guarantees. Empty when the program is not a first-order executable.
 pub(crate) fn entry_facts(program: &HirProgram) -> HashMap<FunctionId, Dbc> {
     let table = MethodTable::build(program);
-    let sealed = SealedCallees::build(program, &table, RecordedCallers::EveryBody);
+    let sealed = SealedCallees::build(
+        program,
+        CallWorld::of(program),
+        &table,
+        RecordedCallers::EveryBody,
+    );
     if !sealed.is_first_order() {
         rel_trace!("entry_facts: not a closed world (no main / indirect call) — no bounds");
         return HashMap::new();

@@ -12,6 +12,7 @@ use axle_hir_core::ids::FunctionId;
 
 use axle_hir::program::HirProgram;
 
+use crate::hir_analyses::relational::interproc::call_world::CallWorld;
 use crate::hir_analyses::relational::methods::MethodTable;
 use crate::hir_analyses::relational::sealed_callees::{RecordedCallers, SealedCallees};
 use crate::tests::analyze_code;
@@ -35,7 +36,7 @@ fn fid_of(hir: &HirProgram, suffix: &str) -> FunctionId {
 }
 
 fn sealed_by(hir: &HirProgram, recorded: RecordedCallers<'_>) -> SealedCallees {
-    SealedCallees::build(hir, &MethodTable::build(hir), recorded)
+    SealedCallees::build(hir, CallWorld::of(hir), &MethodTable::build(hir), recorded)
 }
 
 #[test]

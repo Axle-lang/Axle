@@ -22,7 +22,7 @@ use axle_hir_core::ids::HirNodeId;
 
 use axle_sema_kernel::relational::{intersect, Dbc};
 
-use super::read_solved::InterfaceFacts;
+use super::interface_facts::InterfaceFacts;
 
 /// Whether a visit discharged the call's fault.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

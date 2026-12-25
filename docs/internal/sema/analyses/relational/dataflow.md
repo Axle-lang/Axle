@@ -213,12 +213,28 @@ policy. The sibling `dataflow/mod.rs` only declares the modules:
 |---|---|
 | `flow.rs` | the transfer, the meet at merges, and the loop-header widening |
 | `units.rs` | which bodies are analysed, and what each may assume at entry (cost decisions) |
+| `harvest.rs` | what is read off a solve, and so which bodies are solved at all (a cost decision; table below) |
 | `nonneg.rs` | the non-negativity fixpoint (the lower bound the upper bound needs) |
 | `guarded_steps.rs` | the counted-loop increments the loop's own header keeps from wrapping, which let `nonneg.rs` keep a counter non-negative across `i += 1` |
 | `call_site_verdicts.rs` | what the solves proved at each call node, folded over every visit: a node keeps a verdict only when every path through it proved it |
 | `merge.rs` | the pinned merge and the in-state read, shared by the solve and its reader |
 | `read_solved.rs` | the single reader of a converged state |
+| `bridged_access.rs` | the slot access a `recv.get(i)` shaped call stands for |
+| `interface_facts.rs` | what a call proves about its actuals, over the callee's canonical keys |
 | `width_stamp.rs` | the width witness, projected onto the narrowing casts it justifies |
+
+A body is solved only when something is read off it. The question is
+`Harvest`, asked by the unit filter before the solve and by the reader after it:
+
+| Units | World | Read off the solve |
+|---|---|---|
+| container internals | either | the bounds checks |
+| the program's bodies | open: an indirect or trait-dispatched call, or no `main` | the bounds checks, the fault of a slot call (`recv.get(i)`) |
+| the program's bodies | first-order | those, and what every call proves about its actuals |
+
+The last row is what a callee's entry facts are met from. An open world never
+lists every caller of a function, so `entry_facts` concludes nothing there and a
+body that only passes values on has nothing to prove.
 
 The merge is the kernel's branch meet (`Dbc::join`), applied per predecessor by
 `meet_at` and, at real merges, wrapped by `meet_states_closing` (see below).

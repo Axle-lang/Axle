@@ -15,7 +15,7 @@
 //! Entry: a solved [`whole_program::UnitState`]. Exit: a [`SolveOutcome`],
 //! everything empty when the unit did not converge — the fail-closed answer.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use axle_common::limits;
 use axle_hir_core::ids::HirNodeId;
@@ -24,37 +24,21 @@ use axle_hir_core::stamp::Reason;
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_kernel::bounds::{verdict, Bound, Index, Intervals, Obligation, Stores, Verdict};
 use axle_sema_kernel::dataflow::lattice::Lifted;
-use axle_sema_kernel::relational::{row_bound, tighten, Dbc, DiffKey, Graph, SENTINEL_KEY};
+use axle_sema_kernel::relational::Dbc;
 
 use super::call_site_verdicts::{CallSiteVerdicts, CallVisit, FaultProof, IndexWidth};
 use super::flow;
+use super::harvest::Harvest;
 use super::merge::{in_state, MergePins};
 use crate::hir_analyses::relational;
-use crate::hir_analyses::relational::domain::terms;
 use crate::hir_analyses::relational::graph::cfg_types;
 use crate::hir_analyses::relational::graph::record::Halves;
-use crate::hir_analyses::relational::interproc::interface;
 use crate::hir_analyses::relational::interproc::whole_program::{self, UnitSolution};
 use crate::hir_analyses::relational::trace;
 
-/// Per call node, what the caller's converged state proves about the actuals,
-/// keyed by the callee's **canonical interface positions**
-/// ([`interface::canonical_key`]) so the store outlives the caller's own
-/// [`terms::KeyMap`] and any reader can interpret it from the parameter count
-/// alone. Carries every difference relation among those terms — an index bound,
-/// an offset bound, a size bound — never a fact about one of them in particular.
-pub(crate) type InterfaceFacts = HashMap<HirNodeId, Dbc>;
-
-/// The argument position the get/set bridge reads as the index: `recv.f(index, …)`,
-/// with the receiver at position 0. Named here, where the bridge's `0 <= i <
-/// ContainerSize(recv)` obligation is posed, and read from here by every site that
-/// must agree on it — a divergence would have `fault_lower` discharge the wrong
-/// argument and retarget the access with an unchecked index.
-pub(crate) const BRIDGED_INDEX_POSITION: usize = 1;
-
-/// Read the elisions, fault discharges and interface facts off a unit's
-/// **already solved** state — the whole-program phase produced it under the
-/// converged assumptions, so nothing is re-solved here.
+/// Read what the unit's [`Harvest`] asks off its **already solved** state — the
+/// whole-program phase produced it under the converged assumptions, so nothing is
+/// re-solved here.
 ///
 /// A unit that did not converge yields nothing: no elision, and no interface
 /// fact for its call sites.
@@ -72,12 +56,10 @@ pub(crate) fn solve(unit: &whole_program::Unit, solved: &whole_program::UnitStat
         intervals: Intervals::new(),
     };
 
-    let mut outcome = SolveOutcome {
+    SolveOutcome {
         elide: reader.elided_accesses(),
-        ..SolveOutcome::default()
-    };
-    reader.harvest_call_sites(&mut outcome);
-    outcome
+        call_sites: reader.call_site_verdicts(),
+    }
 }
 
 /// One unit's converged states, and what a question about them reads.
@@ -173,15 +155,20 @@ impl SolvedUnit<'_> {
         elide
     }
 
-    /// What each reached call site yields: the get/set bridge's discharge, its
-    /// width witness, and the interface facts the callee meets over its callers.
+    /// What each reached call site yields, of those the unit is read for: the
+    /// get/set bridge's discharge, its width witness, and the interface facts the
+    /// callee meets over its callers.
     ///
     /// Harvested in the one read `run` performs, so the forward dataflow runs
     /// once per function.
-    fn harvest_call_sites(&self, outcome: &mut SolveOutcome) {
-        let name = self.unit.name.as_str();
+    fn call_site_verdicts(&self) -> CallSiteVerdicts {
+        let harvest = self.unit.harvest;
+        let mut verdicts = CallSiteVerdicts::default();
 
         for site in self.unit.scan.call_sites() {
+            if !harvest.reads(site) {
+                continue;
+            }
             let Lifted::Facts(d) = self.state_entering(site.node) else {
                 continue;
             };
@@ -191,40 +178,33 @@ impl SolvedUnit<'_> {
                 false => FaultProof::Kept,
             };
 
-            let width = match index_passed_a_width_gated_cast(site) {
+            let width = match site.index_passed_a_width_gated_cast() {
                 true => IndexWidth::Fits,
                 false => IndexWidth::Unproven,
             };
-            outcome.call_sites.record(CallVisit {
+
+            let facts = match harvest {
+                Harvest::EveryFact => site.interface_facts(&self.unit.name, &d),
+                Harvest::Elisions | Harvest::ElisionsAndFaults => Dbc::new(),
+            };
+
+            verdicts.record(CallVisit {
                 node: site.hir_node,
                 fault,
                 width,
-                facts: interface_facts_at(name, site, &d),
+                facts,
             });
         }
+        verdicts
     }
 
     /// Whether `d` proves `0 ≤ i < ContainerSize(recv)` at a get/set-shaped
     /// call, which lets `fault_lower` retarget the fault to the raw access: a
-    /// proof its dominating-guard walk cannot reach.
-    ///
-    /// It is the very obligation an `arr[i]` poses, with the container's logical
-    /// size for the array length, asked through the same solver: `recv.get(i)`
-    /// and `arr[i]` are proven by identical means or neither. A call of another
-    /// shape poses nothing.
+    /// proof its dominating-guard walk cannot reach. A call of another shape poses
+    /// nothing.
     fn bridge_is_discharged(&self, site: &cfg_types::CallSiteRec, d: &Dbc) -> bool {
-        let receiver_size = site.args.first().and_then(|arg| arg.container_size);
-        let index = site
-            .args
-            .get(BRIDGED_INDEX_POSITION)
-            .and_then(|arg| arg.own);
-        let (Some(receiver_size), Some(index)) = (receiver_size, index) else {
+        let Some(obligation) = site.bridged_access() else {
             return false;
-        };
-
-        let obligation = Obligation {
-            index: Index::plain(index),
-            bound: Bound::Key(receiver_size),
         };
 
         let v = self.verdict(&obligation, d);
@@ -273,23 +253,7 @@ fn journal(node: HirNodeId, subject: Subject, outcome: Outcome, detail: impl FnO
     });
 }
 
-/// Whether the bridged index reached its term through `size_ctx`'s width-gated
-/// narrowing peel (`TP >= size width`).
-///
-/// A discharged bridge then adds `0 <= X < size <= 2^(w-1)-1`, so the truncation
-/// `X as TP` keeps its operand's value: the witness `width_stamp` writes on the
-/// cast. Read where the discharge is decided, the only point both halves exist.
-fn index_passed_a_width_gated_cast(site: &cfg_types::CallSiteRec) -> bool {
-    site.args
-        .get(BRIDGED_INDEX_POSITION)
-        .is_some_and(|arg| arg.own_via_narrowing_peel)
-}
-
 /// What one solved unit yields to the passes downstream of the dataflow.
-///
-/// A named group rather than a tuple because the four travel together through
-/// `run`'s accumulation and are otherwise four same-shaped sets, three of them
-/// keyed by node id — exactly the inversion risk CONV-014 names.
 #[derive(Default)]
 pub(crate) struct SolveOutcome {
     /// Access sequence numbers whose bounds check the dataflow discharged.
@@ -297,76 +261,4 @@ pub(crate) struct SolveOutcome {
     /// Every reached visit of a call node: its fault discharge, its width
     /// witness, and what it proves about the actuals.
     pub(crate) call_sites: CallSiteVerdicts,
-}
-
-/// One interface term of a call site, named by the key the caller's state
-/// holds it under and by the callee's canonical key.
-#[derive(Clone, Copy)]
-struct InterfaceTerm {
-    caller_key: u32,
-    callee_key: u32,
-}
-
-/// The caller's proven relations among one call's actuals, stated over the
-/// callee's canonical interface keys.
-///
-/// Each actual contributes the interface terms it can name — its own value
-/// (`Param(i)`) and, when it is a bare place, its logical size
-/// (`ContainerSize(Param(i))`). Every ordered pair of those is queried against
-/// the caller's state and a finite bound is recorded, so the store carries
-/// whatever holds — `i < recv.size()`, `off ≤ n`, `lo ≤ hi` — rather than one
-/// distinguished relation. κ0 is included, so non-negativity crosses the
-/// boundary like anything else.
-fn interface_facts_at(fname: &str, cs: &cfg_types::CallSiteRec, d: &Dbc) -> Dbc {
-    // Every interface term this call site can name. κ0 maps to itself.
-    let mut terms_named = vec![InterfaceTerm {
-        caller_key: SENTINEL_KEY,
-        callee_key: SENTINEL_KEY,
-    }];
-    for (pos, arg) in cs.args.iter().enumerate() {
-        let i = pos as u32;
-
-        if let (Some(k), Some(c)) = (arg.own, interface::canonical_key(terms::Term::Param(i))) {
-            terms_named.push(InterfaceTerm {
-                caller_key: k,
-                callee_key: c,
-            });
-        }
-
-        let size_term = terms::Term::ContainerSize(terms::Place::Param(i));
-        if let (Some(k), Some(c)) = (arg.container_size, interface::canonical_key(size_term)) {
-            terms_named.push(InterfaceTerm {
-                caller_key: k,
-                callee_key: c,
-            });
-        }
-    }
-
-    // One relaxation per source, over one layout of the state: a row holds every
-    // `hi − lo` the per-pair query would have asked for. The source's own entry
-    // is `query_diff`'s `0`, not the row's (a cycle through it can tighten the
-    // row entry, which the per-pair query never reads).
-    let graph = Graph::of(d);
-    let mut out = Dbc::new();
-
-    for lo in &terms_named {
-        let (row, _) = graph.relax(lo.caller_key, limits::REL_MAX_HOPS);
-        for hi in &terms_named {
-            if hi.callee_key == lo.callee_key {
-                continue;
-            }
-
-            let c = if hi.caller_key == lo.caller_key {
-                0
-            } else {
-                row_bound(&row, hi.caller_key)
-            };
-
-            if c < axle_interval::POS_INF {
-                trace::interface_edge(fname, cs.hir_node, hi.callee_key, lo.callee_key, c);
-                tighten(&mut out, DiffKey::new(hi.callee_key, lo.callee_key), c);
-            }
-        }
-    }
-    out
 }
