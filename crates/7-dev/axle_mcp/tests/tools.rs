@@ -1977,14 +1977,18 @@ fn test_own_unreleased_binding_says_why_it_is_not_released() {
     );
 }
 
-/// A value computed on one path only gets no name, so no binding can show that
-/// it leaks.
+/// A struct made after an operand that acts, and whose result is another's, gets
+/// no name, so no binding can show that it leaks.
 const OWN_UNNAMED: &str = "\
 class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() {} }\n\
 fn made(v : i32) : Node { return new Node(v); }\n\
-fn read(n : Node) : i32 { return n.v; }\n\
-fn f(c : i32) : i32 { return c > 0 ? read(made(1)) : 0; }\n\
-fn main() : i32 { return f(0); }\n";
+struct Pack { item : Node; }\n\
+fn pack(v : i32) : Pack { return Pack { item: made(v) }; }\n\
+fn weigh(a : Node, b : Pack) : i32 { return a.v + b.item.v; }\n\
+class Held { item : Node; Held() { self.item = new Node(0); }\n\
+    pub fn view(self) : Node { return self.item; } }\n\
+fn f(h : Held) : i32 { return weigh(h.view(), pack(1)); }\n\
+fn main() : i32 { return f(new Held()) - 1; }\n";
 
 #[test]
 fn test_own_unreleased_lists_a_value_no_name_holds() {

@@ -89,6 +89,7 @@ fn stamps_of(local: &HirLocal) -> Vec<String> {
         | LocalRole::DepartureFlag
         | LocalRole::DropFlag
         | LocalRole::ArrayWalkIndex
+        | LocalRole::WalkedArray
         | LocalRole::TransferredParam => stamps.push(format!("role={role:?}")),
     }
     match launch_joins {

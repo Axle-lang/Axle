@@ -27,10 +27,6 @@
 //! (class carrying `type_args`, or a free fn with empty `type_params`) is
 //! stamped `false` and emitted normally.
 
-use std::collections::HashSet;
-
-use axle_hir_core::ids::TypeId;
-
 use axle_hir::program::HirProgram;
 
 /// Run the template-body analysis over every function in `program`,
@@ -39,22 +35,12 @@ use axle_hir::program::HirProgram;
 /// Idempotent — a second invocation overwrites the previous result with
 /// the same value provided the type table didn't change in between.
 pub(crate) fn run(program: &mut HirProgram) {
-    let open_classes: HashSet<TypeId> = program
-        .types
+    let templates: Vec<bool> = program
+        .functions
         .iter()
-        .map(|(id, _)| *id)
-        .filter(|id| program.is_open_generic(*id))
+        .map(|f| program.is_template(f))
         .collect();
-
-    for f in program.functions.iter_mut() {
-        let is_template = f
-            .kind
-            .class()
-            .is_some_and(|class| open_classes.contains(&class))
-            // A generic free function's abstract template carries its own
-            // `type_params`; only its per-call instantiations (empty
-            // `type_params`) emit.
-            || !f.type_params.is_empty();
+    for (f, is_template) in program.functions.iter_mut().zip(templates) {
         f.set_is_template_body(is_template);
     }
 }

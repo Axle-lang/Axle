@@ -220,6 +220,13 @@ impl SemanticError {
          handles its shape files none. This is a compiler bug — please report it"
     );
 
+    def_error!(
+        value_released_twice() = E0001,
+        "internal: the finished body releases a value here a second time, after \
+         every path to this point released it. A pass copied or moved a release. \
+         This is a compiler bug — please report it"
+    );
+
     /// The decision centre refused the site: the refusal's prose lives here,
     /// with the other diagnostic text, not on the kernel's verdict.
     pub fn allocation_release_refused(refusal: Refusal, span: Span) -> Self {

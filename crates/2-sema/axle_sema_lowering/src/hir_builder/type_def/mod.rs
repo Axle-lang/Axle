@@ -58,7 +58,7 @@ use axle_ast::types::AxleType;
 use axle_hir::program::HirField;
 
 use super::ctx::{FieldLayoutEntry, LowerCtx};
-use super::types::resolve_type;
+use super::types::resolve_slot_type;
 use crate::error::SemanticError;
 
 /// Build the HIR field shape from a raw AST `StructField`. Shared
@@ -67,7 +67,7 @@ use crate::error::SemanticError;
 pub(super) fn lower_field(ctx: &mut LowerCtx, f: &StructField, _span: Span) -> HirField {
     HirField {
         name: f.name.clone(),
-        ty: resolve_type(ctx, &f.field_type, f.span),
+        ty: resolve_slot_type(ctx, &f.field_type, f.span),
         span: f.span,
         visibility: ast_visibility_to_hir(f.visibility),
     }

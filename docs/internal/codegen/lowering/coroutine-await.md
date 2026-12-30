@@ -337,13 +337,25 @@ stamp.
 
 ### A value a reassignment displaces
 
-A reassigned local is not an allocation candidate, so the same proof is asked of
-the local: when every launch that reads it is joined at every normal exit,
-`joined_tasks` stamps `HirLocal::launch_joins` as `AwaitedAtEveryNormalExit`.
-Which stores displace a value the local alone holds is the reclaim proof's
-question (`reclaim::local_reclaim::eligible_after_tasks`): it is the floor with
-the launch reads counted as holds rather than escapes, and a read still keeps the
-local from being taken over by another name.
+A reassigned local holds several objects over the body, so the proof is asked of the local: when every launch that reads it is joined at every normal exit, `joined_tasks` stamps `HirLocal::launch_joins` as `AwaitedAtEveryNormalExit`.
+
+Its objects are promoted to `EscapesToJoinedTasks` together, or none is: one release serves the name, whichever object it holds at the exit.
+
+```text
+ var c = new Cell(5);          ─┐ both escape by the launches on `c` alone,
+ let task = spawn read(c);      │ and every launch is awaited:
+ c = new Cell(9);              ─┘ both become EscapesToJoinedTasks
+ │
+ ├─ the store     keeps the old object in a snapshot, released after the awaits
+ └─ the exit      releases the object `c` holds, after the awaits
+```
+
+| The local's launches | Its objects |
+|---|---|
+| all awaited at every normal exit | the frame's, after the awaits |
+| one may outlive the frame's wait (`.timeout(ms)`, a machine's body) | a declared leak, `LeakReason::LentToAnUnjoinedTask` |
+
+Which stores displace a value the local alone holds is the reclaim proof's question (`reclaim::local_reclaim::eligible_after_tasks`): it is the floor with the launch reads counted as holds rather than escapes, and a read still keeps the local from being taken over by another name. A task that waits holds its arguments in its frame, which is the same hold: its launch is joined like any other.
 
 At such a store `reclaim::joined_displaced` binds the displaced value to a temp
 ahead of the store and files `ReleaseAfterTasks` for the temp, under the plan the

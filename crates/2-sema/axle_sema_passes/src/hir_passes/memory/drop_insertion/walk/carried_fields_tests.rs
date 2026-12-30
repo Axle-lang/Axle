@@ -135,11 +135,20 @@ fn test_carried_fields_a_literal_carrying_every_field_gets_no_destructor() {
     assert_eq!(count_in(carried, "carried", runs_a_stack_destructor), 0);
 }
 
-/// A store into the carried field must not release what it displaces: that
-/// value is `named`'s, released under its own name. The same store into a
-/// field a literal took does release it.
+/// `if (flag) { … }` around the release of an object.
+fn releases_an_object_behind_a_flag(kind: &HirStmtKind) -> bool {
+    let HirStmtKind::If(guard) = kind else {
+        return false;
+    };
+    let guarded = &guard.then_block.stmts;
+    guarded.iter().any(|stmt| drops_an_object(&stmt.kind))
+}
+
+/// The first value of a carried field is `named`'s, released under its own name; the
+/// next ones are the struct's. The flag tells them apart at each store. A field the
+/// literal took needs no flag.
 #[test]
-fn test_carried_fields_a_store_into_a_carried_field_releases_nothing_it_displaces() {
+fn test_carried_fields_a_store_releases_what_it_displaces_once_the_field_is_taken_over() {
     let store = |b: &str| {
         format!(
             "fn scenario(n : i32) : i32 {{
@@ -151,12 +160,49 @@ fn test_carried_fields_a_store_into_a_carried_field_releases_nothing_it_displace
 "
         )
     };
-    let carried = count_in(&store("named"), "scenario", drops_an_object);
-    let taken = count_in(&store("new Node(n)"), "scenario", drops_an_object);
+    let guarded = |b: &str| count_in(&store(b), "scenario", releases_an_object_behind_a_flag);
+    assert_eq!(guarded("named"), 1);
+    assert_eq!(guarded("new Node(n)"), 0);
+}
+
+/// `seen` reads the struct's own object across the second store: neither ends it, since
+/// nothing tells `seen` whether `named` releases what it reads.
+#[test]
+fn test_carried_fields_a_store_leaves_what_a_name_still_reads() {
+    let source = "fn scenario(n : i32) : i32 {
+    let named : Node = keep(n);
+    var two : Two = Two { a: new Node(n), b: named };
+    two.b = new Node(3);
+    let seen = two.b;
+    two.b = new Node(4);
+    return named.n + seen.n;
+}
+";
+    let released = count_in(source, "scenario", drops_an_object);
+    assert_eq!(released, 1, "`named` alone");
+}
+
+/// `old` reads a value `named` releases: the store gives it no release of its own.
+#[test]
+fn test_carried_fields_a_reader_of_a_carried_value_is_not_given_its_release() {
+    let read_before = |b: &str| {
+        let source = format!(
+            "fn scenario(n : i32) : i32 {{
+    let named : Node = keep(n);
+    var two : Two = Two {{ a: new Node(n), b: {b} }};
+    let old = two.b;
+    two.b = new Node(3);
+    return named.n + old.n;
+}}
+"
+        );
+        count_in(&source, "scenario", drops_an_object)
+    };
+    assert_eq!(read_before("named"), 1, "`named` alone");
     assert_eq!(
-        taken,
-        carried + 1,
-        "only the field the literal took releases the value a store displaces"
+        read_before("keep(n)"),
+        2,
+        "`named`, and `old` for the displaced one"
     );
 }
 

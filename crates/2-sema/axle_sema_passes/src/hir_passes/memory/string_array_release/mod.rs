@@ -15,8 +15,8 @@
 //!
 //! # What has to be true for an array to own its elements
 //!
-//! 0. **This scope allocated the buffer**, by a `new string[n]` and nothing
-//!    else. An array arriving by any other route holds payloads someone else
+//! 0. **This scope allocated the buffer**, by a `new string[n]` or a literal, and
+//!    nothing else. An array arriving by any other route holds payloads someone else
 //!    filled in: a container's rehash binds `let oldKeys : string[] = self.keys`,
 //!    **moves** every payload into the fresh table, and frees the old buffer bare;
 //!    a per-slot walk there releases every string the new table now owns. An alias
@@ -40,8 +40,9 @@
 //!    **follows** it as an alias and judges every appearance of `v` by the same
 //!    rows; the binding's **type** separates it from an ordinary read.
 //!
-//! Reads in every other position stay fine, which makes the pass useful rather than
-//! vacuous: `arr[i].length`, a comparison, printing — the shapes real programs use.
+//! A read that is used and dropped stays fine, which makes the pass useful rather than
+//! vacuous: `arr[i].length`, a comparison, `"x" + arr[i]`, printing. The table is in
+//! [`disqualify`].
 //!
 //! `owned_string_elems_ir.rs` pins both directions, counting walks inside *user*
 //! functions so a container destructor's identical loop cannot certify a
@@ -63,6 +64,8 @@
 //! `drop_insertion` inserted.
 
 mod disqualify;
+#[cfg(test)]
+mod disqualify_tests;
 
 use std::collections::HashSet;
 
@@ -70,7 +73,7 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ArrayElementCleanup;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{
@@ -126,7 +129,7 @@ fn upgradable_release(kind: &HirStmtKind) -> Option<&HirExpr> {
 }
 
 /// The candidates: locals that are **both** released here as a `string[]`
-/// buffer *and* allocated here by a `new string[n]` — conditions 0 and
+/// buffer *and* allocated here by a `new string[n]` or a literal — conditions 0 and
 /// the existence of a release to upgrade, in one walk.
 ///
 /// Reading the emitted *release statement* rather than the local's type is
@@ -153,7 +156,7 @@ fn candidate_arrays(f: &HirFunction) -> HashSet<LocalId> {
             }
             if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
                 if let Some(init) = decl.init.as_ref() {
-                    if matches!(init.kind, HirExprKind::NewArray(_)) {
+                    if init.elements_of_a_new_buffer().is_some() {
                         self.allocated.insert(decl.local);
                     }
                 }
@@ -172,15 +175,13 @@ fn candidate_arrays(f: &HirFunction) -> HashSet<LocalId> {
 /// `string[N](v)` constructor keeps `HeapOwned<string>`, and its release
 /// carries the same upgrade.
 fn string_array_local(ptr: &HirExpr) -> Option<LocalId> {
-    let HirExprKind::Local(id) = ptr.kind else {
-        return None;
-    };
+    let local = ptr.reads_local()?;
     let elem_is_string = match &ptr.ty {
         HirType::HeapOwned(elem) => matches!(elem.as_ref(), HirType::String),
         HirType::Array { elem, .. } => matches!(elem.as_ref(), HirType::String),
         _ => false,
     };
-    elem_is_string.then_some(id)
+    elem_is_string.then_some(local)
 }
 
 /// Rewrite the release statement of every owning array into the per-slot

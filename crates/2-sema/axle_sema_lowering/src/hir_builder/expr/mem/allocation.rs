@@ -22,6 +22,7 @@ use axle_hir_core::verdict::HirAllocStrategy;
 use axle_ast::expression::Expression as AstExpression;
 use axle_ast::types::AxleType;
 use axle_hir::expr::{HirAllocation, HirArenaAllocation, HirExpr, HirExprKind};
+use axle_hir::program::HirTypeDef;
 
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
@@ -29,7 +30,7 @@ use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::expr::dispatch::calls;
 use crate::hir_builder::expr::mem::ctor_check;
 use crate::hir_builder::stdlib_class;
-use crate::hir_builder::types::resolve_type;
+use crate::hir_builder::types::resolve_slot_type;
 
 /// Shape of a named-class allocation — selects the outer HIR type
 /// and the `HirExprKind` variant built by [`lower_named_alloc`].
@@ -44,6 +45,26 @@ pub(crate) enum AllocShape {
     /// Compiler-inserted arena allocation → `ArenaRef<User(ty), 0>` +
     /// `ArenaAlloc`.
     Arena,
+}
+
+/// Whether `new` builds `id`, reported when it does not: an enum is one of its variants,
+/// and a trait is only a contract.
+///
+/// Asked of the kind, which a type declared further down already carries.
+fn accepts_new(ctx: &mut LowerCtx, name: &str, id: TypeId, span: Span) -> bool {
+    let refusal = match ctx.program.try_type_def(id) {
+        Some(HirTypeDef::Enum { .. }) => SemanticError::new_on_enum(name, span),
+        Some(HirTypeDef::Trait { .. }) => SemanticError::new_on_trait(name, span),
+        Some(
+            HirTypeDef::Class { .. }
+            | HirTypeDef::Exception { .. }
+            | HirTypeDef::Struct { .. }
+            | HirTypeDef::Alias { .. },
+        )
+        | None => return true,
+    };
+    ctx.err(refusal);
+    false
 }
 
 /// Factored lowering for `new` and arena allocations. The two share
@@ -94,7 +115,7 @@ fn lower_named_alloc(
             }
         }
     };
-    let Some(ty_id) = resolved else {
+    let Some(ty_id) = resolved.filter(|id| accepts_new(ctx, class_name, *id, span)) else {
         ctx.walk_args_for_errors(args);
         return ctx.make_error(span, HirType::Error);
     };
@@ -260,7 +281,7 @@ pub(crate) fn new_array(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Sp
     if data_init == DataInit::Unzeroed && !ctx.in_unsafe() {
         ctx.err(SemanticError::unzeroed_allocation_outside_unsafe(span));
     }
-    let elem = resolve_type(ctx, element_type, span);
+    let elem = resolve_slot_type(ctx, element_type, span);
     let count_hir = convert_expression(ctx, count);
     // The count is the number of elements — it must be integer.
     // Floats / strings / objects / null land here as hard errors.
@@ -272,14 +293,6 @@ pub(crate) fn new_array(ctx: &mut LowerCtx, array: ArrayAllocation<'_>, span: Sp
             &found,
             count_hir.span,
         ));
-    }
-    // `new T[n]` needs an element with a storage representation: a `Unit`
-    // element (a malformed alias) has no slot to size, so codegen would reject
-    // it with an internal error — surface the front-end diagnostic here
-    // instead. `Error` is a post-error sentinel: skip it to avoid a duplicate.
-    if matches!(elem, HirType::Unit) {
-        ctx.err(SemanticError::array_element_unsized(span));
-        return ctx.make_error(span, HirType::Error);
     }
     // An owning element type needs no guard here: `strategy::decide_new_array`
     // picks the tier and `drop_insertion` walks the slots. The result type is

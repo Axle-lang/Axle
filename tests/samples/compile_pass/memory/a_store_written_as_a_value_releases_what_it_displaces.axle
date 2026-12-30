@@ -1,0 +1,77 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: update 7
+// EXPECTED_STDOUT: fresh 3
+// EXPECTED_STDOUT: test 7
+// EXPECTED_STDOUT: for test 7
+// EXPECTED_STDOUT: init 7
+// EXPECTED_STDOUT: field 4 4
+// A store of an array or of an object has the value it stored, so it may be written
+// where a value is read, as the header of a loop.
+// The value it displaces is released there as it is for a store on its own line.
+class Item {
+    pub n : i32;
+    Item(n : i32) { self.n = n; }
+}
+
+class Holder {
+    pub item : Item;
+    Holder() { self.item = new Item(0); }
+}
+
+fn filled(first : i32) : i32[] {
+    let values = new i32[4];
+    values[0] = first;
+    return values;
+}
+
+fn inForUpdate() : i32 {
+    var a = filled(1);
+    let b = filled(7);
+    for (var k = 0; k < 2; a = b) { k = k + 1; }
+    return a[0];
+}
+
+fn freshInForUpdate() : i32 {
+    var a = new Item(0);
+    for (var k = 0; k < 3; a = new Item(k)) { k = k + 1; }
+    return a.n;
+}
+
+fn inWhileTest() : i32 {
+    var a = filled(1);
+    let b = filled(7);
+    var k = 0;
+    while ((a = b).length > 0 && k < 2) { k = k + 1; }
+    return a[0];
+}
+
+fn inForTest() : i32 {
+    var a = filled(1);
+    let b = filled(7);
+    for (var k = 0; (a = b).length > 0 && k < 2; k = k + 1) { }
+    return a[0];
+}
+
+fn inForInit() : i32 {
+    var a = filled(1);
+    let b = filled(7);
+    var k = 0;
+    for (a = b; k < 2; k = k + 1) { }
+    return a[0];
+}
+
+fn intoAField() : void {
+    let holder = new Holder();
+    let n = (holder.item = new Item(4)).n;
+    println("field ${n} ${holder.item.n}");
+}
+
+fn main() : i32 {
+    println("update ${inForUpdate()}");
+    println("fresh ${freshInForUpdate()}");
+    println("test ${inWhileTest()}");
+    println("for test ${inForTest()}");
+    println("init ${inForInit()}");
+    intoAField();
+    return 0;
+}

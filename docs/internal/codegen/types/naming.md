@@ -84,7 +84,6 @@ All in `temporaries.rs`.
 | Entry binding of a sole-owner `own` parameter | `owned_param_binding_name(param)` | `"__owned_<param>"` |
 | Lifted owned rvalue argument | `own_argument_temp(local)` | `"own$arg$<id>"` |
 | Scalar operand evaluated ahead of a later lifted argument | `own_operand_temp(local)` | `"own$operand$<id>"` |
-| Block value once a tail call needed statements | `own_tail_temp(local)` | `"own$tail$<id>"` |
 | Heavy branch moved out of its parent | `outlined_tail(parent)` | `"<parent>$tail"` (`axle_sema_passes::hir_passes::branch_outline`) |
 | Local with no recorded source name | `fallback_local_label(id)` | `"local#<id>"` |
 | Parameter with no recorded source name | `fallback_param_label(id)` | `"param#<id>"` |

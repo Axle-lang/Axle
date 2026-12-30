@@ -95,6 +95,27 @@ struct HeldObject {
     allocations: Vec<HirNodeId>,
 }
 
+impl HeldObject {
+    /// Whether the launches that read `local` are the only way its allocations
+    /// escape: none is in `beyond`, and no launch reads one under another name.
+    fn only_escapes_by_its_name(
+        &self,
+        survey: &Survey,
+        origins: &OriginMap<'_>,
+        beyond: &HashSet<HirNodeId>,
+    ) -> bool {
+        let is_held = |allocation: &HirNodeId| self.allocations.contains(allocation);
+        let escapes_beyond = self.allocations.iter().any(|held| beyond.contains(held));
+        let launched_by_another_name = survey
+            .launches
+            .iter()
+            .flat_map(|launch| launch.named())
+            .filter(|named| *named != self.local)
+            .any(|named| origins.origins_of_local(named).iter().any(is_held));
+        !escapes_beyond && !launched_by_another_name
+    }
+}
+
 /// An object or a local every launch on which is joinable, with the obligations
 /// those launches open.
 struct Candidate<Subject> {
@@ -122,7 +143,7 @@ fn joined_launches(
         objects: allocation_candidates(&survey, &origins, beyond),
         reassigned: match function.is_machine() {
             true => Vec::new(),
-            false => reassigned_candidates(&survey, &rebound),
+            false => reassigned_candidates(&survey, &rebound, &origins, beyond),
         },
         handles: handle_candidates(&survey, beyond),
     };
@@ -165,7 +186,7 @@ fn solve_joins(
 /// every one of them is awaited.
 struct Candidates {
     objects: Vec<Candidate<HeldObject>>,
-    reassigned: Vec<Candidate<LocalId>>,
+    reassigned: Vec<Candidate<HeldObject>>,
     handles: Vec<Candidate<HeldObject>>,
 }
 
@@ -179,12 +200,13 @@ impl Candidates {
         let objects = settled(flow, self.objects);
         let closed = settled(flow, self.handles);
         let handles: HashSet<LocalId> = closed.iter().map(|handle| handle.local).collect();
-        let mut locals: HashSet<LocalId> = settled(flow, self.reassigned).into_iter().collect();
-        locals.extend(objects.iter().map(|object| object.local));
-        locals.extend(&handles);
+        let reassigned = settled(flow, self.reassigned);
+        let mut locals = handles.clone();
+        locals.extend(objects.iter().chain(&reassigned).map(|held| held.local));
         JoinedLaunches {
             allocations: objects
                 .into_iter()
+                .chain(reassigned)
                 .chain(closed)
                 .flat_map(|object| object.allocations)
                 .collect(),
@@ -221,31 +243,18 @@ fn allocation_candidates(
 ) -> Vec<Candidate<HeldObject>> {
     let mut found = Vec::new();
     for (local, allocations) in &survey.allocations {
-        if allocations
-            .iter()
-            .any(|allocation| beyond.contains(allocation))
-        {
+        let held = HeldObject {
+            local: *local,
+            allocations: allocations.clone(),
+        };
+        if !held.only_escapes_by_its_name(survey, origins, beyond) {
             continue;
         }
         let Some(launches) = survey.joinable_obligations_on(*local, TaskHold::Borrows) else {
             continue;
         };
-        let alias_is_launched = survey.launches.iter().any(|launch| {
-            launch.named().any(|named| {
-                named != *local
-                    && allocations
-                        .iter()
-                        .any(|allocation| origins.origins_of_local(named).contains(allocation))
-            })
-        });
-        if alias_is_launched {
-            continue;
-        }
         found.push(Candidate {
-            subject: HeldObject {
-                local: *local,
-                allocations: allocations.clone(),
-            },
+            subject: held,
             launches,
         });
     }
@@ -272,12 +281,20 @@ fn handle_candidates(survey: &Survey, beyond: &HashSet<HirNodeId>) -> Vec<Candid
         .collect()
 }
 
-/// The reassigned locals every launch on which is joinable.
+/// The reassigned locals every launch on which is joinable, each with the
+/// objects it holds over the body. A local one of whose objects escapes some
+/// other way keeps its own verdict and brings no object: one release serves the
+/// name, whichever object it holds at the exit.
 ///
 /// Whether a displaced value is the local's alone is not asked here: the
 /// release of a displaced value is filed by the reclaim proof, which refuses a
 /// value another name reaches.
-fn reassigned_candidates(survey: &Survey, rebound: &HashSet<LocalId>) -> Vec<Candidate<LocalId>> {
+fn reassigned_candidates(
+    survey: &Survey,
+    rebound: &HashSet<LocalId>,
+    origins: &OriginMap<'_>,
+    beyond: &HashSet<HirNodeId>,
+) -> Vec<Candidate<HeldObject>> {
     let launched: HashSet<LocalId> = survey
         .launches
         .iter()
@@ -288,8 +305,19 @@ fn reassigned_candidates(survey: &Survey, rebound: &HashSet<LocalId>) -> Vec<Can
         .into_iter()
         .filter_map(|local| {
             let launches = survey.joinable_obligations_on(local, TaskHold::Borrows)?;
+            let mut held = HeldObject {
+                local,
+                allocations: survey
+                    .rebound_allocations
+                    .get(&local)
+                    .cloned()
+                    .unwrap_or_default(),
+            };
+            if !held.only_escapes_by_its_name(survey, origins, beyond) {
+                held.allocations.clear();
+            }
             Some(Candidate {
-                subject: local,
+                subject: held,
                 launches,
             })
         })

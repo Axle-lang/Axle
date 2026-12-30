@@ -251,6 +251,15 @@ impl OwnershipFacts {
         self.trait_rows.bodies(*trait_id, *method_index)
     }
 
+    /// Every body a trait call may run, one of which it does. `None` for any other target,
+    /// and for a slot a later program can add a body to.
+    pub fn bodies_of_a_trait_call(&self, target: &HirCallTarget) -> Option<Vec<FunctionId>> {
+        match self.is_open_trait_slot(target) {
+            true => None,
+            false => self.slot_bodies(target),
+        }
+    }
+
     /// The rung the resolved callee keeps argument `i` at, the refinement
     /// [`Self::retains_arg`] collapses to a bit: [`Keep::Nothing`] leaves the
     /// caller's binding alone, [`Keep::Retained`] keeps a hold without taking
@@ -279,22 +288,22 @@ impl OwnershipFacts {
         let Some(fid) = self.resolve(target) else {
             return Keep::Retained;
         };
-        let stored = self
-            .store_away
-            .get(fid.index())
-            .and_then(|p| p.get(i))
-            .copied()
-            .unwrap_or_default();
+        self.param_keep(fid, i)
+    }
+
+    /// The rung `function` keeps its parameter `index` at, body and declaration joined.
+    ///
+    /// A parameter no table declares reads `Retained`: nothing is proven of it. That
+    /// keeps the value alive, where `Nothing` would have the caller release what the
+    /// callee may hold, and `Sole` would refuse valid programs.
+    fn param_keep(&self, function: FunctionId, index: usize) -> Keep {
         let declared = self
             .param_declared
-            .get(fid.index())
-            .and_then(|p| p.get(i))
+            .get(function.index())
+            .and_then(|params| params.get(index))
             .copied()
-            // Nothing is proven. `Retained`, not `Sole`: it keeps the value alive as
-            // [`Self::retains_arg`] owes, while consuming on an unsupported claim
-            // rejects valid programs.
             .unwrap_or(Keep::Retained);
-        stored.join(declared)
+        self.body_keep_of_param(function, index).join(declared)
     }
 
     /// The row an export carries for `function`: the rung each parameter is
@@ -365,31 +374,30 @@ impl OwnershipFacts {
     /// is whichever overload was recorded last, and a site running a constructor
     /// that parks its argument would be told it is the caller's to free.
     pub fn ctor_keep_of_fid(&self, fid: FunctionId, i: usize) -> Keep {
-        let param = i.saturating_add(ALLOC_SELF_OFFSET);
-        let stored = self.body_keep(fid, param).unwrap_or_default();
-        let declared = self
-            .param_declared
-            .get(fid.index())
-            .and_then(|p| p.get(param))
-            .copied()
-            .unwrap_or(Keep::Nothing);
-        stored.join(declared)
+        self.param_keep(fid, i.saturating_add(ALLOC_SELF_OFFSET))
     }
 
     /// Every value argument a `new Class(..)` site hands its constructor, with what
     /// the constructor **that site runs** does with it; empty for a non-allocation.
+    pub fn allocation_ctor_args<'a>(&self, alloc: &'a HirExpr) -> Vec<ConstructorArgument<'a>> {
+        let args = alloc.allocation_args().unwrap_or_default();
+        self.constructor_args(alloc.allocation_ctor_fid(), args)
+    }
+
+    /// `args`, handed to the constructor `fid` by a `new Class(..)` or a `super(..)`,
+    /// with what it does with each.
     ///
-    /// Materialised, so the result borrows the allocation, not the tables, and
+    /// Materialised, so the result borrows the arguments, not the tables, and
     /// a caller holding `&mut` to the program can mutate while walking.
     ///
     /// A site with no stamped constructor reads [`Keep::Retained`]: unresolved,
     /// and the leaking direction is the safe one, as in [`Self::retains_arg`].
-    pub fn allocation_ctor_args<'a>(&self, alloc: &'a HirExpr) -> Vec<ConstructorArgument<'a>> {
-        let fid = alloc.allocation_ctor_fid();
-        alloc
-            .allocation_args()
-            .unwrap_or_default()
-            .iter()
+    pub fn constructor_args<'a>(
+        &self,
+        fid: Option<FunctionId>,
+        args: &'a [HirExpr],
+    ) -> Vec<ConstructorArgument<'a>> {
+        args.iter()
             .enumerate()
             .map(|(position, value)| ConstructorArgument {
                 value,
@@ -411,7 +419,7 @@ impl OwnershipFacts {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{FunctionId, TypeId};
-    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::ty::{ArraySize, HirType, TupleShape};
     use axle_hir_core::verdict::HirFunctionKind;
 
     use axle_hir::expr::HirCallTarget;
@@ -455,6 +463,52 @@ mod tests {
             )
             .unwrap_or_else(|| panic!("`{class_name}` declares no constructor"));
         FunctionId::new(u32::try_from(at).expect("a function table smaller than u32::MAX"))
+    }
+
+    /// The facts and the program answer one question, whichever a reader holds: every
+    /// type a value laid out in place can have, and one that names a buffer.
+    #[test]
+    fn test_names_no_storage_answers_as_the_program_does() {
+        let program = analyze_code(
+            "enum Tag { A, B }
+struct Size { pub w : i32; pub tag : Tag; }
+struct Text { pub s : string; }
+class Node { pub v : i32; Node(v : i32) { self.v = v; } }
+fn main() : i32 { return 0; }",
+        )
+        .expect("the fixture compiles");
+        let facts = OwnershipFacts::build(&program);
+        let declared = program.types.iter().map(|(id, _)| HirType::User(*id));
+        let bare: Vec<HirType> = declared
+            .chain([HirType::I32, HirType::String, HirType::Ptr(None)])
+            .collect();
+
+        let fixed = |elem: &HirType| HirType::Array {
+            elem: Box::new(elem.clone()),
+            size: ArraySize::Static(2),
+        };
+        let pair = |elem: &HirType| {
+            HirType::Tuple(TupleShape::unlabelled(vec![HirType::I32, elem.clone()]))
+        };
+        let nullable = |elem: &HirType| HirType::Nullable(Box::new(elem.clone()));
+        for ty in &bare {
+            let held_types = [
+                ty.clone(),
+                fixed(ty),
+                pair(ty),
+                nullable(ty),
+                fixed(&pair(ty)),
+            ];
+            for held in held_types {
+                assert_eq!(
+                    facts.names_no_storage(&held),
+                    program.names_no_storage(&held),
+                    "{held:?}"
+                );
+            }
+        }
+        assert!(facts.names_no_storage(&pair(&HirType::I32)));
+        assert!(facts.names_no_storage(&fixed(&HirType::I32)));
     }
 
     /// The fixture `lends_arg` is asked of: a callee that only reads its

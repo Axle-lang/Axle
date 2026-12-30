@@ -11,6 +11,8 @@
 //! workspace compiles.
 
 use crate::expr::{HirExpr, HirExprKind};
+#[cfg(doc)]
+use crate::stmt::HirBlock;
 
 impl HirExpr {
     /// The sub-expressions `self` is made of as a value, or `None` when `self`
@@ -176,8 +178,30 @@ impl HirExpr {
         }
     }
 
+    /// [`Self::value_leaves`], where a block whose tail only carries its value
+    /// past the block's releases ([`HirBlock::value_only_its_tail_reads`]) is what
+    /// the binding was made from: the leaves as the source wrote them.
+    pub fn value_leaves_through_carriers(&self) -> Vec<&HirExpr> {
+        let carried = if let HirExprKind::Block(block) = &self.kind {
+            block.value_only_its_tail_reads()
+        } else {
+            None
+        };
+        let children = match carried {
+            Some(made) => Some(vec![made]),
+            None => self.value_children(),
+        };
+        match children {
+            Some(children) => children
+                .into_iter()
+                .flat_map(HirExpr::value_leaves_through_carriers)
+                .collect(),
+            None => vec![self],
+        }
+    }
+
     /// Withdraw the `branchless` stamp from every `??` `self`'s value is made
-    /// of.
+    /// of, read through casts.
     ///
     /// The stamp promises the fallback evaluates harmlessly on the present path.
     /// A pass that gives a leaf a side effect of its own (a count raised ahead of
@@ -186,6 +210,9 @@ impl HirExpr {
     pub fn withdraw_branchless_coalesce(&mut self) {
         if let HirExprKind::NullCoalesce(nc) = &mut self.kind {
             nc.branchless = false;
+        }
+        if let HirExprKind::Cast(cast) = &mut self.kind {
+            cast.expr.withdraw_branchless_coalesce();
         }
         if let Some(children) = self.value_children_mut() {
             for child in children {

@@ -85,9 +85,7 @@ impl AllocationSite {
     /// `None` when a producer owes the proof: a heap site a `let` binds.
     ///
     /// `in_place` is what the site's position recorded of where its value
-    /// goes. A value written into a parameter's name is the frame's through the
-    /// entry binding that name is given, whatever the stamp says of the slot; a
-    /// store that binding cannot release files its own verdict first. A buffer
+    /// goes. A buffer
     /// carries no stamp: written into a name that stays, it is the frame's as a
     /// bound buffer is; with no position at all no name holds it, a declared
     /// leak; anywhere else it leaves by what its position recorded.
@@ -98,11 +96,6 @@ impl AllocationSite {
             (SiteTier::Arena, _, _) => Some(tier_site(ReclaimingTier::ArenaRewind)),
             (SiteTier::Counted, _, _) => Some(counted_site()),
             (SiteTier::HeapObject { .. } | SiteTier::HeapBuffer, SitePosition::Bound, _) => None,
-            (
-                SiteTier::HeapObject { .. } | SiteTier::HeapBuffer,
-                SitePosition::InPlace,
-                InPlace::WrittenIntoParameter,
-            ) => Some(in_frame().facts()),
             (SiteTier::HeapObject { escape }, SitePosition::InPlace, _) => {
                 Some(HeapSite::in_place(self.id, escape, in_place.departures()).facts())
             }
@@ -112,7 +105,9 @@ impl AllocationSite {
             (
                 SiteTier::HeapBuffer,
                 SitePosition::InPlace,
-                InPlace::WrittenInto(RecordedDepartures::Unrecorded),
+                InPlace::WrittenInto(
+                    RecordedDepartures::Unrecorded | RecordedDepartures::OnlyAPart,
+                ),
             ) => Some(in_frame().facts()),
             (
                 SiteTier::HeapBuffer,

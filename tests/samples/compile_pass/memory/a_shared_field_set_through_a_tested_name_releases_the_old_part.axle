@@ -1,0 +1,106 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: [1] tested [11]
+// EXPECTED_STDOUT: [2] early [12]
+// EXPECTED_STDOUT: [3] nested [13]
+// EXPECTED_STDOUT: [5] slot [4][14]
+// EXPECTED_STDOUT: nothing to set
+// ALLOC_BALANCED
+
+// Testing a nullable against `null` narrows its name. A `Shared` field set through the
+// narrowed name lets go of what it held, as it does through a name that was never null.
+class Part {
+    pub v : i32;
+
+    Part(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        print("[${self.v}]");
+    }
+}
+
+class Owner {
+    pub part : Shared<Part>;
+
+    Owner(v : i32) {
+        self.part = share new Part(v);
+    }
+}
+
+class Outer {
+    pub owner : Owner;
+
+    Outer(v : i32) {
+        self.owner = new Owner(v);
+    }
+}
+
+@inline(never)
+fn owner(v : i32) : Owner | null {
+    if (v < 0) {
+        return null;
+    }
+    return new Owner(v);
+}
+
+@inline(never)
+fn outer(v : i32) : Outer | null {
+    if (v < 0) {
+        return null;
+    }
+    return new Outer(v);
+}
+
+@inline(never)
+fn setTested(v : i32) : void {
+    let held : Owner | null = owner(v);
+    if (held != null) {
+        held.part = share new Part(v + 10);
+        print(" tested ");
+    } else {
+        print("nothing to set");
+    }
+}
+
+@inline(never)
+fn setAfterEarlyReturn(v : i32) : void {
+    let held : Owner | null = owner(v);
+    if (held == null) {
+        return;
+    }
+    held.part = share new Part(v + 10);
+    print(" early ");
+}
+
+@inline(never)
+fn setNested(v : i32) : void {
+    let held : Outer | null = outer(v);
+    if (held != null) {
+        held.owner.part = share new Part(v + 10);
+        print(" nested ");
+    }
+}
+
+@inline(never)
+fn setInASlot(v : i32) : void {
+    let owners : Owner[] = new Owner[2];
+    owners[0] = new Owner(v);
+    owners[1] = new Owner(v + 1);
+    owners[v - 3].part = share new Part(v + 10);
+    print(" slot ");
+}
+
+fn main() : i32 {
+    setTested(1);
+    println("");
+    setAfterEarlyReturn(2);
+    println("");
+    setNested(3);
+    println("");
+    setInASlot(4);
+    println("");
+    setTested(-1);
+    println("");
+    return 0;
+}

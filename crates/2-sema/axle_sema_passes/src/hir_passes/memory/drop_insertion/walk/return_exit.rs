@@ -65,6 +65,7 @@ impl Walker<'_> {
                 // scratch passed borrowed into the returned call, which
                 // E0513 forbids the callee from handing back).
                 let escaping = self.kept_at_return(&e);
+                self.note_counts_left(&e, &escaping);
                 match self.reads_freeable_owning_binding(&e, &escaping) {
                     // A freeable scratch hides in the value: hoist the value,
                     // free every owning binding except the ones it aliases.

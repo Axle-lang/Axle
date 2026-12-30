@@ -46,6 +46,7 @@ use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
+use crate::hir_builder::expr::mem::value_gestures;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::stmt::block;
 use crate::hir_builder::types::resolve_type;
@@ -71,6 +72,7 @@ pub(crate) fn catch_expr(
 
     // 1. Lower the protected expression; its HIR type is the result type.
     let body_hir = convert_expression(ctx, body);
+    value_gestures::note_whole_read(ctx, &body_hir);
     let result_ty = body_hir.ty.clone();
 
     // 2. Result temp `__catch_tmp : T`, written on both arms.

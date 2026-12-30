@@ -1,5 +1,6 @@
 //! Whether an expression may be evaluated again, or in another position, without
 //! anyone being able to tell: `HirExpr::is_binding_place`,
+//! `HirExpr::is_readable_twice`,
 //! `HirExpr::is_repeatable_operand`, `HirExpr::is_function_of_bindings` and
 //! `HirArithBinary::can_trap`.
 //!
@@ -44,6 +45,26 @@ impl HirExpr {
                 | HirExprKind::Param(_)
                 | HirExprKind::Global(_)
                 | HirExprKind::SelfExpr
+        )
+    }
+
+    /// `true` for a place that reading again reaches without running anything: a name,
+    /// a field down a chain of names, or a slot at an index that is arithmetic over
+    /// names. A cast on the way names the same storage.
+    ///
+    /// For a store that reads what it displaces before it writes. A call may act, and a
+    /// dereference may follow a pointer the store moves: both are refused.
+    pub fn is_readable_twice(&self) -> bool {
+        let place = self.peel_casts();
+        if let HirExprKind::Field(read) | HirExprKind::SafeField(read) = &place.kind {
+            return read.receiver.is_readable_twice();
+        }
+        if let HirExprKind::Index(slot) = &place.kind {
+            return slot.receiver.is_readable_twice() && slot.idx.is_pure_arith_leaf();
+        }
+        matches!(
+            place.kind,
+            HirExprKind::SelfExpr | HirExprKind::Param(_) | HirExprKind::Local(_)
         )
     }
 
@@ -289,7 +310,7 @@ impl HirArithBinary {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LocalId, StringId, TypeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, StringId, TypeId};
     use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::HirType;
@@ -298,7 +319,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::expr::{HirCallExpr, HirCallTarget, HirCastExpr, HirFieldExpr};
+    use crate::expr::{HirCallExpr, HirCallTarget, HirCastExpr, HirFieldExpr, HirIndexExpr};
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)
@@ -353,6 +374,51 @@ mod tests {
         assert!(!cast(CastKind::SharedPayload, local()).is_binding_place());
         assert!(!field_of(cast(CastKind::SharedPayload, local())).is_binding_place());
         assert!(!expr(HirExprKind::IntLiteral(1)).is_binding_place());
+    }
+
+    fn slot_of(array: HirExpr, index: HirExpr) -> HirExpr {
+        expr(HirExprKind::Index(HirIndexExpr {
+            receiver: Box::new(array),
+            idx: Box::new(index),
+            idx_signedness: Default::default(),
+            check: Default::default(),
+            len_source: Default::default(),
+            bytes: Default::default(),
+        }))
+    }
+
+    fn a_call() -> HirExpr {
+        expr(HirExprKind::Call(HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(0)),
+            args: Vec::new(),
+            callee_span: Span::dummy(),
+            effect: Default::default(),
+        }))
+    }
+
+    #[test]
+    fn test_is_readable_twice_accepts_names_fields_slots_and_the_casts_between() {
+        assert!(local().is_readable_twice());
+        assert!(expr(HirExprKind::SelfExpr).is_readable_twice());
+        assert!(field_of(cast(CastKind::NullableUnwrap, local())).is_readable_twice());
+        assert!(field_of(cast(CastKind::SharedPayload, field_of(local()))).is_readable_twice());
+        assert!(field_of(slot_of(field_of(local()), local())).is_readable_twice());
+    }
+
+    /// Wherever the call sits, a second reading would run it again.
+    #[test]
+    fn test_is_readable_twice_refuses_a_call_at_every_depth() {
+        assert!(!a_call().is_readable_twice());
+        assert!(!field_of(cast(CastKind::NullableUnwrap, a_call())).is_readable_twice());
+        assert!(!slot_of(local(), a_call()).is_readable_twice());
+        assert!(!field_of(slot_of(a_call(), local())).is_readable_twice());
+    }
+
+    /// A pointer may be moved by the very store that reads through it.
+    #[test]
+    fn test_is_readable_twice_refuses_a_dereference() {
+        let through = expr(HirExprKind::Deref(Box::new(local())));
+        assert!(!field_of(through).is_readable_twice());
     }
 
     /// Gives an arithmetic node the overflow verdict a test is about, leaving

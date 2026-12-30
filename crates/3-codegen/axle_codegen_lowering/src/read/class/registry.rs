@@ -9,14 +9,20 @@ use axle_hir_core::ids::{FunctionId, TypeId};
 use super::hierarchy;
 use crate::ProgramCodegen;
 
-/// The destructor of `id`, or `None` when tearing an instance down runs none.
+/// What tears down an object owned under the type `id`, subclasses included, or
+/// `None` when it runs nothing (`DtorIndex::of_object`).
+pub(crate) fn object_teardown(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> Option<FunctionId> {
+    cg.indices.destructors.of_object(id)
+}
+
+/// The destructor of an object of exactly `id`, or `None` when tearing one down
+/// runs none.
 ///
 /// Nominated by `HirFunctionKind::Destructor { class }`, with a name-based
-/// fallback for the stdlib's rewritten symbols. **The only reader of the map**:
-/// releasing an instance against a different answer than its allocation was
-/// gated on is a mismatched free.
+/// fallback for the stdlib's rewritten symbols. A release that knows only the
+/// type of the owner asks [`object_teardown`].
 pub(crate) fn destructor(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> Option<FunctionId> {
-    cg.indices.destructors.get(&id).copied()
+    cg.indices.destructors.of_exactly(id)
 }
 
 /// The constructor `id` declares when it declares exactly one, never an

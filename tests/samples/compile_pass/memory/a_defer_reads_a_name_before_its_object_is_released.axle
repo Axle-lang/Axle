@@ -1,0 +1,99 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: read 1 -1 -2 field
+// EXPECTED_STDOUT: read 3 read 3 -3 -4 twice
+// EXPECTED_STDOUT: read 5 -5 -6 early 1
+// EXPECTED_STDOUT: read 7 -7 -8 raised
+// EXPECTED_STDOUT: read 10 -10 -9 passed
+// ALLOC_BALANCED
+//
+// A `defer` may read any name declared before it. A later store can make such a name the
+// one that releases an object: the release still waits for the deferred body.
+
+class Node {
+    pub value : i32;
+
+    Node(value : i32) {
+        self.value = value;
+    }
+
+    drop() {
+        print("-${self.value} ");
+    }
+}
+
+class Holder {
+    pub node : Node | null;
+
+    Holder(value : i32) {
+        self.node = new Node(value);
+    }
+}
+
+fn show(node : Node | null) : void {
+    print("read ${node?.value ?? 0} ");
+}
+
+/// The store gives `held` the object the field had.
+fn field_replaced() : void {
+    var h = new Holder(1);
+    let held = h.node;
+    defer show(held);
+    h.node = new Node(2);
+}
+
+/// Two deferred bodies read it, one of them from an inner block that ends first.
+fn read_twice() : void {
+    var h = new Holder(3);
+    let held = h.node;
+    defer show(held);
+    {
+        defer show(held);
+        h.node = new Node(4);
+    }
+}
+
+/// The function leaves by an early return.
+fn left_early(leave : bool) : i32 {
+    var h = new Holder(5);
+    let held = h.node;
+    defer show(held);
+    h.node = new Node(6);
+    if (leave) {
+        return 1;
+    }
+    return 0;
+}
+
+/// The function leaves by an exception.
+fn left_by_raising() : void ! Exception {
+    var h = new Holder(7);
+    let held = h.node;
+    defer show(held);
+    h.node = new Node(8);
+    throw Exception("stop");
+}
+
+/// A variable takes over the object another name had.
+fn passed_on() : void {
+    var first = new Node(9);
+    defer show(first);
+    var next = new Node(10);
+    first = next;
+}
+
+fn main() : i32 {
+    field_replaced();
+    println("field");
+    read_twice();
+    println("twice");
+    let left = left_early(true);
+    println("early ${left}");
+    try {
+        left_by_raising();
+    } catch e : Exception {
+        println("raised");
+    }
+    passed_on();
+    println("passed");
+    return 0;
+}

@@ -151,6 +151,14 @@ impl HirType {
         self.future_value().unwrap_or(self)
     }
 
+    /// `T | null` for a `T`, the type itself when it is nullable already.
+    pub fn or_null(self) -> HirType {
+        match matches!(self, HirType::Nullable(_)) {
+            true => self,
+            false => HirType::Nullable(Box::new(self)),
+        }
+    }
+
     /// The non-null projection of a `Nullable<T>` — `T` for `T | null`, the
     /// type itself for every other shape. A safe-navigation (`?.`) else-branch
     /// has proven the receiver non-null, so its member lowers against `T`, not
@@ -567,6 +575,23 @@ mod tests {
         for t in non_class() {
             assert_eq!(t.peel_class_id(), t.peel_class_id_through_array());
         }
+    }
+
+    // ── or_null ─────────────────────────────────────────────────────────────
+
+    #[test]
+    fn test_or_null_adds_one_layer_and_peeling_takes_it_back() {
+        for present in non_class() {
+            let nullable = present.clone().or_null();
+            assert_eq!(nullable, HirType::Nullable(Box::new(present.clone())));
+            assert_eq!(*nullable.peel_nullable(), present);
+        }
+    }
+
+    #[test]
+    fn test_or_null_of_a_nullable_is_itself() {
+        let nullable = cls().or_null();
+        assert_eq!(nullable.clone().or_null(), nullable);
     }
 
     // ── peel_nullable ───────────────────────────────────────────────────────

@@ -74,6 +74,14 @@ impl Walker<'_> {
         if !value.ty.is_strong_refcounted() {
             return;
         }
+        // A widening (`(c ? a : b) as Shared<T> | null`) carries the choice under
+        // it, and each path of that choice raises its own.
+        if let HirExprKind::Cast(cast) = &mut value.kind {
+            if cast.expr.ty.is_strong_refcounted() {
+                self.own_value(&mut cast.expr);
+                return;
+            }
+        }
         match value.is_branching_value() {
             true => {
                 self.own_every_path(value);
@@ -158,15 +166,17 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ops::CastKind;
     use axle_hir_core::positions::{FieldIndex, VariantIndex};
-    use axle_hir_core::ty::HirType;
+    use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use axle_hir::expr::{
-        HirConditional, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm, HirMatchTypePattern,
-        HirNullCoalesce,
+        HirCastExpr, HirConditional, HirMatch, HirMatchArm, HirMatchType, HirMatchTypeArm,
+        HirMatchTypePattern, HirNullCoalesce,
     };
     use axle_hir::pattern::HirPattern;
     use axle_hir::program::{HirFunction, HirLocal, HirProgram};
+    use axle_hir::query::Probe;
     use axle_hir::stmt::HirVariableDecl;
 
     use super::super::run;
@@ -678,6 +688,48 @@ mod tests {
         let zero = expr(HirType::I32, HirExprKind::IntLiteral(0));
         let value = returned(element(zero, shared_ty()));
         assert!(matches!(value.kind, HirExprKind::Index(_)));
+    }
+
+    /// `value as Shared<i32> | null`, the widening a nullable slot takes.
+    fn widened(value: HirExpr) -> HirExpr {
+        let to = HirType::Nullable(Box::new(shared_ty()));
+        expr(
+            to.clone(),
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(value),
+                to,
+                kind: CastKind::NullableWrap,
+                signedness: ScalarSignedness::Signed,
+                narrowing_fit: Default::default(),
+            }),
+        )
+    }
+
+    /// How many counts the pass raises in `value`, once a `return` takes it.
+    fn counts_raised(value: HirExpr) -> usize {
+        let mut raised = 0;
+        returned(value).any_expr(|e| {
+            raised += usize::from(matches!(e.kind, HirExprKind::RefcountInc { .. }));
+            Probe::Descend
+        });
+        raised
+    }
+
+    /// Whichever branch runs hands over a live handle, so each raises its own
+    /// count, widened or not.
+    #[test]
+    fn test_own_value_a_widened_choice_raises_one_count_per_live_branch() {
+        let choice = || ternary(handle(1), handle(2));
+        assert_eq!(counts_raised(choice()), 2);
+        assert_eq!(counts_raised(widened(choice())), 2);
+        assert_eq!(counts_raised(widened(widened(choice()))), 2);
+    }
+
+    /// The fresh branch already owns a count; only the live one raises.
+    #[test]
+    fn test_own_value_a_widened_choice_leaves_its_fresh_branch_alone() {
+        let choice = ternary(fresh_handle(), widened(handle(2)));
+        assert_eq!(counts_raised(widened(choice)), 1);
     }
 
     #[test]

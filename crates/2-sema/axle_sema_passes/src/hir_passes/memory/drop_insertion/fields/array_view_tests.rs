@@ -88,6 +88,79 @@ fn main() : i32 { return 0; }
     ));
 }
 
+/// The body of a template calls through its bound, which names no function: no run executes
+/// it, so it keeps no view. Its instances are read instead.
+#[test]
+fn test_array_view_only_a_template_could_keep_leaves_the_displaced_release() {
+    let unused = "trait Maker<L> { fn make(self) : L; }
+class Unused<L, S : Maker<L>> {
+    source : S;
+    Unused(own source : S) { self.source = source; }
+    fn one(self) : L { return self.source.make(); }
+}
+";
+    let viewed = "fn cellsOf(r : Ring) : i64[] { return r.cells; }
+fn main() : i32 { return 0; }
+";
+    assert!(displaced_buffer_is_released(viewed));
+    assert!(displaced_buffer_is_released(&format!("{unused}{viewed}")));
+}
+
+/// An instance of a template that keeps the view does run.
+#[test]
+fn test_array_view_an_instance_keeps_drops_the_displaced_release() {
+    let keeper = "class Keeper<T> {
+    kept : T;
+    Keeper(own first : T) { self.kept = first; }
+    pub fn first(self, mut r : Ring) : i64 { let c = r.cells; r.grow(8); return c[0]; }
+}
+";
+    let unused = "fn main() : i32 { return 0; }";
+    let used = "fn main() : i32 {
+    var r = new Ring(2);
+    let k = new Keeper<i32>(1);
+    return k.first(mut r) as i32;
+}";
+    assert!(displaced_buffer_is_released(&format!("{keeper}{unused}")));
+    assert!(!displaced_buffer_is_released(&format!("{keeper}{used}")));
+}
+
+/// A generic function is a template too: only the call that builds an instance counts.
+#[test]
+fn test_array_view_a_generic_function_keeps_counts_once_called() {
+    let late =
+        "fn late<T>(own first : T, mut r : Ring) : i64 { let c = r.cells; r.grow(8); return c[0]; }
+";
+    let unused = "fn main() : i32 { return 0; }";
+    let used = "fn main() : i32 { var r = new Ring(2); return late<i32>(1, mut r) as i32; }";
+    assert!(displaced_buffer_is_released(&format!("{late}{unused}")));
+    assert!(!displaced_buffer_is_released(&format!("{late}{used}")));
+}
+
+/// An instance reached only through another instance runs as well.
+#[test]
+fn test_array_view_an_instance_inside_an_instance_drops_the_displaced_release() {
+    let nested = "class Inner<T> {
+    kept : T;
+    Inner(own k : T) { self.kept = k; }
+    pub fn first(self, mut r : Ring) : i64 { let c = r.cells; r.grow(8); return c[0]; }
+}
+class Outer<T> {
+    inner : Inner<T>;
+    Outer(own k : T) { self.inner = new Inner<T>(k); }
+    pub fn first(self, mut r : Ring) : i64 { return self.inner.first(mut r); }
+}
+";
+    let unused = "fn main() : i32 { return 0; }";
+    let used = "fn main() : i32 {
+    var r = new Ring(2);
+    let k = new Outer<i32>(1);
+    return k.first(mut r) as i32;
+}";
+    assert!(displaced_buffer_is_released(&format!("{nested}{unused}")));
+    assert!(!displaced_buffer_is_released(&format!("{nested}{used}")));
+}
+
 /// A class whose array field holds objects, with the method that replaces it.
 const BAG: &str = "class Node {
     pub v : i64;
@@ -119,4 +192,26 @@ fn main() : i32 {{
 "
     ));
     assert!(!grow_releases_the_displaced_buffer(&program, "Bag.grow"));
+}
+
+/// The name a loop walks the same buffer under is no source's to store through, so it only
+/// matters whether the buffer is replaced while the loop runs.
+#[test]
+fn test_array_view_of_objects_a_loop_walks_leaves_the_displaced_release() {
+    let released_beside = |body: &str| {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{BAG}fn total(mut b : Bag) : i64 {{ var s : i64 = 0; {body} return s; }}
+fn main() : i32 {{ return 0; }}"
+        ));
+        grow_releases_the_displaced_buffer(&program, "Bag.grow")
+    };
+    assert!(released_beside(
+        "b.grow(1); for (n of b.items) { s = s + n.v; }"
+    ));
+    assert!(released_beside(
+        "for (n of b.items) { s = s + n.v; } b.grow(3);"
+    ));
+    assert!(!released_beside(
+        "for (n of b.items) { s = s + n.v; b.grow(3); }"
+    ));
 }

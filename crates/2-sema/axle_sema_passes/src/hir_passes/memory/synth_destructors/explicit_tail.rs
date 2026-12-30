@@ -35,7 +35,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, HirVisit};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::field_cleanup::{field_cleanup_stmts_with_receiver, OwnedField};
-use super::plan::{base_dtor_chain_stmt, DtorFacts};
+use super::plan::{destructor_on_self, DtorFacts};
 use super::teardown_set::TeardownSet;
 use crate::hir_passes::LocalMinter;
 
@@ -118,7 +118,7 @@ impl ExplicitTail {
             f.body.stmts.extend(release);
         }
         if let Some(base) = self.base {
-            let chain = base_dtor_chain_stmt(ids, class, self_param, base, span);
+            let chain = destructor_on_self(ids, class, self_param, base, span);
             f.body.stmts.push(chain);
         }
         minter.commit_to(f);

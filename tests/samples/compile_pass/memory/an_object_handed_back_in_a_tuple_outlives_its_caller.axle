@@ -1,0 +1,45 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// `pair` hands its argument back inside a tuple. The object then belongs to
+// whoever reads the tuple, so `make` must not release it on the way out. A tuple releases nothing it
+// holds: the reader drops the object by hand.
+
+class Node {
+    pub value : i32;
+    pub items : i32[];
+
+    Node(value : i32) {
+        self.value = value;
+        self.items = new i32[4];
+    }
+}
+
+fn pair(node : Node) : (Node, i32) {
+    return (node, 1);
+}
+
+fn make(value : i32) : (Node, i32) {
+    let node = new Node(value);
+    return pair(node);
+}
+
+fn overwrite(value : i32) : i32 {
+    var total = 0;
+    for i of 0..4 {
+        let other = new Node(value + 100);
+        total += other.value;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    for i of 0..20 {
+        let made = make(i);
+        overwrite(i);
+        if (made.0.value != i) { return 1; }
+        let node = made.0;
+        drop node;
+    }
+    return 0;
+}

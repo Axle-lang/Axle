@@ -14,6 +14,8 @@
 
 use std::fmt::{Debug, Display};
 
+use axle_hir_core::ids::TypeId;
+
 /// An index receiver that is neither pointer nor array, shared by the read and
 /// write paths through `crate::mem::compute_index_gep`.
 pub fn index_receiver_not_indexable(other: impl Debug) -> String {
@@ -254,8 +256,19 @@ pub const BUFFER_SLOT_WALK_NOT_ARRAY: &str =
     "a per-slot buffer release was asked of a type that is not an array — the \
      release statement and its operand's type disagree";
 
-/// An enum payload classified `DynArray` carries a type that is not an array:
-/// the classifier and the teardown disagree about what a dynamic array is.
-pub const DYN_ARRAY_PAYLOAD_NOT_ARRAY: &str =
-    "an enum payload classified as a dynamic array has a non-array type — the \
-     payload classifier drifted from the teardown";
+/// A release names an enum whose stamped teardown is missing, or names a variant
+/// or a field the declaration does not have.
+pub fn enum_teardown_unknown(enum_ty: TypeId) -> String {
+    format!(
+        "enum {:?} is released and its teardown does not match its \
+         declaration — `hir_analyses::enum_teardown` stamps every enum that owns \
+         a payload",
+        enum_ty
+    )
+}
+
+/// An enum payload is stamped with the release of a value laid out in place,
+/// where the teardown holds the pointer it loaded out of the payload.
+pub const ENUM_PAYLOAD_NOT_A_POINTER: &str =
+    "an enum payload is stamped as a value released in place — a payload the enum \
+     releases is always a pointer";

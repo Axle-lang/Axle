@@ -2,17 +2,16 @@
 //!
 //! Entry: a binding's declared type and the program's type facts. Exit: one
 //! answer per slot shape — a teardown to dispatch, a count to balance, a heap
-//! object or an inner buffer to free, a struct laid out in a frame array.
+//! object or an inner buffer to free, an array laid out in the frame.
 //!
 //! Each reads the type alone: who may release the slots is
 //! [`super::elem_ownership`]'s question.
 
-use std::collections::HashSet;
-
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, InlineSlots, SlotOwnership};
 
-use axle_hir::program::{self, HirTypeDef};
+use axle_hir::program;
 
 use crate::hir_passes::memory::slot_tables::SlotTables;
 
@@ -39,11 +38,30 @@ impl SlotTables<'_> {
         match asked_of {
             AskedOf::ObjectArrays => holds_objects,
             AskedOf::TeardownArrays => {
-                holds_objects
-                    || has_refcount_slot(ty)
-                    || InlineValueElements::of(ty, self.destructors, self.types).is_some()
+                holds_objects || has_refcount_slot(ty) || self.frame_slots(ty).is_some()
             }
         }
+    }
+
+    /// Whether the slots of a `T[]` of type `ty` each give an object back at its teardown.
+    pub(super) fn release_an_object_each(&self, ty: &HirType) -> bool {
+        let HirType::Array {
+            size: ArraySize::Dynamic,
+            elem,
+        } = ty
+        else {
+            return false;
+        };
+        matches!(
+            self.cleanup_of(elem, ElementOwnership::owns_objects()),
+            ArrayElementCleanup::DtorThenFree(_) | ArrayElementCleanup::TraitObject(_)
+        )
+    }
+
+    /// The slots of a `T[N]` local, when each owes a release once the array is proven
+    /// the only holder of what they hold.
+    pub(in super::super) fn frame_slots(&self, ty: &HirType) -> Option<InlineSlots> {
+        self.inline_slots(ty, ElementOwnership::of_every_slot(SlotOwnership::Owned))
     }
 
     /// Whether a dynamic `T[]` of this declared type owes a per-slot teardown.
@@ -68,39 +86,6 @@ impl SlotTables<'_> {
     }
 }
 
-/// The struct elements of a `T[N]` laid out in the frame, each owing a
-/// teardown of the storage its fields hold.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(in super::super) struct InlineValueElements {
-    pub(in super::super) struct_id: TypeId,
-    pub(in super::super) count: u64,
-}
-
-impl InlineValueElements {
-    /// `Some` when `ty` is a static array of a struct with a destructor.
-    pub(in super::super) fn of(
-        ty: &HirType,
-        has_dtor: &HashSet<TypeId>,
-        types: &[(TypeId, HirTypeDef)],
-    ) -> Option<Self> {
-        let HirType::Array {
-            size: ArraySize::Static(count),
-            elem,
-        } = ty
-        else {
-            return None;
-        };
-        let HirType::User(struct_id) = elem.as_ref() else {
-            return None;
-        };
-        (has_dtor.contains(struct_id) && axle_hir::program::is_struct_value(types, *struct_id))
-            .then_some(Self {
-                struct_id: *struct_id,
-                count: *count,
-            })
-    }
-}
-
 /// The element a dynamic `T[]` of this declared type holds.
 ///
 /// [`HirType::peel_pointer`] covers the `HeapOwned<elem>` spelling a buffer
@@ -117,16 +102,16 @@ fn dynamic_slot_element(ty: &HirType) -> Option<&HirType> {
 }
 
 /// The type a slot's release is chosen by, unless the slots are `Shared<U>` /
-/// `Weak<U>`: those are refcount arithmetic, not releases, and `classify` routes
-/// them before it ever asks about ownership.
+/// `Weak<U>`, `| null` or not: those are refcount arithmetic, not releases, and
+/// `classify` routes them before it ever asks about ownership.
 fn released_slot_class(ty: &HirType) -> Option<TypeId> {
     dynamic_slot_element(ty)
-        .filter(|elem| !matches!(elem, HirType::HeapShared(_) | HirType::HeapWeak(_)))
+        .filter(|elem| !elem.is_counted_handle())
         .and_then(HirType::peel_class_id)
 }
 
 /// Whether a dynamic `T[]` of this declared type holds slots that owe a
-/// refcount release — the `Shared<U>` / `Weak<U>` arrays.
+/// refcount release — the `Shared<U>` / `Weak<U>` arrays, `| null` or not.
 ///
 /// They are not object owners ([`SlotTables::owes_teardown`] excludes them: a
 /// decrement balances a count, it does not free storage), but they are still
@@ -134,8 +119,7 @@ fn released_slot_class(ty: &HirType) -> Option<TypeId> {
 /// proof is asked about them for that reason, and the same store-never-read
 /// walk answers it.
 fn has_refcount_slot(ty: &HirType) -> bool {
-    dynamic_slot_element(ty)
-        .is_some_and(|elem| matches!(elem, HirType::HeapShared(_) | HirType::HeapWeak(_)))
+    dynamic_slot_element(ty).is_some_and(HirType::is_counted_handle)
 }
 
 /// Whether a dynamic `T[]` of this declared type holds buffers of its own — a
@@ -168,6 +152,7 @@ fn shapes(
     plain : Square[],
     behind_trait : Shape[],
     counted : Shared<Square>[],
+    maybe_counted : (Shared<Tracked> | null)[],
     buffers : i32[][],
     scalars : i32[]
 ) : i32 { return 0; }
@@ -201,7 +186,14 @@ fn main() : i32 { return 0; }
     fn test_slot_tables_teardown_arrays_add_the_counted_slots() {
         assert_eq!(
             covered(AskedOf::TeardownArrays),
-            ["tracked", "plain", "behind_trait", "counted", "buffers"]
+            [
+                "tracked",
+                "plain",
+                "behind_trait",
+                "counted",
+                "maybe_counted",
+                "buffers"
+            ]
         );
     }
 }

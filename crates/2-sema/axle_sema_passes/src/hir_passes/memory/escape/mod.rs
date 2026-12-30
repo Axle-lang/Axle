@@ -55,6 +55,8 @@ mod frame_confinement;
 mod handover;
 #[cfg(test)]
 mod kept_aggregate_tests;
+#[cfg(test)]
+mod number_read_tests;
 mod one_tier;
 mod origin;
 mod overwritten_fields;
@@ -73,7 +75,6 @@ mod struct_literal_tests;
 #[cfg(test)]
 mod tests;
 
-use axle_hir::expr::HirExprKind;
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::HirVisitMut;
 
@@ -92,55 +93,6 @@ pub(in crate::hir_passes) use escaping_allocations::escaping_allocations;
 /// The `let`-init origin map both escape walkers key their reassignment
 /// reconciliation on, re-exported for the passes downstream of this one.
 pub(in crate::hir_passes) use origin::{OriginMap, OriginVariants};
-
-/// Peel a field / element read to the container it projects out of, when the
-/// read's value could dangle if the container were freed: `obj.field` /
-/// `arr[i]` (and the null-safe `obj?.field`) yield the `receiver`; anything
-/// else — or a value that cannot dangle — yields `None`. Both escape walkers
-/// (the stack-promotion `collector::mark_if_heap` and the arena `FrameWalker`)
-/// recurse into this receiver so a field value that escapes — returned,
-/// thrown, or captured by `spawn` — keeps its *container* heap-resident: the
-/// container owns the field's allocation, and a stack/arena promotion would
-/// fire its destructor at scope exit and free that allocation while the
-/// escapee still points at it (a use-after-free, e.g. a worker thread reading
-/// `job.dayState` after `job` was dropped).
-///
-/// The guard is the field value's type: a **by-value scalar** read
-/// (`i32`/`f64`/`bool`/`char`/…) copies a self-contained value that cannot
-/// alias the container's storage, so the container stays promotable — the
-/// `escape_runs_before_slot_class` invariant locks this (`return b.value` over
-/// a scalar field must still stack-promote `new Box(42)`). Only a
-/// pointer-/buffer-bearing value (a class pointer, `string`, array, …) can
-/// outlive the container as a dangling reference, so only those peel.
-///
-/// # A handle that pays its own count
-///
-/// The peel describes a receiver's stake in what escapes *through* it. Each
-/// classifier first asks the escaping value itself whether it needs its
-/// container at all: a strong `Shared<T>` read through a pure projection
-/// ([`axle_hir::expr::HirExpr::is_counted_projection`]) does not. Every place that
-/// keeps one pays its own count — `refcount_balance` writes the `RefcountInc`
-/// at a `return`, a field or slot store and a `let` alias, a callee keeping a
-/// `Consumes` parameter at its own store, a launch raises it for the task, a
-/// heap closure environment for its capture — so the container's teardown drops
-/// only its own, and the container stays promotable and released.
-///
-/// Asked of the escaping value only, never of a receiver met while peeling: in
-/// `return o.table.child` the handle is the receiver of a pointer the shared
-/// object owns, which takes no count, so `o`'s count keeps the object alive and
-/// `o` escapes.
-pub(in crate::hir_passes) fn peel_escape_receiver(
-    expr: &axle_hir::expr::HirExpr,
-) -> Option<&axle_hir::expr::HirExpr> {
-    if expr.ty.is_by_value_scalar() {
-        return None;
-    }
-    match &expr.kind {
-        HirExprKind::Field(f) | HirExprKind::SafeField(f) => Some(&f.receiver),
-        HirExprKind::Index(i) => Some(&i.receiver),
-        _ => None,
-    }
-}
 
 /// **Mandatory.** Stamp every allocation and closure with whether it outlives
 /// the scope that made it ([`axle_hir_core::verdict::AllocEscape`]).

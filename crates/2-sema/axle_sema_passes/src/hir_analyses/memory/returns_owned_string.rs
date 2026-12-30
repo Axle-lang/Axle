@@ -182,8 +182,15 @@ impl<'a> OwningValues<'a> {
         held.values
     }
 
-    /// `true` when `value` produces, or forwards, a freshly-owned buffer.
+    /// Whether every value `value` may be is the caller's to release.
     fn produces(&self, value: &HirExpr) -> bool {
+        let mut values = value.value_leaves().into_iter();
+        values.all(|value| self.is_owned(value))
+    }
+
+    /// Whether `value`, one value and no choice, is a freshly-owned buffer, made here or
+    /// handed on.
+    fn is_owned(&self, value: &HirExpr) -> bool {
         match value.storage_origin() {
             // A literal is static storage: releasing it does nothing.
             StorageOrigin::StringConcat | StorageOrigin::StringLiteral => true,

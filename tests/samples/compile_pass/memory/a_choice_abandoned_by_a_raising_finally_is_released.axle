@@ -1,0 +1,46 @@
+// A `return` picks a new object, then its `finally` throws: the object that was made is
+// released, and the other branch is not touched.
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: got 1 -1 got 2 -2 -1 caught -2 caught
+// ALLOC_BALANCED
+
+class A {
+    pub v : i32;
+
+    A(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        print("-${self.v} ");
+    }
+}
+fn turns(n : i32) : i32 {
+    var k = 0;
+    while (k < n) {
+        k += 1;
+    }
+    return k;
+}
+fn raise(k : i32) : void ! Exception {
+    if (turns(k) > 0) { throw Exception("m"); }
+}
+fn pick(c : bool, k : i32) : A ! Exception {
+    try {
+        return c ? new A(1) : new A(2);
+    } finally {
+        raise(k);
+    }
+}
+fn main() : i32 {
+    for (k of 0..4) {
+        try {
+            let a = pick(k % 2 == 0, k / 2);
+            print("got ${a.v} ");
+        } catch e : Exception {
+            print("caught ");
+        }
+    }
+    println("");
+    return 0;
+}

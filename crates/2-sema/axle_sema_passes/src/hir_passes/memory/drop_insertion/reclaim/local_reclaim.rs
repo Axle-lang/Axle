@@ -39,6 +39,7 @@ use axle_hir::visitor::walk_hir_block;
 
 use super::local_flow;
 use super::reclaim_scan::Scan;
+use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
 use crate::hir_passes::memory::drop_insertion::bindings::own_params::RetargetedParam;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -54,6 +55,8 @@ pub(in super::super) struct ReclaimInputs<'a> {
     pub(in super::super) moved_out: &'a HashSet<LocalId>,
     /// The type tables that say which local types a reclaim releases.
     pub(in super::super) types: ReclaimableTypes<'a>,
+    /// The bindings that start at null and own what a store gives them.
+    pub(in super::super) null_starts: &'a NullStarts,
 }
 
 impl<'a> ReclaimInputs<'a> {
@@ -81,6 +84,7 @@ impl<'a> ReclaimInputs<'a> {
             .collect();
         let mut scan = Scan {
             callees: self.callees,
+            null_starts: self.null_starts,
             transferred: retargeted.iter().map(|r| r.binding).collect(),
             reassigned: HashSet::new(),
             fresh_values: HashSet::new(),
@@ -173,10 +177,10 @@ impl<'a> ReclaimInputs<'a> {
                     return false;
                 }
                 // `fresh_init` is load-bearing for safety, not precision: a
-                // local with no fresh-alloc initialiser (no `init`, or a param
+                // local whose first value is not its own (a borrow, or a param
                 // with no `VariableDecl` here) holds an unowned value before its
                 // first reassignment, and reclaiming that frees storage it never
-                // owned.
+                // owned. A null start qualifies: a null is nobody's.
                 scan.fresh_init.contains(id)
                     && scan.reassigned.contains(id)
                     && !scan.escaped.contains(id)
@@ -212,7 +216,7 @@ impl<'a> ReclaimInputs<'a> {
             .filter(|id| scan.fresh_init.contains(id) && !scan.wrong_tier_def.contains(id))
             .collect();
         let hand_overs = scan.hand_overs();
-        local_flow::flow_sensitive_sites(f, self.callees.facts, &candidates, &hand_overs)
+        local_flow::flow_sensitive_sites(f, self.callees, &candidates, &hand_overs)
             .unwrap_or_default()
     }
 }
@@ -365,6 +369,7 @@ mod tests {
                 traits: &HashSet::new(),
                 owning_enums: &HashSet::new(),
             },
+            null_starts: &NullStarts::default(),
         }
         .eligible_reassigned_locals(&p.functions[0])
     }
@@ -389,6 +394,7 @@ mod tests {
                 traits,
                 owning_enums: &HashSet::new(),
             },
+            null_starts: &NullStarts::default(),
         }
         .eligible_reassigned_locals(&p.functions[0])
     }
@@ -844,6 +850,7 @@ mod tests {
                 traits: &HashSet::new(),
                 owning_enums: &HashSet::new(),
             },
+            null_starts: &NullStarts::default(),
         }
         .flow_extra_sites(&p.functions[0])
     }
@@ -868,16 +875,16 @@ mod tests {
                 traits: &HashSet::new(),
                 owning_enums: &HashSet::new(),
             },
+            null_starts: &NullStarts::default(),
         }
         .eligible_reassigned_locals(&p.functions[0])
     }
 
-    /// `let s = fresh(); s = fresh()@10; s = borrowed(s)@20;`. Both stores
-    /// displace a buffer nothing else holds, so both are sites; the walker
-    /// decides *when* to release (after the store, from a snapshot, for the one
-    /// whose value reads `s`) and refuses the one whose value is no allocation.
+    /// `let s = fresh(); s = fresh()@10; s = borrowed(s)@20;`. Nothing proves what
+    /// the callee hands back, so its result may be `s` itself: releasing what the
+    /// second store displaces would free the value it stores.
     #[test]
-    fn test_flow_sites_keep_a_store_whose_value_reads_the_local_it_overwrites() {
+    fn test_flow_sites_refuse_a_store_whose_value_may_be_the_local_it_overwrites() {
         let build = || {
             func(
                 &[(0, arr_ty())],
@@ -894,8 +901,8 @@ mod tests {
             "the control store displaces a buffer nothing reads, so it is a site"
         );
         assert!(
-            sites.contains(&HirNodeId::new(20)),
-            "the displaced buffer is still uniquely owned when the new value reads it"
+            !sites.contains(&HirNodeId::new(20)),
+            "the stored value may be the displaced buffer"
         );
     }
 
@@ -1219,6 +1226,7 @@ fn resize(n : i64) : i64 {
                 traits: &HashSet::new(),
                 owning_enums,
             },
+            null_starts: &NullStarts::default(),
         }
         .eligible_reassigned_locals(&p.functions[0])
     }

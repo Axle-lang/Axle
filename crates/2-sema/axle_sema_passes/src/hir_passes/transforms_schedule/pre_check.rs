@@ -20,14 +20,15 @@
 //! `ctor_inline`, `escape_analyse`, `escape_promote`) are `Lower` in both senses
 //! and stay on at the floor.
 //!
-//! The three rows that open the table settle what each launch runs and what a
-//! coroutine only borrows. The first two rewrite launches for the code that is
-//! emitted and leave the editor's source shapes alone.
+//! The row that opens the table gives each owning tuple the struct it is laid out
+//! as. The three after it settle what each launch runs and what a coroutine only
+//! borrows. The first three rewrite the program for the code that is emitted and
+//! leave the editor's source shapes alone.
 //!
-//! The five rows after them settle what the lowered program is made of: the
-//! constructor each site runs, the destructors nobody wrote, the body a bound
-//! trait call reaches, which classes are shared, and the symbol each function
-//! links under.
+//! The six rows after those settle what the lowered program is made of: the
+//! constructor each site runs, the exits a returned choice leaves by, the
+//! destructors nobody wrote, the body a bound trait call reaches, which classes
+//! are shared, and the symbol each function links under.
 //!
 //! The four rows that close the table settle who owns each `string` buffer
 //! before the cleanup rows of the blocking table read the bodies. No toggle
@@ -60,6 +61,18 @@ fn stamp_crate_symbols(program: &mut HirProgram, inputs: &mut XformInputs) -> Ch
 pub(super) fn pre_check_schedule(
 ) -> Result<Pipeline<HirProgram, XformInputs, TransformsToggle, FactSet>, KernelError> {
     table(vec![
+        // An owning tuple becomes the struct it is laid out as. Ahead of every
+        // other row, so none of them has a tuple's parts to reason about. The
+        // editor keeps the tuple the author wrote.
+        Row {
+            label: "owning_tuples",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |_, i| i.destination.emits_code(),
+            body: RowBody::Rewrite(owning_tuples::run),
+        }
+        .into_entry(),
         // A `spawn` of a parking native becomes the call of its suspend form.
         // Ahead of the clones, which look at what a launch runs.
         Row {
@@ -103,6 +116,19 @@ pub(super) fn pre_check_schedule(
             requires: &[],
             gate: |_, _| true,
             body: RowBody::Stamp(site_constructor::run),
+        }
+        .into_entry(),
+        // One `return` per arm of a returned choice, so each path is an exit of
+        // its own. Ahead of every row that reads a function's return paths,
+        // `synth_destructors` being the first. `Lower`: an exit that hands out one
+        // of two objects releases neither.
+        Row {
+            label: "returned_choice",
+            tier: PassTier::Lower,
+            destroys: FactSet::NONE,
+            requires: &[],
+            gate: |_, _| true,
+            body: RowBody::Rewrite(returned_choice::run),
         }
         .into_entry(),
         // A destructor for every class that owns fields and wrote none. The

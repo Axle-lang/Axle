@@ -37,12 +37,12 @@ Sema chooses the statement; the page named in the last column explains the choic
 | Owned value | Release emitted | Page |
 |---|---|---|
 | `Shared<T>` binding | `RefcountDec`; on count zero, the destructor and `axle_shared_free` | [`exit-chain.md`](exit-chain.md) |
-| owned object (`HeapOwned`) | `DropOwnedObject`: the class destructor, then `free` at the raw pointer, under a null guard when the binding is nullable | [`synthesised-destructors.md`](synthesised-destructors.md) |
+| owned object (`HeapOwned`) | `DropOwnedObject`: the destructor of the [object's own class](synthesised-destructors.md#an-owner-typed-by-a-base), then `free` at the raw pointer, under a null guard when the binding is nullable | [`synthesised-destructors.md`](synthesised-destructors.md) |
 | dynamic `T[]` | `FreeArray` or `DropArray`, with the element walk when the elements own something | [`../tiers/element-cleanup-walk.md`](../tiers/element-cleanup-walk.md) |
 | stack object of a class with `drop()` | `StackDtor`: a direct call to the destructor at frame pop, no `free` (the frame reclaims the storage) | [`synthesised-destructors.md`](synthesised-destructors.md) |
 | struct local whose fields hold storage | `StackDtor` over the local's **address**: the fields' storage is released, the value itself dies with the frame | [`../ownership/aggregates.md`](../ownership/aggregates.md#who-releases-the-value) |
 | `T[]` of such structs | `FreeArray` with `ValueDtor`: the destructor on each slot's address, then the buffer | [`../ownership/aggregates.md`](../ownership/aggregates.md#an-array-of-structs) |
-| `T[N]` of such structs, laid out in the frame | one `StackDtor` per slot, on that slot's address | [`../ownership/aggregates.md`](../ownership/aggregates.md#an-array-of-structs) |
+| `T[N]` laid out in the frame, whose slots hold objects, handles, buffers, such structs, or rows of them | one `ReclaimSlot` per slot, those of a row in its place | [`elements.md`](../../sema/transforms/drop-insertion/elements.md#an-array-laid-out-in-the-frame) |
 | struct taken by an `own` parameter and not handed on | `StackDtor` on the parameter's entry binding, at every exit | [`../ownership/aggregates.md`](../ownership/aggregates.md#who-releases-the-value) |
 | `string` binding | `StringFree`; a reassigned accumulator frees each superseded value | [`exit-chain.md`](exit-chain.md) |
 | enum local with an owning payload | `DropEnumPayload`: the tag selects the variant's payload release | [`../../codegen/lowering/memory/lifecycle.md`](../../codegen/lowering/memory/lifecycle.md) |

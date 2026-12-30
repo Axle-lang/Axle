@@ -72,26 +72,61 @@ impl OwnershipFacts {
         call: &'e HirCallExpr,
         result_ty: &HirType,
     ) -> Vec<&'e HirExpr> {
-        let value = result_ty.peel_nullable();
-        let decided_elsewhere = matches!(value, HirType::String) || value.is_strong_refcounted();
-        let names_nothing = !value.can_carry_storage() || self.names_no_storage(value);
-        if names_nothing || decided_elsewhere {
-            return Vec::new();
+        match self.names_an_object(result_ty) {
+            true => self.arguments_behind_result(call),
+            false => Vec::new(),
         }
-        self.arguments_behind_result(call)
     }
 
-    /// The arguments whose buffer `value`, a `string` a call handed back, may be:
-    /// the counterpart of [`Self::arguments_named_by_result`] for the type it
-    /// leaves out, read by the pass that decides who frees a string.
+    /// The container `read` projects out of, when what it yields may name storage the
+    /// container releases: the receiver of `object.field`, `object?.field` and
+    /// `array[i]`. `None` for any other expression, and for a read whose value is only
+    /// numbers ([`Self::names_no_storage`]).
     ///
-    /// Empty for anything that is not such a call.
-    pub fn arguments_named_by_string<'e>(&self, value: &'e HirExpr) -> Vec<&'e HirExpr> {
-        match value.storage_origin() {
-            StorageOrigin::Call(call) if matches!(value.ty.peel_nullable(), HirType::String) => {
-                self.arguments_behind_result(call)
-            }
-            _ => Vec::new(),
+    /// A value that leaves keeps this container alive: released with its frame, it
+    /// would free what the value still names, such as the `state` a task reads after
+    /// `job` in `spawn work(job.state)`. A copied number names nothing of it, so
+    /// `return box.value` leaves `box` in the frame.
+    ///
+    /// A strong handle that pays its own count is not told apart here: the walks ask
+    /// [`HirExpr::is_counted_projection`] of the value that leaves, and never of a
+    /// receiver met on the way. In `return o.table.child` the child takes no count, so
+    /// it is `o` that keeps the table.
+    pub fn container_kept_by<'e>(&self, read: &'e HirExpr) -> Option<&'e HirExpr> {
+        if self.names_no_storage(&read.ty) {
+            return None;
+        }
+        match &read.kind {
+            HirExprKind::Field(field) | HirExprKind::SafeField(field) => Some(&field.receiver),
+            HirExprKind::Index(index) => Some(&index.receiver),
+            _ => None,
+        }
+    }
+
+    /// `true` when a value of type `ty` names storage one owner releases: an object,
+    /// an array, or a struct or an enum holding one. A `string` and a counted handle
+    /// answer `false`: other passes settle who releases them.
+    pub fn names_an_object(&self, ty: &HirType) -> bool {
+        let value = ty.peel_nullable();
+        let decided_elsewhere = matches!(value, HirType::String) || value.is_strong_refcounted();
+        value.can_carry_storage() && !self.names_no_storage(value) && !decided_elsewhere
+    }
+
+    /// The arguments whose text `value` may be, or may hold: what the pass that
+    /// decides who frees a string asks of a call's result.
+    ///
+    /// A `string` result may be an argument itself, which
+    /// [`Self::arguments_named_by_result`] leaves out. Any other result may
+    /// carry one inside it: `wrap(text)` answering `Item { text: text }`.
+    ///
+    /// Empty for anything that is not a call.
+    pub fn arguments_whose_text_is_in<'e>(&self, value: &'e HirExpr) -> Vec<&'e HirExpr> {
+        let StorageOrigin::Call(call) = value.storage_origin() else {
+            return Vec::new();
+        };
+        match value.ty.peel_nullable() == &HirType::String {
+            true => self.arguments_behind_result(call),
+            false => self.arguments_named_by_result(call, &value.ty),
         }
     }
 

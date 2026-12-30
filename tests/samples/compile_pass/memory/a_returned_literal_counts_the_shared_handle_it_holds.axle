@@ -1,0 +1,146 @@
+//! `return Pack { s: s };` raises a count for the caller's struct and gives back
+//! the one `s` held: the object ends with the last struct, not with the program.
+// ALLOC_BALANCED
+// EXPECTED_STDOUT: struct: 1 -1 | enum: -2 | twice: 6 -3 | nested: 4 -4 | field: 5 -5 | read: 12 -6 | null: -7
+// EXPECTED_STDOUT: picked: -9 8 -8 | thrown: 1 -1 -2 | deferred: ~3 3 -3 | kept: -4 4 -4 | base: sub -5
+// EXPECTED_EXIT: 0
+
+class Obj {
+    pub v : i32;
+    Obj(v : i32) { self.v = v; }
+    drop() { Console::print(" -${self.v}"); }
+}
+
+class Sub extends Obj {
+    Sub(v : i32) { super(v); }
+    drop() { Console::print(" sub"); }
+}
+
+class Owner {
+    pub s : Shared<Obj>;
+    Owner(v : i32) { self.s = share new Obj(v); }
+}
+
+struct Pack { pub s : Shared<Obj>; pub n : i32; }
+struct Twice { pub a : Shared<Obj>; pub b : Shared<Obj>; }
+struct Nested { pub pack : Pack; }
+struct Maybe { pub s : Shared<Obj> | null; }
+enum Slot { Held(Shared<Obj>), Empty }
+
+fn made(v : i32) : Shared<Obj> { return share new Obj(v); }
+
+fn inStruct(v : i32) : Pack {
+    let s = made(v);
+    return Pack { s: s, n: 0 };
+}
+
+fn inEnum(v : i32) : Slot {
+    let s = made(v);
+    return Slot::Held(s);
+}
+
+fn inBothFields(v : i32) : Twice {
+    let s = made(v);
+    return Twice { a: s, b: s };
+}
+
+fn inAnInnerLiteral(v : i32) : Nested {
+    let s = made(v);
+    return Nested { pack: Pack { s: s, n: 0 } };
+}
+
+/// The owner dies at the exit; the handle read out of it does not.
+fn outOfAnOwner(v : i32) : Pack {
+    let owner = new Owner(v);
+    return Pack { s: owner.s, n: 0 };
+}
+
+/// The number is read before `s` gives its count back.
+fn readBeside(v : i32) : Pack {
+    let s = made(v);
+    return Pack { s: s, n: s.v };
+}
+
+fn inANullableField(v : i32) : Maybe {
+    let s = made(v);
+    return Maybe { s: s };
+}
+
+/// The handle not picked is released here.
+fn picked(first : bool) : Pack {
+    let a = made(8);
+    let b = made(9);
+    return Pack { s: first ? a : b, n: 0 };
+}
+
+fn afterAThrow(v : i32) : Pack !Exception {
+    let s = made(v);
+    if (v > 1) { throw Exception("refused"); }
+    return Pack { s: s, n: 0 };
+}
+
+fn afterADefer(v : i32) : Pack {
+    let s = made(v);
+    defer Console::print(" ~${s.v}");
+    return Pack { s: s, n: 0 };
+}
+
+/// Another path keeps the handle, and releases it.
+fn onOnePath(v : i32, gives : bool) : Slot {
+    let s = made(v);
+    if (gives) { return Slot::Held(s); }
+    return Slot::Empty;
+}
+
+/// The payload is declared by the base: what it holds is torn down as itself.
+fn throughTheBase() : Slot {
+    let s : Shared<Obj> = share new Sub(5);
+    return Slot::Held(s);
+}
+
+fn literals() : void {
+    Console::print("struct:");
+    if (true) { let p = inStruct(1); Console::print(" ${p.s.v}"); }
+    Console::print(" | enum:");
+    if (true) { let e = inEnum(2); }
+    Console::print(" | twice:");
+    if (true) { let t = inBothFields(3); Console::print(" ${t.a.v + t.b.v}"); }
+    Console::print(" | nested:");
+    if (true) { let d = inAnInnerLiteral(4); Console::print(" ${d.pack.s.v}"); }
+    Console::print(" | field:");
+    if (true) { let p = outOfAnOwner(5); Console::print(" ${p.s.v}"); }
+    Console::print(" | read:");
+    if (true) { let p = readBeside(6); Console::print(" ${p.s.v + p.n}"); }
+    Console::print(" | null:");
+    if (true) { let m = inANullableField(7); }
+    println("");
+}
+
+fn thrown(v : i32) : void {
+    try {
+        let p = afterAThrow(v);
+        Console::print(" ${p.s.v}");
+    } catch e : Exception { }
+}
+
+fn paths() : void {
+    Console::print("picked:");
+    if (true) { let p = picked(true); Console::print(" ${p.s.v}"); }
+    Console::print(" | thrown:");
+    thrown(1);
+    thrown(2);
+    Console::print(" | deferred:");
+    if (true) { let p = afterADefer(3); Console::print(" ${p.s.v}"); }
+    Console::print(" | kept:");
+    if (true) { let e = onOnePath(4, false); }
+    if (true) { let e = onOnePath(4, true); Console::print(" 4"); }
+    Console::print(" | base:");
+    if (true) { let e = throughTheBase(); }
+    println("");
+}
+
+fn main() : i32 {
+    literals();
+    paths();
+    return 0;
+}

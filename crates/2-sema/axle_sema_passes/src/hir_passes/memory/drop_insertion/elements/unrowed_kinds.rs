@@ -51,10 +51,10 @@ macro_rules! stmt_kinds_without_row {
     };
 }
 
-/// Every expression kind except `Field`, `SafeField`, `Call`, `Assign` and
-/// `Compound`: the five the teardown walk reads a row from. `ArrayLen` is
-/// listed because its row is guarded, so an `ArrayLen` of a non-candidate falls
-/// through to the children.
+/// Every expression kind except `Field`, `SafeField`, `Call`, `CmpBinary`, `Assign`
+/// and `Compound`: the six the teardown walk reads a row from. `ArrayLen`,
+/// `Index` and `Match` are listed because their rows are guarded, so one that reads no candidate
+/// falls through to the children.
 macro_rules! expr_kinds_without_row {
     () => {
         ::axle_hir::expr::HirExprKind::IntLiteral(_)
@@ -72,7 +72,6 @@ macro_rules! expr_kinds_without_row {
             | ::axle_hir::expr::HirExprKind::EnumCtor { .. }
             | ::axle_hir::expr::HirExprKind::SelfExpr
             | ::axle_hir::expr::HirExprKind::ArithBinary(_)
-            | ::axle_hir::expr::HirExprKind::CmpBinary(_)
             | ::axle_hir::expr::HirExprKind::LogicBinary(_)
             | ::axle_hir::expr::HirExprKind::BitBinary(_)
             | ::axle_hir::expr::HirExprKind::RangeBinary(_)

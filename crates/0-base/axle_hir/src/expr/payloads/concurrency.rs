@@ -2,7 +2,10 @@
 //!
 //! Each carries the handover and release facts sema stamps for the task thunk.
 
+use std::mem;
+
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
     HandedRelease, LentArguments, SlotOwnership, SpawnResult, SpawnRuntime, ValueRelease,
@@ -72,7 +75,11 @@ impl HirSpawn {
     /// a thread discards it with nothing released — a leak, never a value
     /// widened into a slot no one narrows. The release is refined later,
     /// through [`Self::set_result`].
-    pub fn launch(call: Box<HirExpr>, runtime: SpawnRuntime) -> Self {
+    ///
+    /// The arguments are packed as the values the frame holds
+    /// ([`Self::pack_shared_handles`]).
+    pub fn launch(mut call: Box<HirExpr>, runtime: SpawnRuntime) -> Self {
+        Self::pack_shared_handles(&mut call);
         let result = match runtime {
             SpawnRuntime::Task | SpawnRuntime::Coroutine => SpawnResult::Handed { unclaimed: None },
             SpawnRuntime::OsThread | SpawnRuntime::OsThreadCreated => SpawnResult::Discarded(None),
@@ -83,6 +90,27 @@ impl HirSpawn {
             result,
             handover: Vec::new(),
             unwind: UnwindEdge::default(),
+        }
+    }
+
+    /// Give the launched call the `Shared<T>` handle itself where a direct call
+    /// takes a view of its object.
+    ///
+    /// A view is lent for the length of a call and hides the count, while the
+    /// task outlives the statement and has to hold a count of its own. The two
+    /// are one address, so the callee reads the same receiver.
+    fn pack_shared_handles(call: &mut HirExpr) {
+        let HirExprKind::Call(call) = &mut call.kind else {
+            return;
+        };
+        for arg in &mut call.args {
+            if let HirExprKind::Cast(view) = &mut arg.kind {
+                if view.kind == CastKind::SharedPayload {
+                    let id = view.expr.id;
+                    let nothing = HirExpr::error(id, view.expr.span, HirType::Error);
+                    *arg = mem::replace(&mut view.expr, nothing);
+                }
+            }
         }
     }
 

@@ -69,15 +69,24 @@ impl StringSources<'_> {
             && decl.init.as_ref().is_some_and(|init| self.hand_over(init))
     }
 
-    /// Whether `expr` is a `+` concatenation, a call to a native `String` shim or
+    /// Whether every value `expr` may be is a buffer of its own, one at least made at
+    /// run time. Releasing a literal does nothing, so an arm may hold one.
+    fn hand_over(&self, expr: &HirExpr) -> bool {
+        let is_literal = |value: &HirExpr| matches!(value.kind, HirExprKind::StringLiteral(_));
+        let mut made = expr.value_leaves();
+        made.retain(|value| !is_literal(value));
+        !made.is_empty() && made.into_iter().all(|value| self.mints(value))
+    }
+
+    /// Whether `value` is a `+` concatenation, a call to a native `String` shim or
     /// to a user function proven to transfer its result, or an `await` of a
     /// launch proven to hand its `String` over.
     ///
-    /// Anything else answers no, a target nothing resolves (a trait method, a
-    /// function value) and a launch that may return a string someone else holds
-    /// included: a missed buffer leaks, a wrongly claimed one is freed twice.
-    fn hand_over(&self, expr: &HirExpr) -> bool {
-        match &expr.kind {
+    /// Anything else answers no, a target nothing resolves (a function value) and a
+    /// launch that may return a string someone else holds included: a missed buffer
+    /// leaks, a wrongly claimed one is freed twice.
+    fn mints(&self, value: &HirExpr) -> bool {
+        match &value.kind {
             HirExprKind::StringConcat { .. } => true,
             HirExprKind::Call(call) => self
                 .facts
@@ -85,7 +94,7 @@ impl StringSources<'_> {
                 .strings
                 .call_returns_owned(&call.target, &self.facts.ownership),
             HirExprKind::Await(_) | HirExprKind::AwaitTimeout(_) => {
-                matches!(expr.ty, HirType::String) && self.awaited.awaited_owned(expr)
+                matches!(value.ty, HirType::String) && self.awaited.awaited_owned(value)
             }
             _ => false,
         }

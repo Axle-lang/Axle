@@ -1,0 +1,15 @@
+// EXPECT_ERROR: E0001
+// An object seen through a trait is owned like any other, so an inline array of them
+// owns what its slots hold and its `T | null` is refused.
+
+trait Shape {
+    fn area(self) : i32;
+}
+
+fn count(shapes : Shape[2] | null) : i32 {
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

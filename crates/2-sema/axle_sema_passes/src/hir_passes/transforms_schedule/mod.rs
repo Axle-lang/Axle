@@ -41,9 +41,9 @@ use super::{
     abs_idiom, array_idioms, auto_vectorize, bound_dispatch, branch_outline, cse, ctor_inline, dce,
     escape, factory_inline, for_of_range_end, gather_addresses, gather_literal, gather_prefetch,
     inline_trivial, lent_arguments, licm, machine_clone, materialize_temps, monotonic_break,
-    native_launch, param_passing, peephole, ptr_offset, result_alias, retention, safe_field_narrow,
-    self_tail_call, slot_class, strength_reduce, string_acquire, synth_destructors, unzeroed_alloc,
-    upsert_idiom,
+    native_launch, owning_tuples, param_passing, peephole, ptr_offset, result_alias, retention,
+    returned_choice, safe_field_narrow, self_tail_call, slot_class, strength_reduce,
+    string_acquire, synth_destructors, unzeroed_alloc, upsert_idiom,
 };
 use crate::hir_analyses::crate_symbols::CrateSymbols;
 use crate::hir_analyses::{div_guard, object_sharing, returns_owned_string, site_constructor};
@@ -353,10 +353,12 @@ mod tests {
         assert_eq!(
             labels,
             vec![
+                "owning_tuples",
                 "native_launch",
                 "machine_clone",
                 "lent_arguments",
                 "site_constructor",
+                "returned_choice",
                 "synth_destructors",
                 "bound_dispatch",
                 "object_sharing",

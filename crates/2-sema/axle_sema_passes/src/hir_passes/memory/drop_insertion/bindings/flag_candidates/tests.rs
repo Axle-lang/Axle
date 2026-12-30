@@ -8,6 +8,7 @@ use axle_hir_core::naming;
 use axle_hir::stmt::HirStmtKind;
 
 use super::{flag_candidates, Departures};
+use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
 use crate::hir_passes::memory::drop_insertion::test_support::{flagged_names, with_program_tables};
 use crate::tests;
@@ -28,16 +29,19 @@ fn candidate_names(source: &str) -> Vec<String> {
         .expect("the fixture declares `caller`");
     let rebound_locals = f.body.binding_writes().locals;
     let found = with_program_tables(&program, |tables| {
-        let moved = tables.moved_locals(f, &rebound_locals);
+        let moved = tables.moved_locals(f, &rebound_locals, tables.departure_doors(None));
         let departures = Departures {
             all: &moved.all,
             flaggable: &moved.flaggable,
         };
+        let results = tables.callee_returns();
+        let types = tables.reclaimable_types();
         flag_candidates(
             f,
-            tables.departure_doors(),
-            tables.callee_returns(),
-            tables.reclaimable_types(),
+            tables.departure_doors(None),
+            results,
+            types,
+            &NullStarts::of(f, results, types),
             departures,
         )
     });
@@ -399,6 +403,35 @@ fn caller(n : i64) : i64 {
 
 /// `kept` reads the value `a` parts from, so `a` gets a flag of its own, set
 /// while it holds the parameter.
+/// `b` may name what the store into `a` displaces, whichever way the choice reached it.
+#[test]
+fn test_flag_a_value_a_choice_may_have_named_is_not_released_at_a_store() {
+    let bodies = [
+        "let b = c ? a : d; a = d; return b[0] + a[0];",
+        "var b = d; b = c ? a : d; a = d; return b[0] + a[0];",
+        "let b = c ? (c ? d : a) : d; a = d; return b[0] + a[0];",
+        "var b = d; for i of 0..2 { a = new i64[2]; b = c ? a : d; } return b[0] + a[0];",
+    ];
+    for body in bodies {
+        let source = format!(
+            "fn caller(c : bool) : i64 {{ var a = new i64[2]; let d = new i64[2]; {body} }}
+fn main() : i32 {{ return 0; }}"
+        );
+        assert_eq!(flagged_caller_names(&source), [""; 0], "{body}");
+    }
+}
+
+/// The store comes first, so the choice reads the value it gave.
+#[test]
+fn test_flag_a_choice_after_the_store_leaves_the_join_alone() {
+    let source = "fn caller(c : bool) : i64 {
+    var a = new i64[2]; let d = new i64[2];
+    a = d; let b = c ? a : d; return b[0];
+}
+fn main() : i32 { return 0; }";
+    assert_eq!(flagged_caller_names(source), ["a", "d"]);
+}
+
 #[test]
 fn test_flag_a_store_of_a_parameter_beside_an_alias_parts_the_name() {
     let source = "fn caller(n : i64, mut theirs : i64[]) : i64 {
@@ -431,4 +464,89 @@ fn test_flag_a_loan_no_flag_can_follow_releases_nothing() {
         )
     });
     assert!(!released, "the exit frees what the caller still holds");
+}
+
+/// The declarations the lent-start cases share.
+const NODE: &str = "class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() {} }
+fn step(n : Node) : Node { return new Node(n.v + 1); }
+fn eat(own n : Node) : i32 { return n.v; }
+";
+
+/// The flagged names of `fn caller(p : Node, c : bool) : i32 { <body> }`.
+fn flagged_over_a_lent_node(body: &str) -> Vec<String> {
+    flagged_caller_names(&format!(
+        "{NODE}fn caller(p : Node, c : bool) : i32 {{ {body} }}"
+    ))
+}
+
+/// A name that starts on the caller's object and is given one of this body's on
+/// some paths only: the flag says which of the two the exit finds.
+#[test]
+fn test_flag_candidates_lent_start_given_a_value_on_some_paths_is_flagged() {
+    let bodies = [
+        "var b = p; if (c) { b = new Node(3); } return b.v;",
+        "var b = p; for i of 0..3 { b = step(b); } return b.v;",
+        "var b = p; if (c) { return b.v; } b = new Node(3); if (c) { return eat(own b); } return b.v;",
+        "var b = p; if (c) { b = new Node(3); } b = p; return b.v;",
+        "var s = 0; for i of 0..3 { var b = p; if (i == 1) { b = new Node(i); } s += b.v; } return s;",
+    ];
+    for body in bodies {
+        assert_eq!(flagged_over_a_lent_node(body), ["b"], "{body}");
+    }
+}
+
+/// Nothing to tell apart: the name only ever holds what callers own, or its one
+/// store runs on every path and nothing takes the value away.
+#[test]
+fn test_flag_candidates_lent_start_without_a_choice_of_owner_has_no_flag() {
+    let bodies = [
+        "var b = p; return b.v;",
+        "var b = p; if (c) { b = p; } return b.v;",
+        "var b = p; b = new Node(3); return b.v;",
+        "let b = p; return b.v;",
+    ];
+    for body in bodies {
+        assert!(flagged_over_a_lent_node(body).is_empty(), "{body}");
+    }
+}
+
+const PACK: &str = "struct Pack { node : Node; }
+enum Slot { Full(Node), Empty }
+fn eat_pack(own p : Pack) : i32 { return p.node.v; }
+";
+
+/// The flagged names of `fn caller(c : bool) : i32 { <body> }`, with [`PACK`] in scope.
+fn flagged_beside_a_pack(body: &str) -> Vec<String> {
+    flagged_caller_names(&format!(
+        "{NODE}{PACK}fn caller(c : bool) : i32 {{ {body} }}"
+    ))
+}
+
+/// A struct or an enum has no null to say that nothing was stored yet: the flag does.
+#[test]
+fn test_flag_candidates_a_value_filled_on_some_paths_is_flagged() {
+    let bodies = [
+        "var p : Pack; if (c) { p = Pack { node: new Node(1) }; } else { p = Pack { node: new Node(2) }; } return p.node.v;",
+        "var p : Slot; if (c) { p = Slot::Full(new Node(1)); } else { p = Slot::Empty; } return match p { Slot::Full(n) => n.v, Slot::Empty => 0 };",
+        "var p : Pack; if (c) { return 7; } else { p = Pack { node: new Node(2) }; } return p.node.v;",
+        "var p : Pack; if (c) { p = Pack { node: new Node(1) }; } return 4;",
+        "var p : Pack; if (c) { p = Pack { node: new Node(1) }; } else { p = Pack { node: new Node(2) }; } return eat_pack(own p);",
+        "var s = 0; for i of 0..3 { var p : Pack; if (c) { p = Pack { node: new Node(i) }; } else { p = Pack { node: new Node(9) }; } s += p.node.v; } return s;",
+    ];
+    for body in bodies {
+        assert_eq!(flagged_beside_a_pack(body), ["p"], "{body}");
+    }
+}
+
+#[test]
+fn test_flag_candidates_a_value_whose_start_is_known_has_no_flag() {
+    let bodies = [
+        "var p : Pack; p = Pack { node: new Node(1) }; return p.node.v;",
+        "var p = Pack { node: new Node(1) }; if (c) { p = Pack { node: new Node(2) }; } return p.node.v;",
+        "var p : Slot; if (c) { p = Slot::Empty; } else { p = Slot::Empty; } return 0;",
+    ];
+    for body in bodies {
+        let flagged = flagged_beside_a_pack(body);
+        assert!(flagged.is_empty(), "{body}: {flagged:?}");
+    }
 }

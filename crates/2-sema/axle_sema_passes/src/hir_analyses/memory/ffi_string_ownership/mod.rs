@@ -55,6 +55,8 @@ pub(crate) use facts::OwnedStringFacts;
 pub(crate) use run::compute;
 
 #[cfg(test)]
+mod chosen_tests;
+#[cfg(test)]
 mod handed_back_tests;
 
 #[cfg(test)]

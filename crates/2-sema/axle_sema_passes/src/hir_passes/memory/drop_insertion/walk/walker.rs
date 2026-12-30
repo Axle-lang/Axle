@@ -47,6 +47,8 @@ use crate::hir_passes::memory::drop_insertion::bindings::drop_flags::DropFlags;
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::{
     DroppedLocals, HandRelease,
 };
+use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
+use crate::hir_passes::memory::drop_insertion::bindings::read_past_store::PartHolder;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps;
 use crate::hir_passes::memory::drop_insertion::decision::table::SiteDecisions;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
@@ -64,6 +66,7 @@ use crate::hir_passes::memory::drop_insertion::program::collectors::RootedField;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::StringAccumulators;
 use crate::hir_passes::memory::drop_insertion::reclaim::turns::leaving::LeavingValues;
+use crate::hir_passes::memory::drop_insertion::unwind::still_owned::StillOwned;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 use crate::hir_passes::LocalMinter;
 
@@ -187,11 +190,9 @@ pub(in super::super) struct Walker<'a> {
     /// release is owed at the block of the name that emits it, so the block has
     /// to be known before anyone knows the name will emit anything.
     pub(in super::super) decl_scope: HashMap<LocalId, ScopeSerial>,
-    /// Value-less declarations of an owning buffer this walk started at null.
-    /// A store is then the acquisition, and files the release into
-    /// [`Self::decl_scope`]; until one runs, the null is what an early exit
-    /// releases.
-    pub(in super::super) awaiting_store_release: HashSet<LocalId>,
+    /// The bindings that start at null and own what a store gives them: their
+    /// release is filed at the declaration (`bindings::null_start`).
+    pub(in super::super) null_starts: NullStarts,
     /// The locals whose value was released elsewhere — by a hand-written `drop`
     /// or by the callee an `own` argument went to — and no store has answered
     /// yet (`bindings::hand_release`): the evidence a later store of an owned
@@ -318,6 +319,8 @@ pub(in super::super) struct Walker<'a> {
     /// [`Self::stamp_throwing_calls`]; stamped onto the raising nodes it
     /// names after the walk.
     pub(super) unwind_stamps: &'a mut HashMap<HirNodeId, UnwindCleanups>,
+    /// What the raising sites evaluated ahead of a departure still answer for.
+    pub(in super::super) still_owned: StillOwned,
     /// Reassigned owned locals whose superseded value is safe to reclaim before
     /// EVERY overwrite — the flow-insensitive floor
     /// (`reclaim::local_reclaim::eligible_reassigned_locals`). At a `s = V`
@@ -363,6 +366,11 @@ pub(in super::super) struct Walker<'a> {
     /// object another owner still holds. The per-slot walk is the one release
     /// [`Self::releases`] cannot arbitrate: a slot's pointer is a runtime value.
     pub(in super::super) sole_object_owners: HashSet<LocalId>,
+    /// The names whose objects those arrays release (`elements::placed_names`).
+    pub(in super::super) placed_in_slots: HashSet<LocalId>,
+    /// The arrays released, or left to the frame, with what their slots hold still
+    /// in them (`ledger::release_audit` tells each once).
+    pub(in super::super) slots_left: HashSet<LocalId>,
     /// The names that keep a closure environment to themselves, with its
     /// teardown (`program::closure_env`).
     pub(in super::super) sole_closure_names: HashMap<LocalId, ClosureEnvDrop>,
@@ -370,6 +378,8 @@ pub(in super::super) struct Walker<'a> {
     /// keeps alone (`elements::param_elements`): their entry bindings join
     /// [`Self::sole_object_owners`] when [`Self::enter_body`] mints them.
     pub(in super::super) sole_object_params: HashSet<ParamId>,
+    /// The stores into a local that displace a value somebody holds a part of.
+    pub(in super::super) read_past_stores: HashMap<HirNodeId, PartHolder>,
     /// The subset of [`Self::sole_object_owners`] whose slots are only ever
     /// written, never read — the stricter evidence an element store needs,
     /// because the release it emits runs mid-scope (`elements::element_reclaim`).

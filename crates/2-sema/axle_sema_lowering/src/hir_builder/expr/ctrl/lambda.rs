@@ -51,7 +51,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 use crate::hir_builder::function::lower_param::bind_param;
 use crate::hir_builder::stmt::block;
-use crate::hir_builder::types::resolve_type;
+use crate::hir_builder::types::resolve_slot_type;
 
 pub(crate) fn check(
     ctx: &mut LowerCtx,
@@ -94,11 +94,15 @@ pub(crate) fn check(
     ctx.fn_ctx.current_return_type = prev_return;
     let return_type = resolve_lambda_return_type(&hir_body, body_return, expected_return);
 
-    // An untyped parameter with no inferable type stays `Error`: reject with a
-    // pointed diagnostic (annotate, or use the lambda where its function type
-    // is known) rather than hoisting an `Error`-typed function.
+    // No `Error`-typed function is hoisted. A written type that failed was reported
+    // where it was resolved; an untyped parameter nothing types is reported here.
     if hir_params.iter().any(|p| matches!(p.ty, HirType::Error)) {
-        ctx.err(SemanticError::lambda_param_type_unresolved(span));
+        let is_untyped = |(written, lowered): (&LambdaParam, &HirParameter)| {
+            written.param_type.is_none() && matches!(lowered.ty, HirType::Error)
+        };
+        if params.iter().zip(&hir_params).any(is_untyped) {
+            ctx.err(SemanticError::lambda_param_type_unresolved(span));
+        }
         return ctx.make_error(span, HirType::Error);
     }
 
@@ -268,7 +272,7 @@ fn lower_params(
             // type it poisons to `Error` (the lambda is rejected, E0001) rather
             // than being silently typed `Unit`.
             let ty = match &p.param_type {
-                Some(t) => resolve_type(ctx, t, span),
+                Some(t) => resolve_slot_type(ctx, t, span),
                 None => expected
                     .and_then(|sig| sig.params.get(i))
                     .cloned()

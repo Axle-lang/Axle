@@ -55,6 +55,16 @@ impl HirExpr {
         self.wrap_in_cast(ids, target, CastKind::NullableWrap);
     }
 
+    /// Read a `T | null` the caller knows is not null as its `T`
+    /// ([`CastKind::NullableUnwrap`]). A no-op for a value that is not nullable.
+    pub fn read_as_present(&mut self, ids: &mut NodeIdAllocator) {
+        let HirType::Nullable(present) = &self.ty else {
+            return;
+        };
+        let present = present.as_ref().clone();
+        self.wrap_in_cast(ids, &present, CastKind::NullableUnwrap);
+    }
+
     /// Replace `self` with a `kind` cast to `target` over the former `self`.
     ///
     /// The operand keeps its id and becomes the cast's child, so the cast takes
@@ -144,6 +154,28 @@ mod tests {
         let cast = cast_of(&expr);
         assert_eq!(cast.kind, CastKind::NullableWrap);
         assert_eq!(cast.expr.ty, HirType::I32);
+    }
+
+    #[test]
+    fn test_read_as_present_undoes_the_lift() {
+        let mut expr = value(HirType::I32);
+        let mut ids = NodeIdAllocator::new(FIRST_FRESH_ID);
+        expr.lift_into_nullable(&mut ids, &HirType::I32.or_null());
+        expr.read_as_present(&mut ids);
+
+        assert_eq!(expr.ty, HirType::I32);
+        let unwrap = cast_of(&expr);
+        assert_eq!(unwrap.kind, CastKind::NullableUnwrap);
+        assert_eq!(cast_of(&unwrap.expr).kind, CastKind::NullableWrap);
+        assert_ne!(expr.id, unwrap.expr.id);
+    }
+
+    #[test]
+    fn test_read_as_present_leaves_a_value_that_is_never_null_alone() {
+        let mut expr = value(HirType::I32);
+        let mut ids = NodeIdAllocator::new(FIRST_FRESH_ID);
+        expr.read_as_present(&mut ids);
+        assert!(matches!(expr.kind, HirExprKind::IntLiteral(_)));
     }
 
     #[test]

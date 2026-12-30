@@ -49,6 +49,15 @@ fn test_names_ended_with_skips_a_view_inside_the_object() {
 }
 
 #[test]
+fn test_names_ended_with_ignores_what_two_names_have_in_common() {
+    let mut edges = Dependents::default();
+    edges.rebind(VIEW, &[Source::inside(OWNER)]);
+    edges.rebind(SECOND_VIEW, &[Source::whole(VIEW)]);
+    assert_eq!(edges.names_ended_with(VIEW), vec![SECOND_VIEW]);
+    assert!(edges.names_ended_with(OWNER).is_empty());
+}
+
+#[test]
 fn test_holder_of_an_inside_view_is_its_owner() {
     let mut edges = Dependents::default();
     edges.rebind(VIEW, &[Source::inside(OWNER)]);

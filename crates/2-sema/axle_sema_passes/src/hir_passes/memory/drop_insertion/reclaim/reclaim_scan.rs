@@ -14,12 +14,11 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::huge_tier::is_huge_tier_alloc;
-use axle_sema_facts::ownership::provenance::Premises;
 
 use super::aliasing::aliased_operands;
 use super::local_cfg::HandOvers;
 use super::store_transfer::TransferCandidate;
-use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::FreshStorage;
+use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// One walk gathering, per local: whether it has a fresh-alloc initialiser
@@ -30,6 +29,8 @@ pub(super) struct Scan<'a> {
     /// What a call leaves its caller holding: the answer the teardown of a
     /// binding a call initialises is registered on.
     pub(super) callees: CalleeReturns<'a>,
+    /// The bindings that start at null and own what a store gives them.
+    pub(super) null_starts: &'a NullStarts,
     /// Entry bindings of a solely-owned `own` parameter: their `Param`
     /// initialiser is the transfer, and counts as the fresh value it is.
     pub(super) transferred: HashSet<LocalId>,
@@ -81,8 +82,7 @@ impl Scan<'_> {
     /// binding's scope-exit release on, so the release the reclaim performs
     /// and the one it anticipates are the same claim about the same value.
     fn owns_result(&self, value: &HirExpr) -> bool {
-        self.callees.provenance_of(value).owes_a_release()
-            || FreshStorage::of(value, self.callees).is_released_by_the_binding()
+        self.callees.makes_a_sole_owner(value)
     }
 
     fn note_assigned(&mut self, local: LocalId, value: &HirExpr) {
@@ -100,8 +100,11 @@ impl Scan<'_> {
             self.wrong_tier_def.insert(local);
         }
     }
+
+    /// `expr` sits where a value gets a second name, or leaves the frame: every
+    /// local whose release would take that value with it escapes.
     fn note_escape(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Local(id) = expr.kind {
+        for id in self.callees.locals_releasing(expr) {
             self.escaped.insert(id);
             self.escape_sites.entry(id).or_default().push(expr.id);
         }
@@ -109,6 +112,9 @@ impl Scan<'_> {
 
     /// A local read inside a launch operand. It stays an escape site, so no
     /// store can take it over while a task reads it.
+    ///
+    /// The frame of a task that waits holds its arguments until it ends. That is
+    /// the hold a joined launch already answers for, not one more.
     fn note_launch_read(&mut self, expr: &HirExpr) {
         let HirExprKind::Local(id) = expr.kind else {
             return;
@@ -133,6 +139,7 @@ impl Scan<'_> {
     /// every transfer into a longer-lived local.
     pub(super) fn hand_overs(&self) -> HandOvers {
         HandOvers {
+            null_starts: self.null_starts.clone(),
             fresh_values: self.fresh_values.clone(),
             transfers: self
                 .transfer_candidates
@@ -159,6 +166,9 @@ impl HirVisit for Scan<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         match &stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
+                if self.null_starts.contains(decl.local) {
+                    self.fresh_init.insert(decl.local);
+                }
                 if let Some(init) = decl.init.as_ref() {
                     let local = decl.local;
                     // A transferred binding's `Param` initialiser is the fresh
@@ -242,7 +252,10 @@ impl HirVisit for Scan<'_> {
         // retaining constructor argument) escapes: the destination now shares
         // its value, so freeing it on a later reassignment would double free.
         for operand in aliased_operands(expr, self.callees.facts) {
-            self.note_escape(operand);
+            match self.in_spawn > 0 {
+                true => self.note_launch_read(operand),
+                false => self.note_escape(operand),
+            }
         }
 
         // `spawn f(s)` hands `s` to a thread outliving the spawning frame, so

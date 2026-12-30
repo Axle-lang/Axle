@@ -140,6 +140,16 @@ Each point below is an invariant the memory subsystem keeps end to end.
   handle (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/refcount_balance/owned_value.rs`).
   The binding's scope-exit decrement then meets a count it owns.
   - The leaves are the ones `HirExpr::value_leaves` names, through any nesting and any block tail.
+  - A widening to `Shared<T> | null` around the choice is seen through, so a nullable field that
+    takes `flag ? a : b` holds a count of its own.
+
+    ```text
+    slot.tag = (flag ? a : b) as Shared<T> | null
+                                   │
+               own_value ──► the cast ──► the choice ──► each arm:  a ──► inc(a); a
+                                                                    b ──► inc(b); b
+    ```
+
   - Without it, `let c = flag ? a : b;` released one of `a` and `b` twice.
   - `let c = maybe ?? fallback;` did the same.
   - A handle written into a struct literal or an enum payload is counted by the same door,

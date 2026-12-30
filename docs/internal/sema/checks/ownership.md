@@ -392,6 +392,22 @@ A callee parameter consumes its argument when:
 
 **Later uses** of a consumed argument fire **E0501** (`use_after_consume`, or `use_after_store` when the value left through a store, which has no `own` argument to name); passing a borrowed binding fires `own_from_borrow`.
 
+### Two arguments of one call
+
+Every argument is read before any is consumed, so a variable written twice is alive both
+times. `flow/one_site.rs` compares the arguments of one call, `new` or `super(..)` once
+they are all charged.
+
+| Written | Why | Verdict |
+|---|---|---|
+| `pair(own a, own a)` | two owners of one object | E0501 |
+| `swap(own a, a)`, or another name of `a` | the callee may release `a`, then read it | E0501 |
+| `swap(own a, a.part)`, `swap(own all, all[0])` | the same, when the callee releases what it takes | E0501 |
+| `put(own a, a.part)` | the callee keeps `a`, so its part is still there | accepted |
+| `swap(own a, a.count)` | a number is copied before the call | accepted |
+
+A value that reaches the object through a call (`a.me()`) is not followed.
+
 See [`../../memory/ownership/flow-lattice.md`](../../memory/ownership/flow-lattice.md) for code and algorithm detail.
 
 ## Borrow escape E0513 (`borrow_escape.rs`)

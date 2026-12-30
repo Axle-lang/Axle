@@ -58,16 +58,15 @@ use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
+use axle_hir::query::destructors::DtorIndex;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_kernel::graph::cfg::{CfgError, CfgGraph};
 
 use crate::call::edge::CallEdge;
-use crate::call::resolve::{
-    resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_dispatch_cleanup_stmts,
-    resolve_target, CtorIndex, DtorIndex, FunctionIndex,
-};
+use crate::call::released::ReleasedBodies;
+use crate::call::resolve::{resolve_alloc, resolve_target, CtorIndex, FunctionIndex};
 pub use crate::call::sites::{CallSites, EdgeSemantics, TraitPolicy};
 
 /// Whether a `throw` of `class` is answered by one of the `catch` frames the
@@ -123,7 +122,10 @@ pub fn build(
             program,
             semantics,
             ctors: &ctors,
-            dtors: &dtors,
+            released: ReleasedBodies {
+                program,
+                destructors: &dtors,
+            },
             traits: &traits,
             class: if let HirFunctionKind::Constructor { class, .. } = f.kind {
                 Some(class)
@@ -181,7 +183,7 @@ struct EdgeScan<'a> {
     program: &'a HirProgram,
     semantics: EdgeSemantics,
     ctors: &'a CtorIndex,
-    dtors: &'a DtorIndex,
+    released: ReleasedBodies<'a>,
     traits: &'a TraitPolicy<'a>,
     /// The class whose constructor this body is, when it is one — where a
     /// `super(...)` looks for the base constructor it runs.
@@ -387,10 +389,7 @@ impl HirVisit for EdgeScan<'_> {
             }
         }
         if self.files_cleanup_edges() {
-            if let Some(fid) = resolve_cleanup_stmt(self.dtors, &s.kind) {
-                self.file(CallEdge::Body(fid));
-            }
-            for fid in resolve_dispatch_cleanup_stmts(self.program, self.dtors, &s.kind) {
+            for fid in self.released.of_stmt(&s.kind) {
                 self.file(CallEdge::Body(fid));
             }
         }
@@ -417,7 +416,7 @@ impl HirVisit for EdgeScan<'_> {
             self.file(edge);
         }
         if self.files_cleanup_edges() {
-            if let Some(fid) = resolve_cleanup_expr(self.dtors, &e.kind) {
+            if let Some(fid) = self.released.of_expr(&e.kind) {
                 self.file(CallEdge::Body(fid));
             }
         }

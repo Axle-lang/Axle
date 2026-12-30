@@ -11,11 +11,16 @@
 //! Every exit before that statement, a raise or a `return`, releases the value;
 //! every exit at or after it leaves the value to whoever took it, as before.
 //!
+//! An `own` parameter is the frame's until it leaves for the same reason. It is
+//! bound to an entry local (`bindings::own_param_binding`), read here like any
+//! other.
+//!
 //! # Which bindings
 //!
 //! A `let` written as a statement of a block, whose initialiser delivers storage
-//! the body solely owns (a bare allocation, or a call whose callee hands its
-//! result over), that today has no release (moved out somewhere in the body, or
+//! the body solely owns (a bare allocation, a call whose callee hands its
+//! result over, or the `own` parameter an entry local stands for), that today
+//! has no release (moved out somewhere in the body, or
 //! bound to an allocation the escape analysis says escapes), and that a later
 //! statement of the same block may hand on. That last clause is what lets the
 //! escape verdict stand where this walk sees no departure: the value may have
@@ -23,9 +28,13 @@
 //!
 //! Left out, keeping the body-wide answer: an allocation whose constructor
 //! parks its receiver (it left at its declaration), a name a drop flag serves
-//! (the flag already says which path moved it), one dropped by hand, one stored
-//! into again, and any binding of a machine, whose raising paths resume a
-//! coroutine frame this walk does not model.
+//! (the flag already says which path moved it), one dropped by hand and one
+//! stored into again.
+//!
+//! A task's body is read like any other. Its bindings become fields of the task's
+//! frame, whose teardown leaves a field the body also hands on alone
+//! (`machine_lowering::frame::release_nulling`): the releases filed here are then
+//! the only ones that value has.
 //!
 //! Which statement it leaves by is [`BeyondUse`]'s answer.
 //!
@@ -35,18 +44,19 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::LocalId;
-use axle_hir_core::verdict::AllocEscape;
+use axle_hir_core::verdict::{AllocEscape, LocalRole};
 
-use axle_hir::expr::HirExpr;
+use axle_hir::expr::{HirExpr, StorageOrigin};
 use axle_hir::program::HirFunction;
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, HirVisit};
 
+use axle_sema_facts::cfg::unwind;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::beyond_use::{BareReturn, BeyondUse};
 use super::drop_flags::DropFlags;
-use super::fresh_storage::{AllocationKind, FreshStorage};
 use super::hand_release::DroppedLocals;
 use crate::hir_passes::memory::drop_insertion::ledger::release::Withheld;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -78,11 +88,9 @@ pub(in super::super) struct DepartingLocals {
 impl DepartingLocals {
     /// The candidates of `f`.
     pub(in super::super) fn of(f: &HirFunction, inputs: DepartingInputs<'_>) -> Self {
-        if f.is_machine() {
-            return Self::default();
-        }
         let mut scan = CandidateScan {
             inputs,
+            transferred: f.locals_in_role(LocalRole::TransferredParam),
             candidates: HashSet::new(),
         };
         scan.visit_block(&f.body);
@@ -115,6 +123,8 @@ impl DepartingLocals {
 /// The walk that finds the candidates: a `let` that is a statement of a block.
 struct CandidateScan<'a> {
     inputs: DepartingInputs<'a>,
+    /// The entry locals of the `own` parameters bound before the plan.
+    transferred: HashSet<LocalId>,
     candidates: HashSet<LocalId>,
 }
 
@@ -129,10 +139,8 @@ impl CandidateScan<'_> {
         };
         let local = decl.local;
         let inputs = self.inputs;
-        let leaves = match FreshStorage::of(init, inputs.results) {
-            FreshStorage::Allocation {
-                kind: AllocationKind::Object { alloc },
-            } => match inputs.facts.allocation_may_park_receiver(init) {
+        let leaves = match init.peel_casts().storage_origin() {
+            StorageOrigin::Object(alloc) => match inputs.facts.allocation_may_park_receiver(init) {
                 true => false,
                 false => match alloc.escape {
                     AllocEscape::Escapes => true,
@@ -142,16 +150,37 @@ impl CandidateScan<'_> {
                     AllocEscape::Unproven | AllocEscape::EscapesToJoinedTasks => false,
                 },
             },
-            FreshStorage::HandedOverCall
-            | FreshStorage::OwnedPayload
-            | FreshStorage::OwnedChoice => inputs.moved_out.contains(&local),
             // An array carries no escape verdict to tell a departure from a
             // frame-resident buffer, so it keeps the body-wide answer.
-            FreshStorage::Allocation {
-                kind: AllocationKind::HeapArray | AllocationKind::FrameReclaimedArray,
+            StorageOrigin::ZeroedBuffer => false,
+            StorageOrigin::ParamRead(_) => self.transferred.contains(&local),
+            StorageOrigin::FrameObject
+            | StorageOrigin::SharedObject
+            | StorageOrigin::ShareOfOwned
+            | StorageOrigin::Environment
+            | StorageOrigin::ArrayLiteral(_)
+            | StorageOrigin::ArrayRepeat
+            | StorageOrigin::ArrayConcat
+            | StorageOrigin::StringConcat
+            | StorageOrigin::Call(_)
+            | StorageOrigin::Awaited
+            | StorageOrigin::Launch
+            | StorageOrigin::StructLiteral(_)
+            | StorageOrigin::EnumLiteral(_)
+            | StorageOrigin::TupleLiteral
+            | StorageOrigin::Block(_)
+            | StorageOrigin::Branch
+            | StorageOrigin::Cast
+            | StorageOrigin::Null
+            | StorageOrigin::StringLiteral
+            | StorageOrigin::LocalRead(_)
+            | StorageOrigin::Projection
+            | StorageOrigin::Unshared
+            | StorageOrigin::WeakShare
+            | StorageOrigin::OtherRead
+            | StorageOrigin::NoStorage => {
+                inputs.moved_out.contains(&local) && inputs.results.is_freed_by_its_name(init)
             }
-            | FreshStorage::PartlyOwnedChoice
-            | FreshStorage::NotFresh { .. } => false,
         };
         let kept_by_name = inputs.flags.is_candidate(local)
             || inputs.dropped.contains(local)
@@ -173,6 +202,29 @@ impl CandidateScan<'_> {
                 .as_ref()
                 .is_some_and(|tail| BeyondUse::new(local, facts, BareReturn::Leaves).in_expr(tail))
     }
+}
+
+/// `true` when `local`, declared at the top of `body`, may be handed on by a
+/// statement of that block once something has had the chance to raise.
+///
+/// The statement it leaves by counts: one of its operands may raise before the
+/// value is taken (`unwind::still_owned`).
+pub(in super::super) fn leaves_past_a_raise(
+    body: &HirBlock,
+    local: LocalId,
+    facts: &OwnershipFacts,
+) -> bool {
+    let mut raised = false;
+    for stmt in &body.stmts {
+        raised |= stmt.any_expr(|node| Probe::found_when(unwind::carries_unwind_edge(node)));
+        if BeyondUse::new(local, facts, BareReturn::Leaves).in_stmt(stmt) {
+            return raised;
+        }
+    }
+    body.result.as_ref().is_some_and(|tail| {
+        let leaves = BeyondUse::new(local, facts, BareReturn::Leaves).in_expr(tail);
+        leaves && (raised || unwind::subtree_unwinds(tail))
+    })
 }
 
 impl HirVisit for CandidateScan<'_> {
@@ -246,18 +298,25 @@ impl DepartureWatch {
 impl Walker<'_> {
     /// Before `stmt` is walked: take off the release of every watched binding
     /// of this block the statement may hand on, so no exit at or after it
-    /// releases a value somebody else now holds.
+    /// releases a value somebody else now holds. A site of `stmt` that raises before
+    /// the value is taken is told apart first (`unwind::still_owned`).
     pub(in super::super) fn release_leaving_bindings_before(&mut self, stmt: &HirStmt) {
         let facts = self.tables.exit_retention.facts;
-        for local in self.departure_watch.leaving_in_stmt(stmt, facts) {
-            self.withdraw_release(local, Withheld::MovedOut);
-        }
+        let leaving = self.departure_watch.leaving_in_stmt(stmt, facts);
+        self.note_still_owned_in_stmt(stmt, &leaving);
+        self.withdraw_departed(leaving);
     }
 
     /// [`Self::release_leaving_bindings_before`] for a block's tail.
     pub(in super::super) fn release_leaving_bindings_before_tail(&mut self, tail: &HirExpr) {
         let facts = self.tables.exit_retention.facts;
-        for local in self.departure_watch.leaving_in_expr(tail, facts) {
+        let leaving = self.departure_watch.leaving_in_expr(tail, facts);
+        self.note_still_owned_in_tail(tail, &leaving);
+        self.withdraw_departed(leaving);
+    }
+
+    fn withdraw_departed(&mut self, leaving: Vec<LocalId>) {
+        for local in leaving {
             self.withdraw_release(local, Withheld::MovedOut);
         }
     }

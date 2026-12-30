@@ -13,13 +13,16 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::FunctionId;
-use axle_hir_core::verdict::{FieldSlot, Wait};
 
-use axle_hir::program::HirProgram;
+use axle_hir::expr::HirExpr;
+use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::stmt::HirStmt;
+use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
+use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow::{propagate, propagate_bounded};
 
-use super::field_writers::{Doers, FieldWriters};
+use super::field_writers::{BodyRun, FieldPart, FieldWriters};
 
 /// What running each function of a program may do to the objects others hold.
 pub(in crate::hir_passes::memory) struct CallerReach<'a> {
@@ -28,9 +31,18 @@ pub(in crate::hir_passes::memory) struct CallerReach<'a> {
     /// one.
     doing_anything: Vec<bool>,
     /// The functions that may release an object, beside those.
-    releasing: HashSet<FunctionId>,
-    /// The functions that may rebind each field asked about, beside those.
-    rebinding: HashMap<FieldSlot, HashSet<FunctionId>>,
+    releasing: Releasing,
+    /// The functions that may store into each part asked about, beside those.
+    rebinding: HashMap<FieldPart, HashSet<FunctionId>>,
+}
+
+/// The functions that may release an object they did not allocate, by whose it is.
+#[derive(Default)]
+struct Releasing {
+    /// Anybody's: whoever runs them feels it.
+    of_anyone: HashSet<FunctionId>,
+    /// What the object they are given held: whoever builds a new one feels nothing.
+    of_their_object: HashSet<FunctionId>,
 }
 
 impl<'a> CallerReach<'a> {
@@ -45,35 +57,119 @@ impl<'a> CallerReach<'a> {
                 writers.doing_anything_themselves(program),
                 |function| writers.runners_of(function).collect::<Vec<FunctionId>>(),
             ),
-            releasing: HashSet::new(),
+            releasing: Releasing::default(),
             rebinding: HashMap::new(),
         };
-        reach.releasing = reach.running(&writers.releasers);
+        reach.releasing = Releasing {
+            of_anyone: reach.runners(&writers.releasers.anywhere),
+            of_their_object: reach.callers(&writers.releasers.own_object),
+        };
         reach
     }
 
-    /// Whether running `function` may store into the field `key`.
+    /// Whether running `function` may store into `part`.
     pub(in crate::hir_passes::memory) fn may_rebind(
         &mut self,
         function: FunctionId,
-        key: FieldSlot,
+        part: FieldPart,
     ) -> bool {
         if self.may_do_anything(function) {
             return true;
         }
-        if !self.rebinding.contains_key(&key) {
-            let rebinding = match self.writers.stores.get(&key) {
-                Some(storing) => self.running(storing),
+        if !self.rebinding.contains_key(&part) {
+            let rebinding = match self.writers.stores.get(&part) {
+                Some(storing) => {
+                    let mut rebinding = self.runners(&storing.anywhere);
+                    rebinding.extend(self.callers(&storing.own_object));
+                    rebinding
+                }
                 None => HashSet::new(),
             };
-            self.rebinding.insert(key, rebinding);
+            self.rebinding.insert(part, rebinding);
         }
-        self.rebinding[&key].contains(&function)
+        self.rebinding[&part].contains(&function)
     }
 
     /// Whether running `function` may release an object it did not allocate.
     pub(in crate::hir_passes::memory) fn may_release_a_holder(&self, function: FunctionId) -> bool {
-        self.may_do_anything(function) || self.releasing.contains(&function)
+        self.may_build_and_release(function) || self.releasing.of_their_object.contains(&function)
+    }
+
+    /// Whether running the constructor `function` on a new object may release an object
+    /// it did not allocate.
+    fn may_build_and_release(&self, function: FunctionId) -> bool {
+        self.may_do_anything(function) || self.releasing.of_anyone.contains(&function)
+    }
+
+    /// Whether running `constructor` on the object being built may release an object a
+    /// place of its caller holds. One the site does not name may do anything.
+    pub(in crate::hir_passes::memory) fn construction_releases_a_holder(
+        &self,
+        constructor: Option<FunctionId>,
+    ) -> bool {
+        constructor.is_none_or(|constructor| self.may_build_and_release(constructor))
+    }
+
+    /// Whether `call`, a call or a `new`, may release an object a place of its caller
+    /// holds, once its arguments are evaluated.
+    pub(in crate::hir_passes::memory) fn call_releases_a_holder(
+        &self,
+        call: &HirExpr,
+        facts: &OwnershipFacts,
+    ) -> bool {
+        match self.writers.body_run_by(call, facts) {
+            BodyRun::Nothing => false,
+            BodyRun::Called(callee) => self.may_release_a_holder(callee),
+            BodyRun::OneOf(callees) => callees
+                .into_iter()
+                .any(|callee| self.may_release_a_holder(callee)),
+            BodyRun::Building(constructor) => {
+                self.construction_releases_a_holder(Some(constructor))
+            }
+            BodyRun::Unnamed => true,
+        }
+    }
+
+    /// Whether evaluating `expr` itself, its operands aside, may release an object some
+    /// place holds.
+    pub(super) fn node_releases_a_holder(&self, expr: &HirExpr, facts: &OwnershipFacts) -> bool {
+        FieldWriters::releases_a_holder_itself(expr, facts)
+            || self.call_releases_a_holder(expr, facts)
+    }
+
+    /// Whether evaluating `expr` itself, its operands aside, may store into the field
+    /// `key`. Building an object counts as calling its constructor, which a store into
+    /// the new object alone makes a needless leak.
+    pub(super) fn node_rebinds(
+        &mut self,
+        expr: &HirExpr,
+        part: FieldPart,
+        facts: &OwnershipFacts,
+    ) -> bool {
+        if FieldPart::stored_by(expr).is_some_and(|(stored, _)| stored == part) {
+            return true;
+        }
+        match self.writers.body_run_by(expr, facts) {
+            BodyRun::Nothing => false,
+            BodyRun::Called(body) | BodyRun::Building(body) => self.may_rebind(body, part),
+            BodyRun::OneOf(bodies) => bodies.into_iter().any(|body| self.may_rebind(body, part)),
+            BodyRun::Unnamed => true,
+        }
+    }
+
+    /// Whether evaluating the whole of `expr` may release an object some place holds.
+    pub(in crate::hir_passes::memory) fn evaluation_releases_a_holder(
+        &self,
+        expr: &HirExpr,
+        facts: &OwnershipFacts,
+    ) -> bool {
+        let mut evaluation = Evaluation {
+            reach: self,
+            facts,
+            releases: false,
+        };
+        evaluation.visit_expr(expr);
+        evaluation.releases
     }
 
     fn may_do_anything(&self, function: FunctionId) -> bool {
@@ -85,22 +181,60 @@ impl<'a> CallerReach<'a> {
         self.doing_anything.get(function.index()).copied()
     }
 
-    /// `doers` and every function that runs one, short of the functions that may do
+    /// `doing` and every function that runs one, short of the functions that may do
     /// anything: whoever runs one of those is already among them.
-    fn running(&self, doers: &Doers) -> HashSet<FunctionId> {
-        let undecided = |function: &FunctionId| self.knows_anything_of(*function) == Some(false);
-        let ids = |functions: &HashSet<FunctionId>| -> Vec<FunctionId> {
-            functions.iter().copied().filter(undecided).collect()
-        };
-        let mut running = propagate(ids(&doers.anywhere), |function| {
-            let runners = self.writers.runners_of(function);
-            runners.filter(undecided).collect::<Vec<FunctionId>>()
-        });
-        running.extend(propagate(ids(&doers.own_object), |function| {
-            let callers = self.writers.callers_of(function);
-            callers.filter(undecided).collect::<Vec<FunctionId>>()
-        }));
-        running
+    fn runners(&self, doing: &HashSet<FunctionId>) -> HashSet<FunctionId> {
+        self.closed_over(doing, |function| {
+            self.writers
+                .runners_of(function)
+                .collect::<Vec<FunctionId>>()
+        })
+    }
+
+    /// `doing` and every function that calls one on an object of its own.
+    fn callers(&self, doing: &HashSet<FunctionId>) -> HashSet<FunctionId> {
+        self.closed_over(doing, |function| {
+            self.writers
+                .callers_of(function)
+                .collect::<Vec<FunctionId>>()
+        })
+    }
+
+    fn closed_over(
+        &self,
+        doing: &HashSet<FunctionId>,
+        above: impl Fn(FunctionId) -> Vec<FunctionId>,
+    ) -> HashSet<FunctionId> {
+        let is_left_to_decide =
+            |function: &FunctionId| self.knows_anything_of(*function) == Some(false);
+        let themselves: Vec<FunctionId> = doing.iter().copied().filter(is_left_to_decide).collect();
+        propagate(themselves, |function| {
+            let above = above(function).into_iter();
+            above.filter(is_left_to_decide).collect::<Vec<FunctionId>>()
+        })
+    }
+}
+
+/// The walk of one expression, stopped at the first node that may release.
+struct Evaluation<'a> {
+    reach: &'a CallerReach<'a>,
+    facts: &'a OwnershipFacts,
+    releases: bool,
+}
+
+impl HirVisit for Evaluation<'_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        self.releases |= stmt.kind.releases_what_a_place_holds();
+        walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if self.releases {
+            return;
+        }
+        self.releases = expr.kind.hands_off_to_another_task()
+            || self.reach.node_releases_a_holder(expr, self.facts);
+        walk_hir_expr(self, expr);
     }
 }
 
@@ -128,29 +262,24 @@ impl FieldWriters {
             .callers_of
             .iter()
             .chain(&self.constructed_by)
-            .filter(|(callee, _)| runs_unseen_code(program, **callee))
+            .filter(|(callee, _)| {
+                program
+                    .try_function(**callee)
+                    .is_none_or(HirFunction::may_run_an_unseen_body)
+            })
             .flat_map(|(_, runners)| runners);
+        let unseen_themselves = program
+            .functions
+            .iter()
+            .filter(|function| function.may_run_an_unseen_body())
+            .map(|function| &function.id);
         self.unbounded
             .iter()
             .chain(running_unseen_code)
+            .chain(unseen_themselves)
             .copied()
             .collect()
     }
-}
-
-/// Whether `callee` may run a body this build does not hold.
-///
-/// A native shim that returns cannot reach an Axle field. One that parks the task
-/// lets another task store into it meanwhile.
-fn runs_unseen_code(program: &HirProgram, callee: FunctionId) -> bool {
-    program
-        .try_function(callee)
-        .is_none_or(|f| match (f.holds_a_body(), f.is_native, f.wait) {
-            (true, _, _) => false,
-            (false, false, _) => true,
-            (false, true, Wait::Parks) => true,
-            (false, true, Wait::Returns) => false,
-        })
 }
 
 #[cfg(test)]
@@ -159,19 +288,18 @@ mod tests {
 
     use axle_hir_core::ids::TypeId;
     use axle_hir_core::positions::FieldIndex;
-
-    use axle_hir::program::HirFunction;
+    use axle_hir_core::verdict::{FieldSlot, Wait};
 
     use super::*;
 
-    const KEY: FieldSlot = FieldSlot {
+    const KEY: FieldPart = FieldPart::Whole(FieldSlot {
         origin: TypeId::new(1),
         index: FieldIndex::new(0),
-    };
-    const OTHER_KEY: FieldSlot = FieldSlot {
+    });
+    const OTHER_KEY: FieldPart = FieldPart::Whole(FieldSlot {
         origin: TypeId::new(1),
         index: FieldIndex::new(1),
-    };
+    });
 
     /// A program of `count` functions, each with a body.
     fn program_of(count: usize) -> HirProgram {
@@ -183,12 +311,12 @@ mod tests {
     }
 
     /// Which functions of `program` may rebind `key`, by position.
-    fn rebinding(writers: &FieldWriters, program: &HirProgram, key: FieldSlot) -> Vec<bool> {
+    fn rebinding(writers: &FieldWriters, program: &HirProgram, part: FieldPart) -> Vec<bool> {
         let mut reach = CallerReach::of(writers, program);
         program
             .functions
             .iter()
-            .map(|f| reach.may_rebind(f.id, key))
+            .map(|f| reach.may_rebind(f.id, part))
             .collect()
     }
 
@@ -213,7 +341,7 @@ mod tests {
     /// A native shim that parks the task lets another task store into any field
     /// while the caller waits, so the caller may rebind it; the same shim that
     /// returns reaches no Axle field. Reddens when the `Wait::Parks` arm of
-    /// `runs_unseen_code` is removed: the first assertion then reads `[false, false]`.
+    /// `HirFunction::may_run_an_unseen_body` is removed: the first assertion then reads `[false, false]`.
     #[test]
     fn test_caller_reach_parking_native_callee_rebinds_every_field() {
         let native = |wait| HirFunction {
@@ -229,8 +357,8 @@ mod tests {
             writers.add_edge(FunctionId::new(0), FunctionId::new(1));
             assert_eq!(
                 rebinding(&writers, &program, KEY),
-                vec![expected, false],
-                "a caller of a native shim that {wait:?} may rebind a field only when it parks"
+                vec![expected, expected],
+                "a native shim that {wait:?}, and its caller, may rebind a field only when it parks"
             );
         }
     }

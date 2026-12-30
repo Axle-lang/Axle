@@ -6,10 +6,13 @@
 //! and never from what a pass decided about them, so it cannot repeat a pass's
 //! mistake.
 //!
-//! It refuses nothing. It files, on [`Subject::FinalRelease`], a storage no path
-//! gives back, a statement that releases what every path released before it, and
-//! a body it did not follow. It costs a build nothing: it runs only while a
-//! recorder is live.
+//! | It reads | It answers |
+//! |---|---|
+//! | a statement that releases what every path released before it | the program is refused: it would free a value twice |
+//! | a storage no path gives back | a journal line: a leak corrupts nothing |
+//! | a body it did not follow | a journal line |
+//!
+//! Each is filed on [`Subject::FinalRelease`].
 //!
 //! # Which way it errs
 //!
@@ -17,7 +20,7 @@
 //! paths fill differently and a construct with no rule are accused of nothing.
 //!
 //! Entry: the program between the last rewrite and the analyses. Exit: journal
-//! lines, and the program untouched.
+//! lines, an internal error per second release, and the program untouched.
 
 mod effects;
 mod solve;
@@ -31,6 +34,7 @@ use axle_sema_facts::cfg::descent::descend;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_analyses::memory::{CalleeReturns, ProgramCallees};
+use crate::SemanticError;
 
 use effects::{EffectWalk, Place};
 use solve::{Extent, Finding};
@@ -41,16 +45,16 @@ struct Misdeed {
     place: Place,
 }
 
-/// Read every body this build decided the releases of.
-pub(crate) fn observe(program: &HirProgram) {
-    if !decisions::recording() {
-        return;
-    }
+/// Read every body this build decided the releases of, and refuse a second release.
+pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     let facts = OwnershipFacts::build(program);
     let callees = ProgramCallees::solved_returns(program, &facts);
     for function in program.functions.iter().filter(|f| f.reads_as_written()) {
         match misdeeds(function, callees.returns()) {
-            Some(found) => found.iter().for_each(|misdeed| misdeed.note(function)),
+            Some(found) => {
+                found.iter().for_each(|misdeed| misdeed.note(function));
+                errors.extend(found.iter().filter_map(Misdeed::refusal));
+            }
             None => note_unread(function),
         }
     }
@@ -77,6 +81,15 @@ fn misdeeds(function: &HirFunction, returns: CalleeReturns<'_>) -> Option<Vec<Mi
 }
 
 impl Misdeed {
+    fn refusal(&self) -> Option<SemanticError> {
+        match self.finding {
+            Finding::ReleasedTwice { .. } => {
+                Some(SemanticError::value_released_twice(self.place.span))
+            }
+            Finding::NeverReleased { .. } => None,
+        }
+    }
+
     fn note(&self, function: &HirFunction) {
         let (blocker, what) = match self.finding {
             Finding::NeverReleased { .. } => (

@@ -1,0 +1,21 @@
+// EXPECT_ERROR: E0794
+// The two objects lie in the slots of `pair`, so a silent copy would give each a
+// second owner. A struct with an object field is refused the same way.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+}
+
+struct Pair {
+    pub nodes : Node[2];
+}
+
+fn main() : i32 {
+    let pair = Pair { nodes: [new Node(1), new Node(2)] };
+    let other = pair;
+    return other.nodes[0].v;
+}

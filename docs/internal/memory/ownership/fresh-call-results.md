@@ -25,9 +25,14 @@ and the caller cannot see the body. `drop_insertion`'s
 of the call unless a property of the result proves it reaches no operand's
 storage:
 
+`return "x" + words[0];` is no call: the bytes of each part are copied into a new string,
+so the exit releases `words` once the string is built. A part that runs a call is still
+walked, for what that call may have kept.
+
 - **Plain data.** A number, a `bool`, a `char`, an `enum` without a payload, a
-  `struct` or a tuple of those: the caller receives a copy of its bits
-  (`HirProgram::names_no_storage`, read through `OwnershipFacts`). `Unit` is not
+  `struct`, a tuple or a `T[N]` of those: the caller receives a copy of its bits
+  (`HirProgram::names_no_storage`, read through `OwnershipFacts`; both walk the type
+  with `HirType::addressed`). `Unit` is not
   even that. A struct holding a raw pointer is not plain data: it owns nothing,
   and still names what the pointer was taken from. Nothing is reachable
   through plain data, so the operands are pruned — bar the ones the callee's own
@@ -75,14 +80,16 @@ an answer released storage the caller had just been handed:
 `let b = new i8[n]; self.buf = b; return b;` returns an allocation made on
 the path, and a second owner holds it: the receiver's field. The verdict stays
 `Unproven` for any name the body uses anywhere but as one of these
-(`parked_locals`):
+(`parked_locals`; a comparison such as `node == null` only looks, and parks nothing):
 
 - the plain operand of a `return`;
 - the base of an index, a field access or `.length`;
 - a base of a bulk array statement (`ArrayCopy` / `ArrayFill` / `ArrayMove`): the
   copy loop `array_idioms` folded indexed it, so folding must not change the verdict
   (`HirStmtKind::bulk_array_operands`);
-- a rename;
+- a rename, by a `let` or by a store on a line of its own (`out = doc;`), a
+  nullable widening included, and a call proven to hand its argument back
+  (`let b = a.me();`, `ResultAlias::Input`);
 - an argument whose callee provably does not keep it;
 - an argument of a new object stored back under the same name
   (`head = new Cell(t, head)`): the old value goes into the object the name
@@ -108,8 +115,14 @@ is not a transfer. A rename joins both names, so parking either parks both.
 `var a = new Node(1); a = new Node(2); return a;` returns the second
 allocation, which only `a` holds. `returns_fresh` keeps a rewritten local proven
 when each write is a plain `a = <value>` whose value is proven on its own
-(an allocation or a handing-over call) and does not read `a`; the verdict is the
-weakest of the initialiser and the stores.
+(an allocation, a handing-over call, another proven name) and does not read `a`;
+the verdict is the weakest of the initialiser and the stores.
+
+`out = doc;` reads as `let out = doc;` does: two names reach one storage, and the
+exit that hands `out` out keeps it, whichever name holds the release. `doc` proves
+only while nothing rewrites it. An array literal of pointers is an allocation too:
+it lowers to a block that binds a buffer, fills it and yields it
+(`HirExpr::fills_a_buffer_it_allocated`).
 
 A value that reads `a` is usually a part of the old value (`a = a.next`), and
 is refused. The one exception is a new object whose every read of `a` is a bare
@@ -124,15 +137,15 @@ that argument (`ConstructorArgument::consumes_local`). A constructor that takes
 it without consuming it leaves the old value named by the new object and by the
 caller, so the name is parked.
 
-A compound write, `++`, an address taken, a store from a parameter, another
-local or a `match`, and any other self-reading value (`a = new Node(a.next)`)
+A compound write, `++`, an address taken, a store from a borrowed parameter or
+from an unproven local, and any other self-reading value (`a = new Node(a.next)`)
 leave the function `Unproven`: the caller then registers no release, the leak
 side. A transferred name keeps the stricter rule, no rewrite at all. Guards:
 `test_returns_fresh_local_rewritten_*`,
 `test_returns_fresh_list_built_by_consuming_itself_is_fresh` and
 `drop_releases::test_rebind_then_return_is_released_by_the_caller`.
 
-### A returned struct literal that carries a buffer
+### A returned struct literal that carries a local
 
 `return SB { xs: xs, n: n }` hands the caller a value whose field is the local
 `xs`. The literal's freshness asks of each owning field whether it is storage
@@ -155,7 +168,17 @@ weakest owning payload is worth (`PathCtx::payload_storage`):
 |---|---|
 | `new T(..)`, a fresh local, a string literal, a counted `Shared<T>` | a fresh allocation |
 | an `own` parameter | solely owned |
-| a borrowed parameter, a field, an element, one name in two payloads | unproven: the caller releases nothing |
+| a borrowed parameter, a field, an element, one object in two payloads | unproven: the caller releases nothing |
+
+One object can be in two payloads under two names, and releasing the enum would
+release it twice. `ParkedLocals` reads every payload down to the binding it holds:
+
+```text
+ return Two::Both(a, a.me());          return Two::Both(a, b);   let b = a.me();
+                  │  └─ hands back a                    │  └─ a second name of a
+                  └─ a                                  └─ a
+        one binding, twice ─► parked          one block, two names ─► parked
+```
 
 Guards: `test_returns_fresh_an_enum_over_*`,
 `compile_pass/memory/an_enum_over_a_lent_object_does_not_release_it.axle`.

@@ -28,6 +28,10 @@
 //! genuine class declarer — the gated case. A trait implemented only
 //! through boxes (a primitive / value type) is left alone.
 //!
+//! A struct that stands for an owning tuple is left alone too: its author wrote no
+//! field to change. The part held through the trait is not released, which
+//! `hir_passes::memory::owning_tuples` files in the decision journal.
+//!
 //! Partitioned against E0605 (`value_trait_use`): a trait with **no**
 //! declarer at all is E0605 (unusable value type, which also visits the
 //! field position); a trait with a genuine class declarer is E0709 here.
@@ -62,7 +66,10 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         }
     }
 
-    for (_, def) in &program.types {
+    for (id, def) in &program.types {
+        if program.tuple_structs.contains(id) {
+            continue;
+        }
         let (HirTypeDef::Class { fields, .. }
         | HirTypeDef::Exception { fields, .. }
         | HirTypeDef::Struct { fields, .. }) = def

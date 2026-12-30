@@ -1,0 +1,52 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// `slot.tag = first ? a : b` widens the chosen handle to `Shared<Tag> | null`.
+// The field holds a count of its own, so the objects die once: when the field
+// and the two names have let go.
+
+class Tag {
+    pub value : i32;
+    pub items : i32[];
+
+    Tag(value : i32) {
+        self.value = value;
+        self.items = new i32[4];
+    }
+}
+
+class Slot {
+    pub tag : Shared<Tag> | null;
+
+    Slot() {
+        self.tag = null;
+    }
+}
+
+fn fill(first : bool, value : i32) : Slot {
+    let slot = new Slot();
+    let a = share new Tag(value);
+    let b = share new Tag(value + 1);
+    slot.tag = first ? a : b;
+    return slot;
+}
+
+fn overwrite(value : i32) : i32 {
+    var total = 0;
+    for i of 0..4 {
+        let other = share new Tag(value + 1000);
+        total += other.value;
+    }
+    return total;
+}
+
+fn main() : i32 {
+    for value of 0..20 {
+        let slot = fill(value % 2 == 0, value);
+        overwrite(value);
+        let held = slot.tag;
+        if (held == null) { return 1; }
+        if (held.value != value + value % 2) { return 2; }
+    }
+    return 0;
+}

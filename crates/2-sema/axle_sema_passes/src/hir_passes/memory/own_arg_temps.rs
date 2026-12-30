@@ -1,4 +1,5 @@
-//! Give an owned rvalue argument a name, so a release can be filed against it.
+//! Give a name to an argument whose life nothing else holds: an owned rvalue, so a
+//! release can be filed against it, and a counted handle the call may release.
 //!
 //! `drop_insertion` recognises sole ownership only in initialiser position, so a
 //! value that never becomes a local is never released. This pass decides nothing
@@ -8,78 +9,127 @@
 //! Entry: a row of the blocking-checks schedule, before `drop_insertion` (whose
 //! vocabulary it widens) and after `ownership`.
 
+mod emptied_slot;
+mod filled_in_place;
+mod given_by_an_arm;
+mod held_handles;
+mod held_views;
+mod in_place;
+mod opened_block;
+mod operand;
 mod operands;
+mod owned_value;
+mod super_args;
 mod unnamed;
+mod waits_for_a_raise;
 
+use std::collections::HashSet;
 use std::mem;
 
 use axle_common::lang::Mutability;
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::naming;
-use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind, StorageOrigin};
-use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
-use super::arg_owner::{ArgsOwner, CtorArgument};
+use self::held_views::ViewingBody;
+use super::arg_owner::ArgsOwner;
+use super::caller_reach::{CallerReach, FieldWriters, ViewLife};
 use crate::hir_passes::LocalMinter;
 
-/// Bind every owned rvalue argument of a root-position call.
+/// Name, in every body of `program`, the values whose release or whose life needs a
+/// name.
 ///
-/// Each body is lifted out of its function for the walk, so the rewrite holds
-/// no `&mut` into the program while it mints locals and node ids. A callee's
-/// answer comes from its stamps, read once into the facts before the walk.
+/// The functions leave the program for the walk: it writes one while it asks the
+/// program about types. What a callee does was read from its stamps beforehand.
 pub(crate) fn run(program: &mut HirProgram) {
     let facts = OwnershipFacts::build(program);
-    let mut ids = program.take_node_id_allocator();
-    let bodies: Vec<usize> = program
+    let writers = FieldWriters::of(program, &facts);
+    let reach = CallerReach::of(&writers, program);
+    let mut life = ViewLife::of(&writers, program, &facts);
+    let viewing: Vec<ViewingBody> = program
         .functions
         .iter()
-        .enumerate()
-        .filter(|(_, f)| f.holds_a_body())
-        .map(|(index, _)| index)
+        .map(|function| ViewingBody::of(function, &mut life))
         .collect();
-    for index in bodies {
-        let Some(f) = program.functions.get_mut(index) else {
-            continue;
-        };
-        let function = f.id;
-        let mut minter = LocalMinter::for_function(f);
-        let mut body = mem::take(&mut f.body);
-        let address_taken = addr_taken::collect(&body);
-        let mut binder = Binder {
-            minter: &mut minter,
-            ids: &mut ids,
-            facts: &facts,
-            address_taken: &address_taken,
-            program,
-        };
-        binder.rewrite_block(&mut body);
-        binder.note_unnamed(function, &body);
-        if let Some(f) = program.functions.get_mut(index) {
-            f.body = body;
-            minter.commit_to(f);
+
+    let mut ids = program.take_node_id_allocator();
+    let quiet = waits_for_a_raise::quiet_functions(program);
+    let mut functions = mem::take(&mut program.functions);
+    let known = ProgramFacts {
+        facts: &facts,
+        reach: &reach,
+        quiet: &quiet,
+        types: program,
+    };
+    for (function, viewing) in functions.iter_mut().zip(viewing) {
+        if function.holds_a_body() {
+            Binder::rewrite_function(function, viewing, known, &mut ids);
         }
     }
+    program.functions = functions;
     program.restore_node_id_allocator(ids);
 }
 
-struct Binder<'a> {
-    minter: &'a mut LocalMinter,
-    ids: &'a mut NodeIdAllocator,
+/// What the walk of every body asks about the rest of the program.
+#[derive(Clone, Copy)]
+struct ProgramFacts<'a> {
     facts: &'a OwnershipFacts,
+    /// Which calls may release an object the caller only reads.
+    reach: &'a CallerReach<'a>,
+    /// The functions a call to which never raises.
+    quiet: &'a HashSet<FunctionId>,
+    /// The type declarations, read to tell a struct of plain data from one that owns
+    /// a resource. Its functions are out while the walk runs.
+    types: &'a HirProgram,
+}
+
+/// The walk over one body.
+struct Binder<'a> {
+    known: ProgramFacts<'a>,
+    ids: &'a mut NodeIdAllocator,
+    minter: LocalMinter,
+    /// What the function does with the names it gives to views.
+    viewing: ViewingBody,
     /// The bindings of the function whose value a call can change through a
     /// pointer: a lifted call may run before a read of one of them that the
     /// source evaluated first.
-    address_taken: &'a AddressTaken,
-    /// The type declarations, read to tell a struct of plain data from one
-    /// that owns a resource.
-    program: &'a HirProgram,
+    address_taken: AddressTaken,
+    /// The names declared at null where the body begins, for a handle whose view goes
+    /// to a name declared earlier.
+    waiting_at_entry: Vec<HirStmt>,
+}
+
+impl<'a> Binder<'a> {
+    fn rewrite_function(
+        function: &mut HirFunction,
+        viewing: ViewingBody,
+        known: ProgramFacts<'a>,
+        ids: &'a mut NodeIdAllocator,
+    ) {
+        let mut binder = Binder {
+            known,
+            ids,
+            minter: LocalMinter::for_function(function),
+            viewing,
+            address_taken: addr_taken::collect(&function.body),
+            waiting_at_entry: Vec::new(),
+        };
+
+        binder.rewrite_block(&mut function.body);
+        function
+            .body
+            .stmts
+            .splice(0..0, binder.waiting_at_entry.drain(..));
+        binder.note_unnamed(function.id, &function.body);
+        binder.minter.commit_to(function);
+    }
 }
 
 impl Binder<'_> {
@@ -90,20 +140,8 @@ impl Binder<'_> {
     /// already. A callee no stamp narrowed answers that it may: a temporary left
     /// unnamed leaks at worst, a view named twice is released twice.
     fn owes_release(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
-        let owed = owner.owes_release_for(arg) || self.owes_a_struct_value(owner, arg);
-        owed && !self.facts.result_names_an_argument(arg) && !self.lends_plain_data(arg)
-    }
-
-    /// Whether `arg` is a call result of a struct type whose fields own
-    /// storage, handed where nothing keeps it: its release is the struct's
-    /// destructor, filed against a name, and an unbound one has none. A
-    /// constructor keeps what it is handed, so a struct value passed to one is
-    /// the object's.
-    fn owes_a_struct_value(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
-        let is_call = matches!(arg.storage_origin(), StorageOrigin::Call(_));
-        let owning_struct = matches!(arg.ty, HirType::User(id) if self.program.is_struct_type(id))
-            && !self.program.is_inert_value_ty(&arg.ty);
-        owner != ArgsOwner::Constructor && is_call && owning_struct
+        let owed = owner.owes_release_for(arg) || self.owes_a_value(owner, arg);
+        owed && !self.known.facts.result_names_an_argument(arg) && !self.lends_plain_data(arg)
     }
 
     /// Whether `arg` lends a value that owns nothing by its address: a struct
@@ -112,8 +150,18 @@ impl Binder<'_> {
     fn lends_plain_data(&self, arg: &HirExpr) -> bool {
         matches!(
             &arg.kind,
-            HirExprKind::AddrOf(place) if self.program.is_inert_value_ty(&place.ty)
+            HirExprKind::AddrOf(place) if self.known.types.is_inert_value_ty(&place.ty)
         )
+    }
+
+    /// Whether `call` takes argument `index`, `arg`, for its own. A counted
+    /// handle is never given: the callee raises a count of its own beside the
+    /// caller's.
+    fn callee_takes(&self, call: &HirExpr, index: usize, arg: &HirExpr) -> bool {
+        let HirExprKind::Call(c) = &call.kind else {
+            return false;
+        };
+        !arg.ty.is_strong_refcounted() && self.known.facts.consumes_arg(&c.target, index)
     }
 
     /// The arguments of the root expression, with what owns them.
@@ -163,15 +211,33 @@ impl Binder<'_> {
         }
     }
 
-    /// What the constructor `allocation` runs does with each argument, in
-    /// order; empty for anything that is not a `new T(…)`.
-    fn constructor_arguments(&self, allocation: &HirExpr) -> Vec<CtorArgument> {
-        self.facts
-            .allocation_ctor_args(allocation)
-            .into_iter()
+    /// Who receives each argument of `call`, in order. A constructor that only reads an
+    /// argument is a call for that argument: the object does not take it over.
+    fn receivers_of_arguments(&self, call: &HirExpr) -> Vec<ArgsOwner> {
+        match Self::args_of(call) {
+            None => Vec::new(),
+            Some((args, receiver @ (ArgsOwner::Call | ArgsOwner::Method))) => {
+                vec![receiver; args.len()]
+            }
+            Some((args, ArgsOwner::Constructor)) => {
+                self.receivers_in_constructor(call.allocation_ctor_fid(), args)
+            }
+        }
+    }
+
+    /// Who receives each of `args`, handed to `constructor`, in order.
+    fn receivers_in_constructor(
+        &self,
+        constructor: Option<FunctionId>,
+        args: &[HirExpr],
+    ) -> Vec<ArgsOwner> {
+        self.known
+            .facts
+            .constructor_args(constructor, args)
+            .iter()
             .map(|argument| match argument.retains() {
-                true => CtorArgument::Kept,
-                false => CtorArgument::Lent,
+                true => ArgsOwner::Constructor,
+                false => ArgsOwner::Call,
             })
             .collect()
     }
@@ -251,39 +317,57 @@ impl Binder<'_> {
         is_result && self.owes_release(ArgsOwner::Call, value)
     }
 
-    /// A call in the block's **value position** is a root call too, and the
-    /// statements its arguments need have nowhere to go: the tail is
-    /// materialised into a binding, which gives the declarations a place and
-    /// keeps the block's value the same expression. A `Unit` tail is declined
-    /// (the leak this pass takes where it cannot place a name): it has no value
-    /// to bind, and a `Unit` local is a slot nothing reads.
-    fn materialise_tail(&mut self, block: &mut HirBlock) {
-        let Some(tail) = block.result.as_deref_mut() else {
+    /// What `stmts` become, each rewritten in turn.
+    fn rewrite_each(&mut self, stmts: Vec<HirStmt>) -> Vec<HirStmt> {
+        let mut rewritten = Vec::new();
+        for stmt in stmts {
+            self.rewrite_stmt(stmt, &mut rewritten);
+        }
+        rewritten
+    }
+
+    /// The value a block yields runs after its statements, so what it owes is
+    /// named at their end. The release side computes the value ahead of the
+    /// releases when it reads what they free.
+    fn lift_tail(&mut self, block: &mut HirBlock) {
+        let Some(mut tail) = block.result.take() else {
             return;
         };
-        if Self::root_args(tail).is_none() || tail.ty == HirType::Unit {
+        let names = self.lift_operand(&mut tail);
+        if names.is_empty() {
+            block.result = Some(tail);
             return;
         }
-        let decls = self.bind_args(tail);
-        if decls.is_empty() {
-            return;
-        }
-        let value = self.bind_to_temp(tail, naming::own_tail_temp);
-        block.stmts.extend(decls);
-        block.stmts.push(value);
+        block.stmts.extend(names);
+        Self::end_with(block, *tail);
     }
 }
 
 impl HirStmtRewrite for Binder<'_> {
     fn rewrite_block(&mut self, block: &mut HirBlock) {
-        self.materialise_tail(block);
         walk_block_rewrite(self, block);
+        self.lift_tail(block);
     }
 
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
+        if let Some(filling) = self.filling_of_the_receiver(&mut stmt) {
+            out.extend(self.rewrite_each(filling));
+            return;
+        }
         if let Some(operand) = stmt.once_evaluated_operand_mut() {
             let decls = self.lift_operand(operand);
             out.extend(decls);
+        }
+        if let HirStmtKind::SuperCall(call) = &mut stmt.kind {
+            out.extend(self.bind_super_args(call));
+        }
+        out.extend(self.hold_viewed(&mut stmt));
+        if let Some(index) = self.name_index_of_an_emptied_slot(&mut stmt) {
+            self.rewrite_stmt(index, out);
+        }
+        // A name declared ahead of the loop would be made once.
+        if let Some(condition) = stmt.condition_of_each_turn_mut() {
+            self.name_inside(condition);
         }
         if let Some(named) = self.name_discarded_result(&mut stmt) {
             stmt = named;
@@ -298,7 +382,7 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::positions::FieldIndex;
-    use axle_hir_core::ty::ArraySize;
+    use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::AccessBytes;
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirFieldExpr, HirLValue};
@@ -524,16 +608,24 @@ mod tests {
         address_taken: &AddressTaken,
         walk: impl FnOnce(&mut Binder<'_>) -> Vec<HirStmt>,
     ) -> Vec<HirStmt> {
-        let mut minter = LocalMinter::from_seed(10);
         let mut ids = NodeIdAllocator::new(100);
         let program = HirProgram::new();
         let facts = OwnershipFacts::build(&program);
-        let mut binder = Binder {
-            minter: &mut minter,
-            ids: &mut ids,
+        let writers = FieldWriters::of(&program, &facts);
+        let reach = CallerReach::of(&writers, &program);
+        let known = ProgramFacts {
             facts: &facts,
-            address_taken,
-            program: &program,
+            reach: &reach,
+            quiet: &HashSet::new(),
+            types: &program,
+        };
+        let mut binder = Binder {
+            known,
+            ids: &mut ids,
+            minter: LocalMinter::from_seed(10),
+            viewing: ViewingBody::default(),
+            address_taken: address_taken.clone(),
+            waiting_at_entry: Vec::new(),
         };
         walk(&mut binder)
     }
@@ -655,9 +747,8 @@ mod tests {
         };
         match &value.kind {
             HirExprKind::Block(block) => {
-                let result = block.result.as_deref().and_then(HirExpr::reads_local);
-                assert!(result.is_some(), "the block yields the name of the value");
-                block.stmts.len() - 1
+                assert!(block.result.is_some(), "the block yields the value");
+                block.stmts.len()
             }
             _ => 0,
         }
@@ -674,15 +765,15 @@ mod tests {
         assert_eq!(named_inside(&store), 1);
     }
 
-    /// `other().n = make()`: an object leaving a block would need an owner there,
-    /// so the value is left whole.
+    /// `other().n = make(make())`: the object the block yields goes to the field,
+    /// and the one it was made from is named inside.
     #[test]
-    fn test_lift_operand_leaves_an_owning_value_stored_into_a_field_of_a_call() {
+    fn test_lift_operand_names_inside_an_owning_value_stored_into_a_field_of_a_call() {
         let place = field_place(a_call(Vec::new(), object_ty()));
         let value = a_call(vec![a_call(Vec::new(), object_ty())], object_ty());
         let mut store = assign_to(place, value);
         assert!(lift(&mut store).is_empty());
-        assert_eq!(named_inside(&store), 0);
+        assert_eq!(named_inside(&store), 1);
     }
 
     /// `other().n = 1`: a value that owes nothing gets no block.
@@ -847,7 +938,7 @@ fn main() : i32 { return chain() - 3; }
         assert!(matches!(the_receiver(&read).kind, HirExprKind::Local(_)));
     }
 
-    fn indexed_handle() -> HirExpr {
+    fn indexed(element: HirType) -> HirExpr {
         node(
             HirExprKind::Index(axle_hir::expr::HirIndexExpr {
                 receiver: Box::new(node(HirExprKind::Local(LocalId::new(0)), owned_ty())),
@@ -857,15 +948,15 @@ fn main() : i32 { return chain() - 3; }
                 len_source: Default::default(),
                 bytes: AccessBytes::default(),
             }),
-            shared_ty(),
+            element,
         )
     }
 
     /// `slots[i].m(make())`: the receiver read can throw, so lifting `make()`
-    /// ahead of it would run the allocation first.
+    /// ahead of it would run the allocation first. Only its name goes ahead.
     #[test]
-    fn test_bind_args_declines_past_a_receiver_that_can_throw() {
-        let mut call = a_method_call(method_target(), payload_of(indexed_handle()));
+    fn test_bind_args_fills_in_place_past_a_receiver_that_can_throw() {
+        let mut call = a_method_call(method_target(), indexed(object_ty()));
         call = match call.kind {
             HirExprKind::Call(mut c) => {
                 c.args[1] = a_call(Vec::new(), shared_ty());
@@ -873,7 +964,19 @@ fn main() : i32 { return chain() - 3; }
             }
             other => node(other, HirType::I32),
         };
-        assert!(bind(&mut call).is_empty());
+        assert_waits_at_null(&bind(&mut call));
+    }
+
+    /// The one declaration made names a value that is made later.
+    fn assert_waits_at_null(decls: &[HirStmt]) {
+        let [decl] = decls else {
+            panic!("one declaration, found {decls:?}");
+        };
+        let HirStmtKind::VariableDecl(decl) = &decl.kind else {
+            panic!("a declaration, found {decl:?}");
+        };
+        let start = decl.init.as_ref().map(|init| &init.kind);
+        assert!(matches!(start, Some(HirExprKind::NullLiteral)), "{start:?}");
     }
 
     /// An indirect call whose callee expression is a call pins the order.
@@ -921,15 +1024,24 @@ fn main() : i32 { return chain() - 3; }
     }
 
     /// An address-taken operand that is not a scalar cannot be copied, so it
-    /// pins the walk and what follows is declined.
+    /// pins the walk and what follows is made where it stands.
     #[test]
-    fn test_bind_args_declines_past_an_address_taken_object() {
+    fn test_bind_args_fills_in_place_past_an_address_taken_object() {
         let mut taken = AddressTaken::default();
         taken.locals.insert(LocalId::new(0));
         let mut call = scalar_then_owned_call(owned_ty());
-        assert!(bind_with(&mut call, &taken).is_empty());
+        assert_waits_at_null(&bind_with(&mut call, &taken));
+
         let mut untaken = scalar_then_owned_call(owned_ty());
-        assert_eq!(bind(&mut untaken).len(), 1);
+        let lifted = bind(&mut untaken);
+        assert_eq!(lifted.len(), 1);
+        let HirStmtKind::VariableDecl(decl) = &lifted[0].kind else {
+            panic!("a declaration, found {:?}", lifted[0]);
+        };
+        assert!(decl
+            .init
+            .as_ref()
+            .is_some_and(|init| matches!(init.kind, HirExprKind::Call(_))));
     }
 
     /// `f(&n, make())`: the address of a name reads no value, so it stays inert
@@ -969,9 +1081,6 @@ fn main() : i32 { return chain() - 3; }
 
     // ── constructor arguments, read from the front end ──────────────────
 
-    /// The prefix of every local this pass mints for an owned argument.
-    const TEMP_PREFIX: &str = "own$arg$";
-
     const TAG: &str = "class Tag {
     pub v : i32;
     Tag(v : i32) { self.v = v; }
@@ -992,7 +1101,7 @@ fn make(v : i32) : Tag { return new Tag(v); }
             .expect("the fixture declares the function");
         f.locals
             .iter()
-            .filter(|local| local.name.starts_with(TEMP_PREFIX))
+            .filter(|local| local.name.starts_with(naming::OWN_ARGUMENT_TEMP_PREFIX))
             .count()
     }
 
@@ -1169,15 +1278,24 @@ fn scale(n : i32) : i32 { return n * 2; }
         assert_eq!(named_with_helpers(source, "scenario"), 1);
     }
 
+    /// `source` names one temporary, and none of them ahead of a statement: the
+    /// value may not run, or runs more than once.
+    fn assert_named_in_place(source: &str) {
+        assert_eq!(named_with_helpers(source, "scenario"), 1);
+        let hoisted = temporaries_in_order(source, "scenario");
+        assert!(hoisted.is_empty(), "{hoisted:?}");
+    }
+
     /// The right side of `&&` runs only when the left is true: hoisting its `new`
     /// would run it unconditionally.
     #[test]
-    fn test_bind_args_leaves_the_right_side_of_a_short_circuit() {
-        let source = "fn scenario(armed : bool) : i32 {
+    fn test_bind_args_names_in_place_the_right_side_of_a_short_circuit() {
+        assert_named_in_place(
+            "fn scenario(armed : bool) : i32 {
     if (armed && peek(new Tag(1)) == 1) { return 1; }
     return 0;
-}";
-        assert_eq!(named_with_helpers(source, "scenario"), 0);
+}",
+        );
     }
 
     /// The left side of `&&` always runs, so it is lifted.
@@ -1192,23 +1310,108 @@ fn scale(n : i32) : i32 { return n * 2; }
 
     /// An arm of `?:` runs on one path only.
     #[test]
-    fn test_bind_args_leaves_an_arm_of_a_conditional_value() {
-        let source = "fn scenario(armed : bool) : i32 {
+    fn test_bind_args_names_in_place_an_arm_of_a_conditional_value() {
+        assert_named_in_place(
+            "fn scenario(armed : bool) : i32 {
     let n : i32 = armed ? peek(new Tag(1)) : 0;
     return n;
+}",
+        );
+    }
+
+    /// An arm of a `match` runs on one path only.
+    #[test]
+    fn test_bind_args_names_in_place_an_arm_of_a_match() {
+        assert_named_in_place(
+            "fn scenario(k : i32) : i32 {
+    let n : i32 = match k { 0 => peek(new Tag(1)), _ => 0, };
+    return n;
+}",
+        );
+    }
+
+    /// The scrutinee of a `match` always runs, so it is lifted.
+    #[test]
+    fn test_bind_args_lifts_the_scrutinee_of_a_match() {
+        let source = "fn scenario() : i32 {
+    let n : i32 = match peek(new Tag(1)) { 0 => 4, _ => 0, };
+    return n;
 }";
-        assert_eq!(named_with_helpers(source, "scenario"), 0);
+        assert_eq!(temporaries_in_order(source, "scenario").len(), 1);
+    }
+
+    /// The right side of `??` runs only when the left is null.
+    #[test]
+    fn test_bind_args_names_in_place_the_fallback_of_a_coalesce() {
+        assert_named_in_place(
+            "fn scenario(n : i32 | null) : i32 {
+    let m : i32 = n ?? peek(new Tag(1));
+    return m;
+}",
+        );
+    }
+
+    /// The receiver of an index runs first, and a name is inert: what the index
+    /// owes moves past it.
+    #[test]
+    fn test_bind_args_lifts_what_an_index_owes_past_a_named_receiver() {
+        let names = temporaries_in_order(
+            "fn scenario(row : i32[]) : i32 {
+    let n : i32 = row[peek(new Tag(1))];
+    return n;
+}",
+            "scenario",
+        );
+        assert_eq!(names.len(), 1, "{names:?}");
+    }
+
+    /// Fresh storage read through `read`, at the top of a statement.
+    fn names_for_a_read_of(read: &str) -> usize {
+        let source = format!(
+            "fn spell(n : i32) : i32 {{ var k = 0; while (k < n) {{ k += 1; }} return k; }}
+fn row(n : i32) : i32[] {{ return new i32[spell(n) as i64]; }}
+fn rows(n : i32) : i32[][] {{ return new i32[][spell(n) as i64]; }}
+fn counted(n : i32) : Shared<Tag> {{ return share new Tag(spell(n)); }}
+fn scenario(given : i32[]) : i32 {{ let n = {read}; return n as i32; }}"
+        );
+        named_with_helpers(&source, "scenario")
+    }
+
+    #[test]
+    fn test_bind_args_names_a_result_read_through_an_index_or_its_length() {
+        let reads = [
+            "row(4)[1]",
+            "row(4).length",
+            "rows(2)[1][0]",
+            "counted(3).v",
+        ];
+        for read in reads {
+            assert_eq!(names_for_a_read_of(read), 1, "{read}");
+        }
+    }
+
+    #[test]
+    fn test_bind_args_names_both_the_result_indexed_and_what_its_index_owes() {
+        assert_eq!(names_for_a_read_of("row(4)[peek(new Tag(1))]"), 2);
+    }
+
+    #[test]
+    fn test_bind_args_leaves_a_named_array_read_alone() {
+        for read in ["given[1]", "given.length"] {
+            assert_eq!(names_for_a_read_of(read), 0, "{read}");
+        }
     }
 
     /// A loop condition runs every iteration; a declaration ahead of the loop
     /// would run once.
     #[test]
-    fn test_bind_args_leaves_a_loop_condition() {
-        let source = "fn scenario() : i32 {
+    fn test_bind_args_names_in_place_a_loop_condition() {
+        assert_named_in_place(
+            "fn scenario() : i32 {
     var i : i32 = 0;
     while (peek(new Tag(1)) > i) { i = i + 1; }
     return i;
-}";
-        assert_eq!(named_with_helpers(source, "scenario"), 0);
+}",
+        );
     }
 }

@@ -23,10 +23,16 @@ fn wanted(n : i32) : i32 {
     return n;
 }
 
-fn main() : i32 {
+fn total(taken : i32) : i64 {
     var items : Item[];
-    if (wanted(1) > 0) {
+    var sum : i64 = 0;
+    if (wanted(taken) > 0) {
         items = build();
+        sum = items[0].v + items[1].v;
     }
-    return (items[0].v + items[1].v - 3) as i32;
+    return sum;
+}
+
+fn main() : i32 {
+    return (total(1) - 3 + total(0)) as i32;
 }

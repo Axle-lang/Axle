@@ -22,7 +22,7 @@ pub use flow::{
 };
 pub use inventory::{emitted_bodies, guard_sites, indexed_accesses};
 pub use locals::{binders, local_collect, local_mentions, param_copies};
-pub use lookup::{function_extent, indices, span_index};
+pub use lookup::{destructors, function_extent, indices, span_index};
 pub use memory::{array_fill, borrowed_return, memory_effects, recomputable, window_checks};
 pub use places::{field_chain, field_slot_writes, named_type, place, place_peel};
 pub use vectors::{

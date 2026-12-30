@@ -463,6 +463,7 @@ codegen.
 | E0027 | A static member reached with `.` instead of `::` | `static member `{method}` on `{receiver}` must be reached with `::`, not `.`` | `error::msg::oop` (`static_access_via_dot`) | `static_access_via_dot.axle` |
 | E0740 | A constructor may complete with a non-nullable heap field unassigned on some path | ``The constructor of `{class}` can end without giving a value to `{field} : {ty}```; for a class with no constructor: `` `{class}` has no constructor, so its field `{field} : {ty}` never gets a value `` | `hir_checks/ctor_field_init/` (`HirProgram::null_places_when_zeroed`) | `classes/ctor_shared_field_conditionally_unassigned.axle` |
 | E0741 | `ClassName { field: … }` brace initialisation on a `class` or `exception` | `` `{name}` is a class, and `{name} { … }` builds only a struct `` | `error::msg::oop` (`brace_init_on_class`) | `oop/brace_init_on_class.axle` |
+| E0741 | `new Name(…)` on an `enum` or a `trait`, shared included | `` `{name}` is an enum, and `new` does not build one `` (`a trait`) | `error::msg::oop` (`new_on_enum`, `new_on_trait`) | `enums/new_of_an_enum.axle` |
 | E0743 | `Name { … }` omits one or more fields of a struct | `` `{name} { … }` gives no value to {missing} `` | `hir_builder/expr/mem/struct_literal.rs` | `structs/partial_literal.axle` |
 | E0744 | `Name { f: a, f: b }` names the same field twice | `` `{name} { ... }` sets `{field}` twice — both writes reach the same slot `` | `hir_builder/expr/mem/struct_literal.rs` | `structs/duplicate_literal_field.axle` (raises E0744 and E0743 together) |
 | E0745 | An argument label that does not match the parameter in front of which it is written | `argument {position} is named `{written}`, but parameter {position} is `{declared}``; or `` `{callee}` has no parameter named `{written}` `` | `hir_builder/expr/dispatch/calls/args/named_args.rs` | `functions/named_argument_wrong_name.axle` |
@@ -516,6 +517,9 @@ fn main() : i32 {
 **E0741.** A class carries a runtime type tag and, for a subclass, an inherited
 layout that brace-init cannot populate. Build it with `new ClassName(...)`; brace
 initialisation is for plain `struct` value types.
+
+The other direction is the same code: an enum is written as one of its variants, and a
+trait is only a contract, so `new` builds neither.
 
 **E0745.** A label annotates a position; it does not move the value. A label that
 names a different parameter of the same callee, a name the callee does not have,

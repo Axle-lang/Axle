@@ -10,7 +10,6 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::EscapeCollector;
-use crate::hir_passes::memory::escape::peel_escape_receiver;
 use crate::hir_passes::memory::escape::seal::ReassignSource;
 
 impl EscapeCollector<'_> {
@@ -20,12 +19,6 @@ impl EscapeCollector<'_> {
     /// back to the alloc it holds — the path `local_origins` cannot see
     /// because it only maps `VariableDecl` inits, never later `Assign`s.
     pub(super) fn record_local_reassign(&mut self, target: &HirLValue, rhs: &HirExpr) {
-        // A parameter slot is not tracked through `local_origins`, so what it is
-        // handed may leave through the parameter itself (`return p`) with no edge
-        // to follow: the value stays off the frame.
-        if let HirLValue::Param(_) = target {
-            self.mark_if_heap(rhs);
-        }
         // A write to a slot that outlives the iteration performing it
         // publishes the value to the NEXT iteration, so the allocation
         // must survive its own iteration — see
@@ -104,9 +97,8 @@ impl EscapeCollector<'_> {
     }
 
     /// `true` when `target` names a slot that stays live across loop
-    /// iterations while the write itself happens *inside* that loop: a
-    /// parameter (frame-scoped by definition), or a local declared
-    /// outside the innermost enclosing loop.
+    /// iterations while the write itself happens *inside* that loop: a local
+    /// declared outside the innermost enclosing loop.
     ///
     /// Such a write hands the value to a later iteration, so each `new`
     /// the loop runs must land at a distinct address. Stack promotion
@@ -130,17 +122,17 @@ impl EscapeCollector<'_> {
             return false;
         }
         match target {
-            HirLValue::Param(_) => true,
             HirLValue::Local(id) => self
                 .decl_loop_depth
                 .get(id)
                 .is_none_or(|depth| *depth < self.loop_depth),
-            // A store through a field, an element or a pointer is not a slot
+            // A store into the caller's value, a field, an element or a pointer is not a slot
             // write: the walk escapes its value outright, so no iteration
             // question arises. Enumerated so a new lvalue naming a frame slot
             // cannot land here by default and skip the escape a loop write
             // needs.
-            HirLValue::Field { .. }
+            HirLValue::Param(_)
+            | HirLValue::Field { .. }
             | HirLValue::Index { .. }
             | HirLValue::Deref(_)
             | HirLValue::Error => false,
@@ -166,7 +158,7 @@ impl EscapeCollector<'_> {
 ///
 /// A field / element read peels to its receiver for the same reason and by the
 /// same rule as [`EscapeCollector::mark_if_heap`] and `OriginMap`
-/// (`super::peel_escape_receiver`): `q = c.child; return q;` hands out a
+/// ([`OwnershipFacts::container_kept_by`]): `q = c.child; return q;` hands out a
 /// pointer the container owns, so the edge recorded is the container's. The
 /// three classifiers must answer alike here — the reassignment form is the one
 /// `local_origins` cannot see, and a peel missing only on this path leaves the
@@ -190,8 +182,8 @@ fn collect_reassign_sources(
     facts: &OwnershipFacts,
     sources: &mut Vec<ReassignSource>,
 ) {
-    if let Some(recv) = peel_escape_receiver(rhs) {
-        return collect_reassign_sources(recv, facts, sources);
+    if let Some(container) = facts.container_kept_by(rhs) {
+        return collect_reassign_sources(container, facts, sources);
     }
     match &rhs.kind {
         HirExprKind::HeapAlloc(_) | HirExprKind::Closure(_) => {

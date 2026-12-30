@@ -167,10 +167,10 @@ impl ArrayElementCleanup {
 
     /// Pick the per-slot cleanup for a dynamic-array element of type `elem`.
     ///
-    /// Order matters (see the inline comments): `Shared<U>` and then `Weak<U>`
-    /// both match before the plain-class dtor lookup, so a class is routed by
-    /// its ownership wrapper — refcount, weak-only, or [`Self::DtorThenFree`] —
-    /// and never dropped twice.
+    /// Order matters (see the inline comments): `Shared<U>` and then `Weak<U>`,
+    /// each with or without `| null`, both match before the plain-class dtor
+    /// lookup, so a class is routed by its ownership wrapper — refcount,
+    /// weak-only, or [`Self::DtorThenFree`] — and never dropped twice.
     ///
     /// The one classifier shared by `hir_passes::drop_insertion` (a
     /// local `T[]`'s scope-exit cleanup), `hir_passes::synth_destructors`
@@ -307,7 +307,10 @@ impl ArrayElementCleanup {
         H: Fn(TypeId) -> bool,
         V: Fn(TypeId) -> bool,
     {
-        if matches!(elem, HirType::HeapShared(_)) {
+        // A slot that may be null counts like one that may not: the walk skips a
+        // null slot, and `peel_class_id` sees through `Nullable` too, so the
+        // class arm below would free a handle other owners still count on.
+        if elem.is_strong_refcounted() {
             // Carry the inner class id only when it owns a destructor, so
             // codegen runs it before `axle_shared_free` on the last drop.
             let class = elem.peel_class_id().filter(|&c| facts.answers(c).has_dtor);
@@ -318,7 +321,7 @@ impl ArrayElementCleanup {
         // `peel_class_id` lookup below: `peel_class_id` traverses `HeapWeak`
         // down to `U`, so a `Weak<UserClass>` whose `U` owns a `drop()` would
         // otherwise misclassify as `DtorThenFree` and double-free `U`.
-        if matches!(elem, HirType::HeapWeak(_)) {
+        if elem.is_weak_handle() {
             return Self::WeakDec;
         }
 
@@ -457,6 +460,29 @@ mod tests {
             got,
             ArrayElementCleanup::RefcountDec(None, RefcountAtomicity::default())
         );
+    }
+
+    /// `(Shared<U> | null)[]` and `(Weak<U> | null)[]` give back a count, never
+    /// the object, whatever is proven about who owns the slots.
+    #[test]
+    fn test_classify_nullable_handle_gives_back_its_count() {
+        let class = TypeId::new(7);
+        let object = || Box::new(HirType::User(class));
+        let maybe = |handle| HirType::Nullable(Box::new(handle));
+        let counted = ArrayElementCleanup::RefcountDec(Some(class), RefcountAtomicity::default());
+
+        for owns in [ElementOwnership::borrowed(), every_slot_owned()] {
+            let shared = maybe(HirType::HeapShared(object()));
+            let weak = maybe(HirType::HeapWeak(object()));
+            assert_eq!(
+                ArrayElementCleanup::classify(&shared, |c| c == class, owns),
+                counted
+            );
+            assert_eq!(
+                ArrayElementCleanup::classify(&weak, |c| c == class, owns),
+                ArrayElementCleanup::WeakDec
+            );
+        }
     }
 
     #[test]

@@ -34,6 +34,7 @@ These are *not* user-programming errors. The factories live in `axle_sema_core`,
 | `drop_insertion_scope_imbalance` / `drop_insertion_without_escape_verdict` / `pass_schedule_invalid` | per-block push/pop discipline, or pass-order discipline (drop insertion ran before escape analysis, or a schedule failed its `requires` validation), drifted |
 | `callee_returns_refinement_lost` | the call verdict `drop_insertion` re-solves with the taken-element refinement lost a hand-over the early table (read by `synth_destructors`, `object_sharing`, `result_alias`) proved |
 | `allocation_without_release_verdict` / `store_without_release_verdict` | `drop_insertion` left an allocation or a store with no release verdict |
+| `value_released_twice` | the finished body releases a value every path to that point released already: a pass copied or moved a release after `drop_insertion` filed it ([the walk](../../sema/ownership-engine.md#the-walk-that-feeds-it)) |
 | `constructor_field_release_not_named` | a raising constructor releases a field its raising-path owner does not name |
 | `enum_teardown_not_sole` / `enum_teardown_missing` | the field plan and a destructor disagree on the sole holder of an enum payload |
 | `ownership_loop_unsettled` | an ownership loop walk (`flow`, `place_aliases` or the closeable check) did not settle within its argued `TurnBound`: the loop's state was still changing after more turns than its body and lattice allow, so the walk refuses instead of accepting a use of a moved or released binding on a truncated ascent |

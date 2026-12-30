@@ -11,6 +11,8 @@ use std::collections::{BTreeSet, HashMap};
 
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 
+use axle_hir::expr::Binding;
+
 use super::Keep;
 
 /// A frame slot a value can be parked in on its way to the store.
@@ -24,6 +26,16 @@ pub(super) enum Slot {
     /// A parameter, which its own slot holds until the callee writes over it
     /// (`ys = xs;`).
     Param(ParamId),
+}
+
+impl Slot {
+    /// The slot `binding` names.
+    pub(super) fn of(binding: Binding) -> Self {
+        match binding {
+            Binding::Local(local) => Slot::Local(local),
+            Binding::Param(param) => Slot::Param(param),
+        }
+    }
 }
 
 /// One forwarding edge: a parameter of *this* body reaching a callee's.

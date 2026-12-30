@@ -1,0 +1,135 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: -1number 1
+// EXPECTED_STDOUT: -2whole 1
+// EXPECTED_STDOUT: -3name 1
+// EXPECTED_STDOUT: -5 -4chosen 1
+// EXPECTED_STDOUT: -6 -7stored 1
+// EXPECTED_STDOUT: -8 point 8 9
+// EXPECTED_STDOUT: -9 -10past 29
+// EXPECTED_STDOUT: payload 11
+// EXPECTED_STDOUT: -11
+// ALLOC_BALANCED
+//
+// An `enum` without a payload and a struct of numbers are copied out of the object they
+// are read from: the object ends with the call, whatever leaves it. A value that holds a
+// string or an object still keeps its own alive.
+
+enum Fault {
+    None,
+
+    Low,
+}
+
+struct Point {
+    x : i32;
+
+    y : i32;
+}
+
+class Node {
+    pub n : i32;
+
+    Node(n : i32) {
+        self.n = n;
+    }
+    drop() {
+        print(" -${self.n}");
+    }
+}
+
+enum Slot {
+    Empty,
+
+    Full(Node),
+}
+
+class Sensor {
+    pub fault : Fault = Fault::Low;
+    pub at    : Point;
+    pub node  : Node;
+
+    Sensor(n : i32) {
+        self.at = Point { x: n, y: n + 1 };
+        self.node = new Node(n);
+    }
+}
+
+fn as_a_number() : i32 {
+    let s = new Sensor(1);
+    return s.fault as i32;
+}
+
+fn whole() : Fault {
+    let s = new Sensor(2);
+    return s.fault;
+}
+
+fn through_a_name() : Fault {
+    let s = new Sensor(3);
+    let fault = s.fault;
+    return fault;
+}
+
+fn chosen(first : bool) : Fault {
+    let s = new Sensor(4);
+    let t = new Sensor(5);
+    return first ? s.fault : t.fault;
+}
+
+fn stored_over() : Fault {
+    var fault = Fault::None;
+    for (k of 0..2) {
+        let s = new Sensor(6 + k);
+        fault = s.fault;
+    }
+    return fault;
+}
+
+fn point() : Point {
+    let s = new Sensor(8);
+    let at = s.at;
+    return at;
+}
+
+fn point_kept_past_its_object() : i32 {
+    var at = Point { x: 0, y: 0 };
+    if (at.x == 0) {
+        let s = new Sensor(9);
+        at = s.at;
+    }
+    let other = new Sensor(10);
+    return at.x + at.y + other.at.x;
+}
+
+fn filled(n : i32) : Slot {
+    return Slot::Full(new Node(n));
+}
+
+fn main() : i32 {
+    print("number ${as_a_number()}");
+    println("");
+    print("whole ${whole() as i32}");
+    println("");
+    print("name ${through_a_name() as i32}");
+    println("");
+    print("chosen ${chosen(true) as i32}");
+    println("");
+    print("stored ${stored_over() as i32}");
+    println("");
+    let at = point();
+    print(" point ${at.x} ${at.y}");
+    println("");
+    print("past ${point_kept_past_its_object()}");
+    println("");
+    let slot = filled(11);
+    match slot {
+        Slot::Full(node) => {
+            print("payload ${node.n}");
+        },
+        Slot::Empty => {
+            print("empty");
+        },
+    }
+    println("");
+    return 0;
+}

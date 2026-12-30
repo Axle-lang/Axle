@@ -9,10 +9,12 @@
 
 mod alias_pair_journal;
 mod arg_owner;
+mod arm_ends;
 mod caller_reach;
 pub(crate) mod exception_message;
 pub mod materialize_temps;
 pub mod own_arg_temps;
+pub(crate) mod owning_tuples;
 pub(crate) mod param_rc_convention;
 pub(crate) mod payload_binder_move;
 pub mod ptr_offset;
@@ -20,6 +22,7 @@ pub(crate) mod rebound_shared_params;
 pub mod refcount_balance;
 pub(crate) mod result_alias;
 pub(crate) mod retention;
+pub(crate) mod returned_choice;
 pub(crate) mod slot_tables;
 pub mod string_acquire;
 pub(crate) mod string_array_release;

@@ -18,8 +18,8 @@
 //! The flag is set **before** the statement that moves, not after it: a callee
 //! that raises has taken the value, and a handler of this frame that resumes
 //! past the call would otherwise find the flag clear and release a value that is
-//! gone. A raise ahead of the call, in an argument, leaves the flag set over a
-//! value nobody took, which leaks and never frees twice.
+//! gone. A raise ahead of the call, in an argument, finds the flag set over a
+//! value nobody took, and its edge clears it (`unwind::still_owned`).
 //!
 //! The planner and the walk read one door table, and the walk counts the doors
 //! of each flagged name it reaches: a door planned and never reached would
@@ -56,6 +56,7 @@ use axle_sema_ownership::ledger::ReleaseLedger;
 use super::departure_doors::{DepartureDoors, Door};
 use super::door_marks::DoorMarks;
 use super::flag_candidates::{flag_candidates, Departures, FlagRefusal, RefusedSet};
+use super::null_start::NullStarts;
 use super::owner_set::OwnerSet;
 use super::reclaimable_ty::ReclaimableTypes;
 use super::split_store::{DepartureMark, PartedMembers};
@@ -77,6 +78,8 @@ pub(in super::super) struct FlagInputs<'a> {
     pub(in super::super) results: CalleeReturns<'a>,
     /// The types a release of a local frees outright.
     pub(in super::super) types: ReclaimableTypes<'a>,
+    /// The bindings that start at null and own what a store gives them.
+    pub(in super::super) null_starts: &'a NullStarts,
     /// How the body's locals leave it.
     pub(in super::super) departures: Departures<'a>,
     /// Every withholding the body's own text implies, with its reason.
@@ -108,6 +111,8 @@ pub(in super::super) struct DropFlags {
     /// Each owner that a statement `owner = source;` joins to the set of
     /// `source`, with that source.
     joins: HashMap<LocalId, LocalId>,
+    /// The candidates that start on nothing this body releases: their flag starts set.
+    unowned_starts: HashSet<LocalId>,
     /// The locals that hold a loan on some paths only, with no flag to say
     /// which: their exit releases nothing.
     lent_without_a_flag: Vec<LocalId>,
@@ -161,6 +166,7 @@ impl DropFlags {
             inputs.doors,
             inputs.results,
             inputs.types,
+            inputs.null_starts,
             inputs.departures,
         );
         for refused in &found.refused {
@@ -199,6 +205,7 @@ impl DropFlags {
             candidates,
             aliases,
             joins,
+            unowned_starts: found.unowned_starts,
             lent_without_a_flag,
             minted: BTreeMap::new(),
             door_marks: DoorMarks::planned(&sets, inputs.door_counts),
@@ -246,6 +253,11 @@ impl DropFlags {
     /// `true` when the pre-walk named `local` the owner of a planned set.
     pub(in super::super) fn is_candidate(&self, local: LocalId) -> bool {
         self.candidates.contains(&local)
+    }
+
+    /// `true` when `local` is a candidate that starts on nothing this body releases.
+    pub(in super::super) fn starts_unowned(&self, local: LocalId) -> bool {
+        self.is_candidate(local) && self.unowned_starts.contains(&local)
     }
 
     /// `true` when `local` copies the owner of a planned set.
@@ -336,7 +348,7 @@ impl Walker<'_> {
             return Vec::new();
         }
         let mut marks: Vec<DepartureMark> = Vec::new();
-        for door in self.tables.departure_doors().covered_on_spine(expr) {
+        for door in self.departure_doors().covered_on_spine(expr) {
             self.drop_flags.door_marks_mut().note_reached(door);
             if let Some(mark) = self.departure_mark_of(door.local) {
                 if !marks.contains(&mark) {

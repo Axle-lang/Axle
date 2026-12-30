@@ -60,6 +60,26 @@ The temp's own scope-exit release then balances the copy. A place read (a
 local, a parameter, a field or an index) is an existing owner, so it is left
 alone: the copy is balanced by that owner's release.
 
+## A string outlives the function that put it in
+
+The new array holds the pointer of each `string`, and nobody releases a text through
+it. So the text must not be freed by the function that made it:
+
+```text
+let last = made(n);            last ──► "made 1"
+return [...names, last];       result [ … | ● ]──► "made 1"
+└─ the exit leaves `last`      freeing it here would hand out a slot over freed bytes
+```
+
+Two walks ask it, each its own question:
+
+| Question | Answered by |
+|---|---|
+| Does this function still free `last`? | `HirExpr::kept_operands`, read by [`ffi-string-ownership.md`](../../analyses/effects/ffi-string-ownership.md) |
+| Does the callee keep the `last` it was lent? | `store_away`, see [`call-retention.md`](../../../memory/ownership/call-retention.md) |
+
+Guard: `tests/samples/compile_pass/memory/a_string_put_in_a_joined_array_outlives_the_function.axle`.
+
 ## The **owned non-shared** element — rejection
 
 An owned non-shared element is rejected because a copy would give two owners

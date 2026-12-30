@@ -1,0 +1,179 @@
+// ALLOC_BALANCED
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: field: dog animal | slots: dog animal animal cat animal | shared: dog animal | own: dog animal | null: cat animal | rebound: dog animal animal | plain:
+//
+// The owner is typed by a base: a field, an array slot, a shared handle, an
+// `own` parameter, a nullable variable, a rebound variable. What runs is the
+// `drop()` of the object's own class, then of each base above it.
+
+class Animal {
+    pub legs : i32;
+
+    Animal(legs : i32) {
+        self.legs = legs;
+    }
+
+    drop() {
+        Console::print(" animal");
+    }
+}
+
+class Dog extends Animal {
+    pub tricks : i32[];
+
+    Dog() {
+        super(4);
+        self.tricks = new i32[4 as i64];
+    }
+
+    drop() {
+        Console::print(" dog");
+    }
+}
+
+/// Declares no `drop()` and owns a buffer: its destructor is synthesised.
+class Wolf extends Dog {
+    pub pack : i32[];
+
+    Wolf() {
+        super();
+        self.pack = new i32[8 as i64];
+    }
+}
+
+class Cat extends Animal {
+    pub lives : i32[];
+
+    Cat() {
+        super(4);
+        self.lives = new i32[9 as i64];
+    }
+
+    drop() {
+        Console::print(" cat");
+    }
+}
+
+/// Adds nothing to release: torn down as the class above it.
+class Bird extends Animal {
+    Bird() {
+        super(2);
+    }
+}
+
+fn animal(kind : i32) : Animal {
+    if (kind == 0) { return new Wolf(); }
+    if (kind == 1) { return new Bird(); }
+    if (kind == 2) { return new Cat(); }
+    return new Dog();
+}
+
+class Cage {
+    pub held : Animal;
+
+    Cage(kind : i32) {
+        self.held = animal(kind);
+    }
+}
+
+fn sharedAnimal() : Shared<Animal> {
+    return share new Dog();
+}
+
+fn consume(own given : Animal) : i32 {
+    return given.legs;
+}
+
+/// A base that owns nothing and declares nothing, under a class that does.
+class Shape {
+    pub sides : i32;
+
+    Shape(sides : i32) {
+        self.sides = sides;
+    }
+}
+
+class Mesh extends Shape {
+    pub points : i32[];
+
+    Mesh() {
+        super(3);
+        self.points = new i32[16 as i64];
+    }
+}
+
+class Marker extends Shape {
+    Marker() {
+        super(1);
+    }
+}
+
+fn shape(kind : i32) : Shape {
+    if (kind == 0) { return new Mesh(); }
+    return new Marker();
+}
+
+class Scene {
+    pub first : Shape;
+    pub second : Shape;
+
+    Scene() {
+        self.first = shape(0);
+        self.second = shape(1);
+    }
+}
+
+fn inAField() : i32 {
+    let cage = new Cage(0);
+    return cage.held.legs;
+}
+
+fn inSlots() : i32 {
+    let animals = new Animal[3 as i64];
+    animals[0] = animal(0);
+    animals[1] = animal(1);
+    animals[2] = animal(2);
+    return 4 + 2 + 4;
+}
+
+fn shared() : i32 {
+    let one = sharedAnimal();
+    let two = one;
+    return one.legs + two.legs;
+}
+
+fn startingAtNull() : i32 {
+    var held : Animal | null = null;
+    held = animal(2);
+    return 4;
+}
+
+fn rebound() : i32 {
+    var held : Animal = animal(3);
+    held = animal(1);
+    return held.legs;
+}
+
+fn plain() : i32 {
+    let scene = new Scene();
+    return scene.first.sides + scene.second.sides;
+}
+
+fn main() : i32 {
+    var total = 0;
+    Console::print("field:");
+    total += inAField();
+    Console::print(" | slots:");
+    total += inSlots();
+    Console::print(" | shared:");
+    total += shared();
+    Console::print(" | own:");
+    total += consume(animal(0));
+    Console::print(" | null:");
+    total += startingAtNull();
+    Console::print(" | rebound:");
+    total += rebound();
+    Console::print(" | plain:");
+    total += plain();
+    return total - 36;
+}

@@ -1,0 +1,7 @@
+// EXPECT_ERROR: E0001
+// `void` is what a function that returns nothing answers. A parameter of that type could
+// never receive anything.
+
+fn ignore(x : void) : i32 { return 1; }
+
+fn main() : i32 { return 0; }

@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: made 1, made 2, literal
+// EXPECTED_STDOUT: inside: made 4, made 3
+// EXPECTED_STDOUT: made 3
+// EXPECTED_STDOUT: made 6
+// EXPECTED_STDOUT: made 9, made 8
+// ALLOC_BALANCED
+//
+// An array literal owns the strings it is made of, unless one of them already has an
+// owner. A string kept elsewhere must stay readable after the array is gone.
+
+fn made(n : i32) : string {
+    return "made ${n}";
+}
+
+fn joined(n : i32) : string {
+    let words : string[] = [made(n), made(n + 1), "literal"];
+    return words[0] + ", " + words[1] + ", " + words[2];
+}
+
+fn holding_a_string_of_somebody_else(n : i32) : string {
+    let kept = made(n);
+    {
+        let words : string[] = [made(n + 1), kept];
+        println("inside: ${words[0]}, ${words[1]}");
+    }
+    return kept;
+}
+
+fn handing_one_out(n : i32) : string {
+    let words : string[] = [made(n), made(n + 1)];
+    return words[1];
+}
+
+fn stored_over(n : i32) : string {
+    let words : string[] = [made(n), made(n + 1)];
+    words[0] = made(n + 2);
+    return words[0] + ", " + words[1];
+}
+
+fn main() : i32 {
+    println(joined(1));
+    println(holding_a_string_of_somebody_else(3));
+    println(handing_one_out(5));
+    println(stored_over(7));
+    return 0;
+}

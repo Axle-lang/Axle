@@ -263,9 +263,8 @@ fn test_a_literal_taking_one_field_and_carrying_another_splits_its_fields() {
 }
 
 #[test]
-fn test_a_literal_split_leaves_out_the_fields_that_own_nothing() {
-    // A scalar copies a number and a `Shared<T>` is balanced by its count:
-    // neither is a value the literal takes or carries.
+fn test_a_literal_split_neither_takes_nor_carries_a_scalar_or_a_counted_handle() {
+    // A scalar copies a number and a `Shared<T>` is balanced by its count.
     let lit = struct_lit(vec![
         read_local(HirType::I32),
         fresh_array(),
@@ -275,6 +274,30 @@ fn test_a_literal_split_leaves_out_the_fields_that_own_nothing() {
     let takeover = NoPremises.takeover_of(literal_of(&lit));
     assert_eq!(taken(&takeover), vec![1]);
     assert_eq!(carried(&takeover), vec![3]);
+}
+
+#[test]
+fn test_a_literal_carrying_beside_a_counted_handle_owes_the_count() {
+    let shared = || HirType::HeapShared(Box::new(HirType::I32));
+    let handles = [
+        shared(),
+        HirType::HeapWeak(Box::new(HirType::I32)),
+        HirType::Nullable(Box::new(shared())),
+    ];
+    for handle in handles {
+        let lit = struct_lit(vec![read_local(dyn_array_ty()), read_local(handle.clone())]);
+        let takeover = NoPremises.takeover_of(literal_of(&lit));
+        assert_eq!(carried(&takeover), vec![0], "beside {handle:?}");
+        assert!(taken(&takeover).is_empty(), "beside {handle:?}");
+        assert!(takeover.owes_a_release(), "beside {handle:?}");
+    }
+}
+
+#[test]
+fn test_a_literal_that_only_carries_owes_no_release() {
+    let lit = struct_lit(vec![read_local(dyn_array_ty()), read_local(HirType::I32)]);
+    assert!(!NoPremises.takeover_of(literal_of(&lit)).owes_a_release());
+    assert!(!LiteralTakeover::default().owes_a_release());
 }
 
 #[test]
@@ -372,21 +395,33 @@ fn test_a_string_literal_field_does_not_disqualify() {
 /// `{ let t = <init>; t }` — what an array literal of pointers lowers to
 /// when `init` allocates the buffer.
 fn block_yielding_a_temp(init: HirExpr) -> HirExpr {
-    let temp = LocalId::new(9);
-    let ty = dyn_array_ty();
-    let declare = HirStmt::new(
-        HirStmtKind::VariableDecl(HirVariableDecl {
-            local: temp,
-            name: "t".into(),
-            ty: ty.clone(),
-            init: Some(init),
-            mutability: Mutability::Immutable,
-        }),
-        Span::dummy(),
-    );
-    let mut block = HirBlock::new(vec![declare], Span::dummy());
-    block.result = Some(Box::new(typed(HirExprKind::Local(temp), ty.clone())));
+    block_carrying(init, Vec::new())
+}
+
+/// The binding [`block_carrying`] yields.
+const CARRIER: LocalId = LocalId::new(9);
+
+/// `{ let t = <init>; <between>; t }`.
+fn block_carrying(init: HirExpr, between: Vec<HirStmt>) -> HirExpr {
+    let ty = init.ty.clone();
+    let declaration = HirStmtKind::VariableDecl(HirVariableDecl {
+        local: CARRIER,
+        name: "t".to_string(),
+        ty: ty.clone(),
+        init: Some(init),
+        mutability: Mutability::Immutable,
+    });
+    let mut stmts = vec![HirStmt::new(declaration, Span::dummy())];
+    stmts.extend(between);
+    let tail = typed(HirExprKind::Local(CARRIER), ty.clone());
+    let block = HirBlock::with_result(stmts, tail, Span::dummy());
     typed(HirExprKind::Block(Box::new(block)), ty)
+}
+
+/// A statement that hands the binding [`block_carrying`] yields to somebody.
+fn read_of_the_carrier() -> HirStmt {
+    let read = typed(HirExprKind::Local(CARRIER), object_ty());
+    HirStmt::new(HirStmtKind::Expression(read), Span::dummy())
 }
 
 #[test]
@@ -408,13 +443,7 @@ fn test_a_block_that_also_parks_its_buffer_disqualifies() {
     // The shape of a literal with one statement more: the buffer is stored
     // somewhere besides the slots it fills, so the block's value has a
     // second holder.
-    let HirExprKind::Block(mut block) = block_yielding_a_temp(fresh_array()).kind else {
-        panic!("the helper builds a block");
-    };
-    block
-        .stmts
-        .push(HirStmt::new(HirStmtKind::Return(None), Span::dummy()));
-    let parked = typed(HirExprKind::Block(block), dyn_array_ty());
+    let parked = block_carrying(fresh_array(), vec![read_of_the_carrier()]);
     assert!(!is_made_here(&struct_lit(vec![parked])));
 }
 
@@ -814,4 +843,19 @@ fn test_the_value_of_a_store_already_has_an_owner() {
         object_ty(),
     );
     assert_eq!(Body.provenance_of(&store), StorageProvenance::EXISTING);
+}
+
+/// The value is computed ahead of the releases of a block, and a binding carries
+/// it past them: it is still what the call handed over.
+#[test]
+fn test_a_tail_that_only_carries_the_value_is_what_it_was_made_from() {
+    let carried = block_carrying(call_of(MINTING), Vec::new());
+    assert_eq!(Body.provenance_of(&carried), StorageProvenance::HandedOver);
+}
+
+/// A statement that reads the binding may have given it a second holder.
+#[test]
+fn test_a_tail_another_statement_reads_stays_unproven() {
+    let shared = block_carrying(call_of(MINTING), vec![read_of_the_carrier()]);
+    assert_eq!(Body.provenance_of(&shared), StorageProvenance::EXISTING);
 }

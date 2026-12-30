@@ -161,21 +161,28 @@ parameter does. A store moves it onto a backing of its own
 
 | Condition | Otherwise |
 |---|---|
-| the store is a statement of the block that declares the binding | a path reaches the exit without running it |
+| the store is a statement of the block that declares the binding | a path reaches the exit without running it: a [drop flag](../../sema/transforms/drop-insertion/drop-flags.md) says whose value the name holds |
 | the value is a heap array, a heap object or a call that hands its result over | this body does not own it |
 | the name leaves by no door but a call argument the walk reads (`leaves_by_an_unwalked_door`) | the receiver releases the value, and so would the exit |
 
-The last one is asked of the whole body: a name given away on one branch only leaks the
-value on the others.
+The last one is asked of the whole body. A name given away on one branch only takes the drop
+flag as well, which the gift sets.
 
-From there `local_reclaim` releases each value a later store supersedes and scope
-exit the last. A store under a branch or a loop leaves the binding on the
-caller's backing — a release at the exit would free the caller's value on the path
-that skipped the store — so its value leaks, the safe direction. A parameter the
-body hands on in any form (returns it, parks it, passes it to a retaining callee,
-drops it) gets no binding: the receiver of that hand-off releases it, and a
-release here would be a second one. A machine, a receiver and a `mut`
-parameter are not rebound.
+From there `local_reclaim` releases each value a later store supersedes and scope exit the last.
+
+```axle
+fn last(first : Node, turns : i32) : i32 {
+    var cur = first;                          // the caller's
+    for (i of 0..turns) { cur = step(cur); }  // ours: each turn releases the one before
+    return cur.v;                             // released, unless no turn ran
+}
+```
+
+A name the flag planner refuses stays on the caller's backing, and what a branch or a loop
+stores in it leaks: a release at the exit would free the caller's value on the path that
+skipped the store.
+
+A parameter the body hands on in any form (returns it, parks it, passes it to a retaining callee, drops it) gets no binding: the receiver of that hand-off releases it, and a release here would be a second one. A machine, a receiver and a `mut` parameter are not rebound.
 
 ### The caller's side of a hand-off
 

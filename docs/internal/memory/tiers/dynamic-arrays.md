@@ -212,14 +212,21 @@ scope allocated and filled with fresh payloads** does walk its slots.
 `hir_passes::string_array_release` upgrades its release when
 four things hold:
 
-1. the buffer came from a `new string[n]` here — never an alias (a
+1. the buffer came from a `new string[n]` or an array literal here, whose elements count
+   as stores — never an alias (a
    container's rehash binds `let oldKeys = self.keys` and moves the payloads
    on);
 2. every store is a fresh producer or a literal *whose own value is discarded*;
 3. the array itself is never handed to a callee;
-4. no element read reaches a retaining position — *including being bound to a
-   `string` local*, which is how a rehash launders its elements before moving
-   them.
+4. no element read reaches a retaining position. A name bound to one is judged by
+   each of its uses, which is how a rehash hands its elements on.
+
+| Use of `arr[i]`, or of a name bound to it | The array |
+|---|---|
+| `f(arr[i])`, the parameter proven not to keep it | still owns it |
+| `"x" + arr[i]`, `"${arr[i]}"` | still owns it: the bytes are copied |
+| `arr[i] == s`, `match arr[i] { "a" => … }` | still owns it: compared and dropped |
+| `return arr[i]`, `obj.f = arr[i]`, `other[j] = arr[i]` | frees its buffer alone |
 
 Anything unproven keeps the bare free, so the failure direction stays "leaks"
 rather than "double-frees".

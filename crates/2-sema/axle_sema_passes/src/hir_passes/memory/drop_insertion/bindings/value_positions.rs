@@ -29,12 +29,13 @@ use std::ptr;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::DepartureKind;
 
-use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind, HirLValue, HirStructInit};
+use axle_hir::expr::{Binding, HirArraySegment, HirExpr, HirExprKind, HirLValue, HirStructInit};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::provenance::Premises;
+use axle_sema_facts::ownership::retention::ConstructorArgument;
 
 use super::call_moves::CallMoves;
 use super::sole_use_temps::{LiteralSources, SoleUseTemps};
@@ -47,9 +48,6 @@ pub(in super::super) enum ValuePosition {
     Departs(DepartureKind<HirNodeId>),
     /// It is written into this local, and goes where the local goes.
     Local(LocalId),
-    /// It is written into a parameter's name, through which the frame holds
-    /// it.
-    Param,
 }
 
 /// The program tables a position is read against.
@@ -68,6 +66,12 @@ pub(in super::super) struct ValuePositions {
     /// Each local read at a position, and each object a launch hands over
     /// through a chain of field reads, with where it goes.
     pub(super) local_departures: Vec<(LocalId, ValuePosition)>,
+    /// Each local a part of is read at a position (`h` for `[h.node]`), with where
+    /// the part goes. The local itself stays.
+    pub(super) part_departures: Vec<(LocalId, ValuePosition)>,
+    /// The locals a task borrows for its run: read by a launch argument that
+    /// leaves by no door.
+    pub(super) lent_to_tasks: HashSet<LocalId>,
 }
 
 impl ValuePositions {
@@ -149,9 +153,23 @@ impl PositionScan<'_> {
         if expr.id.names_one_node() {
             self.positions.by_node.insert(expr.id, position.clone());
         }
+        self.note_part(expr, &position);
         let named = expr.peel_transparent();
         if !ptr::eq(named, expr) {
             self.place(named, position);
+        }
+    }
+
+    /// Record the local `read` takes a part of, when the part can name storage.
+    fn note_part(&mut self, read: &HirExpr, position: &ValuePosition) {
+        let is_a_part = read.place_steps().next().is_some();
+        if !is_a_part || self.facts.calls.facts.names_no_storage(&read.ty) {
+            return;
+        }
+        if let Some(Binding::Local(owner)) = read.root_binding() {
+            self.positions
+                .part_departures
+                .push((owner, position.clone()));
         }
     }
 
@@ -167,11 +185,7 @@ impl PositionScan<'_> {
     /// built, for a place the frame does not reclaim.
     fn place_allocation(&mut self, alloc: &HirExpr, here: Option<&ValuePosition>) {
         let facts = self.facts.calls.facts;
-        for arg in facts.allocation_ctor_args(alloc) {
-            if arg.retains() {
-                self.place(arg.value, ValuePosition::Departs(DepartureKind::Field));
-            }
-        }
+        self.place_kept_args(facts.allocation_ctor_args(alloc));
         if !facts.allocation_may_park_receiver(alloc) {
             return;
         }
@@ -181,7 +195,16 @@ impl PositionScan<'_> {
                 self.positions.local_departures.push((*local, parked));
             }
             None => self.place(alloc, parked),
-            Some(ValuePosition::Departs(_) | ValuePosition::Param) => {}
+            Some(ValuePosition::Departs(_)) => {}
+        }
+    }
+
+    /// What a constructor keeps of `args` goes into the object it fills.
+    fn place_kept_args(&mut self, args: Vec<ConstructorArgument<'_>>) {
+        for arg in args {
+            if arg.retains() {
+                self.place(arg.value, ValuePosition::Departs(DepartureKind::Field));
+            }
         }
     }
 
@@ -222,7 +245,10 @@ impl HirVisit for PositionScan<'_> {
             HirStmtKind::Free(operand) => {
                 self.place(operand, ValuePosition::Departs(DepartureKind::Dropped));
             }
-            HirStmtKind::SuperCall(call) => self.place_all(&call.args, DepartureKind::Field),
+            HirStmtKind::SuperCall(call) => {
+                let facts = self.facts.calls.facts;
+                self.place_kept_args(facts.constructor_args(call.base_ctor, &call.args));
+            }
             // No value written here leaves the frame by a door of its own:
             // control flow descends, and a cleanup acts on a value already placed.
             HirStmtKind::Expression(_)
@@ -295,13 +321,12 @@ impl HirVisit for PositionScan<'_> {
             HirExprKind::Assign(assign) => {
                 let position = match &assign.target {
                     HirLValue::Local(local) => Some(ValuePosition::Local(*local)),
-                    HirLValue::Param(_) => Some(ValuePosition::Param),
                     // An array slot is a container; every other place an
                     // outliving value is written through is a field.
                     HirLValue::Index { .. } => {
                         Some(ValuePosition::Departs(DepartureKind::Container))
                     }
-                    HirLValue::Field { .. } | HirLValue::Deref(_) => {
+                    HirLValue::Param(_) | HirLValue::Field { .. } | HirLValue::Deref(_) => {
                         Some(ValuePosition::Departs(DepartureKind::Field))
                     }
                     HirLValue::Error => None,

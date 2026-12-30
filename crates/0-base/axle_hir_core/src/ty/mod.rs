@@ -41,7 +41,7 @@ mod repr;
 mod tuple;
 mod wrappers;
 
-pub use classify::EnumPayloadDrop;
+pub use memory::addressed::Addressed;
 pub use memory::alias::AliasClass;
 pub use memory::element_class::{ClassAnswers, ElementClassFacts};
 pub use memory::tier::Tier;

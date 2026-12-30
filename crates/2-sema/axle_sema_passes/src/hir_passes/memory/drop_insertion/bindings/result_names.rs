@@ -80,14 +80,14 @@ struct ResultNames<'a> {
 
 impl ResultNames<'_> {
     fn note(&mut self, local: LocalId, value: &HirExpr, joined_at_declaration: bool) {
-        let arguments = self.results.arguments_named_by(value);
-        if joined_at_declaration && arguments.len() == 1 {
+        let joined_by_the_walk = match joined_at_declaration {
+            true => self.results.local_named_by(value).is_some(),
+            false => value.stored_local().is_some(),
+        };
+        if joined_by_the_walk {
             return;
         }
-        let locals: Vec<LocalId> = arguments
-            .iter()
-            .filter_map(|arg| arg.peel_to_local())
-            .collect();
+        let locals = self.results.locals_named_by(value);
         match self.results.local_that_is(value) {
             Some(argument) => {
                 self.exact.insert(argument);

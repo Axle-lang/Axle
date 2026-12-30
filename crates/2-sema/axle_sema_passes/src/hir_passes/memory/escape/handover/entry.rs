@@ -11,7 +11,6 @@ use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
-use axle_hir::query::indices::TypeIndices;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 
@@ -45,11 +44,6 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
     results: &ResultTables,
 ) {
     let proofs = results.proofs(ownership);
-    let destructors: HashSet<TypeId> = TypeIndices::compute(program)
-        .destructors
-        .keys()
-        .copied()
-        .collect();
     let classes = program.type_ids_where(|def| matches!(def, HirTypeDef::Class { .. }));
     let structs = program.type_ids_where(|def| matches!(def, HirTypeDef::Struct { .. }));
     let traits = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
@@ -64,7 +58,7 @@ pub(in crate::hir_passes::memory::escape) fn stamp_handovers(
     let tables = FateTables {
         ownership,
         returns_fresh: &results.returns_fresh,
-        destructors: &destructors,
+        destructors: torn_down,
         classes: &classes,
         structs: &structs,
         traits: &traits,

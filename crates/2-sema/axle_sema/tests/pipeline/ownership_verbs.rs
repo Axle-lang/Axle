@@ -173,6 +173,35 @@ fn test_share_of_an_allocated_struct_is_not_refused_as_a_value() {
     assert!(found.is_empty(), "{found:?}");
 }
 
+/// An enum is one of its variants: `new` has nothing to build, shared or not.
+#[test]
+fn test_new_of_an_enum_is_refused_once() {
+    for body in ["let m = new Mode();", "let s = share new Mode();"] {
+        let found = codes_with_values(body);
+        assert_eq!(found, vec![ErrorCode::E0741], "{body}: {found:?}");
+    }
+}
+
+/// The kind of a type declared below its use is known there.
+#[test]
+fn test_new_of_an_enum_declared_below_is_refused() {
+    let source = "fn main() : i32 { let p = new Late(); return 0; }
+                  enum Late { Early, Later }";
+    let errors = analyze_code(source).expect_err("an enum is not built with `new`");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].code, ErrorCode::E0741);
+}
+
+#[test]
+fn test_new_of_a_trait_is_refused_once() {
+    let source = "trait Named { fn name(self) : string; }
+                  class Dog : Named { pub fn name(self) : string { return \"dog\"; } }
+                  fn main() : i32 { let n = new Named(); return 0; }";
+    let errors = analyze_code(source).expect_err("a trait is not built with `new`");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].code, ErrorCode::E0741);
+}
+
 #[test]
 fn test_share_of_a_class_is_not_refused_as_a_value() {
     let found = codes_with_values("let s = share new Cell(1);");

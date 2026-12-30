@@ -89,7 +89,7 @@ impl Search<'_> {
         match stmt.suspension_point() {
             SuspensionKind::LeavesFrame => Some(WaitCause::Monitor),
             SuspensionKind::OwnsItsOwnFrame | SuspensionKind::DoesNotSuspend => {
-                match self.frames.waits.statement_wait(stmt) {
+                match self.frames.waits.statement_wait(self.program, stmt) {
                     SiteWait::Nothing => None,
                     SiteWait::Machine(_)
                     | SiteWait::Twin(_)

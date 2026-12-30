@@ -75,10 +75,7 @@ impl Walker<'_> {
         self.mark_foreign_branches_of_store(tail, out);
         out.extend(self.flag_moves_before(tail, span));
         self.note_own_moves(tail);
-        // The store may be where a value-less buffer acquires what it holds, and the
-        // ledger move reads the release that files.
-        self.claim_store_release(tail);
-        self.defuse_realiased_assigns(tail);
+        self.defuse_realiased_assigns(tail, position);
 
         // What the store displaces.
         self.reclaim_reassigned_local(tail, span, out);
@@ -161,21 +158,20 @@ impl HirStmtRewrite for Walker<'_> {
         self.block_position = position;
     }
 
-    /// A store that supersedes a counted value takes a path of its own, which
-    /// still marks the doors on its spine ahead of it: a flagged name leaving
-    /// there is a door the planner counted.
+    /// A store that supersedes a counted value is walked between the snapshot of that
+    /// value and its release. The statement walk marks the names the store gives away,
+    /// as for any other statement.
     fn rewrite_stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         if let HirStmtKind::Expression(expr) = &stmt.kind {
             if let Some(local) = self.superseding_shared_store(expr) {
-                out.extend(self.flag_moves_before(expr, stmt.span));
                 self.release_superseded_shared(local, stmt, out);
                 return;
             }
             if let Some(held) = self.superseded_shared_field(expr) {
-                out.extend(self.flag_moves_before(expr, stmt.span));
                 self.release_superseded_shared_field(held, stmt, out);
                 return;
             }
+            self.note_count_behind_a_call(expr);
         }
         self.handle_accumulator_stmt(stmt, out);
     }

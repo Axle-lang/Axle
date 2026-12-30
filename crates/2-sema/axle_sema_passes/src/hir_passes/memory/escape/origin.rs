@@ -69,7 +69,7 @@ pub(in crate::hir_passes) struct OriginMap<'f> {
     /// Which arguments a call's result may name
     /// ([`OwnershipFacts::arguments_named_by_result`]): a binding of such a
     /// result holds those arguments' allocations under its own name.
-    facts: &'f OwnershipFacts,
+    pub(in crate::hir_passes::memory::escape) facts: &'f OwnershipFacts,
 }
 
 impl<'f> OriginMap<'f> {
@@ -234,10 +234,13 @@ fn push_unique(found: &mut Vec<HirNodeId>, origin: HirNodeId) {
 impl HirVisit for OriginMap<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(v) = &stmt.kind {
-            // A number or a truth value holds no pointer, so `let t = b.n`
-            // reads `b`'s field without keeping `b`'s allocation: recording the
-            // origin would escape the object the moment `t` is returned.
-            if let Some(init) = v.init.as_ref().filter(|init| !init.ty.is_value_primitive()) {
+            // `let t = b.n` copies a number out of `b`: recording the origin would
+            // escape the object the moment `t` is returned.
+            let holding_storage = v
+                .init
+                .as_ref()
+                .filter(|init| !self.facts.names_no_storage(&init.ty));
+            if let Some(init) = holding_storage {
                 let origins = self.resolve_all(init);
                 if !origins.is_empty() {
                     self.origins.insert(v.local, origins);

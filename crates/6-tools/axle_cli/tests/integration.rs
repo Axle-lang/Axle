@@ -808,8 +808,20 @@ mod field_reclaim_matrix;
 #[path = "integration/launch_ownership_matrix.rs"]
 mod launch_ownership_matrix;
 
+#[path = "integration/array_part_owners.rs"]
+mod array_part_owners;
+#[path = "integration/field_slot_departures.rs"]
+mod field_slot_departures;
+#[path = "integration/flagged_owner_reads.rs"]
+mod flagged_owner_reads;
 #[path = "integration/local_generation_matrix.rs"]
 mod local_generation_matrix;
+#[path = "integration/replaced_owner_reads.rs"]
+mod replaced_owner_reads;
+#[path = "integration/replaced_slot_reads.rs"]
+mod replaced_slot_reads;
+#[path = "integration/stored_over_a_mut_parameter.rs"]
+mod stored_over_a_mut_parameter;
 
 #[path = "integration/branch_owner_matrix.rs"]
 mod branch_owner_matrix;

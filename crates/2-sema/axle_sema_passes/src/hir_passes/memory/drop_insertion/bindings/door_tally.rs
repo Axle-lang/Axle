@@ -92,13 +92,17 @@ impl DoorTally {
 
 #[cfg(test)]
 mod tests {
-    use super::super::departure_doors::DoorSlot;
+    use super::super::departure_doors::{DoorSlot, Passage};
     use super::*;
 
     const NAME: LocalId = LocalId::new(4);
 
     fn door(slot: DoorSlot) -> Door {
-        Door { slot, local: NAME }
+        Door {
+            slot,
+            local: NAME,
+            passage: Passage::Always,
+        }
     }
 
     #[test]

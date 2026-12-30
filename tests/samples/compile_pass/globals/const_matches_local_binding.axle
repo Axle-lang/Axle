@@ -4,7 +4,7 @@
 // slot by the rule a `let` applies, so `A / B` over two `i32` constants is the
 // integer quotient widened to `f64`, `~U` complements the `u32` it names, and a
 // literal too wide for its partner keeps its own type and meets it at the wider.
-// Shifts are bit operations and wrap within their type.
+// A left shift is held to its type, so the sign bit is written `-1 << 31`.
 //
 // exit codes:
 //   1 - the quotient of two typed constants divided as floats
@@ -14,7 +14,7 @@
 //   5 - a typed constant was not widened into a wider slot
 //   6 - a literal wider than its i32 partner did not meet it at i64
 //   7 - the parenthesised spelling of that literal typed differently
-//   8 - `1 << 31` did not wrap into the sign bit
+//   8 - `-1 << 31` was not the least i32
 //   9 - `-1 >>> 1` was not the logical shift of the unsigned image
 //  10 - `-1 >> 1` did not replicate the sign
 
@@ -29,7 +29,7 @@ const SMALL : i16 = 300;
 const WIDENED : i64 = SMALL;
 const SCALED : i64 = A * 1099511627776;
 const SCALED_SUM : i64 = A * (1099511627776 + 0);
-const SIGN : i32 = 1 << 31;
+const SIGN : i32 = -1 << 31;
 const LOGICAL : i32 = -1 >>> 1;
 const ARITHMETIC : i32 = -1 >> 1;
 
@@ -57,7 +57,7 @@ fn main() : i32 {
     let scaled_sum : i64 = a * (1099511627776 + 0);
     if (SCALED_SUM != scaled_sum) { return 7; }
 
-    let sign : i32 = 1 << 31;
+    let sign : i32 = -1 << 31;
     if (SIGN != sign) { return 8; }
     let logical : i32 = -1 >>> 1;
     if (LOGICAL != logical) { return 9; }

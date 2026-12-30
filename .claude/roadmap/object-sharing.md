@@ -36,7 +36,7 @@ Why the kernel did not stop it:
 
 | Where | What it assumes | What falsifies it |
 |---|---|---|
-| `synth_destructors::owned_field_cleanup` (`ElementOwnership::owns_objects()`, `FieldCleanup::DropObject`) | "a field is filled only by `own` / `new` — a borrow is E0513 — so the parent's destructor is its sole releaser" | a **projection of another owning place** stored into a field or element. E0513 tracks borrows rooted at a parameter and exempts `self`, so `self.a[0]` is not a borrow |
+| `synth_destructors::owned_field_cleanup` (`ElementOwnership::owns_objects()`, `ReleaseShape::Object`) | "a field is filled only by `own` / `new` — a borrow is E0513 — so the parent's destructor is its sole releaser" | a **projection of another owning place** stored into a field or element. E0513 tracks borrows rooted at a parameter and exempts `self`, so `self.a[0]` is not a borrow |
 | `ReleaseLedger` | one release **per backing** | a slot's pointer is a runtime value; per-slot walks file nothing (`docs/internal/sema/ownership-engine.md`, "Why the two releasing arms need evidence") |
 | local `T[]` | `elem_ownership` withholds the walk when a second name can reach a slot | works — this is why `dst[0] = src[0]` on **locals** leaks instead of corrupting; the field path has no such gate |
 
@@ -213,8 +213,8 @@ Read from the tree, not assumed.
 
 1. **The "unique transfer" prover already exists, twice.**
    `FieldDisqualifier::moves_in_unique_owner` (`drop_insertion/fields/field_plan.rs`,
-   for a field store) and `Disqualifier::stores_fresh_object`
-   (`drop_insertion/elements/elem_disqualifier.rs`, for an element store) answer
+   for a field store) and `SlotValues::moves_in`
+   (`drop_insertion/elements/slot_values.rs`, for an element store) answer
    the same question over the same helpers: `is_safe_move_in`,
    `clean_move_in_locals`, `is_fresh_owned_alloc`,
    `ReturnedStorage::caller_solely_owns`. Today a "no" leaks. P1 makes

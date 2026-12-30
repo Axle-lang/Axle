@@ -119,10 +119,12 @@ reader:
 So `node` stays with its own name while the struct stays in the frame, and leaves with the struct when the struct is
 returned, stored or kept by a callee (`tests/samples/compile_pass/memory/struct_literal_named_field_released_by_its_owner.axle`).
 
-A literal that takes one field over and carries another is released over the field it took: each carried field is
-set to null, then the destructor runs and skips it (`ReleasePlan::StackDtorClearing`). The carried value may live in
+A literal that carries a field and **owes a release of its own** is released over what it owes: a field it took
+over, or the reference a `Shared<T>` or `Weak<T>` field counts (`LiteralTakeover::owes_a_release`). Each carried
+field is set to null, then the destructor runs and skips it (`ReleasePlan::StackDtorClearing`). The carried value may live in
 the frame, since nothing but its own name releases it
-(`tests/samples/compile_pass/memory/struct_literal_taking_one_field_and_carrying_another.axle`).
+(`tests/samples/compile_pass/memory/struct_literal_taking_one_field_and_carrying_another.axle`,
+`tests/samples/compile_pass/memory/a_struct_lending_an_object_still_gives_its_count_back.axle`).
 
 A store into a carried field changes what the field holds (`walk::carried_fields`). A store of an object the struct
 is then the only holder of (`two.b = new Node(3)`, by the reading `Premises::of_field` gives a literal's
@@ -144,7 +146,7 @@ StackDtor(&two);
 | Step | What it does |
 |---|---|
 | the struct's `let` | declares one flag, set, per carried object field some store names by the local |
-| a store of a fresh object | clears the flag after it runs, so a value that raises leaves it as it was |
+| a store of a fresh object | releases what it displaces if the flag is clear, then clears the flag; a value that raises leaves both as they were |
 | any other store | sets the flag after it runs |
 | a store left as a block's value | sets the flag before it, since nothing can follow it |
 | each exit | empties the field behind the flag, then runs the destructor |
@@ -158,12 +160,23 @@ These cases keep no release, and leak:
 |---|---|
 | a carried field no null can stand for (an inline struct or enum) | emptying it is not one store |
 | a local the body binds again | a later literal may carry a field this one took |
-| a second store into a field a store already took over | the store releases nothing it displaces |
+| a value read into a name before a store displaces it (`let old = two.b;`) | another name may release it: neither `old` nor the store does |
 | a buffer or a `string` stored into a carried field | its tier is a routing stamp the store does not show, so it is emptied with the field |
 | a store into a carried field left as a block's value | the flag is set before it |
 
-A carried field is disqualified from the field plan: the slot is not its value's only reference, so a store into it
-releases nothing it displaces.
+Only the value the literal put there belongs to another name. The field plan keeps such a
+field apart (`FieldPlan::once_taken_over`), and a store releases what it displaces behind
+the flag:
+
+```text
+ var two = Two { a: new Node(1), b: named };    flag set     b holds named's object
+ two.b = new Node(3);    if (!flag) release     skipped      named's own release is the only one
+                         flag = false
+ two.b = new Node(4);    if (!flag) release     frees 3      the struct was its only holder
+```
+
+Where no flag follows the field (a parameter, a literal that owes no release), the store
+releases nothing (`Decline::Carried`).
 
 A struct that leaves takes what it holds along. When it is stored into a field, a slot or an enum payload, or given to
 a callee that keeps it, its new holder releases every field, whoever released it before. So each name the literal carried
@@ -187,7 +200,8 @@ the slot's **address**, with nothing to load, test or free (`ArrayElementCleanup
 | Array | Release | Where |
 |---|---|---|
 | `new Buf[n]`, or a literal bound to a `Buf[]` | `FreeArray` walks the slots, then frees the buffer once | `drop_insertion::walk::emit_dec` |
-| a literal bound to a `Buf[N]` laid out in the frame | one `StackDtor` per slot; there is no buffer and no length header, so the count is the type's | `drop_insertion::walk::inline_elements` |
+| a literal bound to a `Buf[N]` laid out in the frame | one `ReclaimSlot` per slot, which runs the destructor on its address; there is no buffer and no length header, so the count is the type's | `drop_insertion::walk::inline_elements` |
+| a `Buf[N]` field of an object or of a struct | the same releases, in the holder's destructor | [`synth_destructors`](../runtime/synthesised-destructors.md#array-fields-and-the-shared-slot-test) |
 | a slot written a second time (`xs[0] = make(5);`, `xs[i % n] = make(i);`) | `ReclaimSlot` runs the destructor on the slot before the store, once the value is evaluated. The index is read twice, so it is a name, a literal or arithmetic over those | `drop_insertion::walk::element_store` |
 
 Each is granted under the proof that the array is the only route to what its slots hold
@@ -415,7 +429,7 @@ The sharing the compiler builds is the class case, described in [`transitions.md
 | Item | State | Where it would plug in |
 |---|---|---|
 | The rule for arrays and class objects | Not implemented: `let ys = xs;` and `let q = p;` keep their meaning | `Keep::of_stored_type` read from the kind; the `own` gesture accepted on those types |
-| A whole read of an enum with a payload, a tuple or a `T[N]` | Not asked for a gesture: only a struct is. An enum's copy collapses onto one release. A tuple or a `T[N]` holding a struct with storage, once named twice, is released by nobody | `contract::note_whole_read`, asked of every type `holds_a_resource` answers for |
+| A whole read of an enum with a payload, a tuple or a `T[N]` | Not asked for a gesture: only a struct is. An enum's copy collapses onto one release. A `T[N]` holding a struct with storage, once named twice, is released by nobody | `contract::note_whole_read`, asked of every type `holds_a_resource` answers for |
 | `copy` of a struct holding a function value, a `Weak<T>`, a nullable struct or an array of arrays | Refused, E0796 | a duplicate for each shape in `value_gestures::copy_shape`; a nullable struct is a tagged value whose teardown nothing runs |
 | `copy` of a `string[]` field | A buffer of its own naming the same strings, because a `string[]` does not own its strings | a clone per element, the day a `string[]` slot owns its payload |
 | An array of **objects** passed whole to a function | The buffer is freed and the objects are left allocated: an object slot is a pointer the callee can park, where a struct leaves its slot only as a copy | the retention verdict, extended to what a callee does with an element of its parameter |
@@ -432,6 +446,7 @@ The sharing the compiler builds is the class case, described in [`transitions.md
 
 - [`../../sema/lowering/value-gestures.md`](../../sema/lowering/value-gestures.md) — how `copy` and `own` are lowered and where a missing gesture is found
 - [`../../sema/transforms/drop-insertion/elements.md`](../../sema/transforms/drop-insertion/elements.md) — the proof an array of structs is released under
+- [`../../sema/transforms/owning-tuples.md`](../../sema/transforms/owning-tuples.md) — why a tuple follows a struct's rules
 - [`keywords.md`](keywords.md) — the parameter prefixes as they behave
 - [`transitions.md`](transitions.md) — what a store does to its source, and `share` / `unshare`
 - [`flow-lattice.md`](flow-lattice.md) — E0501 to E0506

@@ -39,6 +39,9 @@ pub(super) struct WholeRead {
 ///
 /// A conditional yields one of its arms, so each arm is asked in its turn: a
 /// place read behind `c ? a : b` is the same second name.
+///
+/// A block yields its result, unless that is a name it only fills: the name ends with
+/// the block, and each store into it was asked where it was lowered.
 pub(crate) fn note_whole_read(ctx: &mut LowerCtx, value: &HirExpr) {
     let read = value.peel_casts();
     match &read.kind {
@@ -59,6 +62,9 @@ pub(crate) fn note_whole_read(ctx: &mut LowerCtx, value: &HirExpr) {
             return;
         }
         HirExprKind::Block(block) => {
+            if block.name_it_only_fills().is_some() {
+                return;
+            }
             if let Some(result) = block.result.as_deref() {
                 note_whole_read(ctx, result);
             }

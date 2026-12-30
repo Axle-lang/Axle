@@ -37,6 +37,9 @@ impl HirVisit for MovedOutCollector<'_> {
             self.unseen_depth += 1;
         }
         walk_hir_stmt(self, stmt);
+        if let HirStmtKind::SuperCall(call) = &stmt.kind {
+            self.note_super_args(call);
+        }
         if deferred {
             self.unseen_depth -= 1;
         }
@@ -87,8 +90,13 @@ impl HirVisit for MovedOutCollector<'_> {
             HirExprKind::Prefetch(_) => {}
             HirExprKind::Call(call) => {
                 for (index, arg) in call.args.iter().enumerate() {
-                    if self.calls.keeps_argument(expr, index) {
-                        self.move_what_literals_hold(arg);
+                    if !self.calls.keeps_argument(expr, index) {
+                        continue;
+                    }
+                    // A bare name is one of the moves counted below.
+                    match arg.peel_to_local() {
+                        Some(_) => self.move_what_literals_hold(arg),
+                        None => self.move_with(arg),
                     }
                 }
                 for id in self.calls.moved_arguments(expr) {
@@ -136,32 +144,16 @@ impl HirVisit for MovedOutCollector<'_> {
                     if arg.ty.is_strong_refcounted() {
                         continue;
                     }
-                    self.move_what_literals_hold(arg);
-                    if let Some(id) = arg.peel_to_local() {
-                        self.move_beyond_calls(id);
-                    }
+                    self.move_with(arg);
                 }
             }
 
-            // A local stored into a place that outlives the binding (a field,
-            // an array slot, through a pointer) is owned by that location; the
-            // escape pass keeps it heap-resident, so a scope-exit free here too
-            // would double-free.
-            HirExprKind::Assign(a)
-                if matches!(
-                    a.target,
-                    HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
-                ) =>
-            {
-                // Seen through the wrappers that name the same storage: a buffer
-                // stored into a `T | null` field arrives as `a as T | null`, and
-                // reading only a bare local left the scope releasing storage the
-                // field's owner releases too.
-                self.move_what_literals_hold(&a.value);
-                if let Some(id) = a.value.peel_to_local() {
-                    self.move_beyond_calls(id);
-                }
-            }
+            HirExprKind::ArrayInit(values) => self.move_into_slots(values),
+
+            // A local stored into a place that outlives the binding is owned by
+            // that location; the escape pass keeps it heap-resident, so a
+            // scope-exit free here too would double-free.
+            HirExprKind::Assign(a) if a.target.is_memory_place() => self.move_with(&a.value),
 
             // Not an ownership-transferring position for a source local, so a
             // scope-exit free stays correct. Enumerated (not `_`) so a new
@@ -191,7 +183,6 @@ impl HirVisit for MovedOutCollector<'_> {
             | HirExprKind::Unary(_)
             | HirExprKind::NewArray(_)
             | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }

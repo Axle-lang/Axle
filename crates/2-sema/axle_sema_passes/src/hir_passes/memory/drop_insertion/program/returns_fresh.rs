@@ -278,6 +278,15 @@ mod tests {
         )
     }
 
+    /// `let l<id> : Box;`
+    fn let_without_a_value(id: u32) -> HirStmt {
+        let mut stmt = let_decl(id, heap_alloc());
+        if let HirStmtKind::VariableDecl(decl) = &mut stmt.kind {
+            decl.init = None;
+        }
+        stmt
+    }
+
     /// `l<id> = <value>;` reassignment of a local slot.
     fn reassign(id: u32, value: HirExpr) -> HirStmt {
         HirStmt::new(
@@ -515,6 +524,34 @@ mod tests {
         assert_eq!(returned_storage(&f), ReturnedStorage::FreshAlloc);
     }
 
+    /// `let m : Box; m = new Box(); m = new Box(); return m;`: a name declared without a
+    /// value holds what its stores gave it, and nothing else.
+    #[test]
+    fn test_returns_fresh_local_declared_without_a_value_is_what_its_stores_are() {
+        let filled_by = |last: HirExpr| {
+            owned_fn(vec![
+                let_without_a_value(0),
+                reassign(0, heap_alloc()),
+                reassign(0, last),
+                return_local(0),
+            ])
+        };
+        let filled = filled_by(heap_alloc());
+        let filled_or_borrowed = filled_by(param_read());
+        assert_eq!(returned_storage(&filled), ReturnedStorage::FreshAlloc);
+        assert_eq!(
+            returned_storage(&filled_or_borrowed),
+            ReturnedStorage::Unproven
+        );
+    }
+
+    /// A name no store fills proves nothing.
+    #[test]
+    fn test_returns_fresh_local_never_filled_is_unproven() {
+        let f = owned_fn(vec![let_without_a_value(0), return_local(0)]);
+        assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
+    }
+
     /// One store from a parameter among fresh ones poisons the local.
     #[test]
     fn test_returns_fresh_local_rewritten_from_fresh_and_a_param_is_unproven() {
@@ -548,9 +585,10 @@ mod tests {
         assert_eq!(returned_storage(&f), ReturnedStorage::Unproven);
     }
 
-    /// `m = other;` where `other` is a fresh local: two names for one block.
+    /// `m = other;` where `other` is a fresh local: two names for one block, which
+    /// the exit hands out under either.
     #[test]
-    fn test_returns_fresh_local_rewritten_from_another_local_is_unproven() {
+    fn test_returns_fresh_local_rewritten_from_another_fresh_local_is_fresh() {
         let other = HirExpr::new(
             HirNodeId::new(0),
             sp(),
@@ -560,6 +598,25 @@ mod tests {
         let f = owned_fn(vec![
             let_decl(0, heap_alloc()),
             let_decl(1, heap_alloc()),
+            reassign(0, other),
+            return_local(0),
+        ]);
+        assert_eq!(returned_storage(&f), ReturnedStorage::FreshAlloc);
+    }
+
+    /// `m = other;` where `other` is itself rewritten from a parameter.
+    #[test]
+    fn test_returns_fresh_local_rewritten_from_a_rewritten_local_is_unproven() {
+        let other = HirExpr::new(
+            HirNodeId::new(0),
+            sp(),
+            box_ty(),
+            HirExprKind::Local(LocalId::new(1)),
+        );
+        let f = owned_fn(vec![
+            let_decl(0, heap_alloc()),
+            let_decl(1, heap_alloc()),
+            reassign(1, param_read()),
             reassign(0, other),
             return_local(0),
         ]);
@@ -1237,6 +1294,59 @@ fn main() : i32 { return 0; }
         assert!(verdict_of(NULLABLE, "maybe").caller_solely_owns());
     }
 
+    /// The names and literals the next tests ask about.
+    const NAMED: &str = r#"
+class Box { pub k : i64; Box(k : i64) { self.k = k; } }
+
+fn literal() : Box[] { let xs : Box[] = [new Box(1), new Box(2)]; return xs; }
+
+fn literalRewritten() : Box[] {
+    var xs : Box[] = [new Box(1)];
+    xs = [new Box(2)];
+    return xs;
+}
+
+fn maybe(refused : bool) : Box | null {
+    var out : Box | null = null;
+    if (!refused) { let made = new Box(1); out = made; }
+    return out;
+}
+
+fn takes() : void { let held = maybe(false); }
+
+fn borrowed(b : Box, taken : bool) : Box | null {
+    var out : Box | null = null;
+    if (taken) { let seen = b; out = seen; }
+    return out;
+}
+
+fn main() : i32 { return 0; }
+"#;
+
+    /// An array literal of objects lowers to a block over a buffer it allocates:
+    /// a name for it is as fresh as the literal.
+    #[test]
+    fn test_returns_fresh_named_array_literal_is_fresh() {
+        assert!(verdict_of(NAMED, "literal").caller_solely_owns());
+        assert!(verdict_of(NAMED, "literalRewritten").caller_solely_owns());
+    }
+
+    /// `out = made;` under a branch, through the widening to `Box | null`. The caller is asked,
+    /// not the finished body: the release written ahead of the store ends a block `out` may
+    /// share with another name, which a second reading has to refuse.
+    #[test]
+    fn test_returns_fresh_nullable_local_given_a_fresh_name_is_fresh() {
+        let program = crate::tests::analyze_code_uninlined(NAMED);
+        let is_release = |kind: &HirStmtKind| matches!(kind, HirStmtKind::DropOwnedObject { .. });
+        assert_eq!(crate::tests::count_stmts(&program, "takes", is_release), 1);
+    }
+
+    /// The name stored was read from a parameter: the caller still releases it.
+    #[test]
+    fn test_returns_fresh_nullable_local_given_a_borrowed_name_is_unproven() {
+        assert!(!verdict_of(NAMED, "borrowed").caller_solely_owns());
+    }
+
     /// Every path null hands back nothing to release, which is no alias.
     #[test]
     fn test_returns_fresh_only_null_is_fresh() {
@@ -1305,7 +1415,7 @@ fn main() : i32 { return 0; }
     /// object through two payloads.
     #[test]
     fn test_returns_fresh_an_enum_over_somebody_elses_object_is_unproven() {
-        for name in [
+        let names = [
             "lent",
             "field",
             "fieldBesideANewOne",
@@ -1313,7 +1423,8 @@ fn main() : i32 { return 0; }
             "fieldByName",
             "oneObjectTwice",
             "oneObjectUnderTwoNames",
-        ] {
+        ];
+        for name in names {
             assert_eq!(verdict_of(ENUMS, name), ReturnedStorage::Unproven, "{name}");
         }
     }
@@ -1407,6 +1518,60 @@ fn main() : i32 { return 0; }
     #[test]
     fn test_returns_fresh_literal_bound_before_return_is_not_fresh() {
         assert!(!verdict_of(STRUCTS, "boundFirst").caller_solely_owns());
+    }
+
+    /// The ways a returned struct literal can name an object of the body.
+    const PACKS: &str = "class Node {
+    pub v : i32;
+    pub next : Node | null;
+    Node(v : i32) { self.v = v; self.next = null; }
+    pub fn me(self) : Node { return self; }
+}
+struct Pack { pub node : Node; pub v : i32; }
+struct Maybe { pub node : Node | null; }
+struct Pair { pub left : Node; pub right : Node; }
+struct Outer { pub pack : Pack; pub other : Node; }
+fn made(v : i32) : Node { return new Node(v); }
+fn built(k : i32) : Pack { let node = new Node(k); return Pack { node: node, v: node.v }; }
+fn called(k : i32) : Pair {
+    let left = made(k); let right = made(k + 1); return Pair { left: left, right: right };
+}
+fn inBoth(k : i32) : Pair { let node = made(k); return Pair { left: node, right: node }; }
+fn renamed(k : i32) : Pack { let node = made(k); let other = node; return Pack { node: other, v: k }; }
+fn widened(k : i32) : Maybe { let node = made(k); return Maybe { node: node }; }
+fn given(own node : Node) : Pack { return Pack { node: node, v: 1 }; }
+fn nested(k : i32) : Outer {
+    let node = made(k); let other = made(k);
+    return Outer { pack: Pack { node: node, v: k }, other: other };
+}
+fn throughACall(k : i32) : Pair { let node = made(k); return Pair { left: node, right: node.me() }; }
+fn underTwoNames(k : i32) : Pair {
+    let node = made(k); let same = node.me(); return Pair { left: node, right: same };
+}
+fn acrossDepths(k : i32) : Outer {
+    let node = made(k); return Outer { pack: Pack { node: node, v: k }, other: node };
+}
+fn main() : i32 { return 0; }
+";
+
+    /// The object leaves inside the value, whether the body made it or was given it with
+    /// `own`, whatever name it has and however deep the literal holds it.
+    #[test]
+    fn test_returns_fresh_literal_carrying_an_object_the_body_owns_is_fresh() {
+        for function in ["built", "called", "renamed", "widened", "given", "nested"] {
+            let verdict = verdict_of(PACKS, function);
+            assert!(verdict.caller_solely_owns(), "`{function}`: {verdict:?}");
+        }
+    }
+
+    /// One object under two parts, whatever the names and the depth, would be
+    /// released twice.
+    #[test]
+    fn test_returns_fresh_literal_carrying_an_object_named_elsewhere_is_not_fresh() {
+        for function in ["inBoth", "throughACall", "underTwoNames", "acrossDepths"] {
+            let verdict = verdict_of(PACKS, function);
+            assert!(!verdict.caller_solely_owns(), "`{function}`: {verdict:?}");
+        }
     }
 
     /// `T | null` is a single-owner return over a single-owner `T`, and only

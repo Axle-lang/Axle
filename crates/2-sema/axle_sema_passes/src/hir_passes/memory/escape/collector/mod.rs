@@ -21,7 +21,7 @@ use axle_hir_core::verdict::LentArguments;
 
 use axle_hir::expr::{AggregateFlow, HirCallExpr, HirExpr, HirExprKind, HirSpawn};
 
-use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
 
 use super::seal::ReassignSource;
 use super::OriginMap;
@@ -121,11 +121,8 @@ impl<'a> EscapeCollector<'a> {
     fn mark_reaching_allocs(&mut self, expr: &HirExpr) {
         let expr = expr.peel_transparent();
 
-        // A field / element read whose value escapes carries its container's
-        // ownership — peel to the receiver and escape it too (see
-        // `super::peel_escape_receiver`).
-        if let Some(recv) = super::peel_escape_receiver(expr) {
-            return self.mark_reaching_allocs(recv);
+        if let Some(container) = self.facts.container_kept_by(expr) {
+            return self.mark_reaching_allocs(container);
         }
         // The value of a conditional is whichever arm ran, so a conditional that
         // escapes escapes every arm; one that stays in its frame leaves its arms
@@ -266,7 +263,12 @@ impl<'a> EscapeCollector<'a> {
         if self.facts.allocation_may_park_receiver(alloc) {
             self.mark_reaching_allocs(alloc);
         }
-        for arg in self.facts.allocation_ctor_args(alloc) {
+        self.mark_kept_args(self.facts.allocation_ctor_args(alloc));
+    }
+
+    /// Mark what a constructor, run by a `new` or by a `super(…)`, keeps of `args`.
+    fn mark_kept_args(&mut self, args: Vec<ConstructorArgument<'_>>) {
+        for arg in args {
             if arg.retains() || matches!(arg.value.ty, HirType::Function(_)) {
                 self.mark_if_heap(arg.value);
             }

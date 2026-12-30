@@ -29,10 +29,8 @@ impl<'a> HirVisit for EscapeCollector<'a> {
         match &stmt.kind {
             HirStmtKind::Return(Some(e)) => self.mark_returned(e),
             HirStmtKind::Throw(t) => self.mark_if_heap(&t.value),
-            HirStmtKind::SuperCall(sc) => {
-                for a in &sc.args {
-                    self.mark_if_heap(a);
-                }
+            HirStmtKind::SuperCall(call) => {
+                self.mark_kept_args(self.facts.constructor_args(call.base_ctor, &call.args));
             }
             // The slot is born here: pin the loop depth it lives at, so a
             // later write can tell an iteration-local slot from one the
@@ -182,10 +180,9 @@ impl<'a> HirVisit for EscapeCollector<'a> {
             HirExprKind::ArrayRepeat { value, .. } => {
                 self.mark_if_heap(value);
             }
-            // Writes through any non-local storage (Field, Index, Deref) can
-            // outlive the frame: the heap value attaches to a structure / array
-            // / pointer the caller may keep. Only direct writes to `Local` /
-            // `Param` slots stay scoped, tracked via `local_origins`.
+            // Writes through any non-local storage can outlive the frame: the heap
+            // value attaches to something the caller may keep. Only direct writes
+            // to `Local` slots stay scoped, tracked via `local_origins`.
             HirExprKind::Assign(a) if a.target.is_memory_place() => {
                 self.mark_if_heap(&a.value);
             }

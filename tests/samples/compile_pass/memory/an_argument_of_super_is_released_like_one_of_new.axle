@@ -1,0 +1,108 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: own -10 = 10
+// EXPECTED_STDOUT: fresh -20 = 20
+// EXPECTED_STDOUT: result -30 = 30
+// EXPECTED_STDOUT: either -40 -41 = 40 41
+// EXPECTED_STDOUT: two levels -50 = 50
+// EXPECTED_STDOUT: own field -61 -60 = 121
+// EXPECTED_STDOUT: lent -70 -80 = 70 80
+// EXPECTED_STDOUT: given -90 = 90
+// EXPECTED_STDOUT: two arguments -101 -100 = 201
+// EXPECTED_STDOUT: outlives built 110 read -110 = 110
+// ALLOC_BALANCED
+//
+// `super(..)` hands its arguments the way `new` does. A handle the base parks is counted by
+// the field, so the derived constructor gives back the count the value was made with; an
+// object the base only reads stays the derived constructor's to release.
+
+class Tag {
+    pub n : i32;
+    Tag(n : i32) { self.n = n; }
+    drop() { print(" -${self.n}"); }
+}
+
+class Holder {
+    pub held : Shared<Tag>;
+    Holder(own held : Shared<Tag>) { self.held = held; }
+}
+
+class Reader {
+    pub n : i32;
+    Reader(tag : Tag) { self.n = tag.n; }
+}
+
+class Keeper {
+    pub tag : Tag;
+    Keeper(own tag : Tag) { self.tag = tag; }
+}
+
+class Counted {
+    pub held : Shared<Tag>;
+    pub n : i32;
+    Counted(own held : Shared<Tag>, n : i32) { self.held = held; self.n = n; }
+}
+
+fn made(n : i32) : Tag { return new Tag(n); }
+fn handle(n : i32) : Shared<Tag> { return share new Tag(n); }
+
+class SharesItsOwn extends Holder { SharesItsOwn(own tag : Tag) { super(share tag); } }
+class SharesFresh extends Holder { SharesFresh(n : i32) { super(share new Tag(n)); } }
+class SharesResult extends Holder { SharesResult(n : i32) { super(handle(n)); } }
+class SharesEither extends Holder {
+    SharesEither(n : i32) { super(n > 40 ? share new Tag(n) : handle(n)); }
+}
+class PassesOn extends Holder { PassesOn(own held : Shared<Tag>) { super(held); } }
+class TwoLevels extends PassesOn { TwoLevels(n : i32) { super(share new Tag(n)); } }
+class WithItsOwn extends SharesFresh {
+    pub second : Shared<Tag>;
+    WithItsOwn(n : i32) { super(n); self.second = share new Tag(n + 1); }
+}
+class LendsFresh extends Reader { LendsFresh(n : i32) { super(new Tag(n)); } }
+class LendsResult extends Reader { LendsResult(n : i32) { super(made(n)); } }
+class GivesFresh extends Keeper { GivesFresh(n : i32) { super(new Tag(n)); } }
+class SharesThenReads extends Counted {
+    SharesThenReads(n : i32) { super(share new Tag(n), made(n + 1).n); }
+}
+
+fn shares_its_own() : i32 { let g = new SharesItsOwn(new Tag(10)); return g.held.n; }
+fn shares_fresh() : i32 { let g = new SharesFresh(20); return g.held.n; }
+fn shares_result() : i32 { let g = new SharesResult(30); return g.held.n; }
+fn shares_either(n : i32) : i32 { let g = new SharesEither(n); return g.held.n; }
+fn two_levels() : i32 { let g = new TwoLevels(50); return g.held.n; }
+fn with_its_own() : i32 { let g = new WithItsOwn(60); return g.held.n + g.second.n; }
+fn lends_fresh() : i32 { let g = new LendsFresh(70); return g.n; }
+fn lends_result() : i32 { let g = new LendsResult(80); return g.n; }
+fn gives_fresh() : i32 { let g = new GivesFresh(90); return g.tag.n; }
+fn shares_then_reads() : i32 { let g = new SharesThenReads(100); return g.held.n + g.n; }
+
+/// The object outlives the derived one: its count is held here too.
+fn outlives() : i32 {
+    let kept : Shared<Tag> = share new Tag(110);
+    { let g = new PassesOn(kept); print(" built ${g.held.n}"); }
+    print(" read");
+    return kept.n;
+}
+
+fn main() : i32 {
+    print("own");
+    println(" = ${shares_its_own()}");
+    print("fresh");
+    println(" = ${shares_fresh()}");
+    print("result");
+    println(" = ${shares_result()}");
+    print("either");
+    println(" = ${shares_either(40)} ${shares_either(41)}");
+    print("two levels");
+    println(" = ${two_levels()}");
+    print("own field");
+    println(" = ${with_its_own()}");
+    print("lent");
+    println(" = ${lends_fresh()} ${lends_result()}");
+    print("given");
+    println(" = ${gives_fresh()}");
+    print("two arguments");
+    println(" = ${shares_then_reads()}");
+    print("outlives");
+    println(" = ${outlives()}");
+    return 0;
+}

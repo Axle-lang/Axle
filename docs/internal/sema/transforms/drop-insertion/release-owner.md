@@ -35,12 +35,13 @@ The producer facts and the owner each earns:
 | `bindings/departing` | the same kind, `FromStatement` | `Frame` until the statement |
 | escape verdict `Unproven` | `Leaks { EscapeUnproven }` | `Leaked` |
 | a launch whose argument handover is `Abandoned` | `Leaks { HandleAbandoned }` | `Leaked` |
+| escape verdict `Escapes`, no door recorded, lent to a launch | `Leaks { LentToAnUnjoinedTask }` | `Leaked` |
+| escape verdict `Escapes`, no door recorded, a part of it leaves (`[h.node]`) | `Leaks { PartHeldElsewhere }` | `Leaked` |
 | a `share new` initialiser | `Counted` | `Counted` |
 | a stack object with a destructor, a branch of objects the frame releases | none | `Frame` |
 | a stack or arena allocation, an array buffer routed to the frame or the arena | `HeldByTier` | `TierReclaims`: nothing releases it |
 | a heap array buffer a `let` binds | confined, or `Escapes` when the body moves the binding out | as an object |
 | a heap object read in place | the escape verdict and the door its position records | as a bound object |
-| a heap object or buffer written into a parameter's name | none | `Frame`, or `Leaked` |
 | a heap buffer read in place | see the notes below | `Frame`, `Leaked`, or that door's owner |
 
 Notes on the rows:
@@ -48,7 +49,8 @@ Notes on the rows:
 - **`Escapes` with no door recorded** is an internal error at the allocation.
 - **Calls, launches, stores, literals.** The kinds and owners pair in that order. A
   call or constructor that keeps an argument is `OwnParam`; a store into a field, a
-  slot or through a pointer, and an aggregate literal, are `Field` or `Container`.
+  slot, through a pointer or over the value of a `mut` parameter, and an aggregate
+  literal, are `Field` or `Container`.
 - **`HandedOn`.** The caller, the handler or the parking place releases.
 - **`Dropped`.** The `drop` releases, where it is written.
 - **`share x`.** `IntoCount` means owned until the `share`, counted from it.
@@ -62,14 +64,16 @@ Notes on the rows:
 - **Abandoned launch.** The handle is left open and nothing closes it. One whose
   every task is awaited is lent instead, and decided `FrameAfterJoin`
   (`bindings/departure_kinds`).
+- **Lent to a launch.** A launch argument no handover, keep or result carries away is
+  borrowed by the task (`ValuePositions::lent_to_tasks`). The launches the frame
+  awaits promote the object to `EscapesToJoinedTasks` first, so what still escapes here
+  is lent to a task nothing proves ended. An exit written before the launch
+  still releases the object: the task has nothing yet.
 - **Stack object, or a branch the frame releases.** The arms keep their own decision,
   `FrameAfterJoin` for a joined arm.
 - **Heap object read in place.** An argument, a returned or stored value, a branch arm.
   The door is recorded by `bindings/value_positions`, or taken from the departures of
   the name it is written into.
-- **Written into a parameter's name.** The entry binding that name is given holds it;
-  a store under a branch or a loop files `Leaks { StoredOffTheDeclaringBlock }` itself
-  (`bindings/caller_owned_params`).
 - **Heap buffer read in place.** Written into a name that stays: no departure. With no
   position: `Leaks { UnnamedTemporary }`. Otherwise the door its position records.
 

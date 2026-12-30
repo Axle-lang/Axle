@@ -45,15 +45,17 @@
 //! second needs to know *which* guard arm a synthetic node is, and [`Part`] has
 //! only one opaque `Synthetic`.
 
+mod choices;
 mod handlers;
 
-use axle_hir::expr::HirExpr;
+use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::pattern::HirPattern;
 use axle_hir::stmt::{
     HirBlock, HirElse, HirForLoopStmt, HirIfStmt, HirStmt, HirStmtKind, HirSynchronizedStmt,
 };
 
 use axle_sema_kernel::graph::build::{
-    BuiltCfg, ExitRecording, Frontier, Jump, LoopPlan, Shape, StructuredBuilder,
+    BranchArms, BuiltCfg, ExitRecording, Frontier, Jump, LoopPlan, Shape, StructuredBuilder,
 };
 
 pub use handlers::{HandlerWiring, RaisePoint};
@@ -72,6 +74,9 @@ pub enum Part<'a> {
     /// it or around it — a branch's condition, a loop's test or iterable, a
     /// `for`'s update, a `synchronized`'s lock.
     Expr(&'a HirExpr),
+    /// The test of one `match` arm: the scrutinee, evaluated at a node before it, held
+    /// against this pattern.
+    Pattern(&'a HirPattern),
     /// A block's trailing expression, whose *value* is the block's value.
     /// Split from [`Part::Expr`] because that difference is the whole point for
     /// a caller tracking where a value escapes to.
@@ -191,7 +196,7 @@ impl<D: Descend> Descent<'_, D> {
         // does.
         if let Some(tail) = block.result.as_ref() {
             if !self.bailed {
-                cur = self.leaf(Part::Tail(tail), &cur);
+                cur = self.tail(tail, cur);
             }
         }
         cur
@@ -222,8 +227,11 @@ impl<D: Descend> Descent<'_, D> {
             // source order, and control continues to the next node. The
             // cleanup family belongs here for the same reason a call does — a
             // destructor is an ordinary call, and a call returns.
+            HirStmtKind::Expression(value) => match &value.kind {
+                HirExprKind::Match(choice) => self.choice(choice, entry),
+                _ => self.leaf(Part::Stmt(stmt), &entry),
+            },
             HirStmtKind::VariableDecl(_)
-            | HirStmtKind::Expression(_)
             | HirStmtKind::SuperCall(_)
             | HirStmtKind::Free(_)
             | HirStmtKind::FreeArray { .. }
@@ -267,27 +275,41 @@ impl<D: Descend> Descent<'_, D> {
     }
 
     fn branch(&mut self, s: &HirIfStmt, entry: Frontier) -> Frontier {
-        let part = Part::Expr(&s.condition);
-        let raises = self.raises(part);
-        let cond = self.d.node(part);
-        let node = self.builder.node_count();
-        let arms = match self.builder.open_branch(&entry, cond) {
-            Ok(arms) => arms,
-            Err(_) => return self.bail(),
-        };
-        self.note_raise(raises, &entry, node);
+        let arms = self.open_branch(Part::Expr(&s.condition), &entry);
         let then_tail = self.block(&s.then_block, arms.then_arm);
         let else_tail = match &s.else_arm {
             Some(HirElse::Block(b)) => self.block(b, arms.else_arm),
             Some(HirElse::ElseIf(inner)) => self.stmt(inner, arms.else_arm),
             None => arms.else_arm,
         };
+        self.join(&[then_tail, else_tail])
+    }
+
+    /// Wire the node of the test `part`, and answer where each of its outcomes leads.
+    fn open_branch(&mut self, part: Part<'_>, entry: &Frontier) -> BranchArms {
+        let raises = self.raises(part);
+        let test = self.d.node(part);
+        let node = self.builder.node_count();
+        match self.builder.open_branch(entry, test) {
+            Ok(arms) => {
+                self.note_raise(raises, entry, node);
+                arms
+            }
+            Err(_) => BranchArms {
+                then_arm: self.bail(),
+                else_arm: Frontier::dead(),
+            },
+        }
+    }
+
+    /// The one point the paths ending at `tails` go on from.
+    fn join(&mut self, tails: &[Frontier]) -> Frontier {
         if self.bailed {
             return Frontier::dead();
         }
         let join = self.d.node(Part::Synthetic);
-        match self.builder.close_branch(&[then_tail, else_tail], join) {
-            Ok(f) => f,
+        match self.builder.close_branch(tails, join) {
+            Ok(joined) => joined,
             Err(_) => self.bail(),
         }
     }
@@ -670,7 +692,7 @@ mod tests {
                     HirStmtKind::Return(_) => "return",
                     _ => "stmt",
                 },
-                Part::Expr(_) => "test",
+                Part::Expr(_) | Part::Pattern(_) => "test",
                 Part::Tail(_) => "tail",
                 Part::Synthetic => "synthetic",
             }

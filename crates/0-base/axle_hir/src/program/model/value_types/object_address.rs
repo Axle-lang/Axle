@@ -17,7 +17,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::{ArraySize, HirType};
+use axle_hir_core::ty::{Addressed, HirType};
 
 use crate::program::{HirProgram, HirTypeDef};
 
@@ -31,25 +31,6 @@ pub enum ObjectAddress {
     Absent,
     /// A value of the type can, or the walk could not see through it.
     Possible,
-}
-
-/// The widest thing a value can address. Declared narrowest first, so an
-/// aggregate reaches the `max` of its parts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Addressed {
-    /// Nothing: the value is its numbers.
-    Nothing,
-    /// A buffer of its own kind, a `string`'s or an array's, and no object.
-    Buffer,
-    /// An object, or something the walk could not see through.
-    Object,
-}
-
-impl Addressed {
-    /// What an aggregate laid out by value reaches.
-    fn of_parts(parts: impl IntoIterator<Item = Self>) -> Self {
-        parts.into_iter().max().unwrap_or(Self::Nothing)
-    }
 }
 
 impl HirProgram {
@@ -95,52 +76,7 @@ impl HirProgram {
     }
 
     fn addressed_under(&self, ty: &HirType, visiting: &mut HashSet<TypeId>) -> Addressed {
-        match ty {
-            HirType::I8
-            | HirType::I16
-            | HirType::I32
-            | HirType::I64
-            | HirType::U8
-            | HirType::U16
-            | HirType::U32
-            | HirType::U64
-            | HirType::F32
-            | HirType::F64
-            | HirType::Bool
-            | HirType::Char
-            | HirType::Unit
-            | HirType::Bounded { .. } => Addressed::Nothing,
-            HirType::String => Addressed::Buffer,
-            HirType::Array {
-                elem,
-                size: ArraySize::Dynamic,
-            } => self.addressed_under(elem, visiting).max(Addressed::Buffer),
-            HirType::Nullable(inner)
-            | HirType::Range(inner)
-            | HirType::Array {
-                elem: inner,
-                size: ArraySize::Static(_),
-            }
-            | HirType::Vec { elem: inner, .. } => self.addressed_under(inner, visiting),
-            HirType::Tuple(shape) => Addressed::of_parts(
-                shape
-                    .elems
-                    .iter()
-                    .map(|elem| self.addressed_under(elem, visiting)),
-            ),
-            HirType::User(id) => self.addressed_by_value_type(*id, visiting),
-            HirType::ArenaRef(..)
-            | HirType::HeapOwned(_)
-            | HirType::HeapShared(_)
-            | HirType::HeapWeak(_)
-            | HirType::Borrow(_)
-            | HirType::Ptr(_)
-            | HirType::TraitObject { .. }
-            | HirType::Function(_)
-            | HirType::Future(_)
-            | HirType::TypeParam(_)
-            | HirType::Error => Addressed::Object,
-        }
+        ty.addressed(&mut |id| self.addressed_by_value_type(id, visiting))
     }
 
     /// A `struct` or an `enum` answers for its fields; a class, an exception
@@ -183,7 +119,7 @@ impl HirProgram {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::naming::Visibility;
-    use axle_hir_core::ty::TupleShape;
+    use axle_hir_core::ty::{ArraySize, TupleShape};
 
     use super::*;
     use crate::program::{DeclaredKind, HirEnumVariant, HirField};

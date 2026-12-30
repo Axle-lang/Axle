@@ -107,6 +107,39 @@ the kernel's `propagate`. A parameter inherits the retention of every position
 it reaches; the edge runs from the callee's parameter to the caller's, because
 inheritance flows that way.
 
+## A value put inside another one
+
+A struct, a tuple or an enum is no owner of its own: it carries what it was given to wherever it is stored. So a store asks about each value the stored one is made of (`HirExpr::values_put_in_place`), at any depth and through every choice.
+
+```text
+ self.kept = Outer { inner: Line { src: s, size: n } }
+             │              │           │        └─ a number: copied, nothing kept
+             │              │           └────────── s : string  → Retained
+             └── opened ────┘
+```
+
+| The body writes | `s` is |
+|---|---|
+| `self.kept = Line { src: s };` | kept |
+| `let l = Line { src: s }; self.kept = l;` | kept: the name `l` carries `s` |
+| `let l = Line { src: s }; self.text = l.src;` | kept: read back out, it is still `s` |
+| `match (w) { Word::Text(x) => { self.text = x; }, … }` | kept when `w` carries `s`: a binder reads out of the scrutinee |
+| `l.src = s;`, `l` declared `mut l : Line` | kept: a `mut` struct is the caller's own place |
+| `l.src = s;`, `l` a local | kept only if `l` goes further |
+| `let l = Line { src: s }; self.size = l.size;` | not kept: only a number leaves the frame |
+
+Each value gets the rung of **its own** type, exactly as if it had been stored bare: an array in a struct is `Sole`, a text is `Retained`.
+
+`super(…)` is a hand-over like any other. Its arguments go to the base constructor, so what the base keeps reaches the derived constructor, at every level.
+
+```text
+ Low(s) ── super(s) ──► Mid(s) ── super(s) ──► Base(s) { self.kept = s; }
+   ▲                      ▲                      │
+   └───── Retained ───────┴────── Retained ──────┘
+```
+
+Guards: `param/store_away/held_inside_tests.rs`, and the sample `tests/samples/compile_pass/memory/a_value_put_inside_a_struct_is_released_once.axle`.
+
 ## Not kept is not the same as released
 
 The table answers its first reader, the caller that wants to release a borrowed
@@ -117,7 +150,7 @@ first and wrong for the second, so it has a rung of its own.
 | Rung | The body… | `retains()` | Proven dead |
 |---|---|---|---|
 | `Nothing` | only reads the parameter | no | yes |
-| `Unfollowed` | puts it in an enum, a struct, a tuple, an array literal or a closure, throws it, or returns it | no | no |
+| `Unfollowed` | puts it in a value that stays in the frame or in a closure, throws it, or returns it | no | no |
 | `Retained` | keeps it past the call | yes | no |
 | `Sole` | keeps it as the only owner | yes | no |
 

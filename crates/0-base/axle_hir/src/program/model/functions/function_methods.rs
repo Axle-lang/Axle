@@ -12,6 +12,7 @@ use axle_hir_core::naming::Visibility;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
     FunctionAddress, HirFunctionKind, LaunchJoins, LocalRole, ParamPassing, Reach, SelfAbiKind,
+    Wait,
 };
 
 use crate::program::model::binding::{self, HirLocal, HirParameter};
@@ -188,6 +189,19 @@ impl HirFunction {
     /// native, and no reachability verdict dropped it.
     pub fn holds_a_body(&self) -> bool {
         !self.is_native && self.reach == Reach::Reached
+    }
+
+    /// Whether a call of this function may run a body this build does not hold.
+    ///
+    /// A native shim that returns cannot reach an Axle field. One that parks the task
+    /// lets another task store into it meanwhile.
+    pub fn may_run_an_unseen_body(&self) -> bool {
+        match (self.holds_a_body(), self.is_native, self.wait) {
+            (true, _, _) => false,
+            (false, false, _) => true,
+            (false, true, Wait::Parks) => true,
+            (false, true, Wait::Returns) => false,
+        }
     }
 
     /// `true` when the body is compiled as a state machine, lowered or not.

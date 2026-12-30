@@ -12,7 +12,7 @@ use axle_hir::program::HirParameter;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
-use crate::hir_builder::types::resolve_type;
+use crate::hir_builder::types::resolve_slot_type;
 
 /// Lower one AST `Parameter` into a `HirParameter` and register
 /// it in the current scope frame. Shared by `convert`,
@@ -23,7 +23,7 @@ use crate::hir_builder::types::resolve_type;
 /// type resolver lowers it to `HirType::HeapShared(T)` directly, so
 /// nothing extra is needed here.
 pub(in crate::hir_builder) fn lower_param(ctx: &mut LowerCtx, p: &Parameter) -> HirParameter {
-    let ty = resolve_type(ctx, &p.param_type, p.span);
+    let ty = resolve_slot_type(ctx, &p.param_type, p.span);
     if p.ownership == OwnershipKind::Mutable && !ctx.program.has_something_to_write(&ty) {
         let shown = ctx.pretty_type(&ty);
         ctx.err(SemanticError::mut_parameter_has_nothing_to_write(

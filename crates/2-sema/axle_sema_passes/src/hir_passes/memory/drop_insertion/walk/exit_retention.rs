@@ -18,6 +18,7 @@ use axle_hir_core::ty::HirType;
 use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
+use axle_sema_decisions::{recording, Blocker};
 use axle_sema_facts::ownership::rc::branch_owns_its_count;
 use axle_sema_facts::ownership::retention::{ConstructorArgument, OwnershipFacts};
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
@@ -25,6 +26,8 @@ use axle_sema_facts::ownership::strings::OwnedStringProducers;
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
+use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
+use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
 
 /// What an exit retains: the locals that must outlive the scope-exit cleanup
 /// because the value being handed out may name storage they own, or because a
@@ -73,10 +76,23 @@ impl ExitRetention<'_> {
 }
 
 impl Walker<'_> {
-    /// `seed` closed over the owners its names point into
-    /// (`bindings::borrow_alias`).
-    pub(super) fn held_with(&self, mut seed: HashSet<LocalId>) -> HashSet<LocalId> {
+    /// `seed` closed over the names whose release would end what it reads: the
+    /// owners its names point into (`bindings::borrow_alias`), and the holder the
+    /// ledger filed for each name's storage. After `out = doc;` the release may
+    /// stay with `doc`, under the flag the two names share, and an exit that hands
+    /// `out` out must spare it.
+    pub(in super::super) fn held_with(&self, mut seed: HashSet<LocalId>) -> HashSet<LocalId> {
         self.borrow_aliases.close(&mut seed);
+        let holders: Vec<LocalId> = seed
+            .iter()
+            .filter_map(|name| self.releases.holder(&Backed::Local(*name)))
+            .filter_map(|holder| match holder {
+                Backed::Local(local) => Some(*local),
+                Backed::Param(_) | Backed::Field(..) => None,
+            })
+            .filter(|holder| !self.release_is_a_count(*holder))
+            .collect();
+        seed.extend(holders);
         seed
     }
 
@@ -107,6 +123,25 @@ impl Walker<'_> {
             return self.held_with(HashSet::new());
         }
         self.kept_at_exit(value)
+    }
+
+    /// File each counted handle of `kept` this exit leaves for a part of its object that
+    /// `value` hands out: the part took no count, and nobody gives this one back.
+    pub(in super::super) fn note_counts_left(&self, value: &HirExpr, kept: &HashSet<LocalId>) {
+        if !recording() || value.ty.is_counted_handle() {
+            return;
+        }
+        let owed = self
+            .exits
+            .entries()
+            .filter_map(CleanupEntry::released_local);
+        for handle in owed.filter(|local| kept.contains(local) && self.release_is_a_count(*local)) {
+            self.note_unreleased(
+                handle,
+                Blocker::HandedOutPartHasNoCount,
+                "keeps its count, for the part of its object the exit hands out",
+            );
+        }
     }
 
     /// The bindings an exit must not release while `value` is still to be
@@ -148,6 +183,14 @@ impl HirVisit for ExitEscapeCollector<'_> {
             // source freeable (else `return a + b` leaks its buffers).
             HirExprKind::ArrayConcat { .. } => {}
 
+            // A concatenation copies the bytes of each part into a new string. Only a
+            // call inside a part can have kept what it was given.
+            HirExprKind::StringConcat { parts } => {
+                for part in parts.iter().filter(|part| part.contains_call()) {
+                    self.visit_expr(part);
+                }
+            }
+
             // A `Weak<T>` view, or a strong handle won from one, is a counted
             // reference of its own: it takes its own count when made, so the
             // handle it was read from owes its release at this exit like any
@@ -164,6 +207,9 @@ impl HirVisit for ExitEscapeCollector<'_> {
                         self.visit_expr(arg.value);
                     }
                 }
+            }
+            HirExprKind::StructInit(_) | HirExprKind::EnumCtor { .. } => {
+                self.visit_literal_parts(expr);
             }
             HirExprKind::Match(matched) if matched.scrutinised_local().is_some() => {
                 self.visit_arm_values(matched);
@@ -217,6 +263,27 @@ impl ExitEscapeCollector<'_> {
         }
         let carries_no_pointer = self.retention.facts.names_no_storage(ty) || ty.is_scalar_buffer();
         arg.retains() || matches!(ty, HirType::Function(_)) || !carries_no_pointer
+    }
+
+    /// What a struct literal or an enum value hands out: each value put in it that
+    /// names storage. `n: s.v` puts a copy of a number in, and keeps no `s`.
+    ///
+    /// A strong `Shared<T>` part is let go too. `refcount_balance` raised a count
+    /// for the literal, so the binding the handle was read from still owes its own:
+    ///
+    /// ```text
+    ///  let s = share new Obj();     count 1, owed by `s`
+    ///  return Pack { s: s };        count 2: the caller's literal, and `s`
+    ///  └─ the exit releases `s`     count 1, owed by the caller
+    /// ```
+    fn visit_literal_parts(&mut self, literal: &HirExpr) {
+        for part in literal.literal_parts().into_iter().flatten() {
+            let is_its_own =
+                part.ty.is_strong_refcounted() || self.retention.leaves_as_plain_data(part);
+            if !is_its_own {
+                self.visit_expr(part);
+            }
+        }
     }
 
     /// What a `match` over a local hands out: one of its arm values, and
@@ -622,6 +689,26 @@ fn make() : Holder {
             );
             assert!(!scene.keeps(&view, ARGUMENT));
         }
+    }
+
+    /// A part read and copied keeps nothing. A callee nothing proves to let go of what it
+    /// was lent is still asked, inside the part that calls it.
+    #[test]
+    fn test_exit_retention_a_joined_string_keeps_only_what_a_part_calls_with() {
+        let scene = ExitScene::new().with_callee(&[Borrowed]);
+        let called = CallSketch::function(CALLEE)
+            .on(local_operand(SECOND_SOURCE))
+            .returning(HirType::String);
+        let joined = HirExpr::new(
+            HirNodeId::new(0),
+            Span::new(0, 1),
+            HirType::String,
+            HirExprKind::StringConcat {
+                parts: vec![local_operand(ARGUMENT), called],
+            },
+        );
+        assert!(!scene.keeps(&joined, ARGUMENT));
+        assert!(scene.keeps(&joined, SECOND_SOURCE));
     }
 
     /// A concat copies each segment into a buffer of its own, so no source is

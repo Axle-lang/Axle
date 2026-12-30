@@ -64,6 +64,22 @@ pub(super) fn type_param_index(params: &[String], name: &str) -> Option<TypePara
         .map(TypeParamIndex::at)
 }
 
+/// What a written type is the type of, which decides whether `void` may be written.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TypePosition {
+    /// Something that holds a value: a parameter, a field, a variable, an element.
+    Slot,
+    /// What a function hands back, or a type an expression only asks about: `void` says
+    /// "nothing".
+    Result,
+}
+
+/// The type of a parameter, a field or a variable: [`resolve_type`], refusing `void`,
+/// which has no value to hold.
+pub(crate) fn resolve_slot_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> HirType {
+    resolve_in(ctx, ty, TypePosition::Slot, span)
+}
+
 /// Resolve an `AxleType` into its `HirType` counterpart.
 ///
 /// The full path: it holds the `&mut LowerCtx` the context-sensitive steps
@@ -74,6 +90,10 @@ pub(super) fn type_param_index(params: &[String], name: &str) -> Option<TypePara
 ///
 /// `span` is used to locate error diagnostics (e.g. `Inferred` leak).
 pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> HirType {
+    resolve_in(ctx, ty, TypePosition::Result, span)
+}
+
+fn resolve_in(ctx: &mut LowerCtx, ty: &AxleType, position: TypePosition, span: Span) -> HirType {
     // Lazy stdlib-class synthesis: collect every `Named` reference and
     // synthesise each from stdlib metadata before the read-only resolver runs,
     // so user code can write `throws IOException` / `class MyErr extends
@@ -157,7 +177,7 @@ pub(crate) fn resolve_type(ctx: &mut LowerCtx, ty: &AxleType, span: Span) -> Hir
         type_params: &ctx.type_param_scope,
         span,
     }
-    .resolve(ty)
+    .resolve_in(ty, position)
 }
 
 /// Rewrite `ty` so every **nested** generic application is materialised and
@@ -232,6 +252,20 @@ fn named_instance(ctx: &mut LowerCtx, pretty: String, span: Span) -> AxleType {
 /// signatures so recursive calls see the right arity); the canonical
 /// source of type-resolution diagnostics is pass 3.
 pub(crate) fn resolve_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> HirType {
+    resolve_silently_in(ctx, ty, TypePosition::Result, span)
+}
+
+/// [`resolve_slot_type`], as silent as [`resolve_type_silent`].
+pub(crate) fn resolve_slot_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> HirType {
+    resolve_silently_in(ctx, ty, TypePosition::Slot, span)
+}
+
+fn resolve_silently_in(
+    ctx: &LowerCtx,
+    ty: &AxleType,
+    position: TypePosition,
+    span: Span,
+) -> HirType {
     let mut sink: Vec<SemanticError> = Vec::new();
     let settled = settle_bound_constants(ctx, ty);
     let ty = settled.as_ref();
@@ -243,7 +277,7 @@ pub(crate) fn resolve_type_silent(ctx: &LowerCtx, ty: &AxleType, span: Span) -> 
         type_params: &ctx.type_param_scope,
         span,
     }
-    .resolve(ty)
+    .resolve_in(ty, position)
 }
 
 #[cfg(test)]

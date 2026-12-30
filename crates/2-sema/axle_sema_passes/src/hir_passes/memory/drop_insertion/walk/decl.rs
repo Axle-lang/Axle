@@ -24,7 +24,7 @@ use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayElementCleanup, PointerNullability};
 
 use axle_hir::build::NodeBuilder;
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
 use axle_sema_facts::ownership::rc::scope_exit_dec_due;
@@ -50,7 +50,13 @@ impl Walker<'_> {
         out: &mut Vec<HirStmt>,
     ) {
         self.note_declaration(&decl, span, flag);
-        self.make_ready_for_later_stores(&mut decl, span);
+        if self.awaits_its_first_value(&decl) {
+            self.start_at_null(&mut decl, span);
+        }
+        if self.handle_stores.tracks(decl.local) {
+            // The handle is cleared after the store that hands it over.
+            decl.mutability = Mutability::Mutable;
+        }
         let flags = self.file_release_of_declaration(&decl, span);
 
         out.push(HirStmt::new(HirStmtKind::VariableDecl(decl), span));
@@ -70,23 +76,23 @@ impl Walker<'_> {
         }
     }
 
-    /// Shape a declaration some later statement writes again.
+    /// `true` for `let x : T;` when a release reads `x` before its first value is known
+    /// to be there.
     ///
-    /// - A buffer declared with no value is given the null: a path that leaves before the
-    ///   store runs the release too, over a slot that must be written. The store files
-    ///   that release ([`Self::claim_store_release`]).
-    /// - A task handle a store hands over is cleared after that store.
-    fn make_ready_for_later_stores(&mut self, decl: &mut HirVariableDecl, span: Span) {
-        if decl.init.is_none() && decl.ty.is_dynamic_array() {
-            self.awaiting_store_release.insert(decl.local);
-            self.local_nullability
-                .insert(decl.local, PointerNullability::MaybeNull);
-            let null = self.build_expr(span, decl.ty.clone(), HirExprKind::NullLiteral);
-            decl.init = Some(null);
-        }
-        if self.handle_stores.tracks(decl.local) {
-            decl.mutability = Mutability::Mutable;
-        }
+    /// - An owner is released at every exit, the ones ahead of its first store included.
+    /// - A counted handle gives back, at each store, the count of what it held.
+    fn awaits_its_first_value(&self, decl: &HirVariableDecl) -> bool {
+        let is_released_early =
+            self.null_starts.contains(decl.local) || decl.ty.is_strong_refcounted();
+        decl.init.is_none() && is_released_early
+    }
+
+    /// Give `decl` a null to hold until its first store: a release skips a null.
+    fn start_at_null(&mut self, decl: &mut HirVariableDecl, span: Span) {
+        let null = self.build_expr(span, decl.ty.clone(), HirExprKind::NullLiteral);
+        decl.init = Some(null);
+        self.local_nullability
+            .insert(decl.local, PointerNullability::MaybeNull);
     }
 
     /// File the release of what `decl` holds. The answer is the flags that release
@@ -96,6 +102,7 @@ impl Walker<'_> {
         let init = decl.init.as_ref();
         let mut flags = Vec::new();
         match self.storage_bound_by(decl) {
+            BoundStorage::LaterStore => self.file_release_acquired(local, ReleasePlan::ByType),
             BoundStorage::TaskHandle => self.register_cleanup(local),
             BoundStorage::FrameObject(class) => {
                 self.file_frame_site(init, span);
@@ -108,9 +115,7 @@ impl Walker<'_> {
             BoundStorage::StructValue(class) => {
                 flags = self.file_struct_value_release(decl, class, span);
             }
-            BoundStorage::InlineElements => {
-                self.file_release_acquired(local, ReleasePlan::ByType);
-            }
+            BoundStorage::InlineElements => self.file_inline_elements(decl),
             BoundStorage::ClosureEnvironment(environment) => {
                 self.file_release(local, init, ReleasePlan::ClosureEnv(environment));
             }
@@ -237,26 +242,6 @@ impl Walker<'_> {
         self.exits_owed_at(init.id)
     }
 
-    /// A store into a value-less owning buffer is where that binding
-    /// **acquires** its value: file the release the declaration could not, in
-    /// the block that owns the binding. Every path that exits before the store
-    /// releases the null the declaration wrote, so one cleanup serves them all.
-    pub(super) fn claim_store_release(&mut self, e: &HirExpr) {
-        let HirExprKind::Assign(a) = &e.kind else {
-            return;
-        };
-        let HirLValue::Local(local) = &a.target else {
-            return;
-        };
-        if !self.awaiting_store_release.remove(local) {
-            return;
-        }
-        let Some(scope) = self.decl_scope.get(local).copied() else {
-            return;
-        };
-        self.file_release_in(*local, Some(&a.value), ReleasePlan::ByType, scope);
-    }
-
     /// Record what a `let`'s initialiser may hand storage back from, so an
     /// exit reading this binding keeps that storage's owner alive
     /// (`bindings::borrow_alias`).
@@ -267,24 +252,28 @@ impl Walker<'_> {
     /// nothing, so the walk over every declaration costs only the shapes that
     /// do reach one.
     ///
-    /// Two refusals. **Plain data** is excluded for the reason the exit
-    /// excludes it: its copy cannot alias freed storage. A call **proven**
-    /// to hand the caller sole ownership is excluded because its result aliases
-    /// nothing that existed before it, and recording against it would keep a
-    /// receiver alive for a buffer it never owned.
+    /// `ProgramTables::locals_lent_to_a_name` says which, for a pattern binder too.
     fn record_borrow_alias(&mut self, local: LocalId, init: &HirExpr) {
-        let is_plain_data = self.tables.exit_retention.leaves_as_plain_data(init);
-        if is_plain_data || self.callee_returns().hands_over_value(init) {
-            return;
-        }
-        let sources: Vec<LocalId> = self
-            .tables
-            .exit_retention
-            .locals_kept_by(init)
-            .into_iter()
-            .filter(|source| !self.release_is_a_count(*source))
+        let named = self.tables.locals_lent_to_a_name(init).into_iter();
+        let sources: Vec<LocalId> = named
+            .filter(|source| !self.each_holds_a_count(local, *source))
             .collect();
         self.borrow_aliases.record(local, sources);
+    }
+
+    /// Does `reader` keep what it names alive by itself, whatever `owner` releases?
+    ///
+    /// Only when both hold a count. A pointer read out of a counted object has none, and
+    /// neither has a second name `refcount_balance` proved to need none:
+    ///
+    /// ```text
+    ///  let q = s;         q took a count      return q;   s gives its own back
+    ///  let l = s.leaf;    l took none         return l;   s has to be kept
+    /// ```
+    pub(in super::super) fn each_holds_a_count(&self, reader: LocalId, owner: LocalId) -> bool {
+        let reader_took_one =
+            self.release_is_a_count(reader) && !self.net_zero_pairs.contains(&reader);
+        reader_took_one && self.release_is_a_count(owner)
     }
 
     /// Is `local`'s scope-exit release a **count** operation rather than a
@@ -298,9 +287,9 @@ impl Walker<'_> {
     /// an object alive the program let die: `let w = downgrade s;
     /// return w;` must still drop `s`, or `upgrade` recovers a payload
     /// that is supposed to be gone.
-    fn release_is_a_count(&self, local: LocalId) -> bool {
+    pub(in super::super) fn release_is_a_count(&self, local: LocalId) -> bool {
         self.local_tys
             .get(&local)
-            .is_some_and(|ty| ty.is_strong_refcounted() || matches!(ty, HirType::HeapWeak(_)))
+            .is_some_and(HirType::is_counted_handle)
     }
 }

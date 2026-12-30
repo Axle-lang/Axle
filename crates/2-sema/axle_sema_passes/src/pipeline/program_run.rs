@@ -105,8 +105,8 @@ impl ProgramRun<'_> {
     /// The gates are here. The blocking checks run whatever the pre-check
     /// refused, so one build reports the faults of both. From there on the error
     /// list is re-tested before each step that can refuse (the coroutine rewrite,
-    /// the reach pruning, the post-check transforms), and none runs on a program
-    /// already refused.
+    /// the reach pruning, the post-check transforms, the final releases), and none
+    /// runs on a program already refused.
     pub fn run(mut self) {
         self.program.is_stdlib_build = self.request.is_stdlib_module;
         self.program
@@ -122,10 +122,11 @@ impl ProgramRun<'_> {
         self.upgrade_string_array_releases();
         self.drop_unemittable_bodies();
 
-        let steps_that_can_refuse: [fn(&mut Self); 3] = [
+        let steps_that_can_refuse: [fn(&mut Self); 4] = [
             Self::machine_lowering,
             Self::drop_unreached_bodies,
             Self::run_post_check,
+            Self::check_final_releases,
         ];
         for step in steps_that_can_refuse {
             step(&mut self);
@@ -133,7 +134,6 @@ impl ProgramRun<'_> {
                 return;
             }
         }
-        self.observe_final_releases();
         self.run_analyses();
         self.assert_invariants();
         self.run_value_trait_check();
@@ -282,15 +282,16 @@ impl ProgramRun<'_> {
         });
     }
 
-    /// Read back what each finished body releases (`ownership::final_exit`).
+    /// Read back what each finished body releases, and refuse a second release
+    /// (`ownership::final_exit`).
     ///
     /// After the last transform that writes or moves a release, and only where
     /// one was inserted: the editor's HIR carries none.
-    fn observe_final_releases(&mut self) {
+    fn check_final_releases(&mut self) {
         if self.request.destination.emits_code() {
             let prof = self.profiler;
             timed(prof, "final-releases", 1, || {
-                checks::ownership::final_exit::observe(self.program);
+                checks::ownership::final_exit::check(self.program, self.errors);
             });
         }
     }

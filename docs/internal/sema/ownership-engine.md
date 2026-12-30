@@ -107,6 +107,21 @@ trait, and each premise only turns a refusal into a claim:
 | `LiteralSources` | those, and the `string` temps a literal takes over |
 | `MoveInPremises` | the clean temps and the `own` parameters a store takes over |
 
+```text
+ provenance_of(value)
+  │
+  ├─ casts ──────────────► peeled: the same storage under another type
+  ├─ new, [..], a + b ───► Made
+  ├─ struct, enum ───────► every part walked ──────► of_parts
+  ├─ ?:  ??  match ──────► every branch walked ────► of_choices
+  ├─ { ..; tail } ───────► what the tail was made from
+  │      { let r = next(t); drop t; r }   ──► next(t)
+  │      a tail read elsewhere in the block ──► the name itself
+  ├─ f(x) ───────────────► Premises::call_hands_over
+  ├─ a local, a param ───► Premises::of_local, of_param
+  └─ x.f, x[i], a global ► Unproven: it existed before
+```
+
 A name is not given up to every position alike. A store takes a clean temp over; a
 struct literal's field does not, since the temp is still released under its own name.
 `Premises::of_field` is where a reader says so.
@@ -408,6 +423,15 @@ nothing to release, while the owner it points into is released on the way out.
 - `record(name, sources)` adds edges, drops a name's edge onto itself, and keeps
   no entry for a name with no source, so a consumer may ask it of every
   declaration.
+- `rebind(name, sources)` replaces a name's edges once the name is bound again. What
+  it reached goes first to every name read from it, which still holds that value:
+
+  ```text
+  u = t;  w = u;      w ──► u ──► t
+  u = v;              w ──► u ──► v
+                      └───────────► t
+  ```
+
 - `withdraw(name, unreachable)` removes the sources no value computed from the
   name can reach.
 - `close(seed)` adds everything reachable from the seed. Each name is expanded
@@ -504,13 +528,18 @@ of them for certain. The engine never accuses a program it cannot follow.
 ### The walk that feeds it
 
 `hir_checks::ownership::final_exit` runs between the last transform and the
-analyses. It reads the finished HIR and refuses nothing: it files what it finds
-on `Subject::FinalRelease`, and runs only while a recorder is live.
+analyses, on every build that emits code. It reads the finished HIR and rewrites
+nothing.
 
 ```text
- body ─► flow graph ─► effects of each node ─► solve ─► journal lines
-         (descent)     (final_exit::effects)   (final_exit::solve)
+ body ─► flow graph ─► effects of each node ─► solve ─┬─► a second release: refused, E0001
+         (descent)     (final_exit::effects)          └─► a leak: a journal line
+                                              (final_exit::solve)
 ```
+
+A second release would corrupt the memory of the program, so the build stops on it as
+on any broken invariant of the compiler. A leak leaves the program right, and is filed
+on `Subject::FinalRelease` with everything else the walk reads.
 
 Each value is read with the use the code around it makes of it: given a name,
 looked at, or given away. A construct with no rule gives away what it reads,
@@ -525,8 +554,8 @@ which is the silent direction.
 | what a raise leaves owed | not judged: it is in the replay list of the raise |
 
 The corpus test `axle_sema/tests/final_release_agreement.rs` holds that no
-finished body of a `compile_pass` sample releases a value twice, and prints the
-leaks.
+finished body of a `compile_pass` sample releases a value twice, that the walk
+still follows the corpus, and prints the leaks.
 
 ## What rides it
 

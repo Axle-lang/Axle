@@ -6,11 +6,12 @@
 //! candidate locals it defines fresh (`Unique`) or aliases out (`Aliased`),
 //! and whether it is a `s = <fresh>` reclaim-candidate store. Each leaf
 //! statement and each branch or loop test is one node; nested blocks recurse,
-//! `if` wires both arms to a merge, a loop adds a body→header back edge, and
+//! `if` and a `match` nothing reads wire their arms to a merge, a loop adds a
+//! body→header back edge, and
 //! `break` / `continue` jump to the loop's exit and header.
 //!
-//! Conservative by construction: the builder models linear code, `if`, the
-//! four loop forms, `break` / `continue`, bulk array statements and nested
+//! Conservative by construction: the builder models linear code, `if`, `match`,
+//! the four loop forms, `break` / `continue`, bulk array statements and nested
 //! blocks. `try` / `catch`, `synchronized`, `defer`, a cleanup statement, a
 //! `for` update that touches a candidate, or a candidate local inside
 //! intra-expression control flow (ternary / `??` / value-position block /
@@ -27,21 +28,24 @@ use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
-use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir::visitor::HirVisit;
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::visitor::{walk_hir_pattern, HirVisit};
 
 use axle_sema_facts::cfg::descent::{descend, Descend, Part};
 use axle_sema_facts::ownership::provenance::{NoPremises, Premises};
-use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::graph::build::BuiltCfg;
 
-use super::flow_escapes::{candidate_in_complex_expr, EscapeWalk};
+use super::flow_escapes::{CandidateUnderAChoice, EscapeWalk};
+use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// The values and stores that leave a slot uniquely owned although they are not
 /// an allocation expression: a call whose callee hands its result over, and an
 /// `x = c` that is the last word on a block-local `c`.
 #[derive(Default)]
 pub(super) struct HandOvers {
+    /// The bindings whose declaration holds a null that is theirs to release.
+    pub(super) null_starts: NullStarts,
     /// The ids of the owning calls, as an initialiser or a stored value.
     pub(super) fresh_values: HashSet<HirNodeId>,
     /// The ids of the stores that move a block-local's value into their target.
@@ -52,6 +56,13 @@ impl HandOvers {
     /// `true` when `value` leaves the slot it lands in the sole owner.
     fn is_fresh(&self, value: &HirExpr) -> bool {
         NoPremises.provenance_of(value).made_here() || self.fresh_values.contains(&value.id)
+    }
+
+    /// `true` when the declaration leaves its binding the sole owner of what it
+    /// holds, a null included: displacing that null releases nothing.
+    fn starts_owned(&self, decl: &HirVariableDecl) -> bool {
+        self.null_starts.contains(decl.local)
+            || decl.init.as_ref().is_some_and(|init| self.is_fresh(init))
     }
 }
 
@@ -103,31 +114,45 @@ pub(super) struct NodeEffect {
 pub(super) fn build_cfg(
     f: &HirFunction,
     cand_index: &HashMap<LocalId, usize>,
-    facts: &OwnershipFacts,
+    callees: CalleeReturns<'_>,
     hand_overs: &HandOvers,
 ) -> Option<BuiltCfg<NodeEffect>> {
-    if candidate_in_complex_expr(&f.body, cand_index) {
-        return None;
-    }
     let mut effects = Effects {
         cand_index,
-        facts,
+        callees,
         hand_overs,
+        scan: Scan::Exact,
     };
-    descend(&f.body, &mut effects)
+    let cfg = descend(&f.body, &mut effects)?;
+    match effects.scan {
+        Scan::Exact => Some(cfg),
+        Scan::Blurred => None,
+    }
+}
+
+/// Whether every node said exactly what it does to the candidates.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scan {
+    Exact,
+    /// A node holds a candidate under control flow of its own.
+    Blurred,
 }
 
 /// The per-node lattice effect this pass hangs on the shared descent.
 struct Effects<'a> {
     cand_index: &'a HashMap<LocalId, usize>,
-    facts: &'a OwnershipFacts,
+    callees: CalleeReturns<'a>,
     hand_overs: &'a HandOvers,
+    scan: Scan,
 }
 
 impl Descend for Effects<'_> {
     type Node = NodeEffect;
 
     fn node(&mut self, part: Part<'_>) -> NodeEffect {
+        if CandidateUnderAChoice::is_in(part, self.cand_index) {
+            self.scan = Scan::Blurred;
+        }
         match part {
             Part::Stmt(stmt) => self.leaf_effect(stmt),
             // A branch's condition, a loop's header test: the guard runs before
@@ -140,6 +165,14 @@ impl Descend for Effects<'_> {
                 let mut effect = self.expr_effect(tail);
                 self.note_top(tail, &mut effect.escapes);
                 effect
+            }
+            Part::Pattern(pattern) => {
+                let mut escapes = Vec::new();
+                walk_hir_pattern(&mut self.escapes_into(&mut escapes), pattern);
+                NodeEffect {
+                    escapes,
+                    ..NodeEffect::default()
+                }
             }
             // A join, a guard arm, a loop exit: no statement ran there, so the
             // slot lattice is unchanged across it.
@@ -209,12 +242,10 @@ impl Effects<'_> {
         let store = None;
         match &stmt.kind {
             HirStmtKind::VariableDecl(decl) => {
+                if self.hand_overs.starts_owned(decl) {
+                    defs.extend(self.cand_index.get(&decl.local));
+                }
                 if let Some(init) = decl.init.as_ref() {
-                    if let Some(&c) = self.cand_index.get(&decl.local) {
-                        if self.hand_overs.is_fresh(init) {
-                            defs.push(c);
-                        }
-                    }
                     // `let a = s` — the new binding aliases s's value; s
                     // escapes. A top-level bare local is not caught by the
                     // nested-position `EscapeWalk`, so note it here.
@@ -323,17 +354,12 @@ impl Effects<'_> {
         }
     }
 
-    /// Note a candidate whose value escapes because the **whole** expression
-    /// leaves the scope as a bare local (`return s`, `let a = s`, a block
-    /// tail). The nested-position `EscapeWalk` deliberately does not treat a
-    /// bare local as an escape (a bare read is safe), so these top-level
-    /// positions are noted explicitly — mirroring the flow-insensitive gate.
+    /// Note the candidates whose value the **whole** expression takes with it:
+    /// `return s`, `let a = s`, `let n = s.next`, a block tail. The nested-position
+    /// walk deliberately does not treat a bare read as an escape, so these top-level
+    /// positions are noted explicitly, as the flow-insensitive gate does.
     fn note_top(&self, expr: &HirExpr, out: &mut Vec<usize>) {
-        if let HirExprKind::Local(id) = expr.kind {
-            if let Some(&c) = self.cand_index.get(&id) {
-                out.push(c);
-            }
-        }
+        self.escapes_into(out).note(expr);
     }
 
     /// The effect of a branch or loop test, a `for` update or a `for-of`
@@ -361,15 +387,19 @@ impl Effects<'_> {
 
     /// Collect candidate indices whose value escapes (is aliased out) within
     /// `expr` — the same nested positions the flow-insensitive gate treats as
-    /// escapes. `candidate_in_complex_expr` has already ruled out
-    /// intra-expression control flow, so this shallow walk is exact.
+    /// escapes. A node with intra-expression control flow over a candidate
+    /// refuses the body ([`Scan::Blurred`]), so this shallow walk is exact.
     fn collect_escapes(&self, expr: &HirExpr, out: &mut Vec<usize>) {
-        let mut c = EscapeWalk {
+        self.escapes_into(out).visit_expr(expr);
+    }
+
+    /// The walk that adds to `out` the candidates an expression aliases out.
+    fn escapes_into<'o>(&'o self, out: &'o mut Vec<usize>) -> EscapeWalk<'o> {
+        EscapeWalk {
             cand_index: self.cand_index,
-            facts: self.facts,
+            callees: self.callees,
             out,
             in_spawn: 0,
-        };
-        c.visit_expr(expr);
+        }
     }
 }

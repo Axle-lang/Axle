@@ -14,12 +14,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::ty::{FnAbi, HirType};
-use axle_hir_core::verdict::ArrayElementCleanup;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr};
 use axle_hir::program::HirProgram;
-use axle_hir::query::indices::TypeIndices;
-use axle_hir::stmt::HirStmtKind;
 
 use crate::call::edge::CallEdge;
 
@@ -148,97 +145,6 @@ impl CtorIndex {
     }
 }
 
-/// Class `TypeId` → its destructor's `FunctionId`, built once.
-///
-/// The destructor a compiler-inserted teardown runs is named by the class, not
-/// by a call site, so a reader of call sites alone never sees the body.
-#[derive(Debug)]
-pub struct DtorIndex {
-    by_class: HashMap<TypeId, FunctionId>,
-}
-
-impl DtorIndex {
-    /// Index every class' destructor, through the one registry the program
-    /// resolves them by.
-    pub fn build(program: &HirProgram) -> Self {
-        Self {
-            by_class: TypeIndices::compute(program).destructors,
-        }
-    }
-
-    /// The destructor of `class`, when one is registered.
-    pub fn get(&self, class: TypeId) -> Option<FunctionId> {
-        self.by_class.get(&class).copied()
-    }
-}
-
-/// The body a compiler-inserted teardown statement runs on the frame that
-/// executes it: the class destructor of a stack or owned object, or the
-/// handle class's native release. `None` for a statement that runs no
-/// user-visible body, and for a run-time dispatch — one statement that can run
-/// any declarer's destructor has no single body, and is read through
-/// [`resolve_dispatch_cleanup_stmts`] instead.
-pub fn resolve_cleanup_stmt(dtors: &DtorIndex, kind: &HirStmtKind) -> Option<FunctionId> {
-    if let HirStmtKind::StackDtor { class, .. }
-    | HirStmtKind::DropOwnedObject {
-        class_id: Some(class),
-        ..
-    } = kind
-    {
-        return dtors.get(*class);
-    }
-    if let HirStmtKind::CloseStdlibHandle { teardown, .. } = kind {
-        return Some(*teardown);
-    }
-    None
-}
-
-/// The destructor bodies a teardown statement can run when its target is a
-/// run-time dispatch: a `Trait` value, or a per-slot array cleanup whose
-/// element type is a trait. The set is the trait's declarer closure — the
-/// same tag set codegen's `switch` covers — filtered to the declarers that
-/// register a destructor.
-///
-/// Empty for every single-body teardown, which is [`resolve_cleanup_stmt`]'s
-/// domain.
-pub fn resolve_dispatch_cleanup_stmts(
-    program: &HirProgram,
-    dtors: &DtorIndex,
-    kind: &HirStmtKind,
-) -> Vec<FunctionId> {
-    let trait_id = match kind {
-        HirStmtKind::DropTraitObject { trait_id, .. } => *trait_id,
-        HirStmtKind::FreeArray {
-            element_cleanup: ArrayElementCleanup::TraitObject(trait_id),
-            ..
-        }
-        | HirStmtKind::ReclaimSlot {
-            cleanup: ArrayElementCleanup::TraitObject(trait_id),
-            ..
-        } => *trait_id,
-        _ => return Vec::new(),
-    };
-    program
-        .trait_impl_closure(trait_id)
-        .into_iter()
-        .filter_map(|class| dtors.get(class))
-        .collect()
-}
-
-/// The destructor a compiler-inserted `Shared<T>` release runs when it drops
-/// the last reference — over-approximated to every release, since whether it
-/// is the last is decided at run time.
-pub fn resolve_cleanup_expr(dtors: &DtorIndex, kind: &HirExprKind) -> Option<FunctionId> {
-    if let HirExprKind::RefcountDec {
-        class_id: Some(class),
-        ..
-    } = kind
-    {
-        return dtors.get(*class);
-    }
-    None
-}
-
 /// Classify one call target.
 ///
 /// Exhaustive over [`HirCallTarget`], so a new target kind must be classified
@@ -356,107 +262,5 @@ mod tests {
                 "the edge must say which ABI the call goes through"
             );
         }
-    }
-
-    /// A trait teardown runs whichever declarer the object names, so the
-    /// graph must see every registered destructor in the closure — not one
-    /// body, and not none. A class with no destructor contributes nothing.
-    #[test]
-    fn test_trait_teardown_edges_are_the_closures_destructors() {
-        use axle_hir_core::ids::ParamId;
-        use axle_hir_core::verdict::HirFunctionKind;
-
-        use axle_hir::program::{HirFunction, HirTypeDef};
-
-        fn class(program: &mut HirProgram, name: &str) -> TypeId {
-            program.push_type(HirTypeDef::Class {
-                name: name.to_string(),
-                base: None,
-                traits: Vec::new(),
-                fields: Vec::new(),
-                methods: Vec::new(),
-                type_params: Vec::new(),
-                type_args: Vec::new(),
-                template_id: None,
-                span: Span::dummy(),
-                facts: Default::default(),
-            })
-        }
-        fn dtor(program: &mut HirProgram, class: TypeId) -> FunctionId {
-            let name = format!("{}::__dtor", program.type_def(class).name());
-            program.push_function(HirFunction {
-                name,
-                kind: HirFunctionKind::Destructor {
-                    class,
-                    self_param: ParamId::new(0),
-                },
-                ..Default::default()
-            })
-        }
-
-        let mut program = HirProgram::new();
-        let cell = program.push_type(HirTypeDef::Trait {
-            name: "Cell".to_string(),
-            type_params: Vec::new(),
-            methods: Vec::new(),
-            extends: Vec::new(),
-            span: Span::dummy(),
-        });
-        let big = class(&mut program, "Big");
-        let plain = class(&mut program, "Plain");
-        let big_dtor = dtor(&mut program, big);
-        program.trait_impl_closure.insert(cell, vec![big, plain]);
-        let dtors = DtorIndex::build(&program);
-        let ptr = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::User(cell),
-            HirExprKind::SelfExpr,
-        );
-
-        assert_eq!(
-            resolve_dispatch_cleanup_stmts(
-                &program,
-                &dtors,
-                &HirStmtKind::DropTraitObject {
-                    trait_id: cell,
-                    ptr: ptr.clone(),
-                    nullable: false,
-                }
-            ),
-            vec![big_dtor]
-        );
-        assert_eq!(
-            resolve_dispatch_cleanup_stmts(
-                &program,
-                &dtors,
-                &HirStmtKind::FreeArray {
-                    ptr,
-                    element_cleanup: ArrayElementCleanup::TraitObject(cell),
-                }
-            ),
-            vec![big_dtor]
-        );
-        // A single-body teardown is `resolve_cleanup_stmt`'s, not this door's.
-        assert!(resolve_dispatch_cleanup_stmts(&program, &dtors, &HirStmtKind::Error).is_empty());
-    }
-
-    /// A callee whose type says nothing is unknown, never assumed C: reading a
-    /// lost fact as "cannot throw" is the direction that swallows an exception.
-    #[test]
-    fn test_indirect_target_without_a_function_type_is_unknown() {
-        let program = HirProgram::new();
-        let ctors = CtorIndex::build(&program);
-        let callee = HirExpr::new(
-            HirNodeId::new(0),
-            Span::dummy(),
-            HirType::I32,
-            HirExprKind::IntLiteral(0),
-        );
-        let target = HirCallTarget::Indirect(Box::new(callee));
-        assert_eq!(
-            resolve_target(&program, &ctors, &target),
-            CallEdge::Opaque { fn_abi: None }
-        );
     }
 }

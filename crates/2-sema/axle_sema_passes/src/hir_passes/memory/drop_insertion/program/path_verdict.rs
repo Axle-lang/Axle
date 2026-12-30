@@ -13,7 +13,7 @@ use axle_hir::expr::{
 };
 
 use axle_sema_facts::ownership::provenance::Premises;
-use axle_sema_ownership::provenance::{MadeShape, StorageProvenance};
+use axle_sema_ownership::provenance::StorageProvenance;
 
 use crate::hir_passes::memory::drop_insertion::bindings::parked_locals::ParkedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{
@@ -42,10 +42,6 @@ pub(super) struct PathCtx<'a> {
     /// cleared for the arm, so a returned binder hands the payload out instead
     /// of aliasing what the local enum still releases.
     pub(super) payload_binders: &'a HashSet<LocalId>,
-    /// The scalar buffers a returned struct literal carries out: declared from a
-    /// new buffer, named by one field of that literal and otherwise only
-    /// indexed, measured or lent (`IndexOnlyLocals::lending_and_carried_out`).
-    pub(super) carried_out: &'a HashSet<LocalId>,
     /// The verdict of the value each local was declared from.
     pub(super) fresh_locals: HashMap<LocalId, ReturnedStorage>,
 }
@@ -60,34 +56,54 @@ impl PathCtx<'_> {
         }
     }
 
-    /// What a return path asks a struct literal with: the sources every reader
-    /// shares, and the buffers the returned literal carries out.
-    ///
-    /// A carried-out buffer appears in no literal but the one a `return` hands
-    /// back, so the other readers of `storage_of` (a `let`, a store, an
-    /// argument) never meet one: the `let` that names it is a second name, and
-    /// leaves it out of the set.
+    /// What a return path asks a struct literal with.
     fn return_sources(&self) -> ReturnSources<'_> {
         ReturnSources {
             shared: self.literal_sources(),
-            carried_out: self.carried_out,
+            paths: self,
         }
     }
 }
 
-/// The [`Premises`] of a return path: [`LiteralSources`], and the buffers a
-/// returned literal carries out, whose own release the exit withholds because
-/// the literal names them, so the caller's release of the value is the one.
+/// The [`Premises`] of a return path: [`LiteralSources`], and the names a returned
+/// literal carries out in a field.
+///
+/// `return Pack { node: a };` is judged as `return a;`: the exit withholds the
+/// release of what the literal names, so the caller's release of the value is the
+/// one. A name held by two parts, or by a literal that is not the one returned, is
+/// parked ([`ParkedLocals`]), which leaves it unproven here.
 struct ReturnSources<'a> {
     shared: LiteralSources<'a>,
-    carried_out: &'a HashSet<LocalId>,
+    paths: &'a PathCtx<'a>,
+}
+
+impl ReturnSources<'_> {
+    /// `true` when `value` is a name a field may take over and this body solely
+    /// owns what it holds.
+    ///
+    /// Asked of an object and of a buffer of scalars. Who owns the slots of any
+    /// other array is a proof of its own, and a `string` has the temps.
+    fn carries_out(&self, value: &HirExpr) -> bool {
+        let held = value.ty.peel_nullable();
+        let one_block = held.is_scalar_buffer() || matches!(held, HirType::HeapOwned(_));
+        one_block
+            && value.reads_whole_binding()
+            && self
+                .paths
+                .storage_of(value.peel_casts())
+                .caller_solely_owns()
+    }
 }
 
 impl Premises for ReturnSources<'_> {
     fn of_local(&self, local: LocalId) -> StorageProvenance {
-        match self.carried_out.contains(&local) {
-            true => StorageProvenance::Made(MadeShape::Buffer),
-            false => self.shared.of_local(local),
+        self.shared.of_local(local)
+    }
+
+    fn of_field(&self, value: &HirExpr) -> StorageProvenance {
+        match self.carries_out(value) {
+            true => StorageProvenance::HandedOver,
+            false => self.provenance_of(value),
         }
     }
 
@@ -105,8 +121,15 @@ impl PathCtx<'_> {
     /// storage transferred in or handed over by a callee
     /// ([`SoleOwner`](ReturnedStorage::SoleOwner) at least), or nothing proven.
     ///
+    /// An array literal of pointers is asked ahead of the peel: it is a block
+    /// that binds a buffer, fills it and yields it, and the peel would leave the
+    /// buffer's bare name. Who owns the elements is the array's own question.
+    ///
     /// Every shape not listed is unproven, which leaks and never frees twice.
     pub(super) fn storage_of(&self, value: &HirExpr) -> ReturnedStorage {
+        if value.peel_casts().fills_a_buffer_it_allocated() {
+            return ReturnedStorage::FreshAlloc;
+        }
         let leaf = value.peel_transparent();
         if self.is_a_value_owned_whole(leaf) {
             return ReturnedStorage::FreshAlloc;

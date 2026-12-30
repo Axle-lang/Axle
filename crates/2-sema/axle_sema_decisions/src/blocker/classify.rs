@@ -101,8 +101,10 @@ impl Blocker {
             | Blocker::OutlivesItsSlot
             | Blocker::SharesAHeapSlot
             | Blocker::ChoiceMixesOwners
+            | Blocker::SlotMayHaveAnotherOwner
             | Blocker::LoanNoFlagFollows
             | Blocker::EnvironmentHeldElsewhere
+            | Blocker::HandedOutPartHasNoCount
             | Blocker::SizeNotStatic
             | Blocker::TeardownHasNoDestructor
             | Blocker::RecursionNotInTailPosition
@@ -200,6 +202,8 @@ impl Blocker {
             | Blocker::StoredOffDeclaringBlock
             | Blocker::TemporaryHasNoName
             | Blocker::HolderHasNoDestructor
+            | Blocker::LentToAnUnjoinedTask
+            | Blocker::PartHeldElsewhere
             | Blocker::LoanSharedAcrossTurns
             | Blocker::LoanOwnerEndsFirst
             | Blocker::LoanTurnsNotHeldApart

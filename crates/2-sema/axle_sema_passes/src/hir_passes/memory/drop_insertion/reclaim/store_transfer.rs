@@ -19,7 +19,7 @@ use std::collections::HashMap;
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::HirExpr;
 use axle_hir::stmt::{HirBlock, HirElse, HirIfStmt, HirStmtKind};
 
 /// An `x = c` store that is the last word on `c` on its path, where `c` was
@@ -93,21 +93,15 @@ impl TransferCandidate {
         (!mentioned_after).then_some(candidate)
     }
 
-    /// `x = c` between two distinct locals, whatever block it sits in.
+    /// `x = c` between two distinct locals, whatever block it sits in. `x` may be the
+    /// nullable form of `c`: widening keeps the object.
     fn of_shape(store: &HirExpr) -> Option<Self> {
-        let HirExprKind::Assign(assign) = &store.kind else {
-            return None;
-        };
-        let HirLValue::Local(target) = &assign.target else {
-            return None;
-        };
-        let HirExprKind::Local(source) = &assign.value.kind else {
-            return None;
-        };
+        let (target, value) = store.stored_into_local()?;
+        let source = value.peel_object_casts().reads_local()?;
         (target != source).then_some(Self {
             store: store.id,
-            source: *source,
-            value: assign.value.id,
+            source,
+            value: value.id,
         })
     }
 

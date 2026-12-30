@@ -110,6 +110,17 @@ pub(in super::super) enum ExitEdge {
     Raising,
 }
 
+/// What decided that a name owes a release, which says where it runs among the deferred
+/// bodies of its block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in super::super) enum DecidedBy {
+    /// Its declaration: the release runs in the reverse order of what the block wrote.
+    Declaration,
+    /// A later store. A `defer` written in between may read the value, so the release
+    /// waits for every deferred body of the block.
+    Store,
+}
+
 /// Which exits of a frame run an entry registered in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in super::super) enum ExitPaths {

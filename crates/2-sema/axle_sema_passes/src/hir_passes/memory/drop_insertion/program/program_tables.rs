@@ -20,6 +20,7 @@ use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, SlotOwnership};
 
+use axle_hir::expr::HirExpr;
 use axle_hir::program::{HirFunction, HirTypeDef};
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
@@ -28,11 +29,14 @@ use super::returns_fresh::ReturnedStorage;
 use crate::hir_analyses::memory::launch_result::ResultProofs;
 use crate::hir_passes::memory::drop_insertion::bindings::call_moves::CallMoves;
 use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;
-use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{self, MovedLocals};
+use crate::hir_passes::memory::drop_insertion::bindings::moved_out::{
+    self, MoveSources, MovedLocals,
+};
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::SoleUseTemps;
 use crate::hir_passes::memory::drop_insertion::bindings::value_positions::PositionFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::FieldElementOwners;
+use crate::hir_passes::memory::drop_insertion::elements::lent_array_params::LentArrayParams;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
@@ -71,6 +75,9 @@ pub(in super::super) struct ProgramTables<'a> {
     /// owns. Read by the element proof (a call-initialised buffer becomes a
     /// candidate) and by the exit's third producer fact.
     pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
+    /// The borrowed array parameters whose body leaves every object to the caller. Read by
+    /// the element proof, for an array lent to a call.
+    pub(in super::super) lent_arrays: &'a LentArrayParams,
     pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
     /// `returns_owned_closure[fid.index()]` — see
     /// `program::closure_env::compute_returns_owned_closure`.
@@ -109,11 +116,19 @@ impl<'a> ProgramTables<'a> {
         }
     }
 
-    /// The doors a drop flag is planned and marked from, under these tables.
-    pub(in super::super) fn departure_doors(&self) -> DepartureDoors<'a> {
+    /// The doors a drop flag is planned and marked from, under these tables, in a body
+    /// whose arrays took the objects of `placed_in_slots`.
+    pub(in super::super) fn departure_doors<'b>(
+        &self,
+        placed_in_slots: Option<&'b HashSet<LocalId>>,
+    ) -> DepartureDoors<'b>
+    where
+        'a: 'b,
+    {
         DepartureDoors {
             calls: self.call_moves(),
             destructors: self.destructors,
+            placed_in_slots,
         }
     }
 
@@ -201,6 +216,19 @@ impl<'a> ProgramTables<'a> {
         matches!(ty, HirType::User(id) if self.owning_enums.contains(id))
     }
 
+    /// The locals a name given `value` would be a second name of.
+    ///
+    /// Plain data names none: its copy cannot alias what is released. Neither does what a
+    /// call hands its caller alone, which would keep a receiver alive for storage it
+    /// never owned.
+    pub(in super::super) fn locals_lent_to_a_name(&self, value: &HirExpr) -> HashSet<LocalId> {
+        let is_plain_data = self.exit_retention.leaves_as_plain_data(value);
+        match is_plain_data || self.callee_returns().hands_over_value(value) {
+            true => HashSet::new(),
+            false => self.exit_retention.locals_kept_by(value),
+        }
+    }
+
     /// What a callee's result hands its caller, under these tables.
     pub(in super::super) fn callee_returns(&self) -> CalleeReturns<'a> {
         CalleeReturns {
@@ -210,13 +238,18 @@ impl<'a> ProgramTables<'a> {
         }
     }
 
-    /// The locals `f` moves out of their scope, `rebound_locals` being the ones
-    /// its body writes after their declaration.
+    /// The locals `f` moves out of their scope by `doors`, `rebound_locals` being the
+    /// ones its body writes after their declaration.
     pub(in super::super) fn moved_locals(
         &self,
         f: &HirFunction,
         rebound_locals: &HashSet<LocalId>,
+        doors: DepartureDoors<'_>,
     ) -> MovedLocals {
-        moved_out::collect_moved_out(&f.body, self.departure_doors(), rebound_locals)
+        let sources = MoveSources {
+            doors,
+            results: self.callee_returns(),
+        };
+        moved_out::collect_moved_out(&f.body, sources, rebound_locals)
     }
 }

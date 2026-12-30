@@ -13,7 +13,7 @@ use std::fmt;
 use axle_hir_core::ids::FunctionId;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirSuperCall};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_decisions::{self as decisions, Blocker, Decision, Outcome, Subject};
@@ -23,7 +23,7 @@ use super::{ArgsOwner, Binder};
 /// Where an unnamed value stands.
 #[derive(Clone, Copy)]
 enum Position {
-    /// Argument `index` of a call or of a `new`.
+    /// Argument `index` of a call, of a `new` or of a `super(…)`.
     Argument { index: usize },
     /// The value a method or a field read is asked of.
     Receiver,
@@ -89,27 +89,29 @@ impl Unnamed<'_, '_> {
         let Some((args, owner)) = Binder::args_of(call) else {
             return;
         };
-        let constructor_arguments = self.binder.constructor_arguments(call);
-        for (index, arg) in args.iter().enumerate() {
+        let receivers = self.binder.receivers_of_arguments(call);
+        for (index, (arg, handed_to)) in args.iter().zip(receivers).enumerate() {
             if owner == ArgsOwner::Method && index == 0 {
                 self.note_receiver(arg);
                 continue;
             }
-            let handed_to = owner.seen_by(constructor_arguments.get(index).copied());
             let owed = self.binder.owes_release(handed_to, arg);
-            if owed && !self.is_given(call, index, arg) {
+            if owed && !self.binder.callee_takes(call, index, arg) {
                 self.note(arg, Position::Argument { index });
             }
         }
     }
 
-    /// Whether the callee takes argument `index` for its own. A counted handle
-    /// is never given: the callee raises a count of its own beside the caller's.
-    fn is_given(&self, call: &HirExpr, index: usize, arg: &HirExpr) -> bool {
-        let HirExprKind::Call(c) = &call.kind else {
-            return false;
-        };
-        !arg.ty.is_strong_refcounted() && self.binder.facts.consumes_arg(&c.target, index)
+    /// File the arguments of `super(…)` that stay the constructor's to release.
+    fn note_super_arguments(&self, call: &HirSuperCall) {
+        let receivers = self
+            .binder
+            .receivers_in_constructor(call.base_ctor, &call.args);
+        for (index, (arg, handed_to)) in call.args.iter().zip(receivers).enumerate() {
+            if self.binder.owes_release(handed_to, arg) {
+                self.note(arg, Position::Argument { index });
+            }
+        }
     }
 }
 
@@ -119,6 +121,9 @@ impl HirVisit for Unnamed<'_, '_> {
             if self.binder.owes_a_discarded_result(value) {
                 self.note(value, Position::Discarded);
             }
+        }
+        if let HirStmtKind::SuperCall(call) = &stmt.kind {
+            self.note_super_arguments(call);
         }
         walk_hir_stmt(self, stmt);
     }

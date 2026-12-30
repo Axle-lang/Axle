@@ -1,0 +1,107 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: field read 10 -11 -12 -10 -21 -22 -20 -41 -42 -40
+// EXPECTED_STDOUT: call read 10 -11 -12 -10 -21 -22 -20 -31 -32 -30
+// EXPECTED_STDOUT: slot read 20 -21 -22 -20 -51 -52 -50 -11 -12 -10
+// EXPECTED_STDOUT: name read 60 -61 -62 -60 -71 -72 -70
+// EXPECTED_STDOUT: loop read 11 read 12 -11 -12 -10 -21 -22 -20 -31 -32 -30
+// EXPECTED_STDOUT: turns read 10 -11 -12 -10 read 30 -31 -32 -30 -21 -22 -20 -31 -32 -30
+// ALLOC_BALANCED
+//
+// `let l = h.node.leaf` names an object the count of `h.node` keeps alive. A store into
+// `h.node` must not free it while `l` is still read.
+
+class Leaf {
+    pub v : i64;
+    Leaf(v : i64) { self.v = v; }
+    drop() { print(" -${self.v}"); }
+}
+
+class Node {
+    pub leaf : Leaf;
+    pub leaves : Leaf[];
+    Node(v : i64) {
+        self.leaf = new Leaf(v);
+        self.leaves = new Leaf[2];
+        self.leaves[0] = new Leaf(v + 1);
+        self.leaves[1] = new Leaf(v + 2);
+    }
+}
+
+class Holder {
+    pub node : Shared<Node>;
+    pub many : Shared<Node>[];
+    Holder() {
+        self.node = share new Node(10);
+        self.many = new Shared<Node>[1];
+        self.many[0] = share new Node(20);
+    }
+}
+
+fn swap(mut h : Holder) : void { h.node = share new Node(30); }
+
+fn through_a_field() : void {
+    print("field");
+    var h = new Holder();
+    let l = h.node.leaf;
+    h.node = share new Node(40);
+    print(" read ${l.v}");
+}
+
+fn through_a_call() : void {
+    print("call");
+    var h = new Holder();
+    let l = h.node.leaf;
+    swap(mut h);
+    print(" read ${l.v}");
+}
+
+fn through_a_slot() : void {
+    print("slot");
+    var h = new Holder();
+    let l = h.many[0].leaf;
+    h.many[0] = share new Node(50);
+    print(" read ${l.v}");
+}
+
+fn through_a_name_given_another_object() : void {
+    print("name");
+    var s = share new Node(60);
+    let l = s.leaf;
+    s = share new Node(70);
+    print(" read ${l.v}");
+}
+
+fn over_the_elements() : void {
+    print("loop");
+    var h = new Holder();
+    for l of h.node.leaves {
+        if (l.v == 11) { swap(mut h); }
+        print(" read ${l.v}");
+    }
+}
+
+fn on_each_turn() : void {
+    print("turns");
+    var h = new Holder();
+    for k of 0..2 {
+        let l = h.node.leaf;
+        swap(mut h);
+        print(" read ${l.v}");
+    }
+}
+
+fn main() : i32 {
+    through_a_field();
+    println("");
+    through_a_call();
+    println("");
+    through_a_slot();
+    println("");
+    through_a_name_given_another_object();
+    println("");
+    over_the_elements();
+    println("");
+    on_each_turn();
+    println("");
+    return 0;
+}

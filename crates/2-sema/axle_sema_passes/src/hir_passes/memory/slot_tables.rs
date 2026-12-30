@@ -11,8 +11,10 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::{ElementClassFacts, HirType};
-use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership};
+use axle_hir_core::ty::{ArraySize, ElementClassFacts, HirType};
+use axle_hir_core::verdict::{
+    ArrayElementCleanup, ElementOwnership, InlineSlots, SlotContent, SlotOwnership,
+};
 
 use axle_hir::program::{self, HirTypeDef};
 
@@ -46,5 +48,46 @@ impl SlotTables<'_> {
             },
             owns,
         )
+    }
+
+    /// The slots a static `T[N]` lays out where it lies, when each owes a release under
+    /// what `owns` says. The rows of a `T[N][M]` are laid out in turn.
+    ///
+    /// Withheld evidence withholds counted handles too: nothing says these slots took a
+    /// count of their own. The texts of such an array are the analysis of strings' own.
+    pub(crate) fn inline_slots(&self, ty: &HirType, owns: ElementOwnership) -> Option<InlineSlots> {
+        let HirType::Array {
+            size: ArraySize::Static(count),
+            elem,
+        } = ty
+        else {
+            return None;
+        };
+        if owns.objects == SlotOwnership::Borrowed {
+            return None;
+        }
+        let content = match elem.is_static_array() {
+            true => SlotContent::Row(Box::new(self.inline_slots(elem, owns)?)),
+            false => SlotContent::Value(self.release_in_place(elem, owns)?),
+        };
+        Some(InlineSlots {
+            element: elem.as_ref().clone(),
+            count: *count,
+            content,
+        })
+    }
+
+    /// The release of an `elem` that lies in a slot of a `T[N]`, when it owes one.
+    fn release_in_place(
+        &self,
+        elem: &HirType,
+        owns: ElementOwnership,
+    ) -> Option<ArrayElementCleanup> {
+        let release = self.cleanup_of(elem, owns);
+        let owes = !matches!(
+            release,
+            ArrayElementCleanup::None | ArrayElementCleanup::FreeString
+        );
+        owes.then_some(release)
     }
 }

@@ -102,7 +102,7 @@ impl Walker<'_> {
     /// The ownership a branching `value` hands whatever binds it.
     pub(in super::super) fn branch_ownership(&self, value: &HirExpr) -> BranchOwnership {
         let storage = value
-            .value_leaves()
+            .value_leaves_through_carriers()
             .into_iter()
             .map(|arm| self.arm_storage(arm))
             .fold(ArmStorage::Nothing, ArmStorage::with);
@@ -228,6 +228,18 @@ mod tests {
     fn test_branch_release_a_match_of_fresh_objects_owes_one_release() {
         let source = "fn scenario(k : i32) : void {
     let n : Node = match k { 1 => new Node(1), _ => new Node(2) };
+}
+";
+        assert_eq!(object_releases(source, "scenario"), 1);
+    }
+
+    /// The arm names the object the call reads in a block of its own, and the
+    /// call's result is still what the arm yields.
+    #[test]
+    fn test_branch_release_an_arm_that_names_a_temporary_owes_one_release() {
+        let source = "fn after(n : Node) : Node { return new Node(n.v + 1); }
+fn scenario(c : bool) : void {
+    let n : Node = c ? after(new Node(1)) : new Node(2);
 }
 ";
         assert_eq!(object_releases(source, "scenario"), 1);

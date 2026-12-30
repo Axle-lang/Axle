@@ -1,7 +1,7 @@
 //! Per-field cleanup classification and statement synthesis for the
 //! destructor synthesiser: maps an owned field type to its release
-//! shape (`FreeArray` / `RefcountDec` / `DropObject` / `WeakDec` /
-//! `EnumPayload`) and builds the matching `self.field` cleanup statements.
+//! shape ([`ReleaseShape`]) and builds the matching `self.field` cleanup
+//! statements.
 //!
 //! Entry invariant: the field index is the flattened layout index; exit
 //! invariant: the emitted statements release exactly that field, and
@@ -16,10 +16,9 @@ use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::naming;
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{
-    ArrayElementCleanup, ElementOwnership, LocalRole, PointerNullability,
-};
+use axle_hir_core::verdict::{ElementOwnership, LocalRole, PointerNullability, ReleaseShape};
 
+use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
 use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl, ReleasedStorage};
@@ -49,12 +48,17 @@ pub(crate) fn owned_field_cleanup(
     slots: SlotTables<'_>,
     elements: ElementOwnership,
     owns_string: bool,
-) -> Option<FieldCleanup> {
+) -> Option<ReleaseShape> {
     match ty {
         HirType::Array {
             size: ArraySize::Dynamic,
             elem,
-        } => Some(FieldCleanup::FreeArray(slots.cleanup_of(elem, elements))),
+        } => Some(ReleaseShape::Array(slots.cleanup_of(elem, elements))),
+
+        HirType::Array {
+            size: ArraySize::Static(_),
+            ..
+        } => slots.inline_slots(ty, elements).map(ReleaseShape::Slots),
 
         // `T | null` over an owned buffer, an object or a handle owns what `T`
         // owns while it is not null; every release below skips a null (the
@@ -76,53 +80,44 @@ pub(crate) fn owned_field_cleanup(
         {
             owned_field_cleanup(inner, slots, elements, owns_string)
         }
-        HirType::HeapShared(_) => Some(FieldCleanup::RefcountDec),
+        HirType::HeapShared(inner) => Some(ReleaseShape::Shared(inner.peel_class_id())),
 
         // A single-object `HeapOwned<T>` field owns one allocation (filled only
         // by `own`/`new`): released at the parent's destruction, the class dtor
         // first. The payload is the pointee's class, `None` only when it is not
         // a class — never "no destructor", which the member registry answers.
-        HirType::HeapOwned(inner) => Some(FieldCleanup::DropObject(inner.peel_class_id())),
+        HirType::HeapOwned(inner) => Some(ReleaseShape::Object(inner.peel_class_id())),
 
         // A `Weak<T>` field releases one weak reference at the parent's
         // destruction (`axle_weak_decrement`) — NOT a strong dec. Without
         // it the weak slot never reaches zero and the refcount block leaks,
         // defeating the cycle-break a `Weak` edge exists to provide.
-        HirType::HeapWeak(_) => Some(FieldCleanup::WeakDec),
+        HirType::HeapWeak(_) => Some(ReleaseShape::Weak),
 
         // Everything below owns nothing this teardown could release, named rather than
         // swept into a `_`: that arm answers "no release" for variants nobody considered,
-        // indistinguishable at the read site from "owns nothing". A static-size array lives
-        // inline; `Borrow` / `Ptr` / `ArenaRef` / `Vec` name storage somebody else releases.
-        HirType::Array {
-            size: ArraySize::Static(_),
-            ..
-        }
-        | HirType::Borrow(_)
-        | HirType::Ptr(_)
-        | HirType::ArenaRef(..)
-        | HirType::Vec { .. } => None,
+        // indistinguishable at the read site from "owns nothing". `Borrow` / `Ptr` /
+        // `ArenaRef` / `Vec` name storage somebody else releases.
+        HirType::Borrow(_) | HirType::Ptr(_) | HirType::ArenaRef(..) | HirType::Vec { .. } => None,
 
         // A `string` field is the one shape the type cannot answer: it holds a
         // literal (a release is a crash) or a fresh allocation (no release is a
         // leak). `owns_string` carries what the program stores into it.
-        HirType::String if owns_string => Some(FieldCleanup::FreeString),
+        HirType::String if owns_string => Some(ReleaseShape::String),
         HirType::String => None,
 
         // A field holding a **value** of a type with a teardown — a struct with
         // owning fields. Laid out inside this object, so there is no allocation to
         // free and no pointer to follow: the teardown runs over the field's address.
         // Without this arm the inner value has no binding, so no scope exit reaches it.
-        HirType::User(tid) if slots.destructors.contains(tid) => {
-            Some(FieldCleanup::NestedValue(*tid))
-        }
+        HirType::User(tid) if slots.destructors.contains(tid) => Some(ReleaseShape::Value(*tid)),
 
         // A field holding an enum whose payload owns a resource: an inline value
         // with no allocation of its own, released by its tag. Whether this object
         // is the payload's only holder is not the type's to say: the teardown is
         // written as a candidate and the field plan prunes the unproven ones.
         HirType::User(tid) if axle_hir::program::is_owning_enum(slots.types, *tid) => {
-            Some(FieldCleanup::EnumPayload(*tid))
+            Some(ReleaseShape::Enum(*tid))
         }
 
         // Scalars, `Unit`, a tuple of them, a function value, a `Future` handle,
@@ -172,60 +167,26 @@ pub(crate) fn owned_field_cleanup(
 /// For every other shape the Some/None decision still depends only on the
 /// type variant, never on `has_dtor` / `string_elems`, which shape the
 /// cleanup *payload*.
-pub(crate) fn is_owned_heap_field(ty: &HirType) -> bool {
+///
+/// The slots of a `T[N]` are asked as if the field owned them, a trait's through
+/// `traits`: whether it does is decided field by field, and a destructor that finds it
+/// does not leaves them.
+pub(crate) fn is_owned_heap_field(ty: &HirType, traits: &HashSet<TypeId>) -> bool {
     let nothing = HashSet::new();
     let slots = SlotTables {
         destructors: &nothing,
-        traits: &nothing,
+        traits,
         types: &[],
         handle_classes: &nothing,
     };
-    owned_field_cleanup(ty, slots, ElementOwnership::default(), false).is_some()
-}
-
-/// The cleanup statement shape for one owned field.
-#[derive(Clone, Debug)]
-pub(crate) enum FieldCleanup {
-    FreeArray(ArrayElementCleanup),
-    RefcountDec,
-    /// Single-object `HeapOwned<T>` field. The `TypeId` is the pointee's
-    /// class, `None` only for a non-class pointee.
-    ///
-    /// A class pointee takes the `DropOwnedObject` path whether or not it has
-    /// a destructor, which costs one null compare on a teardown that runs once
-    /// per object and buys a single release path for a single question.
-    /// Choosing the statement from "does it have a destructor" instead would
-    /// key the release on the other question — the conflation this payload
-    /// refuses.
-    DropObject(Option<TypeId>),
-    /// `HeapWeak<T>` field — release one weak reference (`WeakDec`).
-    WeakDec,
-    /// A `string` field this object allocated — `axle_string_free` on it.
-    FreeString,
-    /// A field holding a **value** whose type has a teardown of its own — a
-    /// struct with owning fields. No allocation to free: the destructor runs
-    /// over the field's address, in place.
-    NestedValue(TypeId),
-    /// A field holding an enum **value** whose payload owns a resource. The enum
-    /// is inline, so the release is the tag-keyed payload teardown over a bound
-    /// copy of the field's value (`DropEnumPayload` reads a local). The `TypeId`
-    /// is the enum.
-    EnumPayload(TypeId),
-}
-
-impl FieldCleanup {
-    /// `true` for the shape whose release is only sound when the program proves
-    /// the field's payload has no second holder.
-    pub(crate) fn is_enum_payload(&self) -> bool {
-        matches!(self, FieldCleanup::EnumPayload(_))
-    }
+    owned_field_cleanup(ty, slots, ElementOwnership::owns_objects(), false).is_some()
 }
 
 /// One field to release: its layout index and the cleanup shape.
 pub(crate) struct OwnedField {
     pub(crate) index: FieldIndex,
     pub(crate) ty: HirType,
-    pub(crate) cleanup: FieldCleanup,
+    pub(crate) cleanup: ReleaseShape,
 }
 
 /// The cleanup statements for one owned field: `FreeArray { self.field }`
@@ -273,15 +234,14 @@ pub(crate) fn field_cleanup_stmts_with_receiver(
         HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), field.index, class_id)),
     );
     match &field.cleanup {
-        FieldCleanup::EnumPayload(enum_ty) => {
-            enum_payload_release(minter, field_expr, *enum_ty, span)
-        }
-        FieldCleanup::FreeArray(_)
-        | FieldCleanup::RefcountDec
-        | FieldCleanup::DropObject(_)
-        | FieldCleanup::WeakDec
-        | FieldCleanup::FreeString
-        | FieldCleanup::NestedValue(_) => {
+        ReleaseShape::Enum(enum_ty) => enum_payload_release(minter, field_expr, *enum_ty, span),
+        ReleaseShape::Array(_)
+        | ReleaseShape::Slots(_)
+        | ReleaseShape::Shared(_)
+        | ReleaseShape::Object(_)
+        | ReleaseShape::Weak
+        | ReleaseShape::String
+        | ReleaseShape::Value(_) => {
             vec![field_cleanup_stmt_over(ids, field_expr, span, field)]
         }
     }
@@ -341,7 +301,7 @@ pub(crate) fn field_cleanup_stmt_over(
         // The nested value's own teardown, over the field's address. A
         // destructor's `self` always crosses as a pointer, and this field is
         // storage rather than a pointer to storage.
-        FieldCleanup::NestedValue(inner) => {
+        ReleaseShape::Value(inner) => {
             let addr = HirExpr::new(
                 ids.fresh(),
                 span,
@@ -356,15 +316,16 @@ pub(crate) fn field_cleanup_stmt_over(
                 span,
             )
         }
-        FieldCleanup::FreeString => HirStmt::new(HirStmtKind::StringFree(field_expr), span),
-        FieldCleanup::FreeArray(element_cleanup) => HirStmt::new(
+        ReleaseShape::String => HirStmt::new(HirStmtKind::StringFree(field_expr), span),
+        ReleaseShape::Array(element_cleanup) => HirStmt::new(
             HirStmtKind::FreeArray {
                 ptr: field_expr,
                 element_cleanup: element_cleanup.clone(),
             },
             span,
         ),
-        FieldCleanup::RefcountDec => {
+        ReleaseShape::Slots(slots) => ids.build_slot_releases(&field_expr, slots, span),
+        ReleaseShape::Shared(class) => {
             let dec = HirExpr::new(
                 ids.fresh(),
                 span,
@@ -372,10 +333,10 @@ pub(crate) fn field_cleanup_stmt_over(
                 HirExprKind::RefcountDec {
                     // Guarded whatever the field type says: `zero_init` zeroes a
                     // `Shared<T>` the constructor leaves unwritten, so an unguarded
-                    // decrement would release through null. `DropObject` below and
+                    // decrement would release through null. `Object` below and
                     // the array walk read the same way.
                     nullability: PointerNullability::MaybeNull,
-                    class_id: field.ty.peel_class_id(),
+                    class_id: *class,
                     last_drop: Default::default(),
                     inner: Box::new(field_expr),
                     atomicity: Default::default(),
@@ -388,8 +349,8 @@ pub(crate) fn field_cleanup_stmt_over(
         // then frees). `nullable: true` guards the dtor+free, matching the null-safe
         // `Free` path: an unset `HeapOwned<T>` field is zeroed by `zero_init`, so an
         // unguarded dtor would deref null.
-        FieldCleanup::DropObject(None) => HirStmt::new(HirStmtKind::Free(field_expr), span),
-        FieldCleanup::DropObject(Some(class)) => HirStmt::new(
+        ReleaseShape::Object(None) => HirStmt::new(HirStmtKind::Free(field_expr), span),
+        ReleaseShape::Object(Some(class)) => HirStmt::new(
             HirStmtKind::DropOwnedObject {
                 class_id: Some(*class),
                 ptr: field_expr,
@@ -397,7 +358,7 @@ pub(crate) fn field_cleanup_stmt_over(
             },
             span,
         ),
-        FieldCleanup::WeakDec => {
+        ReleaseShape::Weak => {
             let dec = HirExpr::new(
                 ids.fresh(),
                 span,
@@ -406,7 +367,7 @@ pub(crate) fn field_cleanup_stmt_over(
             );
             HirStmt::new(HirStmtKind::Expression(dec), span)
         }
-        FieldCleanup::EnumPayload(enum_ty) => match field_expr.reads_local() {
+        ReleaseShape::Enum(enum_ty) => match field_expr.reads_local() {
             Some(local) => HirStmt::new(
                 HirStmtKind::DropEnumPayload {
                     storage: ReleasedStorage::Local(local),
@@ -443,6 +404,13 @@ mod tests {
         }
     }
 
+    fn static_array(elem: HirType) -> HirType {
+        HirType::Array {
+            elem: Box::new(elem),
+            size: ArraySize::Static(2),
+        }
+    }
+
     /// The classification under `destructors` and `types`, the program naming no
     /// trait and no handle class.
     fn cleanup_under(
@@ -450,7 +418,7 @@ mod tests {
         destructors: &HashSet<TypeId>,
         types: &[(TypeId, HirTypeDef)],
         elements: ElementOwnership,
-    ) -> Option<FieldCleanup> {
+    ) -> Option<ReleaseShape> {
         let none = HashSet::new();
         let slots = SlotTables {
             destructors,
@@ -462,7 +430,7 @@ mod tests {
     }
 
     /// The classification, with no class carrying a destructor.
-    fn cleanup(ty: &HirType) -> Option<FieldCleanup> {
+    fn cleanup(ty: &HirType) -> Option<ReleaseShape> {
         cleanup_in(ty, &[])
     }
 
@@ -470,14 +438,14 @@ mod tests {
     fn test_a_dynamic_array_field_is_freed_as_a_buffer() {
         assert!(matches!(
             cleanup(&dyn_array(HirType::I32)),
-            Some(FieldCleanup::FreeArray(_))
+            Some(ReleaseShape::Array(_))
         ));
     }
 
     #[test]
     fn test_a_shared_field_releases_one_strong_reference() {
         let ty = HirType::HeapShared(Box::new(HirType::User(TypeId::new(1))));
-        assert!(matches!(cleanup(&ty), Some(FieldCleanup::RefcountDec)));
+        assert!(matches!(cleanup(&ty), Some(ReleaseShape::Shared(_))));
     }
 
     #[test]
@@ -485,14 +453,14 @@ mod tests {
         // Not a strong dec: without this the weak slot never reaches zero and
         // the block a `Weak` edge exists to reclaim is leaked.
         let ty = HirType::HeapWeak(Box::new(HirType::User(TypeId::new(1))));
-        assert!(matches!(cleanup(&ty), Some(FieldCleanup::WeakDec)));
+        assert!(matches!(cleanup(&ty), Some(ReleaseShape::Weak)));
     }
 
     #[test]
     fn test_an_owned_object_field_carries_its_pointee_class() {
         let ty = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(7))));
         match cleanup(&ty) {
-            Some(FieldCleanup::DropObject(Some(class))) => assert_eq!(class, TypeId::new(7)),
+            Some(ReleaseShape::Object(Some(class))) => assert_eq!(class, TypeId::new(7)),
             other => panic!("expected DropObject carrying the class, got {other:?}"),
         }
     }
@@ -502,7 +470,7 @@ mod tests {
         // `None` here says "the pointee is not a class", never "the class has
         // no destructor" -- a different question, asked of the registry.
         let ty = HirType::HeapOwned(Box::new(HirType::I32));
-        assert!(matches!(cleanup(&ty), Some(FieldCleanup::DropObject(None))));
+        assert!(matches!(cleanup(&ty), Some(ReleaseShape::Object(None))));
     }
 
     #[test]
@@ -595,7 +563,7 @@ mod tests {
         // The type is the contract that the field may be empty; the release
         // skips a null, so the teardown is the buffer's own.
         let ty = HirType::Nullable(Box::new(dyn_array(HirType::I32)));
-        assert!(matches!(cleanup(&ty), Some(FieldCleanup::FreeArray(_))));
+        assert!(matches!(cleanup(&ty), Some(ReleaseShape::Array(_))));
     }
 
     /// A nullable handle is released like the handle: a `Shared<Child> | null`
@@ -604,14 +572,14 @@ mod tests {
     fn test_a_nullable_shared_field_is_released_like_the_handle() {
         let shared = HirType::HeapShared(Box::new(HirType::User(TypeId::new(1))));
         let ty = HirType::Nullable(Box::new(shared));
-        assert!(matches!(cleanup(&ty), Some(FieldCleanup::RefcountDec)));
+        assert!(matches!(cleanup(&ty), Some(ReleaseShape::Shared(_))));
     }
 
     #[test]
     fn test_a_nullable_weak_field_is_released_like_the_weak_handle() {
         let weak = HirType::HeapWeak(Box::new(HirType::User(TypeId::new(1))));
         let ty = HirType::Nullable(Box::new(weak));
-        assert!(matches!(cleanup(&ty), Some(FieldCleanup::WeakDec)));
+        assert!(matches!(cleanup(&ty), Some(ReleaseShape::Weak)));
     }
 
     #[test]
@@ -629,7 +597,7 @@ mod tests {
         with_dtor.insert(TypeId::new(4));
         let ty = HirType::User(TypeId::new(4));
         match cleanup_under(&ty, &with_dtor, &[], ElementOwnership::default()) {
-            Some(FieldCleanup::NestedValue(inner)) => assert_eq!(inner, TypeId::new(4)),
+            Some(ReleaseShape::Value(inner)) => assert_eq!(inner, TypeId::new(4)),
             other => panic!("expected NestedValue, got {other:?}"),
         }
         // And a value whose type owns nothing stays alone.
@@ -658,7 +626,7 @@ mod tests {
         )]
     }
 
-    fn cleanup_in(ty: &HirType, types: &[(TypeId, HirTypeDef)]) -> Option<FieldCleanup> {
+    fn cleanup_in(ty: &HirType, types: &[(TypeId, HirTypeDef)]) -> Option<ReleaseShape> {
         cleanup_under(ty, &HashSet::new(), types, ElementOwnership::default())
     }
 
@@ -666,7 +634,7 @@ mod tests {
     fn test_an_owning_enum_field_releases_its_payload_by_tag() {
         let types = enum_table(HirType::String);
         match cleanup_in(&HirType::User(TypeId::new(0)), &types) {
-            Some(FieldCleanup::EnumPayload(enum_ty)) => assert_eq!(enum_ty, TypeId::new(0)),
+            Some(ReleaseShape::Enum(enum_ty)) => assert_eq!(enum_ty, TypeId::new(0)),
             other => panic!("expected EnumPayload, got {other:?}"),
         }
     }
@@ -694,7 +662,7 @@ mod tests {
         let field = OwnedField {
             index: FieldIndex::new(0),
             ty: HirType::User(TypeId::new(0)),
-            cleanup: FieldCleanup::EnumPayload(TypeId::new(0)),
+            cleanup: ReleaseShape::Enum(TypeId::new(0)),
         };
         let stmts = field_cleanup_stmts(&mut ids, &mut minter, TypeId::new(5), span, &field);
         let [declaration, release] = stmts.as_slice() else {
@@ -735,7 +703,7 @@ mod tests {
         let field = OwnedField {
             index: FieldIndex::new(0),
             ty: HirType::String,
-            cleanup: FieldCleanup::FreeString,
+            cleanup: ReleaseShape::String,
         };
         let stmts = field_cleanup_stmts(&mut ids, &mut minter, TypeId::new(5), span, &field);
         assert_eq!(stmts.len(), 1);
@@ -754,6 +722,8 @@ mod tests {
         for ty in [
             dyn_array(HirType::User(TypeId::new(1))),
             dyn_array(HirType::String),
+            static_array(HirType::heap_owned_class(TypeId::new(1))),
+            static_array(HirType::I32),
             HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1)))),
             HirType::HeapShared(Box::new(HirType::User(TypeId::new(1)))),
             HirType::HeapWeak(Box::new(HirType::User(TypeId::new(1)))),
@@ -764,7 +734,7 @@ mod tests {
             let owned = cleanup_under(&ty, &with_dtor, &[], every_slot);
             assert_eq!(
                 owned.is_some(),
-                is_owned_heap_field(&ty),
+                is_owned_heap_field(&ty, &HashSet::new()),
                 "{ty:?}: presence must not depend on the registry"
             );
         }
@@ -782,7 +752,7 @@ mod tests {
             HirType::HeapShared(Box::new(HirType::User(TypeId::new(1)))),
         ] {
             assert!(
-                matches!(cleanup(&dyn_array(elem)), Some(FieldCleanup::FreeArray(_))),
+                matches!(cleanup(&dyn_array(elem)), Some(ReleaseShape::Array(_))),
                 "a dynamic array field is freed as a buffer"
             );
         }

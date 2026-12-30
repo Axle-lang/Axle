@@ -1,0 +1,75 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: body
+// EXPECTED_STDOUT: look 1
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: body
+// EXPECTED_STDOUT: look 2
+// EXPECTED_STDOUT: after
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: look 3
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: look 4
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: look 5
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: caught
+// ALLOC_BALANCED
+// An object made in the argument of a deferred call has no name. It gets one where the
+// deferred statement runs, so it is made and released there, on every way out.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        println("drop ${self.v}");
+    }
+}
+
+fn look(n : Node) : i32 {
+    println("look ${n.v}");
+    return n.v;
+}
+
+fn on_return() : void {
+    defer look(new Node(1));
+    println("body");
+}
+
+fn in_a_block() : void {
+    defer {
+        look(new Node(2));
+        println("after");
+    }
+    println("body");
+}
+
+fn on_an_early_return(early : bool) : i32 {
+    if (early) {
+        defer look(new Node(3));
+        return 0;
+    }
+    defer look(new Node(4));
+    return 1;
+}
+
+fn on_a_throw() : void ! Exception {
+    defer look(new Node(5));
+    throw Exception("stop");
+}
+
+fn main() : i32 {
+    on_return();
+    in_a_block();
+    on_an_early_return(true);
+    on_an_early_return(false);
+    try {
+        on_a_throw();
+    } catch e : Exception {
+        println("caught");
+    }
+    return 0;
+}

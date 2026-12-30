@@ -6,6 +6,7 @@
 //! define, so callers keep naming them through `crate::program`.
 
 mod bindings;
+mod declared_types;
 mod functions;
 mod type_defs;
 mod value_types;

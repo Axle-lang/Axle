@@ -9,7 +9,7 @@
 use axle_common::OwnershipKind;
 use axle_hir_core::ids::FunctionId;
 
-use crate::expr::{HirCallExpr, HirCallTarget, HirExpr};
+use crate::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use crate::program::{HirFunction, HirParameter, HirProgram, HirTraitMethod};
 
 /// The receiver a call's callee declares.
@@ -104,6 +104,17 @@ impl HirProgram {
     /// [`HirExpr::allocation_ctor_fid`] names the body.
     pub fn resolve_call_fid(&self, target: &HirCallTarget) -> Option<FunctionId> {
         target.named_function(|class, method| self.resolve_method(class, method).map(|f| f.id))
+    }
+
+    /// The argument `value` is, when it is a call to a body that only gives one back
+    /// ([`HirFunction::parameter_given_back`]). `own p` over a struct is such a call.
+    pub fn argument_given_back_by<'e>(&self, value: &'e HirExpr) -> Option<&'e HirExpr> {
+        let HirExprKind::Call(call) = &value.kind else {
+            return None;
+        };
+        let callee = self.resolve_call_fid(&call.target)?;
+        let place = self.function(callee).parameter_given_back()?;
+        call.args.get(place)
     }
 
     /// The declaration a call to `target` is checked against: the contract for a

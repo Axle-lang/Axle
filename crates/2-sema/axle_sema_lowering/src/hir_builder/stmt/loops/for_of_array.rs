@@ -162,7 +162,7 @@ impl IterSource {
             };
         }
         let slot = LoopLocal::immutable(naming::FOR_ARRAY_LOCAL, ty.clone(), span);
-        let local = slot.register(ctx);
+        let local = slot.register_in_role(ctx, LocalRole::WalkedArray);
         Self {
             decl: Some(slot.declaration(local, Some(array))),
             leaf: HirExprKind::Local(local),

@@ -90,7 +90,7 @@ run_recovering()
  ├─ whole_order::report_if_invalid        (the table order, checked once per process)
  ├─ lower_all_crates → freeze             (stdlib synthesis, names, bodies, id freeze)
  └─ gate 1: no errors so far?
-     ├─ pre-check transforms  ([native_launch → machine_clone, when code is emitted] → lent_arguments,
+     ├─ pre-check transforms  ([owning_tuples → native_launch → machine_clone, when code is emitted] → lent_arguments,
      │                         site_constructor → synth_destructors → bound_dispatch → object_sharing
      │                         → [crate_symbols, workspace only],
      │                         param_passing, for_of_range_end, const_fold … ctor_inline,

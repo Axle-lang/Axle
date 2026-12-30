@@ -29,6 +29,8 @@
 //! release the walk would refuse. `drop_insertion` refuses a program where the
 //! refined solve loses a verdict the early one had.
 
+use std::ptr;
+
 use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{FieldSlot, ResultAlias};
@@ -172,16 +174,46 @@ impl CalleeReturns<'_> {
         }
     }
 
+    /// The bodies of this program a call to `target` may run, or `None` when it may
+    /// run one that no table names. A builtin and a native import run none.
+    pub(in crate::hir_passes) fn bodies_run_by(
+        &self,
+        target: &HirCallTarget,
+    ) -> Option<Vec<FunctionId>> {
+        if let Some(body) = self.facts.resolve(target) {
+            return Some(vec![body]);
+        }
+        match target {
+            HirCallTarget::TraitMethod {
+                trait_id,
+                method_index,
+            } => {
+                let bodies = self.dispatch.rows.bodies(*trait_id, *method_index)?;
+                Some(bodies.to_vec())
+            }
+            HirCallTarget::Builtin(_)
+            | HirCallTarget::VectorBuiltin { .. }
+            | HirCallTarget::Import(_) => Some(Vec::new()),
+            HirCallTarget::Function(_)
+            | HirCallTarget::Method { .. }
+            | HirCallTarget::Constructor(_)
+            | HirCallTarget::Indirect(_) => None,
+        }
+    }
+
     /// `true` when the caller is the call's only owner and owes its release.
     pub(crate) fn hands_over(&self, target: &HirCallTarget) -> bool {
         self.verdict(target).caller_solely_owns()
     }
 
     /// `true` when `value` is the result of a call, awaited or not, that leaves
-    /// whoever receives it the only owner. The node is read bare: a reader that
-    /// looks through casts or blocks peels first.
+    /// whoever receives it the only owner.
+    ///
+    /// Read through the casts around the call: `let t : T | null = make();`
+    /// receives the same storage under a wider type. A block is not looked
+    /// through, since its own releases run before its value is received.
     pub(crate) fn hands_over_value(&self, value: &HirExpr) -> bool {
-        let StorageOrigin::Call(call) = value.storage_origin() else {
+        let StorageOrigin::Call(call) = value.peel_casts().storage_origin() else {
             return false;
         };
         self.hands_over(&call.target)
@@ -236,6 +268,43 @@ impl CalleeReturns<'_> {
             .collect()
     }
 
+    /// Every value whose release takes `value` with it: the holders `value` is read
+    /// out of, and behind a call that may hand an argument back, that argument and
+    /// its own holders. A number and a counted handle live on without them.
+    ///
+    /// ```text
+    ///  s.head.next           inside  s.head, s
+    ///  child(s.head).next    inside  child(..), s.head, s
+    /// ```
+    pub(in crate::hir_passes) fn values_enclosing<'e>(
+        &self,
+        value: &'e HirExpr,
+    ) -> Vec<&'e HirExpr> {
+        let mut enclosing = Vec::new();
+        let mut inside = self.values_named_by(value);
+        inside.retain(|named| {
+            !self.facts.names_no_storage(&named.ty) && !named.ty.is_counted_handle()
+        });
+        while let Some(held) = inside.pop() {
+            for holder in held.enclosing_values() {
+                let named = self.values_named_by(holder);
+                inside.extend(named.iter().filter(|&&named| !ptr::eq(named, holder)));
+                enclosing.extend(named);
+            }
+        }
+        enclosing
+    }
+
+    /// The locals whose release may take `value` with it: those it may name, and
+    /// those it is read out of.
+    pub(in crate::hir_passes) fn locals_releasing(&self, value: &HirExpr) -> Vec<LocalId> {
+        self.values_named_by(value)
+            .into_iter()
+            .chain(self.values_enclosing(value))
+            .filter_map(HirExpr::stored_local)
+            .collect()
+    }
+
     /// The local a binding initialised by `init` names a second time: `init`
     /// itself, or the one argument a call's result may name.
     ///
@@ -251,14 +320,45 @@ impl CalleeReturns<'_> {
         }
     }
 
-    /// The local `value` is: the local itself, or the one argument a call
-    /// returns exactly ([`ResultAlias::Input`]). A store of it gives the target
-    /// that local's value, so the two names join one set.
+    /// The locals among [`Self::values_named_by`]: every name whose storage
+    /// `value` may be.
+    pub(in crate::hir_passes) fn locals_named_by(&self, value: &HirExpr) -> Vec<LocalId> {
+        self.values_named_by(value)
+            .into_iter()
+            .filter_map(HirExpr::stored_local)
+            .collect()
+    }
+
+    /// The locals whose storage `value` may name or lie in: those of
+    /// [`Self::locals_named_by`], and those a value read out of a field or a slot
+    /// is reached through, since they release it.
+    pub(in crate::hir_passes) fn locals_reached_by(&self, value: &HirExpr) -> Vec<LocalId> {
+        self.values_named_by(value)
+            .into_iter()
+            .filter(|named| !self.facts.names_no_storage(&named.ty))
+            .flat_map(|named| self.locals_at_the_root_of(named))
+            .collect()
+    }
+
+    /// The local `place` is read out of, or those the value its chain starts on is
+    /// reached through: `{ t = h.node; t }.leaf` is read out of `t`.
+    fn locals_at_the_root_of(&self, place: &HirExpr) -> Vec<LocalId> {
+        let root = place.place_steps().into_root();
+        match root.reads_local() {
+            Some(local) => vec![local],
+            None if ptr::eq(root, place) => Vec::new(),
+            None => self.locals_reached_by(root),
+        }
+    }
+
+    /// The local `value` is: the local itself ([`HirExpr::stored_local`]), or
+    /// the one argument a call returns exactly ([`ResultAlias::Input`]). A store
+    /// of it gives the target that local's value, so the two names join one set.
     ///
     /// A result that may name one argument or another is not the argument:
     /// joining it would free the argument through the target.
     pub(in crate::hir_passes) fn local_that_is(&self, value: &HirExpr) -> Option<LocalId> {
-        if let Some(local) = value.peel_to_local() {
+        if let Some(local) = value.stored_local() {
             return Some(local);
         }
         let result = value.produced_by_call()?;
@@ -288,8 +388,8 @@ impl CalleeReturns<'_> {
     /// A struct leaves a slot only as a copy the callee wrote out, or as a value
     /// nothing proves fresh and which its receiver therefore does not release:
     /// the slots are still the buffer's alone when the call returns. An object
-    /// slot is a pointer the callee can park, so an array of objects is never
-    /// lent.
+    /// slot is a pointer the callee can park, which its type does not tell: the
+    /// body does (`elements::lent_array_params`).
     pub(in crate::hir_passes) fn lends_buffer_of(
         &self,
         buffer: &HirType,

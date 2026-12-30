@@ -45,6 +45,7 @@ use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramT
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::{
     CalleeFacts, StringAccumulators,
 };
+use crate::hir_passes::memory::drop_insertion::unwind::still_owned::StillOwned;
 use crate::hir_passes::LocalMinter;
 
 /// What the walk writes into besides the body, held across a whole function
@@ -83,10 +84,10 @@ impl<'a> Walker<'a> {
         };
 
         let elements = ElementOwners::of(f, &tables);
-        let leaving = LeavingNames::of(f, &tables);
+        let leaving = LeavingNames::of(f, &tables, &elements);
         let stores = StoreReleases::of(f, &tables, &leaving.moved.all);
-        let exits = ExitReleases::of(f, &tables, &leaving);
-        let shared = SharedNames::of(f, &local_tys, leaving.index_only.rebound());
+        let exits = ExitReleases::of(f, &tables, &leaving, &stores.null_starts);
+        let shared = SharedNames::of(f, &tables, &local_tys, leaving.index_only.rebound());
 
         let handle_stores = HandleStores::of(f);
         let mut abandoned_futures = abandoned_future_handles(f);
@@ -119,7 +120,7 @@ impl<'a> Walker<'a> {
             ruled_out: HashSet::new(),
             unwind_sets: HashMap::new(),
             decl_scope: HashMap::new(),
-            awaiting_store_release: HashSet::new(),
+            null_starts: stores.null_starts,
             hand_released: HashMap::new(),
             dropped_by_hand: exits.dropped_by_hand,
             rebindable_moves: leaving.moved.rebindable,
@@ -150,6 +151,7 @@ impl<'a> Walker<'a> {
             minter: LocalMinter::for_function(f),
             releases: exits.ledger,
             unwind_stamps,
+            still_owned: StillOwned::default(),
             reclaim_locals: stores.at_every_store,
             reclaim_after_tasks: stores.after_the_tasks,
             joined_locals: stores.lent_to_joined_tasks,
@@ -163,8 +165,11 @@ impl<'a> Walker<'a> {
             ),
             reclaim_flow_sites: stores.at_these_stores,
             sole_object_owners: elements.locals,
+            placed_in_slots: leaving.placed_in_slots,
+            slots_left: HashSet::new(),
             sole_closure_names: ClosureNames::of(f, tables.closure_returns()).kept_to_themselves(),
             sole_object_params: elements.params,
+            read_past_stores: stores.under_a_reader,
             element_reclaim_locals: elements.reclaimed_at_overwrite,
             awaited: elements.awaited,
             moved_out: leaving.moved.all,

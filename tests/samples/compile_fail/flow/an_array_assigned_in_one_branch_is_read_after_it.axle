@@ -1,0 +1,13 @@
+// EXPECT_ERROR: E0010
+// A `T[]` variable holds no array until a store gives it one: on the path that skips the
+// store there is nothing to index.
+
+fn first(fills : bool) : i32 {
+    var numbers : i32[];
+    if (fills) { numbers = new i32[2]; }
+    return numbers[0];
+}
+
+fn main() : i32 {
+    return first(false);
+}

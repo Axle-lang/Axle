@@ -12,6 +12,13 @@
 //! itself, a borrowed / pass-through string is never flagged), so
 //! over-materialising leaves an unfreed local, never a double-free.
 //!
+//! An operand that may not run keeps its temps: they are named in a block that stands
+//! for the operand, and end with it.
+//!
+//! ```text
+//! c ? size(made()) : 0    ──►   c ? { let t = made(); size(t) } : 0
+//! ```
+//!
 //! The descent is the exhaustive [`walk_hir_expr_mut`]; the one hand-written
 //! rule is [`defers_evaluation`], a blocklist naming the forms whose operands
 //! may not run (short-circuit `&&`, `??` rhs, a ternary / match arm, a lambda /
@@ -219,17 +226,19 @@ fn defers_evaluation(kind: &HirExprKind) -> bool {
 }
 
 /// Whether `expr` may hand a fresh `string` buffer to whoever reads it: the
-/// result of a call, the result a task leaves to its `await`, or a `+` chain,
-/// already one flat node by now.
+/// result of a call, the result a task leaves to its `await`, a `+` chain,
+/// already one flat node by now, or a choice of which an arm is one of them.
 fn may_hand_over_a_string(expr: &HirExpr) -> bool {
-    let produces = matches!(
-        expr.kind,
-        HirExprKind::Call(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::Await(_)
-            | HirExprKind::AwaitTimeout(_)
-    );
-    produces && matches!(expr.ty, HirType::String)
+    let is_made = |value: &HirExpr| {
+        matches!(
+            value.kind,
+            HirExprKind::Call(_)
+                | HirExprKind::StringConcat { .. }
+                | HirExprKind::Await(_)
+                | HirExprKind::AwaitTimeout(_)
+        )
+    };
+    matches!(expr.ty, HirType::String) && expr.value_leaves().into_iter().any(is_made)
 }
 
 /// Descends an expression's eager operands, hoisting each nested owned-`string`
@@ -275,7 +284,7 @@ impl Hoister<'_> {
     /// their per-slot release (`owned_string_elems_ir`).
     fn descend_operands(&mut self, expr: &mut HirExpr) {
         if defers_evaluation(&expr.kind) {
-            return;
+            return self.descend_deferred(expr);
         }
         match &mut expr.kind {
             HirExprKind::Assign(a) => return self.descend_operands(&mut a.value),
@@ -283,6 +292,52 @@ impl Hoister<'_> {
             _ => {}
         }
         walk_hir_expr_mut(self, expr);
+    }
+
+    /// Hoist out of the operand of `expr` that always runs, and name the temps of the
+    /// others where they run.
+    ///
+    /// The scrutinee of a `match` is left whole: a pattern may bind it, and an arm hand
+    /// that name out.
+    // The kinds left are bodies of their own, whose blocks `visit_block` rewrites.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    fn descend_deferred(&mut self, expr: &mut HirExpr) {
+        match &mut expr.kind {
+            HirExprKind::Ternary(choice) => {
+                self.descend_operands(&mut choice.cond);
+                self.name_in_place(&mut choice.then_expr);
+                self.name_in_place(&mut choice.else_expr);
+            }
+            HirExprKind::Match(choice) => {
+                for arm in &mut choice.arms {
+                    self.name_in_place(&mut arm.body);
+                }
+            }
+            HirExprKind::NullCoalesce(choice) => {
+                self.descend_operands(&mut choice.lhs);
+                self.name_in_place(&mut choice.rhs);
+            }
+            HirExprKind::LogicBinary(test) => {
+                self.descend_operands(&mut test.lhs);
+                self.name_in_place(&mut test.rhs);
+            }
+            _ => {}
+        }
+    }
+
+    /// Name the temps of `operand` in a block that stands for it, when it has any.
+    fn name_in_place(&mut self, operand: &mut HirExpr) {
+        let ahead = mem::take(&mut self.hoisted);
+        self.descend_operands(operand);
+        let temps = mem::replace(&mut self.hoisted, ahead);
+        if temps.is_empty() {
+            return;
+        }
+        let (span, ty) = (operand.span, operand.ty.clone());
+        let placeholder = self.build_expr(span, ty.clone(), HirExprKind::NullLiteral);
+        let value = mem::replace(operand, placeholder);
+        let block = HirBlock::with_result(temps, value, span);
+        *operand = self.build_expr(span, ty, HirExprKind::Block(Box::new(block)));
     }
 
     /// Replace `expr` with a read of a fresh `let __strtmpN = <expr>;` when it
@@ -459,10 +514,10 @@ mod tests {
         assert!(f.locals.is_empty(), "no temp minted");
     }
 
-    /// Only one arm of `c ? h() : k()` runs, so hoisting either string call above
-    /// the statement would run the arm that was not taken.
+    /// Only one arm of `c ? h() : k()` runs: the choice is named as a whole, and each
+    /// call stays in the arm it belongs to.
     #[test]
-    fn test_run_string_call_in_a_ternary_arm_is_not_hoisted() {
+    fn test_run_a_choice_of_two_string_calls_is_named_whole() {
         let cond = HirExpr::new(
             HirNodeId::new(10),
             Span::dummy(),
@@ -486,18 +541,21 @@ mod tests {
         )]);
         run(&mut p);
         let f = &p.functions[0];
-        assert_eq!(
-            f.body.stmts.len(),
-            1,
-            "no arm is hoisted above the statement"
-        );
-        assert!(f.locals.is_empty(), "no temp is minted for an arm");
+        assert_eq!(f.locals.len(), 1, "one name for the value of the choice");
+        let HirStmtKind::VariableDecl(named) = &f.body.stmts[0].kind else {
+            panic!("the choice is named ahead of the call that reads it");
+        };
+        let Some(HirExprKind::Ternary(choice)) = named.init.as_ref().map(|init| &init.kind) else {
+            panic!("the name holds the whole choice");
+        };
+        assert!(matches!(choice.then_expr.kind, HirExprKind::Call(_)));
+        assert!(matches!(choice.else_expr.kind, HirExprKind::Call(_)));
     }
 
-    /// `if (true && h())`: the right operand runs only when the left one holds,
-    /// so the string call stays inside the condition it guards.
+    /// `if (true && g(h()))`: the right operand runs only when the left one holds, so
+    /// the string `h` makes is named in a block that stands for that operand.
     #[test]
-    fn test_run_string_call_behind_a_short_circuit_is_not_hoisted() {
+    fn test_run_string_call_behind_a_short_circuit_is_named_there() {
         let guarded = HirExpr::new(
             HirNodeId::new(10),
             Span::dummy(),
@@ -510,7 +568,11 @@ mod tests {
                     HirType::Bool,
                     HirExprKind::BoolLiteral(true),
                 )),
-                rhs: Box::new(call(12, HirType::String, Vec::new())),
+                rhs: Box::new(call(
+                    12,
+                    HirType::Bool,
+                    vec![call(13, HirType::String, Vec::new())],
+                )),
             }),
         );
         let branch = HirStmt::new(
@@ -525,10 +587,13 @@ mod tests {
         run(&mut p);
         let f = &p.functions[0];
         assert_eq!(f.body.stmts.len(), 1, "no call is hoisted above the if");
-        assert!(
-            f.locals.is_empty(),
-            "no temp is minted for the guarded call"
-        );
+        let HirStmtKind::If(branch) = &f.body.stmts[0].kind else {
+            panic!("the statement stays an if");
+        };
+        let HirExprKind::LogicBinary(test) = &branch.condition.kind else {
+            panic!("the condition stays a test");
+        };
+        assert!(matches!(test.rhs.kind, HirExprKind::Block(_)));
     }
 
     /// A loop condition re-evaluates every iteration, so a temp hoisted above
@@ -814,11 +879,11 @@ mod tests {
             assert!(temporaries(&probe(bound)).is_empty());
         }
 
-        /// The arm not taken must not wait.
+        /// The arm not taken must not wait: its string is named where it is awaited.
         #[test]
-        fn test_materialize_temps_an_await_in_a_ternary_arm_stays_there() {
+        fn test_materialize_temps_an_await_in_a_ternary_arm_is_named_there() {
             let chosen = "return n > 0 ? (await spawn part(n)).length : 0;";
-            assert!(temporaries(&probe(chosen)).is_empty());
+            assert_eq!(temporaries(&probe(chosen)), [true]);
         }
 
         /// A task's result that is no string has nothing to free.

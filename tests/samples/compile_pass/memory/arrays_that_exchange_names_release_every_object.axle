@@ -1,0 +1,77 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+// A store of one array's name into another, and a choice between two arrays, put
+// several names on one buffer. Each buffer and each object it holds is released
+// once, by whichever name reaches it last.
+
+class Item {
+    pub v : i32;
+
+    Item(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        print("d${self.v} ");
+    }
+}
+
+@inline(never)
+fn pair(first : i32) : Item[] {
+    var made = new Item[2];
+    made[0] = new Item(first);
+    made[1] = new Item(first + 1);
+    return made;
+}
+
+@inline(never)
+fn swapped() : i32 {
+    var a = pair(1);
+    var b = pair(3);
+    let kept = a;
+    a = b;
+    b = kept;
+    return a[0].v * 10 + b[1].v;
+}
+
+@inline(never)
+fn turned(n : i32) : i32 {
+    var a = pair(1);
+    for (i of 0..n) {
+        let next = pair(10 * (i + 1));
+        a = next;
+    }
+    return a[0].v;
+}
+
+@inline(never)
+fn chosen(c : bool) : i32 {
+    let a = pair(1);
+    let d = pair(3);
+    let b = c ? a : d;
+    return b[0].v + a[1].v;
+}
+
+@inline(never)
+fn raised(k : i32) : i32 ! Exception {
+    var a = pair(1);
+    let d = pair(3);
+    a = d;
+    if (k > 0) {
+        throw Exception("late");
+    }
+    return a[0].v;
+}
+
+fn main() : i32 {
+    println("swapped ${swapped()}");
+    for (c of 0..2) {
+        println("chosen ${chosen(c == 1)}");
+        println("turned ${turned(c)}");
+        try {
+            println("raised ${raised(c)}");
+        } catch e : Exception {
+            println("raised late");
+        }
+    }
+    return 0;
+}

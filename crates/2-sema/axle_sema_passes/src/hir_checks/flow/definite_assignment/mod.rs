@@ -16,10 +16,9 @@
 //! the walk makes refuse some valid programs, and never accept an unassigned
 //! read.
 //!
-//! Only locals declared without an initialiser **and** of an SSA-fitting scalar
-//! or pointer type are tracked: exactly the bindings `slot_class` can downgrade
-//! to `Direct`, the one shape codegen requires an initialiser for. An aggregate
-//! is a materialised buffer, never an ICE. A local whose address is taken is
+//! Only locals declared without an initialiser **and** given their value by one
+//! store are tracked: a scalar, a pointer, a `T[]`, a function, a task, an enum. A
+//! struct, a tuple or a fixed array is storage a program may fill part by part. A local whose address is taken is
 //! dropped: a flow-only read could misjudge an assignment through the escaped
 //! pointer. Each tracked local is reported at most once.
 
@@ -31,16 +30,20 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 
 use axle_hir::expr::HirLValue;
-use axle_hir::program::HirFunction;
+use axle_hir::program::{HirFunction, HirProgram};
 
 use axle_sema_kernel::dataflow::must_assigned::MustAssigned;
 
 use super::assignment_flow::{AssignmentFacts, AssignmentFlow, Definition};
 use crate::error::SemanticError;
 
-/// Run the definite-assignment rule over one function body.
-pub(super) fn check_function(f: &HirFunction, errors: &mut Vec<SemanticError>) {
-    let tracked = collect::collect_tracked(f);
+/// Run the definite-assignment rule over one function body of `program`.
+pub(super) fn check_function(
+    f: &HirFunction,
+    program: &HirProgram,
+    errors: &mut Vec<SemanticError>,
+) {
+    let tracked = collect::collect_tracked(f, program);
     if tracked.is_empty() {
         return;
     }
@@ -205,7 +208,7 @@ mod tests {
 
     fn run(stmts: Vec<HirStmt>, locals: Vec<HirLocal>) -> Vec<SemanticError> {
         let mut errors = Vec::new();
-        check_function(&fun(stmts, locals), &mut errors);
+        check_function(&fun(stmts, locals), &HirProgram::default(), &mut errors);
         errors
     }
 
@@ -723,5 +726,62 @@ fn main() : i32 {
             "{:?}",
             refusals(ASSIGNED_OR_RETURNED)
         );
+    }
+
+    const HELD: &str = "class Node { pub v : i32; Node(v : i32) { self.v = v; } }
+fn made(n : i32) : Node { var k = 0; while (k < n) { k++; } return new Node(k); }
+fn shared(n : i32) : Shared<Node> !Exception {
+    if (n > 9) { throw Exception(\"no\"); }
+    return share new Node(n);
+}
+enum Shape { Square(i32), Dot }
+fn side(s : Shape) : i32 { return match s { Shape::Square(n) => n, Shape::Dot => 0, }; }
+fn one() : i32 { return 1; }
+";
+
+    fn job(body: &str) -> String {
+        format!("{HELD}fn job(c : bool, held : Shared<Node>) : i32 {{ {body} }}")
+    }
+
+    /// The null a release starts such a name at is the compiler's, and assigns nothing.
+    #[test]
+    fn test_definite_assignment_an_owned_name_filled_in_one_branch_is_refused() {
+        let bodies = [
+            "var n : Node; if (c) { n = made(1); } return n.v;",
+            "var n : Shared<Node>; if (c) { n = share new Node(1); } return n.v;",
+            "var n : i32[]; if (c) { n = new i32[2]; } return n[0];",
+            "var n : () => i32; if (c) { n = one; } return n();",
+            "var n : Shape; if (c) { n = Shape::Dot; } return side(n);",
+        ];
+        for body in bodies {
+            assert_eq!(refusals(&job(body)), vec![ErrorCode::E0010], "{body}");
+        }
+    }
+
+    /// A struct, a tuple and a fixed array are storage from their declaration on, which a
+    /// program fills part by part.
+    #[test]
+    fn test_definite_assignment_storage_filled_part_by_part_is_accepted() {
+        let bodies = [
+            "var n : i32[2]; n[0] = 1; return n[0];",
+            "var n : Pair; n.a = 1; return n.a;",
+        ];
+        for body in bodies {
+            let source = format!("struct Pair {{ a : i32; b : i32; }} {}", job(body));
+            assert!(accepts(&source), "{body}");
+        }
+    }
+
+    /// The count a store gives back reads the old handle, and is no read of the program.
+    #[test]
+    fn test_definite_assignment_a_shared_name_filled_on_every_path_is_accepted() {
+        let bodies = [
+            "var n : Shared<Node>; if (c) { n = held; } else { n = share new Node(1); } return n.v;",
+            "var n : Shared<Node>; if (c) { return 0; } n = held; return n.v;",
+            "let n = shared(1) catch _ { share new Node(2); }; return n.v;",
+        ];
+        for body in bodies {
+            assert!(accepts(&job(body)), "{body}");
+        }
     }
 }

@@ -19,8 +19,15 @@
 //!
 //! A `match` states the same relation without a `let`. A pattern binder is a
 //! projection of the scrutinee: `Slot::Full(g)` reads the payload out of the
-//! scrutinee's storage, so a value read through `g` may be that payload. The
-//! one binder for which it is not is a payload binder the partial move gave
+//! scrutinee's storage, so a value read through `g` may be that payload. It names
+//! what a `let` of the scrutinee would:
+//!
+//! ```text
+//!  let o = items[0];  return twin(o);           o names `items`
+//!  return match items[0] { o => twin(o), };     o names `items`
+//! ```
+//!
+//! The one binder for which it is not is a payload binder the partial move gave
 //! the payload to (`HirLocal::binder_owns_payload`): the scrutinee's slot is
 //! cleared for it, and what it names is no longer the scrutinee's. Seeding the
 //! relation from the patterns is what lets an exit stop keeping a scrutinee
@@ -40,24 +47,23 @@ use axle_sema_ownership::reach::Reach;
 /// The walk that seeds the relation from a body's `match` patterns.
 struct PatternBinders<'a> {
     aliases: Reach<LocalId>,
+    /// The locals whose storage a value may name.
+    named_by: &'a dyn Fn(&HirExpr) -> HashSet<LocalId>,
     /// The payload binders a partial move made the owner of what they bind.
     payload_owners: &'a HashSet<LocalId>,
 }
 
 impl PatternBinders<'_> {
-    /// Record each read-only binder of `matched` as naming the storage of the
-    /// local it scrutinises. A scrutinee that is not a bare local has no
-    /// binding to keep alive, and its match says nothing here.
+    /// Record each read-only binder of `matched` as naming the storage its scrutinee
+    /// names. One that is a fresh value names none.
     fn note(&mut self, matched: &HirMatch) {
-        let Some(scrutinee) = matched.scrutinised_local() else {
-            return;
-        };
+        let owners = (self.named_by)(&matched.scrutinee);
         for arm in &matched.arms {
             for binder in arm.pattern.bound_locals() {
                 if self.payload_owners.contains(&binder) {
                     continue;
                 }
-                self.aliases.record(binder, [scrutinee]);
+                self.aliases.record(binder, owners.iter().copied());
             }
         }
     }
@@ -73,14 +79,16 @@ impl HirVisit for PatternBinders<'_> {
 }
 
 /// The relations `body`'s patterns state before any declaration is read:
-/// every pattern binder names the storage of the local its `match`
-/// scrutinises, except a payload binder in `payload_owners`.
+/// every pattern binder names what its scrutinee does, as `named_by` tells it, except
+/// a payload binder in `payload_owners`.
 pub(in super::super) fn of_pattern_binders(
     body: &HirBlock,
     payload_owners: &HashSet<LocalId>,
+    named_by: &dyn Fn(&HirExpr) -> HashSet<LocalId>,
 ) -> Reach<LocalId> {
     let mut binders = PatternBinders {
         aliases: Reach::new(),
+        named_by,
         payload_owners,
     };
     binders.visit_block(body);
@@ -133,7 +141,7 @@ mod tests {
     #[test]
     fn test_of_pattern_binders_a_reading_binder_reaches_the_scrutinee() {
         let body = body_matching(HirExprKind::Local(SCRUTINEE));
-        let reach = of_pattern_binders(&body, &HashSet::from([OWNER]));
+        let reach = of_pattern_binders(&body, &HashSet::from([OWNER]), &HirExpr::local_reads);
         assert_eq!(
             reach.closure_of([READER]),
             HashSet::from([READER, SCRUTINEE])
@@ -143,15 +151,15 @@ mod tests {
     #[test]
     fn test_of_pattern_binders_a_payload_owner_reaches_nothing() {
         let body = body_matching(HirExprKind::Local(SCRUTINEE));
-        let reach = of_pattern_binders(&body, &HashSet::from([OWNER]));
+        let reach = of_pattern_binders(&body, &HashSet::from([OWNER]), &HirExpr::local_reads);
         assert_eq!(reach.closure_of([OWNER]), HashSet::from([OWNER]));
     }
 
-    /// A scrutinee that is not a bare local names no binding to keep alive.
+    /// A scrutinee read out of no local names no binding to keep alive.
     #[test]
     fn test_of_pattern_binders_says_nothing_of_a_computed_scrutinee() {
         let body = body_matching(HirExprKind::IntLiteral(7));
-        assert!(of_pattern_binders(&body, &HashSet::new()).is_empty());
+        assert!(of_pattern_binders(&body, &HashSet::new(), &HirExpr::local_reads).is_empty());
     }
 
     /// `match <scrutinee> { <arm> }` as an expression.
@@ -194,7 +202,7 @@ mod tests {
             SCRUTINEE,
             vec![arm_matching(enum_payload(READER))],
         )));
-        let reach = of_pattern_binders(&body, &HashSet::new());
+        let reach = of_pattern_binders(&body, &HashSet::new(), &HirExpr::local_reads);
         assert_eq!(
             reach.closure_of([READER]),
             HashSet::from([READER, SCRUTINEE])
@@ -210,7 +218,7 @@ mod tests {
             SCRUTINEE,
             vec![arm_matching(HirPattern::Binding(SCRUTINEE))],
         )));
-        assert!(of_pattern_binders(&body, &HashSet::new()).is_empty());
+        assert!(of_pattern_binders(&body, &HashSet::new(), &HirExpr::local_reads).is_empty());
     }
 
     /// Two matches over two scrutinees: each binder names the scrutinee of its own
@@ -228,7 +236,7 @@ mod tests {
             OTHER_SCRUTINEE,
             vec![arm_matching(HirPattern::Binding(OWNER))],
         )));
-        let reach = of_pattern_binders(&body, &HashSet::new());
+        let reach = of_pattern_binders(&body, &HashSet::new(), &HirExpr::local_reads);
         assert_eq!(
             reach.closure_of([READER]),
             HashSet::from([READER, SCRUTINEE])
@@ -256,7 +264,7 @@ mod tests {
         let mut body = HirBlock::new(Vec::new(), Span::dummy());
         body.result = Some(Box::new(match_on(SCRUTINEE, vec![outer_arm])));
         assert_eq!(
-            of_pattern_binders(&body, &HashSet::new()).closure_of([READER]),
+            of_pattern_binders(&body, &HashSet::new(), &HirExpr::local_reads).closure_of([READER]),
             HashSet::from([READER, NESTED_SCRUTINEE])
         );
     }
@@ -286,7 +294,7 @@ mod tests {
             Span::dummy(),
         );
         assert_eq!(
-            of_pattern_binders(&body, &HashSet::new()).closure_of([READER]),
+            of_pattern_binders(&body, &HashSet::new(), &HirExpr::local_reads).closure_of([READER]),
             HashSet::from([READER, SCRUTINEE])
         );
     }

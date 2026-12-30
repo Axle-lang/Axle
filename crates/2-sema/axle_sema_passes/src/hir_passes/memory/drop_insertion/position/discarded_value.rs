@@ -8,19 +8,54 @@
 //!                                                    call reads the match: values
 //! ```
 //!
-//! One rule, two readers. The walk lifts the store that ends such a block into its
-//! statements (`walk::nested_blocks`), and the scan of the launch handles
-//! (`handles::abandoned`) counts the stores the walk lifts. Told apart, the second
-//! would cancel a handle a store gave to another owner.
+//! One rule, three readers. Told apart, they would settle one store twice, or never:
+//!
+//! | Reader | What it does with such a block |
+//! |---|---|
+//! | `walk::nested_blocks` | walks it, and lifts the store that ends it into its statements |
+//! | `handles::abandoned` | counts the stores of launch handles the walk lifts |
+//! | `program::collectors` | leaves its stores to the walk, which meets each in its turn |
 //!
 //! Entry: an expression in a position where its value is dropped. Exit: the part of
 //! it that is dropped in turn, borrowed as the reader needs it.
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirMatch, HirMatchType};
 use axle_hir::stmt::HirBlock;
+use axle_hir::visitor::{walk_hir_pattern, HirVisit};
+
+/// A scan that tells the blocks the walk runs as statements from the values an
+/// expression reads.
+pub(in super::super) trait VisitDiscarded: HirVisit {
+    /// `block` is a statement block of its own.
+    fn visit_statement_block(&mut self, block: &HirBlock);
+
+    /// Scan `expr`, whose value is dropped: an expression statement, or the tail of a
+    /// statement block.
+    fn visit_discarded_expr(&mut self, expr: &HirExpr) {
+        match DiscardedValue::of(expr) {
+            DiscardedValue::Block(block) => self.visit_statement_block(block),
+            DiscardedValue::Match(choice) => {
+                self.visit_expr(&choice.scrutinee);
+                for arm in &choice.arms {
+                    walk_hir_pattern(self, &arm.pattern);
+                    if let Some(guard) = &arm.guard {
+                        self.visit_expr(guard);
+                    }
+                    self.visit_discarded_expr(&arm.body);
+                }
+            }
+            DiscardedValue::MatchType(choice) => {
+                for arm in &choice.arms {
+                    self.visit_discarded_expr(&arm.body);
+                }
+            }
+            DiscardedValue::ReadsItsParts(expr) => self.visit_expr(expr),
+        }
+    }
+}
 
 /// An expression whose value is dropped, to be read.
-pub(in super::super) enum DiscardedValue<'e> {
+enum DiscardedValue<'e> {
     /// The block is a statement block.
     Block(&'e HirBlock),
     /// The scrutinee and the guards are read, the arms are dropped.
@@ -32,7 +67,7 @@ pub(in super::super) enum DiscardedValue<'e> {
 }
 
 impl<'e> DiscardedValue<'e> {
-    pub(in super::super) fn of(expr: &'e HirExpr) -> Self {
+    fn of(expr: &'e HirExpr) -> Self {
         match &expr.kind {
             HirExprKind::Block(block) => Self::Block(block),
             HirExprKind::Match(choice) => Self::Match(choice),
@@ -63,7 +98,7 @@ impl<'e> DiscardedValueMut<'e> {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir::visitor::{walk_hir_expr, HirVisit};
+    use axle_hir::visitor::walk_hir_expr;
 
     use crate::tests::{analyze_code_uninlined, user_fn};
 

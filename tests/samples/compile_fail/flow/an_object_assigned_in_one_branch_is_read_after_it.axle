@@ -1,0 +1,30 @@
+// EXPECT_ERROR: E0010
+// `made` hands `node` an object it has to release, so the compiler starts `node` at null
+// for the path that skips the store. That null is not a value of the program: the read
+// after the branch still reaches a name nothing was assigned to.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+}
+
+fn made(turns : i32) : Node {
+    var v = 0;
+    while (v < turns) {
+        v++;
+    }
+    return new Node(v);
+}
+
+fn read(fills : bool) : i32 {
+    var node : Node;
+    if (fills) { node = made(1); }
+    return node.v;
+}
+
+fn main() : i32 {
+    return read(false);
+}

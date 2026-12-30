@@ -14,6 +14,7 @@ use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
 use super::clean_move_in_locals;
+use crate::ownership::provenance::NoPremises;
 use crate::ownership::retention::OwnershipFacts;
 
 const PAYLOAD: LocalId = LocalId::new(0);
@@ -82,7 +83,7 @@ fn clean_after(stmts: Vec<HirStmt>) -> bool {
     };
     let program = HirProgram::new();
     let ownership = OwnershipFacts::build(&program);
-    clean_move_in_locals(&function, &ownership).contains(&PAYLOAD)
+    clean_move_in_locals(&function, &ownership, &NoPremises).contains(&PAYLOAD)
 }
 
 #[test]

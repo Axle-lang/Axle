@@ -29,6 +29,22 @@ exception still reads, so the disqualifier stands there.
 
 The analysis is the symmetric counterpart of the [`../../../memory/runtime/destructors.md`](../../../memory/runtime/destructors.md) pass: ownership decisions for the FFI surface are computed once here and consumed verbatim by codegen — no re-derivation at the call site.
 
+### Which value is a buffer of its own
+
+`StringSources::hand_over` asks every value the initialiser may be:
+
+| Initialiser | Freed under its name |
+|---|---|
+| `made(i)`, `a + b`, `await spawn made(i)` | yes |
+| `source.text(i)` through a trait | when every class of the trait hands over a text of its own |
+| `c ? made(i) : "none"`, the same `match` | yes: one arm makes a text, and releasing a literal does nothing |
+| `c ? made(i) : self.name`, `c ? made(i) : other` | no: that arm belongs to somebody else |
+| `c ? "yes" : "no"` | no: nothing was made |
+
+A trait call runs a shared dispatcher, a function sema adds. `shared_trait_call` stamps
+`returns_owned_string` on it from the bodies it may run, so the call site and codegen
+read one answer.
+
 ### Which callee is trusted with a borrowed buffer
 
 The flag survives a call only when the callee is known not to keep the pointer.
@@ -73,8 +89,12 @@ concatenation on the way out, and the handler read a released buffer.
 
 `fn second(a : string, b : string) : string { return b; }` mints nothing: its
 result *is* the caller's `t` in `second(s, t)`. The result has no owner of its own,
-so whatever happens to it happens to `t`. `OwnershipFacts::arguments_named_by_string`
+so whatever happens to it happens to `t`. `OwnershipFacts::arguments_whose_text_is_in`
 says which arguments a result may be, read off the callee's `ResultAlias` stamp.
+
+The result may also be built *around* the argument. `wrap(t)` answering
+`Item { text: t }` hands `t` back inside a struct, and an enum, an array or a tuple
+does the same: the rule below is one rule for all of them.
 
 ```text
 return second(s, t);          t leaves with the result: withdrawn
@@ -92,6 +112,8 @@ The walk records two things, and answers once it is over:
 | `stands_for` | for each local, the locals whose buffer it may be, or hold in a literal that stays in the frame |
 
 What is withdrawn is every candidate reached from `leaving` through `stands_for`.
+An argument of `super(…)` the base constructor keeps is in `leaving`: the object under
+construction outlives the frame.
 The order of the statements does not matter: `r` may leave long after it was
 bound, or through a second name. A callee whose result may be any argument, or
 one nobody can read, withdraws them all.
@@ -99,6 +121,7 @@ one nobody can read, withdraws them all.
 | What holds | Guard |
 |---|---|
 | each way to give back a handed-back string keeps its buffer alive | `compile_pass/strings/argument_handed_back_by_a_call_outlives_its_caller.axle` |
+| a text that leaves inside a struct, an enum or an array is still readable | `compile_pass/strings/a_text_wrapped_by_a_call_outlives_its_caller.axle` |
 | which bodies withdraw the argument, and which still free it | `ffi_string_ownership/handed_back_tests.rs` |
 
 ### The signature-only case, and its two exceptions

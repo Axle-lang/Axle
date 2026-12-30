@@ -286,7 +286,8 @@ Two limits belong to the check, not to the rule: a method named `close` on an
 unrelated class does not count, and a throw is not a path the check follows.
 
 **E0513.** A `borrowed` or `mut` reference is valid only for the call that lent
-it. Storing it anywhere that outlives the call is the escape the check refuses.
+it. Storing it anywhere that outlives the call is the escape the check refuses,
+inside a struct, a tuple, an array or an enum literal as much as by itself.
 Only `own` values and `Shared<T>` may outlive the call. The receiver `self` is
 exempt, so returning `self` for chaining is accepted.
 

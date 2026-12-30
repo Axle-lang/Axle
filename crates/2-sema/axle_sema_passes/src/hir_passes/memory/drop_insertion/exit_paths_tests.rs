@@ -27,7 +27,7 @@ use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirBlock, HirIfStmt, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
-use super::test_support::flagged_names;
+use super::test_support::{flagged_names, local_named};
 use crate::tests::analyze_code_uninlined;
 use crate::tests::user_fn;
 
@@ -82,14 +82,6 @@ impl HirVisit for StampedCalls {
         }
         walk_hir_expr(self, expr);
     }
-}
-
-fn local_named(f: &HirFunction, name: &str) -> LocalId {
-    f.locals
-        .iter()
-        .find(|l| l.name == name)
-        .map(|l| l.id)
-        .unwrap_or_else(|| panic!("`{name}` is a local of `{}`", f.name))
 }
 
 /// The first `if` written directly in the body of `f`.

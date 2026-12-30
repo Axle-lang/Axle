@@ -23,19 +23,28 @@ use axle_hir_core::ty::HirType;
 use axle_hir::expr::{Binding, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, PlaceRef};
 use axle_hir::pattern::HirPattern;
 
+use axle_sema_facts::ownership::retention::ConstructorArgument;
+
 use super::diagnostics::{field_path_of, key_of, FieldPath};
 use super::gifts::{end_other_names, reject_second_gift, Gift, NewOwner};
+use super::one_site::OneSite;
 use super::state::{BindingKey, BindingState, State};
 use super::tracker::Tracker;
 use crate::error::SemanticError;
 
-/// `f(arg)`, whose value is typed `result` — for every argument the callee
-/// takes, transition the matching binding to `Consumed` (or emit a diagnostic if
-/// the argument is currently borrowed). Arguments the callee only reads keep
-/// their state.
+/// One argument of a call, a `new` or a `super(..)`, and what becomes of it there.
+struct HandedArgument<'e> {
+    value: &'e HirExpr,
+    /// The parameter is written `own`.
+    declared_own: bool,
+    /// Who takes the argument, `None` when it is only read.
+    new_owner: Option<NewOwner>,
+}
+
+/// `f(arg)`, whose value is typed `result`.
 ///
-/// The verdict is [`OwnershipFacts::consumes_arg`], which merges what the callee
-/// declares with what its body does; a second reading would drift.
+/// Whether the callee takes an argument is [`OwnershipFacts::consumes_arg`], which merges
+/// what the callee declares with what its body does; a second reading would drift.
 ///
 /// [`OwnershipFacts::consumes_arg`]: axle_sema_facts::ownership::retention::OwnershipFacts::consumes_arg
 pub(super) fn apply_call_consume(
@@ -45,58 +54,84 @@ pub(super) fn apply_call_consume(
     span: Span,
     state: &mut State,
 ) {
-    let mut charged = ChargedByThisSite::default();
-    for (i, arg) in c.args.iter().enumerate() {
-        let Some(source) = transfer_source(arg) else {
-            continue;
-        };
-        if t.facts.declares_own(&c.target, i) {
-            reject_borrow_transfer(t, source.root(), span, state);
-        }
-        if t.facts.consumes_arg(&c.target, i) {
-            charged.transfer(
-                t,
-                source,
-                Gift {
-                    at: span,
-                    value: arg.span,
-                    new_owner: NewOwner::from_release(t.facts.releases_arg(&c.target, i, result)),
-                },
-                state,
-            );
-        }
-    }
+    let facts = t.facts;
+    let new_owner_of = |index: usize| {
+        let is_taken = facts.consumes_arg(&c.target, index);
+        is_taken.then(|| NewOwner::from_release(facts.releases_arg(&c.target, index, result)))
+    };
+    let arguments = c.args.iter().enumerate();
+    let handed = arguments.map(|(index, value)| HandedArgument {
+        value,
+        declared_own: facts.declares_own(&c.target, index),
+        new_owner: new_owner_of(index),
+    });
+    hand_over_arguments(t, handed, span, state);
 }
 
-/// `new Class(args)` — the constructor edge of an allocation, which is not a
+/// `new Class(args)` or `super(args)`: the edge into a constructor, which is not a
 /// `Call` and never reaches [`apply_call_consume`]. A constructor can take a
 /// buffer into a field, so the caller's binding is dead after the store.
-pub(super) fn apply_alloc_consume(
+pub(super) fn apply_constructor_consume(
     t: &mut Tracker<'_>,
-    alloc: &HirExpr,
+    args: Vec<ConstructorArgument<'_>>,
     span: Span,
     state: &mut State,
 ) {
-    let mut charged = ChargedByThisSite::default();
-    for arg in t.facts.allocation_ctor_args(alloc) {
-        let Some(source) = transfer_source(arg.value) else {
-            continue;
-        };
-        if arg.declared_own {
+    let new_owner_of = |arg: ConstructorArgument<'_>| {
+        let released = arg.released_by_constructor();
+        arg.consumes().then(|| NewOwner::from_release(released))
+    };
+    let handed = args.into_iter().map(|arg| HandedArgument {
+        value: arg.value,
+        declared_own: arg.declared_own,
+        new_owner: new_owner_of(arg),
+    });
+    hand_over_arguments(t, handed, span, state);
+}
+
+/// Charge every argument the site at `span` takes to the place it came from, and refuse
+/// the ones it may not take. An argument that is only read keeps its state.
+fn hand_over_arguments<'e>(
+    t: &mut Tracker<'_>,
+    arguments: impl Iterator<Item = HandedArgument<'e>>,
+    span: Span,
+    state: &mut State,
+) {
+    let mut site = OneSite::at(span);
+    for argument in arguments {
+        let source = transfer_source(argument.value);
+        if let (true, Some(source)) = (argument.declared_own, &source) {
             reject_borrow_transfer(t, source.root(), span, state);
         }
-        if arg.consumes() {
-            charged.transfer(
-                t,
-                source,
-                Gift {
-                    at: span,
-                    value: arg.value.span,
-                    new_owner: NewOwner::from_release(arg.released_by_constructor()),
-                },
-                state,
-            );
+        let Some(new_owner) = argument.new_owner else {
+            site.lend(argument.value);
+            continue;
+        };
+        let gift = Gift {
+            at: span,
+            value: argument.value.span,
+            new_owner,
+        };
+        match source {
+            Some(source) => site.give(t, source, gift, state),
+            None => end_names_of_what_is_handed_through(t, argument.value, gift, state),
         }
+    }
+    site.refuse_lending_what_it_gave(t, state);
+}
+
+/// `eat(own p)` over a struct reaches `eat` through a call that took `p` and gives it back,
+/// so `p` is charged by the time `eat` is asked. What `eat` does with the value still ends
+/// the names of what `p` held.
+fn end_names_of_what_is_handed_through(
+    t: &mut Tracker<'_>,
+    argument: &HirExpr,
+    gift: Gift,
+    state: &mut State,
+) {
+    let handed_through = t.program.argument_given_back_by(argument);
+    if let Some(TransferSource::Binding(key)) = handed_through.and_then(transfer_source) {
+        end_other_names(t, key, gift, state);
     }
 }
 
@@ -147,7 +182,7 @@ pub(super) fn apply_store_consume(
 }
 
 /// Where a transferred value is taken from.
-enum TransferSource {
+pub(super) enum TransferSource {
     /// A bare place: the binding itself leaves.
     Binding(BindingKey),
     /// A field of a binding: only the field leaves.
@@ -202,49 +237,14 @@ fn transfer_source(value: &HirExpr) -> Option<TransferSource> {
     }
 }
 
-/// The bindings one call or allocation has already taken, so a second argument
-/// naming the same binding is a second transfer of it.
-///
-/// Every argument is read against the state the site was entered with, before
-/// any transfer is charged, so `pair(b, b)` reads `b` live twice and the read
-/// walk reports nothing. The second hand-over is the misuse, and only the site
-/// knows it happened in the same breath: a binding consumed by an *earlier* site
-/// is reported at its read, once, and charging it again would say it twice.
-#[derive(Default)]
-struct ChargedByThisSite {
-    keys: Vec<BindingKey>,
-}
-
-impl ChargedByThisSite {
-    /// Charge `source`, or report it when this site already took the same
-    /// binding.
-    fn transfer(
-        &mut self,
-        t: &mut Tracker<'_>,
-        source: TransferSource,
-        site: Gift,
-        state: &mut State,
-    ) {
-        let TransferSource::Binding(key) = source else {
-            apply_transfer(t, source, site, state);
-            return;
-        };
-        if self.keys.contains(&key) {
-            let name = t.name_of(key);
-            t.errors
-                .push(SemanticError::use_after_consume(&name, site.value));
-            return;
-        }
-        apply_transfer(t, TransferSource::Binding(key), site, state);
-        if matches!(state.get(key), Some(BindingState::Consumed { at }) if at == site.at) {
-            self.keys.push(key);
-        }
-    }
-}
-
 /// Charge the transfer to the place it came from, then to the object's other
 /// names when its new owner releases it.
-fn apply_transfer(t: &mut Tracker<'_>, source: TransferSource, site: Gift, state: &mut State) {
+pub(super) fn apply_transfer(
+    t: &mut Tracker<'_>,
+    source: TransferSource,
+    site: Gift,
+    state: &mut State,
+) {
     match source {
         TransferSource::Binding(key) => {
             if reject_second_gift(t, key, site, state) {

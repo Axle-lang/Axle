@@ -1,0 +1,79 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: local 1 2 -1
+// EXPECTED_STDOUT: empty 0
+// EXPECTED_STDOUT: nested 3 -3
+// EXPECTED_STDOUT: array 5 -4 -5
+// ALLOC_BALANCED
+//
+// A struct built by a literal owns the object inside its enum field, and releases it where
+// the struct goes out of scope: as a local, inside another struct and in an array. No store
+// writes the field: one would be enough to hide a literal that is not counted.
+
+class Node {
+    pub value : i32;
+
+    Node(value : i32) {
+        self.value = value;
+    }
+
+    drop() {
+        print("-${self.value} ");
+    }
+}
+
+enum Slot {
+    Empty,
+    Full(Node),
+}
+
+struct Pair {
+    pub slot  : Slot;
+    pub count : i32;
+}
+
+struct Outer {
+    pub pair : Pair;
+}
+
+fn valueOf(slot : Slot) : i32 {
+    return match (slot) {
+        Slot::Full(node) => node.value,
+        Slot::Empty => 0,
+    };
+}
+
+fn pair(value : i32) : Pair {
+    return Pair { slot: Slot::Full(new Node(value)), count: value };
+}
+
+fn local() : void {
+    let built = Pair { slot: Slot::Full(new Node(1)), count: 2 };
+    print("local ${valueOf(built.slot)} ${built.count} ");
+}
+
+fn empty() : void {
+    let built = Pair { slot: Slot::Empty, count: 2 };
+    print("empty ${valueOf(built.slot)} ");
+}
+
+fn nested() : void {
+    let outer = Outer { pair: pair(3) };
+    print("nested ${outer.pair.count} ");
+}
+
+fn array() : void {
+    let pairs = [pair(4), pair(5)];
+    print("array ${pairs[1].count} ");
+}
+
+fn main() : i32 {
+    local();
+    println("");
+    empty();
+    println("");
+    nested();
+    println("");
+    array();
+    println("");
+    return 0;
+}

@@ -24,6 +24,8 @@
 //! * every store into the name is a statement of its own or a block's tail,
 //!   where the walk can order the release of the displaced value around it, and
 //!   no store copies the value of another name into it or out of it;
+//! * no store displaces a value a choice may have named, `let b = c ? a : d; a = d;`:
+//!   `b` belongs to neither set, and would read what the store released;
 //! * a statement that moves and stores the name (`b = grow(b);`) stores owned storage;
 //! * a `drop` of any member is a departure like a move, and a store after it
 //!   is ordered by the flag as a store after a move is; a set a join touches

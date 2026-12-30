@@ -9,6 +9,7 @@
 //!    │     storage in the frame   StackDtor
 //!    │
 //!    └─ otherwise its type says it all
+//!          struct                 StackDtor
 //!          enum, stdlib handle    DropEnumPayload, CloseStdlibHandle
 //!          task, string           CancelFutureHandle, StringFree
 //!          T[N], T[]              one release per slot, FreeArray
@@ -121,9 +122,9 @@ impl Walker<'_> {
     /// `null` there.
     fn release_buffer(&mut self, name: &ReleasedName, plan: ArrayBufferDrop) -> HirStmt {
         let ptr = self.read_released(name);
-        let element = name.ty.peel_pointer();
+        let element = name.ty.array_element().or_else(|| name.ty.peel_pointer());
         let element_cleanup = element.map_or(ArrayElementCleanup::None, |element| {
-            self.classify_array_element(element, name.shaped_by)
+            self.emit_elements_release(element, name.shaped_by)
         });
 
         let walks_its_slots = plan.has_header
@@ -182,11 +183,17 @@ impl Walker<'_> {
 
     /// The release the type of the name settles by itself.
     fn release_by_type(&mut self, name: &ReleasedName) -> HirStmt {
+        if let HirType::User(id) = name.ty {
+            if self.tables.value_destructors.contains(&id) {
+                return self.release_frame_storage(name, id);
+            }
+        }
         if let Some(release) = self.release_of_registered_type(name) {
             return HirStmt::new(release, name.span);
         }
-        if let Some(elements) = self.inline_value_elements(&name.ty) {
-            return self.inline_elements_teardown(name.read_from, &name.ty, elements, name.span);
+        if let Some(slots) = self.inline_elements(&name.ty) {
+            let array = self.read_released(name);
+            return self.build_slot_releases(&array, &slots, name.span);
         }
 
         let release = if name.ty.is_future_handle() {
@@ -240,7 +247,7 @@ impl Walker<'_> {
                 .tables
                 .slots()
                 .cleanup_of(element, ElementOwnership::owns_objects()),
-            false => self.classify_array_element(element, name.shaped_by),
+            false => self.emit_elements_release(element, name.shaped_by),
         };
 
         let buffer = name.ty.peel_nullable().clone();
@@ -252,9 +259,12 @@ impl Walker<'_> {
 
     /// Release one object. A trait value has no single destructor to name: its release is
     /// a dispatch at run time.
+    ///
+    /// A name declared without a value holds a null until its first store, whatever its
+    /// type says, and a destructor may not run over that null.
     fn release_of_object(&mut self, name: &ReleasedName, object: &OwnedObjectDrop) -> HirStmtKind {
         let ptr = self.read_released(name);
-        let nullable = object.nullable;
+        let nullable = object.nullable || self.null_starts.contains(name.shaped_by);
         match object.kind {
             // The class of the object, whether or not it has a destructor: codegen picks
             // the free that matches the allocation by it.

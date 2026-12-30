@@ -1,0 +1,74 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: first 2, last 3
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: 3
+// EXPECTED_STDOUT: first 1, last 3
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: 3
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: part 5
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: 0
+// EXPECTED_STDOUT: part 4
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: 6
+// ALLOC_BALANCED
+//
+// A store hands the old value of a variable to the end of the block, where every `defer`
+// written before the store runs first: it may read that value, or the new one.
+
+class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    drop() { println("drop ${self.v}"); }
+}
+
+class Hold {
+    pub node : Node;
+    Hold(v : i32) { self.node = new Node(v); }
+}
+
+@inline(never)
+fn eat(own h : Hold) : i32 {
+    return h.node.v;
+}
+
+fn through_a_name(c : bool) : i32 {
+    var h = new Hold(1);
+    if (c) {
+        eat(own h);
+        h = new Hold(2);
+    }
+    let first = h;
+    defer println("first ${first.node.v}, last ${h.node.v}");
+    h = new Hold(3);
+    return h.node.v;
+}
+
+fn through_a_part(c : bool) : i32 {
+    var h = new Hold(4);
+    if (c) {
+        eat(own h);
+        h = new Hold(5);
+    }
+    let part = h.node;
+    defer println("part ${part.v}");
+    h = new Hold(6);
+    if (c) {
+        return 0;
+    }
+    return h.node.v;
+}
+
+fn main() : i32 {
+    println("${through_a_name(true)}");
+    println("${through_a_name(false)}");
+    println("${through_a_part(true)}");
+    println("${through_a_part(false)}");
+    return 0;
+}

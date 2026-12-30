@@ -10,24 +10,38 @@
 //! the per-callee verdict that lets a buffer a call hands back enter the same
 //! proof. `element_reclaim` and its `reclaim_proof` answer the stricter one an
 //! overwrite asks, where a release runs mid-scope and a second name would
-//! dangle. `slot_shapes` says which declared types hold slots that owe anything
-//! at all. `param_elements` asks the same proof of an `own` array parameter,
-//! and `unique_array_params` is the program verdict that every caller gave such
-//! a parameter a buffer whose objects it alone held.
+//! dangle. Both ask `slot_values` whether a slot may take a value over.
+//!
+//! `placed_names` is the other half of the teardown answer: the names a proven array
+//! took the objects of, which leave through its slots (`bindings::departure_doors`).
+//!
+//! `slot_departures` names the array **fields** an object leaves its slot of, for the
+//! destructor that would release it again.
+//!
+//! `slot_shapes` says which declared types hold slots that owe anything at all.
+//! `param_elements` asks the same proof of an array parameter. `unique_array_params` is the
+//! program verdict that every caller gave an `own` one a buffer whose objects it alone
+//! held; `lent_array_params`, that a borrowed one leaves every object to its caller.
 
 pub(super) mod appearance_modes;
 pub(super) mod array_aliases;
-pub(super) mod binding_life;
+pub(super) mod body_values;
 pub(super) mod deferred_buffer;
 pub(super) mod elem_disqualifier;
 pub(super) mod elem_ownership;
 pub(super) mod element_reclaim;
 pub(super) mod fresh_arrays;
+pub(super) mod lent_array_params;
+#[cfg(test)]
+mod named_slot_tests;
 pub(super) mod owned_array_producers;
 pub(super) mod param_elements;
+pub(super) mod placed_names;
 mod reclaim_lends;
 pub(super) mod reclaim_proof;
+pub(in crate::hir_passes) mod slot_departures;
 pub(super) mod slot_shapes;
+mod slot_values;
 pub(super) mod taken_element;
 pub(super) mod unique_array_params;
 mod unrowed_kinds;

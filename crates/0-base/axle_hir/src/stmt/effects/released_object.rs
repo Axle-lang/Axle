@@ -78,6 +78,25 @@ impl HirStmtKind {
         self.released_object()
     }
 
+    /// Whether this statement releases what a place holds: an object, an array, a text, a
+    /// payload, an environment or the value in a slot. A handle it closes, a mutex or a
+    /// task it cancels holds nobody's object.
+    pub fn releases_what_a_place_holds(&self) -> bool {
+        matches!(
+            self,
+            HirStmtKind::Free(_)
+                | HirStmtKind::FreeArray { .. }
+                | HirStmtKind::StringFree(_)
+                | HirStmtKind::StackDtor { .. }
+                | HirStmtKind::DropOwnedObject { .. }
+                | HirStmtKind::DropTraitObject { .. }
+                | HirStmtKind::DropEnumPayload { .. }
+                | HirStmtKind::DropArray { .. }
+                | HirStmtKind::DropClosureEnv { .. }
+                | HirStmtKind::ReclaimSlot { .. }
+        )
+    }
+
     /// The buffer a block-only `free_array` releases.
     ///
     /// A free carrying a per-element cleanup is refused, so that no caller

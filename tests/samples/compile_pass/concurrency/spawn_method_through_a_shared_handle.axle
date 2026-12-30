@@ -1,0 +1,47 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 7
+// EXPECTED_STDOUT: 6
+// `spawn s.method()` on a `Shared<T>` gives the task a count of its own: the object
+// outlives the function that launched it, and is released once, after the task. A task
+// that ran on a released object would read the index its `drop` leaves.
+use std::collections::ArrayList;
+
+class Slot<K> {
+    item : K;
+    index : i32;
+    Slot(item : K, index : i32) { self.item = item; self.index = index; }
+    pub fn serve(self) : i32 { return self.index; }
+    drop() { self.index = -100; }
+}
+
+fn launch(index : i32) : Future<i32> {
+    let slot : Shared<Slot<bool>> = share new Slot<bool>(true, index);
+    return spawn slot.serve();
+}
+
+class Pool<K> {
+    Pool() {}
+
+    pub fn run(self, item : K) : i32 {
+        let slots = new ArrayList<Shared<Slot<K>>>();
+        let running = new Future<i32>[3];
+        for (i of 0..3) {
+            let slot : Shared<Slot<K>> = share new Slot<K>(item, i + 1);
+            slots.add(slot);
+            running[i] = spawn slot.serve();
+        }
+
+        var total = 0;
+        for (i of 0..3) { total += await running[i]; }
+        println("${total}");
+        return total;
+    }
+}
+
+fn main() : i32 {
+    let served = launch(7);
+    println("${await served}");
+
+    let pool = new Pool<i32>();
+    return pool.run(0) - 6;
+}

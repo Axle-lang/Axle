@@ -20,9 +20,8 @@ use axle_hir::stmt::HirStmt;
 
 use crate::call::edge::CallEdge;
 use crate::call::from_hir::TraitPolicy;
-use crate::call::resolve::{
-    resolve_alloc, resolve_cleanup_expr, resolve_cleanup_stmt, resolve_target,
-};
+use crate::call::released::ReleasedBodies;
+use crate::call::resolve::{resolve_alloc, resolve_target};
 
 use super::waits::FrameWaits;
 use super::SuspendingFrames;
@@ -85,7 +84,7 @@ impl FrameWaits {
             };
         }
         let constructor = resolve_alloc(program, &self.ctors, expr).and_then(|edge| edge.callee());
-        let destructor = resolve_cleanup_expr(&self.dtors, &expr.kind);
+        let destructor = self.released(program).of_expr(&expr.kind);
         match (constructor, destructor) {
             (Some(fid), _) if self.suspends(fid) => {
                 SiteWait::Unawaitable(UnawaitableCall::Constructor)
@@ -99,10 +98,18 @@ impl FrameWaits {
 
     /// What the teardown statement `stmt` does with a wait: a destructor that
     /// waits has no `await` to become.
-    pub(super) fn statement_wait(&self, stmt: &HirStmt) -> SiteWait {
-        match resolve_cleanup_stmt(&self.dtors, &stmt.kind) {
-            Some(fid) if self.suspends(fid) => SiteWait::Unawaitable(UnawaitableCall::Teardown),
-            Some(_) | None => SiteWait::Nothing,
+    pub(super) fn statement_wait(&self, program: &HirProgram, stmt: &HirStmt) -> SiteWait {
+        let released = self.released(program).of_stmt(&stmt.kind);
+        match released.into_iter().any(|fid| self.suspends(fid)) {
+            true => SiteWait::Unawaitable(UnawaitableCall::Teardown),
+            false => SiteWait::Nothing,
+        }
+    }
+
+    fn released<'a>(&'a self, program: &'a HirProgram) -> ReleasedBodies<'a> {
+        ReleasedBodies {
+            program,
+            destructors: &self.dtors,
         }
     }
 

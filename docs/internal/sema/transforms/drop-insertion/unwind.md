@@ -49,6 +49,50 @@ the site.
   it may be the exception itself.
   - A machine has none: its locals move into the coroutine frame after this pass.
 
+### What a statement still owns when an operand raises
+
+A name leaves when the node that takes it runs, after every operand of that node. The walk
+answers for the whole statement: ahead of it, it takes the name's release off, or sets its drop
+flag. An operand that raises in between abandons a value nobody took, so its edge says what the
+statement no longer does (`unwind/still_owned.rs`).
+
+```text
+ let k = new Pair(own n, boom());
+
+   n is read ──► boom() ──► Pair takes n ──► the constructor runs
+                   │                             │
+                   raises                        raises
+                   ▼                             ▼
+             n is the frame's              n is the object's
+             its edge releases it          its edge leaves it alone
+```
+
+| How `n` leaves | What the walk did ahead of the statement | What the edge of `boom()` runs |
+|---|---|---|
+| on every path of its block | took its release off | the release, at its old place in the order: the last declared goes first |
+| on some paths, behind a drop flag | `flag = true;` | `flag = false;`, then the guarded release every edge has |
+
+A handler of the frame that resumes past the statement finds the flag clear, so the scope exit
+releases `n`.
+
+A site runs ahead of the taking in two ways:
+
+- it is among the operands of the node that takes the name, on either side of it:
+  `late(boom(), own n)`, `take(own n, boom())`, `Slot::Full(n, boom())`, and the arguments of
+  `super(own n, boom())`, a statement that takes them like the `new` of its base;
+- it is on the spine of the statement, before that node: `boom() + take(own n, 2)`.
+
+| Left with the statement's own answer | Why |
+|---|---|
+| a site under a `try` of the statement, `take(own n, boom() catch _ { 8; })` | the handler resumes inside the statement, which then takes `n`: a release on the edge would be the first of two |
+| a site inside a deferred body | it runs at an exit, after the statement |
+| a member that parts from its set's value | its mark chose between two flags, and which one it set is lost: a leak |
+| a flagged name of a coroutine | the value was moved out of its frame slot when the flag was set, and the release reads the slot: a leak |
+
+Guards: `unwind/still_owned_tests.rs` reads the edge of each call, and
+`tests/samples/compile_pass/memory/an_object_given_away_is_released_when_a_later_argument_throws.axle`
+holds the balance.
+
 ### Fields a raising constructor wrote
 
 A constructor that raises leaves the block its allocation obtained to the caller, and the

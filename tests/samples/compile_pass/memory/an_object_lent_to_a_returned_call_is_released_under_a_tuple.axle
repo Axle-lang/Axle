@@ -1,0 +1,84 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: -1 tuple 2
+// EXPECTED_STDOUT: -2 array 3
+// EXPECTED_STDOUT: -3 struct 4
+// EXPECTED_STDOUT: -7 -4 path 8 0
+// EXPECTED_STDOUT: carried 6
+// EXPECTED_STDOUT: -6
+// ALLOC_BALANCED
+//
+// `return pair(node);` lends `node` to a call whose result is only numbers: nothing in
+// it can name the object, so the exit releases it. A tuple, a `T[N]` and a struct of
+// numbers answer alike. A tuple that carries the object itself keeps it for the caller.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        print("-${self.v} ");
+    }
+}
+
+struct Size {
+    pub width  : i32;
+    pub height : i32;
+}
+
+fn pair(n : Node) : (i32, i32) {
+    return (n.v, n.v + 1);
+}
+
+fn both(n : Node) : i32[2] {
+    return [n.v, n.v + 1];
+}
+
+fn size(n : Node) : Size {
+    return Size { width: n.v, height: n.v + 1 };
+}
+
+fn as_tuple() : (i32, i32) {
+    let node = new Node(1);
+    return pair(node);
+}
+
+fn as_array() : i32[2] {
+    let node = new Node(2);
+    return both(node);
+}
+
+fn as_struct() : Size {
+    let node = new Node(3);
+    return size(node);
+}
+
+fn on_one_path(n : i32) : (i32, i32) {
+    let node = new Node(n);
+    if (n > 5) {
+        return pair(node);
+    }
+    return (0, 0);
+}
+
+fn carried() : (Node, i32) {
+    let node = new Node(6);
+    return (node, 1);
+}
+
+fn main() : i32 {
+    let t = as_tuple();
+    println("tuple ${t.1}");
+    let a = as_array();
+    println("array ${a[1]}");
+    let s = as_struct();
+    println("struct ${s.height}");
+    let taken = on_one_path(7);
+    let other = on_one_path(4);
+    println("path ${taken.1} ${other.1}");
+    let c = carried();
+    println("carried ${c.0.v}");
+    return 0;
+}

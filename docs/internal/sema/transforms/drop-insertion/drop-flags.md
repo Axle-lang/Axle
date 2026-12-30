@@ -1,25 +1,22 @@
-# Drop flags and fresh storage
+# Drop flags and the release of a name
 
-**What.** The two decisions behind a release that depends on the path taken: what counts
-as storage a binding solely owns (`FreshStorage`), and the **drop flag** a local carries
-when it leaves only on some paths.
+**What.** The two decisions behind a release that depends on the path taken: whether
+the exit release of a name frees the value it was given (`release_by_name`), and the **drop
+flag** a local carries when it leaves only on some paths.
 
 **Why.** A move under a branch leaves the scope exit unable to tell which path ran, and a
-store after a move or a `drop` gives a name a value nobody releases. One definition of
-fresh storage and one flag per value keep the three readers that ask the question in step.
+store after a move or a `drop` gives a name a value nobody releases. One answer
+per value and one flag per value keep the readers that ask the question in step.
 
-**How to read it.** `drop_insertion::bindings::{fresh_storage, drop_flags, flag_candidates,
+**How to read it.** `drop_insertion::bindings::{release_by_name, drop_flags, flag_candidates,
 flagged_stores, split_store, owner_set, own_param_binding}` own the mechanism; the statements they produce are
 ordinary HIR that codegen transcribes. The user-facing `drop` and the stores that re-arm a
 release after one are in [`explicit-drop.md`](../../../memory/runtime/explicit-drop.md).
 
-## What counts as fresh storage
+## Does the release of a name free its value
 
-Three readers ask whether an initialiser or a stored value delivers storage the binding
-solely owns: the drop-flag candidates, the bindings the frame owns until they leave, and
-the store that re-arms a release. They share one definition,
-`drop_insertion::bindings::fresh_storage::FreshStorage::of`, a single match over every
-expression kind:
+Two questions stand between a value and the release its name owes at the scope's exit.
+The first belongs to the ownership engine; `bindings/release_by_name.rs` answers the second.
 
 | Expression | Answer |
 |---|---|
@@ -33,19 +30,25 @@ expression kind:
 | cast, block, branch | `NotFresh(Wrapper)`: the node is read bare, as the declaration files it |
 | a read, a launch, a scalar, any other call | `NotFresh`, with the reason named |
 
-A `NotFresh` answer leaks and never frees twice. Widening a row is one edit here and
-reaches all three readers.
+| Question | Answer |
+|---|---|
+| Does the binding become the one owner, whatever releases it? | `CalleeReturns::makes_a_sole_owner` |
+| May the storage already have another holder? | `StorageProvenance::may_have_another_holder` |
+| What does a value lost to a raising `finally` owe? | `Walker::owed_if_abandoned` |
 
-The kind half of that table is not written here: `FreshStorage::of` maps
-`HirExpr::storage_origin()` (`axle_hir`), the one exhaustive match over every expression
-kind. The other readers of "is this storage fresh" read the same origin through their own
-projection, and keep only what they trust:
+`ServesNothing` leaks and never frees twice. Widening a row is one edit here and reaches
+every reader.
+
+The kind of an expression is read from `HirExpr::storage_origin()` (`axle_hir`), the one
+exhaustive match over every expression kind. The other readers of "is this storage new" read
+the same origin through their own projection, and keep only what they trust:
 
 | Reader | Reads | Keeps its own |
 |---|---|---|
 | `allocation_shape` | origin, bare | nothing |
 | [`Premises::provenance_of`](../../ownership-engine.md#whose-a-value-is) | origin, past casts, into parts and branches | what the reader knows of its body |
-| element analyses, disqualifier, reclaim proof | `HirExpr::slot_fill()`, past casts, blocks and address wrappers | clean temporaries, `own` parameters, callee verdicts |
+| the element proofs, for a value written into a slot | `SlotValues::moves_in`, that same answer | a new `Shared<T>` counts for the slot; a joined text does not, and a `T[N]` when each value of its literal does |
+| the element proofs, for a whole buffer | `HirExpr::buffer_fill()`, past casts, blocks and address wrappers | clean temporaries, `own` parameters, awaited joins |
 
 **An awaited call is that call.** `f(x)` in a function that waits becomes an `await` of
 `f`'s machine, and `await spawn f(x)` waits for the same call on a task: both answer
@@ -87,6 +90,7 @@ the value, so a set that needs no flag never reads as failing one.
 | `NothingConditional` | no path hands it on alone; not journalled |
 | `MemberOutOfSight` | a member is declared outside the owner's block |
 | `Entangled` | a statement moves and stores a member, or a store copies a name |
+| `StoredUnderAChoice` | a store replaces a value `let b = c ? a : d` may have named |
 | `StoreInsideExpression` | a store sits inside a larger expression |
 | `UnmarkedDoor` | a member leaves where the walk sets no flag |
 | `StoreCannotSplit` | a store into a shared value runs on some paths only |
@@ -109,17 +113,48 @@ A **door** is an operand slot a value leaves its frame through. One table lists 
 | `SharedOperand` | the operand of `share`, which becomes counted storage there | yes |
 | `LaunchedCallee`, `LaunchArg(i)` | what a `spawn` hands its task | never: the name carries no flag |
 
+```text
+ s.f = V        a[i] = V        E::K(V)        keep(own V)        new C(V)
+      └────────────┴───────────────┴───────────────┘                  │
+                           │                               does a teardown release
+                           │                               what the object holds?
+                           ▼                                 yes │        │ no
+                 move_with(V)  ◄─────────────────────────────────┘        ▼
+                   │                                     move_what_the_object_outlives(V)
+                   ├─ V is a name ───────► that name leaves              │
+                   ├─ V picks, or ───────► every name it may be          └─► only the names whose
+                   │  is handed back       leaves                            block closes first
+                   └─ V is new ──────────► nobody leaves
+```
+
 A strong-refcounted constructor argument or enum payload is co-owned, not moved, and is no
 door. Two readers look at an operand, and see through different wrappers:
 
-| Operand | The door table (`named_at_the_door`) | The move set (`peel_to_local`) |
+| Operand | The door table (`DoorSlot::doors_in`) | The move set (`CalleeReturns::locals_named_by`) |
 |---|---|---|
 | `own found`, narrowed from `T \| null` to `T` | sees through the cast: a door | a move |
 | `{ f(); x }` | does not see through a block: no door | a move, withheld body-wide |
 | `share x`, under any wrapper | sees through all of them, as the withholding it lifts is | a move |
+| `yes ? x : y`, `match k { … }`, `x ?? y` | a door per branch that ends in a name | a move of each |
+| `[x, make()]`, a literal | a door when the array it fills releases its objects (`elements/placed_names.rs`), none otherwise | the same answer |
+| `x.me()`, `pick(x, y)` | names no single value: no door | a move of each, withheld body-wide |
 
 A block's tail is no name the walk can mark: it rewrites a value block before the statement
 holding it, and a flag declared inside the block is out of scope at the door.
+
+A `Door` says when its name goes through it (`Passage`). A choice sits on the spine of its
+statement and its branches do not, so a mark ahead of the statement would claim the name on
+the paths that yield another value. The mark goes in the branch:
+
+```text
+ a[0] = t;                     Always         __moved$t = true;  a[0] = t;
+ a[0] = c ? t : made();        OnItsBranch    a[0] = c ? { __moved$t = true; t } : made();
+                                                     │                             │
+                                   the slot has `t` ─┘      the exit releases `t` ─┘
+```
+
+A `??` whose branch is marked loses its `branchless` stamp: a mark is an effect, and a
+`select` would run it on both sides.
 
 The planner and the walk both read this table, which is the point of it:
 
@@ -127,7 +162,9 @@ The planner and the walk both read this table, which is the point of it:
   `bindings::flag_candidates`) counts each name's doors, and makes a name flaggable only when
   every door is marked and none sits in a deferred body, a closure or a launch;
   a constructor door whose object this body never tears down (`MovedOutCollector::teardown_will_run`)
-  refuses the name a flag, since the table lists the door while nothing walks through it. A
+  refuses the name a flag, since the table lists the door while nothing walks through it. The name
+  keeps its release then, unless its block closes before the object's: in
+  `{ let t = make(); b = new Box(t); }` an outer `b` still reads `t`, so `t` is withheld. A
   departure `moved_out` reads where the table lists no door for the name (a value read through a
   block tail or `*&`) refuses it a flag too: the walk sets nothing there, so a flag would leave
   the exit releasing what the new holder releases. The candidate scan refuses every member that
@@ -147,10 +184,11 @@ if (!__moved$a) { release(a); }                     // every exit that releases 
 | Where | What the flag does |
 |---|---|
 | declaration | declared clear right after the `let`; the release is filed under the name's own backing: the pre-walk's withholding does not apply to a candidate |
-| a door on the spine of an expression statement or a block's tail (a call, a store) | the flag is set **before** the statement, so a callee that raises has taken the value and a handler that resumes past the call finds the flag set |
-| a door off the spine (a condition, `&&`, a ternary), or any door in a `let` initialiser or a `return` value | the operand `a` becomes `{ flag = true; a }` (`bindings::flag_in_place`): the flag is set exactly when the door is reached |
+| a door on the spine of an expression statement or a block's tail (a call, a store) | the flag is set **before** the statement, so a callee that raises has taken the value and a handler that resumes past the call finds the flag set; an operand that raises before the callee runs clears it on its own edge ([unwind](unwind.md#what-a-statement-still-owns-when-an-operand-raises)) |
+| a door off the spine (a condition, `&&`, a branch of the operand), or any door in a `let` initialiser or a `return` value | the operand `a` becomes `{ flag = true; a }` (`bindings::flag_in_place`): the flag is set exactly when the door is reached |
 | scope exit, `return`, `break`, `continue`, every unwind edge | the one door that emits a release (`Walker::push_entry`) wraps it as `if (!flag) { release }` |
 | a store `a = V` of storage this body owns | the old value is copied into a temp, the store runs, the copy is released behind the flag, and the flag is cleared: the name then holds a value of its own. When another name still reaches the old value the store splits it instead, or the stored name parts from it (below) |
+| a store under a name still read inside the old value (`let n = p.node; p = V; n.v`) | the store splits the value, and the snapshot releases the old one at the end of the block; under a branch, in a loop or in a machine it is left unreleased (`Leaks { DisplacedValueShared }`) ([below](#a-name-that-reads-inside-the-old-value)) |
 | a store of any other value | the old value is released behind the flag the same way, then the flag is set, so the exit does not release a value another owner frees. A value that reads the name may be the old value itself, and leaves it unreleased (`Leaks { DisplacedValueShared }`) |
 | a door of a member that parts from its set's value (below) | the mark reads the member's own flag to choose which flag to set: `if (!own) { own = true; } else { shared = true; }` (`Walker::value_selected_mark`) |
 | a `drop` of the name (`Walker::free_stmt`) | the flag is set before the release the `drop` emits, and the scope-exit release is not retracted: it reads the flag |
@@ -342,7 +380,7 @@ still withholds the name.
 
 A statement that moves the name into a callee and stores a result back into it
 (`b = grow(b)`) does not disqualify it when the stored value is storage this body solely owns
-(`FreshStorage`: a fresh allocation, or a call whose callee hands its result over): the statement
+(`release_by_name`: a new allocation, or a call whose callee hands its result over): the statement
 orders the argument, the call and the store, so the flag is set ahead of the call (the callee owns
 the old value, and the store's snapshot release, guarded by the flag, runs nothing), and the store
 clears it over the new value. A result that may alias another name's storage keeps the name out.
@@ -356,15 +394,16 @@ What still leaks, never frees twice:
 
 - a name that is not a candidate (the list above): the value leaks on the path that did not
   move it;
-- an operand that raises before its door takes it (a later argument of the same call, a
-  constructor that raises after parking the argument, whose unwind releases the fields it
-  wrote): the flag is already set, so the name's value leaks on that path, or is released by
-  the object;
+- a name of a coroutine, or one that parts from its set's value, given away beside an operand
+  that raises: the flag is already set, and the edge cannot clear it
+  ([what a statement still owns](unwind.md#what-a-statement-still-owns-when-an-operand-raises));
 - a name leaving through a launch, or through a door inside a deferred body or a
   closure: it carries no flag and keeps the body-wide withholding;
 - an `own` parameter also handed on by a position that is no marked door (a `return`, a
   `throw`, a capture, `&p`, a launch), written by the body, of a machine, or an array whose
   slots own storage: it keeps the body-wide withholding (below);
+- a store under a branch, in a loop or in a machine, when a name still reads inside the value it
+  displaces;
 - a store of a value this body does not own into a name no other name shares: the displaced
   value leaks;
 - a member stored into under a branch or in a loop that is dropped, that leaves inside a value
@@ -372,6 +411,36 @@ What still leaks, never frees twice:
   names, or whose slots own storage: the set keeps no flag;
 - the slots of an owning-element array a split hands to its snapshot: the snapshot is not the
   proven sole owner of the slots, so its release frees the buffer and leaves them.
+
+### A name that reads inside the old value
+
+`let n = p.node;` gives `n` no share of what `p` holds: releasing it at `p = V;` would free the
+object `n` still reads. `bindings::read_past_store` lists those stores before the walk, from the
+lives of the names ([views](reclaim.md)), and a flagged store asks it first.
+
+```text
+ p = V;     p carries a flag
+  │
+  ├─ no name read out of p is alive past the store ──► the old value is released here
+  │
+  ├─ an owner took a part of p (`h.node = p.node`) ──► left unreleased: `h` frees that part
+  │
+  └─ `n` is, and the store is ─┬─ a statement of p's own block ──► it splits the value:
+                               │                                   `old` releases it at the exit
+                               └─ under a branch, in a loop, ────► left unreleased, and the
+                                  in a machine                     journal says so
+```
+
+| `n` was given | Read out of `p` |
+|---|---|
+| `p.node`, `c ? p.node : x`, `[p.node]`, `q.leaf` where `q` was read out of `p` | yes |
+| `p.count`, a number | no, it is a copy |
+| `build(p)`, when the callee hands its result over | no |
+| `p` itself | no, the ledger follows both names (a split, above) |
+
+An exit that hands `n` out spares `old` as it would have spared `p` (`Reach::extend_readers`).
+
+Guard: `tests/samples/compile_pass/memory/a_part_read_past_a_store_outlives_what_the_store_replaces.axle`.
 
 ### An `own` parameter handed on along some paths
 
@@ -398,7 +467,28 @@ own block, yet the early `return` leaves with `a` still owed, so the binding is 
 releases it. An exit written after the hand-off skips nothing and changes no verdict. The same rule
 serves any local, not only a parameter.
 
-A parameter is bound only when every position that hands it on is a door the walk marks, which is
+A parameter handed on along every path needs no flag, but owes its value until then:
+`let k = risky(); return eat(own a, k);` abandons `a` when `risky` raises. The same binding serves
+it, and the plan reads it as a fresh local that leaves later
+([unwind](unwind.md#what-a-statement-still-owns-when-an-operand-raises)): every exit ahead of the
+statement it leaves by releases it.
+
+```text
+ fn pass(own a : Node) : i32          let __owned_a = a;
+                                        │
+     let k = risky();                   │ raises ──► release(__owned_a)
+                                        ▼
+     return eat(own a, k);            the release is taken off, `eat` owns the object
+```
+
+| `own` parameter | Bound for this shape |
+|---|---|
+| an object handed on past something that may raise | yes |
+| an object named by a `drop` | no: it leaks when a raise comes first |
+| an array | no: an array carries no departure verdict, as for a local |
+| an object of a coroutine | no: its frame owns the parameter |
+
+For the first shape, a parameter is bound only when every position that hands it on is a door the walk marks, which is
 asked of a copy of the body: bound there, every door of the binding must be one the walk marks
 (`MovedLocals::flaggable`), and with those doors taken out the capture walk
 (`captured_params_policy`) must no longer find the parameter handed on. Any other position the

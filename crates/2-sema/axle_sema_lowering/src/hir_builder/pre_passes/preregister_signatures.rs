@@ -81,7 +81,7 @@ impl SignatureVisitor {
             hir_params.push(HirParameter::self_param(class_id, desc.span));
         }
         for p in desc.ast_params {
-            let ty = types::resolve_type_silent(ctx, &p.param_type, p.span);
+            let ty = types::resolve_slot_type_silent(ctx, &p.param_type, p.span);
             // Source `@noalias` annotation; preserved by `param_abi_attrs::run`.
             hir_params.push(
                 HirParameter::new(

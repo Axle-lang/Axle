@@ -1,0 +1,102 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: named
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: 1 2
+// EXPECTED_STDOUT: direct
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: building
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: 1 2
+// EXPECTED_STDOUT: argument
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: 1 2
+// EXPECTED_STDOUT: left early
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: 1 20
+// EXPECTED_STDOUT: each turn
+// EXPECTED_STDOUT: drop 10
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 12
+// EXPECTED_STDOUT: 23
+// ALLOC_BALANCED
+//
+// An arm of a `match` builds its value over several statements. The name that receives the
+// `match` owns the object, whichever arm ran.
+
+class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    drop() { println("drop ${self.v}"); }
+}
+
+@inline(never)
+fn read(node : Node) : i32 { return node.v; }
+
+@inline(never)
+fn named(c : i32) : i32 {
+    let node = match c {
+        1 => new Node(1),
+        _ => { let inner = new Node(2); inner; },
+    };
+    return node.v;
+}
+
+@inline(never)
+fn direct(c : i32) : i32 {
+    let node = match c {
+        1 => new Node(1),
+        _ => { println("building"); new Node(2); },
+    };
+    return node.v;
+}
+
+@inline(never)
+fn argument(c : i32) : i32 {
+    return read(match c {
+        1 => new Node(1),
+        _ => { let inner = new Node(2); inner; },
+    });
+}
+
+@inline(never)
+fn left_early(c : i32) : i32 {
+    let node = match c {
+        1 => new Node(1),
+        _ => {
+            let inner = new Node(c);
+            if (inner.v == 2) { return 20; }
+            inner;
+        },
+    };
+    return node.v;
+}
+
+@inline(never)
+fn each_turn() : i32 {
+    var sum = 0;
+    for i of 0..3 {
+        let node = match i {
+            1 => new Node(i),
+            _ => { let inner = new Node(i + 10); inner; },
+        };
+        sum = sum + node.v;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    println("named");
+    println("${named(1)} ${named(2)}");
+    println("direct");
+    println("${direct(1)} ${direct(2)}");
+    println("argument");
+    println("${argument(1)} ${argument(2)}");
+    println("left early");
+    println("${left_early(1)} ${left_early(2)}");
+    println("each turn");
+    println("${each_turn()}");
+    return 0;
+}

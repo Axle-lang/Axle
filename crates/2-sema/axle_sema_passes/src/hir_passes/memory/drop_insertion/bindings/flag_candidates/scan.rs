@@ -7,6 +7,7 @@
 mod exits;
 mod serves;
 mod stored;
+mod unowned_start;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
@@ -23,11 +24,13 @@ use super::early_exits::EarlyExits;
 use super::joins::{CopyStore, StatementCopy};
 use super::parted::{PartingFacts, ReleaseSlot};
 use crate::hir_passes::memory::drop_insertion::bindings::departure_doors::DepartureDoors;
-use crate::hir_passes::memory::drop_insertion::bindings::fresh_storage::FreshStorage;
+use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
 use crate::hir_passes::memory::drop_insertion::bindings::owner_set::OwnerSet;
 use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::ReclaimableTypes;
+use crate::hir_passes::memory::drop_insertion::bindings::release_by_name::ReleaseByName;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 pub(in crate::hir_passes::memory::drop_insertion) use serves::{FlagRefusal, RefusedSet};
+use unowned_start::UnownedStarts;
 
 /// What the move collector knows of the body's departures.
 #[derive(Clone, Copy)]
@@ -47,6 +50,8 @@ pub(in crate::hir_passes::memory::drop_insertion) struct FlagCandidates {
     /// One no flag serves must release nothing: past the store its exit would
     /// free what that owner still holds.
     pub(in crate::hir_passes::memory::drop_insertion) lent_on_some_paths: Vec<LocalId>,
+    /// The owners of the served sets that start on nothing this body releases.
+    pub(in crate::hir_passes::memory::drop_insertion) unowned_starts: HashSet<LocalId>,
     /// The owner sets no flag serves, each with the clause that refused it.
     pub(in crate::hir_passes::memory::drop_insertion) refused: Vec<RefusedSet>,
 }
@@ -58,12 +63,15 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
     doors: DepartureDoors<'_>,
     results: CalleeReturns<'_>,
     types: ReclaimableTypes<'_>,
+    null_starts: &NullStarts,
     departures: Departures<'_>,
 ) -> FlagCandidates {
     let mut scan = Scan {
         doors,
         results,
         types,
+        null_starts,
+        unowned_starts: UnownedStarts::of(f),
         transferred: f.locals_in_role(LocalRole::TransferredParam),
         release_slot: match f.is_machine() {
             true => ReleaseSlot::StaysPut,
@@ -82,6 +90,8 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         copy_stores: Vec::new(),
         statement_copies: Vec::new(),
         stores: HashMap::new(),
+        chosen: HashSet::new(),
+        stored_under_a_choice: HashSet::new(),
         borrowed_stores: HashSet::new(),
         loans: HashSet::new(),
         statement_stores: HashMap::new(),
@@ -90,8 +100,13 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         early_exits: EarlyExits::default(),
     };
     scan.visit_block(&f.body);
+    scan.acquired.extend(scan.unowned_starts.given_a_value());
     let (sets, refused) = scan.verdict(departures);
+    let owners = sets.iter().map(|set| set.owner);
     FlagCandidates {
+        unowned_starts: owners
+            .filter(|owner| scan.unowned_starts.contains(*owner))
+            .collect(),
         sets,
         lent_on_some_paths: scan.lent_on_some_paths(),
         refused,
@@ -107,6 +122,10 @@ pub(super) struct Scan<'a> {
     pub(super) results: CalleeReturns<'a>,
     /// The types a release of a local frees outright.
     pub(super) types: ReclaimableTypes<'a>,
+    /// The bindings that start at null and own what a store gives them.
+    pub(super) null_starts: &'a NullStarts,
+    /// The bindings that start on nothing this body releases.
+    pub(super) unowned_starts: UnownedStarts,
     /// The bindings of `own` parameters handed on along some paths only
     /// (`bindings::own_param_binding`): storage the caller transferred, which
     /// the binding releases as it would an allocation of its own.
@@ -119,8 +138,8 @@ pub(super) struct Scan<'a> {
     pub(super) depth: usize,
     /// The block depth each `let` was written at.
     pub(super) declared_at: HashMap<LocalId, usize>,
-    /// The locals whose initialiser delivers storage the body solely owns: a
-    /// bare heap allocation, or a call that hands its result over.
+    /// The locals the body solely owns the storage of: their initialiser
+    /// delivers it, or a store does after a null or a lent value.
     pub(super) acquired: Vec<LocalId>,
     /// Each `let` whose initialiser is another local, with that local.
     pub(super) copies: HashMap<LocalId, LocalId>,
@@ -145,6 +164,12 @@ pub(super) struct Scan<'a> {
     pub(super) statement_copies: Vec<StatementCopy>,
     /// Every store into a local, wherever it sits.
     pub(super) stores: HashMap<LocalId, usize>,
+    /// The locals a choice may have given a second name, `let b = c ? a : d;`. Which
+    /// one `b` names is known at run time only, so neither set counts `b`.
+    pub(super) chosen: HashSet<LocalId>,
+    /// The locals stored into while the name of such a choice may still read the
+    /// value they held.
+    pub(super) stored_under_a_choice: HashSet<LocalId>,
     /// The locals some store, or one branch of their initialiser, gives storage
     /// that already had an owner: past it, the name's scope exit frees what it
     /// holds on the other paths only.
@@ -238,11 +263,20 @@ impl Scan<'_> {
     fn note_declaration(&mut self, decl: &HirVariableDecl) {
         self.declared_at.insert(decl.local, self.depth);
         self.parting.note_declaration(decl.local, &decl.ty);
+        if self.null_starts.contains(decl.local) {
+            self.acquired.push(decl.local);
+            return;
+        }
+        // A cancel tears a machine's frame down by its slots, whatever a flag says.
+        let release_reads_a_flag = self.release_slot == ReleaseSlot::MayMove;
+        if release_reads_a_flag && self.types.admits(&decl.ty) {
+            self.unowned_starts.note_declaration(decl, self.types);
+        }
         let Some(init) = &decl.init else {
             return;
         };
-        let partly_owned =
-            self.types.admits(&decl.ty) && FreshStorage::of(init, self.results).is_partly_owned();
+        let partly_owned = self.types.admits(&decl.ty)
+            && self.results.release_by_name(init) == ReleaseByName::ServesSomeBranches;
         if partly_owned {
             self.borrowed_stores.insert(decl.local);
         }
@@ -252,6 +286,7 @@ impl Scan<'_> {
         if acquired {
             self.acquired.push(decl.local);
         }
+        self.chosen.extend(init.locals_chosen());
         if let Some(source) = self.results.local_named_by(init) {
             self.copies.insert(decl.local, source);
         }
@@ -263,7 +298,7 @@ impl Scan<'_> {
     /// (`Walker::flag_intent`) with the tables it holds, so this answer only
     /// has to keep out the bindings that can never pass it.
     pub(super) fn delivers_owned_storage(&self, init: &HirExpr) -> bool {
-        FreshStorage::of(init, self.results).is_released_by_the_binding()
+        self.results.is_freed_by_its_name(init)
     }
 
     fn note_loop_header(&mut self, header: &HirForLoopStmt) {

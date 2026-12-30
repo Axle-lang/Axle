@@ -15,9 +15,7 @@ An entry stays open as long as the blocker described below is not lifted
 | id | Title | Severity | Area |
 |---|---|---|---|
 | `§280` | An abandoned task handle leaks on copy by assignment and in a partially drained `Future<T>[]` | 🟡 | sema · handle_flow |
-| `§862` | An array field whose value enters a struct literal once no longer ever releases what a store moves | 🟡 | sema · drop_insertion (field plan) |
 | `§841` | A value stored after the fact in a field that a struct literal carries sometimes stays unreleased | 🟢 | sema · drop_insertion |
-| `§842` | The payload of an enum field of a struct is never released | 🟢 | sema · drop_insertion (field plan) × synth_destructors |
 | `§843` | The environment of a closure passed directly as an argument is never released at `-O 0` | 🟢 | sema · escape × drop_insertion (closures) |
 | `§580` | A native function that fills a buffer is held to `mut` only by its declaration | 🟢 | stdlib · native declarations |
 | `§641` | A checked `throw` of a local bound from a call is reported twice | 🟢 | sema · hir_checks/ownership |
@@ -26,7 +24,7 @@ An entry stays open as long as the blocker described below is not lifted
 | `§527` | A `for … of` variable or a `try` resource cannot be written | 🟢 | sema · loops / try |
 | `§108` | A handle whose index comes out as `i64` keeps its register slot | 🟢 | sema · drop_insertion / stdlib net |
 | `§1103` | A redirect's absolute Location is read after the response that owned it is released | 🟠 | stdlib · net, ownership |
-| `§174` | Four `Thread` results remain leaked by choice (tuple, alias, trait slot, `async fn`) | 🟡 | sema · launch_result |
+| `§174` | Three `Thread` results remain leaked by choice (alias, trait slot, `async fn`) | 🟡 | sema · launch_result |
 | `§340` | Two generic classes that are named after their parameter are refused | 🟢 | sema · instantiation |
 | `§281` | A reserved word is reserved everywhere, without grammatical context | 🟢 | front-end · lexer |
 | `§344` | The receiver leaks when the result is a projection of it | 🟢 | sema · drop_insertion |
@@ -67,7 +65,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§824` | Leaks probed by the re-read of `main..fix/ledger-sweep` | 🟡 | Evidence and context |
 | `§829` | Suspicions from the second re-read of the branch, to probe | 🟡 | Evidence and context |
 | `§915` | A `share` under a condition, or a `drop` nested in a `defer` of a reassigned name, leaks on the path that skips it | 🟡 | Open items consolidated from the audits |
-| `§916` | An element passed to an `async fn` is judged by the sync argument rule, which ends at the call and not at the `await` | 🟡 | Open items consolidated from the audits |
 | `§917` | A whole-field copy held in a local stays disqualified only if the holder's release is counted as a store of the field | 🟠 | Open items consolidated from the audits |
 | `§918` | A copy inside a carried generic body may not be counted as a holder by the field plan | 🟢 | Open items consolidated from the audits |
 | `§944` | A parameter array aliased by a non-`own` local: no evidence yet whether it is rejected | 🟡 | Open items consolidated from the audits |
@@ -95,16 +92,13 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1061` | `std::sys`: a long path reads as empty, `Process` loses its child | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1063` | The stdlib build script checks less than it claims | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
-| `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | 🟡 | Requested by a server program |
 | `§1168` | A class with a base class never frees the array a field assignment replaces | 🟠 | Requested by a server program |
 | `§1170` | A static call on a generic class does not parse as a statement | 🟡 | Requested by a server program |
 | `§1172` | Ten shapes of plain code whose objects are never freed | 🟠 | Requested by a server program |
 | `§1174` | `new S()` on a struct zero-fills and ignores the field defaults | 🟠 | Requested by a server program |
 | `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | 🟠 | Requested by a server program |
-| `§1176` | Overwriting an element of a `Shared<T>[]` does not release the old one | 🟠 | Requested by a server program |
 | `§1177` | A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces | 🟠 | Requested by a server program |
 | `§1180` | A string built from a field of a factory-made object leaks the object | 🟠 | Requested by a server program |
-| `§1181` | Whether an array frees its class elements depends on how each value reached it | 🟠 | Requested by a server program |
 | `§1182` | `getMessage()` leaks one block per catch below `-O3` | 🟡 | Requested by a server program |
 | `§1183` | `ArrayList<Shared<T>>` as a field type is refused | 🟡 | Requested by a server program |
 | `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | 🟡 | Requested by a server program |
@@ -117,8 +111,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1201` | A field of type `B : Port` cannot be passed where a `Port` is expected | 🟠 | Requested by a server program |
 | `§1202` | A generic class given as argument to a generic trait loses its own arguments | 🟠 | Requested by a server program |
 | `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | 🔴 | Requested by a server program |
-| `§1204` | A class field read into a local anywhere is never freed again when it is replaced | 🔴 | Requested by a server program |
-| `§1212` | One checked nullable stored in an array, and no element is freed any more | 🔴 | Requested by a server program |
 | `§1214` | A method that takes a generic instance cannot be called from a method declared above it | 🟠 | Requested by a server program |
 | `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | 🟠 | Requested by a server program |
 | `§1217` | A class local assigned to a nullable local that the function returns is never freed | 🔴 | Requested by a server program |
@@ -127,9 +119,9 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1221` | A `Shared` made by a getter and passed straight to a method that stores it is never released | 🔴 | Requested by a server program |
 | `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | 🔴 | Requested by a server program |
 | `§1226` | The leaks the ownership journeys pin, reduced | 🟠 | `sema · drop_insertion` |
-| `§1228` | A store between owners in a loop header stops the build | 🟠 | `sema · drop_insertion × loops` |
+| `§1228` | A store written as a value leaks what it displaces, or stops the build | 🟠 | `sema · drop_insertion` |
 | `§1229` | What a loop that mixes two owners still leaks | 🟠 | `sema · drop_insertion × loops` |
-| `§1230` | Four ownership leaks met while fixing others | 🟠 | `sema · drop_insertion` |
+| `§1230` | A parameter is taken for given away when its name is given another object first | 🟠 | `sema · drop_insertion` |
 | `§1231` | A nullable function cannot be called after its null check | 🟢 | `sema · calls × narrowing` |
 | `§1248` | A generic class and a generic function that name each other are refused as an endless type | 🟡 | `sema · generics` |
 
@@ -552,7 +544,7 @@ the monitor outside the corpus.
 
 ## Concurrency and runtime
 
-### §174 — Four `Thread` results are leaked on purpose (tuple, alias, trait slot, `async fn`) 🟡
+### §174 — Three `Thread` results are leaked on purpose (alias, trait slot, `async fn`) 🟡
 
 The `string` result of a `Thread` entry is now released by the worker:
 `returns_owned_string` recognises an `own : string` parameter returned as it is, so the
@@ -561,10 +553,9 @@ releases it through `SlotDropKind::String`. The other named forms were already c
 `T[]`, a struct with a destructor, a handle class and an owned object returned through an
 `own` parameter (`HirSpawn::result_release`).
 
-Four forms stay leaked **on purpose**, because a wrong release would be a double free
+Three forms stay leaked **on purpose**, because a wrong release would be a double free
 (`handles::release` rebuilds a `Box`):
 
-- a tuple with owned fields (no arm of `release_of`; `SlotDropKind::of_value` returns `None`);
 - an alias return `return p;` from an entry whose ownership nothing proves (provenance `Unproven`);
 - an entry through a trait slot or a function value (no single resolved owner, E0748);
 - an `async fn` entry (`CoroCreate`, which `launched_hands_over` refuses).
@@ -578,11 +569,9 @@ Four forms stay leaked **on purpose**, because a wrong release would be a double
 **Docs** : `docs/internal/concurrency/thread-world.md` (the result of a `Thread` entry) ;
 `docs/internal/sema/analyses/lowering-stamps.md` (`HirSpawn::result_release`).
 
-**Repro** : a `Thread` entry that returns a tuple with owned fields, an alias `return p;`,
-an entry reached through a trait slot, or an `async fn`: nobody releases the result.
+**Repro** : a `Thread` entry that returns an alias `return p;`, an entry reached through a trait slot, or an `async fn`: nobody releases the result.
 
-**What blocks** : each form needs the missing provenance fact — the arm of `release_of`
-for the tuple, a single-ownership proof for the alias and the trait slot, and the handover
+**What blocks** : each form needs the missing provenance fact — a single-ownership proof for the alias and the trait slot, and the handover
 proof for a `CoroCreate` — and each one leans to the anti-conservative side if it is
 wrong: it releases storage the caller still holds.
 
@@ -1262,117 +1251,6 @@ first holds.
 
 **Severity** : 🟢 (leak, never a double release).
 
-### §862 — An array field whose value enters a struct literal once no longer ever releases what a store displaces 🟡
-
-```axle
-pub struct Planes {
-    data : f32[];
-}
-pub class Frame {
-    kept : f32[];
-    lent : f32[];
-    Frame() {
-        self.kept = new f32[1];
-        self.lent = new f32[1];
-    }
-    pub fn growKept(mut self, n : i64) : void { self.kept = new f32[n]; }
-    pub fn growLent(mut self, n : i64) : void { self.lent = new f32[n]; }
-    pub fn planes(self) : Planes { return Planes { data: self.lent }; }
-}
-fn main() : i32 {
-    let frame : Frame = new Frame();
-    for (k of 0..30) {
-        frame.growLent(10000000 + (k as i64));    // growKept: each old array is released
-    }
-    let p : Planes = frame.planes();
-    return (p.data.length as i32) - 10000029;
-}
-```
-
-**Repro** : a program of its own (the same program, each element written so
-that the pages are committed). `axle build -O 3`, then the binary without argument: peak at
-1,109 MB (the 30 arrays of 40 MB of `lent` all remain); with an argument (`kept`, same declaration,
-same stores): 77 MB. `AXLE_OWNERSHIP_AUDIT=1 axle build` lists each store of `lent` as
-`Leaked { reason: DisplacedValueShared }`. Observed with `axle 0.23.0`.
-
-**What shows up in a real program** : a rendering demo. Its resolution regulator
-enlarges the computed image in steps (`LumenFrame.fit`, `LumenPost.fit`, `LuxUpscale.fit` replace
-their buffers while growing); the buffers are also stored in literals (`FilterPlane { pos: self.pos, … }`)
-or returned by a guarded accessor (`return self.hdr`). Each step leaks everything it replaces:
-+150 MB at each corner of the world where the load drops, 900 MB reached while playing. In the IR
-of `LumenFrame.fit`, only `drawn` (never sent out of the object) has its `__axle_runtime_huge_free`;
-`hdr`, `cur`, `alb`, `pos`, `sid` and the two `FrameSet` are stored without releasing anything.
-
-**Cause** : the field plan (`drop_insertion/fields/field_plan.rs`, condition 3) sets aside, for the **whole
-program**, a field whose value is « aliased outward » somewhere: in a literal
-(`fields/disqualifier.rs`, `disqualify_carried_fields`, `disqualify_escaping`), through an accessor
-`return` whose result is guarded (`accessor_views.rs`), in a binding or a moved argument. A field
-that is set aside sees each store classified `DisplacedValueShared`, a declared leak: this is
-intended (releasing a value that another name still reads would be a use-after-free), but nothing
-tells the author, and the cost is not bounded. The literal is the underlying reason: a struct is
-copied, each copy holds the array, and the plan does not follow where the copies go; a read that
-lives only for the time of a loop (the literal that the caller consumes before the next store) is
-therefore enough to set everything aside.
-
-**Lead** : (a) a diagnostic, at least a warning on the store, when a field of an array, object or
-`string` type is classified `DisplacedValueShared`, naming the exit that set it aside (the literal,
-the accessor's line): the author would know what to rewrite; (b) restrict condition 3 to the exits
-that can survive a store, as `AccessorViews` already does for an accessor whose result lives only
-in an expression or a local that no writer of the field can outlive: a literal returned by a
-read-only `self` method, which the caller does not keep beyond a store, should not set the field aside.
-
-**Workaround on the program side** : keep the buffers in a dedicated owning class and replace the
-whole object (`self.bufs = new Bufs(n)`, the literals reading `self.bufs.data`): the field `bufs`
-never leaves, the old object is returned and its destructor releases its arrays (measured: 154 MB at
-peak for two live 40 MB arrays, one thread holding the object through a trait). Or allocate only
-once, at the maximum size.
-
-**Guard** : the form above as a sample in `compile_pass/memory/`, held by `alloc_balanced` once lead
-(b) is coded; for (a), a diagnostic test on the same shape.
-
-**Severity** : 🟡 (unbounded leak in a real program, never a double release).
-
-### §842 — The payload of an enum field of a struct is never released 🟢
-
-```axle
-class Log { pub n : i32 = 0; }
-class Node {
-    pub v : i32;
-    log : Shared<Log>;
-    Node(v : i32, log : Shared<Log>) { self.v = v; self.log = log; }
-    drop() { self.log.n = self.log.n + 1; }
-}
-enum Slot { Empty, Full(Node) }
-struct Pair { s : Slot, k : i32 }
-fn local_only(log : Shared<Log>) : i32 {
-    let p : Pair = Pair { s: Slot::Full(new Node(1, log)), k: 2 };
-    return p.k;
-}
-fn main() : i32 {
-    let log : Shared<Log> = share new Log();
-    let a : i32 = local_only(log);
-    return log.n + a - 3;
-}
-```
-
-**Repro** : `axle build repro.axle -O 0 --alloc-stats`, then run the binary → the `drop()` of the
-`Node` does not run (non-zero exit), one allocation without a release. The same happens when the
-literal is passed to an `own` constructor parameter (`self.p = own p`).
-
-**Cause** : `synth_destructors` writes the teardown of the enum field `Pair.s` as a candidate, and
-`enum_teardown::prune` removes it because the field plan does not prove it: a field becomes a
-candidate there only through a store (`self.f = …`), and a struct field is written only by literals
-(`fields/disqualifier.rs`, which does not count a literal as a store). An object field of the same
-struct is released, by contrast, through another path (`owned_field_cleanup`).
-
-**Lead** : make an enum field of a struct that only literals write a candidate when every literal
-takes it (`LiteralTakeover::taken`), and disqualify it as soon as a literal carries it.
-
-**Guard** : the form above as a sample in `compile_pass/memory/` with `EXPECTED_EXIT: 0`, held by
-`alloc_balanced`.
-
-**Severity** : 🟢 (leak, never a double release).
-
 ### §864 — A struct or a `pub(file)` method declared further down the file cannot be found 🟢
 
 ```axle
@@ -1465,7 +1343,6 @@ The fifteen suspicions of the re-read were probed (`axle build -O 0/-O 2 --alloc
 | an enum payload read from a field, then passed to an `own` constructor that `ctor_inline` splices, or stored by hand in a field | `let c : Slot = h.s; let o = new Other(c);`; `o.t = h.s;` | 1 allocation, 0 releases; `let c = h.s;` alone balances | the local naming a field is loaded at every hand-off that the flow control sees (`transfers.rs`, `charge_fields_named_by`): `own` parameter, non-spliced constructor, storage that moves. But `ctor_inline` splices `new Other(c)` before the checks (a `Local` argument is a pure leaf) into `o.t = c`, and `Keep::of_stored_type` reads an enum with an owning payload as `Retained` (a copy): neither `c` nor `h.s` is loaded. `new Other(h.s)` is not spliced (a field read is not a pure leaf) and is refused by the allocation gate, which reads the declared `own`. Two gates, one verdict each. Fix: either `ctor_inline` refuses to splice an `own` parameter whose type owns a resource (as `factory_inline` refuses an `own`), or the storage gate loads the field source of an enum with an owning payload. Guard: a `compile_fail/ownership/` sample on `new Other(c)` expecting E0502, and a unit test of the same case in `flow/dependents/tests.rs` |
 | a raw pointer to an element stored in a field (`h.p = &xs[0] as ptr`) | probe a8, `stored`: `fn stored(mut h : Holder) : i32 { let xs : i32[] = [3, 4, 5, 6]; unsafe { h.p = &xs[0] as ptr; } return 0; }` | local: 2 allocations, 1 release, the array's of `stored`, and `h.p` dangles after the return. An `own` parameter in the same shape follows this path since `drop_insertion` reads `&p[i]` as a read of the place (it leaked before) | not a leak: an `unsafe` contract question. Exit retention and `borrow_alias` (`drop_insertion/walk/exit_retention.rs`, `drop_insertion/walk/decl.rs`) follow a pointer to a name or an exit, not to storage in a field or an element. To decide: either the `unsafe` contract says such a pointer does not outlive the owning function (`docs/public/interop/ffi.md` says so), or storing a pointer alias keeps the owner (a leak instead of a dangling pointer). Guard: the probe as a sample, under the decision taken |
 | an array of strings returned by a call then indexed on return | `let words : string[] = mk(n); return words[0];` | -O0: 1 allocation, 0 releases | `OwnedStringArrays::of` (`axle_sema_passes/src/hir_passes/memory/string_acquire/owned_arrays.rs`) does not seed a local initialised by a call; it would need the verdict that proves the callee returns an array of its own (`drop_insertion/elements/owned_array_producers.rs`) |
-| an element of an owned array concatenated on return | `let words : string[] = [...]; return "x" + words[0];` | -O0: 1 allocation, 0 releases | a concatenation returns a fresh buffer, but exit retention keeps the array whose element is read into the returned value |
 
 A launch awaited through `Async::all` also leaves its argument behind: this is the family of §538.
 
@@ -1507,15 +1384,6 @@ REPRO (not re-probed at `HEAD`; the record reports it, and the ledger entry that
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/bindings/flagged_stores.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/reclaim/`.
 **Size**: M
 **Source**: `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md` §0 (remaining table), §0.B item 4; `git show 6ef83fe0a` (deleted §482).
-
-### §916 — An element passed to an `async fn` is judged by the sync argument rule, which ends at the call and not at the `await` 🟡
-
-REPRO: an element of an `own` array of objects (`Node[]`) passed to an `async fn`; the caller overwrites that element before the `await` runs. Today the program is correct and alloc-balanced, so no fault is shown; the open point is which rule protects the element. The element reclaim reads the sync `retains_arg` (`elem_disqualifier`, `reclaim_lends`) where an `async` callee keeps the argument until its `await` (`retains_arg_async`). Check with `axle build <file> -O 0 --alloc-stats` after reverting the overwrite to after the `await`.
-
-**Guard**: a `compile_pass` sample with an `await` between the call and the overwrite, alloc-balanced; a unit test that forces the async answer in the element disqualifier and sees it red.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/elements/elem_disqualifier.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/elements/reclaim_lends.rs`, the `retains_arg_async` reader in `axle_sema_facts/src/ownership/retention/kept.rs`.
-**Size**: S
-**Source**: `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md` §0.B "Open doubt", §4 row 5, §2 q1 table.
 
 ### §917 — A whole-field copy held in a local stays disqualified only if the holder's release is counted as a store of the field 🟠
 
@@ -1650,7 +1518,7 @@ Reported by a sparse-matrix implementation (`self.rowPtr = other.rowPtr` in an `
 MINIMAL REPRO (to build, not yet written): a sparse solver whose `analyze` keeps the arrays of a graph built by a factory (`SparseGraph::fromEdges`) reproduces it if the explicit copies are replaced by the direct field assignment.
 
 **Guard**: a `compile_fail` (preferred: refuse the store) or a `compile_pass` with `EXPECTED_EXIT` for the minimal program, once built.
-**Where**: the ownership check of a field store (`hir_checks/ownership`), field plan of `drop_insertion`; related to §862 and §982.
+**Where**: the ownership check of a field store (`hir_checks/ownership`), field plan of `drop_insertion`; related to §982.
 **Size**: M
 **Source**: the sparse solvers of a maths library, 2026-12-05.
 
@@ -1996,55 +1864,6 @@ Same queue as §139, a different symptom: here the queue grows.
 **Source**: found while writing the target program of the colorless concurrency work.
 
 ## Requested by a server program
-
-### §1167 — `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) 🟡
-
-`axle build -O 1` stops with "IR-assembly invariant violated: store_at: the value is not what the address holds (the address holds %"T.Slot<Sq*>", the value is ptr)". Not reduced further: whether the list, the `spawn` or both are needed is not established.
-
-**Repro**:
-
-```axle
-use std::concurrent::{AtomicI64};
-trait Kern { fn go(mut self, i : i32) : void; }
-class Table { pub v : i32 = 1; }
-class Sq : Kern { pub n : AtomicI64; table : Shared<Table>;
-    Sq() { self.n = new AtomicI64(0); self.table = share new Table(); }
-    pub fn go(mut self, i : i32) : void { for (r of 0..30000000) { let t : Shared<Table> = self.table; self.n.addAndGet((t.v) as i64); } }
-    drop() { println("drop kernel"); } }
-class Slot<K : Kern> {
-    kernel : Shared<K>;
-    index : i32;
-    Slot(kernel : Shared<K>, index : i32) { self.kernel = kernel; self.index = index; }
-    fn call(mut self, mut k : K) : void { k.go(self.index); }
-    pub fn serve(mut self) : void { var s : Shared<K> = self.kernel; self.call(mut s); }
-}
-class Pool<K : Kern> {
-    pub fn run(mut self, kernel : Shared<K>) : void {
-        var slots : ArrayList<Shared<Slot<K>>> = new ArrayList<Shared<Slot<K>>>();
-        let fs : Future<void>[] = new Future<void>[4];
-        for (i of 0..4) {
-            let s : Shared<Slot<K>> = share new Slot<K>(kernel, i);
-            var t : Shared<Slot<K>> = s;
-            slots.add(s);
-            fs[i] = spawn t.serve();
-        }
-        for (i of 0..4) { await fs[i]; }
-    }
-}
-use std::collections::ArrayList;
-fn main() : i32 {
-    let k : Shared<Sq> = share new Sq();
-    var p : Pool<Sq> = new Pool<Sq>();
-    p.run(k);
-    println("n=${k.n.get()}");
-    return 0;
-}
-```
-
-**Workaround**: one stack frame per task, each owning its slot.
-**Guard**: the program above builds.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1168 — A class with a base class never frees the array a field assignment replaces 🟠
 
@@ -2462,33 +2281,6 @@ followed by `keep(own b)` is refused with E0506.)
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
-### §1176 — Overwriting an element of a `Shared<T>[]` does not release the old one 🟠
-
-`features.md` already carries an unnumbered bullet, marked "To reconfirm" ("`removeAt` / `set` / overwrite of a
-`Shared` slot needs a paired dec"). This confirms it for a plain array.
-
-**Repro**:
-
-```axle
-class Big { d : i32[]; Big() { self.d = new i32[64]; } }
-class Table {
-    slots : Shared<Big>[];
-    Table() { self.slots = new Shared<Big>[1]; }
-    pub fn put(mut self) : void { let one : Shared<Big> = share new Big(); self.slots[0] = one; }
-}
-fn main() : void {
-    var t : Table = new Table();
-    for (r of 0..100) { t.put(); }
-}
-```
-
-`--alloc-stats`: 101 allocations, 2 frees (201 / 2 at 200 rounds). Writing `null` first into a
-`(Shared<Big> | null)[]` changes nothing, and `drop self.slots[0]` is refused (E0001).
-**Workaround**: write each slot once and mutate the shared object; or build a new array on every change.
-**Guard**: the program above, frees equal to allocations.
-**Size**: M.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
 ### §1177 — A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces 🟠
 
 Two assignments of one field from the same `own` parameter in one function (two branches, or an early return)
@@ -2552,33 +2344,6 @@ clean at `-O3` when the factory is inlined; with several callers it leaks at `-O
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
-### §1181 — Whether an array frees its class elements depends on how each value reached it 🟠
-
-An element stored from a `new` (bound or not) or straight from a call is freed with the array. An element
-stored from a call result bound with `let` first is not. One such store changes it for the whole field.
-Nothing at the site says which: a `drop()` loop that is needed in one case is a double free in the other.
-
-**Repro**:
-
-```axle
-class Item { pub d : i32[]; Item() { self.d = new i32[8]; } }
-fn make() : Item { let it : Item = new Item(); return it; }
-class H {
-    items : Item[];
-    H() { self.items = new Item[4]; for (i of 0..4) { let it : Item = make(); self.items[i] = it; } }
-}
-fn main() : void { for (r of 0..100) { var h : H = new H(); } }
-```
-
-`--alloc-stats`: 8 blocks per round unfreed. With `self.items[i] = make();`: all freed. Adding
-`drop() { for (i of 0..4) { drop self.items[i]; } }` cures the bound form and turns the direct form into heap
-corruption (0xC0000374). The same at `-O1` and `-O3`. Elements stored from an `own` parameter were freed by
-the array in a small program, not in a larger one (an array of objects whose loop is needed): measure each.
-**Workaround**: pick one store form per field, and keep or remove the `drop()` loop by `--alloc-stats`.
-**Guard**: both store forms freed by the array, and `drop arr[i]` on an array-owned element refused or harmless.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
 ### §1182 — `getMessage()` leaks one block per catch below `-O3` 🟡
 
 **Repro**:
@@ -2616,7 +2381,7 @@ fn main() : void {}
 ```
 
 E0001 "type argument #1 of `ArrayList` has no flat ABI representation", then E0014 "Undefined type: A".
-**Workaround**: a `Shared<T>[]` grown by hand (see §1176).
+**Workaround**: a `Shared<T>[]` grown by hand.
 **Guard**: the program above compiles.
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-22.
@@ -2782,7 +2547,7 @@ flags exist (`bindings/drop_flags.rs`), the `return` door does not reach into th
 ### §1210 — A named object is leaked when a cleanup raises over its `return` 🟢
 
 A `return` computes its value, then a `finally` or a `defer` raises: the value has no
-receiver, and `Walker::leave_with` releases it there when the `return` made it. Four
+receiver, and `Walker::leave_with` releases it there when the `return` made it. Three
 shapes are left out, always towards a leak:
 
 ```axle
@@ -2796,12 +2561,11 @@ fn f(n : i32) : Node ! Boom {
   because one path hands it out, so nothing is owed on the edge that did not;
 - a local moved into the returned value before the `try` (`return new Box(own a)`),
   for the same reason once the raise comes before the value is made;
-- a choice (`return c ? new A() : new A()`), which `FreshStorage` answers `Wrapper`;
 - an array literal, whose tier is decided after this pass.
 
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/walk/exit_value.rs`
 **Docs**: `docs/internal/sema/transforms/drop-insertion/exits.md`
-**Guard.** `exceptions/value_abandoned_by_a_raising_cleanup_is_released.axle`, with these four functions added.
+**Guard.** `exceptions/value_abandoned_by_a_raising_cleanup_is_released.axle`, with these three functions added.
 **Size**: M
 
 ### §1201 — A field of type `B : Port` cannot be passed where a `Port` is expected 🟠
@@ -2898,77 +2662,6 @@ The `branch` shape is the third row of `§1172`; the ternary one is new, and los
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-23.
 
-### §1204 — A class field read into a local anywhere is never freed again when it is replaced 🔴
-
-One `let held : Part = holder.part;`, in this function or in another one, and every object that field later loses to
-a replacement stays allocated. Nullable or not. Neighbour of the first shape of `§1172`, which needs an array and a
-getter; this one needs neither.
-**Repro**: 1000 allocations, 1 free, at `-O 0` and `-O 2`.
-
-```axle
-class Part { pub value : i32 = 0; Part(value : i32) { self.value = value; } }
-class Holder { pub part : Part | null; Holder() { self.part = null; } }
-fn look(h : Holder) : i32 {
-    let held : Part | null = h.part;
-    if (held == null) { return 0; }
-    return held.value;
-}
-fn main() : i32 {
-    var holder : Holder = new Holder();
-    var sum : i32 = 0;
-    for (i of 0..1000) { holder.part = new Part(i); sum += look(holder); }
-    return sum * 0;
-}
-```
-
-| variant | allocations | frees |
-|---|---|---|
-| replaced, never read | 1000 | 1000 |
-| replaced, only compared with `null` | 1000 | 1000 |
-| read into a local in the same function | 1000 | 1 |
-| read into a local in another function (above) | 1000 | 1 |
-| the same with a field `Part`, not nullable | 1001 | 1 |
-
-**Workaround**: read through the field (`h.part.value`) without a local, or refill the object in place instead of
-replacing it.
-**Guard**: the five rows, frees equal to allocations.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-23.
-
-### §1212 — One checked nullable stored in an array, and no element is freed any more 🔴
-
-A shape that switches off the release of the elements of an array of objects. It acts on the whole program, from
-a function that is never called; nothing near the leak points to it. Neighbour of the element-to-element row of
-`§1172`.
-
-**Repro**: 500 allocations, 100 frees, at `-O 0` and `-O 2`. Only the arrays are freed, never their elements.
-
-```axle
-class Part { pub value : i32 = 0; Part(value : i32) { self.value = value; } }
-class Table {
-    pub parts : Part[];
-    Table() { self.parts = new Part[4]; for (i of 0..4) { self.parts[i] = new Part(i); } }
-}
-fn make(i : i32) : Part | null { return new Part(i); }
-fn neverCalled(mut t : Table) : void {
-    let made : Part | null = make(1);
-    if (made != null) { t.parts[0] = made; }
-}
-fn once() : void { var t : Table = new Table(); }
-fn main() : i32 { for (i of 0..100) { once(); } return 0; }
-```
-
-| variant, `-O 0` and `-O 2` | allocations / frees |
-|---|---|
-| as written | 500 / 100 |
-| storing `new Part(made.value)` in place of `made` | 500 / 500 |
-| elements stored from a `new`, a `let` that is not nullable, or an `own` parameter | 500 / 500 |
-
-**Workaround**: hold the elements as `Shared<T>`, or `drop` each one in the `drop()` of the owner.
-**Guard**: the three rows, frees equal to allocations.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-23.
-
 ### §1226 — The leaks the ownership journeys pin, reduced 🟠
 
 `axle_cli/tests/integration/ownership_journeys/` crosses eight kinds of value with twenty-eight routes. Every accepted
@@ -2982,7 +2675,6 @@ to these shapes, on `class Node { pub v : i32; Node(v : i32) { self.v = v; } }`:
 | `eat(own p)`, with `p` a struct whose field is an enum with a payload | 1 / 0 |
 | `n.cell = new Node(1); n.cell = null; n.cell = new Node(4); let c = n.cell;`, a nullable field read into a name | 2 / 1 |
 | `xs[0] = new Cell(new Node(k));` in a loop, the slot read once as `xs[0].item.v` | 9 / 3 |
-| `look(g)` with `g : Node[]` and `look` reading `it[1].v`: the elements are no longer released | 4 / 1 |
 | `let c = cond ? own a : own b;` on two structs | 2 / 1 |
 
 **Where**: `fields/field_plan.rs` for the first and the fourth, `returns_fresh` for the second, the synthesised
@@ -2991,27 +2683,24 @@ for the last.
 **Guard**: the counts of `Journey::leaked` go to zero; a pair that is balanced turns its test red until then.
 **Size**: one lot per row.
 
-### §1228 — A store between owners in a loop header stops the build 🟠
+### §1228 — A store written as a value leaks what it displaces, or stops the build 🟠
 
-`a = b` written as the update of a `for`, or inside the test of a `while`, on two arrays, fails with `internal:
-drop_insertion left this store with no verdict on the value it displaces`.
+Allocations and frees at `-O 0`, on `var a = new i32[4]; var b = new i32[4];` and `fn f(x : i32[]) : i32`:
 
-**Repro**:
+| Written | Result |
+|---|---|
+| `f(a = b)` | 2 allocated, 1 freed |
+| `a = b = new i32[4]` | 3 allocated, 1 freed |
+| `if (cond && (a = b).length > 0) { … }` | 2 allocated, 1 freed |
+| `f(make().field = x)`, or a target with a computed index | internal error: the store has no verdict |
 
-```axle
-fn main() : i32 {
-    var a = new i32[4];
-    var b = new i32[4];
-    for (var k = 0; k < 2; a = b) { k = k + 1; }
-    return a[0];
-}
-```
-
-**Workaround**: write the store in the body.
-**Where**: `drop_insertion/walk/stmt.rs`: the header of a loop is walked as an expression, and no reclaim reads a store
-there.
-**Guard**: the program above as a sample, with the same store in a `while` test.
-**Size**: S.
+**Where**: `drop_insertion/walk/nested_store.rs` turns `f(a = b)` into `f({ a = b; a })`. The flow graph of
+`reclaim/local_cfg.rs` refuses a candidate inside a block that yields a value (`candidate_in_complex_expr`), and
+`Scan::visit_block` counts the tail of any block as an escape, also when a call only borrows it. For the last row,
+`HirExpr::store_read_back` cannot spell the target twice.
+**Workaround**: write the store on its own line.
+**Guard**: the rows above in `a_store_written_as_a_value_releases_what_it_displaces.axle`, frees equal to allocations.
+**Size**: M.
 
 ### §1229 — What a loop that mixes two owners still leaks 🟠
 
@@ -3034,21 +2723,28 @@ value itself (`bindings/flag_candidates/parted.rs`, `owner_of_stored`).
 **Guard**: the `leaked` count of a shape goes to zero.
 **Size**: M.
 
-### §1230 — Four ownership leaks met while fixing others 🟠
+### §1230 — A parameter is taken for given away when its name is given another object first 🟠
 
-Allocations and releases at `-O 0`, on `class Node { pub v : i32[]; }`:
+`var b = p; b = new Node(3);` ends the reading of the parameter `p`, yet giving `b` away afterwards still counts as
+giving `p` away.
 
-| Shape | Allocations / releases |
-|---|---|
-| `drop a[i + 1];` on an array of four objects: no object of the array is released, where `drop a[i]` releases them all | 9 / 3 |
-| `var b = p; b = new Node(3); if (c) { return eat(own b); } return b.v[1];`, `p` a parameter: the new object, on the path that keeps it | 3 / 1 |
-| the same `b` handed to an object that keeps it: the caller's `p` as well, taken for a value the callee kept | 4 / 2 |
-| `class Tup { pub pair : (Node, i32); }`: the object inside a tuple field | 2 / 0 |
+**Repro**: `E0501`, "`q` is used after it was given away to an `own` parameter", on the second call; expected exit 0.
 
-**Where**: `elements/elem_disqualifier.rs` (`names_a_clearable_slot`) for the first, `bindings/caller_owned_params.rs`
-(`leaves_by_an_unwalked_door`) for the second, `fields/field_plan.rs` for the last.
-**Guard**: one sample per row, held to its allocation balance.
-**Size**: S per row.
+```axle
+class Node { pub k : i32; Node(k : i32) { self.k = k; } }
+class Holder { pub n : Node; Holder(own n : Node) { self.n = n; } }
+fn job(p : Node, c : bool) : i32 {
+    var b = p;
+    b = new Node(3);
+    if (c) { let h = new Holder(own b); return h.n.k; }
+    return b.k;
+}
+fn main() : i32 { let q = new Node(90); job(q, false); job(q, true); return 0; }
+```
+
+**Where**: what a callee keeps of its parameters, `axle_sema_facts/src/ownership/param/`.
+**Guard**: the program above as a sample, held to its allocation balance.
+**Size**: S.
 
 ### §1231 — A nullable function cannot be called after its null check 🟢
 

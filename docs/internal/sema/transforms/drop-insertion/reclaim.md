@@ -16,8 +16,8 @@ this order:
    release. It is owed at that local's own block.
 2. Otherwise, when `field_plan` proves the field single-owner, the old value is
    snapshotted before the store and released from the snapshot right after it. The
-   release uses the destructor's own `FreeArray`, `DropObject`, `FreeString` or
-   `EnumPayload` shape (`synth_destructors::field_cleanup`).
+   release uses the destructor's own `FreeArray`, `DropObject`, `FreeString`,
+   `EnumPayload` or `NestedValue` shape (`synth_destructors::field_cleanup`).
 3. Otherwise the old value is left alone, and the ledger holds the `Decline` that
    says why.
 
@@ -25,7 +25,10 @@ this order:
 self.f = V;   ──►   let old = self.f;  self.f = V;  release(old);
 ```
 
-A live reader wins over every refusal: the store files the displaced value as
+A field some literal carries another name's value in is left alone when it has a reader:
+that name may be the one that releases the value, and the reader goes on reading it.
+
+Otherwise a live reader wins over every refusal: the store files the displaced value as
 handed on to that local, whatever `Decline` the store would otherwise have hit.
 The reader's own block releases the value, so filing the refusal (a declared
 leak) would claim a leak that does not happen.
@@ -58,29 +61,68 @@ The decline reasons are `Decline` in `fields/decline.rs`, the constructor and sp
 | `Decline` | Why the old value is left alone |
 |---|---|
 | `NotEligible` | whole-program eligibility refused the field: aliased out somewhere, a store that does not move a unique owner in, or a refcounted slot |
+| `Carried` | a struct literal carries another name's value in the field, and no flag says whether it still sits there, or a local still reads it |
 | `ImpureReceiver` | re-reading the receiver is not free of effect, so the release cannot address the object without evaluating it twice. A receiver is pure when it is `self`, a parameter, a local, a field chain over one, or one of its slots at an index that is arithmetic over names (`xs[i].buf = …`) |
 | `BlockValue` | the store is the value of a block, so no statement can follow it to run the release |
 | `FirstStore` | nothing is displaced: the slot holds what `zero_init` left |
 | `NotStraightLine` | a constructor store inside a branch or nested block, where whether an earlier store ran is not known |
-| `NotSelfReceiver` | a constructor store whose receiver is not `self` |
+| `NotSelfReceiver` | a constructor store whose receiver is neither `self` nor a parameter |
 | `EarlierWriteUnplaced` | a constructor's first top-level store into a field something else may have written: a store of `self` to it in a branch, or the base constructor for a field a base class declares |
 
 `field_plan`'s eligibility is whole-program, and it is solved before any body is
 rewritten. A field qualifies when it is a single-owner owned slot, when no value is ever aliased out of it, and when every store moves a unique
 owner in. A unique owner is a fresh allocation, a clean single-owner temp, a call that
-hands its result over, or an `own` parameter the body names exactly once (the caller
-gave it up, and a second mention would be a second holder; `ownership::sole_use_params`).
+hands its result over, or an `own` parameter one run of the body names exactly once (the
+caller gave it up, and a second mention would be a second holder; `ownership::sole_use_params`).
 Any doubt leaks, and nothing is double-freed.
+
+| The body | A run names `c` | The field qualifies |
+|---|---|---|
+| `if (odd) { self.c = c; } else { self.c = c; }` | once: one branch runs | yes |
+| `match k { 0 => { self.c = c; }, _ => { self.c = c; } }` | once: one arm runs | yes |
+| `if (odd) { self.c = c; } read(c);` | twice on the first path | no |
+| a guard reads `c` and a later arm stores it | twice: the guard runs first | no |
+| a store inside a loop | once a turn | no |
 
 A field is known by the class that placed it, whichever class of the hierarchy reads or
 writes it, so the proof of an inherited field sees every access under one key
 ([one key per field](../../lowering/ast-to-hir-contract.md#an-inherited-field-has-one-key)).
 
-A struct literal writes its fields too. A field it only **carries** (`Two { a: new Node(), b: named }`'s `b`)
-holds a value its own name keeps releasing, so the literal disqualifies it: a later `two.b = V` releases nothing it
-displaces. Which fields a literal carries is `Premises::takeover_of`, asked with the temps the release side asks
-the same literal with (`fields/disqualifier.rs`). The literal is not counted as a store, so a field only literals
-write never becomes a candidate.
+A struct literal writes its fields as a store does, so a field only literals write is a
+candidate too: that is what lets the destructor of `Pair { slot: Slot::Full(new Node(1)) }`
+release the payload ([an enum field](../../../memory/runtime/synthesised-destructors.md#an-enum-field)).
+A field it only **carries** (`Two { a: new Node(), b: named }`'s `b`)
+holds a value its own name keeps releasing. The plan keeps such a field apart: a later
+`two.b = V` releases what it displaces only behind the flag that says an earlier store took the field over
+([a store into a carried field](../../../memory/ownership/aggregates.md#who-releases-the-value)).
+
+Which fields a literal carries is `Premises::takeover_of`, asked with the temps the release side asks
+the same literal with (`fields/disqualifier.rs`).
+
+### A field holding a struct
+
+A struct is laid out in its holder, so there is no allocation to free: releasing the
+displaced value is releasing each field it owns, through the struct's own teardown
+(`StackDtor` over the snapshot).
+
+```
+ s.kept = Pack { .. };      old Pack ─┬─ node ──► one object   its own proof
+                                      ├─ rows ──► one buffer   its own proof
+                                      └─ k                     nothing to release
+```
+
+`fields/field_release.rs` admits it when every part passes the test the outer field
+passes, structs inside structs included:
+
+| Part of the old struct | Released when |
+|---|---|
+| an object, a string, an enum payload | nothing else in the program names that field's value |
+| an array | the same, and its slots release nothing a move could have taken |
+| a struct | each of its own parts passes |
+| a `Shared<T>` | always: the teardown lowers the count the struct held |
+
+One part refused keeps the whole value. A name read out of it (`let n = s.kept.node`)
+is one of those refusals, by [the rule below](#a-value-read-inside-what-a-store-displaces).
 
 ### A field holding an enum
 
@@ -104,6 +146,52 @@ and the prologue prunes the ones this plan does not keep, then checks the rest a
 The plan is solved once and is the single proof; replacement and teardown cannot disagree on
 a field.
 
+### A value read inside what a store displaces
+
+Releasing the displaced object releases everything it owns. A name read **out of**
+that object is therefore lost with it, and so is what a call handed back from it.
+
+```
+ let n = s.head.next;           s ──► head ──► Node ──► next ──► Node
+ s.head = new Node(2);                          ▲                 ▲
+                                      displaced by the store      n still reads this
+```
+
+One question answers it for fields and for variables, `CalleeReturns::values_enclosing`:
+which values take this one with them when they are released.
+
+| Value | Read out of |
+|---|---|
+| `s.head.next` | `s.head`, `s` |
+| `s.child()`, which returns `self.head.next` | `head`, recorded with the accessor |
+| `child(s.head)`, whose result may lie in its argument | `s.head`, `s` |
+| `a[0].next` | `a[0]`, `a` |
+| `a[0]` | nothing: an element may move to another array, and the element proofs own that question |
+| `s.head.v`, a number; a `Shared<T>` | nothing: a copy, or a count of its own |
+
+```
+                      values_enclosing(value)
+                               │
+          ┌────────────────────┴────────────────────┐
+          ▼                                         ▼
+   a field on the way                       a variable on the way
+   fields/disqualifier.rs                   reclaim/{reclaim_scan,flow_escapes}.rs
+          │                                         │
+   can a store into the field run           the variable escapes: no later
+   while the value has a name?              store releases what it displaces
+```
+
+A field on the way is refused in the same positions as the field itself, with one
+addition for a value that is only lent:
+
+| Who keeps the value | The field is refused when |
+|---|---|
+| a local, a loop | that function may store into it, or the value leaves the function |
+| an argument, while the call runs | a body the call may run can store into it (`f(s.head.next, mut s)`, `f(s.first(), mut s)`) |
+| a store, a `return`, an aggregate, an argument the callee keeps | always |
+
+A refusal keeps the displaced object: a leak, never a read of a released block.
+
 ### A field a method returns
 
 A function that returns `recv.f` (an accessor: `return self.f`, or the body's own
@@ -126,22 +214,57 @@ field is disqualified where a call to an accessor has its result **kept**
 A call whose result is a primitive or `void` cannot carry a view and keeps nothing.
 
 **A view held by a local.** `let raw = b.raw();` cannot outlive the function that
-binds it, so the buffer is at risk only while something stores a new one into the
-field. A whole field read straight into a local is the same view without the call,
-for a buffer of scalars (`let data = self.data;`, indexed in a hot loop) and for an
-enum (`let t = h.s`), as long as the holder is a name and not a temporary; such a
-view is also lost when the function may release its holder
-(`CallerReach::may_release_a_holder`).
+binds it, so the buffer is at risk only from what stores a new one into the field
+while the local may still be read. A whole field read straight into a local is the same view without the call, as
+long as the holder is a name and not a temporary. Such a view is also lost when its holder
+may be released under it (`ViewLife::may_release_a_holder_under`).
+
+| The field holds | `let p = h.f;` |
+|---|---|
+| an object, nullable or not (`let p = h.part;`) | a view |
+| an enum (`let t = h.s;`) | a view |
+| a buffer of scalars (`let data = self.data;`, indexed in a hot loop) | a view |
+| a buffer whose slots hold objects | never a view, see below |
+
+**A view carried by a struct.** A struct is a value, so a literal that carries a field
+is a view of it under another shape. Binding or returning the literal is binding or
+returning each of its parts (`fields/literal_views.rs`), nested literals included:
+
+```text
+ fn pack(self) : Pack {                       pack is an accessor of `cells`,
+     return Pack { cells: self.cells };       as `return self.cells` makes it
+ }
+ let p = h.pack();                            p holds a view of `h.cells`
+        │
+        ├── p.cells[0], p.cells.length        looked at in place: `cells` stays eligible
+        ├── h.cells = new i32[8]; p.cells[0]  read across a store: disqualified
+        └── k.pack = h.pack(), [h.pack()]     kept: disqualified
+```
+
+A literal in any other position (stored, passed, put in an array), and a part whose type
+is no view (a string, a buffer whose slots hold objects), disqualify what they carry.
 
 A buffer whose slots hold objects is never a view. Its slots are released by the
 holder's destructor on the field's shared-slot proof, which sees the stores into the
 field and not a store through a local alias of its buffer (`let d = self.items;
-d[0] = other.obj;`), so the alias keeps the field disqualified. Two facts decide,
-both gathered by the field walk:
+d[0] = other.obj;`), so the alias keeps the field disqualified. The name a `for` loop
+walks the array under is the exception: no source can store through it
+(`LocalRole::WalkedArray`).
 
-- *How the local is read.* Indexing it (`raw[i]`, as a read or a write), its
-  length and iterating it (`for (x of raw)`) keep the view in place. Any other
-  read (a `return`, a copy into another local, an argument, a store, an operand)
+```text
+ for (item of self.items) { … }
+        │
+        ▼
+ let $for_array = self.items;            a view, alive until the loop ends
+ for $i of 0..$for_array.length {
+     let item = $for_array[$i];          a name for a slot of `self.items`
+     …                                   self.items = next   here: left alone
+ }                                       self.items = next   after: released
+```
+
+Two facts decide, both gathered by the field walk:
+
+- *How the local is read* (`fields/local_views.rs`). A read the table does not name
   lets the view leave, and the field is disqualified as for a kept call.
 - *What the function can store.* `caller_reach/field_writers.rs` records, per function,
   the fields it stores into and the functions it calls, and answers which
@@ -149,14 +272,34 @@ both gathered by the field walk:
   callee, or code the walk cannot follow, which counts as a store of every field
   (a call that names no body, a function value or lambda, a launch, a suspension,
   a `synchronized` body, an address taken, a `super` call, a constructor the site
-  does not resolve, a method call on a class some other class extends). A callee
+  does not resolve, a method call on a class some other class extends). A trait call
+  runs one body among the declarers of its slot, so it may store what any of them
+  stores; a stdlib build does not know them all, and there it stores into every field.
+  A callee
   that is a native shim that returns stores no Axle field; one declared
   `@wait(parks)` counts as a store of every field, since the task it parks lets
   another one store while the view is held.
 
-A held view whose function reaches no store of the field leaves it eligible, so
-the displaced buffer is released. Any doubt keeps the field disqualified and the
-buffer leaks.
+- *When the local is alive.* A store that runs before the local is declared, or after
+  its last read, takes nothing away from it (`caller_reach/view_life.rs`):
+
+  ```text
+   for size of 2..8 { frame.resize(size); }     before `p`                  harmless
+   let p = frame.planes();                ─┐
+   show(p.cells.length);                   │    `p` is alive                a store here
+   total = total + p.cells[0];            ─┘                                disqualifies
+   frame.resize(9);                             after the last read         harmless
+  ```
+
+  A life is counted in whole statements, so `f(p, replace(h))` keeps `p` alive until
+  the call. It is longer than the text suggests in two places: a name read in a loop
+  that does not declare it lives until that loop ends, and one a `defer` reads lives
+  until the body ends (`caller_reach/name_lives.rs`). A view a loop iterates, and one a
+  caller lends, have no name to follow: any store the function may reach counts.
+
+A held view no store reaches while it is alive leaves the field eligible, so the
+displaced buffer is released. Any doubt keeps the field disqualified and the buffer
+leaks.
 
 The calls the function makes are the ones the call graph names, so a callee that is
 only a reader keeps the field eligible too.
@@ -186,9 +329,10 @@ buffer is then overwritten), and no pass tracks a move at element granularity.
 - When the field's element cleanup would release a slot the move already handed on
   (`ArrayElementCleanup::releases_a_moved_element`: `FreeString`, `DtorThenFree`,
   `TraitObject`, `ValueDtor`, `FreeBuffer`, and `WeakDec`, whose move has no matching increment), the reclaim
-  asks `elements::element_reclaim::FieldElementOwners::never_read` — the same
-  written-never-read scan `element_reclaim` uses.
-- A field whose slots nothing reads anywhere in the program keeps the walk.
+  asks `elements::element_reclaim::FieldElementOwners::among`, the scan a store into
+  one slot is judged by.
+- A field whose objects no body takes out of their slots keeps the walk. A name that
+  dies with the call (`let k = self.kids[i]; return k.v;`) takes nothing out.
 - Every other field is freed **bare**: the buffer goes, its elements are
   abandoned. That is a leak, and it is the direction to be wrong in.
 
@@ -196,10 +340,14 @@ Inside a **constructor**, a field's first store displaces nothing, because the s
 holds what `zero_init` left. A store releases only when an earlier store to the same
 field sits in the body's own statement list. That covers a field initialiser that
 the constructor assigns over. The "same field" is a place, so it carries the
-receiver: only a store through `self` is about this object's `zero_init` value. A
-store through another object's receiver (`parent.next = …`) neither displaces a
-value this constructor placed nor marks the pair as stored, so the first `self`
-store of that field is still its initialisation.
+receiver: only a store through `self` is about this object's `zero_init` value, and
+no other store marks the pair as stored.
+
+| Receiver, in a constructor | The first store |
+|---|---|
+| `self` | fills the field: nothing to release |
+| a parameter (`parent.next = …`) | releases what the field held: the argument was built before |
+| anything else | a declared leak (`NotSelfReceiver`): it may name the object being built |
 
 "Nothing displaced" is filed as `StoreReclaims`, a store releasing nothing, only when
 no store of `self` reached the field before in any position and the field is the
@@ -225,13 +373,30 @@ decrement skips a null.
 
 | Store | Released |
 |---|---|
-| a receiver that reads again without acting (a name, a field chain, a payload view of a handle) | yes |
-| a receiver that is an index or a call | no — it cannot be read twice |
+| a receiver that reads again without acting (`HirExpr::is_readable_twice`): a name, also one a test narrowed, a field chain, a payload view of a handle, a slot at an arithmetic index | yes |
+| a receiver that runs a call, or follows a pointer | no — reading it twice would run it twice |
 | a slot's first fill, as `FieldStoreRule::displaced_by` reads it (a constructor's own field, a container `ctor_inline` spliced into the body) | no — the slot holds no value yet |
+
+The statement between the snapshot and the release is walked like any other. It is there
+that a flagged name the store gives away is marked, once
+([`drop-flags.md`](drop-flags.md)): the detour adds the two statements around the store
+and nothing else.
 
 `FieldStoreRule` is asked through two doors, `displaced_by` (asks, records
 nothing) and `record_store` (the store ran), so the owned-field reclaim above and
 this one read one answer about whether a slot holds a value.
+
+### A `Shared<T>` local
+
+`p = V` takes the same three statements while the exit still owes `p` a release. The value
+decides whether the store may release what it displaces.
+
+| `V` | Whose count | Old object |
+|---|---|---|
+| `share new T(…)`, `share b`, `upgrade w`, a call, a wait, `null` | its own (`HirExpr::arrives_with_a_count`) | released |
+| a branch whose every path is one of these, or an alias raised in place | its own (`branch_owns_its_count`) | released |
+| a read of another handle (`p = q`) | raised by `refcount_balance`, which also releases the old one | released there |
+| anything else | unknown | left to leak |
 
 ## Local reclaim
 
@@ -250,17 +415,18 @@ order, and a case nobody can prove keeps leaking and never releases a value twic
    name's release (`holder(s)` is not `s`) releases nothing.
 2. **Where the new value's release lives.** `s = c` puts both names on `c`'s
    backing, and the release stays with `c`... unless `s` outlives `c`, the two
-   are filed alike (same plan, same type, `c` holds the release, neither is
-   withheld), and one static verdict holds on every path (below). Then it
+   are filed alike (same plan, same type or its nullable form, `c` holds the release,
+   neither is withheld), and one static verdict holds on every path (below). Then it
    **passes to `s`**: `c`'s block closes first, and a release left there frees a
    buffer `s` still reads. This is the grow loop: `buf = bigger;` as the last
-   word of the loop body.
+   word of the loop body. When `c` only reads what another name of its block holds
+   (`let made = mk(); let c = made; s = c;`), the release that passes is the one of `made`.
 3. **Where the release runs.** It depends on what computes the new value, and
    there are two orders, never a third:
 
    | The new value | Order | Why |
    |---|---|---|
-   | a read of a name (`s = c`) | `release(old); s = c` | a read cannot raise and cannot read what it displaces |
+   | a read of a name (`s = c`) | `release(old); s = c` | a read cannot raise and cannot read what it displaces. A call that hands a name back can do both, so it takes the order below |
    | anything else (`s = f(s)`, `s = new T[n]`, `s = g()`) | `let old = s; s = V; release(old)` | `V` sees a live buffer, and a `V` that raises leaves `s` holding what it held, so scope exit releases it once |
 
    The second order is the one a displaced field gets (`fields/snapshot.rs`; both
@@ -273,6 +439,32 @@ order, and a case nobody can prove keeps leaking and never releases a value twic
    statement walk splices it after the store; a store that is a block's tail
    makes `finalize_block_tail` run the store ahead of the frame's exit entries
    and put the release right behind it.
+
+**The order of the calls.** One statement holding a store runs these steps
+(`walk/stmt.rs`), and each reads what the one above it settled:
+
+```text
+ s = V;
+  │
+  ├─► flag_moves_before          mark the flagged names V gives away
+  ├─► note_own_moves             a name handed to a callee stops owing its release
+  ├─► stamp_throwing_calls       snapshot what a raise inside V must release
+  │
+  ├─► defuse_realiased_assigns   the stores nested in V, and the names lent to one
+  │      StoredNames::of ─┬─ exactly one name ──► rebind_stored_name
+  │                       └─ one of several ────► lend_owners_outlived_by
+  │      either way: note_reached_by_store, what the name reads from here on
+  │
+  ├─► reclaim_reassigned_local   the store the statement is
+  │      ├─ settled elsewhere ─────────► nothing
+  │      ├─ s owns the old value alone ─► release_displaced_here ──► rebind_stored_name
+  │      └─ otherwise ─────────────────► leave_displaced
+  │
+  └─► flagged_store              the release a drop flag guards
+
+ emitted:   let old = s;   s = V;   release(old);
+            └─ ahead ──┘            └ store_epilogue ┘
+```
 
 The two steps share one entry. `defuse_realiased_assigns` moves the names of nested
 stores; the store a statement or a block's tail *is* is moved by
@@ -292,10 +484,11 @@ store (`TransferEvidence::verdict`).
 | a statement (or tail) of `s`'s own block | any | passes: no path reaches `s`'s exit around it |
 | under a branch or in a loop body | `s` owned it alone | passes: a path that skips the store leaves `s` releasing a value only it held |
 | under a branch or in a loop body | only a name of the store's own block still reaches it, and `c` is declared there too (`{ let t = s; let c = mk(); s = c; }`) | passes: `t` inherits the old value, and a path that skips the store has neither `t` nor `c` |
+| under a branch or in a loop body | only names of blocks that have ended reach it (`if (k) { let c = mk(); s = c; } else { let d = mk(); s = d; }`: `c` is over when `d` is stored) | passes: nobody is left to read the old value |
 | under a branch or in a loop body | a name declared outside that block reaches it (`let b = s`), or `c` is | stays with `c`, or neither when `c`'s block ends before `s`'s: the other name inherits the old value, and a skipping path would release it twice |
 | nested inside a larger expression | any | stays with `c`, or neither when `c`'s block ends before `s`'s: it may sit under one arm |
 
-`let b = a; while (..) { let c = new T[n]; a = c; }` is the fourth row. `b`
+`let b = a; while (..) { let c = new T[n]; a = c; }` is the fifth row. `b`
 inherits the first buffer, and `a` reads the last `c` once the loop has ended, so no `c`
 is released ([below](#a-value-of-an-inner-block-taken-by-an-outer-name)).
 
@@ -381,8 +574,63 @@ has a place in the owner's block, then at the loop.
 ```
 
 The release of `c` passes to `a` when `a` can run it on every path. When it cannot, `c`
-keeps none either (`Walker::lend_what_outlives_its_owner`): its block ends first, and the
+keeps none either (`Walker::lend_owners_outlived_by`): its block ends first, and the
 release would free what `a` still reads. The value leaks.
+
+```text
+ {                                    a's block ─────────────────────────┐
+     let c = make();                  c's block ──────────┐              │
+     a = yes ? c : make();            a may read c        │              │
+ }                                    release(c)?  ◄──────┘  no: lent    │
+ a.v                                  still reads c's object             │
+                                      ◄──────────────────────────────────┘
+```
+
+The value need not be spelled as a name. `StoredNames::of` reads every store of the
+statement against what each callee hands back, and sorts it:
+
+| The store | Read as | What follows |
+|---|---|---|
+| `a = c`, `a = c.me()` when `me` returns `self` | exactly `c` (`CalleeReturns::local_that_is`) | the name moves, as above |
+| `a = yes ? c : make()`, `a = pick(c, d)`, `a = yes ? c.row : e` | the storage of one of several names, or a part of it (`locals_reached_by`) | each of those whose block ends before `a`'s releases nothing (`lend_owners_outlived_by`) |
+| `a = make()` | nobody's storage | a new value |
+
+A name that held nothing before the store (`var a : T | null = null`) leaves nothing
+behind, and reads another's storage from there on all the same.
+
+**The owner may be several names away.** The names a store reads are followed to every
+name they were themselves read from, by the relation the exits use
+([Pointing into](../../ownership-engine.md#pointing-into-the-reach-relation)):
+
+```text
+ { let t = make();
+   let u = yes ? t : make();        u ──► t
+   let w = u;                       w ──► u ──► t
+   a = w; }                         a reads w, so u, so t:  t ends first, t is lent
+```
+
+A store changes what its own name reads, for the stores after it
+(`Walker::note_reached_by_store`):
+
+| The store of `u` | Afterwards `u` reads |
+|---|---|
+| `u = v;` in the block that declares `u` | `v`, and nothing it read before |
+| `if (c) { u = v; }`, a turn of a loop, `f(c && (u = v).ok)` | `v`, or what it read before |
+
+A name read from `u` before the store still reads what `u` held then (`Reach::rebind`).
+
+### An array literal is not a second name
+
+`a = [mk(), mk()]` lowers to a block that allocates a buffer, fills it and ends
+in the block's own binding. That binding is gone once the block has yielded, so
+the store is a new value and not a rename: `a` holds the buffer alone, and owes
+its elements at the next store and at the end of the body
+(`HirExpr::stored_local`). A block that ends in a name from outside, or that
+hands its buffer to one, still counts as that name.
+
+The rule is the same behind a branch, in a loop and in a call's argument: a reader that
+asks which names a value may be is answered the literal's block itself, never the name
+inside it (`HirExpr::value_leaves_through_casts`).
 
 ### A second name inherits the old value
 
@@ -417,6 +665,7 @@ when all of these hold:
   payload operand is: a `Shared<T>` operand always is, its count being balanced by
   `refcount_balance`; a read of a borrowed object or string is not);
 - it is reassigned at least once;
+- no value [read out of it](#a-value-read-inside-what-a-store-displaces) has a name;
 - no move or alias takes its value out — a store, an argument any party keeps
   past the call (the callee, a container it fills, the frame of a
   machine callee: `OwnershipFacts::holders_of` whole, the widest answer the move
@@ -444,7 +693,8 @@ never removes one that the floor found.
   worklist engine, `axle_sema_kernel::dataflow::solve_forward`, over the body's CFG.
 - **Order:** states are ordered by how much each one forbids. `Unique` is the lattice
   bottom, so climbing the lattice means losing the right to reclaim.
-- **Shapes covered:** linear code, `if`, the four loop forms, `break`,
+- **Shapes covered:** linear code, `if`, a `match` whose value nothing reads, the four
+  loop forms, `break`,
   `continue`, the bulk array statements and nested blocks. `break` reaches the
   loop's exit and `continue` its header; a `do`/`while` is read header-first,
   an extra path that only joins one more state. `try`/`catch`, `synchronized`,

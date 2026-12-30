@@ -98,8 +98,9 @@ fn test_escape_object_field_of_a_kept_struct_literal_stays_on_the_heap() {
 
 /// Control: a constructor that only reads the enum keeps nothing, so the
 /// payload dies with the frame and the arena may take it — the rule above is
-/// the keeping, not the enum.
+/// the keeping, not the enum. The enum takes a name ahead of the constructor, and its
+/// payload is made with it.
 #[test]
 fn test_escape_enum_payload_lent_to_a_reading_constructor_joins_the_arena() {
-    assert_eq!(tiers_of("payload_lent"), vec![STACK, ARENA]);
+    assert_eq!(tiers_of("payload_lent"), vec![ARENA, STACK]);
 }

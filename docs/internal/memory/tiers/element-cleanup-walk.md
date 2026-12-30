@@ -21,8 +21,8 @@ behind both read the same tables:
 
 | Element type | Evidence | `ArrayElementCleanup` | Emitted walk |
 |---|---|---|---|
-| `HeapShared<U>` | none needed | `RefcountDec(class)` | Per non-null slot: `axle_refcount_decrement`; on strong == 1: `U::__dtor()` (if registered), then `axle_shared_free` |
-| `HeapWeak<U>` | none needed | `WeakDec` | Per non-null slot: `axle_weak_decrement` — never a strong release |
+| `HeapShared<U>`, `\| null` or not | none needed | `RefcountDec(class)` | Per non-null slot: `axle_refcount_decrement`; on strong == 1: `U::__dtor()` (if registered), then `axle_shared_free` |
+| `HeapWeak<U>`, `\| null` or not | none needed | `WeakDec` | Per non-null slot: `axle_weak_decrement` — never a strong release |
 | User class with `drop()` | `objects: Owned` | `DtorThenFree(class)` | Per non-null slot: `U::__dtor()` (if registered), then `libc::free` |
 | Heap class with no `drop()` | `objects: Owned` | `DtorThenFree(class)` | Per non-null slot: `libc::free` — the slot owns an allocation whether or not the type registered a destructor |
 | `Trait` (`User<trait>`) | `objects: Owned` | `TraitObject(trait)` | Per non-null slot: a `switch` on `__type_id`, the declarer's `__dtor()` (if registered), then `libc::free` |
@@ -69,7 +69,7 @@ Where each caller's answer comes from:
 |---|---|---|---|
 | `hir_passes::drop_insertion` (a local `T[]`) | `Borrowed` — a local's payloads may be literals, borrows, or a container's | `drop_insertion::elements::elem_ownership`, per binding | the same proof, per binding |
 | `hir_passes::drop_insertion`'s element store (`walk/element_store.rs`) | `Borrowed` | `Owned` | `Owned` — both name the shape only; the reclaim proof the store asks next is what licenses the release |
-| `hir_passes::synth_destructors` (a class's `T[]` field) | the instantiation stamp | `Owned`, unless the decision `synth_destructors/field_payloads.rs` stamps (`slots_may_be_shared`, from `synth_destructors/shared_slots.rs`'s list) names the field: some element store writes a value that is not a unique owner (an element read, a borrowed parameter, a call not proven to hand its result over), so two fields may hold one object and the walk is withheld — the buffer is freed and the objects leak | `Borrowed` — no field proof reaches a `T[][]`'s inner buffers, and a `drop()` may free them by hand |
+| `hir_passes::synth_destructors` (an array field, `T[]` or `T[N]`) | the instantiation stamp | `Owned`, unless the decision `synth_destructors/field_payloads.rs` stamps (`slots_may_be_shared`, from `synth_destructors/shared_slots.rs`'s list) names the field: some element store writes a value that is not a unique owner (an element read, a borrowed parameter, a call not proven to hand its result over), so two fields may hold one object and the walk is withheld — the buffer is freed and the objects leak | `Borrowed` — no field proof reaches a `T[][]`'s inner buffers, and a `drop()` may free them by hand |
 | `axle_codegen`'s `DropEnumPayload` (an enum payload `T[]`) | `Borrowed` — an enum carries no instantiation stamp | `Owned` — constructing the variant moves the array in | `Borrowed` |
 | `hir_analyses::alloc_routing` (the zeroing decision) | `Borrowed` — `string` is zeroed unconditionally one line above | `Owned` — this decides whether the buffer is *zeroed*, and it must assume the widest walk a later caller could earn | — a `T[][]` buffer is always zeroed: its element is not a value primitive (`HirNewArray::may_start_unzeroed`) |
 
@@ -195,13 +195,25 @@ the teardown walk's.
   statement-position stores of fresh unique owners (a `new U[n]` for a
   `T[][]`), and (for a field) a
   whole-field store of a fresh slot-owning buffer. A `let k = arr[i]` is admitted
-  only while `k` cannot escape the frame and no code runs while it is live
-  (`elements/binding_life.rs`); an element passed or returned, or a
+  only while `k` cannot escape the frame and nothing that runs while it may be read
+  can release the object (`caller_reach/view_life.rs`); an element passed or returned, or a
   storage-naming field read, refuses the place. Two sets
   carry it: `LocalElementOwners` (refining the body's teardown proof) and
   `FieldElementOwners` (a class's field, proved program-wide under the class that placed it).
 - **Order.** The store's value is materialised into a pass temporary first, so a
   throwing constructor unwinds while the slot still owns what it holds.
+- **Counted slots need no proof.** Each store into a `Shared<T>[]` brings a count, and
+  whoever reads a handle out takes one more, so a store always gives back the count it
+  displaces:
+
+  ```text
+  slots[0] = share new Node(2);
+
+  let new = share new Node(2);     Node(2): count 1, for the slot
+  dec(slots[0]);                   Node(1): its slot's count goes, a reader keeps its own
+  slots[0] = new;
+  ```
+
 - **Refused shapes leak.** A refused buffer keeps its teardown walk and abandons
   whatever a store overwrites — never a second release.
 

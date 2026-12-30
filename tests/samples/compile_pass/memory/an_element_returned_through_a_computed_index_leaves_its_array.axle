@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: d1 d3 shifted 2
+// EXPECTED_STDOUT: d1 d2 mirrored 3
+// EXPECTED_STDOUT: d3 d2 d1 d2 shifted 3
+// EXPECTED_STDOUT: d1 d3 mirrored 2
+// EXPECTED_STDOUT: d2 d3 d3 d1 d2 dropped 1
+// ALLOC_BALANCED
+// An element returned through an index computed from names is taken out of its
+// array first: the siblings are released with the array, and the caller owns the
+// one it receives. A slot emptied by `drop` through such an index is skipped too.
+
+class Item {
+    pub v : i32;
+    Item(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        print("d${self.v} ");
+    }
+}
+
+@inline(never)
+fn three() : Item[] {
+    var all : Item[] = new Item[3];
+    all[0] = new Item(1);
+    all[1] = new Item(2);
+    all[2] = new Item(3);
+    return all;
+}
+
+@inline(never)
+fn shifted(n : i32) : Item {
+    let all = three();
+    return all[n + 1];
+}
+
+@inline(never)
+fn mirrored(n : i32, k : i32) : Item {
+    let all = three();
+    return all[(n - 1) - k];
+}
+
+@inline(never)
+fn dropped(n : i32) : i32 {
+    let all = three();
+    drop all[n - 1];
+    return all[0].v;
+}
+
+fn main() : i32 {
+    for n of 0..2 {
+        println("shifted ${shifted(n).v}");
+        println("mirrored ${mirrored(3, n).v}");
+    }
+    println("dropped ${dropped(3)}");
+    return 0;
+}

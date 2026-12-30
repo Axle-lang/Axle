@@ -6,7 +6,9 @@
 //! destructor. The generation it ends is decided here, once, in this order:
 //!
 //! 1. **A local still reads it** (`let old = self.buf` before the store) — the
-//!    release is offered to that local, owed at its own block's exit.
+//!    release is offered to that local, owed at its own block's exit. A field some
+//!    literal carries another name's value in is left alone instead: that name may
+//!    release the value, and the local reads it after the store.
 //! 2. **Nothing reads it and the field is proven single-owner**
 //!    ([`FieldPlan`](super::field_plan::FieldPlan)) — it is snapshotted before
 //!    the store and released from the snapshot right after it, with the cleanup
@@ -37,6 +39,7 @@ use axle_sema_decisions::{Blocker, Outcome};
 use axle_sema_ownership::ledger::Claim;
 
 use super::decline::Decline;
+use super::field_release::FieldRelease;
 use super::snapshot::FieldPlace;
 use crate::hir_passes::memory::drop_insertion::decision::facts::{
     displaced_handed_on_site, displaced_leaked_site, displaced_released_site, DisplacedLeft,
@@ -129,7 +132,8 @@ impl Walker<'_> {
         store: &HirExpr,
         out: &mut Vec<HirStmt>,
     ) -> Option<HirStmt> {
-        self.settle_field_store(store, out, StorePlacement::Statement)
+        let release = self.settle_field_store(store, out, StorePlacement::Statement)?;
+        Some(self.once_the_field_is_taken_over(store, release))
     }
 
     /// [`Self::handle_field_store`] for a store parked as the value of a block,
@@ -192,7 +196,7 @@ impl Walker<'_> {
 
         let verdict = self.displaced_value_verdict(place, placement);
         let settlement = match RootedField::stored_by(&assign.target) {
-            Some(stored) => self.settle_on_the_registry(stored, verdict, store.id),
+            Some(stored) => self.settle_on_the_registry(stored, place, verdict, store.id),
             None => verdict.into_settlement(),
         };
         self.file_settlement(store, &settlement);
@@ -209,20 +213,28 @@ impl Walker<'_> {
     fn settle_on_the_registry(
         &mut self,
         stored: RootedField,
+        place: FieldPlace<'_>,
         verdict: Verdict,
         store: HirNodeId,
     ) -> Settlement {
         let field = Backed::Field(stored);
-        let readers = self.field_aliases.remove(&stored).unwrap_or_default();
+        let readers = self
+            .field_aliases
+            .remove(&stored)
+            .unwrap_or_default()
+            .locals;
+        let is_carried = self.tables.field_plan.is_carried(place.origin, place.index);
+
         self.releases.withdraw(&field);
-        let settlement = match readers.locals.is_empty() {
-            true => self.settle_unread_value(field, verdict),
-            false => Settlement::HandedOn,
+        let settlement = match (readers.is_empty(), is_carried) {
+            (true, _) => self.settle_unread_value(field, verdict),
+            (false, true) => self.settle_unread_value(field, Verdict::Leave(Decline::Carried)),
+            (false, false) => Settlement::HandedOn,
         };
         self.releases.rebind(field);
 
         if matches!(settlement, Settlement::HandedOn) {
-            match self.offer_to_readers(readers.locals) {
+            match self.offer_to_readers(readers) {
                 ReaderOffer::NobodyTook => self.note_value_no_reader_took(store),
                 ReaderOffer::NoReader | ReaderOffer::Taken | ReaderOffer::SpokenFor => {}
             }
@@ -339,7 +351,7 @@ impl Walker<'_> {
     /// What releasing the value a store into `place` displaces would free, or
     /// the reason it is left alone. Asks; records nothing.
     fn releasable_field(&self, place: FieldPlace<'_>) -> Result<OwnedField, Decline> {
-        if !is_pure_place(place.receiver) {
+        if !place.receiver.is_readable_twice() {
             return Err(Decline::ImpureReceiver);
         }
         self.field_stores.displaced_by(
@@ -348,16 +360,32 @@ impl Walker<'_> {
             place.index,
             self.is_straight_line(),
         )?;
-        let plan = self
-            .tables
-            .field_plan
-            .lookup(place.origin, place.index)
-            .ok_or(Decline::NotEligible)?;
+        let release = self.release_planned_for(place)?;
         Ok(OwnedField {
             index: place.index,
-            ty: plan.ty.clone(),
-            cleanup: plan.cleanup.clone(),
+            ty: release.ty.clone(),
+            cleanup: release.cleanup.clone(),
         })
+    }
+
+    /// The release the whole program allows for what a store into `place` displaces.
+    /// A carried field has one only where a flag tells the values apart.
+    fn release_planned_for(&self, place: FieldPlace<'_>) -> Result<&FieldRelease, Decline> {
+        let plan = &self.tables.field_plan;
+        let FieldPlace {
+            receiver,
+            index,
+            origin,
+        } = place;
+        if !plan.is_carried(origin, index) {
+            return plan.lookup(origin, index).ok_or(Decline::NotEligible);
+        }
+        match self.flag_of_carried_field(receiver, index) {
+            Some(_) => plan
+                .once_taken_over(origin, index)
+                .ok_or(Decline::NotEligible),
+            None => Err(Decline::Carried),
+        }
     }
 
     /// `true` when the walk is in the body's own statement list.
@@ -366,35 +394,13 @@ impl Walker<'_> {
     }
 }
 
-/// `true` when re-reading `expr` has no observable effect — a bare receiver
-/// (`self`, a parameter, a local), a field projection chain of one, or one of
-/// its slots at a position that is arithmetic over names. A call or a deref is
-/// excluded, so the release never evaluates a receiver a second time.
-fn is_pure_place(expr: &HirExpr) -> bool {
-    if let HirExprKind::Field(fe) | HirExprKind::SafeField(fe) = &expr.kind {
-        return is_pure_place(&fe.receiver);
-    }
-    if let HirExprKind::Cast(c) = &expr.kind {
-        return is_pure_place(&c.expr);
-    }
-    // One slot of a pure place, at a position that reads the same twice: the
-    // element of an array whose field a store writes through.
-    if let HirExprKind::Index(slot) = &expr.kind {
-        return is_pure_place(&slot.receiver) && slot.idx.is_pure_arith_leaf();
-    }
-    matches!(
-        expr.kind,
-        HirExprKind::SelfExpr | HirExprKind::Param(_) | HirExprKind::Local(_)
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::AccessBytes;
+    use axle_hir_core::verdict::{AccessBytes, ReleaseShape};
 
     use axle_hir::expr::{HirAssignExpr, HirCallExpr, HirCallTarget, HirFieldExpr};
     use axle_hir::stmt::HirStmtKind;
@@ -405,13 +411,12 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
-    use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldRelease};
+    use crate::hir_passes::memory::drop_insertion::fields::field_plan::FieldPlan;
     use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
     use crate::hir_passes::memory::drop_insertion::ledger::release::FieldReaders;
     use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
     use crate::hir_passes::memory::drop_insertion::program::collectors::FieldHolder;
     use crate::hir_passes::memory::drop_insertion::test_support::with_field_plan;
-    use crate::hir_passes::synth_destructors::field_cleanup::FieldCleanup;
 
     /// The first field of `self`.
     const FIRST_FIELD: RootedField = RootedField {
@@ -466,7 +471,7 @@ mod tests {
             FieldIndex::new(0),
             FieldRelease {
                 ty: HirType::String,
-                cleanup: FieldCleanup::FreeString,
+                cleanup: ReleaseShape::String,
             },
         )
     }
@@ -774,12 +779,11 @@ mod tests {
         });
     }
 
-    /// A constructor's first store through another object's receiver says
-    /// nothing about this object's fields: it neither releases anything nor
-    /// marks the pair as stored, so the first store to `self` is still the one
-    /// that displaces what `zero_init` left.
+    /// The object a constructor is given holds a value already, which the first store
+    /// into it releases. That store says nothing about the object being built, whose
+    /// own first store still displaces nothing.
     #[test]
-    fn test_field_store_constructor_store_through_another_receiver_does_not_mark_the_field() {
+    fn test_field_store_constructor_store_into_an_argument_releases_and_marks_nothing() {
         with_field_plan(eligible(), |w| {
             open_scope(w);
             w.field_stores = constructor_of(holder());
@@ -789,8 +793,8 @@ mod tests {
             );
             assert_eq!(
                 released_after(w, &store(parent, other_value())),
-                0,
-                "another object's old field value is not this constructor's to release"
+                1,
+                "the argument was built before the constructor ran"
             );
             assert_eq!(
                 released_after(w, &store(self_recv(), other_value())),

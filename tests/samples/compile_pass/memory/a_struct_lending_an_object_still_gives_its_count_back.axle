@@ -1,0 +1,102 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// A struct literal can hold an object somebody else releases beside a
+// `Shared<T>` it counts. The object is left to its owner and the count is
+// given back, on every way out of the function.
+use std::collections::ArrayList;
+
+class Player {
+    pub score : ArrayList<i32>;
+
+    Player() {
+        self.score = new ArrayList<i32>();
+    }
+}
+
+class Ground {
+    pub height : i32;
+
+    Ground(height : i32) {
+        self.height = height;
+    }
+}
+
+struct Both {
+    pub ground : Ground;
+    pub player : Shared<Player>;
+}
+
+struct Maybe {
+    pub ground : Ground;
+    pub player : Shared<Player> | null;
+}
+
+fn read(both : Both) : i32 {
+    return both.ground.height;
+}
+
+fn refuse(both : Both) : i32 !Exception {
+    if (both.ground.height == 1) {
+        throw Exception("refused");
+    }
+    return 0;
+}
+
+fn named(ground : Ground, player : Shared<Player>) : i32 {
+    let both : Both = Both { ground: ground, player: player };
+    return read(both);
+}
+
+fn left_early(ground : Ground, player : Shared<Player>) : i32 {
+    let both : Both = Both { ground: ground, player: player };
+    if (ground.height == 1) {
+        return read(both);
+    }
+    return 0;
+}
+
+fn handle_read_out(ground : Ground, player : Shared<Player>) : i32 {
+    let both : Both = Both { ground: ground, player: player };
+    let kept = both.player;
+    return (kept.score.size() as i32) + 1;
+}
+
+fn handle_replaced(ground : Ground, player : Shared<Player>) : i32 {
+    var both : Both = Both { ground: ground, player: player };
+    both.player = share new Player();
+    return read(both);
+}
+
+fn nullable_handle(ground : Ground, player : Shared<Player>) : i32 {
+    let maybe : Maybe = Maybe { ground: ground, player: player };
+    return maybe.ground.height;
+}
+
+fn raising(ground : Ground, player : Shared<Player>) : i32 !Exception {
+    let both : Both = Both { ground: ground, player: player };
+    return refuse(both);
+}
+
+fn left_by_a_throw(ground : Ground, player : Shared<Player>) : i32 {
+    try {
+        return raising(ground, player);
+    } catch e : Exception {
+        return 1;
+    }
+}
+
+fn main() : i32 {
+    let ground : Ground = new Ground(1);
+    var sum : i32 = 0;
+    for i of 0..10 {
+        let player : Shared<Player> = share new Player();
+        sum += named(ground, player);
+        sum += left_early(ground, player);
+        sum += handle_read_out(ground, player);
+        sum += handle_replaced(ground, player);
+        sum += nullable_handle(ground, player);
+        sum += left_by_a_throw(ground, player);
+    }
+    return sum - 60 * ground.height;
+}

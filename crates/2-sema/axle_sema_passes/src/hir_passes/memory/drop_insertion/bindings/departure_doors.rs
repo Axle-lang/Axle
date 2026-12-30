@@ -3,9 +3,9 @@
 //!
 //! A value a name owns leaves through one of a closed set of operand slots: an
 //! argument a callee keeps, an argument a constructor parks in the object, a
-//! value stored into a field, a slot or through a pointer, an enum payload, the
-//! operand of `share`, or an argument handed to a launched task. Each such slot
-//! is a **door**.
+//! value stored into a field, a slot or through a pointer, an enum payload, a slot
+//! of the literal of an array that releases it, the operand of `share`, or an
+//! argument handed to a launched task. Each such slot is a **door**.
 //!
 //! Two readers must agree on every door, or a value released by its new holder
 //! is released again at the exit: the planner that decides a name carries a
@@ -19,7 +19,9 @@
 //! a constructor's object is ever torn down depends on the binding it is
 //! stored under, and that context is the planner's to weigh
 //! (`MovedOutCollector::note_ctor_args`), which refuses a flag for the name
-//! rather than disagreeing with the table.
+//! rather than disagreeing with the table. Whether the array a literal fills releases
+//! its objects is settled before either reader runs, and reaches the table as the names
+//! such arrays took ([`DepartureDoors::placed_in_slots`]).
 //!
 //! Entry: an expression of a body, untouched or rewritten by the walk. Exit:
 //! its doors, one per slot naming a local, in slot order.
@@ -28,7 +30,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{HirExpr, HirExprKind};
 
 use super::call_moves::{self, CallMoves};
 
@@ -40,12 +42,15 @@ pub(in super::super) enum DoorSlot {
     /// Argument `i` of an allocation whose constructor parks it in an object a
     /// teardown releases.
     CtorArg(usize),
-    /// The value of a store into a field, an array slot or through a pointer.
+    /// The value of a store into a field, an array slot, through a pointer or over
+    /// the caller's value.
     StoredValue,
     /// The operand of `share`, which becomes counted storage there.
     SharedOperand,
     /// Payload `i` of an enum constructor.
     EnumPayload(usize),
+    /// Slot `i` of an array literal, in an array that releases what it holds.
+    ArraySlot(usize),
     /// The launched callee of a `spawn`.
     LaunchedCallee,
     /// Launch argument `i` the frame gives up to the task.
@@ -63,6 +68,15 @@ pub(in super::super) enum Markable {
     Never,
 }
 
+/// When a value passes its door, once the node runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(in super::super) enum Passage {
+    /// Each time: the operand is the name.
+    Always,
+    /// When its branch is taken: the operand is a choice, `c ? t : make()`.
+    OnItsBranch,
+}
+
 /// One way a local leaves at one node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) struct Door {
@@ -70,6 +84,8 @@ pub(in super::super) struct Door {
     pub(in super::super) slot: DoorSlot,
     /// The local that slot names.
     pub(in super::super) local: LocalId,
+    /// Whether the slot names it on every path.
+    pub(in super::super) passage: Passage,
 }
 
 impl Door {
@@ -80,16 +96,70 @@ impl Door {
             | DoorSlot::CtorArg(_)
             | DoorSlot::StoredValue
             | DoorSlot::SharedOperand
-            | DoorSlot::EnumPayload(_) => Markable::InPlace,
+            | DoorSlot::EnumPayload(_)
+            | DoorSlot::ArraySlot(_) => Markable::InPlace,
             DoorSlot::LaunchedCallee | DoorSlot::LaunchArg(_) => Markable::Never,
+        }
+    }
+
+    /// The read of the name in `node` this door is, readied for what replaces it: the
+    /// whole operand, or the branch of it that ends in the name.
+    ///
+    /// What replaces it may be an effect, so a `??` on the way gives up running both
+    /// its sides.
+    pub(in super::super) fn operand_to_replace(self, node: &mut HirExpr) -> Option<&mut HirExpr> {
+        let operand = self.slot.operand_mut(node)?;
+        match self.passage {
+            Passage::Always => Some(operand),
+            Passage::OnItsBranch => {
+                operand.withdraw_branchless_coalesce();
+                operand.choice_operand_reading_mut(self.local)
+            }
         }
     }
 }
 
 impl DoorSlot {
-    /// The operand of `node` this slot names, for the walk to mark in place.
-    /// `None` when `node` has no such operand.
-    pub(in super::super) fn operand_mut(self, node: &mut HirExpr) -> Option<&mut HirExpr> {
+    /// The one door of a slot whose operand is `local`.
+    fn door_of(self, local: LocalId) -> Door {
+        Door {
+            slot: self,
+            local,
+            passage: Passage::Always,
+        }
+    }
+
+    /// The doors of the slot `operand` stands in: the local it names, or the one each
+    /// branch of a choice ends in.
+    ///
+    /// A name is read through the casts that keep its value and never through a block.
+    /// A block's tail is no name the walk can mark: the walk rewrites a value block
+    /// before it reaches the statement holding it, and the tail it hoists is a
+    /// temporary, so `self.items = { let buf = ..; buf }` would be a door the plan
+    /// counts for `buf` and the walk never meets — and the flag, declared inside
+    /// the block, is out of scope at the store. Such a departure is still a move
+    /// (`bindings::moved_out` reads it through the block), which keeps the name's
+    /// release withheld body-wide: a leak on the paths that skip it, never a
+    /// second release.
+    fn doors_in(self, operand: &HirExpr) -> Vec<Door> {
+        let passage = match operand.peel_casts().is_branching_value() {
+            true => Passage::OnItsBranch,
+            false => Passage::Always,
+        };
+        operand
+            .choice_operands()
+            .into_iter()
+            .filter_map(HirExpr::reads_local_under_casts)
+            .map(|local| Door {
+                slot: self,
+                local,
+                passage,
+            })
+            .collect()
+    }
+
+    /// The operand of `node` in this slot, `None` when `node` has no such operand.
+    fn operand_mut(self, node: &mut HirExpr) -> Option<&mut HirExpr> {
         match self {
             DoorSlot::CtorArg(index) => node
                 .allocation_args_mut()
@@ -118,24 +188,15 @@ impl DoorSlot {
                 };
                 payload.get_mut(index)
             }
+            DoorSlot::ArraySlot(index) => {
+                let HirExprKind::ArrayInit(values) = &mut node.kind else {
+                    return None;
+                };
+                values.get_mut(index)
+            }
             DoorSlot::LaunchedCallee | DoorSlot::LaunchArg(_) => None,
         }
     }
-}
-
-/// The local an operand hands over at its door, read through the casts that
-/// keep its value and never through a block.
-///
-/// A block's tail is no name the walk can mark: the walk rewrites a value block
-/// before it reaches the statement holding it, and the tail it hoists is a
-/// temporary, so `self.items = { let buf = ..; buf }` would be a door the plan
-/// counts for `buf` and the walk never meets — and the flag, declared inside
-/// the block, is out of scope at the store. Such a departure is still a move
-/// (`bindings::moved_out` reads it through the block), which keeps the name's
-/// release withheld body-wide: a leak on the paths that skip it, never a
-/// second release.
-fn named_at_the_door(operand: &HirExpr) -> Option<LocalId> {
-    operand.reads_local_under_casts()
 }
 
 /// The one table of doors; see the module doc.
@@ -146,9 +207,19 @@ pub(in super::super) struct DepartureDoors<'a> {
     /// The classes whose teardown releases what their constructor parks: an
     /// argument parked in any other object gains no releaser.
     pub(in super::super) destructors: &'a HashSet<TypeId>,
+    /// The names whose objects an array of the body releases from its slots
+    /// (`elements::placed_names`); `None` where no array of it was judged, and a
+    /// literal is then no door.
+    pub(in super::super) placed_in_slots: Option<&'a HashSet<LocalId>>,
 }
 
 impl DepartureDoors<'_> {
+    /// `true` when an array of the body releases the object `local` names.
+    pub(in super::super) fn array_takes(&self, local: LocalId) -> bool {
+        self.placed_in_slots
+            .is_some_and(|names| names.contains(&local))
+    }
+
     /// The doors at `node` itself, its operands' own doors excluded.
     ///
     /// A strong-refcounted operand of a constructor or an enum payload is
@@ -160,66 +231,47 @@ impl DepartureDoors<'_> {
                 .iter()
                 .enumerate()
                 .filter(|(index, _)| self.calls.keeps_argument(node, *index))
-                .filter_map(|(index, arg)| {
-                    named_at_the_door(arg).map(|local| Door {
-                        slot: DoorSlot::CallArg(index),
-                        local,
-                    })
-                })
+                .flat_map(|(index, arg)| DoorSlot::CallArg(index).doors_in(arg))
                 .collect(),
             HirExprKind::HeapAlloc(_)
             | HirExprKind::StackAlloc(_)
             | HirExprKind::SharedAlloc(_)
             | HirExprKind::ArenaAlloc(_) => self.constructor_doors(node),
-            HirExprKind::Assign(assign) => match &assign.target {
-                HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_) => {
-                    named_at_the_door(&assign.value)
-                        .map(|local| Door {
-                            slot: DoorSlot::StoredValue,
-                            local,
-                        })
-                        .into_iter()
-                        .collect()
-                }
-                HirLValue::Local(_) | HirLValue::Param(_) | HirLValue::Error => Vec::new(),
+            HirExprKind::Assign(assign) => match assign.target.is_memory_place() {
+                true => DoorSlot::StoredValue.doors_in(&assign.value),
+                false => Vec::new(),
             },
             // Read as `ReleasedElsewhere::consumed_by_transition` reads it, through
             // every wrapper: the withholding a flag lifts and the door that sets
             // the flag must name the same local.
             HirExprKind::ShareOwned(inner) => inner
                 .peel_to_local()
-                .map(|local| Door {
-                    slot: DoorSlot::SharedOperand,
-                    local,
-                })
+                .map(|local| DoorSlot::SharedOperand.door_of(local))
                 .into_iter()
                 .collect(),
             HirExprKind::EnumCtor { payload, .. } => payload
                 .iter()
                 .enumerate()
                 .filter(|(_, value)| !value.ty.is_strong_refcounted())
-                .filter_map(|(index, value)| {
-                    named_at_the_door(value).map(|local| Door {
-                        slot: DoorSlot::EnumPayload(index),
-                        local,
-                    })
-                })
+                .flat_map(|(index, value)| DoorSlot::EnumPayload(index).doors_in(value))
+                .collect(),
+            HirExprKind::ArrayInit(values) => values
+                .iter()
+                .enumerate()
+                .flat_map(|(index, value)| DoorSlot::ArraySlot(index).doors_in(value))
+                .filter(|door| self.array_takes(door.local))
                 .collect(),
             HirExprKind::Spawn(spawn) => {
-                let callee = spawn.call.reads_local().map(|local| Door {
-                    slot: DoorSlot::LaunchedCallee,
-                    local,
-                });
+                let callee = spawn.call.reads_local();
+                let callee = callee.map(|local| DoorSlot::LaunchedCallee.door_of(local));
                 let given_up = spawn
                     .launch_args()
                     .iter()
                     .enumerate()
                     .filter(|(index, _)| spawn.arg_handover(*index).frame_gives_up())
                     .filter_map(|(index, arg)| {
-                        arg.reads_local().map(|local| Door {
-                            slot: DoorSlot::LaunchArg(index),
-                            local,
-                        })
+                        arg.reads_local()
+                            .map(|local| DoorSlot::LaunchArg(index).door_of(local))
                     });
                 callee.into_iter().chain(given_up).collect()
             }
@@ -249,7 +301,6 @@ impl DepartureDoors<'_> {
             | HirExprKind::Unary(_)
             | HirExprKind::NewArray(_)
             | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
             | HirExprKind::HeapArrayInit { .. }
             | HirExprKind::ArrayConcat { .. }
             | HirExprKind::ArrayRepeat { .. }
@@ -302,12 +353,7 @@ impl DepartureDoors<'_> {
             .into_iter()
             .enumerate()
             .filter(|(_, arg)| !arg.value.ty.is_strong_refcounted() && arg.retains())
-            .filter_map(|(index, arg)| {
-                named_at_the_door(arg.value).map(|local| Door {
-                    slot: DoorSlot::CtorArg(index),
-                    local,
-                })
-            })
+            .flat_map(|(index, arg)| DoorSlot::CtorArg(index).doors_in(arg.value))
             .collect()
     }
 
@@ -325,11 +371,19 @@ impl DepartureDoors<'_> {
         nodes
     }
 
-    /// The doors on the spine of `expr`, every one of them, for the planner
-    /// that counts a departure there as unconditional at its depth.
+    /// The doors at `node` a value passes whenever `node` runs.
+    fn always_passed_at(&self, node: &HirExpr) -> impl Iterator<Item = Door> {
+        let doors = self.at(node).into_iter();
+        doors.filter(|door| door.passage == Passage::Always)
+    }
+
+    /// The doors `expr` passes whenever it runs, every one of them, for the
+    /// planner that counts a departure there as unconditional at its depth.
     pub(in super::super) fn on_spine(&self, expr: &HirExpr) -> Vec<Door> {
         let mut doors = Vec::new();
-        call_moves::for_each_spine_node(expr, &mut |node| doors.extend(self.at(node)));
+        call_moves::for_each_spine_node(expr, &mut |node| {
+            doors.extend(self.always_passed_at(node));
+        });
         doors
     }
 
@@ -339,7 +393,7 @@ impl DepartureDoors<'_> {
         let mut doors = Vec::new();
         call_moves::for_each_spine_node(expr, &mut |node| {
             if node.id.names_one_node() {
-                doors.extend(self.at(node));
+                doors.extend(self.always_passed_at(node));
             }
         });
         doors
@@ -349,10 +403,10 @@ impl DepartureDoors<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
     use axle_hir_core::positions::FieldIndex;
 
-    use axle_hir::expr::HirAssignExpr;
+    use axle_hir::expr::{HirAssignExpr, HirLValue};
     use axle_hir::program::HirProgram;
     use axle_hir::stmt::HirBlock;
 
@@ -363,12 +417,26 @@ mod tests {
     use crate::tests;
 
     const STORED: LocalId = LocalId::new(3);
+    const OTHER: LocalId = LocalId::new(4);
 
     fn sp() -> Span {
         Span::new(0, 1)
     }
 
-    /// `self.f = <value>`, the node a store door sits at.
+    /// `<target> = <value>`, the node a store door sits at.
+    fn store(target: HirLValue, value: HirExpr) -> HirExpr {
+        HirExpr::new(
+            HirNodeId::new(2),
+            sp(),
+            value.ty.clone(),
+            HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(value),
+            }),
+        )
+    }
+
+    /// `self.f = <value>`.
     fn field_store(value: HirExpr) -> HirExpr {
         let receiver = HirExpr::new(
             HirNodeId::new(1),
@@ -376,39 +444,56 @@ mod tests {
             value.ty.clone(),
             HirExprKind::SelfExpr,
         );
-        HirExpr::new(
-            HirNodeId::new(2),
-            sp(),
-            value.ty.clone(),
-            HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Field {
-                    receiver: Box::new(receiver),
-                    index: FieldIndex::new(0),
-                    origin: TypeId::new(1),
-                    bytes: Default::default(),
-                },
-                value: Box::new(value),
-            }),
-        )
+        let field = HirLValue::Field {
+            receiver: Box::new(receiver),
+            index: FieldIndex::new(0),
+            origin: TypeId::new(1),
+            bytes: Default::default(),
+        };
+        store(field, value)
     }
 
     fn doors_at(node: &HirExpr) -> Vec<Door> {
         with_program_tables(&HirProgram::new(), |tables| {
-            tables.departure_doors().at(node)
+            tables.departure_doors(None).at(node)
         })
     }
 
-    /// A name stored into a field leaves through the store.
+    /// A name stored into a field, or over the value a `mut` parameter is, leaves
+    /// through the store; one stored into another name of the frame stays.
     #[test]
-    fn test_departure_doors_a_name_stored_into_a_field_is_a_door() {
-        let doors = doors_at(&field_store(local_operand(STORED)));
-        assert_eq!(
-            doors,
-            vec![Door {
-                slot: DoorSlot::StoredValue,
+    fn test_departure_doors_a_name_stored_past_the_frame_is_a_door() {
+        let door = Door {
+            slot: DoorSlot::StoredValue,
+            local: STORED,
+            passage: Passage::Always,
+        };
+        let stored = || local_operand(STORED);
+        let into_caller = store(HirLValue::Param(ParamId::new(0)), stored());
+        let into_local = store(HirLValue::Local(OTHER), stored());
+
+        assert_eq!(doors_at(&field_store(stored())), [door]);
+        assert_eq!(doors_at(&into_caller), [door]);
+        assert_eq!(doors_at(&into_local), []);
+    }
+
+    /// A slot of a literal takes a name when the array it fills releases it.
+    #[test]
+    fn test_departure_doors_a_slot_is_a_door_for_the_names_an_array_took() {
+        let values = vec![local_operand(OTHER), local_operand(STORED)];
+        let ty = values[0].ty.clone();
+        let literal = HirExpr::new(HirNodeId::new(5), sp(), ty, HirExprKind::ArrayInit(values));
+        let taken = HashSet::from([STORED]);
+
+        with_program_tables(&HirProgram::new(), |tables| {
+            assert_eq!(tables.departure_doors(None).at(&literal), []);
+            let door = Door {
+                slot: DoorSlot::ArraySlot(1),
                 local: STORED,
-            }]
-        );
+                passage: Passage::Always,
+            };
+            assert_eq!(tables.departure_doors(Some(&taken)).at(&literal), [door]);
+        });
     }
 
     /// A value block whose tail is the name is no door of it: the walk

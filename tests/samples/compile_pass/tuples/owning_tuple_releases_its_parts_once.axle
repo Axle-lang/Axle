@@ -1,0 +1,166 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: literal 1
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: replaced 8
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: given 5
+// EXPECTED_STDOUT: drop 105
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: unpacked 110
+// EXPECTED_STDOUT: drop 106
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: temporary 106
+// EXPECTED_STDOUT: drop 107
+// EXPECTED_STDOUT: drop 7
+// EXPECTED_STDOUT: nested 114
+// EXPECTED_STDOUT: drop 8
+// EXPECTED_STDOUT: drop 9
+// EXPECTED_STDOUT: in array 17
+// EXPECTED_STDOUT: drop 10
+// EXPECTED_STDOUT: drop 11
+// EXPECTED_STDOUT: in field 11
+// EXPECTED_STDOUT: drop 12
+// EXPECTED_STDOUT: awaited 12
+// EXPECTED_STDOUT: drop 13
+// EXPECTED_STDOUT: lent 26
+// EXPECTED_STDOUT: drop 14
+// EXPECTED_STDOUT: counted 42
+// EXPECTED_STDOUT: drop 15
+// EXPECTED_STDOUT: thrown 0
+// ALLOC_BALANCED
+// An owning tuple releases what it holds once, on every way it is built, handed
+// over and left: a literal, a call's result, a task's, a part of another value.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        println("drop ${self.v}");
+    }
+}
+
+class Box {
+    pub held : (Node, i32);
+
+    Box(n : i32) {
+        self.held = (new Node(n), 1);
+    }
+}
+
+fn pair(n : i32) : (Node, i32) {
+    return (new Node(n), 1);
+}
+
+fn two(n : i32) : (Node, Node) {
+    return (new Node(n), new Node(n + 100));
+}
+
+fn later(n : i32) : (node: Node, k: i32) {
+    sleep(1);
+    return (new Node(n), 1);
+}
+
+fn look(t : (Node, i32)) : i32 {
+    return t.0.v + t.1;
+}
+
+fn eat(own t : (Node, i32)) : i32 {
+    return t.0.v + t.1;
+}
+
+fn literal() : i32 {
+    let t = (new Node(1), 1);
+    return t.0.v;
+}
+
+fn replaced() : i32 {
+    var t = pair(2);
+    t = pair(3);
+    return look(t) + look(t);
+}
+
+fn given() : i32 {
+    let t = pair(4);
+    return eat(own t);
+}
+
+fn unpacked() : i32 {
+    let (a, b) = two(5);
+    return a.v + b.v;
+}
+
+fn temporary() : i32 {
+    return two(6).1.v;
+}
+
+fn nested() : i32 {
+    let t = ((new Node(7), 1), new Node(107));
+    return ((t.0)).0.v + t.1.v;
+}
+
+fn inArray() : i32 {
+    let a = [pair(8), pair(9)];
+    return a[0].0.v + a[1].0.v;
+}
+
+fn inField() : i32 {
+    let b = new Box(10);
+    b.held = pair(11);
+    return b.held.0.v;
+}
+
+fn awaited() : i32 {
+    let t = await spawn later(12);
+    return t.node.v;
+}
+
+// The object has another name, which releases it: the tuple only looks at it. Its
+// type is its own, since what one tuple borrows is in doubt for all of its type.
+fn lent() : i32 {
+    let k = new Node(13);
+    let t = (k, true);
+    return t.0.v + k.v;
+}
+
+fn counted() : i32 {
+    let s = share new Node(14);
+    let t = (s, 1);
+    return t.0.v + t.0.v + s.v;
+}
+
+fn left(n : i32) : i32 ! Exception {
+    let t = pair(n);
+    if (n == 15) {
+        throw Exception("left");
+    }
+    return t.0.v;
+}
+
+fn thrown() : i32 {
+    try {
+        return left(15);
+    } catch e : Exception {
+        return 0;
+    }
+}
+
+fn main() : i32 {
+    println("literal ${literal()}");
+    println("replaced ${replaced()}");
+    println("given ${given()}");
+    println("unpacked ${unpacked()}");
+    println("temporary ${temporary()}");
+    println("nested ${nested()}");
+    println("in array ${inArray()}");
+    println("in field ${inField()}");
+    println("awaited ${awaited()}");
+    println("lent ${lent()}");
+    println("counted ${counted()}");
+    println("thrown ${thrown()}");
+    return 0;
+}

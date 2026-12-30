@@ -1,0 +1,109 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: enum
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: 4
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: raised
+// EXPECTED_STDOUT: struct
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: 4
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: raised
+// EXPECTED_STDOUT: tuple
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: 4
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: raised
+// EXPECTED_STDOUT: array
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: 4
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: raised
+// EXPECTED_STDOUT: returned
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: 4
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: raised
+// ALLOC_BALANCED
+//
+// A new object is put in an enum, a struct, a tuple or an array, and the next value raises. Nothing was
+// built to hold the object, so it is released on the way out.
+
+class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    drop() { println("drop ${self.v}"); }
+}
+
+enum Slot { Full(Node, i32), Empty }
+
+struct Pack { node : Node; k : i32; }
+
+@inline(never)
+fn made(v : i32) : Node { return new Node(v); }
+
+@inline(never)
+fn number(fails : bool) : i32 !Exception {
+    if (fails) { throw Exception("m"); }
+    return 4;
+}
+
+@inline(never)
+fn in_an_enum(fails : bool) : i32 !Exception {
+    let slot = Slot::Full(made(1), number(fails));
+    return match slot { Slot::Full(node, k) => k, Slot::Empty => 0, };
+}
+
+@inline(never)
+fn in_a_struct(fails : bool) : i32 !Exception {
+    let pack = Pack { node: made(2), k: number(fails) };
+    return pack.k;
+}
+
+@inline(never)
+fn in_a_tuple(fails : bool) : i32 !Exception {
+    let pair = (made(3), number(fails));
+    return pair.1;
+}
+
+@inline(never)
+fn in_an_array(fails : bool) : i32 !Exception {
+    let nodes = [made(5), made(6), new Node(number(fails))];
+    return nodes[2].v;
+}
+
+@inline(never)
+fn packed(fails : bool) : Pack !Exception { return Pack { node: made(4), k: number(fails) }; }
+
+@inline(never)
+fn returned(fails : bool) : i32 !Exception {
+    let pack = packed(fails);
+    return pack.k;
+}
+
+fn main() : i32 {
+    println("enum");
+    for fails of [false, true] {
+        try { println("${in_an_enum(fails)}"); } catch _ : Exception { println("raised"); }
+    }
+    println("struct");
+    for fails of [false, true] {
+        try { println("${in_a_struct(fails)}"); } catch _ : Exception { println("raised"); }
+    }
+    println("tuple");
+    for fails of [false, true] {
+        try { println("${in_a_tuple(fails)}"); } catch _ : Exception { println("raised"); }
+    }
+    println("array");
+    for fails of [false, true] {
+        try { println("${in_an_array(fails)}"); } catch _ : Exception { println("raised"); }
+    }
+    println("returned");
+    for fails of [false, true] {
+        try { println("${returned(fails)}"); } catch _ : Exception { println("raised"); }
+    }
+    return 0;
+}

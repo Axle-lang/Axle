@@ -1,0 +1,20 @@
+// EXPECT_ERROR: E0001
+// Each slot of the array holds a count of the object, and the release of a
+// `T | null` over an inline array would have to be conditioned on the present flag,
+// which no drop path emits. The type is refused rather than leaking the two objects.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+}
+
+fn count(nodes : Shared<Node>[2] | null) : i32 {
+    return 0;
+}
+
+fn main() : i32 {
+    return 0;
+}

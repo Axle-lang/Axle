@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0741
+// An enum is one of its variants: `new` has nothing to build.
+
+enum Mode { Fast, Slow }
+
+fn main() : i32 {
+    let mode = new Mode();
+    return 0;
+}

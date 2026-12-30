@@ -1,0 +1,72 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: -0 -7 -1 checked
+// EXPECTED_STDOUT: -10 -11 -12 never dropped
+// EXPECTED_STDOUT: -10 -11 -12 dropped once
+// ALLOC_BALANCED
+//
+// Storing a nullable checked against `null` in a slot gives the object to the array, and a
+// `drop` of a slot on one path empties it on that path only. Neither stops the array from
+// releasing what its slots hold.
+
+class Part {
+    pub value : i32;
+
+    Part(value : i32) {
+        self.value = value;
+    }
+
+    drop() {
+        print("-${self.value} ");
+    }
+}
+
+class Table {
+    pub parts : Part[];
+
+    Table() {
+        self.parts = new Part[2];
+        for (i of 0..2) {
+            self.parts[i] = new Part(i);
+        }
+    }
+}
+
+fn find(value : i32) : Part | null {
+    if (value < 0) {
+        return null;
+    }
+    return new Part(value);
+}
+
+fn storeFound(mut table : Table, value : i32) : void {
+    let found = find(value);
+    if (found != null) {
+        table.parts[0] = found;
+    }
+}
+
+fn checkedStore() : void {
+    var table = new Table();
+    storeFound(mut table, 7);
+    storeFound(mut table, -1);
+}
+
+fn conditionalDrop(dropped : i32) : void {
+    var parts = new Part[1];
+    for (i of 0..3) {
+        if (i == dropped) {
+            drop parts[0];
+        }
+        parts[0] = new Part(10 + i);
+    }
+}
+
+fn main() : i32 {
+    checkedStore();
+    println("checked");
+    conditionalDrop(9);
+    println("never dropped");
+    conditionalDrop(1);
+    println("dropped once");
+    return 0;
+}

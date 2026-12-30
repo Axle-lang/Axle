@@ -14,11 +14,24 @@ mod disqualifier;
 #[cfg(test)]
 mod enum_view_tests;
 pub(super) mod field_plan;
+mod field_release;
 pub(super) mod field_store;
+#[cfg(test)]
+mod inside_view_tests;
+#[cfg(test)]
+mod literal_field_tests;
+#[cfg(test)]
+mod literal_view_tests;
+mod literal_views;
+mod local_views;
+#[cfg(test)]
+mod object_view_tests;
 mod snapshot;
 #[cfg(test)]
 mod store_order_tests;
 pub(super) mod store_rule;
+#[cfg(test)]
+mod struct_field_tests;
 pub(super) mod taken_field;
 #[cfg(test)]
 mod taken_field_tests;

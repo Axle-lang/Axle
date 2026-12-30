@@ -107,10 +107,7 @@ fn null_guard_ternary(
     member: HirExpr,
     span: Span,
 ) -> HirExpr {
-    let result_ty = match &member.ty {
-        HirType::Nullable(_) => member.ty.clone(),
-        other => HirType::Nullable(Box::new(other.clone())),
-    };
+    let result_ty = member.ty.clone().or_null();
     let cond = null_test(ctx, CmpOp::Eq, tmp, recv_ty, span);
     let then_e = literals::null_literal(ctx, span);
     ctx.make_expr(

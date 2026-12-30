@@ -47,6 +47,8 @@
 │      borrows; stamps only)                                 │
 │    → site_constructor (the ctor each compiler-built        │
 │      allocation site runs)                                 │
+│    → returned_choice (one `return` per arm of a returned   │
+│      `?:` or `match`, so each path is an exit)             │
 │    → synth_destructors (field-freeing destructors:         │
 │      fresh ids, after the freeze, before any check)        │
 │    → bound_dispatch (a trait call with one body to run     │
@@ -91,6 +93,8 @@
 │                               the scrutinee payload slot   │
 │    ownership::check         — E0281/E0501/E0502/E0504/     │
 │                               E0505/E0506/E0513            │
+│    flow::check              — E0001/E0008/E0009/E0010/     │
+│                               E0013                        │
 │    ⟂ own_arg_temps::run     — name an owned rvalue in      │
 │                               argument position            │
 │    ⟂ rebound_shared_params::run — bind a Shared<T> param   │
@@ -111,8 +115,6 @@
 │                               at every exit edge           │
 │    ⟂ shared_trait_destroy::run — one release per trait     │
 │    exception_check::check   — E0005 / E0014                │
-│    flow::check              — E0001/E0008/E0009/E0010/     │
-│                               E0013                        │
 │    ctor_field_init::check   — E0740 / E0777                │
 │    return_type::check       — E0001                        │
 │    ⟂ return_widening::run   — widen return exprs           │

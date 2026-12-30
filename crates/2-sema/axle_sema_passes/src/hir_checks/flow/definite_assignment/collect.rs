@@ -13,7 +13,7 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
-use axle_hir::program::HirFunction;
+use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
@@ -23,9 +23,9 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 /// excluded because codegen always materialises a slot for it (no ICE
 /// to guard) and a flow-only read could misjudge an assignment that
 /// happened through the escaped pointer.
-pub(super) fn collect_tracked(f: &HirFunction) -> HashSet<LocalId> {
+pub(super) fn collect_tracked(f: &HirFunction, program: &HirProgram) -> HashSet<LocalId> {
     let mut uninit = HashSet::new();
-    collect_uninit_decls(&f.body, &mut uninit);
+    collect_uninit_decls(&f.body, program, &mut uninit);
     if uninit.is_empty() {
         return uninit;
     }
@@ -51,34 +51,38 @@ pub(super) fn collect_assigned_anywhere(f: &HirFunction) -> HashSet<LocalId> {
 }
 
 /// Walk the body collecting every `let x : T;` whose declaration has
-/// no initialiser AND whose type fits in an SSA value (the `Direct`
-/// candidates — the only shape codegen ICEs on without an init). An
-/// aggregate slot declared bare is a buffer on the alloca path, not a
-/// tracked binding. A re-declaration with an initialiser of the same
-/// id can't happen — each `let` mints a fresh `LocalId` — so a plain
-/// insert is sound.
-fn collect_uninit_decls(block: &HirBlock, out: &mut HashSet<LocalId>) {
-    let mut scan = UninitDeclScan { out };
+/// no initialiser and whose type is read whole ([`is_read_whole`]).
+///
+/// Each `let` mints a fresh `LocalId`, so an id is declared once.
+fn collect_uninit_decls(block: &HirBlock, program: &HirProgram, out: &mut HashSet<LocalId>) {
+    let mut scan = UninitDeclScan { program, out };
     scan.visit_block(block);
 }
 
-/// A bare declaration is trackable when its type is an SSA-fitting
-/// scalar / pointer that `slot_class` could downgrade to `Direct`.
-/// `Unit` and `Error` are excluded: a `Unit` slot carries no value to
-/// read uninitialised, and an `Error`-typed sub-tree was already
-/// diagnosed upstream — flagging a read of it would only cascade.
-fn is_trackable_ty(ty: &axle_hir_core::ty::HirType) -> bool {
-    !matches!(ty, HirType::Unit | HirType::Error) && ty.fits_in_ssa_value()
+/// Whether a value of `ty` is given by one store: a scalar, a pointer, the buffer of a
+/// `T[]`, a function, a task, an enum.
+///
+/// A struct, a tuple or a fixed array is storage of its own, which a program may fill
+/// part by part, so it is not tracked. Nor are `Unit`, which holds no value, and `Error`,
+/// already diagnosed.
+fn is_read_whole(ty: &HirType, program: &HirProgram) -> bool {
+    match ty {
+        HirType::Unit | HirType::Error => false,
+        HirType::Function(_) | HirType::Future(_) => true,
+        HirType::User(id) => program.is_enum_type(*id),
+        _ => ty.fits_in_ssa_value() || ty.is_dynamic_array(),
+    }
 }
 
 struct UninitDeclScan<'a> {
+    program: &'a HirProgram,
     out: &'a mut HashSet<LocalId>,
 }
 
 impl<'a> HirVisit for UninitDeclScan<'a> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
         if let HirStmtKind::VariableDecl(v) = &stmt.kind {
-            if v.init.is_none() && is_trackable_ty(&v.ty) {
+            if v.init.is_none() && is_read_whole(&v.ty, self.program) {
                 self.out.insert(v.local);
             }
         }
@@ -201,7 +205,7 @@ mod tests {
     #[test]
     fn test_collect_tracked_scalar_uninit_is_tracked() {
         let f = fun(vec![uninit_decl(HirType::I32, 0)]);
-        let tracked = collect_tracked(&f);
+        let tracked = collect_tracked(&f, &HirProgram::default());
         assert_eq!(tracked, [LocalId::new(0)].into_iter().collect());
     }
 
@@ -220,12 +224,11 @@ mod tests {
             sp(),
         );
         let f = fun(vec![decl]);
-        assert!(collect_tracked(&f).is_empty());
+        assert!(collect_tracked(&f, &HirProgram::default()).is_empty());
     }
 
-    /// An aggregate type (a fixed-size array) declared bare is a
-    /// materialised alloca buffer, never an ICE risk — `is_trackable_ty`
-    /// must exclude it even though it is otherwise a "bare declaration".
+    /// A fixed array is storage from its declaration on: a program may fill it slot by
+    /// slot, so no single store defines it.
     #[test]
     fn test_collect_tracked_aggregate_type_is_untracked() {
         let array_ty = HirType::Array {
@@ -234,7 +237,7 @@ mod tests {
         };
         let f = fun(vec![uninit_decl(array_ty, 0)]);
         assert!(
-            collect_tracked(&f).is_empty(),
+            collect_tracked(&f, &HirProgram::default()).is_empty(),
             "an aggregate slot must never be tracked by the definite-assignment rule"
         );
     }
@@ -260,7 +263,7 @@ mod tests {
         let stmt = HirStmt::new(HirStmtKind::Expression(addr), sp());
         let f = fun(vec![uninit_decl(HirType::I32, 0), stmt]);
         assert!(
-            collect_tracked(&f).is_empty(),
+            collect_tracked(&f, &HirProgram::default()).is_empty(),
             "an address-taken local must be excluded from tracking"
         );
     }

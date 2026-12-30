@@ -13,30 +13,35 @@
 //! callee that takes it over may do exactly that to the object the view was read
 //! from.
 //!
-//! Which way it errs: a call that names no body, a function value, a lambda, a
+//! A trait call runs one body among the declarers of its slot, and counts as a call to
+//! each of them.
+//!
+//! Which way it errs: a call whose bodies are not all known, a function value, a lambda, a
 //! launch, a suspension, a monitor, an address taken and a constructor the site
 //! does not resolve each make the function a writer of **every** field. The
 //! answer only ever grows, so a doubt keeps the field disqualified — a leak,
 //! never a release under a live view.
 //!
-//! Entry: filled while each body is walked. Exit: read once, after the last body,
+//! Entry: a lowered program, walked once. Exit: read after the last body,
 //! through the [`CallerReach`](super::CallerReach) that closes it over
 //! the call graph.
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::verdict::FieldSlot;
+use axle_hir_core::ids::FunctionId;
+use axle_hir_core::verdict::{FieldSlot, HirFunctionKind};
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 /// The functions that do something to an object's storage, told apart by whose
 /// object it is.
 #[derive(Default)]
-pub(super) struct Doers {
+pub(super) struct ActingFunctions {
     /// They do it to an object that may be anybody's: whoever runs them feels it.
     pub(super) anywhere: HashSet<FunctionId>,
     /// Constructors, on the object they are building. The object is new, so no view
@@ -45,10 +50,10 @@ pub(super) struct Doers {
     pub(super) own_object: HashSet<FunctionId>,
 }
 
-impl Doers {
+impl ActingFunctions {
     fn note(&mut self, function: FunctionId, target: Target) {
         match target {
-            Target::Anybodys => self.anywhere.insert(function),
+            Target::OfAnyone => self.anywhere.insert(function),
             Target::UnderConstruction => self.own_object.insert(function),
         };
     }
@@ -57,16 +62,63 @@ impl Doers {
 /// Whose object a write lands on.
 #[derive(Clone, Copy)]
 enum Target {
-    Anybodys,
+    OfAnyone,
     /// The one the running constructor is building.
     UnderConstruction,
+}
+
+/// What a store replaces in a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(in crate::hir_passes::memory) enum FieldPart {
+    /// All it holds: `h.kids = …`.
+    Whole(FieldSlot),
+    /// What one slot of the buffer it holds names: `h.kids[i] = …`.
+    Element(FieldSlot),
+}
+
+impl FieldPart {
+    /// What `expr` itself stores into, with the object the field belongs to.
+    pub(super) fn stored_by(expr: &HirExpr) -> Option<(Self, &HirExpr)> {
+        if let Some(write) = expr.field_write() {
+            return Some((Self::Whole(write.slot()), write.receiver));
+        }
+        let HirExprKind::Assign(store) = &expr.kind else {
+            return None;
+        };
+        let HirLValue::Index { receiver, .. } = &store.target else {
+            return None;
+        };
+        let HirExprKind::Field(buffer) = &receiver.peel_transparent().kind else {
+            return None;
+        };
+        let field = FieldSlot {
+            origin: buffer.origin,
+            index: buffer.index,
+        };
+        Some((Self::Element(field), &buffer.receiver))
+    }
+}
+
+/// The body a call or a `new` runs, as far as the program names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum BodyRun {
+    /// No user code.
+    Nothing,
+    /// This function, on objects the caller has.
+    Called(FunctionId),
+    /// One of these, on objects the caller has: the declarers a trait call may reach.
+    OneOf(Vec<FunctionId>),
+    /// This constructor, on an object it is given to build.
+    Building(FunctionId),
+    /// A user body nobody can name here.
+    Unnamed,
 }
 
 /// What the walked bodies say about which functions store into which fields.
 #[derive(Default)]
 pub(in crate::hir_passes::memory) struct FieldWriters {
-    /// The functions that store into each field themselves.
-    pub(super) stores: HashMap<FieldSlot, Doers>,
+    /// The functions that store into each part of a field themselves.
+    pub(super) stores: HashMap<FieldPart, ActingFunctions>,
     /// The functions that may store into any field: they run code the walk
     /// cannot follow.
     pub(super) unbounded: HashSet<FunctionId>,
@@ -80,61 +132,59 @@ pub(in crate::hir_passes::memory) struct FieldWriters {
     /// The functions that may release an object they did not allocate: one that
     /// overwrites a pointer-carrying place, runs a release statement or passes a
     /// pointer to a callee that takes it over.
-    pub(super) releasers: Doers,
-    /// The classes some class extends: a method call on one may run a
-    /// descendant's override, a body the call does not name.
-    overridable_classes: HashSet<TypeId>,
+    pub(super) releasers: ActingFunctions,
 }
 
 impl FieldWriters {
-    /// A walk that has recorded nothing yet, where a method call on one of
-    /// `overridable_classes` may run an override it does not name.
-    pub(in crate::hir_passes::memory) fn over(
-        overridable_classes: HashSet<TypeId>,
-        constructors: HashSet<FunctionId>,
-    ) -> Self {
-        Self {
-            overridable_classes,
-            constructors,
+    /// What every body a run of `program` may execute does itself.
+    pub(in crate::hir_passes::memory) fn of(program: &HirProgram, facts: &OwnershipFacts) -> Self {
+        let mut writers = Self {
+            constructors: program
+                .iter_runnable_functions()
+                .filter(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
+                .map(|f| f.id)
+                .collect(),
             ..Default::default()
+        };
+        for f in program.iter_runnable_functions() {
+            let mut body = BodyWalk {
+                writers: &mut writers,
+                function: f.id,
+                facts,
+            };
+            walk_hir_function(&mut body, f);
         }
+        writers
     }
 
     /// `function` evaluates `expr`; record what that node alone lets it write.
-    pub(in crate::hir_passes::memory) fn note_expr(
-        &mut self,
-        function: FunctionId,
-        expr: &HirExpr,
-        facts: &OwnershipFacts,
-    ) {
-        let write = expr.field_write();
-        let target = match write.as_ref() {
-            Some(write) if self.builds(function, write.receiver) => Target::UnderConstruction,
-            Some(_) | None => Target::Anybodys,
+    fn note_expr(&mut self, function: FunctionId, expr: &HirExpr, facts: &OwnershipFacts) {
+        let store = FieldPart::stored_by(expr);
+        let target = match store {
+            Some((_, holder)) if self.builds(function, holder) => Target::UnderConstruction,
+            Some(_) | None => Target::OfAnyone,
         };
-        if let Some(write) = write {
-            let storing = self.stores.entry(write.slot()).or_default();
-            storing.note(function, target);
+        if let Some((part, _)) = store {
+            self.stores.entry(part).or_default().note(function, target);
         }
         if expr.kind.runs_code_the_walk_cannot_follow() {
             self.unbounded.insert(function);
         }
-        if let HirExprKind::Assign(assign) = &expr.kind {
-            if !assign.value.ty.is_primitive_or_void() {
-                self.releasers.note(function, target);
-            }
+        if Self::releases_a_holder_itself(expr, facts) {
+            self.releasers.note(function, target);
         }
-        if let HirExprKind::Call(call) = &expr.kind {
-            self.note_call(function, facts, &call.target);
-            let takes_over = call.args.iter().enumerate().any(|(i, arg)| {
-                !arg.ty.is_primitive_or_void() && !facts.lends_arg(&call.target, i, &expr.ty)
-            });
-            if takes_over {
-                self.releasers.note(function, Target::Anybodys);
+        match self.body_run_by(expr, facts) {
+            BodyRun::Nothing => {}
+            BodyRun::Called(callee) => self.add_edge(function, callee),
+            BodyRun::OneOf(callees) => {
+                for callee in callees {
+                    self.add_edge(function, callee);
+                }
             }
-        }
-        if expr.alloc_tier().is_some() {
-            self.note_construction(function, expr.allocation_ctor_fid());
+            BodyRun::Building(constructor) => self.add_construction(function, constructor),
+            BodyRun::Unnamed => {
+                self.unbounded.insert(function);
+            }
         }
     }
 
@@ -144,79 +194,77 @@ impl FieldWriters {
             && matches!(receiver.peel_casts().kind, HirExprKind::SelfExpr)
     }
 
-    /// `function` runs `stmt`; record what the statement alone lets it write.
-    ///
-    /// A monitor body runs beside other tasks, and a base constructor call runs a
-    /// body the statement does not name.
-    pub(in crate::hir_passes::memory) fn note_stmt(
-        &mut self,
-        function: FunctionId,
-        stmt: &HirStmt,
-    ) {
-        if matches!(
+    /// Whether `stmt` itself runs code the walk cannot follow: a monitor body runs
+    /// beside other tasks, and a base constructor call runs a body the statement does
+    /// not name.
+    pub(super) fn runs_unseen_code_itself(stmt: &HirStmt) -> bool {
+        matches!(
             stmt.kind,
             HirStmtKind::Synchronized(_) | HirStmtKind::SuperCall(_)
-        ) {
+        )
+    }
+
+    /// `function` runs `stmt`; record what the statement alone lets it write.
+    fn note_stmt(&mut self, function: FunctionId, stmt: &HirStmt) {
+        if Self::runs_unseen_code_itself(stmt) {
             self.unbounded.insert(function);
         }
-        if matches!(
-            stmt.kind,
-            HirStmtKind::Free(_)
-                | HirStmtKind::FreeArray { .. }
-                | HirStmtKind::StringFree(_)
-                | HirStmtKind::StackDtor { .. }
-                | HirStmtKind::DropOwnedObject { .. }
-                | HirStmtKind::DropTraitObject { .. }
-                | HirStmtKind::DropEnumPayload { .. }
-                | HirStmtKind::DropArray { .. }
-                | HirStmtKind::DropClosureEnv { .. }
-                | HirStmtKind::ReclaimSlot { .. }
-        ) {
-            self.releasers.note(function, Target::Anybodys);
+        if stmt.kind.releases_what_a_place_holds() {
+            self.releasers.note(function, Target::OfAnyone);
         }
     }
 
-    /// `function` calls `target`: an edge when it names a body, a writer of
-    /// everything when it names none and may still run user code.
-    fn note_call(&mut self, function: FunctionId, facts: &OwnershipFacts, target: &HirCallTarget) {
-        if let HirCallTarget::Method { class, .. } = target {
-            if self.overridable_classes.contains(class) {
-                self.unbounded.insert(function);
-                return;
-            }
+    /// Whether evaluating `expr` itself, its operands and the body it runs aside, may
+    /// release an object some other place holds: a store over a value that can keep
+    /// one alive, or a call that takes such a value over. A store of `null` has the type
+    /// of the literal, and the place it empties the type of the store.
+    pub(super) fn releases_a_holder_itself(expr: &HirExpr, facts: &OwnershipFacts) -> bool {
+        if let HirExprKind::Assign(store) = &expr.kind {
+            let types = [&store.value.ty, &expr.ty];
+            return types.iter().any(|ty| ty.may_keep_an_object_alive());
         }
-        if let Some(callee) = facts.resolve(target) {
-            let constructs = matches!(target, HirCallTarget::Constructor(_));
-            match constructs {
-                true => self.add_construction(function, callee),
-                false => self.add_edge(function, callee),
-            }
-            return;
+        let HirExprKind::Call(call) = &expr.kind else {
+            return false;
+        };
+        call.args.iter().enumerate().any(|(index, arg)| {
+            arg.ty.may_keep_an_object_alive() && !facts.lends_arg(&call.target, index, &expr.ty)
+        })
+    }
+
+    /// Which body evaluating `expr` itself runs, its operands aside.
+    pub(super) fn body_run_by(&self, expr: &HirExpr, facts: &OwnershipFacts) -> BodyRun {
+        if let HirExprKind::Call(call) = &expr.kind {
+            return self.body_called(&call.target, facts);
         }
-        match target {
-            // Each may run a user body the walk cannot name.
-            HirCallTarget::TraitMethod { .. }
-            | HirCallTarget::Indirect(_)
-            | HirCallTarget::Function(_)
-            | HirCallTarget::Method { .. }
-            | HirCallTarget::Constructor(_) => {
-                self.unbounded.insert(function);
-            }
-            // These run no user body.
-            HirCallTarget::Builtin(_)
-            | HirCallTarget::VectorBuiltin { .. }
-            | HirCallTarget::Import(_) => {}
+        match (expr.alloc_tier(), expr.allocation_ctor_fid()) {
+            (None, _) => BodyRun::Nothing,
+            (Some(_), Some(constructor)) => BodyRun::Building(constructor),
+            // It may be an ancestor's, which the site does not name.
+            (Some(_), None) => BodyRun::Unnamed,
         }
     }
 
-    /// `function` builds an object, running `constructor` when the site resolved
-    /// one. A site with none may run an ancestor's, which the walk cannot name.
-    fn note_construction(&mut self, function: FunctionId, constructor: Option<FunctionId>) {
-        match constructor {
-            Some(callee) => self.add_construction(function, callee),
-            None => {
-                self.unbounded.insert(function);
-            }
+    fn body_called(&self, target: &HirCallTarget, facts: &OwnershipFacts) -> BodyRun {
+        let named = facts.resolve(target);
+        match (target, named) {
+            (HirCallTarget::Constructor(_), Some(callee)) => BodyRun::Building(callee),
+            (_, Some(callee)) => BodyRun::Called(callee),
+            (HirCallTarget::TraitMethod { .. }, None) => facts
+                .bodies_of_a_trait_call(target)
+                .map_or(BodyRun::Unnamed, BodyRun::OneOf),
+            (
+                HirCallTarget::Indirect(_)
+                | HirCallTarget::Function(_)
+                | HirCallTarget::Method { .. }
+                | HirCallTarget::Constructor(_),
+                None,
+            ) => BodyRun::Unnamed,
+            (
+                HirCallTarget::Builtin(_)
+                | HirCallTarget::VectorBuiltin { .. }
+                | HirCallTarget::Import(_),
+                None,
+            ) => BodyRun::Nothing,
         }
     }
 
@@ -231,5 +279,24 @@ impl FieldWriters {
             .entry(constructor)
             .or_default()
             .insert(builder);
+    }
+}
+
+/// The walk of one body.
+struct BodyWalk<'a> {
+    writers: &'a mut FieldWriters,
+    function: FunctionId,
+    facts: &'a OwnershipFacts,
+}
+
+impl HirVisit for BodyWalk<'_> {
+    fn visit_stmt(&mut self, stmt: &HirStmt) {
+        self.writers.note_stmt(self.function, stmt);
+        walk_hir_stmt(self, stmt);
+    }
+
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        self.writers.note_expr(self.function, expr, self.facts);
+        walk_hir_expr(self, expr);
     }
 }

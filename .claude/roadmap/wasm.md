@@ -96,7 +96,7 @@ module**. The route is not chosen.
 | Linker | a second LLD flavour: `lldWasm` in `LLD_LIBS` (`axle_codegen_llvm_kernel/build.rs`), one `LLD_HAS_DRIVER` in `lld_shim.cpp`, one `Flavor` variant in `src/lld.rs`. The LLVM 21 install holds `liblldWasm.a`; **the driver is not verified as wired in** | none if the writer emits one final module; the runtime's Rust objects still need one otherwise |
 | Reuses | every lowerer, every stamp, the embedded stdlib bitcode (rebuilt per target, §590) | sema and the HIR only |
 | Costs | the compiler carries LLVM wherever it runs, so a compiler running *in* a browser stays out of reach | every decision `axle_codegen` still takes from a type's shape is written a second time |
-| Precondition | none beyond this entry | the sema → codegen boundary is closed first: §552, §553, §559, §563, §617, §619–§626, §632, §633, §648, §649 |
+| Precondition | none beyond this entry | the sema → codegen boundary is closed first: §552, §553, §559, §563, §619–§626, §632, §633, §648, §649 |
 
 Route A answers "produce a `.wasm`" at the lowest cost. Route B answers "a compiler with no
 LLVM", which only §334's in-browser playground asks for.

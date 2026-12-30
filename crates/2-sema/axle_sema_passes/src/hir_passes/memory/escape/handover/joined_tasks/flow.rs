@@ -15,7 +15,7 @@ use axle_hir_core::ids::{HirNodeId, LocalId};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_pattern, HirVisit};
 
 use axle_sema_facts::cfg::descent::{Descend, HandlerWiring, Part, RaisePoint};
 use axle_sema_facts::cfg::unwind::carries_unwind_edge;
@@ -126,7 +126,8 @@ impl Descend for JoinEffects<'_> {
                 settled: self.awaits_in(expr),
                 exit: ExitKind::Normal,
             },
-            Part::Synthetic => NodeEffect {
+            // A pattern may never be tested, so it settles nothing.
+            Part::Pattern(_) | Part::Synthetic => NodeEffect {
                 opened: Vec::new(),
                 settled: Vec::new(),
                 exit: ExitKind::Normal,
@@ -152,6 +153,7 @@ impl RaisingSites {
                 sites.visit_stmt(stmt);
             }
             Part::Expr(expr) | Part::Tail(expr) => sites.visit_expr(expr),
+            Part::Pattern(pattern) => walk_hir_pattern(&mut sites, pattern),
             Part::Synthetic => {}
         }
         sites.count

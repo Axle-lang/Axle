@@ -117,6 +117,9 @@ impl HirProgram {
             subclass_closure,
             trait_dispatch_rows,
             trait_call_dispatchers,
+            class_teardown_fns,
+            enum_teardowns,
+            tuple_structs,
             trait_destroy_fns,
             trait_impl_closure,
             layout_repr,
@@ -185,6 +188,8 @@ impl HirProgram {
         // Destruction and ownership.
         unordered(owned_string_array_fields, h);
         unordered(thread_local_shared_classes, h);
+        unordered(enum_teardowns, h);
+        unordered(tuple_structs, h);
         ordered(sharing_witnesses, h);
         field_payloads.is_some().hash(h);
         if let Some(FieldPayloadOwnership {
@@ -207,6 +212,7 @@ impl HirProgram {
         unordered(subclass_closure, h);
         unordered(trait_dispatch_rows, h);
         unordered(trait_call_dispatchers, h);
+        unordered(class_teardown_fns, h);
         unordered(trait_destroy_fns, h);
         unordered(trait_impl_closure, h);
         unordered(address_taken, h);

@@ -1,0 +1,75 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// `make()[i]` and `make().length` read a value no name holds. The call result
+// is released with the scope of the statement, after the read, whatever stands
+// between the two: a field, a handle, a row, an index that owes a value too.
+class Node {
+    pub v : i32;
+    pub cells : i32[];
+    Node(v : i32) { self.v = v; self.cells = new i32[4]; self.cells[1] = v; }
+}
+
+class Source {
+    node : Shared<Node>;
+    turn : i32 = 0;
+    Source() { let node : Shared<Node> = share new Node(3); self.node = node; }
+    pub fn get(self) : Shared<Node> { return self.node; }
+    pub fn next(mut self) : i32 { self.turn += 1; return self.turn; }
+}
+
+fn made(v : i32) : Node { return new Node(v); }
+
+fn row(n : i32) : i32[] {
+    var cells = new i32[n as i64];
+    for (i of 0..n) { cells[i] = i; }
+    return cells;
+}
+
+fn rows(n : i32) : i32[][] {
+    var all = new i32[][n as i64];
+    for (i of 0..n) { all[i] = row(4); }
+    return all;
+}
+
+fn nodes(n : i32) : Node[] {
+    var all = new Node[n as i64];
+    for (i of 0..n) { all[i] = made(i); }
+    return all;
+}
+
+fn value_of(node : Node) : i32 { return node.v; }
+
+fn risky(v : i32) : i32 !Exception {
+    if (v > 2) { throw Exception("refused"); }
+    return v;
+}
+
+fn read_or(v : i32) : i32 {
+    try { return row(4)[risky(v)]; } catch e : Exception { return 9; }
+}
+
+fn first_turn_above(source : Source, floor : i32) : i32 {
+    var turns = floor;
+    while (source.get().cells[1] > turns) { turns += 1; }
+    return turns;
+}
+
+fn main() : i32 {
+    var source = new Source();
+    if (row(4)[2] != 2) { return 1; }
+    if (row(4).length != 4) { return 2; }
+    if (source.get().cells[1] != 3) { return 3; }
+    if (source.get().cells.length != 4) { return 4; }
+    if (made(5).cells[1] != 5) { return 5; }
+    if (rows(3)[1][2] != 2) { return 6; }
+    if (nodes(3)[2].v != 2) { return 7; }
+    if (row(4)[value_of(made(3))] != 3) { return 8; }
+    if (source.get().cells[value_of(made(1))] != 3) { return 9; }
+    if (row(5)[source.next()] + row(5)[source.next()] != 3) { return 10; }
+    if (read_or(1) + read_or(3) != 10) { return 11; }
+    if (first_turn_above(source, 0) != 3) { return 12; }
+    let kept = nodes(3)[2];
+    if (kept.v != 2) { return 13; }
+    return 0;
+}

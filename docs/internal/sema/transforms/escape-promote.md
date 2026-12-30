@@ -55,8 +55,7 @@ It works in two steps, and the steps are separate rows of the schedule:
 - `owned_util.rs` holds `ClassTeardowns`, the per-class teardown table every tier
   decision reads.
 - `mod.rs` orchestrates the passes. It builds the shared `OwnershipFacts`, runs
-  the heap-to-stack pass, then `owned_stack`, then the arena pass. It also holds
-  `peel_escape_receiver`.
+  the heap-to-stack pass, then `owned_stack`, then the arena pass.
 - `arena/` is the second sub-pass. `arena/{mod, promote}.rs` rewrite;
   `arena/frame_escape/` decides what stays on the heap: `walker.rs` holds the
   `FrameWalker` state and its peel rules, `assign.rs` where a store ties its value,
@@ -138,7 +137,7 @@ stack pass and the arena pass:
   rewrites the container's single-write owned-heap **leaf** children from
   `HeapAlloc` to `StackAlloc`. No fixpoint is needed: a container that is
   `StackAlloc` has already been shown not to escape, and a child can only escape
-  through a read that `peel_escape_receiver` routes back to the container.
+  through a read that `OwnershipFacts::container_kept_by` routes back to the container.
 - **The gate is atomic, and it is tied to destructor elision.** The container
   qualifies only if *every* owned-heap field is single-write and holds a leaf
   `HeapAlloc`.
@@ -324,11 +323,12 @@ allocation sits in an escape position:
   (`p = new A(); return p`);
 - a `spawn` argument, and any other launch argument, since a task outlives the
   statement that launched it;
-- a field or index read whose value escapes. Here `peel_escape_receiver` steps
-  back to the container. The container owns the field's allocation, and promoting
-  it would free the allocation under the value that escaped. A by-value scalar
-  read does not peel, because a copied scalar cannot alias the container's
-  storage. The peel applies in every position the value is classified in,
+- a field or index read whose value escapes. Here `OwnershipFacts::container_kept_by`
+  steps back to the container. The container owns the field's allocation, and promoting
+  it would free the allocation under the value that escaped. A read that
+  yields only numbers (a scalar, an `enum` without a payload, a struct of plain
+  data) does not peel, because a copy names nothing of the container. The peel
+  applies in every position the value is classified in,
   including a reassignment such as `q = obj.field`. The escape edge is then the
   container's;
 - a slot's declaration, when the slot is reassigned from a loop it outlives or
@@ -337,7 +337,10 @@ allocation sits in an escape position:
   holds in one tier, because the release differs per tier. A call result that may
   name one of its arguments (`OwnershipFacts::arguments_named_by_result`) counts as
   an alias of that argument; any other call result carries nothing to follow here, and
-  `escape/one_tier.rs` keeps the objects made beside it on the heap.
+  `escape/one_tier.rs` keeps the objects made beside it on the heap. A call behind an
+  inline `catch` is one too: the block's own name is followed to what it holds. So is an
+  object the block of an arm makes and names, and one named before it is stored there
+  (`let mine = new Node(2); held = mine;`).
   `await spawn f(x)` is such a call result (`HirExpr::produced_by_call`): the task
   has ended, so what it returns names `x` as `f(x)` would.
 

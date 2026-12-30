@@ -1,0 +1,72 @@
+//! `let item = make(i); self.items[i] = item;`: the name only carries the object
+//! from the call to the slot, so the array releases it as it would without the name.
+// ALLOC_BALANCED
+// EXPECTED_STDOUT: replaced -1 -7 | thrown -0 -1 | end -90 -0 -8 -2
+// EXPECTED_EXIT: 0
+
+class Item {
+    pub v : i32;
+    pub marks : i32[];
+    Item(v : i32) {
+        self.v = v;
+        self.marks = new i32[2];
+    }
+    drop() { Console::print(" -${self.v}"); }
+}
+
+fn make(v : i32) : Item {
+    let item = new Item(v);
+    return item;
+}
+
+/// Either branch hands a new object over.
+fn makeEither(v : i32) : Item {
+    if (v > 7) { return new Item(v); }
+    let item = make(v);
+    return item;
+}
+
+fn makeOrThrow(v : i32) : Item !Exception {
+    if (v > 1) { throw Exception("full"); }
+    return new Item(v);
+}
+
+class Shelf {
+    pub items : Item[];
+    pub best : Item;
+
+    Shelf(count : i32) {
+        self.items = new Item[count as i64];
+        for i of 0..count {
+            let item = make(i);
+            self.items[i] = item;
+        }
+        let best = make(90);
+        self.best = best;
+    }
+
+    pub fn put(mut self, slot : i32, v : i32) {
+        let item = makeEither(v);
+        self.items[slot] = item;
+    }
+}
+
+/// Filled up to the call that throws: the array gives back what it received.
+fn fillUntilItThrows() !Exception {
+    let items = new Item[3 as i64];
+    for i of 0..3 {
+        let item = makeOrThrow(i);
+        items[i] = item;
+    }
+}
+
+fn main() : i32 {
+    var shelf = new Shelf(3);
+    Console::print("replaced");
+    shelf.put(1, 7);
+    shelf.put(1, 8);
+    Console::print(" | thrown");
+    try { fillUntilItThrows(); } catch e : Exception {}
+    Console::print(" | end");
+    return 0;
+}

@@ -2,6 +2,7 @@
 //! release what it names, what it gives access to, which types never alias, and
 //! what is known of a class-shaped element.
 
+pub mod addressed;
 pub mod alias;
 pub mod element_class;
 pub mod ownership;

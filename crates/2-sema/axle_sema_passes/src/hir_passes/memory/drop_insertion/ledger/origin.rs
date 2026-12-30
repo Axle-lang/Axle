@@ -30,7 +30,6 @@ use axle_hir_core::ids::LocalId;
 
 use axle_hir::expr::{HirExpr, StorageOrigin};
 
-use axle_sema_facts::ownership::literal_block::block_tail_binding_init;
 use axle_sema_facts::ownership::provenance::Premises;
 use axle_sema_ownership::ledger::Origin;
 
@@ -86,7 +85,7 @@ impl Walker<'_> {
     /// A block whose tail is a name it declared (an array literal binding its
     /// buffer to a temp) is asked through that name's own initialiser.
     fn origin_of_value(&self, value: &HirExpr) -> Option<Origin> {
-        if let Some(bound) = block_tail_binding_init(value) {
+        if let Some(bound) = value.block_tail_binding_init() {
             return self.origin_of_value(bound);
         }
 

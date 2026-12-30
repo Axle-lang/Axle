@@ -34,7 +34,10 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 /// (`ReclaimableTypes::admits`) — so no captured local can be freed under a live
 /// closure. An `EnvCapture` reads the environment inside the hoisted body,
 /// where the captures are that function's own locals.
-pub(super) fn aliased_operands<'e>(expr: &'e HirExpr, facts: &OwnershipFacts) -> Vec<&'e HirExpr> {
+pub(in super::super) fn aliased_operands<'e>(
+    expr: &'e HirExpr,
+    facts: &OwnershipFacts,
+) -> Vec<&'e HirExpr> {
     let mut operands: Vec<&HirExpr> = Vec::new();
     match &expr.kind {
         HirExprKind::Assign(a) => operands.push(&a.value),

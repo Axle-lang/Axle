@@ -25,7 +25,8 @@ Related: [`destructors.md`](destructors.md) (index), [`explicit-drop.md`](explic
 | `drop()` | the user body, then a tail (`synth_destructors::explicit_tail`) | one statement per owned field the body leaves alone, after the body |
 | no `drop()`, owns heap fields | synthesised by `hir_passes::synth_destructors` | one statement per owned field |
 | no `drop()`, owns no heap field, has an ancestor with a destructor | chain-only | none |
-| no `drop()`, owns nothing, no ancestor destructor | none (`DtorOrigin::None`) | none |
+| no `drop()`, owns nothing, but a subclass has something to release | empty | none |
+| no `drop()`, owns nothing, no ancestor and no subclass with a release | none (`DtorOrigin::None`) | none |
 
 An explicit `drop()` body runs first; the owned fields it never touches are then
 released exactly as a synthesised destructor releases them. A field the body
@@ -47,13 +48,14 @@ pushed. Each reason closes over the one before it:
 | 2 | one of its own fields owns heap storage | the field's type (an enum field whose payload owns a resource included), or an owned `string` field |
 | 3 | one of its fields holds a **value** whose type owns storage | a fixpoint over the field graph |
 | 4 | an ancestor is in the set | closed over the subclass edges: a chain-only destructor |
+| 5 | a subclass has a release of its own | the ancestors of reasons 1 to 3 |
 
-A struct joins on the same terms as a class, with no base. Ownership flows down
-the class chain and never up: a base whose subclass owns a field is not pulled
-in.
+A struct joins on the same terms as a class, with no base. Reason 5 pulls in the
+bases of a class that releases something, and none of its siblings.
 
 `TeardownSet::nearest_base_with_destructor` is the chain target: the closest
-ancestor in the set.
+ancestor whose destructor does something. The empty one reason 5 gives a base is
+never chained to.
 
 Guard: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/teardown_set_tests.rs`.
 
@@ -103,21 +105,67 @@ The pass runs after `freeze()` (fresh `FunctionId`s, no index shift) and before 
 check, because escape and arena promotion and the drop passes read the destructor
 registry.
 
+## An owner typed by a base
+
+An owner knows the class it was declared with, not the class of the object it
+holds. Two questions follow, and they have two answers:
+
+| What is known | Who asks | Function run |
+|---|---|---|
+| the object's own class | `StackDtor`: a stack object, the end of a destructor | `Class::__dtor` |
+| the type of the owner: a field, a slot, a `Shared` handle, an `own` parameter, a task's result | every other release | `__axle_class_teardown$Class` when a subclass has more to release, `Class::__dtor` otherwise |
+
+```text
+ class Animal { drop() }          release of a field typed Animal
+ class Dog  : Animal { i32[] }                 │
+ class Wolf : Dog    { drop() }                ▼
+                                  __axle_class_teardown$Animal(self)
+                                    │
+                                    ├─ self is Wolf ? ─► Wolf::__dtor ─► Dog::__dtor ─► Animal::__dtor
+                                    ├─ self is Dog  ? ─────────────────► Dog::__dtor ─► Animal::__dtor
+                                    └─ otherwise     ─────────────────────────────────► Animal::__dtor
+                                               │
+                                               ▼
+                                  the release then frees the block
+```
+
+`synth_destructors/runtime_class.rs` builds the function as HIR, a chain of
+`is` tests over `StackDtor`, so every analysis reads its body like any other.
+
+| Rule | Reason |
+|---|---|
+| The deepest classes are asked first | `is Dog` accepts a `Wolf` |
+| A subclass that adds nothing is never asked | the test of the class above it answers for it |
+| A class no subclass adds to has no such function | its releases call the destructor directly, at no cost |
+| The base gets a destructor even when it owns nothing | the last arm ends on it, and a slot typed by the base is walked because it has one |
+| An `exception` and a standard library base are left out | the first is released under its thrown class, the second was laid out without the program's subclasses |
+
+- Recorded in `HirProgram::class_teardown_fns`; `DtorIndex`
+  (`crates/0-base/axle_hir/src/query/lookup/destructors.rs`) is the one index both
+  questions are read from: `of_exactly` and `of_object`.
+- No call to it is written in the HIR: codegen's releases emit it, and a frame's
+  release table holds its address. It therefore counts as address-taken and keeps
+  the C convention.
+
+Guards: `synth_destructors/runtime_class_tests.rs`;
+`tests/samples/compile_pass/memory/an_object_owned_by_its_base_is_torn_down_as_itself.axle`.
+
 ## Field release shapes
 
 `hir_passes::synth_destructors::field_cleanup::owned_field_cleanup` maps each owned field
-type to a `FieldCleanup`, and `field_cleanup_stmts_with_receiver` builds the statements.
+type to a `ReleaseShape`, and `field_cleanup_stmts_with_receiver` builds the statements.
 
-| Field type | `FieldCleanup` | Emitted release | Null handling |
+| Field type | `ReleaseShape` | Emitted release | Null handling |
 |---|---|---|---|
-| `T[]` (dynamic) | `FreeArray(element cleanup)` | `HirStmtKind::FreeArray { ptr: self.field, element_cleanup }` | guarded on the buffer pointer |
-| `Shared<U>` | `RefcountDec` | `RefcountDec` on the field | `PointerNullability::MaybeNull` |
-| `Weak<U>` | `WeakDec` | `WeakDec` on the field | `PointerNullability::MaybeNull` |
-| `HeapOwned<class>` | `DropObject(Some(class))` | `DropOwnedObject { class_id, ptr, nullable: true }`: the class destructor, then `free` | behind `ptr != null` |
-| `HeapOwned<non-class>` | `DropObject(None)` | `Free` | null-safe `free` |
-| `string` the object allocated | `FreeString` | `axle_string_free` | null-safe |
-| a struct value with owning fields | `NestedValue(type)` | the type's destructor over the field's address | no allocation to free |
-| an enum whose payload owns a resource | `EnumPayload(enum)` | a bound copy of the field, then `DropEnumPayload` over it: the tag selects the variant's release | each payload slot behind a null test |
+| `T[]` (dynamic) | `Array(element cleanup)` | `HirStmtKind::FreeArray { ptr: self.field, element_cleanup }` | guarded on the buffer pointer |
+| `T[N]` whose elements owe a release | `Slots(InlineSlots)` | one `ReclaimSlot(self.field[i])` per slot: there is no buffer | each slot is skipped when empty |
+| `Shared<U>` | `Shared(class)` | `RefcountDec` on the field | `PointerNullability::MaybeNull` |
+| `Weak<U>` | `Weak` | `WeakDec` on the field | `PointerNullability::MaybeNull` |
+| `HeapOwned<class>` | `Object(Some(class))` | `DropOwnedObject { class_id, ptr, nullable: true }`: the class destructor, then `free` | behind `ptr != null` |
+| `HeapOwned<non-class>` | `Object(None)` | `Free` | null-safe `free` |
+| `string` the object allocated | `String` | `axle_string_free` | null-safe |
+| a struct value with owning fields | `Value(type)` | the type's destructor over the field's address | no allocation to free |
+| an enum whose payload owns a resource | `Enum(enum)` | a bound copy of the field, then `DropEnumPayload` over it: the tag selects the variant's release | each payload slot behind a null test |
 | `T | null` / `T[] | null` over an owned object | the payload, as above | the same release | skips a null |
 
 The element cleanup of a `T[]` field is the same `ArrayElementCleanup` a local array gets, `ValueDtor` included: a
@@ -151,6 +199,7 @@ A new `FieldCleanup` variant carries its own null-skip.
 | `T[]` | Reuses `ArrayElementCleanup::classify_with` | A synthesised destructor and a local's scope exit would release different element shapes |
 | `string[]` | Element-owning only for a collection's backing array (`elements.strings`) | A plain user `string[]` would free literals |
 | Owned objects in `T[]` | Walked only while `elements.objects` holds, withheld from a field some store fills with a non-unique owner | A slot held by two owners would be freed twice; withholding frees the buffer and leaks the objects instead |
+| `T[N]` | Same evidence as a `T[]`, read off every store into a slot **and** into the whole field; withheld from every kind of element, counted handles included | An array written in place would leak its objects; one filled from names would free them under those names |
 | `T | null` over a buffer or object | Owns what `T` owns; every release skips a null | An emptied field would cost the teardown a crash |
 | `HeapOwned<T>` | The payload is the pointee's class, `None` only for a non-class | Keying on "has a destructor" answers the member registry's question |
 | `Weak<T>` | One weak decrement, not a strong one | The weak slot never reaches zero and the refcount block leaks, defeating the cycle break a `Weak` edge exists for |
@@ -159,8 +208,7 @@ A new `FieldCleanup` variant carries its own null-skip.
 | Enum with an owning payload | Written as a candidate, kept only for a field the field plan proves has no second holder; a `T | null` enum field is not released | The enum is an inline value, so a copy read out of the field names the same payload pointers; releasing under that copy is a use after free |
 | Everything else | Each owns-nothing variant is named, never a `_` arm | A swept variant answers "no release" indistinguishably from "owns nothing", and a family of fields leaks |
 
-A static-size array lives inline; `Borrow`, `Ptr`, `ArenaRef` and `Vec` name
-storage somebody else releases.
+`Borrow`, `Ptr`, `ArenaRef` and `Vec` name storage somebody else releases.
 
 ### An enum field
 
@@ -251,7 +299,7 @@ forwards the zero-init store into it, makes the path contradict itself, and LLVM
 removes the function body. The pass that stamps load attributes therefore reads the
 field as the raw slot it is.
 
-## `T[]` fields and the shared-slot test
+## Array fields and the shared-slot test
 
 A `T[]` field of owned objects is walked only while nothing else can hold a
 slot's object. `synth_destructors/shared_slots.rs` lists the fields that some

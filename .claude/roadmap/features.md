@@ -947,7 +947,7 @@ The day it exists: the refusal is a single function (`hir_checks/nullable_repr.r
 and the representation is already there.
 
 **Where**: `crates/2-sema/axle_sema_passes/src/hir_checks/types/nullable_repr.rs` (refusal),
-`crates/0-base/axle_hir/src/program/model/value_types/value_type.rs` (`is_inert_value_type`).
+`crates/0-base/axle_hir/src/program/model/value_types/owned_resource.rs` (`is_inert_value_type`).
 **Docs**: `docs/internal/memory/` (conditional teardown, `drop_insertion`).
 **Repro**: `T | null` where `T` is a `struct` carrying a `string` → refusal by
 `nullable_repr` with the message that names the reason.
@@ -2340,14 +2340,6 @@ collections drifting native is the regression to undo.
   - **`stack`-promoted class with a destructor** (`stack Holder()`) gets no
     `StackDtor`, so its array field + buffer leak (pre-existing).
     > **To reconfirm:** `drop_insertion/bindings/classify.rs` (`stack_alloc_class_with_dtor`) already pairs a class `StackAlloc` with a destructor with a `StackDtor`; the array field of `Holder` is not verified (does `synth_destructors` release it?). If the case is closed, delete the bullet.
-  - **`removeAt` / `set` / overwrite** of a `Shared` slot needs a paired dec on
-    the displaced element (Phase 2); the append path is sound.
-    - **Where**: `crates/3-codegen/axle_codegen_lowering/src/mem/reclaim_slot.rs` (`lower`, release of a single slot with `ArrayElementCleanup`), `crates/2-sema/axle_sema_lowering/src/hir_builder/stdlib_class/instantiate/element_ownership.rs`.
-    - **Docs**: `docs/internal/memory/tiers/dynamic-arrays.md` (“Refcount on element assignment”).
-    - **What blocks**: `reclaim_slot` exists; what remains is whether `ArrayList.removeAt` / `set` invoke it for the displaced slot.
-    - **Guard**: a `compile_pass` that overwrites a `Shared` slot and checks the release of the previous one.
-    - **Size**: M.
-    > **To reconfirm:** the presence of `reclaim_slot` indicates partial work; the `removeAt` path has not been read.
 - *Remaining surface-safety follow-ups:* (a) a named bounds-checked
   `Buffer` resource over `u8[]`; (b) induction-range bounds-check
   elision for dynamic `T[]` (parity with raw `unsafe` on provable

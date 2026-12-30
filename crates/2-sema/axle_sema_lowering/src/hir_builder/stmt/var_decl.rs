@@ -21,7 +21,7 @@ use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
 use crate::hir_builder::rebound::Rebind;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
-use crate::hir_builder::types::resolve_type;
+use crate::hir_builder::types::resolve_slot_type;
 use crate::int_eval;
 
 pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
@@ -37,7 +37,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
     // literal lowering as target context. Without this,
     // `let n : i64 = 600_851_475_143;` would land as an I32 literal
     // that silently wraps before widening.
-    let declared_ty: Option<HirType> = declared.map(|t| resolve_type(ctx, t, span));
+    let declared_ty: Option<HirType> = declared.map(|t| resolve_slot_type(ctx, t, span));
 
     let rebind = if ctx.fn_ctx.rebound_names.contains(&decl.name) {
         Rebind::Possible

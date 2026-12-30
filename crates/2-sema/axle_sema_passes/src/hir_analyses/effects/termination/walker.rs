@@ -9,24 +9,21 @@
 //! Entry invariant: `addr_taken` has already been collected over the same body
 //! (the loop classifier reads it).
 //!
-//! Exit invariant: `local` carries every hazard the body exposes, and nothing
-//! in it grants a proof — a miss is read as opaque by
-//! `LocalTermination::callees_return`, so the failure mode of a missed edge is
-//! a lost `will_return`, never a silent miscompile.
-
-use std::collections::HashMap;
+//! Exit invariant: `local` carries every hazard the body exposes. A callee
+//! nobody can name is recorded as opaque and costs the function its
+//! `will_return`. A teardown is recorded through [`ReleasedBodies`], which names
+//! every `drop()` it may run; a type with none adds no edge, since it runs nothing.
 
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::positions::TraitMethodIndex;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::ArrayElementCleanup;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
-use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::call::edge::CallEdge;
+use axle_sema_facts::call::released::ReleasedBodies;
 use axle_sema_facts::call::resolve::{resolve_target, CtorIndex};
 use axle_sema_facts::call::trait_rows::TraitRows;
 use axle_sema_facts::place::addr_taken::AddressTaken;
@@ -43,10 +40,8 @@ pub(super) struct TerminationWalker<'a> {
     /// `Constructor` target resolve here exactly as they do for every other
     /// interprocedural pass.
     pub(super) ctors: &'a CtorIndex,
-    /// Class `TypeId` → dtor `FunctionId`, for the compiler-inserted
-    /// destructor edges (`StackDtor` / `DropOwnedObject` / `DtorThenFree`
-    /// element walks / `DropEnumPayload` owning fields).
-    pub(super) dtor_lookup: &'a HashMap<TypeId, FunctionId>,
+    /// The destructors a compiler-inserted release may run.
+    pub(super) released: ReleasedBodies<'a>,
     /// The bodies a call through a trait-typed receiver can run, so a trait
     /// call is an edge per declarer rather than an unknown callee.
     pub(super) trait_rows: &'a TraitRows,
@@ -72,119 +67,17 @@ impl TerminationWalker<'_> {
         }
     }
 
-    /// Record the destructor edge of a compiler-inserted teardown: the
-    /// `<class>::__dtor(ptr)` call codegen emits for it runs a user body
-    /// this pass must gate on. Resolved through the same [`Self::record_edge`]
-    /// as any call — a hit feeds the fixpoint, a miss is opaque. A miss
-    /// means the class the teardown names has no registered dtor in the
-    /// index: the conservative reading is opaque (deny the proof), never a
-    /// silent grant.
-    fn record_dtor_edge(&mut self, class: TypeId) {
-        self.record_edge(self.dtor_lookup.get(&class).copied());
-    }
-
-    /// Record every destructor edge a `DropEnumPayload` runs: codegen walks
-    /// the enum's variants and, for each owning-object payload field
-    /// (`HeapOwned<User>`), emits that class's `__dtor`. Mirrors codegen's
-    /// `EnumPayloadDrop::Object` arm in `stmt::drop_enum` so the two agree on
-    /// which fields carry a destructor.
-    fn record_enum_dtor_edges(&mut self, enum_ty: TypeId) {
-        let classes: Vec<TypeId> = match self.program.type_def(enum_ty) {
-            HirTypeDef::Enum { variants, .. } => variants
-                .iter()
-                .flat_map(|v| v.fields.iter())
-                .filter_map(HirType::directly_owned_user)
-                .collect(),
-            HirTypeDef::Struct { .. }
-            | HirTypeDef::Class { .. }
-            | HirTypeDef::Exception { .. }
-            | HirTypeDef::Trait { .. }
-            | HirTypeDef::Alias { .. } => Vec::new(),
-        };
-        for class in classes {
-            self.record_dtor_edge(class);
-        }
-    }
-
-    /// Record the destructor edge of every concrete type a `Trait`
-    /// teardown can reach. The set is the analysis' declarer closure, so
-    /// this pass sees exactly the bodies codegen's `switch` arms call.
-    fn record_trait_dtor_edges(&mut self, trait_id: TypeId) {
-        let classes = self.program.trait_impl_closure(trait_id);
-        for class in classes {
-            self.record_dtor_edge(class);
-        }
-    }
-
-    /// Record the destructor edges a per-slot array cleanup can run: one
-    /// concrete class, or every declarer of a trait.
-    fn record_element_dtor_edges(&mut self, cleanup: &ArrayElementCleanup) {
-        match cleanup {
-            ArrayElementCleanup::DtorThenFree(class) | ArrayElementCleanup::ValueDtor(class) => {
-                self.record_dtor_edge(*class)
-            }
-            ArrayElementCleanup::TraitObject(trait_id) => self.record_trait_dtor_edges(*trait_id),
-            ArrayElementCleanup::None
-            | ArrayElementCleanup::RefcountDec(..)
-            | ArrayElementCleanup::WeakDec
-            | ArrayElementCleanup::FreeString
-            | ArrayElementCleanup::FreeBuffer => {}
-        }
-    }
-
-    /// Route the call edges carried by a statement *payload* — a
-    /// `super(...)` base ctor and the `<class>::__dtor` a compiler-inserted
-    /// teardown runs — through `record_edge`. Kept as a chain of narrow
-    /// `if let`s (never a full `match &stmt.kind`) so it stays a targeted
-    /// edge router, not a re-rolled statement walk that the watchdog forbids.
+    /// Route the call edges a statement carries outside its operands: the base
+    /// constructor a `super(...)` runs, and the destructors a release may run.
     ///
-    /// The base-ctor edge is read here **and** by the shared call graph
-    /// (`axle_sema_facts::call::from_hir`), which this pass does not consume:
-    /// it walks the body itself because it needs the dtor edges beside the
-    /// call edges. Both read `base_ctor`, and both widen on a `None` — this
-    /// pass through `record_edge`'s opaque-call flag, the graph through
-    /// `CallEdge::Opaque` — because codegen resolves an unnamed base ctor
-    /// through its own index and can still emit the call.
-    ///
-    /// LIMITATION, stated plainly: this is **not** compiler-exhaustive. A new
-    /// `HirStmtKind` that emits a compiler-inserted `<class>::__dtor` (a new
-    /// teardown / drop variant) will not break this build and its dtor edge
-    /// would escape the termination gate — a spinning dtor behind it could then
-    /// wrongly keep the caller's `will_return`. [`loop_class`] does NOT cover
-    /// this (it classifies loop-ness, not dtor edges). When adding a teardown
-    /// statement kind, register its dtor edge here. The dual guard is the
-    /// conservative default everywhere else in this pass: an *unresolved* edge
-    /// denies the proof, so the failure mode of a missed edge is a lost
-    /// `will_return`, not a silent miscompile — except for this exact
-    /// spinning-dtor corner, which is why the reminder lives here.
+    /// A base constructor nothing resolved is opaque, codegen being able to emit
+    /// the call through its own index.
     fn record_stmt_call_edges(&mut self, kind: &HirStmtKind) {
         if let HirStmtKind::SuperCall(sc) = kind {
             self.record_edge(sc.base_ctor);
         }
-        if let HirStmtKind::StackDtor { class, .. } = kind {
-            self.record_dtor_edge(*class);
-        }
-        if let HirStmtKind::DropOwnedObject {
-            class_id: Some(class),
-            ..
-        } = kind
-        {
-            self.record_dtor_edge(*class);
-        }
-        if let HirStmtKind::DropTraitObject { trait_id, .. } = kind {
-            self.record_trait_dtor_edges(*trait_id);
-        }
-        if let HirStmtKind::FreeArray {
-            element_cleanup, ..
-        } = kind
-        {
-            self.record_element_dtor_edges(element_cleanup);
-        }
-        if let HirStmtKind::ReclaimSlot { cleanup, .. } = kind {
-            self.record_element_dtor_edges(cleanup);
-        }
-        if let HirStmtKind::DropEnumPayload { enum_ty, .. } = kind {
-            self.record_enum_dtor_edges(*enum_ty);
+        for destructor in self.released.of_stmt(kind) {
+            self.record_edge(Some(destructor));
         }
     }
 
@@ -270,6 +163,9 @@ impl HirVisit for TerminationWalker<'_> {
         }
         if let HirExprKind::Call(c) = &expr.kind {
             self.record_call(&c.target);
+        }
+        if let Some(destructor) = self.released.of_expr(&expr.kind) {
+            self.record_edge(Some(destructor));
         }
         // Recurse into every operand-bearing variant (Field / Index / StructInit /
         // ArrayInit / Cast / NullCoalesce / …) so a call buried in `a[f()]` or

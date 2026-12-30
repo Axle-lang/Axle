@@ -114,6 +114,7 @@ impl Walker<'_> {
 
         let ty = value.ty.clone();
         let leaving = self.kept_alive_by(&value);
+        self.note_counts_left(&value, &leaving);
 
         let (temp, declaration) = self.hoist_into_temp(value, span);
         out.push(declaration);

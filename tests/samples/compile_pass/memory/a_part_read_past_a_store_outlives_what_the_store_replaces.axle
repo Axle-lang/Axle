@@ -1,0 +1,51 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 5 4
+// EXPECTED_STDOUT: 5 4
+// ALLOC_BALANCED
+//
+// A variable given away on some paths releases its old value at a store only when no name
+// still reads the inside of that value. Otherwise the value waits for the end of the block.
+
+class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+}
+
+class Hold {
+    pub node : Node;
+    Hold(v : i32) { self.node = new Node(v); }
+}
+
+@inline(never)
+fn eat(own h : Hold) : i32 {
+    return h.node.v;
+}
+
+fn read_after(c : bool) : i32 {
+    var h = new Hold(1);
+    if (c) {
+        eat(own h);
+        h = new Hold(2);
+    }
+    let n = h.node;
+    h = new Hold(3);
+    return n.v + h.node.v;
+}
+
+fn clean(c : bool) : i32 {
+    var h = new Hold(1);
+    if (c) {
+        eat(own h);
+        h = new Hold(2);
+    }
+    let n = h.node;
+    let v = n.v;
+    h = new Hold(3);
+    return v + h.node.v;
+}
+
+fn main() : i32 {
+    println("${read_after(true)} ${read_after(false)}");
+    println("${clean(true)} ${clean(false)}");
+    return 0;
+}

@@ -88,6 +88,14 @@ pub fn dtor_of(class: &str) -> String {
     format!("{}{}", class, DTOR_SUFFIX)
 }
 
+/// Name of the function that tears down an object whose owner is typed by a base
+/// class, whatever subclass the object is. `$` keeps it out of the source's names.
+///
+/// Example: `class_teardown("Animal")` → `"__class_teardown$Animal"`.
+pub fn class_teardown(class: &str) -> String {
+    format!("{INTERNAL_PREFIX}class_teardown${class}")
+}
+
 /// Name of the function that releases a value typed by a trait. `$` cannot appear
 /// in a user identifier, so the name cannot collide with a source function.
 ///

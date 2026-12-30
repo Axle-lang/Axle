@@ -22,7 +22,7 @@ pub(super) struct StoredValues<'a> {
     /// a store is a unique transfer here exactly when the caller's release of
     /// the same call is owed there.
     callees: CalleeReturns<'a>,
-    /// Locals holding one fresh allocation that is moved in at most once.
+    /// Locals given one new value that is moved in at most once.
     clean_temps: HashSet<LocalId>,
     own_params: HashSet<ParamId>,
 }
@@ -31,7 +31,7 @@ impl<'a> StoredValues<'a> {
     pub(super) fn of(function: &HirFunction, callees: CalleeReturns<'a>) -> Self {
         Self {
             callees,
-            clean_temps: clean_move_in_locals(function, callees.facts),
+            clean_temps: clean_move_in_locals(function, callees.facts, &callees),
             own_params: function.own_params().map(|param| param.id).collect(),
         }
     }

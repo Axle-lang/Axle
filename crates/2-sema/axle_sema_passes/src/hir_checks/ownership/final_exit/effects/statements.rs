@@ -102,6 +102,10 @@ impl EffectWalk<'_> {
                 None => self.nothing_followed(Use::Named(decl.local)),
             },
             HirStmtKind::Expression(value) => self.value(value, Use::LookedAt),
+            HirStmtKind::SuperCall(call) => {
+                let facts = self.returns.facts;
+                self.constructor_arguments(facts.constructor_args(call.base_ctor, &call.args));
+            }
             // The slot is emptied; the array that holds it stays whole.
             HirStmtKind::ReclaimSlot { place, .. } => self.value(place, Use::LookedAt),
             // A release that gives a whole storage back was answered above. What is
@@ -120,7 +124,6 @@ impl EffectWalk<'_> {
             | HirStmtKind::StackDtor { .. }
             | HirStmtKind::DropEnumPayload { .. }
             | HirStmtKind::DropClosureEnv { .. }
-            | HirStmtKind::SuperCall(_)
             | HirStmtKind::ArrayFill(_)
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)

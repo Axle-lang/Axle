@@ -14,10 +14,12 @@
 //!
 //! A calling-convention mismatch between a declaration and any of its callers
 //! is UB, so a function reached through an edge codegen emits with `ccc` must
-//! be excluded. Four such edges exist:
+//! be excluded. Five such edges exist:
 //!
 //! - a **`trait_dispatch_rows` slot** — `expr/trait_dispatch.rs` selects the
 //!   concrete body by the receiver's `__type_id` and calls it with `ccc`;
+//! - a **teardown by run-time class** — a release calls it like a destructor, or
+//!   hands its address to the runtime, with no call written in the HIR;
 //! - a **`spawn` thunk** — the synthesised `__axle_spawn_thunk_*` calls
 //!   its target with `ccc` (`concurrency/launch/thunk.rs`);
 //! - a **machine resume** — registered as a function pointer with
@@ -52,9 +54,10 @@ pub(crate) fn run(program: &mut HirProgram) {
     program.set_address_taken(taken);
 }
 
-/// The union of the four indirect-reference edges (dispatch-row slot, spawn
-/// thunk target, machine resume, function value or closure). Reads the already-computed
-/// `trait_dispatch_rows` result rather than re-deriving dispatch rows.
+/// The union of the five indirect-reference edges: dispatch-row slot, teardown by
+/// run-time class, spawn thunk target, machine resume, function value or closure.
+///
+/// The dispatch rows are read from `trait_dispatch_rows`, never derived again.
 fn collect(program: &HirProgram) -> HashSet<FunctionId> {
     let mut scanner = SpawnScanner {
         program,
@@ -65,6 +68,8 @@ fn collect(program: &HirProgram) -> HashSet<FunctionId> {
     for fids in program.trait_dispatch_rows.values() {
         scanner.taken.extend(fids.iter().copied());
     }
+
+    scanner.taken.extend(program.class_teardown_fns.values());
 
     // Machine resume functions: after machine lowering the body IS the
     // coroutine machine, invoked only through the runtime's

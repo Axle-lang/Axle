@@ -1,0 +1,105 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: field -1 -4 end -3 -5 -2
+// EXPECTED_STDOUT: parameter -2 end -3 -1 -6
+// EXPECTED_STDOUT: kept read 1 end -1 -3 -7 -2
+// EXPECTED_STDOUT: itself read 2 1 end -3 -2 -1
+// EXPECTED_STDOUT: emptied -3 end -8 -1 -2
+// EXPECTED_STDOUT: loop end -4 -3
+// ALLOC_BALANCED
+//
+// A slot of a `Shared<T>[]` holds a count of its own. A store gives the old one back,
+// and the object goes when nobody else counts it.
+
+class Node {
+    pub v : i64;
+    Node(v : i64) { self.v = v; }
+    drop() { print(" -${self.v}"); }
+}
+
+class Table {
+    pub slots : Shared<Node>[];
+    pub maybe : (Shared<Node> | null)[];
+
+    Table() {
+        self.slots = new Shared<Node>[2];
+        self.slots[0] = share new Node(1);
+        self.slots[1] = share new Node(2);
+        self.maybe = new (Shared<Node> | null)[1];
+        self.maybe[0] = share new Node(3);
+    }
+
+    pub fn put(mut self, v : i64) : void {
+        let one = share new Node(v);
+        self.slots[0] = one;
+    }
+}
+
+fn refill(mut slots : Shared<Node>[], v : i64) : void { slots[1] = share new Node(v); }
+
+fn swap(mut slots : Shared<Node>[]) : void {
+    let first = slots[0];
+    slots[0] = slots[1];
+    slots[1] = first;
+}
+
+fn by_field() : void {
+    print("field");
+    var t = new Table();
+    t.put(4);
+    t.put(5);
+    print(" end");
+}
+
+fn by_parameter() : void {
+    print("parameter");
+    var t = new Table();
+    refill(mut t.slots, 6);
+    print(" end");
+}
+
+fn kept_elsewhere() : void {
+    print("kept");
+    var t = new Table();
+    let kept = t.slots[0];
+    t.slots[0] = share new Node(7);
+    print(" read ${kept.v} end");
+}
+
+fn onto_itself() : void {
+    print("itself");
+    var t = new Table();
+    t.slots[0] = t.slots[0];
+    swap(mut t.slots);
+    print(" read ${t.slots[0].v} ${t.slots[1].v} end");
+}
+
+fn emptied() : void {
+    print("emptied");
+    var t = new Table();
+    t.maybe[0] = null;
+    t.maybe[0] = share new Node(8);
+    print(" end");
+}
+
+fn in_a_loop() : void {
+    print("loop");
+    var ring = new Shared<Node>[2];
+    for i of 0..5 { ring[(i % 2) as i64] = share new Node(i as i64); }
+    print(" end");
+}
+
+fn main() : i32 {
+    by_field();
+    println("");
+    by_parameter();
+    println("");
+    kept_elsewhere();
+    println("");
+    onto_itself();
+    println("");
+    emptied();
+    println("");
+    in_a_loop();
+    println("");
+    return 0;
+}

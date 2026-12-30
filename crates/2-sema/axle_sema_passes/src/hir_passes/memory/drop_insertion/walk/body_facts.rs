@@ -1,15 +1,19 @@
 //! What a body says of its locals, read before the walk inserts a cleanup.
 //!
-//! Five questions, each asked of the untouched body and answered once. Two of them
-//! read the answer of a third.
+//! Five questions, each asked of the untouched body and answered once. An arrow
+//! leads to a question that reads the answer above it.
 //!
 //! ```text
+//!  ElementOwners    who owns the objects the arrays hold
+//!       │
+//!       ▼
 //!  LeavingNames     which names leave the body, and by which door
 //!       │
 //!       ├──► StoreReleases     what a store displaces and must release
-//!       └──► ExitReleases      which names an exit releases, and when it does not
+//!       │         │
+//!       ▼         ▼
+//!  ExitReleases     which names an exit releases, and when it does not
 //!
-//!  ElementOwners    who owns the objects the arrays hold
 //!  SharedNames      which names stand for a value another one holds
 //! ```
 //!
@@ -22,6 +26,7 @@ use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::CallerElements;
 
+use axle_hir::expr::HirExpr;
 use axle_hir::program::HirFunction;
 
 use axle_sema_facts::ownership::clean_move_ins::clean_move_in_locals;
@@ -39,11 +44,17 @@ use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::Depart
 use crate::hir_passes::memory::drop_insertion::bindings::hand_release::DroppedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::moved_out::MovedLocals;
 use crate::hir_passes::memory::drop_insertion::bindings::net_zero_alias;
+use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
+use crate::hir_passes::memory::drop_insertion::bindings::read_past_store::{
+    stores_read_past, PartHolder,
+};
 use crate::hir_passes::memory::drop_insertion::bindings::result_names::withheld_through_results;
 use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
 use crate::hir_passes::memory::drop_insertion::elements::array_aliases::ArrayAliases;
+use crate::hir_passes::memory::drop_insertion::elements::body_values::BodyValues;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::ElementFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
+use crate::hir_passes::memory::drop_insertion::elements::placed_names::names_placed_in_slots;
 use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::AskedOf;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ReleasePlan, Withheld};
 use crate::hir_passes::memory::drop_insertion::ledger::release_order::shared_alias_roots;
@@ -56,7 +67,7 @@ use crate::hir_passes::memory::drop_insertion::reclaim::turns::leaving::LeavingV
 
 /// Who owns the objects the arrays of one body hold.
 pub(super) struct ElementOwners<'a> {
-    /// The awaited values the proofs follow.
+    /// Which awaited values this frame owns.
     pub(super) awaited: AwaitedValues<'a>,
     /// The locals whose slots hold objects nothing else can reach.
     pub(super) locals: HashSet<LocalId>,
@@ -69,15 +80,16 @@ pub(super) struct ElementOwners<'a> {
 impl<'a> ElementOwners<'a> {
     pub(super) fn of(f: &HirFunction, tables: &ProgramTables<'a>) -> Self {
         let callees = tables.callee_returns();
-        let awaited = AwaitedValues::of(f, tables.results);
+        let values = BodyValues::of(f, tables.results);
         // Asked of this body as folded: the program's table read the one the
         // author wrote.
-        let clean_temps = clean_move_in_locals(f, callees.facts);
+        let clean_temps = clean_move_in_locals(f, callees.facts, &callees);
         let element = ElementFacts {
             callees,
             slots: tables.slots(),
-            awaited: &awaited,
+            values: &values,
             owned_arrays: tables.owned_arrays,
+            lent_arrays: tables.lent_arrays,
             clean_temps: &clean_temps,
             asked_of: AskedOf::TeardownArrays,
         };
@@ -96,7 +108,7 @@ impl<'a> ElementOwners<'a> {
         let seeds = Self::reached_by_one_name(f, &locals);
         let reclaimed_at_overwrite = LocalElementOwners::of(f, &seeds, callees, &clean_temps);
         Self {
-            awaited,
+            awaited: values.awaited,
             locals,
             params,
             reclaimed_at_overwrite,
@@ -120,26 +132,41 @@ impl<'a> ElementOwners<'a> {
 pub(super) struct LeavingNames {
     /// The names the body only indexes or measures, and the ones it stores into again.
     pub(super) index_only: IndexOnlyLocals,
+    /// The names whose objects a releasing array holds.
+    pub(super) placed_in_slots: HashSet<LocalId>,
     /// Every name given away, and the doors it leaves by. A value one of them gave
     /// away is read by its new holder: no store may release it.
     pub(super) moved: MovedLocals,
 }
 
 impl LeavingNames {
-    pub(super) fn of(f: &HirFunction, tables: &ProgramTables<'_>) -> Self {
+    pub(super) fn of(
+        f: &HirFunction,
+        tables: &ProgramTables<'_>,
+        elements: &ElementOwners<'_>,
+    ) -> Self {
         let results = tables.callee_returns();
         let index_only = IndexOnlyLocals::of(&f.body);
-        let mut moved = tables.moved_locals(f, index_only.rebound());
+        let placed_in_slots = names_placed_in_slots(f, &elements.locals, results);
+
+        let doors = tables.departure_doors(Some(&placed_in_slots));
+        let mut moved = tables.moved_locals(f, index_only.rebound(), doors);
         let taken_along = withheld_through_results(&f.body, results, &moved.all);
         moved.all.extend(taken_along.withheld);
         moved.flaggable.extend(taken_along.joinable);
 
-        Self { index_only, moved }
+        Self {
+            index_only,
+            placed_in_slots,
+            moved,
+        }
     }
 }
 
 /// What a store into a local releases of the value it displaces.
 pub(super) struct StoreReleases {
+    /// The names that start at null and own what a store gives them.
+    pub(super) null_starts: NullStarts,
     /// The names whose every store releases what it displaces.
     pub(super) at_every_store: HashSet<LocalId>,
     /// The single stores that release what they displace, for a name some other
@@ -149,6 +176,8 @@ pub(super) struct StoreReleases {
     pub(super) lent_to_joined_tasks: HashSet<LocalId>,
     /// Those of them whose displaced value is released once the tasks are joined.
     pub(super) after_the_tasks: HashSet<LocalId>,
+    /// The stores that displace a value somebody holds a part of.
+    pub(super) under_a_reader: HashMap<HirNodeId, PartHolder>,
 }
 
 impl StoreReleases {
@@ -159,17 +188,21 @@ impl StoreReleases {
     ) -> Self {
         let callees = tables.callee_returns();
         let types = tables.reclaimable_types();
+        let null_starts = NullStarts::of(f, callees, types);
         let lent_to_joined_tasks = f.locals_lent_to_joined_tasks();
 
         let reclaim = ReclaimInputs {
             callees,
             moved_out,
             types,
+            null_starts: &null_starts,
         };
         Self {
             at_every_store: reclaim.eligible_reassigned_locals(f),
             at_these_stores: reclaim.flow_extra_sites(f),
             after_the_tasks: reclaim.eligible_after_tasks(f, &lent_to_joined_tasks),
+            under_a_reader: stores_read_past(f, callees),
+            null_starts,
             lent_to_joined_tasks,
         }
     }
@@ -190,7 +223,12 @@ pub(super) struct ExitReleases {
 }
 
 impl ExitReleases {
-    pub(super) fn of(f: &HirFunction, tables: &ProgramTables<'_>, leaving: &LeavingNames) -> Self {
+    pub(super) fn of(
+        f: &HirFunction,
+        tables: &ProgramTables<'_>,
+        leaving: &LeavingNames,
+        null_starts: &NullStarts,
+    ) -> Self {
         let results = tables.callee_returns();
         let retention = tables.exit_retention;
         let moved_out = &leaving.moved.all;
@@ -200,10 +238,11 @@ impl ExitReleases {
         let drop_flags = DropFlags::planned(
             f,
             FlagInputs {
-                doors: tables.departure_doors(),
+                doors: tables.departure_doors(Some(&leaving.placed_in_slots)),
                 door_counts: &leaving.moved.doors,
                 results,
                 types: tables.reclaimable_types(),
+                null_starts,
                 departures: Departures {
                     all: moved_out,
                     flaggable: &leaving.moved.flaggable,
@@ -258,15 +297,17 @@ pub(super) struct SharedNames {
 impl SharedNames {
     pub(super) fn of(
         f: &HirFunction,
+        tables: &ProgramTables,
         local_tys: &HashMap<LocalId, HirType>,
         rebound: &HashSet<LocalId>,
     ) -> Self {
+        let named_by = |value: &HirExpr| tables.locals_lent_to_a_name(value);
         let net_zero_pairs = f.locals_stamped(|local| local.refcount_pair_is_net_zero);
         let owning_binders = f.binders_owning_their_payload();
         Self {
             net_zero_sources: net_zero_alias::sources_of(f, &net_zero_pairs),
             shared_roots: shared_alias_roots(f, local_tys, &net_zero_pairs, rebound),
-            borrow_aliases: borrow_alias::of_pattern_binders(&f.body, &owning_binders),
+            borrow_aliases: borrow_alias::of_pattern_binders(&f.body, &owning_binders, &named_by),
             net_zero_pairs,
             owning_binders,
         }

@@ -1,0 +1,67 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: first 2
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: second 4
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: again 6
+// EXPECTED_STDOUT: drop 8
+// EXPECTED_STDOUT: drop 7
+// EXPECTED_STDOUT: turns 23
+// ALLOC_BALANCED
+// A name given one of two fixed arrays is a second name for its objects: each array
+// releases its own, and the name releases nothing.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        println("drop ${self.v}");
+    }
+}
+
+@inline(never)
+fn chosen(first : bool) : i32 {
+    let a = [new Node(1), new Node(2)];
+    let b = [new Node(3), new Node(4)];
+    let c = first ? a : b;
+    return c[1].v;
+}
+
+@inline(never)
+fn chosen_again(first : bool) : i32 {
+    let a = [new Node(5)];
+    let b = [new Node(6)];
+    let c = first ? a : b;
+    let d = first ? b : c;
+    return d[0].v;
+}
+
+@inline(never)
+fn chosen_each_turn() : i32 {
+    let a = [new Node(7)];
+    let b = [new Node(8)];
+    var t = 0;
+    for (i of 0..3) {
+        let c = i == 1 ? a : b;
+        t = t + c[0].v;
+    }
+    return t;
+}
+
+fn main() : i32 {
+    println("first ${chosen(true)}");
+    println("second ${chosen(false)}");
+    println("again ${chosen_again(true)}");
+    println("turns ${chosen_each_turn()}");
+    return 0;
+}

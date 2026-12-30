@@ -2,7 +2,6 @@
 
 use axle_common::IntKind;
 
-use super::EnumPayloadDrop;
 use crate::ids::{ArenaId, TypeId};
 use crate::positions::TypeParamIndex;
 use crate::ty::{ArraySize, HirType, ProvenAlign, ScalarSignedness};
@@ -280,63 +279,6 @@ fn is_freeable_covers_dynamic_arrays_and_raw_ptr_but_not_arena_or_inline_storage
     assert!(!HirType::String.is_freeable());
     // A plain scalar is not freeable.
     assert!(!HirType::I32.is_freeable());
-}
-
-/// `enum_payload_owns_resource` is the single predicate the enum
-/// declaration gate, the drop-insertion owning-enum collector, and the
-/// codegen `drop_enum` variant collector all read. It must answer `true`
-/// for exactly the payload fields a `DropEnumPayload` can free — `string`,
-/// an owning object `HeapOwned<User>`, a `Shared<T>` / `Weak<T>` reference,
-/// and a dynamic `T[]` buffer — and `false` for scalars (own nothing), a
-/// static `T[N]` (inline), and a boxed non-class `HeapOwned`.
-#[test]
-fn enum_payload_drop_names_the_release_mechanism_for_each_owning_shape() {
-    // The half a bare predicate cannot express, and the half codegen must
-    // not re-derive: *which* teardown each owning payload gets. A wrong shape
-    // here is a wrong free — a leak, a double-free, or a dtor that never
-    // runs — so each is pinned rather than only "owns something".
-    let class = TypeId::new(3);
-    assert_eq!(
-        HirType::String.enum_payload_drop(),
-        EnumPayloadDrop::StringFree
-    );
-    assert_eq!(
-        HirType::HeapOwned(Box::new(HirType::User(class))).enum_payload_drop(),
-        EnumPayloadDrop::Object(class),
-        "the class travels with the shape so the emit site resolves the dtor without re-peeling"
-    );
-    assert_eq!(
-        HirType::HeapShared(Box::new(HirType::User(class))).enum_payload_drop(),
-        EnumPayloadDrop::SharedDec
-    );
-    assert_eq!(
-        HirType::HeapWeak(Box::new(HirType::User(class))).enum_payload_drop(),
-        EnumPayloadDrop::WeakDec,
-        "a weak payload releases the weak count only — never a strong dtor/free"
-    );
-    assert_eq!(
-        HirType::Array {
-            elem: Box::new(HirType::I32),
-            size: ArraySize::Dynamic,
-        }
-        .enum_payload_drop(),
-        EnumPayloadDrop::DynArray
-    );
-    // A boxed non-class `HeapOwned` is not a representable object payload:
-    // it must classify as owning *nothing*, not as an `Object` with no class.
-    assert_eq!(
-        HirType::HeapOwned(Box::new(HirType::I32)).enum_payload_drop(),
-        EnumPayloadDrop::None
-    );
-    assert_eq!(
-        HirType::Array {
-            elem: Box::new(HirType::I32),
-            size: ArraySize::Static(4),
-        }
-        .enum_payload_drop(),
-        EnumPayloadDrop::None,
-        "a static T[N] is inline — no allocation to release"
-    );
 }
 
 #[test]

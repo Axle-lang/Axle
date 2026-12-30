@@ -26,6 +26,9 @@ pub enum LocalRole {
     /// read with that array at each test and never fixed at entry: a body that
     /// rebinds the array would otherwise run the element read past its end.
     ArrayWalkIndex,
+    /// The array a `for (v of <computed array>)` desugar evaluates once. No source can
+    /// name it: the loop reads its length and its slots, and nothing stores through it.
+    WalkedArray,
     /// The binding an `own` parameter is read through when the body hands it
     /// on along some paths only, each time through a door a drop flag can
     /// mark. It is written before `drop_insertion` plans its flags, so the

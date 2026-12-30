@@ -1,15 +1,14 @@
 //! One property: **every storage projection agrees with the expression's
 //! storage origin.**
 //!
-//! `allocation_shape`, `is_array_allocation`, `slot_fill` and the fresh-owner
-//! verdict each answer a question about where an expression's storage comes
+//! `allocation_shape`, `is_array_allocation` and the fresh-owner verdict each answer a question about where an expression's storage comes
 //! from; a projection that disagrees with `storage_origin` is a reader that
 //! frees, or keeps, what the origin says it should not. Every `compile_pass`
 //! sample is walked, and floors keep the walk from passing for nothing.
 
 mod support;
 
-use axle_hir::expr::{HirExpr, SlotFill, StorageOrigin};
+use axle_hir::expr::{HirExpr, StorageOrigin};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use axle_sema::{analyze_recovering, AnalyzeOptions};
@@ -20,7 +19,6 @@ use axle_sema_facts::ownership::provenance::{NoPremises, Premises};
 const SHAPED_ALLOCATIONS_THE_CORPUS_MUST_HOLD: usize = 2000;
 const FRESH_STRUCT_LITERALS_THE_CORPUS_MUST_HOLD: usize = 100;
 const FRESH_BRANCHES_THE_CORPUS_MUST_HOLD: usize = 2;
-const NEW_OBJECT_SLOT_FILLS_THE_CORPUS_MUST_HOLD: usize = 1500;
 
 /// Counts and disagreements of the storage projections over one program.
 #[derive(Default)]
@@ -28,7 +26,6 @@ struct StorageAgreement {
     shaped_allocations: usize,
     fresh_struct_literals: usize,
     fresh_branches: usize,
-    new_object_slot_fills: usize,
     disagreements: Vec<String>,
 }
 
@@ -86,16 +83,6 @@ impl HirVisit for StorageAgreement {
                 ),
             }
         }
-        if let SlotFill::NewObject = expr.slot_fill() {
-            self.new_object_slot_fills += 1;
-            let made_here = matches!(
-                expr.peel_transparent().storage_origin(),
-                StorageOrigin::Object(_) | StorageOrigin::FrameObject | StorageOrigin::SharedObject
-            );
-            if !made_here {
-                self.disagree(expr, "a new-object slot fill that no allocation makes");
-            }
-        }
         walk_hir_expr(self, expr);
     }
 }
@@ -133,10 +120,5 @@ fn test_corpus_storage_projections_agree_with_the_origin() {
         total.fresh_branches >= FRESH_BRANCHES_THE_CORPUS_MUST_HOLD,
         "only {} fresh branches reached",
         total.fresh_branches
-    );
-    assert!(
-        total.new_object_slot_fills >= NEW_OBJECT_SLOT_FILLS_THE_CORPUS_MUST_HOLD,
-        "only {} new-object slot fills reached",
-        total.new_object_slot_fills
     );
 }

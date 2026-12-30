@@ -91,18 +91,28 @@ Two families of call edge are inserted by sema/codegen rather than written as a
   carries; both are fed to the fixpoint like any callee, so a program that only
   *allocates* keeps its proof instead of forfeiting it to a phantom opaque
   edge;
-- a **destructor edge** — `StackDtor` / `DropOwnedObject` / a `FreeArray` (or
-  `ReclaimSlot`) `DtorThenFree` element walk / a `DropEnumPayload` owning-object
-  field each emit a direct `<class>::__dtor(ptr)` call to a user-authored body.
-  They resolve against `termination/call_edges.rs`'s class → dtor index — this
-  pass' alone, since no other analysis gates on a dtor edge — and are fed to the
-  fixpoint the same way.
+- a **destructor edge** — a release that may run a `drop()` is a call to a
+  user-authored body:
 
-The dtor router is **not** compiler-exhaustive, and says so at its own site: a
-new teardown `HirStmtKind` emitting a `__dtor` will not break the build and its
-edge would escape the gate. The dual guard is the conservative default
-everywhere else — an unresolved edge denies the proof — so the failure mode of
-a missed edge is a lost `willreturn`, except for that one spinning-dtor corner.
+  | Release | Bodies it may run |
+  |---|---|
+  | `StackDtor`, `DropOwnedObject` | the class's |
+  | `DropTraitObject` | each declarer's |
+  | `FreeArray`, `ReclaimSlot` | what one slot is owed: a class's, each declarer's of a trait, the last drop of a handle |
+  | `DropEnumPayload` | those of every payload, whichever variant the value holds |
+  | `RefcountDec` | the class's: whether the reference is the last is decided at run time |
+  | `DropClosureEnv` | the last drop of each captured handle |
+  | `CancelFutureHandle` | the result's, when the task had already settled |
+
+  One door answers, `axle_sema_facts::call::released::ReleasedBodies`, and the call
+  graph and the reading of a wait ask it too. The class is the object's own for a
+  `StackDtor`, the type of its owner for the others
+  ([`synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-owner-typed-by-a-base)).
+  A class with no destructor adds no edge.
+
+`ReleasedBodies::of_stmt` names every statement, so a new teardown does not build
+until it says which destructors it runs. Everywhere else the default is the
+conservative one: an unresolved edge denies the proof.
 
 Stored on `HirProgram::termination: HashMap<FunctionId, TerminationInfo>`.
 Codegen attaches `mustprogress` (from `must_progress`) to a function that may
@@ -124,9 +134,3 @@ delete the loop entirely, which is why the counted proof is strict.
 - [`purity.md`](purity.md): the other half of the attribute set on the same function.
 - [`may-throw.md`](may-throw.md): the exception verdict the gate also reads.
 - [`../effects.md`](../effects.md): the index of the effects pages.
-
-## Limits / Uncabled
-
-| Item | State | Where it would plug in |
-|---|---|---|
-| Teardown `__dtor` edges in `termination` | The router is not compiler-exhaustive: a new teardown statement emitting a `__dtor` breaks no build and its edge escapes the gate | An exhaustive match in `termination/call_edges.rs` |

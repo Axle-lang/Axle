@@ -147,13 +147,38 @@ impl<E, H> ExitFrames<E, H> {
     /// Record that the block `serial` names owes `entry` at exit — for an entry
     /// decided somewhere other than the block that owes it.
     pub fn register_in(&mut self, serial: FrameSerial, entry: E) -> Result<(), ExitFault> {
-        let frame = self
-            .frames
+        self.frame_mut(serial)?.entries.push(entry);
+        Ok(())
+    }
+
+    /// [`Self::register_in`] for an entry that must run after every entry of that
+    /// block `runs_first` accepts, though it is decided once they are registered.
+    ///
+    /// ```text
+    ///  registered   a   reader   b            exits run right to left
+    ///                 ▲
+    ///               entry                     b, reader, entry, a
+    /// ```
+    ///
+    /// With no such entry it runs first, as any late one does.
+    pub fn register_in_behind(
+        &mut self,
+        serial: FrameSerial,
+        entry: E,
+        runs_first: impl FnMut(&E) -> bool,
+    ) -> Result<(), ExitFault> {
+        let entries = &mut self.frame_mut(serial)?.entries;
+        let position = entries.iter().position(runs_first);
+        entries.insert(position.unwrap_or(entries.len()), entry);
+        Ok(())
+    }
+
+    /// The open frame `serial` names.
+    fn frame_mut(&mut self, serial: FrameSerial) -> Result<&mut Frame<E>, ExitFault> {
+        self.frames
             .iter_mut()
             .find(|frame| frame.serial == serial)
-            .ok_or(ExitFault::FrameNotOpen { frame: serial })?;
-        frame.entries.push(entry);
-        Ok(())
+            .ok_or(ExitFault::FrameNotOpen { frame: serial })
     }
 
     /// Remove every entry `gone` accepts from every open frame, and answer how

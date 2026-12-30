@@ -131,6 +131,12 @@ impl HirType {
         }
     }
 
+    /// `true` for a value struct, an enum or a `T[N]`: a value laid out in the
+    /// place that holds it, so a copy of it is another place.
+    pub fn is_laid_out_in_its_holder(&self) -> bool {
+        matches!(self, HirType::User(_)) || self.is_static_array()
+    }
+
     /// `true` for a static array (`T[N]`) — a fixed-size buffer that
     /// sits inline in its parent storage with no runtime length header.
     /// Twin of [`is_dynamic_array`](Self::is_dynamic_array): read where

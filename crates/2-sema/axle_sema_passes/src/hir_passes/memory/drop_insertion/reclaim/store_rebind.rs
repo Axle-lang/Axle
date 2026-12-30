@@ -70,7 +70,7 @@ struct TransferEvidence {
 /// Who reaches the backing a store left, seen from the block the store sits in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum LeftBacking {
-    /// No name.
+    /// No name a later statement can read.
     Unreached,
     /// A name declared in the store's own block, ahead of the store: it goes out
     /// of scope on the paths that ran the store, and on no other.
@@ -154,17 +154,21 @@ impl Walker<'_> {
             .releases
             .withheld_reason_against(&Backed::Local(target))
             .copied();
-        let evidence = self.transfer_evidence(target, src, site);
+        let owner = self.owner_in_this_block(src);
+        let evidence = self.transfer_evidence(target, owner, site);
         let moved = self
             .releases
             .repoint(Backed::Local(target), Backed::Local(src));
+        // A name that held nothing (`var o : T | null = null`) leaves nothing
+        // behind, and reads the storage of another from here on all the same.
         if moved.left == moved.joined {
+            self.lend_owners_outlived_by(target, [src]);
             return DisplacedBacking::Abandoned;
         }
         let transfer = evidence.verdict(self.left_backing(&moved, site));
         match transfer {
             ReleaseTransfer::Passes => {
-                if self.pass_release_to(target, src).leaves_unreleased() {
+                if self.pass_release_to(target, owner).leaves_unreleased() {
                     self.note_unreleased(
                         target,
                         Blocker::PassedReleaseRefused,
@@ -176,11 +180,9 @@ impl Walker<'_> {
             // emitted whatever the ledger decided. `target` is off both
             // backings' filings, so its entry would free storage this name no
             // longer holds (a no-op when it never did).
-            ReleaseTransfer::Stays => {
-                self.drop_scope_entry(target);
-                self.lend_what_outlives_its_owner(target);
-            }
+            ReleaseTransfer::Stays => self.drop_scope_entry(target),
         }
+        self.lend_owners_outlived_by(target, [src]);
         let handoff = match moved.successor {
             Some(Backed::Local(next)) => self.hand_left_backing_to(next, pair, transfer),
             Some(_) | None => DisplacedBacking::Abandoned,
@@ -233,19 +235,41 @@ impl Walker<'_> {
         }
     }
 
-    /// `target` reads storage from here on whose owner may be declared in a block
-    /// inside its own, which ends first: a release there would free what `target`
-    /// still reads.
-    fn lend_what_outlives_its_owner(&mut self, target: LocalId) {
-        let Some(Backed::Local(owner)) = self.releases.holder(&Backed::Local(target)).copied()
-        else {
-            return;
-        };
-        let scopes = (self.decl_scope.get(&target), self.decl_scope.get(&owner));
-        if let (Some(outer), Some(inner)) = scopes {
-            if outer != inner && self.exits.encloses(*outer, *inner) {
-                self.lend_on_some_paths(owner, LoanCause::OwnerEndsFirst);
-            }
+    /// `reader` holds from here on what `names` hold, which may be storage any name
+    /// they were read from owns. An owner whose block ends before `reader`'s
+    /// releases nothing, or `reader` would read what it freed.
+    ///
+    /// ```text
+    ///   { let t = make();
+    ///     let u = yes ? t : make();     u reaches t
+    ///     o = u; }                      o reads u, so o reads t: t is lent
+    /// ```
+    pub(super) fn lend_owners_outlived_by(
+        &mut self,
+        reader: LocalId,
+        names: impl IntoIterator<Item = LocalId>,
+    ) {
+        let reached = self.held_with(names.into_iter().collect());
+        let mut ending_first: Vec<LocalId> = reached
+            .into_iter()
+            .filter(|name| self.holds_its_own_release(*name) && self.ends_before(*name, reader))
+            .collect();
+        ending_first.sort_unstable();
+        for owner in ending_first {
+            self.lend_on_some_paths(owner, LoanCause::OwnerEndsFirst);
+        }
+    }
+
+    /// `true` when the release of what `name` holds is filed under `name`.
+    fn holds_its_own_release(&self, name: LocalId) -> bool {
+        self.releases.holder(&Backed::Local(name)) == Some(&Backed::Local(name))
+    }
+
+    /// `true` when `owner` is declared in a block strictly inside `reader`'s.
+    fn ends_before(&self, owner: LocalId, reader: LocalId) -> bool {
+        match (self.decl_scope.get(&reader), self.decl_scope.get(&owner)) {
+            (Some(outer), Some(inner)) => outer != inner && self.exits.encloses(*outer, *inner),
+            (None, _) | (_, None) => false,
         }
     }
 
@@ -263,7 +287,7 @@ impl Walker<'_> {
     /// Who reaches the backing `moved` left. A store nested in an expression may
     /// be skipped by a path that still runs the rest of its block.
     fn left_backing(&self, moved: &Repointed<Backed>, site: StoreSite) -> LeftBacking {
-        if moved.abandoned.is_some() {
+        if moved.abandoned.is_some() || self.only_ended_names_reach(moved) {
             return LeftBacking::Unreached;
         }
         let heir_scope = match (&moved.successor, site) {
@@ -274,6 +298,52 @@ impl Walker<'_> {
             true => LeftBacking::ReachedInsideOnly,
             false => LeftBacking::ReachedOutside,
         }
+    }
+
+    /// `true` when every name that still reaches the backing `moved` left belongs to a
+    /// block that has ended.
+    ///
+    /// ```text
+    /// if (c) { let one = make(); t = one; }     t and `one` reach the same storage
+    /// else   { let two = make(); t = two; }     `one` is over: nobody reads what t leaves
+    /// ```
+    fn only_ended_names_reach(&self, moved: &Repointed<Backed>) -> bool {
+        let Some(heir) = &moved.successor else {
+            return false;
+        };
+        let mut still_named = self.releases.names_reaching(heir).iter();
+        still_named.all(|name| self.has_ended(name))
+    }
+
+    /// `true` when `name` is a local of a block that has closed.
+    fn has_ended(&self, name: &Backed) -> bool {
+        match name {
+            Backed::Local(local) => {
+                let scope = self.decl_scope.get(local);
+                scope.is_some_and(|scope| !self.scope_is_open(*scope))
+            }
+            Backed::Param(_) | Backed::Field(_) => false,
+        }
+    }
+
+    /// The name that releases what `src` holds, when the store's own block declares it:
+    /// `{ let made = make(); let again = made; t = again; }` takes the release of `made`.
+    /// `src` itself otherwise.
+    fn owner_in_this_block(&self, src: LocalId) -> LocalId {
+        let Some(Backed::Local(owner)) = self.releases.holder(&Backed::Local(src)) else {
+            return src;
+        };
+        match self.decl_scope.get(owner) == Some(&self.current_scope()) {
+            true => *owner,
+            false => src,
+        }
+    }
+
+    /// `true` when `target` releases what `src` holds the way `src` does: both have one
+    /// type, or `target` is the nullable form of it, whose release skips a null.
+    fn is_released_like(&self, target: LocalId, src: LocalId) -> bool {
+        let (held, joined) = (self.local_tys.get(&target), self.local_tys.get(&src));
+        held == joined || held.map(HirType::peel_nullable) == joined
     }
 
     /// What decides whether the release of `src`'s storage passes to `target`
@@ -299,7 +369,6 @@ impl Walker<'_> {
             (Some(held), Some(joined)) => held == joined,
             (None, _) | (_, None) => false,
         };
-        let same_type = self.local_tys.get(&target) == self.local_tys.get(&src);
         let src_holds = self.releases.holder(&src_name) == Some(&src_name);
         let withheld =
             self.releases.is_withheld(&target_name) || self.releases.is_withheld(&src_name);
@@ -313,7 +382,11 @@ impl Walker<'_> {
             StoreSite::Nested => false,
         };
         TransferEvidence {
-            alike: same_plan && same_type && src_holds && !withheld && outlives,
+            alike: same_plan
+                && self.is_released_like(target, src)
+                && src_holds
+                && !withheld
+                && outlives,
             on_every_path,
             target_held: self.releases.holder(&target_name) == Some(&target_name),
             src_is_local_to_the_block: self.decl_scope.get(&src) == Some(&self.current_scope()),

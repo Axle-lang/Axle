@@ -132,6 +132,7 @@ workaround.
 - @docs/internal/sema/transforms/drop-insertion/match-and-value-blocks.md — `match` arms, value blocks and payload binders.
 - @docs/internal/sema/transforms/drop-insertion/off-ledger.md — `Shared<T>` and `Future<T>` handles, decided apart.
 - @docs/internal/sema/transforms/own-arg-temps.md — naming an owned temporary so a release can be filed.
+- @docs/internal/sema/transforms/owning-tuples.md — a tuple that owns something becomes a struct.
 - @docs/internal/sema/transforms/local-nullability.md — which bindings may hold a null their type denies.
 - @docs/internal/sema/transforms/reach.md — the bodies a program cannot reach, dropped before the passes walk them.
 - @docs/internal/sema/transforms/machine-lowering.md — a machine clone → coroutine state machine (normalise, frame, rewrite, segments).

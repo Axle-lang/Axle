@@ -1,4 +1,4 @@
-//! The element-ownership proof asked of `own` array parameters.
+//! The element-ownership proof asked of array parameters.
 //!
 //! [`super::elem_ownership`] reasons about bindings, and a parameter is not
 //! one: its appearances read `Param(p)`. So the proof runs over a copy of the
@@ -9,14 +9,15 @@
 //!
 //! The candidate rule is the one thing the parameter skips: it asks whether
 //! this scope acquired the buffer, which for a parameter only the callers know.
-//! That half is [`super::unique_array_params`]'s.
+//! For an `own` parameter that half is [`super::unique_array_params`]'s; a borrowed one
+//! has none, since its caller keeps the array ([`super::lent_array_params`]).
 //!
 //! Entry: a body as the author wrote it. Exit: the asked parameters and locals
 //! whose slots nothing but the binding reaches.
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 
 use axle_hir::build::ParamRename;
 use axle_hir::program::HirFunction;
@@ -25,6 +26,13 @@ use crate::hir_passes::LocalMinter;
 
 use super::appearance_modes::{OwnArgs, Returns};
 use super::elem_ownership::ElementFacts;
+
+/// One array parameter of one function, as a call names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(in super::super) struct ArrayParamSlot {
+    pub(super) function: FunctionId,
+    pub(super) position: usize,
+}
 
 /// What survived one proof: the locals and the asked parameters.
 pub(in super::super) struct SoleOwners {

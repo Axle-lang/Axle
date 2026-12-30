@@ -29,11 +29,13 @@ use super::unwind_owners;
 use crate::error::SemanticError;
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
 use crate::hir_analyses::memory::launch_result::ResultFacts;
+use crate::hir_passes::memory::caller_reach::FieldWriters;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::ElementTables;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     ElementProofInputs, FieldElementOwners,
 };
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
+use crate::hir_passes::memory::drop_insertion::elements::lent_array_params::LentArrayParams;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
 use crate::hir_passes::memory::drop_insertion::elements::unique_array_params::UniqueArrayParams;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldPlanInputs};
@@ -128,6 +130,8 @@ impl DeclaredTypes {
 /// Who owns the objects the arrays of the program hold, and what a call hands back once
 /// that is known.
 struct ElementVerdicts {
+    /// The borrowed array parameters whose body leaves every object to the caller.
+    lent_arrays: LentArrayParams,
     /// The callees whose returned array's live slots they proved the caller
     /// owns — what `elem_ownership` accepts a call-initialised buffer under,
     /// and what prunes an exit's operands.
@@ -147,11 +151,17 @@ struct ElementVerdicts {
 impl ElementVerdicts {
     /// `tables` holds the call verdicts proven so far, which count no taken element.
     ///
-    /// Three proofs, each leaning on the one above: which callees hand over an array
-    /// that owns its slots, whether every caller hands an `own` array parameter such an
-    /// array, and which `return arr[i]` then hands its object over. The proofs keep the
-    /// early call verdicts, which prove less; every later reader takes the refined ones.
+    /// Four proofs, each leaning on the one above: which callees keep no object of an
+    /// array they borrow, which hand over an array that owns its slots, whether every
+    /// caller hands an `own` array parameter such an array, and which `return arr[i]`
+    /// then hands its object over. The proofs keep the early call verdicts, which prove
+    /// less; every later reader takes the refined ones.
     fn of(program: &HirProgram, tables: ElementTables<'_>) -> Self {
+        let lent_arrays = LentArrayParams::compute(program, tables);
+        let tables = ElementTables {
+            lent_arrays: &lent_arrays,
+            ..tables
+        };
         let owned_arrays = OwnedArrayProducers::compute(program, tables);
         let unique_array_params = UniqueArrayParams::compute(program, tables, &owned_arrays);
         let taken = unique_array_params.taken_elements(program, &tables, &owned_arrays);
@@ -168,6 +178,7 @@ impl ElementVerdicts {
         Self {
             lost_by_refinement: lost_by_refinement(program, early, &refined),
             returns_owned_fresh: refined,
+            lent_arrays,
             owned_arrays,
             unique_array_params,
         }
@@ -217,7 +228,7 @@ impl ProgramFacts {
         };
         // Before any body is rewritten: what a store takes over is asked of the
         // stores the author wrote.
-        let clean_move_ins = CleanMoveIns::of(program, ownership);
+        let clean_move_ins = CleanMoveIns::of(program, ownership, &callees);
 
         let elements = ElementVerdicts::of(
             program,
@@ -226,18 +237,23 @@ impl ProgramFacts {
                 slots: types.slots(program),
                 clean_move_ins: &clean_move_ins,
                 results: results.proofs(ownership),
+                // This proof is the first made: none about a lent array stands before it.
+                lent_arrays: &LentArrayParams::default(),
             },
         );
 
         // Whether a field is single-owner, and whether its element slots can be
         // released at an overwrite.
+        let writers = FieldWriters::of(program, ownership);
         let field_plan = FieldPlan::build(FieldPlanInputs {
             program,
             ownership,
             returns_owned_fresh: &elements.returns_owned_fresh,
             dispatch: &trait_dispatch,
+            owned_arrays: &elements.owned_arrays,
             clean_move_ins: &clean_move_ins,
             strings: &results.strings,
+            writers: &writers,
         });
         let element_fields = FieldElementOwners::of(
             ElementProofInputs {
@@ -245,7 +261,9 @@ impl ProgramFacts {
                 ownership,
                 returns_fresh: &elements.returns_owned_fresh,
                 dispatch: &trait_dispatch,
+                owned_arrays: &elements.owned_arrays,
                 clean_move_ins: &clean_move_ins,
+                writers: &writers,
             },
             &types.destructors,
         );
@@ -366,6 +384,7 @@ impl ProgramFacts {
                 owned_arrays: &self.elements.owned_arrays,
             },
             owned_arrays: &self.elements.owned_arrays,
+            lent_arrays: &self.elements.lent_arrays,
             returns_owned_fresh: &self.elements.returns_owned_fresh,
             returns_owned_closure: &self.returns_owned_closure,
             native_fns: &self.native_fns,

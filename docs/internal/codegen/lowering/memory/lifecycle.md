@@ -150,16 +150,29 @@ cannot stand for every instantiation.
 is an inline value-type union (`{ tag, storage }`), so there is no allocation to
 free. Only the owned resources its variants hold are released.
 
-Codegen loads the tag, switches on it, and in each variant that owns a field, GEPs
-the variant struct off `storage`, loads the pointer, and routes it to its teardown:
+Sema decides what each variant releases, and codegen transcribes it:
 
-| Field | Teardown |
-|---|---|
-| `string` | `axle_string_free` |
-| `HeapOwned<User>` | class destructor, then `free` |
-| `Shared<T>` | `emit_refcount_dec_with_drop`, with the atomicity of the class |
-| `Weak<T>` | `emit_weak_dec_slot` |
-| dynamic `T[]` | `alloc::array_free::lower_free_array_ptr` |
+```text
+ hir_analyses::enum_teardown            stmt/drop_enum.rs
+ ┌───────────────────────────┐          ┌────────────────────────────────────┐
+ │ enum Bag { Empty,         │          │ load tag ──► switch                │
+ │            Of(i32, N[]) } │ stamps   │   ├─ 1: field 1 ─► null? ─► release│
+ │                           ├─────────►│   └─ any other: nothing owed       │
+ │ variant 1, field 1:       │ enum_    └────────────────────────────────────┘
+ │   Array(DtorThenFree(N))  │ teardowns
+ └───────────────────────────┘
+```
+
+In each variant it lists, codegen GEPs the variant struct off `storage`, loads the
+pointer, and routes it by the stamped `ReleaseShape`:
+
+| Payload | `ReleaseShape` | Teardown |
+|---|---|---|
+| `string` | `String` | `axle_string_free` |
+| a class object | `Object(class)` | class destructor, then `free` |
+| `Shared<T>` | `Shared(class)` | `emit_refcount_dec_with_drop`, with the atomicity of the class |
+| `Weak<T>` | `Weak` | `emit_weak_dec_slot` |
+| dynamic `T[]` | `Array(slots)` | `alloc::array_free::lower_free_array_ptr`, with what each slot is owed |
 
 Variants with no owning field fall through the switch's default.
 
@@ -178,11 +191,10 @@ in the holder's synthesised destructor and for the value a store displaces
 ([`../../../memory/runtime/synthesised-destructors.md`](../../../memory/runtime/synthesised-destructors.md#an-enum-field));
 the lowering is the same one, and sema decides whether the field is released at all.
 
-The owning shapes are one classification, `HirType::enum_payload_drop`: `StringFree`,
-`Object(class)`, `SharedDec`, `WeakDec`, `DynArray`, or `None`. `enum_payload_owns_resource`
-is its projection, "not `None`", and it is what the declaration gate and the
-drop-insertion collector read. `stmt/drop_enum.rs` reads the shape itself and matches
-it with no wildcard.
+The owning payloads are one classification, `HirType::enum_payload_release`.
+`enum_payload_owns_resource` is its projection, "some shape", which the declaration
+gate and the drop-insertion collector read. An enum that owns a payload and has no
+stamped teardown is an internal error, never a release that frees nothing.
 
 ## Stack-promoted destructors
 

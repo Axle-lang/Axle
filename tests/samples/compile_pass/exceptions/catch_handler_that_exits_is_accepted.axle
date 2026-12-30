@@ -1,4 +1,5 @@
 // EXPECTED_EXIT: 7
+// ALLOC_UNBALANCED: the process exits while `ok` is alive, and `exit` runs no release
 // A `catch` handler that hands nothing back is well-formed exactly when it
 // does not return.
 //

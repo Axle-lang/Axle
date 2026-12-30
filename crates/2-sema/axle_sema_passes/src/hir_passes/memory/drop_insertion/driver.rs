@@ -28,7 +28,7 @@ use axle_hir::expr::UnwindCleanups;
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::visitor::HirStmtRewrite;
 
-use super::bindings::own_param_binding::PartialHandOffBinder;
+use super::bindings::own_param_binding::HandedOnParamBinder;
 use super::decision::sites::AllocationSites;
 use super::decision::store_sites::StoreSites;
 use super::ledger::release_audit;
@@ -36,6 +36,7 @@ use super::program::join_ownership;
 use super::program::program_facts::ProgramFacts;
 use super::program::program_tables::ProgramTables;
 use super::stores::first_store;
+use super::stores::nested_store::NestedStores;
 use super::unwind::unwind_stamp::stamp_node_unwind_cleanups;
 use super::walk::for_function::WalkSinks;
 use super::walk::walker::Walker;
@@ -113,9 +114,11 @@ impl FunctionRewriter<'_> {
         // Every fact is asked of a declaration's initialiser, and a `let a : T[];`
         // has none until the first store is folded into it.
         first_store::fold_into_declarations(&mut f.body);
-        // Before any per-body fact: a parameter handed on along some paths
-        // only becomes a local the flag plan reads like any other.
-        PartialHandOffBinder {
+        // The reclaims read stores that are statements.
+        NestedStores::settle_in(f, self.tables.reclaimable_types(), &mut self.ids);
+        // Before any per-body fact: a parameter owed until it is handed on
+        // becomes a local every plan reads like any other.
+        HandedOnParamBinder {
             tables: self.tables,
         }
         .bind_in(f, &mut self.ids);
@@ -147,5 +150,7 @@ impl FunctionRewriter<'_> {
         // Return-value temps minted during the walk need a slot, and later
         // analyses must see them.
         walker.minter.commit_to(f);
+        // Once the temps have their names: one of them may be the array.
+        release_audit::report_slots_left(f, &walker.slots_left);
     }
 }

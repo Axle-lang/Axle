@@ -1,0 +1,110 @@
+// ALLOC_BALANCED
+// A variable declared without a value holds nothing until its first store. That
+// store has no object to release, and `drop()` must not run over the missing one.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        print("d${self.v} ");
+    }
+}
+
+@inline(never)
+fn made(v : i32) : Node {
+    return new Node(v);
+}
+
+@inline(never)
+fn risky(v : i32, fails : bool) : Node ! Exception {
+    if (fails) {
+        throw Exception("no node");
+    }
+    return new Node(v);
+}
+
+@inline(never)
+fn take(own node : Node) : i32 {
+    return node.v;
+}
+
+fn by_branch(first : bool) : i32 {
+    var node : Node;
+    if (first) {
+        node = made(1);
+    } else {
+        node = made(2);
+    }
+    return node.v;
+}
+
+fn by_try(fails : bool) : i32 {
+    var node : Node;
+    try {
+        node = risky(3, fails);
+    } catch e : Exception {
+        node = made(4);
+    }
+    return node.v;
+}
+
+fn left_early(fails : bool) : i32 {
+    var node : Node;
+    try {
+        node = risky(5, fails);
+    } catch e : Exception {
+        return 0;
+    }
+    return node.v;
+}
+
+fn stored_twice(first : bool) : i32 {
+    var node : Node;
+    if (first) {
+        node = made(6);
+    } else {
+        node = made(7);
+    }
+    node = made(8);
+    return node.v;
+}
+
+fn given(first : bool) : i32 {
+    var node : Node;
+    if (first) {
+        node = made(9);
+    } else {
+        node = made(10);
+    }
+    return take(own node);
+}
+
+fn each_turn() : i32 {
+    var sum = 0;
+    for (i of 0..3) {
+        var node : Node;
+        if (i == 1) {
+            node = made(11);
+        } else {
+            node = made(12);
+        }
+        sum = sum + node.v;
+    }
+    return sum;
+}
+
+fn main() : i32 {
+    for (yes of [true, false]) {
+        println("branch ${by_branch(yes)}");
+        println("try ${by_try(yes)}");
+        println("early ${left_early(yes)}");
+        println("twice ${stored_twice(yes)}");
+        println("given ${given(yes)}");
+    }
+    println("turns ${each_turn()}");
+    return 0;
+}

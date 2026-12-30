@@ -16,20 +16,99 @@ use std::slice;
 
 use axle_hir_core::ids::LocalId;
 
-use crate::expr::{HirExpr, HirMatchArm};
+use crate::expr::{HirExpr, HirExprKind, HirMatchArm};
+use crate::query::Probe;
 use crate::stmt::{HirBlock, HirCatchClause, HirForPattern, HirStmt, HirStmtKind};
 use crate::visitor::{
     walk_hir_block, walk_hir_catch_clause, walk_hir_match_arm, walk_hir_stmt, HirVisit,
 };
 
+impl HirExpr {
+    /// Whether a choice has an arm that is a block which only fills a name
+    /// ([`HirBlock::name_it_only_fills`]), in this choice or in one of its arms.
+    pub fn fills_a_name_in_an_arm(&self) -> bool {
+        self.has_an_arm_that(Self::only_fills_a_name)
+    }
+
+    /// Whether a choice has an arm that runs statements before it gives its value, in this
+    /// choice or in one of its arms. The block an array literal lowers to is the literal.
+    pub fn builds_its_value_in_an_arm(&self) -> bool {
+        self.has_an_arm_that(|arm| {
+            let gives_after_statements =
+                matches!(&arm.kind, HirExprKind::Block(block) if block.result.is_some());
+            gives_after_statements && !arm.is_an_array_literal_block()
+        })
+    }
+
+    /// Whether an arm of a choice, or of a choice it gives, `is` as asked. Each arm that
+    /// gives a value must give it at the type of the choice.
+    fn has_an_arm_that(&self, is: fn(&HirExpr) -> bool) -> bool {
+        let Some(arms) = self.arms_that_end_apart() else {
+            return false;
+        };
+        let mut giving = arms.iter().filter(|arm| !arm.leaves_join());
+        giving.all(|arm| arm.ty == self.ty)
+            && arms.iter().any(|arm| is(arm) || arm.has_an_arm_that(is))
+    }
+
+    /// The locals a `let` declares inside this expression, at any depth. What a pattern
+    /// or a `catch` binds is left out: another owner put it there.
+    pub fn locals_declared_within(&self) -> HashSet<LocalId> {
+        let mut binders = Binders::default();
+        binders.visit_expr(self);
+        binders.declared
+    }
+
+    /// Whether this is a block which only fills a name ([`HirBlock::name_it_only_fills`]).
+    pub fn only_fills_a_name(&self) -> bool {
+        matches!(&self.kind, HirExprKind::Block(block) if block.name_it_only_fills().is_some())
+    }
+}
+
 impl HirBlock {
+    /// The name the block declares without a value, fills and yields, when it holds
+    /// nothing else until its end: `{ let made : T; try { made = f(); } …; made }`.
+    ///
+    /// Such a block only groups the statements that fill the name, none of which reads
+    /// it. Standing in the enclosing list, they run the same, and no other release moves.
+    pub fn name_it_only_fills(&self) -> Option<LocalId> {
+        let yielded = self.result.as_deref()?.reads_local_under_casts()?;
+        let mut scoped = self
+            .stmts
+            .iter()
+            .filter(|stmt| stmt.kind.owns_scope_state());
+        let declared = scoped.next()?.as_variable_decl()?;
+
+        let holds_nothing_else = scoped.next().is_none();
+        let starts_empty = declared.local == yielded && declared.init.is_none();
+        let is_read = self.stmts.iter().any(|stmt| {
+            stmt.any_expr(|read| Probe::found_when(read.reads_local() == Some(yielded)))
+        });
+        (holds_nothing_else && starts_empty && !is_read).then_some(yielded)
+    }
+
+    /// Whether the block yields a local declared around it, under any cast:
+    /// `{ t = make(); t }`, and not `{ let t = make(); t }`.
+    pub fn yields_a_name_from_outside(&self) -> bool {
+        let yielded = self
+            .result
+            .as_ref()
+            .and_then(|value| value.reads_local_under_casts());
+        yielded.is_some_and(|name| !self.locals_bound_within().contains(&name))
+    }
+
     /// Every local this block binds, at any depth.
     pub fn locals_bound_within(&self) -> HashSet<LocalId> {
         let Binders {
             declared,
+            caught,
             by_pattern,
         } = Binders::of(self);
-        declared.into_iter().chain(by_pattern).collect()
+        declared
+            .into_iter()
+            .chain(caught)
+            .chain(by_pattern)
+            .collect()
     }
 
     /// The locals a `for-of` pattern or a `match` arm's pattern binds, at any
@@ -86,8 +165,10 @@ impl HirForPattern {
 /// The walk behind [`HirBlock::locals_bound_within`], by who stores the name.
 #[derive(Default)]
 struct Binders {
-    /// Bound by a `let` or a `catch` clause.
+    /// Bound by a `let`.
     declared: HashSet<LocalId>,
+    /// Bound by a `catch` clause.
+    caught: HashSet<LocalId>,
     /// Bound by a `for-of` or a `match` arm's pattern.
     by_pattern: HashSet<LocalId>,
 }
@@ -118,7 +199,7 @@ impl HirVisit for Binders {
     }
 
     fn visit_catch_clause(&mut self, clause: &HirCatchClause) {
-        self.declared.insert(clause.variable);
+        self.caught.insert(clause.variable);
         walk_hir_catch_clause(self, clause);
     }
 }
@@ -130,8 +211,7 @@ mod tests {
     use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 
-    use crate::expr::HirExprKind;
-    use crate::expr::HirMatch;
+    use crate::expr::{HirAssignExpr, HirExprKind, HirLValue, HirMatch};
     use crate::pattern::HirPattern;
     use crate::stmt::{HirForOfStmt, HirVariableDecl};
 
@@ -195,6 +275,25 @@ mod tests {
         )
     }
 
+    fn block_yielding(value: HirExprKind) -> HirBlock {
+        let mut block = HirBlock::new(vec![declaration()], sp());
+        block.result = Some(Box::new(expr(value)));
+        block
+    }
+
+    #[test]
+    fn test_yields_a_name_from_outside_tells_its_own_names_apart() {
+        assert!(block_yielding(HirExprKind::Local(TURN)).yields_a_name_from_outside());
+        assert!(!block_yielding(HirExprKind::Local(DECLARED)).yields_a_name_from_outside());
+    }
+
+    #[test]
+    fn test_yields_a_name_from_outside_refuses_a_block_that_yields_no_name() {
+        assert!(!block_yielding(HirExprKind::IntLiteral(1)).yields_a_name_from_outside());
+        let silent = HirBlock::new(vec![declaration()], sp());
+        assert!(!silent.yields_a_name_from_outside());
+    }
+
     #[test]
     fn test_locals_bound_by_patterns_leaves_out_what_a_let_declares() {
         let body = HirBlock::new(vec![loop_around(vec![declaration(), choice()])], sp());
@@ -208,5 +307,64 @@ mod tests {
             body.locals_bound_within(),
             HashSet::from([DECLARED, TURN, ARM])
         );
+    }
+
+    fn name(local: LocalId) -> HirExpr {
+        expr(HirExprKind::Local(local))
+    }
+
+    fn fill() -> HirStmt {
+        let store = HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(DECLARED),
+            value: Box::new(expr(HirExprKind::IntLiteral(1))),
+        });
+        HirStmt::new(HirStmtKind::Expression(expr(store)), sp())
+    }
+
+    fn yielding(stmts: Vec<HirStmt>, result: HirExpr) -> HirBlock {
+        HirBlock::with_result(stmts, result, sp())
+    }
+
+    #[test]
+    fn test_name_it_only_fills_is_the_empty_name_the_block_yields() {
+        let plain = yielding(vec![declaration(), fill()], name(DECLARED));
+        assert_eq!(plain.name_it_only_fills(), Some(DECLARED));
+
+        let inner = HirStmt::new(HirStmtKind::Block(HirBlock::new(vec![fill()], sp())), sp());
+        let filled_deeper = yielding(vec![declaration(), inner], name(DECLARED));
+        assert_eq!(filled_deeper.name_it_only_fills(), Some(DECLARED));
+    }
+
+    /// A second name, or a deferred statement, would end later once the block is opened.
+    #[test]
+    fn test_name_it_only_fills_refuses_a_block_that_holds_something_else() {
+        let deferred = HirStmt::new(HirStmtKind::Defer(Box::new(fill())), sp());
+        for other in [declaration(), deferred] {
+            let block = yielding(vec![declaration(), other, fill()], name(DECLARED));
+            assert_eq!(block.name_it_only_fills(), None);
+        }
+    }
+
+    #[test]
+    fn test_name_it_only_fills_refuses_a_name_from_outside_and_one_read_before_the_end() {
+        let outside = yielding(vec![declaration(), fill()], name(TURN));
+        assert_eq!(outside.name_it_only_fills(), None);
+
+        let read = HirStmt::new(HirStmtKind::Expression(name(DECLARED)), sp());
+        let read_back = yielding(vec![declaration(), fill(), read], name(DECLARED));
+        assert_eq!(read_back.name_it_only_fills(), None);
+
+        let no_value = HirBlock::new(vec![declaration(), fill()], sp());
+        assert_eq!(no_value.name_it_only_fills(), None);
+    }
+
+    /// A pattern names what its scrutinee holds, so it is no name of the expression.
+    #[test]
+    fn test_locals_declared_within_leaves_out_what_a_pattern_binds() {
+        let body = HirBlock::new(vec![loop_around(vec![declaration()])], sp());
+        assert_eq!(body.locals_bound_within(), HashSet::from([DECLARED, TURN]));
+
+        let value = expr(HirExprKind::Block(Box::new(body)));
+        assert_eq!(value.locals_declared_within(), HashSet::from([DECLARED]));
     }
 }

@@ -3,7 +3,14 @@
 | Item | Where |
 |---|---|
 | Pass | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps.rs` |
-| Walk | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs` |
+| Operand | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operand.rs`: how one is handed over and what it leaves behind |
+| Walk | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs` (ahead of the statement) and `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/in_place.rs` (where the value stands) |
+| Name and value parted | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/filled_in_place.rs` (an owed argument behind a pin) |
+| Block opened | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/opened_block.rs`: an inline `catch` ([below](#the-value-of-an-inline-catch)) |
+| Struct or enum that owns | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/owned_value.rs` ([below](#a-struct-or-an-enum-built-in-the-argument)) |
+| Arguments of `super(…)` | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/super_args.rs` ([below](#the-arguments-of-super)) |
+| Index of an emptied slot | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/emptied_slot.rs` ([below](#the-index-of-an-emptied-slot)) |
+| Handles held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_handles.rs` for an operand, `held_views.rs` beside it for a name; both ask `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/` |
 | Row | a blocking-checks schedule row, after `ownership` and before `drop_insertion`, whose vocabulary it widens |
 
 ## Why it exists
@@ -29,6 +36,70 @@ it decides the rest.
 | parks it in a field | the object's from then on: not named, a name would release it twice | `new Holder(new Tag(5))` over a constructor that stores `t` |
 | parks a strong `Shared` | named: the field co-owns the count it raises; the caller's own end has no name | `new Holder(share new G())` leaks that end |
 
+### The arguments of `super(…)`
+
+A derived constructor hands them to the one of its base, and the table above decides each
+of them. The call is a statement that yields nothing, so the walk of expressions never
+meets it: `super_args.rs` hands its operands to the same ordered walk.
+
+```text
+ Derived(k) { super(share new Tag(k)); }
+
+ let t = share new Tag(k);      count 1, held by t
+ super(t);                      count 2, the base stores it in its field
+ release(t);                    count 1, held by the field alone
+```
+
+Without the name, the count the value was made with has no owner, and the object the field
+holds outlives the derived object.
+
+## A struct or an enum built in the argument
+
+Such a value has no address of its own to free. Its release runs through its fields, or the
+payload of its variant, and is filed against a name (`own_arg_temps/owned_value.rs`).
+
+| The argument | Named |
+|---|---|
+| a literal or a call result that owns storage: `read(Slot::Full(new Node(1)))`, `read(full(1))` | yes |
+| a choice whose arms are all of those | yes, one name for the choice |
+| a choice with an arm that is a name | no: that arm has an owner |
+| a value whose fields own nothing | no: there is nothing to release |
+| a value a constructor keeps | no: it is the object's |
+
+## An object a constructor or a literal keeps, while a later operand may raise
+
+A constructor takes its argument over when it runs. An argument evaluated in between may raise,
+and then it never runs: the new object is nobody's
+(`own_arg_temps/waits_for_a_raise.rs`).
+
+```text
+ new Pair(made(1), number())
+          ───┬───  ────┬───
+             │         └─ may raise ──► the object waits: it takes a name
+             └─ new, kept by `Pair`
+
+ let arg = made(1);
+ new Pair(arg, number());        the edge of `number()` releases `arg`
+```
+
+| The later arguments | The object |
+|---|---|
+| one may raise (`callee_may_raise`) | is named, and given by its name |
+| none can | goes straight to the constructor |
+
+A part of a literal waits the same way:
+
+| Literal | Waits under a name |
+|---|---|
+| enum | `Slot::Full(made(1), number())` |
+| struct | `Pack { node: made(1), k: number() }` |
+| tuple | `(made(1), number())` |
+| array | `[made(1), made(2), new Node(number())]`, both of them |
+
+Two shapes leak when the later operand raises: an object behind a pinned operand, which keeps no
+name, and a new row of an array of arrays (`[[made(1)], [new Node(number())]]`), since only an
+object of the heap waits.
+
 ## Where it lifts
 
 It lifts the owed arguments of every call in the **evaluated-in-order part** of
@@ -37,17 +108,70 @@ a statement's expression:
 - a bare expression statement, a `let` initialiser, a `return` operand, an `if`
   condition;
 - below those, the operands of arithmetic, comparison and bitwise operations, a
-  unary, a cast, the awaited call of an `await`, the receiver of a field read,
+  unary, a cast, the awaited call of an `await`, the receiver of a read (a field,
+  an element, a length) then the index of an element,
   the value of a store into a place reached without acting, the arguments of a
   call, and the condition or left side of `?:`, `&&` and `||`;
 - the arguments of an `await spawn f(new T())` whose result may name one of
   them, asked at the awaited type; any other launch leaves a fresh argument to
   its task;
-- a block's value is a root position too, but only a call standing alone there
-  is lifted.
+- the value a block yields, whose names land at the end of that block.
 
 The declarations land ahead of the statement, in the order the expression
 evaluated them.
+
+## Where it names in place
+
+What cannot move is named where it stands: a block takes the place of the value,
+makes the names and yields the value (`Binder::name_inside`).
+
+```text
+ n = yes ? peek(make()) : 0;
+
+ n = yes ? { let t = make(); peek(t) } : 0;      t is released when the arm ends
+```
+
+One walk decides between the two, operand by operand:
+
+```text
+ lift_operand(value)
+  │
+  ├─ operands in a known order ──► lift_in_order
+  │     call, new, arithmetic,       │
+  │     field, element, length       │
+  │                                  ├─ nothing pinned yet ──► lifted ahead of the statement
+  │                                  └─ behind a pin ────────► name_behind_a_pin
+  │
+  ├─ a side that always runs ────► lift_operand      condition, left side, scrutinee
+  ├─ a side that may not run ────► name_inside       arm, guard, right side
+  ├─ an unmodelled order ────────► name_inside, each operand
+  └─ a leaf, a place, a launch ──► left as it is
+
+ name_behind_a_pin(operand)
+  │
+  ├─ it owes its release, to the caller ──► fill_in_place    name ahead, value in place
+  └─ anything else ───────────────────────► name_inside
+
+ name_inside(value)
+  │
+  ├─ lift_operand(value) names nothing ──► value unchanged
+  └─ it names t1, t2 ────────────────────► { let t1 = …; let t2 = …; value }
+```
+
+| The value | Why it cannot move |
+|---|---|
+| the right side of `&&`, `||` and `??`, an arm of `?:`, a guard or an arm of `match` | it runs on some paths only |
+| the condition of a `while`, a `do … while` or a `for` | it runs on every turn, a declaration ahead of the loop runs once |
+| what an operand is made from, behind an acting one that cannot be copied ([below](#the-order-rule)) | it would run ahead of that operand |
+| an operand of string interpolation | the walk does not model their order |
+| a part of a literal none of whose objects waits | the literal stays whole |
+| the value of a store whose place must be found first ([below](#the-value-of-a-store)) | the place is evaluated first |
+
+A block yields its value after its statements and before its releases:
+`drop_insertion` computes a tail that reads what a release frees ahead of that
+release. The name carrying it past the release is no second holder
+(`HirBlock::value_only_its_tail_reads`), so `let o = yes ? next(make()) : make();`
+still owns what either arm made.
 
 ## The order rule
 
@@ -62,7 +186,13 @@ each operand before it is either:
 let b = new B();` and the expression `first + peek(b)`.
 
 An acting operand that is not a plain scalar (an object, a handle) cannot be copied into a
-temp without a second owner. So it closes the walk: what follows it leaks.
+temp without a second owner. So it **pins** the order, and nothing after it moves:
+
+| Behind a pin | What is done |
+|---|---|
+| what a later operand is made from | named in place |
+| a later argument that owes its release | its name and its value part ([below](#behind-a-pin-the-name-and-the-value-part)) |
+| a later argument the callee takes with `own` | left as it is: the callee releases it |
 
 A read of a name is an acting operand when what follows can change the name. That is so in
 two cases:
@@ -78,17 +208,175 @@ The receiver's handle and an indirect call's callee expression are evaluated
 with the call and obey the same rule: a handle read out of an index or a call
 pins the order.
 
+## Behind a pin, the name and the value part
+
+`both(h.view(), made(2))` leaves two wrong places for `let t = made(2)`:
+
+- ahead of the statement, it would run before `h.view()`;
+- in a block of its own, it would be released before `both` reads it.
+
+So the name goes ahead, at null, and the value stays where it was written.
+
+```text
+ source      both( h.view() ,  made(2) )
+
+ HIR         var t : Node | null = null;             acts on nothing, so it can go first
+             both( h.view() ,  { t = made(2); t } )
+
+ at run      t = null ─► h.view() ─► t = made(2) ─► both(..) ─► scope exit: release t
+                            │            │
+                            └─ throws ───┴─ throws ─► release of a null: frees nothing
+```
+
+`drop_insertion` already owns a variable that starts at null
+([`drop-insertion/ledger.md`](drop-insertion/ledger.md)), so nothing else is needed.
+A struct has no null to start at: one made behind a pin is declined.
+
+A `new` that an earlier pass placed in the frame or in the arena goes back on the heap here
+(`build_on_the_heap`), and the decision journal says so. The name is released by its type, as an
+object of the heap, and one frame slot would not do either: the condition of a loop builds the
+next object while the name still holds the last.
+
+```text
+ while (h.view().fits( { t = new Box(n); t } ))
+                             │
+                             └─► heap: the store releases the last box, then keeps the new one
+```
+
+## The value of an inline `catch`
+
+`made() catch _ { … }` lowers to a block that declares a name, fills it from the `try` or from
+the handler, and yields it. The object then has a name, but one that ends with the block, and no
+release is looked for inside. The block is opened:
+
+```text
+ let n = made() catch _ { spare() };
+
+ lowered      let n = { let t : Node; try { t = made(); } catch _ { t = spare(); } t };
+
+ who receives the value?
+   │
+   ├─ a name (`let n`, `n = …;`) ──► it is filled itself, and `t` goes away
+   │        let n : Node;
+   │        try { n = made(); } catch _ { n = spare(); }
+   │
+   ├─ a name, through a choice ────► the choice is opened around it, and each arm fills `n`
+   │        let n : Node;                                     let n = c ? { … t } : other();
+   │        if (c) { try { n = made(); } catch _ { n = spare(); } } else { n = other(); }
+   │
+   ├─ an argument (`read(…)`) ─────► the name the argument is given is filled the same way
+   │        let arg : Node;
+   │        try { arg = made(); } catch _ { arg = spare(); }
+   │        read(arg);
+   │
+   └─ a wider type (`Node | null`) ► `t` stays, ahead of the statement
+            let t : Node;
+            try { t = made(); } catch _ { t = spare(); }
+            let n : Node | null = t;
+```
+
+Both are shapes `drop_insertion` answers for already: a variable declared without a value, or one
+given a new value ([`drop-insertion/drop-flags.md`](drop-insertion/drop-flags.md)). Filling `n`
+itself matters when it held an object: that object has one store to be released at.
+
+The objects the block makes are built on the heap, wherever the tier passes had put them. Those
+passes read the block closed, saw its object leave it for good, and could not know that one name
+would release it beside what the call hands over:
+
+```text
+ catch _ { t = new Node(3); }
+
+   left in the arena     n's release frees it ──► the rewind runs its `drop()` again
+   built on the heap     n's release frees it ──► nothing else does
+```
+
+| The block | Opened |
+|---|---|
+| declares only the name it yields, which nothing reads before the end (`HirBlock::name_it_only_fills`) | yes |
+| holds another name or a `defer` | no: their end would move |
+| yields a number | no: there is nothing to release |
+| is an arm of `?:` or of `match` whose value goes to a name | yes, with the choice around it (`HirExpr::fills_a_name_in_an_arm`) |
+| runs on one path only anywhere else, or behind an operand that keeps its place | it stays where the value stands |
+
+An arm may also build its object over ordinary statements. Read closed, the block gives away an
+object no statement gives to `n`; opened, it ends with a store
+(`own_arg_temps/given_by_an_arm.rs`):
+
+```text
+ let n = match c { 1 => new Node(1), _ => { let a = new Node(2); a }, };
+
+   let n : Node;
+   match c { 1 => { n = new Node(1); }, _ => { let a = new Node(2); n = a; }, }
+```
+
+Only an object or a buffer is stored this way: `drop_insertion` releases either whichever arm
+ran. An enum given by an arm stays whole.
+
+An arm that names its object, and `n = match …` over an object `n` already holds, end as the
+same `if` would: the walk of `drop_insertion` meets the store of each arm in its own block
+([`drop-insertion/reclaim.md`](drop-insertion/reclaim.md)).
+
+One form is still kept to the end of the program: `{ let a = new i32[5]; …; a }` has the shape of
+an array literal, so it stays closed.
+
+`memory::arm_ends` writes the choice around the arms, here and for a returned choice
+([`returned_choice`](overview.md#returned_choice)). A `match` an arm of which hands out what its
+pattern bound stays whole: taken by a statement, that payload would still be the enum's.
+
+Guards, under `tests/samples/compile_pass/`:
+`memory/an_object_built_in_a_match_arm_is_released.axle`,
+`memory/an_object_received_through_an_inline_catch_is_released.axle` and
+`exceptions/inline_catch_spare_object_released_once.axle`, which counts the runs of `drop()`.
+
+## Inside a `defer`
+
+A deferred statement runs at each way out, so its names are declared inside it:
+
+```text
+ defer look(new Node(7));          defer { let t = new Node(7); look(t); }
+
+ at run   body ─► way out ─► t = new Node(7) ─► look(t) ─► release t
+```
+
+Guard: `tests/samples/compile_pass/memory/an_object_made_in_a_deferred_statement_is_released.axle`.
+
+## The index of an emptied slot
+
+`drop a[i]` releases an object and writes `null` in its slot, so the array's own release, or a
+second `drop`, finds nothing there. That spells the slot twice. An index that acts, may trap or
+reads memory is given a name first:
+
+```text
+ drop a[next()];          let own$operand$7 = next();
+                   ──►    drop a[own$operand$7];
+                          a[own$operand$7] = null;      written by drop_insertion
+```
+
+| The statement | Named when the array is |
+|---|---|
+| `drop a[f()]` | a local, a parameter, or a field of one or of `self` |
+| `return a[f()]`, the element an object | a local or a parameter: the array of a field keeps what it lends |
+
+An index that stores into the array's own name (`drop a[size(a = other)]`) is left as written:
+run first, it would make the `drop` read the other array. The slot is then not emptied, and the
+decision journal says so.
+
+`HirIndexExpr::can_be_emptied` answers for this pass and for the escape analysis, which runs
+earlier and keeps the holder of an emptied slot in its frame.
+
+Guard: `tests/samples/compile_pass/memory/a_dropped_slot_whose_index_is_computed_releases_the_rest.axle`.
+
 ## What it declines
 
-A declined shape leaks. That is the safe direction: a reorder past an unproved
-side effect is a miscompile, a leak a missed optimisation.
+A declined shape leaks. That is the safe direction: a name given to a value
+another owner releases is a double free.
 
 | Declined | Why |
 |---|---|
-| the right side of `&&` and `||`, both arms of `?:` | they run only on some paths; hoisting a `new` out of them runs it on a path that must not |
-| a `while`, `do … while` or `for` condition | it runs every iteration, where a declaration ahead of the loop runs once |
-| an object or a handle stored where the place must be found first | it would leave the inner block with an owner of its own to settle |
-| an index, a `match`, and every shape whose operand order the walk does not model | the order is unproved |
+| a call result that may be one of the call's arguments | it has an owner already ([below](#what-is-not-named)) |
+| a struct or an enum that owns a resource, behind an operand that pins the order | its name has no null to wait at |
+| the operand of `&`, `*`, `++` or `--` | the operand is a place, and a block would hand back a copy of it |
+| the arguments of a launch | they are the task's |
 
 Each value left this way is filed in the decision journal as `TemporaryHasNoName`
 (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/unnamed.rs`).
@@ -102,10 +390,9 @@ launch, is given and files nothing.
 | The place | Where the names are made | Example |
 |---|---|---|
 | nothing tells when it is found: a name, or a field or an element of one, that neither the value nor a pointer writes | ahead of the statement | `n = f(make())` |
-| it must be found first: its index or its own value is written by the value, or finding it acts | in a block that stands for the value | `d += f(make(d = 5))` becomes `d += { let t = make(d = 5); let r = f(t); r }` |
+| it must be found first: its index or its own value is written by the value, or finding it acts | in a block that stands for the value | `d += f(make(d = 5))` becomes `d += { let t = make(d = 5); f(t) }` |
 
-The block keeps the source order and still gives the release a name. It is made only for a
-value that holds no pointer.
+The block keeps the source order and still gives the release a name.
 
 ## Receivers
 
@@ -115,10 +402,108 @@ nothing; when the handle under it is an unbound rvalue, the handle is what is
 named, so its count is given back at scope exit. A handle that is already a name
 keeps its one owner. Only argument 0 of a method call is looked through.
 
-The receiver of a field read is the same position: `make().n` evaluates
-`make()` first and nothing names it, so the call result is named
-(`let t = make(); t.n`) and released at the scope exit, the field read staying a
-view into it.
+The receiver of a read is the same position: the read evaluates it first and
+nothing names it. The walk treats it as argument 0 of a method (`Operand::receiver`).
+
+| Source | HIR | Released at the scope exit |
+|---|---|---|
+| `make().n` | `let t = make(); t.n` | the object |
+| `row(4)[i]`, `row(4).length` | `let t = row(4); t[i]` | the array |
+| `source.get().cells[i]` | `let t = source.get(); t.cells[i]` | the count the getter handed back |
+
+The read itself stays a view into the named value.
+
+## A handle the call may release
+
+An argument is lent: the caller raises no count for it, because its own place outlives the
+call. A name does. A field or an element does not promise it, since the callee may store
+over it, and the store gives back the only count.
+
+```text
+ fn replace(mut h : Holder, n : Shared<Node>) : i32 { h.node = share new Node(2); return n.v; }
+
+ replace(mut h, h.node)       h.node ──► Node 1   count 1
+                              the store gives it back: count 0, freed, then `n.v` reads it
+
+ let t = h.node;              h.node ──► Node 1   count 2
+ replace(mut h, t)            the store gives one back: count 1, `n.v` is right
+                              t gives the last one back at the scope exit
+```
+
+| Lent | Named | Why |
+|---|---|---|
+| `h.node`, `h.slots[i]` | the handle | the callee may store over the place, or release what holds it |
+| `h.node.leaf`, the receiver of `h.node.cut(mut h)` | `h.node` | the object read through the handle lives as long as its count |
+| `n`, `n.leaf`, `n` being a local or a parameter | nothing | the name has a count of its own |
+| `h.node.v`, a number | nothing | it is copied before the call |
+
+A count is taken only when something releases an object between the read and its use
+(`HolderDuringUse`):
+
+- the callee, or any function it runs (`CallerReach::call_releases_a_holder`);
+- an operand evaluated after this one: `f(h.node, swap(mut h))`
+  (`CallerReach::evaluation_releases_a_holder`).
+
+Storing a number, a string or an array of either releases no object, so a method that only
+updates such fields is called on the field directly. A body the call cannot name (a trait
+method, an override, a function value, a native that parks the task) may release anything.
+
+A **plain** object read from a field needs none of this: a field somebody reads while it
+can be replaced is refused its release at the store
+([`drop-insertion/reclaim.md`](drop-insertion/reclaim.md)).
+
+### A name given to what a handle keeps alive
+
+A `let` has the same problem for longer: the name may be read until the scope ends.
+
+```text
+ let l = h.node.leaf;           h.node ──► Node 1 ──► Leaf      count 1
+ h.node = share new Node(2);    count 0: Node 1 is freed, and its Leaf with it
+ read(l.v)                      reads freed memory
+
+ let t = h.node;                h.node ──► Node 1 ──► Leaf      count 2
+ let l = t.leaf;
+ h.node = share new Node(2);    count 1
+ read(l.v)                      right; `t` gives the last count back at the scope exit
+```
+
+`Binder::hold_viewed` names the handle ahead of the `let` when all of these hold:
+
+| Question | Held when |
+|---|---|
+| May the function release an object some place holds (`CallerReach::may_release_a_holder`)? | yes |
+| Where is the handle? | in a field or an element, or in a name the function stores over |
+| What is the value? | an object, an array, a text: a number is copied, and a handle takes a count itself |
+| Does the function hand the name out, itself or through a copy (`let m = l; return m;`)? | no, or the view may be lost while the name lives (`ViewLife::may_release_a_holder_under`) |
+
+The last question has a price. The exit cannot give back the count of an object the
+caller goes on reading, so a handle held for a name that leaves is never released:
+
+```text
+ fn take(mut h : Hold) : Leaf {
+     let l = h.node.leaf;             left as written    held
+     h.node = share new Node(2);      Node 1 is freed    Node 1 keeps one count
+     return l;                        the caller reads   the caller reads `l`;
+ }                                    freed memory       Node 1 is never freed
+```
+
+A function that hands out a view nothing takes away (`h.reset(); let l = h.node.leaf;
+return l;`) pays nothing: the handle still stands in its place.
+
+A name declared earlier, or given one of several values, meets its handle on some paths
+only. The handle's name then waits at null, and each path fills it:
+
+| Source | HIR |
+|---|---|
+| `l = h.node.leaf;` | `l = { t = h.node; t }.leaf;`, `t` declared where the body begins |
+| `let l = c ? h.node.leaf : d;` | `let l = c ? { t = h.node; t }.leaf : d;`, `t` declared ahead of the `let` |
+| `l = c ? h.node.leaf : d;` | the same arm, `t` declared where the body begins |
+
+A path that gives another value leaves `t` at null, and releasing a null frees nothing.
+A second turn of a loop gives back the handle of the turn before.
+
+A `for` over an array is covered by the same rule, being a loop over
+`let x = array[i]` by then, with the array itself bound to a name.
 
 ## What is not named
 

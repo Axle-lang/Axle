@@ -1,0 +1,120 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: a value long enough to be on the heap 1 | a value long enough to be on the heap 2
+// EXPECTED_STDOUT: <a value long enough to be on the heap 3>
+// EXPECTED_STDOUT: true
+// EXPECTED_STDOUT: the literal
+// EXPECTED_STDOUT: other: a value long enough to be on the heap 5
+// EXPECTED_STDOUT: a value long enough to be on the heap 6!?a value long enough to be on the heap 6!
+// EXPECTED_STDOUT: a value long enough to be on the heap 7;a value long enough to be on the heap 8;a value long enough to be on the heap 9;
+// EXPECTED_STDOUT: a value long enough to be on the heap 10
+// EXPECTED_STDOUT: xa value long enough to be on the heap 11
+// EXPECTED_STDOUT: a value long enough to be on the heap 11
+// EXPECTED_STDOUT: a value long enough to be on the heap 1 | a value long enough to be on the heap 2
+// EXPECTED_STDOUT: <a value long enough to be on the heap 3>
+// EXPECTED_STDOUT: true
+// EXPECTED_STDOUT: the literal
+// EXPECTED_STDOUT: other: a value long enough to be on the heap 5
+// EXPECTED_STDOUT: a value long enough to be on the heap 6!?a value long enough to be on the heap 6!
+// EXPECTED_STDOUT: a value long enough to be on the heap 7;a value long enough to be on the heap 8;a value long enough to be on the heap 9;
+// EXPECTED_STDOUT: a value long enough to be on the heap 10
+// EXPECTED_STDOUT: xa value long enough to be on the heap 11
+// EXPECTED_STDOUT: a value long enough to be on the heap 11
+//
+// Joining, comparing or matching a string of an array reads it where it lies: the array
+// releases its strings with the scope. One that leaves the array under another name is
+// left to whoever holds it, and is still read after the array is gone.
+
+class Holder {
+    pub text : string;
+
+    Holder() {
+        self.text = "";
+    }
+}
+
+fn made(n : i32) : string {
+    return "a value long enough to be on the heap ${n}";
+}
+
+fn joined_on_return() : string {
+    let words = new string[2];
+    words[0] = made(1);
+    words[1] = made(2);
+    return words[0] + " | " + words[1];
+}
+
+fn joined_under_a_name() : string {
+    let words = new string[1];
+    words[0] = made(3);
+    let word = words[0];
+    let again = word;
+    return "<" + again + ">";
+}
+
+fn compared() : bool {
+    let words = new string[2];
+    words[0] = made(4);
+    words[1] = made(4);
+    return words[0] == words[1];
+}
+
+fn matched(n : i32) : string {
+    let words = new string[1];
+    words[0] = n == 0 ? "literal" : made(n);
+    return match words[0] {
+        "literal" => "the literal",
+        other => "other: " + other,
+    };
+}
+
+fn rebuilt() : string {
+    let words = new string[2];
+    words[0] = made(6);
+    words[1] = words[0] + "!";
+    words[0] = words[1] + "?";
+    return words[0] + words[1];
+}
+
+fn accumulated() : string {
+    let words = new string[3];
+    for (i of 0..3) {
+        words[i] = made(7 + i);
+    }
+    var all = "";
+    for (word of words) {
+        all = all + word + ";";
+    }
+    return all;
+}
+
+fn handed_out() : string {
+    let words = new string[1];
+    words[0] = made(10);
+    let word = words[0];
+    return word;
+}
+
+fn stored(mut holder : Holder) : void {
+    let words = new string[1];
+    words[0] = made(11);
+    let joined = "x" + words[0];
+    holder.text = words[0];
+    println(joined);
+}
+
+fn main() : i32 {
+    for (round of 0..2) {
+        println(joined_on_return());
+        println(joined_under_a_name());
+        println("${compared()}");
+        println(matched(0));
+        println(matched(5));
+        println(rebuilt());
+        println(accumulated());
+        println(handed_out());
+        var holder = new Holder();
+        stored(mut holder);
+        println(holder.text);
+    }
+    return 0;
+}

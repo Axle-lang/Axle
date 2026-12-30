@@ -1,0 +1,71 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: -100 read 1 2 303 1 101 -1 -101 read 2 4 306 2 102 -2 -102 read 3 6 309 3 103 end
+// EXPECTED_STDOUT: -103 -3
+// ALLOC_BALANCED
+//
+// `let p = h.part;` only looks at the object the field owns. Replacing the field still
+// releases that object, unless `p` can be read afterwards.
+
+class Part {
+    pub value : i32;
+
+    Part(value : i32) {
+        self.value = value;
+    }
+
+    pub fn doubled(self) : i32 {
+        return self.value * 2;
+    }
+
+    drop() {
+        print("-${self.value} ");
+    }
+}
+
+class Holder {
+    pub part : Part | null;
+    pub sure : Part;
+
+    Holder() {
+        self.part = null;
+        self.sure = new Part(100);
+    }
+}
+
+fn value_of(p : Part | null) : i32 {
+    return p?.value ?? 0;
+}
+
+fn checked(h : Holder) : i32 {
+    let p = h.part;
+    if (p == null) {
+        return 0;
+    }
+    return p.value;
+}
+
+fn lent(h : Holder) : i32 {
+    let p = h.part;
+    return value_of(p) + value_of(p);
+}
+
+fn always_there(h : Holder) : i32 {
+    let p = h.sure;
+    return p.value + p.doubled();
+}
+
+fn picked(h : Holder, first : bool) : i32 {
+    let p : Part | null = first ? h.part : h.sure as Part | null;
+    return value_of(p);
+}
+
+fn main() : i32 {
+    var h = new Holder();
+    for (i of 1..4) {
+        h.part = new Part(i);
+        h.sure = new Part(100 + i);
+        print("read ${checked(h)} ${lent(h)} ${always_there(h)} ${picked(h, true)} ${picked(h, false)} ");
+    }
+    println("end");
+    return 0;
+}

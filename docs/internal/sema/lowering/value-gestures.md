@@ -168,6 +168,7 @@ That fact is not known when the read is lowered — the struct may be declared f
 | `coerce::into_slot::lower_into_slot` | a `let`, a store into a binding, a field or an element, a member of a struct or array literal, an enum constructor's argument |
 | `coerce::into_slot::lower_into_return_slot` | a `return` of anything but a local or a parameter, which die with the frame |
 | `mem::collections` (tuple literal) | each member of a tuple |
+| `ctrl::catch_expr` | the guarded expression of an inline `catch`, stored in a name the lowering makes |
 | `contract::check_arguments`, from the call and constructor signature checks | an argument bound to an `own` parameter |
 
 `note_whole_read` looks through what yields one of several values: each arm of `c ? a : b`, of `match`, of `??`,

@@ -140,4 +140,47 @@ impl Walker<'_> {
             .slots()
             .cleanup_of(elem, ElementOwnership::of_every_slot(slots))
     }
+
+    /// Record `local` when `given`, what is done with its slots, leaves what they hold.
+    ///
+    /// The texts of an array are released by the analysis of strings, which runs
+    /// later and tells its own refusals.
+    fn note_slots_left(&mut self, elem: &HirType, local: LocalId, given: &ArrayElementCleanup) {
+        let every_slot = ElementOwnership::of_every_slot(SlotOwnership::Owned);
+        let owed = self.tables.slots().cleanup_of(elem, every_slot);
+        if owed != *given && owed != ArrayElementCleanup::FreeString {
+            self.slots_left.insert(local);
+        }
+    }
+
+    /// [`Self::classify_array_element`] for the release of `local` being emitted, noted
+    /// when it leaves its slots.
+    pub(in super::super) fn emit_elements_release(
+        &mut self,
+        elem: &HirType,
+        local: LocalId,
+    ) -> ArrayElementCleanup {
+        let given = self.classify_array_element(elem, local);
+        self.note_slots_left(elem, local, &given);
+        given
+    }
+
+    /// Give `snapshot`, which takes over the release of the array `target` names, what
+    /// is proven of its slots. Nothing proven, they are left, and the line names
+    /// `target`: the author never wrote the snapshot.
+    pub(in super::super) fn pass_slots_to(
+        &mut self,
+        snapshot: LocalId,
+        target: LocalId,
+        ty: &HirType,
+    ) {
+        if self.sole_object_owners.contains(&target) {
+            self.sole_object_owners.insert(snapshot);
+            return;
+        }
+        if let Some(elem) = ty.peel_nullable().array_element() {
+            let given = self.classify_array_element(elem, target);
+            self.note_slots_left(elem, target, &given);
+        }
+    }
 }

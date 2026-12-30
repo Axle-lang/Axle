@@ -107,6 +107,49 @@ fn test_register_in_files_against_the_named_block_not_the_innermost() {
     assert_eq!(frames.close(), Ok(vec!["handed_over"]));
 }
 
+/// `outer { a, reader, b, reader; inner { reader } }`, then `late` filed behind the
+/// readers of `outer` from inside `inner`.
+#[test]
+fn test_register_in_behind_runs_after_every_reader_of_the_named_block() {
+    let mut frames = Frames::new();
+    let outer = open(&mut frames);
+    for entry in ["a", "reader", "b", "reader"] {
+        register(&mut frames, entry);
+    }
+    open(&mut frames);
+    register(&mut frames, "reader");
+    frames
+        .register_in_behind(outer, "late", |entry| *entry == "reader")
+        .expect("the outer block is open");
+    assert_eq!(frames.close(), Ok(vec!["reader"]));
+    assert_eq!(
+        frames.close(),
+        Ok(vec!["a", "late", "reader", "b", "reader"])
+    );
+}
+
+#[test]
+fn test_register_in_behind_without_a_reader_runs_first() {
+    let mut frames = two_nested_blocks();
+    let inner = frames.innermost().expect("a frame is open");
+    frames
+        .register_in_behind(inner, "late", |entry| *entry == "reader")
+        .expect("the inner block is open");
+    assert_eq!(frames.close(), Ok(vec!["c", "late"]));
+}
+
+#[test]
+fn test_register_in_behind_in_a_closed_block_is_refused() {
+    let mut frames = Frames::new();
+    let closed = open(&mut frames);
+    frames.close().expect("the frame closes");
+    assert_eq!(
+        frames.register_in_behind(closed, "late", |_| true),
+        Err(ExitFault::FrameNotOpen { frame: closed })
+    );
+    assert!(frames.is_empty(), "a refused registration files nothing");
+}
+
 #[test]
 fn test_register_in_a_closed_block_is_refused() {
     let mut frames = Frames::new();

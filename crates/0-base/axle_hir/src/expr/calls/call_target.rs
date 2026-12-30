@@ -293,10 +293,11 @@ impl HirLValue {
         }
     }
 
-    /// Whether a store here lands in memory reached *through* a binding (a
-    /// field, an element, a pointee) rather than in the binding itself.
+    /// Whether a store here lands in memory the frame does not hold alone: a
+    /// field, an element, a pointee, or the caller's own value, which is what the
+    /// name of a parameter is wherever it can be stored into (`mut p : Pair`).
     ///
-    /// A local or parameter slot dies with the frame. Memory may be read back
+    /// The slot of a local dies with the frame. Memory may be read back
     /// through another name and may outlive the frame, so this one answer settles
     /// that the store is a memory write, that it makes a move of the value it
     /// takes, and that a heap value stored here escapes.
@@ -305,11 +306,12 @@ impl HirLValue {
     /// store would hand out a dangling pointer or free an object twice.
     pub fn is_memory_place(&self) -> bool {
         match self {
-            HirLValue::Field { .. }
+            HirLValue::Param(_)
+            | HirLValue::Field { .. }
             | HirLValue::Index { .. }
             | HirLValue::Deref(_)
             | HirLValue::Error => true,
-            HirLValue::Local(_) | HirLValue::Param(_) => false,
+            HirLValue::Local(_) => false,
         }
     }
 
@@ -405,17 +407,16 @@ mod tests {
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         };
-        for place in [field, HirLValue::Deref(Box::new(binding)), HirLValue::Error] {
+        let places = [
+            field,
+            HirLValue::Deref(Box::new(binding)),
+            HirLValue::Param(ParamId::new(0)),
+            HirLValue::Error,
+        ];
+        for place in places {
             assert!(place.is_memory_place(), "{place:?}");
         }
-
-        let slots = [
-            HirLValue::Local(LocalId::new(0)),
-            HirLValue::Param(ParamId::new(0)),
-        ];
-        for slot in slots {
-            assert!(!slot.is_memory_place(), "{slot:?}");
-        }
+        assert!(!HirLValue::Local(LocalId::new(0)).is_memory_place());
     }
 
     #[test]

@@ -40,8 +40,7 @@ use axle_hir::program::{HirFunction, HirProgram};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
-use crate::hir_analyses::memory::launch_result::AwaitedValues;
-
+use super::body_values::BodyValues;
 use super::elem_ownership::ElementTables;
 use super::slot_shapes::AskedOf;
 
@@ -77,7 +76,7 @@ impl OwnedArrayProducers {
             .filter(|f| tables.slots.covers(AskedOf::ObjectArrays, &f.return_type))
             .map(|f| Candidate {
                 function: f,
-                awaited: AwaitedValues::of(f, tables.results),
+                values: BodyValues::of(f, tables.results),
             })
             .collect();
         let rounds = u32::try_from(candidates.len()).unwrap_or(u32::MAX);
@@ -112,7 +111,7 @@ impl OwnedArrayProducers {
 /// A function returning an array of objects, asked again each round.
 struct Candidate<'a> {
     function: &'a HirFunction,
-    awaited: AwaitedValues<'a>,
+    values: BodyValues<'a>,
 }
 
 impl Candidate<'_> {
@@ -124,7 +123,7 @@ impl Candidate<'_> {
         proven: &OwnedArrayProducers,
     ) -> bool {
         let f = self.function;
-        let element = tables.element_facts(f, &self.awaited, proven, AskedOf::ObjectArrays);
+        let element = tables.element_facts(f, &self.values, proven, AskedOf::ObjectArrays);
         let sole = element.sole_object_owners_handed_over(f);
         f.returns_every(|value| {
             let value = value.peel_transparent();
@@ -209,7 +208,10 @@ fn main() : i32 {{
             stamp("items"),
             Some(ArrayElementCleanup::DtorThenFree(_))
         ));
-        assert_eq!(stamp("given"), Some(ArrayElementCleanup::None));
+        assert!(matches!(
+            stamp("given"),
+            Some(ArrayElementCleanup::DtorThenFree(_))
+        ));
         assert_eq!(stamp("held"), None);
         assert_eq!(stamp("count"), None);
     }

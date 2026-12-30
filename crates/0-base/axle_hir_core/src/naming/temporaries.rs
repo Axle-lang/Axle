@@ -12,10 +12,14 @@ use crate::positions::FieldIndex;
 use super::member_keys::is_internal;
 
 /// What every ownership temporary starts with ([`own_argument_temp`],
-/// [`own_operand_temp`], [`own_tail_temp`], [`own_discarded_temp`]). The `$`
+/// [`own_operand_temp`], [`own_discarded_temp`]). The `$`
 /// cannot appear in a source identifier, so the prefix names a local the author
 /// never wrote.
 pub const OWN_TEMP_PREFIX: &str = "own$";
+
+/// What [`own_argument_temp`] names start with: [`OWN_TEMP_PREFIX`] and the
+/// argument marker.
+pub const OWN_ARGUMENT_TEMP_PREFIX: &str = "own$arg$";
 
 /// What [`own_operand_temp`] names start with: [`OWN_TEMP_PREFIX`] and the
 /// operand marker.
@@ -37,7 +41,7 @@ pub fn is_compiler_temporary(name: &str) -> bool {
 ///
 /// Example: `own_argument_temp(LocalId::new(4))` → `"own$arg$4"`.
 pub fn own_argument_temp(local: LocalId) -> String {
-    format!("{OWN_TEMP_PREFIX}arg${local}")
+    format!("{OWN_ARGUMENT_TEMP_PREFIX}{local}")
 }
 
 /// Name of the local that carries a plain scalar operand evaluated ahead of a
@@ -47,15 +51,6 @@ pub fn own_argument_temp(local: LocalId) -> String {
 /// Example: `own_operand_temp(LocalId::new(4))` → `"own$operand$4"`.
 pub fn own_operand_temp(local: LocalId) -> String {
     format!("{OWN_OPERAND_TEMP_PREFIX}{local}")
-}
-
-/// Name of the local that carries a block's value once its tail call's
-/// arguments needed statements ahead of it. Same `$` reasoning as
-/// [`own_argument_temp`].
-///
-/// Example: `own_tail_temp(LocalId::new(4))` → `"own$tail$4"`.
-pub fn own_tail_temp(local: LocalId) -> String {
-    format!("{OWN_TEMP_PREFIX}tail${}", local)
 }
 
 /// Name of the local that holds an owned value a statement computes and
@@ -200,6 +195,13 @@ pub fn owned_param_binding_name(param: &str) -> String {
     format!("__owned_{}", param)
 }
 
+/// Temporary minted by drop-insertion to hold a part of the place a store writes,
+/// when the value of the store is read
+/// (`f(made().node = b)` is `f({ let __placeN = made(); … })`).
+pub fn store_target_name(id: LocalId) -> String {
+    format!("__place{}", id)
+}
+
 /// Temporary minted by drop-insertion to hold a return value across the
 /// scope-exit releases (`let __retN = <value>; …frees…; return __retN;`).
 pub fn return_temp_name(id: LocalId) -> String {
@@ -296,10 +298,10 @@ mod tests {
         let local = LocalId::new(4);
         for name in [
             own_argument_temp(local),
-            own_tail_temp(local),
             own_operand_temp(local),
             own_discarded_temp(local),
             return_temp_name(LocalId::new(4)),
+            store_target_name(LocalId::new(4)),
             field_release_temp(local),
             string_temp_name(LocalId::new(4)),
             machine_await_temp_name(LocalId::new(4)),

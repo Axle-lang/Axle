@@ -24,4 +24,4 @@ pub mod writes;
 
 pub use graph::{edge, from_hir, param_index, sites};
 
-pub use resolution::{resolve, trait_rows};
+pub use resolution::{released, resolve, trait_rows};

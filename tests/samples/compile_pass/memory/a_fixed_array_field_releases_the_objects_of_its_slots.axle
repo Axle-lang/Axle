@@ -1,0 +1,112 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: drop 10
+// EXPECTED_STDOUT: drop 11
+// EXPECTED_STDOUT: struct 21
+// EXPECTED_STDOUT: drop 20
+// EXPECTED_STDOUT: drop 21
+// EXPECTED_STDOUT: nested 42
+// EXPECTED_STDOUT: drop 30
+// EXPECTED_STDOUT: drop 31
+// EXPECTED_STDOUT: object 61
+// EXPECTED_STDOUT: drop 40
+// EXPECTED_STDOUT: drop 41
+// EXPECTED_STDOUT: given 81
+// EXPECTED_STDOUT: drop 51
+// EXPECTED_STDOUT: drop 50
+// EXPECTED_STDOUT: names 101
+// ALLOC_BALANCED
+// The objects of a fixed array inside a struct, a class or a nested struct are released with
+// their holder, once each; an array filled from names leaves them to those names.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        println("drop ${self.v}");
+    }
+}
+
+struct Pair {
+    nodes : Node[2];
+    count : i32;
+}
+
+struct Named {
+    nodes : Node[2];
+}
+
+struct Outer {
+    pair  : Pair;
+    label : i32;
+}
+
+class Hold {
+    pub nodes : Node[2];
+
+    Hold(v : i32) {
+        self.nodes = [new Node(v), made(v + 1)];
+    }
+}
+
+class Given {
+    pub nodes : Node[2];
+
+    Given(own first : Node) {
+        self.nodes = [first, new Node(41)];
+    }
+}
+
+@inline(never)
+fn made(v : i32) : Node {
+    return new Node(v);
+}
+
+@inline(never)
+fn pair(v : i32) : Pair {
+    return Pair { nodes: [made(v), new Node(v + 1)], count: 2 };
+}
+
+@inline(never)
+fn sum(p : Pair) : i32 {
+    return p.nodes[0].v + p.nodes[1].v;
+}
+
+fn in_a_struct() : i32 {
+    let p = pair(10);
+    return sum(p);
+}
+
+fn in_a_struct_of_a_struct() : i32 {
+    let o = Outer { pair: pair(20), label: 1 };
+    return sum(o.pair) + o.label;
+}
+
+fn in_an_object() : i32 {
+    let h = new Hold(30);
+    return h.nodes[0].v + h.nodes[1].v;
+}
+
+fn given_to_a_constructor() : i32 {
+    let first = made(40);
+    let g = new Given(own first);
+    return g.nodes[0].v + g.nodes[1].v;
+}
+
+fn filled_from_names() : i32 {
+    let a = made(50);
+    let b = made(51);
+    let n = Named { nodes: [a, b] };
+    return n.nodes[0].v + b.v;
+}
+
+fn main() : i32 {
+    println("struct ${in_a_struct()}");
+    println("nested ${in_a_struct_of_a_struct()}");
+    println("object ${in_an_object()}");
+    println("given ${given_to_a_constructor()}");
+    println("names ${filled_from_names()}");
+    return 0;
+}

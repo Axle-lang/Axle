@@ -19,9 +19,9 @@ use std::collections::HashSet;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::MachineForm;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
-use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
+use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirSuperCall, HirVariableDecl};
 use axle_hir::visitor::{
     walk_hir_block, walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit,
 };
@@ -84,12 +84,13 @@ struct Disqualifier<'a> {
 }
 
 impl Disqualifier<'_> {
-    /// The locals whose buffer `value` may be: a bare name, one a branch or a
-    /// block tail hands out, or an argument a call hands back.
+    /// The locals whose buffer `value` may be: a name, the name a field or an
+    /// element is read out of, one a branch or a block tail hands out, or an
+    /// argument a call hands back, whole or inside what it built.
     fn names_of(&self, value: &HirExpr) -> Vec<LocalId> {
         let mut names = Vec::new();
         for leaf in value.value_leaves() {
-            names.extend(leaf.reads_local());
+            names.extend(Self::name_read_by(leaf));
             for argument in self.arguments_handed_back(leaf) {
                 names.extend(self.names_of(argument));
             }
@@ -97,18 +98,36 @@ impl Disqualifier<'_> {
         names
     }
 
-    /// The arguments whose buffer `value` may be. A callee proven to mint its
-    /// string hands back none of them, whatever its body reads.
+    /// The local `leaf` is read out of. A number read off a local leaves its
+    /// buffers behind.
+    fn name_read_by(leaf: &HirExpr) -> Option<LocalId> {
+        match leaf.ty.is_value_primitive() {
+            true => None,
+            false => leaf.root_binding().and_then(Binding::local),
+        }
+    }
+
+    /// The arguments whose buffer `value` may be, or hold in one of its fields.
+    /// A callee proven to mint its string hands back none of them, whatever its
+    /// body reads.
     fn arguments_handed_back<'e>(&self, value: &'e HirExpr) -> Vec<&'e HirExpr> {
         match produces_owned_string(value, self.facts) {
             true => Vec::new(),
-            false => self.facts.ownership().arguments_named_by_string(value),
+            false => self.facts.ownership().arguments_whose_text_is_in(value),
         }
     }
 
     fn withdraw_value(&mut self, value: &HirExpr) {
         let names = self.names_of(value);
         self.leaving.extend(names);
+    }
+
+    /// Withdraw every local read to compute `kept`, which a longer-lived value now
+    /// holds. A number leaves the buffers it was computed from behind.
+    fn withdraw_kept(&mut self, kept: &HirExpr) {
+        if !kept.ty.is_value_primitive() {
+            self.leaving.extend(kept.local_reads());
+        }
     }
 
     /// A binding withdraws nothing by itself: `let o = s;`, a name a call hands
@@ -125,14 +144,35 @@ impl Disqualifier<'_> {
         }
     }
 
+    /// The object being built outlives this frame, with what its base constructor keeps.
+    fn withdraw_kept_by_base(&mut self, call: &HirSuperCall) {
+        let ownership = self.facts.ownership();
+        for argument in ownership.constructor_args(call.base_ctor, &call.args) {
+            if argument.retains() {
+                self.withdraw_value(argument.value);
+            }
+        }
+    }
+
+    /// The operands the value of `expr` holds on to. A constructor answers for its own
+    /// arguments: one it only reads stays with the caller.
+    fn operands_kept_by<'e>(&self, expr: &'e HirExpr) -> Vec<&'e HirExpr> {
+        if expr.allocation_args().is_none() {
+            return expr.kept_operands();
+        }
+        let arguments = self.facts.ownership().allocation_ctor_args(expr);
+        let kept = arguments.into_iter().filter(|argument| argument.retains());
+        kept.map(|argument| argument.value).collect()
+    }
+
     /// Withdraw each candidate `expr` writes, or hands to something that may
     /// outlive this scope.
     // The arms are the hand-offs; `kept_operands` enumerates every variant.
     #[allow(clippy::wildcard_enum_match_arm)]
     fn withdraw_handed_on(&mut self, expr: &HirExpr) {
         self.leaving.extend(expr.written_local());
-        for operand in expr.kept_operands() {
-            self.leaving.extend(operand.local_reads());
+        for operand in self.operands_kept_by(expr) {
+            self.withdraw_kept(operand);
         }
         match &expr.kind {
             HirExprKind::Call(call) => {
@@ -142,15 +182,11 @@ impl Disqualifier<'_> {
                     }
                 }
             }
-            HirExprKind::Assign(a) if a.target.is_memory_place() => {
-                self.leaving.extend(a.value.local_reads());
-            }
+            HirExprKind::Assign(a) if a.target.is_memory_place() => self.withdraw_kept(&a.value),
             // The local written to may be declared outside the loop that frees
             // the one read.
             HirExprKind::Assign(a) => self.withdraw_value(&a.value),
-            HirExprKind::Compound(c) if c.target.is_memory_place() => {
-                self.leaving.extend(c.value.local_reads());
-            }
+            HirExprKind::Compound(c) if c.target.is_memory_place() => self.withdraw_kept(&c.value),
             // A task may read a launch argument after this frame's exit.
             HirExprKind::Spawn(spawn) => {
                 for argument in spawn.launch_args() {
@@ -176,6 +212,9 @@ impl HirVisit for Disqualifier<'_> {
         }
         if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
             self.visit_binding(decl);
+        }
+        if let HirStmtKind::SuperCall(call) = &stmt.kind {
+            self.withdraw_kept_by_base(call);
         }
         if let HirStmtKind::Throw(throw) = &stmt.kind {
             if self.machine.is_machine() && throw.value.allocation_args().is_some() {

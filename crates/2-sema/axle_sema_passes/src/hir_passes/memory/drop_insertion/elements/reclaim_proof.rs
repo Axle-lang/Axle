@@ -1,8 +1,8 @@
 //! The deny-by-default walk an element reclaim asks: which array places are
 //! written, never read.
 //!
-//! Entry: the candidate places, the callee facts, and the body's clean-temp
-//! set. Exit: the same candidates, minus every place an appearance refused.
+//! Entry: the candidate places, the callee facts, and what a slot of this body may
+//! take over. Exit: the same candidates, minus every place an appearance refused.
 //!
 //! The two callers (`element_reclaim.rs`) seed it with a body's locals or the
 //! program's `T[]` fields; nothing here decides which places are candidates.
@@ -17,7 +17,8 @@
 //!   (`arr[i][j]`, `arr[i].length`, `arr[i][j] = …`);
 //! - a statement-position `arr[i] = <fresh unique owner>`;
 //! - a `drop arr[i]` that empties its slot;
-//! - for a field, a whole-field store of a fresh, slot-owning buffer.
+//! - for a field, a whole-field store of a fresh, slot-owning buffer, made here or by a
+//!   function that hands its objects over with it.
 //!
 //! Everything else refuses the place.
 //!
@@ -25,21 +26,22 @@
 //! mid-scope, so a second name for the displaced object — a `let k = arr[i]`, a
 //! storage-naming projection — would dangle from the store on.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::{LocalId, ParamId, TypeId};
-use axle_hir_core::positions::FieldIndex;
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::verdict::FieldSlot;
 
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, SlotFill};
+use axle_hir::expr::{BufferFill, HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
-use axle_sema_facts::ownership::provenance::Premises;
 use axle_sema_facts::place::escape::FrameEscapes;
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
-use super::binding_life::BindingLife;
+use self::named_slots::HandedOut;
+use super::owned_array_producers::OwnedArrayProducers;
+use super::slot_values::SlotValues;
 use super::unrowed_kinds::stmt_kinds_without_row;
 
 mod named_slots;
@@ -50,20 +52,17 @@ pub(super) enum Place {
     /// A binding of one body.
     Local(LocalId),
     /// A field of a standalone class or struct.
-    Field { origin: TypeId, index: FieldIndex },
+    Field(FieldSlot),
 }
 
-/// How an element read of a candidate is judged.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ReadPolicy {
-    /// Any read refuses the place — the strict question a *displaced buffer*
-    /// asks, because a read may have moved an element out.
-    Strict,
-    /// A read bound to a local that cannot escape is a borrow that dies with
-    /// the call, so it does not alias past a store in another function —
-    /// provided no code runs while it is live ([`BindingLife`]). A read in any
-    /// other position still refuses.
-    NonEscapingBinding,
+/// `let k = arr[i]`: a name for the object in a slot of a candidate.
+///
+/// A name that cannot escape the frame is a borrow that dies with the call. It stands as
+/// long as nothing releases the object while it is alive, which the caller judges.
+#[derive(Clone, Copy)]
+pub(super) struct NamedSlot {
+    pub(super) name: LocalId,
+    pub(super) place: Place,
 }
 
 /// The walk both proofs share: it rejects a candidate at every appearance the
@@ -73,10 +72,10 @@ pub(super) struct OwnershipScan<'a> {
     /// What a call hands the caller — a resolved callee's verdict, or the join
     /// over every body a trait dispatch may run.
     pub(super) callees: CalleeReturns<'a>,
-    /// Locals holding a value this body allocated, read nowhere but the place
-    /// that takes it over — the same `clean_move_in_locals` verdict `field_plan`
-    /// reads for a buffer store.
-    pub(super) clean: &'a HashSet<LocalId>,
+    /// The callees that hand back an array with its objects.
+    pub(super) owned_arrays: &'a OwnedArrayProducers,
+    /// Which stored values a slot becomes the only holder of.
+    pub(super) slot_values: SlotValues<'a>,
     pub(super) rejected: &'a mut HashSet<Place>,
     /// The function returns `Unit`, so its body tail is discarded: a store the
     /// builder parked in `result` is a statement, not a producer.
@@ -84,24 +83,36 @@ pub(super) struct OwnershipScan<'a> {
     /// The next `visit_block` is the function body; a nested block's tail is a
     /// value position like any other.
     pub(super) at_body: bool,
-    /// How an element read is judged — see [`ReadPolicy`].
-    pub(super) read_policy: ReadPolicy,
-    /// The body's escaping locals, when the policy admits a binding read.
-    pub(super) escapes: Option<&'a FrameEscapes>,
-    /// The body's `own` parameters. A store of one moves the caller's value
-    /// in, exactly as a clean single-owner temp does.
-    pub(super) own_params: &'a HashSet<ParamId>,
-    /// Places this body read through an admitted binding.
-    pub(super) read_here: HashSet<Place>,
+    /// The body's escaping locals: a slot named by one of them is refused.
+    pub(super) escapes: &'a FrameEscapes,
+    /// The names this body gives to objects of a candidate.
+    pub(super) named: Vec<NamedSlot>,
     /// Places this body stores into.
     pub(super) stored_here: HashSet<Place>,
-    /// The admitted bindings, against the code that runs while each is live.
-    pub(super) bindings: BindingLife,
+    /// The names a `for` loop walks an array under ([`LocalRole::WalkedArray`]).
+    pub(super) walked_arrays: HashSet<LocalId>,
+    /// The candidate each of them stands for, once its declaration was met.
+    pub(super) walks: HashMap<LocalId, Place>,
 }
 
 impl OwnershipScan<'_> {
     fn reject(&mut self, place: Place) {
         self.rejected.insert(place);
+    }
+
+    /// Record `local` as the name a `for` loop walks the candidate `init` under: it then
+    /// stands for the place, and its slots are read as the place's own. `false` for any
+    /// other declaration, which is judged as one.
+    #[must_use]
+    fn note_walk(&mut self, local: LocalId, init: Option<&HirExpr>) -> bool {
+        if !self.walked_arrays.contains(&local) {
+            return false;
+        }
+        let Some(place) = init.and_then(|init| self.place(init)) else {
+            return false;
+        };
+        self.walks.insert(local, place);
+        true
     }
 
     fn reject_local_if_candidate(&mut self, local: LocalId) {
@@ -110,74 +121,60 @@ impl OwnershipScan<'_> {
         }
     }
 
-    fn reject_projected(&mut self, place: Place, names_storage: bool) {
-        if names_storage {
-            self.reject(place);
-        }
-    }
-
-    /// `true` when `value` moves in an object nothing else owns: an allocation
-    /// made here — an object, or the `new T[n]` a `T[][]` slot takes — a null,
-    /// a clean single-owner temp, a struct literal over fresh storage, or a call
-    /// whose every return path leaves the caller the sole owner.
-    fn moves_in_unique_object(&self, value: &HirExpr) -> bool {
-        match value.slot_fill() {
-            SlotFill::NewObject | SlotFill::Null | SlotFill::ZeroedBuffer => true,
-            SlotFill::LocalRead(local) => self.clean.contains(&local),
-            SlotFill::ParamRead(param) => self.own_params.contains(&param),
-            SlotFill::Call(call) => self.callees.hands_over(&call.target),
-            SlotFill::StructLiteral(literal) => {
-                self.callees.provenance_of(literal).owes_a_release()
-            }
-            SlotFill::ArrayLiteral(_) | SlotFill::Awaited | SlotFill::Other => false,
-        }
-    }
-
-    /// `true` when `value` is a buffer whose slots are the field's own: a
-    /// `new T[n]` (zeroed, so its slots are null until written), a literal
-    /// every element of which is a fresh unique object, or a clean single-owner
-    /// temp holding one. `ArrayRepeat` and `ArrayConcat` are refused: the first
-    /// writes one object into every slot, the second copies element pointers out
-    /// of two arrays, so both make the slots aliases.
+    /// `true` when every buffer `value` may be is one whose slots are the field's own.
+    ///
+    /// A buffer made here is judged by what is put in it. It is asked before the value is
+    /// opened: past the block of a literal, only the name the block yields is left.
     fn is_fresh_buffer(&self, value: &HirExpr) -> bool {
-        match value.slot_fill() {
-            SlotFill::ZeroedBuffer => true,
-            SlotFill::ArrayLiteral(elements) => elements
+        if let Some(elements) = value.elements_of_a_new_buffer() {
+            let mut elements = elements.into_iter();
+            return elements.all(|element| self.slot_values.moves_in(element));
+        }
+        match value.value_children() {
+            Some(choices) => choices.into_iter().all(|one| self.is_fresh_buffer(one)),
+            None => self.owns_its_slots(value),
+        }
+    }
+
+    /// `true` for a `new T[n]`, a literal every element of which moves in, a name given
+    /// up to the store, or what a callee filled with objects of its own.
+    fn owns_its_slots(&self, value: &HirExpr) -> bool {
+        match value.buffer_fill() {
+            BufferFill::Zeroed => true,
+            BufferFill::Literal(elements) => elements
                 .iter()
-                .all(|element| self.moves_in_unique_object(element)),
-            SlotFill::LocalRead(local) => self.clean.contains(&local),
-            SlotFill::ParamRead(param) => self.own_params.contains(&param),
-            SlotFill::NewObject
-            | SlotFill::Null
-            | SlotFill::StructLiteral(_)
-            | SlotFill::Call(_)
-            | SlotFill::Awaited
-            | SlotFill::Other => false,
+                .all(|element| self.slot_values.moves_in(element)),
+            BufferFill::LocalRead(local) => self.slot_values.takes_local(local),
+            BufferFill::ParamRead(param) => self.slot_values.takes_param(param),
+            BufferFill::Awaited | BufferFill::Other => self.is_filled_by_its_callee(value),
         }
     }
 
-    /// `true` when a read bound to `local` is a borrow that dies with the call,
-    /// so it cannot alias past a store in another function.
-    fn read_is_a_frame_binding(&self, local: LocalId) -> bool {
-        match self.read_policy {
-            ReadPolicy::Strict => false,
-            ReadPolicy::NonEscapingBinding => {
-                self.escapes.is_some_and(|escapes| !escapes.escapes(local))
-            }
-        }
+    /// `true` when `value` is the result of a call whose callee keeps no name for an
+    /// object it put in the array.
+    fn is_filled_by_its_callee(&self, value: &HirExpr) -> bool {
+        value.produced_by_call().is_some_and(|result| {
+            self.owned_arrays
+                .call_returns(&result.call.target, self.callees.facts)
+        })
     }
 
-    /// Refuse a place this body both read through a binding and stored into:
-    /// the binding may still name the object when the store reclaims it.
-    pub(super) fn reject_read_then_written(&mut self) {
-        let both: Vec<Place> = self
-            .read_here
-            .iter()
-            .filter(|place| self.stored_here.contains(place))
-            .copied()
-            .collect();
-        for place in both {
-            self.reject(place);
+    /// Refuse a place this body both names an object of and stores into: the name may
+    /// still be read when the store releases the object. The slots of a local array are
+    /// stored into by its own body alone, so nothing else can release one.
+    pub(super) fn reject_named_then_stored(&mut self) {
+        let named = self.named.iter().map(|slot| slot.place);
+        self.rejected
+            .extend(named.filter(|place| self.stored_here.contains(place)));
+    }
+
+    /// `let k = arr[i]` is a second name for one object. The teardown walk tolerates it; a
+    /// mid-scope release does not, so the place is refused unless `k` is a frame binding,
+    /// whose life the caller judges.
+    fn note_element_name(&mut self, name: LocalId, place: Place) {
+        match self.escapes.escapes(name) {
+            true => self.reject(place),
+            false => self.named.push(NamedSlot { name, place }),
         }
     }
 
@@ -185,7 +182,7 @@ impl OwnershipScan<'_> {
     /// shape the rows clear.
     fn note_discarded_store(&mut self, place: Place, assign: &HirAssignExpr) {
         self.stored_here.insert(place);
-        if !self.moves_in_unique_object(&assign.value) {
+        if !self.slot_values.moves_in(&assign.value) {
             self.reject(place);
         }
         if let HirLValue::Index { idx, .. } = &assign.target {
@@ -218,13 +215,6 @@ impl HirVisit for OwnershipScan<'_> {
     }
 
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        let is_loop = stmt.kind.as_loop().is_some();
-        if is_loop {
-            self.bindings.enter_loop();
-        }
-        if matches!(stmt.kind, HirStmtKind::Defer(_)) {
-            self.bindings.pin_to_body_end();
-        }
         match &stmt.kind {
             // A store in statement position discards its own value, so the
             // object reaches nothing but the slot. A store in value position
@@ -233,20 +223,14 @@ impl HirVisit for OwnershipScan<'_> {
                 Some((place, assign)) => self.note_discarded_store(place, assign),
                 None => self.visit_expr(expr),
             },
-            // `let k = arr[i]` is a second name for one object. The teardown
-            // walk tolerates it; a mid-scope release does not, so the place is
-            // refused unless `k` is a frame binding ([`BindingLife`] then holds
-            // its live range).
             HirStmtKind::VariableDecl(decl) => {
+                if self.note_walk(decl.local, decl.init.as_ref()) {
+                    return;
+                }
                 let read = decl.init.as_ref().and_then(|init| self.element_read(init));
                 match read {
                     Some((place, idx)) => {
-                        if self.read_is_a_frame_binding(decl.local) {
-                            self.read_here.insert(place);
-                            self.bindings.admit(decl.local, place);
-                        } else {
-                            self.reject(place);
-                        }
+                        self.note_element_name(decl.local, place);
                         self.visit_expr(idx);
                     }
                     None => walk_hir_stmt(self, stmt),
@@ -258,9 +242,6 @@ impl HirVisit for OwnershipScan<'_> {
                 self.stored_here.extend(self.emptied_slot(operand));
             }
             stmt_kinds_without_row!() => walk_hir_stmt(self, stmt),
-        }
-        if is_loop {
-            self.bindings.exit_loop();
         }
     }
 
@@ -288,9 +269,6 @@ impl HirVisit for OwnershipScan<'_> {
     }
 
     fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Local(id) = &expr.kind {
-            self.bindings.pass(*id);
-        }
         if let Some((_, idx, inner_idx)) = self.scalar_through_element_buffer(expr) {
             self.visit_expr(idx);
             if let Some(inner_idx) = inner_idx {
@@ -299,12 +277,12 @@ impl HirVisit for OwnershipScan<'_> {
             return;
         }
 
-        // A scalar field of a slot's object is re-read from the slot at every
-        // use; a field that names storage is a borrowed view the release would
-        // dangle.
-        if let Some((place, idx, names_storage)) = self.projected_element(expr) {
-            self.reject_projected(place, names_storage);
-            self.visit_expr(idx);
+        if let Some(read) = self.projected_element(expr) {
+            match read.handed_out {
+                HandedOut::Copy => {}
+                HandedOut::Storage => self.reject(read.place),
+            }
+            self.visit_expr(read.index);
             return;
         }
 
@@ -345,10 +323,10 @@ impl HirVisit for OwnershipScan<'_> {
                     }
                 }
                 HirLValue::Field { origin, index, .. } => {
-                    let place = Place::Field {
+                    let place = Place::Field(FieldSlot {
                         origin: *origin,
                         index: *index,
-                    };
+                    });
                     if self.candidates.contains(&place) && !self.is_fresh_buffer(&assign.value) {
                         self.reject(place);
                     }
@@ -360,11 +338,5 @@ impl HirVisit for OwnershipScan<'_> {
             }
         }
         self.walk_operands(expr);
-
-        // Code that runs while a binding still names a slot's object may store
-        // into that slot and release the object.
-        for place in self.bindings.named_after(expr) {
-            self.reject(place);
-        }
     }
 }

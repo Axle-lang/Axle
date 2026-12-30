@@ -4,7 +4,8 @@
 //! proves — conservatively, leaking on any doubt — that freeing the *old* value
 //! at every `receiver.field = V` store can neither double-free nor dangle:
 //! (1) its type is a single-owner owned heap slot whose release is a `FreeArray`,
-//! a `DropObject`, a `FreeString` or an `EnumPayload` (refcounted `HeapShared` /
+//! a `DropObject`, a `FreeString` or an `EnumPayload`, or a struct whose own
+//! fields each meet conditions 1 to 4 (refcounted `HeapShared` /
 //! `HeapWeak` slots are excluded — their balance is `refcount_balance`'s; a
 //! `Shared<T>` held *inside* an enum payload is balanced by the constructor's
 //! increment and the payload release's decrement); (2) the key names one physical
@@ -54,10 +55,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::positions::FieldIndex;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{
-    ArrayElementCleanup, ElementOwnership, FieldSlot, HirFunctionKind, LocalRole, SlotOwnership,
-};
+use axle_hir_core::verdict::{ArrayElementCleanup, FieldSlot, LocalRole, ReleaseShape};
 
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
@@ -69,30 +67,23 @@ use axle_sema_facts::ownership::sole_use_params::SoleUseParams;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
 use axle_sema_ownership::sharing::{Arity, Sharing};
 
-use crate::hir_passes::memory::caller_reach::{CallerReach, FieldWriters};
+use crate::hir_passes::memory::caller_reach::{FieldWriters, ViewLife};
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::{
     LiteralSources, SoleUseTemps,
 };
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
     ElementProofInputs, FieldElementOwners,
 };
+use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
-use crate::hir_passes::memory::slot_tables::SlotTables;
-use crate::hir_passes::synth_destructors::field_cleanup::{owned_field_cleanup, FieldCleanup};
 
 use super::accessor_views::AccessorViews;
 use super::disqualifier::FieldDisqualifier;
+use super::field_release::{FieldRelease, FieldReleases};
 use super::whole_values::{StructHolders, WholeValues};
-
-/// The release a displaced value of an eligible field gets — the cleanup the
-/// destructor emits for the same field, addressed at the store's own receiver.
-pub(super) struct FieldRelease {
-    pub(super) ty: HirType,
-    pub(super) cleanup: FieldCleanup,
-}
 
 /// What [`FieldPlan::build`] reads about the program, every table derived by
 /// its caller and none of them here.
@@ -103,10 +94,13 @@ pub(in super::super) struct FieldPlanInputs<'a> {
     /// What each callee leaves its caller holding.
     pub(in super::super) returns_owned_fresh: &'a [ReturnedStorage],
     pub(in super::super) dispatch: &'a TraitDispatch,
+    /// The callees that hand back an array with its objects.
+    pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
     pub(in super::super) clean_move_ins: &'a CleanMoveIns,
     /// The calls proven to mint their `string`: what a struct literal's temps
     /// are read against, as the release side reads them.
     pub(in super::super) strings: &'a OwnedStringProducers,
+    pub(in super::super) writers: &'a FieldWriters,
 }
 
 impl<'a> FieldPlanInputs<'a> {
@@ -117,7 +111,9 @@ impl<'a> FieldPlanInputs<'a> {
             ownership: self.ownership,
             returns_fresh: self.returns_owned_fresh,
             dispatch: self.dispatch,
+            owned_arrays: self.owned_arrays,
             clean_move_ins: self.clean_move_ins,
+            writers: self.writers,
         }
     }
 }
@@ -127,6 +123,11 @@ impl<'a> FieldPlanInputs<'a> {
 #[derive(Default)]
 pub(in super::super) struct FieldPlan {
     eligible: HashMap<FieldSlot, FieldRelease>,
+    /// The fields that would be eligible if no literal carried another name's
+    /// value in them, with the release of what a later store put there.
+    once_taken_over: HashMap<FieldSlot, FieldRelease>,
+    /// The fields some literal carries another name's value in.
+    carried: HashSet<FieldSlot>,
     /// The fields some function returns bare, eligible or not.
     viewed: HashSet<FieldSlot>,
 }
@@ -142,6 +143,22 @@ impl FieldPlan {
     /// is not eligible.
     pub(super) fn lookup(&self, origin: TypeId, index: FieldIndex) -> Option<&FieldRelease> {
         self.eligible.get(&FieldSlot { origin, index })
+    }
+
+    /// The release for a store into `(origin, index)` that displaces a value an
+    /// earlier store put there, when a literal carries another name's value in the
+    /// field and nothing else keeps it out of the plan.
+    pub(super) fn once_taken_over(
+        &self,
+        origin: TypeId,
+        index: FieldIndex,
+    ) -> Option<&FieldRelease> {
+        self.once_taken_over.get(&FieldSlot { origin, index })
+    }
+
+    /// Whether the field may hold a value another name releases.
+    pub(super) fn is_carried(&self, origin: TypeId, index: FieldIndex) -> bool {
+        self.carried.contains(&FieldSlot { origin, index })
     }
 
     /// The eligible fields of `class`, by flattened index: the ones a
@@ -161,7 +178,7 @@ impl FieldPlan {
     pub(in super::super) fn enum_payload_fields(&self) -> HashSet<FieldSlot> {
         self.eligible
             .iter()
-            .filter(|(_, release)| release.cleanup.is_enum_payload())
+            .filter(|(_, release)| release.cleanup.is_enum())
             .map(|(key, _)| *key)
             .collect()
     }
@@ -172,7 +189,7 @@ impl FieldPlan {
         let mut fields: Vec<FieldSlot> = self
             .eligible
             .iter()
-            .filter(|(_, release)| !release.cleanup.is_enum_payload())
+            .filter(|(_, release)| !release.cleanup.is_enum())
             .map(|(key, _)| *key)
             .collect();
         fields.sort_unstable();
@@ -186,16 +203,21 @@ impl FieldPlan {
         let releases = FieldReleases::of(inputs.program);
 
         let mut eligible = HashMap::new();
+        let mut once_taken_over = HashMap::new();
         // The eligible fields whose release would walk their element slots.
         let mut owned_element_fields: HashSet<FieldSlot> = HashSet::new();
         for &field in &evidence.stored {
-            if !evidence.has_one_holder(field) {
+            if !evidence.is_named_by_nothing_else(field) {
                 continue;
             }
-            let Some(release) = releases.of_field(field) else {
+            let Some(release) = releases.of_field(field, &evidence) else {
                 continue;
             };
-            if matches!(&release.cleanup, FieldCleanup::FreeArray(elem) if elem.releases_a_moved_element())
+            if evidence.carried.contains(&field) {
+                once_taken_over.insert(field, release);
+                continue;
+            }
+            if matches!(&release.cleanup, ReleaseShape::Array(elem) if elem.releases_a_moved_element())
             {
                 owned_element_fields.insert(field);
             }
@@ -204,6 +226,8 @@ impl FieldPlan {
 
         let mut plan = FieldPlan {
             eligible,
+            once_taken_over,
+            carried: evidence.carried,
             viewed: evidence.viewed,
         };
         plan.free_bare_where_elements_moved(inputs, &owned_element_fields);
@@ -211,13 +235,13 @@ impl FieldPlan {
     }
 
     /// Free the buffer only for each owned-element field whose slots may have
-    /// moved out, keeping the walk where nothing ever reads them.
+    /// moved out, keeping the walk where nothing takes an object out of them.
     ///
     /// A displaced buffer is released mid-scope, after the grow idiom
     /// `bigger[i] = old[i]` may have moved every slot into the replacement. No
     /// pass tracks a move at element granularity, so walking those slots would
-    /// free what the new buffer owns; only a field whose slots nothing reads
-    /// proves no move happened.
+    /// free what the new buffer owns; only a field no body takes an object out of
+    /// proves no move happened ([`FieldElementOwners::among`]).
     ///
     /// Every other field abandons its elements — a leak, never a second
     /// release. A viewed field is one of them: a slot read through the
@@ -227,13 +251,13 @@ impl FieldPlan {
         inputs: FieldPlanInputs,
         fields: &HashSet<FieldSlot>,
     ) {
-        let never_read = FieldElementOwners::never_read(inputs.element_proof(), fields);
+        let owners = FieldElementOwners::among(inputs.element_proof(), fields);
         for &FieldSlot { origin, index } in fields {
-            if !self.is_viewed(origin, index) && never_read.owns_field(origin, index) {
+            if !self.is_viewed(origin, index) && owners.owns_field(origin, index) {
                 continue;
             }
             if let Some(release) = self.eligible.get_mut(&FieldSlot { origin, index }) {
-                release.cleanup = FieldCleanup::FreeArray(ArrayElementCleanup::None);
+                release.cleanup = ReleaseShape::Array(ArrayElementCleanup::None);
             }
         }
     }
@@ -259,9 +283,11 @@ impl FieldPlan {
 /// What the bodies of the program say about its fields: a field disqualified in
 /// **any** function stays disqualified, a field stored in **any** function is a
 /// candidate.
-struct FieldEvidence {
+pub(super) struct FieldEvidence {
     stored: HashSet<FieldSlot>,
     disqualified: HashSet<FieldSlot>,
+    /// The fields some literal carries another name's value in.
+    carried: HashSet<FieldSlot>,
     /// The fields some function returns bare.
     viewed: HashSet<FieldSlot>,
     /// One family per struct type: a struct some value of which has a second
@@ -270,15 +296,18 @@ struct FieldEvidence {
 }
 
 impl FieldEvidence {
-    /// Walk every user body once.
+    /// Walk every body a run may execute, once.
     fn gathered(inputs: FieldPlanInputs) -> Self {
         let FieldPlanInputs {
             program,
             ownership,
             returns_owned_fresh,
             dispatch,
+            // The element proof reads them, once the evidence admits a field.
+            owned_arrays: _,
             clean_move_ins,
             strings,
+            writers,
         } = inputs;
         let callees = CalleeReturns {
             facts: ownership,
@@ -286,18 +315,13 @@ impl FieldEvidence {
             dispatch,
         };
         let enum_types = program.type_ids_where(|def| matches!(def, HirTypeDef::Enum { .. }));
-        let constructors: HashSet<FunctionId> = program
-            .iter_user_functions()
-            .filter(|f| matches!(f.kind, HirFunctionKind::Constructor { .. }))
-            .map(|f| f.id)
-            .collect();
 
         let mut stored = HashSet::new();
         let mut disqualified = HashSet::new();
+        let mut carried = HashSet::new();
         let mut holders = StructHolders::new();
         let mut views = AccessorViews::default();
-        let mut writers = FieldWriters::over(program.base_class_ids(), constructors);
-        for f in program.iter_user_functions() {
+        for f in program.iter_runnable_functions() {
             let own_params = SoleUseParams::owned(f);
             let temps = SoleUseTemps::of(f, ownership, strings);
             let mut body = FieldDisqualifier {
@@ -315,116 +339,43 @@ impl FieldEvidence {
                 function: f.id,
                 body: &f.body,
                 release_copies: f.locals_in_role(LocalRole::FieldReleaseCopy),
+                walked_arrays: f.locals_in_role(LocalRole::WalkedArray),
                 disqualified: &mut disqualified,
+                carried: &mut carried,
                 stored: &mut stored,
                 views: &mut views,
-                writers: &mut writers,
                 read_in_place: HashSet::new(),
+                judged_parts: HashSet::new(),
             };
             body.values.enter_body(&f.body);
             walk_hir_function(&mut body, f);
         }
 
-        disqualified.extend(views.disqualified_keys(CallerReach::of(&writers, program)));
+        disqualified.extend(views.disqualified_keys(ViewLife::of(writers, program, ownership)));
         Self {
             stored,
             disqualified,
+            carried,
             viewed: views.viewed(),
             holders: holders.close(),
         }
     }
 
-    /// `true` when `field` is the only name of every value it holds: nothing
-    /// disqualifies it, and no copy of its struct carries its handle away.
-    fn has_one_holder(&self, field: FieldSlot) -> bool {
-        !self.disqualified.contains(&field) && self.holders.arity(&field.origin) == Arity::Sole
-    }
-}
-
-/// The release each field's type calls for, read as its destructor reads it.
-struct FieldReleases<'a> {
-    program: &'a HirProgram,
-    destructor_classes: HashSet<TypeId>,
-    /// A `Trait[]` field's slots are released by the run-time dispatch the
-    /// synthesised destructor emits, so its element type is read against these.
-    traits: HashSet<TypeId>,
-}
-
-impl<'a> FieldReleases<'a> {
-    fn of(program: &'a HirProgram) -> Self {
-        Self {
-            program,
-            destructor_classes: program.destructor_classes(),
-            traits: program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. })),
-        }
+    /// `true` when `field` is the only name of every value it holds.
+    pub(super) fn has_one_holder(&self, field: FieldSlot) -> bool {
+        !self.carried.contains(&field) && self.is_named_by_nothing_else(field)
     }
 
-    /// What the slots of a field's array hold, under these tables.
-    fn slots(&self) -> SlotTables<'_> {
-        SlotTables {
-            destructors: &self.destructor_classes,
-            traits: &self.traits,
-            types: &self.program.types,
-            handle_classes: &self.program.stdlib_handle_classes,
-        }
+    /// `true` when `field` is the only name of every value a **store** puts there:
+    /// nothing disqualifies it, and no copy of its struct carries its handle away. The
+    /// value a literal carried has its own name still.
+    fn is_named_by_nothing_else(&self, field: FieldSlot) -> bool {
+        !self.disqualified.contains(&field) && self.is_never_copied(field.origin)
     }
 
-    /// The release of a value `field` alone holds, `None` when its type owns no
-    /// allocation one owner frees.
-    ///
-    /// What a field owns of its payload is the decision its destructor was
-    /// written from: asking the program again here could answer differently.
-    fn of_field(&self, field: FieldSlot) -> Option<FieldRelease> {
-        let program = self.program;
-        let declared = program.type_def(field.origin).declared_fields();
-        let ty = declared.get(field.index.index())?.ty.clone();
-
-        let proofs = &program.ownership_proofs;
-        let elements = ElementOwnership {
-            strings: string_elem_ownership(program, field),
-            objects: match proofs.slots_may_be_shared(field) {
-                true => SlotOwnership::Borrowed,
-                false => SlotOwnership::Owned,
-            },
-            // No field proof reaches a `T[][]`'s inner buffers.
-            buffers: SlotOwnership::Borrowed,
-        };
-        let cleanup =
-            owned_field_cleanup(&ty, self.slots(), elements, proofs.owns_string_field(field))?;
-        is_field_single_owner_free(&cleanup).then_some(FieldRelease { ty, cleanup })
-    }
-}
-
-/// `true` for the field cleanup shapes whose release frees a single-owner
-/// allocation outright — the ones safe to run on a displaced value. A
-/// refcounted `RefcountDec` / `WeakDec` is excluded: overwriting the slot
-/// should decrement, but that coordination is left to `refcount_balance`.
-///
-/// `FreeString` belongs here for the same reason the other two do, and only
-/// because the shape reached it: the field is on the `owned_string_fields`
-/// set, which admits a field solely when **every** store into it program-wide
-/// writes a fresh producer, a sole-use temp holding one, or a sole-use read of
-/// an `own` parameter. `EnumPayload` is admitted on the plan's own proof: the
-/// enum value is read by no binding, return or aggregate, and every store moves
-/// in a freshly built enum, so the field is the only holder of its payload.
-/// `NestedValue` is excluded on the opposite ground: it frees nothing, it runs a
-/// teardown over storage laid out inside the object, and that storage is not
-/// displaced by a store, it is overwritten by it.
-fn is_field_single_owner_free(cleanup: &FieldCleanup) -> bool {
-    matches!(
-        cleanup,
-        FieldCleanup::FreeArray(_)
-            | FieldCleanup::DropObject(_)
-            | FieldCleanup::FreeString
-            | FieldCleanup::EnumPayload(_)
-    )
-}
-
-/// Whether a `string[]` field owns its elements (stamped at instantiation).
-fn string_elem_ownership(program: &HirProgram, field: FieldSlot) -> SlotOwnership {
-    match program.owned_string_array_fields.contains(&field) {
-        true => SlotOwnership::Owned,
-        false => SlotOwnership::Borrowed,
+    /// `true` when no value of `struct_ty` has a second holder in the program.
+    pub(super) fn is_never_copied(&self, struct_ty: TypeId) -> bool {
+        self.holders.arity(&struct_ty) == Arity::Sole
     }
 }
 
@@ -436,7 +387,7 @@ mod tests {
     use axle_hir_core::naming::Visibility;
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::positions::TraitMethodIndex;
-    use axle_hir_core::ty::{ArraySize, ScalarSignedness};
+    use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy, ResultAlias};
 
     use axle_hir::expr::{
@@ -565,13 +516,20 @@ mod tests {
         let ownership = string_facts.ownership();
         let dispatch = TraitDispatch::of(p);
         let fresh = returns_fresh::compute(p, ownership, &dispatch);
+        let callees = CalleeReturns {
+            facts: ownership,
+            proven: &fresh,
+            dispatch: &dispatch,
+        };
         FieldPlan::build(FieldPlanInputs {
             program: p,
             ownership,
             returns_owned_fresh: &fresh,
             dispatch: &dispatch,
-            clean_move_ins: &CleanMoveIns::of(p, ownership),
+            owned_arrays: &OwnedArrayProducers::default(),
+            clean_move_ins: &CleanMoveIns::of(p, ownership, &callees),
             strings: &OwnedStringProducers::build(p),
+            writers: &FieldWriters::of(p, ownership),
         })
     }
 
@@ -684,33 +642,22 @@ mod tests {
     #[test]
     fn test_field_plan_alias_out_into_let_disqualifies() {
         // Monotone union: eligible-looking in `grow`, aliased out in `peek`,
-        // whose view the store after it may outlive; disqualified in ANY
+        // whose view is read after the store; disqualified in ANY
         // function stays disqualified program-wide.
         let mut p = HirProgram::new();
         let class = array_field_class(&mut p, "Buffer", None);
         p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
-        let alias = HirStmt::new(
-            HirStmtKind::VariableDecl(HirVariableDecl {
-                local: LocalId::new(0),
-                name: "b".to_string(),
-                ty: dyn_array_ty(),
-                init: Some(field_read(class)),
-                mutability: Mutability::Mutable,
-            }),
-            sp(),
-        );
-        let replace = store_stmt(class, fresh_array());
-        p.push_function(fn_with_body("peek", vec![alias, replace]));
+        let peek = read_across_a_store(class, field_read(class));
+        p.push_function(fn_with_body("peek", peek));
         assert!(
             solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
             "a field aliased out anywhere in the program stays disqualified (leak is safe, dangle is not)"
         );
     }
 
-    /// `let <name> = self.data;` then a store into the field, in a function of
-    /// its own beside a `grow` that stores a fresh array: whether the field
-    /// keeps its release. The local is named `name` and plays `role`; read as
-    /// a view, the store may run under it.
+    /// `let <name> = self.data;` read across a store into the field, in a function
+    /// of its own beside a `grow` that stores a fresh array: whether the field
+    /// keeps its release. The local is named `name` and plays `role`.
     fn field_survives_copy_named(name: &str, role: LocalRole) -> bool {
         let mut p = HirProgram::new();
         let class = array_field_class(&mut p, "Buffer", None);
@@ -726,7 +673,8 @@ mod tests {
             sp(),
         );
         let replace = store_stmt(class, fresh_array());
-        let mut teardown = fn_with_body("teardown", vec![copy, replace]);
+        let read = statement(held_view_slot_read());
+        let mut teardown = fn_with_body("teardown", vec![copy, replace, read]);
         let mut local = HirLocal {
             id: LocalId::new(0),
             name: name.to_string(),
@@ -931,12 +879,27 @@ mod tests {
         )
     }
 
+    /// `let v = <value>;`, a store of a fresh array into `Buffer.data`, then `v[0]`: the
+    /// name is read once the store has released what the field held.
+    fn read_across_a_store(class: TypeId, value: HirExpr) -> Vec<HirStmt> {
+        vec![
+            bind_stmt(value),
+            store_stmt(class, fresh_array()),
+            statement(held_view_slot_read()),
+        ]
+    }
+
     /// `let v = expose(); <statements>` — the shape a function that binds the
     /// accessor's view and goes on to do something.
     fn bind_then(rest: Vec<HirStmt>) -> Vec<HirStmt> {
         let mut user = vec![bind_stmt(accessor_call())];
         user.extend(rest);
         user
+    }
+
+    /// The same view, read in place once `between` has run.
+    fn bind_then_read_after(between: HirStmt) -> Vec<HirStmt> {
+        bind_then(vec![between, statement(held_view_slot_read())])
     }
 
     #[test]
@@ -1004,7 +967,7 @@ mod tests {
     #[test]
     fn test_field_plan_held_accessor_view_with_a_store_in_the_function_disqualifies() {
         assert!(
-            !field_survives_user(|class| bind_then(vec![store_stmt(class, fresh_array())])),
+            !field_survives_user(|class| bind_then_read_after(store_stmt(class, fresh_array()))),
             "a store of the field while the view lives frees the buffer the view reads"
         );
     }
@@ -1012,7 +975,7 @@ mod tests {
     #[test]
     fn test_field_plan_held_accessor_view_with_a_call_that_stores_disqualifies() {
         assert!(
-            !field_survives_user(|_| bind_then(vec![statement(unit_call(GROW))])),
+            !field_survives_user(|_| bind_then_read_after(statement(unit_call(GROW)))),
             "a callee that stores the field frees the buffer under the held view"
         );
     }
@@ -1026,7 +989,7 @@ mod tests {
         const HELPER: u32 = 3;
         p.push_function(fn_with_body(
             "user",
-            bind_then(vec![statement(unit_call(HELPER))]),
+            bind_then_read_after(statement(unit_call(HELPER))),
         ));
         p.push_function(fn_with_body("helper", vec![statement(unit_call(GROW))]));
         assert!(
@@ -1044,7 +1007,7 @@ mod tests {
         const HELPER: u32 = 3;
         p.push_function(fn_with_body(
             "user",
-            bind_then(vec![statement(unit_call(HELPER))]),
+            bind_then_read_after(statement(unit_call(HELPER))),
         ));
         p.push_function(fn_with_body("helper", Vec::new()));
         assert!(
@@ -1068,7 +1031,7 @@ mod tests {
             }),
         );
         assert!(
-            !field_survives_user(|_| bind_then(vec![statement(trait_call)])),
+            !field_survives_user(|_| bind_then_read_after(statement(trait_call))),
             "a call no body can be named for may store anything"
         );
     }
@@ -1083,7 +1046,7 @@ mod tests {
             }),
         );
         assert!(
-            !field_survives_user(|_| bind_then(vec![statement(suspend)])),
+            !field_survives_user(|_| bind_then_read_after(statement(suspend))),
             "another task may store the field while this one is suspended"
         );
     }
@@ -1103,10 +1066,11 @@ mod tests {
     }
 
     #[test]
-    fn test_field_plan_held_accessor_view_copied_into_another_local_disqualifies() {
+    fn test_field_plan_held_accessor_view_returned_through_a_second_name_disqualifies() {
+        const SECOND_NAME: LocalId = LocalId::new(1);
         let copy = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
-                local: LocalId::new(1),
+                local: SECOND_NAME,
                 name: "w".to_string(),
                 ty: dyn_array_ty(),
                 init: Some(expr(dyn_array_ty(), HirExprKind::Local(LocalId::new(0)))),
@@ -1114,9 +1078,15 @@ mod tests {
             }),
             sp(),
         );
+        assert!(
+            field_survives_user(|_| bind_then(vec![copy.clone()])),
+            "a second name holds the view, and dies with the function too"
+        );
+        let second_name = expr(dyn_array_ty(), HirExprKind::Local(SECOND_NAME));
+        let handed_back = HirStmt::new(HirStmtKind::Return(Some(second_name)), sp());
         assert_bound_view_disqualifies(
-            bind_then(vec![copy]),
-            "a second name for the view is a read the analysis does not follow",
+            bind_then(vec![copy, handed_back]),
+            "the view leaves under its second name",
         );
     }
 
@@ -1412,8 +1382,7 @@ mod tests {
         )
     }
 
-    /// `let k : string = self.items[0];` — a slot read, which may have moved an
-    /// element out of the field's buffer.
+    /// `let k : string = self.items[0];`: a name for the text in a slot.
     fn element_read_decl(class: TypeId) -> HirStmt {
         let read = expr(
             HirType::String,
@@ -1438,19 +1407,19 @@ mod tests {
         )
     }
 
-    /// A displaced buffer whose slots the program reads may have had its
-    /// elements moved into the buffer that replaces it, so the reclaim frees the
+    /// A text handed out of its slot has another holder, so the reclaim frees the
     /// buffer and abandons the elements.
     #[test]
-    fn test_field_plan_displaced_string_buffer_read_slots_frees_the_buffer_only() {
+    fn test_field_plan_displaced_string_buffer_a_slot_handed_out_frees_the_buffer_only() {
         let mut p = HirProgram::new();
         let class = string_array_field_class(&mut p, "Bag");
+        let text = expr(HirType::String, HirExprKind::Local(LocalId::new(9)));
         p.push_function(fn_with_body(
-            "grow",
+            "take",
             vec![
                 store_stmt(class, fresh_string_array()),
                 element_read_decl(class),
-                store_stmt(class, fresh_string_array()),
+                HirStmt::new(HirStmtKind::Return(Some(text)), sp()),
             ],
         ));
         let plan = solve(&p);
@@ -1458,9 +1427,32 @@ mod tests {
             .lookup(class, FieldIndex::new(0))
             .expect("the field is still single-owner: only its elements moved");
         match &release.cleanup {
-            FieldCleanup::FreeArray(ArrayElementCleanup::None) => {}
-            other => panic!("a read slot may have moved out; expected a bare free, got {other:?}"),
+            ReleaseShape::Array(ArrayElementCleanup::None) => {}
+            other => panic!("the text left its slot; expected a bare free, got {other:?}"),
         }
+    }
+
+    /// A name nothing reads after the store dies with the call: the text never left.
+    #[test]
+    fn test_field_plan_displaced_string_buffer_a_slot_only_looked_at_keeps_the_walk() {
+        let mut p = HirProgram::new();
+        let class = string_array_field_class(&mut p, "Bag");
+        p.push_function(fn_with_body(
+            "look",
+            vec![
+                element_read_decl(class),
+                store_stmt(class, fresh_string_array()),
+            ],
+        ));
+        let plan = solve(&p);
+        let release = plan
+            .lookup(class, FieldIndex::new(0))
+            .expect("the field is single-owner");
+        assert!(
+            matches!(&release.cleanup, ReleaseShape::Array(elem) if elem.releases_a_moved_element()),
+            "{:?}",
+            release.cleanup
+        );
     }
 
     /// A field whose slots nothing reads cannot have moved an element out, so
@@ -1481,7 +1473,7 @@ mod tests {
             .lookup(class, FieldIndex::new(0))
             .expect("the field is eligible");
         match &release.cleanup {
-            FieldCleanup::FreeArray(ArrayElementCleanup::FreeString) => {}
+            ReleaseShape::Array(ArrayElementCleanup::FreeString) => {}
             other => panic!("no slot is read, so the walk stays; got {other:?}"),
         }
     }
@@ -1517,15 +1509,14 @@ mod tests {
         )
     }
 
-    /// `let v = <value>;` then a store of a fresh array into `Buffer.data`, in
-    /// a function beside a `grow` that stores one too: whether that field keeps
-    /// its release. A view of the field `v` holds is outlived by the store.
+    /// `let v = <value>;` read across a store into `Buffer.data`, in a function
+    /// beside a `grow` that stores one too: whether that field keeps its release.
     fn field_survives_binding(value: impl FnOnce(TypeId) -> HirExpr) -> bool {
         let mut p = HirProgram::new();
         let class = array_field_class(&mut p, "Buffer", None);
         p.push_function(fn_with_body("grow", vec![store_stmt(class, fresh_array())]));
-        let replace = store_stmt(class, fresh_array());
-        p.push_function(fn_with_body("user", vec![bind_stmt(value(class)), replace]));
+        let user = read_across_a_store(class, value(class));
+        p.push_function(fn_with_body("user", user));
         solve(&p).lookup(class, FieldIndex::new(0)).is_some()
     }
 
@@ -1632,7 +1623,7 @@ mod tests {
         push_branching_accessor(&mut p, class);
         p.push_function(fn_with_body(
             "user",
-            vec![bind_stmt(accessor_call()), store_stmt(class, fresh_array())],
+            read_across_a_store(class, accessor_call()),
         ));
         assert!(
             solve(&p).lookup(class, FieldIndex::new(0)).is_none(),
@@ -1643,10 +1634,9 @@ mod tests {
     #[test]
     fn test_field_plan_accessor_call_bound_through_a_branch_disqualifies() {
         assert!(
-            !field_survives_user(|class| vec![
-                bind_stmt(choose(accessor_call(), fresh_array())),
-                store_stmt(class, fresh_array()),
-            ]),
+            !field_survives_user(|class| {
+                read_across_a_store(class, choose(accessor_call(), fresh_array()))
+            }),
             "`let v = c ? h.raw() : x` holds the accessor's view on one branch"
         );
     }
@@ -1654,10 +1644,10 @@ mod tests {
     #[test]
     fn test_field_plan_accessor_call_bound_through_a_cast_and_a_branch_disqualifies() {
         assert!(
-            !field_survives_user(|class| vec![
-                bind_stmt(widened(choose(widened(accessor_call()), fresh_array(),))),
-                store_stmt(class, fresh_array()),
-            ]),
+            !field_survives_user(|class| {
+                let value = widened(choose(widened(accessor_call()), fresh_array()));
+                read_across_a_store(class, value)
+            }),
             "a cast around the branch and around the call hides neither"
         );
     }

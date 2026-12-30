@@ -42,13 +42,14 @@ use axle_common::OwnershipKind;
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
-use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind, HirFieldExpr, HirLValue, HirMatch};
+use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirSuperCall};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_kernel::dataflow::{propagate_joined, ExpansionCap, Unsettled};
 
+use crate::call::edge::CallEdge;
 use crate::call::param_index::{param_flow_graph, ParamIndex};
 use crate::call::resolve::{
     resolve_alloc, resolve_target, CtorIndex, FunctionIndex, ALLOC_SELF_OFFSET,
@@ -67,6 +68,9 @@ mod launch;
 mod payload_transfer;
 mod target;
 mod unfollowed;
+
+#[cfg(test)]
+mod held_inside_tests;
 
 /// `FunctionId` → parameter index → the rung of what the callee does with
 /// that parameter once it outlives the call.
@@ -172,9 +176,8 @@ struct Scan<'a> {
     /// Each local's declared type, so a field store can tell a struct **value**
     /// — a frame aggregate — from storage the call can reach.
     local_tys: HashMap<LocalId, &'a HirType>,
-    /// Each parameter's declared type, for the same question about a parameter
-    /// or a `self` receiver.
-    param_tys: Vec<&'a HirType>,
+    /// The parameters, for the same question about one of them or about `self`.
+    params: &'a [HirParameter],
     /// The struct value types with no registered teardown. A value of one dies
     /// with the frame; a struct in a type outside this set owns what it holds,
     /// so a write into its field outlives the call. The set is
@@ -213,7 +216,7 @@ impl<'a> Scan<'a> {
             payload_binders: HashSet::new(),
             self_param: None,
             local_tys: HashMap::new(),
-            param_tys: Vec::new(),
+            params: &[],
             trivial_structs: &tables.trivial_structs,
         }
     }
@@ -229,7 +232,7 @@ impl<'a> Scan<'a> {
             .map(|local| local.id)
             .collect();
         self.self_param = f.receiver_param();
-        self.param_tys = f.params.iter().map(|p| &p.ty).collect();
+        self.params = &f.params;
         self.local_tys = f.locals.iter().map(|local| (local.id, &local.ty)).collect();
     }
 
@@ -259,7 +262,8 @@ impl<'a> Scan<'a> {
     }
 
     /// The slots `value` is read from, following the forms that carry a value
-    /// unchanged; one that computes a new value yields none.
+    /// unchanged; one that computes a new value yields none. A literal is read from
+    /// what it is made of: `Pack { data: xs }` carries `xs` wherever the pack goes.
     ///
     /// Neither carrier family is spelled here: the wrappers come from
     /// [`HirExpr::peel_transparent`] and the value-out branches from
@@ -268,7 +272,9 @@ impl<'a> Scan<'a> {
     /// double-free direction.
     fn slots_read_by(&self, value: &HirExpr) -> Vec<Slot> {
         let mut slots = Vec::new();
-        self.collect_slots(value, &mut slots);
+        for held in value.values_put_in_place() {
+            self.collect_slots(held, &mut slots);
+        }
         slots
     }
 
@@ -283,10 +289,18 @@ impl<'a> Scan<'a> {
 
     fn collect_slots(&self, value: &HirExpr, slots: &mut Vec<Slot>) {
         let value = value.peel_transparent();
+        if value.ty.is_value_primitive() {
+            // A number is copied: whoever receives it holds nothing of its source.
+            return;
+        }
         match &value.kind {
             HirExprKind::Param(id) => slots.push(Slot::Param(*id)),
             HirExprKind::Local(id) => slots.push(Slot::Local(*id)),
             HirExprKind::SelfExpr => slots.extend(self.self_param.map(Slot::Param)),
+            HirExprKind::Field(part) if self.is_part_of_a_value(part) => {
+                self.collect_slots(&part.receiver, slots)
+            }
+            HirExprKind::TupleAccess { base, .. } => self.collect_slots(base, slots),
             // Safe as a default only because both carrier sets are closed: a new
             // wrapper breaks `peel_transparent`, a new control-flow variant
             // `ControlFlowRef`.
@@ -295,6 +309,12 @@ impl<'a> Scan<'a> {
         if let Some(cf) = value.as_control_flow() {
             cf.for_each_branch(|branch| self.collect_slots(branch, slots));
         }
+    }
+
+    /// Whether `part` is read out of a struct held by value, which then carried it here.
+    /// What a class object holds is the object's to answer for.
+    fn is_part_of_a_value(&self, part: &HirFieldExpr) -> bool {
+        matches!(&part.receiver.ty, HirType::User(holder) if self.program.is_value_type(*holder))
     }
 
     /// Record that `slot` may hold whatever `value` carries.
@@ -309,25 +329,57 @@ impl<'a> Scan<'a> {
         self.flows.keep(sources, keep);
     }
 
+    /// Record that storage outliving the call was given `value`: each value it is made
+    /// of is kept at the rung of its own type, as if it had been stored bare.
+    ///
+    /// The rung comes from the **stored** value's type, not the peeled form's, which a
+    /// cast may have changed.
+    fn keep_stored(&mut self, value: &HirExpr) {
+        for held in value.values_put_in_place() {
+            self.keep(held, Keep::of_stored_type(&held.ty, self.program));
+        }
+    }
+
     /// Record a store of `value` into `target`. A target outliving the call marks
-    /// every parameter the value carries; a frame slot records the alias so a
-    /// store through it is seen. A parameter slot carries a value as a local does
-    /// (`ys = xs;` then `bx.data = ys` parks `xs`).
+    /// every parameter the value carries; a frame slot, or the frame struct a part of
+    /// which is written, records the alias so a store through it is seen. A parameter
+    /// slot carries a value as a local does (`ys = xs;` then `bx.data = ys` parks `xs`).
     fn note(&mut self, target: &HirLValue, value: &HirExpr) {
-        match target {
-            HirLValue::Local(id) => self.bind(Slot::Local(*id), value),
-            HirLValue::Param(id) => self.bind(Slot::Param(*id), value),
-            HirLValue::Field { .. }
-            | HirLValue::Index { .. }
-            | HirLValue::Deref(_)
-            | HirLValue::Error => {
-                if self.target_outlives(target) {
-                    // The rung comes from the **stored** value's type, not the
-                    // peeled form's, which a cast may have changed.
-                    self.keep(value, Keep::of_stored_type(&value.ty, self.program));
-                }
+        if self.target_outlives(target) {
+            self.keep_stored(value);
+        }
+        if let Some(root) = target.root_binding() {
+            self.bind(Slot::of(root), value);
+        }
+    }
+
+    /// Record that each name a pattern of `choice` binds is read out of the scrutinee.
+    fn note_binders(&mut self, choice: &HirMatch) {
+        for arm in &choice.arms {
+            for binder in arm.pattern.bound_locals() {
+                self.bind(Slot::Local(binder), &choice.scrutinee);
             }
         }
+    }
+
+    /// Record what `[...names, name]` puts in the array it builds: each element, as a
+    /// store into one of its slots would. An array spread into it stays its owner's.
+    fn note_elements(&mut self, segments: &[HirArraySegment]) {
+        for segment in segments {
+            if let HirArraySegment::One(element) = segment {
+                self.keep_stored(element);
+            }
+        }
+    }
+
+    /// Record the arguments `super(…)` passes the base constructor, which builds the
+    /// same object as this body.
+    fn note_super(&mut self, call: &HirSuperCall) {
+        let base = match call.base_ctor {
+            Some(constructor) => CallEdge::Ctor(constructor),
+            None => CallEdge::Opaque { fn_abi: None },
+        };
+        self.note_forward(base, &call.args, ALLOC_SELF_OFFSET);
     }
 
     /// Record the arguments an allocation passes its constructor, whose
@@ -350,6 +402,9 @@ impl HirVisit for Scan<'_> {
                 self.bind(Slot::Local(d.local), init);
             }
         }
+        if let HirStmtKind::SuperCall(call) = &stmt.kind {
+            self.note_super(call);
+        }
         walk_hir_stmt(self, stmt);
     }
 
@@ -363,7 +418,11 @@ impl HirVisit for Scan<'_> {
                 let edge = resolve_target(self.program, self.ctors, &c.target);
                 self.note_call(edge, &c.args);
             }
-            HirExprKind::Match(m) => self.note_arm_value_transfer(m),
+            HirExprKind::Match(m) => {
+                self.note_binders(m);
+                self.note_arm_value_transfer(m);
+            }
+            HirExprKind::ArrayConcat { segments, .. } => self.note_elements(segments),
             _ => self.note_allocation(e),
         }
         walk_hir_expr(self, e);
@@ -377,8 +436,6 @@ mod tests {
     use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{AccessBytes, BodyKeep};
-
-    use axle_hir::program::HirParameter;
 
     use super::*;
     use crate::test_support::analyze_code;
@@ -980,8 +1037,28 @@ fn forward(own h : Holder) : Future<i64> { return start(own h); }
         assert_eq!(stored_keeps(&hir, "forward"), vec![Keep::Retained]);
     }
 
+    /// `[...names, last]` puts `last` in a slot of the array it builds, as `[last]`
+    /// does. The array spread into it is only read.
+    #[test]
+    fn test_build_an_element_put_in_a_joined_array_is_kept() {
+        let program = analyze_code(
+            "fn listed(last : string) : string[] { return [last]; }
+fn added(names : string[], last : string) : string[] { return [...names, last]; }
+fn renamed(names : string[], last : string) : string[] { let l = last; return [l, ...names]; }
+fn spread(names : string[]) : string[] { return [...names]; }
+fn measured(rows : i64[], last : string) : i64[] { return [...rows, last.length]; }
+",
+        )
+        .expect("the guard program must compile");
+        assert_eq!(stored_params(&program, "listed"), [true]);
+        assert_eq!(stored_params(&program, "added"), [false, true]);
+        assert_eq!(stored_params(&program, "renamed"), [false, true]);
+        assert_eq!(stored_params(&program, "spread"), [false]);
+        assert_eq!(stored_params(&program, "measured"), [false, false]);
+    }
+
     /// The store-away row of the function named `name`, which must exist.
-    fn stored_params(program: &HirProgram, name: &str) -> Vec<bool> {
+    pub(super) fn stored_params(program: &HirProgram, name: &str) -> Vec<bool> {
         stored_keeps(program, name)
             .iter()
             .map(|k| k.retains())
@@ -989,7 +1066,7 @@ fn forward(own h : Holder) : Future<i64> { return start(own h); }
     }
 
     /// The rung of each parameter of the function named `name`.
-    fn stored_keeps(program: &HirProgram, name: &str) -> Vec<Keep> {
+    pub(super) fn stored_keeps(program: &HirProgram, name: &str) -> Vec<Keep> {
         let table = build(program, &TraitRows::of(program));
         let idx = program
             .functions

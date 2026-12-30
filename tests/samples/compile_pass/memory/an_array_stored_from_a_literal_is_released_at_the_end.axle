@@ -1,0 +1,38 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: closed 1
+// EXPECTED_STDOUT: closed 2
+// EXPECTED_STDOUT: closed 3
+// EXPECTED_STDOUT: closed 4
+// EXPECTED_STDOUT: closed 5
+// ALLOC_BALANCED
+//
+// An array literal of objects stored over a local is the local's own from then
+// on: its elements close at the next store, and the last ones at the end of the
+// function.
+
+class Door {
+    pub v : i32;
+
+    Door(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        println("closed ${self.v}");
+    }
+}
+
+fn make(v : i32) : Door {
+    return new Door(v);
+}
+
+fn rebuilt() : i64 {
+    var doors : Door[] = [make(1), make(2)];
+    doors = [make(3)];
+    doors = [make(4), make(5)];
+    return doors.length;
+}
+
+fn main() : i32 {
+    return rebuilt() == 2 ? 0 : 1;
+}

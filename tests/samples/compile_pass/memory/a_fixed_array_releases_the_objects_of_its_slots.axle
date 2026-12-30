@@ -1,0 +1,104 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: [1][2] read 3
+// EXPECTED_STDOUT: [1][3] read 4
+// EXPECTED_STDOUT: [4][5] copied 9
+// EXPECTED_STDOUT: [0][9][1][9][2][9] turns 2
+// EXPECTED_STDOUT: [6][7] raised 7
+// EXPECTED_STDOUT: [6][7] raised 0
+// EXPECTED_STDOUT: rows 9
+// ALLOC_BALANCED
+
+// An array literal lies in the frame, and its slots still hold objects of their own. Each is
+// released when the array leaves its scope, whatever path leaves it. A copy of the array names
+// the same objects, so they are released once.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        print("[${self.v}]");
+    }
+}
+
+class Row {
+    pub cells : i64[];
+
+    Row(n : i64) {
+        self.cells = new i64[n];
+    }
+}
+
+@inline(never)
+fn made(v : i32) : Node {
+    return new Node(v);
+}
+
+@inline(never)
+fn look(node : Node) : i32 {
+    return node.v;
+}
+
+@inline(never)
+fn check(fails : bool) : i32 ! Exception {
+    if (fails) {
+        throw Exception("refused");
+    }
+    return 1;
+}
+
+@inline(never)
+fn read(fails : bool) : i32 {
+    let nodes = [new Node(1), fails ? made(2) : new Node(3)];
+    return nodes[0].v + look(nodes[1]);
+}
+
+@inline(never)
+fn copied() : i32 {
+    let nodes = [new Node(4), new Node(5)];
+    let same = nodes;
+    return same[0].v + nodes[1].v;
+}
+
+@inline(never)
+fn turns() : i32 {
+    var sum = 0;
+    for (i of 0..3) {
+        let nodes = [new Node(i), made(9)];
+        if (i == 1) {
+            continue;
+        }
+        sum = sum + nodes[0].v;
+    }
+    return sum;
+}
+
+@inline(never)
+fn raised(fails : bool) : i32 {
+    try {
+        let nodes = [new Node(6), new Node(7)];
+        return nodes[0].v + check(fails);
+    } catch e : Exception {
+        return 0;
+    }
+}
+
+@inline(never)
+fn rows() : i64 {
+    let rows = [new Row(3), new Row(4)];
+    let plain = [new i64[5], new i64[6]];
+    return rows[0].cells.length + plain[1].length;
+}
+
+fn main() : i32 {
+    println(" read ${read(true)}");
+    println(" read ${read(false)}");
+    println(" copied ${copied()}");
+    println(" turns ${turns()}");
+    println(" raised ${raised(false)}");
+    println(" raised ${raised(true)}");
+    println(" rows ${rows()}");
+    return 0;
+}

@@ -43,19 +43,33 @@ impl HirExpr {
 impl HirIndexExpr {
     /// `true` when the access names a slot that stays the same slot if its
     /// address is spelled again: the array is a bare local or parameter, or a
-    /// field of one or of `self`, and the index a literal or a bare local or
-    /// parameter.
+    /// field of one or of `self`, and the index a value of names and literals
+    /// that evaluating again changes nothing about (`a[n + 1]`).
     ///
     /// A statement that releases such a slot can follow it with a store that
     /// empties it, without evaluating anything twice. Any other spelling
     /// (`make()[i]`, `a[next()]`) would run a side effect a second time, so it
     /// is left to the caller to treat as an access it cannot clear.
+    /// [`Self::can_be_emptied`] says which of them a name makes clearable.
     pub fn names_a_stable_slot(&self) -> bool {
+        self.names_a_stable_array() && self.idx.is_repeatable_operand()
+    }
+
+    /// `true` when the slot can be emptied after its object is taken out, its index
+    /// being worked out once ahead of the array: spelling the array again reaches the
+    /// same one, and the index does not give the array's name another.
+    pub fn can_be_emptied(&self) -> bool {
+        self.names_a_stable_array() && !self.idx.binding_writes().is_read_by(&self.receiver)
+    }
+
+    /// The array half of [`Self::names_a_stable_slot`]: spelling the array again
+    /// reaches the same one, whatever the index is.
+    fn names_a_stable_array(&self) -> bool {
         let array_of_a_field = match self.receiver.as_place() {
             Some(PlaceRef::Field(field)) => field.receiver.is_pure_leaf(),
             Some(_) | None => false,
         };
-        (array_of_a_field || self.names_a_slot_of_a_binding()) && self.idx.names_a_fixed_index()
+        array_of_a_field || self.names_a_slot_of_a_binding()
     }
 
     /// `true` when the array indexed is a bare local or parameter, which a body
@@ -66,8 +80,18 @@ impl HirIndexExpr {
 }
 
 impl HirExpr {
+    /// The element access this expression is, to be rewritten in place.
+    pub fn as_index_mut(&mut self) -> Option<&mut HirIndexExpr> {
+        // Any other kind is not an element access.
+        #[allow(clippy::wildcard_enum_match_arm)]
+        match &mut self.kind {
+            HirExprKind::Index(slot) => Some(slot),
+            _ => None,
+        }
+    }
+
     /// `true` when a `drop` of this place empties it: a field of `self` or of a
-    /// local, or a slot [`HirIndexExpr::names_a_stable_slot`] accepts.
+    /// local, or a slot [`HirIndexExpr::can_be_emptied`] accepts.
     ///
     /// The holder of such a place keeps everything else it holds, and its own
     /// teardown skips the null left there.
@@ -77,17 +101,9 @@ impl HirExpr {
                 let holder = field.receiver.peel_transparent();
                 matches!(holder.kind, HirExprKind::SelfExpr) || holder.reads_local().is_some()
             }
-            Some(PlaceRef::Index(slot)) => slot.names_a_stable_slot(),
+            Some(PlaceRef::Index(slot)) => slot.can_be_emptied(),
             Some(_) | None => false,
         }
-    }
-
-    /// `true` when this index is a literal or a bare local or parameter:
-    /// spelling it again runs nothing.
-    fn names_a_fixed_index(&self) -> bool {
-        matches!(self.kind, HirExprKind::IntLiteral(_))
-            || self.reads_local().is_some()
-            || self.reads_param().is_some()
     }
 }
 
@@ -95,11 +111,12 @@ impl HirExpr {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ops::ArithOp;
     use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::ArraySize;
     use axle_hir_core::verdict::{AccessBytes, LoadAbiAttrs};
 
-    use crate::expr::HirFieldExpr;
+    use crate::expr::{HirArithBinary, HirAssignExpr, HirFieldExpr, HirLValue};
 
     use super::*;
 
@@ -225,11 +242,29 @@ mod tests {
         assert!(object(HirExprKind::Index(slot)).is_emptied_by_a_drop());
     }
 
+    /// An index read from memory is worked out once, into a name.
+    #[test]
+    fn test_can_be_emptied_a_slot_whose_index_has_to_be_named() {
+        let computed = field_of(object(HirExprKind::SelfExpr)).kind;
+        let slot = slot_of(node(HirExprKind::Local(HANDLE), array_ty()), computed);
+        assert!(slot.can_be_emptied());
+        assert!(!slot.names_a_stable_slot());
+    }
+
+    #[test]
+    fn test_can_be_emptied_refuses_an_index_that_replaces_the_array() {
+        let replaces = HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(HANDLE),
+            value: Box::new(node(HirExprKind::NullLiteral, array_ty())),
+        });
+        let slot = slot_of(node(HirExprKind::Local(HANDLE), array_ty()), replaces);
+        assert!(!slot.can_be_emptied());
+    }
+
     #[test]
     fn test_is_emptied_by_a_drop_refuses_a_place_no_store_empties() {
         let deep = field_of(field_of(object(HirExprKind::SelfExpr)));
-        let computed = field_of(object(HirExprKind::SelfExpr)).kind;
-        let slot = slot_of(node(HirExprKind::Local(HANDLE), array_ty()), computed);
+        let slot = slot_of(deep.clone(), HirExprKind::IntLiteral(0));
         for place in [
             deep,
             object(HirExprKind::Index(slot)),
@@ -247,7 +282,23 @@ mod tests {
     }
 
     #[test]
-    fn test_names_a_stable_slot_refuses_an_index_that_is_computed() {
+    fn test_names_a_stable_slot_of_an_index_computed_from_names() {
+        let next = HirExprKind::ArithBinary(HirArithBinary {
+            op: ArithOp::Add,
+            lhs: Box::new(node(HirExprKind::Local(HANDLE), HirType::I64)),
+            rhs: Box::new(node(HirExprKind::IntLiteral(1), HirType::I64)),
+            unified_ty: HirType::I64,
+            signedness: Default::default(),
+            div: None,
+            exactness: Default::default(),
+        });
+        let array = node(HirExprKind::Local(HANDLE), array_ty());
+        assert!(slot_of(array, next).names_a_stable_slot());
+    }
+
+    /// A field can be written between the two spellings.
+    #[test]
+    fn test_names_a_stable_slot_refuses_an_index_read_from_memory() {
         let computed = field_of(object(HirExprKind::SelfExpr)).kind;
         for array in [
             node(HirExprKind::Local(HANDLE), array_ty()),

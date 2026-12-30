@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::{AllocEscape, SpawnRuntime};
 
-use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirSpawn};
+use axle_hir::expr::{ArgHandover, HirExpr, HirExprKind, HirLValue, HirSpawn};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -87,6 +87,9 @@ pub(super) struct Survey {
     /// allocation it may hold, in declaration order: one for a bare `new`, one
     /// per object arm for a branch.
     pub(super) allocations: Vec<(LocalId, Vec<HirNodeId>)>,
+    /// Each rebound local, with every escaping `new` its declaration or one of
+    /// its stores gives it.
+    pub(super) rebound_allocations: HashMap<LocalId, Vec<HirNodeId>>,
     /// Each never-rebound local a stdlib handle is bound to where it was
     /// obtained, with the node that obtained it.
     handles: Vec<(LocalId, HirNodeId)>,
@@ -138,6 +141,7 @@ impl Survey {
             survey: Survey {
                 launches: Vec::new(),
                 allocations: Vec::new(),
+                rebound_allocations: HashMap::new(),
                 handles: Vec::new(),
                 copied: HashSet::new(),
             },
@@ -273,6 +277,22 @@ impl SurveyWalk<'_, '_> {
         }
     }
 
+    /// Note the escaping `new` that `value` gives `local`, when `local` is
+    /// rebound: one of the several objects it holds over the body.
+    fn note_rebound_allocation(&mut self, local: LocalId, value: &HirExpr) {
+        let gives_an_escaping_object = matches!(
+            &value.kind,
+            HirExprKind::HeapAlloc(alloc) if alloc.escape == AllocEscape::Escapes
+        );
+        if gives_an_escaping_object && self.rebound.contains(&local) {
+            self.survey
+                .rebound_allocations
+                .entry(local)
+                .or_default()
+                .push(value.id);
+        }
+    }
+
     /// Note `local` when `init` obtains a stdlib handle for it.
     fn note_handle(&mut self, local: LocalId, init: &HirExpr) {
         let obtained = init.peel_casts();
@@ -294,6 +314,7 @@ impl HirVisit for SurveyWalk<'_, '_> {
                 self.note_join(init, LaunchJoin::ByItsFuture(decl.local));
                 self.note_copy(init);
                 self.note_handle(decl.local, init);
+                self.note_rebound_allocation(decl.local, init);
                 if let Some(allocations) = self.escaping_allocations_bound(decl.local, init) {
                     self.survey.allocations.push((decl.local, allocations));
                 }
@@ -305,6 +326,9 @@ impl HirVisit for SurveyWalk<'_, '_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Assign(assign) = &expr.kind {
             self.note_copy(&assign.value);
+            if let HirLValue::Local(target) = assign.target {
+                self.note_rebound_allocation(target, &assign.value);
+            }
         }
         if let HirExprKind::Await(awaited) = &expr.kind {
             self.note_join(&awaited.future, LaunchJoin::OnTheSpot);

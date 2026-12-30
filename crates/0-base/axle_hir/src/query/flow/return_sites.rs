@@ -46,8 +46,7 @@ use axle_hir_core::ids::HirNodeId;
 
 use crate::expr::HirExpr;
 use crate::program::HirFunction;
-use crate::stmt::HirStmt;
-use crate::stmt::HirStmtKind;
+use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
 use crate::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
 
 /// `true` when `f`'s trailing expression carries the function's result.
@@ -139,6 +138,26 @@ impl HirFunction {
     }
 }
 
+impl HirFunction {
+    /// The place of the parameter a body that is exactly `return p;` gives back untouched.
+    pub fn parameter_given_back(&self) -> Option<usize> {
+        let given_back = self.body.sole_returned_value()?.reads_param()?;
+        self.params.iter().position(|param| param.id == given_back)
+    }
+}
+
+impl HirBlock {
+    /// The value of a body that consists of that one return and nothing more: either
+    /// the block result alone, or a lone `return <e>` statement.
+    pub fn sole_returned_value(&self) -> Option<&HirExpr> {
+        match (self.stmts.as_slice(), self.result.as_deref()) {
+            ([], Some(result)) => Some(result),
+            ([only], None) => only.as_returned_value(),
+            _ => None,
+        }
+    }
+}
+
 /// The statement walk behind [`HirFunction::for_each_return_value`].
 struct ReturnValues<Visit> {
     visit: Visit,
@@ -161,7 +180,8 @@ mod tests {
 
     use super::*;
     use crate::expr::HirExprKind;
-    use crate::stmt::{HirBlock, HirIfStmt};
+    use crate::program::HirParameter;
+    use crate::stmt::HirIfStmt;
 
     fn expr(id: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), HirType::I64, kind)
@@ -211,6 +231,43 @@ mod tests {
         HirFunction {
             return_type: scalar_buffer(),
             ..func(stmts, tail)
+        }
+    }
+
+    /// `return p;` alone gives the parameter back, written as a statement or as the tail.
+    /// Anything beside it, or around it, is another function.
+    #[test]
+    fn test_parameter_given_back_is_that_of_a_body_that_only_returns_it() {
+        const SECOND: u32 = 1;
+        let read = || {
+            let param = axle_hir_core::ids::ParamId::new(SECOND);
+            expr(1, HirExprKind::Param(param))
+        };
+        let taking_two = |stmts, tail| HirFunction {
+            params: [0, SECOND]
+                .map(|id| HirParameter {
+                    id: axle_hir_core::ids::ParamId::new(id),
+                    ..Default::default()
+                })
+                .into(),
+            ..func(stmts, tail)
+        };
+
+        let gives_it_back = [
+            taking_two(vec![ret(read())], None),
+            taking_two(Vec::new(), Some(read())),
+        ];
+        for f in gives_it_back {
+            assert_eq!(f.parameter_given_back(), Some(SECOND as usize));
+        }
+
+        let does_not = [
+            taking_two(vec![ret(lit(2, 0))], None),
+            taking_two(vec![ret(lit(2, 0))], Some(read())),
+            taking_two(Vec::new(), None),
+        ];
+        for f in does_not {
+            assert_eq!(f.parameter_given_back(), None);
         }
     }
 

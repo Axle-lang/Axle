@@ -7,8 +7,8 @@
 //! `walk/element_store.rs` needs before it may release the object a store
 //! displaces. The rows of both sets live in `reclaim_proof.rs`, because both are
 //! the same walk over different candidates; the teardown proof
-//! (`elem_disqualifier.rs`) is a separate walk that shares only the lend row
-//! and the list of kinds without a row.
+//! (`elem_disqualifier.rs`) is a separate walk that shares what a slot may take
+//! over (`slot_values.rs`), the lend row and the list of kinds without a row.
 //!
 //! # Why two sets
 //!
@@ -30,24 +30,27 @@
 //! so one key names exactly one physical slot: an upcast or a subclass cannot
 //! alias it through a view this walk never saw.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::positions::FieldIndex;
-use axle_hir_core::ty::{ArraySize, HirType};
-use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, FieldSlot, HirFunctionKind};
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::{FieldSlot, HirFunctionKind, LocalRole};
 
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
 
 use axle_sema_facts::ownership::clean_move_ins::CleanMoveIns;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::sole_use_params::SoleUseParams;
 use axle_sema_facts::place::escape::{trivial_struct_types, FrameEscapes, FrameFacts};
 
-use crate::hir_passes::memory::drop_insertion::elements::binding_life::BindingLife;
+use crate::hir_passes::memory::caller_reach::{FieldPart, FieldWriters, ViewLife};
+use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
 use crate::hir_passes::memory::drop_insertion::elements::reclaim_proof::{
-    OwnershipScan, Place, ReadPolicy,
+    NamedSlot, OwnershipScan, Place,
 };
+use crate::hir_passes::memory::drop_insertion::elements::slot_values::SlotValues;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
@@ -62,121 +65,89 @@ pub(in super::super) struct ElementProofInputs<'a> {
     pub(in super::super) ownership: &'a OwnershipFacts,
     pub(in super::super) returns_fresh: &'a [ReturnedStorage],
     pub(in super::super) dispatch: &'a TraitDispatch,
+    pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
     pub(in super::super) clean_move_ins: &'a CleanMoveIns,
+    pub(in super::super) writers: &'a FieldWriters,
 }
 
-/// The `T[]` fields of the program whose element slots are written, never read.
+impl OwnershipScan<'_> {
+    /// The places `function` may release while it still reads one of their objects by
+    /// name, or walks them in a loop.
+    fn places_lost_in(self, function: FunctionId, life: &mut ViewLife) -> Vec<Place> {
+        let mut lost = Vec::new();
+        for slot in self.named {
+            if slot.may_be_lost_in(function, life) {
+                lost.push(slot.place);
+            }
+        }
+        for (name, place) in self.walks {
+            if place.may_be_replaced_under(function, name, life) {
+                lost.push(place);
+            }
+        }
+        lost
+    }
+}
+
+impl Place {
+    /// Whether the whole array may be released in `function` while `name` still leads to
+    /// it: by a store over the field, or with its holder.
+    fn may_be_replaced_under(
+        self,
+        function: FunctionId,
+        name: LocalId,
+        life: &mut ViewLife,
+    ) -> bool {
+        let Place::Field(field) = self else {
+            return true;
+        };
+        let whole = FieldPart::Whole(field);
+        life.may_release_a_holder_under(function, name)
+            || life.may_rebind_under(function, name, whole)
+    }
+}
+
+impl NamedSlot {
+    /// Whether the object may be released in `function` while its name is alive: by a
+    /// store into the slot, by one that replaces the buffer, or with the holder of both.
+    fn may_be_lost_in(&self, function: FunctionId, life: &mut ViewLife) -> bool {
+        let Place::Field(field) = self.place else {
+            return true;
+        };
+        let slot = FieldPart::Element(field);
+        self.place.may_be_replaced_under(function, self.name, life)
+            || life.may_rebind_under(function, self.name, slot)
+    }
+}
+
+/// The `T[]` fields of the program that are the only holders of the objects in their
+/// slots.
 #[derive(Default)]
 pub(in super::super) struct FieldElementOwners {
     owners: HashSet<FieldSlot>,
 }
 
 impl FieldElementOwners {
-    /// The fields of `program` whose element slots nothing ever reads.
+    /// The fields of the program that may release an object a store takes out of a slot.
     pub(in super::super) fn of(inputs: ElementProofInputs, destructors: &HashSet<TypeId>) -> Self {
-        Self::prove(
-            inputs,
-            &field_candidates(inputs.program, destructors),
-            ReadPolicy::NonEscapingBinding,
-        )
+        Self::among(inputs, &field_candidates(inputs.program, destructors))
     }
 
-    /// The subset of `fields` whose element slots nothing ever reads.
+    /// The subset of `fields` whose objects no body moves out of their slots.
     ///
-    /// A displaced **buffer** is released mid-scope, where the author may
-    /// already have moved each element into another owned buffer — the grow
-    /// idiom `bigger[i] = old[i]`. No pass tracks a move at element
-    /// granularity, so releasing the displaced slots would free an element the
-    /// new buffer owns. A field whose slots are never read cannot have been
-    /// moved out, and only that field may keep its element walk.
-    pub(in super::super) fn never_read(
-        inputs: ElementProofInputs,
-        fields: &HashSet<FieldSlot>,
-    ) -> Self {
-        Self::prove(inputs, fields, ReadPolicy::Strict)
-    }
-
-    fn prove(
-        inputs: ElementProofInputs,
-        fields: &HashSet<FieldSlot>,
-        read_policy: ReadPolicy,
-    ) -> Self {
-        let ElementProofInputs {
-            program,
-            ownership,
-            returns_fresh,
-            dispatch,
-            clean_move_ins,
-        } = inputs;
+    /// Also asked of a displaced **buffer**, released where the author may already have
+    /// moved each object into another one (`bigger[i] = old[i]`). No pass tracks a move
+    /// at element granularity, so releasing the displaced slots would free an object the
+    /// new buffer owns.
+    pub(in super::super) fn among(inputs: ElementProofInputs, fields: &HashSet<FieldSlot>) -> Self {
         if fields.is_empty() {
             return Self::default();
         }
-        let callees = CalleeReturns {
-            facts: ownership,
-            proven: returns_fresh,
-            dispatch,
-        };
-        let trivial = trivial_struct_types(program);
-        let candidates: HashSet<Place> = fields
-            .iter()
-            .map(|slot| Place::Field {
-                origin: slot.origin,
-                index: slot.index,
-            })
-            .collect();
-        let mut rejected: HashSet<Place> = HashSet::new();
-        for f in program.iter_user_functions() {
-            // A synthesised destructor, a user `drop()`, or a carried generic
-            // body reads the field by design. None is a name a user store could
-            // dangle, so none may disqualify the place.
-            if matches!(f.kind, HirFunctionKind::Destructor { .. }) || f.carried_body {
-                continue;
-            }
-            let own_params: HashSet<ParamId> = f.own_params().map(|p| p.id).collect();
-            let escapes = (read_policy == ReadPolicy::NonEscapingBinding).then(|| {
-                FrameEscapes::of(
-                    f,
-                    &FrameFacts {
-                        is_trivial_struct: &|ty| {
-                            matches!(ty, HirType::User(id) if trivial.contains(id))
-                        },
-                        owns_nothing: &|ty| ownership.is_inert_value(ty),
-                        retains_arg: &|target, index| {
-                            ownership.retains_arg_or_frames_it(target, index)
-                        },
-                    },
-                )
-            });
-            let mut scan = OwnershipScan {
-                candidates: &candidates,
-                callees,
-                clean: clean_move_ins.in_body(f),
-                rejected: &mut rejected,
-                body_returns_unit: matches!(f.return_type, HirType::Unit),
-                at_body: true,
-                read_policy,
-                escapes: escapes.as_ref(),
-                own_params: &own_params,
-                read_here: HashSet::new(),
-                stored_here: HashSet::new(),
-                // The strict policy admits no binding, so nothing is tracked.
-                bindings: match read_policy {
-                    ReadPolicy::NonEscapingBinding => BindingLife::of(f),
-                    ReadPolicy::Strict => BindingLife::default(),
-                },
-            };
-            walk_hir_function(&mut scan, f);
-            scan.reject_read_then_written();
-        }
+        let candidates: HashSet<Place> = fields.iter().copied().map(Place::Field).collect();
+        let rejected = inputs.places_refused_among(&candidates);
+        let is_kept = |slot: &FieldSlot| !rejected.contains(&Place::Field(*slot));
         Self {
-            owners: candidates
-                .into_iter()
-                .filter(|place| !rejected.contains(place))
-                .filter_map(|place| match place {
-                    Place::Field { origin, index } => Some(FieldSlot { origin, index }),
-                    Place::Local(_) => None,
-                })
-                .collect(),
+            owners: fields.iter().copied().filter(is_kept).collect(),
         }
     }
 
@@ -184,6 +155,64 @@ impl FieldElementOwners {
     /// it displaces.
     pub(in super::super) fn owns_field(&self, origin: TypeId, index: FieldIndex) -> bool {
         self.owners.contains(&FieldSlot { origin, index })
+    }
+}
+
+impl ElementProofInputs<'_> {
+    /// The places of `candidates` some body of the program moves an object out of.
+    fn places_refused_among(self, candidates: &HashSet<Place>) -> HashSet<Place> {
+        let Self {
+            program,
+            ownership,
+            returns_fresh,
+            dispatch,
+            owned_arrays,
+            clean_move_ins,
+            writers,
+        } = self;
+        let callees = CalleeReturns {
+            facts: ownership,
+            proven: returns_fresh,
+            dispatch,
+        };
+        let trivial = trivial_struct_types(program);
+        let mut rejected: HashSet<Place> = HashSet::new();
+        let mut life = ViewLife::of(writers, program, ownership);
+        for f in program.iter_runnable_functions() {
+            // A synthesised destructor, a user `drop()`, or a carried generic
+            // body reads the field by design. None is a name a user store could
+            // dangle, so none may disqualify the place.
+            if matches!(f.kind, HirFunctionKind::Destructor { .. }) || f.carried_body {
+                continue;
+            }
+            let own_params = SoleUseParams::owned(f);
+            let escapes = FrameEscapes::of(
+                f,
+                &FrameFacts {
+                    is_trivial_struct: &|ty| matches!(ty, HirType::User(id) if trivial.contains(id)),
+                    owns_nothing: &|ty| ownership.is_inert_value(ty),
+                    retains_arg: &|target, index| ownership.retains_arg_or_frames_it(target, index),
+                },
+            );
+            let mut scan = OwnershipScan {
+                candidates,
+                callees,
+                owned_arrays,
+                slot_values: SlotValues::of(callees, clean_move_ins.in_body(f), own_params.ids()),
+                rejected: &mut rejected,
+                body_returns_unit: matches!(f.return_type, HirType::Unit),
+                at_body: true,
+                escapes: &escapes,
+                named: Vec::new(),
+                stored_here: HashSet::new(),
+                walked_arrays: f.locals_in_role(LocalRole::WalkedArray),
+                walks: HashMap::new(),
+            };
+            walk_hir_function(&mut scan, f);
+            let lost = scan.places_lost_in(f.id, &mut life);
+            rejected.extend(lost);
+        }
+        rejected
     }
 }
 
@@ -212,7 +241,7 @@ impl LocalElementOwners {
         }
         let candidates: HashSet<Place> = seeds.iter().copied().map(Place::Local).collect();
         let mut rejected: HashSet<Place> = HashSet::new();
-        let own_params: HashSet<ParamId> = f.own_params().map(|p| p.id).collect();
+        let own_params = SoleUseParams::owned(f);
         let escapes = FrameEscapes::of(
             f,
             &FrameFacts {
@@ -224,19 +253,20 @@ impl LocalElementOwners {
         let mut scan = OwnershipScan {
             candidates: &candidates,
             callees,
-            clean: clean_temps,
+            // Only a store over a whole field reads them.
+            owned_arrays: &OwnedArrayProducers::default(),
+            slot_values: SlotValues::of(callees, clean_temps, own_params.ids()),
             rejected: &mut rejected,
             body_returns_unit: matches!(f.return_type, HirType::Unit),
             at_body: true,
-            read_policy: ReadPolicy::NonEscapingBinding,
-            escapes: Some(&escapes),
-            own_params: &own_params,
-            read_here: HashSet::new(),
+            escapes: &escapes,
+            named: Vec::new(),
             stored_here: HashSet::new(),
-            bindings: BindingLife::of(f),
+            walked_arrays: HashSet::new(),
+            walks: HashMap::new(),
         };
         walk_hir_function(&mut scan, f);
-        scan.reject_read_then_written();
+        scan.reject_named_then_stored();
         Self {
             owners: seeds
                 .iter()
@@ -278,18 +308,7 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
             | HirTypeDef::Alias { .. } => continue,
         };
         for (index, field) in FieldIndex::numbered(fields).skip(own_from) {
-            let HirType::Array {
-                size: ArraySize::Dynamic,
-                elem,
-            } = &field.ty
-            else {
-                continue;
-            };
-            let cleanup = slots.cleanup_of(elem, ElementOwnership::owns_objects());
-            if matches!(
-                cleanup,
-                ArrayElementCleanup::DtorThenFree(_) | ArrayElementCleanup::TraitObject(_)
-            ) {
+            if slots.release_an_object_each(&field.ty) {
                 out.insert(FieldSlot {
                     origin: *tid,
                     index,
@@ -320,6 +339,7 @@ mod tests {
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
     use axle_sema_facts::ownership::clean_move_ins::clean_move_in_locals;
+    use axle_sema_facts::ownership::provenance::NoPremises;
 
     use super::*;
 
@@ -429,7 +449,8 @@ mod tests {
             proven: &[],
             dispatch: &TraitDispatch::default(),
         };
-        LocalElementOwners::of(f, seeds, callees, &clean_move_in_locals(f, ownership))
+        let clean = clean_move_in_locals(f, ownership, &callees);
+        LocalElementOwners::of(f, seeds, callees, &clean)
     }
 
     fn destinations(f: &HirFunction) -> HashSet<LocalId> {
@@ -606,13 +627,16 @@ mod tests {
     fn field_owners(program: &HirProgram) -> FieldElementOwners {
         let ownership = OwnershipFacts::build(program);
         let destructors = HashSet::from([TypeId::new(1)]);
+        let writers = FieldWriters::of(program, &ownership);
         FieldElementOwners::of(
             ElementProofInputs {
                 program,
                 ownership: &ownership,
                 returns_fresh: &[],
                 dispatch: &TraitDispatch::default(),
-                clean_move_ins: &CleanMoveIns::of(program, &ownership),
+                owned_arrays: &OwnedArrayProducers::default(),
+                clean_move_ins: &CleanMoveIns::of(program, &ownership, &NoPremises),
+                writers: &writers,
             },
             &destructors,
         )

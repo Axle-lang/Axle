@@ -85,7 +85,7 @@ impl ProgramCheck<'_> {
     /// Whether a binding of type `ty` owns a resource this check holds to a
     /// release.
     fn owes_release(&self, ty: &HirType) -> bool {
-        if ty.is_strong_refcounted() || ty.is_weak_handle() {
+        if ty.is_counted_handle() {
             return false;
         }
         let Some(class) = ty.peel_class_id() else {
@@ -432,7 +432,6 @@ mod tests {
         for name in [
             naming::own_argument_temp(LocalId::new(0)),
             naming::own_discarded_temp(LocalId::new(0)),
-            naming::own_tail_temp(LocalId::new(0)),
         ] {
             let prog = program_with_user_fn(vec![], vec![file_local(0, &name)]);
             assert!(run(&prog).is_empty(), "{name}");

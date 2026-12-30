@@ -1,0 +1,36 @@
+// EXPECT_ERROR: E0513
+// The queue may outlive `node`: an enum that carries a borrowed object is stored like
+// the object itself.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+}
+
+enum Event {
+    Arrived(Node),
+
+    Idle,
+}
+
+class Queue {
+    pub last : Event;
+
+    Queue() {
+        self.last = Event::Idle;
+    }
+    pub fn push(mut self, node : Node) : void {
+        self.last = Event::Arrived(node);
+    }
+}
+
+fn main() : i32 {
+    let queue = new Queue();
+    for (i of 0..2) {
+        let node = new Node(i);
+        queue.push(node);
+    }
+    return 0;
+}

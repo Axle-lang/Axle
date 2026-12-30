@@ -36,7 +36,7 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use crate::hir_analyses::shared::handle_flow::{self, Unread};
-use crate::hir_passes::memory::drop_insertion::position::discarded_value::DiscardedValue;
+use crate::hir_passes::memory::drop_insertion::position::discarded_value::VisitDiscarded;
 
 /// The scalar `Future<T>` locals of `f` a launch minted and every exit of the
 /// function leaves unread.
@@ -62,10 +62,11 @@ pub(in super::super) fn abandoned_future_handles(f: &HirFunction) -> HashSet<Loc
 /// The two statement shapes that move a launch handle, read off an expression.
 pub(super) trait HandleMove {
     /// The local a store hands to a place: `place = x` with `x` a bare local and
-    /// `place` a field, an element or a pointee.
+    /// `place` memory the frame does not hold alone
+    /// ([`HirLValue::is_memory_place`]).
     ///
-    /// A store into another **local** or a parameter is a copy and not listed:
-    /// the value then has two names.
+    /// A store into another **local** is a copy and not listed: the value then has
+    /// two names.
     fn local_stored_into_place(&self) -> Option<LocalId>;
 
     /// The local `local = <launch>` overwrites.
@@ -77,11 +78,7 @@ impl HandleMove for HirExpr {
         let HirExprKind::Assign(assign) = &self.kind else {
             return None;
         };
-        let into_place = matches!(
-            assign.target,
-            HirLValue::Field { .. } | HirLValue::Index { .. } | HirLValue::Deref(_)
-        );
-        match (&assign.value.kind, into_place) {
+        match (&assign.value.kind, assign.target.is_memory_place()) {
             (HirExprKind::Local(local), true) => Some(*local),
             _ => None,
         }
@@ -169,30 +166,6 @@ impl HandleStoreScan {
         }
     }
 
-    /// Scan `expr` where its value is dropped: an expression statement, or the tail
-    /// of a statement block. A store that ends one of its blocks is counted exactly
-    /// where the walk lifts it, since both read [`DiscardedValue`].
-    fn visit_discarded_expr(&mut self, expr: &HirExpr) {
-        match DiscardedValue::of(expr) {
-            DiscardedValue::Block(block) => self.visit_block(block),
-            DiscardedValue::Match(choice) => {
-                self.visit_expr(&choice.scrutinee);
-                for arm in &choice.arms {
-                    if let Some(guard) = &arm.guard {
-                        self.visit_expr(guard);
-                    }
-                    self.visit_discarded_expr(&arm.body);
-                }
-            }
-            DiscardedValue::MatchType(choice) => {
-                for arm in &choice.arms {
-                    self.visit_discarded_expr(&arm.body);
-                }
-            }
-            DiscardedValue::ReadsItsParts(expr) => self.visit_expr(expr),
-        }
-    }
-
     /// Whether the point being scanned sits in a loop the declaration of `x` is
     /// not in, so a store there runs again with `x` already cleared.
     fn is_inside_deeper_loop_than_declared(&self, x: LocalId) -> bool {
@@ -224,6 +197,13 @@ impl HandleStoreScan {
             return true;
         }
         false
+    }
+}
+
+/// A store that ends a statement block is counted exactly where the walk lifts it.
+impl VisitDiscarded for HandleStoreScan {
+    fn visit_statement_block(&mut self, block: &HirBlock) {
+        self.visit_block(block);
     }
 }
 
@@ -340,6 +320,7 @@ mod tests {
     use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
     use super::HandleStoreScan;
+    use crate::hir_passes::memory::drop_insertion::test_support::local_named;
     use crate::tests;
 
     const PRELUDE: &str = "fn work() : i32 { return 41; }
@@ -590,15 +571,6 @@ fn main() : i32 {{ return 0; }}
             "an array buffer is not a handle: the release must not name it. got {:?}",
             report.cancelled()
         );
-    }
-
-    /// The local id `f` gave the binding named `name`.
-    fn local_named(f: &HirFunction, name: &str) -> LocalId {
-        f.locals
-            .iter()
-            .find(|l| l.name == name)
-            .map(|l| l.id)
-            .expect("the fixture declares the binding")
     }
 
     /// The declared mutability of `local`, read off the body.

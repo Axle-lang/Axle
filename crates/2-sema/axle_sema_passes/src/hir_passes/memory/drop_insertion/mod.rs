@@ -83,9 +83,13 @@ mod walk;
 #[cfg(test)]
 mod awaited_tests;
 #[cfg(test)]
+mod chosen_names_tests;
+#[cfg(test)]
 mod exit_paths_tests;
 #[cfg(test)]
 mod exit_scene;
+#[cfg(test)]
+mod outlived_names_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -101,8 +105,8 @@ pub use driver::run;
 /// broken-invariant diagnostic of it names.
 pub(crate) const PASS_NAME: &str = "drop_insertion";
 
-/// The callee verdicts the destructor synthesis reads before this pass runs.
-pub(in crate::hir_passes::memory) use bindings::fresh_storage::FreshStorage;
+/// The objects taken out of an array field, read before the destructors are written.
+pub(in crate::hir_passes::memory) use elements::slot_departures::slot_departures;
 /// The fields a body takes the object of, read before the destructors are written.
 pub(in crate::hir_passes::memory) use fields::taken_field::TakenFields;
 /// The callee verdicts the destructor synthesis reads before this pass runs.

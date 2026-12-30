@@ -1,0 +1,95 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: declared 1
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: chosen 3
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: drop 7
+// EXPECTED_STDOUT: row 6
+// EXPECTED_STDOUT: drop 10
+// EXPECTED_STDOUT: drop 20
+// EXPECTED_STDOUT: drop 11
+// EXPECTED_STDOUT: drop 21
+// EXPECTED_STDOUT: turns 21
+// EXPECTED_STDOUT: drop 30
+// EXPECTED_STDOUT: drop 31
+// EXPECTED_STDOUT: placed 30
+// EXPECTED_STDOUT: drop 30
+// EXPECTED_STDOUT: not placed 0
+// EXPECTED_STDOUT: buffer 8
+// ALLOC_BALANCED
+// An object with a name of its own, put in a slot of a fixed array, is released by the
+// array: at its declaration, under a choice, in a row, at each turn,
+// and on one path only, where the other releases it by its name.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        println("drop ${self.v}");
+    }
+}
+
+@inline(never)
+fn made(v : i32) : Node {
+    return new Node(v);
+}
+
+fn declared() : i32 {
+    let n = made(1);
+    let a = [n, made(2)];
+    return a[0].v;
+}
+
+fn chosen(first : bool) : i32 {
+    let n = made(3);
+    let a = [first ? n : made(4), made(5)];
+    return a[0].v;
+}
+
+fn in_a_row() : i32 {
+    let n = made(6);
+    let a = [[n], [made(7)]];
+    return a[0][0].v;
+}
+
+fn each_turn() : i32 {
+    var t = 0;
+    for (i of 0..2) {
+        let n = made(10 + i);
+        let a = [n, made(20 + i)];
+        t = t + a[0].v;
+    }
+    return t;
+}
+
+fn on_one_path(placed : bool) : i32 {
+    let n = made(30);
+    if (placed) {
+        let a = [n, made(31)];
+        return a[0].v;
+    }
+    return 0;
+}
+
+fn buffer() : i32 {
+    let b = new i32[3];
+    b[0] = 8;
+    let a = [b, new i32[2]];
+    return a[0][0];
+}
+
+fn main() : i32 {
+    println("declared ${declared()}");
+    println("chosen ${chosen(true)}");
+    println("row ${in_a_row()}");
+    println("turns ${each_turn()}");
+    println("placed ${on_one_path(true)}");
+    println("not placed ${on_one_path(false)}");
+    println("buffer ${buffer()}");
+    return 0;
+}

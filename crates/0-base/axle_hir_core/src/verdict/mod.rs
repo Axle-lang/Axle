@@ -102,8 +102,8 @@ pub use memory::{
     AbandonedBlockRelease, AllocEscape, AllocationShape, ArrayCountCheck, ArrayCountProof,
     ArrayElementCleanup, ArrayRelease, BodyKeep, CallerElements, ClassSharing, ContainerMove,
     CountCeiling, CountSource, DepartureKind, ElementOwnership, FillElision, FrameArrayDrop,
-    FrameConfinement, FrameFieldDrop, HandedRelease, HirAllocStrategy, KeptAt, LastDrop,
-    LeakReason, RefcountAtomicity, ResultAlias, Retention, SharingSite, SharingWitness,
-    SharingWitnessKind, SlotClaim, SlotDropKind, SlotOwnership, StoreShape, TraitReleaseBody,
-    UnconsumedArray, UnwindOwner, ValueRelease,
+    FrameConfinement, FrameFieldDrop, HandedRelease, HirAllocStrategy, InlineSlots, KeptAt,
+    LastDrop, LeakReason, RefcountAtomicity, ReleaseShape, ResultAlias, Retention, SharingSite,
+    SharingWitness, SharingWitnessKind, SlotClaim, SlotContent, SlotDropKind, SlotOwnership,
+    StoreShape, TraitReleaseBody, UnconsumedArray, UnwindOwner, ValueRelease,
 };

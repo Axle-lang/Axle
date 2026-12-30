@@ -7,6 +7,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use crate::program::ClassFacts;
 
@@ -212,6 +213,15 @@ impl HirTypeDef {
             | HirTypeDef::Exception { .. }
             | HirTypeDef::Enum { .. }
             | HirTypeDef::Alias { .. } => &mut [],
+        }
+    }
+
+    /// `Owner.field`, as the source spells both. A field this definition does not declare
+    /// is told by its index.
+    pub fn field_path(&self, index: FieldIndex) -> String {
+        match self.declared_fields().get(index.index()) {
+            Some(field) => format!("{}.{}", self.name(), field.name),
+            None => format!("{}.{index}", self.name()),
         }
     }
 

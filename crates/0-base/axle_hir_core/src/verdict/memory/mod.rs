@@ -25,8 +25,10 @@ pub use escape::AllocEscape;
 pub use fill_elision::FillElision;
 pub use frame_drop::{ArrayRelease, FrameArrayDrop, FrameFieldDrop, SlotClaim, SlotDropKind};
 pub use handed_release::{CountSource, HandedRelease};
+pub use inline_slots::{InlineSlots, SlotContent};
 pub use last_drop::LastDrop;
 pub use refcount_atomicity::RefcountAtomicity;
+pub use release_shape::ReleaseShape;
 pub use result_alias::ResultAlias;
 pub use retention::{KeptAt, Retention};
 pub use sharing::{ClassSharing, SharingSite, SharingWitness, SharingWitnessKind};
@@ -38,8 +40,8 @@ pub use value_release::{UnconsumedArray, ValueRelease};
 use allocation::{abandoned, alloc_strategy, allocation_shape, confinement, escape, fill_elision};
 
 use release::{
-    departure_kind, element_cleanup, element_ownership, frame_drop, handed_release, last_drop,
-    trait_release, unwind_owner, value_release,
+    departure_kind, element_cleanup, element_ownership, frame_drop, handed_release, inline_slots,
+    last_drop, release_shape, trait_release, unwind_owner, value_release,
 };
 
 use input_flow::{result_alias, retention};

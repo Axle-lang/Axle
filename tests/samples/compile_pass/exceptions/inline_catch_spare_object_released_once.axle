@@ -1,0 +1,123 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: named 1
+// EXPECTED_STDOUT: drop 50
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: stored 1
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: lent 1
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: given 1
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: each_turn 3
+// EXPECTED_STDOUT: drop 60
+// EXPECTED_STDOUT: chosen 60
+// EXPECTED_STDOUT: drop 60
+// EXPECTED_STDOUT: matched 60
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: named 5
+// EXPECTED_STDOUT: drop 50
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: stored 5
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: lent 5
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: given 5
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: each_turn 11
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: chosen 5
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: matched 5
+// EXPECTED_STDOUT: drop 100
+// EXPECTED_STDOUT: named 100
+// EXPECTED_STDOUT: drop 50
+// EXPECTED_STDOUT: drop 100
+// EXPECTED_STDOUT: stored 100
+// EXPECTED_STDOUT: drop 100
+// EXPECTED_STDOUT: lent 100
+// EXPECTED_STDOUT: drop 100
+// EXPECTED_STDOUT: given 100
+// EXPECTED_STDOUT: drop 100
+// EXPECTED_STDOUT: drop 101
+// EXPECTED_STDOUT: each_turn 201
+// EXPECTED_STDOUT: drop 100
+// EXPECTED_STDOUT: chosen 100
+// EXPECTED_STDOUT: drop 100
+// EXPECTED_STDOUT: matched 100
+// ALLOC_BALANCED
+//
+// The object an inline `catch` hands out instead of the one the call could not make is
+// released once, as the call's would have been: by the name that receives it, by the
+// statement that only reads it, or by the callee it is given to. The same holds when the
+// `catch` is one arm of a choice.
+
+class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    drop() { println("drop ${self.v}"); }
+}
+
+@inline(never)
+fn made(v : i32) : Node !Exception {
+    if (v > 9) { throw Exception("too many"); }
+    return new Node(v);
+}
+
+@inline(never)
+fn read(node : Node) : i32 { return node.v; }
+
+@inline(never)
+fn eat(own node : Node) : i32 { return node.v; }
+
+fn named(v : i32) : i32 {
+    let node = made(v) catch _ { new Node(100); };
+    return node.v;
+}
+
+fn stored(v : i32) : i32 {
+    var node = new Node(50);
+    node = made(v) catch _ { new Node(100); };
+    return node.v;
+}
+
+fn lent(v : i32) : i32 { return read(made(v) catch _ { new Node(100); }); }
+
+fn given(v : i32) : i32 { return eat(made(v) catch _ { new Node(100); }); }
+
+fn each_turn(v : i32) : i32 {
+    var sum = 0;
+    for i of 0..2 {
+        let node = made(v + i) catch _ { new Node(100 + i); };
+        sum = sum + node.v;
+    }
+    return sum;
+}
+
+fn chosen(v : i32) : i32 {
+    let node = v > 3 ? (made(v) catch _ { new Node(100); }) : new Node(60);
+    return node.v;
+}
+
+fn matched(v : i32) : i32 {
+    let node = match v {
+        1 => new Node(60),
+        _ => made(v) catch _ { new Node(100); },
+    };
+    return node.v;
+}
+
+fn main() : i32 {
+    for v of [1, 5, 20] {
+        println("named ${named(v)}");
+        println("stored ${stored(v)}");
+        println("lent ${lent(v)}");
+        println("given ${given(v)}");
+        println("each_turn ${each_turn(v)}");
+        println("chosen ${chosen(v)}");
+        println("matched ${matched(v)}");
+    }
+    return 0;
+}

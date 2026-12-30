@@ -1,12 +1,13 @@
-//! The release of a struct value whose literal took some owning fields over and
-//! only carries the others.
+//! The release of a struct value whose literal owes one for some of its fields
+//! (a value it took over, a reference it counts) and only carries the others.
 //!
 //! A struct has no header: the value is released by running its synthesised
 //! destructor over its address, which releases every field. A literal that
 //! carries a field for its own owner (`Two { a: new Node(), b: named }`) cannot
 //! hand that field to the destructor, and refusing the whole value leaks what
-//! it did take. So the carried fields are set to null first, and the
-//! destructor, which skips a null field, releases exactly what was taken.
+//! it did take, or the reference its `Shared<T>` field counts. So the carried
+//! fields are set to null first, and the destructor, which skips a null field,
+//! releases exactly what the literal owes.
 //!
 //! A store into a carried field (`two.b = new Node()`) changes what the field
 //! holds. A store of storage the struct is then the only holder of takes the
@@ -14,7 +15,8 @@
 //! field. Any other store gives the field back to a value it does not own. The
 //! store may run on one path only, so a carried field some store names gets a
 //! drop flag, set while the field holds a value it does not own: written after
-//! each store, read by the exit before it empties the field.
+//! each store, read by the exit before it empties the field, and by a later store
+//! before it releases what it displaces.
 //!
 //! Entry: a `let` of a struct value with a destructor, its initialiser a
 //! literal split by [`Premises::takeover_of`] with the temps the value positions read.
@@ -22,8 +24,7 @@
 //! the flags declared after the `let`, and at each exit one statement emptying
 //! the fields still carried before the `StackDtor`.
 //!
-//! Where it errs, it leaks: a store releases nothing it displaces, so a second
-//! takeover leaves the first value unreleased; a store parked in a block's
+//! Where it errs, it leaks: a store parked in a block's
 //! value hands the field back to its carried state; a buffer or a `string` is
 //! never taken over by a store, since its tier is a routing stamp the store's
 //! shape does not show; and a literal carrying a field no null can stand for
@@ -112,8 +113,8 @@ impl HirVisit for NamedFieldStores {
 
 impl Walker<'_> {
     /// File the release a struct value `decl` binds owes: the destructor of
-    /// `class` over the whole value, or over the fields its literal took when it
-    /// carries the others. Returns the flag declarations to place after the
+    /// `class` over the whole value, or over what its literal owes when it
+    /// carries some fields. Returns the flag declarations to place after the
     /// `let`.
     ///
     /// A literal that takes every field is storage this body obtained and goes
@@ -155,8 +156,8 @@ impl Walker<'_> {
         flags
     }
 
-    /// The fields `decl`'s literal carries, when it also takes at least one
-    /// over and every carried one can be emptied with a null.
+    /// The fields `decl`'s literal carries, when it owes a release for another
+    /// one and every carried one can be emptied with a null.
     ///
     /// A rebound local is refused: the release is planned from this literal,
     /// and a later one may carry a field this one took.
@@ -169,7 +170,7 @@ impl Walker<'_> {
         }
         let takeover = self.literal_sources().takeover_of(literal);
         let carried: Vec<FieldIndex> = takeover.carried().collect();
-        if carried.is_empty() || takeover.taken().next().is_none() {
+        if carried.is_empty() || !takeover.owes_a_release() {
             return None;
         }
         let all_emptiable = carried
@@ -225,6 +226,30 @@ impl Walker<'_> {
     fn flag_of_carried_store(&self, store: &HirExpr) -> Option<LocalId> {
         let (local, index) = NamedFieldStores::written_by(store)?;
         self.still_carried_flag(local, index)
+    }
+
+    /// The flag of field `index` of `receiver`, when a literal carried it there.
+    pub(in super::super) fn flag_of_carried_field(
+        &self,
+        receiver: &HirExpr,
+        index: FieldIndex,
+    ) -> Option<LocalId> {
+        let holder = receiver.peel_transparent().reads_local()?;
+        self.still_carried_flag(holder, index)
+    }
+
+    /// `release`, of the value `store` displaces, for a field a literal carried: run
+    /// only when an earlier store took the field over, `if (!flag) { release }`. The
+    /// value the literal put there is released under its own name.
+    pub(in super::super) fn once_the_field_is_taken_over(
+        &mut self,
+        store: &HirExpr,
+        release: HirStmt,
+    ) -> HirStmt {
+        match self.flag_of_carried_store(store) {
+            Some(flag) => self.guarded_by_flag(flag, release, store.span),
+            None => release,
+        }
     }
 
     /// `true` when `store` writes a carried field whose flag the statement

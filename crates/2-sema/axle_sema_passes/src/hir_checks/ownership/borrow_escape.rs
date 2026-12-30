@@ -9,14 +9,21 @@
 //!
 //! Entry: the HIR is built and ownership-annotated. Exit: every escape of a
 //! reference-typed `borrowed`/`mut` binding — `return <borrow>`, the implicit
-//! return of a body tail expression, or a store into a field, array element or
-//! through a pointer — has surfaced E0513, and so has every such store of an
-//! owning field read out of one. (`spawn` capture is E0509, upstream.)
+//! return of a body tail expression, or a store into a field, an array element,
+//! through a pointer or over the caller's value (`p = b` for a `mut p`) — has
+//! surfaced E0513, and so has every such store of an owning field read out of
+//! one. (`spawn` capture is E0509, upstream.)
 //!
 //! A value-position conditional (`cond ? a : b`, `match`, `if`, `??`, a value
-//! block) is destructured into its branches, each a return position judged on
+//! block) is destructured into its branches, each a position judged on
 //! its own, so a borrow laundered through one is caught and a `Shared<T>`
 //! handle in a branch is co-owned like a plain `return`.
+//!
+//! A literal **stored** hands its holder each value it is given, and the holder
+//! may outlive the owner of `b`, or release `b` beside it: `self.pair = (b, 1)`,
+//! `self.slots = [b]` and `self.event = Event::Of(b)` are judged as
+//! `self.pair.0 = b` is. **Returned**, it only shows `b` to the caller, whose
+//! release of it no callee proves, so it stays accepted.
 //!
 //! Two exemptions: the receiver `self` is never a borrow here (returning it for
 //! chaining is sound, the caller owns it), and only **reference-typed** borrows
@@ -122,15 +129,30 @@ enum BorrowShape {
     Binding,
     /// An owning field read out of one.
     OwnedField,
+    /// The borrow inside a literal, or behind a choice, the binding was given:
+    /// storing the binding stores the borrow, returning it shows it.
+    Enclosed,
 }
 
 /// Where a value leaves the call.
 #[derive(Debug, Clone, Copy)]
 enum Position {
-    /// Into a field, an array element, or through a pointer.
+    /// Into a field, an array element, through a pointer, or over the caller's
+    /// value.
     Store,
     /// Out as the function's result.
     Return,
+}
+
+impl Carried {
+    /// This borrow, held inside the value it was put in rather than being it.
+    fn enclosed(self) -> Self {
+        let shape = match self.shape {
+            BorrowShape::Binding | BorrowShape::Enclosed => BorrowShape::Enclosed,
+            BorrowShape::OwnedField => BorrowShape::OwnedField,
+        };
+        Self { shape, ..self }
+    }
 }
 
 struct BorrowEscapeVisitor<'a> {
@@ -188,6 +210,22 @@ impl BorrowEscapeVisitor<'_> {
         }
     }
 
+    /// Every borrow a local bound to `value` carries: those of the place `value` is,
+    /// or those of what a literal or a choice puts in the local. A `Shared<T>` put in
+    /// a literal is counted there, so it is no borrow any more.
+    fn carried_by_a_local(&self, value: &HirExpr) -> Vec<Carried> {
+        if value.as_place().is_some() {
+            return self.carried(value);
+        }
+        value
+            .values_put_in_place()
+            .into_iter()
+            .filter(|held| !held.ty.is_strong_refcounted())
+            .flat_map(|held| self.carried(held))
+            .map(Carried::enclosed)
+            .collect()
+    }
+
     /// The name of the tracked borrow `root` is, or `None`. A local that may
     /// carry several borrows answers with its `candidate`th.
     fn borrow_name(&self, root: PlaceRef<'_>, candidate: usize) -> Option<String> {
@@ -201,6 +239,7 @@ impl BorrowEscapeVisitor<'_> {
                 .borrow_locals
                 .places(*id)
                 .get(candidate)
+                .filter(|carried| carried.shape != BorrowShape::Enclosed)
                 .map(|carried| carried.name.clone()),
             PlaceRef::Field(_)
             | PlaceRef::SafeField(_)
@@ -230,20 +269,48 @@ impl BorrowEscapeVisitor<'_> {
     }
 
     /// Push E0513 when `expr` carries a tracked borrow escaping through `via`.
-    /// A store refuses either shape; a return, the binding only.
+    /// A store refuses every shape; a return, the binding only.
     /// Each borrow the value may carry is judged on its own.
     fn flag_if_borrow(&mut self, expr: &HirExpr, via: &'static str, position: Position) {
         for carried in self.carried(expr) {
             let error = match (position, carried.shape) {
-                (_, BorrowShape::Binding) => {
+                (_, BorrowShape::Binding) | (Position::Store, BorrowShape::Enclosed) => {
                     SemanticError::borrow_escapes_owner(&carried.name, via, expr.span)
                 }
                 (Position::Store, BorrowShape::OwnedField) => {
                     SemanticError::owned_field_of_borrow_escapes(&carried.name, via, expr.span)
                 }
-                (Position::Return, BorrowShape::OwnedField) => continue,
+                (Position::Return, BorrowShape::OwnedField | BorrowShape::Enclosed) => continue,
             };
             self.errors.push(error);
+        }
+    }
+
+    /// The store entry: each value `target` comes to hold is judged on its own.
+    ///
+    /// A `Shared<T>`, `| null` or not, stored into a field, an element or the
+    /// caller's value is co-owned (`refcount_balance` increments it); a `Deref` store
+    /// carries no increment, so it stays flagged. A part of the caller's value put
+    /// back into it (`p = Pair { a: p.a, b: made() }`) gains no second owner.
+    fn flag_stored_value(&mut self, target: &HirLValue, value: &HirExpr) {
+        let Some(via) = EscapeKind::of_store(target).diagnostic_via() else {
+            return;
+        };
+        let is_counted_there = !matches!(target, HirLValue::Deref(_));
+        let overwritten = match target {
+            HirLValue::Param(_) => target.root_binding(),
+            HirLValue::Local(_)
+            | HirLValue::Field { .. }
+            | HirLValue::Index { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => None,
+        };
+        for held in value.values_put_in_place() {
+            let co_owned = is_counted_there && held.ty.is_strong_refcounted();
+            let put_back = overwritten.is_some() && held.root_binding() == overwritten;
+            if !co_owned && !put_back {
+                self.flag_if_borrow(held, via, Position::Store);
+            }
         }
     }
 
@@ -289,7 +356,7 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
                 let carried = decl
                     .init
                     .as_ref()
-                    .map(|init| self.carried(init))
+                    .map(|init| self.carried_by_a_local(init))
                     .unwrap_or_default();
                 self.borrow_locals.rebind(decl.local, carried);
             }
@@ -304,20 +371,11 @@ impl HirVisit for BorrowEscapeVisitor<'_> {
         // A store into a location outliving the call persists the borrow. `spawn`
         // is the sibling escape (E0509, upstream).
         if let HirExprKind::Assign(a) = &expr.kind {
-            if let Some(via) = EscapeKind::of_store(&a.target).diagnostic_via() {
-                // A `Shared<T>` stored into a field or element is co-owned
-                // (`refcount_balance` increments it); a `Deref` store carries no
-                // increment, so it stays flagged.
-                let co_owned_store = matches!(a.value.ty, HirType::HeapShared(_))
-                    && matches!(a.target, HirLValue::Field { .. } | HirLValue::Index { .. });
-                if !co_owned_store {
-                    self.flag_if_borrow(&a.value, via, Position::Store);
-                }
-            }
+            self.flag_stored_value(&a.target, &a.value);
 
             // `r = p;` aliases the borrow; `r = <non-borrow>` clears the stale alias.
             if let HirLValue::Local(id) = &a.target {
-                let carried = self.carried(&a.value);
+                let carried = self.carried_by_a_local(&a.value);
                 self.borrow_locals.rebind(*id, carried);
             }
         }
@@ -459,6 +517,26 @@ mod tests {
             !has_e0513(&errors),
             "a returned Shared param is co-owned; got {errors:?}"
         );
+    }
+
+    /// A handle that may be null is counted at the store like one that may not.
+    #[test]
+    fn test_store_of_a_borrowed_shared_param_is_clean_with_or_without_null() {
+        for handle in ["Shared<Cell>", "(Shared<Cell> | null)"] {
+            let source = format!(
+                "class Cell {{ pub n : i32; Cell(n : i32) {{ self.n = n; }} }}
+class Slot {{
+    one : {handle};
+    many : {handle}[];
+    Slot(first : {handle}) {{ self.one = first; self.many = new {handle}[2]; }}
+    pub fn put(mut self, next : {handle}) : void {{ self.one = next; self.many[1] = next; }}
+}}
+fn main() : i32 {{ return 0; }}
+"
+            );
+            let (_, errors) = analyze_code_recovering(&source);
+            assert!(!has_e0513(&errors), "{handle}: {errors:?}");
+        }
     }
 
     /// `Shared<Box>` read of the borrow parameter `b` (id 0).
@@ -779,6 +857,96 @@ fn main() : i32 { return 0; }
     fn test_borrow_escape_scalar_field_copied_out_of_an_alias_is_clean() {
         let source = format!(
             "{BOX_CLASS}fn peek(b : Box, c : bool) : i32 {{\n    let r = b;\n    if (c) {{ return r.n; }}\n    return 0;\n}}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        assert!(source_escapes(&source).is_empty());
+    }
+
+    /// Classes and structs a borrow is put in, for the two tests below.
+    const HOLDERS: &str = "struct Pair { b : Box; k : i32; }
+enum Event { Of(Box), Counted(Shared<Box>), Empty }
+class Keeper {
+    pub e : Event;
+    pub a : Box[1];
+    pub t : (Box, i32);
+    pub p : Pair;
+    pub s : (Shared<Box>, i32);
+    Keeper(own t : (Box, i32), own p : Pair, s : Shared<Box>) {
+        self.t = t;
+        self.p = own p;
+        self.s = (s, 1);
+        self.e = Event::Empty;
+        self.a = [new Box(0)];
+    }
+";
+
+    fn escapes_of_method(params: &str, body: &str) -> usize {
+        let source = format!(
+            "{BOX_CLASS}{HOLDERS}    fn run(mut self, {params}) : void {{ {body} }}\n}}\nfn main() : i32 {{ return 0; }}\n"
+        );
+        source_escapes(&source).len()
+    }
+
+    /// The holder releases what its literal was given, as it releases a field.
+    #[test]
+    fn test_borrow_escape_a_borrow_inside_a_stored_literal_is_refused() {
+        let stored = [
+            ("b : Box", "self.t = (b, 1);"),
+            ("b : Box", "self.p = Pair { b: b, k: 1 };"),
+            ("b : Box", "self.a = [b];"),
+            ("b : Box", "self.e = Event::Of(b);"),
+            ("b : Box", "let e = Event::Of(b); self.e = e;"),
+            (
+                "b : Box, c : bool",
+                "self.t = c ? (new Box(1), 1) : (b, 1);",
+            ),
+            ("b : Box, c : bool", "self.t = (c ? b : new Box(1), 1);"),
+            ("b : Box", "let t = (b, 1); self.t = t;"),
+            (
+                "b : Box, c : bool",
+                "let r = c ? b : new Box(1); self.t = (r, 1);",
+            ),
+            ("mut t : (Box, i32), u : (Box, i32)", "t = u;"),
+            ("mut t : (Box, i32), b : Box", "t = (b, 1);"),
+            ("mut t : (Box, i32), u : (Box, i32)", "let v = u; t = v;"),
+            (
+                "mut t : (Box, i32), u : (Box, i32), c : bool",
+                "t = c ? u : (new Box(1), 1);",
+            ),
+        ];
+        for (params, body) in stored {
+            assert_eq!(escapes_of_method(params, body), 1, "({params}) {body}");
+        }
+    }
+
+    /// Nothing borrowed gains a second owner: a value made here or given for good, a
+    /// counted handle, a number read out, and the caller's own part put back.
+    #[test]
+    fn test_borrow_escape_a_literal_holding_no_borrow_is_stored() {
+        let stored = [
+            ("b : Box", "self.t = (new Box(b.n), b.n);"),
+            ("own b : Box", "self.t = (b, 1);"),
+            ("own b : Box", "self.e = Event::Of(b);"),
+            ("s : Shared<Box>", "self.s = (s, 2);"),
+            ("s : Shared<Box>", "self.e = Event::Counted(s);"),
+            ("mut t : (Box, i32)", "t = (new Box(1), 2);"),
+            ("mut p : Pair", "p = Pair { b: p.b, k: 5 };"),
+            (
+                "mut t : (Box, i32), c : bool",
+                "t = c ? t : (new Box(1), 1);",
+            ),
+            ("mut t : (i32, i32), u : (i32, i32)", "t = u;"),
+            ("b : Box", "let t = (b, 1); println(\"${t.0.n}\");"),
+        ];
+        for (params, body) in stored {
+            assert_eq!(escapes_of_method(params, body), 0, "({params}) {body}");
+        }
+    }
+
+    /// A returned literal shows the borrow to the caller, who still owns it.
+    #[test]
+    fn test_borrow_escape_a_borrow_inside_a_returned_literal_is_clean() {
+        let source = format!(
+            "{BOX_CLASS}fn show(b : Box) : (Box, i32) {{\n    let t = (b, 1);\n    return t;\n}}\nfn main() : i32 {{ return 0; }}\n"
         );
         assert!(source_escapes(&source).is_empty());
     }

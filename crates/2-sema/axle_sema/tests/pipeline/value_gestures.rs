@@ -179,6 +179,69 @@ fn test_returning_a_local_struct_owes_no_gesture() {
     assert_eq!(codes_of(&source), Vec::new());
 }
 
+/// The program around an inline `catch`: `make(fails)` returns a struct that holds a
+/// buffer, or raises.
+fn with_a_raising_maker(main: &str) -> String {
+    format!(
+        "{BUF}fn make(fails : bool) : Buf !Exception {{
+    if (fails) {{ throw Exception(\"no buffer\"); }}
+    return Buf {{ buf: [1], n: 1 }};
+}}
+{main}"
+    )
+}
+
+/// The value sits in a variable the lowering made: the author has no name to give up,
+/// so no line of theirs can answer the refusal.
+#[test]
+fn test_inline_catch_over_a_struct_holding_a_buffer_owes_no_gesture() {
+    let bound = with_a_raising_maker(
+        "fn main() : i32 { let b = make(true) catch _ { Buf { buf: [2], n: 2 }; }; return b.n; }",
+    );
+    let returned = with_a_raising_maker(
+        "fn first() : Buf { return make(true) catch _ { Buf { buf: [2], n: 2 }; }; }",
+    );
+
+    assert_eq!(codes_of(&bound), Vec::new());
+    assert_eq!(codes_of(&returned), Vec::new());
+}
+
+/// What the handler hands over is a value of the author: read bare it is named twice.
+#[test]
+fn test_inline_catch_answering_with_a_named_struct_owes_a_gesture() {
+    let answering = |handler: &str| {
+        codes_of(&with_a_raising_maker(&format!(
+            "fn main() : i32 {{
+    let kept = Buf {{ buf: [2], n: 2 }};
+    let b = make(true) catch _ {{ {handler}; }};
+    return b.n;
+}}"
+        )))
+    };
+
+    assert_eq!(answering("kept"), vec![ErrorCode::E0794]);
+    assert_eq!(answering("copy kept"), Vec::new());
+    assert_eq!(answering("own kept"), Vec::new());
+}
+
+/// The guarded expression reads a field: the object it was read from still names it.
+#[test]
+fn test_inline_catch_over_a_field_read_owes_a_gesture() {
+    let source = format!(
+        "{BUF}struct Outer {{ pub inner : Buf; }}
+fn outer(fails : bool) : Outer !Exception {{
+    if (fails) {{ throw Exception(\"no\"); }}
+    return Outer {{ inner: Buf {{ buf: [1], n: 1 }} }};
+}}
+fn main() : i32 {{
+    let b = outer(true).inner catch _ {{ Buf {{ buf: [2], n: 2 }}; }};
+    return b.n;
+}}"
+    );
+
+    assert_eq!(codes_of(&source), vec![ErrorCode::E0794]);
+}
+
 #[test]
 fn test_for_of_over_structs_holding_a_buffer_owes_no_gesture() {
     let source = format!(

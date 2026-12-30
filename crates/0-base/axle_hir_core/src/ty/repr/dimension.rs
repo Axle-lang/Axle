@@ -35,6 +35,19 @@ pub const MONO_DIM_F64: &str = "f64";
 pub const MONO_DIM_STRING: &str = "string";
 
 impl HirType {
+    /// `true` for an array, nullable or of arrays, whose slots hold storage one owner
+    /// releases. A counted handle takes a count of its own wherever it goes, and a
+    /// text is judged apart: a literal owns nothing.
+    pub fn holds_objects_in_slots(&self) -> bool {
+        let Some(element) = self.peel_nullable().array_element() else {
+            return false;
+        };
+        let is_an_object = element.can_carry_storage()
+            && !element.is_counted_handle()
+            && !element.carries_string();
+        element.holds_objects_in_slots() || (is_an_object && element.array_element().is_none())
+    }
+
     /// Element type of a bare `HirType::Array { elem, .. }` — returns `None`
     /// for pointer-wrapped arrays and non-array types. Strict match (no
     /// peeling) ; callers that want to look through `HeapOwned<Array<T>>` /
@@ -295,6 +308,29 @@ mod tests {
         assert_eq!(HirType::I64.storage_size_bytes(), Some(8));
         assert_eq!(HirType::Ptr(None).storage_size_bytes(), Some(8));
         assert_eq!(HirType::String.storage_size_bytes(), None);
+    }
+
+    #[test]
+    fn test_holds_objects_in_slots_reads_what_one_slot_owes() {
+        let array = |elem: HirType, size: ArraySize| HirType::Array {
+            elem: Box::new(elem),
+            size,
+        };
+        let object = || HirType::HeapOwned(Box::new(HirType::User(CLASS)));
+        let counted = HirType::HeapShared(Box::new(HirType::User(CLASS)));
+
+        for size in [ArraySize::Dynamic, ArraySize::Static(STATIC_LEN)] {
+            assert!(array(object(), size).holds_objects_in_slots());
+            assert!(array(HirType::Nullable(Box::new(object())), size).holds_objects_in_slots());
+            assert!(array(array(object(), size), size).holds_objects_in_slots());
+            assert!(HirType::Nullable(Box::new(array(object(), size))).holds_objects_in_slots());
+
+            assert!(!array(counted.clone(), size).holds_objects_in_slots());
+            assert!(!array(HirType::String, size).holds_objects_in_slots());
+            assert!(!array(array(HirType::String, size), size).holds_objects_in_slots());
+            assert!(!array(HirType::I32, size).holds_objects_in_slots());
+        }
+        assert!(!object().holds_objects_in_slots());
     }
 
     #[test]

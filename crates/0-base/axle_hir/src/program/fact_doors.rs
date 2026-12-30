@@ -16,8 +16,10 @@ use axle_interval::Interval;
 use axle_sema_kernel::relational::Dbc;
 
 use super::facts::class_invariant::HirClassInvariant;
+use super::facts::enum_teardown::EnumTeardown;
 use super::facts::loop_guard::HirLoopGuardRanges;
 use super::model::dispatch_tables::{ImplMethod, TraitDefaultImpl, TraitEdgeArgs};
+use super::model::type_def::HirTypeDef;
 use super::HirProgram;
 
 impl HirProgram {
@@ -46,6 +48,13 @@ impl HirProgram {
     /// arguments substituted.
     pub fn record_trait_edge_args(&mut self, edge: TraitEdgeArgs) {
         self.trait_edge_args.push(edge);
+    }
+
+    /// Declare `definition` as the struct that stands for an owning tuple.
+    pub fn push_tuple_struct(&mut self, definition: HirTypeDef) -> TypeId {
+        let id = self.push_type(definition);
+        self.tuple_structs.insert(id);
+        id
     }
 
     /// Record that `id` is declared by `module` — see [`Self::type_modules`]
@@ -222,6 +231,18 @@ impl HirProgram {
     /// concludes it.
     pub fn set_program_weak_free(&mut self, program_weak_free: bool) {
         self.program_weak_free = program_weak_free;
+    }
+
+    /// Publish [`Self::enum_teardowns`]; `hir_analyses::enum_teardown` alone
+    /// concludes it, one entry per enum that owns a payload.
+    pub fn set_enum_teardowns(&mut self, enum_teardowns: HashMap<TypeId, EnumTeardown>) {
+        self.enum_teardowns = enum_teardowns;
+    }
+
+    /// Publish [`Self::class_teardown_fns`]; `synth_destructors` alone calls it,
+    /// with the functions it has just appended.
+    pub fn set_class_teardown_fns(&mut self, class_teardown_fns: HashMap<TypeId, FunctionId>) {
+        self.class_teardown_fns = class_teardown_fns;
     }
 
     /// Publish [`Self::address_taken`]; `hir_analyses::address_taken` alone

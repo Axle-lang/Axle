@@ -251,6 +251,9 @@ files no refusal.
 | a value computed where no name could be given to it (`c ? read(make()) : 0`) | function and node | `TemporaryHasNoName` |
 | an allocation no rule claims (also an internal error) | function and node | `NoSingleReleaser` |
 | a field a constructor or a teardown leaves | the constructor, or nothing | one per `LeakReason`, or `FieldReleaseNotFiled` |
+| the slots of an array released without them, since something else may hold one | function and name | `SlotMayHaveAnotherOwner` |
+| the slots of an array field, given up by a store that may bring in another owner's object | function and node of the store | `SlotMayHaveAnotherOwner` |
+| a counted handle an exit keeps for a part of its object it hands out | function and name | `HandedOutPartHasNoCount` |
 | storage of unstated origin, the ledger's `Unproven` claims | function and name | `StorageOriginUnstated` |
 | a name lent storage another owner keeps | function and name | `LoanNoFlagFollows`, `LoanSharedAcrossTurns`, `LoanOwnerEndsFirst`, `LoanTurnsNotHeldApart` |
 | a value handed on, on a path, with no drop flag | function and name | `DropFlagRefused` |

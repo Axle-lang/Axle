@@ -10,16 +10,19 @@
 //! Entry: a function body and the callee fact "keeps its argument". Exit: the
 //! locals and parameters named anywhere but as the plain operand of a `return`
 //! (seen through the casts that keep the object, a nullable widening among them)
-//! or a payload of the enum it hands back,
+//! or a part of the struct or enum literal it hands back,
 //! the base of an index, a field access or a `.length`, a base of a bulk array
-//! statement (the loop it replaced indexed it), a `let` that only renames
-//! them, the operand of a `drop` (which ends the block rather than handing it
+//! statement (the loop it replaced indexed it), a side of a comparison (`n == null`
+//! looks at the name and answers a `bool`), a `let` or a store that only renames them,
+//! the operand of a `drop` (which ends the block rather than handing it
 //! on, unless a rename gives the block a second name), the handle an `await` waits
 //! for (it reads the result, and keeps no handle), an argument the
 //! callee provably does not keep, or an argument a constructor takes when its
 //! new object is stored back under the same name (`head = new Cell(t, head)`).
-//! A rename joins its two
-//! names to one verdict, so a buffer parked through a second name is parked.
+//!
+//! A rename joins its two names to one verdict, so a buffer parked through a second
+//! name is parked. A call proven to hand one of its arguments back (`a.me()`) is
+//! that argument, so `let b = a.me();` is a rename too.
 //!
 //! Which way it errs: every shape not listed counts as parking, which withholds
 //! the caller's release of the result — a leak, never a double free. A value read
@@ -29,6 +32,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::verdict::ResultAlias;
 
 use axle_hir::expr::{Binding, CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
@@ -82,10 +86,24 @@ impl ParkedLocals {
     }
 }
 
-/// A `let` that only gives a binding a second name.
+/// A `let` or a store that only gives a binding a second name.
 struct Rename {
     alias: LocalId,
     origin: Binding,
+}
+
+impl Rename {
+    /// The local `stmt` fills and the value it fills it with, when `stmt` does
+    /// nothing else: `let a = b;`, or `a = b;` on a line of its own. A store
+    /// written inside an expression also hands its value to whatever reads it, so
+    /// it renames nothing.
+    fn filled_by(stmt: &HirStmt) -> Option<(LocalId, &HirExpr)> {
+        match &stmt.kind {
+            HirStmtKind::VariableDecl(decl) => Some((decl.local, decl.init.as_ref()?)),
+            HirStmtKind::Expression(store) => store.stored_into_local(),
+            _ => None,
+        }
+    }
 }
 
 struct Scan<'a> {
@@ -94,19 +112,32 @@ struct Scan<'a> {
     parked: HashSet<Binding>,
     renames: Vec<Rename>,
     /// The names whose block must have no other name: a `drop` releases it, or a
-    /// returned enum holds it beside another payload.
+    /// returned literal holds it beside another part.
     sole_names: Vec<Binding>,
 }
 
 impl Scan<'_> {
+    /// The name whose value `value` is: a bare one, through the casts that keep
+    /// its object, or the argument a call is proven to hand back.
+    fn name_behind(&self, value: &HirExpr) -> Option<Binding> {
+        let value = value.peel_object_casts();
+        let Some(result) = value.produced_by_call() else {
+            return Binding::named_by(value);
+        };
+        match self.facts.result_alias(&result.call.target) {
+            ResultAlias::Input { index } => self.name_behind(result.call.args.get(index)?),
+            ResultAlias::Unread | ResultAlias::AnyInput | ResultAlias::NoInput => None,
+        }
+    }
+
     /// An operand the function hands to its caller: a bare name, or a value
     /// block whose tail is one, is returned rather than parked. The block's
     /// statements still run through the scan.
     ///
     /// The name is read through the casts that keep its object: `return l`
     /// into a `T | null` return is `l` wrapped in a nullable widening, and it
-    /// hands the caller the same block. Only the returned operand reads through
-    /// them; an argument or a rename keeps reading the bare name.
+    /// hands the caller the same block. A rename reads through them too; an
+    /// argument keeps reading the bare name.
     fn visit_returned(&mut self, value: &HirExpr) {
         let returned_name = |operand: &HirExpr| Binding::named_by(operand.peel_object_casts());
         match &value.kind {
@@ -117,31 +148,70 @@ impl Scan<'_> {
                     self.visit_stmt(stmt);
                 }
             }
-            HirExprKind::EnumCtor { payload, .. } => self.visit_returned_payload(payload),
+            _ if value.literal_parts().is_some() => self.visit_returned_literal(value),
             _ if returned_name(value).is_some() => {}
             _ => self.visit_expr(value),
         }
     }
 
-    /// A returned enum takes its payloads out with it, so a name written in one is
+    /// A returned literal takes its parts out with it, so a name written in one is
     /// handed to the caller like a returned name.
     ///
-    /// An object written in two payloads has two owners inside the enum: a name
+    /// An object written in two parts has two owners inside the value: a name
     /// repeated is parked, and so is one of several that has a second name.
-    fn visit_returned_payload(&mut self, payload: &[HirExpr]) {
+    /// `E::V(a, a.me())` repeats `a`.
+    fn visit_returned_literal(&mut self, literal: &HirExpr) {
         let mut handed = Vec::new();
-        for operand in payload {
-            match Binding::named_by(operand.peel_object_casts()) {
-                Some(name) if handed.contains(&name) => {
-                    self.parked.insert(name);
-                }
-                Some(name) => handed.push(name),
-                None => self.visit_expr(operand),
-            }
-        }
+        self.hand_parts_over(literal, &mut handed);
         if handed.len() > 1 {
             self.sole_names.extend(handed);
         }
+    }
+
+    /// Adds to `handed` the names `value` takes out: the binding it holds, or, for
+    /// a literal inside the returned one, the ones its own parts hold. A number is
+    /// copied, so its name takes nothing out.
+    fn hand_parts_over(&mut self, value: &HirExpr, handed: &mut Vec<Binding>) {
+        if let Some(parts) = value.literal_parts() {
+            for part in parts {
+                self.hand_parts_over(part, handed);
+            }
+            return;
+        }
+        self.visit_unless_a_name(value);
+        if value.ty.is_primitive_or_void() {
+            return;
+        }
+        match self.name_behind(value) {
+            Some(name) if handed.contains(&name) => {
+                self.parked.insert(name);
+            }
+            Some(name) => handed.push(name),
+            None => {}
+        }
+    }
+
+    /// Read a value that hands a name on. The bare name is no use beyond that; a
+    /// call that hands it back still runs, and may keep its other arguments.
+    fn visit_unless_a_name(&mut self, value: &HirExpr) {
+        match Binding::named_by(value.peel_object_casts()) {
+            Some(_) => {}
+            None => self.visit_expr(value),
+        }
+    }
+
+    /// Records the rename `stmt` is, `false` when it is none: the value it fills
+    /// a local with is no other binding's.
+    fn note_rename(&mut self, stmt: &HirStmt) -> bool {
+        let Some((alias, value)) = Rename::filled_by(stmt) else {
+            return false;
+        };
+        let Some(origin) = self.name_behind(value) else {
+            return false;
+        };
+        self.renames.push(Rename { alias, origin });
+        self.visit_unless_a_name(value);
+        true
     }
 
     /// `name = new C(.., name, ..)` with a constructor that takes the argument:
@@ -222,16 +292,11 @@ impl Scan<'_> {
 
 impl HirVisit for Scan<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
+        if self.note_rename(stmt) {
+            return;
+        }
         match &stmt.kind {
             HirStmtKind::Return(Some(value)) => self.visit_returned(value),
-            HirStmtKind::VariableDecl(decl) => match decl.init.as_ref().and_then(Binding::named_by)
-            {
-                Some(origin) => self.renames.push(Rename {
-                    alias: decl.local,
-                    origin,
-                }),
-                None => walk_hir_stmt(self, stmt),
-            },
             HirStmtKind::Free(operand) if Binding::named_by(operand).is_some() => {
                 self.sole_names.extend(Binding::named_by(operand));
             }
@@ -255,6 +320,10 @@ impl HirVisit for Scan<'_> {
             }
             HirExprKind::ArrayLen(len) if Binding::named_by(&len.receiver).is_some() => {}
             HirExprKind::Field(field) if Binding::named_by(&field.receiver).is_some() => {}
+            HirExprKind::CmpBinary(compared) => {
+                self.visit_unless_a_name(&compared.lhs);
+                self.visit_unless_a_name(&compared.rhs);
+            }
             HirExprKind::Await(wait) if Binding::named_by(&wait.future).is_some() => {}
             HirExprKind::AwaitTimeout(wait) if Binding::named_by(&wait.future).is_some() => {
                 self.visit_expr(&wait.deadline);
@@ -315,6 +384,7 @@ mod tests {
     use axle_hir::expr::{CallEffect, HirAssignExpr, HirCallExpr, HirRangeBinary};
     use axle_hir::program::HirProgram;
     use axle_hir::stmt::{HirArrayCopyStmt, HirVariableDecl};
+    use axle_hir::visitor::{walk_hir_block_mut, HirVisitMut};
 
     use super::*;
 
@@ -439,6 +509,45 @@ mod tests {
                 returns(BUFFER),
             ],
             false,
+        );
+        assert!(found.contains(BUFFER));
+    }
+
+    /// `<target> = <value>;`
+    fn store_in_local(target: LocalId, value: HirExpr) -> HirExpr {
+        expr(HirExprKind::Assign(HirAssignExpr {
+            target: HirLValue::Local(target),
+            value: Box::new(value),
+        }))
+    }
+
+    /// `alias = buffer;` names the block a second time, and parks neither name
+    /// until one of them is.
+    #[test]
+    fn test_parked_locals_a_store_of_a_name_renames_it() {
+        let rename = || statement(HirStmtKind::Expression(store_in_local(ALIAS, read(BUFFER))));
+        let only_renamed = parked(vec![rename(), returns(ALIAS)], false);
+        assert!(!only_renamed.contains(BUFFER));
+        assert!(!only_renamed.contains(ALIAS));
+
+        let parked_after = parked(
+            vec![rename(), store_in_field(ALIAS), returns(BUFFER)],
+            false,
+        );
+        assert!(parked_after.contains(BUFFER));
+        assert!(parked_after.contains(ALIAS));
+    }
+
+    /// `keep(alias = buffer)` hands the value on, so it is not a mere rename.
+    #[test]
+    fn test_parked_locals_a_store_inside_an_argument_parks_the_name() {
+        let passed = call(
+            HirCallTarget::Function(FunctionId::new(0)),
+            vec![store_in_local(ALIAS, read(BUFFER))],
+        );
+        let found = parked(
+            vec![statement(HirStmtKind::Expression(passed)), returns(BUFFER)],
+            true,
         );
         assert!(found.contains(BUFFER));
     }
@@ -703,10 +812,129 @@ fn widened(v : i64) : Cell | null {
 fn main() : i32 { return 0; }
 ";
 
+    /// The ways two names of a returned value can be one object.
+    const TWINS: &str = "class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    pub fn me(self) : Node { return self; }
+}
+enum Two { Both(Node, Node), Neither }
+fn apart() : Two { let a = new Node(1); let b = new Node(2); return Two::Both(a, b); }
+fn direct() : Two { let a = new Node(1); return Two::Both(a, a.me()); }
+fn bothCalls() : Two { let a = new Node(1); return Two::Both(a.me(), a.me()); }
+fn renamed() : Two { let a = new Node(1); let b = a.me(); return Two::Both(a, b); }
+fn twiceRemoved() : Two { let a = new Node(1); let b = a.me().me(); return Two::Both(a, b); }
+fn stored() : Two {
+    let a = new Node(1); var b = new Node(2); b = a.me(); return Two::Both(a, b);
+}
+fn alone() : Node { let a = new Node(1); let b = a.me(); return b; }
+fn main() : i32 { return 0; }
+";
+
+    /// A call that hands its argument back gives the object a second name, and
+    /// an enum holding both names would release it twice.
+    #[test]
+    fn test_parked_locals_an_object_a_returned_enum_holds_twice_through_a_call_is_parked() {
+        for function in ["direct", "bothCalls", "renamed", "twiceRemoved", "stored"] {
+            assert!(
+                parks_in(TWINS, function, "a", Keeps::Nothing),
+                "`{function}`"
+            );
+        }
+    }
+
+    /// Two objects under two names are two releases, and a second name returned
+    /// alone hands out one object once.
+    #[test]
+    fn test_parked_locals_distinct_objects_of_a_returned_enum_are_not_parked() {
+        assert!(!parks_in(TWINS, "apart", "a", Keeps::Nothing));
+        assert!(!parks_in(TWINS, "apart", "b", Keeps::Nothing));
+        assert!(!parks_in(TWINS, "alone", "a", Keeps::Nothing));
+    }
+
+    const COMPARED: &str = "class Node { pub v : i32; Node(v : i32) { self.v = v; } }
+class Hold { pub n : Node | null; Hold() { self.n = null; } }
+fn made(v : i32) : Node | null { return new Node(v); }
+fn tested(k : i32) : Node | null { let n = made(k); if (n == null) { return null; } return n; }
+fn unlike(k : i32) : Node | null { let n = made(k); let c = k > 0 && n != null; if (c) { return n; } return null; }
+fn reversed(k : i32) : Node | null { let n = made(k); if (null == n) { return null; } return n; }
+fn looped(k : i32) : Node | null { let n = made(k); var i = 0; while (n != null && i < k) { i = i + 1; } return n; }
+fn chosen(k : i32) : Node | null { let n = made(k); let c = n == null ? 1 : 2; if (c > 1) { return n; } return null; }
+fn matched(k : i32) : Node | null { let n = made(k); let c = match (n == null) { true => 0, _ => k, }; if (c > 1) { return n; } return null; }
+fn negated(k : i32) : Node | null { let n = made(k); if (!(n == null || k < 0)) { return n; } return null; }
+fn renamed(k : i32) : Node | null { let n = new Node(k); let w : Node | null = n; if (w == null) { return null; } return n; }
+fn answered(k : i32) : bool { let n = made(k); return n == null; }
+fn stored(k : i32, mut h : Hold) : i32 { let n = made(k); if (n == null) { return 0; } h.n = n; return 1; }
+fn storedFirst(k : i32, mut h : Hold) : bool { let n = made(k); h.n = n; return h.n == null; }
+fn called(k : i32) : Node | null { let n = made(k); if (same(n) == null) { return null; } return n; }
+fn same(n : Node | null) : bool | null { return n == null; }
+fn main() : i32 { return 0; }";
+
+    /// A comparison looks at the name and answers a `bool`: nothing holds the object
+    /// afterwards.
+    #[test]
+    fn test_parked_locals_a_compared_name_is_not_parked() {
+        let looking = [
+            "tested", "unlike", "reversed", "looped", "chosen", "matched", "negated", "renamed",
+            "answered",
+        ];
+        for function in looking {
+            assert!(
+                !parks_in(COMPARED, function, "n", Keeps::Everything),
+                "{function}"
+            );
+        }
+    }
+
+    /// Comparing the name, or what it was stored into, does not undo the store.
+    #[test]
+    fn test_parked_locals_a_compared_name_stored_elsewhere_stays_parked() {
+        for function in ["stored", "storedFirst"] {
+            assert!(
+                parks_in(COMPARED, function, "n", Keeps::Nothing),
+                "{function}"
+            );
+        }
+    }
+
+    /// A call inside the comparison still answers for the name it is given.
+    #[test]
+    fn test_parked_locals_a_name_a_compared_call_keeps_is_parked() {
+        assert!(parks_in(COMPARED, "called", "n", Keeps::Everything));
+        assert!(!parks_in(COMPARED, "called", "n", Keeps::Nothing));
+    }
+
+    /// What every callee of a fixture does with its arguments.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Keeps {
+        Everything,
+        Nothing,
+    }
+
     /// Whether `function` of `LISTS` parks its local `name`, every argument
     /// read as kept.
     fn parks(function: &str, name: &str) -> bool {
-        let program = crate::tests::analyze_code_uninlined(LISTS);
+        parks_in(LISTS, function, name, Keeps::Everything)
+    }
+
+    /// Whether `function` of `source` parks its local `name`.
+    /// Takes out the releases the pass wrote: the scan runs before any of them.
+    struct WithoutReleases;
+
+    impl HirVisitMut for WithoutReleases {
+        fn visit_block(&mut self, block: &mut HirBlock) {
+            block
+                .stmts
+                .retain(|stmt| !matches!(stmt.kind, HirStmtKind::DropOwnedObject { .. }));
+            walk_hir_block_mut(self, block);
+        }
+    }
+
+    fn parks_in(source: &str, function: &str, name: &str, keeps: Keeps) -> bool {
+        let mut program = crate::tests::analyze_code_uninlined(source);
+        for f in &mut program.functions {
+            WithoutReleases.visit_block(&mut f.body);
+        }
         let f = program
             .functions
             .iter()
@@ -719,7 +947,7 @@ fn main() : i32 { return 0; }
             .unwrap_or_else(|| panic!("`{function}` declares `{name}`"))
             .id;
         let facts = OwnershipFacts::build(&program);
-        ParkedLocals::of(&f.body, &facts, &|_, _| true).contains(local)
+        ParkedLocals::of(&f.body, &facts, &|_, _| keeps == Keeps::Everything).contains(local)
     }
 
     /// `head = new Cell(i, head)` puts the old list in the new cell and the

@@ -4,22 +4,22 @@
 //! Two questions, both asked of one expression subtree: which candidates it
 //! aliases out through a nested position ([`EscapeWalk`]), and whether a
 //! candidate sits inside intra-expression control flow, where a per-node scan
-//! could not be exact ([`candidate_in_complex_expr`]).
+//! could not be exact ([`CandidateUnderAChoice`]).
 //!
-//! Entry: an expression or a body, and the dense candidate index. Exit: candidate
+//! Entry: an expression or a node, and the dense candidate index. Exit: candidate
 //! indices, or a refusal the graph builder turns into a fallback to the floor.
 
 use std::collections::HashMap;
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::stmt::HirBlock;
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use axle_hir::expr::{HirExpr, HirExprKind, OperatorRef};
+use axle_hir::visitor::{walk_hir_expr, walk_hir_pattern, walk_hir_stmt, HirVisit};
 
-use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::cfg::descent::Part;
 
 use super::aliasing::aliased_operands;
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 /// Collects candidate locals escaping out of an expression subtree via a
 /// nested aliasing position (an lvalue store value, an `own`-arg, an
@@ -27,8 +27,8 @@ use super::aliasing::aliased_operands;
 pub(super) struct EscapeWalk<'a> {
     /// The dense index of each candidate local.
     pub(super) cand_index: &'a HashMap<LocalId, usize>,
-    /// Which call arguments a callee keeps.
-    pub(super) facts: &'a OwnershipFacts,
+    /// Which call arguments a callee keeps, and which its result may name.
+    pub(super) callees: CalleeReturns<'a>,
     /// The candidate indices found escaping.
     pub(super) out: &'a mut Vec<usize>,
     /// Nesting depth inside a `spawn` operand. Every candidate read at
@@ -41,12 +41,13 @@ pub(super) struct EscapeWalk<'a> {
 }
 
 impl EscapeWalk<'_> {
-    fn note(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Local(id) = expr.kind {
-            if let Some(&c) = self.cand_index.get(&id) {
-                self.out.push(c);
-            }
-        }
+    /// `expr` gets a second name: every candidate whose release would take its value
+    /// with it is no longer uniquely owned. The flow-insensitive twin
+    /// (`reclaim_scan::Scan::note_escape`) reads the same list.
+    pub(super) fn note(&mut self, expr: &HirExpr) {
+        let holders = self.callees.locals_releasing(expr);
+        let candidates = holders.iter().filter_map(|id| self.cand_index.get(id));
+        self.out.extend(candidates);
     }
 }
 
@@ -57,7 +58,7 @@ impl HirVisit for EscapeWalk<'_> {
         }
         // A candidate moved into an aliasing position is not uniquely owned
         // after the store.
-        for operand in aliased_operands(expr, self.facts) {
+        for operand in aliased_operands(expr, self.callees.facts) {
             self.note(operand);
         }
         // `spawn f(s)` hands `s` to a thread that outlives the spawning
@@ -73,57 +74,45 @@ impl HirVisit for EscapeWalk<'_> {
     }
 }
 
-/// `true` when a candidate local appears inside intra-expression control
-/// flow (a ternary / null-coalesce / value-position block / short-circuit /
-/// match operand), where a per-node leaf scan could misjudge whether an
-/// escape or definition actually happens. The function then bails to the
-/// floor.
-pub(super) fn candidate_in_complex_expr(
-    body: &HirBlock,
-    cand_index: &HashMap<LocalId, usize>,
-) -> bool {
-    struct Probe<'a> {
-        cand_index: &'a HashMap<LocalId, usize>,
-        in_complex: u32,
-        hit: bool,
-    }
-    impl Probe<'_> {
-        fn note_candidate(&mut self, expr: &HirExpr) {
-            if let HirExprKind::Local(id) = expr.kind {
-                if self.cand_index.contains_key(&id) {
-                    self.hit = true;
-                }
-            }
+/// Looks for a candidate local inside the control flow of one node's own expressions: a
+/// ternary, a null-coalesce, a value-position block, a short-circuit, a `match` something
+/// reads. A leaf scan could misjudge there whether an escape or a definition happens.
+pub(super) struct CandidateUnderAChoice<'a> {
+    cand_index: &'a HashMap<LocalId, usize>,
+    /// How many such expressions enclose the one visited.
+    choices: u32,
+    found: bool,
+}
+
+impl<'a> CandidateUnderAChoice<'a> {
+    /// `true` when the node standing for `part` holds one.
+    pub(super) fn is_in(part: Part<'_>, cand_index: &'a HashMap<LocalId, usize>) -> bool {
+        let mut probe = Self {
+            cand_index,
+            choices: 0,
+            found: false,
+        };
+        match part {
+            // A branch or a loop has nodes of its own, so a statement that stands as one
+            // holds nothing but expressions.
+            Part::Stmt(stmt) => walk_hir_stmt(&mut probe, stmt),
+            Part::Expr(expr) | Part::Tail(expr) => probe.visit_expr(expr),
+            Part::Pattern(pattern) => walk_hir_pattern(&mut probe, pattern),
+            Part::Synthetic => {}
         }
+        probe.found
     }
-    impl HirVisit for Probe<'_> {
-        fn visit_expr(&mut self, expr: &HirExpr) {
-            let complex = matches!(
-                expr.kind,
-                HirExprKind::Ternary(_)
-                    | HirExprKind::NullCoalesce(_)
-                    | HirExprKind::LogicBinary(_)
-                    | HirExprKind::Block(_)
-                    | HirExprKind::Match(_)
-                    | HirExprKind::MatchType(_)
-            );
-            if self.in_complex > 0 {
-                self.note_candidate(expr);
-            }
-            if complex {
-                self.in_complex += 1;
-                walk_hir_expr(self, expr);
-                self.in_complex -= 1;
-            } else {
-                walk_hir_expr(self, expr);
-            }
+}
+
+impl HirVisit for CandidateUnderAChoice<'_> {
+    fn visit_expr(&mut self, expr: &HirExpr) {
+        if let HirExprKind::Local(id) = &expr.kind {
+            self.found |= self.choices > 0 && self.cand_index.contains_key(id);
         }
+        let short_circuits = matches!(expr.as_operator(), Some(OperatorRef::Logic(_)));
+        let chooses = short_circuits || expr.as_control_flow().is_some();
+        self.choices += u32::from(chooses);
+        walk_hir_expr(self, expr);
+        self.choices -= u32::from(chooses);
     }
-    let mut p = Probe {
-        cand_index,
-        in_complex: 0,
-        hit: false,
-    };
-    walk_hir_block(&mut p, body);
-    p.hit
 }

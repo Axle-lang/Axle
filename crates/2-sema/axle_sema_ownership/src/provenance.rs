@@ -174,6 +174,24 @@ impl StorageProvenance {
         self.made_here() || matches!(self, Self::HandedOver)
     }
 
+    /// `true` when the storage may be another holder's already: a read of it, a
+    /// call that may answer with an alias, a choice one branch of which is either.
+    ///
+    /// Not the opposite of [`owes_a_release`](Self::owes_a_release): a counted
+    /// reference or a frame object is nobody else's, and is released by other
+    /// means.
+    #[must_use]
+    pub fn may_have_another_holder(self) -> bool {
+        matches!(
+            self,
+            Self::Unproven(
+                UnprovenStorage::ExistingStorage
+                    | UnprovenStorage::CalleeMayAlias
+                    | UnprovenStorage::SomeBranchesBorrow
+            )
+        )
+    }
+
     /// `true` when a slot that receives the value becomes its only holder, or
     /// is left empty by it.
     #[must_use]
@@ -217,6 +235,25 @@ mod tests {
         StorageProvenance::Unproven(UnprovenStorage::SomeBranchesBorrow),
         StorageProvenance::Unproven(UnprovenStorage::MixedReleases),
     ];
+
+    #[test]
+    fn test_no_value_owes_a_release_and_may_have_another_holder() {
+        for value in ALL {
+            assert!(
+                !(value.owes_a_release() && value.may_have_another_holder()),
+                "{value:?}"
+            );
+        }
+        assert!(StorageProvenance::EXISTING.may_have_another_holder());
+        let others = [
+            StorageProvenance::Counted,
+            StorageProvenance::FrameResident,
+            StorageProvenance::Nothing,
+        ];
+        for released_otherwise in others {
+            assert!(!released_otherwise.may_have_another_holder());
+        }
+    }
 
     #[test]
     fn test_choices_do_not_depend_on_their_order() {

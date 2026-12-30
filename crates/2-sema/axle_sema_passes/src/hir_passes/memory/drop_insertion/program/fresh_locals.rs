@@ -11,9 +11,9 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::HirExpr;
 use axle_hir::query::record_binding_write;
-use axle_hir::stmt::{HirStmt, HirStmtKind};
+use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use super::path_verdict::PathCtx;
@@ -22,7 +22,8 @@ use super::returns_fresh::ReturnedStorage;
 /// Collects the locals that hold a proven value at every `return`:
 /// `let a = new i64[4];`, `let b = make();`, `let c = a;` never written again,
 /// and a local whose every later write is a plain store of a proven value
-/// (`a = new Node(2);`).
+/// (`a = new Node(2);`, `a = b;` over a proven `b`). A `let` with no value holds a null
+/// until its first store, so only its stores count.
 ///
 /// A rewritten local is settled once the walk has seen all its writes
 /// ([`FreshLocals::settle`]): the verdict is the weakest of its initialiser and
@@ -46,6 +47,26 @@ impl<'a, 'b> FreshLocals<'a, 'b> {
             stores: HashMap::new(),
             opaque: HashSet::new(),
         }
+    }
+
+    /// Records what `decl` starts with, when the caller could come to own it alone.
+    fn note_declaration(&mut self, decl: &HirVariableDecl) {
+        if self.ctx.parked.contains(decl.local) {
+            return;
+        }
+        let is_rewritten = self.ctx.written.contains(&decl.local);
+        let starts_with = match &decl.init {
+            Some(init) => self.ctx.storage_of(init),
+            None if is_rewritten => ReturnedStorage::FreshAlloc,
+            None => ReturnedStorage::Unproven,
+        };
+        if !starts_with.caller_solely_owns() {
+            return;
+        }
+        match is_rewritten {
+            true => self.declared.insert(decl.local, starts_with),
+            false => self.ctx.fresh_locals.insert(decl.local, starts_with),
+        };
     }
 
     /// Records the verdict of `local = value;`.
@@ -84,22 +105,15 @@ impl<'a, 'b> FreshLocals<'a, 'b> {
 
 /// What `local = value;` leaves in `local`.
 ///
-/// A value that is itself a name (`a = b;`, a parameter), or may be one (a
-/// branch, a payload binder), is
-/// refused: the store would share storage another binding still releases. A
-/// value that reads `local` (`a = a.next;`) is refused too, since the new value
-/// is part of the old one, unless the value is a new object that takes the old
-/// one in ([`moves_itself_into_a_new_object`]).
+/// A name (`a = b;`) is judged like the initialiser `let a = b;`: both names
+/// reach one storage, and an exit that hands `a` out keeps it, whichever name
+/// holds its release. A value that reads `local` (`a = a.next;`) is refused, since
+/// the new value is part of the old one, unless the value is a new object that
+/// takes the old one in ([`moves_itself_into_a_new_object`]).
 fn store_storage(value: &HirExpr, local: LocalId, ctx: &PathCtx<'_>) -> ReturnedStorage {
     let leaf = value.peel_transparent();
-    let names_storage = leaf.value_leaves_through_casts().into_iter().any(|branch| {
-        matches!(
-            branch.kind,
-            HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
-        )
-    });
     let reads_itself = value.local_reads().contains(&local);
-    if names_storage || (reads_itself && !moves_itself_into_a_new_object(leaf, local, ctx)) {
+    if reads_itself && !moves_itself_into_a_new_object(leaf, local, ctx) {
         return ReturnedStorage::Unproven;
     }
     ctx.storage_of(value)
@@ -128,19 +142,8 @@ fn moves_itself_into_a_new_object(allocation: &HirExpr, local: LocalId, ctx: &Pa
 
 impl HirVisit for FreshLocals<'_, '_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if let HirStmtKind::VariableDecl(d) = &stmt.kind {
-            if let Some(init) = &d.init {
-                if !self.ctx.parked.contains(d.local) {
-                    let v = self.ctx.storage_of(init);
-                    if v.caller_solely_owns() {
-                        if self.ctx.written.contains(&d.local) {
-                            self.declared.insert(d.local, v);
-                        } else {
-                            self.ctx.fresh_locals.insert(d.local, v);
-                        }
-                    }
-                }
-            }
+        if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+            self.note_declaration(decl);
         }
         walk_hir_stmt(self, stmt);
     }

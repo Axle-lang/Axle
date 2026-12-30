@@ -41,9 +41,7 @@ The table below says where each id lives today. It is the only place to update w
 
 | id | Subject | File |
 |---|---|---|
-| `§862` | An array field whose value enters once into a struct literal never again releases what a store moves | [`bugs.md`](bugs.md) |
 | `§841` | A value stored afterwards in a field that a struct literal carries sometimes remains unreleased | [`bugs.md`](bugs.md) |
-| `§842` | The payload of an enum field of a struct is never released | [`bugs.md`](bugs.md) |
 | `§843` | The environment of a closure passed directly as an argument is never released at `-O 0` | [`bugs.md`](bugs.md) |
 | `§772` | An accessor that returns a field of its receiver leaks the receiver at `-O 0` | [`bugs.md`](bugs.md) |
 | `§775` | Four silent or unproven refusals in `drop_insertion`: leak or unproven read | [`bugs.md`](bugs.md) |
@@ -188,7 +186,7 @@ The table below says where each id lives today. It is the only place to update w
 | `§149` | The carrier that boots runs none of the tasks it launches | [`perf.md`](perf.md) |
 | `§165` | A task handle is a bare `i64` throughout the runtime | [`refactor.md`](refactor.md) |
 | `§168` | Since the carrier reservation, a burst-launched team of tasks slumps again | [`perf.md`](perf.md) |
-| `§174` | Four `Thread` results stay leaking by choice (tuple, alias, trait slot, `async fn`) | [`bugs.md`](bugs.md) |
+| `§174` | Three `Thread` results stay leaking by choice (alias, trait slot, `async fn`) | [`bugs.md`](bugs.md) |
 | `§179` | The end of an offload job does not wake a carrier parked on its event queue | [`perf.md`](perf.md) |
 | `§180` | A task deadline is not removed when the task resumes before it | [`perf.md`](perf.md) |
 | `§181` | A `close()` broadcasts the abandon to every thread that has an event loop | [`perf.md`](perf.md) |
@@ -389,7 +387,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§454` | The handover reads the `returns_owned_string` proof before it is complete | [`refactor.md`](refactor.md) |
 | `§455` | `EnumeratedCalls` declares the complete constructors that no walk lists | [`refactor.md`](refactor.md) |
 | `§456` | `sole_class_bodies`: a missing dispatch row counts as agreement on the single body | [`refactor.md`](refactor.md) |
-| `§617` | The teardown of an enum payload classifies its array elements in codegen | [`refactor.md`](refactor.md) |
 | `§619` | The entry identity and the promotion of `main`'s return are recomputed by codegen | [`refactor.md`](refactor.md) |
 | `§620` | The `udiv`/`sdiv` choice and the `INT_MIN / -1` clause are derived from the ranges by codegen | [`refactor.md`](refactor.md) |
 | `§621` | The atomicity of a reference count without a `Refcount*` node is recomputed by codegen | [`refactor.md`](refactor.md) |
@@ -490,7 +487,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§913` | `const` as a local binding (`const x : T = v;` inside a body is refused) | [`features.md`](features.md) |
 | `§914` | Parser scoria: nested type declarations (E0705), or-pattern bindings (E0001), `>>>=` lexed | [`features.md`](features.md) |
 | `§915` | A `share` under a condition, or a `drop` nested in a `defer` of a reassigned name, leaks on the path that skips it | [`bugs.md`](bugs.md) |
-| `§916` | An element passed to an `async fn` is judged by the sync argument rule, which ends at the call and not at the `await` | [`bugs.md`](bugs.md) |
 | `§917` | A whole-field copy held in a local stays disqualified only if the holder's release is counted as a store of the field | [`bugs.md`](bugs.md) |
 | `§918` | A copy inside a carried generic body may not be counted as a holder by the field plan | [`bugs.md`](bugs.md) |
 | `§919` | The ownership decision centre's planned guards are not written, and the Counted balance has no pinned relation to the decision table | [`refactor.md`](refactor.md) |
@@ -674,16 +670,13 @@ The table below says where each id lives today. It is the only place to update w
 | `§1160` | Diagnostics are drawn for a human eye: consolidate them for an agent | [`tooling.md`](tooling.md) |
 | `§1161` | No MCP server for people who write Axle: it is not shipped, and nothing asks the language server | [`tooling.md`](tooling.md) |
 | `§1162` | A top-level constant cannot be an array, nor two constant strings joined | [`features.md`](features.md) |
-| `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | [`bugs.md`](bugs.md) |
 | `§1168` | A class with a base class never frees the array a field assignment replaces | [`bugs.md`](bugs.md) |
 | `§1170` | A static call on a generic class does not parse as a statement | [`bugs.md`](bugs.md) |
 | `§1172` | Ten shapes of plain code whose objects are never freed | [`bugs.md`](bugs.md) |
 | `§1174` | `new S()` on a struct zero-fills and ignores the field defaults | [`bugs.md`](bugs.md) |
 | `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | [`bugs.md`](bugs.md) |
-| `§1176` | Overwriting an element of a `Shared<T>[]` does not release the old one | [`bugs.md`](bugs.md) |
 | `§1177` | A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces | [`bugs.md`](bugs.md) |
 | `§1180` | A string built from a field of a factory-made object leaks the object | [`bugs.md`](bugs.md) |
-| `§1181` | Whether an array frees its class elements depends on how each value reached it | [`bugs.md`](bugs.md) |
 | `§1182` | `getMessage()` leaks one block per catch below `-O3` | [`bugs.md`](bugs.md) |
 | `§1183` | `ArrayList<Shared<T>>` as a field type is refused | [`bugs.md`](bugs.md) |
 | `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | [`bugs.md`](bugs.md) |
@@ -699,8 +692,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1201` | A field of type `B : Port` cannot be passed where a `Port` is expected | [`bugs.md`](bugs.md) |
 | `§1202` | A generic class given as argument to a generic trait loses its own arguments | [`bugs.md`](bugs.md) |
 | `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | [`bugs.md`](bugs.md) |
-| `§1204` | A class field read into a local anywhere is never freed again when it is replaced | [`bugs.md`](bugs.md) |
-| `§1212` | One checked nullable stored in an array, and no element is freed any more | [`bugs.md`](bugs.md) |
 | `§1214` | A method that takes a generic instance cannot be called from a method declared above it | [`bugs.md`](bugs.md) |
 | `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | [`bugs.md`](bugs.md) |
 | `§1217` | A class local assigned to a nullable local that the function returns is never freed | [`bugs.md`](bugs.md) |
@@ -709,9 +700,9 @@ The table below says where each id lives today. It is the only place to update w
 | `§1221` | A `Shared` made by a getter and passed straight to a method that stores it is never released | [`bugs.md`](bugs.md) |
 | `§1222` | An object made by a method call and passed straight as an argument, in a constructor, is never freed | [`bugs.md`](bugs.md) |
 | `§1226` | The leaks the ownership journeys pin, reduced | [`bugs.md`](bugs.md) |
-| `§1228` | A store between owners in a loop header stops the build | [`bugs.md`](bugs.md) |
+| `§1228` | A store written as a value leaks what it displaces, or stops the build | [`bugs.md`](bugs.md) |
 | `§1229` | What a loop that mixes two owners still leaks | [`bugs.md`](bugs.md) |
-| `§1230` | Four ownership leaks met while fixing others | [`bugs.md`](bugs.md) |
+| `§1230` | A parameter is taken for given away when its name is given another object first | [`bugs.md`](bugs.md) |
 | `§1231` | A nullable function cannot be called after its null check | [`bugs.md`](bugs.md) |
 | `§1232` | The live blocks of `--alloc-stats` do not say which line allocated them | [`tooling.md`](tooling.md) |
 | `§1195` | A `string` has no word read: eight `byteAt` are eight loads and sixteen tests | [`perf.md`](perf.md) |
@@ -728,8 +719,8 @@ The table below says where each id lives today. It is the only place to update w
 | `§1244` | An object is never freed when the function returns the plain array copy one of its methods made | [`bugs.md`](bugs.md) |
 | `§1245` | No MCP tool answers « what does the compiler make of this region, and what can go wrong there » with the project around it | [`tooling.md`](tooling.md) |
 | `§1246` | The value a field held is never freed once any function names that field's value | [`bugs.md`](bugs.md) |
-| `§1248` | A generic class and a generic function that name each other are refused as an endless type | [`bugs.md`](bugs.md) |
 | `§1247` | Splitting into codegen units makes LLVM do several times the work: a server never finishes at the default | [`perf.md`](perf.md) |
+| `§1248` | A generic class and a generic function that name each other are refused as an endless type | [`bugs.md`](bugs.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

@@ -206,6 +206,20 @@ pub struct HirArenaAllocation {
 }
 
 impl HirArenaAllocation {
+    /// The same object built on the heap: nothing is registered with the arena, and
+    /// whoever takes the site back states its escape again.
+    pub fn rebuilt_on_the_heap(self) -> HirAllocation {
+        HirAllocation {
+            ty: self.ty,
+            args: self.args,
+            strategy: HirAllocStrategy::default(),
+            ctor: self.ctor,
+            escape: AllocEscape::Unproven,
+            unwind: self.unwind,
+            ctor_fid: self.ctor_fid,
+        }
+    }
+
     /// Remap the resolved constructor when the instantiation rewrite moves the
     /// function table — the same door as [`HirAllocation::set_ctor_fid`], on
     /// the node the escape promotion rebuilds a `HeapAlloc` into. A named door
@@ -319,4 +333,36 @@ pub struct HirNewArray {
     /// keeps the heap tier.
     #[serde(default)]
     pub confinement: FrameConfinement,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CLASS: TypeId = TypeId::new(4);
+    const CONSTRUCTOR: FunctionId = FunctionId::new(9);
+    const DESTRUCTOR: FunctionId = FunctionId::new(11);
+
+    /// The constructor stays the site's: running it again, or not at all, would build
+    /// another object. The escape is no longer known, and the arena runs nothing for it.
+    #[test]
+    fn test_rebuilt_on_the_heap_keeps_the_object_and_forgets_the_arena() {
+        for ctor in [CtorDisposition::Invoked, CtorDisposition::InlinedAtSite] {
+            let in_the_arena = HirArenaAllocation {
+                ty: CLASS,
+                args: Vec::new(),
+                arena: ArenaId::new(0),
+                strategy: HirAllocStrategy::default(),
+                unwind: UnwindEdge::default(),
+                ctor_fid: Some(CONSTRUCTOR),
+                ctor,
+                finalizer: Some(DESTRUCTOR),
+            };
+            let on_the_heap = in_the_arena.rebuilt_on_the_heap();
+            assert_eq!(on_the_heap.ty, CLASS);
+            assert_eq!(on_the_heap.ctor, ctor);
+            assert_eq!(on_the_heap.ctor_fid, Some(CONSTRUCTOR));
+            assert_eq!(on_the_heap.escape, AllocEscape::Unproven);
+        }
+    }
 }

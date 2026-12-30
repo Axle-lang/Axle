@@ -42,25 +42,26 @@ use std::collections::HashSet;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirExpr, HirExprKind, SlotFill};
+use axle_hir::expr::{BufferFill, HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::clean_move_ins::CleanMoveIns;
-use axle_sema_facts::ownership::literal_block;
-use axle_sema_facts::ownership::provenance::Premises;
 
-use crate::hir_analyses::memory::launch_result::{AwaitedValues, ResultProofs};
+use crate::hir_analyses::memory::launch_result::ResultProofs;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 use crate::hir_passes::memory::slot_tables::SlotTables;
 
 use super::appearance_modes::{OwnArgs, Returns};
 use super::array_aliases::ArrayAliases;
+use super::body_values::BodyValues;
 use super::deferred_buffer::deferred_acquired;
 use super::elem_disqualifier::DisqualifyInputs;
+use super::lent_array_params::LentArrayParams;
 use super::owned_array_producers::OwnedArrayProducers;
 use super::slot_shapes::AskedOf;
+use super::slot_values::SlotValues;
 
 /// The program's tables every element-ownership proof reads, whichever body it
 /// is asked about.
@@ -71,14 +72,16 @@ pub(in super::super) struct ElementTables<'a> {
     /// The clean move-in temps of every body, as the author wrote it.
     pub(in super::super) clean_move_ins: &'a CleanMoveIns,
     pub(in super::super) results: ResultProofs<'a>,
+    /// The borrowed array parameters whose body parks no object of the array.
+    pub(in super::super) lent_arrays: &'a LentArrayParams,
 }
 
 impl<'a> ElementTables<'a> {
-    /// The proof over `f`, whose awaited values the caller has followed.
+    /// The proof over `f`, whose own values the caller has read.
     pub(super) fn element_facts<'f>(
         &self,
         f: &HirFunction,
-        awaited: &'f AwaitedValues<'a>,
+        values: &'f BodyValues<'a>,
         owned_arrays: &'f OwnedArrayProducers,
         asked_of: AskedOf,
     ) -> ElementFacts<'f, 'a>
@@ -88,9 +91,10 @@ impl<'a> ElementTables<'a> {
         ElementFacts {
             callees: self.callees,
             slots: self.slots,
-            awaited,
+            values,
             owned_arrays,
             clean_temps: self.clean_move_ins.in_body(f),
+            lent_arrays: self.lent_arrays,
             asked_of,
         }
     }
@@ -103,8 +107,8 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
     pub(in super::super) callees: CalleeReturns<'a>,
     /// Which slots owe a release, by their declared type.
     pub(in super::super) slots: SlotTables<'a>,
-    /// Which joins hand every child's value over.
-    pub(in super::super) awaited: &'a AwaitedValues<'b>,
+    /// What the body awaits, and which of its parameters it may give away.
+    pub(in super::super) values: &'a BodyValues<'b>,
     /// The callees whose returned array's
     /// slots they proved the caller owns.
     pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
@@ -112,6 +116,8 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
     /// owe no release of their own (`clean_move_in_locals`): the one kind of
     /// local a literal may take over as a unique owner.
     pub(in super::super) clean_temps: &'a HashSet<LocalId>,
+    /// The parameters an array is lent to and keeps its objects.
+    pub(in super::super) lent_arrays: &'a LentArrayParams,
     /// Which arrays the proof answers for.
     pub(in super::super) asked_of: AskedOf,
 }
@@ -158,7 +164,7 @@ impl ElementFacts<'_, '_> {
         // The aliases are found from the arrays themselves, then join the set
         // so a store through one disqualifies the array it names.
         let aliases = ArrayAliases::of(f, &candidate_set);
-        candidate_set.extend(aliases.names());
+        candidate_set.extend(aliases.second_names());
         let mut disqualified = DisqualifyInputs {
             candidates: &candidate_set,
             facts: &self,
@@ -195,6 +201,7 @@ impl ElementFacts<'_, '_> {
         });
         called
             || self
+                .values
                 .awaited
                 .returned_by_only(value, |function| self.owned_arrays.contains(function))
     }
@@ -209,72 +216,21 @@ impl ElementFacts<'_, '_> {
     /// launch is proven to hand its value over. A child whose target may return
     /// an alias fills a slot with an object its real owner still releases.
     pub(super) fn allocates_fresh_buffer(&self, init: &HirExpr) -> bool {
-        match init.slot_fill() {
-            SlotFill::ZeroedBuffer => true,
-            SlotFill::Awaited => self.awaited.join_slots_owned(init),
-            SlotFill::ArrayLiteral(elements) => elements
-                .iter()
-                .all(|elem| self.literal_element_is_unique(elem)),
-            SlotFill::NewObject
-            | SlotFill::Null
-            | SlotFill::StructLiteral(_)
-            | SlotFill::Call(_)
-            | SlotFill::LocalRead(_)
-            | SlotFill::ParamRead(_)
-            | SlotFill::Other => false,
-        }
-    }
-
-    /// Condition 1 for one element of a literal, which no later store row
-    /// examines: fresh by its shape, a clean temp the literal takes over (a
-    /// `Trait[]` literal binds no named buffer, so its elements arrive as
-    /// the locals that were allocated for it), or the unnamed result of a call
-    /// proven to hand its value over.
-    fn literal_element_is_unique(&self, elem: &HirExpr) -> bool {
-        match elem.slot_fill() {
-            SlotFill::LocalRead(local) => self.clean_temps.contains(&local),
-            SlotFill::Call(call) => self.callees.hands_over(&call.target),
-            SlotFill::NewObject
-            | SlotFill::Null
-            | SlotFill::StructLiteral(_)
-            | SlotFill::ParamRead(_)
-            | SlotFill::ZeroedBuffer
-            | SlotFill::ArrayLiteral(_)
-            | SlotFill::Awaited
-            | SlotFill::Other => self.stores_fresh_object_shape(elem),
-        }
-    }
-
-    /// The shape half of condition 1, for a value no callee verdict is needed
-    /// to judge: an allocation made right here — an object, the `new T[n]`
-    /// or the array literal a `T[][]` slot takes — the null a zeroed slot already
-    /// holds, or a struct literal whose fields hold only storage obtained at that
-    /// expression.
-    ///
-    /// An inner array is fresh only as the buffer itself, whatever its own slots
-    /// hold: the walk frees a slot's buffer and visits nothing inside it.
-    ///
-    /// A `Call` is deliberately absent — it is accepted only in the appearance
-    /// walk ([`super::elem_disqualifier`]), which holds the per-callee
-    /// verdicts.
-    pub(super) fn stores_fresh_object_shape(&self, value: &HirExpr) -> bool {
-        // Asked first: `slot_fill` steps through a block to the temp it yields.
-        if literal_block::fills_a_buffer_it_allocated(value.peel_casts()) {
-            return true;
-        }
-        match value.slot_fill() {
-            SlotFill::NewObject | SlotFill::Null | SlotFill::ZeroedBuffer => true,
-            // A `T[N]` lies in the frame, and is no buffer to free.
-            SlotFill::ArrayLiteral(_) => !value.ty.is_static_array(),
-            SlotFill::StructLiteral(literal) => {
-                self.callees.provenance_of(literal).owes_a_release()
+        match init.buffer_fill() {
+            BufferFill::Zeroed => true,
+            BufferFill::Awaited => self.values.awaited.join_slots_owned(init),
+            BufferFill::Literal(elements) => {
+                let slots = self.slot_values();
+                elements.iter().all(|element| slots.moves_in(element))
             }
-            SlotFill::Call(_)
-            | SlotFill::LocalRead(_)
-            | SlotFill::ParamRead(_)
-            | SlotFill::Awaited
-            | SlotFill::Other => false,
+            BufferFill::LocalRead(_) | BufferFill::ParamRead(_) | BufferFill::Other => false,
         }
+    }
+
+    /// What the slots of this body's arrays may take over. A literal is asked of its
+    /// elements here, since no store writes them.
+    pub(super) fn slot_values(&self) -> SlotValues<'_> {
+        SlotValues::of(self.callees, self.clean_temps, self.values.own_params.ids())
     }
 
     /// `true` when `value` is a block whose tail is a binding that block
@@ -359,7 +315,7 @@ impl HirVisit for Candidates<'_, '_, '_> {
                 d.init.as_ref().is_some_and(|init| {
                     d.ty.is_dynamic_array()
                         && matches!(d.ty.array_element(), Some(HirType::String))
-                        && self.element.awaited.join_slots_owned(init)
+                        && self.element.values.awaited.join_slots_owned(init)
                 })
             } else {
                 // A value-less binding (`var all : ProcInfo[];`) has no

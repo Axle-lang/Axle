@@ -37,6 +37,7 @@ use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 use axle_sema_ownership::decide::Refusal;
 
 use super::driver::run;
+use super::test_support::local_named;
 use super::unwind::unwind_stamp::stamp_node_unwind_cleanups;
 use crate::error::SemanticError;
 
@@ -61,27 +62,14 @@ fn array_local(id: u32) -> HirLocal {
     }
 }
 
-/// A tail-**result** re-aliasing assign `{ let a = A; let b = B; a = b }`
-/// frees **each** buffer exactly once — `A` at the store that displaces
-/// it, `B` once at scope exit through the name that ends up holding it.
+/// A re-aliasing store as the body's value, `{ let a = A; let b = B; a = b }`:
+/// `A` is freed at the store that displaces it, and `B`, which the value hands to
+/// the caller, by nobody here.
 ///
-/// The count is per buffer and not a total, and that distinction is the
-/// whole point of this test. A total of one reads as "the shared buffer is
-/// not freed twice" and is equally "`A` is never freed at all": one free
-/// is what a leak and a correct single release look like from a tally, so
-/// an assertion on the total certifies neither. A guard written that way
-/// keeps a restriction in place — `flow_extra_sites` declining every
-/// non-struct local whose stores are not all fresh — and locks in the leak
-/// it was meant to prevent.
-///
-/// The emitted order: the reclaim lands in the statement
-/// list, before `finalize_block_tail` hoists the result, so the free of
-/// `A` precedes the store that overwrites it. The escaping half is
-/// unchanged — `value_then_releases` still skips the binding the result
-/// reads (`ExitRetention::locals_kept_by`), which is what keeps `B` from
-/// being released under a caller.
+/// The value reads `b` alone, and the ledger moved `B`'s release to `a`: sparing
+/// only the name read would free `B` through the other one, under the caller.
 #[test]
-fn test_free_array_reassign_as_block_result_frees_each_buffer_once() {
+fn test_free_array_reassign_as_block_result_frees_only_the_displaced_buffer() {
     let (a, b) = (LocalId::new(0), LocalId::new(1));
     let assign = HirExpr::new(
         HirNodeId::new(0),
@@ -99,7 +87,7 @@ fn test_free_array_reassign_as_block_result_frees_each_buffer_once() {
     );
     let f = HirFunction {
         name: "f".into(),
-        return_type: HirType::Unit,
+        return_type: array_dyn_ty(),
         body: HirBlock::with_result(vec![seed_array(0), seed_array(1)], assign, sp()),
         locals: vec![array_local(0), array_local(1)],
         span: sp(),
@@ -113,15 +101,10 @@ fn test_free_array_reassign_as_block_result_frees_each_buffer_once() {
     let freed = freed_pointers(&prog.functions[0].body);
     assert_eq!(
         freed,
-        vec![a, a],
-        "each of the two buffers is freed once, and both releases are \
-         addressed through `a`: the first before the store that displaces \
-         `a`'s own buffer, the second at scope exit on the buffer `a` then \
-         holds. `b` is not released here — the result reads it, so \
-         `value_then_releases` skips it."
+        vec![a],
+        "the displaced buffer is freed through `a` ahead of the store, and the \
+         one the value names is the caller's"
     );
-    assert_eq!(count_free_arrays(&prog.functions[0].body), 2);
-    let _ = b;
 }
 
 fn shared_ty() -> HirType {
@@ -1559,10 +1542,10 @@ fn test_return_of_a_projection_of_a_net_zero_alias_is_computed_before_the_releas
     );
 }
 
-/// The block-tail spelling of the same read: the result is bound to a temp
-/// ahead of the frame's releases.
+/// No count is proven paid for a handle a block yields, so the object it is read out of
+/// stays: `cur`, which the alias only names a second time.
 #[test]
-fn test_block_tail_projection_of_a_net_zero_alias_is_computed_before_the_release() {
+fn test_block_tail_projection_of_a_net_zero_alias_keeps_what_the_alias_names() {
     let mut prog = net_zero_alias_function(|stmts| {
         HirBlock::with_result(stmts, shared_projection_of(1), sp())
     });
@@ -1570,13 +1553,11 @@ fn test_block_tail_projection_of_a_net_zero_alias_is_computed_before_the_release
     run_analysed(&mut prog, &mut errors);
     assert!(errors.is_empty(), "unexpected errors: {errors:?}");
     let body = &prog.functions[0].body;
-    let value = position_of(body, is_projection_decl)
-        .expect("the tail value is hoisted into a temp declaration");
-    let release = position_of(body, is_refcount_dec).expect("`cur` is released at the exit");
     assert!(
-        value < release,
-        "the tail must be read before `cur` is released"
+        position_of(body, is_projection_decl).is_some(),
+        "the tail value is hoisted into a temp declaration"
     );
+    assert_eq!(position_of(body, is_refcount_dec), None);
     assert!(
         matches!(
             body.result.as_ref().map(|r| &r.kind),
@@ -1681,14 +1662,6 @@ fn release_sites(f: &HirFunction) -> ReleaseSites {
     let mut sites = ReleaseSites::default();
     sites.visit_block(&f.body);
     sites
-}
-
-fn local_named(f: &HirFunction, name: &str) -> LocalId {
-    f.locals
-        .iter()
-        .find(|l| l.name == name)
-        .map(|l| l.id)
-        .unwrap_or_else(|| panic!("`{name}` is a local of `{}`", f.name))
 }
 
 fn function_named<'a>(program: &'a HirProgram, name: &str) -> &'a HirFunction {

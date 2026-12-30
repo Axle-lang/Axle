@@ -1,0 +1,120 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 0 wrong
+// ALLOC_BALANCED
+
+// A name a pattern gives to an object of an array, or of a field, reads it where it lies.
+// What an arm makes from that name is made before the function releases the array.
+class Box {
+    pub v : i32;
+
+    Box(v : i32) {
+        self.v = v;
+    }
+
+    drop() {
+        self.v = -9;
+    }
+}
+
+class Shelf {
+    pub box : Box;
+    pub boxes : Box[];
+
+    Shelf(v : i32) {
+        self.box = new Box(v);
+        self.boxes = new Box[1];
+        self.boxes[0] = new Box(v);
+    }
+}
+
+@inline(never)
+fn made(n : i32) : string {
+    return "a value long enough to be on the heap ${1000000 + n}";
+}
+
+@inline(never)
+fn boxed(v : i32) : Box[] {
+    let boxes = new Box[1];
+    boxes[0] = new Box(v);
+    return boxes;
+}
+
+@inline(never)
+fn fromSlot(v : i32) : Box {
+    let boxes = boxed(v);
+    return match boxes[0] {
+        box => new Box(box.v + 1),
+    };
+}
+
+@inline(never)
+fn fromBlock(v : i32) : Box {
+    let boxes = boxed(v);
+    return match boxes[0] {
+        box => {
+            let again = box;
+            new Box(again.v + 1);
+        },
+    };
+}
+
+@inline(never)
+fn fromNested(v : i32) : Box {
+    let boxes = boxed(v);
+    return match boxes[0] {
+        box => match box {
+            again => new Box(again.v + 1),
+        },
+    };
+}
+
+@inline(never)
+fn fromField(v : i32) : Box {
+    let shelf = new Shelf(v);
+    return match shelf.box {
+        box => new Box(box.v + 1),
+    };
+}
+
+@inline(never)
+fn fromSlotOfField(v : i32) : Box {
+    let shelf = new Shelf(v);
+    return match shelf.boxes[0] {
+        box => new Box(box.v + 1),
+    };
+}
+
+@inline(never)
+fn fromLoop(v : i32) : Box {
+    for (i of 0..2) {
+        let boxes = boxed(v + i);
+        match boxes[0] {
+            box => { return new Box(box.v + 1); },
+        }
+    }
+    return new Box(0);
+}
+
+@inline(never)
+fn joined(n : i32) : string {
+    let words = new string[1];
+    words[0] = made(n);
+    return match words[0] {
+        "literal" => "the literal",
+        word if word.byteLength > 3 => "<" + word + ">",
+        other => other + "!",
+    };
+}
+
+fn main() : i32 {
+    var wrong = 0;
+    for (i of 0..200) {
+        let after = i + 1;
+        if (fromSlot(i).v != after || fromBlock(i).v != after) { wrong = wrong + 1; }
+        if (fromNested(i).v != after || fromField(i).v != after) { wrong = wrong + 1; }
+        if (fromSlotOfField(i).v != after || fromLoop(i).v != after) { wrong = wrong + 1; }
+        if (joined(i) != "<" + made(i) + ">") { wrong = wrong + 1; }
+    }
+    println("${wrong} wrong");
+    return 0;
+}

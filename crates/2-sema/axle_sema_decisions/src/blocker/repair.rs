@@ -127,11 +127,17 @@ impl Blocker {
             Blocker::ChoiceMixesOwners => {
                 "make every branch yield a new object, or bind the new one to a name first"
             }
+            Blocker::SlotMayHaveAnotherOwner => {
+                "fill every slot with a new object, and give none of them to another owner"
+            }
             Blocker::LoanNoFlagFollows => {
                 "give the lent value a name of its own, or copy the name before the store"
             }
             Blocker::EnvironmentHeldElsewhere => {
                 "return a closure made here on every path, and keep it in one name"
+            }
+            Blocker::HandedOutPartHasNoCount => {
+                "return the counted handle, and read the part from it in the caller"
             }
             Blocker::SizeNotStatic => "give the allocation a compile-time size",
             Blocker::HandleClassHasNoStorage => {
@@ -504,6 +510,12 @@ impl Blocker {
             }
             Blocker::HolderHasNoDestructor => {
                 "declare a `drop()` on the class that holds the field"
+            }
+            Blocker::LentToAnUnjoinedTask => {
+                "await the task on every path before the function ends"
+            }
+            Blocker::PartHeldElsewhere => {
+                "give the part away before the object is replaced, or copy what is read of it"
             }
             Blocker::NoSingleReleaser => {
                 "nothing — the compiler refuses this program as its own defect"

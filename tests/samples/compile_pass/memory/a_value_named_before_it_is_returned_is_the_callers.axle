@@ -1,0 +1,59 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: null 1 5
+// EXPECTED_STDOUT: 2 b7 3
+// EXPECTED_STDOUT: 9
+// A local given its value by another name (`out = made;`) or by an array literal hands
+// that value to the caller, as the name or the literal alone would. The caller releases
+// it once, and the function releases neither name of it.
+class Doc {
+    pub held : i32[];
+    pub id : i32;
+    Doc(id : i32) { self.held = new i32[8]; self.held[7] = id; self.id = id; }
+}
+
+fn refusable(refused : bool) : Doc | null {
+    var out : Doc | null = null;
+    if (!refused) {
+        let made = new Doc(1);
+        out = made;
+    }
+    return out;
+}
+
+fn replaced() : Doc {
+    var out = new Doc(4);
+    let made = new Doc(5);
+    out = made;
+    return out;
+}
+
+fn chained() : Doc {
+    var out = new Doc(8);
+    let made = new Doc(9);
+    let again = made;
+    out = again;
+    return out;
+}
+
+fn docs() : Doc[] { let xs : Doc[] = [new Doc(1), new Doc(2)]; return xs; }
+fn texts(n : i32) : string[] { let xs : string[] = ["a${n}", "b${n}"]; return xs; }
+fn rows() : i32[][] { let xs : i32[][] = [[1, 2], [3]]; return xs; }
+
+fn idOf(doc : Doc | null) : string {
+    if (doc != null) { return "${doc.held[7]}"; }
+    return "null";
+}
+
+fn main() : i32 {
+    let none = refusable(true);
+    let some = refusable(false);
+    let after = replaced();
+    println("${idOf(none)} ${idOf(some)} ${idOf(after)}");
+    let ds = docs();
+    let ts = texts(7);
+    let rs = rows();
+    println("${ds[1].id} ${ts[1]} ${rs[1][0]}");
+    let last = chained();
+    println("${last.held[7]}");
+    return 0;
+}

@@ -22,6 +22,8 @@ pub(in crate::hir_passes::memory::drop_insertion) enum FlagRefusal {
     MemberOutOfSight,
     /// A statement both moves and stores a member, or a store copies a name.
     Entangled,
+    /// A store displaces a value the name of a choice may still read.
+    StoredUnderAChoice,
     /// A store sits inside a larger expression.
     StoreInsideExpression,
     /// A member leaves by a door the walk does not mark.
@@ -41,6 +43,9 @@ impl FlagRefusal {
             FlagRefusal::MemberOutOfSight => "a name of its value is declared outside its block",
             FlagRefusal::Entangled => {
                 "a statement moves it and stores it, or copies a name into it"
+            }
+            FlagRefusal::StoredUnderAChoice => {
+                "a store replaces a value another name may have been given by a choice"
             }
             FlagRefusal::StoreInsideExpression => "a store into it sits inside an expression",
             FlagRefusal::UnmarkedDoor => "it leaves where the walk cannot set a flag",
@@ -108,6 +113,9 @@ impl Scan<'_> {
         if self.entangled.contains(&member) {
             return Err(FlagRefusal::Entangled);
         }
+        if self.stored_under_a_choice.contains(&member) {
+            return Err(FlagRefusal::StoredUnderAChoice);
+        }
         if self.stores.get(&member) != self.statement_stores.get(&member) {
             return Err(FlagRefusal::StoreInsideExpression);
         }
@@ -144,9 +152,12 @@ impl Scan<'_> {
         let holds_storage_of_another = set
             .members()
             .any(|member| self.borrowed_stores.contains(&member));
+        let keeps_its_start_on_some_paths = self.unowned_starts.contains(set.owner)
+            && !self.store_splits_the_value(set.owner, owner_depth);
         let judged_by_the_set_it_joins = set.adopted_by.is_some();
         moved_somewhere_else
             || holds_storage_of_another
+            || keeps_its_start_on_some_paths
             || judged_by_the_set_it_joins
             || self.a_store_parts_the_names(set, departures)
     }

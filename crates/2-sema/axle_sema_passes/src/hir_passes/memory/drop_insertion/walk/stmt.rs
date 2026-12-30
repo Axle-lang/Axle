@@ -21,8 +21,9 @@ use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{
-    CleanupEntry, ExitPaths, ScopeSerial,
+    CleanupEntry, DecidedBy, ExitPaths, ScopeSerial,
 };
+use crate::hir_passes::memory::drop_insertion::position::BlockPosition;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 
 impl Walker<'_> {
@@ -117,32 +118,34 @@ impl Walker<'_> {
         self.exits.is_open(serial)
     }
 
-    /// Register `local`'s cleanup in the block that serial names, rather than
-    /// in the innermost one.
-    ///
-    /// The two callers differ in where the *decision* is taken.
-    /// [`Self::register_cleanup`] is called from the declaration, where the
-    /// innermost block is the binding's own. This one is called from a field
-    /// store that hands an abandoned buffer to a local declared elsewhere — the
-    /// release is owed when *that* local's block exits, and nowhere else.
+    /// Register the cleanup a store hands to `local`, a name declared before it, in
+    /// the block that serial names: the release is owed when *that* block exits.
     pub(in super::super) fn register_cleanup_in(&mut self, local: LocalId, serial: ScopeSerial) {
-        self.register_release_in(local, serial, ExitPaths::EveryExit);
+        self.register_release_in(local, serial, ExitPaths::EveryExit, DecidedBy::Store);
     }
 
-    /// [`Self::register_cleanup_in`] for a release that runs only at the exits
-    /// `paths` names.
+    /// Register the release `local` owes, as `decided` it, at the exits `paths` names of
+    /// the block that serial names.
     pub(in super::super) fn register_release_in(
         &mut self,
         local: LocalId,
         serial: ScopeSerial,
         paths: ExitPaths,
+        decided: DecidedBy,
     ) {
         let entry = match paths {
             ExitPaths::EveryExit => CleanupEntry::Release(local),
             ExitPaths::NormalExitsOnly => CleanupEntry::ReleaseAfterTasks(local),
             ExitPaths::RaisingExitsOnly => CleanupEntry::ReleaseOnRaise(local),
         };
-        if self.exits.register_in(serial, entry).is_err() {
+        let filed = match decided {
+            DecidedBy::Declaration => self.exits.register_in(serial, entry),
+            DecidedBy::Store => {
+                self.exits
+                    .register_in_behind(serial, entry, CleanupEntry::is_deferred_body)
+            }
+        };
+        if filed.is_err() {
             self.report_drift();
         }
     }
@@ -192,6 +195,12 @@ impl Walker<'_> {
                 self.stamp_throwing_calls(&branch.condition, span);
                 self.walk_parts(HirStmtKind::If(branch), span, out);
             }
+            HirStmtKind::SuperCall(call) => {
+                for argument in &call.args {
+                    self.stamp_throwing_calls(argument, span);
+                }
+                self.walk_parts(HirStmtKind::SuperCall(call), span, out);
+            }
             // Enumerated (no `other =>`): a new loop-bearing statement must
             // break compilation rather than skip `walk_loop_body`'s refcount
             // decrements.
@@ -201,7 +210,6 @@ impl Walker<'_> {
             | HirStmtKind::ArrayCopy(_)
             | HirStmtKind::ArrayMove(_)
             | HirStmtKind::Synchronized(_)
-            | HirStmtKind::SuperCall(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::FreeArray { .. }
             | HirStmtKind::StringFree(_)
@@ -231,7 +239,6 @@ impl Walker<'_> {
     /// ```text
     ///  the names it gives a callee      marked, then off their release: a raise in the
     ///                                   call never releases what the callee took
-    ///  the buffer a store acquires      filed, so an unwind edge sees the slot it releases
     ///  its raising sites                stamped with what is owned after that
     ///  the store                        what it displaces is planned
     ///  ─────────── the statement ───────────
@@ -241,10 +248,9 @@ impl Walker<'_> {
     fn handle_expression(&mut self, mut expr: HirExpr, span: Span, out: &mut Vec<HirStmt>) {
         out.extend(self.flag_moves_before(&expr, span));
         self.note_own_moves(&expr);
-        self.claim_store_release(&expr);
         self.stamp_throwing_calls(&expr, span);
 
-        self.defuse_realiased_assigns(&expr);
+        self.defuse_realiased_assigns(&expr, BlockPosition::Statement);
         self.reclaim_reassigned_local(&expr, span, out);
         self.flagged_store(&expr, span, out);
         self.rearm_after_hand_release(&expr);

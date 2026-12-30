@@ -94,8 +94,34 @@ Two queries answer that, both on `Walker`, both closed over the same set:
 - `Walker::read_at_exit(value)`: every binding the value reads. These are not
   released while the value is still to be evaluated.
 
-Both add the owners each borrow alias points into (`bindings::borrow_alias`), by the
-`held_with` closure in `walk/exit_retention.rs`. An adopted `own` parameter needs no
+A strong `Shared<T>` handle put in a returned literal is not kept. The literal took
+a count of its own (`refcount_balance`), so the binding still owes the one it holds:
+
+| Exit | The binding `s` | Count when the caller has the value |
+|---|---|---|
+| `return s;` | kept: its own count is what leaves | 1 |
+| `return Pack { s: s };`, `return E::Held(s);` | released: the literal holds another | 1 |
+| `return new Holder(s);` | released: the constructor's store raised another | 1 |
+| `return Pack { node: node };`, `node` an owned object | kept: the object itself leaves | not counted |
+
+Both go through the `held_with` closure in `walk/exit_retention.rs`, which adds:
+
+- the owners each borrow alias points into (`bindings::borrow_alias`), a counted handle
+  included unless the alias holds a count itself (`Walker::each_holds_a_count`):
+
+  ```text
+   let q = s;         q took a count                 return q;   s gives its own back
+   let q = s;         q is net-zero, it took none    ┐
+   let l = s.leaf;    l is a part, it took none      ┴ return l;   s is kept: a leak,
+                                                       filed `HandedOutPartHasNoCount`
+  ```
+
+- the name the ledger filed as holder of each binding's storage. After `out = doc;`
+  the release may stay with `doc`, under the flag the two names share, so
+  `return out` spares `doc` too. A counted handle is left out: its release is one
+  count, not the block.
+
+An adopted `own` parameter needs no
 rule of its own: the body reads it through its entry binding, a local like any other.
 
 A net-zero `Shared<T>` alias takes no share and owes no release, so the value it

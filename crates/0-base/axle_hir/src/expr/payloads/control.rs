@@ -4,7 +4,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
-use crate::expr::{HirExpr, HirExprKind};
+use crate::expr::{ControlFlowRef, HirExpr, HirExprKind};
 use crate::pattern::HirPattern;
 
 /// `lhs ?? rhs` payload. Lowered by codegen with single evaluation
@@ -105,7 +105,43 @@ pub struct HirMatchArm {
     pub span: Span,
 }
 
+impl HirExpr {
+    /// The arms of a choice whose value each of them can end on its own:
+    /// `return c ? a : b;` says the same as one `return` per arm.
+    ///
+    /// Not a `match` an arm of which hands out what its pattern bound
+    /// (`Full(node) => node`). As the value of the arm it takes the payload out of its
+    /// enum; taken by a statement, it is a payload the enum still owns.
+    pub fn arms_that_end_apart(&self) -> Option<Vec<&HirExpr>> {
+        match self.as_control_flow()? {
+            ControlFlowRef::Ternary(choice) => Some(vec![&choice.then_expr, &choice.else_expr]),
+            ControlFlowRef::Match(matched) => {
+                let hands_out = matched
+                    .arms
+                    .iter()
+                    .any(HirMatchArm::hands_out_what_it_bound);
+                let bodies = matched.arms.iter().map(|arm| &arm.body);
+                (!hands_out).then(|| bodies.collect())
+            }
+            ControlFlowRef::Block(_)
+            | ControlFlowRef::NullCoalesce(_)
+            | ControlFlowRef::MatchType(_) => None,
+        }
+    }
+}
+
 impl HirMatchArm {
+    /// Whether the value of this arm is, or lies in, a payload its pattern bound.
+    fn hands_out_what_it_bound(&self) -> bool {
+        let bound = self.pattern.bound_locals();
+
+        self.body
+            .value_leaves_through_casts()
+            .into_iter()
+            .filter_map(|value| value.root_binding()?.local())
+            .any(|local| bound.contains(&local))
+    }
+
     /// The payload binder this arm yields as it is: `node` in
     /// `Got::Full(node) => node`.
     pub fn yielded_binder(&self) -> Option<LocalId> {

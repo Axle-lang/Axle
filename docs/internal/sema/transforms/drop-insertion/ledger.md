@@ -155,7 +155,7 @@ hand, and it is adopted as one rather than given a second name for the same valu
 | Parameter | Copy adopted when | What the copy owns |
 |---|---|---|
 | `own` | declared at the top of the body, overwritten, the parameter's only reader, the body not a machine (`HirFunction::copies_standing_for_their_parameter`) | the transferred value from its declaration on (the claim the minted binding would file), and each later value through `local_reclaim` (`bindings/own_params`) |
-| borrowed | overwritten, the parameter never handed on (`HirBlock::param_copies`) | nothing until a qualifying store, then that value, unless the copy itself leaves ([5. Caller owned](withholdings.md#5-caller-owned), `bindings/caller_owned_params`) |
+| borrowed | overwritten, the parameter never handed on (`HirBlock::param_copies`) | nothing until a qualifying store, then that value, behind a [drop flag](drop-flags.md) when only some paths store one, unless the copy itself leaves ([5. Caller owned](withholdings.md#5-caller-owned), `bindings/caller_owned_params`) |
 
 An `own` parameter whose copy does not qualify keeps a minted entry binding, and its copy
 aliases that binding's backing: the values later stored into the copy leak rather than
@@ -183,16 +183,64 @@ The filing door `Walker::rearm` takes only the `RearmSite` the guard mints. It m
 the stored name to fresh storage and files it, or files the snapshot the walker
 declared.
 
-### A value-less declaration
+### A binding that starts at null
 
-`let a : T[];` has no initialiser, so no provenance question has an answer where
-the declaration sits. `stores/first_store.rs` folds the value into the declaration
-when the binding's first mention is a plain store in the same statement list.
+`var a : T[];` and `var a : T | null = null;` hold nothing where they are declared, so
+the declaration has no provenance to state. What decides is what the body stores later:
 
-A store inside a branch is not folded: `walk/decl.rs` starts the declaration at
-null, and the store itself files the release (`Walker::claim_store_release`) in the
-block that owns the binding. Every path that exits before the store releases the
-null, which frees nothing; the path that stored releases what it acquired.
+| The body | The declaration |
+|---|---|
+| stores the value in the same statement list, before any other mention | the value moves up into it (`stores/first_store.rs`), and it is an ordinary `let` |
+| stores, somewhere, a value the binding becomes the one owner of | starts at null **and files the release** (`bindings/null_start.rs`) |
+| is given, at the end of a block, an object that block made and named (`{ let a = new T(); t = a; }`) | the same: the first name ends with the block |
+| stores only borrowed values | starts at null, files nothing |
+
+**A null is owned by nobody, so releasing one is always right.** That is what lets the
+release be filed at the declaration, in the block that owns the name, and lets every
+store be judged like a store over an ordinary owned value:
+
+```text
+ var a : Node | null = null;     release filed here, a holds null
+      │
+      ├─ a = make();  ─────────► releases what a held: null the first time,
+      │                          the previous node on the next turn
+      ├─ a = other;   ─────────► a borrow: the owner goes behind a drop flag
+      │                          (drop-flags.md)
+      ├─ keep(own a); ─────────► the name leaves: moved_out withholds it
+      ▼
+ end of the block ─────────────► releases what a holds: a node, or nothing
+```
+
+A struct or an enum held in place is excluded: its null is a tag beside its bytes, not a
+pointer a release may skip.
+
+### A store written as a value
+
+The release of a displaced value is a statement next to its store, so a store must
+be a statement. `stores/nested_store.rs` rewrites the ones that are not, before
+anything is decided:
+
+| Written | Becomes |
+|---|---|
+| `f(a = b)` | `f({ a = b; a })` |
+| `for (…; …; a = b)` | `for (…; …; { a = b; })` |
+| `for (…; (a = b).v < 2; …)`, `while (…)`, `return f(a = b)` | the same block, where the value is read |
+| `for (a = b; …; …)` | the store runs ahead of the loop |
+| `f(made().node = b)` | `f({ let t = made(); t.node = b; t.node })` |
+| `f(xs[next()] = b)` | `f({ let i = next(); xs[i] = b; xs[i] })` |
+
+The value is read back from its place, never from a temporary: a temporary would be
+a second name for the storage. What stands between the place and a second reading (a
+call, a computed index, a name the value moves) is named first, in the order the
+store evaluates it: the target before the value. A struct or a `T[N]` is never
+named: the name would be a copy, and the store would land in it.
+
+A store through a raw pointer stays as written, and closing the decision table
+refuses it.
+
+Guards: the tests of `stores/nested_store.rs`,
+`compile_pass/memory/a_store_written_as_a_value_releases_what_it_displaces.axle` and
+`compile_pass/memory/a_store_behind_a_call_is_read_back_from_its_object.axle`.
 
 ### Origin
 
@@ -217,7 +265,7 @@ prints it
  let x = init;
    │
    ├─ note_declaration              what every let records, owning or not
-   ├─ make_ready_for_later_stores   a null to start at, a handle made mutable
+   ├─ start_at_null                 only `let x : T;`, when a release reads x early
    ├─ file_release_of_declaration
    │     ├─ storage_bound_by        what x holds: one BoundStorage
    │     └─ one arm per kind        the release that kind owes
@@ -245,7 +293,7 @@ Two things are recorded for every `let` before that:
 | Same, promoted off the heap by the escape passes | nothing | the frame reclaims the children; the synthesized dtor would corrupt it |
 | Struct value whose fields own storage | `StackDtor` over the fields' buffers only | the frame reclaims the value; a copy comes back `Held` |
 | Same, a literal that took some fields and carries others | `StackDtorClearing`, as an acquisition | the whole value states no origin; the split is the acquisition |
-| Frame `T[N]` of structs holding storage, proven the only route | `ByType`, as an acquisition | the literal that filled the slots has no backing of its own |
+| Frame `T[N]` whose slots owe a release, proven the only route | `ByType`, as an acquisition | the literal that filled the slots has no backing of its own |
 | `let g = make(...)` returning a fresh heap-env closure | `DropClosureEnv` with the stamped layout | this binding is the environment's sole owner |
 | A directly-bound `Closure` literal | nothing | a heap-env literal has escaped, so freeing it could dangle |
 | Branch initialiser (`?:`, `match`, `match type`, `??`) | one release for whichever arm ran, if every arm agrees | see [A branch initialiser](#a-branch-initialiser) |
@@ -279,8 +327,8 @@ Notes on the rows, in order:
     set after the `let`: a store of a fresh object takes the field over and clears
     it, any other store sets it
     ([aggregates.md](../../../memory/ownership/aggregates.md#who-releases-the-value)).
-- **Frame `T[N]` of structs.** The literal that filled the slots has no backing of its
-  own to derive provenance from.
+- **Frame `T[N]`.** The literal that filled the slots has no backing of its own to derive
+  provenance from. A copy (`let b = a`) files nothing: `a` releases what both name.
 - **Heap-env closure.** The environment's layout names the co-owned `Shared<T>` fields.
 - **Directly-bound `Closure` literal.** A heap-env literal has escaped (`env_tier` is
   `Heap` only when non-escape could not be proven). The `Return` handler's escape-skip
@@ -384,7 +432,7 @@ rows overlap: a payload binder is asked before any other array without a plan.
 | Stdlib handle class | `CloseStdlibHandle` | the teardown `FunctionId` was resolved at registration |
 | Heap buffer with a plan | `FreeArray` or `DropArray` | see the notes below |
 | Struct or stack class | `StackDtor` | never a dynamic array; see the notes below |
-| Inline `T[N]` of structs | per-slot teardown | filed only for a binding the element proof cleared |
+| Inline `T[N]` | one `ReclaimSlot` per slot | filed only for a binding the element proof cleared |
 | Payload binder that took a `T[]` out of a union | `FreeArray` | the variant owned it outright |
 | Dynamic array without a plan | `FreeArray` over the buffer | the element discriminator picks the per-slot release |
 | Single owned heap object | `DropOwnedObject` or `DropTraitObject` | a class-erased shape dispatches at run time |

@@ -1,0 +1,178 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+
+// An object leaves its function when the call that takes it runs, after every argument.
+// An argument that throws first leaves the object with the function, which releases it.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        print("${self.v} ");
+    }
+}
+
+class Pair {
+    left  : Node;
+    right : Node;
+
+    Pair(own left : Node, own right : Node) {
+        self.left = left;
+        self.right = right;
+    }
+    pub fn sum(self) : i32 {
+        return self.left.v + self.right.v;
+    }
+}
+
+enum Slot {
+    Full(Node, i32),
+
+    Empty,
+}
+
+@inline(never)
+fn made(v : i32) : Node {
+    return new Node(v);
+}
+
+@inline(never)
+fn node(fails : bool) : Node ! Exception {
+    if (fails) { throw Exception("node"); }
+    return new Node(9);
+}
+
+@inline(never)
+fn number(fails : bool) : i32 ! Exception {
+    if (fails) { throw Exception("number"); }
+    return 4;
+}
+
+@inline(never)
+fn take(own n : Node, k : i32) : i32 {
+    return n.v + k;
+}
+
+@inline(never)
+fn late(k : i32, own n : Node) : i32 {
+    return n.v + k;
+}
+
+fn built(fails : bool) : i32 ! Exception {
+    let n = made(1);
+    let pair = new Pair(own n, node(fails));
+    return pair.sum();
+}
+
+fn placed(fails : bool) : i32 ! Exception {
+    let n = made(2);
+    let slot = Slot::Full(n, number(fails));
+    return 2;
+}
+
+fn listed(fails : bool) : i32 ! Exception {
+    let n = made(3);
+    let nodes = [n, node(fails)];
+    return nodes[0].v;
+}
+
+// The argument that throws stands before the object.
+fn before(fails : bool) : i32 ! Exception {
+    let n = made(4);
+    return late(number(fails), own n);
+}
+
+// Two objects, given one after the other: the first is gone when the second call throws.
+fn in_turn(fails : bool) : i32 ! Exception {
+    let n = made(5);
+    let m = made(6);
+    return take(own n, number(false)) + take(own m, number(fails));
+}
+
+// The object leaves on one path only.
+fn sometimes(fails : bool, gives : bool) : i32 ! Exception {
+    let n = made(7);
+    if (gives) { return take(own n, number(fails)); }
+    return n.v;
+}
+
+// The handler is in the function, which goes on and releases the object at its end.
+fn caught(fails : bool) : i32 {
+    let n = made(8);
+    var answer = 0;
+    try {
+        answer = take(own n, number(fails));
+    } catch e : Exception {
+        answer = -1;
+    }
+    print("after ");
+    return answer;
+}
+
+// The handler is in the argument: the call runs all the same and takes the object.
+fn recovered(fails : bool) : i32 {
+    let n = made(10);
+    return take(
+        own n,
+        number(fails) catch _ {
+            0;
+        }
+    );
+}
+
+fn show(name : string, answer : i32) : void {
+    println("${name} ${answer}");
+}
+
+fn main() : i32 {
+    for (turn of 0..2) {
+        let fails = turn == 1;
+        show(
+            "built",
+            built(fails) catch _ {
+                -1;
+            }
+        );
+        show(
+            "placed",
+            placed(fails) catch _ {
+                -1;
+            }
+        );
+        show(
+            "listed",
+            listed(fails) catch _ {
+                -1;
+            }
+        );
+        show(
+            "before",
+            before(fails) catch _ {
+                -1;
+            }
+        );
+        show(
+            "in turn",
+            in_turn(fails) catch _ {
+                -1;
+            }
+        );
+        show(
+            "sometimes",
+            sometimes(fails, true) catch _ {
+                -1;
+            }
+        );
+        show(
+            "kept",
+            sometimes(fails, false) catch _ {
+                -1;
+            }
+        );
+        show("caught", caught(fails));
+        show("recovered", recovered(fails));
+    }
+    return 0;
+}

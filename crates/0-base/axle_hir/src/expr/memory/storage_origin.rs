@@ -80,6 +80,17 @@ pub enum StorageOrigin<'e> {
     NoStorage,
 }
 
+impl StorageOrigin<'_> {
+    /// Whether a struct or an enum of this origin is made where it is written: a literal, or
+    /// what a call hands back. Any other one is read from a name or a place that holds it.
+    pub fn is_a_new_value(self) -> bool {
+        matches!(
+            self,
+            Self::Call(_) | Self::StructLiteral(_) | Self::EnumLiteral(_) | Self::TupleLiteral
+        )
+    }
+}
+
 impl HirExpr {
     /// Where the storage `self` evaluates to comes from. The node is read bare:
     /// a reader that looks through casts or blocks peels first.

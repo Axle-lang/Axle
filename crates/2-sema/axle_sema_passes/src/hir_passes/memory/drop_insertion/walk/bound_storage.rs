@@ -26,6 +26,9 @@ use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvD
 
 /// What one declaration holds.
 pub(super) enum BoundStorage {
+    /// What a later store gives it: the name starts at null, on a lent object, or as a
+    /// struct or an enum with no value.
+    LaterStore,
     /// A task handle no join consumes on some path.
     TaskHandle,
     /// A class object the escape passes left in the frame, whose class has a
@@ -33,7 +36,7 @@ pub(super) enum BoundStorage {
     FrameObject(TypeId),
     /// A struct value whose fields own storage.
     StructValue(TypeId),
-    /// A `T[N]` in the frame whose struct elements hold storage only it reaches.
+    /// A `T[N]` in the frame whose elements owe a release.
     InlineElements,
     /// The heap environment of a closure nobody else names.
     ClosureEnvironment(ClosureEnvDrop),
@@ -62,6 +65,9 @@ impl Walker<'_> {
     /// what its initialiser made in the frame, then what its type alone can say.
     pub(super) fn storage_bound_by(&self, decl: &HirVariableDecl) -> BoundStorage {
         let local = decl.local;
+        if self.null_starts.contains(local) || self.drop_flags.starts_unowned(local) {
+            return BoundStorage::LaterStore;
+        }
         if self.abandoned_futures.contains(&local) {
             return BoundStorage::TaskHandle;
         }
@@ -71,10 +77,7 @@ impl Walker<'_> {
         if let Some(class) = self.struct_value_with_dtor(decl) {
             return BoundStorage::StructValue(class);
         }
-        // The proof is the acquisition: the literal that filled the slots has no backing
-        // of its own to derive one from.
-        let is_sole_owner = self.sole_object_owners.contains(&local);
-        if is_sole_owner && self.inline_value_elements(&decl.ty).is_some() {
+        if self.inline_elements(&decl.ty).is_some() {
             return BoundStorage::InlineElements;
         }
         if let Some(environment) = self.closure_env_held_by(decl) {

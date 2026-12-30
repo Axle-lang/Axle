@@ -6,7 +6,7 @@
 //! and is classified here rather than in each pass that asks.
 
 use crate::expr::HirExpr;
-use crate::stmt::{HirStmt, HirStmtKind};
+use crate::stmt::{HirLoopMut, HirStmt, HirStmtKind};
 
 impl HirStmt {
     /// The expression this statement evaluates once, before anything that
@@ -52,6 +52,17 @@ impl HirStmt {
             | HirStmtKind::ArrayMove(_)
             | HirStmtKind::NestedItem(_)
             | HirStmtKind::Error => None,
+        }
+    }
+
+    /// The condition a loop evaluates again at each turn, where
+    /// [`Self::once_evaluated_operand_mut`] answers nothing.
+    pub fn condition_of_each_turn_mut(&mut self) -> Option<&mut HirExpr> {
+        match self.kind.as_loop_mut()? {
+            HirLoopMut::While(tested_first) => Some(&mut tested_first.condition),
+            HirLoopMut::DoWhile(tested_last) => Some(&mut tested_last.condition),
+            HirLoopMut::For(counted) => counted.condition.as_mut(),
+            HirLoopMut::ForOf(_) => None,
         }
     }
 }

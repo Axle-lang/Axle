@@ -12,6 +12,7 @@ use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 use super::Scan;
 use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::joins::CopyStore;
 use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::parted::ValueExit;
+use crate::hir_passes::memory::drop_insertion::bindings::release_by_name::ReleaseByName;
 
 impl HirVisit for Scan<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
@@ -73,6 +74,10 @@ impl HirVisit for Scan<'_> {
         if let HirExprKind::Assign(assign) = &expr.kind {
             if let HirLValue::Local(target) = &assign.target {
                 *self.stores.entry(*target).or_default() += 1;
+                self.note_store_under_a_choice(*target, &assign.value);
+                if self.results.release_by_name(&assign.value) != ReleaseByName::ServesNothing {
+                    self.unowned_starts.note_owned_store(*target);
+                }
                 let owner = self.owner_of_stored(&assign.value);
                 self.parting.note_store(*target, owner);
                 let lent = self.may_name_existing_storage(&assign.value);

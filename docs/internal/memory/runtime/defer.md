@@ -73,6 +73,25 @@ fn main() : i32 {
 The list entries are `CleanupEntry::Defer(body)` and `CleanupEntry::Release(local)`
 in `hir_passes::memory::drop_insertion::ledger::scope`.
 
+## What a pass adds to a deferred statement stays in it
+
+`drop_insertion` walks one copy of the deferred statement at each way out, and files there the
+releases of what it declares. So a pass that runs earlier completes the statement in place:
+
+```text
+ source            defer { let h = s; see(h); }
+
+ own_arg_temps     a value with no name gets one           inside the `defer`
+ refcount_balance  `h` takes a count: inc(h)               inside the `defer`
+ drop_insertion    at each way out:  { inc; let h = s; see(h); dec(h) }
+```
+
+`HirStmtRewrite` enters the `defer` for every pass that inserts statements
+(`crates/0-base/axle_hir/src/visitor/rewrite.rs`).
+
+Guards: `tests/samples/compile_pass/memory/a_shared_named_again_in_a_defer_is_counted.axle`,
+`tests/samples/compile_pass/memory/an_object_made_in_a_deferred_statement_is_released.axle`.
+
 ## A value leaving the block is bound first
 
 A deferred body is user code that runs as part of the exit. An exit expression

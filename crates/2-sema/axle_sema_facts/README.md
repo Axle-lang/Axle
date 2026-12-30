@@ -80,7 +80,7 @@ The one call-site → body resolution, and the graph built from it.
 | Folder | Holds |
 |---|---|
 | `graph/` | `edge`, `from_hir`, `param_index`, `sites`: the graph and its build |
-| `resolution/` | `resolve`, `trait_rows`: which body a site enters |
+| `resolution/` | `resolve`, `trait_rows`: which body a site enters; `released`: which `drop()` a release may run |
 | `suspending/` | which calls can park the frame that makes them |
 | `writes.rs` | what a call may write in memory its caller sees |
 
@@ -145,7 +145,11 @@ free nothing is pinned: it keeps the bottom its purity proof gives it.
 over the payload a caller hangs on each node: the kernel owns the graph, the
 loop-frame discipline and the `break`/`continue`/exit wiring, and this is the
 translation that reads Axle's statements into it. One descent means one reading
-of what `try`, `do`/`while` and a C-style `for` do to control flow.
+of what `try`, `match`, `do`/`while` and a C-style `for` do to control flow.
+
+A `match` is a branch when it is a statement or the tail of a block: its patterns are
+tried in turn, and each arm is a path (`descent::choices`). One that an expression reads
+is part of the node of that expression.
 
 `unwind` holds which expressions carry an unwind edge and the accessor pair for
 the cleanups replayed along it. Three passes touch that list — drop insertion
@@ -201,7 +205,7 @@ The densest group, and the one where a second opinion is most expensive.
 | Folder | Holds |
 |---|---|
 | `locals/` | `clean_move_ins`, `index_only`, `released_elsewhere`: the locals of a body that share a property |
-| `values/` | `escape`, `rc`, `strings`, `literal_block`: what an expression's value is to an ownership pass |
+| `values/` | `escape`, `rc`, `strings`: what an expression's value is to an ownership pass |
 | `param/` | what a callee does with a parameter |
 | `retention.rs` | how a callee treats an argument |
 | `provenance.rs` | who owns what an expression delivers |

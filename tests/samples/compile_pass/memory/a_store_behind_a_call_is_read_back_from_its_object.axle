@@ -1,0 +1,81 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: view 3 3
+// EXPECTED_STDOUT: slot 4 4 1
+// EXPECTED_STDOUT: loop 6
+// EXPECTED_STDOUT: chain 5 5
+// EXPECTED_STDOUT: moved 1 2
+// ALLOC_BALANCED
+// A store may be written where its value is read, whatever its target takes to reach:
+// a call and a computed index run once, and before the value.
+class Item {
+    pub n : i32;
+    Item(n : i32) { self.n = n; }
+}
+
+class Holder {
+    pub item : Item;
+    Holder(n : i32) { self.item = new Item(n); }
+}
+
+struct Row { pub item : Item; }
+
+class Deck {
+    pub top : Holder;
+    Deck() { self.top = new Holder(0); }
+    pub fn holder(self) : Holder { return self.top; }
+}
+
+fn read(item : Item) : i32 { return item.n; }
+
+fn copied(item : Item) : Item { return new Item(item.n); }
+
+fn next(mut turns : i32[]) : i32 {
+    turns[0] = turns[0] + 1;
+    return turns[0] - 1;
+}
+
+fn throughAView() : void {
+    let deck = new Deck();
+    let seen = read(deck.holder().item = new Item(3));
+    println("view ${seen} ${deck.top.item.n}");
+}
+
+fn atAComputedIndex() : void {
+    let turns = new i32[1];
+    var rows = [Row { item: new Item(1) }, Row { item: new Item(2) }];
+    let seen = read(rows[next(mut turns)].item = new Item(4));
+    println("slot ${seen} ${rows[0].item.n} ${turns[0]}");
+}
+
+fn inALoopTest() : void {
+    let deck = new Deck();
+    var i = 0;
+    while (read(deck.holder().item = new Item(i)) < 6) { i = i + 1; }
+    println("loop ${deck.top.item.n}");
+}
+
+fn inAChain() : void {
+    let deck = new Deck();
+    var kept = 0;
+    kept = (deck.holder().item = new Item(5)).n;
+    println("chain ${kept} ${deck.top.item.n}");
+}
+
+fn whenTheValueMovesTheTarget() : void {
+    let first = new Deck();
+    let second = new Deck();
+    first.top.item.n = 1;
+    second.top.item.n = 2;
+    var held = first.holder();
+    let seen = read(held.item = copied((held = second.holder()).item)) - 1;
+    println("moved ${seen} ${first.top.item.n}");
+}
+
+fn main() : i32 {
+    throughAView();
+    atAComputedIndex();
+    inALoopTest();
+    inAChain();
+    whenTheValueMovesTheTarget();
+    return 0;
+}

@@ -15,6 +15,8 @@ pub(super) mod joined_displaced;
 pub(super) mod local_cfg;
 pub(super) mod local_flow;
 pub(super) mod local_reclaim;
+#[cfg(test)]
+mod match_arm_tests;
 pub(super) mod reassign;
 pub(super) mod reclaim_scan;
 pub(super) mod shared_reclaim;

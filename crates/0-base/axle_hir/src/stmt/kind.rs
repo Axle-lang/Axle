@@ -124,10 +124,10 @@ pub enum HirStmtKind {
     /// every binding sema flagged as owning an FFI-returned string.
     StringFree(HirExpr),
 
-    /// Compiler-inserted release of a `Mutex` runtime registry
-    /// entry (`axle_mutex_destroy(lock_ptr)`). Inserted at the
-    /// owning scope-exit of every `let lock = new Mutex()` so the
-    /// per-key registry never grows past the live lock set.
+    /// Removal of a lock's entry from the runtime registry
+    /// (`axle_mutex_destroy(lock_ptr)`). No sema pass emits it: the registry
+    /// evicts an entry on its last unlock, and the language has no lock type
+    /// whose scope exit would ask for one.
     MutexDestroy(HirExpr),
 
     /// Compiler-inserted release of a stdlib **handle-class** instance

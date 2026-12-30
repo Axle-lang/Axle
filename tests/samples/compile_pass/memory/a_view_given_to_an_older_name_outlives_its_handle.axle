@@ -1,0 +1,139 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: stored read 10 -11 -10 -21 -20 -31 -30
+// EXPECTED_STDOUT: path read 11 -11 -10 -1 -21 -20 -31 -30
+// EXPECTED_STDOUT: path -11 -10 read 1 -1 -21 -20 -31 -30
+// EXPECTED_STDOUT: null read 10 -11 -10 -21 -20 -31 -30
+// EXPECTED_STDOUT: turns read 10 -11 -10 read 30 last 30 -31 -30 -1 -21 -20 -31 -30
+// EXPECTED_STDOUT: picked read 10 -11 -10 -1 -21 -20 -31 -30
+// EXPECTED_STDOUT: picked -11 -10 read 1 -1 -21 -20 -31 -30
+// EXPECTED_STDOUT: match -21 -20 read 10 -11 -10 -1 -51 -50 -31 -30
+// EXPECTED_STDOUT: match -11 -10 read 20 -21 -20 -1 -51 -50 -31 -30
+// EXPECTED_STDOUT: match -21 -20 -11 -10 read 1 -1 -51 -50 -31 -30
+// ALLOC_BALANCED
+//
+// A name declared earlier, or given one of several values, reads its object through a
+// handle on some paths only. A store into that handle must not free the object while the
+// name is still read.
+
+class Leaf {
+    pub v : i64;
+
+    Leaf(v : i64) {
+        self.v = v;
+    }
+    drop() {
+        print(" -${self.v}");
+    }
+}
+
+class Node {
+    pub leaf   : Leaf;
+    pub leaves : Leaf[];
+
+    Node(v : i64) {
+        self.leaf = new Leaf(v);
+        self.leaves = new Leaf[1];
+        self.leaves[0] = new Leaf(v + 1);
+    }
+}
+
+class Holder {
+    pub node : Shared<Node>;
+    pub many : Shared<Node>[];
+
+    Holder() {
+        self.node = share new Node(10);
+        self.many = new Shared<Node>[1];
+        self.many[0] = share new Node(20);
+    }
+}
+
+fn swap(mut h : Holder) : void {
+    h.node = share new Node(30);
+}
+
+fn stored_over() : void {
+    print("stored");
+    var h = new Holder();
+    var l = h.many[0].leaf;
+    l = h.node.leaf;
+    swap(mut h);
+    print(" read ${l.v}");
+}
+
+fn stored_on_one_path(taken : bool) : void {
+    print("path");
+    var h = new Holder();
+    let other = new Leaf(1);
+    var l = other;
+    if (taken) { l = h.node.leaves[0]; }
+    swap(mut h);
+    print(" read ${l.v}");
+}
+
+fn stored_over_null() : void {
+    print("null");
+    var h = new Holder();
+    var l : Leaf | null = null;
+    l = h.node.leaf;
+    swap(mut h);
+    print(" read ${l?.v ?? 0}");
+}
+
+fn stored_on_each_turn() : void {
+    print("turns");
+    var h = new Holder();
+    let other = new Leaf(1);
+    var l = other;
+    for (k of 0..2) {
+        l = h.node.leaf;
+        swap(mut h);
+        print(" read ${l.v}");
+    }
+    print(" last ${l.v}");
+}
+
+fn picked(taken : bool) : void {
+    print("picked");
+    var h = new Holder();
+    let other = new Leaf(1);
+    let l = taken ? h.node.leaf : other;
+    swap(mut h);
+    print(" read ${l.v}");
+}
+
+fn picked_by_a_match(kind : i32) : void {
+    print("match");
+    var h = new Holder();
+    let other = new Leaf(1);
+    let l = match kind {
+        0 => h.node.leaf,
+        1 => h.many[0].leaf,
+        _ => other,
+    };
+    h.many[0] = share new Node(50);
+    swap(mut h);
+    print(" read ${l.v}");
+}
+
+fn main() : i32 {
+    stored_over();
+    println("");
+    stored_on_one_path(true);
+    println("");
+    stored_on_one_path(false);
+    println("");
+    stored_over_null();
+    println("");
+    stored_on_each_turn();
+    println("");
+    picked(true);
+    println("");
+    picked(false);
+    println("");
+    for (kind of 0..3) {
+        picked_by_a_match(kind);
+        println("");
+    }
+    return 0;
+}

@@ -1,0 +1,76 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 64 1
+// EXPECTED_STDOUT: 64 5
+// ALLOC_BALANCED
+
+// `Relay` hands back whatever its source makes, and nothing here builds one. Its body never
+// runs, so it cannot be the reader that keeps the buffer `grow` replaces.
+trait Maker<T> {
+    fn make(self) : T;
+}
+
+class Relay<T, S : Maker<T>> {
+    source : S;
+
+    Relay(own source : S) {
+        self.source = source;
+    }
+
+    fn next(self) : T {
+        return self.source.make();
+    }
+}
+
+// Built below: its instance runs, and only looks at the buffer.
+class Peek<T> {
+    kept : T;
+
+    Peek(own kept : T) {
+        self.kept = kept;
+    }
+
+    pub fn first(self, bytes : Bytes) : i32 {
+        return bytes.raw()[0] as i32;
+    }
+}
+
+class Bytes {
+    data : u8[];
+
+    Bytes() {
+        self.data = new u8[16];
+    }
+
+    pub fn raw(self) : u8[] {
+        return self.data;
+    }
+
+    pub fn grow(mut self) : void {
+        self.data = grown(self.data);
+    }
+}
+
+@inline(never)
+fn grown(old : u8[]) : u8[] {
+    var bigger : u8[] = new u8[64];
+    for (i of 0..old.length) {
+        bigger[i] = old[i];
+    }
+    return bigger;
+}
+
+@inline(never)
+fn write(mut out : u8[], value : u8) : void {
+    out[0] = value;
+}
+
+fn main() : i32 {
+    let peek = new Peek<i32>(0);
+    for (value of [1 as u8, 5 as u8]) {
+        var bytes : Bytes = new Bytes();
+        write(bytes.raw(), value);
+        bytes.grow();
+        println("${bytes.raw().length} ${peek.first(bytes)}");
+    }
+    return 0;
+}

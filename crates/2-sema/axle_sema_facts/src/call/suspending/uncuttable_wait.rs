@@ -83,7 +83,7 @@ impl UncuttableWait<'_> {
 
 impl HirVisit for UncuttableWait<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        self.note(self.reason_at(self.waits.statement_wait(stmt)));
+        self.note(self.reason_at(self.waits.statement_wait(self.program, stmt)));
         match &stmt.kind {
             // Each resume re-establishes the catch block. A `finally` (or a
             // resource's `close()`) would replay.

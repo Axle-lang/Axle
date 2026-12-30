@@ -7,7 +7,7 @@
 //! when the table does not reach the id.
 
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::HirType;
+use axle_hir_core::ty::{Addressed, HirType};
 
 use super::OwnershipFacts;
 use crate::ownership::param::keep::{Keep, StoredTypes};
@@ -46,18 +46,20 @@ impl OwnershipFacts {
     /// Whether a value of type `ty` cannot name storage another value owns, so
     /// whatever it was computed from may be released under it: the answer of
     /// [`HirProgram::names_no_storage`](axle_hir::program::HirProgram::names_no_storage),
-    /// kept for the readers that hold the facts and not the program.
+    /// for the readers that hold the facts and not the program. Both walk the type
+    /// through [`HirType::addressed`]; only the declared types are read from a table.
     ///
     /// An id the table does not reach may name anything, which costs a leak.
     pub fn names_no_storage(&self, ty: &HirType) -> bool {
-        match ty {
-            HirType::User(id) => self
-                .plain_value_types
-                .get(id.index())
-                .copied()
-                .unwrap_or(false),
-            HirType::Nullable(inner) => self.names_no_storage(inner),
-            other => other.is_primitive_or_void(),
+        ty.addressed(&mut |id| self.addressed_by(id)) == Addressed::Nothing
+    }
+
+    /// What a value of the declared type `id` can address, as wide as can be for one
+    /// that is not plain data.
+    fn addressed_by(&self, id: TypeId) -> Addressed {
+        match self.plain_value_types.get(id.index()) {
+            Some(true) => Addressed::Nothing,
+            Some(false) | None => Addressed::Object,
         }
     }
 

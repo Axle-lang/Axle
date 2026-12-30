@@ -1,0 +1,138 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: -9 -1 -9 -2 1 2
+// EXPECTED_STDOUT: -9 -1 -9 -2 1 2
+// EXPECTED_STDOUT: -9 -1 -9 1 9
+// EXPECTED_STDOUT: -1 -21 -2 21 2
+// EXPECTED_STDOUT: -9 -1 -9 -9 -3 101 9 3
+// EXPECTED_STDOUT: -9 -4 -5 5
+// EXPECTED_STDOUT: -9 -1 -9 -9 -3 1 9 3
+// EXPECTED_STDOUT: -5 -7 -0 5 7 0
+// EXPECTED_STDOUT: 5 9
+// ALLOC_BALANCED
+//
+// An arm of a `match` that gives a variable another object releases the one it held, as an
+// arm of an `if` does: whatever the arm is made of, and however it ends. An object another
+// name still reads is not released under it.
+
+class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    drop() { print("-${self.v} "); }
+}
+
+enum Shape { Dot(i32), Line(i32), Nothing, }
+
+@inline(never)
+fn made(v : i32) : Node { return new Node(v); }
+
+@inline(never)
+fn replaced(c : i32) : i32 {
+    var n = made(9);
+    match c {
+        1 => { n = made(1); },
+        _ => { let other = made(2); n = other; },
+    }
+    return n.v;
+}
+
+@inline(never)
+fn withoutBlocks(c : i32) : i32 {
+    var n = made(9);
+    match c {
+        1 => n = made(1),
+        _ => n = made(2),
+    }
+    return n.v;
+}
+
+@inline(never)
+fn oneArm(c : i32) : i32 {
+    var n = made(9);
+    match c {
+        1 => { let other = made(1); n = other; },
+        _ => { },
+    }
+    return n.v;
+}
+
+@inline(never)
+fn guarded(c : i32) : i32 {
+    var n = made(c);
+    match c {
+        1 if n.v > 3 => { n = made(20); },
+        1 => { let other = made(21); n = other; },
+        _ => { },
+    }
+    return n.v;
+}
+
+@inline(never)
+fn leaving(c : i32) : i32 {
+    var n = made(9);
+    match c {
+        1 => { n = made(1); return n.v + 100; },
+        2 => { return n.v; },
+        _ => { let other = made(3); n = other; },
+    }
+    return n.v;
+}
+
+@inline(never)
+fn inALoop(c : i32) : i32 {
+    var n = made(9);
+    for i of 0..3 {
+        match i {
+            0 => { n = made(c); },
+            1 => { continue; },
+            _ => { let other = made(c + 1); n = other; break; },
+        }
+    }
+    return n.v;
+}
+
+@inline(never)
+fn nested(c : i32) : i32 {
+    var n = made(9);
+    match c {
+        1 => match n.v {
+            9 => { let other = made(1); n = other; },
+            _ => { n = made(2); },
+        },
+        _ => { if (c > 2) { n = made(3); } },
+    }
+    return n.v;
+}
+
+@inline(never)
+fn filled(shape : Shape) : i32 {
+    var n : Node;
+    match shape {
+        Dot(x) => { let a = made(x); n = a; },
+        Line(x) => { let b = made(x + 1); n = b; },
+        Nothing => { n = made(0); },
+    }
+    return n.v;
+}
+
+@inline(never)
+fn buffers(c : i32) : i64 {
+    var a = new i32[2];
+    match c {
+        1 => { let b = new i32[5]; a = b; },
+        _ => { a = new i32[9]; },
+    }
+    return a.length;
+}
+
+fn main() : i32 {
+    println("${replaced(1)} ${replaced(2)}");
+    println("${withoutBlocks(1)} ${withoutBlocks(2)}");
+    println("${oneArm(1)} ${oneArm(2)}");
+    println("${guarded(1)} ${guarded(2)}");
+    println("${leaving(1)} ${leaving(2)} ${leaving(3)}");
+    println("${inALoop(4)}");
+    println("${nested(1)} ${nested(2)} ${nested(3)}");
+    println("${filled(Shape::Dot(5))} ${filled(Shape::Line(6))} ${filled(Shape::Nothing)}");
+    println("${buffers(1)} ${buffers(2)}");
+    return 0;
+}

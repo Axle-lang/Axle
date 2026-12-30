@@ -287,7 +287,7 @@ src/
       layout.rs                               62
       mod.rs                                  25
       repeat.rs                              180
-  alloc/                                    5905  (28 files)
+  alloc/                                    5910  (28 files)
     abandoned.rs                              75
     arena_alloc.rs                           369
     arena_alloc_tests.rs                     463
@@ -295,7 +295,7 @@ src/
     arena_inline.rs                          425
     arena_ops.rs                             302
     array_free.rs                            397
-    dtor.rs                                   98
+    dtor.rs                                  103
     free.rs                                  177
     free_tests.rs                            575
     heap.rs                                  341
@@ -419,13 +419,13 @@ src/
       dispatch.rs                             36
       mod.rs                                  49
       steps.rs                               120
-  error/                                    2184  (20 files)
+  error/                                    2197  (20 files)
     codegen_error.rs                          64
     constructors.rs                           51
     ir_error.rs                               30
     mod.rs                                    21
     tests.rs                                 138  [test]
-    msg/                                    2018  (15 files)
+    msg/                                    2031  (15 files)
       builtin.rs                             297
       cast.rs                                 41
       exception.rs                            78
@@ -433,12 +433,12 @@ src/
       layout.rs                               95
       mod.rs                                  43
       runtime.rs                             147
-      invariants/                           1236  (8 files)
+      invariants/                           1249  (8 files)
         concurrency.rs                       142
         control_flow.rs                      210
         hir_contract.rs                      194
         lowering_sites.rs                    283
-        memory.rs                            261
+        memory.rs                            274
         mod.rs                                43
         tests.rs                             154  [test]
         types.rs                             103
@@ -642,9 +642,9 @@ src/
         mod.rs                                39
         plan.rs                              125
         tree.rs                              389
-  read/                                     2473  (18 files)
+  read/                                     2477  (18 files)
     function.rs                              333
-    layout.rs                                 43
+    layout.rs                                 52
     local.rs                                  43
     memory.rs                                 30
     mod.rs                                    36
@@ -653,15 +653,15 @@ src/
     program.rs                               100
     program_tests.rs                         222
     tests.rs                                 321  [test]
-    class/                                  1409  (8 files)
+    class/                                  1404  (8 files)
       hierarchy.rs                           132
       hierarchy_tests.rs                     576
       layout.rs                              110
       layout_tests.rs                        381
-      mod.rs                                  28
-      naming.rs                               89
+      mod.rs                                  27
+      naming.rs                               79
       policy.rs                               40
-      registry.rs                             53
+      registry.rs                             59
   runtime/                                   345  (3 files)
     call_builder.rs                          271
     mod.rs                                     9
@@ -671,11 +671,11 @@ src/
     shared_state.rs                           41
     slot.rs                                   81
     spill.rs                                  24
-  stmt/                                     1571  (10 files)
+  stmt/                                     1536  (10 files)
     break_continue.rs                         82
     cleanup.rs                               124
     dispatcher.rs                            165
-    drop_enum.rs                             279
+    drop_enum.rs                             244
     if_stmt.rs                               168
     mod.rs                                    22
     return_stmt.rs                            30

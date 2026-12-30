@@ -22,12 +22,13 @@ use std::collections::{HashMap, HashSet};
 use axle_hir_core::ids::{LocalId, TypeId};
 
 use axle_hir::expr::HirExpr;
-use axle_hir::stmt::HirBlock;
+use axle_hir::stmt::{HirBlock, HirSuperCall};
 use axle_hir::visitor::HirVisit;
 
 use super::call_moves::CallMoves;
 use super::departure_doors::{DepartureDoors, Door};
 use super::door_tally::{DoorReach, DoorTally, ObjectTeardown};
+use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 mod held_by_literals;
 mod walk;
@@ -72,9 +73,10 @@ pub(in super::super) struct MovedLocals {
 /// conservatively treated as a move, which at worst leaks (memory-safe).
 pub(in super::super) fn collect_moved_out(
     body: &HirBlock,
-    doors: DepartureDoors<'_>,
+    sources: MoveSources<'_>,
     rebound_locals: &HashSet<LocalId>,
 ) -> MovedLocals {
+    let MoveSources { doors, results } = sources;
     let teardown = TeardownFacts {
         destructors: doors.destructors,
         rebound_locals,
@@ -91,6 +93,7 @@ pub(in super::super) fn collect_moved_out(
         opaque_depth: 0,
         calls: doors.calls,
         doors,
+        results,
         teardown,
         declaring: None,
         held_by: HashMap::new(),
@@ -100,6 +103,15 @@ pub(in super::super) fn collect_moved_out(
     };
     v.visit_block(body);
     v.finish()
+}
+
+/// The program tables that say which locals a body gives away.
+#[derive(Clone, Copy)]
+pub(in super::super) struct MoveSources<'a> {
+    /// The operand slots a value leaves by.
+    pub(in super::super) doors: DepartureDoors<'a>,
+    /// Which arguments the result of a call may be.
+    pub(in super::super) results: CalleeReturns<'a>,
 }
 
 /// The two facts that decide whether an object's teardown will actually run,
@@ -143,6 +155,8 @@ struct MovedOutCollector<'a> {
     calls: CallMoves<'a>,
     /// The doors a drop flag is planned and marked from.
     doors: DepartureDoors<'a>,
+    /// Which locals a value that leaves may be, behind a branch or a call.
+    results: CalleeReturns<'a>,
     teardown: TeardownFacts<'a>,
     /// The local this allocation is being bound to, when the site is a
     /// declaration's initialiser.
@@ -156,8 +170,9 @@ struct MovedOutCollector<'a> {
     blocks_opened: BlockSerial,
 }
 
-/// A block of the body, numbered as the visit opens it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// A block of the body, numbered as the visit opens it: of two blocks open at
+/// once, the inner one has the greater number.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct BlockSerial(usize);
 
 impl BlockSerial {
@@ -228,6 +243,32 @@ impl MovedOutCollector<'_> {
         self.moved_beyond_calls.insert(local);
     }
 
+    /// `value` leaves for a holder that releases it: every local it may be goes,
+    /// and what the struct literals it can be hold goes along.
+    ///
+    /// `keep.node = c ? a : b` and `keep.node = a.itself()` give the field the
+    /// storage of a name as surely as `keep.node = a` does. Which name left is
+    /// not known, so each is withheld: the ones that stayed leak, where a release
+    /// of the one that left would free what its holder still reads.
+    fn move_with(&mut self, value: &HirExpr) {
+        self.move_what_literals_hold(value);
+        for local in self.results.locals_named_by(value) {
+            self.move_beyond_calls(local);
+        }
+    }
+
+    /// The slots of an array literal take the names the array was proven to release;
+    /// any other name stays its own.
+    fn move_into_slots(&mut self, values: &[HirExpr]) {
+        for value in values {
+            for local in self.results.names_given_to_slot(value) {
+                if self.doors.array_takes(local) {
+                    self.move_beyond_calls(local);
+                }
+            }
+        }
+    }
+
     /// Count the departures on the spine of `expr`, a statement or a block
     /// tail the walk reads — unless the visit is inside a body it does not.
     fn count_spine(&mut self, expr: &HirExpr) {
@@ -275,17 +316,50 @@ impl MovedOutCollector<'_> {
         let Some(class) = alloc.allocation_ctor_type() else {
             return;
         };
-        if !self.teardown_will_run(class) {
-            return;
-        }
+        let released_by_the_object = self.teardown_will_run(class);
         let facts = self.calls.facts;
         for arg in facts.allocation_ctor_args(alloc) {
             if arg.value.ty.is_strong_refcounted() || !arg.retains() {
                 continue;
             }
-            self.move_what_literals_hold(arg.value);
-            if let Some(id) = arg.value.peel_to_local() {
-                self.move_beyond_calls(id);
+            match released_by_the_object {
+                true => self.move_with(arg.value),
+                false => self.move_what_the_object_outlives(arg.value),
+            }
+        }
+    }
+
+    /// Note the arguments `super(args)` gives to the object being built. It outlives this
+    /// body whatever its class, so a name the base constructor keeps is never this
+    /// scope's to release.
+    fn note_super_args(&mut self, call: &HirSuperCall) {
+        // The table lists the doors of an expression, and this one is a statement's.
+        self.doors_here.clear();
+        let facts = self.calls.facts;
+        for arg in facts.constructor_args(call.base_ctor, &call.args) {
+            if arg.retains() && !arg.value.ty.is_strong_refcounted() {
+                self.move_with(arg.value);
+            }
+        }
+    }
+
+    /// `value` goes into an object nothing tears down, so its names keep their
+    /// release, save those whose block closes while the object is still read:
+    /// `{ let t = make(); b = new Box(t); }` leaves `b` holding `t`.
+    fn move_what_the_object_outlives(&mut self, value: &HirExpr) {
+        let holder = self
+            .declaring
+            .and_then(|local| self.declared_in.get(&local));
+        let Some(holder) = holder.copied() else {
+            return;
+        };
+        for local in self.results.locals_named_by(value) {
+            if self
+                .declared_in
+                .get(&local)
+                .is_some_and(|block| *block > holder)
+            {
+                self.move_beyond_calls(local);
             }
         }
     }
@@ -302,7 +376,9 @@ mod support {
     /// computes for `program`.
     pub(super) fn moved_locals_of(program: &HirProgram, f: &HirFunction) -> MovedLocals {
         let rebound_locals = f.body.binding_writes().locals;
-        with_program_tables(program, |tables| tables.moved_locals(f, &rebound_locals))
+        with_program_tables(program, |tables| {
+            tables.moved_locals(f, &rebound_locals, tables.departure_doors(None))
+        })
     }
 
     /// The locals the body moves out, whichever way.
@@ -769,5 +845,36 @@ fn readPeeker() : i64 {
             "readPeeker",
         );
         assert!(names.is_empty(), "{names:?}");
+    }
+
+    /// `super(…)` runs a constructor: the array the base stores leaves, the one it only
+    /// reads does not, and a counted handle is shared rather than given.
+    #[test]
+    fn test_collect_moved_out_a_super_argument_leaves_when_the_base_keeps_it() {
+        let names = moved_out_names(
+            "class Tag { pub n : i64; Tag(n : i64) { self.n = n; } }
+class Base {
+    pub kept : i64[];
+    pub held : Shared<Tag>;
+    pub n : i64;
+    Base(own kept : i64[], read : i64[], held : Shared<Tag>) {
+        self.kept = kept;
+        self.held = held;
+        self.n = read[0];
+    }
+}
+class Derived extends Base {
+    Derived(n : i64) {
+        let given : i64[] = new i64[n];
+        let lent : i64[] = new i64[n];
+        let counted : Shared<Tag> = share new Tag(n);
+        super(own given, lent, counted);
+    }
+}
+fn main() : i64 { let d = new Derived(3); return d.n; }
+",
+            "Derived::__ctor",
+        );
+        assert_eq!(names, ["given"]);
     }
 }

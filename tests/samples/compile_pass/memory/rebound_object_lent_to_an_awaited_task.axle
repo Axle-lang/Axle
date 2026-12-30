@@ -1,0 +1,79 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 5
+// EXPECTED_STDOUT: 5
+// EXPECTED_STDOUT: 5
+// EXPECTED_STDOUT: 14
+// EXPECTED_STDOUT: 3
+// ALLOC_BALANCED
+//
+// A variable lent to a task and given another object later: each object is
+// released once, after the tasks that read it have ended.
+
+class Cell {
+    pub v : i32;
+    Cell(v : i32) { self.v = v; }
+    drop() { self.v = -7; }
+}
+
+fn read(c : Cell) : i32 { return c.v; }
+
+fn readLater(c : Cell) : i32 {
+    await spawn sleep(5);
+    return c.v;
+}
+
+/// Rebound once the task has ended.
+fn reboundAfterTheAwait() : i32 {
+    var c = new Cell(5);
+    let task = spawn read(c);
+    let seen = await task;
+    c = new Cell(9);
+    return seen;
+}
+
+/// Rebound while the task still reads the first object.
+fn reboundUnderTheTask() : i32 {
+    var c = new Cell(5);
+    let task = spawn readLater(c);
+    c = new Cell(9);
+    return await task;
+}
+
+/// Awaited where it is launched.
+fn awaitedOnTheSpot() : i32 {
+    var c = new Cell(5);
+    let seen = await spawn readLater(c);
+    c = new Cell(9);
+    return seen;
+}
+
+/// Each object is lent to a task of its own.
+fn eachObjectLent() : i32 {
+    var c = new Cell(5);
+    let first = spawn readLater(c);
+    c = new Cell(9);
+    let second = spawn readLater(c);
+    return await first + await second;
+}
+
+fn firstOf(numbers : i32[]) : i32 {
+    await spawn sleep(5);
+    return numbers[0];
+}
+
+/// An array replaced under the task that reads it.
+fn arrayReboundUnderTheTask() : i32 {
+    var numbers : i32[] = [3, 4];
+    let task = spawn firstOf(numbers);
+    numbers = [8, 9, 10];
+    return await task;
+}
+
+fn main() : i32 {
+    println(reboundAfterTheAwait());
+    println(reboundUnderTheTask());
+    println(awaitedOnTheSpot());
+    println(eachObjectLent());
+    println(arrayReboundUnderTheTask());
+    return 0;
+}

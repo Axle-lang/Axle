@@ -1,0 +1,98 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 12 dropped
+// ALLOC_BALANCED
+//
+// A variable declared at `null`, or with no value, owns what a store gives it later.
+// The value is released at the end of the scope on every path that stored one, before
+// each new value of a loop, and never when the variable only looks at an object that
+// somebody else holds.
+
+class Tally {
+    pub count : i64;
+    Tally() { self.count = 0; }
+}
+
+class Node {
+    pub n : i64;
+    tally : Shared<Tally>;
+
+    Node(n : i64, tally : Shared<Tally>) {
+        self.n = n;
+        self.tally = tally;
+    }
+
+    drop() { self.tally.count = self.tally.count + 1; }
+}
+
+fn make(n : i64, tally : Shared<Tally>) : Node {
+    var k : i64 = 0;
+    while (k < n) { k = k + 1; }
+    return new Node(k, tally);
+}
+
+fn row(n : i64) : i64[] {
+    var xs : i64[] = new i64[n];
+    xs[0] = n;
+    return xs;
+}
+
+/// Two calls make a node, two leave the null.
+fn in_a_branch(n : i64, tally : Shared<Tally>) : i64 {
+    var t : Node | null = null;
+    if (n > 1) { t = make(n, tally); }
+    if (t != null) { return t.n; }
+    return 0;
+}
+
+/// Each turn releases the node of the turn before.
+fn in_a_loop(tally : Shared<Tally>) : i64 {
+    var last : Node | null = null;
+    for i of 0..5 { last = make(i as i64, tally); }
+    if (last != null) { return last.n; }
+    return 0;
+}
+
+/// Cleared by hand between two values.
+fn cleared(tally : Shared<Tally>) : i64 {
+    var t : Node | null = null;
+    for i of 0..3 {
+        t = make(i as i64, tally);
+        t = null;
+    }
+    if (t != null) { return t.n; }
+    return 3;
+}
+
+/// Lent on one path, made on the other: only the made node is this body's.
+fn lent_or_made(n : i64, theirs : Node, tally : Shared<Tally>) : i64 {
+    var t : Node | null = null;
+    if (n > 0) { t = theirs; } else { t = make(7, tally); }
+    if (t != null) { return t.n; }
+    return 0;
+}
+
+/// No value at all until one branch or the other gives it one.
+fn no_first_value(n : i64) : i64 {
+    var xs : i64[];
+    if (n > 0) { xs = row(n); } else { xs = row(1); }
+    return xs[0];
+}
+
+fn run(tally : Shared<Tally>) : i64 {
+    var sum : i64 = 0;
+    for i of 0..4 { sum += in_a_branch(i as i64, tally); }
+    sum += in_a_loop(tally);
+    sum += cleared(tally);
+    let mine = make(2, tally);
+    sum += lent_or_made(1, mine, tally);
+    sum += lent_or_made(0, mine, tally);
+    sum += no_first_value(4) + no_first_value(0);
+    return sum + mine.n;
+}
+
+fn main() : i32 {
+    let tally : Shared<Tally> = share new Tally();
+    let sum = run(tally);
+    Console::println("${tally.count} dropped");
+    return (sum - 28) as i32;
+}

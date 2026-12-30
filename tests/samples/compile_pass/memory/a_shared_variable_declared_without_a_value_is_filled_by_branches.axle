@@ -1,0 +1,116 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: d1
+// EXPECTED_STDOUT: branches 1
+// EXPECTED_STDOUT: d2
+// EXPECTED_STDOUT: branches 2
+// EXPECTED_STDOUT: d8
+// EXPECTED_STDOUT: attempted 8
+// EXPECTED_STDOUT: d3
+// EXPECTED_STDOUT: attempted 3
+// EXPECTED_STDOUT: d9
+// EXPECTED_STDOUT: caught 9
+// EXPECTED_STDOUT: d4
+// EXPECTED_STDOUT: caught 4
+// EXPECTED_STDOUT: d20
+// EXPECTED_STDOUT: d21
+// EXPECTED_STDOUT: refilled 21
+// EXPECTED_STDOUT: aliased 30
+// EXPECTED_STDOUT: d6
+// EXPECTED_STDOUT: aliased 6
+// EXPECTED_STDOUT: leaves 0
+// EXPECTED_STDOUT: d7
+// EXPECTED_STDOUT: leaves 7
+// EXPECTED_STDOUT: d30
+// A `Shared<T>` variable may be declared without a value and given one on each path: by
+// the branches of an `if`, by a `try` or its handler, by an inline `catch`. Each object
+// runs its `drop()` when the last handle on it goes.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        println("d${self.v}");
+    }
+}
+
+fn made(v : i32) : Shared<Node> ! Exception {
+    if (v > 9) { throw Exception("too many"); }
+    return share new Node(v);
+}
+
+fn branches(first : bool) : i32 {
+    var node : Shared<Node>;
+    if (first) {
+        node = share new Node(1);
+    } else {
+        node = share new Node(2);
+    }
+    return node.v;
+}
+
+fn attempted(v : i32) : i32 {
+    var node : Shared<Node>;
+    try {
+        node = made(v);
+    } catch _ : Exception {
+        node = share new Node(3);
+    }
+    return node.v;
+}
+
+fn caught(v : i32) : i32 {
+    let node = made(v) catch _ {
+        share new Node(4);
+    };
+    return node.v;
+}
+
+// The second store gives back the object the first one brought.
+fn refilled(v : i32) : i32 {
+    var node : Shared<Node>;
+    if (v > 0) {
+        node = share new Node(v);
+    } else {
+        node = share new Node(5);
+    }
+    node = share new Node(v + 1);
+    return node.v;
+}
+
+// Two names hold the object: it goes with the second.
+fn aliased(held : Shared<Node>, takes : bool) : i32 {
+    var node : Shared<Node>;
+    if (takes) {
+        node = held;
+    } else {
+        node = share new Node(6);
+    }
+    return node.v;
+}
+
+// The path that leaves early has nothing to give back.
+fn leaves(early : bool) : i32 {
+    var node : Shared<Node>;
+    if (early) { return 0; }
+    node = share new Node(7);
+    return node.v;
+}
+
+fn main() : i32 {
+    println("branches ${branches(true)}");
+    println("branches ${branches(false)}");
+    println("attempted ${attempted(8)}");
+    println("attempted ${attempted(10)}");
+    println("caught ${caught(9)}");
+    println("caught ${caught(10)}");
+    println("refilled ${refilled(20)}");
+    let held = share new Node(30);
+    println("aliased ${aliased(held, true)}");
+    println("aliased ${aliased(held, false)}");
+    println("leaves ${leaves(true)}");
+    println("leaves ${leaves(false)}");
+    return 0;
+}

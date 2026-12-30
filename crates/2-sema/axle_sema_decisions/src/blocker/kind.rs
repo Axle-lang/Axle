@@ -163,12 +163,18 @@ pub enum Blocker {
     /// A choice yields an object this frame made on one branch and somebody
     /// else's on another, so no one release serves both.
     ChoiceMixesOwners,
+    /// Something else may hold what a slot of the array holds, so the array
+    /// releases none of its slots.
+    SlotMayHaveAnotherOwner,
     /// A store on some paths only gives the name storage of another owner, and
     /// the name leaves or is copied where no flag can follow it.
     LoanNoFlagFollows,
     /// Another name, a parameter's holder or a capture may hold the environment
     /// of the function value too.
     EnvironmentHeldElsewhere,
+    /// An exit hands out a part of a counted object, and the part has no count of
+    /// its own: the handle is kept, and nobody gives its count back.
+    HandedOutPartHasNoCount,
     /// The byte size is not known at compile time, so no fixed-size tier
     /// applies.
     SizeNotStatic,
@@ -649,6 +655,11 @@ pub enum Blocker {
     TemporaryHasNoName,
     /// The field's holder has no destructor to release its last value.
     HolderHasNoDestructor,
+    /// A task borrows the value and nothing proves the frame waits for it
+    /// before its exit.
+    LentToAnUnjoinedTask,
+    /// Something else holds a part of the value, which releasing it would free.
+    PartHeldElsewhere,
     /// No single rule claims the release of an allocation, which is refused
     /// as an internal error.
     NoSingleReleaser,

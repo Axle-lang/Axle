@@ -46,7 +46,7 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_sema_ownership::ledger::{Claim, Displaced, Origin};
 
-use super::scope::{ExitPaths, ScopeSerial};
+use super::scope::{DecidedBy, ExitPaths, ScopeSerial};
 use crate::hir_passes::memory::drop_insertion::program::collectors::{
     init_reads_projection, peel_to_backed, RootedField,
 };
@@ -103,12 +103,13 @@ enum ReleaseOrigin {
     Acquired,
 }
 
-/// Where a filing registers its cleanup, how its origin is stated, and which
-/// exits run it — the three things the one filing needs besides the binding.
+/// Where a filing registers its cleanup, how its origin is stated, which exits run it
+/// and in what order — what the one filing needs besides the binding.
 struct Filing {
     scope: ScopeSerial,
     origin: ReleaseOrigin,
     paths: ExitPaths,
+    decided: DecidedBy,
 }
 
 impl Walker<'_> {
@@ -174,6 +175,7 @@ impl Walker<'_> {
             scope,
             origin: ReleaseOrigin::Derived,
             paths,
+            decided: DecidedBy::Declaration,
         };
         self.file_release_with(local, init, plan, filing);
     }
@@ -183,9 +185,12 @@ impl Walker<'_> {
     /// the scrutinee's union field. The binder has no initialiser to derive a
     /// provenance from, so the move itself is the acquisition.
     ///
-    /// A struct literal that takes some fields over and carries others is the
-    /// other case: the whole value states no origin, and the fields it took are
-    /// the acquisition its `StackDtorClearing` plan releases.
+    /// Two other bindings have no initialiser that states an origin:
+    ///
+    /// - a struct literal that takes some fields over and carries others: the
+    ///   fields it took are the acquisition its `StackDtorClearing` plan releases;
+    /// - a binding that starts at null (`bindings::null_start`): the null is
+    ///   nobody's, and what a later store gives it is its own.
     ///
     /// The origin is still stated in this module and nowhere else; this is the
     /// second way in through the same door, not a second door.
@@ -194,6 +199,7 @@ impl Walker<'_> {
             scope: self.current_scope(),
             origin: ReleaseOrigin::Acquired,
             paths: ExitPaths::EveryExit,
+            decided: DecidedBy::Declaration,
         };
         self.file_release_with(local, None, plan, filing);
     }
@@ -215,6 +221,7 @@ impl Walker<'_> {
             scope,
             origin: ReleaseOrigin::Acquired,
             paths,
+            decided: DecidedBy::Store,
         };
         self.file_release_with(local, None, plan, filing);
     }
@@ -233,6 +240,7 @@ impl Walker<'_> {
             scope,
             origin: ReleaseOrigin::Derived,
             paths: ExitPaths::EveryExit,
+            decided: DecidedBy::Store,
         };
         self.file_release_with(local, init, plan, filing);
     }
@@ -270,7 +278,7 @@ impl Walker<'_> {
         }
         let claim: Claim = self.releases.claim(Backed::Local(local), plan);
         if claim.is_granted() {
-            self.register_release_in(local, filing.scope, filing.paths);
+            self.register_release_in(local, filing.scope, filing.paths, filing.decided);
         }
     }
 
@@ -335,13 +343,10 @@ impl Walker<'_> {
         }
     }
 
-    /// `true` when `name` is a local holding one count of a `Shared<T>`.
+    /// `true` when `name` is a local holding a count rather than the object.
     fn is_counted(&self, name: &Backed) -> bool {
         match name {
-            Backed::Local(local) => self
-                .local_tys
-                .get(local)
-                .is_some_and(|ty| ty.peel_nullable().is_strong_refcounted()),
+            Backed::Local(local) => self.release_is_a_count(*local),
             Backed::Param(_) | Backed::Field(..) => false,
         }
     }
@@ -437,7 +442,9 @@ mod tests {
 
     use super::*;
     use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
-    use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, Fixture};
+    use crate::hir_passes::memory::drop_insertion::test_support::{
+        local_named, local_operand, Fixture,
+    };
 
     /// The class a stack-promoted value in these tests is an instance of.
     const STACK_CLASS: TypeId = TypeId::new(3);
@@ -499,14 +506,6 @@ mod tests {
             .iter()
             .find(|f| f.name == name)
             .expect("the fixture declares the function")
-    }
-
-    fn local_named(f: &HirFunction, name: &str) -> LocalId {
-        f.locals
-            .iter()
-            .find(|l| l.name == name)
-            .map(|l| l.id)
-            .expect("the fixture declares the local")
     }
 
     /// A binding filed through the acquired door holds the plan it was filed
