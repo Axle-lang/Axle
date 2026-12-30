@@ -3307,7 +3307,7 @@ axle-alloc-stats: live size=40 count=3 kind=block
 
 `axle_hir`, `axle_llvm`, `axle_own` and `axle_facts` each show one side of one function, by its name. An agent that reviews a change holds a file and some lines. It must find the functions, call four tools, and match the answers to the source by hand; so it does not, and reads the source alone.
 
-**What it cost** (a server, 2026-12-25). A change that only removed `as i64` from indexes passed the review of the source, every test and 48.9 million compared lines. The server then died at the first client. The HIR of one function showed it at once: a loop turned into a range copy that takes no reference, next to `free_array [refcount_dec]` (`§1243`). The same change had made an object unfreed in another file (`§1244`). Finding both took a bisection by commit, then by file, then by function, each step a full build.
+**What it cost** (a server, 2026-12-25). A change that only removed `as i64` from indexes passed the review of the source, every test and 48.9 million compared lines. The server then died at the first client. The HIR of one function showed it at once: a loop turned into a range copy that takes no reference, next to `free_array [refcount_dec]`. The same change had made an object unfreed in another file (`§1244`). Finding both took a bisection by commit, then by file, then by function, each step a full build.
 
 **What is needed**: one tool, `axle_inspect`, asked by **scope**.
 
@@ -3339,7 +3339,7 @@ Each row carries its certainty: **proved** by a fact of the compiler, or **to ch
 
 **The change scope** is the most useful one: same project compiled twice, and only what differs is said, « this loop is now a range copy », « this allocation is no longer released », « this index test came back ». On the change above it answers with two lines.
 
-**A check that needs no new analysis**: for each array of counted handles, the HIR must take as many references as it gives back on every path. It would have refused `§1243` in the compiler itself, for every program: worth running in debug builds of the compiler, whatever becomes of the tool.
+**A check that needs no new analysis**: for each array of counted handles, the HIR must take as many references as it gives back on every path. It would have refused that range copy in the compiler itself, for every program: worth running in debug builds of the compiler, whatever becomes of the tool.
 
 **Steps**
 
@@ -3350,7 +3350,7 @@ Each row carries its certainty: **proved** by a fact of the compiler, or **to ch
 
 **What blocks**: IR lines need their source position, which an ordinary build does not carry (see `§1232`). The answer must say which compiler gave it (`§210`), and be paged (`§962`).
 **Not wanted**: a search engine or an index of the code; other tools do it. This one says only what the compiler knows.
-**Guard**: a fixture of two packages with the program of `§1243` in a generic class: asked for the lines of `grow`, the tool names the wrong instance, its caller in the other package and the missing count; asked for the change that removes the cast, it gives that row and no other. A sound file gives no row in Memory.
+**Guard**: a fixture of two packages where a generic class grows an array of `Shared` and counts no reference for the copy: asked for the lines of `grow`, the tool names the wrong instance, its caller in the other package and the missing count; asked for the change that removes the cast, it gives that row and no other. A sound file gives no row in Memory.
 **Where**: `crates/7-dev/axle_mcp/src/tools/`, the query declared once for the command line and the server (`§X1`).
 **Docs**: `crates/7-dev/axle_mcp/README.md`, `docs/internal/overview/introspection.md`.
 **Size**: L, in four steps that each serve alone.

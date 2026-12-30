@@ -13,7 +13,7 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirRangeBinary, PlaceRef};
 use axle_hir::stmt::{HirArrayMoveStmt, HirStmt, HirStmtKind};
 
 use super::recognise::{
-    clone_range, proven_buffer_count, same_element_type, IndexedStore, NormalisedLoop,
+    bitwise_copied_element, clone_range, proven_buffer_count, IndexedStore, NormalisedLoop,
 };
 
 /// Recognise `a[i + dst_off] = a[i + src_off]` — a same-array shift by
@@ -47,9 +47,7 @@ pub(super) fn try_rewrite_array_move(
     if !dst_receiver.ty.is_pointer_like() || !src_receiver.ty.is_pointer_like() {
         return None;
     }
-    if !same_element_type(&dst_receiver.ty, &src_receiver.ty) {
-        return None;
-    }
+    let elem_ty = bitwise_copied_element(&dst_receiver.ty, &src_receiver.ty)?.clone();
 
     // The direction proof above only holds when both indices address
     // the SAME buffer; a shift between two different arrays has no
@@ -78,7 +76,6 @@ pub(super) fn try_rewrite_array_move(
     if !shifted.within_buffer(dst_receiver, buf_counts) {
         return None;
     }
-    let elem_ty = dst_receiver.ty.peel_indexable()?.clone();
     Some(HirStmt::new(
         HirStmtKind::ArrayMove(HirArrayMoveStmt {
             dst: dst_receiver.clone(),
@@ -261,16 +258,21 @@ mod tests {
     }
 
     fn index_load(array_local: u32, idx: HirExpr) -> HirExpr {
+        element_load(array_local, idx, HirType::I32)
+    }
+
+    fn element_load(array_local: u32, idx: HirExpr, elem: HirType) -> HirExpr {
+        let array = HirType::HeapOwned(Box::new(elem.clone()));
         e(
             HirExprKind::Index(HirIndexExpr {
-                receiver: Box::new(local(array_local, arr_ty())),
+                receiver: Box::new(local(array_local, array)),
                 idx: Box::new(idx),
                 idx_signedness: IndexSignedness::default(),
                 check: Stamped::conservative(BoundsCheckPolicy::Checked),
                 len_source: HirLenSource::Unknown,
                 bytes: AccessBytes::default(),
             }),
-            HirType::I32,
+            elem,
         )
     }
 
@@ -297,6 +299,25 @@ mod tests {
         };
         assert_eq!(mv.dst_offset, 0);
         assert_eq!(mv.src_offset, 1);
+    }
+
+    /// The sound shift over handles: each slot moved owes a count, which a
+    /// `memmove` cannot take, so the loop stays.
+    #[test]
+    fn test_shift_left_of_counted_handles_is_not_rewritten() {
+        let shared = HirType::HeapShared(Box::new(HirType::I32));
+        for elem in [shared.clone(), HirType::Nullable(Box::new(shared))] {
+            let array = local(0, HirType::HeapOwned(Box::new(elem.clone())));
+            let read = element_load(0, induction_plus(1, 1), elem.clone());
+            let moved = rewrite_move(
+                &range0(7),
+                &array,
+                &induction_plus(1, 0),
+                &read,
+                &counts(&[(0, 8)]),
+            );
+            assert!(moved.is_none(), "{elem:?} must keep its counted loop");
+        }
     }
 
     /// `a[i+1] = a[i]` — a shift-right: `dst_offset(1) > src_offset(0)`

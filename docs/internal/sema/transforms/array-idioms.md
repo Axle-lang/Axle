@@ -122,6 +122,19 @@ call void @llvm.memcpy.p0.p0.i64(ptr dst, ptr src, i64 N * sizeof(T), i1 false)
 **Conditions**:
 - `dst` and `src` are indexable buffers of the same element type — pointers,
   or arrays with a header or a static count (a dynamic `u8[]` included).
+- **Copying one element is copying its bytes.** `recognise::bitwise_copied_element`
+  is the one door the copy and the shift both pass:
+
+  | Element | Bulk move? | Why |
+  |---|---|---|
+  | a number, `bool`, `char`, `string`, an object | yes | the element store writes the bytes and nothing else |
+  | `Shared<T>`, `Shared<T> \| null` | no | each slot owes a count, which `refcount_balance` takes in front of each element store |
+
+  ```text
+  array_idioms          refcount_balance               scope exit
+  loop kept       ─►    refcount_inc(src[i]) + store ─► one dec per slot   balanced
+  ArrayCopy       ─►    no store to count            ─► one dec per slot   freed in use
+  ```
 - **Bounds.** When the range lies inside both buffers' static counts the copy
   is `BulkBounds::Proven`. Otherwise it is `BulkBounds::Checked`, carrying
   the length source each replaced guard read; `hir_analyses::length::len_source`
@@ -193,6 +206,8 @@ call void @llvm.memmove.p0.p0.i64(ptr a+dst, ptr a+src, i64 N * sizeof(T), i1 fa
 
 **Conditions** — all of them, or the loop is left exactly as it is:
 
+- **Copying one element is copying its bytes**, the same door as the copy
+  pattern: a shift of `Shared<T>` handles keeps its counted loop.
 - **One buffer.** Both receivers peel to the *same* bare local. A shift
   between two different arrays has no aliasing hazard to begin with, and is
   left to the ordinary element copy.

@@ -748,7 +748,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1240` | A graph of objects dropped together is released one block at a time | [`perf.md`](perf.md) |
 | `§1241` | An array filled whole by a copy loop is zeroed first | [`perf.md`](perf.md) |
 | `§1242` | The position of the least element, and a copy in reverse order, are left to scalar code | [`perf.md`](perf.md) |
-| `§1243` | A loop that copies an array of `Shared` becomes a raw copy that counts no reference: the handles are freed while in use | [`bugs.md`](bugs.md) |
 | `§1244` | An object is never freed when the function returns the plain array copy one of its methods made | [`bugs.md`](bugs.md) |
 | `§1245` | No MCP tool answers « what does the compiler make of this region, and what can go wrong there » with the project around it | [`tooling.md`](tooling.md) |
 | `§1246` | The value a field held is never freed once any function names that field's value | [`bugs.md`](bugs.md) |

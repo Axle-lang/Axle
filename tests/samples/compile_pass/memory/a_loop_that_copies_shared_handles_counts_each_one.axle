@@ -1,0 +1,128 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: grown 28 dropped 80
+// EXPECTED_STDOUT: both 56 dropped 160
+// EXPECTED_STDOUT: generic 36 dropped 250
+// A loop that copies an array of `Shared` handles gives each copied slot a
+// count of its own, whatever holds the arrays: the source given up after the
+// copy, the source kept in use, a generic list.
+class Log {
+    pub dropped : i32 = 0;
+}
+
+class Cell {
+    pub n : i32;
+    log : Shared<Log>;
+
+    Cell(n : i32, log : Shared<Log>) {
+        self.n = n;
+        self.log = log;
+    }
+
+    drop() {
+        self.log.dropped = self.log.dropped + 1;
+    }
+}
+
+class Cells {
+    items : Shared<Cell>[];
+
+    Cells(log : Shared<Log>) {
+        self.items = new Shared<Cell>[8];
+        for (i of 0..8) {
+            self.items[i] = share new Cell(i, log);
+        }
+    }
+
+    pub fn grow(mut self, used : i32, capacity : i32) : void {
+        var bigger : Shared<Cell>[] = new Shared<Cell>[capacity];
+        for (i of 0..used) {
+            bigger[i] = self.items[i];
+        }
+        self.items = bigger;
+    }
+
+    pub fn sum(self) : i32 {
+        var total : i32 = 0;
+        for (i of 0..8) {
+            total += self.items[i].n;
+        }
+        return total;
+    }
+}
+
+class List<T> {
+    items : T[];
+    used : i32 = 0;
+
+    List() {
+        self.items = new T[2];
+    }
+
+    pub fn push(mut self, own value : T) : void {
+        if (self.used == (self.items.length as i32)) {
+            var bigger : T[] = new T[self.used * 2];
+            for (i of 0..self.used) {
+                bigger[i] = self.items[i];
+            }
+            self.items = bigger;
+        }
+        self.items[self.used] = value;
+        self.used = self.used + 1;
+    }
+
+    pub fn at(self, i : i32) : T {
+        return self.items[i];
+    }
+}
+
+fn grown(log : Shared<Log>) : i32 {
+    var cells : Cells = new Cells(log);
+    cells.grow(8, 16);
+    cells.grow(8, 32);
+    return cells.sum();
+}
+
+fn both(log : Shared<Log>) : i32 {
+    var from : Shared<Cell>[] = new Shared<Cell>[8];
+    for (i of 0..8) {
+        from[i] = share new Cell(i, log);
+    }
+    var into : Shared<Cell>[] = new Shared<Cell>[8];
+    for (i of 0..8) {
+        into[i] = from[i];
+    }
+    var total : i32 = 0;
+    for (i of 0..8) {
+        total += from[i].n + into[i].n;
+    }
+    return total;
+}
+
+fn generic(log : Shared<Log>) : i32 {
+    var list : List<Shared<Cell>> = new List<Shared<Cell>>();
+    for (i of 0..9) {
+        let cell : Shared<Cell> = share new Cell(i, log);
+        list.push(cell);
+    }
+    var total : i32 = 0;
+    for (i of 0..9) {
+        total += list.at(i).n;
+    }
+    return total;
+}
+
+fn repeated(name : string, round : (Shared<Log>) => i32, log : Shared<Log>) : void {
+    var last : i32 = 0;
+    for (r of 0..10) {
+        last = round(log);
+    }
+    println("${name} ${last} dropped ${log.dropped}");
+}
+
+fn main() : i32 {
+    let log : Shared<Log> = share new Log();
+    repeated("grown", grown, log);
+    repeated("both", both, log);
+    repeated("generic", generic, log);
+    return 0;
+}

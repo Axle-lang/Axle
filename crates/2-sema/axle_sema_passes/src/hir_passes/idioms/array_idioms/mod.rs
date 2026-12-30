@@ -47,6 +47,9 @@
 //!     allocation, neither reassigned ([`alias`]). `@llvm.memcpy` is undefined on
 //!     overlapping operands and an array value is a pointer, so `let b = a; for i
 //!     { b[i] = a[i] }` would copy a buffer onto itself.
+//!   * Copy and shift: copying an element is copying its bytes. A `Shared<T>` slot
+//!     owes a count per copy, so its loop stays and `refcount_balance` counts each
+//!     store ([`recognise::bitwise_copied_element`]).
 //!   * Shift: `a[i + d] = a[i + s]` over the SAME bare local with compile-time
 //!     `d`/`s` rewrites to [`HirStmtKind::ArrayMove`] only when `d < s` — see
 //!     [`array_move`] for the direction proof. The opposite direction is a
@@ -834,5 +837,36 @@ mod tests {
             fn main() : i32 { var a : u8[] = new u8[4]; return twice(a, 2); }
 ";
         assert!(copies_in(src, "twice").is_empty());
+    }
+
+    /// How many bulk copies replace the loop that copies one `element[]` into a
+    /// fresh one.
+    fn copies_of_element(element: &str) -> usize {
+        let src = format!(
+            "class Cell {{ pub n : i32; Cell(n : i32) {{ self.n = n; }} }}
+            fn fill(old : {element}[], n : i32) : i32 {{
+                var grown : {element}[] = new {element}[n * 2];
+                for (i of 0..n) {{ grown[i] = old[i]; }}
+                return grown.length as i32;
+            }}
+            fn main() : i32 {{ var a : {element}[] = new {element}[4]; return fill(a, 4); }}
+"
+        );
+        copies_in(&src, "fill").len()
+    }
+
+    /// Every copied handle owes a count, and only an element store takes one.
+    #[test]
+    fn test_copy_of_counted_handles_keeps_the_loop() {
+        assert_eq!(copies_of_element("Shared<Cell>"), 0);
+        assert_eq!(copies_of_element("(Shared<Cell> | null)"), 0);
+    }
+
+    /// Elements whose copy is their bytes still move as one block.
+    #[test]
+    fn test_copy_of_uncounted_elements_is_one_copy() {
+        for element in ["i32", "f64", "string", "(Cell | null)"] {
+            assert_eq!(copies_of_element(element), 1, "{element}");
+        }
     }
 }
