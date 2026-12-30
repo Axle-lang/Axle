@@ -265,8 +265,8 @@ pub struct HirEnumVariant {
     /// Resolved discriminant (the runtime tag), stamped by sema — explicit
     /// (`Red = 5`) or auto-incremented from the previous variant. Codegen
     /// emits this value for a variant reference and compares against it in
-    /// `match`.
-    pub discriminant: i64,
+    /// `match`. Held wider than any backing type, so the whole of `u64` keeps its value.
+    pub discriminant: i128,
     pub span: Span,
 }
 

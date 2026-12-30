@@ -87,11 +87,7 @@ pub(in crate::hir_builder) fn enum_def(
         variants.push(HirEnumVariant {
             name: v.name.clone(),
             fields,
-            // Narrowed, not widened: the field is stamped at the backing type's width,
-            // and `admits_integer` above proved the value fits a backing type no wider than
-            // `i64`. A value that still does not convert has already been reported, so `0`
-            // stands in for a variant the program will not compile with.
-            discriminant: i64::try_from(discriminant).unwrap_or(0),
+            discriminant,
             span: v.span,
         });
     }
@@ -272,7 +268,7 @@ mod tests {
         let src = "enum Level as i32 { Lo = 5, Mid, Hi }\n";
         let hir = analyze_code(src).expect("seeded auto-increment enum compiles");
         let vs = variants(enum_def(&hir, "Level"));
-        let discs: Vec<(String, i64)> = vs
+        let discs: Vec<(String, i128)> = vs
             .iter()
             .map(|v| (v.name.clone(), v.discriminant))
             .collect();

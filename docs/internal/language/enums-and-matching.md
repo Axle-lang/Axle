@@ -26,7 +26,8 @@ Each variant carries a **discriminant** (its runtime tag): an explicit
 `= <const int>` (a literal or a constant fold of literals, e.g. `1 << 4`),
 otherwise one more than the previous variant (`Red` → 0, `Green` → 5,
 `Blue` → 6). Two variants may not share a discriminant, and each must fit
-the backing type.
+the backing type. The HIR holds it as an `i128`, wider than every backing type, so the upper half of
+`u64` keeps its value from the declaration to the stored tag.
 
 An enum whose variants carry no payload also receives `E::from(raw) : E | null`,
 synthesised by the parser (`axle_parser::declarations::structs::enum_from`):

@@ -36,9 +36,7 @@ pub(crate) fn scoped_path<'ctx, 'hir>(
         .ok_or_else(|| internal_err(msg::enum_backing_not_int(namespace)))?;
     // `const_exact` keeps a negative tag at the backing width, so a `match` arm
     // sees the same bit pattern.
-    let tag = cg
-        .ir()
-        .const_exact(int_ty, i128::from(variant.discriminant))?;
+    let tag = cg.ir().const_exact(int_ty, variant.discriminant)?;
     // The kernel asserts the tag-first layout shared with `enum_ctor`.
     let enum_st = cg
         .mcg

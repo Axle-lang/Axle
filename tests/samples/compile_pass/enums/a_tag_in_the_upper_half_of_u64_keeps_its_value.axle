@@ -1,0 +1,57 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 9223372036854775807
+// EXPECTED_STDOUT: 9223372036854775808
+// EXPECTED_STDOUT: 18446744073709551615
+// EXPECTED_STDOUT: 0
+// EXPECTED_STDOUT: below above last zero
+// EXPECTED_STDOUT: above none
+// EXPECTED_STDOUT: 7
+// ALLOC_BALANCED
+
+// A `u64` tag may be past what a signed integer of that width holds: it is stored, cast,
+// matched and converted back as the number that was written.
+enum Edge as u64 {
+    Below = 9223372036854775807,
+    // One more than the variant before it.
+    Above,
+    Last = 18446744073709551615,
+    Zero = 0,
+}
+
+enum Slot as u64 {
+    Full(i32) = 9223372036854775808,
+    Empty = 0,
+}
+
+fn name(edge : Edge) : string {
+    return match edge {
+        Edge::Below => "below",
+        Edge::Above => "above",
+        Edge::Last => "last",
+        Edge::Zero => "zero",
+    };
+}
+
+fn nameOf(raw : u64) : string {
+    let edge = Edge::from(raw);
+    if (edge == null) { return "none"; }
+    return name(edge);
+}
+
+fn valueIn(slot : Slot) : i32 {
+    return match slot {
+        Slot::Full(n) => n,
+        Slot::Empty => 0,
+    };
+}
+
+fn main() : i32 {
+    println(Edge::Below as u64);
+    println(Edge::Above as u64);
+    println(Edge::Last as u64);
+    println(Edge::Zero as u64);
+    println("${name(Edge::Below)} ${name(Edge::Above)} ${name(Edge::Last)} ${name(Edge::Zero)}");
+    println("${nameOf(9223372036854775808)} ${nameOf(5)}");
+    println(valueIn(Slot::Full(7)) + valueIn(Slot::Empty));
+    return 0;
+}

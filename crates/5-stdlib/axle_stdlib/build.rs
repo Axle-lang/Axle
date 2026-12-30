@@ -887,7 +887,7 @@ fn prediscover_stdlib_classes(
                         .as_ref()
                         .map(ast_type_to_shallow_ref)
                         .unwrap_or(HirTypeRef::I32);
-                    let mut variants: Vec<(String, i64)> = Vec::with_capacity(e.variants.len());
+                    let mut variants: Vec<(String, i128)> = Vec::with_capacity(e.variants.len());
                     let mut next: i128 = 0;
                     for v in &e.variants {
                         let disc = match &v.discriminant {
@@ -900,11 +900,7 @@ fn prediscover_stdlib_classes(
                             None => next,
                         };
                         next = next_enum_discriminant(disc);
-                        // Folded at the literal's width to match sema; a
-                        // discriminant no `i64` can name fits no backing type
-                        // either — sema reports it, and `0` keeps the table's
-                        // shape rather than dropping a variant.
-                        variants.push((v.name.clone(), i64::try_from(disc).unwrap_or(0)));
+                        variants.push((v.name.clone(), disc));
                     }
                     enums.push(HirTypeExport {
                         name: e.name.clone(),

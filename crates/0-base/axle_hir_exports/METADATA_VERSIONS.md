@@ -1792,3 +1792,13 @@ the variant, and misplace every node behind it. `PINNED_SCHEMA_VERSION` moves wi
 **What the mis-decode would have cost:** a 108 reader would take a retained argument for one the
 callee owns alone, and refuse a program that reads it after the call. `PINNED_SCHEMA_VERSION` moves
 with it.
+
+## 110 — an enum tag is held wider than any backing type
+
+**What changed:** `HirEnumVariant::discriminant`, the tag of `HirExprKind::EnumCtor` and of
+`HirPattern::EnumVariant`, and the tags of `HirTypeExportKind::Enum` are `i128` where they were `i64`.
+
+**Why the bytes move:** each tag takes the encoding of a wider integer.
+
+**What the mis-decode would have cost:** a 109 reader would take the rest of a tag for the variants
+or the payload behind it. `PINNED_SCHEMA_VERSION` moves with it.

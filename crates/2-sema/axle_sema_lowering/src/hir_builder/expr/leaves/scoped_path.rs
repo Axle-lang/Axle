@@ -290,7 +290,7 @@ fn payload_enum_variant(
     ctx: &LowerCtx,
     ns_id: TypeId,
     name: &str,
-) -> Option<(VariantIndex, i64, usize, String)> {
+) -> Option<(VariantIndex, i128, usize, String)> {
     ctx.program.resolved_def(ns_id).and_then(|def| match def {
         HirTypeDef::Enum {
             name: enum_name,
@@ -356,7 +356,7 @@ mod tests {
     /// table and the naming map; return its `TypeId`.
     fn declare_color_enum(ctx: &mut LowerCtx) -> axle_hir_core::ids::TypeId {
         use axle_hir::program::{HirEnumVariant, HirTypeDef};
-        let variant = |name: &str, disc: i64| HirEnumVariant {
+        let variant = |name: &str, disc: i128| HirEnumVariant {
             name: name.into(),
             fields: vec![],
             discriminant: disc,

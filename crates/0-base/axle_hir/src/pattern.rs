@@ -124,7 +124,7 @@ pub enum HirPattern {
     EnumVariant {
         enum_ty: TypeId,
         variant_index: VariantIndex,
-        discriminant: i64,
+        discriminant: i128,
         bindings: Vec<(FieldIndex, LocalId)>,
     },
     /// A pattern shape sema recognised structurally but codegen cannot

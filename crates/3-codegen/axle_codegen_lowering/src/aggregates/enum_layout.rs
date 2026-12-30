@@ -24,7 +24,7 @@ pub(crate) struct VariantSelector {
     /// [`variant_payload_struct`] lays the payload out from.
     pub index: VariantIndex,
     /// The tag value an instance of this variant carries.
-    pub discriminant: i64,
+    pub discriminant: i128,
 }
 
 /// The payload of one enum variant as LLVM sees it.

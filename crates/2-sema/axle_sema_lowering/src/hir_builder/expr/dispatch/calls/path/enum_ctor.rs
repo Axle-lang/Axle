@@ -69,7 +69,7 @@ struct ResolvedVariant<'a> {
     enum_name: &'a str,
     variant: &'a str,
     variant_index: VariantIndex,
-    discriminant: i64,
+    discriminant: i128,
     field_tys: &'a [HirType],
 }
 

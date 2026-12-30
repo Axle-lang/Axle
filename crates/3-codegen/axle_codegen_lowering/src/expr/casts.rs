@@ -976,7 +976,7 @@ mod tests {
     /// negative number.
     #[test]
     fn test_enum_to_int_unsigned_backing_zero_extends_the_tag() {
-        const HIGH_BIT_DISCRIMINANT: i64 = 200;
+        const HIGH_BIT_DISCRIMINANT: i128 = 200;
         let mut hir = HirProgram::new();
         let e_id = hir.add_type(HirTypeDef::Enum {
             name: "E".into(),

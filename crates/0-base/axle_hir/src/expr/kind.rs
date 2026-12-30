@@ -70,7 +70,7 @@ pub enum HirExprKind {
     EnumCtor {
         enum_ty: TypeId,
         variant_index: VariantIndex,
-        discriminant: i64,
+        discriminant: i128,
         payload: Vec<HirExpr>,
     },
     /// `self` — the method/constructor receiver.

@@ -101,7 +101,7 @@ fn test_enum_tags_lockstep_every_exported_table_matches_the_owning_lowering() {
             else {
                 unreachable!("`find_enum_any_module` returns an enum export");
             };
-            let lowered: Vec<(String, i64)> = variants
+            let lowered: Vec<(String, i128)> = variants
                 .iter()
                 .map(|v| (v.name.clone(), v.discriminant))
                 .collect();

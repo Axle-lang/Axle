@@ -365,7 +365,7 @@ fn test_match_enum_missing_variant_named() {
     use crate::hir_builder::scope::{Symbol, SymbolKind};
 
     let mut ctx = LowerCtx::new();
-    let variant = |name: &str, d: i64| HirEnumVariant {
+    let variant = |name: &str, d: i128| HirEnumVariant {
         name: name.into(),
         fields: vec![],
         discriminant: d,
@@ -427,7 +427,7 @@ fn nullable_enum_scrutinee(ctx: &mut LowerCtx) -> Expression {
 
     use crate::hir_builder::scope::{Symbol, SymbolKind};
 
-    let variant = |name: &str, d: i64| HirEnumVariant {
+    let variant = |name: &str, d: i128| HirEnumVariant {
         name: name.into(),
         fields: vec![],
         discriminant: d,
