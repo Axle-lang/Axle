@@ -643,9 +643,9 @@ pub fn fnval_adapter_name(fid: u32) -> String {
     format!("{}{}", FNVAL_ADAPTER_PREFIX, fid)
 }
 
-/// Prefix for the internal-linkage functions that release an owned `T[]`
-/// coroutine frame slot. The teardown descriptor names one in the entry's
-/// destructor word ([`super::SLOT_DROP_ARRAY`]); it walks the elements the
+/// Prefix for the internal-linkage functions that release an owned `T[]` held
+/// by a coroutine frame slot or by a result nobody consumes. The destructor word
+/// beside the release names one ([`super::SLOT_DROP_ARRAY`]); it walks the elements the
 /// array owns and frees the buffer, so the runtime needs to know neither.
 pub const ARRAY_DROP_THUNK_PREFIX: &str = "__axle_array_drop_";
 

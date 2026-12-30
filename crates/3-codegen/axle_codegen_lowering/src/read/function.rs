@@ -10,8 +10,8 @@ use axle_hir_core::tables::intrinsics::IntrinsicLowering;
 use axle_hir_core::ty::{HirType, SlotWindow};
 use axle_hir_core::verdict::{
     CallConvention, FailureRecord, FrameArrayDrop, FrameFieldDrop, HirFunctionKind, InlineHint,
-    InlineRequest, PurityInfo, ReturnPointerClaim, SelfAbiKind, SlotDropKind, TerminationInfo,
-    TraitReleaseBody,
+    InlineRequest, PurityInfo, ReturnPointerClaim, SelfAbiKind, TerminationInfo, TraitReleaseBody,
+    ValueRelease,
 };
 
 use axle_hir::expr::ClosureEnvLayout;
@@ -156,8 +156,8 @@ pub(crate) fn frame_array_drops(f: &HirFunction) -> &[FrameArrayDrop] {
 /// Stamped by `machine_lowering` beside the frame drops: the result is invisible
 /// to the frame's own teardown, so the release rides in `axle_coro_create`'s
 /// arguments.
-pub(crate) fn machine_result_drop(f: &HirFunction) -> Option<SlotDropKind> {
-    f.machine_result_drop
+pub(crate) fn machine_result_drop(f: &HirFunction) -> Option<&ValueRelease> {
+    f.machine_result_drop.as_ref()
 }
 
 /// The kind of function — free, method, constructor, destructor, static method

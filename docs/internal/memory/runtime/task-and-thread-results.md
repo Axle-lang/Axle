@@ -59,6 +59,33 @@ still releases, and every release site below refuses it.
 Each refusal is a leak: the value stays with whoever made it, or with nobody. It is
 never a second release.
 
+### An array nobody awaits
+
+No statement of a body frees an array a task returned and nobody took, so its release is a fact
+of the function that returns it.
+
+```text
+ drop_insertion          HirFunction::returned_array_cleanup
+   │                       Some(what each slot is owed), or None: maybe somebody else's
+   ▼
+ returned_array_release  ValueRelease::Array(the type, what each slot is owed)
+   │
+   ├─ a machine ───────► machine_result_drop
+   ├─ a task ──────────► SpawnResult::Handed { unclaimed }
+   └─ a thread ────────► SpawnResult::Discarded(Walked)
+```
+
+Two proofs, the ones an awaited result is released under:
+
+| Question | Proof | When it fails |
+|---|---|---|
+| is the buffer the caller's? | `returns_fresh`, the set `CalleeVerdicts` holds | nothing is released |
+| are the slots the array's own? | `OwnedArrayProducers` | the buffer and the counted slots are released, and an object in a slot is left |
+
+A string in a slot is always left: no producer proof covers a `string[]`.
+
+Guard: `compile_pass/concurrency/array_result_nobody_awaits_is_released.axle`.
+
 ### A handle held in a field
 
 A `Future<T>` field is proven when it is written somewhere and every store into it, anywhere

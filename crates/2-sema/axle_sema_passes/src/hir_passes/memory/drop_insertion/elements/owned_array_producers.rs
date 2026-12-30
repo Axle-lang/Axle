@@ -95,7 +95,7 @@ impl OwnedArrayProducers {
     }
 
     /// `true` when `function` is one of them.
-    pub(super) fn contains(&self, function: FunctionId) -> bool {
+    pub(in super::super) fn contains(&self, function: FunctionId) -> bool {
         self.functions.contains(&function)
     }
 
@@ -137,6 +137,8 @@ impl Candidate<'_> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::verdict::ArrayElementCleanup;
+
     use crate::hir_passes::memory::drop_insertion::test_support::with_program_tables;
     use crate::tests;
 
@@ -176,6 +178,40 @@ fn main() : i32 { return outer()[0].v - 3; }
         for name in ["inner", "middle", "outer"] {
             assert!(is_producer(CHAIN, name), "{name}");
         }
+    }
+
+    /// What each function's stamp says of the array it returns: an array of the
+    /// caller's releases its slots under the producer's proof, and an array
+    /// somebody else holds is stamped nothing.
+    #[test]
+    fn test_returned_array_cleanup_follows_both_proofs() {
+        let program = tests::analyze_code_uninlined(&format!(
+            "{ITEM}class Shelf {{ pub items : i32[]; Shelf() {{ self.items = new i32[2]; }} }}
+fn numbers() : i32[] {{ return new i32[3]; }}
+fn items() : Item[] {{ return [new Item(1)]; }}
+fn given(own item : Item) : Item[] {{ return [item]; }}
+fn held(shelf : Shelf) : i32[] {{ return shelf.items; }}
+fn count() : i32 {{ return 3; }}
+fn main() : i32 {{
+    let shelf = new Shelf();
+    let item = new Item(2);
+    return numbers()[0] + items()[0].v + given(own item)[0].v + held(shelf)[0] + count();
+}}
+"
+        ));
+        let stamp = |name: &str| {
+            tests::user_fn(&program, name)
+                .returned_array_cleanup
+                .clone()
+        };
+        assert_eq!(stamp("numbers"), Some(ArrayElementCleanup::None));
+        assert!(matches!(
+            stamp("items"),
+            Some(ArrayElementCleanup::DtorThenFree(_))
+        ));
+        assert_eq!(stamp("given"), Some(ArrayElementCleanup::None));
+        assert_eq!(stamp("held"), None);
+        assert_eq!(stamp("count"), None);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! What a value is owed when it is released: a coroutine's pieces, an array's
-//! elements and the evidence their release requires, the decrement that frees,
+//! elements and the evidence their release requires, a value nobody consumes, the
+//! decrement that frees,
 //! the shared release of a trait's objects, what a launch owes an argument, the
 //! way a value leaves its frame, and who releases the block a constructor
 //! abandons by raising.
@@ -12,3 +13,4 @@ pub mod handed_release;
 pub mod last_drop;
 pub mod trait_release;
 pub mod unwind_owner;
+pub mod value_release;

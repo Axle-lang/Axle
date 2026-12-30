@@ -15,13 +15,15 @@ use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::{MACHINE_FRAME_PARAM_ID, MACHINE_FRAME_PARAM_NAME};
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{FrameArrayDrop, FrameFieldDrop, MachineForm, SlotDropKind};
+use axle_hir_core::verdict::{FrameArrayDrop, FrameFieldDrop, MachineForm};
 
 use axle_hir::program::{HirFunction, HirParameter, HirProgram, NodeIdAllocator};
 use axle_hir::stmt::HirBlock;
 
 use crate::error::SemanticError;
-use crate::hir_analyses::memory::launch_result::{result_may_borrow_arguments, ResultOwner};
+use crate::hir_analyses::memory::launch_result::{
+    release_of_result, result_may_borrow_arguments, ResultOwner,
+};
 
 use super::frame::departure_hoist::DepartureFacts;
 use super::frame::flag_classes::FlagClasses;
@@ -111,12 +113,12 @@ pub(super) fn lower_one(
 
     // 5. Signature and frame stamps.
     let f = &mut program.functions[idx];
-    let result_drop = match result_owner {
-        ResultOwner::Consumer => {
-            SlotDropKind::of_value(&f.return_type, &program.stdlib_handle_classes)
-        }
-        ResultOwner::Unproven => None,
-    };
+    let result_drop = release_of_result(
+        &f.return_type,
+        result_owner,
+        Some(f),
+        &program.stdlib_handle_classes,
+    );
     become_resume(f, machine, layout.type_id, span);
     f.set_frame_drops(frame_drops);
     f.set_frame_array_drops(array_drops);
@@ -198,5 +200,6 @@ fn become_resume(f: &mut HirFunction, machine: HirBlock, frame: TypeId, span: Sp
     // resume code in its place: kept, it puts `noalias` on an `i64`, which LLVM
     // rejects. `drop_insertion` read it before this pass ran.
     f.withdraw_returns_fresh_alloc();
+    f.set_returned_array_cleanup(None);
     f.set_machine(MachineForm::Resume { frame });
 }

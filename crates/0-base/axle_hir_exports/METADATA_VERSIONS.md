@@ -1771,3 +1771,14 @@ new one.
 
 **What the mis-decode would have cost:** a 106 reader meeting that index would refuse the blob as
 corrupt instead of naming the version. `PINNED_SCHEMA_VERSION` moves with it.
+
+## 108 — an unconsumed value may be an array
+
+**What changed:** `SpawnResult::Handed::unclaimed`, `HirFunction::machine_result_drop` and
+`HirJoinCreate::elem_drop` hold an `Option<ValueRelease>` where they held an `Option<SlotDropKind>`.
+
+**Why the bytes move:** each present release is preceded by the index of its variant, and an array
+carries its type and the cleanup of its slots.
+
+**What the mis-decode would have cost:** a blob a 107 reader produced would read the kind's index as
+the variant, and misplace every node behind it. `PINNED_SCHEMA_VERSION` moves with it.

@@ -165,7 +165,7 @@ it has a stack or a frame, since it may hold a lock: the verb abandons the handl
 
 The result is released through the `ResultDrop` a task settles with, decoded
 from the release pair its spawn passed (`axle_task_spawn_releasing`, an
-`SLOT_DROP_*` discriminant and a class destructor — the shape
+`SLOT_DROP_*` discriminant and the function it calls — the shape
 `axle_coro_create` takes), which the block carries to wherever the task
 finishes and a loan carries home. Codegen launches every `spawn` through
 `axle_task_spawn_releasing` or `axle_coro_launch`, with the pair sema stamped on the node

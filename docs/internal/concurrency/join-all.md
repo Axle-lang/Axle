@@ -105,7 +105,7 @@ serialised program cannot keep a stale release.
    children, the element results it collects and the first-by-order exception.
 
    `elem_kind` / `elem_dtor` is the element's release pair —
-   `HirJoinCreate::elem_drop`, the `SlotDropKind` of `T`, the same vocabulary
+   `HirJoinCreate::elem_drop`, the `ValueRelease` of `T`, the same vocabulary
    a coroutine's result carries (`HirFunction::machine_result_drop`) — stamped
    only when every child is a launch the join's function can see and whose
    target is proven to hand its value over; a child returning a field of its
@@ -471,3 +471,4 @@ its own distinct E0739.
 | Item | State | Where it would plug in |
 |---|---|---|
 | Release of aliased child results nobody receives | When `HirJoinCreate::collected` is `Borrowed` (a child may return an alias), `elem_drop` stays `None`, so a dropped or throwing join leaks its collected values rather than releasing them. | A launch-result proof wider than `hir_analyses::memory::launch_result`, consumed by `drop_insertion::program::join_ownership`. |
+| Objects and strings inside an array a child returned and nobody receives | The array's buffer is released and its counted slots are; an object or a string in a slot is left, since the join knows its children hand their arrays over and not what the slots hold. | A slot verdict beside `HirJoinCreate::collected`, read off each child's `HirFunction::returned_array_cleanup`. |

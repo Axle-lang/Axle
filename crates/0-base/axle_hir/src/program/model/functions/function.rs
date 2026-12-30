@@ -16,9 +16,9 @@ use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::tables::intrinsics::IntrinsicLowering;
 use axle_hir_core::ty::{HirType, SlotWindow};
 use axle_hir_core::verdict::{
-    CallConvention, FailureRecord, FpMode, FrameArrayDrop, FrameFieldDrop, Heat, HirFunctionKind,
-    InlineHint, InlineRequest, MachineForm, PointerNullability, Reach, ResultAlias, Retention,
-    SelfAbiKind, SlotDropKind, UnwindOwner, UpsertRole, Wait,
+    ArrayElementCleanup, CallConvention, FailureRecord, FpMode, FrameArrayDrop, FrameFieldDrop,
+    Heat, HirFunctionKind, InlineHint, InlineRequest, MachineForm, PointerNullability, Reach,
+    ResultAlias, Retention, SelfAbiKind, UnwindOwner, UpsertRole, ValueRelease, Wait,
 };
 
 use crate::expr::ClosureEnvLayout;
@@ -318,10 +318,19 @@ pub struct HirFunction {
     /// discards it unawaited — the one payload `drop_insertion` never sees, since
     /// it leaves the frame through the resume's return value. Kept only when the
     /// function is proven to hand its awaiter ownership (`returns_owned_string`,
-    /// `returns_fresh_alloc`, or a `Shared<T>`): an alias gets `None`, a leak
-    /// rather than a second release.
+    /// `returns_fresh_alloc`, `returned_array_cleanup`, or a `Shared<T>`): an
+    /// alias gets `None`, a leak rather than a second release.
     #[serde(default)]
-    pub machine_result_drop: Option<SlotDropKind>,
+    pub machine_result_drop: Option<ValueRelease>,
+    /// `Some` when every return path hands the caller a `T[]` it alone holds:
+    /// what each live slot is owed before the buffer is freed. `None` for any
+    /// other return, and for an array that may be somebody else's.
+    ///
+    /// Read through [`Self::returned_array_release`] by the passes that release
+    /// a result no `await` takes. Not persisted: `drop_insertion` stamps it on
+    /// every body it reads, and a function without one proves nothing.
+    #[serde(skip)]
+    pub returned_array_cleanup: Option<ArrayElementCleanup>,
     /// The owned `T[]` fields of the coroutine frame, with the release the body
     /// performs on each — kept apart from [`Self::frame_drops`] because the
     /// runtime has no primitive for them: codegen emits a function per array and

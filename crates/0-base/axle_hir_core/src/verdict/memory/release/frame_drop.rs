@@ -127,11 +127,10 @@ impl ArrayRelease {
 /// at the crossing. A frame field's kind is the release `drop_insertion` chose
 /// for it (`machine_lowering::frame::release_nulling` reads it off that statement); a
 /// value's kind is [`Self::of_value`]'s reading of its type. A payload with no
-/// runtime counterpart — a `T[]`'s header-bearing buffer — gets no kind rather
-/// than a wrong one: a leak on cancel, never a double free. An array that is a
-/// *frame field* is released through [`FrameArrayDrop`] instead, because
-/// there the body's own release statement says how; a result or a join element
-/// has no such statement and stays unclassified.
+/// runtime counterpart gets no kind rather than a wrong one: a leak on cancel,
+/// never a double free. A `T[]` has none, and is released through a function
+/// codegen emits: [`FrameArrayDrop`] for a frame field,
+/// [`crate::verdict::ValueRelease`] for a result or a join element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SlotDropKind {
     /// An owned `string` — `axle_string_free`.
@@ -225,12 +224,6 @@ impl SlotDropKind {
             Self::Owned(_) => axle_common::abi::SLOT_DROP_OWNED,
         }
     }
-
-    /// The discriminant for an optional kind — [`axle_common::abi::SLOT_DROP_NONE`]
-    /// when there is nothing to release.
-    pub fn abi_discriminant_of(kind: Option<Self>) -> i64 {
-        kind.map_or(axle_common::abi::SLOT_DROP_NONE, Self::abi_discriminant)
-    }
 }
 
 #[cfg(test)]
@@ -289,10 +282,6 @@ mod tests {
             Some(SlotDropKind::String)
         );
         assert_eq!(SlotDropKind::of_value(&HirType::I64, &no_handles), None);
-        assert_eq!(
-            SlotDropKind::abi_discriminant_of(None),
-            axle_common::abi::SLOT_DROP_NONE
-        );
     }
 
     /// A tier-wrapped handle class is an `i64` box-address handle, and an owned

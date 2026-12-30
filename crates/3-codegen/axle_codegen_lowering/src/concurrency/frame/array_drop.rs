@@ -1,12 +1,13 @@
-//! The function that releases an owned `T[]` coroutine frame slot.
+//! The function that releases an owned `T[]` no statement of a body reaches: a
+//! coroutine frame slot, or a result nobody consumes.
 //!
-//! The teardown descriptor ([`super::drop_table`]) names a release per slot, and
-//! the runtime has a primitive for a string, a `Shared<T>` and a single object —
-//! not for an array, whose elements may each own something and whose buffer
-//! carries a header and an allocator tier. So the array's release is emitted
-//! here, as an internal `void (ptr slot_value)` function, and the descriptor's
-//! destructor word points at it (`SLOT_DROP_ARRAY`). The runtime calls it on a
-//! non-null slot and nothing more.
+//! The teardown descriptor ([`super::drop_table`]) and the release pair of a
+//! result ([`super::result_release`]) each name a release, and the runtime has a
+//! primitive for a string, a `Shared<T>` and a single object — not for an array,
+//! whose elements may each own something and whose buffer carries a header and an
+//! allocator tier. So the array's release is emitted here, as an internal
+//! `void (ptr slot_value)` function, and the destructor word points at it
+//! (`SLOT_DROP_ARRAY`). The runtime calls it on a non-null slot and nothing more.
 //!
 //! The body is the one a scope-exit release of the same statement lowers to,
 //! transcribed from what sema recorded ([`ArrayRelease`]): `FreeArray` becomes the
@@ -35,7 +36,7 @@ use crate::error::{msg, CodegenError};
 use crate::labels;
 use crate::ProgramCodegen;
 
-/// The function releasing a slot that holds an array released as `release`.
+/// The function releasing an array the way `release` says.
 pub(super) fn function_for<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     release: &ArrayRelease,

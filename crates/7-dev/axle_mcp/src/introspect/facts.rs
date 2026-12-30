@@ -101,6 +101,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
         frame_drops,
         frame_array_drops,
         machine_result_drop,
+        returned_array_cleanup,
         type_params,
         return_type,
         effective_return_type,
@@ -168,6 +169,7 @@ fn facts_of(unit: &Unit, f: &HirFunction) -> Value {
     // limit.
     record["receiver_retention"] = debug_text(&receiver_retention);
     record["result_alias"] = debug_text(&result_alias);
+    record["returned_array_cleanup"] = debug_text(&returned_array_cleanup);
     record["unwind_owner"] = debug_text(&unwind_owner);
     record["failure_record"] = debug_text(&failure_record);
     record["call_convention"] = debug_text(&call_convention);

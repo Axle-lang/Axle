@@ -26,7 +26,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§527` | A `for … of` variable or a `try` resource cannot be written | 🟢 | sema · loops / try |
 | `§108` | A handle whose index comes out as `i64` keeps its register slot | 🟢 | sema · drop_insertion / stdlib net |
 | `§1103` | A redirect's absolute Location is read after the response that owned it is released | 🟠 | stdlib · net, ownership |
-| `§0.0` | `SlotDropKind::of_value` returns `None` for an array: result discarded without release | 🟢 | sema · launch_result / frame_drop |
 | `§174` | Four `Thread` results remain leaked by choice (tuple, alias, trait slot, `async fn`) | 🟡 | sema · launch_result |
 | `§340` | Two generic classes that are named after their parameter are refused | 🟢 | sema · instantiation |
 | `§281` | A reserved word is reserved everywhere, without grammatical context | 🟢 | front-end · lexer |
@@ -519,44 +518,6 @@ stream, pinned on the `Wire` and not as a count in `ask`.
 **Severity** : 🟢 (one register slot per stream, bounded leak, never a double release).
 
 **Depends on** : none.
-
-### §0.0 — `SlotDropKind::of_value` returns `None` for an array: a discarded result leaks 🟢
-
-A `T[]` returned by a task whose result nobody consumes, a discarded `Future<T[]>` and
-the element of a `join` go through `SlotDropKind::of_value`, which returns `None` for
-an array. A `SpawnResult::Discarded` `T[]` is released by the thunk (`result_release`);
-the forms this path does not cover remain open: the task's `unclaimed_release`, a
-discarded `Future<T[]>` and an element of `join`.
-
-**Where** : `crates/0-base/axle_hir_core/src/verdict/memory/release/frame_drop.rs` (`SlotDropKind`,
-`of_value`, `abi_discriminant`) ; `crates/4-runtime/axle_runtime/src/concurrency/coro/types.rs`
-(`ResultDrop`, which carries neither `Array` nor the per-element walk) ;
-`crates/4-runtime/axle_runtime/src/concurrency/task/tcb.rs` (`ResultRelease`).
-
-**Docs** : `docs/internal/concurrency/event-loop.md` (« A frame's owned fields are
-released on every teardown path, cancel included ») ; `docs/internal/codegen/lowering/concurrency.md`
-(« The teardown descriptor »).
-
-**Repro** : a `Future<i32[]>` coming from an `async fn` that returns a `T[]` (`new T[n]`),
-never awaited: `of_value` names no release for its result.
-
-**What blocks** : the ABI discriminant `SLOT_DROP_ARRAY` exists (one thunk per element
-type, used by frame fields), but `ResultDrop::from_abi` does not decode it, and there is
-no release on the result side: `ResultDrop` knows only `String`, `Shared` and `Owned`.
-The per-array release must be carried there, which means a serialised variant of
-`SlotDropKind` (CONV-005), a bump of `CURRENT_SCHEMA_VERSION` and a rebuild of the four
-staticlibs. It is an ABI change: it waits for a go.
-
-**Guard** : `--alloc-stats` cannot be the oracle: the redirection rewrites only the user
-module, so after the fix the release is made by the runtime, uncounted, and the counter
-would report a leak even when repaired. What stays observable in the corpus is the half
-"no double release, correct value"; the leak is measured as RSS on a gradient of
-discarded results, outside the process.
-
-**Severity** : 🟢 (leak, never a wrong release).
-
-**Depends on** : no open entry; the ABI change is to be decided, and it touches
-`CURRENT_SCHEMA_VERSION` (see `reference.md`, tripwires §14).
 
 ### §466 — A pool of reused cells leaks its moved cells: re-laying a grid grows without end 🟡
 
@@ -1062,7 +1023,7 @@ forces parsing an English message. Moreover, a negative `timeoutMillis` is treat
 **Docs** : `docs/internal/stdlib/net.md`.
 
 **What blocks** : the error classification needs a new return enumeration (a second channel:
-structured code + message), hence a change to the shim's ABI — to be decided like §0.0.
+structured code + message), hence a change to the shim's ABI, to be decided.
 
 **Guard** : a test of the shim that distinguishes at least « certificate » from « timeout »
 without reading the message.
@@ -1199,7 +1160,6 @@ has been updated against the tree.*
 |---|---|---|
 | `§280` | open, declared copy fixed | `let g = spawn work(); let h = g;` now emits a `cancel_future_handle` on the owner (`Flow::rebind`, `Flow::revive_release`, `walk/alias.rs` ; guards `test_abandoned_handle_copy_*` in `handles/abandoned.rs`). Remain open: the assignment `h = g;` (lifetimes not ordered) and `let fs : Future<i32>[] = [ spawn work(), spawn work() ]; await fs[0];`, which emits no cancel for `fs[1]` — the release is indexed by `LocalId`, so there is no element. |
 | `§108` | open | `HANDLE_RAW_INDEX_METHOD = "rawHandle"` (`naming/handles.rs:50`) ; `ReleasedElsewhere::index_escaped` (`axle_sema_facts/src/ownership/locals/released_elsewhere.rs`) ; guard `handle_release_hir.rs::test_a_handle_whose_index_is_read_out_is_released_by_nobody` present. |
-| `§0.0` | open | `ResultDrop` carries only `None`, `String`, `Shared`, `Owned` (`coro/types.rs:30-58`), and its doc says that an array releases nothing; `SlotDrop::from_abi` decodes `SLOT_DROP_ARRAY` for a frame field only. |
 | `§174` | open | `launch_result/proofs.rs`, `handover/fate.rs::thread_result_walk` (l. 93) present; the three tests cited exist (`handover/tests.rs`, `launch_result_ir.rs` ×2); the two `string` result samples exist under `tests/samples/compile_pass/memory/`. |
 | `§340` | open | `axle check` on the repro: `E0001 class ListIterator is not generic`. Guard `compile_fail/generics/mutual_generic_cycle.axle` added. |
 | `§281` | open | `KEYWORDS` contains `type`, `drop`, `malloc`, `free` (`keywords.rs:31,61,63,64`) and `of` (l. 87); `let of : i32 = 1;`: « expected an identifier, found `of` ». |

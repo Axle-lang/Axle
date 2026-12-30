@@ -60,8 +60,10 @@ pub fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) {
     facts.stamp_return_freshness(&mut program.functions);
     facts.stamp_unwind_owners(&mut program.functions);
     facts.stamp_caller_elements(&mut program.functions);
+    let tables = facts.tables(&program.types, &program.stdlib_handle_teardowns);
+    tables.stamp_returned_arrays(&mut program.functions);
     let mut rewriter = FunctionRewriter {
-        tables: facts.tables(&program.types, &program.stdlib_handle_teardowns),
+        tables,
         ids,
         errors,
         unwind_stamps: HashMap::new(),

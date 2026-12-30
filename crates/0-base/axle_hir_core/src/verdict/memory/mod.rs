@@ -33,12 +33,13 @@ pub use sharing::{ClassSharing, SharingSite, SharingWitness, SharingWitnessKind}
 pub use store_shape::StoreShape;
 pub use trait_release::TraitReleaseBody;
 pub use unwind_owner::{LeakReason, UnwindOwner};
+pub use value_release::{UnconsumedArray, ValueRelease};
 
 use allocation::{abandoned, alloc_strategy, allocation_shape, confinement, escape, fill_elision};
 
 use release::{
     departure_kind, element_cleanup, element_ownership, frame_drop, handed_release, last_drop,
-    trait_release, unwind_owner,
+    trait_release, unwind_owner, value_release,
 };
 
 use input_flow::{result_alias, retention};

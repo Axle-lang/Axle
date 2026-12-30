@@ -48,7 +48,7 @@
 
 use std::mem;
 
-use axle_hir_core::verdict::{DiscardedRelease, SlotDropKind, SpawnResult};
+use axle_hir_core::verdict::{DiscardedRelease, HandedRelease, SpawnResult, ValueRelease};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirSpawn};
 use axle_hir::program::HirProgram;
@@ -56,7 +56,7 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
-use super::launch_result::{ResultFacts, ResultOwner, ResultProofs};
+use super::launch_result::{release_of_result, ResultFacts, ResultProofs};
 
 /// Stamp both releases on every launch in every function body.
 ///
@@ -103,10 +103,30 @@ impl LaunchResultStamper<'_> {
             SpawnResult::Handed { .. } => SpawnResult::Handed {
                 unclaimed: self.transferred_release(spawn),
             },
-            walked @ SpawnResult::Discarded(Some(DiscardedRelease::Walked(_))) => walked.clone(),
-            SpawnResult::Discarded(Some(DiscardedRelease::Slot(_)) | None) => {
-                SpawnResult::Discarded(self.transferred_release(spawn).map(DiscardedRelease::Slot))
+            SpawnResult::Discarded(named) => {
+                SpawnResult::Discarded(self.discarded_release(spawn, named.as_ref()))
             }
+        }
+    }
+
+    /// The release of a value no handle carries, `named` being what the escape
+    /// pass left on the launch.
+    ///
+    /// That pass walks an array without a proof about its slots, which the
+    /// callee's stamp may bring.
+    fn discarded_release(
+        &self,
+        spawn: &HirSpawn,
+        named: Option<&DiscardedRelease>,
+    ) -> Option<DiscardedRelease> {
+        let proven = self.transferred_release(spawn);
+        match (named, proven) {
+            (
+                Some(DiscardedRelease::Walked(HandedRelease::Array(_))),
+                Some(array @ ValueRelease::Array(_)),
+            ) => Some(array.into()),
+            (Some(walked @ DiscardedRelease::Walked(_)), _) => Some(walked.clone()),
+            (Some(DiscardedRelease::Slot(_)) | None, proven) => proven.map(DiscardedRelease::from),
         }
     }
 
@@ -116,18 +136,21 @@ impl LaunchResultStamper<'_> {
     ///
     /// A machine carries the answer itself: machine lowering settled it before the
     /// signature that proves it became a resume code.
-    fn transferred_release(&self, spawn: &HirSpawn) -> Option<SlotDropKind> {
+    fn transferred_release(&self, spawn: &HirSpawn) -> Option<ValueRelease> {
         if let HirExprKind::CoroCreate(create) = &spawn.call.kind {
-            return self
-                .program
-                .try_function(create.resume)?
-                .machine_result_drop;
+            let machine = self.program.try_function(create.resume)?;
+            return machine.machine_result_drop.clone();
         }
-        let kind = SlotDropKind::of_value(&spawn.call.ty, &self.program.stdlib_handle_classes)?;
-        match self.proofs.launched_result_owner(&spawn.call) {
-            ResultOwner::Consumer => Some(kind),
-            ResultOwner::Unproven => None,
-        }
+        let callee = self
+            .proofs
+            .function_called_by(&spawn.call)
+            .and_then(|function| self.program.try_function(function));
+        release_of_result(
+            &spawn.call.ty,
+            self.proofs.launched_result_owner(&spawn.call),
+            callee,
+            &self.program.stdlib_handle_classes,
+        )
     }
 }
 
@@ -136,8 +159,10 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
-    use axle_hir_core::ty::HirType;
-    use axle_hir_core::verdict::{ArrayElementCleanup, HandedRelease, LentArguments, SpawnRuntime};
+    use axle_hir_core::ty::{ArraySize, HirType};
+    use axle_hir_core::verdict::{
+        ArrayElementCleanup, LentArguments, SlotDropKind, SpawnRuntime, UnconsumedArray,
+    };
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirCoroCreate};
     use axle_hir::program::HirFunction;
@@ -285,7 +310,7 @@ mod tests {
         assert_eq!(
             launch(&program).result,
             SpawnResult::Handed {
-                unclaimed: Some(SlotDropKind::Owned(Some(class)))
+                unclaimed: Some(ValueRelease::Slot(SlotDropKind::Owned(Some(class))))
             }
         );
     }
@@ -311,7 +336,7 @@ mod tests {
     /// lowering stamped.
     #[test]
     fn test_thread_result_release_machine_value_follows_its_own_stamp() {
-        let released = |stamp: Option<SlotDropKind>| {
+        let released = |stamp: Option<ValueRelease>| {
             let future = HirType::Future(Box::new(owned(TypeId::new(3))));
             let machine = HirFunction {
                 machine_result_drop: stamp,
@@ -325,10 +350,10 @@ mod tests {
                 lent_arguments: LentArguments::default(),
             });
             run(&mut program);
-            launch(&program).result.unclaimed()
+            launch(&program).result.unclaimed().cloned()
         };
-        let object = Some(SlotDropKind::Owned(Some(TypeId::new(3))));
-        assert_eq!(released(object), object);
+        let object = ValueRelease::Slot(SlotDropKind::Owned(Some(TypeId::new(3))));
+        assert_eq!(released(Some(object.clone())), Some(object));
         assert_eq!(released(None), None);
     }
 
@@ -356,6 +381,67 @@ mod tests {
         assert_eq!(launch(&program).result, walk);
     }
 
+    /// A callee stamped as handing over an array and the objects in it, returning
+    /// `T[]`.
+    fn array_factory() -> (HirType, HirFunction) {
+        let class = TypeId::new(3);
+        let array = HirType::Array {
+            elem: Box::new(owned(class)),
+            size: ArraySize::Dynamic,
+        };
+        let entry = HirFunction {
+            returned_array_cleanup: Some(ArrayElementCleanup::DtorThenFree(class)),
+            ..Default::default()
+        };
+        (array, entry)
+    }
+
+    #[test]
+    fn test_thread_result_release_unclaimed_array_follows_the_callee_stamp() {
+        let (array, entry) = array_factory();
+        let release = entry.returned_array_cleanup.clone();
+        let mut proven = launching(array.clone(), entry, SpawnRuntime::Task);
+        run(&mut proven);
+        assert_eq!(
+            launch(&proven).result.unclaimed().cloned(),
+            release.map(
+                |element_cleanup| ValueRelease::Array(Box::new(UnconsumedArray {
+                    array: array.clone(),
+                    element_cleanup,
+                }))
+            )
+        );
+
+        let mut alias = launching(array, HirFunction::default(), SpawnRuntime::Task);
+        run(&mut alias);
+        assert_eq!(launch(&alias).result.unclaimed(), None);
+    }
+
+    /// The escape pass walks a thread's array without knowing what its slots
+    /// hold; the callee's stamp knows.
+    #[test]
+    fn test_thread_result_release_discarded_array_walks_the_slots_the_callee_proved() {
+        let walk = |cleanup| {
+            SpawnResult::Discarded(Some(DiscardedRelease::Walked(HandedRelease::Array(
+                cleanup,
+            ))))
+        };
+        let (array, entry) = array_factory();
+        let cases = [
+            (
+                entry,
+                walk(ArrayElementCleanup::DtorThenFree(TypeId::new(3))),
+            ),
+            (HirFunction::default(), walk(ArrayElementCleanup::None)),
+        ];
+        for (entry, settled) in cases {
+            let mut program = launching(array.clone(), entry, SpawnRuntime::OsThread);
+            launch_mut(&mut program).set_result(walk(ArrayElementCleanup::None));
+            run(&mut program);
+            assert_eq!(launch(&program).result, settled);
+        }
+    }
+
     /// A release left on the node by an earlier compilation is decided again,
     /// never trusted: here the entry proves nothing any more.
     #[test]
@@ -370,7 +456,7 @@ mod tests {
             (
                 SpawnRuntime::Task,
                 SpawnResult::Handed {
-                    unclaimed: Some(stale),
+                    unclaimed: Some(ValueRelease::Slot(stale)),
                 },
                 SpawnResult::Handed { unclaimed: None },
             ),

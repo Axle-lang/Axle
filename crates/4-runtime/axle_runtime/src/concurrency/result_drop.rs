@@ -30,8 +30,8 @@ use crate::{marshal, module_release, refcount};
 #[derive(Clone, Copy)]
 pub enum ResultDrop {
     /// A plain value (a scalar `i64`), or a shape this classification does
-    /// not cover — an array or another composite `Future<T>` result: nothing
-    /// to release. Leak-safe, never a double-free.
+    /// not cover, such as a tuple: nothing to release. Leak-safe, never a
+    /// double-free.
     None,
     /// `result` is an owned `AxleString` pointer (`Future<string>`).
     String,
@@ -40,6 +40,12 @@ pub enum ResultDrop {
     /// `result` is a single owned heap object pointer (`Future<T>` for a
     /// plain class `T`).
     Owned(Option<extern "C" fn(*mut u8)>),
+    /// The value is an owned dynamic `T[]`. The release is the function codegen
+    /// emitted for the array's shape and named in the destructor word: it walks
+    /// the elements the array owns and frees a buffer whose header and
+    /// allocator tier the runtime cannot see. `None` leaks the array rather
+    /// than guess at its layout.
+    Array(Option<extern "C" fn(*mut u8)>),
     /// The value is a word a native minted, such as the handle of a socket, and
     /// the native names the function that takes it back. A null word is the
     /// answer of a native that raised, and the function is not called on it.
@@ -53,8 +59,8 @@ impl ResultDrop {
     /// Read wherever a kind describes a value: a coroutine's result, a join's
     /// element, and — through [`SlotDrop::from_abi`] — a frame slot.
     ///
-    /// The array and collector kinds describe a frame slot, never a value, so a
-    /// value decodes them as [`Self::None`]. A discriminant outside the ABI also
+    /// The collector kind describes a frame slot, never a value, so a value
+    /// decodes it as [`Self::None`]. A discriminant outside the ABI also
     /// releases nothing: a runtime paired with a newer codegen leaks, where
     /// dispatching on a number it cannot interpret could free a value that is
     /// not owned. Codegen writes only the `axle_common::abi` discriminants, so
@@ -64,7 +70,8 @@ impl ResultDrop {
             abi::SLOT_DROP_STRING => Self::String,
             abi::SLOT_DROP_SHARED => Self::Shared(dtor),
             abi::SLOT_DROP_OWNED => Self::Owned(dtor),
-            abi::SLOT_DROP_NONE | abi::SLOT_DROP_JOIN_STATE | abi::SLOT_DROP_ARRAY => Self::None,
+            abi::SLOT_DROP_ARRAY => Self::Array(dtor),
+            abi::SLOT_DROP_NONE | abi::SLOT_DROP_JOIN_STATE => Self::None,
             _unrecognised => Self::None,
         }
     }
@@ -126,6 +133,14 @@ impl ResultDrop {
                     unsafe { module_release::release_module_block(ptr as *mut libc::c_void) };
                 }
             }
+            ResultDrop::Array(release) => {
+                let array = result as *mut u8;
+                // A null is a slot the body released, or a machine that threw
+                // ahead of its `return`.
+                if let (Some(release), false) = (release, array.is_null()) {
+                    release(array);
+                }
+            }
             ResultDrop::Native(release) => {
                 if result != 0 {
                     release(result);
@@ -137,9 +152,31 @@ impl ResultDrop {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use core::cell::Cell;
+    use core::ptr;
 
     use super::*;
+
+    thread_local! {
+        static RELEASED: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
+        static RELEASES: Cell<u32> = const { Cell::new(0) };
+    }
+
+    extern "C" fn record_release(array: *mut u8) {
+        RELEASED.set(array);
+        RELEASES.set(RELEASES.get() + 1);
+    }
+
+    /// The array itself reaches the function codegen emitted, once.
+    #[test]
+    fn test_release_of_an_array_calls_its_function_on_the_array() {
+        let mut buffer = 0_u8;
+        let array = ptr::from_mut(&mut buffer);
+        let release = ResultDrop::from_abi(abi::SLOT_DROP_ARRAY, Some(record_release));
+        // SAFETY: the recording release reads nothing behind the address.
+        unsafe { release.release(array as i64) };
+        assert_eq!((RELEASED.get(), RELEASES.get()), (array, 1));
+    }
 
     /// A native's word goes back to the function it named, and the null of one that
     /// raised goes nowhere.
@@ -159,5 +196,19 @@ mod tests {
             release.release(0);
         }
         assert_eq!(TAKEN_BACK.get(), (HANDLE, 1));
+    }
+
+    /// A machine that threw left no array, and a launch that named no function
+    /// says nobody knows how to release the one there is.
+    #[test]
+    fn test_release_of_an_array_does_nothing_without_an_array_or_a_function() {
+        let mut buffer = 0_u8;
+        let array = ptr::from_mut(&mut buffer) as i64;
+        // SAFETY: neither call has both an address and a function to call on it.
+        unsafe {
+            ResultDrop::from_abi(abi::SLOT_DROP_ARRAY, Some(record_release)).release(0);
+            ResultDrop::from_abi(abi::SLOT_DROP_ARRAY, None).release(array);
+        }
+        assert_eq!(RELEASES.get(), 0);
     }
 }

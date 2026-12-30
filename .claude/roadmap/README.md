@@ -41,7 +41,6 @@ The table below says where each id lives today. It is the only place to update w
 
 | id | Subject | File |
 |---|---|---|
-| `§0.0` | `SlotDropKind::of_value` returns `None` for an array: a discarded result leaks | [`bugs.md`](bugs.md) |
 | `§862` | An array field whose value enters once into a struct literal never again releases what a store moves | [`bugs.md`](bugs.md) |
 | `§841` | A value stored afterwards in a field that a struct literal carries sometimes remains unreleased | [`bugs.md`](bugs.md) |
 | `§842` | The payload of an enum field of a struct is never released | [`bugs.md`](bugs.md) |

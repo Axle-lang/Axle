@@ -27,23 +27,17 @@ pub(crate) use crate::exception::StashedException;
 pub use crate::result_drop::ResultDrop;
 pub(crate) use crate::resume_cells::{PARK_DEP, RESUMING};
 
-/// How the frame teardown releases one descriptor-named slot: a value, an owned
-/// array, or the join collector a join frame holds.
+/// How the frame teardown releases one descriptor-named slot: a value, or the
+/// join collector a join frame holds.
 ///
 /// Decodes the frame descriptor's kind word for a release
 /// ([`spawn_args::names_a_join_collector`] only peeks at it). Separate from
-/// [`ResultDrop`] because a collector box and an array are a frame slot's
-/// content, never a coroutine result or a join element.
+/// [`ResultDrop`] because a collector box is a frame slot's content, never a
+/// coroutine result or a join element.
 #[derive(Clone, Copy)]
 pub(crate) enum SlotDrop {
     /// The slot holds an owned value.
     Value(ResultDrop),
-    /// The slot holds an owned dynamic `T[]`. The release is the function codegen
-    /// emitted for the array's shape and named in the entry's destructor word:
-    /// it walks the elements the array owns and frees a buffer whose header and
-    /// allocator tier the runtime cannot see. `None` — an entry that names no
-    /// function — leaks the array rather than guess at its layout.
-    Array(Option<extern "C" fn(*mut u8)>),
     /// The slot holds a join's `Future::all` collector box, dropped with
     /// everything it owns. Reached only when a cancel drops a waiting join before
     /// a terminal step; a terminal step reclaims the box through
@@ -56,34 +50,19 @@ impl SlotDrop {
     pub(crate) fn from_abi(kind: i64, dtor: Option<extern "C" fn(*mut u8)>) -> Self {
         match kind {
             abi::SLOT_DROP_JOIN_STATE => Self::JoinCollector,
-            abi::SLOT_DROP_ARRAY => Self::Array(dtor),
-            abi::SLOT_DROP_NONE
-            | abi::SLOT_DROP_STRING
-            | abi::SLOT_DROP_SHARED
-            | abi::SLOT_DROP_OWNED => Self::Value(ResultDrop::from_abi(kind, dtor)),
-            unrecognised => Self::Value(ResultDrop::from_abi(unrecognised, dtor)),
+            value => Self::Value(ResultDrop::from_abi(value, dtor)),
         }
     }
 
     /// Release the slot's content (the raw `i64` it holds) exactly once.
     ///
     /// # Safety
-    /// As [`ResultDrop::release`]; for an array, `slot` is null or the data
-    /// pointer of the array the entry's function was emitted for; for a
-    /// collector, `slot` is null or the box `axle_join_begin` minted for this
-    /// frame.
+    /// As [`ResultDrop::release`]; for a collector, `slot` is null or the box
+    /// `axle_join_begin` minted for this frame.
     pub(crate) unsafe fn release(self, slot: i64) {
         match self {
             // SAFETY: the caller's contract, passed through unchanged.
             Self::Value(value) => unsafe { value.release(slot) },
-            Self::Array(release) => {
-                let array = slot as *mut u8;
-                // A cleared slot holds nothing; the function is called only on
-                // an array the body still owned.
-                if let (Some(release), false) = (release, array.is_null()) {
-                    release(array);
-                }
-            }
             // SAFETY: the caller's contract: null, or the live collector box
             // minted for this frame, whose only release this is.
             Self::JoinCollector => unsafe { super::join::drop_join_state(slot as *mut u8) },

@@ -12,8 +12,9 @@ use axle_hir_core::stamp::Stamped;
 use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
-    CalleeWrites, ErrorMask, FrameArrayDrop, FrameFieldDrop, MachineForm, PointerNullability,
-    Reach, ReturnPointerClaim, SlotDropKind, TraitReleaseBody, Wait,
+    ArrayElementCleanup, CalleeWrites, ErrorMask, FrameArrayDrop, FrameFieldDrop, MachineForm,
+    PointerNullability, Reach, ReturnPointerClaim, TraitReleaseBody, UnconsumedArray, ValueRelease,
+    Wait,
 };
 
 use crate::program::model::function::HirFunction;
@@ -96,8 +97,25 @@ impl HirFunction {
     /// Stamp [`Self::machine_result_drop`] — the fact's one write door.
     /// `hir_passes::machine_lowering` concludes it from the logical return type
     /// it replaces with a resume code.
-    pub fn set_machine_result_drop(&mut self, machine_result_drop: Option<SlotDropKind>) {
+    pub fn set_machine_result_drop(&mut self, machine_result_drop: Option<ValueRelease>) {
         self.machine_result_drop = machine_result_drop;
+    }
+
+    /// Stamp [`Self::returned_array_cleanup`] — the fact's one write door.
+    /// `drop_insertion` concludes it from the return paths; machine lowering
+    /// takes it back from a body that returns a resume code.
+    pub fn set_returned_array_cleanup(&mut self, cleanup: Option<ArrayElementCleanup>) {
+        self.returned_array_cleanup = cleanup;
+    }
+
+    /// The release of the array this function hands its caller, for whoever ends
+    /// up holding it alone; `None` when it returns none, or one it may not own.
+    pub fn returned_array_release(&self) -> Option<ValueRelease> {
+        let element_cleanup = self.returned_array_cleanup.clone()?;
+        Some(ValueRelease::Array(Box::new(UnconsumedArray {
+            array: self.return_type.peel_nullable().clone(),
+            element_cleanup,
+        })))
     }
 
     /// Stamp [`Self::return_nullability`] — the fact's one write door.

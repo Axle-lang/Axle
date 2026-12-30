@@ -185,14 +185,14 @@ that function's values from inside this one.
 
 - The task keeps running, and the value it settles with later has no consumer.
 - The task door is handed the release beside the thunk:
-  the `unclaimed` half of `SpawnResult::Handed`, the `SlotDropKind::of_value` of the task's
-  result type, stamped by
+  the `unclaimed` half of `SpawnResult::Handed`, a `ValueRelease`, stamped by
   `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs`.
 - It is kept only when the target is proven to hand its caller ownership of
   the value; a target returning a field of its argument leaves the value to
   its holder.
-- It is passed as its `SLOT_DROP_*` discriminant and the class `__dtor`
-  (null when none). The runtime decodes it through `ResultDrop::of_task` and
+- It is passed as its `SLOT_DROP_*` discriminant and a function word: the class
+  `__dtor` (null when none), or for a `T[]` the function emitted for its shape
+  (`ReleaseWords::of`). The runtime decodes it through `ResultDrop::of_task` and
   runs it when the abandoned outcome settles.
 - An OS-thread launch never reaches a handle, so its door takes no pair
   (`WorkerResult::StaysInTheWorker`).
@@ -286,9 +286,8 @@ discarded-coroutine-result release reaches:
   than a per-site text.
 
 **Whether there is a release at all comes from sema**
-(`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs`): the kind `SlotDropKind::of_value`
-reads off the entry's result type, kept only when the entry is proven to hand
-its caller ownership of that value. Stamped `None` instead:
+(`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/thread_result_release.rs`), kept only when the entry is
+proven to hand its caller ownership of the value. Stamped `None` instead:
 
 - an entry that may return an alias of an argument (`return p;`), because the
   launching frame still releases what it passed;
@@ -296,7 +295,8 @@ its caller ownership of that value. Stamped `None` instead:
 
 A `Thread` entry's `T[]`, destructor-bearing struct or stdlib handle result is
 released by the walk `DiscardedRelease::Walked` names, and so is an owned
-object the entry took through `own` and handed back; a task's is not.
+object the entry took through `own` and handed back. Of these, a task's value is
+released only when it is a `T[]`.
 A handle's release is not a `free`: its value is an `i64` registry index, so the
 walk carries a `HandedRelease::Handle` and the worker calls the class's native
 `__release` — the same call `drop_insertion` stamps at a handle local's scope

@@ -23,7 +23,8 @@ use super::types::{self, CoroFrame, CoroOrigin, CoroTask, HandedArguments, PARK_
 /// `result_kind` is one of the `axle_common::abi::SLOT_DROP_*`
 /// discriminants codegen reads off sema's `HirFunction::machine_result_drop`;
 /// `result_dtor` is the resolved class destructor for the `SHARED`/`OWNED`
-/// kinds (null when the class has none, or the kind doesn't use one). Together
+/// kinds, or the function that releases an `ARRAY` (null when the class has
+/// none, or the kind doesn't use one). Together
 /// they become the [`ResultDrop`](types::ResultDrop)
 /// [`axle_coro_cancel`](super::axle_coro_cancel) runs on a
 /// resolved-but-uncancelled result. The collector kind is a frame-slot release,

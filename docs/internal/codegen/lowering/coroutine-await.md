@@ -96,12 +96,11 @@ tables, one per answer. The rule is
 
 ### The result pair
 
-The kind is sema's: `HirFunction::machine_result_drop`, a `SlotDropKind`
-`machine_lowering` reads off the function's logical return type
-(`SlotDropKind::of_value`), kept only when the function is proven to hand its
-awaiter ownership of the value. It is the same vocabulary a descriptor entry's
-kind is spelled in, passed as its `axle_common::abi::SLOT_DROP_*`
-discriminant and read back through the `ResultDrop::from_abi` value door:
+The release is sema's: `HirFunction::machine_result_drop`, a `ValueRelease`
+`machine_lowering` settles while the function still has its logical return type,
+kept only when the function is proven to hand its awaiter ownership of the value.
+It is the same vocabulary a descriptor entry's kind is spelled in, passed as its
+`axle_common::abi::SLOT_DROP_*` discriminant and read back through the `ResultDrop::from_abi` value door:
 
 | Kind | Release |
 |---|---|
@@ -109,6 +108,7 @@ discriminant and read back through the `ResultDrop::from_abi` value door:
 | `STRING` | `axle_string_free` |
 | `SHARED` | `axle_refcount_decrement`, then on the last strong drop the class destructor and `axle_shared_free` |
 | `OWNED` | the class destructor, then `libc::free` |
+| `ARRAY` | the function emitted for the array's shape, shared with a frame slot of the same shape: the walk its slots are owed, then the buffer |
 
 `result_dtor` is the class `__dtor` for the kind's class, null when there is
 none.

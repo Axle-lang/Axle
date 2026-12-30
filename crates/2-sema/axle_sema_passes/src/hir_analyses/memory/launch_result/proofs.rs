@@ -136,6 +136,12 @@ impl CalleeVerdicts {
         self
     }
 
+    /// `true` when `function` is proven to leave its caller the sole owner of
+    /// what it returns.
+    pub(crate) fn leaves_a_sole_owner(&self, function: FunctionId) -> bool {
+        self.sole_owner.contains(&function)
+    }
+
     /// The verdicts read off the `returns_fresh_alloc` stamps `drop_insertion`
     /// leaves — for a pass that runs after it.
     pub(crate) fn from_stamps(program: &HirProgram) -> Self {
@@ -288,7 +294,7 @@ impl ResultProofs<'_> {
     }
 
     /// The function `launched` calls, `None` for a constructor or a function value.
-    fn function_called_by(&self, launched: &HirExpr) -> Option<FunctionId> {
+    pub(crate) fn function_called_by(&self, launched: &HirExpr) -> Option<FunctionId> {
         let HirExprKind::Call(call) = &launched.kind else {
             return None;
         };
