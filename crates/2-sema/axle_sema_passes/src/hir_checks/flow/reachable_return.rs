@@ -1,5 +1,5 @@
 //! **E0009 missing return statement** — every path through a non-Unit
-//! function must end on a `return`, `throw`, or tail expression.
+//! function must end on a `return`, `throw`, or tail expression that has a value.
 //!
 //! The structural termination walk lives in
 //! `HirBlock::terminates` (shared with
@@ -24,8 +24,7 @@ pub(super) fn check_function(
 ) {
     // The structural termination walk is shared with
     // `hir_passes::memory::drop_insertion` via `axle_hir::query::control_flow`; here a
-    // tail expression IS the function's implicit return, so
-    // `tail_is_exit = true`.
+    // tail expression with a value IS the function's implicit return.
     if !f.body.terminates(TailExpression::Exits) {
         errors.push(SemanticError::missing_return(
             &f.name,

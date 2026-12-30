@@ -1,0 +1,25 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 5 9
+// EXPECTED_STDOUT: false true
+// No arm gives the `match` a value, so there is none to return after it.
+enum Shade { Light, Dark }
+
+fn pick(kind : i32) : i32 | null {
+    match kind {
+        0 => { return 5; },
+        _ => { return null; },
+    }
+}
+
+fn shade(kind : i32) : Shade | null {
+    match kind {
+        0 => { return Shade::Dark; },
+        _ => { return null; },
+    }
+}
+
+fn main() : i32 {
+    println("${pick(0) ?? 9} ${pick(1) ?? 9}");
+    println("${shade(0) == null} ${shade(1) == null}");
+    return 0;
+}

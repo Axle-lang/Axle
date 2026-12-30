@@ -14,8 +14,9 @@
 //!
 //! Both shapes are covered:
 //!   - explicit `HirStmtKind::Return(Some(e))`
-//!   - tail-expression body (`HirBlock::result`) when the function
-//!     is tail-returning (`!Unit` declared return + non-Unit tail)
+//!   - tail-expression body (`HirBlock::result`) when the function is
+//!     tail-returning and the tail has a value: a `match` whose arms all `return`
+//!     has none, and wrapping it would invent one
 //!
 //! A return into a **tagged** `T | null` (a payload with no spare bit pattern
 //! for `null`, carried as a `{ present, value }` pair) is wrapped too, in a
@@ -106,7 +107,9 @@ fn widen_returns(ids: &mut NodeIdAllocator, body: &mut HirBlock, slot: ReturnSlo
     let mut walker = ReturnWidener { ids, slot: &slot };
     walker.visit_block(body);
     if let Some(tail) = body.result.as_mut() {
-        slot.settle(walker.ids, tail);
+        if !tail.is_tail_without_value() {
+            slot.settle(walker.ids, tail);
+        }
     }
 }
 

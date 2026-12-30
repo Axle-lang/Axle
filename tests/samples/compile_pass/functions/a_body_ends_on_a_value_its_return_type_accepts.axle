@@ -1,0 +1,49 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 4 5 6 7
+// The expression a body ends on is held to the declared type like a `return` of
+// it: a subclass, a value for a nullable, an object for a trait and a counted
+// handle all convert there.
+class Shape {
+    pub sides : i32;
+    Shape(sides : i32) { self.sides = sides; }
+}
+
+class Square extends Shape {
+    pub side : i32;
+    Square(side : i32) { super(4); self.side = side; }
+}
+
+trait Named {
+    fn number(self) : i32;
+}
+
+class Badge : Named {
+    n : i32;
+    Badge(n : i32) { self.n = n; }
+    fn number(self) : i32 { return self.n; }
+}
+
+fn subclass(k : i32) : Shape {
+    match (k) { 0 => new Square(1), _ => new Square(2) }
+}
+
+fn nullable(k : i32) : Shape | null {
+    match (k) { 0 => new Shape(3), _ => new Shape(5) }
+}
+
+fn as_trait(k : i32) : Named {
+    match (k) { 0 => new Badge(0), _ => new Badge(6) }
+}
+
+fn counted(k : i32) : Shared<Shape> {
+    match (k) { 0 => share new Shape(0), _ => share new Shape(7) }
+}
+
+fn main() : i32 {
+    let present = nullable(1);
+    let sides = present?.sides ?? 0;
+    let badge = as_trait(1);
+    let shape = counted(1);
+    println("${subclass(1).sides} ${sides} ${badge.number()} ${shape.sides}");
+    return 0;
+}

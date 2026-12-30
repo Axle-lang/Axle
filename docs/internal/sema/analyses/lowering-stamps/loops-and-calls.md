@@ -318,6 +318,8 @@ has three parts:
 The third part is not a formality. A block's trailing statement lands in `result`
 whatever it is, and a `match` whose arms all return yields nothing. Stamping it `true`
 would route the arms' `Unit` into an `i32` return, which is malformed IR.
+`HirExpr::is_tail_without_value` answers it, for this pass and for
+`return_widening`, which would otherwise wrap the missing value into a `T | null`.
 
 The pass runs after `main_signature`, because it reads `effective_return_type`. A
 `void main` is promoted to `i32 main`, but its `return_type` stays `Unit`. So the tail

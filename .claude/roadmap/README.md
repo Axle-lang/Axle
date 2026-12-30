@@ -698,7 +698,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1181` | Whether an array frees its class elements depends on how each value reached it | [`bugs.md`](bugs.md) |
 | `§1182` | `getMessage()` leaks one block per catch below `-O3` | [`bugs.md`](bugs.md) |
 | `§1183` | `ArrayList<Shared<T>>` as a field type is refused | [`bugs.md`](bugs.md) |
-| `§1184` | A value-returning body that ends in a void call passes `check` and breaks codegen | [`bugs.md`](bugs.md) |
 | `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | [`bugs.md`](bugs.md) |
 | `§1186` | A raise that leaves the body before the await leaks what it lent to the task | [`colorless-concurrency.md`](colorless-concurrency.md) |
 | `§1187` | `Walker::for_function` derives every fact of `drop_insertion` in one body | [`refactor.md`](refactor.md) |
@@ -735,7 +734,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1195` | A `string` has no word read: eight `byteAt` are eight loads and sixteen tests | [`perf.md`](perf.md) |
 | `§1196` | No carry-less multiply, and no way for a program to ask what the processor has | [`features.md`](features.md) |
 | `§1197` | `shuffle` takes only a constant mask: no byte permutation chosen at run time | [`features.md`](features.md) |
-| `§1233` | A `match` whose arms return, in a function that answers `T \| null`, fails LLVM verification | [`bugs.md`](bugs.md) |
 | `§1234` | Making and dropping an array costs time in proportion to its size, a hundred times the C cost at 8 KiB | [`perf.md`](perf.md) |
 | `§1235` | A loop that leaves at the first match is never vectorised: search, equality, first difference | [`perf.md`](perf.md) |
 | `§1236` | A method loop that reads `self.w` and stores through `self.out[i]` stays scalar: five times slower than with two locals | [`perf.md`](perf.md) |

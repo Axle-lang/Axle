@@ -247,8 +247,10 @@ See
 ## `return_type.rs` — E0001 return compat
 
 The check is `crates/2-sema/axle_sema_passes/src/hir_checks/types/return_type.rs`. It
-checks each `return expr` is compatible with the declared return type. The rules
-are [`../typing/assignability.md`](../typing/assignability.md)'s `Return`
+checks that each `return expr`, and the expression a body ends on, is compatible
+with the declared return type. A body that ends on a `void` call returns nothing:
+that is a missing return (E0009), reported by
+[`flow-reachability.md`](flow-reachability.md)'s rule. The rules are [`../typing/assignability.md`](../typing/assignability.md)'s `Return`
 context: two integers of the same signedness, an integer into a float, and
 `f32 → f64` are accepted — **including a narrower integer width**. A narrowing
 return is not an error: `hir_passes::numeric::return_widening` wraps the value in

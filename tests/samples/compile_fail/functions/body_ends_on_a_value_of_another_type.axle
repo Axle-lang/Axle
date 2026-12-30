@@ -1,0 +1,9 @@
+// EXPECT_ERROR: E0001
+// The expression a body ends on is returned, so it has to have the declared type.
+fn answer(k : i32) : i32 {
+    match (k) { 0 => "x", _ => "y" }
+}
+
+fn main() : i32 {
+    return answer(0);
+}

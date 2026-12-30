@@ -114,7 +114,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1181` | Whether an array frees its class elements depends on how each value reached it | 🟠 | Requested by a server program |
 | `§1182` | `getMessage()` leaks one block per catch below `-O3` | 🟡 | Requested by a server program |
 | `§1183` | `ArrayList<Shared<T>>` as a field type is refused | 🟡 | Requested by a server program |
-| `§1184` | A value-returning body that ends in a void call passes `check` and breaks codegen | 🟡 | Requested by a server program |
 | `§1185` | `fmt` refuses `exception X extends Exception`, which `check` accepts | 🟡 | Requested by a server program |
 | `§1189` | A runtime-built `string` is never freed in fourteen plain shapes | 🟠 | Requested by a server program |
 | `§1190` | An atomic held by a class field is never freed | 🟠 | Requested by a server program |
@@ -144,7 +143,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1229` | What a loop that mixes two owners still leaks | 🟠 | `sema · drop_insertion × loops` |
 | `§1230` | Four ownership leaks met while fixing others | 🟠 | `sema · drop_insertion` |
 | `§1231` | A nullable function cannot be called after its null check | 🟢 | `sema · calls × narrowing` |
-| `§1233` | A `match` whose arms return, in a function that answers `T \| null`, fails LLVM verification | 🟡 | Requested by a server program |
 
 ## Leaks and memory releases
 
@@ -2806,22 +2804,6 @@ E0001 "type argument #1 of `ArrayList` has no flat ABI representation", then E00
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
-### §1184 — A value-returning body that ends in a void call passes `check` and breaks codegen 🟡
-
-**Repro**:
-
-```axle
-fn g() : i32 { println("x"); }
-fn main() : i32 { let s : i32 = g(); println("${s}"); return 0; }
-```
-
-`axle check` succeeds; `axle run` stops with "Internal codegen error: IR-assembly invariant violated: return
-does not match the declared type". (A body with a `return` on one path only is correctly refused, E0009.)
-**Workaround**: write the `return`.
-**Guard**: the program above is refused by `check`.
-**Size**: S.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
 ### §1185 — `fmt` refuses `exception X extends Exception`, which `check` accepts 🟡
 
 **Repro**:
@@ -3632,31 +3614,6 @@ Measured with `--alloc-stats`, the same at `-O 0`, `-O 1` and `-O 2`: 1000 alloc
 **Workaround**: name the result before the `return`.
 **Guard**: the program above frees as many blocks as it allocates.
 **Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-24.
-
-### §1233 — A `match` whose arms return, in a function that answers `T | null`, fails LLVM verification 🟡
-
-```axle
-fn pick(kind : i32) : i32 | null {
-    match kind {
-        0 => { return 5; },
-        _ => { return null; },
-    }
-}
-
-fn main() : void {
-    println("${pick(0) == null}");
-}
-```
-
-`axle build` answers « module failed LLVM verification: Invalid InsertValueInst operands! `%nullable.value =
-insertvalue { i1, i32 } { i1 true, i32 undef }, i8 %match.val, 1` ». Same failure when the answer is an enum. The value
-of the `match` itself, an `i8` that no arm produces, is wrapped as the result of the function. `axle check` accepts the
-program; it is refused only once lowered.
-
-**Workaround**: an `if` chain of `return`, which builds and answers right.
-**Guard**: the program above builds and prints `false`; the same with an enum.
-**Severity**: 🟡 (valid program refused by codegen, never a wrong binary).
 **Source**: requested by a server program, axle 0.25.0, 2026-12-24.
 
 ### §1244 — An object is never freed when the function returns the plain array copy one of its methods made 🟠
