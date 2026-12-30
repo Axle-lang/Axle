@@ -141,11 +141,14 @@ pub trait Premises {
     }
 
     /// The provenance of a block's value: the buffer an array literal of
-    /// pointers lowers to, or whatever the tail is.
+    /// pointers lowers to, or whatever the tail is. A tail that only carries the
+    /// value past the block's releases is what its binding was made from.
     fn of_block(&self, value: &HirExpr, block: &HirBlock) -> StorageProvenance {
         match (value.fills_a_buffer_it_allocated(), &block.result) {
             (true, _) => StorageProvenance::Made(MadeShape::Buffer),
-            (false, Some(tail)) => self.provenance_of(tail),
+            (false, Some(tail)) => {
+                self.provenance_of(block.value_only_its_tail_reads().unwrap_or(tail))
+            }
             (false, None) => StorageProvenance::Nothing,
         }
     }

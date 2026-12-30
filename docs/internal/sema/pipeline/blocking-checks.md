@@ -81,7 +81,7 @@ so this is what lets it reach a value that would otherwise never become one:
 - the `Shared<T>` handle under a method receiver's payload cast
   (`make().getVox(1)`), named so its count is given back;
 - the call result a field is read from (`make().surface`), also inside the value
-  stored into a place reached without acting, `+=` included;
+  of a store, `+=` included;
 - a struct value that owns storage;
 - a `Shared<T> | null` call result (`list.get(i)` as a statement), whose count
   is owed whether or not the slot was empty.

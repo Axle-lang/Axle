@@ -287,7 +287,8 @@ teardown releases it.
   (`n = n + make().size`, `n += make().size` unless `n`'s address is taken), or
   a field or an element of a name at an inert index (`h.tag = make().tag`). A
   store through a pointer, or into a place a call or a non-trivial index
-  computes, is not: the place is evaluated first.
+  computes, evaluates the place first, so the names are made
+  [inside the value](../../sema/transforms/own-arg-temps.md#where-it-names-in-place).
 - A **struct value that owns storage**, returned by a call and read through a
   field (`makeSB(k).n`), is bound like an object: its release is the struct's
   destructor, which only a name can be filed against. Handed to a constructor

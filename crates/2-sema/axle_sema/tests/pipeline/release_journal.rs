@@ -298,6 +298,9 @@ fn unnamed_in_f(body: &str) -> usize {
     let filed = Filed::of(&format!(
         "fn read(n : Node) : i32 {{ return n.v; }}
 fn keep(own n : Node) : i32 {{ return n.v; }}
+fn both(a : Node, b : Node) : i32 {{ return a.v + b.v; }}
+class Held {{ item : Node; Held() {{ self.item = new Node(1); }}
+    pub fn view(self) : Node {{ return self.item; }} }}
 fn f(c : i32) : i32 {{ {body} }}"
     ));
     filed
@@ -307,8 +310,17 @@ fn f(c : i32) : i32 {{ {body} }}"
         .count()
 }
 
+/// `view` acts, and its result is neither a scalar to copy nor the caller's to
+/// name: nothing after it may run before it.
 #[test]
-fn test_release_journal_a_temporary_on_one_path_only_is_filed_as_unnamed() {
+fn test_release_journal_a_temporary_behind_an_operand_that_acts_is_filed_as_unnamed() {
+    let body = "let h = new Held(); return both(h.view(), made(2));";
+    assert_eq!(unnamed_in_f(body), 1);
+}
+
+/// A value that runs on one path, or on every turn, is named where it stands.
+#[test]
+fn test_release_journal_a_temporary_named_in_place_files_nothing() {
     let shapes = [
         "return c > 0 ? read(made(1)) : 0;",
         "if (c > 0 && read(made(1)) == 1) { return 1; } return 0;",
@@ -317,7 +329,7 @@ fn test_release_journal_a_temporary_on_one_path_only_is_filed_as_unnamed() {
         "return c > 0 ? made(1).v : 0;",
     ];
     for shape in shapes {
-        assert_eq!(unnamed_in_f(shape), 1, "{shape}");
+        assert_eq!(unnamed_in_f(shape), 0, "{shape}");
     }
 }
 

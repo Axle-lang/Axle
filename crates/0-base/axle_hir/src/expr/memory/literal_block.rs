@@ -13,18 +13,34 @@ use std::collections::HashSet;
 use axle_hir_core::ids::LocalId;
 
 use crate::expr::{HirExpr, HirExprKind, HirLValue};
-use crate::stmt::{HirStmt, HirStmtKind};
+use crate::stmt::{HirBlock, HirStmt, HirStmtKind};
 
-impl HirStmt {
-    /// Whether this statement of a literal's block only names one of `bound`, names the
-    /// buffer it allocates, or fills a slot of one.
-    fn binds_or_fills(&self, bound: &HashSet<LocalId>) -> bool {
-        let HirStmtKind::VariableDecl(decl) = &self.kind else {
-            return SlotStore::of(self).is_some_and(|store| store.buffer.is_one_of(bound));
-        };
-        decl.init
-            .as_ref()
-            .is_some_and(|init| init.is_one_of(bound) || init.allocation_shape().is_some())
+impl HirBlock {
+    /// The initialiser of the binding the block yields, when the tail is the only
+    /// thing that reads it: `{ let made = next(t); drop t; made }` yields
+    /// `next(t)`, and the binding only holds it past the release.
+    ///
+    /// A binding another statement mentions may have a second holder, or a
+    /// release of its own, so it answers `None`.
+    pub fn value_only_its_tail_reads(&self) -> Option<&HirExpr> {
+        let yielded = self.result.as_deref()?.reads_local_under_casts()?;
+        let read_before = self.stmts.iter().any(|stmt| stmt.mentions_local(yielded));
+        match read_before {
+            true => None,
+            false => self.initialiser_of(yielded),
+        }
+    }
+
+    /// What the declaration of `local` standing in this block binds it to.
+    fn initialiser_of(&self, local: LocalId) -> Option<&HirExpr> {
+        self.stmts.iter().find_map(|stmt| {
+            if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
+                return (decl.local == local)
+                    .then_some(decl.init.as_ref())
+                    .flatten();
+            }
+            None
+        })
     }
 }
 
@@ -52,14 +68,33 @@ impl<'e> SlotStore<'e> {
     }
 }
 
+impl HirStmt {
+    /// Whether this statement of a literal's block only names one of `bound`, names a value
+    /// that reads none of them, or fills a slot of one.
+    fn binds_or_fills(&self, bound: &HashSet<LocalId>) -> bool {
+        let HirStmtKind::VariableDecl(decl) = &self.kind else {
+            return SlotStore::of(self).is_some_and(|store| store.buffer.is_one_of(bound));
+        };
+        decl.init
+            .as_ref()
+            .is_some_and(|init| init.is_one_of(bound) || !init.reads_one_of(bound))
+    }
+}
+
 impl HirExpr {
     fn is_one_of(&self, bound: &HashSet<LocalId>) -> bool {
         matches!(self.kind, HirExprKind::Local(id) if bound.contains(&id))
     }
 
+    fn reads_one_of(&self, bound: &HashSet<LocalId>) -> bool {
+        bound.iter().any(|local| self.contains_read_of(*local))
+    }
+
     /// `true` when `self` is the block an array literal of pointers lowers to:
     /// bindings over a buffer it allocates, statement-position stores into that
-    /// buffer's slots, and a tail yielding one of those bindings.
+    /// buffer's slots, and a tail yielding one of those bindings. A binding that
+    /// reads none of them, such as the name given to a temporary an element is
+    /// made from, is no holder of the buffer.
     ///
     /// The bindings owe no release of their own, so whoever takes the block's
     /// value is the buffer's only holder. Any other statement could hand the
@@ -131,27 +166,17 @@ impl HirExpr {
         let HirExprKind::Block(block) = &self.kind else {
             return None;
         };
-        let decl_init = |id: &LocalId| {
-            block.stmts.iter().find_map(|stmt| {
-                if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
-                    if decl.local == *id {
-                        return decl.init.as_ref();
-                    }
-                }
-                None
-            })
-        };
         let tail = block.result.as_deref()?.peel_transparent();
         let HirExprKind::Local(tail_binding) = &tail.kind else {
             return None;
         };
-        let mut cursor = decl_init(tail_binding)?;
+        let mut cursor = block.initialiser_of(*tail_binding)?;
         for _ in 0..block.stmts.len() {
             let leaf = cursor.peel_transparent();
             let HirExprKind::Local(id) = &leaf.kind else {
                 return Some(cursor);
             };
-            let Some(bound_to) = decl_init(id) else {
+            let Some(bound_to) = block.initialiser_of(*id) else {
                 return cursor.nested_block();
             };
             cursor = bound_to;
@@ -217,6 +242,13 @@ mod tests {
         }))
     }
 
+    /// `{ let buffer = [..]; <between>; buffer }`.
+    fn yielding(between: Vec<HirStmt>) -> HirBlock {
+        let mut stmts = vec![bind(array())];
+        stmts.extend(between);
+        HirBlock::with_result(stmts, read(BUFFER), Span::dummy())
+    }
+
     /// `{ let buffer = <init>; buffer }`, with `between` run before the tail.
     fn block_over(init: HirExpr, between: Vec<HirStmt>) -> HirExpr {
         let mut stmts = vec![bind(init)];
@@ -243,6 +275,29 @@ mod tests {
         assert_eq!(renamed.stored_local(), Some(BUFFER));
         assert_eq!(read(OUTER).stored_local(), Some(OUTER));
         assert_eq!(array().stored_local(), None);
+    }
+
+    #[test]
+    fn test_value_only_its_tail_reads_is_the_initialiser_of_the_yielded_binding() {
+        let outer_read = stmt(HirStmtKind::Expression(read(OUTER)));
+        assert!(yielding(Vec::new()).value_only_its_tail_reads().is_some());
+        let past_a_release = yielding(vec![outer_read]);
+        assert!(past_a_release.value_only_its_tail_reads().is_some());
+    }
+
+    #[test]
+    fn test_value_only_its_tail_reads_refuses_a_binding_another_statement_reads() {
+        let read_again = stmt(HirStmtKind::Expression(read(BUFFER)));
+        let read_twice = yielding(vec![read_again]);
+        assert!(read_twice.value_only_its_tail_reads().is_none());
+    }
+
+    #[test]
+    fn test_value_only_its_tail_reads_refuses_a_name_from_outside() {
+        let block = HirBlock::with_result(vec![bind(array())], read(OUTER), Span::dummy());
+        assert!(block.value_only_its_tail_reads().is_none());
+        let unit = HirBlock::new(vec![bind(array())], Span::dummy());
+        assert!(unit.value_only_its_tail_reads().is_none());
     }
 
     fn new_buffer() -> HirExpr {

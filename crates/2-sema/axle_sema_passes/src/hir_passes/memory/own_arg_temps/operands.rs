@@ -19,15 +19,14 @@
 //! inventing a second owner, so it closes the walk, and what follows it leaks
 //! rather than moves.
 //!
-//! The conditionally evaluated side of `&&`, `||` and `?:` is never entered: a
-//! `new` hoisted out of it would run on a path that must not run it.
+//! What cannot move is named where it stands, by [`super::in_place`].
 
 use axle_hir_core::naming;
-use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{Binding, HirExpr, HirExprKind, HirLValue};
 use axle_hir::query::BindingWrites;
-use axle_hir::stmt::{HirBlock, HirStmt};
+use axle_hir::stmt::HirStmt;
+use axle_hir::visitor::HirStmtRewrite;
 
 use axle_sema_facts::place::addr_taken::AddressTaken;
 
@@ -127,31 +126,6 @@ impl Binder<'_> {
         }
     }
 
-    /// Name what `value` owes in a block that stands for it, so the names are
-    /// made where the value is computed: `d += { let node = make(d = 5); mix(node) }`.
-    ///
-    /// Only a value that holds no pointer: any other would leave the block with an
-    /// owner of its own to settle.
-    fn name_inside(&mut self, value: &mut HirExpr) {
-        if !value.ty.is_value_primitive() || value.ty == HirType::Unit {
-            return;
-        }
-        let mut stmts = self.lift_operand(value);
-        if stmts.is_empty() {
-            return;
-        }
-        stmts.push(self.bind_to_temp(value, naming::own_tail_temp));
-        let (span, ty) = (value.span, value.ty.clone());
-        let mut block = HirBlock::new(stmts, span);
-        block.result = Some(Box::new(value.clone()));
-        *value = HirExpr::new(
-            self.ids.fresh(),
-            span,
-            ty,
-            HirExprKind::Block(Box::new(block)),
-        );
-    }
-
     /// Lift the owed arguments of a call or allocation, in argument order.
     pub(super) fn bind_args(&mut self, call: &mut HirExpr) -> Vec<HirStmt> {
         if Self::has_acting_callee(call) {
@@ -181,39 +155,28 @@ impl Binder<'_> {
             | HirExprKind::StackAlloc(_)
             | HirExprKind::HeapAlloc(_)
             | HirExprKind::SharedAlloc(_) => self.bind_args(expr),
-            HirExprKind::ArithBinary(b) => self.lift_in_order(vec![
-                Operand {
-                    expr: &mut b.lhs,
-                    handed_to: None,
-                },
-                Operand {
-                    expr: &mut b.rhs,
-                    handed_to: None,
-                },
-            ]),
-            HirExprKind::CmpBinary(b) => self.lift_in_order(vec![
-                Operand {
-                    expr: &mut b.lhs,
-                    handed_to: None,
-                },
-                Operand {
-                    expr: &mut b.rhs,
-                    handed_to: None,
-                },
-            ]),
-            HirExprKind::BitBinary(b) => self.lift_in_order(vec![
-                Operand {
-                    expr: &mut b.lhs,
-                    handed_to: None,
-                },
-                Operand {
-                    expr: &mut b.rhs,
-                    handed_to: None,
-                },
-            ]),
-            // Only the side that always runs.
-            HirExprKind::LogicBinary(b) => self.lift_operand(&mut b.lhs),
-            HirExprKind::Ternary(c) => self.lift_operand(&mut c.cond),
+            HirExprKind::ArithBinary(b) => self.lift_both(&mut b.lhs, &mut b.rhs),
+            HirExprKind::CmpBinary(b) => self.lift_both(&mut b.lhs, &mut b.rhs),
+            HirExprKind::BitBinary(b) => self.lift_both(&mut b.lhs, &mut b.rhs),
+            // The side that always runs is lifted, the others are named in place.
+            HirExprKind::LogicBinary(b) => {
+                self.name_inside(&mut b.rhs);
+                self.lift_operand(&mut b.lhs)
+            }
+            HirExprKind::NullCoalesce(c) => {
+                self.name_inside(&mut c.rhs);
+                self.lift_operand(&mut c.lhs)
+            }
+            HirExprKind::Ternary(c) => {
+                self.name_inside(&mut c.then_expr);
+                self.name_inside(&mut c.else_expr);
+                self.lift_operand(&mut c.cond)
+            }
+            HirExprKind::Match(choice) => self.lift_match(choice),
+            HirExprKind::Block(block) => {
+                self.rewrite_block(block);
+                Vec::new()
+            }
             HirExprKind::Unary(u) => self.lift_operand(&mut u.operand),
             HirExprKind::Cast(c) => self.lift_operand(&mut c.expr),
             // The awaited call's arguments are evaluated ahead of the `await`,
@@ -233,8 +196,29 @@ impl Binder<'_> {
                 self.lift_stored_value(&c.target, TargetRead::ReadThenWritten, &mut c.value)
             }
 
-            // Shapes whose operand order or conditionality this walk does not
-            // model: left whole, so what they hold is declined, not moved.
+            // Shapes whose operand order this walk does not model.
+            HirExprKind::EnumCtor { .. }
+            | HirExprKind::TupleAccess { .. }
+            | HirExprKind::Index(_)
+            | HirExprKind::RangeBinary(_)
+            | HirExprKind::StringConcat { .. }
+            | HirExprKind::ArenaAlloc(_)
+            | HirExprKind::NewArray(_)
+            | HirExprKind::StructInit(_)
+            | HirExprKind::ArrayInit(_)
+            | HirExprKind::TupleInit(_)
+            | HirExprKind::HeapArrayInit { .. }
+            | HirExprKind::ArrayConcat { .. }
+            | HirExprKind::ArrayRepeat { .. }
+            | HirExprKind::MatchType(_)
+            | HirExprKind::ArrayLen(_)
+            | HirExprKind::TypeCheck(_) => {
+                self.name_inside_operands(expr);
+                Vec::new()
+            }
+
+            // A leaf, a place a block would turn into a copy, a launch whose
+            // arguments are the task's, and the nodes later passes make.
             HirExprKind::Prefetch(_)
             | HirExprKind::IntLiteral(_)
             | HirExprKind::LayoutQuery(_)
@@ -252,25 +236,7 @@ impl Binder<'_> {
             | HirExprKind::ScopedPath { .. }
             | HirExprKind::Error
             | HirExprKind::Closure(_)
-            | HirExprKind::EnumCtor { .. }
-            | HirExprKind::TupleAccess { .. }
-            | HirExprKind::Index(_)
-            | HirExprKind::RangeBinary(_)
-            | HirExprKind::NullCoalesce(_)
-            | HirExprKind::StringConcat { .. }
-            | HirExprKind::ArenaAlloc(_)
-            | HirExprKind::NewArray(_)
-            | HirExprKind::StructInit(_)
-            | HirExprKind::ArrayInit(_)
-            | HirExprKind::TupleInit(_)
-            | HirExprKind::HeapArrayInit { .. }
-            | HirExprKind::ArrayConcat { .. }
-            | HirExprKind::ArrayRepeat { .. }
-            | HirExprKind::Block(_)
-            | HirExprKind::Match(_)
-            | HirExprKind::MatchType(_)
             | HirExprKind::IncDec(_)
-            | HirExprKind::ArrayLen(_)
             | HirExprKind::Deref(_)
             | HirExprKind::AddrOf(_)
             | HirExprKind::ShareOwned(_)
@@ -281,13 +247,21 @@ impl Binder<'_> {
             | HirExprKind::TryUnwrapShared(_)
             | HirExprKind::RefcountInc { .. }
             | HirExprKind::RefcountDec { .. }
-            | HirExprKind::TypeCheck(_)
             | HirExprKind::HandleIsDone(_)
             | HirExprKind::HandleIsAlive(_)
             | HirExprKind::AwaitTimeout(_)
             | HirExprKind::CoroCreate(_)
             | HirExprKind::JoinCreate(_) => Vec::new(),
         }
+    }
+
+    /// Lift what the two operands of an operator owe, which takes neither.
+    fn lift_both(&mut self, lhs: &mut HirExpr, rhs: &mut HirExpr) -> Vec<HirStmt> {
+        let read = |expr| Operand {
+            expr,
+            handed_to: None,
+        };
+        self.lift_in_order(vec![read(lhs), read(rhs)])
     }
 
     /// Whether `expr` awaits a task where it is launched and the result may name
@@ -313,12 +287,17 @@ impl Binder<'_> {
     fn lift_in_order<'e>(&mut self, operands: Vec<Operand<'e>>) -> Vec<HirStmt> {
         let mut decls = Vec::new();
         let mut acting_before: Vec<&'e mut HirExpr> = Vec::new();
+        let mut pinned = false;
         let later = BindingWrites::after_each(
             operands.iter().map(|operand| &*operand.expr),
             BindingWrites::default(),
         );
         for (index, (operand, later)) in operands.into_iter().zip(later).enumerate() {
             let Operand { expr, handed_to } = operand;
+            if pinned {
+                self.name_inside(expr);
+                continue;
+            }
             let lifted = self.lift_at(expr, handed_to, index);
             if !lifted.is_empty() {
                 for acting in acting_before.drain(..) {
@@ -329,7 +308,7 @@ impl Binder<'_> {
             match Residue::of(expr, self.address_taken, &later) {
                 Residue::Inert => {}
                 Residue::Spillable => acting_before.push(expr),
-                Residue::Pinned => break,
+                Residue::Pinned => pinned = true,
             }
         }
         decls

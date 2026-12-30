@@ -58,7 +58,7 @@ pub use temporaries::{
     machine_clone_name, machine_deadline_field_name, machine_departure_temp_name,
     machine_frame_name, machine_loop_turned_name, machine_operand_temp_name,
     machine_pend_field_name, machine_throw_temp_name, moved_flag_temp, natural_function_name,
-    outlined_tail, own_argument_temp, own_discarded_temp, own_operand_temp, own_tail_temp,
+    outlined_tail, own_argument_temp, own_discarded_temp, own_operand_temp,
     owned_param_binding_name, return_temp_name, shared_read_temp_name, store_target_name,
     string_temp_name, synthetic_arg_name, ADDRESS_EXPRESSION_LABEL, MACHINE_FRAME_PARAM_ID,
     MACHINE_FRAME_PARAM_NAME, MACHINE_STATE_FIELD, MACHINE_STATE_FIELD_INDEX,

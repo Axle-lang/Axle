@@ -3,7 +3,7 @@
 | Item | Where |
 |---|---|
 | Pass | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps.rs` |
-| Walk | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs` |
+| Walk | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs` (ahead of the statement) and `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/in_place.rs` (where the value stands) |
 | Row | a blocking-checks schedule row, after `ownership` and before `drop_insertion`, whose vocabulary it widens |
 
 ## Why it exists
@@ -43,11 +43,56 @@ a statement's expression:
 - the arguments of an `await spawn f(new T())` whose result may name one of
   them, asked at the awaited type; any other launch leaves a fresh argument to
   its task;
-- a block's value is a root position too, but only a call standing alone there
-  is lifted.
+- the value a block yields, whose names land at the end of that block.
 
 The declarations land ahead of the statement, in the order the expression
 evaluated them.
+
+## Where it names in place
+
+What cannot move is named where it stands: a block takes the place of the value,
+makes the names and yields the value (`Binder::name_inside`).
+
+```text
+ n = yes ? peek(make()) : 0;
+
+ n = yes ? { let t = make(); peek(t) } : 0;      t is released when the arm ends
+```
+
+One walk decides between the two, operand by operand:
+
+```text
+ lift_operand(value)
+  │
+  ├─ operands in a known order ──► lift_in_order
+  │     call, new, arithmetic        │
+  │                                  ├─ nothing pinned yet ──► lifted ahead of the statement
+  │                                  └─ behind a pin ────────► name_inside
+  │
+  ├─ a side that always runs ────► lift_operand      condition, left side, scrutinee
+  ├─ a side that may not run ────► name_inside       arm, guard, right side
+  ├─ an unmodelled order ────────► name_inside, each operand
+  └─ a leaf, a place, a launch ──► left as it is
+
+ name_inside(value)
+  │
+  ├─ lift_operand(value) names nothing ──► value unchanged
+  └─ it names t1, t2 ────────────────────► { let t1 = …; let t2 = …; value }
+```
+
+| The value | Why it cannot move |
+|---|---|
+| the right side of `&&`, `||` and `??`, an arm of `?:`, a guard or an arm of `match` | it runs on some paths only |
+| the condition of a `while`, a `do … while` or a `for` | it runs on every turn, a declaration ahead of the loop runs once |
+| what an operand is made from, behind an acting one that cannot be copied ([below](#the-order-rule)) | it would run ahead of that operand |
+| an operand of an index, of string interpolation, of an array, struct, tuple or enum literal | the walk does not model their operand order |
+| the value of a store whose place must be found first ([below](#the-value-of-a-store)) | the place is evaluated first |
+
+A block yields its value after its statements and before its releases:
+`drop_insertion` computes a tail that reads what a release frees ahead of that
+release. The name carrying it past the release is no second holder
+(`HirBlock::value_only_its_tail_reads`), so `let o = yes ? next(make()) : make();`
+still owns what either arm made.
 
 ## The order rule
 
@@ -62,7 +107,9 @@ each operand before it is either:
 let b = new B();` and the expression `first + peek(b)`.
 
 An acting operand that is not a plain scalar (an object, a handle) cannot be copied into a
-temp without a second owner. So it closes the walk: what follows it leaks.
+temp without a second owner. So it pins the order: what the later operands
+are made from is named in place, and a later argument that owes its own release is declined
+([below](#what-it-declines)).
 
 A read of a name is an acting operand when what follows can change the name. That is so in
 two cases:
@@ -80,15 +127,15 @@ pins the order.
 
 ## What it declines
 
-A declined shape leaks. That is the safe direction: a reorder past an unproved
-side effect is a miscompile, a leak a missed optimisation.
+A declined shape leaks. That is the safe direction: a name given to a value
+another owner releases is a double free.
 
 | Declined | Why |
 |---|---|
-| the right side of `&&` and `||`, both arms of `?:` | they run only on some paths; hoisting a `new` out of them runs it on a path that must not |
-| a `while`, `do … while` or `for` condition | it runs every iteration, where a declaration ahead of the loop runs once |
-| an object or a handle stored where the place must be found first | it would leave the inner block with an owner of its own to settle |
-| an index, a `match`, and every shape whose operand order the walk does not model | the order is unproved |
+| a call result that may be one of the call's arguments | it has an owner already ([below](#what-is-not-named)) |
+| an argument that owes its release, behind an operand that pins the order: `both(h.view(), make())` | ahead of the statement it would run before `h.view()`; in a block of its own it would be released before the call reads it |
+| the operand of `&`, `*`, `++` or `--` | the operand is a place, and a block would hand back a copy of it |
+| the arguments of a launch | they are the task's |
 
 Each value left this way is filed in the decision journal as `TemporaryHasNoName`
 (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/unnamed.rs`).
@@ -102,10 +149,9 @@ launch, is given and files nothing.
 | The place | Where the names are made | Example |
 |---|---|---|
 | nothing tells when it is found: a name, or a field or an element of one, that neither the value nor a pointer writes | ahead of the statement | `n = f(make())` |
-| it must be found first: its index or its own value is written by the value, or finding it acts | in a block that stands for the value | `d += f(make(d = 5))` becomes `d += { let t = make(d = 5); let r = f(t); r }` |
+| it must be found first: its index or its own value is written by the value, or finding it acts | in a block that stands for the value | `d += f(make(d = 5))` becomes `d += { let t = make(d = 5); f(t) }` |
 
-The block keeps the source order and still gives the release a name. It is made only for a
-value that holds no pointer.
+The block keeps the source order and still gives the release a name.
 
 ## Receivers
 

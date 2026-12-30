@@ -107,6 +107,21 @@ trait, and each premise only turns a refusal into a claim:
 | `LiteralSources` | those, and the `string` temps a literal takes over |
 | `MoveInPremises` | the clean temps and the `own` parameters a store takes over |
 
+```text
+ provenance_of(value)
+  │
+  ├─ casts ──────────────► peeled: the same storage under another type
+  ├─ new, [..], a + b ───► Made
+  ├─ struct, enum ───────► every part walked ──────► of_parts
+  ├─ ?:  ??  match ──────► every branch walked ────► of_choices
+  ├─ { ..; tail } ───────► what the tail was made from
+  │      { let r = next(t); drop t; r }   ──► next(t)
+  │      a tail read elsewhere in the block ──► the name itself
+  ├─ f(x) ───────────────► Premises::call_hands_over
+  ├─ a local, a param ───► Premises::of_local, of_param
+  └─ x.f, x[i], a global ► Unproven: it existed before
+```
+
 A name is not given up to every position alike. A store takes a clean temp over; a
 struct literal's field does not, since the temp is still released under its own name.
 `Premises::of_field` is where a reader says so.

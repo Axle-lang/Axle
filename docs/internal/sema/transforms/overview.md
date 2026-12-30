@@ -195,14 +195,13 @@ in evaluation order:
   unary, cast, call arguments, and the always-run side of `&&`, `||`, `?:`.
 
 An earlier acting scalar operand is moved into an `own$operand$N` local so the
-lifted value runs after it. An earlier acting non-scalar closes the walk.
+lifted value runs after it.
 
-**Where it declines** (these shapes leak)
+**Where it names in place**
 
-- the right side of `&&` / `||`, both arms of `?:`;
-- every loop condition, which runs each iteration;
-- an assignment's value;
-- the shapes whose operand order it does not model.
+A value that must not move is replaced by a block that makes the names and yields
+it: the sides and arms that may not run, a loop condition, an operand behind an
+acting non-scalar, and the shapes whose operand order it does not model.
 
 See [`own-arg-temps.md`](own-arg-temps.md).
 

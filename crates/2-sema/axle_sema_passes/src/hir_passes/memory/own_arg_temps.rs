@@ -8,6 +8,7 @@
 //! Entry: a row of the blocking-checks schedule, before `drop_insertion` (whose
 //! vocabulary it widens) and after `ownership`.
 
+mod in_place;
 mod operands;
 mod unnamed;
 
@@ -251,39 +252,37 @@ impl Binder<'_> {
         is_result && self.owes_release(ArgsOwner::Call, value)
     }
 
-    /// A call in the block's **value position** is a root call too, and the
-    /// statements its arguments need have nowhere to go: the tail is
-    /// materialised into a binding, which gives the declarations a place and
-    /// keeps the block's value the same expression. A `Unit` tail is declined
-    /// (the leak this pass takes where it cannot place a name): it has no value
-    /// to bind, and a `Unit` local is a slot nothing reads.
-    fn materialise_tail(&mut self, block: &mut HirBlock) {
-        let Some(tail) = block.result.as_deref_mut() else {
+    /// The value a block yields runs after its statements, so what it owes is
+    /// named at their end. The release side computes the value ahead of the
+    /// releases when it reads what they free.
+    fn lift_tail(&mut self, block: &mut HirBlock) {
+        let Some(mut tail) = block.result.take() else {
             return;
         };
-        if Self::root_args(tail).is_none() || tail.ty == HirType::Unit {
+        let names = self.lift_operand(&mut tail);
+        if names.is_empty() {
+            block.result = Some(tail);
             return;
         }
-        let decls = self.bind_args(tail);
-        if decls.is_empty() {
-            return;
-        }
-        let value = self.bind_to_temp(tail, naming::own_tail_temp);
-        block.stmts.extend(decls);
-        block.stmts.push(value);
+        block.stmts.extend(names);
+        Self::end_with(block, *tail);
     }
 }
 
 impl HirStmtRewrite for Binder<'_> {
     fn rewrite_block(&mut self, block: &mut HirBlock) {
-        self.materialise_tail(block);
         walk_block_rewrite(self, block);
+        self.lift_tail(block);
     }
 
     fn rewrite_stmt(&mut self, mut stmt: HirStmt, out: &mut Vec<HirStmt>) {
         if let Some(operand) = stmt.once_evaluated_operand_mut() {
             let decls = self.lift_operand(operand);
             out.extend(decls);
+        }
+        // A name declared ahead of the loop would be made once.
+        if let Some(condition) = stmt.condition_of_each_turn_mut() {
+            self.name_inside(condition);
         }
         if let Some(named) = self.name_discarded_result(&mut stmt) {
             stmt = named;
@@ -655,9 +654,8 @@ mod tests {
         };
         match &value.kind {
             HirExprKind::Block(block) => {
-                let result = block.result.as_deref().and_then(HirExpr::reads_local);
-                assert!(result.is_some(), "the block yields the name of the value");
-                block.stmts.len() - 1
+                assert!(block.result.is_some(), "the block yields the value");
+                block.stmts.len()
             }
             _ => 0,
         }
@@ -674,15 +672,15 @@ mod tests {
         assert_eq!(named_inside(&store), 1);
     }
 
-    /// `other().n = make()`: an object leaving a block would need an owner there,
-    /// so the value is left whole.
+    /// `other().n = make(make())`: the object the block yields goes to the field,
+    /// and the one it was made from is named inside.
     #[test]
-    fn test_lift_operand_leaves_an_owning_value_stored_into_a_field_of_a_call() {
+    fn test_lift_operand_names_inside_an_owning_value_stored_into_a_field_of_a_call() {
         let place = field_place(a_call(Vec::new(), object_ty()));
         let value = a_call(vec![a_call(Vec::new(), object_ty())], object_ty());
         let mut store = assign_to(place, value);
         assert!(lift(&mut store).is_empty());
-        assert_eq!(named_inside(&store), 0);
+        assert_eq!(named_inside(&store), 1);
     }
 
     /// `other().n = 1`: a value that owes nothing gets no block.
@@ -1169,15 +1167,24 @@ fn scale(n : i32) : i32 { return n * 2; }
         assert_eq!(named_with_helpers(source, "scenario"), 1);
     }
 
+    /// `source` names one temporary, and none of them ahead of a statement: the
+    /// value may not run, or runs more than once.
+    fn assert_named_in_place(source: &str) {
+        assert_eq!(named_with_helpers(source, "scenario"), 1);
+        let hoisted = temporaries_in_order(source, "scenario");
+        assert!(hoisted.is_empty(), "{hoisted:?}");
+    }
+
     /// The right side of `&&` runs only when the left is true: hoisting its `new`
     /// would run it unconditionally.
     #[test]
-    fn test_bind_args_leaves_the_right_side_of_a_short_circuit() {
-        let source = "fn scenario(armed : bool) : i32 {
+    fn test_bind_args_names_in_place_the_right_side_of_a_short_circuit() {
+        assert_named_in_place(
+            "fn scenario(armed : bool) : i32 {
     if (armed && peek(new Tag(1)) == 1) { return 1; }
     return 0;
-}";
-        assert_eq!(named_with_helpers(source, "scenario"), 0);
+}",
+        );
     }
 
     /// The left side of `&&` always runs, so it is lifted.
@@ -1192,23 +1199,68 @@ fn scale(n : i32) : i32 { return n * 2; }
 
     /// An arm of `?:` runs on one path only.
     #[test]
-    fn test_bind_args_leaves_an_arm_of_a_conditional_value() {
-        let source = "fn scenario(armed : bool) : i32 {
+    fn test_bind_args_names_in_place_an_arm_of_a_conditional_value() {
+        assert_named_in_place(
+            "fn scenario(armed : bool) : i32 {
     let n : i32 = armed ? peek(new Tag(1)) : 0;
     return n;
+}",
+        );
+    }
+
+    /// An arm of a `match` runs on one path only.
+    #[test]
+    fn test_bind_args_names_in_place_an_arm_of_a_match() {
+        assert_named_in_place(
+            "fn scenario(k : i32) : i32 {
+    let n : i32 = match k { 0 => peek(new Tag(1)), _ => 0, };
+    return n;
+}",
+        );
+    }
+
+    /// The scrutinee of a `match` always runs, so it is lifted.
+    #[test]
+    fn test_bind_args_lifts_the_scrutinee_of_a_match() {
+        let source = "fn scenario() : i32 {
+    let n : i32 = match peek(new Tag(1)) { 0 => 4, _ => 0, };
+    return n;
 }";
-        assert_eq!(named_with_helpers(source, "scenario"), 0);
+        assert_eq!(temporaries_in_order(source, "scenario").len(), 1);
+    }
+
+    /// The right side of `??` runs only when the left is null.
+    #[test]
+    fn test_bind_args_names_in_place_the_fallback_of_a_coalesce() {
+        assert_named_in_place(
+            "fn scenario(n : i32 | null) : i32 {
+    let m : i32 = n ?? peek(new Tag(1));
+    return m;
+}",
+        );
+    }
+
+    /// An index is a shape whose operand order the walk does not model.
+    #[test]
+    fn test_bind_args_names_in_place_an_index() {
+        assert_named_in_place(
+            "fn scenario(row : i32[]) : i32 {
+    let n : i32 = row[peek(new Tag(1))];
+    return n;
+}",
+        );
     }
 
     /// A loop condition runs every iteration; a declaration ahead of the loop
     /// would run once.
     #[test]
-    fn test_bind_args_leaves_a_loop_condition() {
-        let source = "fn scenario() : i32 {
+    fn test_bind_args_names_in_place_a_loop_condition() {
+        assert_named_in_place(
+            "fn scenario() : i32 {
     var i : i32 = 0;
     while (peek(new Tag(1)) > i) { i = i + 1; }
     return i;
-}";
-        assert_eq!(named_with_helpers(source, "scenario"), 0);
+}",
+        );
     }
 }

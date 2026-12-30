@@ -11,6 +11,8 @@
 //! workspace compiles.
 
 use crate::expr::{HirExpr, HirExprKind};
+#[cfg(doc)]
+use crate::stmt::HirBlock;
 
 impl HirExpr {
     /// The sub-expressions `self` is made of as a value, or `None` when `self`
@@ -171,6 +173,28 @@ impl HirExpr {
             Some(children) => children
                 .into_iter()
                 .flat_map(HirExpr::value_leaves)
+                .collect(),
+            None => vec![self],
+        }
+    }
+
+    /// [`Self::value_leaves`], where a block whose tail only carries its value
+    /// past the block's releases ([`HirBlock::value_only_its_tail_reads`]) is what
+    /// the binding was made from: the leaves as the source wrote them.
+    pub fn value_leaves_through_carriers(&self) -> Vec<&HirExpr> {
+        let carried = if let HirExprKind::Block(block) = &self.kind {
+            block.value_only_its_tail_reads()
+        } else {
+            None
+        };
+        let children = match carried {
+            Some(made) => Some(vec![made]),
+            None => self.value_children(),
+        };
+        match children {
+            Some(children) => children
+                .into_iter()
+                .flat_map(HirExpr::value_leaves_through_carriers)
                 .collect(),
             None => vec![self],
         }

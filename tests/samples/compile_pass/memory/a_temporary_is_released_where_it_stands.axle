@@ -1,0 +1,69 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// A temporary object lent to a call is released on the path that made it, and on
+// every turn that made it: in an arm, behind `&&`, `||` or `??`, in the condition
+// of a loop, in an index, in a text.
+
+class Tag {
+    pub value : i32;
+    pub items : i32[];
+
+    Tag(value : i32) {
+        self.value = value;
+        self.items = new i32[4];
+    }
+}
+
+fn make(value : i32) : Tag {
+    return new Tag(value);
+}
+
+fn peek(tag : Tag) : i32 {
+    return tag.value;
+}
+
+fn after(tag : Tag) : i32 | null {
+    if (tag.value > 5) { return null; }
+    return tag.value + 1;
+}
+
+fn arms(n : i32) : i32 {
+    let picked = n > 2 ? peek(make(n)) : peek(make(1));
+    let matched = match n {
+        0 => peek(make(4)),
+        _ if peek(make(n)) > 5 => 6,
+        _ => peek(make(n)) + 1,
+    };
+    return picked + matched;
+}
+
+fn sides(n : i32) : i32 {
+    var total = 0;
+    if (n > 2 && peek(make(n)) > 4) { total += 1; }
+    if (n > 2 || peek(make(n)) == 1) { total += 2; }
+    total += after(make(n)) ?? peek(make(7));
+    return total;
+}
+
+fn turns(n : i32) : i32 {
+    var i = 0;
+    while (i < peek(make(n))) { i += 1; }
+    do { i += 1; } while (i < peek(make(n + 3)));
+    for (var k = 0; k < peek(make(n)); k += 1) { i += 1; }
+    return i;
+}
+
+fn operands(n : i32) : i32 {
+    let row : i32[] = [peek(make(n)), peek(make(n + 1))];
+    let text = "${peek(make(n))}-${peek(make(3))}";
+    return row[peek(make(1))] + (text.length as i32);
+}
+
+fn main() : i32 {
+    var total = 0;
+    for n of 0..9 {
+        total += arms(n) + sides(n) + turns(n) + operands(n);
+    }
+    return total > 0 ? 0 : 1;
+}
