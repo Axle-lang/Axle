@@ -183,9 +183,9 @@ three places, all under `crates/2-sema/axle_sema_passes/src/hir_analyses/bounds/
 | `relational/graph/seed.rs` | `seed_assign`, which turns `target = rhs` into the equality / modulo-upper / malloc-length edges it proves |
 
 ```text
-Term = Zero | Local(u32) | Param(u32) | Len(Place) | Field(u32) | FieldLen(u32)
+Term = Zero | Local(LocalId) | Param(ParamId) | Len(Place) | Field(u32) | FieldLen(u32)
      | ContainerSize(Place) | PlaceField(Place,u32) | PlaceFieldLen(Place,u32)
-Place = Local(u32) | Param(u32)
+Place = Local(LocalId) | Param(ParamId)
 ```
 
 A `Term` maps an HIR shape onto an opaque key through `KeyMap`, capped at

@@ -15,6 +15,8 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
+use axle_hir_core::ids::LocalId;
+
 use axle_codegen_llvm_kernel::ir::{Instruction, Value};
 
 use super::block_cache_state::BlockCaches;
@@ -74,11 +76,11 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     }
 
     /// The `Local(id)` load cached for the current block, if any.
-    pub(crate) fn cached_local_load(&mut self, id: u32) -> Option<Value<'ctx>> {
+    pub(crate) fn cached_local_load(&mut self, id: LocalId) -> Option<Value<'ctx>> {
         self.cached_in(&id, |c| &c.local_load_cache)
     }
 
-    pub(crate) fn record_local_load(&mut self, id: u32, value: Value<'ctx>) {
+    pub(crate) fn record_local_load(&mut self, id: LocalId, value: Value<'ctx>) {
         self.record_in(id, value, |c| &mut c.local_load_cache);
     }
 
@@ -86,7 +88,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// inside its slot without redefining the slot as a whole — an element or
     /// nested-field store. The entry names one whole-slot value, which the partial
     /// write makes stale.
-    pub(crate) fn invalidate_local_load(&mut self, id: u32) {
+    pub(crate) fn invalidate_local_load(&mut self, id: LocalId) {
         self.rotate_caches_for_current_block();
         self.state.caches.local_load_cache.remove(&id);
     }
@@ -137,7 +139,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// Set the pending store of `id` to `new`, erasing the previous one. A
     /// surviving entry means no consumer ran between the two stores (each would
     /// have cleared or dropped it first), so the prior store is dead.
-    pub(crate) fn record_pending_local_store(&mut self, id: u32, new: Instruction<'ctx>) {
+    pub(crate) fn record_pending_local_store(&mut self, id: LocalId, new: Instruction<'ctx>) {
         self.rotate_caches_for_current_block();
         if let Some(prior) = self.state.caches.pending_local_stores.insert(id, new) {
             // Rotation clears pending entries on a block change, so a prior
@@ -153,7 +155,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// Drop the pending entry of `id` without erasing the store, so the
     /// real load a cache miss emits keeps it live.
-    pub(crate) fn drop_pending_local_store(&mut self, id: u32) {
+    pub(crate) fn drop_pending_local_store(&mut self, id: LocalId) {
         self.state.caches.pending_local_stores.remove(&id);
     }
 }

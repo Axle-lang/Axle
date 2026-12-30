@@ -46,7 +46,7 @@ impl HirProgram {
         {
             return true;
         }
-        match self.types.get(class.0 as usize).map(|(_, def)| def) {
+        match self.try_type_def(class) {
             Some(HirTypeDef::Class { .. } | HirTypeDef::Exception { .. }) => {
                 self.edge_args_of(class, trait_id) == Some(args)
             }

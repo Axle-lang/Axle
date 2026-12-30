@@ -27,14 +27,13 @@ use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 use axle_hir_core::ops::{CmpOp, LogicOp};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirAccessor, HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use crate::hir_analyses::relational::domain::decompose::self_field;
-use crate::hir_analyses::relational::domain::ty_facts::int_bits;
 
 /// The upper-bound target a recognised bounded accessor checks its index
 /// against — the `(class, length field, index width, index position)` group the
@@ -47,7 +46,7 @@ use crate::hir_analyses::relational::domain::ty_facts::int_bits;
 pub(crate) struct BoundSpec {
     pub(crate) class: TypeId,
     /// The length field `F` the guard bounds against (`index >= self.<F>`).
-    pub(crate) length_field: u32,
+    pub(crate) length_field: FieldIndex,
     /// Bit-width of the accessor's index parameter type (the `TP` in
     /// `index: TP`). The retarget substitutes `i as TP` for the index; the width
     /// gate (`index_bits >= len_bits`) proves that cast lossless, so the spliced
@@ -97,10 +96,13 @@ pub(crate) fn bounded_read_stamp(f: &HirFunction) -> Option<(BoundSpec, &HirExpr
     else {
         return None;
     };
-    let index_param = *index_param as usize;
+    let index_param = index_param.index();
     // A non-integer index parameter (no width) is never dischargeable — reject
     // rather than risk an unproven truncation.
-    let index_bits = f.params.get(index_param).and_then(|p| int_bits(&p.ty))?;
+    let index_bits = f
+        .params
+        .get(index_param)
+        .and_then(|p| p.ty.int_bit_width())?;
     Some((
         BoundSpec {
             class,
@@ -142,14 +144,14 @@ pub(crate) struct OobGuard {
     /// The parameter holding the index the guard bounds.
     pub(crate) index_param: ParamId,
     /// The self field `F` the guard bounds it against (`index >= self.<F>`).
-    pub(crate) bound_field: u32,
+    pub(crate) bound_field: FieldIndex,
 }
 
 impl OobGuard {
     /// The index parameter's position in the argument list, the one place its
     /// identity is read as an index.
     pub(crate) fn index_position(self) -> usize {
-        self.index_param.0 as usize
+        self.index_param.index()
     }
 }
 
@@ -176,7 +178,7 @@ fn upper_bound(e: &HirExpr, recv: Option<ParamId>) -> Option<OobGuard> {
     if !matches!(b.op, CmpOp::GreaterEq) {
         return None;
     }
-    let index_param = param_of(b.lhs.peel_widening_int_casts())?;
+    let index_param = b.lhs.peel_widening_int_casts().reads_param()?;
     let bound_field = self_field(&b.rhs, recv)?;
     Some(OobGuard {
         index_param,
@@ -192,7 +194,7 @@ fn lower_zero(e: &HirExpr) -> Option<ParamId> {
     if !matches!(b.op, CmpOp::Less) {
         return None;
     }
-    let p = param_of(b.lhs.peel_widening_int_casts())?;
+    let p = b.lhs.peel_widening_int_casts().reads_param()?;
     matches!(&b.rhs.kind, HirExprKind::IntLiteral(0)).then_some(p)
 }
 
@@ -211,7 +213,7 @@ pub(super) use crate::hir_analyses::relational::interproc::size_effect::LengthAc
 /// negative, and a bound that is smaller or negative never admits an index the
 /// full count would refuse. The consumer's width gate (`index_bits >= len_bits`)
 /// is stated on the accessor's declared return type.
-pub(crate) fn length_return(body: &HirBlock, recv: Option<ParamId>) -> Option<u32> {
+pub(crate) fn length_return(body: &HirBlock, recv: Option<ParamId>) -> Option<FieldIndex> {
     let ret = sole_return(body)?;
     self_field(ret.peel_casts(), recv)
 }
@@ -243,7 +245,8 @@ pub(crate) fn non_fault_return(body: &HirBlock) -> Option<HirExpr> {
     let tail = body.stmts.get(1..)?;
     let happy = tail_return(tail, body.result.as_deref())?;
     // A free `Local` in the spliced expression would dangle at the call site.
-    (!mentions_local(&happy)).then_some(happy)
+    // A local of the accessor's body means nothing once spliced at a call site.
+    (!happy.reads_a_local()).then_some(happy)
 }
 
 /// The single unconditional return of a straight-line tail: exactly one trailing
@@ -258,34 +261,6 @@ fn tail_return(tail: &[HirStmt], result: Option<&HirExpr>) -> Option<HirExpr> {
             HirStmtKind::Block(b) => tail_return(&b.stmts, b.result.as_deref()),
             _ => None,
         },
-        _ => None,
-    }
-}
-
-/// `true` when `e`'s subtree reads a `Local` — a binding local to the accessor
-/// body, which has no meaning once the expression is spliced at a call site.
-pub(super) fn mentions_local(e: &HirExpr) -> bool {
-    struct LocalReader {
-        found: bool,
-    }
-    impl HirVisit for LocalReader {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if matches!(&e.kind, HirExprKind::Local(_)) {
-                self.found = true;
-            }
-            if !self.found {
-                walk_hir_expr(self, e);
-            }
-        }
-    }
-    let mut reader = LocalReader { found: false };
-    reader.visit_expr(e);
-    reader.found
-}
-
-fn param_of(e: &HirExpr) -> Option<ParamId> {
-    match &e.kind {
-        HirExprKind::Param(p) => Some(*p),
         _ => None,
     }
 }
@@ -368,7 +343,7 @@ mod tests {
     fn self_len() -> HirExpr {
         node(HirExprKind::Field(HirFieldExpr::new(
             Box::new(node(HirExprKind::SelfExpr)),
-            2,
+            FieldIndex::new(2),
             TypeId::new(1),
         )))
     }
@@ -387,10 +362,16 @@ mod tests {
     #[test]
     fn test_length_return_accepts_a_lone_return_and_a_block_result() {
         let lone = HirBlock::new(vec![ret(self_len())], Span::dummy());
-        assert_eq!(length_return(&lone, Some(ParamId::new(0))), Some(2));
+        assert_eq!(
+            length_return(&lone, Some(ParamId::new(0))),
+            Some(FieldIndex::new(2))
+        );
         let mut result_only = HirBlock::new(vec![], Span::dummy());
         result_only.result = Some(Box::new(self_len()));
-        assert_eq!(length_return(&result_only, Some(ParamId::new(0))), Some(2));
+        assert_eq!(
+            length_return(&result_only, Some(ParamId::new(0))),
+            Some(FieldIndex::new(2))
+        );
     }
 
     /// The straight-line accessor shape — a single unconditional `return <expr>`

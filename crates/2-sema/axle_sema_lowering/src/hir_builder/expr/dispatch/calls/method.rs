@@ -28,8 +28,10 @@ pub(crate) use safe_method::safe_method_call;
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::TypeParamIndex;
 use axle_hir_core::tables::primitive_methods;
 use axle_hir_core::ty::HirType;
+use axle_hir_core::vector::VectorShape;
 
 use axle_ast::declaration::TRAIT_PATH_SEP;
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
@@ -52,242 +54,226 @@ use crate::hir_builder::expr::mem::array_concat;
 use crate::hir_builder::expr::{access, convert_expression, primitive_members};
 use crate::hir_builder::null_scope;
 
-/// Lower `obj.method(args)` (or static-style `ClassName.method(args)`) into a
-/// [`HirExprKind::Call`], resolving the overload and stamping the
-/// [`HirCallTarget`] codegen dispatches on.
+/// Lower `obj.method(args)` into a [`HirExprKind::Call`], resolving the overload and
+/// stamping the [`HirCallTarget`] codegen dispatches on.
 ///
-/// The receiver is tried against each dispatch in turn and the first that
-/// applies returns: a static receiver, a failed or a nullable one, then the
-/// receivers that have no class (an array's `concat`, a `Future`, a SIMD
-/// vector, a primitive, a type parameter, a trait object), and last the class
-/// method table with its fallbacks. Each step says why it sits where it does.
-///
-/// The arguments are converted once: a branch that drops them does not lower
-/// them again (see the module docs). Labels are split on the class path only,
-/// and checked by [`finish_method_call`].
+/// ```text
+///  the head is a type ───────────────► its member, or a refusal
+///  the receiver failed, or may be null ► refused
+///  the receiver's kind ([`ReceiverKind`])
+///     ├─ array, task, vector, primitive, trait object ► a surface of its own
+///     └─ a type parameter, a class ───────────────────► its methods, then the fallbacks
+/// ```
 pub(crate) fn method_call(
     ctx: &mut LowerCtx,
     object: &AstExpression,
     call: CalledMethod<'_>,
 ) -> HirExpr {
+    if let Some(answer) = member_of_a_type(ctx, object, call) {
+        return answer;
+    }
+    let receiver = convert_expression(ctx, object);
+    if refuses_receiver(ctx, &receiver, call) {
+        ctx.walk_args_for_errors(call.args);
+        return ctx.make_error(call.span, HirType::Error);
+    }
+
+    let CalledMethod {
+        method, args, span, ..
+    } = call;
+    match ReceiverKind::of(ctx, &receiver.ty, call) {
+        ReceiverKind::Array => array_concat_call(ctx, receiver, &args[0], span),
+        ReceiverKind::Task => {
+            task_methods::concurrency_method_call(ctx, receiver, method, args, span)
+        }
+        ReceiverKind::Vector(shape) => {
+            vector_builtins::dispatch_vec_instance(ctx, receiver, shape, method, args, span)
+        }
+        ReceiverKind::Primitive => primitive_call(ctx, receiver, call),
+        ReceiverKind::Trait(contract) => {
+            trait_dispatch::trait_method_call(ctx, receiver, contract, call)
+        }
+        ReceiverKind::TypeParam(index) => {
+            trait_fallback::try_bound_param_method(ctx, index, &receiver, call)
+                .unwrap_or_else(|| class_method_call(ctx, receiver, call))
+        }
+        ReceiverKind::Class => class_method_call(ctx, receiver, call),
+    }
+}
+
+/// The call whose head names a type rather than a value; no receiver is lowered for it.
+///
+/// A primitive answers through its own members (`i8::from(x)`). A `.` on a class or on a
+/// vector type is a static reached the wrong way: statics need `::`.
+fn member_of_a_type(
+    ctx: &mut LowerCtx,
+    object: &AstExpression,
+    call: CalledMethod<'_>,
+) -> Option<HirExpr> {
+    let CalledMethod {
+        method, args, span, ..
+    } = call;
+    if let ExpressionKind::PrimitiveType(name) = &object.kind {
+        return Some(primitive_members::call(ctx, *name, method, args, span));
+    }
+    let ExpressionKind::Identifier(name) = &object.kind else {
+        return None;
+    };
+    if !vector_builtins::is_vector_type_name(name) && !is_static_receiver(ctx, name) {
+        return None;
+    }
+    ctx.err(SemanticError::static_access_via_dot(name, method, span));
+    ctx.walk_args_for_errors(args);
+    Some(ctx.make_error(span, HirType::Error))
+}
+
+/// Whether no method of `receiver` may be looked up: its own lowering failed, or it may
+/// be null, which is reported here.
+///
+/// A receiver that failed is not reported again: "method not found on `<type error>`"
+/// would bury the diagnostic that explains the program. Null is asked once, ahead of
+/// every kind of receiver, and `?.` needs no exemption: it hands over a proven payload.
+fn refuses_receiver(ctx: &mut LowerCtx, receiver: &HirExpr, call: CalledMethod<'_>) -> bool {
+    if matches!(receiver.ty, HirType::Error) {
+        return true;
+    }
+    let may_be_null = matches!(receiver.ty, HirType::Nullable(_))
+        && !null_scope::receiver_is_proven_non_null(receiver, ctx);
+    if may_be_null {
+        let pretty = ctx.pretty_type(&receiver.ty);
+        ctx.err(SemanticError::method_on_nullable_receiver(
+            call.method,
+            &pretty,
+            call.method_span,
+        ));
+    }
+    may_be_null
+}
+
+/// Where the methods of a receiver are declared.
+enum ReceiverKind {
+    /// An array asked to `concat` another: the one method an array has.
+    Array,
+    /// A `Future<T>`.
+    Task,
+    /// A vector value, with its lanes.
+    Vector(VectorShape),
+    /// A number, a `bool`, a `char`, a `string`, or a proven nullable of one.
+    Primitive,
+    /// A value of a type parameter, answered by the traits that bound it.
+    TypeParam(TypeParamIndex),
+    /// A value typed by a trait, answered by its contract.
+    Trait(TypeId),
+    /// A value of a declared type. Whatever has no method lands here too, and is
+    /// reported by the last fallback.
+    Class,
+}
+
+impl ReceiverKind {
+    fn of(ctx: &LowerCtx, ty: &HirType, call: CalledMethod<'_>) -> Self {
+        let concatenates = call.method == "concat" && call.args.len() == 1;
+        if concatenates && array_concat::array_source_elem(ty).is_some() {
+            return Self::Array;
+        }
+        if matches!(ty, HirType::Future(_)) {
+            return Self::Task;
+        }
+        if let Some(shape) = VectorShape::from_vec_type(ty) {
+            return Self::Vector(shape);
+        }
+        if primitive_methods::admits_receiver(ty.peel_nullable()) {
+            return Self::Primitive;
+        }
+        if let HirType::TypeParam(index) = ty {
+            return Self::TypeParam(*index);
+        }
+        // The id may be absent from the table of a malformed program.
+        let declared = ty
+            .peel_class_id()
+            .and_then(|id| Some((id, ctx.program.try_type_def(id)?)));
+        match declared {
+            Some((id, HirTypeDef::Trait { .. })) => Self::Trait(id),
+            _ => Self::Class,
+        }
+    }
+}
+
+/// `arr.concat(other)`: sugar for `[...arr, ...other]`.
+fn array_concat_call(
+    ctx: &mut LowerCtx,
+    receiver: HirExpr,
+    other: &AstExpression,
+    span: Span,
+) -> HirExpr {
+    let other = convert_expression(ctx, other);
+    let segments = vec![
+        HirArraySegment::Spread(receiver),
+        HirArraySegment::Spread(other),
+    ];
+    array_concat::build_array_concat(ctx, segments, span)
+}
+
+/// `"abc".equals(x)`, `42.toString()`: a method of a primitive.
+///
+/// A method an impl block gives the type wins over the built-in one of the same name.
+fn primitive_call(ctx: &mut LowerCtx, mut receiver: HirExpr, call: CalledMethod<'_>) -> HirExpr {
     let CalledMethod {
         method,
         method_span,
         args,
         span,
     } = call;
+    // A proven nullable is the payload it holds: same bits, narrower type.
+    let ty = receiver.ty.peel_nullable().clone();
+    receiver.ty = ty.clone();
+    let extra_args: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
 
-    // `i8::from(x)`: the head is a type, so the member is looked up on the type
-    // and no receiver is lowered.
-    if let ExpressionKind::PrimitiveType(name) = &object.kind {
-        return primitive_members::call(ctx, *name, method, args, span);
+    if let Some(call) = trait_fallback::try_impl_method(ctx, &receiver, method, &extra_args, span) {
+        return call;
     }
-
-    // A `.` on a bare-identifier receiver that names a type (a class, or a SIMD
-    // vector type) is a static reached the wrong way: statics need `::`, while
-    // a local / param instance binding falls through to value dispatch.
-    if let ExpressionKind::Identifier(name) = &object.kind {
-        if vector_builtins::is_vector_type_name(name) || is_static_receiver(ctx, name) {
-            ctx.err(SemanticError::static_access_via_dot(name, method, span));
-            ctx.walk_args_for_errors(args);
-            return ctx.make_error(span, HirType::Error);
-        }
-    }
-    let receiver = convert_expression(ctx, object);
-
-    // A receiver whose own lowering already failed carries the poisoned type.
-    // Dispatching on it would report a second fault — "method not found on
-    // `<type error>`" — about a type no source wrote, which buries the
-    // diagnostic that actually explains the program.
-    if matches!(receiver.ty, HirType::Error) {
-        ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Error);
-    }
-
-    // Strict null discipline — the method-call half of what
-    // `access::field_access` applies to a field read. Every dispatch below
-    // reaches through the receiver, so it is asked once here, above the
-    // branches — asked per branch it would cover one dispatch kind only — and
-    // `?.` needs no exemption.
-    if matches!(receiver.ty, HirType::Nullable(_))
-        && !null_scope::receiver_is_proven_non_null(&receiver, ctx)
-    {
-        let pretty = ctx.pretty_type(&receiver.ty);
-        ctx.err(SemanticError::method_on_nullable_receiver(
-            method,
-            &pretty,
-            method_span,
-        ));
-        ctx.walk_args_for_errors(args);
-        return ctx.make_error(span, HirType::Error);
-    }
-
-    // `arr.concat(other)` on an array receiver — pure sugar for
-    // `[ ...arr, ...other ]` / `arr + other`, routed through the single
-    // concat lowering. Sits before the primitive / class paths so an
-    // array's `.concat` never falls through to `method_not_found`.
-    if method == "concat"
-        && array_concat::array_source_elem(&receiver.ty).is_some()
-        && args.len() == 1
-    {
-        let other = convert_expression(ctx, &args[0]);
-        return array_concat::build_array_concat(
-            ctx,
-            vec![
-                HirArraySegment::Spread(receiver),
-                HirArraySegment::Spread(other),
-            ],
-            span,
-        );
-    }
-
-    // Before the primitive and User-class paths: a `Future<T>` has no class.
-    if matches!(receiver.ty, HirType::Future(_)) {
-        return task_methods::concurrency_method_call(ctx, receiver, method, args, span);
-    }
-
-    // SIMD instance-method dispatch — `v.sum()`, `v.lane(k)`,
-    // `v.withLane(k, x)`, `v.fma(b, c)`, … The receiver is a `Vec`
-    // value (the static `f64x4.op(v, …)` form keys off a type *name*
-    // upstream). Lane ops + every operation reachable on a value;
-    // producers (splat/load/literal) are rejected inside.
-    if let Some(shape) = vector_builtins::vec_shape(&receiver.ty) {
-        return vector_builtins::dispatch_vec_instance(ctx, receiver, shape, method, args, span);
-    }
-
-    // Primitive-receiver dispatch — `"abc".equals(x)` routes to `stringEquals`,
-    // `42.toString()` to `i32ToString` — before User-class resolution so a
-    // primitive receiver never falls through to `method_not_found`.
-    // A `T | null` receiver is peeled for this dispatch: a `?.` safe call
-    // resolves against the payload type, and the peeled type relabels the
-    // free-fn receiver so its `string` / numeric parameter matches (same
-    // pointer — `Nullable<String>` is an opaque ptr).
-    let peeled_ty = match &receiver.ty {
-        HirType::Nullable(inner) => (**inner).clone(),
-        other => other.clone(),
+    let built_in = primitives::PrimitiveMethodCall {
+        receiver,
+        method,
+        method_span,
+        extra_args,
+        span,
     };
+    let lowered = match ty {
+        HirType::String => primitives::try_string_method(ctx, built_in),
+        _ => primitives::try_numeric_method(ctx, built_in),
+    };
+    lowered.unwrap_or_else(|| ctx.unknown_method(&ty, method, span))
+}
 
-    // Whether a receiver is offered to the primitive surface is the tables'
-    // own question, asked one step before "what does it offer", so both this
-    // dispatcher and the LSP's completion read the same answer.
-    let is_string_receiver = matches!(peeled_ty, HirType::String);
-    if primitive_methods::admits_receiver(&peeled_ty) {
-        let recv_ty = peeled_ty.clone();
-        let mut prim_recv = receiver;
-        prim_recv.ty = peeled_ty;
-        let extra: Vec<HirExpr> = args.iter().map(|a| convert_expression(ctx, a)).collect();
-
-        // An impl-block method on this primitive receiver (the bounds path:
-        // `key.hashCode()` with `key : i32`) resolves to a static call to the
-        // lowered body. Checked before the built-in primitive table so a
-        // user-declared trait method wins.
-        if let Some(call) = trait_fallback::try_impl_method(ctx, &prim_recv, method, &extra, span) {
-            return call;
-        }
-        let call = primitives::PrimitiveMethodCall {
-            receiver: prim_recv,
-            method,
-            method_span,
-            extra_args: extra,
-            span,
-        };
-        let result = if is_string_receiver {
-            primitives::try_string_method(ctx, call)
-        } else {
-            primitives::try_numeric_method(ctx, call)
-        };
-        if let Some(call) = result {
-            return call;
-        }
-
-        // Not in the primitive table: emit `method_not_found`. `extra` was
-        // already converted and is dropped, not re-converted (see the module
-        // docs).
-        return ctx.unknown_method(&recv_ty, method, span);
-    }
-
-    // Generic type-parameter receiver: `self.v.mark()` where `v : T` and the
-    // enclosing class bounds `T : Marker`. Resolve against the bound trait's
-    // contract so the template type-checks (a concrete instantiation later
-    // dispatches to the type argument's method).
-    if let HirType::TypeParam(idx) = receiver.ty {
-        if let Some(call) = trait_fallback::try_bound_param_method(
-            ctx,
-            idx as usize,
-            &receiver,
-            CalledMethod {
-                method,
-                method_span,
-                args,
-                span,
-            },
-        ) {
-            return call;
-        }
-    }
-
-    // Trait-typed receiver: the method resolves against the trait contract,
-    // not a class method table, lowering to a RTTI-backed
-    // `HirCallTarget::TraitMethod`. Sits before the class path, whose empty
-    // `method_overloads` would mis-diagnose a contract method as not found.
-    if let Some(iface_id) = receiver.ty.peel_class_id() {
-        // Bounds-safe lookup: `peel_class_id` can yield an id not in the
-        // table for a malformed / minimal program (a direct `type_def`
-        // would panic).
-        if matches!(
-            ctx.program.types.get(iface_id.0 as usize).map(|(_, d)| d),
-            Some(HirTypeDef::Trait { .. })
-        ) {
-            return trait_dispatch::trait_method_call(
-                ctx,
-                receiver,
-                iface_id,
-                CalledMethod {
-                    method,
-                    method_span,
-                    args,
-                    span,
-                },
-            );
-        }
-    }
-
-    // Peel the receiver to a concrete `User(TypeId)` to look up its method
-    // table; a class that didn't declare the method walks its `extends`
-    // chain, so `derived.handle()` reaches `Base::handle`.
-    //
-    // Labels come off here, the last point before the args are lowered, and
-    // are checked in `finish_method_call`; every earlier branch returns
-    // without splitting, so a label on those forms keeps its wrapper (E0745).
+/// A method of the receiver's class, of a base, or one of the fallbacks.
+///
+/// Labels come off here, the last point before the arguments are lowered, and are
+/// checked in `finish_method_call`. A label on any other kind of receiver keeps its
+/// wrapper (E0745).
+fn class_method_call(ctx: &mut LowerCtx, receiver: HirExpr, call: CalledMethod<'_>) -> HirExpr {
+    let CalledMethod {
+        method,
+        method_span,
+        args,
+        span,
+    } = call;
     let named = named_args::split(args);
     let (args, labels) = match &named {
         Some((values, labels)) => (values.as_slice(), labels.as_slice()),
         None => (args, &[][..]),
     };
-    let user_hir_args =
-        arg_slots::convert_method_args(ctx, receiver.ty.peel_class_id(), method, args);
-
-    // The concrete receiver's class id — the instantiation that carries
-    // the call-site `type_args`. This, not the *defining* class returned
-    // by resolution, drives the generic substitution below: a method
-    // inherited from a base is declared on the base (`class`) but the
-    // `type_args` to substitute belong to the receiver's instantiation.
+    // The receiver's own class, not the one that defines the method: the type arguments
+    // to substitute are those of its instantiation.
     let receiver_class_id = receiver.ty.peel_class_id();
-    let resolution = receiver_class_id.and_then(|id| {
-        resolve_overload(ctx, id, method, id, &user_hir_args)
-            .or_else(|| resolve_method(ctx, id, method))
-    });
-    let resolution = match (resolution, receiver_class_id) {
-        (None, Some(id)) => match trait_qualified_member(ctx, id, method, &user_hir_args, span) {
+    let user_hir_args = arg_slots::convert_method_args(ctx, receiver_class_id, method, args);
+
+    let resolution = match receiver_class_id {
+        Some(class) => match resolve_in_class(ctx, class, method, &user_hir_args, span) {
             Ok(found) => found,
             Err(refused) => return *refused,
         },
-        (found, _) => found,
+        None => None,
     };
-
-    // The shared tail prepends the value receiver as `self` for an instance
-    // method, or drops it for a static one (rare on a value receiver — the
-    // user wrote `value.staticMethod()`).
     match resolution {
         Some(resolved) => finish_method_call(
             ctx,
@@ -302,58 +288,55 @@ pub(crate) fn method_call(
                 method_span,
             },
         ),
-        None => {
-            // A function-typed field invoked as a method (`obj.cb(args)` — a
-            // callback stored on the object): resolve `method` as a field,
-            // read it, and call the resulting function value indirectly.
-            // Checked before the trait-default fallback since a field named
-            // `method` cannot also name a method on the same class.
-            if let Some(call) = fn_field_call(
-                ctx,
-                &receiver,
-                receiver_class_id,
-                method,
-                user_hir_args.clone(),
-                span,
-            ) {
-                return call;
-            }
-
-            // No class method resolved — an impl block may still supply the
-            // body for a value receiver (a box-compatible struct / enum).
-            if let Some(call) =
-                trait_fallback::try_impl_method(ctx, &receiver, method, &user_hir_args, span)
-            {
-                return call;
-            }
-
-            // No class method resolved — fall back to a trait default body
-            // grafted onto the class (the class omitted a defaulted method).
-            // The grafted free function expects `[receiver, ...user args]`.
-            let recv_ty_for_err = receiver.ty.clone();
-            let prelim_args: Vec<HirExpr> = iter::once(receiver).chain(user_hir_args).collect();
-            if let Some(call) = trait_fallback::try_trait_default_method(
-                ctx,
-                receiver_class_id,
-                method,
-                prelim_args,
-                span,
-            ) {
-                return call;
-            }
-            // `user_hir_args` was already converted and consumed by the
-            // trait-default attempt; dropped, not re-converted (see the module
-            // docs).
-            ctx.unknown_method(&recv_ty_for_err, method, span)
-        }
+        None => undeclared_method_call(ctx, receiver, method, user_hir_args, span),
     }
 }
 
-/// Lower `obj.field(args)` where `field` is a function-typed field of the
-/// receiver's class — a callback stored on the object. Reads the field off the
-/// receiver and calls the resulting function value indirectly, checking the
-/// arguments against the field's stamped `FunctionSig`. Returns `None` when the
-/// receiver has no concrete class, no such field, or a non-function field.
+/// The method `class` answers `method` with: its own overload, one it inherits, or the
+/// member it declares under a trait's name.
+fn resolve_in_class(
+    ctx: &mut LowerCtx,
+    class: TypeId,
+    method: &str,
+    user_args: &[HirExpr],
+    span: Span,
+) -> Result<Option<ResolvedMethod>, Box<HirExpr>> {
+    let declared = resolve_overload(ctx, class, method, class, user_args)
+        .or_else(|| resolve_method(ctx, class, method));
+    match declared {
+        Some(resolved) => Ok(Some(resolved)),
+        None => trait_qualified_member(ctx, class, method, user_args, span),
+    }
+}
+
+/// What answers a method the class does not declare: a field holding a function, the body
+/// an impl block supplies, the default a trait gives. Nothing else does, and the call is
+/// reported.
+///
+/// The field comes first: it cannot share its name with a method of the class.
+fn undeclared_method_call(
+    ctx: &mut LowerCtx,
+    receiver: HirExpr,
+    method: &str,
+    user_args: Vec<HirExpr>,
+    span: Span,
+) -> HirExpr {
+    let class = receiver.ty.peel_class_id();
+    let through_field = fn_field_call(ctx, &receiver, class, method, user_args.clone(), span);
+    if let Some(call) = through_field {
+        return call;
+    }
+    if let Some(call) = trait_fallback::try_impl_method(ctx, &receiver, method, &user_args, span) {
+        return call;
+    }
+
+    // The grafted default is a free function: the receiver is its first argument.
+    let receiver_ty = receiver.ty.clone();
+    let all_args: Vec<HirExpr> = iter::once(receiver).chain(user_args).collect();
+    trait_fallback::try_trait_default_method(ctx, class, method, all_args, span)
+        .unwrap_or_else(|| ctx.unknown_method(&receiver_ty, method, span))
+}
+
 /// A bare `recv.method()` the class answers only through members that name a
 /// trait (`fn Shape::v`): one such member is the call's body; two leave the
 /// call naming neither, refused (E0785) with the qualified call
@@ -403,6 +386,11 @@ fn trait_qualified_member(
     }
 }
 
+/// Lower `obj.field(args)` where `field` is a function-typed field of the
+/// receiver's class — a callback stored on the object. Reads the field off the
+/// receiver and calls the resulting function value indirectly, checking the
+/// arguments against the field's stamped `FunctionSig`. Returns `None` when the
+/// receiver has no concrete class, no such field, or a non-function field.
 fn fn_field_call(
     ctx: &mut LowerCtx,
     receiver: &HirExpr,

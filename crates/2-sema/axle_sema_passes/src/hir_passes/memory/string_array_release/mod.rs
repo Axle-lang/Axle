@@ -95,7 +95,7 @@ fn upgrade_function(f: &mut HirFunction, facts: &OwnedStringFacts) {
         return;
     }
     let disqualified = disqualified_arrays(f, &candidates, facts);
-    let owning: HashSet<u32> = candidates.difference(&disqualified).copied().collect();
+    let owning: HashSet<LocalId> = candidates.difference(&disqualified).copied().collect();
     if owning.is_empty() {
         return;
     }
@@ -138,11 +138,11 @@ fn upgradable_release(kind: &HirStmtKind) -> Option<&HirExpr> {
 /// `string[N](v)` (`ArrayRepeat`) is excluded from condition 0 for a reason of
 /// its own: one value is copied into every slot, so the slots alias each other
 /// and the walk would free one payload N times.
-fn candidate_arrays(f: &HirFunction) -> HashSet<u32> {
+fn candidate_arrays(f: &HirFunction) -> HashSet<LocalId> {
     #[derive(Default)]
     struct Collector {
-        released: HashSet<u32>,
-        allocated: HashSet<u32>,
+        released: HashSet<LocalId>,
+        allocated: HashSet<LocalId>,
     }
     impl HirVisit for Collector {
         fn visit_stmt(&mut self, stmt: &HirStmt) {
@@ -154,7 +154,7 @@ fn candidate_arrays(f: &HirFunction) -> HashSet<u32> {
             if let HirStmtKind::VariableDecl(decl) = &stmt.kind {
                 if let Some(init) = decl.init.as_ref() {
                     if matches!(init.kind, HirExprKind::NewArray(_)) {
-                        self.allocated.insert(decl.local.0);
+                        self.allocated.insert(decl.local);
                     }
                 }
             }
@@ -171,8 +171,8 @@ fn candidate_arrays(f: &HirFunction) -> HashSet<u32> {
 /// slot both spell it `Array { Dynamic, string }`; the headerless
 /// `string[N](v)` constructor keeps `HeapOwned<string>`, and its release
 /// carries the same upgrade.
-fn string_array_local(ptr: &HirExpr) -> Option<u32> {
-    let HirExprKind::Local(LocalId(id)) = ptr.kind else {
+fn string_array_local(ptr: &HirExpr) -> Option<LocalId> {
+    let HirExprKind::Local(id) = ptr.kind else {
         return None;
     };
     let elem_is_string = match &ptr.ty {
@@ -186,7 +186,7 @@ fn string_array_local(ptr: &HirExpr) -> Option<u32> {
 /// Rewrite the release statement of every owning array into the per-slot
 /// walk.
 struct CleanupUpgrade<'a> {
-    owning: &'a HashSet<u32>,
+    owning: &'a HashSet<LocalId>,
 }
 
 impl HirVisitMut for CleanupUpgrade<'_> {

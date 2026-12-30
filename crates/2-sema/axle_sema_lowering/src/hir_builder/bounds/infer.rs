@@ -34,12 +34,12 @@
 use axle_hir_core::ops::UnaryOp;
 use axle_interval::Interval;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 
 use axle_sema_facts::int::transfers;
 use axle_sema_facts::int::ty_range::{self, int_type_range};
 
-use super::{place_key_of, BoundsScope, IntRange};
+use super::{BoundsScope, IntRange};
 
 /// Infer a static range for `expr` against the current `scope`.
 /// Returns [`IntRange::unknown`] for anything it cannot prove.
@@ -58,9 +58,9 @@ fn infer_interval(expr: &HirExpr, scope: &BoundsScope) -> Interval {
     match &expr.kind {
         HirExprKind::IntLiteral(v) => Interval::constant(*v),
         // A parameter reads its range the same way a local does: the scope
-        // keys both on a `PlaceKey`, so `while (n > 0)` bounds a parameter's
+        // keys both on a `Binding`, so `while (n > 0)` bounds a parameter's
         // `n % 10` exactly as it bounds a local's.
-        HirExprKind::Local(_) | HirExprKind::Param(_) => place_key_of(expr)
+        HirExprKind::Local(_) | HirExprKind::Param(_) => Binding::named_by(expr)
             .and_then(|key| scope.range_of(key))
             .map_or_else(Interval::top, |r| r.to_interval()),
         // A negative literal parses as `Unary(Neg, IntLiteral(n))`, so folding it

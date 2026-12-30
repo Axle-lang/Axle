@@ -23,7 +23,7 @@ pub(super) fn write_locals(out: &mut String, program: &HirProgram, locals: &[Hir
         let _ = write!(
             out,
             "        local#{} {} : {}",
-            local.id.0,
+            local.id,
             local.name,
             pretty_stored_type(&program.types, &local.ty),
         );

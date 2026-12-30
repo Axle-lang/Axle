@@ -6,6 +6,7 @@
 //! minted after the analysis.
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::program::HirTypeDef;
@@ -61,24 +62,24 @@ pub(crate) fn catch_accepts(cg: &ProgramCodegen<'_, '_>, id: TypeId) -> Vec<Type
     cg.hir.catch_closure(id)
 }
 
-/// The `(class TypeId.0, name)` pairs `main` registers with the runtime's
+/// The `(class TypeId, name)` pairs `main` registers with the runtime's
 /// exception-class table so a native FFI throw can resolve `name -> class_id`.
 /// Only [`HirTypeDef::Exception`] is registered, since `axle_native_throw`
 /// looks up by exception name. Owned so the caller can re-borrow `cg` mutably
 /// while emitting.
-pub(crate) fn exception_registrations(cg: &ProgramCodegen<'_, '_>) -> Vec<(u32, String)> {
+pub(crate) fn exception_registrations(cg: &ProgramCodegen<'_, '_>) -> Vec<(TypeId, String)> {
     cg.hir
         .types
         .iter()
         .filter_map(|(id, def)| match def {
-            HirTypeDef::Exception { name, .. } => Some((id.0, name.clone())),
+            HirTypeDef::Exception { name, .. } => Some((*id, name.clone())),
             _ => None,
         })
         .collect()
 }
 
 /// The `(class, concrete FunctionId)` arms of a call to slot `method_index` of
-/// `trait_id` on `receiver`, sorted by `TypeId.0` so the emitted switch has a
+/// `trait_id` on `receiver`, sorted by `TypeId` so the emitted switch has a
 /// fixed case order (`HirProgram::trait_call_arms`: the classes serving the
 /// receiver's trait, and for a trait application only those that bound its
 /// arguments). An empty result folds the dispatch to its default arm, which the
@@ -92,7 +93,7 @@ pub(crate) fn exception_registrations(cg: &ProgramCodegen<'_, '_>) -> Vec<(u32, 
 pub(crate) fn trait_dispatch_rows(
     cg: &ProgramCodegen<'_, '_>,
     trait_id: TypeId,
-    method_index: u32,
+    method_index: TraitMethodIndex,
     receiver: &HirType,
 ) -> Result<Vec<(TypeId, FunctionId)>, CodegenError> {
     let arms = cg

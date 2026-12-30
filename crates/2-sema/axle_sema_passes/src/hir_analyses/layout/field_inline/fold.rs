@@ -17,6 +17,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
@@ -40,11 +41,11 @@ pub(super) fn fold_teardown(program: &mut HirProgram) {
 }
 
 struct FoldedFinalizers<'a> {
-    inline_fields: &'a HashMap<TypeId, HashSet<u32>>,
+    inline_fields: &'a HashMap<TypeId, HashSet<FieldIndex>>,
 }
 
 impl FoldedFinalizers<'_> {
-    fn is_inlined(&self, origin: TypeId, index: u32) -> bool {
+    fn is_inlined(&self, origin: TypeId, index: FieldIndex) -> bool {
         self.inline_fields
             .get(&origin)
             .is_some_and(|fields| fields.contains(&index))
@@ -154,7 +155,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(receiver),
-                    index,
+                    index: FieldIndex::new(index),
                     origin: PARENT,
                     bytes: AccessBytes::default(),
                 },
@@ -182,7 +183,7 @@ mod tests {
             .inline_fields
             .entry(PARENT)
             .or_default()
-            .insert(FOLDED_FIELD);
+            .insert(FieldIndex::new(FOLDED_FIELD));
         program
     }
 
@@ -228,7 +229,11 @@ mod tests {
             HirNodeId::new(6),
             Span::dummy(),
             HirType::HeapOwned(Box::new(HirType::User(CHILD))),
-            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), index, PARENT)),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(receiver),
+                FieldIndex::new(index),
+                PARENT,
+            )),
         )
     }
 
@@ -263,7 +268,7 @@ mod tests {
             .inline_fields
             .entry(PARENT)
             .or_default()
-            .insert(FOLDED_FIELD);
+            .insert(FieldIndex::new(FOLDED_FIELD));
         program
     }
 

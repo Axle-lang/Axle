@@ -29,7 +29,7 @@ pub(crate) fn run(program: &mut HirProgram) {
                 .map(|id| (program.base_chain(*id).count(), *id)),
         )
         .collect();
-    classes.sort_by(|a, b| b.0.cmp(&a.0).then(a.1 .0.cmp(&b.1 .0)));
+    classes.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     classes.dedup();
     program.errors = ErrorRanks::of(classes.into_iter().map(|(_, id)| id));
 }

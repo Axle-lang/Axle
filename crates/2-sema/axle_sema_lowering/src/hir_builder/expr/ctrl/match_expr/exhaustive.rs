@@ -10,6 +10,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::positions::VariantIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExprKind, HirMatchArm};
@@ -144,10 +145,8 @@ pub(super) fn missing_enum_variants(
             null_covered = null_covered || pattern_covers_null(&arm.pattern);
         }
     }
-    let mut missing: Vec<String> = variant_names
-        .into_iter()
-        .enumerate()
-        .filter(|(i, _)| !covered.contains(&(*i as u32)))
+    let mut missing: Vec<String> = VariantIndex::numbered(variant_names)
+        .filter(|(variant, _)| !covered.contains(variant))
         .map(|(_, name)| name)
         .collect();
     // A `Nullable<Enum>` scrutinee (`Color?`) carries `null` as an extra inhabitant no enum
@@ -161,7 +160,7 @@ pub(super) fn missing_enum_variants(
 
 /// Collect the variant indices an enum pattern covers, descending into
 /// or-pattern branches. Used by [`missing_enum_variants`].
-fn collect_covered_variants(pat: &HirPattern, covered: &mut HashSet<u32>) {
+fn collect_covered_variants(pat: &HirPattern, covered: &mut HashSet<VariantIndex>) {
     match pat {
         HirPattern::EnumVariant { variant_index, .. } => {
             covered.insert(*variant_index);
@@ -242,7 +241,7 @@ fn collect_bool_literals(pat: &HirPattern, globals: &[HirGlobal], coverage: &mut
         HirPattern::BoolLiteral(b) => coverage.cover(*b),
         HirPattern::ConstEq { value, .. } => {
             if let HirExprKind::Global(gid) = &value.kind {
-                if let Some(HirConstValue::Bool(b)) = globals.get(gid.0 as usize).map(|g| &g.init) {
+                if let Some(HirConstValue::Bool(b)) = globals.get(gid.index()).map(|g| &g.init) {
                     coverage.cover(*b);
                 }
             }

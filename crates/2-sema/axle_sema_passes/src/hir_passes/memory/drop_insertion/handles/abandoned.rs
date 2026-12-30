@@ -36,7 +36,7 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use crate::hir_analyses::shared::handle_flow::{self, Unread};
-use crate::hir_passes::memory::drop_insertion::walk::block_tail::DiscardedShape;
+use crate::hir_passes::memory::drop_insertion::position::discarded_value::DiscardedValue;
 
 /// The scalar `Future<T>` locals of `f` a launch minted and every exit of the
 /// function leaves unread.
@@ -169,40 +169,27 @@ impl HandleStoreScan {
         }
     }
 
-    /// Scan `expr` where its value is discarded — an expression statement, or
-    /// the tail of a block walked in statement position. Dispatches on the same
-    /// [`DiscardedShape`] the walk reads, so a block, a `match` and a `match
-    /// type` keep their blocks in that position here too and a store parked in
-    /// one of their tails is counted exactly where the walk lifts it. Read as a
-    /// value it would be missed, and the exit cancel would then reach a handle a
-    /// store gave to another owner.
+    /// Scan `expr` where its value is dropped: an expression statement, or the tail
+    /// of a statement block. A store that ends one of its blocks is counted exactly
+    /// where the walk lifts it, since both read [`DiscardedValue`].
     fn visit_discarded_expr(&mut self, expr: &HirExpr) {
-        match DiscardedShape::of(expr) {
-            DiscardedShape::Block => {
-                if let HirExprKind::Block(block) = &expr.kind {
-                    self.visit_block(block);
-                }
-            }
-            DiscardedShape::Match => {
-                if let HirExprKind::Match(discarded) = &expr.kind {
-                    // The scrutinee and the guards are read, not discarded.
-                    self.visit_expr(&discarded.scrutinee);
-                    for arm in &discarded.arms {
-                        if let Some(guard) = &arm.guard {
-                            self.visit_expr(guard);
-                        }
-                        self.visit_discarded_expr(&arm.body);
+        match DiscardedValue::of(expr) {
+            DiscardedValue::Block(block) => self.visit_block(block),
+            DiscardedValue::Match(choice) => {
+                self.visit_expr(&choice.scrutinee);
+                for arm in &choice.arms {
+                    if let Some(guard) = &arm.guard {
+                        self.visit_expr(guard);
                     }
+                    self.visit_discarded_expr(&arm.body);
                 }
             }
-            DiscardedShape::MatchType => {
-                if let HirExprKind::MatchType(discarded) = &expr.kind {
-                    for arm in &discarded.arms {
-                        self.visit_discarded_expr(&arm.body);
-                    }
+            DiscardedValue::MatchType(choice) => {
+                for arm in &choice.arms {
+                    self.visit_discarded_expr(&arm.body);
                 }
             }
-            DiscardedShape::ReadThrough => self.visit_expr(expr),
+            DiscardedValue::ReadsItsParts(expr) => self.visit_expr(expr),
         }
     }
 
@@ -340,6 +327,7 @@ mod tests {
     use axle_common::{abi, Mutability};
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, LentArguments};
 
@@ -697,7 +685,7 @@ fn main() : i32 {{ return 0; }}
                         HirType::I64,
                         HirExprKind::Local(BOX),
                     )),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: TypeId::new(2),
                     bytes: AccessBytes::default(),
                 },

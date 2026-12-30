@@ -140,7 +140,7 @@ both gathered by the field walk:
   length and iterating it (`for (x of raw)`) keep the view in place. Any other
   read (a `return`, a copy into another local, an argument, a store, an operand)
   lets the view leave, and the field is disqualified as for a kept call.
-- *What the function can store.* `fields/field_writers.rs` records, per function,
+- *What the function can store.* `caller_reach/field_writers.rs` records, per function,
   the fields it stores into and the functions it calls, and answers which
   functions may store a given field: a direct store, a store reached through a
   callee, or code the walk cannot follow, which counts as a store of every field
@@ -278,7 +278,7 @@ its shape, not its id, so a nested store sharing the statement's id is still mov
 
 ### One verdict for every path
 
-The reads of the stored value are answered in `reclaim/value_reads.rs`; the one walk the local reclaim reads is `reclaim/reclaim_scan.rs`.
+Whether the stored value reads the local it overwrites is `HirExpr::contains_read_of`; the one walk the local reclaim reads is `reclaim/reclaim_scan.rs`.
 
 The walk visits a loop body or a branch once, so the verdict of step 2 is emitted
 once and must hold on every path to `s`'s exit, including the paths that skip the

@@ -44,7 +44,7 @@ pub(in crate::hir_builder::stdlib_class::instantiate) fn rewrite(
     let mut functions = mem::take(&mut ctx.program.functions);
     let mut ok = true;
     for &fid in instance_methods {
-        let Some(f) = functions.get_mut(fid.0 as usize) else {
+        let Some(f) = functions.get_mut(fid.index()) else {
             ok = false;
             continue;
         };
@@ -63,7 +63,7 @@ pub(in crate::hir_builder::stdlib_class::instantiate) fn rewrite(
             elem: Box::new(HirType::User(plan.entry_ty)),
             size: ArraySize::Dynamic,
         };
-        let aliased: Vec<u32> = {
+        let aliased: Vec<LocalId> = {
             let mut rw2 = Rewrite {
                 ctx,
                 plan,
@@ -74,7 +74,7 @@ pub(in crate::hir_builder::stdlib_class::instantiate) fn rewrite(
             rw2.alias.keys().copied().collect()
         };
         for l in f.locals.iter_mut() {
-            if aliased.contains(&l.id.0) {
+            if aliased.contains(&l.id) {
                 l.ty = entry_array.clone();
             }
         }
@@ -87,7 +87,7 @@ struct Rewrite<'a, 'c> {
     ctx: &'a mut LowerCtx,
     plan: &'c Plan,
     /// Locals bound to one of the pair, and which half they project.
-    alias: HashMap<u32, Half>,
+    alias: HashMap<LocalId, Half>,
     ok: bool,
 }
 
@@ -119,7 +119,7 @@ impl Rewrite<'_, '_> {
     /// one of them.
     fn half_of(&self, e: &HirExpr) -> Option<Half> {
         self.half_of_self_field(e).or_else(|| match &e.kind {
-            HirExprKind::Local(l) => self.alias.get(&l.0).copied(),
+            HirExprKind::Local(l) => self.alias.get(l).copied(),
             _ => None,
         })
     }
@@ -158,7 +158,7 @@ impl Rewrite<'_, '_> {
             HirExprKind::Field(_) if self.half_of_self_field(recv).is_some() => {
                 self.point_at_entries(recv)
             }
-            HirExprKind::Local(l) if self.alias.contains_key(&l.0) => recv.ty = self.entry_array(),
+            HirExprKind::Local(l) if self.alias.contains_key(l) => recv.ty = self.entry_array(),
             _ => {}
         }
     }
@@ -182,7 +182,7 @@ impl Rewrite<'_, '_> {
         for stmt in &block.stmts {
             if let HirStmtKind::VariableDecl(d) = &stmt.kind {
                 if let Some(half) = d.init.as_ref().and_then(|i| self.half_of_self_field(i)) {
-                    self.alias.insert(d.local.0, half);
+                    self.alias.insert(d.local, half);
                 }
             }
         }
@@ -256,7 +256,7 @@ impl HirVisitMut for Rewrite<'_, '_> {
             // array's type, from which codegen sizes the release.
             if let HirStmtKind::FreeArray { ptr, .. } = &mut stmt.kind {
                 if let HirExprKind::Local(l) = &ptr.kind {
-                    match self.alias.get(&l.0) {
+                    match self.alias.get(l) {
                         Some(Half::Value) => continue,
                         Some(Half::Key) => ptr.ty = self.entry_array(),
                         None => {}
@@ -268,7 +268,7 @@ impl HirVisitMut for Rewrite<'_, '_> {
             // so no local has to be merged away.
             if let HirStmtKind::VariableDecl(d) = &mut stmt.kind {
                 if let Some(half) = d.init.as_ref().and_then(|i| self.half_of_self_field(i)) {
-                    self.alias.insert(d.local.0, half);
+                    self.alias.insert(d.local, half);
                     if let Some(init) = d.init.as_mut() {
                         self.point_at_entries(init);
                     }
@@ -370,7 +370,7 @@ impl HirVisitMut for Rewrite<'_, '_> {
         // Every other field of the instance shifted by the pair's removal.
         if let HirExprKind::Field(f) = &mut expr.kind {
             if matches!(f.receiver.kind, HirExprKind::SelfExpr) {
-                match self.plan.remap.get(f.index as usize) {
+                match self.plan.remap.get(f.index.index()) {
                     Some(Some(new_idx)) => f.index = *new_idx,
                     // A fused field still reachable here is the inconsistency
                     // `uses_are_rewritable` exists to prevent.
@@ -387,7 +387,7 @@ impl HirVisitMut for Rewrite<'_, '_> {
         } = lvalue
         {
             if matches!(receiver.kind, HirExprKind::SelfExpr) {
-                match self.plan.remap.get(*index as usize) {
+                match self.plan.remap.get(index.index()) {
                     Some(Some(new_idx)) => *index = *new_idx,
                     Some(None) => self.ok = false,
                     None => {}

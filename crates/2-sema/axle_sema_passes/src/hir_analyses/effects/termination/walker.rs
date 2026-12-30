@@ -17,6 +17,8 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
+use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ArrayElementCleanup;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -29,7 +31,6 @@ use axle_sema_facts::call::resolve::{resolve_target, CtorIndex};
 use axle_sema_facts::call::trait_rows::TraitRows;
 use axle_sema_facts::place::addr_taken::AddressTaken;
 
-use super::call_edges::owning_object_class;
 use super::compute::LocalTermination;
 use super::loop_class::{loop_class, LoopClass};
 
@@ -92,7 +93,7 @@ impl TerminationWalker<'_> {
             HirTypeDef::Enum { variants, .. } => variants
                 .iter()
                 .flat_map(|v| v.fields.iter())
-                .filter_map(owning_object_class)
+                .filter_map(HirType::directly_owned_user)
                 .collect(),
             HirTypeDef::Struct { .. }
             | HirTypeDef::Class { .. }
@@ -224,7 +225,7 @@ impl TerminationWalker<'_> {
     /// declarer: the dispatch `switch` is closed over exactly those rows, so
     /// the call returns when each of them does. A slot whose rows are not known
     /// whole stays opaque, the direction that denies the proof.
-    fn record_trait_slot(&mut self, trait_id: TypeId, method_index: u32) {
+    fn record_trait_slot(&mut self, trait_id: TypeId, method_index: TraitMethodIndex) {
         match self.trait_rows.bodies(trait_id, method_index) {
             Some(bodies) => {
                 for body in bodies {

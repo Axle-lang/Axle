@@ -6,7 +6,7 @@ use super::*;
 
 #[test]
 fn empty_candidates_yield_empty_set() {
-    let out = grow_fixpoint(&[], |_, _| true);
+    let out = grow_fixpoint::<u32, _>(&[], |_, _| true);
     assert!(out.is_empty());
 }
 

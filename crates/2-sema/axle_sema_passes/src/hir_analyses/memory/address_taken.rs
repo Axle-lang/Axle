@@ -52,8 +52,8 @@ pub(crate) fn run(program: &mut HirProgram) {
     program.set_address_taken(taken);
 }
 
-/// The union of the three indirect-reference edges (dispatch-row slot, spawn
-/// thunk target, machine resume). Reads the already-computed
+/// The union of the four indirect-reference edges (dispatch-row slot, spawn
+/// thunk target, machine resume, function value or closure). Reads the already-computed
 /// `trait_dispatch_rows` result rather than re-deriving dispatch rows.
 fn collect(program: &HirProgram) -> HashSet<FunctionId> {
     let mut scanner = SpawnScanner {

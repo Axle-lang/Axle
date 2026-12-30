@@ -9,20 +9,20 @@ use axle_hir_core::ty::HirType;
 use axle_ast::declaration::Mutability;
 use axle_ast::declaration::VariableDecl as AstVarDecl;
 use axle_ast::types::AxleType;
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::HirLocal;
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
 use crate::assignability::AssignContext;
 use crate::error::msg::types::decl_label;
 use crate::error::SemanticError;
-use crate::hir_builder::bounds::{infer, IntRange, PlaceKey};
+use crate::hir_builder::bounds::{infer, IntRange};
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr;
 use crate::hir_builder::rebound::Rebind;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 use crate::hir_builder::types::resolve_type;
-use crate::int_eval::{self, limits};
+use crate::int_eval;
 
 pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStmt {
     // `auto x = expr` parses as `Some(AxleType::Inferred)` (see
@@ -120,9 +120,7 @@ pub(crate) fn check(ctx: &mut LowerCtx, decl: &AstVarDecl, span: Span) -> HirStm
         if let Some(init_expr) = &init {
             let r = infer::infer_range(init_expr, &ctx.fn_ctx.bounds_scope);
             if r != IntRange::unknown() {
-                ctx.fn_ctx
-                    .bounds_scope
-                    .bind_place(PlaceKey::local(local), r);
+                ctx.fn_ctx.bounds_scope.bind_place(Binding::Local(local), r);
             }
         }
     }
@@ -166,20 +164,12 @@ fn silent_copy_source(
 /// Decided here, at the binding, so it is stamped once; the proofs read it
 /// through `axle_sema_facts::place::counts::BufferCounts`, and codegen does not
 /// read the field.
-fn static_array_count(init: &axle_hir::expr::HirExpr) -> Option<u64> {
-    use axle_hir::expr::HirExprKind;
-
-    let count_expr = match &init.kind {
-        HirExprKind::ArrayRepeat { count, .. } => count,
-        HirExprKind::NewArray(m) => &m.count,
-        _ => return None,
-    };
-    if let HirExprKind::IntLiteral(n) = count_expr.kind {
-        if n >= 0 {
-            return Some(n as u64);
-        }
+fn static_array_count(init: &HirExpr) -> Option<u64> {
+    match &init.kind {
+        HirExprKind::ArrayRepeat { count, .. } => count.constant_count(),
+        HirExprKind::NewArray(m) => m.count.constant_count(),
+        _ => None,
     }
-    None
 }
 
 /// E0001 if `init.ty` is not assignable to the declared `slot_ty`.
@@ -230,7 +220,7 @@ fn check_const_overflow(ctx: &mut LowerCtx, init: &axle_hir::expr::HirExpr, slot
     let Some(value) = int_eval::try_eval(init) else {
         return;
     };
-    if limits::fits(value, slot_ty) {
+    if slot_ty.admits_integer(value) {
         return;
     }
     let pretty = ctx.pretty_type(slot_ty);

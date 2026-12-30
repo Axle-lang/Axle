@@ -14,6 +14,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{FieldSlot, LeakReason};
 
 use axle_hir::program::HirProgram;
@@ -59,7 +60,7 @@ pub(in super::super) fn settle(
 /// One internal error per finding of `check`, ordered as the check orders them.
 fn report(
     program: &HirProgram,
-    check: &FieldClaimCheck<TypeId, u32>,
+    check: &FieldClaimCheck<TypeId, FieldIndex>,
     errors: &mut Vec<SemanticError>,
 ) {
     for claim in &check.claimed_not_sole {
@@ -92,9 +93,9 @@ impl<'a> FieldDescription<'a> {
     /// the holder does not declare is pointed at the holder's destructor, the
     /// body the claim was read from. `None` when the program holds no function
     /// to point at, which a claim read from a destructor body cannot reach.
-    fn of(program: &'a HirProgram, claim: &FieldClaim<TypeId, u32>) -> Option<Self> {
+    fn of(program: &'a HirProgram, claim: &FieldClaim<TypeId, FieldIndex>) -> Option<Self> {
         let def = program.type_def(claim.class);
-        if let Some(field) = def.declared_fields().get(claim.field as usize) {
+        if let Some(field) = def.declared_fields().get(claim.field.index()) {
             return Some(FieldDescription {
                 holder: def.name(),
                 field: field.name.as_str(),

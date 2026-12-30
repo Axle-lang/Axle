@@ -97,7 +97,7 @@ pub(in crate::hir_builder) fn struct_def(
 
 /// Pair each inherent struct method with the `FunctionId` reserved by
 /// `preregister_ids::on_struct` (declaration-order-aligned in
-/// `class_method_decl_fids`), producing the method-id list (`MethodId.0`
+/// `class_method_decl_fids`), producing the method-id list (`MethodId`
 /// indexes it) and the name → `MethodEntry` overload table codegen and
 /// method resolution consult. Mirrors the class path's
 /// `lower_class_members`, minus the field / ctor / dtor members a struct
@@ -120,7 +120,7 @@ pub(in crate::hir_builder) fn build_struct_method_table(
         let Some(fid) = fids.get(pos).copied() else {
             continue;
         };
-        let meth_id = MethodId::new(method_ids.len() as u32);
+        let meth_id = MethodId::at(method_ids.len());
         method_ids.push(fid);
         method_table
             .entry(m.name.clone())

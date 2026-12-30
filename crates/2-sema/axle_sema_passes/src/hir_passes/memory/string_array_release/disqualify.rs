@@ -68,9 +68,9 @@ use crate::hir_analyses::ffi_string_ownership::{produces_owned_string, OwnedStri
 /// Every candidate that fails condition 1, 2 or 3.
 pub(super) fn disqualified_arrays(
     f: &HirFunction,
-    candidates: &HashSet<u32>,
+    candidates: &HashSet<LocalId>,
     facts: &OwnedStringFacts,
-) -> HashSet<u32> {
+) -> HashSet<LocalId> {
     let mut d = Disqualifier {
         candidates,
         facts,
@@ -82,19 +82,19 @@ pub(super) fn disqualified_arrays(
 }
 
 struct Disqualifier<'a> {
-    candidates: &'a HashSet<u32>,
+    candidates: &'a HashSet<LocalId>,
     facts: &'a OwnedStringFacts,
-    out: HashSet<u32>,
+    out: HashSet<LocalId>,
     /// Locals bound to a candidate's element read (`let k = arr[i]`) → the
     /// array they name a payload of. A second name, never a second owner: see
     /// the laundering section of the module doc for why every appearance of the
     /// alias is then judged by the same rows as `arr[i]` itself.
-    elem_alias: HashMap<u32, u32>,
+    elem_alias: HashMap<LocalId, LocalId>,
 }
 
 impl Disqualifier<'_> {
     fn is_candidate(&self, id: LocalId) -> bool {
-        self.candidates.contains(&id.0)
+        self.candidates.contains(&id)
     }
 
     /// `Some(index expression)` when `e` reads one element of a candidate.
@@ -109,16 +109,16 @@ impl Disqualifier<'_> {
     }
 
     /// The candidate a bare `Local` names, if any.
-    fn bare_candidate(&self, e: &HirExpr) -> Option<u32> {
+    fn bare_candidate(&self, e: &HirExpr) -> Option<LocalId> {
         let HirExprKind::Local(id) = e.kind else {
             return None;
         };
-        self.is_candidate(id).then_some(id.0)
+        self.is_candidate(id).then_some(id)
     }
 
     /// The candidate whose element `e` reads, if any — the receiver of an
     /// `arr[i]` read rather than its index.
-    fn element_read_array(&self, e: &HirExpr) -> Option<u32> {
+    fn element_read_array(&self, e: &HirExpr) -> Option<LocalId> {
         let HirExprKind::Index(i) = &e.kind else {
             return None;
         };
@@ -127,11 +127,11 @@ impl Disqualifier<'_> {
 
     /// The candidate a bare `Local` names a *payload* of, through a laundering
     /// binding registered by [`HirVisit::visit_stmt`].
-    fn alias_array(&self, e: &HirExpr) -> Option<u32> {
+    fn alias_array(&self, e: &HirExpr) -> Option<LocalId> {
         let HirExprKind::Local(id) = e.kind else {
             return None;
         };
-        self.elem_alias.get(&id.0).copied()
+        self.elem_alias.get(&id).copied()
     }
 
     /// Walk an element-read argument the callee only borrows: the payload
@@ -143,7 +143,7 @@ impl Disqualifier<'_> {
 
     /// `Some((candidate, assign))` when `e` is a store into one of this
     /// array's slots.
-    fn element_store<'e>(&self, e: &'e HirExpr) -> Option<(u32, &'e HirAssignExpr)> {
+    fn element_store<'e>(&self, e: &'e HirExpr) -> Option<(LocalId, &'e HirAssignExpr)> {
         let HirExprKind::Assign(a) = &e.kind else {
             return None;
         };
@@ -156,7 +156,7 @@ impl Disqualifier<'_> {
     /// Condition 1, on a store whose value goes nowhere else: the payload
     /// moved into the slot must be a fresh owner. The index and the value are
     /// still walked, so a candidate read inside either is still seen.
-    fn note_discarded_store(&mut self, id: u32, a: &HirAssignExpr) {
+    fn note_discarded_store(&mut self, id: LocalId, a: &HirAssignExpr) {
         if !stores_fresh_owner(&a.value, self.facts) {
             self.out.insert(id);
         }
@@ -190,7 +190,7 @@ impl HirVisit for Disqualifier<'_> {
             HirStmtKind::VariableDecl(d) => match d.init.as_ref() {
                 Some(init) => match self.element_read_array(init) {
                     Some(arr) => {
-                        self.elem_alias.insert(d.local.0, arr);
+                        self.elem_alias.insert(d.local, arr);
                         if let HirExprKind::Index(i) = &init.kind {
                             self.visit_expr(&i.idx);
                         }
@@ -251,7 +251,7 @@ impl HirVisit for Disqualifier<'_> {
         // **lvalue**, not per assignment form, so `Assign`, `Compound` and any later form
         // are covered by construction — positions, not spellings.
         if let HirLValue::Local(id) = lvalue {
-            if let Some(arr) = self.elem_alias.get(&id.0).copied() {
+            if let Some(arr) = self.elem_alias.get(id).copied() {
                 self.out.insert(arr);
             }
         }
@@ -272,7 +272,7 @@ impl HirVisit for Disqualifier<'_> {
         if let Some(idx) = self.element_read(expr) {
             if let HirExprKind::Index(i) = &expr.kind {
                 if let HirExprKind::Local(id) = i.receiver.kind {
-                    self.out.insert(id.0);
+                    self.out.insert(id);
                 }
             }
             self.visit_expr(idx);

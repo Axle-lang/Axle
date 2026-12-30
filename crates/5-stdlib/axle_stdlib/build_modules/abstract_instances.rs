@@ -27,30 +27,30 @@ pub(crate) fn abstract_instances_of(
 ) -> Vec<AbstractInstanceExport> {
     named_ids(hir, fields, methods)
         .into_iter()
-        .filter_map(|raw| export_of(hir, TypeId::new(raw)))
+        .filter_map(|raw| export_of(hir, raw))
         .collect()
 }
 
 /// Every abstract instance reachable from the class, by raw id.
-fn named_ids(hir: &HirProgram, fields: &[HirField], methods: &[FunctionId]) -> BTreeSet<u32> {
+fn named_ids(hir: &HirProgram, fields: &[HirField], methods: &[FunctionId]) -> BTreeSet<TypeId> {
     let mut pending: Vec<TypeId> = Vec::new();
     for field in fields {
         collect_user_ids(&field.ty, &mut |id| pending.push(id));
     }
     let bodies = methods
         .iter()
-        .filter_map(|fid| hir.functions.get(fid.0 as usize))
+        .filter_map(|fid| hir.functions.get(fid.index()))
         .filter(|f| !f.is_native);
     for method in bodies {
         let refs = collect_generic_body_refs(hir, method);
-        pending.extend(refs.types.iter().map(|(raw, _)| TypeId::new(*raw)));
+        pending.extend(refs.types.iter().map(|(id, _)| *id));
     }
     let mut found = BTreeSet::new();
     while let Some(id) = pending.pop() {
-        if !hir.class_is_abstract_instance(id) || !found.insert(id.0) {
+        if !hir.class_is_abstract_instance(id) || !found.insert(id) {
             continue;
         }
-        if let Some((_, HirTypeDef::Class { type_args, .. })) = hir.types.get(id.0 as usize) {
+        if let Some((_, HirTypeDef::Class { type_args, .. })) = hir.types.get(id.index()) {
             for arg in type_args {
                 collect_user_ids(arg, &mut |dependency| pending.push(dependency));
             }
@@ -62,7 +62,7 @@ fn named_ids(hir: &HirProgram, fields: &[HirField], methods: &[FunctionId]) -> B
 /// The entry for one abstract instance, or `None` when it is not a class cut
 /// from a named template.
 fn export_of(hir: &HirProgram, id: TypeId) -> Option<AbstractInstanceExport> {
-    match hir.types.get(id.0 as usize) {
+    match hir.types.get(id.index()) {
         Some((
             _,
             HirTypeDef::Class {

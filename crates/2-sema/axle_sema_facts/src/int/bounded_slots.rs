@@ -147,8 +147,8 @@ mod tests {
 
     use super::*;
 
-    const LOCAL: LocalId = LocalId(3);
-    const PARAM: ParamId = ParamId(0);
+    const LOCAL: LocalId = LocalId::new(3);
+    const PARAM: ParamId = ParamId::new(0);
 
     fn bounded(lo: i128, hi: i128) -> HirType {
         HirType::bounded(HirType::I32, BoundedWindow { lo, hi })
@@ -229,9 +229,9 @@ mod tests {
     #[test]
     fn test_of_local_and_param_do_not_answer_for_each_other() {
         let slots = BoundedSlots::of(&with_local(bounded(1, 8), Vec::new()));
-        assert_eq!(slots.param(ParamId(LOCAL.0)), None);
+        assert_eq!(slots.param(ParamId::new(u32::from(LOCAL))), None);
         let slots = BoundedSlots::of(&with_param(bounded(1, 8), Vec::new()));
-        assert_eq!(slots.local(LocalId(PARAM.0)), None);
+        assert_eq!(slots.local(LocalId::new(u32::from(PARAM))), None);
     }
 
     #[test]
@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn test_of_write_to_another_slot_leaves_this_one_a_premise() {
-        let other = LocalId(LOCAL.0 + 1);
+        let other = LocalId::new(u32::from(LOCAL) + 1);
         let f = function(
             vec![local(LOCAL, bounded(1, 8)), local(other, HirType::I32)],
             Vec::new(),
@@ -327,7 +327,10 @@ mod tests {
             slots.read(&expr(HirExprKind::Local(LOCAL))),
             Some(Interval::range(1, 8))
         );
-        assert_eq!(slots.read(&expr(HirExprKind::Local(LocalId(99)))), None);
+        assert_eq!(
+            slots.read(&expr(HirExprKind::Local(LocalId::new(99)))),
+            None
+        );
         assert_eq!(slots.read(&expr(HirExprKind::IntLiteral(4))), None);
     }
 
@@ -342,6 +345,9 @@ mod tests {
             slots.value_of(&expr(HirExprKind::Local(LOCAL))),
             Some(Interval::range(1, 8))
         );
-        assert_eq!(slots.value_of(&expr(HirExprKind::Local(LocalId(99)))), None);
+        assert_eq!(
+            slots.value_of(&expr(HirExprKind::Local(LocalId::new(99)))),
+            None
+        );
     }
 }

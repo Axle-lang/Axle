@@ -135,7 +135,7 @@ impl DoorSlot {
 /// release withheld body-wide: a leak on the paths that skip it, never a
 /// second release.
 fn named_at_the_door(operand: &HirExpr) -> Option<LocalId> {
-    operand.peel_casts().reads_local()
+    operand.reads_local_under_casts()
 }
 
 /// The one table of doors; see the module doc.
@@ -350,6 +350,7 @@ impl DepartureDoors<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
 
     use axle_hir::expr::HirAssignExpr;
     use axle_hir::program::HirProgram;
@@ -361,7 +362,7 @@ mod tests {
     };
     use crate::tests;
 
-    const STORED: u32 = 3;
+    const STORED: LocalId = LocalId::new(3);
 
     fn sp() -> Span {
         Span::new(0, 1)
@@ -382,7 +383,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(receiver),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: TypeId::new(1),
                     bytes: Default::default(),
                 },
@@ -405,7 +406,7 @@ mod tests {
             doors,
             vec![Door {
                 slot: DoorSlot::StoredValue,
-                local: LocalId::new(STORED),
+                local: STORED,
             }]
         );
     }

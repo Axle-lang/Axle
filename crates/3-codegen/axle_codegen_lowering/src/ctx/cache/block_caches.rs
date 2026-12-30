@@ -54,6 +54,7 @@ impl<'a, 'ctx> BlockCacheRegistry<'a, 'ctx> {
 #[cfg(test)]
 mod tests {
     use axle_common::IntBits;
+    use axle_hir_core::ids::LocalId;
     use axle_hir_core::ops::ArithOp;
 
     use axle_codegen_llvm_kernel::calls::FnParams;
@@ -124,11 +125,14 @@ mod tests {
     /// this produces is what `SEEDED_CACHE_COUNT` pins.
     fn seed_every_cache<'ctx>(state: &mut EmitState<'ctx>, seed: &SeedValues<'ctx>) {
         let id = seed.ptr.ssa_id();
-        state.caches.local_load_cache.insert(0, seed.value);
+        state
+            .caches
+            .local_load_cache
+            .insert(LocalId::new(0), seed.value);
         state
             .caches
             .heap_ptr_cache
-            .insert(HeapPtrSlot::Local(0), seed.ptr);
+            .insert(HeapPtrSlot::Local(LocalId::new(0)), seed.ptr);
         state.caches.gep_cache.insert(
             GepCacheKey {
                 base: id,
@@ -153,7 +157,10 @@ mod tests {
             },
             seed.value,
         );
-        state.caches.pending_local_stores.insert(0, seed.store);
+        state
+            .caches
+            .pending_local_stores
+            .insert(LocalId::new(0), seed.store);
         // The host cache size is function-scoped; an `Option` rather than a
         // map, and counted like every other cache.
         *state.caches.last_level_cache_bytes = Some(seed.size);

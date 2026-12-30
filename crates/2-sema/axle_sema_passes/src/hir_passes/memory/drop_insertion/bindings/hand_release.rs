@@ -344,7 +344,7 @@ mod tests {
     use crate::tests::user_fn;
 
     /// The local every case below stores into.
-    const TARGET: u32 = 0;
+    const TARGET: LocalId = LocalId::new(0);
 
     /// How many array releases free `local`.
     struct ReleasesOf {
@@ -401,15 +401,14 @@ mod tests {
     fn test_rearm_site_is_the_declaring_block_for_a_straight_store_after_the_drop() {
         with_walker(|w| {
             let outer = w.exits.open().expect("a serial is available");
-            w.decl_scope.insert(LocalId::new(TARGET), outer);
+            w.decl_scope.insert(TARGET, outer);
             let inner = w.exits.open().expect("a serial is available");
             let released = HandRelease {
                 block: inner,
                 paths: PathsAfterDrop::Straight,
             };
             assert_eq!(
-                w.rearm_site(LocalId::new(TARGET), released.reach())
-                    .map(RearmSite::scope),
+                w.rearm_site(TARGET, released.reach()).map(RearmSite::scope),
                 Some(outer)
             );
         });
@@ -421,18 +420,17 @@ mod tests {
     fn test_rearm_site_is_refused_after_a_jump_out_of_the_dropping_block() {
         with_walker(|w| {
             let outer = w.exits.open().expect("a serial is available");
-            w.decl_scope.insert(LocalId::new(TARGET), outer);
+            w.decl_scope.insert(TARGET, outer);
             let inner = w.exits.open().expect("a serial is available");
             let released = HandRelease {
                 block: inner,
                 paths: PathsAfterDrop::Straight,
             };
-            w.hand_released.insert(LocalId::new(TARGET), released);
+            w.hand_released.insert(TARGET, released);
             w.mark_hand_releases_jumped();
-            let jumped = w.hand_released[&LocalId::new(TARGET)];
+            let jumped = w.hand_released[&TARGET];
             assert_eq!(
-                w.rearm_site(LocalId::new(TARGET), jumped.reach())
-                    .map(RearmSite::scope),
+                w.rearm_site(TARGET, jumped.reach()).map(RearmSite::scope),
                 None
             );
         });
@@ -446,18 +444,17 @@ mod tests {
     fn test_note_hand_release_a_second_departure_keeps_an_earlier_jump() {
         with_walker(|w| {
             let outer = w.exits.open().expect("a serial is available");
-            w.decl_scope.insert(LocalId::new(TARGET), outer);
+            w.decl_scope.insert(TARGET, outer);
             let _first = w.exits.open().expect("a serial is available");
-            w.note_hand_release(LocalId::new(TARGET));
+            w.note_hand_release(TARGET);
             w.mark_hand_releases_jumped();
             let _closed = w.exits.close().expect("the first block is open");
             let _second = w.exits.open().expect("a serial is available");
-            w.note_hand_release(LocalId::new(TARGET));
-            let record = w.hand_released[&LocalId::new(TARGET)];
+            w.note_hand_release(TARGET);
+            let record = w.hand_released[&TARGET];
             assert_eq!(record.paths, PathsAfterDrop::Jumped);
             assert_eq!(
-                w.rearm_site(LocalId::new(TARGET), record.reach())
-                    .map(RearmSite::scope),
+                w.rearm_site(TARGET, record.reach()).map(RearmSite::scope),
                 None
             );
         });
@@ -469,7 +466,7 @@ mod tests {
     fn test_rearm_site_is_refused_for_a_store_in_an_unrelated_block() {
         with_walker(|w| {
             let outer = w.exits.open().expect("a serial is available");
-            w.decl_scope.insert(LocalId::new(TARGET), outer);
+            w.decl_scope.insert(TARGET, outer);
             let dropping = w.exits.open().expect("a serial is available");
             let released = HandRelease {
                 block: dropping,
@@ -478,8 +475,7 @@ mod tests {
             w.exits.close().expect("the dropping block closes");
             let _sibling = w.exits.open().expect("a serial is available");
             assert_eq!(
-                w.rearm_site(LocalId::new(TARGET), released.reach())
-                    .map(RearmSite::scope),
+                w.rearm_site(TARGET, released.reach()).map(RearmSite::scope),
                 None
             );
         });
@@ -491,14 +487,13 @@ mod tests {
     fn test_rearm_site_accepts_the_declaring_block_after_a_jump() {
         with_walker(|w| {
             let declaring = w.exits.open().expect("a serial is available");
-            w.decl_scope.insert(LocalId::new(TARGET), declaring);
+            w.decl_scope.insert(TARGET, declaring);
             let released = HandRelease {
                 block: declaring,
                 paths: PathsAfterDrop::Jumped,
             };
             assert_eq!(
-                w.rearm_site(LocalId::new(TARGET), released.reach())
-                    .map(RearmSite::scope),
+                w.rearm_site(TARGET, released.reach()).map(RearmSite::scope),
                 Some(declaring)
             );
         });

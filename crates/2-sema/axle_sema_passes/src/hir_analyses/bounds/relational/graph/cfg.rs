@@ -55,7 +55,7 @@ mod wire;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use axle_hir_core::ids::{HirNodeId, ParamId};
+use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 
 use axle_hir::expr::HirExpr;
 use axle_hir::stmt::HirBlock;
@@ -123,7 +123,7 @@ pub(crate) struct Cfg<'a> {
     elide_nodes: HashSet<HirNodeId>,
     /// Locals that may alias `self` (`let r = self`) — a call receiving one is a
     /// field barrier just as if it received `self`. Computed once per function.
-    self_aliases: HashSet<u32>,
+    self_aliases: HashSet<LocalId>,
     /// The enclosing function's receiver (`self`), read off
     /// [`axle_hir::program::HirFunction::receiver_param`]. A `Param` is `self` only for
     /// this id — a `static fn`'s first parameter is an ordinary argument.

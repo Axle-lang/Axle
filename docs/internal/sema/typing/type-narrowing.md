@@ -29,19 +29,12 @@ members against the subclass.
 
 ## `TypeScope`
 
-A stack of frames, each a `HashMap<TypeKey, HirType>` mapping a binding
+A stack of frames, each a `HashMap<Binding, HirType>` mapping a binding
 proven in that frame to its **narrowed type** — the binding's declared
 wrapper rebuilt around the proven subclass id
 (`HeapOwned<Biome>` → `HeapOwned<Dirt>`, via `HirType::with_class_id`).
 
-```rust
-pub(crate) enum TypeKey {
-    Local(LocalId),
-    Param(ParamId),
-}
-```
-
-Only `Local` / `Param` bindings have a stable identity the narrowing can
+Only a `Binding`, a local or a parameter, has a stable identity the narrowing can
 mention; field reads and call results are not tracked (an `obj.f is T`
 proof would need a purity analysis on `f`). Inner frames shadow outer
 ones, so a nested `if (b is Animal) { if (b is Dog) … }` reads `b` as the
@@ -180,6 +173,6 @@ test and the reinterpret work with no special case.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Smart-cast on a field (`obj.f is T`) | not tracked: only `Local` and `Param` bindings have a stable key | a purity proof on the field read, then a `TypeKey` for the place |
+| Smart-cast on a field (`obj.f is T`) | not tracked: only `Local` and `Param` bindings have a stable key | a purity proof on the field read, then a key for the place |
 | Refinement of a narrowing by a reassignment | not implemented: a reassignment drops the proof and nothing refines it | the `invalidate_type_narrowing` choke point in `expr/assignment/narrowing.rs` |
 | Single free of a boxed value reached through a trait-typed binding | conservatively leaked (memory-safe) | the owned-trait representation, see [`traits-and-generics/dispatch.md`](traits-and-generics/dispatch.md) |

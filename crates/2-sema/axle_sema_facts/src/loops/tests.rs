@@ -26,10 +26,10 @@ use super::counted::{self, CountDirection, CountedShape, LoopForm};
 use super::cursor::{self, BodyLocals, CursorStep};
 use crate::place::addr_taken::AddressTaken;
 
-const I: LocalId = LocalId(0);
-const N: LocalId = LocalId(1);
-const C: LocalId = LocalId(2);
-const X: LocalId = LocalId(3);
+const I: LocalId = LocalId::new(0);
+const N: LocalId = LocalId::new(1);
+const C: LocalId = LocalId::new(2);
+const X: LocalId = LocalId::new(3);
 
 fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
     HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

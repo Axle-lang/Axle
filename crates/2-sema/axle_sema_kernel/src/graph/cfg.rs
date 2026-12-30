@@ -194,7 +194,7 @@ impl<N> CfgGraph<N> {
         &self,
         seeds: impl IntoIterator<Item = u32>,
         admits: impl Fn(u32) -> bool,
-    ) -> HashMap<u32, Entry> {
+    ) -> HashMap<u32, Entry<u32>> {
         dataflow::propagate_traced(seeds, |node| {
             self.preds
                 .get(node as usize)

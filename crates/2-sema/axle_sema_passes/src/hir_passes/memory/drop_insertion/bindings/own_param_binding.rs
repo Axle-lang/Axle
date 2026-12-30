@@ -181,7 +181,9 @@ impl PartialHandOffBinder<'_> {
     /// storage is left out, since the slot proof is asked of the parameter.
     fn flag_can_guard(&self, ty: &HirType) -> bool {
         match ty.is_dynamic_array() {
-            true => ty.array_element().is_some_and(HirType::names_no_storage),
+            true => ty
+                .array_element()
+                .is_some_and(HirType::is_primitive_or_void),
             false => is_drop_owned_object(ty, |id| self.tables.trait_ids.contains(&id)),
         }
     }
@@ -264,7 +266,7 @@ impl Walker<'_> {
     /// `Walker::file_owned_params` files a claimed parameter's, and answer the
     /// parameters it filed: they need no entry binding of their own.
     pub(in super::super) fn adopt_bound_params(&mut self, f: &HirFunction) -> HashSet<ParamId> {
-        let bound = f.locals_stamped(|local| local.role == LocalRole::TransferredParam);
+        let bound = f.locals_in_role(LocalRole::TransferredParam);
         let mut adopted = HashSet::new();
         for stmt in &f.body.stmts {
             let HirStmtKind::VariableDecl(decl) = &stmt.kind else {

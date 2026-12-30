@@ -24,10 +24,9 @@ use axle_diagnostics::Span;
 use axle_hir_core::ty::HirType;
 
 use axle_ast::expression::Expression as AstExpression;
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 
 use crate::error::SemanticError;
-use crate::hir_builder::bounds::place_key_of;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::convert_expression;
 
@@ -35,8 +34,8 @@ pub(crate) fn address_of(ctx: &mut LowerCtx, operand: &AstExpression, span: Span
     let inner = convert_expression(ctx, operand);
     // `&x` is a write channel: a later store through the pointer can move `x`
     // past a proof made earlier, so the facts keyed on that binding go.
-    if let Some(key) = place_key_of(&inner) {
-        ctx.fn_ctx.bounds_scope.invalidate_place(key);
+    if let Some(binding) = Binding::named_by(&inner) {
+        ctx.fn_ctx.bounds_scope.invalidate_place(binding);
     }
     let ty = HirType::HeapOwned(Box::new(inner.ty.clone()));
     ctx.make_expr(span, ty, HirExprKind::AddrOf(Box::new(inner)))

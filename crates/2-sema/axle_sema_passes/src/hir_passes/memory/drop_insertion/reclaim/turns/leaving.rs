@@ -86,7 +86,7 @@ impl ValueRoutes<'_> {
     /// The locals whose storage `value` may name; none for a number read out of
     /// one.
     fn locals_named_by(&self, value: &HirExpr) -> HashSet<LocalId> {
-        match value.ty.names_no_storage() {
+        match value.ty.is_primitive_or_void() {
             true => HashSet::new(),
             false => self.exits.locals_kept_by(value),
         }
@@ -149,7 +149,7 @@ impl HirVisit for NamesStoredInLoops {
         if let HirExprKind::Assign(assign) = &expr.kind {
             self.found |= self.depth > 0
                 && assign.target.as_local().is_some()
-                && !assign.value.ty.names_no_storage()
+                && !assign.value.ty.is_primitive_or_void()
                 && !assign.value.locals_mentioned().is_empty();
         }
         walk_hir_expr(self, expr);

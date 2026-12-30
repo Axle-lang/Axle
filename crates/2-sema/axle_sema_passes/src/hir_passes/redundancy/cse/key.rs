@@ -47,8 +47,8 @@ use super::writes::BlockWrites;
 /// meaning.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Key {
-    Local(u32),
-    Param(u32),
+    Local(LocalId),
+    Param(ParamId),
     SelfExpr,
     Int(i128, u8),
     Bool(bool),
@@ -171,8 +171,8 @@ fn struct_key(e: &HirExpr, cache: &mut KeyCache) -> Option<Key> {
 /// use, can never move or merge a trap.
 fn compute_struct_key(e: &HirExpr, cache: &mut KeyCache) -> Option<Key> {
     match &e.kind {
-        HirExprKind::Local(l) => Some(Key::Local(l.0)),
-        HirExprKind::Param(p) => Some(Key::Param(p.0)),
+        HirExprKind::Local(l) => Some(Key::Local(*l)),
+        HirExprKind::Param(p) => Some(Key::Param(*p)),
         HirExprKind::SelfExpr => Some(Key::SelfExpr),
         HirExprKind::IntLiteral(v) => Some(Key::Int(*v, width_tag(&e.ty))),
         HirExprKind::BoolLiteral(b) => Some(Key::Bool(*b)),
@@ -283,8 +283,8 @@ impl OperandOrder {
 /// position-sensitive availability gate. Walks the key's leaves.
 fn key_reads_written(key: &Key, writes: &BlockWrites) -> bool {
     match key {
-        Key::Local(l) => writes.locals.contains(&LocalId::new(*l)),
-        Key::Param(p) => writes.params.contains(&ParamId::new(*p)),
+        Key::Local(l) => writes.locals.contains(l),
+        Key::Param(p) => writes.params.contains(p),
         Key::Arith(_, _, a, b) | Key::Bit(_, a, b) | Key::Cmp(_, _, a, b) => {
             key_reads_written(a, writes) || key_reads_written(b, writes)
         }

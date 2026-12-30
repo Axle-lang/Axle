@@ -163,12 +163,6 @@ impl HirType {
         self.is_integer() || self.is_float()
     }
 
-    /// `true` for a number, a truth value or a character: a value that cannot
-    /// hold a pointer to an allocation, whatever it was read from.
-    pub fn holds_no_pointer(&self) -> bool {
-        self.is_numeric() || self.is_bool() || matches!(self, HirType::Char)
-    }
-
     /// `true` for `Bool`.
     ///
     /// Enumerated (no `matches!`) so a new variant cannot silently
@@ -364,10 +358,12 @@ impl HirType {
         self.is_numeric() || matches!(self, HirType::Bool | HirType::Char)
     }
 
-    /// `true` when a value of this type cannot name storage some other value
-    /// owns: a primitive, or `void`. The answer to "may this call's result be a
-    /// view of one of its arguments or of a field".
-    pub fn names_no_storage(&self) -> bool {
+    /// `true` for a primitive or `void`: a value that names no storage, whatever
+    /// the program declares.
+    ///
+    /// The type alone cannot see through a struct or an enum, so `false` only says
+    /// that the declarations of the program must be read too.
+    pub fn is_primitive_or_void(&self) -> bool {
         self.is_value_primitive() || matches!(self, HirType::Unit)
     }
 }

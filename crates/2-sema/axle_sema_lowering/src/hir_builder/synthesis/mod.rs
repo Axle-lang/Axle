@@ -201,7 +201,7 @@ type TypeRef = (
 /// fallback).
 ///
 /// Synthesis order mints `TypeId`s (`program.push_type` in call order), and a
-/// class's `TypeId.0` is the numeric id codegen stamps into the RTTI slot and
+/// class's `TypeId` is the numeric id codegen stamps into the RTTI slot and
 /// the exception name→id registry. `PreludeSpec`'s maps iterate in
 /// process-random order, so both lists are sorted before synthesis — an
 /// unsorted build would assign different class-ids per process, an ABI hazard
@@ -313,7 +313,7 @@ mod tests {
         m
     }
 
-    /// Map each synthesised class name to the `TypeId.0` it was assigned.
+    /// Map each synthesised class name to the `TypeId` it was assigned.
     fn synth_ids(meta: StdlibMetadata, names: &[&str]) -> Vec<(String, u32)> {
         let mut ctx = LowerCtx::with_stdlib_metadata(meta);
         synthesize_prelude(&mut ctx);
@@ -325,12 +325,12 @@ mod tests {
                     .ids
                     .lookup_type(n)
                     .expect("every builtin class in the prelude is synthesised");
-                ((*n).to_string(), id.0)
+                ((*n).to_string(), u32::from(id))
             })
             .collect()
     }
 
-    /// A class's `TypeId.0` is the numeric class-id codegen stamps into
+    /// A class's `TypeId` is the numeric class-id codegen stamps into
     /// the RTTI slot and the exception name→id registry, so the synthesis
     /// order must not depend on `HashMap` seed. Inserting the prelude
     /// entries in reverse order must still assign ids in lexicographic

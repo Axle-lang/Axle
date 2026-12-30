@@ -26,14 +26,15 @@ use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::query::place::Place;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::loops::canon::Canon;
 use axle_sema_kernel::induction::LevelId;
 
-use super::keys::{array_key, declared_in_body, is_mutated, ArrayKey};
 use super::nest::{Nest, Positions, OUTERMOST};
+use super::places::array_place;
 use super::unconditional::{access_id, checked_word_read, AccessId};
 use super::writes::Mutated;
 
@@ -46,7 +47,7 @@ pub(super) struct Site {
     pub(super) level: LevelId,
     /// Each level's top-level position at the access.
     pub(super) positions: Positions,
-    pub(super) key: ArrayKey,
+    pub(super) array: Place,
     pub(super) receiver: HirExpr,
     pub(super) len_source: HirLenSource,
     pub(super) idx: HirExpr,
@@ -126,10 +127,11 @@ impl SiteWalk<'_, '_, '_> {
         {
             return;
         }
-        let Some(key) = array_key(receiver) else {
+        let Some(array) = array_place(receiver) else {
             return;
         };
-        if is_mutated(&key, self.env.mutated) || declared_in_body(&key, self.env.declared) {
+        let declared = |local| self.env.declared.contains(&local);
+        if self.env.mutated.reaches(&array) || array.root_local().is_some_and(declared) {
             return;
         }
         let path = self.nest.path(self.level);
@@ -143,7 +145,7 @@ impl SiteWalk<'_, '_, '_> {
             node,
             level: self.level,
             positions: self.positions.clone(),
-            key,
+            array,
             receiver: receiver.clone(),
             len_source,
             idx: idx.clone(),

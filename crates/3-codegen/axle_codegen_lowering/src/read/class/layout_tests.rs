@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 use axle_hir_exports::StdlibMetadata;
@@ -14,30 +15,30 @@ use super::*;
 use crate::CodegenOptions;
 
 /// Id of the class stored inline or behind a pointer by the host.
-const CHILD: u32 = 0;
+const CHILD: TypeId = TypeId::new(0);
 /// Id of the class whose fields the tests place and inline.
-const HOST: u32 = 1;
+const HOST: TypeId = TypeId::new(1);
 /// Id of a struct with two declared fields.
-const RECORD: u32 = 2;
+const RECORD: TypeId = TypeId::new(2);
 /// An id no definition carries.
-const UNKNOWN: u32 = 99;
+const UNKNOWN: TypeId = TypeId::new(99);
 
 /// Declaration index of the plain `i32` field of the host.
-const PLAIN_FIELD: u32 = 0;
+const PLAIN_FIELD: FieldIndex = FieldIndex::new(0);
 /// Declaration index of the owned-child field the analysis may inline.
-const CHILD_FIELD: u32 = 1;
+const CHILD_FIELD: FieldIndex = FieldIndex::new(1);
 /// Declaration index of a second owned-child field, left behind a pointer.
-const POINTER_FIELD: u32 = 2;
+const POINTER_FIELD: FieldIndex = FieldIndex::new(2);
 /// Declaration index of an owned field whose payload is not a class.
-const OWNED_SCALAR_FIELD: u32 = 3;
+const OWNED_SCALAR_FIELD: FieldIndex = FieldIndex::new(3);
 /// Declaration index of a field declared `i32 | null`.
-const NULLABLE_FIELD: u32 = 4;
+const NULLABLE_FIELD: FieldIndex = FieldIndex::new(4);
 /// Stored fields of the host.
 const HOST_FIELDS: usize = 5;
 /// Stored fields of the record.
 const RECORD_FIELDS: usize = 2;
 /// A declaration index past the host's last field.
-const PAST_THE_END: u32 = 9;
+const PAST_THE_END: FieldIndex = FieldIndex::new(9);
 
 fn field(name: &str, ty: HirType) -> HirField {
     HirField {
@@ -70,7 +71,7 @@ fn owned(inner: HirType) -> HirType {
 /// `Child` ([`CHILD`]), `Host` ([`HOST`]) with the five fields the field
 /// constants name, and `Record` ([`RECORD`]) with two.
 fn fixture() -> HirProgram {
-    let child = HirType::User(TypeId::new(CHILD));
+    let child = HirType::User(CHILD);
     let mut hir = HirProgram::new();
     hir.add_type(class_with_fields("Child", vec![]));
     hir.add_type(class_with_fields(
@@ -111,7 +112,7 @@ fn codegen<'ctx, 'hir>(
 }
 
 fn host() -> TypeId {
-    TypeId::new(HOST)
+    HOST
 }
 
 #[test]
@@ -121,8 +122,8 @@ fn test_field_count_is_the_declared_field_count() {
     let cg = codegen(&context, &hir);
 
     assert_eq!(field_count(&cg, host()), HOST_FIELDS);
-    assert_eq!(field_count(&cg, TypeId::new(RECORD)), RECORD_FIELDS);
-    assert_eq!(field_count(&cg, TypeId::new(CHILD)), 0);
+    assert_eq!(field_count(&cg, RECORD), RECORD_FIELDS);
+    assert_eq!(field_count(&cg, CHILD), 0);
 }
 
 /// An id with no definition stores no fields; it is never confused with a
@@ -133,7 +134,7 @@ fn test_field_count_of_an_unknown_id_is_zero() {
     let hir = fixture();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(field_count(&cg, TypeId::new(UNKNOWN)), 0);
+    assert_eq!(field_count(&cg, UNKNOWN), 0);
 }
 
 #[test]
@@ -173,23 +174,22 @@ fn test_field_slots_with_a_length_mismatch_is_none() {
 #[test]
 fn test_field_slots_longer_than_the_field_list_is_none() {
     let mut hir = fixture();
-    hir.field_slots.insert(TypeId::new(RECORD), vec![2, 1, 0]);
+    hir.field_slots.insert(RECORD, vec![2, 1, 0]);
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(field_slots(&cg, TypeId::new(RECORD)), None);
+    assert_eq!(field_slots(&cg, RECORD), None);
 }
 
 #[test]
 fn test_field_slot_translates_each_declaration_index_through_the_permutation() {
     let mut hir = fixture();
-    hir.field_slots.insert(TypeId::new(RECORD), vec![1, 0]);
+    hir.field_slots.insert(RECORD, vec![1, 0]);
     let context = Context::new();
     let cg = codegen(&context, &hir);
-    let record = TypeId::new(RECORD);
 
-    assert_eq!(field_slot(&cg, record, 0), 1);
-    assert_eq!(field_slot(&cg, record, 1), 0);
+    assert_eq!(field_slot(&cg, RECORD, FieldIndex::new(0)), 1);
+    assert_eq!(field_slot(&cg, RECORD, FieldIndex::new(1)), 0);
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn test_field_slot_without_a_table_is_the_declaration_index() {
     let hir = fixture();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(field_slot(&cg, host(), CHILD_FIELD), CHILD_FIELD);
+    assert_eq!(field_slot(&cg, host(), CHILD_FIELD), u32::from(CHILD_FIELD));
 }
 
 /// An index past the permutation is returned as it came, never indexed
@@ -206,13 +206,13 @@ fn test_field_slot_without_a_table_is_the_declaration_index() {
 #[test]
 fn test_field_slot_past_the_permutation_is_the_declaration_index() {
     let mut hir = fixture();
-    hir.field_slots.insert(TypeId::new(RECORD), vec![1, 0]);
+    hir.field_slots.insert(RECORD, vec![1, 0]);
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
     assert_eq!(
-        field_slot(&cg, TypeId::new(RECORD), PAST_THE_END),
-        PAST_THE_END
+        field_slot(&cg, RECORD, PAST_THE_END),
+        u32::from(PAST_THE_END)
     );
 }
 
@@ -225,20 +225,20 @@ fn test_field_slot_ignores_a_table_that_field_slots_refuses() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(field_slot(&cg, host(), PLAIN_FIELD), PLAIN_FIELD);
-    assert_eq!(field_slot(&cg, host(), CHILD_FIELD), CHILD_FIELD);
+    assert_eq!(field_slot(&cg, host(), PLAIN_FIELD), u32::from(PLAIN_FIELD));
+    assert_eq!(field_slot(&cg, host(), CHILD_FIELD), u32::from(CHILD_FIELD));
 }
 
 #[test]
 fn test_layout_repr_reads_the_declared_layout_of_its_own_type() {
     let mut hir = fixture();
     hir.layout_repr.insert(host(), LayoutRepr::CPacked);
-    hir.layout_repr.insert(TypeId::new(RECORD), LayoutRepr::C);
+    hir.layout_repr.insert(RECORD, LayoutRepr::C);
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
     assert_eq!(layout_repr(&cg, host()), Some(LayoutRepr::CPacked));
-    assert_eq!(layout_repr(&cg, TypeId::new(RECORD)), Some(LayoutRepr::C));
+    assert_eq!(layout_repr(&cg, RECORD), Some(LayoutRepr::C));
 }
 
 /// An ordinary type declares no layout, so it is free to be packed.
@@ -259,10 +259,7 @@ fn test_inlined_child_names_the_class_stored_inside_a_chosen_field() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(
-        inlined_child(&cg, host(), CHILD_FIELD),
-        Some(TypeId::new(CHILD))
-    );
+    assert_eq!(inlined_child(&cg, host(), CHILD_FIELD), Some(CHILD));
 }
 
 /// Only the fields sema chose are inline: a sibling of the same type stays
@@ -323,11 +320,11 @@ fn test_inlined_child_of_an_index_past_the_fields_is_none() {
 fn test_inlined_child_of_an_unknown_host_is_none() {
     let mut hir = fixture();
     hir.inline_fields
-        .insert(TypeId::new(UNKNOWN), HashSet::from([CHILD_FIELD]));
+        .insert(UNKNOWN, HashSet::from([CHILD_FIELD]));
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(inlined_child(&cg, TypeId::new(UNKNOWN), CHILD_FIELD), None);
+    assert_eq!(inlined_child(&cg, UNKNOWN, CHILD_FIELD), None);
 }
 
 #[test]
@@ -339,7 +336,7 @@ fn test_has_inlined_children_is_true_when_any_field_is_inline() {
     let cg = codegen(&context, &hir);
 
     assert!(has_inlined_children(&cg, host()));
-    assert!(!has_inlined_children(&cg, TypeId::new(CHILD)));
+    assert!(!has_inlined_children(&cg, CHILD));
 }
 
 /// A choice that fails the shape check inlines nothing, so the host's body
@@ -380,5 +377,5 @@ fn test_field_type_past_the_fields_or_of_an_unknown_type_is_none() {
     let cg = codegen(&context, &hir);
 
     assert!(field_type(&cg, host(), PAST_THE_END).is_none());
-    assert!(field_type(&cg, TypeId::new(UNKNOWN), PLAIN_FIELD).is_none());
+    assert!(field_type(&cg, UNKNOWN, PLAIN_FIELD).is_none());
 }

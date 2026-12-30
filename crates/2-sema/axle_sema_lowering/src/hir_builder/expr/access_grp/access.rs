@@ -12,6 +12,7 @@
 use axle_common::NodeId;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::tables::builtin_properties::builtin_property;
 use axle_hir_core::ty::HirType;
 
@@ -114,7 +115,7 @@ fn tuple_label_access(ctx: &mut LowerCtx, receiver: HirExpr, field: &str, span: 
         }
         return ctx.make_error(span, HirType::Error);
     };
-    let Some(elem_ty) = shape.get(index as usize).cloned() else {
+    let Some(elem_ty) = shape.get(index.index()).cloned() else {
         return ctx.make_error(span, HirType::Error);
     };
     ctx.make_expr(
@@ -138,7 +139,7 @@ fn tuple_label_access(ctx: &mut LowerCtx, receiver: HirExpr, field: &str, span: 
 pub(crate) fn tuple_access(
     ctx: &mut LowerCtx,
     object: &AstExpression,
-    index: u32,
+    index: FieldIndex,
     span: Span,
 ) -> HirExpr {
     let base = convert_expression(ctx, object);
@@ -151,7 +152,7 @@ pub(crate) fn tuple_access(
         }
         return ctx.make_error(span, HirType::Error);
     };
-    let Some(elem_ty) = elems.get(index as usize).cloned() else {
+    let Some(elem_ty) = elems.get(index.index()).cloned() else {
         let arity = elems.len();
         ctx.err(SemanticError::tuple_index_out_of_bounds(index, arity, span));
         return ctx.make_error(span, HirType::Error);
@@ -240,7 +241,7 @@ fn resolve_field_or_error(
     receiver: &HirExpr,
     field: &str,
     span: Span,
-) -> Option<(u32, HirType, TypeId)> {
+) -> Option<(FieldIndex, HirType, TypeId)> {
     let Some(class_id) = receiver.ty.peel_class_id() else {
         ctx.err_unknown_field(&receiver.ty, field, span);
         return None;
@@ -268,7 +269,7 @@ pub(in crate::hir_builder::expr) fn lookup_field(
     id: TypeId,
     name: &str,
     span: Span,
-) -> Option<(u32, HirType)> {
+) -> Option<(FieldIndex, HirType)> {
     let (index, ty, sight) = ctx
         .naming
         .sigs
@@ -277,7 +278,7 @@ pub(in crate::hir_builder::expr) fn lookup_field(
         .iter()
         .enumerate()
         .find(|(_, e)| e.name == name)
-        .map(|(idx, e)| (idx as u32, e.ty.clone(), e.sight()))?;
+        .map(|(idx, e)| (FieldIndex::at(idx), e.ty.clone(), e.sight()))?;
     if !is_visible_here(ctx, sight) {
         // Name the class that *wrote* the field, not the one the access went
         // through: a flattened layout carries a base's fields, and the base's
@@ -303,13 +304,13 @@ pub(in crate::hir_builder::expr) fn lookup_field(
 pub(in crate::hir_builder::expr) fn field_is_readonly(
     ctx: &LowerCtx,
     id: TypeId,
-    index: u32,
+    index: FieldIndex,
 ) -> bool {
     ctx.naming
         .sigs
         .field_layouts
         .get(&id)
-        .and_then(|layout| layout.get(index as usize))
+        .and_then(|layout| layout.get(index.index()))
         .is_some_and(|e| e.is_readonly)
 }
 
@@ -320,7 +321,7 @@ pub(in crate::hir_builder::expr) fn field_is_readonly(
 /// sites don't duplicate the field lookup + self-receiver synthesis.
 pub(in crate::hir_builder::expr) struct SelfFieldRef {
     pub class_id: TypeId,
-    pub index: u32,
+    pub index: FieldIndex,
     pub field_ty: HirType,
     pub receiver: HirExpr,
 }
@@ -482,7 +483,7 @@ mod tests {
         let HirExprKind::Field(f) = e.kind else {
             panic!();
         };
-        assert_eq!(f.index, 1);
+        assert_eq!(f.index, FieldIndex::new(1));
         assert_eq!(f.origin, point_id);
     }
 
@@ -497,12 +498,12 @@ mod tests {
             sp(),
             NodeId::new(0),
         );
-        let e = tuple_access(&mut ctx, &tuple, 1, sp());
+        let e = tuple_access(&mut ctx, &tuple, FieldIndex::new(1), sp());
         assert_eq!(e.ty, HirType::Bool);
         let HirExprKind::TupleAccess { index, .. } = e.kind else {
             panic!("expected TupleAccess node");
         };
-        assert_eq!(index, 1);
+        assert_eq!(index, FieldIndex::new(1));
         assert!(ctx.errors.is_empty(), "no diagnostic on a valid index");
     }
 
@@ -516,7 +517,7 @@ mod tests {
             sp(),
             NodeId::new(0),
         );
-        let e = tuple_access(&mut ctx, &tuple, 5, sp());
+        let e = tuple_access(&mut ctx, &tuple, FieldIndex::new(5), sp());
         assert!(matches!(e.kind, HirExprKind::Error));
         assert_eq!(ctx.errors.len(), 1, "out-of-bounds index must be reported");
     }
@@ -527,7 +528,7 @@ mod tests {
     fn tuple_access_on_non_tuple_emits_error() {
         let mut ctx = LowerCtx::new();
         let not_a_tuple = int(7);
-        let e = tuple_access(&mut ctx, &not_a_tuple, 0, sp());
+        let e = tuple_access(&mut ctx, &not_a_tuple, FieldIndex::new(0), sp());
         assert!(matches!(e.kind, HirExprKind::Error));
         assert_eq!(ctx.errors.len(), 1, "non-tuple receiver must be reported");
     }

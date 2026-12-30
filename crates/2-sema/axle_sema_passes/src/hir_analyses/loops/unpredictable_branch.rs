@@ -115,21 +115,21 @@ mod tests {
 
     use super::*;
 
-    const BEST: u32 = 1;
-    const CANDIDATE: u32 = 2;
-    const BOUND: u32 = 3;
-    const ARRAY: u32 = 4;
+    const BEST: LocalId = LocalId::new(1);
+    const CANDIDATE: LocalId = LocalId::new(2);
+    const BOUND: LocalId = LocalId::new(3);
+    const ARRAY: LocalId = LocalId::new(4);
     const CONDITION_ID: u32 = 9;
 
     fn expr(id: u32, ty: HirType, kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(id), Span::dummy(), ty, kind)
     }
 
-    fn local(id: u32) -> HirExpr {
-        expr(0, HirType::I64, HirExprKind::Local(LocalId::new(id)))
+    fn local(id: LocalId) -> HirExpr {
+        expr(0, HirType::I64, HirExprKind::Local(id))
     }
 
-    fn load(at: u32) -> HirExpr {
+    fn load(at: LocalId) -> HirExpr {
         expr(
             0,
             HirType::I64,
@@ -162,7 +162,7 @@ mod tests {
             0,
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(BEST)),
+                target: HirLValue::Local(BEST),
                 value: Box::new(local(CANDIDATE)),
             }),
         );

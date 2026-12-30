@@ -15,7 +15,7 @@ use axle_hir_core::verdict::LocalRole;
 
 use axle_hir::program::{HirFunction, HirLocal};
 
-/// The next `LocalId.0` past the current maximum of `locals` (neither
+/// The next `LocalId` past the current maximum of `locals` (neither
 /// sorted nor gap-free), `0` for an empty table.
 ///
 /// **This alone is not a collision-free seed.** `locals` has holes: a
@@ -29,7 +29,7 @@ use axle_hir::program::{HirFunction, HirLocal};
 /// the increment cannot overflow; silently reusing the maximum instead would
 /// alias an existing `LocalId` and corrupt a GEP / alloca.
 pub(crate) fn next_local_id(locals: &[HirLocal]) -> u32 {
-    locals.iter().map(|l| l.id.0).max().map_or(0, |m| {
+    locals.iter().map(|l| u32::from(l.id)).max().map_or(0, |m| {
         m.checked_add(1).expect(
             "a function holds fewer than 2^32 locals, so its largest LocalId has a successor",
         )

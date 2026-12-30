@@ -10,8 +10,8 @@ use axle_hir::program::{HirFunction, HirProgram};
 
 use super::run;
 
-const CLASS: u32 = 1;
-const SELF_PARAM: u32 = 0;
+const CLASS: TypeId = TypeId::new(1);
+const SELF_PARAM: ParamId = ParamId::new(0);
 
 /// A free function that can raise, the shape the transport exists for.
 fn raising() -> HirFunction {
@@ -31,11 +31,11 @@ fn verdict(f: HirFunction, address: FunctionAddress) -> FailureRecord {
         program.set_address_taken([id].into_iter().collect());
     }
     run(&mut program);
-    program.functions[id.0 as usize].failure_record
+    program.functions[id.index()].failure_record
 }
 
 fn class_kind(kind: fn(TypeId, ParamId) -> HirFunctionKind) -> HirFunctionKind {
-    kind(TypeId::new(CLASS), ParamId::new(SELF_PARAM))
+    kind(CLASS, SELF_PARAM)
 }
 
 #[test]
@@ -50,8 +50,8 @@ fn test_failure_record_admits_a_raising_free_function_called_directly() {
 fn test_failure_record_admits_a_raising_method() {
     let method = HirFunction {
         kind: HirFunctionKind::Method {
-            class: TypeId::new(CLASS),
-            self_param: ParamId::new(SELF_PARAM),
+            class: CLASS,
+            self_param: SELF_PARAM,
         },
         ..raising()
     };
@@ -118,9 +118,7 @@ fn test_failure_record_bars_a_coroutine_machine() {
         ..raising()
     };
     let resume = HirFunction {
-        machine: MachineForm::Resume {
-            frame: TypeId::new(CLASS),
-        },
+        machine: MachineForm::Resume { frame: CLASS },
         ..raising()
     };
     assert_eq!(
@@ -164,7 +162,7 @@ fn test_failure_record_is_stamped_per_function() {
     });
     let admitted = program.push_function(raising());
     run(&mut program);
-    let record = |id: FunctionId| program.functions[id.0 as usize].failure_record;
+    let record = |id: FunctionId| program.functions[id.index()].failure_record;
     assert_eq!(record(barred), FailureRecord::Barred);
     assert_eq!(record(admitted), FailureRecord::Admitted);
 }

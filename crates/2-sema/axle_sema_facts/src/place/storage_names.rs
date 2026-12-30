@@ -60,7 +60,6 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 use axle_sema_ownership::reach::Reach;
 
 use super::result_sources::ResultSources;
-use crate::ownership::escape::for_each_value_out;
 
 /// A binding whose storage a value may be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -197,7 +196,7 @@ impl<'a> StorageNames<'a> {
     /// value-position branch of a conditional, and those of each argument a
     /// call may hand back.
     fn collect_roots(&self, value: &HirExpr, roots: &mut Vec<StorageName>) {
-        if for_each_value_out(value, |branch| self.collect_roots(branch, roots)) {
+        if value.for_each_value_out(|branch| self.collect_roots(branch, roots)) {
             return;
         }
         let leaf = value.peel_casts();

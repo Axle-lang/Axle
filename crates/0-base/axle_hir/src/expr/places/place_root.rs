@@ -17,40 +17,71 @@
 
 use axle_hir_core::ids::{LocalId, ParamId};
 
-use crate::expr::{HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, PlaceRef};
+use crate::expr::{
+    CaptureSource, HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, PlaceRef,
+};
 
-/// The `Local` / `Param` slot a projection chain ultimately reads or writes
-/// through.
+/// A name of one body that holds a value: a local or a parameter.
+///
+/// The key a fact about a *name* is filed under — a range proven for it, a
+/// null check, the handle it holds, how often it appears. `self`, a global and
+/// a field have none: a fact about one of those does not hold across two reads
+/// without an alias proof.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum RootBinding {
+pub enum Binding {
     /// A parameter's slot.
     Param(ParamId),
     /// A local's slot.
     Local(LocalId),
 }
 
-impl RootBinding {
+impl Binding {
     /// The binding `expr` reads bare, or `None` for any other expression —
     /// `self`, a global and a projection included.
-    pub fn named_by(expr: &HirExpr) -> Option<RootBinding> {
-        match expr.as_place()? {
-            PlaceRef::Param(id) => Some(RootBinding::Param(*id)),
-            PlaceRef::Local(id) => Some(RootBinding::Local(*id)),
-            PlaceRef::Field(_)
-            | PlaceRef::SafeField(_)
-            | PlaceRef::Index(_)
-            | PlaceRef::TupleAccess { .. }
-            | PlaceRef::Global(_)
-            | PlaceRef::ScopedPath { .. }
-            | PlaceRef::SelfExpr => None,
+    pub fn named_by(expr: &HirExpr) -> Option<Binding> {
+        expr.kind.named_binding()
+    }
+
+    /// The binding a store to `target` gives a new value, or `None` when the
+    /// store writes inside what a name holds.
+    pub fn stored_by(target: &HirLValue) -> Option<Binding> {
+        match target {
+            HirLValue::Local(id) => Some(Binding::Local(*id)),
+            HirLValue::Param(id) => Some(Binding::Param(*id)),
+            HirLValue::Field { .. }
+            | HirLValue::Index { .. }
+            | HirLValue::Deref(_)
+            | HirLValue::Error => None,
+        }
+    }
+
+    /// The binding a closure captures from `source`.
+    pub fn captured_from(source: &CaptureSource) -> Option<Binding> {
+        match source {
+            CaptureSource::Local(id) => Some(Binding::Local(*id)),
+            CaptureSource::Param(id) => Some(Binding::Param(*id)),
+            CaptureSource::SelfRecv => None,
         }
     }
 
     /// The local this root is, or `None` for a parameter.
     pub fn local(self) -> Option<LocalId> {
         match self {
-            RootBinding::Local(id) => Some(id),
-            RootBinding::Param(_) => None,
+            Binding::Local(id) => Some(id),
+            Binding::Param(_) => None,
+        }
+    }
+}
+
+impl HirExprKind {
+    /// [`Binding::named_by`], for a reader that has not built the node yet.
+    #[allow(clippy::wildcard_enum_match_arm)]
+    pub fn named_binding(&self) -> Option<Binding> {
+        match self {
+            HirExprKind::Local(id) => Some(Binding::Local(*id)),
+            HirExprKind::Param(id) => Some(Binding::Param(*id)),
+            // A name is one of the two; every other node is a value or a part.
+            _ => None,
         }
     }
 }
@@ -152,8 +183,8 @@ impl HirExpr {
     ///
     /// A tuple element is followed to its tuple, so a write through a
     /// pointer-like element (`t.0.x = v`) is charged to `t`.
-    pub fn root_binding(&self) -> Option<RootBinding> {
-        RootBinding::named_by(self.place_steps().into_root())
+    pub fn root_binding(&self) -> Option<Binding> {
+        Binding::named_by(self.place_steps().into_root())
     }
 
     /// The place a coerced receiver or argument writes: `self` without the one
@@ -172,10 +203,10 @@ impl HirExpr {
 impl HirLValue {
     /// The binding a store to this destination reaches through every
     /// projection — [`HirExpr::root_binding`] of its receiver.
-    pub fn root_binding(&self) -> Option<RootBinding> {
+    pub fn root_binding(&self) -> Option<Binding> {
         match self {
-            HirLValue::Param(id) => Some(RootBinding::Param(*id)),
-            HirLValue::Local(id) => Some(RootBinding::Local(*id)),
+            HirLValue::Param(id) => Some(Binding::Param(*id)),
+            HirLValue::Local(id) => Some(Binding::Local(*id)),
             HirLValue::Field { receiver, .. }
             | HirLValue::Index { receiver, .. }
             | HirLValue::Deref(receiver) => receiver.root_binding(),
@@ -188,6 +219,7 @@ impl HirLValue {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, HirLenSource, IndexSignedness, LoadAbiAttrs};
 
@@ -211,7 +243,7 @@ mod tests {
         node(
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(receiver),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(1),
                 load_attrs: LoadAbiAttrs::default(),
                 bytes: AccessBytes::default(),
@@ -239,18 +271,35 @@ mod tests {
         node(
             HirExprKind::TupleAccess {
                 base: Box::new(base),
-                index: 0,
+                index: FieldIndex::new(0),
             },
             HirType::I32,
         )
     }
 
-    fn local_root(id: u32) -> Option<RootBinding> {
-        Some(RootBinding::Local(LocalId::new(id)))
+    fn local_root(id: u32) -> Option<Binding> {
+        Some(Binding::Local(LocalId::new(id)))
     }
 
-    fn param_root(id: u32) -> Option<RootBinding> {
-        Some(RootBinding::Param(ParamId::new(id)))
+    fn param_root(id: u32) -> Option<Binding> {
+        Some(Binding::Param(ParamId::new(id)))
+    }
+
+    /// A write inside what a name holds gives the name no new value.
+    #[test]
+    fn test_binding_is_a_bare_name_whichever_door_is_asked() {
+        assert_eq!(Binding::named_by(&local(3)), local_root(3));
+        assert_eq!(Binding::named_by(&param(3)), param_root(3));
+        assert_eq!(Binding::named_by(&field_of(local(3))), None);
+
+        let whole = HirLValue::Param(ParamId::new(4));
+        let inside = HirLValue::Deref(Box::new(param(4)));
+        assert_eq!(Binding::stored_by(&whole), param_root(4));
+        assert_eq!(Binding::stored_by(&inside), None);
+
+        let captured = CaptureSource::Local(LocalId::new(5));
+        assert_eq!(Binding::captured_from(&captured), local_root(5));
+        assert_eq!(Binding::captured_from(&CaptureSource::SelfRecv), None);
     }
 
     #[test]
@@ -263,7 +312,7 @@ mod tests {
     fn test_root_binding_of_lvalue_field_on_local_returns_local() {
         let lv = HirLValue::Field {
             receiver: Box::new(local(7)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         };
@@ -336,7 +385,7 @@ mod tests {
         assert!(matches!(steps.next(), Some(PlaceStep::Index(_))));
         assert!(matches!(steps.next(), Some(PlaceStep::Field(_))));
         assert!(steps.next().is_none());
-        assert_eq!(RootBinding::named_by(steps.reached()), local_root(2));
+        assert_eq!(Binding::named_by(steps.reached()), local_root(2));
     }
 
     #[test]

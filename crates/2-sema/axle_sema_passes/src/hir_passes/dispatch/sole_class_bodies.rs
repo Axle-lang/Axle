@@ -19,49 +19,39 @@
 
 use std::collections::HashMap;
 
-use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::TraitMethodIndex;
 
 use axle_hir::program::{HirProgram, HirTypeDef};
 
 use axle_sema_facts::call::trait_rows;
 
-/// `(trait, method index, class)` → the body every instance of `class` and of its
-/// descendants runs for that trait method.
-#[derive(Default)]
-pub(super) struct SoleClassBodies {
-    bodies: HashMap<(TypeId, usize, TypeId), FunctionId>,
-}
+use super::trait_slot::{TraitSlot, TraitSlotBodies};
 
-impl SoleClassBodies {
-    /// Read the table off `program`.
-    pub(super) fn of(program: &HirProgram) -> Self {
+impl TraitSlotBodies {
+    /// The body every instance of a class and of its descendants runs, for each slot
+    /// where they all run the same.
+    pub(super) fn of_classes(program: &HirProgram) -> Self {
         let rows = trait_rows::build_table(program);
         let descendants = Descendants::of(program);
-        let mut bodies = HashMap::new();
+        let mut bodies = Self::default();
         for ((trait_id, class), row) in &rows {
-            for (index, body) in row.iter().enumerate() {
+            for (method, body) in TraitMethodIndex::numbered(row) {
                 let agreed = descendants.of_class(*class).iter().all(|descendant| {
                     rows.get(&(*trait_id, *descendant))
-                        .is_none_or(|other| other.get(index) == Some(body))
+                        .is_none_or(|other| other.get(method.index()) == Some(body))
                 });
                 if agreed {
-                    bodies.insert((*trait_id, index, *class), *body);
+                    let slot = TraitSlot {
+                        trait_id: *trait_id,
+                        method,
+                        receiver: *class,
+                    };
+                    bodies.insert(slot, *body);
                 }
             }
         }
-        Self { bodies }
-    }
-
-    /// The only body `class` can run for method `method_index` of `trait_id`.
-    pub(super) fn get(
-        &self,
-        trait_id: TypeId,
-        method_index: u32,
-        class: TypeId,
-    ) -> Option<FunctionId> {
-        self.bodies
-            .get(&(trait_id, method_index as usize, class))
-            .copied()
+        bodies
     }
 }
 
@@ -104,6 +94,7 @@ impl Descendants {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ids::FunctionId;
     use axle_hir_core::naming;
     use axle_hir_core::ty::HirType;
 
@@ -180,22 +171,30 @@ mod tests {
     #[test]
     fn test_get_a_body_every_descendant_shares_is_the_sole_body() {
         let (p, reader, base, derived, read) = hierarchy(false);
-        let bodies = SoleClassBodies::of(&p);
-        assert_eq!(bodies.get(reader, FIRST_METHOD, base), Some(read));
-        assert_eq!(bodies.get(reader, FIRST_METHOD, derived), Some(read));
+        let bodies = TraitSlotBodies::of_classes(&p);
+        assert_eq!(
+            bodies.get(reader, TraitMethodIndex::new(FIRST_METHOD), base),
+            Some(read)
+        );
+        assert_eq!(
+            bodies.get(reader, TraitMethodIndex::new(FIRST_METHOD), derived),
+            Some(read)
+        );
     }
 
     #[test]
     fn test_get_an_overridden_method_has_no_sole_body_on_the_base() {
         let (p, reader, base, derived, _) = hierarchy(true);
-        let bodies = SoleClassBodies::of(&p);
+        let bodies = TraitSlotBodies::of_classes(&p);
         assert_eq!(
-            bodies.get(reader, FIRST_METHOD, base),
+            bodies.get(reader, TraitMethodIndex::new(FIRST_METHOD), base),
             None,
             "a Base-typed receiver may hold a Derived, which runs another body"
         );
         assert!(
-            bodies.get(reader, FIRST_METHOD, derived).is_some(),
+            bodies
+                .get(reader, TraitMethodIndex::new(FIRST_METHOD), derived)
+                .is_some(),
             "nothing is below Derived, so its own body is the only one"
         );
     }
@@ -206,7 +205,7 @@ mod tests {
         let reader = p.push_type(reader());
         let loner = p.push_type(class("Loner", None, Vec::new(), Vec::new()));
         assert_eq!(
-            SoleClassBodies::of(&p).get(reader, FIRST_METHOD, loner),
+            TraitSlotBodies::of_classes(&p).get(reader, TraitMethodIndex::new(FIRST_METHOD), loner),
             None
         );
     }

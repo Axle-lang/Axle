@@ -12,6 +12,7 @@
 //! and is not, sitting next to the one that is.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::{HirProgram, HirTypeDef};
 
@@ -35,7 +36,7 @@ fn class_id(program: &HirProgram, name: &str) -> TypeId {
 fn inlined(source: &str, name: &str, index: u32) -> bool {
     let program = analyze_code(source).expect("the fixture compiles");
     let id = class_id(&program, name);
-    field_inline::is_inlined(&program, id, index)
+    field_inline::is_inlined(&program, id, FieldIndex::new(index))
 }
 
 /// A child built in the parent's own constructor and only ever reached through
@@ -352,6 +353,6 @@ fn use_it() : i64 {
     // reaches the analysis, the cycle is refused rather than inlined.
     if let Ok(program) = analyze_code(CYCLE) {
         let id = class_id(&program, "Node");
-        assert!(!field_inline::is_inlined(&program, id, 0));
+        assert!(!field_inline::is_inlined(&program, id, FieldIndex::new(0)));
     }
 }

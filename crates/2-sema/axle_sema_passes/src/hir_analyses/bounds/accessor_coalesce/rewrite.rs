@@ -190,25 +190,14 @@ impl Rewrite<'_> {
 
     fn lower_bound(&self, index: &HirExpr) -> IndexLowerBound {
         let proved = self.proved_nonneg.contains(&index.id)
-            || index_local(index).is_some_and(|local| self.nonneg.contains(&local));
+            || index
+                .reads_local()
+                .is_some_and(|local| self.nonneg.contains(&local));
         if proved {
             IndexLowerBound::ProvedNonNegative
         } else {
             IndexLowerBound::Unproved
         }
-    }
-}
-
-/// The local an index actual names directly, if any.
-///
-/// A cast or an arithmetic index names none: the node-level witness covers
-/// those, and peeling a cast here could drop a *narrowing* that turns a
-/// non-negative operand negative — the lower half would then be dropped on a
-/// value the guard must still catch.
-fn index_local(index: &HirExpr) -> Option<LocalId> {
-    match &index.kind {
-        HirExprKind::Local(id) => Some(*id),
-        _ => None,
     }
 }
 

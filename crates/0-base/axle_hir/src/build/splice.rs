@@ -126,7 +126,7 @@ impl<'a> PositionalArgs<'a> {
 impl SpliceMap for PositionalArgs<'_> {
     fn map_leaf(&mut self, e: &mut HirExpr) -> LeafAction {
         if let HirExprKind::Param(id) = e.kind {
-            if let Some(arg) = self.args.get(id.0 as usize) {
+            if let Some(arg) = self.args.get(id.index()) {
                 *e = arg.clone();
                 return LeafAction::Substituted;
             }

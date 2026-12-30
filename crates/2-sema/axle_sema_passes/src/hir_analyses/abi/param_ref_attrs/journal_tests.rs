@@ -5,6 +5,7 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, TypeId};
 use axle_hir_core::ops::IncDecOp;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::Reason;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{AccessBytes, HirLenSource, ParamPassing};
@@ -17,7 +18,7 @@ use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 
 use super::run;
 
-const CLASS: u32 = 1;
+const CLASS: TypeId = TypeId::new(1);
 const STORED: i128 = 5;
 
 fn span() -> Span {
@@ -25,7 +26,7 @@ fn span() -> Span {
 }
 
 fn pointer_type() -> HirType {
-    HirType::HeapOwned(Box::new(HirType::User(TypeId::new(CLASS))))
+    HirType::HeapOwned(Box::new(HirType::User(CLASS)))
 }
 
 fn dynamic_array_type() -> HirType {
@@ -55,8 +56,8 @@ fn integer() -> HirExpr {
 fn field_of_parameter() -> HirExpr {
     expr(HirExprKind::Field(HirFieldExpr {
         receiver: Box::new(parameter()),
-        index: 0,
-        origin: TypeId::new(CLASS),
+        index: FieldIndex::new(0),
+        origin: CLASS,
         load_attrs: Default::default(),
         bytes: AccessBytes::default(),
         receiver_storage: Default::default(),
@@ -66,8 +67,8 @@ fn field_of_parameter() -> HirExpr {
 fn field_target() -> HirLValue {
     HirLValue::Field {
         receiver: Box::new(parameter()),
-        index: 0,
-        origin: TypeId::new(CLASS),
+        index: FieldIndex::new(0),
+        origin: CLASS,
         bytes: AccessBytes::default(),
     }
 }

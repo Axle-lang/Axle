@@ -84,7 +84,7 @@ mod tests {
             fn visit_expr(&mut self, expr: &HirExpr) {
                 walk_hir_expr(self, expr);
                 if let HirExprKind::Field(f) = &expr.kind {
-                    self.verdicts.push((f.index, f.receiver_storage));
+                    self.verdicts.push((f.index.into(), f.receiver_storage));
                 }
             }
         }

@@ -197,9 +197,9 @@ mod tests {
 
     use super::*;
 
-    const LOOP_VARIABLE: LocalId = LocalId(0);
-    const STEPPED: LocalId = LocalId(1);
-    const OTHER: LocalId = LocalId(2);
+    const LOOP_VARIABLE: LocalId = LocalId::new(0);
+    const STEPPED: LocalId = LocalId::new(1);
+    const OTHER: LocalId = LocalId::new(2);
     const STRIDE: i128 = 3;
 
     fn expr(kind: HirExprKind) -> HirExpr {

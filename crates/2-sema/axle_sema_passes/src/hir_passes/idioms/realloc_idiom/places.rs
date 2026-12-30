@@ -9,9 +9,10 @@
 //! Every predicate is total and conservative: an expression this module cannot
 //! reduce to a place answers `None`, and the caller refuses the rewrite.
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ops::{ArithOp, CmpOp};
-use axle_hir_core::verdict::{ArrayElementCleanup, BoundsCheckPolicy, BulkBounds, CopyBounds};
+use axle_hir_core::positions::FieldIndex;
+use axle_hir_core::verdict::{BoundsCheckPolicy, BulkBounds, CopyBounds};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, HirRangeBinary};
 use axle_hir::stmt::{HirForOfStmt, HirForPattern, HirStmt, HirStmtKind};
@@ -87,15 +88,15 @@ fn sets_to_zero(st: &HirStmt, counter: LocalId) -> bool {
 /// A place expressed as a comparable key — a self field or a local.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub(crate) enum PlaceKey {
-    SelfField(u32),
-    Local(u32),
+    SelfField(FieldIndex),
+    Local(LocalId),
 }
 
 impl PlaceKey {
     /// The place a local names, for a caller holding the id rather than the
     /// read expression.
     pub(crate) fn of_local(id: LocalId) -> Self {
-        PlaceKey::Local(id.0)
+        PlaceKey::Local(id)
     }
 }
 
@@ -106,7 +107,7 @@ impl PlaceKey {
 pub(crate) fn place_key(e: &HirExpr) -> Option<PlaceKey> {
     match &e.kind {
         HirExprKind::Field(f) if is_self(&f.receiver) => Some(PlaceKey::SelfField(f.index)),
-        HirExprKind::Local(id) => Some(PlaceKey::Local(id.0)),
+        HirExprKind::Local(id) => Some(PlaceKey::Local(*id)),
         _ => None,
     }
 }
@@ -117,7 +118,7 @@ pub(crate) fn lvalue_key(lv: &HirLValue) -> Option<PlaceKey> {
         HirLValue::Field {
             receiver, index, ..
         } if is_self(receiver) => Some(PlaceKey::SelfField(*index)),
-        HirLValue::Local(id) => Some(PlaceKey::Local(id.0)),
+        HirLValue::Local(id) => Some(PlaceKey::Local(*id)),
         HirLValue::Field { .. }
         | HirLValue::Param(_)
         | HirLValue::Index { .. }
@@ -128,7 +129,7 @@ pub(crate) fn lvalue_key(lv: &HirLValue) -> Option<PlaceKey> {
 
 fn is_self(e: &HirExpr) -> bool {
     matches!(&e.kind, HirExprKind::SelfExpr)
-        || matches!(&e.kind, HirExprKind::Param(id) if id.0 == 0)
+        || matches!(&e.kind, HirExprKind::Param(id) if *id == ParamId::new(0))
 }
 
 /// The prefix `dst[..n] = src[..n]` carried across, whichever way the front
@@ -326,36 +327,6 @@ fn guards(policy: BoundsCheckPolicy) -> bool {
         BoundsCheckPolicy::Checked => true,
         BoundsCheckPolicy::Elided | BoundsCheckPolicy::Waived => false,
     }
-}
-
-/// The freed pointer expression of a block-only `free_array`.
-///
-/// A free carrying a per-element cleanup is refused here rather than at the
-/// call site, so no caller can forget: `realloc` moves those elements into the
-/// new block instead of destroying them.
-pub(crate) fn freed_ptr(st: &HirStmt) -> Option<&HirExpr> {
-    match &st.kind {
-        HirStmtKind::FreeArray {
-            ptr,
-            element_cleanup: ArrayElementCleanup::None,
-        } => Some(ptr),
-        _ => None,
-    }
-}
-
-/// `free_array(local)` releasing the block and nothing inside it.
-pub(crate) fn freed_local(st: &HirStmt) -> Option<LocalId> {
-    match &freed_ptr(st)?.kind {
-        HirExprKind::Local(id) => Some(*id),
-        _ => None,
-    }
-}
-
-/// The place a block-only `free_array` releases — the buffer-holder form of
-/// [`freed_local`], which a compiler-spliced reclaim addresses at the field
-/// itself rather than through a binding.
-pub(crate) fn freed_place(st: &HirStmt) -> Option<PlaceKey> {
-    place_key(freed_ptr(st)?)
 }
 
 /// A subtree walk that stops at the first mention of one place — a read or a

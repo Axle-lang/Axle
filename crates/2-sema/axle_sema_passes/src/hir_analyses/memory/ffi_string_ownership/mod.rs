@@ -62,6 +62,7 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, StringId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -80,7 +81,7 @@ mod tests {
 
     /// A function taking a single `String` parameter with the given
     /// ownership (`own` vs the default borrow). Pushed so its
-    /// `FunctionId.0` equals its insertion index — which is what
+    /// `FunctionId` equals its insertion index — which is what
     /// `OwnershipFacts` indexes on.
     fn consumer_fn(name: &str, ownership: OwnershipKind) -> HirFunction {
         let mut f = dummy_fn(name, HirBlock::new(vec![], sp()), false, HirType::Unit);
@@ -460,7 +461,7 @@ mod tests {
                         HirType::User(class),
                         HirExprKind::SelfExpr,
                     )),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: class,
                     bytes: AccessBytes::default(),
                 },
@@ -624,7 +625,7 @@ mod tests {
             sp(),
             HirType::Unit,
             HirExprKind::Call(HirCallExpr {
-                target: HirCallTarget::Builtin(axle_hir_core::ids::BuiltinId(0)),
+                target: HirCallTarget::Builtin(axle_hir_core::ids::BuiltinId::new(0)),
                 args: vec![HirExpr::new(
                     HirNodeId::new(16),
                     sp(),
@@ -638,7 +639,7 @@ mod tests {
     }
 
     /// A class whose single method is `FunctionId(fid)`, pushed so its
-    /// `TypeId.0` equals its insertion index (what `OwnershipFacts` indexes).
+    /// `TypeId` equals its insertion index (what `OwnershipFacts` indexes).
     fn class_with_method(name: &str, fid: u32) -> HirTypeDef {
         HirTypeDef::Class {
             name: name.into(),
@@ -800,7 +801,7 @@ mod tests {
                 HirExprKind::Assign(HirAssignExpr {
                     target: HirLValue::Field {
                         receiver: Box::new(recv),
-                        index: 0,
+                        index: FieldIndex::new(0),
                         origin: TypeId::new(0),
                         bytes: AccessBytes::default(),
                     },

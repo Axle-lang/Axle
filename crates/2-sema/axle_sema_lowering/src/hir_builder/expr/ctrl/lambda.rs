@@ -30,6 +30,7 @@ use std::mem;
 use axle_common::abi::stdlib_naming;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::FunctionId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{FnAbi, FunctionSig, HirType};
 use axle_hir_core::verdict::HirFunctionKind;
 
@@ -156,11 +157,8 @@ pub(crate) fn check(
     let layout = ClosureEnvLayout {
         field_tys: captures.iter().map(|c| c.ty.clone()).collect(),
     };
-    let index_of: HashMap<CaptureSource, u32> = scan
-        .captures
-        .iter()
-        .enumerate()
-        .map(|(i, c)| (c.source, i as u32))
+    let index_of: HashMap<CaptureSource, FieldIndex> = FieldIndex::numbered(&scan.captures)
+        .map(|(index, capture)| (capture.source, index))
         .collect();
     rewrite_body_captures(&mut hir_body, &index_of, outer);
     let fid = LambdaFunction {
@@ -342,7 +340,7 @@ mod tests {
         };
         // The hoisted function's body must carry a `result` expression
         // (invariant I11).
-        let f = &ctx.program.functions[fid.0 as usize];
+        let f = ctx.program.function(fid);
         assert!(f.body.result.is_some());
         assert_eq!(f.params.len(), 1);
     }
@@ -355,7 +353,7 @@ mod tests {
         let HirExprKind::FnValue(fid) = e.kind else {
             panic!("expected FnValue, got {:?}", e.kind);
         };
-        let f = &ctx.program.functions[fid.0 as usize];
+        let f = ctx.program.function(fid);
         assert!(f.body.result.is_none());
     }
 
@@ -441,7 +439,7 @@ mod tests {
         assert_eq!(c.captures[0].ty, HirType::I32);
         // The hoisted body's read is rewritten to an env load, and the
         // hoisted function carries the capture layout.
-        let f = &ctx.program.functions[c.fid.0 as usize];
+        let f = ctx.program.function(c.fid);
         assert_eq!(
             f.closure_env.as_ref().map(|l| l.field_tys.len()),
             Some(1),

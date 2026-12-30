@@ -11,22 +11,16 @@
 //! grafts lowered. Exit: `(trait, method index, value type) → body` for every
 //! contract method a value type answers.
 
-use std::collections::HashMap;
-
-use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 
 use axle_hir::program::{HirProgram, HirTypeDef};
 
-/// `(trait, method index, value type)` → the body the value type runs.
-#[derive(Default)]
-pub(super) struct ValueTypeBodies {
-    bodies: HashMap<(TypeId, usize, TypeId), FunctionId>,
-}
+use super::trait_slot::{TraitSlot, TraitSlotBodies};
 
-impl ValueTypeBodies {
-    /// Read the table off `program`.
-    pub(super) fn of(program: &HirProgram) -> Self {
-        let mut bodies = HashMap::new();
+impl TraitSlotBodies {
+    /// The body each struct and enum runs for the methods of its traits.
+    pub(super) fn of_value_types(program: &HirProgram) -> Self {
+        let mut bodies = Self::default();
         for (value, def) in &program.types {
             if !matches!(def, HirTypeDef::Struct { .. } | HirTypeDef::Enum { .. }) {
                 continue;
@@ -35,26 +29,20 @@ impl ValueTypeBodies {
                 let HirTypeDef::Trait { methods, .. } = program.type_def(trait_id) else {
                     continue;
                 };
-                for (index, method) in methods.iter().enumerate() {
-                    let body = program.trait_slot_body(*value, trait_id, &method.name);
-                    if let Some(body) = body {
-                        bodies.insert((trait_id, index, *value), body);
-                    }
+                for (method, declared) in TraitMethodIndex::numbered(methods) {
+                    let body = program.trait_slot_body(*value, trait_id, &declared.name);
+                    let Some(body) = body else {
+                        continue;
+                    };
+                    let slot = TraitSlot {
+                        trait_id,
+                        method,
+                        receiver: *value,
+                    };
+                    bodies.insert(slot, body);
                 }
             }
         }
-        Self { bodies }
-    }
-
-    /// The body `value` runs for method `method_index` of `trait_id`.
-    pub(super) fn get(
-        &self,
-        trait_id: TypeId,
-        method_index: u32,
-        value: TypeId,
-    ) -> Option<FunctionId> {
-        self.bodies
-            .get(&(trait_id, method_index as usize, value))
-            .copied()
+        bodies
     }
 }

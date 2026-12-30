@@ -128,7 +128,7 @@ mod tests {
         assert_eq!(p.push_type(alias("B")), TypeId::new(1));
         let gid = p.push_global(g("H"));
         assert_eq!(gid, GlobalId::new(1));
-        assert_eq!(p.globals[gid.0 as usize].id, gid);
+        assert_eq!(p.globals[gid.index()].id, gid);
         assert_eq!(p.function(FunctionId::new(2)).name, "c");
     }
 

@@ -29,6 +29,8 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::TypeId;
+
 use axle_hir::program::{HirProgram, HirTypeDef};
 
 /// Run the template-body analysis over every function in `program`,
@@ -41,7 +43,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // `Class` with `type_params` non-empty and `type_args` empty. Taking
     // the set up front avoids borrowing `program.types` while iterating
     // `program.functions` mutably below.
-    let template_classes: HashSet<u32> = program
+    let template_classes: HashSet<TypeId> = program
         .types
         .iter()
         .filter_map(|(id, def)| match def {
@@ -49,7 +51,7 @@ pub(crate) fn run(program: &mut HirProgram) {
                 type_params,
                 type_args,
                 ..
-            } if !type_params.is_empty() && type_args.is_empty() => Some(id.0),
+            } if !type_params.is_empty() && type_args.is_empty() => Some(*id),
             _ => None,
         })
         .collect();
@@ -57,10 +59,10 @@ pub(crate) fn run(program: &mut HirProgram) {
     // `type_params` and non-empty `type_args`, so the shape above misses it;
     // its bodies are typed in the enclosing template's parameter space and no
     // emitted function may call them.
-    let abstract_instances: HashSet<u32> = program
+    let abstract_instances: HashSet<TypeId> = program
         .types
         .iter()
-        .filter_map(|(id, _)| program.class_is_abstract_instance(*id).then_some(id.0))
+        .filter_map(|(id, _)| program.class_is_abstract_instance(*id).then_some(*id))
         .collect();
 
     for f in program.functions.iter_mut() {
@@ -68,7 +70,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             .kind
             .class()
             .is_some_and(|class| {
-                template_classes.contains(&class.0) || abstract_instances.contains(&class.0)
+                template_classes.contains(&class) || abstract_instances.contains(&class)
             })
             // A generic free function's abstract template carries its own
             // `type_params`; only its per-call instantiations (empty
@@ -82,6 +84,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{ParamId, TypeId};
+    use axle_hir_core::positions::TypeParamIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
 
@@ -178,7 +181,7 @@ mod tests {
             fields: vec![],
             methods: vec![],
             type_params: vec![],
-            type_args: vec![HirType::TypeParam(0)],
+            type_args: vec![HirType::TypeParam(TypeParamIndex::new(0))],
             template_id: Some(template),
             span: sp(),
             facts: Default::default(),

@@ -50,6 +50,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_hir::build::NodeBuilder;
@@ -72,7 +73,7 @@ use crate::hir_builder::ctx::LowerCtx;
 pub(super) fn owned_string_array_fields(
     template_fields: &[HirField],
     resolved_args: &[HirType],
-) -> Vec<u32> {
+) -> Vec<FieldIndex> {
     template_fields
         .iter()
         .enumerate()
@@ -87,7 +88,8 @@ pub(super) fn owned_string_array_fields(
             let HirType::TypeParam(idx) = elem.as_ref() else {
                 return None;
             };
-            matches!(resolved_args.get(*idx as usize), Some(HirType::String)).then_some(i as u32)
+            matches!(resolved_args.get(idx.index()), Some(HirType::String))
+                .then_some(FieldIndex::at(i))
         })
         .collect()
 }
@@ -141,7 +143,7 @@ pub(super) fn internal_helper_fids(
         out: HashSet::new(),
     };
     for &fid in methods {
-        if let Some(f) = ctx.program.functions.get(fid.0 as usize) {
+        if let Some(f) = ctx.program.try_function(fid) {
             collector.visit_block(&f.body);
         }
     }
@@ -293,7 +295,7 @@ impl IncWalker<'_> {
 ///
 /// A carried body was concluded by the stdlib build, where the element was
 /// `TypeParam`, so `refcount_balance::return_co_own_inc`'s gate
-/// (`is_inc_balanced_shared`) answered false and no inc was ever written; and
+/// (`HirType::is_strong_refcounted`) answered false and no inc was ever written; and
 /// `refcount_balance` skips a carried body, so the decision is never retaken.
 /// The clone is where the element is concrete, so it is the clone that gets
 /// the inc — the same reason the two element passes beside it run at all.
@@ -320,7 +322,7 @@ struct ReturnIncWalker<'a> {
 impl ReturnIncWalker<'_> {
     /// The inc a `return value` owes, or `None` when it owes none.
     fn return_inc(&mut self, value: &HirExpr, span: Span) -> Option<HirStmt> {
-        if !rc::is_inc_balanced_shared(&value.ty) {
+        if !value.ty.is_strong_refcounted() {
             return None;
         }
         let rc::RcInitSource::AliasIncDue(src) = rc::classify_init(value, &self.local_tys) else {
@@ -383,6 +385,7 @@ impl HirStmtRewrite for ReturnIncWalker<'_> {
 #[cfg(test)]
 mod source_ownership_tests {
     use axle_hir_core::ids::TypeId;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::verdict::FieldSlot;
 
     use axle_hir::program::HirProgram;
@@ -433,7 +436,7 @@ mod source_ownership_tests {
             ids.iter()
                 .any(|id| hir.owned_string_array_fields.contains(&FieldSlot {
                     origin: *id,
-                    index: DATA_FIELD
+                    index: FieldIndex::new(DATA_FIELD)
                 })),
             "the backing array must carry the owned-string stamp"
         );
@@ -449,11 +452,11 @@ mod source_ownership_tests {
         for id in &ids {
             assert!(!hir.owned_string_array_fields.contains(&FieldSlot {
                 origin: *id,
-                index: LEN_FIELD
+                index: FieldIndex::new(LEN_FIELD)
             }));
             assert!(!hir.owned_string_array_fields.contains(&FieldSlot {
                 origin: *id,
-                index: CAP_FIELD
+                index: FieldIndex::new(CAP_FIELD)
             }));
         }
     }

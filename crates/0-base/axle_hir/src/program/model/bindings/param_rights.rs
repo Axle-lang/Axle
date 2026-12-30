@@ -16,7 +16,7 @@ impl HirProgram {
     /// each of which a callee can only replace in its own copy.
     pub fn has_something_to_write(&self, ty: &HirType) -> bool {
         let enum_value = matches!(ty, HirType::User(id) if self.is_enum_type(*id));
-        !(ty.holds_no_pointer() || ty.is_string() || enum_value)
+        !(ty.is_value_primitive() || ty.is_string() || enum_value)
     }
 
     /// Whether a value of `ty` is handed over by a handle `own` names: an

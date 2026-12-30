@@ -558,7 +558,7 @@ fn stack_tier_buffer_keeps_calloc() {
 }
 
 /// The callee every call fixture names.
-const CALLEE: u32 = 0;
+const CALLEE: FunctionId = FunctionId::new(0);
 
 /// `callee(args…)` over the given target.
 fn call_of(target: HirCallTarget, args: Vec<HirExpr>) -> HirExpr {
@@ -577,10 +577,7 @@ fn call_of(target: HirCallTarget, args: Vec<HirExpr>) -> HirExpr {
 
 /// `callee(idx)` by name.
 fn direct_call_on_index() -> HirExpr {
-    call_of(
-        HirCallTarget::Function(FunctionId::new(CALLEE)),
-        vec![local_expr(1)],
-    )
+    call_of(HirCallTarget::Function(CALLEE), vec![local_expr(1)])
 }
 
 /// `for (idx of 0..N) arr[idx] = <rhs>;` over a zero-filled buffer, scanned
@@ -616,7 +613,7 @@ fn impure_store_rhs_keeps_calloc() {
 /// exhaustive: the call returns, so the store runs on every iteration.
 #[test]
 fn test_unzeroed_alloc_store_through_quiet_call_flips_flag() {
-    let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
+    let quiet = QuietCallees::of(&[CALLEE]);
     assert_eq!(
         fill_through(direct_call_on_index(), &quiet),
         Some(FillElision::Elided)
@@ -626,9 +623,9 @@ fn test_unzeroed_alloc_store_through_quiet_call_flips_flag() {
 /// Calls nest: a quiet call over a quiet call is as quiet as either.
 #[test]
 fn test_unzeroed_alloc_store_through_nested_quiet_calls_flips_flag() {
-    let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
+    let quiet = QuietCallees::of(&[CALLEE]);
     let nested = call_of(
-        HirCallTarget::Function(FunctionId::new(CALLEE)),
+        HirCallTarget::Function(CALLEE),
         vec![direct_call_on_index()],
     );
     assert_eq!(fill_through(nested, &quiet), Some(FillElision::Elided));
@@ -638,10 +635,10 @@ fn test_unzeroed_alloc_store_through_nested_quiet_calls_flips_flag() {
 /// rest.
 #[test]
 fn test_unzeroed_alloc_store_through_loud_call_inside_quiet_call_keeps_calloc() {
-    const LOUD: u32 = 5;
-    let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
-    let loud = call_of(HirCallTarget::Function(FunctionId::new(LOUD)), Vec::new());
-    let nested = call_of(HirCallTarget::Function(FunctionId::new(CALLEE)), vec![loud]);
+    const LOUD: FunctionId = FunctionId::new(5);
+    let quiet = QuietCallees::of(&[CALLEE]);
+    let loud = call_of(HirCallTarget::Function(LOUD), Vec::new());
+    let nested = call_of(HirCallTarget::Function(CALLEE), vec![loud]);
     assert_eq!(fill_through(nested, &quiet), Some(FillElision::Written));
 }
 
@@ -649,7 +646,7 @@ fn test_unzeroed_alloc_store_through_loud_call_inside_quiet_call_keeps_calloc() 
 /// vouch for it.
 #[test]
 fn test_unzeroed_alloc_store_through_indirect_call_keeps_calloc() {
-    let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
+    let quiet = QuietCallees::of(&[CALLEE]);
     let indirect = call_of(HirCallTarget::Indirect(Box::new(local_expr(2))), Vec::new());
     assert_eq!(fill_through(indirect, &quiet), Some(FillElision::Written));
 }
@@ -657,7 +654,7 @@ fn test_unzeroed_alloc_store_through_indirect_call_keeps_calloc() {
 /// A method call may run an override the quiet set never saw.
 #[test]
 fn test_unzeroed_alloc_store_through_method_call_keeps_calloc() {
-    let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
+    let quiet = QuietCallees::of(&[CALLEE]);
     let method = call_of(
         HirCallTarget::Method {
             class: axle_hir_core::ids::TypeId::new(1),
@@ -671,11 +668,8 @@ fn test_unzeroed_alloc_store_through_method_call_keeps_calloc() {
 /// Passing the buffer to a quiet callee lets it read the raw bytes.
 #[test]
 fn test_unzeroed_alloc_store_passing_the_buffer_to_a_quiet_call_keeps_calloc() {
-    let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
-    let passes_buffer = call_of(
-        HirCallTarget::Function(FunctionId::new(CALLEE)),
-        vec![local_expr(0)],
-    );
+    let quiet = QuietCallees::of(&[CALLEE]);
+    let passes_buffer = call_of(HirCallTarget::Function(CALLEE), vec![local_expr(0)]);
     assert_eq!(
         fill_through(passes_buffer, &quiet),
         Some(FillElision::Written)
@@ -685,7 +679,7 @@ fn test_unzeroed_alloc_store_passing_the_buffer_to_a_quiet_call_keeps_calloc() {
 /// The same proof through a counted `while`.
 #[test]
 fn test_unzeroed_alloc_while_store_through_quiet_call_flips_flag() {
-    let quiet = QuietCallees::of(&[FunctionId::new(CALLEE)]);
+    let quiet = QuietCallees::of(&[CALLEE]);
     let mut block = HirBlock::new(
         vec![
             decl(0, array_repeat_zero(HEAP_N)),

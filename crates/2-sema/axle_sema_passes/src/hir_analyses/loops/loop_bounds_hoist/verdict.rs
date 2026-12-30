@@ -112,16 +112,16 @@ mod tests {
     /// who finds the guard gone can name what removed it.
     #[test]
     fn test_access_elided_is_applied_under_the_hoist_rule() {
-        let d = access(HirNodeId(7), Coverage::Covered);
+        let d = access(HirNodeId::new(7), Coverage::Covered);
         assert_eq!(d.outcome, Outcome::Applied(Reason::HoistedPrecheck));
-        assert_eq!(d.node, Some(HirNodeId(7)));
+        assert_eq!(d.node, Some(HirNodeId::new(7)));
     }
 
     /// An access the precheck did not cover is a refusal, not an absence.
     #[test]
     fn test_access_not_covered_is_declined() {
         assert_eq!(
-            access(HirNodeId(7), Coverage::Uncovered).outcome,
+            access(HirNodeId::new(7), Coverage::Uncovered).outcome,
             Outcome::Declined(Blocker::NoUpperRelation)
         );
     }
@@ -133,8 +133,8 @@ mod tests {
     #[test]
     fn test_access_at_node_zero_is_reported_like_any_other() {
         assert_eq!(
-            access(HirNodeId(0), Coverage::Covered).node,
-            Some(HirNodeId(0))
+            access(HirNodeId::new(0), Coverage::Covered).node,
+            Some(HirNodeId::new(0))
         );
     }
 
@@ -147,7 +147,7 @@ mod tests {
         let log = r.take();
         assert_eq!(log.len(), 1);
         assert_eq!(log[0].pass, PASS);
-        assert_eq!(log[0].node, Some(HirNodeId(11)));
+        assert_eq!(log[0].node, Some(HirNodeId::new(11)));
         assert_eq!(log[0].outcome, Outcome::Declined(Blocker::LoopContainsCall));
         assert_eq!(log[0].detail, "a call in the body");
     }

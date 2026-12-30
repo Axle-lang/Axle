@@ -5,6 +5,7 @@
 //! the binding's type.
 
 use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use crate::hir_analyses::alloc_routing::ArrayBufferDrop;
 use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
@@ -20,7 +21,7 @@ use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvD
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::hir_passes::memory::drop_insertion) struct CarriedField {
     /// The field, by flattened index.
-    pub(in crate::hir_passes::memory::drop_insertion) index: u32,
+    pub(in crate::hir_passes::memory::drop_insertion) index: FieldIndex,
     /// The flag set while the field still holds a value its own owner
     /// releases; `None` when no store names the field, so it holds that value
     /// at every exit.
@@ -128,7 +129,7 @@ impl ReleasePlan {
 mod tests {
     use super::*;
 
-    const CLASS: TypeId = TypeId(4);
+    const CLASS: TypeId = TypeId::new(4);
 
     #[test]
     fn test_plan_projection_answers_only_its_own_shape() {
@@ -143,7 +144,7 @@ mod tests {
     #[test]
     fn test_plan_projection_of_a_clearing_dtor_names_its_class_and_carried_fields() {
         let carried = CarriedField {
-            index: 1,
+            index: FieldIndex::new(1),
             still_carried: Some(LocalId::new(9)),
         };
         let clearing = ReleasePlan::StackDtorClearing {

@@ -11,6 +11,7 @@
 
 use axle_common::abi::{symbol, MACHINE_STATE_START};
 use axle_common::IntBits;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::HirJoinCreate;
 
@@ -126,7 +127,7 @@ pub(crate) fn join_create<'ctx, 'hir>(
         labels::LL_JOIN_FRAME_DROPS,
         frame_ty,
         &[DropEntry {
-            field: JoinFrameField::Collector.index(),
+            field: FieldIndex::new(JoinFrameField::Collector.index()),
             release: SlotRelease::JoinCollector,
         }],
     )?;

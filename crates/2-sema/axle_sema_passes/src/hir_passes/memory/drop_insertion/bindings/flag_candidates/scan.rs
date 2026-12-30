@@ -64,7 +64,7 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         doors,
         results,
         types,
-        transferred: f.locals_stamped(|local| local.role == LocalRole::TransferredParam),
+        transferred: f.locals_in_role(LocalRole::TransferredParam),
         release_slot: match f.is_machine() {
             true => ReleaseSlot::StaysPut,
             false => ReleaseSlot::MayMove,
@@ -218,7 +218,7 @@ impl Scan<'_> {
             .copied()
             .filter(|copy| self.copy_chain_ends_at(*copy) == Some(owner))
             .collect();
-        aliases.sort_by_key(|alias| alias.0);
+        aliases.sort();
         aliases
     }
 

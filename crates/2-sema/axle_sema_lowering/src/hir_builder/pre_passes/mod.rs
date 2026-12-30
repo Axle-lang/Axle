@@ -216,7 +216,7 @@ pub(super) struct ImportBinding<'a> {
 /// synthesised names skip the collision check (the directive is
 /// what asked for them); duplicates of the same original are
 /// silently deduped; anything else with a conflicting alias is
-/// `E0004`.
+/// `E0003`.
 pub(super) fn register_import_binding(
     ids: &mut IdTable,
     stdlib: &StdlibMetadata,

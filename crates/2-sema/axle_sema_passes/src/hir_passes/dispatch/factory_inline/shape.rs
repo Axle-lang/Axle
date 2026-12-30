@@ -185,7 +185,7 @@ impl ArgumentPassing {
     /// object, never storage it would owe a release for: the object's owner
     /// keeps it, as it does across the call.
     fn of(arg: &HirExpr) -> Option<Self> {
-        let bindable = arg.ty.holds_no_pointer() || arg.ty.is_class_reference();
+        let bindable = arg.ty.is_value_primitive() || arg.ty.is_class_reference();
         match (
             arg.is_duplicable_operand(),
             arg.is_relocatable_operand() && bindable,
@@ -204,10 +204,9 @@ impl ReceiverSlot {
             return ReceiverSlot::Absent;
         };
         let on_a_class = match f.kind {
-            HirFunctionKind::Method { class, .. } => matches!(
-                program.types.get(class.0 as usize).map(|(_, def)| def),
-                Some(HirTypeDef::Class { .. })
-            ),
+            HirFunctionKind::Method { class, .. } => {
+                matches!(program.try_type_def(class), Some(HirTypeDef::Class { .. }))
+            }
             HirFunctionKind::Free
             | HirFunctionKind::StaticMethod { .. }
             | HirFunctionKind::Constructor { .. }

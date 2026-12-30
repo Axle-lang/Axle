@@ -59,11 +59,11 @@ pub fn raises_into_a_handler(program: &HirProgram, facts: &OwnershipFacts, expr:
     let callee = if let HirExprKind::Call(call) = &expr.kind {
         facts.resolve(&call.target)
     } else if expr.allocation_ctor_type().is_some() {
-        expr.allocation_ctor_fid().map(|fid| fid.0)
+        expr.allocation_ctor_fid()
     } else {
         return true;
     };
-    match callee.and_then(|fid| program.functions.get(fid as usize)) {
+    match callee.and_then(|fid| program.try_function(fid)) {
         Some(function) => callee_may_raise(function),
         None => true,
     }

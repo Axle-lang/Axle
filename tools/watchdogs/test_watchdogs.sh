@@ -92,6 +92,9 @@ expect_gate fail check_handle_release_is_compiler_owned.sh \
     "${FIXTURES}/handle_release_is_compiler_owned/bad_no_release" \
     "a Closeable handle class with no __release is rejected"
 expect_gate fail check_handle_release_is_compiler_owned.sh \
+    "${FIXTURES}/handle_release_is_compiler_owned/bad_via_trait" \
+    "a handle class that is Closeable through another trait is held to the same rule"
+expect_gate fail check_handle_release_is_compiler_owned.sh \
     "${FIXTURES}/handle_release_is_compiler_owned/bad_close_releases" \
     "a close() shim that hands the registry slot back is rejected"
 expect_gate pass check_handle_release_is_compiler_owned.sh \
@@ -197,26 +200,6 @@ expect_gate fail check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_
 expect_gate fail check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_hold_least_privilege/bad_package_fetched_at_run_time" "pnpm dlx in an inline run is rejected"
 expect_gate fail check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_hold_least_privilege/bad_npx_in_run_block"             "npx inside a run block is rejected"
 expect_gate pass check_workflows_hold_least_privilege.sh "${FIXTURES}/workflows_hold_least_privilege/good"                      "a job-level write and a ref passed through env are accepted"
-
-# check_no_native_keyword — the retired spelling of the C boundary. The good
-# fixture also plants the word in prose (the Rust shims still live in
-# `native/`), because a gate that greps the bare word would reject every
-# module comment that names that directory.
-expect_gate fail check_no_native_keyword.sh     "${FIXTURES}/no_native_keyword/bad"     'a retired native fn / native struct declaration is rejected'
-expect_gate fail check_no_native_keyword.sh     "${FIXTURES}/no_native_keyword/bad_split" 'the retired spelling split across two lines is rejected'
-expect_gate pass check_no_native_keyword.sh     "${FIXTURES}/no_native_keyword/good"     'extern "C" declarations, and the word native in prose, are accepted'
-
-# check_no_raw_ptr_outside_unsafe — the fixtures also pin the gate's CONTRACT:
-# `$1` is the repo root, as it is for every gate here, and the scan path is
-# appended. A version taking `$1` as the scan directory behaves identically
-# from the repo root, so only a fixture catches the difference — it would scan
-# the fixture's top level, match nothing, and pass its own must-reject case.
-expect_gate fail check_no_raw_ptr_outside_unsafe.sh \
-    "${FIXTURES}/no_raw_ptr_outside_unsafe/bad" \
-    "an unconfined \`as ptr\` cast is rejected"
-expect_gate pass check_no_raw_ptr_outside_unsafe.sh \
-    "${FIXTURES}/no_raw_ptr_outside_unsafe/good" \
-    "casts inside unsafe, and \`as ptr\` in comments, are accepted"
 
 # check_no_hir_stmt_walk_wildcard — the wildcard is one spelling of a
 # non-exhaustive walk, not the thing itself. Rewriting a flagged `match` as a
@@ -367,18 +350,6 @@ expect_gate fail check_agent_names_are_unique.sh \
 expect_gate pass check_agent_names_are_unique.sh \
     "${FIXTURES}/agent_names_are_unique/good" \
     "distinct names in two different folders are accepted — the scan is recursive, the folders are organisation"
-
-# check_int_to_ptr_sites — a rule about *code*, not text, so this gate runs the
-# `int_to_ptr_sites` lint pass rather than grepping (a comment naming the call,
-# and a receiver rustfmt split across lines, are exactly what a scan gets wrong).
-# The bad fixture plants a new site in codegen; the good one keeps the call
-# inside an allow-listed door.
-expect_gate fail check_int_to_ptr_sites.sh \
-    "${FIXTURES}/int_to_ptr_sites/bad" \
-    "a new codegen \`int_to_ptr\` site is rejected"
-expect_gate pass check_int_to_ptr_sites.sh \
-    "${FIXTURES}/int_to_ptr_sites/good" \
-    "an allow-listed door keeps its \`int_to_ptr\`"
 
 # check_platform_cross — the skip probe must ask the toolchain the build uses,
 # not rustup's default. The shims under `fixtures/platform_cross/bin` answer the

@@ -17,7 +17,7 @@ use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_ast::declaration::OwnershipKind;
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, PlaceRef};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::pretty;
 use axle_hir::program::{HirProgram, HirTypeDef};
 
@@ -81,14 +81,6 @@ pub(crate) fn note_whole_read(ctx: &mut LowerCtx, value: &HirExpr) {
     });
 }
 
-/// `true` when `value` reads a whole binding: a local or a parameter.
-pub(crate) fn names_a_binding(value: &HirExpr) -> bool {
-    matches!(
-        value.peel_casts().as_place(),
-        Some(PlaceRef::Local(_) | PlaceRef::Param(_))
-    )
-}
-
 /// Hold the arguments of a call to `callee` to what each parameter declares.
 ///
 /// An `own` parameter keeps the value, so a struct read out of a place into it
@@ -101,7 +93,7 @@ pub(crate) fn names_a_binding(value: &HirExpr) -> bool {
 /// site does write is the call's subject, not an argument: it is never asked
 /// for a marker.
 pub(crate) fn check_arguments(ctx: &mut LowerCtx, callee: FunctionId, args: &[HirExpr]) {
-    let Some(function) = ctx.program.functions.get(callee.0 as usize) else {
+    let Some(function) = ctx.program.try_function(callee) else {
         return;
     };
     let unwritten = function.params.len().saturating_sub(args.len());

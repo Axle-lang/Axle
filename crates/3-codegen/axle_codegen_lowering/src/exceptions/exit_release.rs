@@ -91,7 +91,7 @@ impl<'ctx> ProgramCodegen<'ctx, '_> {
         &mut self,
         withheld: &[WithheldLevel],
     ) -> Result<Int<'ctx>, CodegenError> {
-        let owed = self.state.scopes.register_exit_release(withheld)?;
+        let owed = self.state.scopes.record_withheld_releases(withheld)?;
         Ok(match owed {
             Some(id) => self.selector_naming(id.selector()),
             None => self.owes_nothing_selector(),

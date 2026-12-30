@@ -86,7 +86,7 @@ impl RefTarget {
             }
             RefTarget::Field { origin, index } => {
                 let def = hir.try_type_def(origin)?;
-                let field = def.declared_fields().get(usize::try_from(index).ok()?)?;
+                let field = def.declared_fields().get(index.index())?;
                 Some(field.name.clone())
             }
             RefTarget::Type(id) => type_refs::type_short_name(hir, id),
@@ -126,7 +126,7 @@ impl RefTarget {
             RefTarget::Function(fid) => {
                 let is_free = hir
                     .functions
-                    .get(fid.0 as usize)
+                    .get(fid.index())
                     .is_some_and(|f| matches!(f.kind, HirFunctionKind::Free));
                 is_free && shadows_program_name(hir, new_name, Some(fid))
             }
@@ -138,7 +138,7 @@ impl RefTarget {
                     .method_slots()
                     .iter()
                     .enumerate()
-                    .filter(|(slot, _)| *slot != method.0 as usize)
+                    .filter(|(slot, _)| *slot != method.index())
                     .filter_map(|(_, fid)| hir.try_function(*fid))
                     .any(|f| naming::short_method_name(&f.name) == new_name);
                 // A relative declaring the name would turn the renamed method
@@ -155,7 +155,7 @@ impl RefTarget {
                 def.declared_fields()
                     .iter()
                     .enumerate()
-                    .any(|(slot, f)| slot != index as usize && f.name == new_name)
+                    .any(|(slot, f)| slot != index.index() && f.name == new_name)
             }
             RefTarget::Type(id) => {
                 type_refs::type_by_name(hir, new_name).is_some_and(|other| other != id)

@@ -8,6 +8,7 @@
 //! dispatched as `HirCallTarget::Function`.
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TypeParamIndex;
 use axle_hir_core::ty::HirType;
 
 /// One lowered `method => body` arm — the body a trait's impl block gives
@@ -76,7 +77,7 @@ pub struct TraitEdgeArgs {
 pub struct WhenMethod {
     pub class_id: TypeId,
     pub function: FunctionId,
-    pub param_idx: usize,
+    pub param_idx: TypeParamIndex,
     pub bound_trait_ids: Vec<TypeId>,
     pub short_name: String,
 }

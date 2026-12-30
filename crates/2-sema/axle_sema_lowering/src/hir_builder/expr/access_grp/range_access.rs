@@ -3,6 +3,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::naming::{RANGE_FIELD_NAMES, RANGE_INCLUSIVE_FIELD};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -10,14 +11,14 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 use crate::hir_builder::ctx::LowerCtx;
 
 /// The position of `field` among a range value's fields, when `ty` is a range.
-pub(super) fn range_field_index(ty: &HirType, field: &str) -> Option<u32> {
+pub(super) fn range_field_index(ty: &HirType, field: &str) -> Option<FieldIndex> {
     if !matches!(ty, HirType::Range(_)) {
         return None;
     }
     RANGE_FIELD_NAMES
         .iter()
         .position(|name| *name == field)
-        .and_then(|position| u32::try_from(position).ok())
+        .map(FieldIndex::at)
 }
 
 /// `range.<field>` — one field of the `{ start, end, inclusive }` a range value
@@ -30,7 +31,7 @@ pub(super) fn range_field_index(ty: &HirType, field: &str) -> Option<u32> {
 pub(super) fn range_field_access(
     ctx: &mut LowerCtx,
     receiver: HirExpr,
-    index: u32,
+    index: FieldIndex,
     span: Span,
 ) -> HirExpr {
     let Some(element) = receiver.ty.range_elem().cloned() else {

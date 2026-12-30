@@ -51,13 +51,14 @@ use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, CleanMoveIn
 
 use crate::hir_analyses::memory::launch_result::{AwaitedValues, ResultProofs};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
+use crate::hir_passes::memory::slot_tables::SlotTables;
 
 use super::appearance_modes::{OwnArgs, Returns};
 use super::array_aliases::ArrayAliases;
 use super::deferred_buffer::deferred_acquired;
 use super::elem_disqualifier::DisqualifyInputs;
 use super::owned_array_producers::OwnedArrayProducers;
-use super::slot_shapes::{AskedOf, SlotTables};
+use super::slot_shapes::AskedOf;
 
 /// The program's tables every element-ownership proof reads, whichever body it
 /// is asked about.
@@ -108,7 +109,7 @@ pub(in super::super) struct ElementFacts<'a, 'b> {
     /// The locals of the body holding an allocation nothing else reads and that
     /// owe no release of their own (`clean_move_in_locals`): the one kind of
     /// local a literal may take over as a unique owner.
-    pub(in super::super) clean_temps: &'a HashSet<u32>,
+    pub(in super::super) clean_temps: &'a HashSet<LocalId>,
     /// Which arrays the proof answers for.
     pub(in super::super) asked_of: AskedOf,
 }
@@ -229,7 +230,7 @@ impl ElementFacts<'_, '_> {
     /// proven to hand its value over.
     fn literal_element_is_unique(&self, elem: &HirExpr) -> bool {
         match elem.slot_fill() {
-            SlotFill::LocalRead(local) => self.clean_temps.contains(&local.0),
+            SlotFill::LocalRead(local) => self.clean_temps.contains(&local),
             SlotFill::Call(call) => self.callees.hands_over(&call.target),
             SlotFill::NewObject
             | SlotFill::Null
@@ -301,7 +302,7 @@ impl ElementFacts<'_, '_> {
 /// function is in hand here, so a field read through a temp is not followed:
 /// that literal is refused and its array's slots stay unreleased.
 impl FreshTemps for ElementFacts<'_, '_> {
-    fn is_sole_use_fresh(&self, _local: u32) -> bool {
+    fn is_sole_use_fresh(&self, _local: LocalId) -> bool {
         false
     }
 

@@ -343,7 +343,7 @@ mod tests {
     }
     fn for_of(iterable: HirExpr, body: Vec<HirStmt>) -> HirStmt {
         stmt(HirStmtKind::ForOf(HirForOfStmt {
-            pattern: HirForPattern::Identifier(LocalId::new(ELEMENT)),
+            pattern: HirForPattern::Identifier(ELEMENT),
             iterable,
             body: block(body),
             bounds_prechecks: Vec::new(),
@@ -363,9 +363,9 @@ mod tests {
     }
 
     /// The binding a `for-of` fixture iterates with.
-    const ELEMENT: u32 = 50;
+    const ELEMENT: LocalId = LocalId::new(50);
     /// A local the fixtures never declare as a candidate.
-    const OTHER: u32 = 7;
+    const OTHER: LocalId = LocalId::new(7);
 
     #[test]
     fn test_flow_reclaims_only_where_uniquely_owned_after_aliasing() {
@@ -492,7 +492,7 @@ mod tests {
     /// iterates something else.
     #[test]
     fn test_flow_reclaims_a_store_in_a_for_of_body() {
-        let other = ex(30, HirExprKind::Local(LocalId::new(OTHER)));
+        let other = ex(30, HirExprKind::Local(OTHER));
         let s = sites(
             vec![
                 decl(0, fresh(1)),
@@ -539,7 +539,7 @@ mod tests {
         let update = ex(
             40,
             HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(OTHER)),
+                target: HirLValue::Local(OTHER),
                 value: Box::new(test_value(41)),
             }),
         );

@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{FieldSlot, HirFunctionKind};
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
@@ -128,7 +129,7 @@ impl UseScan<'_> {
         let Some(fid) = self.callee(target) else {
             return false;
         };
-        let Some(callee) = self.program.functions.get(fid.0 as usize) else {
+        let Some(callee) = self.program.try_function(fid) else {
             return false;
         };
         let frees = !self
@@ -150,9 +151,7 @@ impl UseScan<'_> {
         target.named_function(|class, method| {
             match self.program.types.iter().find(|(id, _)| *id == class)? {
                 (_, HirTypeDef::Class { methods, .. })
-                | (_, HirTypeDef::Struct { methods, .. }) => {
-                    methods.get(method.0 as usize).copied()
-                }
+                | (_, HirTypeDef::Struct { methods, .. }) => methods.get(method.index()).copied(),
                 (
                     _,
                     HirTypeDef::Enum { .. }
@@ -179,7 +178,7 @@ impl UseScan<'_> {
     /// their call sites, and the write that initialises a field frequently sits
     /// in the function that built the parent. Requiring the constructor refused
     /// the exact shape the feature targets — which is how this clause was found.
-    fn note_write(&mut self, origin: TypeId, index: u32, value: &HirExpr) {
+    fn note_write(&mut self, origin: TypeId, index: FieldIndex, value: &HirExpr) {
         let field = FieldSlot { origin, index };
         let fresh = matches!(
             value.kind,

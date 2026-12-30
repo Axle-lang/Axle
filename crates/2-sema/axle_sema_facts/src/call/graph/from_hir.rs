@@ -287,7 +287,7 @@ impl EdgeScan<'_> {
                     // site can reach.
                     let mut reached = false;
                     for row in bodies {
-                        if let Some(&fid) = row.get(method_index as usize) {
+                        if let Some(&fid) = row.get(method_index.index()) {
                             self.note_site(fid);
                             reached = true;
                         }

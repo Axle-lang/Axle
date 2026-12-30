@@ -176,7 +176,7 @@ Reads the HIR. For each `HirExprKind::HeapAlloc(node_id)`, checks whether
   never at a later `Assign`.
 
   A `VariableDecl` whose init holds no pointer
-  (`let t = b.n` over a number or a truth value, `HirType::holds_no_pointer`) records
+  (`let t = b.n` over a number or a truth value, `HirType::is_value_primitive`) records
   none: it reads `b`'s field without keeping `b`'s allocation, so returning `t`
   does not escape `b`.
 

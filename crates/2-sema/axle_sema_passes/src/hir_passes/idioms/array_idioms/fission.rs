@@ -33,7 +33,6 @@ use axle_hir_core::ids::LocalId;
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, HirRangeBinary};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
-use super::alias::peel_local;
 use super::recognise::NormalisedLoop;
 use super::{recognise, BodyFacts};
 
@@ -114,17 +113,20 @@ fn touched_locals(
         HirStmtKind::ArrayFill(f) => {
             extend_range_reads(&mut touched, &f.range);
             touched.extend(f.value.local_reads());
-            [peel_local(&f.dst), None]
+            [f.dst.reads_local_under_casts(), None]
         }
         HirStmtKind::ArrayCopy(c) => {
             extend_range_reads(&mut touched, &c.range);
-            [peel_local(&c.dst), peel_local(&c.src)]
+            [
+                c.dst.reads_local_under_casts(),
+                c.src.reads_local_under_casts(),
+            ]
         }
         // `dst` and `src` share one buffer root by construction
         // (`array_move.rs` requires it), so the single `dst` root covers both.
         HirStmtKind::ArrayMove(m) => {
             extend_range_reads(&mut touched, &m.range);
-            [peel_local(&m.dst), None]
+            [m.dst.reads_local_under_casts(), None]
         }
         _ => return None,
     };

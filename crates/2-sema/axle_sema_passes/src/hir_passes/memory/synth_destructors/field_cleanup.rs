@@ -14,24 +14,25 @@ use std::collections::HashSet;
 use axle_common::Mutability;
 use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::naming;
-use axle_hir_core::ty::{ArraySize, ElementClassFacts, HirType};
+use axle_hir_core::positions::FieldIndex;
+use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
     ArrayElementCleanup, ElementOwnership, LocalRole, PointerNullability,
 };
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
-use axle_hir::program::{HirTypeDef, NodeIdAllocator};
+use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl, ReleasedStorage};
 
+use crate::hir_passes::memory::slot_tables::SlotTables;
 use crate::hir_passes::LocalMinter;
 
 /// The release owed by a field whose value owns a heap allocation this pass
 /// knows how to perform, `None` for a field that owns nothing.
 ///
-/// The element cleanup of an owned `T[]` reuses
-/// the shared [`ArrayElementCleanup::classify_with`] so a synthesised dtor
-/// and a local's scope-exit cleanup release the same element shape — including
-/// a `Trait[]` field, whose slots are released by the trait's tag dispatch.
+/// `slots` answers for a `T[]` field what a local's exit is answered, so a
+/// synthesised destructor and a scope exit release one element shape, a `Trait[]`
+/// field's tag dispatch included.
 ///
 /// `elements.strings` gates the `string[]` field: a collection backing array
 /// stamped element-owning at instantiation passes `SlotOwnership::Owned`
@@ -45,10 +46,7 @@ use crate::hir_passes::LocalMinter;
 /// second `free`).
 pub(crate) fn owned_field_cleanup(
     ty: &HirType,
-    has_dtor: &HashSet<TypeId>,
-    trait_ids: &HashSet<TypeId>,
-    types: &[(TypeId, HirTypeDef)],
-    handle_classes: &HashSet<TypeId>,
+    slots: SlotTables<'_>,
     elements: ElementOwnership,
     owns_string: bool,
 ) -> Option<FieldCleanup> {
@@ -56,18 +54,7 @@ pub(crate) fn owned_field_cleanup(
         HirType::Array {
             size: ArraySize::Dynamic,
             elem,
-        } => Some(FieldCleanup::FreeArray(
-            ArrayElementCleanup::classify_with_facts(
-                elem,
-                ElementClassFacts {
-                    has_dtor: |c| has_dtor.contains(&c),
-                    is_trait: |id| trait_ids.contains(&id),
-                    is_heap_class: |id| axle_hir::program::is_heap_class(types, handle_classes, id),
-                    is_struct_value: |id| axle_hir::program::is_struct_value(types, id),
-                },
-                elements,
-            ),
-        )),
+        } => Some(FieldCleanup::FreeArray(slots.cleanup_of(elem, elements))),
 
         // `T | null` over an owned buffer, an object or a handle owns what `T`
         // owns while it is not null; every release below skips a null (the
@@ -87,15 +74,7 @@ pub(crate) fn owned_field_cleanup(
                     }
             ) =>
         {
-            owned_field_cleanup(
-                inner,
-                has_dtor,
-                trait_ids,
-                types,
-                handle_classes,
-                elements,
-                owns_string,
-            )
+            owned_field_cleanup(inner, slots, elements, owns_string)
         }
         HirType::HeapShared(_) => Some(FieldCleanup::RefcountDec),
 
@@ -134,13 +113,15 @@ pub(crate) fn owned_field_cleanup(
         // owning fields. Laid out inside this object, so there is no allocation to
         // free and no pointer to follow: the teardown runs over the field's address.
         // Without this arm the inner value has no binding, so no scope exit reaches it.
-        HirType::User(tid) if has_dtor.contains(tid) => Some(FieldCleanup::NestedValue(*tid)),
+        HirType::User(tid) if slots.destructors.contains(tid) => {
+            Some(FieldCleanup::NestedValue(*tid))
+        }
 
         // A field holding an enum whose payload owns a resource: an inline value
         // with no allocation of its own, released by its tag. Whether this object
         // is the payload's only holder is not the type's to say: the teardown is
         // written as a candidate and the field plan prunes the unproven ones.
-        HirType::User(tid) if axle_hir::program::is_owning_enum(types, *tid) => {
+        HirType::User(tid) if axle_hir::program::is_owning_enum(slots.types, *tid) => {
             Some(FieldCleanup::EnumPayload(*tid))
         }
 
@@ -192,16 +173,14 @@ pub(crate) fn owned_field_cleanup(
 /// type variant, never on `has_dtor` / `string_elems`, which shape the
 /// cleanup *payload*.
 pub(crate) fn is_owned_heap_field(ty: &HirType) -> bool {
-    owned_field_cleanup(
-        ty,
-        &HashSet::new(),
-        &HashSet::new(),
-        &[],
-        &HashSet::new(),
-        ElementOwnership::default(),
-        false,
-    )
-    .is_some()
+    let nothing = HashSet::new();
+    let slots = SlotTables {
+        destructors: &nothing,
+        traits: &nothing,
+        types: &[],
+        handle_classes: &nothing,
+    };
+    owned_field_cleanup(ty, slots, ElementOwnership::default(), false).is_some()
 }
 
 /// The cleanup statement shape for one owned field.
@@ -244,7 +223,7 @@ impl FieldCleanup {
 
 /// One field to release: its layout index and the cleanup shape.
 pub(crate) struct OwnedField {
-    pub(crate) index: u32,
+    pub(crate) index: FieldIndex,
     pub(crate) ty: HirType,
     pub(crate) cleanup: FieldCleanup,
 }
@@ -443,10 +422,11 @@ pub(crate) fn field_cleanup_stmt_over(
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{ArenaId, TypeId};
+    use axle_hir_core::positions::TypeParamIndex;
     use axle_hir_core::ty::{ArraySize, FnAbi, FunctionSig, HirType};
     use axle_hir_core::verdict::SlotOwnership;
 
-    use axle_hir::program::HirEnumVariant;
+    use axle_hir::program::{HirEnumVariant, HirTypeDef};
 
     use super::*;
 
@@ -456,10 +436,6 @@ mod tests {
     // indistinguishably from one somebody decided owns nothing. These pin both
     // sides — must-release and must-not — so a misclassified variant goes red.
 
-    fn no_dtors() -> HashSet<TypeId> {
-        HashSet::new()
-    }
-
     fn dyn_array(elem: HirType) -> HirType {
         HirType::Array {
             elem: Box::new(elem),
@@ -467,17 +443,27 @@ mod tests {
         }
     }
 
+    /// The classification under `destructors` and `types`, the program naming no
+    /// trait and no handle class.
+    fn cleanup_under(
+        ty: &HirType,
+        destructors: &HashSet<TypeId>,
+        types: &[(TypeId, HirTypeDef)],
+        elements: ElementOwnership,
+    ) -> Option<FieldCleanup> {
+        let none = HashSet::new();
+        let slots = SlotTables {
+            destructors,
+            traits: &none,
+            types,
+            handle_classes: &none,
+        };
+        owned_field_cleanup(ty, slots, elements, false)
+    }
+
     /// The classification, with no class carrying a destructor.
     fn cleanup(ty: &HirType) -> Option<FieldCleanup> {
-        owned_field_cleanup(
-            ty,
-            &no_dtors(),
-            &HashSet::new(),
-            &[],
-            &HashSet::new(),
-            ElementOwnership::default(),
-            false,
-        )
+        cleanup_in(ty, &[])
     }
 
     #[test]
@@ -597,7 +583,7 @@ mod tests {
                 is_variadic: false,
                 abi: FnAbi::default(),
             }),
-            HirType::TypeParam(0),
+            HirType::TypeParam(TypeParamIndex::new(0)),
             HirType::Error,
         ] {
             assert!(cleanup(&ty).is_none(), "{ty:?} is not a released field");
@@ -642,15 +628,7 @@ mod tests {
         let mut with_dtor = HashSet::new();
         with_dtor.insert(TypeId::new(4));
         let ty = HirType::User(TypeId::new(4));
-        match owned_field_cleanup(
-            &ty,
-            &with_dtor,
-            &HashSet::new(),
-            &[],
-            &HashSet::new(),
-            ElementOwnership::default(),
-            false,
-        ) {
+        match cleanup_under(&ty, &with_dtor, &[], ElementOwnership::default()) {
             Some(FieldCleanup::NestedValue(inner)) => assert_eq!(inner, TypeId::new(4)),
             other => panic!("expected NestedValue, got {other:?}"),
         }
@@ -681,15 +659,7 @@ mod tests {
     }
 
     fn cleanup_in(ty: &HirType, types: &[(TypeId, HirTypeDef)]) -> Option<FieldCleanup> {
-        owned_field_cleanup(
-            ty,
-            &no_dtors(),
-            &HashSet::new(),
-            types,
-            &HashSet::new(),
-            ElementOwnership::default(),
-            false,
-        )
+        cleanup_under(ty, &HashSet::new(), types, ElementOwnership::default())
     }
 
     #[test]
@@ -722,7 +692,7 @@ mod tests {
         let mut ids = NodeIdAllocator::new(0);
         let mut minter = LocalMinter::from_seed(0);
         let field = OwnedField {
-            index: 0,
+            index: FieldIndex::new(0),
             ty: HirType::User(TypeId::new(0)),
             cleanup: FieldCleanup::EnumPayload(TypeId::new(0)),
         };
@@ -763,7 +733,7 @@ mod tests {
         let mut ids = NodeIdAllocator::new(0);
         let mut minter = LocalMinter::from_seed(0);
         let field = OwnedField {
-            index: 0,
+            index: FieldIndex::new(0),
             ty: HirType::String,
             cleanup: FieldCleanup::FreeString,
         };
@@ -790,19 +760,8 @@ mod tests {
             HirType::String,
             HirType::I32,
         ] {
-            let owned = owned_field_cleanup(
-                &ty,
-                &with_dtor,
-                &HashSet::new(),
-                &[],
-                &HashSet::new(),
-                ElementOwnership {
-                    strings: SlotOwnership::Owned,
-                    objects: SlotOwnership::Owned,
-                    buffers: SlotOwnership::Owned,
-                },
-                false,
-            );
+            let every_slot = ElementOwnership::of_every_slot(SlotOwnership::Owned);
+            let owned = cleanup_under(&ty, &with_dtor, &[], every_slot);
             assert_eq!(
                 owned.is_some(),
                 is_owned_heap_field(&ty),

@@ -50,7 +50,7 @@ impl HirProgram {
         hf.id = id;
         *self
             .functions
-            .get_mut(id.0 as usize)
+            .get_mut(id.index())
             .expect("set_function id must address a slot pre-reserved by push_function") = hf;
         self.forget_body_stamps();
     }
@@ -86,7 +86,7 @@ impl HirProgram {
         if self.reserved_types.contains(&id) {
             return None;
         }
-        self.types.get(id.0 as usize).map(|(_, def)| def)
+        self.types.get(id.index()).map(|(_, def)| def)
     }
 
     /// Install a reserved class's or exception's inheritance clause ahead of the
@@ -110,7 +110,7 @@ impl HirProgram {
             return ClauseInstalled::No;
         }
 
-        match self.types.get_mut(id.0 as usize).map(|(_, def)| def) {
+        match self.types.get_mut(id.index()).map(|(_, def)| def) {
             Some(
                 HirTypeDef::Class {
                     base: slot_base,
@@ -144,7 +144,7 @@ impl HirProgram {
     pub fn set_type(&mut self, id: TypeId, def: HirTypeDef) {
         *self
             .types
-            .get_mut(id.0 as usize)
+            .get_mut(id.index())
             .expect("set_type id must address a slot pre-reserved by push_type") = (id, def);
         self.reserved_types.remove(&id);
     }
@@ -160,7 +160,7 @@ impl HirProgram {
     /// the methods in. `None` for an out-of-range id, so the caller can
     /// diagnose rather than panic.
     pub fn types_def_mut(&mut self, id: TypeId) -> Option<&mut HirTypeDef> {
-        self.types.get_mut(id.0 as usize).map(|(_, d)| d)
+        self.types.get_mut(id.index()).map(|(_, d)| d)
     }
 
     /// Add a top-level global and return its [`GlobalId`]; the incoming `g.id`

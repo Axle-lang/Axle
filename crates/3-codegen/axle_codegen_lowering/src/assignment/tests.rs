@@ -8,6 +8,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ops::{ArithOp, BitOp, CompoundOp, IncDecOp};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
@@ -322,7 +323,7 @@ fn assign_to_field_of_heap_pointer_compiles() {
                         HirType::HeapOwned(Box::new(HirType::User(point_id))),
                         HirExprKind::Param(p_param),
                     )),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: point_id,
                     bytes: AccessBytes::default(),
                 },
@@ -434,12 +435,12 @@ fn field_write_through_value_struct_local_persists() {
                         ty: point_id,
                         fields: vec![
                             HirFieldInit {
-                                index: 0,
+                                index: FieldIndex::new(0),
                                 value: int(1),
                                 span: Span::dummy(),
                             },
                             HirFieldInit {
-                                index: 1,
+                                index: FieldIndex::new(1),
                                 value: int(2),
                                 span: Span::dummy(),
                             },
@@ -459,7 +460,7 @@ fn field_write_through_value_struct_local_persists() {
                 HirExprKind::Assign(axle_hir::expr::HirAssignExpr {
                     target: HirLValue::Field {
                         receiver: Box::new(local_p()),
-                        index: 0,
+                        index: FieldIndex::new(0),
                         origin: point_id,
                         bytes: AccessBytes::default(),
                     },
@@ -475,7 +476,7 @@ fn field_write_through_value_struct_local_persists() {
                 HirType::I32,
                 HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                     receiver: Box::new(local_p()),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: point_id,
                     load_attrs: Default::default(),
                     bytes: AccessBytes::default(),
@@ -1295,7 +1296,7 @@ fn test_index_store_into_inline_array_field_invalidates_the_struct_slot_load() {
             arr_ty.clone(),
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(local_ref(o, &user_ty)),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: s,
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
@@ -1316,7 +1317,7 @@ fn test_index_store_into_inline_array_field_invalidates_the_struct_slot_load() {
                     HirExprKind::StructInit(axle_hir::expr::HirStructInit {
                         ty: s,
                         fields: vec![HirFieldInit {
-                            index: 0,
+                            index: FieldIndex::new(0),
                             value: HirExpr::new(
                                 HirNodeId::new(0),
                                 Span::dummy(),
@@ -1424,7 +1425,7 @@ fn test_index_store_into_a_heap_object_field_invalidates_the_field_load() {
             arr_ty.clone(),
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(local_ref(h, &handle_ty)),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: s,
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),

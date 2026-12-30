@@ -25,6 +25,7 @@
 
 use axle_common::abi::symbol;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ElementClassFacts, EnumPayloadDrop, HirType};
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership};
 
@@ -51,7 +52,7 @@ use crate::runtime_call::RuntimeCall;
 /// cleanup) resolve from the field type.
 struct OwningField<'hir> {
     /// Its index in the variant struct, for the GEP.
-    index: u32,
+    index: FieldIndex,
     /// The teardown shape classified by `HirType::enum_payload_drop`.
     drop: EnumPayloadDrop,
     /// The declared field type: a `Shared`'s class, a `T[]`'s element type.
@@ -71,7 +72,7 @@ struct OwningVariant<'ctx, 'hir> {
     /// bits reproduce the stored tag.
     ///
     /// A value outside the range would desync the case and leak the variant's
-    /// owning fields; sema admits only what `limits::fits` accepts.
+    /// owning fields; sema admits only what `HirType::admits_integer` accepts.
     discriminant: i64,
     /// The LLVM types of every payload field, for the variant-struct GEP.
     field_tys: Vec<Repr<'ctx>>,
@@ -134,7 +135,7 @@ pub(crate) fn lower_drop_enum_payload(
         for field in &variant.owning {
             // Every owning field is one pointer in the union slot (a `string`
             // buffer, an object / `Shared` / `Weak`, or a `T[]` user pointer).
-            let f_ptr = cg.ir().struct_gep(
+            let f_ptr = cg.declared_field_addr(
                 variant_st,
                 storage_ptr.ptr(),
                 field.index,
@@ -256,17 +257,10 @@ fn collect_owning_variants<'ctx, 'hir>(
     };
     let mut out = Vec::new();
     for v in variants {
-        let owning: Vec<OwningField<'hir>> = v
-            .fields
-            .iter()
-            .enumerate()
-            .filter_map(|(i, t)| match t.enum_payload_drop() {
+        let owning: Vec<OwningField<'hir>> = FieldIndex::numbered(&v.fields)
+            .filter_map(|(index, t)| match t.enum_payload_drop() {
                 EnumPayloadDrop::None => None,
-                drop => Some(OwningField {
-                    index: i as u32,
-                    drop,
-                    ty: t,
-                }),
+                drop => Some(OwningField { index, drop, ty: t }),
             })
             .collect();
         if owning.is_empty() {

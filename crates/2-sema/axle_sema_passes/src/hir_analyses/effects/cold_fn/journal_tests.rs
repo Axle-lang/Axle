@@ -17,11 +17,11 @@ use super::run;
 use super::PASS_NAME;
 
 /// The node the tests give the condition of the `if` under examination.
-const CONDITION_NODE: u32 = 17;
+const CONDITION_NODE: HirNodeId = HirNodeId::new(17);
 
 fn condition() -> HirExpr {
     HirExpr::new(
-        HirNodeId::new(CONDITION_NODE),
+        CONDITION_NODE,
         Span::dummy(),
         HirType::Bool,
         HirExprKind::BoolLiteral(true),
@@ -167,7 +167,7 @@ fn test_journal_arm_that_throws_files_the_rule_under_the_condition() {
         line.outcome,
         Outcome::Applied(Reason::ArmAlwaysLeavesByThrow)
     );
-    assert_eq!(line.node, Some(HirNodeId::new(CONDITION_NODE)));
+    assert_eq!(line.node, Some(CONDITION_NODE));
     assert_eq!(line.function, Some(FunctionId::new(0)));
     assert!(line.detail.contains("the then arm"), "{}", line.detail);
 }
@@ -219,7 +219,7 @@ fn test_journal_if_with_two_throwing_arms_names_the_missing_weight() {
         line.outcome,
         Outcome::Declined(Blocker::BothArmsLeaveColdly)
     );
-    assert_eq!(line.node, Some(HirNodeId::new(CONDITION_NODE)));
+    assert_eq!(line.node, Some(CONDITION_NODE));
 }
 
 #[test]

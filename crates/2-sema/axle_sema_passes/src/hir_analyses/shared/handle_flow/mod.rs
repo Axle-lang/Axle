@@ -39,11 +39,11 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::HirExpr;
+use axle_hir::expr::{Binding, HirExpr};
 use axle_hir::program::{HirFunction, HirProgram};
 
 use crate::error::SemanticError;
-use flow::{Binding, Flow};
+use flow::Flow;
 use handles::Handles;
 use walk::DoubleConsume;
 
@@ -118,13 +118,7 @@ pub(crate) fn handles_unread_at_exit(
             .filter(|b| exit_flows.iter().all(|flow| flow.unread_or_unminted(*b)))
             .collect(),
     };
-    bindings
-        .into_iter()
-        .filter_map(|binding| match binding {
-            Binding::Local(id) => Some(id),
-            Binding::Param(_) => None,
-        })
-        .collect()
+    bindings.into_iter().filter_map(Binding::local).collect()
 }
 
 /// Report every second consumption of a `Future<T>` handle in `f` (**E0510**).

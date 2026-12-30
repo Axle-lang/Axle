@@ -2,9 +2,8 @@
 //!
 //! The operands must both be numeric; the result type is their
 //! promoted-numeric join so `1 + 1.5` types as `F64` instead of
-//! the LHS's `I32`. The promotion helper lives on
-//! [`crate::assignability::promote_numeric`] — shared with the
-//! `cmp_binary` path so widening stays consistent.
+//! the LHS's `I32`. The join is [`HirType::join_numeric`], which the
+//! comparison path asks too, so widening stays consistent.
 //!
 //! ## Overflow semantics
 //!
@@ -27,15 +26,13 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ops::ArithOp;
-use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::ty::{HirType, NumericJoin, ScalarSignedness};
 use axle_hir_core::verdict::{ArithOverflow, OverflowSafety};
 
 use axle_hir::expr::{HirArithBinary, HirExpr, HirExprKind};
 
-use crate::assignability::{join_numeric, promote_numeric, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::int_eval::limits;
 
 /// The operator `lhs op rhs`: exact, or a trap when the result leaves the width.
 pub(crate) fn check(
@@ -79,7 +76,7 @@ pub(crate) fn check_with(
     // diagnostic derives from that one rule so the message and the result-type
     // stamp can never disagree.
     let any_vec = matches!(&lhs.ty, HirType::Vec { .. }) || matches!(&rhs.ty, HirType::Vec { .. });
-    if any_vec && promote_numeric(&lhs.ty, &rhs.ty).is_none() {
+    if any_vec && lhs.ty.promote_numeric(&rhs.ty).is_none() {
         let l = ctx.pretty_type(&lhs.ty);
         let r = ctx.pretty_type(&rhs.ty);
         ctx.err(SemanticError::vector_operand_mismatch(&l, &r, span));
@@ -88,7 +85,7 @@ pub(crate) fn check_with(
     // diagnosed) keeps the LHS type so an `Error`-tainted subtree spawns no
     // cascade. A signed/unsigned pair is different: both operands are fine and
     // the join has no answer, so it is reported rather than resolved left.
-    let ty = match join_numeric(&lhs.ty, &rhs.ty) {
+    let ty = match lhs.ty.join_numeric(&rhs.ty) {
         NumericJoin::Ok(t) => t,
         NumericJoin::SignednessMismatch => {
             super::report_signedness_mix(ctx, &lhs.ty, &rhs.ty, span);
@@ -111,16 +108,16 @@ pub(crate) fn check_with(
         // are poison in LLVM `sdiv` / `srem`. `checked_div` / `checked_rem`
         // cover the i64 case; check the narrower promoted range too so
         // `i8 INT_MIN / -1` is caught.
-        let quotient_of_minimum_by_minus_one = matches!(op, ArithOp::Div | ArithOp::Mod)
-            && *r == -1
-            && limits::int_range_of(&ty).is_some_and(|(min, _)| *l == min);
+        let quotient_of_minimum_by_minus_one =
+            op.is_division() && *r == -1 && ty.int_range().is_some_and(|(min, _)| *l == min);
         if quotient_of_minimum_by_minus_one {
             ctx.err(SemanticError::division_overflow(span));
         }
         // The message names a **constant expression**, not a literal: this fold
         // computed the value. Only the innermost fold speaks, so
         // `let x : i8 = 100 * 2 - 1;` is one error about the 200, not two.
-        let diagnosed_range = limits::int_range_of(&ty)
+        let diagnosed_range = ty
+            .int_range()
             .filter(|_| meaning == ArithOverflow::Exact && !quotient_of_minimum_by_minus_one);
         if let Some(range) = diagnosed_range {
             let operands_fit = [*l, *r].iter().all(|v| range.0 <= *v && *v <= range.1);
@@ -236,19 +233,13 @@ pub(crate) fn reject_zero_divisor(
     rhs: &HirExpr,
     span: Span,
 ) {
-    let divides = matches!(op, ArithOp::Div | ArithOp::Mod);
+    let divides = op.is_division();
     if !divides || ty.is_float() {
         return;
     }
-    if is_int_literal_zero(rhs) {
+    if rhs.as_int_literal() == Some(0) {
         ctx.err(SemanticError::division_by_zero(span));
     }
-}
-
-/// `true` iff `e` is the integer literal `0`. Used by the div / mod check to
-/// flag obvious zero divisors.
-fn is_int_literal_zero(e: &HirExpr) -> bool {
-    e.as_int_literal() == Some(0)
 }
 
 #[cfg(test)]

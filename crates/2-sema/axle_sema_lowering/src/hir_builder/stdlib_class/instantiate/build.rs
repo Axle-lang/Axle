@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
 
@@ -159,7 +160,7 @@ impl Build<'_> {
         let internal_helpers = element_ownership::internal_helper_fids(ctx, template_id, &methods);
         // Backing `string[]` fields, shared by the method clones and the
         // instance's teardown.
-        let owned_string_fields: HashSet<u32> =
+        let owned_string_fields: HashSet<FieldIndex> =
             element_ownership::owned_string_array_fields(&fields, &resolved_args)
                 .into_iter()
                 .collect();
@@ -210,7 +211,7 @@ struct Cut<'a> {
     /// `true` when `resolved_args` still name a type parameter.
     abstract_args: bool,
     internal_helpers: HashSet<FunctionId>,
-    owned_string_fields: HashSet<u32>,
+    owned_string_fields: HashSet<FieldIndex>,
 }
 
 impl Cut<'_> {

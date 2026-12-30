@@ -47,8 +47,8 @@ use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirTripCount;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirWhileStmt};
-use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::loops::counted::{step_delta, writes_in_block, writes_to};
 use axle_sema_facts::place::addr_taken::AddressTaken;
@@ -196,23 +196,7 @@ fn sole_step(body: &HirBlock, counter: LocalId) -> Option<i128> {
 /// Whether a `continue` appears anywhere in `body`. A `continue` of a nested
 /// loop is counted too: refusing it only costs a bound.
 fn contains_continue(body: &HirBlock) -> bool {
-    let mut finder = ContinueFinder { found: false };
-    finder.visit_block(body);
-    finder.found
-}
-
-struct ContinueFinder {
-    found: bool,
-}
-
-impl HirVisit for ContinueFinder {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if matches!(stmt.kind, HirStmtKind::Continue) {
-            self.found = true;
-            return;
-        }
-        walk_hir_stmt(self, stmt);
-    }
+    body.any_stmt(|stmt| Probe::found_when(matches!(stmt.kind, HirStmtKind::Continue)))
 }
 
 #[cfg(test)]

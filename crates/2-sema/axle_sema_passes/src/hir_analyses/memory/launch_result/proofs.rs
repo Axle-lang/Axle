@@ -76,18 +76,18 @@ pub(crate) fn result_may_borrow_arguments(value_ty: &HirType, owner: ResultOwner
         }
 }
 
-/// The per-callee verdicts a launch's proof reads, by `FunctionId.0`, built
+/// The per-callee verdicts a launch's proof reads, by `FunctionId`, built
 /// once per pass from whichever stage of the pipeline that pass sits in.
 pub(crate) struct CalleeVerdicts {
     /// Callees proven to leave their caller the sole owner of what they return.
-    sole_owner: HashSet<u32>,
+    sole_owner: HashSet<FunctionId>,
     /// Bodiless functions declared to return a `Future` of a stdlib handle, a
     /// value the runtime minted for the call. A `Future<string>` is a producer of
     /// [`ProvenStrings`].
-    future_minters: HashSet<u32>,
+    future_minters: HashSet<FunctionId>,
     /// Functions whose body never hands a value back — no valued `return`,
     /// no tail — so a launch of one has nothing it could alias.
-    no_value: HashSet<u32>,
+    no_value: HashSet<FunctionId>,
     /// The `Future<T>` fields every store into which is a proven launch: what
     /// a handle read from a field is trusted under. Empty until
     /// [`Self::with_future_field_launches`] fills it, which proves nothing.
@@ -96,13 +96,13 @@ pub(crate) struct CalleeVerdicts {
 
 impl CalleeVerdicts {
     /// The verdicts, given the sole-owner set the calling pass proved.
-    pub(crate) fn new(program: &HirProgram, sole_owner: HashSet<u32>) -> Self {
+    pub(crate) fn new(program: &HirProgram, sole_owner: HashSet<FunctionId>) -> Self {
         let ids = |keep: &dyn Fn(&HirFunction) -> bool| {
             program
                 .functions
                 .iter()
                 .filter(|f| keep(f))
-                .map(|f| f.id.0)
+                .map(|f| f.id)
                 .collect()
         };
         Self {
@@ -143,7 +143,7 @@ impl CalleeVerdicts {
             .functions
             .iter()
             .filter(|f| *f.returns_fresh_alloc)
-            .map(|f| f.id.0)
+            .map(|f| f.id)
             .collect();
         Self::new(program, sole_owner)
     }
@@ -199,7 +199,7 @@ impl ResultFacts {
     pub(crate) fn proving(
         program: &HirProgram,
         ownership: &OwnershipFacts,
-        sole_owner: HashSet<u32>,
+        sole_owner: HashSet<FunctionId>,
     ) -> Self {
         let strings = OwnedStringProducers::build(program);
         let callees = CalleeVerdicts::new(program, sole_owner)
@@ -292,7 +292,7 @@ impl ResultProofs<'_> {
         let HirExprKind::Call(call) = &launched.kind else {
             return None;
         };
-        self.ownership.resolve(&call.target).map(FunctionId::new)
+        self.ownership.resolve(&call.target)
     }
 
     /// Fold what `expr` is made of into `out`: the launches it performs and

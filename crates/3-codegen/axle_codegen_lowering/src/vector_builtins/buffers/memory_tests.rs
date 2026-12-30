@@ -6,6 +6,7 @@ use axle_common::{DataInit, Mutability};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId};
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 use axle_hir_core::verdict::{
@@ -204,7 +205,11 @@ fn lane_store_ir(target: StoreTarget) -> String {
             HirNodeId::new(0),
             Span::dummy(),
             arr_ty.clone(),
-            HirExprKind::Field(HirFieldExpr::new(Box::new(slot_read), MEM_FIELD, holder)),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(slot_read),
+                FieldIndex::new(MEM_FIELD),
+                holder,
+            )),
         ),
     };
     let shape = VectorShape::new(VectorElem::I32, LANES);

@@ -6,8 +6,6 @@
 //! Each fixture pair differs only in the window or in what the body does to the
 //! slot, so a verdict that moves is attributable to the one thing that changed.
 
-use axle_hir_core::ops::ArithOp;
-
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -50,7 +48,7 @@ impl HirVisit for Divisions {
 
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::ArithBinary(a) = &expr.kind {
-            let divides = matches!(a.op, ArithOp::Div | ArithOp::Mod);
+            let divides = a.op.is_division();
             if divides && a.rhs.as_int_literal().is_none() {
                 self.found.push(Division {
                     in_loop: self.loop_depth > 0,

@@ -19,20 +19,11 @@
 //! — same frame-stack discipline, different payload (the proven
 //! subclass type instead of a "known non-null" flag).
 
-use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 
-use axle_sema_kernel::scope::ScopeStack;
+use axle_hir::expr::Binding;
 
-/// Stable identity for a binding the narrowing can mention. Locals and
-/// params are the only shapes; field reads / call results have no
-/// stable identity across two reads, so a narrowing on `obj.f is T`
-/// would need a purity proof on `f` to be sound.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum TypeKey {
-    Local(LocalId),
-    Param(ParamId),
-}
+use axle_sema_kernel::scope::ScopeStack;
 
 /// Per-binding "proven subclass" table over a [`ScopeStack`] — the
 /// generic frame-stack mechanism lives in the kernel; this type only
@@ -43,7 +34,7 @@ pub(crate) enum TypeKey {
 /// proof in scope.
 #[derive(Debug, Default)]
 pub(crate) struct TypeScope {
-    scope: ScopeStack<TypeKey, HirType>,
+    scope: ScopeStack<Binding, HirType>,
 }
 
 impl TypeScope {
@@ -63,14 +54,14 @@ impl TypeScope {
 
     /// Record that `key` is proven to have narrowed type `ty` in the top
     /// frame.
-    pub(crate) fn mark(&mut self, key: TypeKey, ty: HirType) {
+    pub(crate) fn mark(&mut self, key: Binding, ty: HirType) {
         self.scope.insert(key, ty);
     }
 
     /// The narrowed type proven for `key`, searching inner frames first
     /// so the most specific proof in scope wins. `None` when no frame
     /// narrows it.
-    pub(crate) fn narrowed(&self, key: TypeKey) -> Option<HirType> {
+    pub(crate) fn narrowed(&self, key: Binding) -> Option<HirType> {
         self.scope.get(&key).cloned()
     }
 
@@ -82,7 +73,7 @@ impl TypeScope {
     /// reassignment sits in a block nested below the frame that
     /// established the proof — the same soundness reason as
     /// [`crate::hir_builder::null_scope::NullScope::clear_non_null`].
-    pub(crate) fn clear(&mut self, key: TypeKey) {
+    pub(crate) fn clear(&mut self, key: Binding) {
         self.scope.remove_all(&key);
     }
 
@@ -96,7 +87,7 @@ impl TypeScope {
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::ids::TypeId;
+    use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 
     use super::*;
 
@@ -107,24 +98,24 @@ mod tests {
     #[test]
     fn root_scope_narrows_nothing() {
         let s = TypeScope::new();
-        assert!(s.narrowed(TypeKey::Local(LocalId::new(0))).is_none());
+        assert!(s.narrowed(Binding::Local(LocalId::new(0))).is_none());
     }
 
     #[test]
     fn marked_in_top_frame_is_visible() {
         let mut s = TypeScope::new();
-        s.mark(TypeKey::Local(LocalId::new(7)), user(3));
-        assert_eq!(s.narrowed(TypeKey::Local(LocalId::new(7))), Some(user(3)));
+        s.mark(Binding::Local(LocalId::new(7)), user(3));
+        assert_eq!(s.narrowed(Binding::Local(LocalId::new(7))), Some(user(3)));
     }
 
     #[test]
     fn pop_drops_inner_frame_marks() {
         let mut s = TypeScope::new();
         s.push();
-        s.mark(TypeKey::Local(LocalId::new(3)), user(5));
-        assert!(s.narrowed(TypeKey::Local(LocalId::new(3))).is_some());
+        s.mark(Binding::Local(LocalId::new(3)), user(5));
+        assert!(s.narrowed(Binding::Local(LocalId::new(3))).is_some());
         s.pop();
-        assert!(s.narrowed(TypeKey::Local(LocalId::new(3))).is_none());
+        assert!(s.narrowed(Binding::Local(LocalId::new(3))).is_none());
     }
 
     #[test]
@@ -132,13 +123,13 @@ mod tests {
         // `if (b is Animal) { if (b is Dog) … }` — the inner Dog proof
         // wins over the outer Animal one.
         let mut s = TypeScope::new();
-        s.mark(TypeKey::Param(ParamId::new(1)), user(2)); // Animal
+        s.mark(Binding::Param(ParamId::new(1)), user(2)); // Animal
         s.push();
-        s.mark(TypeKey::Param(ParamId::new(1)), user(9)); // Dog
-        assert_eq!(s.narrowed(TypeKey::Param(ParamId::new(1))), Some(user(9)));
+        s.mark(Binding::Param(ParamId::new(1)), user(9)); // Dog
+        assert_eq!(s.narrowed(Binding::Param(ParamId::new(1))), Some(user(9)));
         s.pop();
         // Back to the outer Animal proof once the inner frame pops.
-        assert_eq!(s.narrowed(TypeKey::Param(ParamId::new(1))), Some(user(2)));
+        assert_eq!(s.narrowed(Binding::Param(ParamId::new(1))), Some(user(2)));
     }
 
     #[test]
@@ -148,11 +139,11 @@ mod tests {
         // inner one. Clearing must reach the outer frame.
         let mut s = TypeScope::new();
         s.push();
-        s.mark(TypeKey::Local(LocalId::new(5)), user(4));
+        s.mark(Binding::Local(LocalId::new(5)), user(4));
         s.push();
-        s.clear(TypeKey::Local(LocalId::new(5)));
+        s.clear(Binding::Local(LocalId::new(5)));
         s.pop();
-        assert!(s.narrowed(TypeKey::Local(LocalId::new(5))).is_none());
+        assert!(s.narrowed(Binding::Local(LocalId::new(5))).is_none());
     }
 
     #[test]

@@ -6,6 +6,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::pretty;
@@ -29,7 +30,7 @@ pub(super) struct RequiredField {
 /// ([`HirProgram::null_places_when_zeroed`]). A class with a base is skipped
 /// (see the module doc).
 pub(super) fn required_fields(program: &HirProgram, class: TypeId) -> Vec<RequiredField> {
-    let Some((_, def)) = program.types.get(class.0 as usize) else {
+    let Some(def) = program.try_type_def(class) else {
         return Vec::new();
     };
     let (fields, base) = match def {
@@ -44,15 +45,18 @@ pub(super) fn required_fields(program: &HirProgram, class: TypeId) -> Vec<Requir
     if base {
         return Vec::new();
     }
-    (0u32..)
-        .zip(fields)
+    FieldIndex::numbered(fields)
         .flat_map(|(index, field)| required_inside(program, index, field))
         .collect()
 }
 
 /// The places a constructor owes inside `field`, declared at `index`: the field
 /// itself, or the parts of the struct it holds.
-fn required_inside(program: &HirProgram, index: u32, field: &HirField) -> Vec<RequiredField> {
+fn required_inside(
+    program: &HirProgram,
+    index: FieldIndex,
+    field: &HirField,
+) -> Vec<RequiredField> {
     program
         .null_places_when_zeroed(&field.ty)
         .into_iter()
@@ -92,7 +96,7 @@ fn innermost_field<'a>(
         match program
             .type_def(holder)
             .declared_fields()
-            .get(*index as usize)
+            .get(index.index())
         {
             Some(next) => ReachedField {
                 name: format!("{}.{}", reached.name, next.name),
@@ -110,14 +114,14 @@ fn innermost_field<'a>(
 /// a derived constructor has to have written when it completes, by a
 /// `super(...)` or by a store of its own; see `completes` in
 /// [`super::facts::CtorFieldInit`]'s `AssignmentFacts` implementation.
-pub(super) fn inherited_field_indices(program: &HirProgram, class: TypeId) -> Vec<u32> {
+pub(super) fn inherited_field_indices(program: &HirProgram, class: TypeId) -> Vec<FieldIndex> {
     let base = program.class_base(class);
     let Some(base) = base else {
         return Vec::new();
     };
-    match program.types.get(base.0 as usize).map(|(_, def)| def) {
+    match program.try_type_def(base) {
         Some(HirTypeDef::Class { fields, .. } | HirTypeDef::Exception { fields, .. }) => {
-            (0..fields.len() as u32).collect()
+            FieldIndex::first(fields.len()).collect()
         }
         Some(
             HirTypeDef::Struct { .. }

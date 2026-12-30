@@ -24,19 +24,12 @@ fn process(x : MyClass | null) {
 
 ## `NullScope`
 
-A stack of frames, each a flat `HashSet<NullKey>` of bindings *proven
+A stack of frames, each a flat `HashSet<Binding>` of names *proven
 non-null* in that frame. There is no per-binding state enum — a binding
 is either present in some live frame (proven non-null at the current
 expression position) or absent (treated as full `T | null`).
 
-```rust
-pub(crate) enum NullKey {
-    Local(LocalId),
-    Param(ParamId),
-}
-```
-
-Only `Local` / `Param` bindings have a stable identity the narrowing can
+Only a `Binding`, a local or a parameter, has a stable identity the narrowing can
 mention; field reads and call results are deliberately not tracked
 (`obj.f != null` would need a purity proof on `f` to be sound). A
 binding is non-null iff *any* frame on the stack contains its key
@@ -52,7 +45,7 @@ then-branch never leaks into siblings or the enclosing scope.
 ```
   enclosing frame  { }
         │
-  if (x != null) {          push frame, mark NullKey::Local(x) present
+  if (x != null) {          push frame, mark Binding::Local(x) present
         x.field              ──▶ is_non_null(x): true (found on top frame) ──▶ OK
   }                          pop frame — the mark is gone
         x.field              ──▶ is_non_null(x): false ──▶ field_on_nullable_receiver
@@ -244,6 +237,6 @@ store is well-formed IR.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| Null-test narrowing of a field (`obj.f != null`) | not tracked: only `Local` and `Param` bindings have a stable `NullKey` | a purity proof on the field read, then a key for the place |
+| Null-test narrowing of a field (`obj.f != null`) | not tracked: only `Local` and `Param` bindings have a stable key, their `Binding` | a purity proof on the field read, then a key for the place |
 | Definitely-null state (a third lattice value) | not implemented: a binding is proven non-null or unknown | a second set in `NullScope`, consulted by `receiver_is_proven_non_null` |
 | Narrowing from `!(a && b)` | skipped on purpose: a disjunction the flat set cannot represent | a per-frame disjunction, if the flat set grows one |

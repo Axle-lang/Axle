@@ -10,6 +10,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::verdict::{SuspensionKind, UnawaitableCall};
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
@@ -40,7 +41,10 @@ pub enum WaitCause {
     /// A call to this function, which waits.
     Calls(FunctionId),
     /// A call through a trait, one of whose declarers waits.
-    CallsThroughATrait { trait_id: TypeId, method_index: u32 },
+    CallsThroughATrait {
+        trait_id: TypeId,
+        method_index: TraitMethodIndex,
+    },
     /// The construction of a value whose constructor waits.
     Constructs,
     /// The release of a value whose destructor waits.

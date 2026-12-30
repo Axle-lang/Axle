@@ -140,7 +140,7 @@ impl UnitView<'_> {
             // No separate name span on `HirFunction`; the header range
             // doubles as the selection range.
             selection_range: location.range,
-            data: Some(serde_json::json!(f.id.0)),
+            data: Some(serde_json::json!(f.id)),
         })
     }
 }
@@ -151,7 +151,7 @@ fn fid_of_item(item: &CallHierarchyItem) -> Option<FunctionId> {
         .data
         .as_ref()
         .and_then(|v| serde_json::from_value(v.clone()).ok())?;
-    Some(FunctionId(raw))
+    Some(FunctionId::new(raw))
 }
 
 struct CallCollector {

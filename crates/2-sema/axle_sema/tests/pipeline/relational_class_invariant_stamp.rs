@@ -11,9 +11,20 @@
 //! asserts an invariant is *absent* is therefore an anti-OOB tripwire, not a
 //! missed-optimisation check.
 
+use axle_hir_core::positions::FieldIndex;
+
 use axle_hir::program::{HirClassInvariant, HirFieldTerm, HirTypeDef};
 
 use super::analyze_code;
+
+/// The length of `data`, the first field of every container below.
+const DATA_LENGTH: HirFieldTerm = HirFieldTerm::FieldLen(FieldIndex::new(0));
+
+/// `len`, the second field.
+const LEN: HirFieldTerm = HirFieldTerm::Field(FieldIndex::new(1));
+
+/// `cap`, the third field.
+const CAP: HirFieldTerm = HirFieldTerm::Field(FieldIndex::new(2));
 
 /// The canonical container shape: a buffer, a length and a capacity, with the
 /// length never passing the capacity and the capacity never passing the buffer.
@@ -209,7 +220,7 @@ fn test_a_sound_container_publishes_its_length_against_its_capacity() {
     // nothing downstream can reach it.
     let edges = invariants_of(SOUND_CONTAINER, "Buf");
     assert!(
-        holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::Field(2), 0),
+        holds(&edges, LEN, CAP, 0),
         "len <= cap must be published, got {edges:?}"
     );
 }
@@ -239,7 +250,7 @@ fn test_a_method_that_breaks_the_relation_withdraws_it() {
     // it would elide a store past the end of the buffer.
     let edges = invariants_of(BROKEN_BY_A_METHOD, "Buf");
     assert!(
-        !holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::Field(2), 0),
+        !holds(&edges, LEN, CAP, 0),
         "an invariant one method breaks must not be published, got {edges:?}"
     );
 }
@@ -254,11 +265,11 @@ fn test_a_container_that_grows_through_a_temporary_keeps_its_buffer_relation() {
     // term — not just the buffer ones.
     let edges = invariants_of(GROWS_THROUGH_A_TEMPORARY, "Buf");
     assert!(
-        holds(&edges, HirFieldTerm::FieldLen(0), HirFieldTerm::Field(2), 0),
+        holds(&edges, DATA_LENGTH, CAP, 0),
         "data.length <= cap must survive a grow through a temporary, got {edges:?}"
     );
     assert!(
-        holds(&edges, HirFieldTerm::Field(2), HirFieldTerm::FieldLen(0), 0),
+        holds(&edges, CAP, DATA_LENGTH, 0),
         "cap <= data.length must survive a grow through a temporary, got {edges:?}"
     );
 }
@@ -277,16 +288,15 @@ fn test_growth_through_a_call_site_product_carries_the_length_relations() {
     // are in the stdlib, and only this one is understood.
     let edges = invariants_of(GROWS_BY_A_CALL_SITE_PRODUCT, "Buf");
     assert!(
-        holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::Field(2), 0),
+        holds(&edges, LEN, CAP, 0),
         "len <= cap must survive the grow, got {edges:?}"
     );
     assert!(
-        holds(&edges, HirFieldTerm::FieldLen(0), HirFieldTerm::Field(2), 0)
-            && holds(&edges, HirFieldTerm::Field(2), HirFieldTerm::FieldLen(0), 0),
+        holds(&edges, DATA_LENGTH, CAP, 0) && holds(&edges, CAP, DATA_LENGTH, 0),
         "cap == data.length must survive the grow, got {edges:?}"
     );
     assert!(
-        holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::FieldLen(0), 0),
+        holds(&edges, LEN, DATA_LENGTH, 0),
         "len <= data.length is what bounds `self.data[self.len]`, got {edges:?}"
     );
 }
@@ -299,15 +309,15 @@ fn test_a_helper_that_only_fails_to_shrink_is_not_a_growth() {
     // catch it.
     let edges = invariants_of(A_HELPER_THAT_DOES_NOT_GROW, "Buf");
     assert!(
-        !holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::Field(2), 0),
+        !holds(&edges, LEN, CAP, 0),
         "len <= cap is false here and must not be published, got {edges:?}"
     );
     assert!(
-        !holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::FieldLen(0), 0),
+        !holds(&edges, LEN, DATA_LENGTH, 0),
         "len <= data.length is false here too, got {edges:?}"
     );
     assert!(
-        !holds(&edges, HirFieldTerm::Field(1), HirFieldTerm::Zero, 0),
+        !holds(&edges, LEN, HirFieldTerm::Zero, 0),
         "len is unbounded here; `len <= 0` would be absurd, got {edges:?}"
     );
 }

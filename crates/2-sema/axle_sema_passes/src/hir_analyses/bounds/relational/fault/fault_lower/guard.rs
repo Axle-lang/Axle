@@ -15,7 +15,7 @@ use axle_common::limits;
 use axle_hir_core::ids::{HirNodeId, ParamId};
 use axle_hir_core::ops::CmpOp;
 
-use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 
 use axle_sema_kernel::relational::query_diff;
 
@@ -47,7 +47,7 @@ impl Lower<'_> {
         if self.bridged_by_dataflow(call_node, bound) {
             return true;
         }
-        let (Some(index), Some(receiver)) = (idx_binding(idx), RootBinding::named_by(recv)) else {
+        let (Some(index), Some(receiver)) = (idx_binding(idx), Binding::named_by(recv)) else {
             return false;
         };
         let upper = guards.iter().any(|g| {
@@ -69,10 +69,10 @@ impl Lower<'_> {
             && self.program.dataflow_discharged.contains(&call_node)
     }
 
-    fn proven_non_negative(&self, index: RootBinding) -> bool {
+    fn proven_non_negative(&self, index: Binding) -> bool {
         match index {
-            RootBinding::Local(local) => self.nonneg.contains(&local),
-            RootBinding::Param(_) => false,
+            Binding::Local(local) => self.nonneg.contains(&local),
+            Binding::Param(_) => false,
         }
     }
 
@@ -87,19 +87,19 @@ impl Lower<'_> {
     /// dataflow proved the bound some other way. The receiver is whichever
     /// parameter the store relates to; the first match wins, and any match is
     /// equally sound (each is a proven bound).
-    fn entry_len_guard(&self, idx: RootBinding, size_param: ParamId) -> Option<LenGuard> {
-        let size_key = interface::canonical_key(Term::Param(size_param.0))?;
+    fn entry_len_guard(&self, idx: Binding, size_param: ParamId) -> Option<LenGuard> {
+        let size_key = interface::canonical_key(Term::Param(size_param))?;
         self.recv_meta
             .iter()
             .enumerate()
             .find_map(|(recv_pos, meta)| {
                 let meta = (*meta)?;
-                let cs_key =
-                    interface::canonical_key(Term::ContainerSize(Place::Param(recv_pos as u32)))?;
+                let recv = ParamId::new(recv_pos as u32);
+                let cs_key = interface::canonical_key(Term::ContainerSize(Place::Param(recv)))?;
                 let proven = query_diff(self.entry, size_key, cs_key, limits::REL_MAX_HOPS) <= 0;
                 proven.then_some(LenGuard {
                     idx,
-                    recv: RootBinding::Param(ParamId::new(recv_pos as u32)),
+                    recv: Binding::Param(recv),
                     class: meta.class,
                     field: meta.field,
                     len_bits: meta.len_bits,
@@ -118,13 +118,13 @@ impl Lower<'_> {
             CmpOp::Greater => (&b.rhs, &b.lhs),
             _ => return None,
         };
-        let idx = RootBinding::named_by(idx_e)?;
+        let idx = Binding::named_by(idx_e)?;
         let bound_e = call_e.peel_widening_int_casts();
         // Interprocedural: `idx < Param(size_param)` with the entry-fact
         // `size_param <= Param(recv_param).size()` gives the strict
         // `idx < recv.size()` (the local guard supplies strictness, the entry-fact
         // the receiver bound), so synthesise the length-guard on `recv_param`.
-        if let Some(RootBinding::Param(size_param)) = RootBinding::named_by(bound_e) {
+        if let Some(Binding::Param(size_param)) = Binding::named_by(bound_e) {
             if let Some(guard) = self.entry_len_guard(idx, size_param) {
                 return Some(guard);
             }
@@ -138,7 +138,7 @@ impl Lower<'_> {
         let accessor = self.program.lengths.get(&self.program.table.callee(c)?)?;
         Some(LenGuard {
             idx,
-            recv: RootBinding::named_by(c.args.first()?)?,
+            recv: Binding::named_by(c.args.first()?)?,
             class: accessor.class,
             field: accessor.field,
             len_bits: accessor.len_bits,
@@ -153,6 +153,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
     use axle_hir_core::ops::CastKind;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::HirCastExpr;
@@ -166,7 +167,7 @@ mod tests {
     use super::*;
 
     /// The call node the discharge is asked about.
-    const CALL_NODE: u32 = 77;
+    const CALL_NODE: HirNodeId = HirNodeId::new(77);
     const CLASS: u32 = 1;
     const OTHER_CLASS: u32 = 2;
     const LENGTH_FIELD: u32 = 1;
@@ -205,7 +206,7 @@ mod tests {
     fn bound(index_bits: u32, index_param: usize) -> BoundSpec {
         BoundSpec {
             class: TypeId::new(CLASS),
-            length_field: LENGTH_FIELD,
+            length_field: FieldIndex::new(LENGTH_FIELD),
             index_bits,
             index_param,
         }
@@ -215,10 +216,10 @@ mod tests {
     /// `len_bits` bits.
     fn guard_on(idx: u32, recv: u32, class: u32, field: u32, len_bits: u32) -> LenGuard {
         LenGuard {
-            idx: RootBinding::Local(LocalId::new(idx)),
-            recv: RootBinding::Local(LocalId::new(recv)),
+            idx: Binding::Local(LocalId::new(idx)),
+            recv: Binding::Local(LocalId::new(recv)),
             class: TypeId::new(class),
-            field,
+            field: FieldIndex::new(field),
             len_bits,
         }
     }
@@ -253,13 +254,7 @@ mod tests {
             recv_meta: &[],
             ids: &mut ids,
         };
-        lower.discharged(
-            HirNodeId::new(CALL_NODE),
-            &local(RECEIVER),
-            idx,
-            bound,
-            guards,
-        )
+        lower.discharged(CALL_NODE, &local(RECEIVER), idx, bound, guards)
     }
 
     /// The index is as wide as the length, so the cast the retarget applies to it
@@ -305,10 +300,10 @@ mod tests {
     #[test]
     fn test_discharge_refuses_a_parameter_index_however_it_is_guarded() {
         let guard = LenGuard {
-            idx: RootBinding::Param(ParamId::new(1)),
-            recv: RootBinding::Local(LocalId::new(RECEIVER)),
+            idx: Binding::Param(ParamId::new(1)),
+            recv: Binding::Local(LocalId::new(RECEIVER)),
             class: TypeId::new(CLASS),
-            field: LENGTH_FIELD,
+            field: FieldIndex::new(LENGTH_FIELD),
             len_bits: WIDE_BITS,
         };
         assert!(!discharges(
@@ -418,7 +413,7 @@ mod tests {
             &local(INDEX),
             &[],
             &HashSet::new(),
-            HashSet::from([HirNodeId::new(CALL_NODE)]),
+            HashSet::from([CALL_NODE]),
         ));
     }
 
@@ -431,7 +426,7 @@ mod tests {
             &local(INDEX),
             &[],
             &HashSet::new(),
-            HashSet::from([HirNodeId::new(CALL_NODE)]),
+            HashSet::from([CALL_NODE]),
         ));
     }
 

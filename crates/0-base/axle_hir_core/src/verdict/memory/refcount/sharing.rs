@@ -129,7 +129,7 @@ mod tests {
     fn test_witnesses_sort_by_class_then_site() {
         let site = |function: u32, kind: SharingWitnessKind| SharingSite {
             function: Some(FunctionId::new(function)),
-            node: Some(HirNodeId(function)),
+            node: Some(HirNodeId::new(function)),
             kind,
             stored: TypeId::new(1),
         };

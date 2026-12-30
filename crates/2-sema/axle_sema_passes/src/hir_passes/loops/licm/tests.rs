@@ -7,6 +7,7 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
 use axle_hir_core::ops::ArithOp;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
 use axle_hir_core::verdict::{
@@ -432,7 +433,7 @@ fn field_of(receiver: HirExpr) -> HirExpr {
         HirType::I32,
         HirExprKind::Field(HirFieldExpr {
             receiver: Box::new(receiver),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),

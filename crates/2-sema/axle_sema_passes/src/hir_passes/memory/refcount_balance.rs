@@ -53,9 +53,7 @@ use axle_hir::visitor::{
     HirStmtRewrite,
 };
 
-use axle_sema_facts::ownership::rc::{
-    alias_pair_verdicts, classify_init, is_inc_balanced_shared, RcInitSource,
-};
+use axle_sema_facts::ownership::rc::{alias_pair_verdicts, classify_init, RcInitSource};
 
 use crate::hir_passes::LocalMinter;
 
@@ -228,7 +226,7 @@ impl<'a> Walker<'a> {
             HirLValue::Local(dst) => {
                 let dst = *dst;
                 if let Some(dst_ty) = self.lookup_type(dst).cloned() {
-                    if is_inc_balanced_shared(&dst_ty) {
+                    if dst_ty.is_strong_refcounted() {
                         if let Some(src) = self.aliased_shared_source(&a.value) {
                             pre.push(self.mk_inc_stmt(src, span));
                             pre.push(self.mk_refcount_dec_stmt(dst, dst_ty, span));
@@ -237,7 +235,7 @@ impl<'a> Walker<'a> {
                 }
             }
             HirLValue::Index { .. } | HirLValue::Field { .. } => {
-                if is_inc_balanced_shared(&a.value.ty) {
+                if a.value.ty.is_strong_refcounted() {
                     if let Some(src) = self.aliased_shared_source(&a.value) {
                         pre.push(self.mk_inc_stmt(src, span));
                     }
@@ -300,7 +298,7 @@ impl<'a> Walker<'a> {
     /// Push the `RefcountInc` an aggregate operand owes when it aliases a live
     /// strong reference.
     fn co_own_operand(&mut self, operand: &HirExpr, span: Span, out: &mut Vec<HirStmt>) {
-        if !is_inc_balanced_shared(&operand.ty) {
+        if !operand.ty.is_strong_refcounted() {
             return;
         }
         if let Some(src) = self.aliased_shared_source(operand) {
@@ -320,7 +318,7 @@ impl<'a> Walker<'a> {
     /// A bare local needs none: `drop_insertion` skips the scope-exit dec of a
     /// local the exit value reads, so that local's own count is what leaves.
     fn return_co_own_inc(&mut self, value: &HirExpr) -> Option<HirStmt> {
-        if !is_inc_balanced_shared(&value.ty) {
+        if !value.ty.is_strong_refcounted() {
             return None;
         }
         let src = self.aliased_shared_source(value)?;
@@ -376,7 +374,7 @@ impl HirStmtRewrite for Walker<'_> {
             // A net-zero binding takes no share: the binding it aliases outlives
             // it, and nothing reads it but a projection. `drop_insertion`
             // withholds the matching dec from the same stamp.
-            if is_inc_balanced_shared(&decl.ty) && !self.covered.contains(&decl.local) {
+            if decl.ty.is_strong_refcounted() && !self.covered.contains(&decl.local) {
                 if let Some(init) = &decl.init {
                     if let Some(src) = self.aliased_shared_source(init) {
                         let inc = self.mk_inc_stmt(src, stmt.span);
@@ -408,6 +406,7 @@ impl HirStmtRewrite for Walker<'_> {
 mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::positions::{FieldIndex, VariantIndex};
     use axle_hir_core::stamp::{Reason, Stamped};
     use axle_hir_core::verdict::{
         AccessBytes, BoundsCheckPolicy, HirAllocStrategy, HirLenSource, IndexSignedness,
@@ -591,7 +590,7 @@ mod tests {
             shared_ty(),
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(obj),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(2),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
@@ -744,7 +743,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(obj),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: TypeId::new(2),
                     bytes: AccessBytes::default(),
                 },
@@ -901,7 +900,7 @@ mod tests {
             HirExprKind::StructInit(HirStructInit {
                 ty: TypeId::new(3),
                 fields: vec![HirFieldInit {
-                    index: 0,
+                    index: FieldIndex::new(0),
                     value,
                     span: sp(),
                 }],
@@ -1004,7 +1003,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(local_expr(local, shared_ty())),
-                0,
+                FieldIndex::new(0),
                 TypeId::new(1),
             )),
         );
@@ -1170,7 +1169,11 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             shared_ty(),
-            HirExprKind::Field(HirFieldExpr::new(Box::new(call), 0, TypeId::new(1))),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(call),
+                FieldIndex::new(0),
+                TypeId::new(1),
+            )),
         );
         let prog = run_on(
             vec![local(1, shared_ty())],
@@ -1219,7 +1222,11 @@ mod tests {
             HirNodeId::new(0),
             sp(),
             shared_ty(),
-            HirExprKind::Field(HirFieldExpr::new(Box::new(obj), 0, TypeId::new(2))),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(obj),
+                FieldIndex::new(0),
+                TypeId::new(2),
+            )),
         );
         let return_stmt = HirStmt::new(HirStmtKind::Return(Some(field)), sp());
         let prog = run_on(
@@ -1240,7 +1247,7 @@ mod tests {
             cell_ty.clone(),
             HirExprKind::EnumCtor {
                 enum_ty: TypeId::new(4),
-                variant_index: 0,
+                variant_index: VariantIndex::new(0),
                 discriminant: 0,
                 payload: vec![local_expr(0, shared_ty())],
             },

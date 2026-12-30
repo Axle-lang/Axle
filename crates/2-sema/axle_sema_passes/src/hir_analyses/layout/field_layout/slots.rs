@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use axle_common::layout;
 use axle_common::layout::{FieldShape, LayoutPolicy};
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::{HirField, HirProgram, HirTypeDef};
 
@@ -29,7 +30,9 @@ pub(crate) fn run(program: &mut HirProgram) {
         .filter(|(id, def)| {
             permutable(program, *id, def) && !frames.contains(id) && !inherited.contains(id)
         })
-        .filter_map(|(id, def)| slots_for(program, *id, fields_of(def)?).map(|slots| (*id, slots)))
+        .filter_map(|(id, def)| {
+            slots_for(program, *id, def.declared_fields()).map(|slots| (*id, slots))
+        })
         .collect();
     program.field_slots.extend(permuted);
 }
@@ -98,18 +101,6 @@ pub(super) fn permutable(program: &HirProgram, id: TypeId, def: &HirTypeDef) -> 
     matches!(def, HirTypeDef::Struct { .. } | HirTypeDef::Class { .. })
 }
 
-/// The stored fields of a type, or `None` for a definition that has none to
-/// lay out (an enum's payload union and a trait's absent body are laid out
-/// elsewhere, by rules this permutation would have nothing to say about).
-pub(super) fn fields_of(def: &HirTypeDef) -> Option<&[HirField]> {
-    match def {
-        HirTypeDef::Struct { fields, .. }
-        | HirTypeDef::Class { fields, .. }
-        | HirTypeDef::Exception { fields, .. } => Some(fields),
-        HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } | HirTypeDef::Trait { .. } => None,
-    }
-}
-
 /// A type with fewer fields has no order to improve.
 pub(super) const MIN_FIELDS_TO_PERMUTE: usize = 2;
 
@@ -131,11 +122,9 @@ pub(super) fn slots_for(
     if fields.len() < MIN_FIELDS_TO_PERMUTE {
         return None;
     }
-    let shapes: Vec<FieldShape> = fields
-        .iter()
-        .enumerate()
-        .map(|(i, f)| {
-            let r = u64::from(super::rank::field_rank(program, host, i as u32, &f.ty));
+    let shapes: Vec<FieldShape> = FieldIndex::numbered(fields)
+        .map(|(index, f)| {
+            let r = u64::from(super::rank::field_rank(program, host, index, &f.ty));
             FieldShape::new(r, r)
         })
         .collect();

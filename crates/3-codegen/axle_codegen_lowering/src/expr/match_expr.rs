@@ -8,6 +8,7 @@
 //! Deciding *whether* an arm is taken is [`super::match_pattern`]'s; this
 //! module owns only the blocks that decision routes between.
 
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirMatch};
@@ -108,7 +109,7 @@ fn lower_arm<'ctx, 'hir>(
     // The pattern also yields the arm's bindings (top-level or nested in a
     // struct pattern) as `(LocalId, prior slot)`, so the arm's exit can put the
     // prior slots back and keep every binding scoped to this arm.
-    let mut bindings: Vec<(u32, Option<slot::LocalSlot<'ctx>>)> = Vec::new();
+    let mut bindings: Vec<(LocalId, Option<slot::LocalSlot<'ctx>>)> = Vec::new();
     let matches = pattern_matches(cg, &arm.pattern, subject, &mut bindings)?;
 
     // A guard runs after the bindings are in scope and before the body, in a
@@ -176,7 +177,7 @@ fn store_arm_result<'ctx, 'hir>(
 /// the order they were shadowed.
 fn restore_bindings<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    bindings: Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
+    bindings: Vec<(LocalId, Option<slot::LocalSlot<'ctx>>)>,
 ) {
     for (id, prev) in bindings.into_iter().rev() {
         match prev {

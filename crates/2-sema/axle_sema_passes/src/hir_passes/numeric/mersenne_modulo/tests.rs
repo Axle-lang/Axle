@@ -350,10 +350,10 @@ fn test_fold_of_a_product_dividend_keeps_the_site_id_and_mints_fresh_ones() {
             PARK_MILLER_MULTIPLIER * (PARK_MILLER_MODULUS - 1),
         )),
     );
-    site.id = HirNodeId::new(SITE_NODE);
+    site.id = SITE_NODE;
     run_fold(&mut site);
     assert!(!is_remainder(&site));
-    assert_eq!(site.id, HirNodeId::new(SITE_NODE));
+    assert_eq!(site.id, SITE_NODE);
     for x in [0, 1, PARK_MILLER_MODULUS - 1, 123_456_789] {
         let value = x * PARK_MILLER_MULTIPLIER;
         assert_eq!(
@@ -391,7 +391,7 @@ fn test_gate_refuses_a_dividend_of_a_different_type_from_its_result() {
 // ── The decision journal ────────────────────────────────────────────
 
 /// The id the remainder under test carries, so a line can be told to name it.
-const SITE_NODE: u32 = 7;
+const SITE_NODE: HirNodeId = HirNodeId::new(7);
 /// A dividend interval inside the window of every divisor the tests use.
 const SMALL_DIVIDEND: Interval = Interval::Range { lo: 0, hi: 100 };
 /// `2^32 - 1`: a Mersenne literal whose shift is the width of a 32-bit type.
@@ -418,14 +418,14 @@ fn named_remainder(
     proven: Option<Interval>,
 ) -> HirExpr {
     let mut site = remainder(dividend, modulus, ty, proven);
-    site.id = HirNodeId::new(SITE_NODE);
+    site.id = SITE_NODE;
     site
 }
 
 fn declined(line: &Decision, blocker: Blocker) {
     assert_eq!(line.outcome, Outcome::Declined(blocker), "{line:?}");
     assert_eq!(line.subject, Subject::RemainderFold);
-    assert_eq!(line.node, Some(HirNodeId::new(SITE_NODE)));
+    assert_eq!(line.node, Some(SITE_NODE));
     assert_eq!(line.pass, "mersenne_modulo");
 }
 
@@ -444,7 +444,7 @@ fn test_journal_admitted_remainder_files_the_window_rule() {
         Outcome::Applied(Reason::DividendInsideMersenneWindow)
     );
     assert_eq!(line.subject, Subject::RemainderFold);
-    assert_eq!(line.node, Some(HirNodeId::new(SITE_NODE)));
+    assert_eq!(line.node, Some(SITE_NODE));
     assert!(line.detail.contains("2147483647"), "{}", line.detail);
     assert!(!is_remainder(&site), "the fold was applied");
 }
@@ -467,7 +467,7 @@ fn test_journal_operand_types_that_differ_name_the_type_premise() {
 fn test_journal_divisor_that_is_not_a_literal_names_the_literal_premise() {
     let ty = HirType::I64;
     let mut site = arith(ArithOp::Mod, dividend_local(&ty), dividend_local(&ty), &ty);
-    site.id = HirNodeId::new(SITE_NODE);
+    site.id = SITE_NODE;
     declined(&the_line(journalled(&mut site)), Blocker::DivisorNotLiteral);
 }
 

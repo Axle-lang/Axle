@@ -17,6 +17,7 @@ use crate::report::{Report, Rule};
 
 pub mod address_space_outside_kernel;
 pub mod alloca_outside_entry;
+pub mod bare_id;
 pub mod blocker_has_a_producer;
 mod comments;
 pub mod confine;
@@ -29,6 +30,7 @@ pub mod handle_slot_arity;
 pub mod hir_fact_call_in_codegen;
 pub mod hir_fields;
 pub mod hir_module_direction;
+pub mod hir_shape_free_fn_in_sema;
 pub mod hir_visit_in_codegen;
 pub mod hir_walker_in_codegen;
 pub mod inkwell_does_not_grow;
@@ -111,6 +113,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(int_to_ptr_sites::IntToPtrSites),
         Box::new(no_dummy_span::NoDummySpan),
         Box::new(no_typeid_zero::NoTypeIdZero),
+        Box::new(bare_id::BareId),
         Box::new(static_fn_self_arg::StaticFnSelfArg),
         Box::new(diag_message_inline::DiagMessageInline),
         Box::new(structure::HandwrittenHirFunction),
@@ -127,6 +130,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(runtime_attr_claim::RuntimeAttrClaim),
         Box::new(runtime_module_cycle::RuntimeModuleCycle::new()),
         Box::new(hir_module_direction::HirModuleDirection::new()),
+        Box::new(hir_shape_free_fn_in_sema::HirShapeFreeFnInSema::new()),
         Box::new(handle_slot_arity::HandleSlotArity),
     ];
     passes.extend(

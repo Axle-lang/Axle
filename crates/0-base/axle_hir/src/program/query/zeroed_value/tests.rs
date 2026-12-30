@@ -4,6 +4,7 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, FnAbi, FunctionSig, HirType, TupleShape};
 
 use crate::program::{HirEnumVariant, HirField, HirProgram, HirTypeDef};
@@ -17,7 +18,7 @@ fn itself() -> Vec<FieldPath> {
 
 fn path(steps: &[u32]) -> FieldPath {
     FieldPath {
-        steps: steps.to_vec(),
+        steps: steps.iter().map(|step| FieldIndex::new(*step)).collect(),
     }
 }
 

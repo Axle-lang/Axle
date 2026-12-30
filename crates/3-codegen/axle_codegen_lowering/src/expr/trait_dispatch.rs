@@ -19,6 +19,7 @@
 //! drift from the live class set, rather than emit `unreachable` UB.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_codegen_llvm_kernel::calls::CallArgs;
@@ -44,7 +45,7 @@ use crate::{exceptions, read};
 pub(crate) fn lower<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     trait_id: TypeId,
-    method_index: u32,
+    method_index: TraitMethodIndex,
     operands: CallOperands<'_>,
 ) -> Result<Value<'ctx>, CodegenError> {
     let CallOperands {

@@ -22,6 +22,7 @@ use axle_sema_decisions::Blocker;
 use axle_sema_ownership::ledger::{Claim, Repointed};
 
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, LoanCause, Withheld};
+use crate::hir_passes::memory::drop_insertion::position::StoreSite;
 use crate::hir_passes::memory::drop_insertion::program::collectors::AssignedName;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -37,16 +38,6 @@ pub(in super::super) enum DisplacedBacking {
     /// No name reaches it, or the name did not move: whatever releases it is
     /// the store.
     Abandoned,
-}
-
-/// Where a store sits, which decides whether it runs whenever its target's
-/// block runs past it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(in super::super) enum StoreSite {
-    /// A statement, or a block's tail: it runs each time control reaches it.
-    Statement,
-    /// Inside a larger expression, possibly under one arm of it.
-    Nested,
 }
 
 /// Whether a store moves the release of the value it stores.

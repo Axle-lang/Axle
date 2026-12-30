@@ -39,6 +39,7 @@ mod scan;
 mod stamp;
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::HirVisitMut;
@@ -48,7 +49,7 @@ use axle_hir::visitor::HirVisitMut;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(in crate::hir_analyses) struct FieldKey {
     origin: TypeId,
-    index: u32,
+    index: FieldIndex,
 }
 
 /// Entry point — rewrite `Header` to `Const(n)` on every access rooted at a

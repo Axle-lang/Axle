@@ -24,6 +24,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
@@ -111,17 +112,11 @@ fn candidate_slots(program: &HirProgram) -> HashSet<FieldSlot> {
             | HirTypeDef::Trait { .. }
             | HirTypeDef::Alias { .. } => continue,
         };
-        let futures = def
-            .declared_fields()
-            .iter()
-            .enumerate()
+        let futures = FieldIndex::numbered(def.declared_fields())
             .skip(first_own)
             .filter(|(_, field)| field.ty.peel_nullable().is_future_handle());
         for (index, _) in futures {
-            slots.insert(FieldSlot {
-                origin: *id,
-                index: index as u32,
-            });
+            slots.insert(FieldSlot { origin: *id, index });
         }
     }
     slots

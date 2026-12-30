@@ -11,7 +11,7 @@
 //!
 //! The site is not always a `TraitMethod` node: the shared dispatcher pass
 //! replaces every non-applied site with a call to the pair's
-//! `__axle_trait_call$…` function, which is why the pair is also read back from
+//! `__trait_call$…` function, which is why the pair is also read back from
 //! that table. A site inside a template keeps a receiver the bound only names,
 //! and finds no row; its instantiated copies carry the concrete type and are
 //! the ones refused.
@@ -20,6 +20,7 @@ use std::collections::HashMap;
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
@@ -31,7 +32,7 @@ use crate::error::SemanticError;
 use crate::hir_checks::harness;
 
 pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
-    let dispatchers: HashMap<FunctionId, (TypeId, u32)> = program
+    let dispatchers: HashMap<FunctionId, (TypeId, TraitMethodIndex)> = program
         .trait_call_dispatchers
         .iter()
         .map(|(slot, function)| (*function, (slot.slot_trait, slot.method_index)))
@@ -51,7 +52,7 @@ pub fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 
 struct UnsupportedCalls<'a> {
     program: &'a HirProgram,
-    dispatchers: &'a HashMap<FunctionId, (TypeId, u32)>,
+    dispatchers: &'a HashMap<FunctionId, (TypeId, TraitMethodIndex)>,
     errors: &'a mut Vec<SemanticError>,
 }
 
@@ -78,7 +79,7 @@ impl UnsupportedCalls<'_> {
     /// The contract method a site asks for: a `TraitMethod` node names it
     /// directly, a call to one of the shared dispatchers is that dispatcher's
     /// pair.
-    fn contract_method(&self, target: &HirCallTarget) -> Option<(TypeId, u32)> {
+    fn contract_method(&self, target: &HirCallTarget) -> Option<(TypeId, TraitMethodIndex)> {
         match target {
             HirCallTarget::TraitMethod {
                 trait_id,
@@ -94,7 +95,13 @@ impl UnsupportedCalls<'_> {
         }
     }
 
-    fn check_call(&mut self, trait_id: TypeId, method_index: u32, receiver: &HirType, span: Span) {
+    fn check_call(
+        &mut self,
+        trait_id: TypeId,
+        method_index: TraitMethodIndex,
+        receiver: &HirType,
+        span: Span,
+    ) {
         let Some(method) = self.program.trait_method_at(trait_id, method_index) else {
             return;
         };

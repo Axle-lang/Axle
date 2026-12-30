@@ -22,11 +22,11 @@
 //!   `__type_id`, so dispatch has no row for it and codegen would hit an empty
 //!   table. Its body is the method an impl block gives it, or, for a struct or
 //!   enum naming the trait in its header, its own method or the default grafted
-//!   onto it ([`ValueTypeBodies`]). A struct's body takes `self` by pointer, so
+//!   onto it ([`TraitSlotBodies::of_value_types`]). A struct's body takes `self` by pointer, so
 //!   the receiver is wrapped in `&receiver` as `value_receiver_as_ptr` does at
 //!   a direct call; the other values pass as they are.
 //! * **A class** whose instances and descendants all run one body for the
-//!   method ([`SoleClassBodies`]). The dispatch has a single answer, and a
+//!   method ([`TraitSlotBodies::of_classes`]). The dispatch has a single answer, and a
 //!   static call is what lets the ownership walks prove what the callee
 //!   returns.
 //!
@@ -40,14 +40,14 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef, ImplMethod, NodeIdAllocator};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
-use super::sole_class_bodies::SoleClassBodies;
-use super::value_type_bodies::ValueTypeBodies;
+use super::trait_slot::TraitSlotBodies;
 
 /// How a static body takes its receiver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,8 +69,8 @@ struct StaticBody {
 pub(crate) fn run(program: &mut HirProgram) {
     let ids = program.take_node_id_allocator();
     let bodies = KnownBodies {
-        classes: SoleClassBodies::of(program),
-        values: ValueTypeBodies::of(program),
+        classes: TraitSlotBodies::of_classes(program),
+        values: TraitSlotBodies::of_value_types(program),
     };
     let mut retargeter = Retargeter::new(&program.impl_methods, &program.types, ids, bodies);
     for f in &mut program.functions {
@@ -96,9 +96,9 @@ struct Retargeter<'a> {
 /// block covers.
 struct KnownBodies {
     /// A class's sole body for a trait method.
-    classes: SoleClassBodies,
+    classes: TraitSlotBodies,
     /// The bodies a struct or enum runs for the traits its header names.
-    values: ValueTypeBodies,
+    values: TraitSlotBodies,
 }
 
 impl<'a> Retargeter<'a> {
@@ -135,10 +135,10 @@ impl<'a> Retargeter<'a> {
     }
 
     /// The name of method `method_index` of `trait_id`'s contract.
-    fn method_name(&self, trait_id: TypeId, method_index: u32) -> Option<&str> {
+    fn method_name(&self, trait_id: TypeId, method_index: TraitMethodIndex) -> Option<&str> {
         self.contracts
             .get(&trait_id)
-            .and_then(|names| names.get(method_index as usize))
+            .and_then(|names| names.get(method_index.index()))
             .copied()
     }
 
@@ -158,7 +158,7 @@ impl<'a> Retargeter<'a> {
     fn value_body(
         &self,
         trait_id: TypeId,
-        method_index: u32,
+        method_index: TraitMethodIndex,
         receiver: &HirType,
     ) -> Option<StaticBody> {
         let passing = self.value_passing(receiver)?;
@@ -183,7 +183,7 @@ impl<'a> Retargeter<'a> {
     fn class_body(
         &self,
         trait_id: TypeId,
-        method_index: u32,
+        method_index: TraitMethodIndex,
         receiver: &HirType,
     ) -> Option<StaticBody> {
         if self.value_passing(receiver).is_some() {
@@ -333,7 +333,7 @@ mod tests {
         });
         let target = HirCallTarget::TraitMethod {
             trait_id,
-            method_index: 0,
+            method_index: TraitMethodIndex::new(0),
         };
         let body = HirBlock::new(
             vec![HirStmt::new(
@@ -377,7 +377,7 @@ mod tests {
         run(&mut p);
         assert!(matches!(
             call_target_of(&p),
-            HirCallTarget::TraitMethod { method_index, .. } if method_index == 0
+            HirCallTarget::TraitMethod { method_index, .. } if method_index == TraitMethodIndex::new(0)
         ));
     }
 
@@ -474,7 +474,7 @@ mod tests {
         let receiver = HirType::HeapOwned(Box::new(HirType::User(base)));
         let target = HirCallTarget::TraitMethod {
             trait_id,
-            method_index: 0,
+            method_index: TraitMethodIndex::new(0),
         };
         let body = HirBlock::new(
             vec![HirStmt::new(

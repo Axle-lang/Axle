@@ -237,7 +237,7 @@ impl HirVisit for OriginMap<'_> {
             // A number or a truth value holds no pointer, so `let t = b.n`
             // reads `b`'s field without keeping `b`'s allocation: recording the
             // origin would escape the object the moment `t` is returned.
-            if let Some(init) = v.init.as_ref().filter(|init| !init.ty.holds_no_pointer()) {
+            if let Some(init) = v.init.as_ref().filter(|init| !init.ty.is_value_primitive()) {
                 let origins = self.resolve_all(init);
                 if !origins.is_empty() {
                     self.origins.insert(v.local, origins);
@@ -257,6 +257,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::TypeId;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirAllocStrategy;
 
@@ -268,8 +269,8 @@ mod tests {
 
     use super::*;
 
-    const CONTAINER: LocalId = LocalId(0);
-    const ALIAS: LocalId = LocalId(1);
+    const CONTAINER: LocalId = LocalId::new(0);
+    const ALIAS: LocalId = LocalId::new(1);
 
     fn owned_ty() -> HirType {
         HirType::HeapOwned(Box::new(HirType::User(TypeId::new(0))))
@@ -310,7 +311,7 @@ mod tests {
         HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local,
-                name: format!("v{}", local.0),
+                name: format!("v{local}"),
                 ty: owned_ty(),
                 mutability: Mutability::Mutable,
                 init: Some(init),
@@ -343,7 +344,7 @@ mod tests {
             owned_ty(),
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(receiver),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
                 bytes: Default::default(),
@@ -369,7 +370,7 @@ mod tests {
             owned_ty(),
             HirExprKind::SafeField(HirFieldExpr {
                 receiver: Box::new(read_local(23, CONTAINER)),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
                 bytes: Default::default(),

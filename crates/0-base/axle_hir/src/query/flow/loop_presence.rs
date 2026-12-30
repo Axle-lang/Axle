@@ -1,33 +1,13 @@
 //! Whether a body holds a loop at all: the question a loop pass asks first, so
 //! a body without one costs a walk and nothing else.
 
-use crate::stmt::{HirBlock, HirStmt};
-use crate::visitor::{walk_hir_stmt, HirVisit};
+use super::search::Probe;
+use crate::stmt::HirBlock;
 
 impl HirBlock {
     /// Whether some statement of `self`, at any depth, is a loop.
     pub fn holds_loop(&self) -> bool {
-        let mut finder = LoopFinder { found: false };
-        finder.visit_block(self);
-        finder.found
-    }
-}
-
-struct LoopFinder {
-    found: bool,
-}
-
-impl HirVisit for LoopFinder {
-    fn visit_stmt(&mut self, stmt: &HirStmt) {
-        if self.found {
-            return;
-        }
-
-        if stmt.kind.as_loop().is_some() {
-            self.found = true;
-            return;
-        }
-        walk_hir_stmt(self, stmt);
+        self.any_stmt(|stmt| Probe::found_when(stmt.kind.as_loop().is_some()))
     }
 }
 

@@ -45,13 +45,6 @@ pub enum RcInitSource<'e> {
     AliasIncImpossible,
 }
 
-/// The binding types whose strong refcount the pair balances: `HeapShared<T>` and
-/// the `Nullable<HeapShared<T>>` that `Weak.upgrade` recovers. Both lower to the
-/// same null-safe runtime calls, so one predicate serves both sides.
-pub fn is_inc_balanced_shared(ty: &HirType) -> bool {
-    ty.is_strong_refcounted()
-}
-
 /// `true` when `value` is a strong handle that branches (`?:`, `match`,
 /// `match type`, `??`) and every path it can yield hands over a count of its
 /// own: a fresh value, or an alias `refcount_balance` raised in place (a block
@@ -63,7 +56,7 @@ pub fn is_inc_balanced_shared(ty: &HirType) -> bool {
 /// asks: a store it supersedes can release the displaced count, and a
 /// `return` of it keeps none of the names the arms read.
 pub fn branch_owns_its_count(value: &HirExpr, local_tys: &HashMap<LocalId, HirType>) -> bool {
-    is_inc_balanced_shared(&value.ty)
+    value.ty.is_strong_refcounted()
         && value.is_branching_value()
         && path_owns_its_count(value, local_tys)
 }
@@ -105,8 +98,8 @@ pub fn classify_init<'e>(
     }
     // The leaf must be a binding this pair balances; a projection's `.ty` is already the element type.
     let aliases_balanced_shared = match &src.kind {
-        HirExprKind::Local(id) => local_tys.get(id).is_some_and(is_inc_balanced_shared),
-        _ => is_inc_balanced_shared(&src.ty),
+        HirExprKind::Local(id) => local_tys.get(id).is_some_and(HirType::is_strong_refcounted),
+        _ => src.ty.is_strong_refcounted(),
     };
     if aliases_balanced_shared {
         RcInitSource::AliasIncDue(src)
@@ -349,14 +342,14 @@ impl Coverage<'_> {
         if !self
             .local_tys
             .get(&alias)
-            .is_some_and(is_inc_balanced_shared)
+            .is_some_and(HirType::is_strong_refcounted)
         {
             return None;
         }
         if !self
             .local_tys
             .get(source)
-            .is_some_and(is_inc_balanced_shared)
+            .is_some_and(HirType::is_strong_refcounted)
         {
             return None;
         }
@@ -414,6 +407,7 @@ fn resolve_pure_shared_source(expr: &HirExpr) -> Option<&HirExpr> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirFieldExpr};
 
@@ -455,7 +449,11 @@ mod tests {
     /// receiver's.
     fn shared_field(receiver: HirExpr) -> HirExpr {
         expr(
-            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, TypeId::new(1))),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(receiver),
+                FieldIndex::new(0),
+                TypeId::new(1),
+            )),
             shared_ty(),
         )
     }
@@ -496,7 +494,7 @@ mod tests {
     /// A lambda runs any number of times, and its environment holds one count.
     #[test]
     fn test_classify_init_captured_handle_owes_an_inc() {
-        let captured = expr(HirExprKind::EnvCapture(0), shared_ty());
+        let captured = expr(HirExprKind::EnvCapture(FieldIndex::new(0)), shared_ty());
         assert!(matches!(
             classify_init(&captured, &tys(&[])),
             RcInitSource::AliasIncDue(_)

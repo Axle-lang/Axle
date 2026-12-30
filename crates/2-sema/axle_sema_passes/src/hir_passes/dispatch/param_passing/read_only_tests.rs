@@ -7,6 +7,7 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, TypeId};
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{AccessBytes, HirFunctionKind};
 
 use axle_hir::expr::{
@@ -53,7 +54,11 @@ const PARAM_ZERO: u32 = 0;
 fn field_read(ty: TypeId) -> HirExpr {
     expr(
         HirType::I32,
-        HirExprKind::Field(HirFieldExpr::new(Box::new(param_use(ty)), 0, ty)),
+        HirExprKind::Field(HirFieldExpr::new(
+            Box::new(param_use(ty)),
+            FieldIndex::new(0),
+            ty,
+        )),
     )
 }
 
@@ -61,7 +66,7 @@ fn field_read(ty: TypeId) -> HirExpr {
 fn field_store(ty: TypeId) -> HirStmt {
     let target = HirLValue::Field {
         receiver: Box::new(param_use(ty)),
-        index: 0,
+        index: FieldIndex::new(0),
         origin: ty,
         bytes: AccessBytes::default(),
     };

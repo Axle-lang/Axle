@@ -10,7 +10,6 @@
 //! thing read off the LLVM values is compile-time constness, which sema cannot
 //! see.
 
-use axle_hir_core::ops::ArithOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{DivGuard, ProvenRange};
 use axle_interval::Interval;
@@ -85,7 +84,7 @@ pub(crate) fn plan(b: &HirArithBinary) -> DivPlan {
     let facts = b.div_facts();
     let clauses = clauses_of(*facts.guard);
 
-    if !matches!(b.op, ArithOp::Div | ArithOp::Mod) {
+    if !b.op.is_division() {
         return DivPlan {
             clauses,
             signedness: b.signedness,
@@ -282,6 +281,7 @@ fn signed_division_overflows<'ctx, 'hir>(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::verdict::DivFacts;
 

@@ -14,7 +14,7 @@ fn function_call_with_two_args_resolves_known_function() {
     let HirExprKind::Call(c) = e.kind else {
         panic!("expected Call node");
     };
-    assert!(matches!(c.target, HirCallTarget::Function(id) if id.0 == 0));
+    assert!(matches!(c.target, HirCallTarget::Function(id) if id == FunctionId::new(0)));
     assert_eq!(c.args.len(), 2);
     assert!(ctx.errors.is_empty(), "no errors for a known function");
 }

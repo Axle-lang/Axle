@@ -3,6 +3,7 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
@@ -22,11 +23,11 @@ use crate::test_support::{compile_errors, defining_line};
 
 /// The logical slot the fixtures read. Slot 0 is the identity access and
 /// carries no GEP, so the read goes through the second field.
-const READ_FIELD: u32 = 1;
+const READ_FIELD: FieldIndex = FieldIndex::new(1);
 /// A field index past every field the fixture struct declares.
-const UNDECLARED_FIELD: u32 = 9;
+const UNDECLARED_FIELD: FieldIndex = FieldIndex::new(9);
 /// A type id past every type a fixture registers.
-const UNREGISTERED_TYPE: u32 = 4096;
+const UNREGISTERED_TYPE: TypeId = TypeId::new(4096);
 /// The element the inline-element fixture reads.
 const ELEMENT: u32 = 2;
 
@@ -65,7 +66,7 @@ struct FieldAccess {
     receiver: ReceiverShape,
     origin: Origin,
     field_ty: HirType,
-    index: u32,
+    index: FieldIndex,
     bytes: AccessBytes,
     nonnull: bool,
     pointee: PointeeStamp,
@@ -154,12 +155,12 @@ impl FieldAccess {
         };
         let origin = match self.origin {
             Origin::Registered => holder,
-            Origin::Unregistered => TypeId::new(UNREGISTERED_TYPE),
+            Origin::Unregistered => UNREGISTERED_TYPE,
         };
         let dereferenceable = match self.pointee {
             PointeeStamp::Absent => None,
             PointeeStamp::Registered => Some(holder),
-            PointeeStamp::Unregistered => Some(TypeId::new(UNREGISTERED_TYPE)),
+            PointeeStamp::Unregistered => Some(UNREGISTERED_TYPE),
         };
         let payload = HirFieldExpr {
             receiver: Box::new(receiver),
@@ -370,7 +371,7 @@ fn test_field_unregistered_origin_is_refused_by_naming_the_layout() {
     }
     .program();
     let errors = compile_errors(&hir);
-    let expected = msg::struct_layout_missing(TypeId::new(UNREGISTERED_TYPE));
+    let expected = msg::struct_layout_missing(UNREGISTERED_TYPE);
     assert!(
         internal_messages(&errors).contains(&expected.as_str()),
         "expected the missing-layout refusal, got: {errors:?}",

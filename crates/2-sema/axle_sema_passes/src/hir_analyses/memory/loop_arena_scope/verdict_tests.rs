@@ -24,11 +24,11 @@ const BUFFER: u32 = 0;
 /// The object a fixture allocates beside it.
 const OBJECT: u32 = 1;
 /// A local declared outside the body.
-const OUTER: u32 = 2;
+const OUTER: LocalId = LocalId::new(2);
 /// The local holding the buffer's run-time count.
 const COUNT: u32 = 3;
 /// The class the object fixtures allocate.
-const OBJECT_CLASS: u32 = 0;
+const OBJECT_CLASS: TypeId = TypeId::new(0);
 
 fn expr(kind: HirExprKind, ty: HirType) -> HirExpr {
     HirExpr::new(HirNodeId::new(0), Span::new(0, 1), ty, kind)
@@ -42,7 +42,7 @@ fn array_ty() -> HirType {
 }
 
 fn object_ty() -> HirType {
-    HirType::HeapOwned(Box::new(HirType::User(TypeId::new(OBJECT_CLASS))))
+    HirType::HeapOwned(Box::new(HirType::User(OBJECT_CLASS)))
 }
 
 /// `new i64[k]` with a run-time count, routed `strategy` and confined or not.
@@ -65,7 +65,7 @@ fn buffer(strategy: HirAllocStrategy, confinement: FrameConfinement) -> HirExpr 
 fn object() -> HirExpr {
     expr(
         HirExprKind::HeapAlloc(HirAllocation {
-            ty: TypeId::new(OBJECT_CLASS),
+            ty: OBJECT_CLASS,
             args: Vec::new(),
             strategy: HirAllocStrategy::default(),
             ctor: Default::default(),
@@ -94,7 +94,7 @@ fn decl(id: u32, ty: HirType, init: HirExpr) -> HirStmt {
 fn store_outside(id: u32, ty: HirType) -> HirStmt {
     let assign = expr(
         HirExprKind::Assign(HirAssignExpr {
-            target: HirLValue::Local(LocalId::new(OUTER)),
+            target: HirLValue::Local(OUTER),
             value: Box::new(expr(HirExprKind::Local(LocalId::new(id)), ty)),
         }),
         HirType::Unit,
@@ -106,7 +106,7 @@ fn store_outside(id: u32, ty: HirType) -> HirStmt {
 fn verdict(stmts: Vec<HirStmt>, storage: ArenaStorage) -> IterationArena {
     let body = HirBlock::new(stmts, Span::new(0, 1));
     let facts = OwnershipFacts::build(&HirProgram::new());
-    let outer = HashSet::from([LocalId::new(OUTER)]);
+    let outer = HashSet::from([OUTER]);
     IterationArena::of(&body, &outer, &facts, storage)
 }
 

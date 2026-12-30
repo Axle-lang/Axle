@@ -277,7 +277,7 @@ mod tests {
     use axle_common::abi::fn_name;
     use axle_common::limits;
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{BuiltinId, HirNodeId, ParamId, StringId};
+    use axle_hir_core::ids::{HirNodeId, ParamId, StringId};
     use axle_hir_core::tables::builtins;
     use axle_hir_core::ty::HirType;
 
@@ -305,14 +305,13 @@ mod tests {
     /// `element_reclaim::store_disposition` matches on.
     fn compile_clone_of(arg: HirExpr) -> Result<String, ()> {
         let id = builtins::id_for(fn_name::STRING_CLONE)
-            .expect("the __string_clone builtin must resolve to an id")
-            .0;
+            .expect("the __string_clone builtin must resolve to an id");
         let call = HirExpr::new(
             HirNodeId::new(0),
             sp(),
             HirType::String,
             HirExprKind::Call(axle_hir::expr::HirCallExpr {
-                target: HirCallTarget::Builtin(BuiltinId::new(id)),
+                target: HirCallTarget::Builtin(id),
                 args: vec![arg],
                 callee_span: sp(),
                 effect: Default::default(),

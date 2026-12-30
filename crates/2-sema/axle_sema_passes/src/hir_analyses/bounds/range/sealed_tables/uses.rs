@@ -25,6 +25,7 @@ use axle_hir_core::ids::LocalId;
 use axle_interval::Interval;
 
 use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
@@ -192,41 +193,13 @@ impl HirVisit for TableUses<'_> {
 
 /// Whether `value` reads a cell of `table` anywhere inside it.
 fn reads_cell_of(value: &HirExpr, table: LocalId) -> bool {
-    let mut finder = CellReader {
-        table,
-        found: false,
-    };
-    finder.visit_expr(value);
-    finder.found
-}
-
-struct CellReader {
-    table: LocalId,
-    found: bool,
-}
-
-impl HirVisit for CellReader {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if element_read(expr) == Some(self.table) {
-            self.found = true;
-        }
-        walk_hir_expr(self, expr);
-    }
-}
-
-/// The local `expr` is, when it is nothing but that local.
-fn bare_local(expr: &HirExpr) -> Option<LocalId> {
-    if let HirExprKind::Local(id) = expr.kind {
-        Some(id)
-    } else {
-        None
-    }
+    value.any_expr(|expr| Probe::found_when(element_read(expr) == Some(table)))
 }
 
 /// The table an lvalue writes a cell of.
 fn element_target(target: &HirLValue) -> Option<LocalId> {
     match target {
-        HirLValue::Index { receiver, .. } => bare_local(receiver),
+        HirLValue::Index { receiver, .. } => receiver.reads_local(),
         HirLValue::Local(_)
         | HirLValue::Param(_)
         | HirLValue::Field { .. }
@@ -238,7 +211,7 @@ fn element_target(target: &HirLValue) -> Option<LocalId> {
 /// The table a `t[i]` expression reads a cell of.
 fn element_read(expr: &HirExpr) -> Option<LocalId> {
     if let HirExprKind::Index(i) = &expr.kind {
-        bare_local(&i.receiver)
+        i.receiver.reads_local()
     } else {
         None
     }
@@ -284,7 +257,7 @@ fn released_table(kind: &HirStmtKind) -> Option<LocalId> {
         | HirStmtKind::NestedItem(_)
         | HirStmtKind::Error => return None,
     };
-    bare_local(operand)
+    operand.reads_local()
 }
 
 /// Classify one expression node. Exhaustive on purpose: a variant added to the
@@ -292,8 +265,8 @@ fn released_table(kind: &HirStmtKind) -> Option<LocalId> {
 /// under "neutral" by default is a wrong bound.
 fn classify(kind: &HirExprKind) -> Use<'_> {
     match kind {
-        HirExprKind::Index(i) => bare_local(&i.receiver).map_or(Use::Neutral, Use::Access),
-        HirExprKind::ArrayLen(l) => bare_local(&l.receiver).map_or(Use::Neutral, Use::Access),
+        HirExprKind::Index(i) => i.receiver.reads_local().map_or(Use::Neutral, Use::Access),
+        HirExprKind::ArrayLen(l) => l.receiver.reads_local().map_or(Use::Neutral, Use::Access),
         HirExprKind::Assign(a) => {
             element_target(&a.target).map_or(Use::Neutral, |table| Use::Store {
                 table,

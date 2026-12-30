@@ -66,7 +66,7 @@ position that is not a pure load-through.
 
 One consequence is worth stating because no `LocalId`-keyed test can see it: the
 entry binding aliases a *parameter*, so a read of the parameter in an exit
-expression is invisible to `collect_locals` and to
+expression is invisible to `HirExpr::local_reads` and to
 `ExitRetention::locals_kept_by`. A scalar result is therefore hoisted into a temp
 before the releases (always sound — a copy aliases nothing), and any other
 result keeps the entry bindings alive, which leaks them exactly as before they

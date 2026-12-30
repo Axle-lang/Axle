@@ -71,7 +71,7 @@ pub fn run(program: &mut HirProgram) {
         // stdlib body already carries its refcount statements. None is
         // analysable here — leave every parameter on the `Consumes` floor.
         let analysable = !(f.is_native || f.is_machine() || f.carried_body);
-        let self_id = f.receiver_param().map(|id| id.0);
+        let self_id = f.receiver_param();
         let captured = if analysable {
             captured_params(&f.body, self_id)
         } else {
@@ -98,10 +98,10 @@ pub fn run(program: &mut HirProgram) {
                 Some(Refusal::BodyOpaque)
             } else if p.ownership == OwnershipKind::Owned {
                 Some(Refusal::OwnsArgument)
-            } else if captured.contains(&p.id.0) {
+            } else if captured.contains(&p.id) {
                 Some(Refusal::Retains(
                     channels
-                        .get(&p.id.0)
+                        .get(&p.id)
                         .copied()
                         .unwrap_or(CaptureChannel::Other),
                 ))
@@ -222,11 +222,11 @@ struct UnstableSite {
 /// the AND of "the argument dominates the call" over all its call sites; a
 /// slot with no recorded call site is absent (→ not dominated).
 struct CallSiteDominance {
-    /// `(FunctionId.0, param index)` → the first call that passed an
+    /// `(FunctionId, param index)` → the first call that passed an
     /// unstable argument, or `None` when every observed call passed a
     /// dominating one. Absent when the callee has no free-function
     /// call site the pass can see.
-    verdict: HashMap<(u32, usize), Option<UnstableSite>>,
+    verdict: HashMap<(FunctionId, usize), Option<UnstableSite>>,
 }
 
 impl CallSiteDominance {
@@ -251,7 +251,7 @@ impl CallSiteDominance {
     /// free-function caller) is refused — the conservative default that keeps it
     /// `Consumes`.
     fn refusal(&self, fid: FunctionId, i: usize) -> Option<Refusal> {
-        match self.verdict.get(&(fid.0, i)) {
+        match self.verdict.get(&(fid, i)) {
             None => Some(Refusal::NoCallSite),
             Some(Some(site)) => Some(Refusal::UnstableArgument(site.clone())),
             Some(None) => None,
@@ -262,7 +262,7 @@ impl CallSiteDominance {
 /// Program-wide walk folding the per-slot dominance verdict from every
 /// free-function call site.
 struct DominanceCollector {
-    verdict: HashMap<(u32, usize), Option<UnstableSite>>,
+    verdict: HashMap<(FunctionId, usize), Option<UnstableSite>>,
     /// The function whose body is being walked.
     caller: String,
 }
@@ -275,7 +275,7 @@ impl HirVisit for DominanceCollector {
         if let HirExprKind::Call(c) = &expr.kind {
             if let HirCallTarget::Function(fid) = &c.target {
                 for (i, arg) in c.args.iter().enumerate() {
-                    let slot = self.verdict.entry((fid.0, i)).or_insert(None);
+                    let slot = self.verdict.entry((*fid, i)).or_insert(None);
                     if slot.is_none() {
                         *slot = UnstableArgument::of(arg).map(|argument| UnstableSite {
                             caller: self.caller.clone(),
@@ -380,6 +380,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::CastKind;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, MachineForm};
 
@@ -427,7 +428,7 @@ mod tests {
             ty,
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(recv),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(1),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
@@ -550,7 +551,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(target_recv),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: TypeId::new(1),
                     bytes: AccessBytes::default(),
                 },

@@ -9,6 +9,7 @@ use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ops::{ArithOp, CmpOp};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
@@ -71,7 +72,7 @@ fn self_data() -> HirExpr {
         arr_ty(),
         HirExprKind::Field(HirFieldExpr::new(
             Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
-            0,
+            FieldIndex::new(0),
             TypeId::new(1),
         )),
     )
@@ -80,7 +81,7 @@ fn self_data() -> HirExpr {
 fn self_data_lvalue() -> HirLValue {
     HirLValue::Field {
         receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
-        index: 0,
+        index: FieldIndex::new(0),
         origin: TypeId::new(1),
         bytes: AccessBytes::default(),
     }
@@ -1671,13 +1672,13 @@ fn test_realloc_idiom_publishing_a_buffer_over_itself_is_refused() {
 
 /// The id the first allocation of a fixture carries, so a line can be told to
 /// name it.
-const ALLOC_NODE: u32 = 5;
+const ALLOC_NODE: HirNodeId = HirNodeId::new(5);
 
 /// Give the allocation of `block` the id [`ALLOC_NODE`].
 fn name_allocation(block: &mut HirBlock) {
     for st in &mut block.stmts {
         if let Some(alloc) = allocation_expr_mut(st) {
-            alloc.id = HirNodeId::new(ALLOC_NODE);
+            alloc.id = ALLOC_NODE;
         }
     }
 }
@@ -1701,7 +1702,7 @@ fn assert_refused_for(mut block: HirBlock, blocker: Blocker) {
     let line = the_line(journalled(&mut block));
     assert_eq!(line.outcome, Outcome::Declined(blocker), "{line:?}");
     assert_eq!(line.subject, Subject::ReallocFusion);
-    assert_eq!(line.node, Some(HirNodeId::new(ALLOC_NODE)));
+    assert_eq!(line.node, Some(ALLOC_NODE));
     assert_eq!(line.pass, PASS_NAME);
     assert!(stamp_of(&block).is_none(), "a refusal stamps nothing");
 }
@@ -1744,7 +1745,7 @@ fn test_journal_overwritten_grow_files_the_fold_rule() {
         Outcome::Applied(Reason::GrowCopyFoldedIntoRealloc)
     );
     assert_eq!(line.subject, Subject::ReallocFusion);
-    assert_eq!(line.node, Some(HirNodeId::new(ALLOC_NODE)));
+    assert_eq!(line.node, Some(ALLOC_NODE));
     assert_eq!(line.pass, PASS_NAME);
     assert!(line.detail.contains("proven"), "{}", line.detail);
     assert!(stamp_of(&block).is_some());
@@ -1758,7 +1759,7 @@ fn test_journal_published_grow_files_the_fold_rule() {
         line.outcome,
         Outcome::Applied(Reason::GrowCopyFoldedIntoRealloc)
     );
-    assert_eq!(line.node, Some(HirNodeId::new(ALLOC_NODE)));
+    assert_eq!(line.node, Some(ALLOC_NODE));
 }
 
 #[test]

@@ -21,6 +21,9 @@
 //! in every function. A stored `Dbc` is therefore self-describing: given the
 //! callee's parameter count, any reader can say which relation an edge states.
 
+use axle_hir_core::ids::ParamId;
+use axle_hir_core::positions::FieldIndex;
+
 use crate::hir_analyses::relational::domain::terms::{Place, Term};
 
 /// How many interface terms each parameter contributes: itself, its physical
@@ -61,13 +64,9 @@ const PARAM_BASE: u32 = 1 + 2 * RECEIVER_FIELDS;
 #[cfg(test)]
 fn interface_terms(param_count: usize) -> Vec<Term> {
     let mut ts = vec![Term::Zero];
-    for f in 0..RECEIVER_FIELDS {
-        ts.push(Term::Field(f));
-    }
-    for f in 0..RECEIVER_FIELDS {
-        ts.push(Term::FieldLen(f));
-    }
-    for i in 0..param_count as u32 {
+    ts.extend(carried_fields().map(Term::Field));
+    ts.extend(carried_fields().map(Term::FieldLen));
+    for i in (0..param_count as u32).map(ParamId::new) {
         ts.push(Term::Param(i));
         ts.push(Term::Len(Place::Param(i)));
         ts.push(Term::ContainerSize(Place::Param(i)));
@@ -84,13 +83,26 @@ fn interface_terms(param_count: usize) -> Vec<Term> {
 pub(crate) fn canonical_key(term: Term) -> Option<u32> {
     match term {
         Term::Zero => Some(0),
-        Term::Field(f) if f < RECEIVER_FIELDS => Some(1 + f),
-        Term::FieldLen(f) if f < RECEIVER_FIELDS => Some(1 + RECEIVER_FIELDS + f),
-        Term::Param(i) => Some(PARAM_BASE + TERMS_PER_PARAM * i),
-        Term::Len(Place::Param(i)) => Some(PARAM_BASE + 1 + TERMS_PER_PARAM * i),
-        Term::ContainerSize(Place::Param(i)) => Some(PARAM_BASE + 2 + TERMS_PER_PARAM * i),
+        Term::Field(f) => Some(1 + carried_field(f)?),
+        Term::FieldLen(f) => Some(1 + RECEIVER_FIELDS + carried_field(f)?),
+        Term::Param(i) => Some(PARAM_BASE + TERMS_PER_PARAM * u32::from(i)),
+        Term::Len(Place::Param(i)) => Some(PARAM_BASE + 1 + TERMS_PER_PARAM * u32::from(i)),
+        Term::ContainerSize(Place::Param(i)) => {
+            Some(PARAM_BASE + 2 + TERMS_PER_PARAM * u32::from(i))
+        }
         _ => None,
     }
+}
+
+/// The number of a receiver field an interface carries, [`None`] for one past them.
+fn carried_field(field: FieldIndex) -> Option<u32> {
+    let number = u32::from(field);
+    (number < RECEIVER_FIELDS).then_some(number)
+}
+
+/// The receiver fields an interface carries, in order.
+pub(crate) fn carried_fields() -> impl Iterator<Item = FieldIndex> {
+    FieldIndex::first(RECEIVER_FIELDS as usize)
 }
 
 /// One past the last canonical key a callee with `param_count` parameters can
@@ -115,8 +127,8 @@ pub(crate) fn receiver_field_keys() -> Vec<u32> {
 /// length, its size. The unit a soundness gate forgets: when a body invalidates
 /// a parameter (reassigns it, takes its address), *nothing* stated about it
 /// survives, so the gate drops the whole group rather than one relation.
-pub(crate) fn param_keys(i: u32) -> [u32; TERMS_PER_PARAM as usize] {
-    let base = PARAM_BASE + TERMS_PER_PARAM * i;
+pub(crate) fn param_keys(i: ParamId) -> [u32; TERMS_PER_PARAM as usize] {
+    let base = PARAM_BASE + TERMS_PER_PARAM * u32::from(i);
     [base, base + 1, base + 2]
 }
 
@@ -129,13 +141,13 @@ pub(crate) fn canonical_term(key: u32) -> Term {
         return Term::Zero;
     }
     if key < 1 + RECEIVER_FIELDS {
-        return Term::Field(key - 1);
+        return Term::Field(FieldIndex::new(key - 1));
     }
     if key < PARAM_BASE {
-        return Term::FieldLen(key - 1 - RECEIVER_FIELDS);
+        return Term::FieldLen(FieldIndex::new(key - 1 - RECEIVER_FIELDS));
     }
     let rel = key - PARAM_BASE;
-    let i = rel / TERMS_PER_PARAM;
+    let i = ParamId::new(rel / TERMS_PER_PARAM);
     match rel % TERMS_PER_PARAM {
         0 => Term::Param(i),
         1 => Term::Len(Place::Param(i)),
@@ -145,6 +157,8 @@ pub(crate) fn canonical_term(key: u32) -> Term {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::LocalId;
+
     use super::*;
     use crate::hir_analyses::relational::interproc::size_effect::LengthTable;
     use crate::tests::analyze_code;
@@ -178,7 +192,7 @@ fn main() : i32 {
         );
         for (fid, a) in table.accessors() {
             assert!(
-                a.field < RECEIVER_FIELDS,
+                a.field < FieldIndex::new(RECEIVER_FIELDS),
                 "length accessor `{fid:?}` returns field {}, past the \
                  {RECEIVER_FIELDS}-field receiver budget — its interface facts \
                  would be dropped without a diagnostic",
@@ -192,9 +206,9 @@ fn main() : i32 {
         let ts = interface_terms(2);
         assert!(ts.contains(&Term::Zero));
         for i in 0..2 {
-            assert!(ts.contains(&Term::Param(i)));
-            assert!(ts.contains(&Term::Len(Place::Param(i))));
-            assert!(ts.contains(&Term::ContainerSize(Place::Param(i))));
+            assert!(ts.contains(&Term::Param(ParamId::new(i))));
+            assert!(ts.contains(&Term::Len(Place::Param(ParamId::new(i)))));
+            assert!(ts.contains(&Term::ContainerSize(Place::Param(ParamId::new(i)))));
         }
     }
 
@@ -248,11 +262,11 @@ fn main() : i32 {
         // makes the projection sound. A *local*-rooted place is internal by
         // construction; a receiver field is named through the receiver it wrote.
         for internal in [
-            Term::Local(3),
-            Term::Len(Place::Local(2)),
-            Term::ContainerSize(Place::Local(2)),
-            Term::PlaceField(Place::Local(0), 1),
-            Term::PlaceFieldLen(Place::Local(0), 1),
+            Term::Local(LocalId::new(3)),
+            Term::Len(Place::Local(LocalId::new(2))),
+            Term::ContainerSize(Place::Local(LocalId::new(2))),
+            Term::PlaceField(Place::Local(LocalId::new(0)), FieldIndex::new(1)),
+            Term::PlaceFieldLen(Place::Local(LocalId::new(0)), FieldIndex::new(1)),
         ] {
             assert_eq!(canonical_key(internal), None, "{internal:?}");
         }
@@ -263,10 +277,16 @@ fn main() : i32 {
         // The cap is a budget, not a claim about any class. Past it the term is
         // simply not an interface term, which costs a proof; answering a key
         // would alias whatever sits at that position for another shape.
-        assert_eq!(canonical_key(Term::Field(RECEIVER_FIELDS)), None);
-        assert_eq!(canonical_key(Term::FieldLen(RECEIVER_FIELDS)), None);
-        assert!(canonical_key(Term::Field(RECEIVER_FIELDS - 1)).is_some());
-        assert!(canonical_key(Term::FieldLen(RECEIVER_FIELDS - 1)).is_some());
+        assert_eq!(
+            canonical_key(Term::Field(FieldIndex::new(RECEIVER_FIELDS))),
+            None
+        );
+        assert_eq!(
+            canonical_key(Term::FieldLen(FieldIndex::new(RECEIVER_FIELDS))),
+            None
+        );
+        assert!(canonical_key(Term::Field(FieldIndex::new(RECEIVER_FIELDS - 1))).is_some());
+        assert!(canonical_key(Term::FieldLen(FieldIndex::new(RECEIVER_FIELDS - 1))).is_some());
     }
 
     #[test]
@@ -274,7 +294,7 @@ fn main() : i32 {
         // The unit the receiver's soundness gate forgets: both shapes of every
         // carried field, and nothing rooted at a parameter.
         let group = receiver_field_keys();
-        for f in 0..RECEIVER_FIELDS {
+        for f in carried_fields() {
             for t in [Term::Field(f), Term::FieldLen(f)] {
                 let k = canonical_key(t).expect("a carried field has a key");
                 assert!(group.contains(&k), "{t:?} missing from the group");
@@ -283,7 +303,9 @@ fn main() : i32 {
         assert!(!group.contains(&0), "κ0 is shared, never forgotten");
         for i in 0..4u32 {
             assert!(
-                param_keys(i).iter().all(|k| !group.contains(k)),
+                param_keys(ParamId::new(i))
+                    .iter()
+                    .all(|k| !group.contains(k)),
                 "the receiver group must not reach parameter {i}"
             );
         }
@@ -296,11 +318,11 @@ fn main() : i32 {
         // survives) and touch no other parameter's (so the gate does not drop
         // facts it has no reason to).
         for i in 0..3u32 {
-            let group = param_keys(i);
+            let group = param_keys(ParamId::new(i));
             for term in [
-                Term::Param(i),
-                Term::Len(Place::Param(i)),
-                Term::ContainerSize(Place::Param(i)),
+                Term::Param(ParamId::new(i)),
+                Term::Len(Place::Param(ParamId::new(i))),
+                Term::ContainerSize(Place::Param(ParamId::new(i))),
             ] {
                 assert!(
                     group.contains(&canonical_key(term).expect("param-rooted")),
@@ -314,7 +336,9 @@ fn main() : i32 {
             for j in 0..3u32 {
                 if i != j {
                     assert!(
-                        param_keys(j).iter().all(|k| !group.contains(k)),
+                        param_keys(ParamId::new(j))
+                            .iter()
+                            .all(|k| !group.contains(k)),
                         "param {i} and {j} groups overlap"
                     );
                 }

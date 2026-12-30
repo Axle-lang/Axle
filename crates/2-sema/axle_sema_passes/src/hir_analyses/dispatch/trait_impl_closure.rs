@@ -25,7 +25,7 @@
 //!
 //! # Order
 //!
-//! Each `trait_impl_closure[trait]` is sorted by `TypeId.0` so the
+//! Each `trait_impl_closure[trait]` is sorted by `TypeId` so the
 //! emitted `(tag == c1) || …` chain is deterministic and the build is
 //! bit-reproducible — the boolean result is order-independent (`||` is
 //! commutative), matching `subclass_closure::descendants_within`.

@@ -967,9 +967,9 @@ fn refill(n : i64) : i64 {
     }
 
     /// The slots the backing-keyed case below names.
-    const OWNER: u32 = 0;
-    const ALIAS: u32 = 1;
-    const FLAG: u32 = 2;
+    const OWNER: LocalId = LocalId::new(0);
+    const ALIAS: LocalId = LocalId::new(1);
+    const FLAG: LocalId = LocalId::new(2);
 
     /// A flag belongs to the value, not to a name: a second name on the
     /// backing reads it, and a store that moves the first name to a fresh
@@ -977,16 +977,15 @@ fn refill(n : i64) : i64 {
     #[test]
     fn test_drop_flag_is_read_through_the_backing_a_name_reaches_now() {
         with_walker(|w| {
-            let (owner, alias) = (LocalId::new(OWNER), LocalId::new(ALIAS));
-            let flag = LocalId::new(FLAG);
+            let (owner, alias) = (OWNER, ALIAS);
             let value = w.releases.declare(Backed::Local(owner));
-            w.drop_flags.enrol(value, flag);
+            w.drop_flags.enrol(value, FLAG);
             let displaced = w.releases.alias(Backed::Local(alias), Backed::Local(owner));
             w.honour(displaced);
-            assert_eq!(w.flag_of(alias), Some(flag), "the alias reaches the value");
+            assert_eq!(w.flag_of(alias), Some(FLAG), "the alias reaches the value");
             let _ = w.releases.rebind(Backed::Local(owner));
             assert_eq!(w.flag_of(owner), None, "the stored value has no flag yet");
-            assert_eq!(w.flag_of(alias), Some(flag), "the alias keeps the old one");
+            assert_eq!(w.flag_of(alias), Some(FLAG), "the alias keeps the old one");
         });
     }
 

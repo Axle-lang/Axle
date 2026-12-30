@@ -15,7 +15,6 @@ use axle_hir_core::verdict::{ArrayCountCheck, HirAllocStrategy};
 use axle_hir::expr::{FramePlacement, FrameRefusal, HirExpr, HirNewArray};
 
 use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
-use axle_sema_facts::ownership::huge_tier;
 
 use super::strategy::ArrayHolder;
 
@@ -97,7 +96,7 @@ impl NewArrayAccount {
 /// total below the huge-tier threshold is the threshold answering, not a
 /// missing premise.
 fn has_static_total(m: &HirNewArray) -> bool {
-    huge_tier::constant_count(&m.count).is_some() && m.elem.storage_size_bytes().is_some()
+    m.count.constant_count().is_some() && m.elem.storage_size_bytes().is_some()
 }
 
 /// The premise the frame lacked, or `None` when the buffer lives in it.
@@ -129,8 +128,7 @@ pub(super) fn record_array_repeat(
     headered: bool,
     strategy: HirAllocStrategy,
 ) {
-    let static_total =
-        huge_tier::constant_count(count).is_some() && value.ty.storage_size_bytes().is_some();
+    let static_total = count.constant_count().is_some() && value.ty.storage_size_bytes().is_some();
     let outcome = match (headered, static_total, strategy) {
         (true, _, _) => Outcome::Declined(Blocker::BufferStoredInDynamicSlot),
         (false, false, _) => Outcome::Declined(Blocker::SizeNotStatic),

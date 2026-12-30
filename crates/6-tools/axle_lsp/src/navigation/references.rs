@@ -12,6 +12,7 @@ use tower_lsp::lsp_types::{Location, Position, Url};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, TypeId};
 use axle_hir_core::naming;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::HirFunctionKind;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -53,7 +54,7 @@ pub enum RefTarget {
     /// field expr carries no name span of its own).
     Field {
         origin: TypeId,
-        index: u32,
+        index: FieldIndex,
     },
     /// A user type (class / struct / trait / enum), keyed on its
     /// [`TypeId`]. Occurrences span the declaration head, every `new T()` /
@@ -219,7 +220,7 @@ impl RefTarget {
             }
             RefTarget::Field { origin, index } => {
                 let def = hir.try_type_def(origin)?;
-                let field = def.declared_fields().get(index as usize)?;
+                let field = def.declared_fields().get(index.index())?;
                 (field.span, field.name.as_str())
             }
         };

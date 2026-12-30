@@ -42,7 +42,7 @@ impl<'e> RunStore<'e> {
         Some(Self {
             store: expr,
             target: assign.target.as_local()?,
-            src: assign.value.peel_casts().reads_local()?,
+            src: assign.value.reads_local_under_casts()?,
         })
     }
 
@@ -137,12 +137,12 @@ mod tests {
     /// `target = src`, a node of its own.
     fn store(target: LocalId, src: LocalId) -> HirExpr {
         HirExpr::new(
-            HirNodeId::new(100 + target.0),
+            HirNodeId::new(100 + u32::from(target)),
             sp(),
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Local(target),
-                value: Box::new(local_operand(src.0)),
+                value: Box::new(local_operand(src)),
             }),
         )
     }
@@ -207,7 +207,7 @@ mod tests {
     fn test_settle_exchange_a_statement_between_the_stores_refuses() {
         with_walker(|w| {
             declare_swap(w);
-            let between = statement(local_operand(A.0));
+            let between = statement(local_operand(A));
             let rest = [between, statement(store(B, TEMPORARY))];
             w.settle_exchange(&statement(store(A, B)), &rest, None);
             assert!(!settled(w));

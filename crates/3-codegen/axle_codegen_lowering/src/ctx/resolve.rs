@@ -6,6 +6,7 @@
 
 use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::naming::MACHINE_FRAME_PARAM_ID;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::HirTypeDef;
 use axle_hir::stmt::ReleasedStorage;
@@ -41,7 +42,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
     /// borrow is never a copy of a stamped field.
     pub(crate) fn current_fn(&self) -> Option<&'hir axle_hir::program::HirFunction> {
         let fid = self.state.bindings.current_fn_id?;
-        self.hir.functions.get(fid.0 as usize)
+        self.hir.try_function(fid)
     }
 
     /// The FP precision contract of the function being emitted, the fast-math
@@ -58,7 +59,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         &self,
         id: axle_hir_core::ids::TypeId,
     ) -> Option<&'hir axle_hir::program::HirTypeDef> {
-        self.hir.types.get(id.0 as usize).map(|(_, d)| d)
+        self.hir.try_type_def(id)
     }
 
     /// Borrow the aggregate definition for `id` when the type id refers
@@ -117,11 +118,12 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
 
     /// The address of field `index` of the frame of the machine being resumed,
     /// for a value the HIR body names by its index and not by an expression.
-    pub(crate) fn frame_field_addr(&mut self, index: u32) -> Result<Addr<'ctx>, CodegenError> {
+    pub(crate) fn frame_field_addr(
+        &mut self,
+        index: FieldIndex,
+    ) -> Result<Addr<'ctx>, CodegenError> {
         let (frame_ty, frame) = self.current_machine_frame()?;
-        Ok(self
-            .ir()
-            .struct_gep(frame_ty, frame, index, &labels::ll_field_gep(index))?)
+        self.declared_field_addr(frame_ty, frame, index, &labels::ll_field_gep(index))
     }
 
     /// The address a release in place reads its value at.
@@ -179,7 +181,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
             }
         };
         let fn_id = methods
-            .get(method.0 as usize)
+            .get(method.index())
             .copied()
             .ok_or_else(|| internal_err(msg::method_out_of_range(method, class)))?;
         let fn_val = self.resolve_function(fn_id)?;
@@ -200,7 +202,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state
             .bindings
             .locals
-            .get(&id.0)
+            .get(&id)
             .copied()
             .ok_or_else(|| internal_err(msg::local_not_bound(ctx, id)))
     }
@@ -215,7 +217,7 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.state
             .bindings
             .params
-            .get(&id.0)
+            .get(&id)
             .copied()
             .ok_or_else(|| internal_err(msg::param_not_bound(ctx, id)))
     }

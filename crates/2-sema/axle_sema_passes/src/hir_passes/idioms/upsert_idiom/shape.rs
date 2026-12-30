@@ -38,7 +38,7 @@ use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
 /// The parameter the slot is passed in — position 0 is the receiver.
-const SLOT_PARAM: u32 = 1;
+const SLOT_PARAM: usize = 1;
 
 /// Whether the rewrite can call this container's methods as it emits them.
 pub(super) fn is_callable(
@@ -48,8 +48,8 @@ pub(super) fn is_callable(
 ) -> bool {
     let of = |slot: MethodId| {
         methods
-            .get(slot.0 as usize)
-            .and_then(|fid| program.functions.get(fid.0 as usize))
+            .get(slot.index())
+            .and_then(|fid| program.try_function(*fid))
     };
     let (Some(probe), Some(read), Some(write), Some(lookup)) = (
         of(ops.locate),
@@ -94,8 +94,8 @@ fn arity(f: &HirFunction, n: usize) -> bool {
 }
 
 /// The declared type of `f`'s parameter at `at`.
-fn param_ty(f: &HirFunction, at: u32) -> Option<&HirType> {
-    f.params.get(at as usize).map(|p| &p.ty)
+fn param_ty(f: &HirFunction, at: usize) -> Option<&HirType> {
+    f.params.get(at).map(|p| &p.ty)
 }
 
 /// Whether every index in `f`'s body that names a parameter names the slot one,
@@ -127,7 +127,7 @@ impl IndexParams {
         let mut named = Params { seen: Vec::new() };
         named.visit_expr(idx);
         for id in named.seen {
-            if id.0 == SLOT_PARAM {
+            if id.index() == SLOT_PARAM {
                 self.uses_slot = true;
             } else {
                 self.uses_other = true;
@@ -175,6 +175,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::verdict::AccessBytes;
 
     use axle_hir::expr::HirIndexExpr;
@@ -219,7 +220,7 @@ mod tests {
             HirType::I64,
             HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                 receiver: Box::new(ex(HirType::Unit, HirExprKind::SelfExpr)),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(1),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
@@ -531,7 +532,7 @@ mod tests {
                 HirType::I64,
                 HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                     receiver: Box::new(ex(HirType::Unit, HirExprKind::SelfExpr)),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: TypeId::new(1),
                     load_attrs: Default::default(),
                     bytes: AccessBytes::default(),

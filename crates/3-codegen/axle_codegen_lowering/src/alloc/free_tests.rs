@@ -6,6 +6,7 @@ use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{HirFunctionKind, TraitReleaseBody};
 
@@ -29,7 +30,7 @@ const DTOR: &str = "Cell::__dtor";
 /// The byte count a recorded huge-tier release carries into its call.
 const RECORDED_HUGE_BYTES: u64 = 4096;
 /// Declaration index of the field sema folded into its parent.
-const INLINED_FIELD_INDEX: u32 = 0;
+const INLINED_FIELD_INDEX: FieldIndex = FieldIndex::new(0);
 /// A literal standing where sema guarantees a pointer.
 const NOT_A_POINTER: i128 = 7;
 

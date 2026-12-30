@@ -72,7 +72,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 
     // Collected in a `HashMap`; sort so diagnostics are stable.
     let mut offending: Vec<((TypeId, TypeId), Span)> = reached.into_iter().collect();
-    offending.sort_by_key(|((t, c), _)| (t.0, c.0));
+    offending.sort_by_key(|(slot, _)| *slot);
 
     for ((trait_id, class_id), span) in offending {
         // An unresolved name is a table inconsistency, not a user error; report what is known.
@@ -131,6 +131,7 @@ impl HirVisit for DispatchCollector<'_> {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::HirNodeId;
+    use axle_hir_core::positions::TraitMethodIndex;
 
     use axle_hir::expr::HirCallExpr;
     use axle_hir::program::{HirFunction, HirTypeDef};
@@ -180,7 +181,7 @@ mod tests {
                 HirExprKind::Call(HirCallExpr {
                     target: HirCallTarget::TraitMethod {
                         trait_id,
-                        method_index: 0,
+                        method_index: TraitMethodIndex::new(0),
                     },
                     args: Vec::new(),
                     callee_span: sp(),
@@ -236,7 +237,7 @@ mod tests {
             HirExprKind::Call(HirCallExpr {
                 target: HirCallTarget::TraitMethod {
                     trait_id,
-                    method_index: 0,
+                    method_index: TraitMethodIndex::new(0),
                 },
                 args: Vec::new(),
                 callee_span: sp(),
@@ -270,10 +271,10 @@ mod tests {
     /// holding the dispatched trait's row leaves that row alone.
     #[test]
     fn test_dispatched_trait_with_a_non_handle_declarer_is_accepted() {
-        const UNRELATED_CLASS: u32 = 99;
+        const UNRELATED_CLASS: TypeId = TypeId::new(99);
         let mut p = program_with(true);
         p.stdlib_handle_classes.clear();
-        p.add_stdlib_handle_class(TypeId::new(UNRELATED_CLASS));
+        p.add_stdlib_handle_class(UNRELATED_CLASS);
         let mut errors = Vec::new();
         check(&p, &mut errors);
         assert!(errors.is_empty(), "{errors:?}");

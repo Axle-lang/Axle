@@ -2,6 +2,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, LoadAbiAttrs};
 
@@ -108,15 +109,15 @@ fn field_place(local: LocalId, index: u32, depth: Depth) -> BindingKey {
         Depth::Outer => base,
         Depth::Inner => node(HirExprKind::Field(HirFieldExpr {
             receiver: Box::new(base),
-            index: OUTER_FIELD,
+            index: FieldIndex::new(OUTER_FIELD),
             origin: CLASS,
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),
             receiver_storage: Default::default(),
         })),
     };
-    let (root, chain) =
-        FieldChain::of(&receiver, CLASS, index).expect("a short chain on a local is keyed");
+    let (root, chain) = FieldChain::of(&receiver, CLASS, FieldIndex::new(index))
+        .expect("a short chain on a local is keyed");
     BindingKey::Field { root, chain }
 }
 

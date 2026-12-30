@@ -9,6 +9,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, IndexSignedness};
 
@@ -239,7 +240,7 @@ enum WrittenThrough {
 fn enforce_field_writable(
     ctx: &mut LowerCtx,
     origin: TypeId,
-    index: u32,
+    index: FieldIndex,
     written_through: WrittenThrough,
     field: &str,
     span: Span,
@@ -301,7 +302,7 @@ mod tests {
         );
         let e = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
         let lv = convert(&mut ctx, &e);
-        assert!(matches!(lv, HirLValue::Local(id) if id.0 == 5));
+        assert!(matches!(lv, HirLValue::Local(id) if id == LocalId::new(5)));
     }
 
     #[test]
@@ -317,7 +318,7 @@ mod tests {
         );
         let e = Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0));
         let lv = convert(&mut ctx, &e);
-        assert!(matches!(lv, HirLValue::Param(id) if id.0 == 2));
+        assert!(matches!(lv, HirLValue::Param(id) if id == ParamId::new(2)));
         assert!(
             ctx.errors.iter().any(|d| d.code == ErrorCode::E0004),
             "re-binding a parameter is refused, got {:?}",
@@ -338,7 +339,7 @@ mod tests {
         );
         let e = Expression::new(ExpressionKind::Identifier("p".into()), sp(), NodeId::new(0));
         let lv = convert(&mut ctx, &e);
-        assert!(matches!(lv, HirLValue::Param(id) if id.0 == 2));
+        assert!(matches!(lv, HirLValue::Param(id) if id == ParamId::new(2)));
         assert!(ctx.errors.is_empty(), "got {:?}", ctx.errors);
     }
 

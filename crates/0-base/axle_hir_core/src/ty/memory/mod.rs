@@ -5,5 +5,6 @@
 pub mod alias;
 pub mod element_class;
 pub mod ownership;
+pub mod parts;
 pub mod reach;
 pub mod tier;

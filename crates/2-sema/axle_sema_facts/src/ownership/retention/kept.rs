@@ -149,7 +149,7 @@ impl OwnershipFacts {
         let Some(fid) = self.resolve(target) else {
             return ArgumentHolders::CALLEE;
         };
-        let index = fid as usize;
+        let index = fid.index();
         ArgumentHolders {
             callee: self.parameter_outlives_call(index, i),
             coroutine_frame: self
@@ -243,7 +243,7 @@ impl OwnershipFacts {
     /// the callee's retention states, and that is what [`Self::nobody_keeps`] asks
     /// of the parameter, not of the result.
     fn result_cannot_name_an_argument(&self, target: &HirCallTarget, result: &HirType) -> bool {
-        if result.names_no_storage() || matches!(target, HirCallTarget::VectorBuiltin { .. }) {
+        if result.is_primitive_or_void() || matches!(target, HirCallTarget::VectorBuiltin { .. }) {
             return true;
         }
         let is_a_string = matches!(result.peel_nullable(), HirType::String);
@@ -292,6 +292,7 @@ impl OwnershipFacts {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{FunctionId, TypeId};
+    use axle_hir_core::positions::TraitMethodIndex;
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
     use axle_hir_core::verdict::MachineForm;
 
@@ -336,7 +337,7 @@ fn main() : i32 { return 0; }
             .expect("the fixture declares `Tap`");
         HirCallTarget::TraitMethod {
             trait_id,
-            method_index: 0,
+            method_index: TraitMethodIndex::new(0),
         }
     }
 

@@ -63,8 +63,7 @@ fn base_has_zero_argument_constructor(ctx: &LowerCtx, class: TypeId) -> bool {
     };
     candidates.iter().any(|ctor| {
         ctx.program
-            .functions
-            .get(ctor.0 as usize)
+            .try_function(*ctor)
             // The receiver is the first parameter.
             .is_some_and(|f| f.params.len() <= 1)
     })

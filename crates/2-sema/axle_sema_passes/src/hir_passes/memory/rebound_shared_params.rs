@@ -42,8 +42,6 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirVariableDecl};
 
-use axle_sema_facts::ownership::rc;
-
 use crate::hir_passes::LocalMinter;
 
 /// Bind every `Shared<T>` parameter a rewritable body stores into.
@@ -105,7 +103,7 @@ impl EntryBindings {
         let bindings = f
             .params
             .iter()
-            .filter(|p| rc::is_inc_balanced_shared(&p.ty))
+            .filter(|p| p.ty.is_strong_refcounted())
             .filter(|p| written.contains(&p.id) && receiver != Some(p.id))
             .map(|p| EntryBinding {
                 param: p.id,

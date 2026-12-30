@@ -1,26 +1,25 @@
 # Compile-time integer evaluator
 
 **What this page covers.** `try_eval`, the HIR-level folder of a pure literal
-integer expression, and `limits`, the inclusive range of each integer type: what
-each folds, who calls it, why the width rules are what they are, and how it
+integer expression, and the inclusive range of each integer type: what
+each answers, who calls it, why the width rules are what they are, and how it
 differs from the two other constant evaluators.
 
-`crates/2-sema/axle_sema_core/src/int_eval/` (split into `mod.rs` + `limits.rs`) sits beside the
+`crates/2-sema/axle_sema_core/src/int_eval.rs` sits beside the
 sema families, because the lowering and the `const_fold` pass both read it. It folds a pure literal
 integer expression into a single `i128` value, and reports the inclusive range
 of each integer type. Both are `i128`-valued so every integer width, `u64`
 included, fits the carrier.
 
-The two pieces are kept separate so each can be tested and reused on its
-own:
+The range is a question about a type, so it is asked of the type:
 
 | Piece | Answers | Returns |
 |---|---|---|
 | `try_eval(expr)` (`mod.rs`) | the value of the expression tree | `Option<i128>`: `None` for anything that depends on a binding, calls a function, or overflows / divides by zero during the fold. `None` means "we can't say", not "the program is fine". |
-| `limits::int_range_of(ty)` (`limits.rs`) | the inclusive `(min, max)` of an integer type | `None` for a non-integer: no constraint to check |
-| `limits::fits(value, ty)` (`limits.rs`) | whether the value is in that range | `true` for a non-integer (no constraint) |
+| `HirType::int_range` (`axle_hir_core/src/ty/numeric/range.rs`) | the inclusive `(min, max)` of an integer type | `None` for a non-integer: no constraint to check |
+| `HirType::admits_integer(value)` (same file) | whether the value is in that range | `true` for a non-integer (no constraint) |
 
-Both `limits` functions are one line over `axle_common::IntKind`, the single
+Both range methods are one line over `axle_common::IntKind`, the single
 description of what an integer type means to a value, so the window here and
 the window every other phase reasons against cannot come apart.
 
@@ -30,7 +29,7 @@ the window every other phase reasons against cannot come apart.
 |---|---|---|
 | 1 | `var_decl::check_const_overflow` | a **bitwise** constant initialiser (`let x : i8 = 5 << 5;`) is folded with `try_eval` and refused with `E0001` (`const_int_overflow`) when it does not `fit` the slot. A bare literal and an arithmetic fold are skipped: they are range-checked upstream (`leaves::literals::int_literal_with_target`, `binary::arith::check`), so reporting them again would repeat the same value, type and span |
 | 2 | `const_fold` HIR pass | replaces a foldable integer-typed `HirExpr` with a single `IntLiteral`, gated on `try_eval` succeeding and the result `fit`ting the node's type; also records a `const` / never-written local initialiser through `try_eval` so later reads substitute the literal |
-| 3 | `binary::arith`, `leaves::literals` | `limits::int_range_of` bounds-checks literal operands and literals (`E0001`, `int_literal_out_of_range`) |
+| 3 | `binary::arith`, `leaves::literals` | `HirType::int_range` bounds-checks literal operands and literals (`E0001`, `int_literal_out_of_range`) |
 | 4 | Vector lane and shape indices | the vector builtins fold a lane index or a shuffle shape element with `try_eval` (`expr/dispatch/calls/intrinsics/vector_builtins/lane.rs` and `shape.rs`); a value that does not fold is refused there rather than guessed at |
 
 ## Evaluable (what `try_eval` folds)
@@ -88,7 +87,7 @@ reads a binding.
   folder is not possible.
 - **Width policy differs.** `eval_const_int` evaluates the whole expression in
   `i128` and validates only the *final* value against the backing width
-  (`limits::fits`); intermediate sub-terms are not reduced to the backing width.
+  (`HirType::admits_integer`); intermediate sub-terms are not reduced to the backing width.
   This is sound because the discriminant *is* the constant baked into the tag —
   there is no runtime re-evaluation that could diverge, unlike `try_eval`'s
   runtime-wrap concern.

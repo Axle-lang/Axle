@@ -6,6 +6,8 @@
 //! published, and a masked access without its bounds check. Each program below
 //! hides that call in another place, and the floor must be gone.
 
+use axle_hir_core::positions::FieldIndex;
+
 use axle_hir::program::{HirFieldTerm, HirTypeDef};
 
 use super::analyze_code;
@@ -29,7 +31,7 @@ class Ring {
 "#;
 
 /// `cap`, by its position among the fields of `Ring`.
-const CAP: HirFieldTerm = HirFieldTerm::Field(1);
+const CAP: HirFieldTerm = HirFieldTerm::Field(FieldIndex::new(1));
 
 /// Whether `Ring` publishes `cap >= 1` in a program made of it, `declarations`, and
 /// a `main` running `body` after a sound `regrow(64)`.

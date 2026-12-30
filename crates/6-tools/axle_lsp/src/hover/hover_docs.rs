@@ -10,6 +10,7 @@ use axle_common::abi::stdlib_naming;
 use axle_common::abi::stdlib_symbol::mangle;
 use axle_diagnostics::{SourceId, Span};
 use axle_hir_core::ids::{BuiltinId, FunctionId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::tables::builtins;
 use axle_hir_core::ty::HirType;
 
@@ -192,9 +193,9 @@ impl<'a> DocCtx<'a> {
     }
 
     /// Declaration span of field `index` on type `origin`.
-    fn field_span(&self, origin: TypeId, index: u32) -> Option<Span> {
+    fn field_span(&self, origin: TypeId, index: FieldIndex) -> Option<Span> {
         let def = self.hir().try_type_def(origin)?;
-        let field = def.declared_fields().get(index as usize)?;
+        let field = def.declared_fields().get(index.index())?;
         Some(field.span)
     }
 }

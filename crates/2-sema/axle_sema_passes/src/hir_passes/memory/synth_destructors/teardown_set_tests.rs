@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{FieldSlot, HirFunctionKind};
 
@@ -81,7 +82,7 @@ fn push_struct(program: &mut HirProgram, name: &str, fields: Vec<HirField>) -> T
 
 fn push_destructor(program: &mut HirProgram, of: TypeId) {
     program.push_function(HirFunction {
-        name: format!("teardown_{}", of.0),
+        name: format!("teardown_{of}"),
         kind: HirFunctionKind::Destructor {
             class: of,
             self_param: ParamId::new(0),
@@ -146,7 +147,7 @@ fn test_teardown_set_string_field_counts_only_when_proven_owned() {
     assert!(!teardowns(&program).all().contains(&class));
     let owned = HashSet::from([FieldSlot {
         origin: class,
-        index: 1,
+        index: FieldIndex::new(1),
     }]);
     let set = TeardownSet::of(&program, &owned);
     assert!(set.all().contains(&class));
@@ -205,7 +206,7 @@ fn test_teardown_set_owned_string_of_another_field_index_does_not_count() {
     let other = push_class(&mut program, "Other", None, vec![scalar()]);
     let owned = HashSet::from([FieldSlot {
         origin: other,
-        index: 0,
+        index: FieldIndex::new(0),
     }]);
     let set = TeardownSet::of(&program, &owned);
     assert!(!set.all().contains(&class));
@@ -231,7 +232,7 @@ fn test_teardown_set_value_chain_is_followed_to_any_depth() {
     let outermost = push_class(&mut program, "D", None, vec![value_of(outer)]);
     let set = teardowns(&program);
     for tid in [innermost, middle, outer, outermost] {
-        assert!(set.all().contains(&tid), "type {}", tid.0);
+        assert!(set.all().contains(&tid), "type {}", tid);
     }
 }
 

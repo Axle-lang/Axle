@@ -103,6 +103,7 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::VariantIndex;
     use axle_hir_core::stamp::Reason;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{HirAllocStrategy, HirFunctionKind, MachineForm};
@@ -321,7 +322,7 @@ mod tests {
             HirType::User(ty),
             HirExprKind::EnumCtor {
                 enum_ty: ty,
-                variant_index: 0,
+                variant_index: VariantIndex::new(0),
                 discriminant: 0,
                 payload: vec![payload],
             },
@@ -408,7 +409,7 @@ mod tests {
     }
 
     /// Register an empty class `TypeId(idx)` so `build_ctor_ownership`'s
-    /// `TypeId.0`-indexed map has a slot for it.
+    /// `TypeId`-indexed map has a slot for it.
     fn push_empty_class(prog: &mut HirProgram, idx: u32, name: &str) {
         prog.types.push((
             TypeId::new(idx),

@@ -77,7 +77,7 @@ impl<C, A, V, E> Copy for Entry<C, A, V, E> {}
 /// carrier `C`, argument `A`, value `V`, and error `E` so it references
 /// no domain type (R-09).
 pub struct BuiltinDispatcher<C, A, V, E> {
-    entries: DenseMap<Entry<C, A, V, E>>,
+    entries: DenseMap<u32, Entry<C, A, V, E>>,
 }
 
 impl<C, A, V, E> Default for BuiltinDispatcher<C, A, V, E> {

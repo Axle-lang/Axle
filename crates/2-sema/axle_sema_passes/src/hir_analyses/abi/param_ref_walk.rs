@@ -2,13 +2,15 @@
 //! pointee is written through and whether it is read.
 //!
 //! Entry: a function body and its receiver id. Exit: [`ParamAccessWalk::written`]
-//! and [`ParamAccessWalk::read`] hold the parameter ids (`ParamId.0`) the body
+//! and [`ParamAccessWalk::read`] hold the parameters the body
 //! writes through / reads through. Escape is not tracked here: the shared
 //! `captured_params` walk owns that verdict, so this pass and the refcount
 //! convention cannot drift. Every unmodelled shape lands on the disqualifying
 //! side, so a bit can only be lost, never falsely kept.
 
 use std::collections::HashSet;
+
+use axle_hir_core::ids::ParamId;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
@@ -22,18 +24,18 @@ use axle_sema_facts::ownership::param::capture;
 /// `captured_params` verdict, computed once by the caller and read alongside
 /// these, so the escape enumeration lives in exactly one place.
 pub(super) struct ParamAccessWalk {
-    /// Parameter ids (`ParamId.0`) whose pointee is written through a
+    /// Parameters whose pointee is written through a
     /// direct write lvalue in the body — disqualifies `readonly`.
-    pub(super) written: HashSet<u32>,
+    pub(super) written: HashSet<ParamId>,
     /// Parameter ids whose pointee is *read* in the body — a read
     /// `Field` / `Index` / `Deref` / `TupleAccess` receiver, a
     /// read-modify-write target, an `ArrayCopy` source, or a
     /// deep-projection write that may load an intermediate pointer.
     /// Disqualifies `writeonly`.
-    pub(super) read: HashSet<u32>,
+    pub(super) read: HashSet<ParamId>,
     /// The receiver parameter id (`self`), when this function is a
     /// method / constructor — so a bare `SelfExpr` roots like `Param`.
-    pub(super) self_id: Option<u32>,
+    pub(super) self_id: Option<ParamId>,
 }
 
 impl ParamAccessWalk {
@@ -123,9 +125,9 @@ impl ParamAccessWalk {
     }
 
     /// The parameter a bare value expression *is*, peeling only casts.
-    fn value_root(&self, e: &HirExpr) -> Option<u32> {
+    fn value_root(&self, e: &HirExpr) -> Option<ParamId> {
         match &e.kind {
-            HirExprKind::Param(id) => Some(id.0),
+            HirExprKind::Param(id) => Some(*id),
             HirExprKind::SelfExpr => self.self_id,
             HirExprKind::Cast(c) => self.value_root(&c.expr),
             _ => None,
@@ -137,7 +139,7 @@ impl ParamAccessWalk {
     ///
     /// Shares [`axle_sema_facts::ownership::param::capture::place_root`] with the
     /// capture walk so the two agree on which parameter a projection addresses.
-    fn write_base_root(&self, e: &HirExpr) -> Option<u32> {
+    fn write_base_root(&self, e: &HirExpr) -> Option<ParamId> {
         capture::place_root(e, self.self_id)
     }
 }
@@ -150,8 +152,8 @@ impl ParamAccessWalk {
 /// descent, so a new sub-expression-bearing variant cannot hide a parameter
 /// from the backstop.
 struct ParamCollector {
-    /// Raw `ParamId.0`s found anywhere in the subtree.
-    params: HashSet<u32>,
+    /// The parameters found anywhere in the subtree.
+    params: HashSet<ParamId>,
     /// A bare `self` receiver appeared; the caller maps it to the receiver id.
     saw_self: bool,
 }
@@ -159,7 +161,7 @@ struct ParamCollector {
 impl HirVisit for ParamCollector {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Param(id) = &expr.kind {
-            self.params.insert(id.0);
+            self.params.insert(*id);
         }
         if matches!(expr.kind, HirExprKind::SelfExpr) {
             self.saw_self = true;

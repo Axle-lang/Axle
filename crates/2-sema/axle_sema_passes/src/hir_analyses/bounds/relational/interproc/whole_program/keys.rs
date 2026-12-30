@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use axle_common::limits;
-use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ids::{FunctionId, ParamId};
 
 use axle_sema_kernel::dataflow::lattice::Lifted;
 use axle_sema_kernel::relational::{self, Dbc, DiffKey, MaxBound, SENTINEL_KEY};
@@ -41,14 +41,14 @@ impl CallSiteRec {
             return Some(SENTINEL_KEY);
         }
         match interface::canonical_term(canonical) {
-            Term::Param(i) => self.args.get(i as usize)?.own,
-            Term::ContainerSize(Place::Param(i)) => self.args.get(i as usize)?.container_size,
-            Term::Len(Place::Param(i)) => self.args.get(i as usize)?.len,
+            Term::Param(i) => self.args.get(i.index())?.own,
+            Term::ContainerSize(Place::Param(i)) => self.args.get(i.index())?.container_size,
+            Term::Len(Place::Param(i)) => self.args.get(i.index())?.len,
             // A callee's `self.<f>` is the caller's `<receiver>.<f>`: the same
             // storage under two spellings, which is exactly what a canonical key
             // exists to bridge.
-            Term::Field(f) => self.recv_fields.get(f as usize)?.own,
-            Term::FieldLen(f) => self.recv_fields.get(f as usize)?.len,
+            Term::Field(f) => self.recv_fields.get(f.index())?.own,
+            Term::FieldLen(f) => self.recv_fields.get(f.index())?.len,
             Term::Zero
             | Term::Local(_)
             | Term::Len(Place::Local(_))
@@ -62,7 +62,7 @@ impl CallSiteRec {
     /// `canonical` names; `None` for any other interface key.
     pub(super) fn literal_for(&self, canonical: u32) -> Option<i128> {
         match interface::canonical_term(canonical) {
-            Term::Param(i) => self.args.get(i as usize)?.literal,
+            Term::Param(i) => self.args.get(i.index())?.literal,
             Term::Zero
             | Term::Local(_)
             | Term::Len(_)
@@ -91,9 +91,9 @@ impl Unit<'_> {
         // The receiver's own fields. A class states its helpers' contracts over
         // them — `self.len + k <= self.cap` — and a basis of parameters alone
         // projects every one of those away before the summary is stored.
-        let fields =
-            (0..interface::RECEIVER_FIELDS).flat_map(|f| [Term::Field(f), Term::FieldLen(f)]);
+        let fields = interface::carried_fields().flat_map(|f| [Term::Field(f), Term::FieldLen(f)]);
         let params = (0..self.param_index_bound())
+            .map(ParamId::new)
             .flat_map(|i| [Term::Param(i), Term::ContainerSize(Place::Param(i))]);
         let sentinel = BasisKey {
             canonical: SENTINEL_KEY,
@@ -113,6 +113,7 @@ impl Unit<'_> {
     /// instantiated on the caller's actual.
     pub(super) fn entry_basis(&self) -> Vec<BasisKey> {
         let lengths = (0..self.param_index_bound())
+            .map(ParamId::new)
             .filter_map(|i| self.basis_key(Term::Len(Place::Param(i))));
         let mut basis = self.interface_basis();
         basis.extend(lengths);

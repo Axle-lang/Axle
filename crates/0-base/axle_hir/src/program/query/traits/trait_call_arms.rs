@@ -11,6 +11,7 @@
 //! the same answer here.
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 
 use crate::program::HirProgram;
@@ -29,7 +30,7 @@ pub struct TraitCallArm {
 pub struct TraitCallSlot {
     pub receiver_trait: TypeId,
     pub slot_trait: TypeId,
-    pub method_index: u32,
+    pub method_index: TraitMethodIndex,
 }
 
 /// A dispatch row shorter than the slot it is asked for: the row table and the
@@ -56,7 +57,7 @@ impl HirProgram {
     pub fn trait_call_arms(
         &self,
         trait_id: TypeId,
-        method_index: u32,
+        method_index: TraitMethodIndex,
         receiver: &HirType,
     ) -> Result<Vec<TraitCallArm>, TraitRowTooShort> {
         self.trait_call_classes(trait_id, receiver)
@@ -64,7 +65,7 @@ impl HirProgram {
             .map(|class| {
                 self.trait_dispatch_rows
                     .get(&(trait_id, class))
-                    .and_then(|bodies| bodies.get(method_index as usize))
+                    .and_then(|bodies| bodies.get(method_index.index()))
                     .map(|&body| TraitCallArm { class, body })
                     .ok_or(TraitRowTooShort)
             })
@@ -92,7 +93,7 @@ impl HirProgram {
                 applied.is_none_or(|args| self.serves_trait_application(class, trait_id, args))
             })
             .collect();
-        classes.sort_by_key(|class| class.0);
+        classes.sort();
         classes
     }
 

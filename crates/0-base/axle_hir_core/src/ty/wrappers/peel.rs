@@ -48,6 +48,25 @@ impl HirType {
         }
     }
 
+    /// [`Self::peel_class_id`], looking through `ptr<T>` as well, wherever the
+    /// pointer sits among the wrappers.
+    ///
+    /// For a question about the object reached: a raw pointer to a container is
+    /// still a container there, however the callee spells its parameter.
+    #[allow(clippy::wildcard_enum_match_arm)] // every non-wrapper shape is `peel_class_id`'s to answer
+    pub fn pointee_class_id(&self) -> Option<TypeId> {
+        match self {
+            HirType::Ptr(Some(inner))
+            | HirType::HeapOwned(inner)
+            | HirType::HeapShared(inner)
+            | HirType::HeapWeak(inner)
+            | HirType::Borrow(inner)
+            | HirType::Nullable(inner)
+            | HirType::ArenaRef(inner, _) => inner.pointee_class_id(),
+            _ => self.peel_class_id(),
+        }
+    }
+
     /// The class id under pointer, nullable and arena wrappers, looking through
     /// a `Future` or `Range` as well: `Future<Node>` and `Range<Node>` name
     /// `Node`. [`Self::peel_class_id`] stops at both, because neither is itself
@@ -60,12 +79,15 @@ impl HirType {
         }
     }
 
-    /// The class id of a non-nullable `HeapOwned<class>` object (`None` for a
-    /// primitive / buffer / shared / borrow / nullable type). The half of
-    /// [`Self::is_heap_owned_object`] that leaves `T | null` out, for a caller
-    /// that must keep a nullable owned field's child on the heap.
+    /// The class id of a `HeapOwned<class>` object that is never null (`None` for a
+    /// primitive / buffer / shared / borrow type).
+    ///
+    /// [`Self::is_heap_owned_object`] accepts a nullable one too, wherever the `null`
+    /// is written. This one leaves it out, for a caller that must keep a nullable owned
+    /// field's child on the heap.
     pub fn owned_object_class(&self) -> Option<TypeId> {
         match self {
+            HirType::HeapOwned(inner) if matches!(**inner, HirType::Nullable(_)) => None,
             HirType::HeapOwned(inner) => inner.peel_class_id(),
             HirType::User(_)
             | HirType::TraitObject { .. }
@@ -109,7 +131,8 @@ impl HirType {
     /// A `T | null` over such an object is one too: the container releases a
     /// nullable owned field with the same `free`, under a null guard.
     pub fn is_heap_owned_object(&self) -> bool {
-        self.peel_nullable().owned_object_class().is_some()
+        let owner = self.peel_nullable();
+        matches!(owner, HirType::HeapOwned(_)) && owner.peel_class_id().is_some()
     }
 
     /// The `T` of a `Future<T>`; `None` for every other shape.
@@ -369,10 +392,11 @@ impl HirType {
 mod tests {
     use super::*;
     use crate::ids::ArenaId;
+    use crate::positions::TypeParamIndex;
     use crate::ty::ArraySize;
 
     /// The class the `Future` / `Range` peeling tests name.
-    const NAMED_CLASS: u32 = 3;
+    const NAMED_CLASS: TypeId = TypeId::new(3);
 
     fn cls() -> HirType {
         HirType::User(TypeId::new(7))
@@ -404,6 +428,10 @@ mod tests {
             HirType::Nullable(Box::new(owned(cls()))).owned_object_class(),
             None
         );
+        assert_eq!(
+            owned(HirType::Nullable(Box::new(cls()))).owned_object_class(),
+            None
+        );
         assert_eq!(owned(HirType::I32).owned_object_class(), None);
         assert_eq!(
             HirType::HeapShared(Box::new(cls())).owned_object_class(),
@@ -415,6 +443,7 @@ mod tests {
     fn test_is_heap_owned_object_reads_through_a_nullable_but_not_a_buffer() {
         assert!(owned(cls()).is_heap_owned_object());
         assert!(HirType::Nullable(Box::new(owned(cls()))).is_heap_owned_object());
+        assert!(owned(HirType::Nullable(Box::new(cls()))).is_heap_owned_object());
         assert!(!owned(HirType::I32).is_heap_owned_object());
         assert!(!HirType::HeapShared(Box::new(cls())).is_heap_owned_object());
         assert!(!cls().is_heap_owned_object());
@@ -447,7 +476,7 @@ mod tests {
             HirType::String,
             HirType::Error,
             HirType::Tuple(vec![HirType::I64].into()),
-            HirType::TypeParam(0),
+            HirType::TypeParam(TypeParamIndex::new(0)),
             HirType::Ptr(None),
         ]
     }
@@ -812,17 +841,47 @@ mod tests {
 
     #[test]
     fn test_peel_class_id_through_future_reads_into_future_and_range() {
-        let class = TypeId::new(NAMED_CLASS);
-        let future = HirType::Future(Box::new(HirType::User(class)));
-        let owned = HirType::HeapOwned(Box::new(HirType::User(class)));
+        let future = HirType::Future(Box::new(HirType::User(NAMED_CLASS)));
+        let owned = HirType::HeapOwned(Box::new(HirType::User(NAMED_CLASS)));
         let range = HirType::Range(Box::new(owned));
-        assert_eq!(future.peel_class_id_through_future(), Some(class));
-        assert_eq!(range.peel_class_id_through_future(), Some(class));
+        assert_eq!(future.peel_class_id_through_future(), Some(NAMED_CLASS));
+        assert_eq!(range.peel_class_id_through_future(), Some(NAMED_CLASS));
         assert_eq!(future.peel_class_id(), None);
     }
 
     #[test]
     fn test_peel_class_id_through_future_declines_a_primitive() {
         assert_eq!(HirType::I32.peel_class_id_through_future(), None);
+    }
+
+    #[test]
+    fn test_pointee_class_id_reaches_the_class_through_every_wrapper() {
+        let class = TypeId::new(4);
+        let user = || Box::new(HirType::User(class));
+        let types = [
+            HirType::User(class),
+            HirType::HeapOwned(user()),
+            HirType::HeapShared(user()),
+            HirType::HeapWeak(user()),
+            HirType::Borrow(user()),
+            HirType::Nullable(user()),
+            HirType::ArenaRef(user(), crate::ids::ArenaId::new(0)),
+            HirType::Ptr(Some(user())),
+            HirType::Nullable(Box::new(HirType::Ptr(Some(user())))),
+        ];
+        for ty in types {
+            assert_eq!(ty.pointee_class_id(), Some(class), "{ty:?}");
+        }
+    }
+
+    #[test]
+    fn test_pointee_class_id_stops_at_what_is_not_a_class() {
+        let array_of_class = HirType::Array {
+            elem: Box::new(HirType::User(TypeId::new(4))),
+            size: crate::ty::ArraySize::Dynamic,
+        };
+        for ty in [HirType::I64, HirType::Ptr(None), array_of_class] {
+            assert_eq!(ty.pointee_class_id(), None, "{ty:?}");
+        }
     }
 }

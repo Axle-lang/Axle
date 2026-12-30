@@ -43,7 +43,7 @@ pub(crate) fn receiver_base_ptr<'ctx, 'hir>(
             let s = cg.resolve_local(id, ctx_hint::INDEX_RECEIVER)?;
             match s {
                 slot::LocalSlot::Alloca(a) => {
-                    cached_heap_pointer_payload(cg, &receiver.ty, a.ptr(), HeapPtrSlot::Local(id.0))
+                    cached_heap_pointer_payload(cg, &receiver.ty, a.ptr(), HeapPtrSlot::Local(id))
                 }
                 slot::LocalSlot::Direct(v) => direct_slot_ptr(v, receiver),
             }
@@ -54,7 +54,7 @@ pub(crate) fn receiver_base_ptr<'ctx, 'hir>(
                 slot::ParamSlot::Direct(v) => return direct_slot_ptr(v, receiver),
                 slot::ParamSlot::Alloca(a) => a.ptr(),
             };
-            let key = HeapPtrSlot::Param(id.0);
+            let key = HeapPtrSlot::Param(id);
             // A static `T[N]` param crosses the ABI as an opaque pointer, so its
             // alloca holds the caller's buffer, which
             // `cached_heap_pointer_payload` would not load.

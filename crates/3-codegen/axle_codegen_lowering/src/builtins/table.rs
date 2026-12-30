@@ -86,8 +86,8 @@ pub(crate) fn build_builtin_dispatcher<'ctx, 'hir>(
             let id = builtins::id_for(name)
                 .ok_or_else(|| internal_err(msg::builtin_registry_name_unknown(name)))?;
             let arity = builtins::arity_for(id)
-                .ok_or_else(|| internal_err(msg::builtin_spec_missing_arity(id.0)))?;
-            Ok((id.0, arity.to_kernel(), lower))
+                .ok_or_else(|| internal_err(msg::builtin_spec_missing_arity(id)))?;
+            Ok((u32::from(id), arity.to_kernel(), lower))
         })
         .collect::<Result<Vec<_>, CodegenError>>()?;
     Ok(BuiltinDispatcher::from_entries(entries))

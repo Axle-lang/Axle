@@ -41,7 +41,7 @@ use axle_hir_core::verdict::ParamPassing;
 use axle_hir::program::{HirField, HirFunction, HirParameter, HirProgram, HirTypeDef};
 use axle_sema_decisions::{record, recording, Blocker, Decision, Outcome, Subject};
 
-use super::uses::{FunctionValues, Offence, Offences, SelfCalls};
+use super::uses::{calls_itself, FunctionValues, Offence, Offences};
 
 #[cfg(test)]
 #[path = "read_only_tests.rs"]
@@ -236,7 +236,7 @@ impl<'a> Judge<'a> {
             return shared("a trait slot can select it, and the contract's callers pass by value");
         }
 
-        if SelfCalls::found_in(self.program, f) {
+        if calls_itself(self.program, f) {
             return Some(Refusal {
                 blocker: Blocker::FunctionCallsItself,
                 why: "its tail-call rewrite owns the by-value shape of every parameter",

@@ -35,15 +35,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::{CrateId, ParamId, TypeId};
-use axle_hir_core::naming;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::HirFunctionKind;
+use axle_hir_core::ids::{CrateId, TypeId};
 
-use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::program::{HirProgram, HirTypeDef};
 
 use crate::hir_analyses::ffi_string_ownership::OwnedStringFacts;
-use crate::hir_passes::LocalMinter;
+use crate::hir_passes::memory::slot_tables::SlotTables;
 
 pub(crate) mod enum_teardown;
 mod explicit_tail;
@@ -56,7 +53,7 @@ mod stamp;
 mod teardown_set;
 
 use explicit_tail::ExplicitTail;
-use plan::{build_body, plan_for_class, DtorFacts, DtorPlan};
+use plan::{plan_for_class, DtorFacts, DtorPlan};
 use stamp::stamp_dtor_origins;
 use teardown_set::TeardownSet;
 
@@ -97,13 +94,15 @@ pub(crate) fn run(program: &mut HirProgram) {
         let trait_ids = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
         let facts = DtorFacts {
             explicit: teardowns.explicit(),
-            all_dtors: teardowns.all(),
+            slots: SlotTables {
+                destructors: teardowns.all(),
+                traits: &trait_ids,
+                types: &program.types,
+                handle_classes: &program.stdlib_handle_classes,
+            },
             owned_string: &program.owned_string_array_fields,
             owned_strings: &payloads.owned_strings,
-            trait_ids: &trait_ids,
             shared_slots: &payloads.shared_slots,
-            types: &program.types,
-            handle_classes: &program.stdlib_handle_classes,
         };
         let plans = synthesis_plans(program, &teardowns, &facts);
         let tails = ExplicitTail::of_program(program, &teardowns, &facts, string_facts.ownership());
@@ -119,36 +118,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             tail.append(program, &mut ids);
         }
         for plan in plans {
-            // A synthesised destructor starts with no locals; those its release
-            // statements bind are the only ones it has.
-            let mut minter = LocalMinter::from_seed(0);
-            let body = build_body(
-                &mut ids,
-                &mut minter,
-                plan.class_id,
-                plan.span,
-                &plan.owned,
-                plan.chain_base,
-            );
-            let mut destructor = HirFunction {
-                name: naming::dtor_of(&plan.class_name),
-                kind: HirFunctionKind::Destructor {
-                    class: plan.class_id,
-                    self_param: ParamId::new(0),
-                },
-                // The receiver crosses the ABI as a pointer, like every method and
-                // explicit destructor: the `StackDtor` and refcount-drop call sites
-                // pass the object pointer, so a by-value parameter would mis-decode
-                // it and free garbage.
-                params: vec![HirParameter::self_ptr(plan.class_id, plan.span)],
-                return_type: HirType::Unit,
-                body,
-                span: plan.span,
-                crate_id: plan.crate_id,
-                ..Default::default()
-            };
-            minter.commit_to(&mut destructor);
-            program.push_function(destructor);
+            program.push_function(plan.into_function(&mut ids));
         }
         program.restore_node_id_allocator(ids);
     }

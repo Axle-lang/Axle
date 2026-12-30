@@ -112,7 +112,7 @@ mod tests {
 
     use super::*;
 
-    const MINTED: u32 = 7;
+    const MINTED: HirNodeId = HirNodeId::new(7);
 
     fn step_with(id: HirNodeId) -> HirExpr {
         HirExpr::new(id, Span::dummy(), HirType::I64, HirExprKind::IntLiteral(1))
@@ -131,8 +131,8 @@ mod tests {
     fn test_guarded_steps_record_keeps_a_minted_id() {
         let body = HirBlock::default();
         let mut scan = Scan::over(&body);
-        scan.record(&step_with(HirNodeId::new(MINTED)));
+        scan.record(&step_with(MINTED));
         let guarded = GuardedSteps { sites: scan.sites };
-        assert!(guarded.guards(&step_with(HirNodeId::new(MINTED))));
+        assert!(guarded.guards(&step_with(MINTED)));
     }
 }

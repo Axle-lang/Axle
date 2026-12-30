@@ -11,12 +11,12 @@ use axle_hir::program::{HirFunction, HirProgram};
 use super::OwnershipFacts;
 
 /// The class the owned arguments and results point at.
-const CLASS: u32 = 1;
+const CLASS: TypeId = TypeId::new(1);
 /// The position of the owned argument in every call built here.
 const OWNED_AT: usize = 1;
 
 fn owned() -> HirType {
-    HirType::HeapOwned(Box::new(HirType::User(TypeId::new(CLASS))))
+    HirType::HeapOwned(Box::new(HirType::User(CLASS)))
 }
 
 fn local(id: u32, ty: HirType) -> HirExpr {
@@ -135,7 +135,7 @@ fn test_result_alias_input_chain_stops_at_a_call_that_is_not_its_argument() {
         HirNodeId::new(2),
         Span::dummy(),
         owned(),
-        HirExprKind::Call(call(HirCallTarget::Constructor(TypeId::new(CLASS)))),
+        HirExprKind::Call(call(HirCallTarget::Constructor(CLASS))),
     );
     let outer = HirCallExpr {
         target: HirCallTarget::Function(callee),
@@ -161,7 +161,7 @@ fn test_result_alias_indirect_call_names_every_argument_holding_a_pointer() {
 fn test_result_alias_constructor_builtin_and_extern_name_no_argument() {
     let (facts, _) = facts_with_callee(None);
     for target in [
-        HirCallTarget::Constructor(TypeId::new(CLASS)),
+        HirCallTarget::Constructor(CLASS),
         HirCallTarget::Builtin(BuiltinId::new(0)),
         HirCallTarget::Import(ImportId::new(0)),
     ] {

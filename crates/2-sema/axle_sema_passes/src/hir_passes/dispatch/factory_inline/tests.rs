@@ -1,10 +1,12 @@
 use axle_common::{Mutability, OwnershipKind};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirAllocation, HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTypeDef};
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
@@ -390,20 +392,9 @@ fn calls_ending(program: &HirProgram, function: &str, suffix: &str) -> usize {
 /// Whether `function`'s body still reads `self`: a spliced method body that kept
 /// one would read a receiver the caller does not have.
 fn reads_self(program: &HirProgram, function: &str) -> bool {
-    struct SelfReads {
-        found: bool,
-    }
-    impl HirVisit for SelfReads {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if matches!(e.kind, HirExprKind::SelfExpr) {
-                self.found = true;
-            }
-            walk_hir_expr(self, e);
-        }
-    }
-    let mut reads = SelfReads { found: false };
-    reads.visit_block(&crate::tests::user_fn(program, function).body);
-    reads.found
+    crate::tests::user_fn(program, function)
+        .body
+        .any_expr(|e| Probe::found_when(matches!(e.kind, HirExprKind::SelfExpr)))
 }
 
 fn analysed(source: &str) -> HirProgram {
@@ -516,7 +507,7 @@ fn test_run_trait_method_call_is_not_spliced() {
         HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::TraitMethod {
                 trait_id: node,
-                method_index: 0,
+                method_index: TraitMethodIndex::new(0),
             },
             args: vec![HirExpr::new(
                 HirNodeId::new(6),

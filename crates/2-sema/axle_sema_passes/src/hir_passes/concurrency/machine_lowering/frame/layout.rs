@@ -23,6 +23,7 @@ use axle_hir_core::naming::{
     machine_deadline_field_name, machine_frame_name, machine_pend_field_name, Visibility,
     MACHINE_STATE_FIELD, MACHINE_STATE_FIELD_INDEX,
 };
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{FrameFieldDrop, SlotClaim, SlotDropKind};
 
@@ -34,14 +35,14 @@ use axle_hir::stmt::ReleasedStorage;
 /// lands. Pend slots are appended on demand by the segmenter.
 pub(in super::super) struct FrameLayout {
     pub(in super::super) type_id: TypeId,
-    pub(super) params: HashMap<ParamId, u32>,
+    pub(super) params: HashMap<ParamId, FieldIndex>,
     /// The receiver's `ParamId` when the function is an instance method.
     /// The body spells a receiver read `HirExprKind::SelfExpr`, never
     /// `Param(id)`, so the rewriter needs this to find the promoted field;
     /// without it `self.field` reads off the frame pointer instead of the
     /// object. `None` for a free function or a static method.
     pub(super) self_param: Option<ParamId>,
-    pub(in super::super) locals: HashMap<LocalId, u32>,
+    pub(in super::super) locals: HashMap<LocalId, FieldIndex>,
     /// The frame fields **no scope exit in the body releases**, so the teardown
     /// is the last releaser of each — the locals flagged `owns_ffi_string`.
     ///
@@ -53,9 +54,7 @@ pub(in super::super) struct FrameLayout {
     /// The field index the first wait slot takes: every field from here on is a
     /// handle or a deadline a wait filed, since only the segmenter appends after
     /// the layout is built.
-    first_wait_slot_index: u32,
-    /// Next free field index.
-    next_index: u32,
+    first_wait_slot_index: FieldIndex,
 }
 
 impl FrameLayout {
@@ -81,7 +80,7 @@ impl FrameLayout {
     }
 
     /// The frame fields that hold `locals`.
-    pub(in super::super) fn fields_of(&self, locals: &HashSet<LocalId>) -> HashSet<u32> {
+    pub(in super::super) fn fields_of(&self, locals: &HashSet<LocalId>) -> HashSet<FieldIndex> {
         locals
             .iter()
             .filter_map(|local| self.locals.get(local).copied())
@@ -98,7 +97,7 @@ impl FrameLayout {
     pub(in super::super) fn moved_in_param_drops(
         &self,
         params: &[HirParameter],
-        handed_on: &HashSet<u32>,
+        handed_on: &HashSet<FieldIndex>,
         handle_classes: &HashSet<TypeId>,
     ) -> Vec<FrameFieldDrop> {
         params
@@ -129,7 +128,7 @@ impl FrameLayout {
         program: &mut HirProgram,
         handle_ty: HirType,
         span: Span,
-    ) -> Option<u32> {
+    ) -> Option<FieldIndex> {
         self.add_slot(program, machine_pend_field_name, handle_ty, span)
     }
 
@@ -138,37 +137,35 @@ impl FrameLayout {
         &mut self,
         program: &mut HirProgram,
         span: Span,
-    ) -> Option<u32> {
+    ) -> Option<FieldIndex> {
         self.add_slot(program, machine_deadline_field_name, HirType::I64, span)
     }
 
     /// Append a slot to the frame struct and return its field index.
     ///
-    /// The index is committed only when the push succeeds: `next_index`
-    /// advances after the field lands, so a returned index always names a
-    /// field that exists (a stale index would make codegen emit a
-    /// `struct_gep` past the frame bounds — silent heap corruption).
+    /// The index is read off the struct the field is pushed into, so it always names
+    /// a field that exists (a stale one would make codegen emit a `struct_gep` past
+    /// the frame bounds — silent heap corruption).
     /// `None` when `type_id` does not resolve to its `Struct` — a
     /// `build_for` / `push_type` drift the caller surfaces as a diagnostic
     /// (E0001) rather than an ICE, keeping the pass infallible for the
     /// pipeline.
     fn add_slot(
-        &mut self,
+        &self,
         program: &mut HirProgram,
-        name_at: fn(u32) -> String,
+        name_at: fn(FieldIndex) -> String,
         ty: HirType,
         span: Span,
-    ) -> Option<u32> {
-        let idx = self.next_index;
+    ) -> Option<FieldIndex> {
         let fields = frame_fields_mut(program, self.type_id)?;
+        let index = FieldIndex::at(fields.len());
         fields.push(HirField {
-            name: name_at(idx),
+            name: name_at(index),
             ty,
             span,
             visibility: Visibility::Public,
         });
-        self.next_index += 1;
-        Some(idx)
+        Some(index)
     }
 }
 
@@ -179,7 +176,7 @@ impl FrameLayout {
 /// propagates the `None` as a typed internal diagnostic (E0001) instead
 /// of aborting, so a synthesis drift is a reported compiler bug.
 fn frame_fields_mut(program: &mut HirProgram, tid: TypeId) -> Option<&mut Vec<HirField>> {
-    let (_, def) = program.types.get_mut(tid.0 as usize)?;
+    let (_, def) = program.types.get_mut(tid.index())?;
     if let HirTypeDef::Struct { fields, .. } = def {
         Some(fields)
     } else {
@@ -195,7 +192,7 @@ pub(in super::super) fn build_for(program: &mut HirProgram, idx: usize, span: Sp
     // The state word occupies `MACHINE_STATE_FIELD_INDEX`; pushing it first
     // into the empty vec is what makes that index hold.
     let mut fields = Vec::new();
-    debug_assert_eq!(fields.len() as u32, MACHINE_STATE_FIELD_INDEX);
+    debug_assert_eq!(fields.len(), MACHINE_STATE_FIELD_INDEX.index());
     fields.push(HirField {
         name: MACHINE_STATE_FIELD.to_string(),
         ty: HirType::I64,
@@ -205,7 +202,7 @@ pub(in super::super) fn build_for(program: &mut HirProgram, idx: usize, span: Sp
     let self_param = f.kind.self_param();
     let mut params = HashMap::new();
     for p in &f.params {
-        params.insert(p.id, fields.len() as u32);
+        params.insert(p.id, FieldIndex::at(fields.len()));
         fields.push(HirField {
             name: p.name.clone(),
             ty: p.ty.clone(),
@@ -221,7 +218,7 @@ pub(in super::super) fn build_for(program: &mut HirProgram, idx: usize, span: Sp
         .iter()
         .filter(|l| !bound_by_patterns.contains(&l.id))
     {
-        let field_index = fields.len() as u32;
+        let field_index = FieldIndex::at(fields.len());
         locals.insert(l.id, field_index);
         if l.owns_ffi_string {
             sole_owned_fields.push(FrameFieldDrop {
@@ -237,7 +234,7 @@ pub(in super::super) fn build_for(program: &mut HirProgram, idx: usize, span: Sp
             visibility: Visibility::Public,
         });
     }
-    let next_index = fields.len() as u32;
+    let first_wait_slot_index = FieldIndex::at(fields.len());
     let name = machine_frame_name(&f.name);
     // The coroutine frame is a pure data layout — state word, moved-in params,
     // frame-resident locals, pending-handle slots — accessed only through the
@@ -262,8 +259,7 @@ pub(in super::super) fn build_for(program: &mut HirProgram, idx: usize, span: Sp
         self_param,
         locals,
         sole_owned_fields,
-        first_wait_slot_index: next_index,
-        next_index,
+        first_wait_slot_index,
     }
 }
 
@@ -324,9 +320,14 @@ mod tests {
         assert_eq!(fields[0].ty, HirType::I64);
         assert_eq!(fields[1].name, "x", "param follows the state word");
         assert_eq!(fields[2].name, "r", "local follows the params");
-        assert_eq!(layout.params.get(&ParamId::new(0)), Some(&1));
-        assert_eq!(layout.locals.get(&LocalId::new(0)), Some(&2));
-        assert_eq!(layout.next_index, 3, "pend slots grow from past the locals");
+        assert_eq!(
+            layout.params.get(&ParamId::new(0)),
+            Some(&FieldIndex::new(1))
+        );
+        assert_eq!(
+            layout.locals.get(&LocalId::new(0)),
+            Some(&FieldIndex::new(2))
+        );
     }
 
     /// A `for-of` over nothing in particular, which stores `x` itself.
@@ -366,7 +367,10 @@ mod tests {
         let layout = build_for(&mut p, 0, sp());
 
         assert_eq!(layout.locals.get(&BOUND), None);
-        assert_eq!(layout.locals.get(&LocalId::new(0)), Some(&2));
+        assert_eq!(
+            layout.locals.get(&LocalId::new(0)),
+            Some(&FieldIndex::new(2))
+        );
     }
 
     #[test]
@@ -375,23 +379,26 @@ mod tests {
         let mut layout = build_for(&mut p, 0, sp());
         let first = layout.add_pend_slot(&mut p, HirType::Future(Box::new(HirType::I32)), sp());
         let second = layout.add_pend_slot(&mut p, HirType::Future(Box::new(HirType::I64)), sp());
-        assert_eq!(first, Some(3), "first pend slot lands past the locals");
-        assert_eq!(second, Some(4), "the second is contiguous with the first");
+        assert_eq!(
+            first,
+            Some(FieldIndex::new(3)),
+            "first pend slot lands past the locals"
+        );
+        assert_eq!(
+            second,
+            Some(FieldIndex::new(4)),
+            "the second is contiguous with the first"
+        );
         let HirTypeDef::Struct { fields, .. } = p.type_def(layout.type_id) else {
             panic!("frame must be a Struct");
         };
         assert_eq!(fields.len(), 5, "state + param + local + two pend slots");
         assert!(fields[3].name.starts_with("__pend"));
         assert!(fields[4].name.starts_with("__pend"));
-        assert_eq!(
-            layout.next_index, 5,
-            "index advances once per successful push"
-        );
     }
 
     /// A `FrameLayout` whose `type_id` resolves to a non-`Struct` def yields
-    /// `None` (a reported compiler bug) rather than a `.expect` panic. The
-    /// index counter must not advance on a failed push.
+    /// `None` (a reported compiler bug) rather than a `.expect` panic.
     #[test]
     fn test_add_pend_slot_non_struct_frame_returns_none() {
         let mut p = HirProgram::new();
@@ -406,17 +413,12 @@ mod tests {
             params: HashMap::new(),
             locals: HashMap::new(),
             sole_owned_fields: Vec::new(),
-            first_wait_slot_index: 0,
-            next_index: 1,
+            first_wait_slot_index: FieldIndex::new(0),
         };
         let result = layout.add_pend_slot(&mut p, HirType::Future(Box::new(HirType::I32)), sp());
         assert_eq!(
             result, None,
             "a non-Struct frame is a drift, reported not an ICE"
-        );
-        assert_eq!(
-            layout.next_index, 1,
-            "a failed push must not advance the field index"
         );
     }
 }

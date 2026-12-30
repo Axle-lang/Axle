@@ -57,8 +57,7 @@ impl HirVisitMut for Respecialise<'_> {
         let still_generic = self
             .ctx
             .program
-            .functions
-            .get(fid.0 as usize)
+            .try_function(fid)
             .is_some_and(|f| !f.type_params.is_empty());
         if still_generic {
             call.target = HirCallTarget::Function(free_fn::instantiate(self.ctx, fid, self.args));

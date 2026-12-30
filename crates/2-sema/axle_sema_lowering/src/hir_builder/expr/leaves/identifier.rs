@@ -22,9 +22,7 @@ use axle_hir::expr::{HirCastExpr, HirExpr, HirExprKind, HirFieldExpr};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::access::self_field_ref;
-use crate::hir_builder::null_scope::NullKey;
 use crate::hir_builder::scope::SymbolKind;
-use crate::hir_builder::type_scope::TypeKey;
 
 pub(crate) fn check(ctx: &mut LowerCtx, name: &str, span: Span) -> HirExpr {
     // `__`-prefixed identifiers are reserved for the compiler and
@@ -104,12 +102,8 @@ fn nullable_smart_cast(
     let HirType::Nullable(inner) = declared else {
         return None;
     };
-    let nkey = match kind {
-        HirExprKind::Local(id) => NullKey::Local(*id),
-        HirExprKind::Param(id) => NullKey::Param(*id),
-        _ => return None,
-    };
-    if !ctx.fn_ctx.null_scope.is_non_null(nkey) {
+    let binding = kind.named_binding()?;
+    if !ctx.fn_ctx.null_scope.is_non_null(binding) {
         return None;
     }
     // Compose with the strict-subclass narrowing: a `T | null` binding
@@ -139,12 +133,10 @@ fn nullable_smart_cast(
 /// an unrelated class — so a redundant `if (dog is Animal)` can't
 /// downgrade `dog`'s view to `Animal`.
 fn narrowed_read_type(ctx: &LowerCtx, kind: &HirExprKind, declared: HirType) -> HirType {
-    let key = match kind {
-        HirExprKind::Local(id) => TypeKey::Local(*id),
-        HirExprKind::Param(id) => TypeKey::Param(*id),
-        _ => return declared,
-    };
-    let Some(narrowed) = ctx.fn_ctx.type_scope.narrowed(key) else {
+    let proven = kind
+        .named_binding()
+        .and_then(|binding| ctx.fn_ctx.type_scope.narrowed(binding));
+    let Some(narrowed) = proven else {
         return declared;
     };
     let (Some(n), Some(d)) = (narrowed.peel_class_id(), declared.peel_class_id()) else {
@@ -178,7 +170,7 @@ fn narrowed_read_type(ctx: &LowerCtx, kind: &HirExprKind, declared: HirType) -> 
 /// diagnostic rather than minting an ill-typed value.
 fn try_resolve_as_fn_value(ctx: &mut LowerCtx, name: &str, span: Span) -> Option<HirExpr> {
     let fid = ctx.naming.ids.lookup_function(name)?;
-    let func = ctx.program.functions.get(fid.0 as usize)?;
+    let func = ctx.program.try_function(fid)?;
     if !func.type_params.is_empty() {
         return None;
     }
@@ -229,7 +221,7 @@ mod tests {
         let HirExprKind::Local(id) = e.kind else {
             panic!("expected Local");
         };
-        assert_eq!(id.0, 3);
+        assert_eq!(u32::from(id), 3);
     }
 
     #[test]
@@ -248,7 +240,7 @@ mod tests {
         let HirExprKind::Param(id) = e.kind else {
             panic!("expected Param");
         };
-        assert_eq!(id.0, 7);
+        assert_eq!(u32::from(id), 7);
     }
 
     #[test]

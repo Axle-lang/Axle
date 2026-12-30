@@ -93,6 +93,7 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{
         AccessBytes, BoundsCheckPolicy, HirFunctionKind, HirLenSource, IndexSignedness,
@@ -464,7 +465,7 @@ mod tests {
     fn field_store(receiver: HirExpr, origin: axle_hir_core::ids::TypeId) -> HirStmt {
         let target = HirLValue::Field {
             receiver: Box::new(receiver),
-            index: 0,
+            index: FieldIndex::new(0),
             origin,
             bytes: AccessBytes::default(),
         };

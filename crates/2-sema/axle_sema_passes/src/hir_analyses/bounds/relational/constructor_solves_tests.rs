@@ -4,15 +4,17 @@
 //! Driven through the real front-end: the solve reads the body sema produces,
 //! so a hand-built constructor would only prove agreement with a model of it.
 
+use axle_hir_core::positions::FieldIndex;
+
 use crate::hir_analyses::relational::{
     constructor_field_relations, constructor_verdicts, verified_class_edges, ExitVerdict, Term,
 };
 use crate::tests::analyze_code;
 
-const CAP: Term = Term::Field(0);
-const MASK: Term = Term::Field(1);
+const CAP: Term = Term::Field(FieldIndex::new(0));
+const MASK: Term = Term::Field(FieldIndex::new(1));
 /// A field index `Ring` does not declare.
-const UNDECLARED: Term = Term::Field(7);
+const UNDECLARED: Term = Term::Field(FieldIndex::new(7));
 
 /// `mask == cap - 1`, established by the constructor and broken by nothing.
 const RING: &str = r#"

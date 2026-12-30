@@ -25,6 +25,8 @@
 use std::ops::Deref;
 use std::slice::Iter;
 
+use crate::positions::FieldIndex;
+
 use super::HirType;
 
 /// The names written on a tuple's positions, parallel to its elements.
@@ -154,12 +156,12 @@ impl TupleShape {
 
     /// The position `name` was written at, or `None` when no position
     /// carries it.
-    pub fn index_of(&self, name: &str) -> Option<u32> {
+    pub fn index_of(&self, name: &str) -> Option<FieldIndex> {
         self.labels.as_ref().and_then(|l| {
             l.names
                 .iter()
                 .position(|n| n.as_deref() == Some(name))
-                .map(|i| i as u32)
+                .map(FieldIndex::at)
         })
     }
 
@@ -221,8 +223,8 @@ mod tests {
             vec![HirType::I32, HirType::F64],
             vec![Some("w".into()), Some("h".into())],
         );
-        assert_eq!(t.index_of("w"), Some(0));
-        assert_eq!(t.index_of("h"), Some(1));
+        assert_eq!(t.index_of("w"), Some(FieldIndex::new(0)));
+        assert_eq!(t.index_of("h"), Some(FieldIndex::new(1)));
         assert_eq!(t.index_of("d"), None);
     }
 
@@ -241,7 +243,7 @@ mod tests {
         );
         let widened = t.map_elems(|_| HirType::I64);
         assert_eq!(widened.elems, vec![HirType::I64, HirType::I64]);
-        assert_eq!(widened.index_of("h"), Some(1));
+        assert_eq!(widened.index_of("h"), Some(FieldIndex::new(1)));
     }
 
     #[test]

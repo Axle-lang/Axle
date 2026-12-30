@@ -27,7 +27,7 @@ pub fn class_declares_trait(
     class_id: TypeId,
     iface: TypeId,
 ) -> bool {
-    let def = |id: TypeId| types.get(id.0 as usize).map(|(_, d)| d);
+    let def = |id: TypeId| types.get(id.index()).map(|(_, d)| d);
     let mut cur = Some(class_id);
     for _ in 0..axle_common::limits::MAX_INHERITANCE_DEPTH {
         let Some(class) = cur else { return false };
@@ -67,7 +67,7 @@ pub fn trait_chain_reaches(types: &[(TypeId, HirTypeDef)], start: TypeId, target
             continue;
         }
         visited.push(i);
-        if let Some(HirTypeDef::Trait { extends, .. }) = types.get(i.0 as usize).map(|(_, d)| d) {
+        if let Some(HirTypeDef::Trait { extends, .. }) = types.get(i.index()).map(|(_, d)| d) {
             stack.extend_from_slice(extends);
         }
     }

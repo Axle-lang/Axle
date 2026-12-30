@@ -31,7 +31,7 @@ use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedS
 pub(super) struct FateTables<'a> {
     /// Callee parameter conventions, and what a constructor keeps.
     pub(super) ownership: &'a OwnershipFacts,
-    /// What each function leaves its caller holding, by `FunctionId.0`.
+    /// What each function leaves its caller holding, by `FunctionId`.
     pub(super) returns_fresh: &'a [ReturnedStorage],
     /// The classes and structs with a registered destructor.
     pub(super) destructors: &'a HashSet<TypeId>,
@@ -125,7 +125,7 @@ impl FateTables<'_> {
             return None;
         };
         let fid = self.ownership.resolve(&call.target)?;
-        self.returns_fresh.get(fid as usize).copied()
+        self.returns_fresh.get(fid.index()).copied()
     }
 
     /// `true` when the launched target keeps argument `index` past its return:
@@ -137,14 +137,16 @@ impl FateTables<'_> {
             HirExprKind::Call(call) => self.ownership.retains_arg(&call.target, index),
             _ => launched
                 .allocation_ctor_fid()
-                .is_none_or(|fid| self.ownership.ctor_keep_of_fid(fid.0, index).retains()),
+                .is_none_or(|fid| self.ownership.ctor_keep_of_fid(fid, index).retains()),
         }
     }
 
     /// The handover `arg` gets whatever statement it sits in.
     ///
     /// A strong reference is co-owned: a name the frame keeps is raised for
-    /// the task, a fresh reference is handed over. A handle is abandoned.
+    /// the task, a fresh reference is handed over. A handle held by a local is
+    /// abandoned to the task; one read out of a field or an element stays its
+    /// holder's to close.
     ///
     /// A fresh value nobody names — `spawn f(new Obj())` — is transferred,
     /// since no frame release exists for it to replace. A named owned value is
@@ -160,7 +162,7 @@ impl FateTables<'_> {
             // A name is always raised: its binding keeps its own dec, so a
             // reading that took it for a fresh count would drop it twice.
             let count = match classify_init(arg, local_tys) {
-                RcInitSource::SoleOwner if !names_a_binding(arg) => CountSource::Handed,
+                RcInitSource::SoleOwner if !arg.peel_casts().is_pure_leaf() => CountSource::Handed,
                 RcInitSource::SoleOwner
                 | RcInitSource::AliasIncDue(_)
                 | RcInitSource::AliasIncImpossible => CountSource::Raised,
@@ -215,13 +217,4 @@ impl FateTables<'_> {
         ty.sole_owned_class_id()
             .is_some_and(|id| self.handles.contains(&id))
     }
-}
-
-/// `true` when `arg` reads a binding — a local, a parameter or the receiver —
-/// through nothing but casts.
-fn names_a_binding(arg: &HirExpr) -> bool {
-    matches!(
-        arg.peel_casts().kind,
-        HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
-    )
 }

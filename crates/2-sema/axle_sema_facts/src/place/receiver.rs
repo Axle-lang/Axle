@@ -1,9 +1,9 @@
-//! The **shallow** root of a receiver, and the `(root, field)` key a place is
-//! addressed by.
+//! The **shallow** root of a receiver, and the field that hangs off it: the key a
+//! place is addressed by.
 //!
 //! # Not [`axle_hir::expr::HirExpr::root_binding`]
 //!
-//! [`RootBinding`](axle_hir::expr::RootBinding) answers *which slot does this
+//! [`Binding`](axle_hir::expr::Binding) answers *which slot does this
 //! chain ultimately write through*, and descends `Deref` / `AddrOf` to find it.
 //!
 //! This module answers a different question — *which receiver is this field
@@ -23,9 +23,12 @@
 //! One key, one answer: the day the two differed, one would see two places
 //! where the other saw one, and the storage would get two releases or none.
 
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::positions::FieldIndex;
+
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 
-/// Root of a simple place expression — enough to match a field READ
+/// What a field hangs off, when that is a simple place — enough to match a field READ
 /// (`let b = self.f`) against a later field STORE (`self.f = …`) of the same
 /// field within one function.
 ///
@@ -33,42 +36,60 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 /// declines whatever it was going to conclude, which is the conservative
 /// direction on both sides.
 #[derive(PartialEq, Eq, Hash, Clone, Copy, Debug, PartialOrd, Ord)]
-pub enum PlaceRoot {
+pub enum FieldHolder {
     /// The method's `self` receiver.
     SelfRecv,
-    /// A bare local / parameter receiver.
-    Local(u32),
+    /// A bare local receiver.
+    Local(LocalId),
 }
 
-/// The root of a receiver place, over the wrapper set
-/// [`HirExpr::peel_transparent`] defines — so a read key and the store key it
-/// must match cannot disagree on what counts as a wrapper.
-pub fn receiver_root(expr: &HirExpr) -> Option<PlaceRoot> {
-    match &expr.peel_transparent().kind {
-        HirExprKind::SelfExpr => Some(PlaceRoot::SelfRecv),
-        HirExprKind::Local(id) => Some(PlaceRoot::Local(id.0)),
-        _ => None,
+impl FieldHolder {
+    /// The root `receiver` is, over the wrapper set
+    /// [`HirExpr::peel_transparent`] defines — so a read key and the store key it
+    /// must match cannot disagree on what counts as a wrapper.
+    pub fn of(receiver: &HirExpr) -> Option<Self> {
+        match &receiver.peel_transparent().kind {
+            HirExprKind::SelfExpr => Some(Self::SelfRecv),
+            HirExprKind::Local(id) => Some(Self::Local(*id)),
+            _ => None,
+        }
     }
 }
 
-/// The `(receiver-root, field-index)` key of a field-projection READ
-/// (`self.f`, `local.f`), peeling wrappers. `None` for an element projection
-/// (`arr[i]`) or a complex receiver.
-pub fn projection_field_key(init: &HirExpr) -> Option<(PlaceRoot, u32)> {
-    match &init.peel_transparent().kind {
-        HirExprKind::Field(fe) => Some((receiver_root(&fe.receiver)?, fe.index)),
-        _ => None,
-    }
+/// One field of a receiver with a root: `self.f`, `x.f`.
+#[derive(PartialEq, Eq, Hash, Clone, Copy, Debug)]
+pub struct RootedField {
+    /// What the field hangs off.
+    pub holder: FieldHolder,
+    /// Flattened field index.
+    pub index: FieldIndex,
 }
 
-/// The `(receiver-root, field-index)` key of a field STORE, matching
-/// [`projection_field_key`] of the corresponding read.
-pub fn lvalue_field_key(lv: &HirLValue) -> Option<(PlaceRoot, u32)> {
-    match lv {
-        HirLValue::Field {
-            receiver, index, ..
-        } => Some((receiver_root(receiver)?, *index)),
-        _ => None,
+impl RootedField {
+    /// The field `value` reads, through its wrappers. `None` for an element
+    /// projection (`arr[i]`) or a complex receiver.
+    pub fn read_by(value: &HirExpr) -> Option<Self> {
+        match &value.peel_transparent().kind {
+            HirExprKind::Field(read) => Some(Self {
+                holder: FieldHolder::of(&read.receiver)?,
+                index: read.index,
+            }),
+            _ => None,
+        }
+    }
+
+    /// The field a store into `target` writes, equal to [`Self::read_by`] of the
+    /// read it displaces.
+    pub fn stored_by(target: &HirLValue) -> Option<Self> {
+        match target {
+            HirLValue::Field {
+                receiver, index, ..
+            } => Some(Self {
+                holder: FieldHolder::of(receiver)?,
+                index: *index,
+            }),
+            _ => None,
+        }
     }
 }
 
@@ -98,7 +119,7 @@ mod tests {
     fn field_of(receiver: HirExpr, index: u32) -> HirExpr {
         node(HirExprKind::Field(HirFieldExpr::new(
             Box::new(receiver),
-            index,
+            FieldIndex::new(index),
             TypeId::new(1),
         )))
     }
@@ -106,7 +127,7 @@ mod tests {
     fn field_store(index: u32) -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(self_expr()),
-            index,
+            index: FieldIndex::new(index),
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         }
@@ -114,22 +135,23 @@ mod tests {
 
     #[test]
     fn test_receiver_root_reads_self_and_a_local() {
-        assert_eq!(receiver_root(&self_expr()), Some(PlaceRoot::SelfRecv));
-        assert_eq!(receiver_root(&local_read(4)), Some(PlaceRoot::Local(4)));
+        assert_eq!(FieldHolder::of(&self_expr()), Some(FieldHolder::SelfRecv));
+        assert_eq!(
+            FieldHolder::of(&local_read(4)),
+            Some(FieldHolder::Local(LocalId::new(4)))
+        );
     }
 
     /// A read and the store it must match resolve to one key — the whole point
-    /// of the two helpers sharing `receiver_root`.
+    /// of the two doors sharing [`FieldHolder::of`].
     #[test]
     fn test_read_and_store_of_one_field_agree_on_the_key() {
-        assert_eq!(
-            projection_field_key(&field_of(self_expr(), 2)),
-            Some((PlaceRoot::SelfRecv, 2))
-        );
-        assert_eq!(
-            lvalue_field_key(&field_store(2)),
-            Some((PlaceRoot::SelfRecv, 2))
-        );
+        let field = Some(RootedField {
+            holder: FieldHolder::SelfRecv,
+            index: FieldIndex::new(2),
+        });
+        assert_eq!(RootedField::read_by(&field_of(self_expr(), 2)), field);
+        assert_eq!(RootedField::stored_by(&field_store(2)), field);
     }
 
     /// A complex receiver has no root, so both halves decline rather than
@@ -137,7 +159,7 @@ mod tests {
     #[test]
     fn test_a_nested_receiver_has_no_root() {
         let nested = field_of(field_of(self_expr(), 1), 2);
-        assert_eq!(projection_field_key(&nested), None);
+        assert_eq!(RootedField::read_by(&nested), None);
     }
 
     /// Two different fields of one receiver are two keys — without this the
@@ -146,6 +168,6 @@ mod tests {
     fn test_two_fields_of_one_receiver_are_two_keys() {
         let a = field_of(local_read(1), 0);
         let b = field_of(local_read(1), 1);
-        assert_ne!(projection_field_key(&a), projection_field_key(&b));
+        assert_ne!(RootedField::read_by(&a), RootedField::read_by(&b));
     }
 }

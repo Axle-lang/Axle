@@ -19,6 +19,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::ParamId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::HirBlock;
@@ -36,7 +37,7 @@ use crate::hir_analyses::relational::container::field_write::{
 /// Mirrors the `AddrOf ⇒ escape` handling on the external-write
 /// (`external_write.rs`) and internal-barrier (`extract.rs`) paths, which this
 /// scan was the last to omit.
-pub(crate) fn address_escaped_fields(fns: &[&HirFunction]) -> HashSet<u32> {
+pub(crate) fn address_escaped_fields(fns: &[&HirFunction]) -> HashSet<FieldIndex> {
     fns.iter()
         .flat_map(|f| f.body.field_slot_writes().addressed)
         .map(|slot| slot.index)
@@ -55,10 +56,10 @@ pub(crate) fn address_escaped_fields(fns: &[&HirFunction]) -> HashSet<u32> {
 /// to preserve the invariant) — a reproduced silent OOB.
 pub(crate) fn rebound_fields(
     body: &HirBlock,
-    fields: &HashSet<u32>,
+    fields: &HashSet<FieldIndex>,
     recv: Option<ParamId>,
     owner: FieldOwner<'_>,
-) -> HashSet<u32> {
+) -> HashSet<FieldIndex> {
     let mut rebound = HashSet::new();
     for_each_self_field_write(body, recv, owner, |w| {
         if fields.contains(&w.field) {
@@ -76,6 +77,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::IncDecOp;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
@@ -89,8 +91,8 @@ mod tests {
 
     use super::{address_escaped_fields, rebound_fields, FieldOwner};
 
-    const WATCHED_FIELD: u32 = 2;
-    const OTHER_FIELD: u32 = 5;
+    const WATCHED_FIELD: FieldIndex = FieldIndex::new(2);
+    const OTHER_FIELD: FieldIndex = FieldIndex::new(5);
 
     fn node(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -101,7 +103,7 @@ mod tests {
     }
 
     /// `receiver.<index>` as an expression.
-    fn field_of(receiver: HirExpr, index: u32) -> HirExpr {
+    fn field_of(receiver: HirExpr, index: FieldIndex) -> HirExpr {
         node(HirExprKind::Field(HirFieldExpr::new(
             Box::new(receiver),
             index,
@@ -110,12 +112,12 @@ mod tests {
     }
 
     /// `&receiver.<index>`: the address of a field, which hands out a store channel.
-    fn address_of_field(receiver: HirExpr, index: u32) -> HirExpr {
+    fn address_of_field(receiver: HirExpr, index: FieldIndex) -> HirExpr {
         node(HirExprKind::AddrOf(Box::new(field_of(receiver, index))))
     }
 
     /// `receiver.<index>` as a store target.
-    fn field_target(receiver: HirExpr, index: u32) -> HirLValue {
+    fn field_target(receiver: HirExpr, index: FieldIndex) -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(receiver),
             index,
@@ -148,7 +150,11 @@ mod tests {
 
     /// [`rebound_fields`] over a method of the class every fixture field is
     /// typed against.
-    fn rebound_in(body: &HirBlock, fields: &HashSet<u32>, recv: Option<ParamId>) -> HashSet<u32> {
+    fn rebound_in(
+        body: &HirBlock,
+        fields: &HashSet<FieldIndex>,
+        recv: Option<ParamId>,
+    ) -> HashSet<FieldIndex> {
         let program = HirProgram::new();
         let owner = FieldOwner {
             program: &program,
@@ -157,7 +163,7 @@ mod tests {
         rebound_fields(body, fields, recv, owner)
     }
 
-    fn watched(fields: &[u32]) -> HashSet<u32> {
+    fn watched(fields: &[FieldIndex]) -> HashSet<FieldIndex> {
         fields.iter().copied().collect()
     }
 
@@ -213,14 +219,17 @@ mod tests {
     /// first function is read.
     #[test]
     fn test_address_escaped_fields_unions_the_escapes_of_every_function() {
-        let first = function_with(vec![expression_statement(address_of_field(local(3), 1))]);
+        let first = function_with(vec![expression_statement(address_of_field(
+            local(3),
+            FieldIndex::new(1),
+        ))]);
         let second = function_with(vec![expression_statement(address_of_field(
             local(4),
             OTHER_FIELD,
         ))]);
         assert_eq!(
             address_escaped_fields(&[&first, &second]),
-            watched(&[1, OTHER_FIELD])
+            watched(&[FieldIndex::new(1), OTHER_FIELD])
         );
     }
 

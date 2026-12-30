@@ -14,9 +14,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::{FunctionId, HirNodeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId};
 
-use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
 use axle_hir::visitor;
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
@@ -51,7 +51,7 @@ pub(super) fn site_facts(
     for (pos, arg) in site.args.iter().enumerate() {
         let (Some(k), Some(param)) = (
             arg.as_int_literal(),
-            interface::canonical_key(Term::Param(pos as u32)),
+            interface::canonical_key(Term::Param(ParamId::new(pos as u32))),
         ) else {
             continue;
         };
@@ -65,8 +65,10 @@ pub(super) fn site_facts(
                 continue;
             }
             let (Some(hi), Some(lo)) = (
-                interface::canonical_key(Term::Param(size_pos as u32)),
-                interface::canonical_key(Term::ContainerSize(Place::Param(recv_pos as u32))),
+                interface::canonical_key(Term::Param(ParamId::new(size_pos as u32))),
+                interface::canonical_key(Term::ContainerSize(Place::Param(ParamId::new(
+                    recv_pos as u32,
+                )))),
             ) else {
                 continue;
             };
@@ -109,8 +111,8 @@ impl CallArgs {
         if !calls_a_length_accessor {
             return false;
         }
-        let accessor_receiver = size_call.args.first().and_then(RootBinding::named_by);
-        let container_binding = RootBinding::named_by(container);
+        let accessor_receiver = size_call.args.first().and_then(Binding::named_by);
+        let container_binding = Binding::named_by(container);
         container_binding.is_some() && accessor_receiver == container_binding
     }
 }

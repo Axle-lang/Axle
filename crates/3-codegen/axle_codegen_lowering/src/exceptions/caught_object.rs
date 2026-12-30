@@ -105,7 +105,7 @@ pub(super) fn bind_caught_exception<'ctx, 'hir>(
             cg.state
                 .bindings
                 .locals
-                .insert(catch.variable.0, LocalSlot::Alloca(var_addr));
+                .insert(catch.variable, LocalSlot::Alloca(var_addr));
         }
     }
     Ok(())

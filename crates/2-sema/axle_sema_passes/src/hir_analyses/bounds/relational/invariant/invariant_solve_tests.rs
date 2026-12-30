@@ -1,5 +1,8 @@
 //! The exit-state readers of the class-invariant tiers, over hand-built stores.
 
+use axle_hir_core::ids::ParamId;
+use axle_hir_core::positions::FieldIndex;
+
 use axle_common::IntKind;
 use axle_interval::Interval;
 
@@ -13,7 +16,11 @@ fn test_field_edges_extracts_a_transitive_field_relation() {
     // Intern cap=Field(0), mask=Field(1); relate them transitively through a
     // constructor argument Param(1): mask == cap − 1.
     let mut keys = KeyMap::new();
-    let (cap, mask, n) = (Term::Field(0), Term::Field(1), Term::Param(1));
+    let (cap, mask, n) = (
+        Term::Field(FieldIndex::new(0)),
+        Term::Field(FieldIndex::new(1)),
+        Term::Param(ParamId::new(1)),
+    );
     let d = build_dbc(
         &mut keys,
         &[
@@ -42,7 +49,10 @@ fn test_field_edges_extracts_a_transitive_field_relation() {
 #[test]
 fn test_field_edges_drops_a_relation_the_type_windows_imply() {
     let mut keys = KeyMap::new();
-    let (cap, mask) = (Term::Field(0), Term::Field(1));
+    let (cap, mask) = (
+        Term::Field(FieldIndex::new(0)),
+        Term::Field(FieldIndex::new(1)),
+    );
     let type_max = IntKind::I64.max();
     let d = build_dbc(&mut keys, &[(mask, cap, -1), (cap, Term::Zero, type_max)]);
     let mut windows = TypeWindows::new(Term::Zero);

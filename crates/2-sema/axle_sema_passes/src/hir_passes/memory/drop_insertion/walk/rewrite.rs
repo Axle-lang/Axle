@@ -10,19 +10,88 @@ use std::mem;
 
 use axle_hir::expr::{HirExpr, HirMatch};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
-use axle_hir::visitor;
 use axle_hir::visitor::HirStmtRewrite;
 
-use super::block_tail::ArmPosition;
-use super::walker::{BlockPosition, Walker};
+use super::walker::Walker;
+use crate::hir_passes::memory::drop_insertion::position::BlockPosition;
 
 impl Walker<'_> {
-    /// Run `reach` with every block it enters read as a value position — the
-    /// blocks [`visitor::rewrite_value_blocks`] diverts to `rewrite_block`.
-    pub(super) fn reaching_value_blocks(&mut self, reach: impl FnOnce(&mut Self)) {
-        let outer = mem::replace(&mut self.block_position, BlockPosition::Value);
-        reach(self);
-        self.block_position = outer;
+    /// Open the frame of a block, and file the payloads its arm took.
+    ///
+    /// They belong to the block that is the arm: they are released where the arm ends,
+    /// and a block nested in it never inherits them.
+    fn open_block_frame(&mut self) {
+        if self.exits.open().is_err() {
+            self.report_drift();
+        }
+        self.departure_watch.enter_block();
+        for local in mem::take(&mut self.pending_binders) {
+            self.register_binder_cleanup(local);
+        }
+    }
+
+    /// Rewrite the statements of a block whose tail is `tail`, in order.
+    fn rewrite_statements(
+        &mut self,
+        stmts: Vec<HirStmt>,
+        tail: Option<&HirExpr>,
+        out: &mut Vec<HirStmt>,
+    ) {
+        let mut stmts = stmts.into_iter();
+        while let Some(mut stmt) = stmts.next() {
+            self.settle_exchange(&stmt, stmts.as_slice(), tail);
+            self.hold_apart_ahead_of(&stmt, out);
+            self.release_leaving_bindings_before(&stmt);
+            let declared = match &stmt.kind {
+                HirStmtKind::VariableDecl(decl) => Some(decl.local),
+                _ => None,
+            };
+
+            self.reach_blocks_of(&mut stmt);
+            // After the reach, so the mark blocks it builds are not walked again.
+            self.flag_moves_in_place(&mut stmt);
+            self.mark_foreign_branches(&mut stmt, out);
+            self.rewrite_stmt(stmt, out);
+            self.foreign_choice = None;
+            self.watch_departing_binding(declared);
+        }
+    }
+
+    /// Do for a tail what the statement walk does for a store and for a name handed to a
+    /// callee: `if (c) { a = b; }` parks its store there.
+    ///
+    /// The order is load-bearing. The ledger learns of the move before the reclaim, which
+    /// would otherwise release a buffer the name no longer holds.
+    fn settle_tail_store(
+        &mut self,
+        tail: &mut HirExpr,
+        position: BlockPosition,
+        out: &mut Vec<HirStmt>,
+    ) {
+        let span = tail.span;
+
+        // What leaves is marked ahead of the tail, which runs after every statement.
+        self.flag_tail_moves_in_place(tail);
+        self.mark_foreign_branches_of_store(tail, out);
+        out.extend(self.flag_moves_before(tail, span));
+        self.note_own_moves(tail);
+        // The store may be where a value-less buffer acquires what it holds, and the
+        // ledger move reads the release that files.
+        self.claim_store_release(tail);
+        self.defuse_realiased_assigns(tail);
+
+        // What the store displaces.
+        self.reclaim_reassigned_local(tail, span, out);
+        self.flagged_store(tail, span, out);
+        self.foreign_choice = None;
+        self.carry_before_block_value_store(tail, span, out);
+        self.handle_block_value_field_store(tail, out);
+
+        // Read, the value of the block is the element: releasing its slot would free
+        // what the reader receives.
+        if position == BlockPosition::Statement {
+            self.reclaim_element_store(tail, span, out);
+        }
     }
 
     /// Lift a store parked in `block`'s tail into its statements when the
@@ -62,102 +131,31 @@ impl Walker<'_> {
 }
 
 impl HirStmtRewrite for Walker<'_> {
-    /// Scope-managing block walk: push a cleanup frame, rewrite each
-    /// statement, then append fall-through decs (LIFO) for every
-    /// binding the frame owns — unless the block ends on a terminator
-    /// (a trailing dec after `return` / `throw` / `break` / `continue`
-    /// would be unreachable IR).
+    /// Walk one block in a frame of its own.
+    ///
+    /// ```text
+    ///  {                 open a frame, file what the arm took out of the scrutinee
+    ///      statements    each one rewritten, then its own releases around it
+    ///      tail          the bookkeeping of the store it may be
+    ///  }                 the frame's releases, before or after the tail's value
+    /// ```
     fn rewrite_block(&mut self, block: &mut HirBlock) {
         let position = mem::replace(&mut self.block_position, BlockPosition::Statement);
         if position == BlockPosition::Statement {
             self.settle_tail_stores(block);
         }
-        if self.exits.open().is_err() {
-            self.report_drift();
-        }
-        self.departure_watch.enter_block();
-        // An arm body's binders are filed in the frame of the block that is
-        // the arm: the release runs at the arm's end, where the binder is live,
-        // and a nested block below never inherits it.
-        for local in mem::take(&mut self.pending_binders) {
-            self.register_binder_cleanup(local);
-        }
+        self.open_block_frame();
 
-        let mut rewritten: Vec<HirStmt> = Vec::with_capacity(block.stmts.len() + 2);
-        let mut stmts = mem::take(&mut block.stmts).into_iter();
-        while let Some(mut stmt) = stmts.next() {
-            self.settle_exchange(&stmt, stmts.as_slice(), block.result.as_deref());
-            self.hold_apart_ahead_of(&stmt, &mut rewritten);
-            self.release_leaving_bindings_before(&stmt);
-            let declared = match &stmt.kind {
-                HirStmtKind::VariableDecl(decl) => Some(decl.local),
-                _ => None,
-            };
-            // Reach the value-position blocks (a `match` arm body, a block
-            // expression) that `walk_stmt_rewrite` skips, so their owning
-            // bindings get scope-exit cleanup. Each is rewritten through its own
-            // pushed scope frame, so the enclosing stack is undisturbed.
-            self.reach_blocks_of(&mut stmt);
-            // After the reach, so the mark blocks it builds are not walked again.
-            self.flag_moves_in_place(&mut stmt);
-            self.mark_foreign_branches(&mut stmt, &mut rewritten);
-            self.rewrite_stmt(stmt, &mut rewritten);
-            self.foreign_choice = None;
-            self.watch_departing_binding(declared);
+        let mut rewritten = Vec::with_capacity(block.stmts.len() + 2);
+        let stmts = mem::take(&mut block.stmts);
+        self.rewrite_statements(stmts, block.result.as_deref(), &mut rewritten);
+        if let Some(tail) = block.result.as_mut() {
+            self.release_leaving_bindings_before_tail(tail);
+            self.reach_expr(tail, position);
+            self.settle_tail_store(tail, position, &mut rewritten);
         }
-        if let Some(result) = block.result.as_ref() {
-            self.release_leaving_bindings_before_tail(result);
-        }
-        // The tail result may itself host a value-position block
-        // (`fn f() { … match k { … } }`); clean those arm bodies too. The
-        // enclosing-binding hoist for the result is handled by
-        // `finalize_block_tail`. In statement position the result is dropped,
-        // so a trailing `match` keeps its arms in statement position too.
-        if let Some(result) = block.result.as_mut() {
-            match position {
-                BlockPosition::Statement => self.reach_discarded_expr(result),
-                BlockPosition::Value => {
-                    self.reaching_value_blocks(|walker| {
-                        visitor::rewrite_value_blocks(walker, result);
-                    });
-                }
-            }
-        }
-
-        // A tail-position store parks its value in `result`, where `walk::stmt`
-        // never sees it (`if (cond) { a = c; }`), so the ledger move and the
-        // reclaim are owed here too. The order is load-bearing: a reclaim
-        // without the move double-releases a buffer the name no longer holds.
-        if let Some(result) = block.result.as_mut() {
-            let tail_span = result.span;
-            // A tail that hands a name to a callee is read as a statement is: the
-            // pre-walk counted it on a spine, so the walk must note it. A flagged
-            // name is marked ahead of the tail, which runs after every statement.
-            self.flag_tail_moves_in_place(result);
-            self.mark_foreign_branches_of_store(result, &mut rewritten);
-            let marks = self.flag_moves_before(result, tail_span);
-            rewritten.extend(marks);
-            self.note_own_moves(result);
-            // A branch that ends on `a = v` parks it in the block's result, so
-            // the statement walk never sees the store: file the acquisition it
-            // hands a value-less buffer here, before the ledger move.
-            self.claim_store_release(result);
-            self.defuse_realiased_assigns(result);
-            self.reclaim_reassigned_local(result, tail_span, &mut rewritten);
-            self.flagged_store(result, tail_span, &mut rewritten);
-            self.foreign_choice = None;
-            self.carry_before_block_value_store(result, tail_span, &mut rewritten);
-            self.handle_block_value_field_store(result, &mut rewritten);
-            // A statement block's tail is discarded, so an element store parked
-            // there owes the same release the statement arm emits. A value
-            // block's tail is consumed by its caller, and releasing the slot
-            // would free what that caller receives.
-            if position == BlockPosition::Statement {
-                self.reclaim_element_store(result, tail_span, &mut rewritten);
-            }
-        }
-
         self.finalize_block_tail(block, &mut rewritten);
+
         block.stmts = rewritten;
         self.departure_watch.leave_block();
         self.block_position = position;
@@ -182,21 +180,9 @@ impl HirStmtRewrite for Walker<'_> {
         self.handle_accumulator_stmt(stmt, out);
     }
 
-    /// A `match` in value position: the scrutinee and the guards are read, each
-    /// arm body is a value. An arm whose pattern bound a stamped payload binder
-    /// gets a block it did not have, so the binder's release has a scope to run
-    /// at — the `pending_binders` seam `rewrite_block` drains.
-    fn rewrite_match(&mut self, m: &mut HirMatch) {
-        self.reaching_value_blocks(|walker| {
-            visitor::rewrite_value_blocks(walker, &mut m.scrutinee);
-        });
-        for arm in &mut m.arms {
-            visitor::rewrite_pattern_value_blocks(self, &mut arm.pattern);
-            if let Some(guard) = arm.guard.as_mut() {
-                self.reaching_value_blocks(|walker| visitor::rewrite_value_blocks(walker, guard));
-            }
-            let span = arm.span;
-            self.rewrite_arm_body(&mut arm.body, &arm.pattern, span, ArmPosition::Value);
-        }
+    /// The visitor asks this of a `match` it finds inside a value, so its arms are
+    /// values. One whose value is dropped is reached by `reach_discarded_expr`.
+    fn rewrite_match(&mut self, choice: &mut HirMatch) {
+        self.reach_match(choice, BlockPosition::Value);
     }
 }

@@ -12,7 +12,7 @@ use std::slice;
 
 use axle_hir_core::ids::LocalId;
 
-use axle_hir::expr::HirExpr;
+use axle_hir::expr::{Binding, HirExpr};
 use axle_hir::stmt::{
     HirBlock, HirDoWhileStmt, HirForLoopStmt, HirForOfStmt, HirForPattern, HirTryCatchStmt,
     HirWhileStmt,
@@ -20,7 +20,7 @@ use axle_hir::stmt::{
 use axle_hir::visitor::HirVisit;
 
 use super::{DoubleConsume, LoopExits};
-use crate::hir_analyses::shared::handle_flow::flow::{meet, Binding, Flow};
+use crate::hir_analyses::shared::handle_flow::flow::{meet, Flow};
 
 /// The two states a walked loop body hands back.
 struct LoopBodyFlow {

@@ -160,7 +160,7 @@ fn class_export(hir: &HirProgram, def: &HirTypeDef) -> Option<HirClassExport> {
 fn exported_method_names(hir: &HirProgram, methods: &[FunctionId]) -> Vec<String> {
     methods
         .iter()
-        .filter_map(|id| hir.functions.get(id.0 as usize))
+        .filter_map(|id| hir.functions.get(id.index()))
         .filter(|f| !f.name.ends_with(naming::CTOR_SUFFIX) && f.name != naming::CTOR_NAME)
         .map(|f| {
             f.name
@@ -228,7 +228,7 @@ fn trait_export(
         // is one whose own declaration already failed.
         extends: extends
             .iter()
-            .filter_map(|id| match hir.types.get(id.0 as usize).map(|(_, d)| d) {
+            .filter_map(|id| match hir.types.get(id.index()).map(|(_, d)| d) {
                 Some(HirTypeDef::Trait { name, .. }) => Some(name.clone()),
                 _ => None,
             })
@@ -246,7 +246,7 @@ fn hir_throw_names(hir: &HirProgram, throws: &[HirType]) -> Vec<String> {
     throws
         .iter()
         .filter_map(|t| match t {
-            HirType::User(id) => match hir.types.get(id.0 as usize).map(|(_, d)| d)? {
+            HirType::User(id) => match hir.types.get(id.index()).map(|(_, d)| d)? {
                 HirTypeDef::Class { name, .. } | HirTypeDef::Trait { name, .. } => {
                     Some(name.clone())
                 }
@@ -261,7 +261,7 @@ fn hir_throw_names(hir: &HirProgram, throws: &[HirType]) -> Vec<String> {
 }
 
 fn type_name_of(hir: &HirProgram, id: TypeId) -> Option<String> {
-    hir.types.get(id.0 as usize).map(|(_, def)| match def {
+    hir.types.get(id.index()).map(|(_, def)| match def {
         HirTypeDef::Class { name, .. }
         | HirTypeDef::Exception { name, .. }
         | HirTypeDef::Struct { name, .. }

@@ -9,6 +9,7 @@
 //! them to `Option<FunctionId>` would hand one pass's direction to all of them.
 
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 
 /// One call site's target, classified: two variants carrying the body that
 /// runs, four carrying why the resolution missed, and the intrinsic that has
@@ -60,7 +61,7 @@ pub enum CallEdge {
         /// The trait whose contract the slot belongs to.
         trait_id: TypeId,
         /// The slot's index into that trait's `methods`.
-        method_index: u32,
+        method_index: TraitMethodIndex,
     },
     /// A call through a function value, or a cross-module import. Any body
     /// at all can sit behind it.

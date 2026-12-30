@@ -93,7 +93,7 @@ impl FreshArrayProducers {
     ) -> bool {
         facts
             .resolve(target)
-            .is_some_and(|fid| self.callees.contains(&FunctionId::new(fid)))
+            .is_some_and(|fid| self.callees.contains(&fid))
     }
 }
 

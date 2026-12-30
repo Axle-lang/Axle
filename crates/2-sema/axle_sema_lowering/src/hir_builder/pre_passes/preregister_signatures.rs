@@ -97,7 +97,7 @@ impl SignatureVisitor {
         // `HirFunction` for every registered id into the write-once table, so a missing slot
         // means the id table and the function table fell out of sync — a compiler bug,
         // surfaced as a diagnostic rather than a signature dropped into a spurious E0006.
-        let Some(slot) = ctx.program.functions.get_mut(fid.0 as usize) else {
+        let Some(slot) = ctx.program.functions.get_mut(fid.index()) else {
             ctx.err(SemanticError::pre_pass_missing(desc.fn_name, desc.span));
             return;
         };

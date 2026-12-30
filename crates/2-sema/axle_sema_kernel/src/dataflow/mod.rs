@@ -2,7 +2,7 @@
 //! repeats by hand for its flow / call-graph analyses. Several families
 //! live here:
 //!
-//! - **Set-growth over integer node ids** — a set that only ever *grows*,
+//! - **Set-growth over node ids** — a set that only ever *grows*,
 //!   where a node joins once a monotone predicate holds of it under the
 //!   set built so far (`returns_owned_string` via [`grow_fixpoint`],
 //!   `may_throw` via [`propagate_joined`], and any future whole-set /
@@ -61,7 +61,7 @@
 //!   ([`worklist::Solved`]) separates a fixpoint from a truncated ascent from a
 //!   monotonicity violation, which a single `converged` flag cannot.
 //!
-//! Nothing here names an Axle type — node ids are bare `u32` / `usize`, the
+//! Nothing here names an Axle type — node ids are the caller's own type, or a bare `usize`, the
 //! lattice state is a caller generic, the predicates / transfers / CFG shape
 //! are the caller's data and closures — so it stays L0 (R-09).
 
@@ -80,6 +80,7 @@ pub mod transitive;
 pub mod worklist;
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::Hash;
 
 pub use forward::{
     back_edge_targets, forward_dataflow_widened, in_state, in_state_from, meet_all, EdgeKind,
@@ -92,7 +93,7 @@ pub use worklist::{
     FixpointSpec, ForwardPlan, GraphSize, Solved, Unsettled,
 };
 
-/// Least fixpoint of a monotone set-membership relation over `u32` node
+/// Least fixpoint of a monotone set-membership relation over the caller's node
 /// ids: start from the empty set and, each round, add every `candidate`
 /// for which `admits(candidate, &current)` returns `true`, until a full
 /// pass adds nothing. Returns the stable set.
@@ -113,9 +114,10 @@ pub use worklist::{
 ///
 /// A node already in the set is never re-tested, so `admits` is called at
 /// most once per (node, growth-step) pair.
-pub fn grow_fixpoint<F>(candidates: &[u32], mut admits: F) -> HashSet<u32>
+pub fn grow_fixpoint<N, F>(candidates: &[N], mut admits: F) -> HashSet<N>
 where
-    F: FnMut(u32, &HashSet<u32>) -> bool,
+    N: Copy + Eq + Hash,
+    F: FnMut(N, &HashSet<N>) -> bool,
 {
     let mut set = HashSet::new();
     loop {
@@ -155,22 +157,23 @@ where
 /// against, so an out-of-universe id is *not* filtered out. A caller
 /// whose edge relation can name unknown ids must bound it itself (e.g.
 /// a `map.get(&n)` that yields no successors for an unknown node).
-pub fn propagate<F, I>(seeds: impl IntoIterator<Item = u32>, successors: F) -> HashSet<u32>
+pub fn propagate<N, F, I>(seeds: impl IntoIterator<Item = N>, successors: F) -> HashSet<N>
 where
-    F: FnMut(u32) -> I,
-    I: IntoIterator<Item = u32>,
+    N: Copy + Eq + Hash,
+    F: FnMut(N) -> I,
+    I: IntoIterator<Item = N>,
 {
     propagate_traced(seeds, successors).into_keys().collect()
 }
 
 /// How a node entered a [`propagate_traced`] walk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Entry {
+pub enum Entry<N> {
     /// It is one of the seeds.
     Seed,
     /// It is a successor of this node, the first one the walk expanded that
     /// yields it.
-    From(u32),
+    From(N),
 }
 
 /// [`propagate`], where each node also says how the walk entered it: following
@@ -178,16 +181,17 @@ pub enum Entry {
 ///
 /// The walk is breadth-first, so `seeds` and `successors` given in a fixed order
 /// give the same entries on every run.
-pub fn propagate_traced<F, I>(
-    seeds: impl IntoIterator<Item = u32>,
+pub fn propagate_traced<N, F, I>(
+    seeds: impl IntoIterator<Item = N>,
     mut successors: F,
-) -> HashMap<u32, Entry>
+) -> HashMap<N, Entry<N>>
 where
-    F: FnMut(u32) -> I,
-    I: IntoIterator<Item = u32>,
+    N: Copy + Eq + Hash,
+    F: FnMut(N) -> I,
+    I: IntoIterator<Item = N>,
 {
     let mut entries = HashMap::new();
-    let mut work: VecDeque<u32> = VecDeque::new();
+    let mut work: VecDeque<N> = VecDeque::new();
     for seed in seeds {
         if entries.insert(seed, Entry::Seed).is_none() {
             work.push_back(seed);

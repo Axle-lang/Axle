@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use axle_common::OwnershipKind;
+use axle_hir_core::ids::{FunctionId, StringId, TypeId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 
@@ -211,22 +212,22 @@ impl HirFunctionExport {
 /// stable key across the two independent `HirProgram`s.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GenericBodyRefs {
-    /// `(stdlib TypeId.0, class/type name)` for every `User`-typed id the
+    /// The stdlib id and the name of every `User` type the
     /// body references — including the owning generic class itself (uniform:
     /// the synthesiser maps that name to the class being synthesised).
-    pub types: Vec<(u32, String)>,
-    /// `(stdlib FunctionId.0, fn name)` for every free
-    /// `HirCallTarget::Function` the body calls — the callee's own HIR name,
+    pub types: Vec<(TypeId, String)>,
+    /// The stdlib id and the name of every free function
+    /// (`HirCallTarget::Function`) the body calls — the callee's own HIR name,
     /// which is the bare source spelling rather than a qualified key, so
     /// synthesis resolves it through the same `synthesize` path a bare
     /// imported name takes. A helper only the generic class calls is
     /// therefore named by no user code, and is synthesised against the
     /// stdlib export the name matches.
-    pub fns: Vec<(u32, String)>,
-    /// `(stdlib StringId.0, literal bytes)` for every `StringLiteral` the
+    pub fns: Vec<(FunctionId, String)>,
+    /// The stdlib id and the bytes of every `StringLiteral` the
     /// body interns (e.g. a `throw IndexOutOfBoundsException("…")` message).
     /// The id indexes the *stdlib build* string table — meaningless in the
     /// user program — so synthesis re-interns the bytes locally and remaps
     /// the id.
-    pub strings: Vec<(u32, String)>,
+    pub strings: Vec<(StringId, String)>,
 }

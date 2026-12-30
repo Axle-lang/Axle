@@ -5,6 +5,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ops::ArithOp;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
 use axle_hir_core::verdict::{
     AccessBytes, ArrayCountCheck, ArrayCountProof, HirAllocStrategy, HirLenSource, RangeSignedness,
@@ -33,7 +34,7 @@ const FILL_BYTE_VALUE: u8 = 0;
 const STORED_VALUE: i128 = 7;
 /// The second field of the fixture structs, the one written to: field 0 is
 /// the identity access and carries no GEP.
-const STORED_FIELD: u32 = 1;
+const STORED_FIELD: FieldIndex = FieldIndex::new(1);
 
 fn expr(ty: HirType, kind: HirExprKind) -> HirExpr {
     HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)

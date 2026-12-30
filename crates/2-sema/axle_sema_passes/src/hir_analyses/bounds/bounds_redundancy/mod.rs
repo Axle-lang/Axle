@@ -84,7 +84,7 @@ mod tests {
     /// the given CFG node.
     fn acc(var: Option<u32>, off: i128, node: usize) -> Access {
         Access {
-            base: Base::Local(0),
+            base: Base::Local(LocalId::new(0)),
             var: var.map(LocalId::new),
             off,
             checked: true,
@@ -163,7 +163,7 @@ mod tests {
         let nonneg = nonneg_v7();
         let a_wide = acc(Some(7), 2, 0);
         let mut x_narrow = acc(Some(7), 0, 0);
-        x_narrow.base = Base::Local(1);
+        x_narrow.base = Base::Local(LocalId::new(1));
         assert!(!covers(&a_wide, &x_narrow, &nonneg));
     }
 
@@ -250,7 +250,7 @@ mod tests {
             Some(CoverMiss::DominatingIndexVariableDiffers)
         ));
         let mut another = acc(Some(7), 0, 0);
-        another.base = Base::Local(1);
+        another.base = Base::Local(LocalId::new(1));
         assert!(matches!(
             cover_gap(&acc(Some(7), 2, 0), &another, &nonneg),
             Some(CoverMiss::DominatingGuardOnAnotherArray)

@@ -30,22 +30,22 @@ use axle_sema_facts::ownership::reclaim::{
     ctor_alloc_args, is_fresh_owned_alloc_with, is_safe_move_in, FreshTemps, LiteralTakeover,
 };
 
+use crate::hir_passes::memory::caller_reach::FieldWriters;
 use crate::hir_passes::memory::drop_insertion::bindings::sole_use_temps::LiteralSources;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 use super::accessor_views::AccessorViews;
-use super::field_writers::FieldWriters;
 use super::own_param_moves::OwnParamMoves;
 use super::whole_values::WholeValues;
 
 /// The clean move-in temps of a body, read as the temps whose value an enum
 /// constructor may take over.
 struct CleanTemps<'a> {
-    locals: &'a HashSet<u32>,
+    locals: &'a HashSet<LocalId>,
 }
 
 impl FreshTemps for CleanTemps<'_> {
-    fn is_sole_use_fresh(&self, local: u32) -> bool {
+    fn is_sole_use_fresh(&self, local: LocalId) -> bool {
         self.locals.contains(&local)
     }
 }
@@ -59,7 +59,7 @@ pub(super) struct FieldDisqualifier<'a> {
     pub(super) values: WholeValues<'a>,
     /// What a call hands the caller, and the callee conventions behind it.
     pub(super) callees: CalleeReturns<'a>,
-    pub(super) clean: &'a HashSet<u32>,
+    pub(super) clean: &'a HashSet<LocalId>,
     /// What decides which fields a struct literal of this body takes over.
     pub(super) literals: LiteralSources<'a>,
     /// The `own` parameters this body moves in without a second holder.
@@ -167,7 +167,7 @@ impl FieldDisqualifier<'_> {
             self.project_scrutinee_into_binders(matched);
         }
         if let HirExprKind::Field(field) = &expr.kind {
-            if expr.ty.names_no_storage() {
+            if expr.ty.is_primitive_or_void() {
                 self.mark_read_in_place(&field.receiver);
             }
         }
@@ -352,7 +352,7 @@ impl HirVisit for FieldDisqualifier<'_> {
                 }
                 // A callee may hand its argument back, so a view passed to a
                 // call whose result names storage is carried by that result.
-                if !expr.ty.names_no_storage() {
+                if !expr.ty.is_primitive_or_void() {
                     self.views.bind_result(&self.callees, arg);
                 }
             }

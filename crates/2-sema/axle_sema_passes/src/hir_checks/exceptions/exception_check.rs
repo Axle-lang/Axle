@@ -39,6 +39,7 @@ use std::collections::HashSet;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::naming;
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -51,9 +52,7 @@ mod abandoned_handles;
 mod throwable_operands;
 
 use crate::error::SemanticError;
-use crate::hir_checks::concurrency::handle_origins::{
-    carries_handle, CalleeResolver, HandleOrigins,
-};
+use crate::hir_checks::concurrency::handle_origins::{CalleeResolver, HandleOrigins};
 use crate::hir_checks::harness;
 
 // The identity questions live in `axle_hir`, where the call-fact builder asks
@@ -81,7 +80,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         visitor.charge_unread(f);
         // A body's trailing expression is the function's value when the
         // result type is a handle's, so it leaves the frame like a `return`.
-        if carries_handle(&f.return_type) {
+        if f.return_type.carries_future_handle() {
             if let Some(tail) = &f.body.result {
                 visitor.charge_leaving(tail);
             }
@@ -289,7 +288,7 @@ impl<'a> ExceptionVisitor<'a> {
     /// Charge, against the function's own `!` set, the launches a handle
     /// held in `value` was minted by, when `value` leaves the frame.
     fn charge_leaving(&mut self, value: &HirExpr) {
-        if !carries_handle(&value.ty) {
+        if !value.ty.carries_future_handle() {
             return;
         }
         for fid in self.origins.minters(&self.callees(), value) {
@@ -306,12 +305,17 @@ impl<'a> ExceptionVisitor<'a> {
     /// A trait-typed call has no single static callee, but the contract's `!` set
     /// is the union every declarer must honour; checking it keeps a checked
     /// exception from crossing the call unhandled.
-    fn check_trait_method_throws(&mut self, trait_id: TypeId, method_index: u32, span: Span) {
+    fn check_trait_method_throws(
+        &mut self,
+        trait_id: TypeId,
+        method_index: TraitMethodIndex,
+        span: Span,
+    ) {
         let (throws, callee_name) = {
             let HirTypeDef::Trait { methods, name, .. } = self.program.type_def(trait_id) else {
                 return;
             };
-            let Some(contract) = methods.get(method_index as usize) else {
+            let Some(contract) = methods.get(method_index.index()) else {
                 return;
             };
             (

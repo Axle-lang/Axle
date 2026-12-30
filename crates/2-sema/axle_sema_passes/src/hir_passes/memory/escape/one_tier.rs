@@ -133,10 +133,10 @@ impl PlacesWalk<'_> {
 
     /// Give each name what the names copied into it hold.
     fn follow_the_names(&mut self) {
-        let mut copied_into: HashMap<u32, Vec<u32>> = HashMap::new();
+        let mut copied_into: HashMap<LocalId, Vec<LocalId>> = HashMap::new();
         for (name, held) in &self.names {
             for source in &held.copied_names {
-                copied_into.entry(source.0).or_default().push(name.0);
+                copied_into.entry(*source).or_default().push(*name);
             }
         }
         let holders_of = |is_source: fn(&PlaceContents) -> bool| {
@@ -144,7 +144,7 @@ impl PlacesWalk<'_> {
                 .names
                 .iter()
                 .filter(|(_, held)| is_source(held))
-                .map(|(name, _)| name.0);
+                .map(|(name, _)| *name);
             dataflow::propagate(sources, |source| {
                 copied_into.get(&source).cloned().unwrap_or_default()
             })
@@ -152,8 +152,8 @@ impl PlacesWalk<'_> {
         let handed_over = holders_of(|held| held.receives_handed_over);
         let owned_elsewhere = holders_of(|held| held.receives_owned_elsewhere);
         for (name, held) in &mut self.names {
-            held.receives_handed_over |= handed_over.contains(&name.0);
-            held.receives_owned_elsewhere |= owned_elsewhere.contains(&name.0);
+            held.receives_handed_over |= handed_over.contains(name);
+            held.receives_owned_elsewhere |= owned_elsewhere.contains(name);
         }
     }
 

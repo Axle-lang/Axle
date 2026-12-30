@@ -38,6 +38,7 @@ use axle_hir_core::verdict::CallerElements;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirParameter, HirProgram};
+use axle_hir::query::Probe;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, HirVisit};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
@@ -185,13 +186,7 @@ fn record_sites(
     handovers: &mut CallerHandovers<ArrayParamSlot>,
 ) {
     let facts = tables.callees.facts;
-    let mut reaching = ReachesSlot {
-        slots,
-        facts,
-        found: false,
-    };
-    walk_hir_function(&mut reaching, caller);
-    if !reaching.found {
+    if !calls_an_eligible_function(caller, slots, facts) {
         return;
     }
     let is_slot = |target: &HirCallTarget, position: usize| {
@@ -232,24 +227,21 @@ fn record_sites(
     walk_hir_function(&mut sites, caller);
 }
 
-/// Whether a body calls an eligible function at all: the caller's own element
-/// proof is paid only by a body that has a site to record.
-struct ReachesSlot<'s> {
-    slots: &'s HashMap<ArrayParamSlot, ParamId>,
-    facts: &'s OwnershipFacts,
-    found: bool,
-}
-
-impl HirVisit for ReachesSlot<'_> {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Call(call) = &expr.kind {
-            let callee = self.facts.resolve(&call.target).map(FunctionId);
-            if callee.is_some_and(|f| self.slots.keys().any(|slot| slot.function == f)) {
-                self.found = true;
-            }
-        }
-        walk_hir_expr(self, expr);
-    }
+/// Whether `caller` calls an eligible function at all: its own element proof is
+/// paid only by a body that has a site to record.
+fn calls_an_eligible_function(
+    caller: &HirFunction,
+    slots: &HashMap<ArrayParamSlot, ParamId>,
+    facts: &OwnershipFacts,
+) -> bool {
+    caller.body.any_expr(|expr| {
+        let HirExprKind::Call(call) = &expr.kind else {
+            return Probe::Descend;
+        };
+        let callee = facts.resolve(&call.target);
+        let is_eligible = |f| slots.keys().any(|slot| slot.function == f);
+        Probe::found_when(callee.is_some_and(is_eligible))
+    })
 }
 
 /// The appearance walk over one caller.
@@ -299,7 +291,7 @@ impl Sites<'_, '_, '_, '_> {
     /// other spelling that reaches an eligible function refuses its slots.
     fn record_call(&mut self, target: &HirCallTarget, args: &[HirExpr]) {
         let direct = matches!(target, HirCallTarget::Function(_));
-        let Some(function) = self.facts.resolve(target).map(FunctionId) else {
+        let Some(function) = self.facts.resolve(target) else {
             return;
         };
         let reached: Vec<ArrayParamSlot> = self

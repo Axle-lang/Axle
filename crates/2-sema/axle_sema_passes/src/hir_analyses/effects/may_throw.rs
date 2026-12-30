@@ -141,7 +141,7 @@ pub(crate) fn compute(program: &mut HirProgram) {
     // body — `sites.tainting`, plus the covered sites of an `unattested`
     // callee. The graph's plain edges would carry a taint through a site whose
     // exception the surrounding `try` already handles. Node **positions**
-    // throughout, never `FunctionId.0` — they coincide only because ids are
+    // throughout, never a `FunctionId` — they coincide only because ids are
     // minted densely, and mixing them carries a taint to the wrong row.
     let position_of: HashMap<FunctionId, u32> = sites
         .graph

@@ -12,6 +12,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::program::HirProgram;
@@ -24,13 +25,13 @@ use axle_hir::stmt::HirBlock;
 /// with its field's class and the class whose verifier models the writer.
 pub(crate) struct FieldWrites {
     /// Field class → `(the class that models the writer, field index)`.
-    by_class: HashMap<TypeId, Vec<(Option<TypeId>, u32)>>,
+    by_class: HashMap<TypeId, Vec<(Option<TypeId>, FieldIndex)>>,
 }
 
 impl FieldWrites {
     /// Walk every user function once.
     pub(crate) fn build(program: &HirProgram) -> Self {
-        let mut by_class: HashMap<TypeId, Vec<(Option<TypeId>, u32)>> = HashMap::new();
+        let mut by_class: HashMap<TypeId, Vec<(Option<TypeId>, FieldIndex)>> = HashMap::new();
         for f in program.iter_user_functions() {
             // Scan every method the verifier skips — a same-class one it models needs
             // no scan, but an `extern "C"` (no body) or machine mutator does. Only a
@@ -69,7 +70,7 @@ impl FieldWrites {
     /// `clear() { self.cap = 0; self.mask = -1 }` is seen by neither the verifier (machine) nor a
     /// same-class scan, so `mask == cap - 1` survives and its consumer elides
     /// the out-of-bounds `keys[h & mask]` read.
-    pub(crate) fn externally_written_fields(&self, class: TypeId) -> HashSet<u32> {
+    pub(crate) fn externally_written_fields(&self, class: TypeId) -> HashSet<FieldIndex> {
         self.by_class
             .get(&class)
             .into_iter()

@@ -405,7 +405,7 @@ mod tests {
             fold(&lv, &HirType::I32, &mut rhs),
             Some(CompoundOp::Bit(BitOp::Or))
         );
-        assert!(matches!(rhs.kind, HirExprKind::Local(id) if id.0 == 4));
+        assert!(matches!(rhs.kind, HirExprKind::Local(id) if id == LocalId::new(4)));
     }
 
     #[test]

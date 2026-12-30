@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use axle_hir_core::positions::TypeParamIndex;
+
 /// Shallow reference to an Axle type. Covers every shape that
 /// can appear in a function signature, a field type, or a type
 /// alias target. Nested structure is preserved but the `User`
@@ -60,7 +62,7 @@ pub enum HirTypeRef {
     /// is the position in the class's `generic_params` list.
     /// User-compilation sema substitutes this with the concrete
     /// type arg at each instantiation site.
-    TypeParam(u32),
+    TypeParam(TypeParamIndex),
     /// A first-class function type — a comparator / callback parameter
     /// such as `cmp : (T, T) => i32`. Its component types round-trip too
     /// (a `TypeParam` inside substitutes per instantiation), so a generic

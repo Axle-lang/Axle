@@ -10,6 +10,7 @@
 //! A wait without a deadline has no `__deadline`. One with a deadline stores the
 //! instant, never the delay: a machine resumed many times waits once.
 
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::build::NodeBuilder;
@@ -27,9 +28,9 @@ use super::Segmenter;
 
 /// Where the frame keeps a wait while the machine is suspended on it.
 struct WaitSlots {
-    pend: u32,
+    pend: FieldIndex,
     handle_ty: HirType,
-    deadline: Option<u32>,
+    deadline: Option<FieldIndex>,
 }
 
 impl Segmenter<'_> {
@@ -191,13 +192,13 @@ mod tests {
     #[derive(Default)]
     struct Waits {
         /// The handle and the deadline each guard asks about.
-        guards: Vec<(Option<u32>, Option<u32>)>,
+        guards: Vec<(Option<FieldIndex>, Option<FieldIndex>)>,
         /// The handle and the deadline each bounded wait consumes.
-        bounded: Vec<(Option<u32>, Option<u32>)>,
+        bounded: Vec<(Option<FieldIndex>, Option<FieldIndex>)>,
         /// The handle each plain `await` consumes.
-        plain: Vec<Option<u32>>,
+        plain: Vec<Option<FieldIndex>>,
         /// The slot each read of the clock is stored in.
-        clock_stores: Vec<Option<u32>>,
+        clock_stores: Vec<Option<FieldIndex>>,
         /// Every read of the clock, stored or not.
         clock_reads: usize,
     }
@@ -214,7 +215,7 @@ mod tests {
             };
             match call.target {
                 HirCallTarget::Function(fid) => {
-                    self.program.functions[fid.0 as usize].name == DEADLINE_FN
+                    self.program.functions[fid.index()].name == DEADLINE_FN
                 }
                 _ => false,
             }
@@ -246,7 +247,7 @@ mod tests {
         }
     }
 
-    fn slot(expr: &HirExpr) -> Option<u32> {
+    fn slot(expr: &HirExpr) -> Option<FieldIndex> {
         match &expr.kind {
             HirExprKind::Field(field) => Some(field.index),
             _ => None,

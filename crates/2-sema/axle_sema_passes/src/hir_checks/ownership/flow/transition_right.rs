@@ -37,8 +37,6 @@ use axle_hir_core::naming;
 
 use axle_hir::expr::{HirExpr, HirFieldExpr, PlaceRef};
 
-use axle_sema_facts::ownership::escape::for_each_value_out;
-
 use super::diagnostics::field_path_of;
 use super::state::{BindingKey, State};
 use super::tracker::Tracker;
@@ -103,9 +101,7 @@ fn collect_refusals(
     state: &State,
     refusals: &mut Vec<SemanticError>,
 ) {
-    if for_each_value_out(value, |branch| {
-        collect_refusals(t, verb, branch, state, refusals)
-    }) {
+    if value.for_each_value_out(|branch| collect_refusals(t, verb, branch, state, refusals)) {
         return;
     }
     let value = value.peel_object_casts();

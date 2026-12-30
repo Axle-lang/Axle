@@ -27,10 +27,10 @@ pub(crate) fn load_local<'ctx, 'hir>(
     match slot {
         slot::LocalSlot::Direct(v) => Ok(v),
         slot::LocalSlot::Alloca(addr) => {
-            if let Some(cached) = cg.cached_local_load(id.0) {
+            if let Some(cached) = cg.cached_local_load(id) {
                 return Ok(cached);
             }
-            let value = cg.ir().load_at(addr, &labels::ll_load_local(id.0))?;
+            let value = cg.ir().load_at(addr, &labels::ll_load_local(id))?;
             let nonnull = read::local::load_is_nonnull(cg, id);
             nonnull_md::attach_from_stamp(
                 cg.md(),
@@ -40,8 +40,8 @@ pub(crate) fn load_local<'ctx, 'hir>(
                     ..Default::default()
                 },
             )?;
-            cg.record_local_load(id.0, value);
-            cg.drop_pending_local_store(id.0);
+            cg.record_local_load(id, value);
+            cg.drop_pending_local_store(id);
             Ok(value)
         }
     }
@@ -60,7 +60,7 @@ pub(crate) fn load_param<'ctx, 'hir>(
     id: ParamId,
 ) -> Result<Value<'ctx>, CodegenError> {
     let slot = cg.resolve_param(id, ctx_hint::LOAD)?;
-    let pointer = slot.read(cg.ir(), &labels::ll_load_param(id.0))?;
+    let pointer = slot.read(cg.ir(), &labels::ll_load_param(id))?;
     let Some(array_ty) = cg
         .current_param(id)
         .map(read::parameter::ty)

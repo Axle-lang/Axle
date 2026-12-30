@@ -58,6 +58,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::naming::Visibility;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, CtorDisposition, HirAllocStrategy, HirFunctionKind};
 
@@ -75,7 +76,7 @@ mod tests {
     /// A second container class with `OWNER`'s layout, so a store into one is not
     /// a store into the other (the field overwrite verdict is per class).
     const REFUSED_OWNER: TypeId = TypeId::new(2);
-    const CONTAINER: LocalId = LocalId(0);
+    const CONTAINER: LocalId = LocalId::new(0);
     const CHILD_FIELD: u32 = 0;
     const SCALAR_FIELD: u32 = 1;
     const SCALAR_VALUE: i128 = 7;
@@ -143,7 +144,7 @@ mod tests {
     ) -> HirStmt {
         let target = HirLValue::Field {
             receiver: Box::new(receiver),
-            index,
+            index: FieldIndex::new(index),
             origin,
             bytes: AccessBytes::default(),
         };
@@ -459,9 +460,9 @@ mod tests {
     }
 
     /// The second container of `two_containers_sharing_a_site_id`.
-    const SECOND_CONTAINER: LocalId = LocalId(1);
+    const SECOND_CONTAINER: LocalId = LocalId::new(1);
     /// The node id every synthesised or spliced site may carry.
-    const SHARED_SITE_ID: HirNodeId = HirNodeId(0);
+    const SHARED_SITE_ID: HirNodeId = HirNodeId::new(0);
 
     /// `let q = new RefusedOwner()` spliced, its child field stored twice so the
     /// gate refuses it, on an allocation node that carries `SHARED_SITE_ID`.

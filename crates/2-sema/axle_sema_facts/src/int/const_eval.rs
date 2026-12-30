@@ -42,7 +42,7 @@ use axle_hir::program::{HirConstValue, HirGlobal};
 pub fn const_int(globals: &[HirGlobal], e: &HirExpr) -> Option<i128> {
     match &e.kind {
         HirExprKind::IntLiteral(n) => Some(*n),
-        HirExprKind::Global(id) => match globals.get(id.0 as usize)?.init {
+        HirExprKind::Global(id) => match globals.get(id.index())?.init {
             HirConstValue::Int(n) => Some(n),
             _ => None,
         },

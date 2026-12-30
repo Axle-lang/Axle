@@ -22,7 +22,7 @@ use axle_common::OwnershipKind;
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::naming;
 
-use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirParameter, HirProgram, HirTraitMethod};
 use axle_hir::stmt::{HirStmt, HirStmtKind, HirSuperCall};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
@@ -118,12 +118,12 @@ struct MutationTracker<'a> {
 impl MutationTracker<'_> {
     /// A write lands on `root`: the parameter itself, or every guarded
     /// parameter a local root may name the storage of.
-    fn mark(&mut self, root: RootBinding) {
+    fn mark(&mut self, root: Binding) {
         match root {
-            RootBinding::Param(id) => {
+            Binding::Param(id) => {
                 self.mutated.insert(id);
             }
-            RootBinding::Local(id) => {
+            Binding::Local(id) => {
                 for param in &self.guarded {
                     let is_param = |name| name == StorageName::Param(*param);
 
@@ -187,7 +187,7 @@ impl MutationTracker<'_> {
             return Vec::new();
         };
 
-        let Some(ctor) = self.program.functions.get(base.0 as usize) else {
+        let Some(ctor) = self.program.functions.get(base.index()) else {
             return Vec::new();
         };
 

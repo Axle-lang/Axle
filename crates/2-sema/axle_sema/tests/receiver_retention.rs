@@ -49,7 +49,7 @@ fn test_corpus_stamped_contained_constructor_stays_contained_after_transforms() 
             continue;
         };
         for (ctor, after) in final_walk.iter() {
-            let f = &hir.functions[ctor.0 as usize];
+            let f = hir.function(*ctor);
             if f.receiver_retention != Retention::Contained {
                 continue;
             }

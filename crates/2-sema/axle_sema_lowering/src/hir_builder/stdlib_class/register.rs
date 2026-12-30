@@ -15,6 +15,7 @@ use axle_common::abi::symbol_dispatch::mangle_method;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
 use axle_hir_core::naming::{ctor_of, CTOR_NAME};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::AccessBytes;
 
@@ -36,7 +37,7 @@ pub(super) struct CtorSite<'a> {
     pub(super) class_id: TypeId,
     pub(super) class_name: &'a str,
     /// Position of the constructor in the class's method list.
-    pub(super) method_idx: u32,
+    pub(super) method: MethodId,
     pub(super) span: Span,
 }
 
@@ -57,7 +58,7 @@ pub(super) fn register_synthetic_ctor(
     let CtorSite {
         class_id,
         class_name,
-        method_idx,
+        method,
         span,
     } = *site;
     let ffi_symbol = mangle_method(module_path, class_name, CTOR_METHOD_KEY);
@@ -111,7 +112,7 @@ pub(super) fn register_synthetic_ctor(
         fid
     });
 
-    register_ctor_table_entry(ctx, class_id, method_idx, fid);
+    register_ctor_table_entry(ctx, class_id, method, fid);
     Some(fid)
 }
 
@@ -130,12 +131,12 @@ pub(super) fn register_synthetic_ctor(
 pub(super) fn register_exception_ctor(
     ctx: &mut LowerCtx,
     site: &CtorSite<'_>,
-    message_field_index: u32,
+    message_field_index: FieldIndex,
 ) -> FunctionId {
     let CtorSite {
         class_id,
         class_name,
-        method_idx,
+        method,
         span,
     } = *site;
     use axle_hir_core::verdict::HirFunctionKind;
@@ -213,7 +214,7 @@ pub(super) fn register_exception_ctor(
         ctx.naming.ids.insert_function(ctor_of(class_name), fid);
         fid
     });
-    register_ctor_table_entry(ctx, class_id, method_idx, fid);
+    register_ctor_table_entry(ctx, class_id, method, fid);
     fid
 }
 
@@ -227,7 +228,7 @@ pub(super) fn register_exception_ctor(
 pub(super) fn register_ctor_table_entry(
     ctx: &mut LowerCtx,
     class_id: TypeId,
-    method_idx: u32,
+    method: MethodId,
     fid: FunctionId,
 ) {
     let ctor_key = ctor_table_key(ctx, class_id).to_string();
@@ -239,7 +240,7 @@ pub(super) fn register_ctor_table_entry(
         .entry(ctor_key)
         .or_default()
         .push(MethodEntry {
-            method: MethodId::new(method_idx),
+            method,
             function: fid,
             // A constructor is reached by `new C()`, not through a name the
             // ladder governs.
@@ -272,7 +273,7 @@ pub(super) fn register_external_ctor(
     let CtorSite {
         class_id,
         class_name,
-        method_idx,
+        method,
         span,
     } = *site;
     use axle_hir_core::verdict::HirFunctionKind;
@@ -327,7 +328,7 @@ pub(super) fn register_external_ctor(
         ctx.naming.ids.insert_function(ctor_of(class_name), fid);
         fid
     });
-    register_ctor_table_entry(ctx, class_id, method_idx, fid);
+    register_ctor_table_entry(ctx, class_id, method, fid);
     fid
 }
 
@@ -355,7 +356,7 @@ pub(super) fn register_empty_ctor(
     let CtorSite {
         class_id,
         class_name,
-        method_idx,
+        method,
         span,
     } = *site;
     use axle_hir_core::verdict::HirFunctionKind;
@@ -384,7 +385,7 @@ pub(super) fn register_empty_ctor(
         ctx.naming.ids.insert_function(ctor_of(class_name), fid);
         fid
     });
-    register_ctor_table_entry(ctx, class_id, method_idx, fid);
+    register_ctor_table_entry(ctx, class_id, method, fid);
     fid
 }
 
@@ -400,7 +401,7 @@ mod tests {
         CtorSite {
             class_id,
             class_name: "Object",
-            method_idx: 0,
+            method: MethodId::new(0),
             span: Span::dummy(),
         }
     }

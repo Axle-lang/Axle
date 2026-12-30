@@ -12,6 +12,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ty::{ArraySize, HirType, TupleShape};
+use axle_hir_core::vector::VectorShape;
 use axle_hir_core::verdict::{AccessBytes, HirAllocStrategy, IndexSignedness};
 
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
@@ -296,7 +297,7 @@ pub(crate) fn index_access(
     // `extractelement` (VectorBuiltin Extract), not an array GEP. The
     // lane index must be a const in `[0, lanes)` — validated in
     // `build_lane_extract` (E0716 family on miss).
-    if let Some(shape) = vector_builtins::vec_shape(&receiver.ty) {
+    if let Some(shape) = VectorShape::from_vec_type(&receiver.ty) {
         let idx = convert_expression(ctx, index);
         return vector_builtins::build_lane_extract(ctx, shape, receiver, idx, span);
     }

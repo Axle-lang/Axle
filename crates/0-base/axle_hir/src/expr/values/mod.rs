@@ -7,6 +7,7 @@ pub mod branching;
 pub mod effect;
 pub mod evaluation;
 pub mod float_width;
+pub mod literal;
 pub mod operand_nullability;
 pub mod pure_leaf;
 pub mod roundtrip;

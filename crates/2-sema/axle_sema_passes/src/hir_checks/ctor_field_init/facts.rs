@@ -10,6 +10,8 @@ use std::collections::HashSet;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 
+use axle_hir_core::positions::FieldIndex;
+
 use axle_hir::expr::{HirExprKind, HirLValue, PlaceStep};
 use axle_hir::program::FieldPath;
 
@@ -28,7 +30,7 @@ pub(super) enum CtorKey {
     /// The place at this position of [`CtorRules::required`] has been written.
     Required(usize),
     /// The inherited field at this layout index has been written.
-    Inherited(u32),
+    Inherited(FieldIndex),
     /// A `super(...)` has run.
     SuperCalled,
 }
@@ -44,7 +46,7 @@ pub(super) struct CtorRules<'a> {
     /// calls `super(...)` nor writes those fields leaves them zero.
     pub(super) super_required: Option<&'a str>,
     /// The inherited fields' layout indices, accepted in place of a `super(...)`.
-    pub(super) inherited: &'a [u32],
+    pub(super) inherited: &'a [FieldIndex],
 }
 
 /// The E0740 / E0777 half of the assignment walk.

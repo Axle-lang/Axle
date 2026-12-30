@@ -16,6 +16,7 @@
 use std::mem;
 
 use axle_common::Mutability;
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::naming::{
     machine_await_temp_name, machine_choice_temp_name, machine_operand_temp_name,
 };
@@ -259,7 +260,7 @@ impl Hoister<'_> {
         }
         let local = self
             .minter
-            .fresh(|id| machine_choice_temp_name(id.0), ty.clone(), span);
+            .fresh(machine_choice_temp_name, ty.clone(), span);
         let read = self.build_expr(span, ty.clone(), HirExprKind::Local(local));
         let choice = mem::replace(e, read);
         self.open(choice, Yield::Into(Slot { local, ty }), out);
@@ -349,16 +350,21 @@ impl Hoister<'_> {
     }
 
     /// Move `value` into a declaration of its own, and read it there.
-    fn name(&mut self, value: &mut HirExpr, name_of: fn(u32) -> String, out: &mut Vec<HirStmt>) {
+    fn name(
+        &mut self,
+        value: &mut HirExpr,
+        name_of: fn(LocalId) -> String,
+        out: &mut Vec<HirStmt>,
+    ) {
         let span = synth(value.span);
         let ty = value.ty.clone();
-        let local = self.minter.fresh(|id| name_of(id.0), ty.clone(), span);
+        let local = self.minter.fresh(name_of, ty.clone(), span);
         let read = self.build_expr(span, ty.clone(), HirExprKind::Local(local));
         let init = mem::replace(value, read);
         out.push(HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local,
-                name: name_of(local.0),
+                name: name_of(local),
                 ty,
                 init: Some(init),
                 mutability: Mutability::Mutable,
@@ -381,6 +387,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
     use axle_hir_core::ops::LogicOp;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::MachineForm;
 
@@ -742,7 +749,7 @@ mod tests {
                 };
                 match &computed.kind {
                     HirExprKind::Call(call) => match call.target {
-                        HirCallTarget::Function(fid) => fid.0,
+                        HirCallTarget::Function(fid) => u32::from(fid),
                         _ => panic!("the fixture calls functions"),
                     },
                     _ => panic!("a name is given to a call: {computed:?}"),
@@ -817,7 +824,7 @@ mod tests {
     fn field_of(receiver: HirExpr) -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(receiver),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(CALLER),
             bytes: Default::default(),
         }
@@ -849,7 +856,7 @@ mod tests {
     /// what finds it runs first.
     #[test]
     fn test_normalize_a_place_before_a_wait_keeps_its_place() {
-        let place = HirFieldExpr::new(Box::new(acts(1)), 0, TypeId::new(CALLER));
+        let place = HirFieldExpr::new(Box::new(acts(1)), FieldIndex::new(0), TypeId::new(CALLER));
         let text = expr(HirExprKind::Field(place), HirType::String);
         let f = normalized(call_expr(CALLER, vec![text, waits(2)], HirType::I32));
         assert_eq!(order_of_calls(&f), [1, 2]);

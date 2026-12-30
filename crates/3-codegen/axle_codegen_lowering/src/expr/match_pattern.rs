@@ -7,7 +7,8 @@
 //! value plus the bindings the pattern brought into scope, which the arm's exit
 //! unwinds.
 
-use axle_hir_core::ids::{StringId, TypeId};
+use axle_hir_core::ids::{LocalId, StringId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::HirExpr;
@@ -71,7 +72,7 @@ struct RangeBounds<'a> {
 /// lists.
 struct StructPattern<'a> {
     class_id: TypeId,
-    fields: &'a [(u32, HirPattern)],
+    fields: &'a [(FieldIndex, HirPattern)],
 }
 
 /// An integer-literal arm: the value and what fills the width above its bits.
@@ -92,13 +93,13 @@ pub(super) fn pattern_matches<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     pat: &HirPattern,
     subject: PatternSubject<'ctx>,
-    bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
+    bindings: &mut Vec<(LocalId, Option<slot::LocalSlot<'ctx>>)>,
 ) -> Result<Cond<'ctx>, CodegenError> {
     let scrutinee = subject.value;
     match pat {
         HirPattern::Wildcard => Ok(cg.const_bool(true)),
         HirPattern::Binding(local_id) => {
-            bind_binder_local(cg, local_id.0, scrutinee, bindings)?;
+            bind_binder_local(cg, *local_id, scrutinee, bindings)?;
             Ok(cg.const_bool(true))
         }
         // Only an integer literal may be negative, so only its high bit fills
@@ -185,7 +186,7 @@ fn match_struct<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     scrutinee: Value<'ctx>,
     pattern: StructPattern<'_>,
-    bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
+    bindings: &mut Vec<(LocalId, Option<slot::LocalSlot<'ctx>>)>,
 ) -> Result<Cond<'ctx>, CodegenError> {
     let StructPattern { class_id, fields } = pattern;
     if fields.is_empty() {
@@ -230,9 +231,9 @@ fn match_struct<'ctx, 'hir>(
 /// refuses a binder inside an or-pattern — so the slot is always fresh.
 pub(super) fn bind_binder_local<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
-    local: u32,
+    local: LocalId,
     value: Value<'ctx>,
-    bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
+    bindings: &mut Vec<(LocalId, Option<slot::LocalSlot<'ctx>>)>,
 ) -> Result<(), CodegenError> {
     let alloca = cg.entry_alloca_init(value.repr(), value, labels::LL_MATCH_BIND)?;
     let prev = cg
@@ -253,7 +254,7 @@ fn match_or<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     branches: &[HirPattern],
     subject: PatternSubject<'ctx>,
-    bindings: &mut Vec<(u32, Option<slot::LocalSlot<'ctx>>)>,
+    bindings: &mut Vec<(LocalId, Option<slot::LocalSlot<'ctx>>)>,
 ) -> Result<Cond<'ctx>, CodegenError> {
     let [first, rest @ ..] = branches else {
         return Err(internal_err(msg::MATCH_OR_EMPTY_BRANCHES));
@@ -537,13 +538,17 @@ mod tests {
         .expect("a binder must lower");
 
         assert_eq!(bindings.len(), 1, "one binder records one restore entry");
-        assert_eq!(bindings[0].0, 7, "the entry names the binder's local");
+        assert_eq!(
+            bindings[0].0,
+            LocalId::new(7),
+            "the entry names the binder's local"
+        );
         assert!(
             bindings[0].1.is_none(),
             "a fresh binder had no earlier slot to restore"
         );
         assert!(
-            cg.state.bindings.locals.get(&7).is_some(),
+            cg.state.bindings.locals.get(&LocalId::new(7)).is_some(),
             "the bound local must be in scope for the arm"
         );
         assert_eq!(
@@ -831,7 +836,7 @@ mod tests {
         let mut bindings = Vec::new();
         let pattern = HirPattern::Struct {
             class_id: TypeId::new(1),
-            fields: vec![(0, HirPattern::Wildcard)],
+            fields: vec![(FieldIndex::new(0), HirPattern::Wildcard)],
         };
 
         let err = pattern_matches(

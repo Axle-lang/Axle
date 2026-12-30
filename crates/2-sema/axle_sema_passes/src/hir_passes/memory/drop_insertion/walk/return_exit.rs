@@ -23,7 +23,6 @@ use super::walker::Walker;
 use crate::error::SemanticError;
 use crate::hir_passes::memory::drop_insertion::elements::taken_element::TakenElement;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::ExitEdge;
-use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::PASS_NAME;
 
 impl Walker<'_> {
@@ -33,7 +32,7 @@ impl Walker<'_> {
     /// a temp computed *before* them. Three cases, freeing as much as is
     /// provably safe.
     ///
-    /// The block-tail mirror is `block_tail::hoist_result_past_decs`: same
+    /// The block-tail mirror is `block_tail::value_then_releases`: same
     /// rules (`is_returnable_pod` ⇒ free every owning binding, since a
     /// scalar copy cannot alias freed storage; else keep the
     /// `ExitRetention::locals_kept_by` set alive), but applied to the single
@@ -56,7 +55,7 @@ impl Walker<'_> {
             Some(e)
                 if e.ty.is_value_primitive()
                     && self.has_owning_binding_in_scope()
-                    && !collect_locals(&e).is_empty() =>
+                    && !e.local_reads().is_empty() =>
             {
                 let chain = self.return_chain(&HashSet::new());
                 self.return_value(e, ValueOrder::BeforeChain, chain, span, out);

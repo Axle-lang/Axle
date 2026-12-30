@@ -8,7 +8,7 @@ use axle_hir::visitor::{walk_hir_block_mut, walk_hir_function_mut, HirVisitMut};
 
 use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
-use super::local_uses::{stmt_can_divert, stmt_references_local, stmts_mutate_binding};
+use super::local_uses::{stmt_can_divert, stmts_mutate_binding};
 use super::quiet_callees::QuietCallees;
 use super::single_loop::ZeroedLocals;
 use super::target::FillTarget;
@@ -114,7 +114,7 @@ impl FillTarget {
                 .count
                 .binding()
                 .is_some_and(|bound| stmts_mutate_binding(std::slice::from_ref(stmt), bound));
-            if stmt_references_local(stmt, self.local) || stmt_can_divert(stmt) || rewrites_count {
+            if stmt.mentions_local(self.local) || stmt_can_divert(stmt) || rewrites_count {
                 return false;
             }
             zeroed.step_over(stmt);

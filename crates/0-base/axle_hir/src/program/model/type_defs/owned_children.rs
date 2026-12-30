@@ -7,6 +7,7 @@
 //! shape.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use crate::program::model::type_def::HirTypeDef;
 
@@ -14,7 +15,7 @@ use crate::program::model::type_def::HirTypeDef;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OwnedChild {
     /// The field's index in the class layout.
-    pub index: u32,
+    pub index: FieldIndex,
     /// The class the field is declared to hold. A value stored there may be a
     /// subclass, which is why a reader that needs the exact class compares it.
     pub class: TypeId,
@@ -29,12 +30,9 @@ impl HirTypeDef {
     /// nothing. A definition that is not a class-like shape answers `None`.
     pub fn owned_children_of_plain_owner(&self) -> Option<Vec<OwnedChild>> {
         let mut children = Vec::new();
-        for (position, field) in self.class_fields()?.iter().enumerate() {
+        for (index, field) in FieldIndex::numbered(self.class_fields()?) {
             if let Some(class) = field.ty.owned_object_class() {
-                children.push(OwnedChild {
-                    index: u32::try_from(position).ok()?,
-                    class,
-                });
+                children.push(OwnedChild { index, class });
             } else if !field.ty.is_value_primitive() {
                 return None;
             }
@@ -89,11 +87,11 @@ mod tests {
             def.owned_children_of_plain_owner(),
             Some(vec![
                 OwnedChild {
-                    index: 0,
+                    index: FieldIndex::new(0),
                     class: CHILD
                 },
                 OwnedChild {
-                    index: 2,
+                    index: FieldIndex::new(2),
                     class: CHILD
                 },
             ])

@@ -15,7 +15,7 @@
 //! | `walk::return_exit` | does this `return` take its object out of a field first? |
 //! | `program::returns_fresh` | does the caller own what this path returns? |
 //!
-//! The walk answers over the body `walk::first_store` folded, which only turns
+//! The walk answers over the body `stores::first_store` folded, which only turns
 //! a store into a declaration, so every return `returns_fresh` proves is one
 //! the walk empties. The walk may empty a field `returns_fresh` did not prove:
 //! the caller then releases nothing, and the object leaks.
@@ -48,6 +48,7 @@ use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::Finalization;
 
@@ -62,7 +63,7 @@ pub(in super::super) struct HeldField {
     /// The local holding the object.
     pub(in super::super) holder: LocalId,
     /// The field, by flattened index.
-    pub(in super::super) index: u32,
+    pub(in super::super) index: FieldIndex,
     /// The class that declares the field.
     pub(in super::super) origin: TypeId,
 }
@@ -189,7 +190,7 @@ impl Teardowns<'_> {
     /// runs no code a user wrote, base chain included.
     fn release_fields_only(&self, class: TypeId) -> bool {
         self.types
-            .get(class.0 as usize)
+            .get(class.index())
             .and_then(|(_, def)| def.class_facts())
             .is_some_and(|facts| matches!(facts.finalization, Finalization::FieldRelease))
     }

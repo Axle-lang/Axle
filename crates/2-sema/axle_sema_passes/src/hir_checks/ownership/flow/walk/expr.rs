@@ -1,6 +1,6 @@
 //! Expression-level walker for the ownership lattice.
 
-use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind, HirLValue};
+use axle_hir::expr::{Binding, HirArraySegment, HirExpr, HirExprKind, HirLValue};
 
 use axle_sema_facts::cfg::unwind;
 
@@ -24,14 +24,7 @@ use crate::hir_checks::ownership::flow::transition_right::TransitionRight;
 /// target mutates an already-live binding through a pointer, so it
 /// carries no single tracked binding to check for readability here.
 fn rmw_target_key(lv: &HirLValue) -> Option<BindingKey> {
-    match lv {
-        HirLValue::Local(id) => Some(BindingKey::Local(*id)),
-        HirLValue::Param(id) => Some(BindingKey::Param(*id)),
-        HirLValue::Field { .. }
-        | HirLValue::Index { .. }
-        | HirLValue::Deref(_)
-        | HirLValue::Error => None,
-    }
+    Binding::stored_by(lv).map(BindingKey::of_root)
 }
 
 pub(super) fn walk_expr(t: &mut Tracker<'_>, expr: &HirExpr, state: &mut State) {

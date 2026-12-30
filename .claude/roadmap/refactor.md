@@ -331,16 +331,10 @@ stamp sema does not yet emit — both cross-crate, not codegen-local:
   (`hir_builder/ctx/generics.rs:49`, injective only because `HirType`'s
   derived `Debug` happens to be) is the adjacent half, already recorded in
   `§0.05` as disproportionate to make structural.
-- **`HirCallTarget::TraitMethod` carries a bare `u32`.**
-  `crates/0-base/axle_hir/src/expr/calls/call_target.rs:45` — `method_index: u32` indexes
-  `HirTypeDef::Trait.methods`. CONV-016 wants a newtype; no neighbour can
-  be swapped for it today, so this is low value, but a second bare index of
-  the same shape would be silently interchangeable. Fold into whoever
-  touches the dispatch target next.
 
 **Where**: `crates/3-codegen/axle_codegen_lowering/src/alloc/refcount/inc.rs` and `dec.rs`
 (`if let HirExprKind::Param(pid) = &inner.kind`) ; `crates/3-codegen/axle_codegen_lowering/src/types/table.rs:215` ;
-`crates/0-base/axle_hir/src/expr/calls/call_target.rs:36` ; lint `crates/7-dev/axle_internal_lint/src/passes/kind_match_outside_dispatcher.rs`
+lint `crates/7-dev/axle_internal_lint/src/passes/kind_match_outside_dispatcher.rs`
 (visits only the `match` arms and `matches!`).
 **Docs**: `docs/internal/codegen/` (refcount, type mapping) ; `docs/internal/codegen/` `type-mapping.md` > **To reconfirm:** exact path.
 **Reference audit**: `.claude/audit/contract/CONTRACT_GENERIC_MONO_KEY_2026-07-13.md`
@@ -450,7 +444,7 @@ this pass touches the structure of the `Index` nodes.
 
 ## §31. `int_eval` folds a shared fact under a policy 🟢
 
-`axle_sema_core/src/int_eval/` folds a literal expression into `i64` under an overflow policy, and `hir_passes/const_fold` reads it precisely so that
+`axle_sema_core/src/int_eval.rs` folds a literal expression into `i64` under an overflow policy, and `hir_passes/const_fold` reads it precisely so that
 "the same overflow / division-by-zero rules that drive the overflow check of a `let` also decide what is folded" — a single-answer requirement, stated
 in prose and held only by the one `use`.
 
@@ -459,7 +453,7 @@ It does not descend into `axle_sema_facts` as is: the overflow policy
 is the part that is not one — the folding itself — the policy remaining
 a parameter of the calling site. To settle before moving anything.
 
-**Where**: `crates/2-sema/axle_sema_core/src/int_eval/{mod,limits}.rs` (folding) ;
+**Where**: `crates/2-sema/axle_sema_core/src/int_eval.rs` (folding) ;
 consumer `crates/2-sema/axle_sema_passes/src/hir_passes/numeric/const_fold.rs` (`use crate::int_eval`) ;
 two other foldings: `hir_builder/type_def/enum_.rs` (`eval_const_int`, width i64/i128 documented
 differently) and `hir_builder/expr/binary/arith.rs` (`eval_const_arith`) > **To reconfirm:** these two paths.
@@ -2375,11 +2369,10 @@ Found on re-reading the branch, without changing anything.
 | Finding | Where | Lead |
 |---|---|---|
 | the hand-written "statements, then result" loop | `relational/`: `invariant/external_write.rs`, `field_mutation.rs`, `literal_writes.rs`, `fault/interproc_fault/call_site.rs`, `container/grow_precondition.rs`, `dataflow/units.rs`, `dataflow/nonneg.rs`, `test_support.rs` | `walk_hir_block`, where the visitor does not redefine `visit_stmt` |
-| two twin functions | `relational/fault/fault_lower/kill.rs` | a single one, parameterised by what differs |
 | three recognisers of "bare binding" that do not traverse the same wrappers (`peel_casts`, nothing, `peel_transparent`) | `drop_insertion/` | decide whether the gap is intended; otherwise a single door in `axle_hir` |
 | `stores_by_handle` returns counts that all equal 1 after filtering | `drop_insertion/handles/` | return a set |
 | a `_ =>` arm on `HirExprKind` | three visitors of `drop_insertion`, and `is_pure` in `fault_lower/write.rs` | name the variants |
-| names that do not say the thing | `call_hands_over_self`, `BodyBarrier`, `SurrenderedScrutinees::of` (returns a set of parameters) | to rename |
+| names that do not say the thing | `call_hands_over_self`, `SurrenderedScrutinees::of` (returns a set of parameters) | to rename |
 | "declare a runtime symbol then call it", without the arena synchronisation | `concurrency/`: `join_resume.rs`, `thunk.rs`, `await_op.rs`, `discard.rs`, `join_create.rs`, `coro_create.rs`, `args_block.rs`; `builtins/string_clone.rs` | a door sister to `RuntimeCall`, which checks the arguments against the catalogue |
 | "declare an intrinsic from the argument types, call it, require a value" | `builtins/bits.rs`, `hash.rs`, `cmp3.rs`, `ops/float_intrinsic.rs`, `ops/cmp/strings.rs` | make the shape of `vector_builtins::call_intrinsic` public |
 | the read of the length header then the static tag mask | `builtins/string_clone.rs` (`read_masked_len`), `builtins/strings.rs` | a method of `ObjectHeaders` that takes its tags |
@@ -2400,8 +2393,6 @@ Found on re-reading the branch, without changing anything.
 |---|---|---|
 | "this expression is the local `id`" still written by hand, outside `HirExpr::is_local` | `axle_sema_facts/ownership/index_only.rs` (`NamedLocals::is_local`: any local, without identifier, a different contract); `bounds_redundancy/access.rs` (`as_local`, which returns the identifier) | two contracts to name, or to leave as they are |
 | the span inherited from a synthesised node, still written by hand in `machine_lowering/mod.rs` (`synth`) and `monotonic_break/rewrite.rs` (`build_break_check`) | `Span::inherited_from`, already used by the other passes |
-| "this expression mentions the local" in six visitors, which do not all count captures and write targets | `array_idioms/mod.rs` (`references_local`), `upsert_idiom/recognise.rs` (`mentions_local`), `fault_lower/recognise.rs` (`mentions_local`), `drop_insertion/walk/first_store.rs` (`mentions_local`), `auto_vectorize/reduce.rs` (`expr_reads_local`), `unzeroed_alloc/local_uses.rs` | choose one contract, then a single door; `HirExpr::local_reads` and `HirExpr::binding_writes` already exist |
-| `unzeroed_alloc/local_uses.rs` asks two questions without naming them: `LocalUseFinder` (`expr_references_local`, `stmt_references_local`) counts a write target as a mention, `BindingMutationFinder` (`stmts_mutate_binding`, `expr_mutates_binding`, `block_mutates_binding`) reads the writes rooted in the binding (field, element) | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/unzeroed_alloc/local_uses.rs` | two named doors in `axle_hir` (a mention that includes the targets, a rooted write), then migrate |
 | four queries that are not call resolution | `axle_hir/src/program/query/calls/call_resolve.rs`: `value_type_trait_closure`, `ctor_fid_by_class`, `fn_id_by_name`, `resolve_value_method_fid` | file them with `declared_trait_closure` and the class queries |
 | names | `is_inert_value_ty` and `is_inert_value_type` (one letter apart), `VectorElem::is_signed` (true for a float), `VectorShape::new` (positional constructor) | to rename; a literal for `VectorShape` |
 | the literal `HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)` repeated in the tests | `axle_hir/src/expr/predicates.rs` | the `expr_of` helper that the tests of `call_target.rs` already have |
@@ -2435,7 +2426,7 @@ although `x` is mandatory.
 |---|---|---|
 | "the locals a `for` pattern binds" written by hand | `place/storage_names.rs`, `handle_flow/walk/control.rs` (`pattern_locals`), `loop_arena_scope/annotate.rs`, `licm/invariance.rs`, `loop_invariant_divisor.rs`, `branch_outline/region.rs`, `gather_prefetch/declared.rs`, `relational/graph/cfg/stmt.rs` | `HirForPattern::locals() -> &[LocalId]` |
 | three recognisers of a place's root, with different contracts (depth, `SelfExpr`) | `place/root.rs`, `place/receiver.rs`, `StorageName::root_of` | say in each doc how it differs from the other two |
-| bare `u32` identifiers | `PlaceRoot::Local(u32)`, `RootBinding::{Param, Local}(u32)` | `LocalId`, `ParamId` |
+| bare `u32` identifiers | `PlaceRoot::Local(u32)`, `Binding::{Param, Local}(u32)` | `LocalId`, `ParamId` |
 | a `_ =>` arm on `HirTypeDef` | `ownership/retention.rs`, `build` | name the variants |
 
 **Checks and sema constructor**
@@ -2444,9 +2435,8 @@ although `x` is mandatory.
 |---|---|---|
 | a larger fixed point written by hand: a local survives if each write is a bare function or the copy of a local that survives | `hir_checks/concurrency/closure_capture.rs`, `env_free_locals` | `dataflow::conjunctive::Requirements` |
 | two "writes of each local" visitors of the same shape | `closure_capture.rs` and `handle_origins.rs` (`LocalWrites`) | a single one, which returns what both read |
-| `try_eval` and `eval_operand` repeat the same three arms | `int_eval/mod.rs` | `eval_operand` calls `try_eval` then checks the width |
+| `try_eval` and `eval_operand` repeat the same three arms | `int_eval.rs` | `eval_operand` calls `try_eval` then checks the width |
 | two purity tests of a place that do not traverse the same shapes | `assignment/compound.rs` (`expr_is_pure_chain`), `drop_insertion/fields/field_store.rs` (`is_pure_place`) | a door on `HirExpr` / `PlaceRef` |
-| `peel_local` redoes `peel_casts().reads_local()` | `idioms/array_idioms/alias.rs` | call it |
 | `resolve_class_method` / `resolve_type_method` are free functions on the program | `hir_checks/traits/trait_conformance.rs` | methods of `HirProgram` |
 | the test helpers `Count`, `user_function`, `count_in` copied | `lambda_capture.rs`, `compound.rs`, `rmw.rs` | `crate::tests` |
 
@@ -2903,17 +2893,6 @@ Repro: none (structural). The divergence is a reading of the two matches.
 **Size**: S
 **Source**: `.claude/audit/decisions/2026-11-18-deciders-hir-analyses.md`, C3 and Limits table.
 
-### §904 — The `synchronized` monitor exclusion keys its sets on bare `u32` ids 🟢
-
-`monitor_exclusion` keeps its read-only and confined sets as `HashSet<u32>` of local ids (`crates/2-sema/axle_sema_passes/src/hir_analyses/memory/monitor_exclusion.rs:44,63,68,69,107,112`), where CONV-016 asks for the `LocalId` newtype. Found by reading; no misbehaviour known.
-
-Repro: none. The fault would be a `u32` of another id space passed in; no such caller found.
-
-**Guard**: the type itself (`HashSet<LocalId>`); no sample needed.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_analyses/memory/monitor_exclusion.rs`.
-**Size**: S
-**Source**: `.claude/audit/decisions/2026-11-18-deciders-hir-analyses.md`, F15 and Limits table.
-
 ### §919 — The ownership decision centre's planned guards are not written, and the Counted balance has no pinned relation to the decision table 🟡
 
 What is missing at `HEAD` (2026-11-29, by `git grep`):
@@ -3330,7 +3309,6 @@ Each of these is correct today only because the one caller does the right thing 
 - `hir_builder/pre_passes/mod.rs` `reg_fn`: after an E0003 clash with an import, the reserved function that `on_function` pushed stays in `program.functions`, where partial analysis (the LSP) can read it as real. Guard: a unit test asserting no function named after the import survives.
 - `hir_checks/main_present.rs` builds its E0001 at byte 0 of the first file; in a multi-file project the span names the wrong file (to reconfirm on a project with no `main`).
 - `hir_checks/exceptions/exception_check.rs` `check_trait_method_throws` skips a trait method index past the table without a word.
-- `signed_range_of` is also used for unsigned types: rename `int_range_of`.
 - Bare `u32` where a newtype belongs: `escape/seal.rs` (an `as u32` and a silent `None` on an edge), `drop_insertion/ledger/release_order.rs` (`len() as u32 + 1`), the match-exhaustiveness and lambda-capture indices.
 
 **Guard**: the one named on each line.

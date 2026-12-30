@@ -28,7 +28,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::reclaimable_ty::Reclaim
 
 /// One store onto an owning target.
 #[derive(Clone, Copy, Debug)]
-pub(in super::super) struct StoreSite {
+pub(in super::super) struct OwningStore {
     /// The assignment node, which is where its verdict is filed.
     pub(in super::super) node: HirNodeId,
     /// Where the diagnostic points.
@@ -38,7 +38,7 @@ pub(in super::super) struct StoreSite {
 /// The stores of one body whose value is of an owning type.
 #[derive(Debug, Default)]
 pub(in super::super) struct StoreSites {
-    sites: Vec<StoreSite>,
+    sites: Vec<OwningStore>,
 }
 
 impl StoreSites {
@@ -53,7 +53,7 @@ impl StoreSites {
     }
 
     /// The sites, in the order the body reaches them.
-    pub(in super::super) fn iter(&self) -> impl Iterator<Item = &StoreSite> {
+    pub(in super::super) fn iter(&self) -> impl Iterator<Item = &OwningStore> {
         self.sites.iter()
     }
 }
@@ -61,14 +61,14 @@ impl StoreSites {
 /// Collects every assignment of an owning-typed value.
 struct StoreScan<'a> {
     types: ReclaimableTypes<'a>,
-    found: Vec<StoreSite>,
+    found: Vec<OwningStore>,
 }
 
 impl HirVisit for StoreScan<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Assign(assign) = &expr.kind {
             if self.types.admits(&assign.value.ty) {
-                self.found.push(StoreSite {
+                self.found.push(OwningStore {
                     node: expr.id,
                     span: expr.span,
                 });

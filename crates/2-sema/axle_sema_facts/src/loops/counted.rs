@@ -25,7 +25,7 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::{ArithOp, CmpOp, CompoundOp, IncDecOp};
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirExpr, HirExprKind, RootBinding, WriteReach};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind, WriteReach};
 use axle_hir::stmt::{
     HirBlock, HirForLoopStmt, HirForOfStmt, HirForPattern, HirStmt, HirStmtKind, HirWhileStmt,
 };
@@ -388,7 +388,7 @@ impl HirVisit for WriteCount {
             .kind
             .write()
             .and_then(|write| write.binding(WriteReach::Rebinding));
-        if rebound == Some(RootBinding::Local(self.local)) {
+        if rebound == Some(Binding::Local(self.local)) {
             self.count += 1;
         }
         walk_hir_expr(self, expr);

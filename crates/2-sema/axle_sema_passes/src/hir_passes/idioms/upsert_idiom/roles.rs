@@ -105,17 +105,13 @@ fn ops_of(
 ) -> Option<MapUpsertOps> {
     let mut claimed: HashMap<UpsertRole, MethodId> = HashMap::new();
     let mut duplicated: Option<UpsertRole> = None;
-    for (slot, fid) in methods.iter().enumerate() {
-        let Some(role) = program
-            .functions
-            .get(fid.0 as usize)
-            .and_then(|f| f.upsert_role)
-        else {
+    for (method, fid) in MethodId::numbered(methods) {
+        let Some(role) = program.try_function(*fid).and_then(|f| f.upsert_role) else {
             continue;
         };
         // A second claimant makes the role ambiguous, and picking either would
         // be this pass deciding what the container declined to.
-        if claimed.insert(role, MethodId::new(slot as u32)).is_some() {
+        if claimed.insert(role, method).is_some() {
             duplicated = Some(role);
         }
     }
@@ -160,7 +156,7 @@ fn ops_of(
     // index live, and only they need the proof.
     let proven = |slot: MethodId| {
         methods
-            .get(slot.0 as usize)
+            .get(slot.index())
             .is_some_and(|fid| preserving.contains(fid))
     };
     if !proven(ops.value_at) || !proven(ops.set_value_at) {
@@ -206,6 +202,7 @@ fn ops_of(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, ParamId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -245,7 +242,7 @@ mod tests {
             HirType::I64,
             HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                 receiver: Box::new(ex(HirType::Unit, HirExprKind::SelfExpr)),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(0),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
@@ -521,7 +518,7 @@ mod tests {
         let mut bad: Vec<HirFunction> = five()
             .into_iter()
             .map(|mut f| {
-                f.id = FunctionId::new(f.id.0 + 10);
+                f.id = FunctionId::new(u32::from(f.id) + 10);
                 f
             })
             .collect();

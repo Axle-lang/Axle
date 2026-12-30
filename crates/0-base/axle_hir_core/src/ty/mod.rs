@@ -47,6 +47,7 @@ pub use memory::element_class::{ClassAnswers, ElementClassFacts};
 pub use memory::tier::Tier;
 pub use numeric::bounded::{BoundedWindow, SlotWindow};
 pub use numeric::conversion::Conversion;
+pub use numeric::join::NumericJoin;
 pub use numeric::signedness::ScalarSignedness;
 pub use render::PrintRendering;
 pub use repr::align::ProvenAlign;
@@ -56,6 +57,7 @@ pub use repr::nullable;
 pub use tuple::{TupleLabels, TupleShape};
 
 use crate::ids::{ArenaId, TypeId};
+use crate::positions::TypeParamIndex;
 
 /// Compile-time array size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -287,7 +289,7 @@ pub enum HirType {
     /// still carry `TypeParam` but are never called (codegen's `type_mapper`
     /// renders them as an `i8` placeholder so the template bitcode emits
     /// without crashing — see `axle_codegen_lowering::types`).
-    TypeParam(u32),
+    TypeParam(TypeParamIndex),
 
     // === Error recovery ===
     /// Placeholder for already-errored subtrees. Distinct from

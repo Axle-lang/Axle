@@ -39,9 +39,8 @@ use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 
+use crate::hir_passes::memory::caller_reach::CallerReach;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
-
-use super::caller_reach::CallerReach;
 
 /// Where a kept view comes from.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -61,11 +60,11 @@ impl ViewSource {
         let HirExprKind::Call(call) = &call_expr.kind else {
             return None;
         };
-        if call_expr.ty.names_no_storage() {
+        if call_expr.ty.is_primitive_or_void() {
             return None;
         }
         if let Some(callee) = callees.facts.resolve(&call.target) {
-            return Some(ViewSource::Callee(FunctionId::new(callee)));
+            return Some(ViewSource::Callee(callee));
         }
         match &call.target {
             // Each may run a user body, one a failed lookup could not name.

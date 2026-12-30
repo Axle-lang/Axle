@@ -35,6 +35,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{ParamId, TypeId};
 use axle_hir_core::ops::{ArithOp, BitOp};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -63,7 +64,7 @@ pub(crate) fn positivity_invariants(scope: ClassScope<'_>, candidates: &[InvEdge
     let class = scope.class;
     // Positivity candidates: fields the constructor proved `>= 1` at exit.
     // Ordered (not a set) so the kernel can address each by index.
-    let mut fields: Vec<u32> = candidates
+    let mut fields: Vec<FieldIndex> = candidates
         .iter()
         .filter_map(|&(hi, lo, c)| match (hi, lo) {
             (Term::Zero, Term::Field(f)) if c <= -1 => Some(f),
@@ -73,7 +74,7 @@ pub(crate) fn positivity_invariants(scope: ClassScope<'_>, candidates: &[InvEdge
     fields.sort_unstable();
     fields.dedup();
     if fields.is_empty() {
-        trace::positivity_seeds(class.0, &[], &[]);
+        trace::positivity_seeds(class, &[], &[]);
         return Vec::new();
     }
 
@@ -82,7 +83,7 @@ pub(crate) fn positivity_invariants(scope: ClassScope<'_>, candidates: &[InvEdge
     // mutual shape a field's discharge may rely on (`cap = cap * 2` is `>= 1` only
     // because `cap` is) that a least fixpoint from "nothing proven" cannot.
     let active = refine_greatest_fixpoint(fields.len(), |c, mask| {
-        let assumed: HashSet<u32> = fields
+        let assumed: HashSet<FieldIndex> = fields
             .iter()
             .zip(mask)
             .filter(|(_, &on)| on)
@@ -90,13 +91,13 @@ pub(crate) fn positivity_invariants(scope: ClassScope<'_>, candidates: &[InvEdge
             .collect();
         field_stays_positive(fields[c], scope, &assumed)
     });
-    let kept: Vec<u32> = fields
+    let kept: Vec<FieldIndex> = fields
         .iter()
         .zip(&active)
         .filter(|(_, &on)| on)
         .map(|(&f, _)| f)
         .collect();
-    trace::positivity_seeds(class.0, &fields, &kept);
+    trace::positivity_seeds(class, &fields, &kept);
     kept.into_iter()
         .map(|f| (Term::Zero, Term::Field(f), -1))
         .collect()
@@ -106,7 +107,11 @@ pub(crate) fn positivity_invariants(scope: ClassScope<'_>, candidates: &[InvEdge
 /// keeps `f >= 1` under the assumption that every field in `positive` is `>= 1`.
 /// The constructor is the base case — the inferred candidate already certifies
 /// it — so its own rebind (`self.cap = initialCap`) is not re-checked.
-fn field_stays_positive(f: u32, scope: ClassScope<'_>, positive: &HashSet<u32>) -> bool {
+fn field_stays_positive(
+    f: FieldIndex,
+    scope: ClassScope<'_>,
+    positive: &HashSet<FieldIndex>,
+) -> bool {
     scope.fns.iter().filter(|m| !m.is_constructor()).all(|m| {
         let mut ok = true;
         let owner = FieldOwner {
@@ -135,7 +140,7 @@ fn rebind_keeps_positive(
     rhs: &HirExpr,
     method: &HirFunction,
     scope: ClassScope<'_>,
-    positive: &HashSet<u32>,
+    positive: &HashSet<FieldIndex>,
 ) -> bool {
     if expr_ge_one(
         rhs,
@@ -154,9 +159,9 @@ fn rebind_keeps_positive(
     if !scope.calls.complete(method.id) {
         return false;
     }
-    // `params[0]` is `self`, mirrored by call `args[0]`, so parameter `pid`
-    // binds call argument `args[pid.0]`.
-    all_call_sites_discharge(method.id, pid.0 as usize, positive, scope)
+    // `self` is a parameter and a call argument alike, so a parameter binds the
+    // argument at its own position.
+    all_call_sites_discharge(method.id, pid.index(), positive, scope)
 }
 
 /// The class under verification and everything a discharge needs to look outside
@@ -187,7 +192,7 @@ const MAX_LOCAL_HOPS: u8 = 1;
 #[derive(Clone, Copy)]
 pub(crate) struct PosCtx<'a> {
     /// Fields currently assumed `>= 1`.
-    positive: &'a HashSet<u32>,
+    positive: &'a HashSet<FieldIndex>,
     /// The body whose local writes may be enumerated — `None` where the caller
     /// has no body in hand, which simply means no local is provable.
     body: Option<&'a HirBlock>,
@@ -200,7 +205,7 @@ pub(crate) struct PosCtx<'a> {
 
 impl<'a> PosCtx<'a> {
     pub(crate) fn new(
-        positive: &'a HashSet<u32>,
+        positive: &'a HashSet<FieldIndex>,
         body: Option<&'a HirBlock>,
         receiver: Option<ParamId>,
     ) -> Self {
@@ -266,7 +271,7 @@ pub(crate) fn expr_ge_one(e: &HirExpr, ctx: PosCtx<'_>) -> bool {
             let (Some(body), Some(inner)) = (ctx.body, ctx.descend()) else {
                 return false;
             };
-            every_written_value(body, id.0, |v| expr_ge_one(v, inner))
+            every_written_value(body, *id, |v| expr_ge_one(v, inner))
         }
         _ => false,
     }

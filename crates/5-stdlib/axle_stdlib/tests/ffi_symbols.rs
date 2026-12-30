@@ -385,7 +385,10 @@ fn stdlib_generic_class_exports_the_abstract_instance_it_names() {
     };
     assert_eq!(entry.name, "Optional<T0>");
     assert_eq!(entry.template, "Optional");
-    assert!(matches!(entry.args.as_slice(), [HirTypeRef::TypeParam(0)]));
+    assert!(matches!(
+        entry.args.as_slice(),
+        [HirTypeRef::TypeParam(at)] if at.index() == 0
+    ));
     assert!(
         entry.method_slots.iter().any(|name| name == "isPresent"),
         "the slots name the template's methods: {:?}",

@@ -59,7 +59,6 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::param::keep::Keep;
-use axle_sema_facts::ownership::param::store_away::outlives_the_binding;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 /// Stamp every covered payload binder that leaves its arm.
@@ -357,7 +356,7 @@ impl HirVisit for LeavingLocals<'_> {
             HirExprKind::ShareOwned(inner) => self.note(inner),
             HirExprKind::TryUnwrapShared(unwrap) => self.note(&unwrap.inner),
             HirExprKind::Assign(assign)
-                if outlives_the_binding(&assign.target)
+                if assign.target.is_memory_place()
                     && self.facts.store_consumes(&assign.value.ty) =>
             {
                 self.note(&assign.value);
@@ -440,6 +439,7 @@ mod tests {
     use axle_common::{Mutability, OwnershipKind};
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, ParamId, StringId, TypeId};
+    use axle_hir_core::positions::{FieldIndex, VariantIndex};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::HirFunctionKind;
 
@@ -551,7 +551,7 @@ mod tests {
             HirType::User(enum_ty),
             HirExprKind::EnumCtor {
                 enum_ty,
-                variant_index: 0,
+                variant_index: VariantIndex::new(0),
                 discriminant: 0,
                 payload: vec![HirExpr::new(
                     HirNodeId::new(0),
@@ -576,14 +576,14 @@ mod tests {
             sp(),
             HirType::I32,
             HirExprKind::Match(HirMatch {
-                scrutinee: Box::new(local(scrutinee.0, HirType::User(enum_ty))),
+                scrutinee: Box::new(local(u32::from(scrutinee), HirType::User(enum_ty))),
                 arms: vec![
                     HirMatchArm {
                         pattern: HirPattern::EnumVariant {
                             enum_ty,
-                            variant_index: 0,
+                            variant_index: VariantIndex::new(0),
                             discriminant: 0,
-                            bindings: vec![(0, binder)],
+                            bindings: vec![(FieldIndex::new(0), binder)],
                         },
                         guard: None,
                         body: arm,
@@ -592,7 +592,7 @@ mod tests {
                     HirMatchArm {
                         pattern: HirPattern::EnumVariant {
                             enum_ty,
-                            variant_index: 1,
+                            variant_index: VariantIndex::new(1),
                             discriminant: 1,
                             bindings: Vec::new(),
                         },

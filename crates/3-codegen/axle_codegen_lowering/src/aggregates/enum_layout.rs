@@ -7,6 +7,7 @@
 //! variant's declared field types mapped through the type mapper.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::VariantIndex;
 
 use axle_codegen_llvm_kernel::types::{Packing, Repr, StructRepr};
 
@@ -21,7 +22,7 @@ use crate::{read, ProgramCodegen};
 pub(crate) struct VariantSelector {
     /// Position in the enum's declaration order, the index
     /// [`variant_payload_struct`] lays the payload out from.
-    pub index: u32,
+    pub index: VariantIndex,
     /// The tag value an instance of this variant carries.
     pub discriminant: i64,
 }
@@ -44,13 +45,13 @@ pub(crate) struct VariantPayload<'ctx> {
 pub(crate) fn variant_payload_struct<'ctx>(
     cg: &ProgramCodegen<'ctx, '_>,
     enum_ty: TypeId,
-    variant_index: u32,
+    variant_index: VariantIndex,
 ) -> Result<VariantPayload<'ctx>, CodegenError> {
     let Some(variants) = read::layout::enum_variants(cg, enum_ty) else {
         return Err(internal_err(msg::scoped_path_not_enum(enum_ty)));
     };
     let variant = variants
-        .get(variant_index as usize)
+        .get(variant_index.index())
         .ok_or_else(|| internal_err(msg::enum_variant_index_oor(enum_ty, variant_index)))?;
     let field_tys: Vec<Repr<'ctx>> = variant
         .fields

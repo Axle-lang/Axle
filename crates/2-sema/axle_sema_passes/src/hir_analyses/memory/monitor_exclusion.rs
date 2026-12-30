@@ -31,6 +31,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::verdict::{MonitorExclusion, SlotClass};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -42,11 +43,11 @@ use axle_hir::visitor::{walk_hir_stmt, walk_hir_stmt_mut, HirVisit, HirVisitMut}
 /// observe, leaving every other site at [`MonitorExclusion::Observable`].
 pub(crate) fn run(program: &mut HirProgram) {
     for f in program.iter_user_functions_mut() {
-        let read_only: HashSet<u32> = f
+        let read_only: HashSet<LocalId> = f
             .locals
             .iter()
             .filter(|l| l.slot_class == SlotClass::Direct)
-            .map(|l| l.id.0)
+            .map(|l| l.id)
             .collect();
         if read_only.is_empty() {
             continue;
@@ -61,13 +62,13 @@ pub(crate) fn run(program: &mut HirProgram) {
 }
 
 /// The locals bound to an allocation nothing outside their frame can reach.
-fn collector(block: &HirBlock, read_only: &HashSet<u32>, out: &mut HashSet<u32>) {
+fn collector(block: &HirBlock, read_only: &HashSet<LocalId>, out: &mut HashSet<LocalId>) {
     Collector { read_only, out }.visit_block(block);
 }
 
 struct Collector<'a> {
-    read_only: &'a HashSet<u32>,
-    out: &'a mut HashSet<u32>,
+    read_only: &'a HashSet<LocalId>,
+    out: &'a mut HashSet<LocalId>,
 }
 
 impl HirVisit for Collector<'_> {
@@ -78,8 +79,8 @@ impl HirVisit for Collector<'_> {
             ..
         }) = &stmt.kind
         {
-            if self.read_only.contains(&local.0) && is_confined_allocation(init) {
-                self.out.insert(local.0);
+            if self.read_only.contains(local) && is_confined_allocation(init) {
+                self.out.insert(*local);
             }
         }
         walk_hir_stmt(self, stmt);
@@ -105,12 +106,12 @@ fn is_confined_allocation(init: &HirExpr) -> bool {
 }
 
 /// Stamp the sites whose operand names one of `confined`.
-fn stamper(block: &mut HirBlock, confined: &HashSet<u32>) {
+fn stamper(block: &mut HirBlock, confined: &HashSet<LocalId>) {
     Stamper { confined }.visit_block(block);
 }
 
 struct Stamper<'a> {
-    confined: &'a HashSet<u32>,
+    confined: &'a HashSet<LocalId>,
 }
 
 impl HirVisitMut for Stamper<'_> {
@@ -120,7 +121,7 @@ impl HirVisitMut for Stamper<'_> {
             // name an object some other context reaches, and proving otherwise
             // is a walk this pass does not do — so those keep the monitor.
             if let HirExprKind::Local(id) = &sync.lock.kind {
-                if self.confined.contains(&id.0) {
+                if self.confined.contains(id) {
                     sync.set_exclusion(MonitorExclusion::Vacuous);
                 }
             }

@@ -13,14 +13,13 @@ use axle_hir_core::ids::{ParamId, TypeId};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
-use axle_hir::visitor::{walk_hir_expr, HirVisit};
+use axle_hir::query::Probe;
 
 use super::harvest::Harvest;
 use super::nonneg::{self, NonnegPremise};
 use crate::hir_analyses::relational::domain::decompose;
 use crate::hir_analyses::relational::domain::field_classes::FieldClasses;
 use crate::hir_analyses::relational::domain::terms::Place;
-use crate::hir_analyses::relational::domain::ty_facts;
 use crate::hir_analyses::relational::graph::cfg::Cfg;
 use crate::hir_analyses::relational::graph::field_barrier::WriteFacts;
 use crate::hir_analyses::relational::interproc::size_ctx::SizeCtx;
@@ -102,7 +101,7 @@ impl<'a> UnitSources<'a> {
         scan.set_field_classes(FieldClasses::of(program, f));
 
         let mut inv = self.receiver_invariant(f).to_vec();
-        if PlaceFieldIndexing::found_in(f) {
+        if indexes_a_field_of_a_place(f) {
             scan.set_invariants(self.invariants);
             inv.extend(self.parameter_invariants(f));
         }
@@ -150,8 +149,8 @@ impl<'a> UnitSources<'a> {
             .iter()
             .filter(|p| receiver != Some(p.id))
             .filter_map(|p| {
-                let class = ty_facts::class_of(&p.ty)?;
-                Some((Place::Param(p.id.0), self.invariants.get(&class)?))
+                let class = p.ty.pointee_class_id()?;
+                Some((Place::Param(p.id), self.invariants.get(&class)?))
             })
             .flat_map(|(place, edges)| {
                 edges
@@ -172,38 +171,19 @@ impl<'a> UnitSources<'a> {
 /// state the whole-program fixpoint re-solves every round, and a body that only
 /// calls methods on its container (`v.get(i)`) never names `v.data`, so they
 /// bound nothing. `dijkstra_heap`'s `main` is the shape.
-struct PlaceFieldIndexing {
-    receiver: Option<ParamId>,
-    found: bool,
+fn indexes_a_field_of_a_place(f: &HirFunction) -> bool {
+    let receiver = f.receiver_param();
+    f.body
+        .any_expr(|e| Probe::found_when(is_place_field_index(e, receiver)))
 }
 
-impl PlaceFieldIndexing {
-    fn found_in(f: &HirFunction) -> bool {
-        let mut walk = PlaceFieldIndexing {
-            receiver: f.receiver_param(),
-            found: false,
-        };
-        walk.visit_block(&f.body);
-        walk.found
-    }
-
-    /// Whether `e` is `place.field[..]`, `self` left out.
-    fn is_place_field_index(&self, e: &HirExpr) -> bool {
-        let HirExprKind::Index(index) = &e.kind else {
-            return false;
-        };
-        let HirExprKind::Field(field) = &index.receiver.kind else {
-            return false;
-        };
-        !decompose::is_self(&field.receiver, self.receiver)
-    }
-}
-
-impl HirVisit for PlaceFieldIndexing {
-    fn visit_expr(&mut self, e: &HirExpr) {
-        self.found |= self.is_place_field_index(e);
-        if !self.found {
-            walk_hir_expr(self, e);
-        }
-    }
+/// Whether `e` is `place.field[..]`, `self` left out.
+fn is_place_field_index(e: &HirExpr, receiver: Option<ParamId>) -> bool {
+    let HirExprKind::Index(index) = &e.kind else {
+        return false;
+    };
+    let HirExprKind::Field(field) = &index.receiver.kind else {
+        return false;
+    };
+    !decompose::is_self(&field.receiver, receiver)
 }

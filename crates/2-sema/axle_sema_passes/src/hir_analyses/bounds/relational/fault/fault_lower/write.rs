@@ -26,10 +26,9 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 use axle_sema_kernel::dataflow::iterate_to_fixpoint;
 
 use super::lower::{LenGuard, Lower};
-use super::recognise::{mentions_local, BoundSpec};
+use super::recognise::BoundSpec;
 use super::splice::substitute;
 use crate::hir_analyses::relational::domain::decompose::self_field;
-use crate::hir_analyses::relational::domain::ty_facts::int_bits;
 
 /// A recognised *bounded write* accessor — `throw`s (or returns a constant) on an
 /// out-of-range index, else stores `value` into `self.<data>[index]` and nothing
@@ -73,8 +72,8 @@ pub(super) fn bounded_writes(program: &HirProgram) -> HashMap<FunctionId, Bounde
         else {
             continue;
         };
-        let (index_param, value_param) = (*index_param as usize, *value_param as usize);
-        let Some(index_bits) = f.params.get(index_param).and_then(|p| int_bits(&p.ty)) else {
+        let (index_param, value_param) = (index_param.index(), value_param.index());
+        let Some(index_bits) = f.params.get(index_param).and_then(|p| p.ty.int_bit_width()) else {
             continue;
         };
         out.insert(
@@ -158,13 +157,13 @@ pub(crate) fn single_index_store(
     // The store target must be `self.<D>[..]`, and after substitution neither the
     // receiver nor the index may still name a local — one would dangle at the
     // call site.
-    if self_field(receiver, recv).is_none() || mentions_local(receiver) || mentions_local(idx) {
+    if self_field(receiver, recv).is_none() || receiver.reads_a_local() || idx.reads_a_local() {
         return None;
     }
     let HirExprKind::Param(vp) = &a.value.kind else {
         return None;
     };
-    Some((store.clone(), vp.0 as usize))
+    Some((store.clone(), vp.index()))
 }
 
 /// A straight-line accessor tail read left to right: the pure `let` bindings it
@@ -200,7 +199,7 @@ impl TailScan {
         match &stmt.kind {
             HirStmtKind::Block(b) => self.scan(&b.stmts, b.result.as_deref()),
             HirStmtKind::VariableDecl(d) => {
-                let init = d.init.as_ref().filter(|init| is_pure(init))?;
+                let init = d.init.as_ref().filter(|init| can_be_dropped(init))?;
                 self.lets.insert(d.local, init.clone());
                 Some(())
             }
@@ -209,7 +208,7 @@ impl TailScan {
             }
             // The retarget applies in statement context, where the result is
             // discarded — so a pure returned value is dead and may be dropped.
-            HirStmtKind::Return(Some(e)) if is_pure(e) => {
+            HirStmtKind::Return(Some(e)) if can_be_dropped(e) => {
                 self.returned = true;
                 Some(())
             }
@@ -228,7 +227,7 @@ impl TailScan {
         if matches!(&e.kind, HirExprKind::Assign(_)) {
             self.record_store(e)
         } else {
-            is_pure(e).then_some(())
+            can_be_dropped(e).then_some(())
         }
     }
 
@@ -307,34 +306,36 @@ impl HirVisitMut for InlineLocals<'_> {
     }
 }
 
-/// A conservative purity test: an expression that reads and computes but neither
-/// writes, nor calls, nor can trap — dropping one must lose no observable effect.
+/// `true` when `e` reads and computes but neither writes, nor calls, nor can
+/// trap: dropping it loses no observable effect.
 ///
 /// Deliberately a whitelist. Dropping a discarded `return` value, or inlining a
 /// binding into the store, is only safe when the expression has no effect of
-/// its own — so an unrecognised node must read as impure, never as pure.
+/// its own — so an unrecognised node is one to keep.
 ///
 /// A trap is an effect: a division whose guard is still emitted, and an index
-/// read whose bounds check is still emitted, both read as impure.
-fn is_pure(e: &HirExpr) -> bool {
+/// read whose bounds check is still emitted, are both kept.
+fn can_be_dropped(e: &HirExpr) -> bool {
     match &e.kind {
         HirExprKind::Local(_)
         | HirExprKind::Param(_)
         | HirExprKind::SelfExpr
         | HirExprKind::BoolLiteral(_)
         | HirExprKind::IntLiteral(_) => true,
-        HirExprKind::Cast(c) => is_pure(&c.expr),
-        HirExprKind::Field(f) => is_pure(&f.receiver),
+        HirExprKind::Cast(c) => can_be_dropped(&c.expr),
+        HirExprKind::Field(f) => can_be_dropped(&f.receiver),
         // An index read with no emitted bounds check is the `getUnchecked` a
         // container's setter uses for its previous-value return: a plain load.
         HirExprKind::Index(i) => {
             !matches!(i.check.value, BoundsCheckPolicy::Checked)
-                && is_pure(&i.receiver)
-                && is_pure(&i.idx)
+                && can_be_dropped(&i.receiver)
+                && can_be_dropped(&i.idx)
         }
-        HirExprKind::ArithBinary(b) => !b.can_trap() && is_pure(&b.lhs) && is_pure(&b.rhs),
-        HirExprKind::CmpBinary(b) => is_pure(&b.lhs) && is_pure(&b.rhs),
-        HirExprKind::BitBinary(b) => is_pure(&b.lhs) && is_pure(&b.rhs),
+        HirExprKind::ArithBinary(b) => {
+            !b.can_trap() && can_be_dropped(&b.lhs) && can_be_dropped(&b.rhs)
+        }
+        HirExprKind::CmpBinary(b) => can_be_dropped(&b.lhs) && can_be_dropped(&b.rhs),
+        HirExprKind::BitBinary(b) => can_be_dropped(&b.lhs) && can_be_dropped(&b.rhs),
         _ => false,
     }
 }
@@ -405,6 +406,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, ParamId, TypeId};
     use axle_hir_core::ops::{ArithOp, BitOp, CastKind, CmpOp};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{
@@ -461,7 +463,7 @@ mod tests {
         let lets: HashMap<LocalId, HirExpr> = HashMap::new();
         let mut e = local(4);
         inline_locals(&mut e, &lets);
-        assert!(matches!(&e.kind, HirExprKind::Local(l) if l.0 == 4));
+        assert!(matches!(&e.kind, HirExprKind::Local(l) if *l == LocalId::new(4)));
     }
 
     fn param(id: u32) -> HirExpr {
@@ -498,31 +500,31 @@ mod tests {
     /// A dropped `return a / b` would lose the divide-by-zero trap, so a division
     /// whose guard is still emitted is not pure; one proven positive is.
     #[test]
-    fn test_is_pure_refuses_a_division_that_still_traps() {
-        assert!(!is_pure(&division(ArithOp::Div, DivGuard::Checked)));
-        assert!(!is_pure(&division(ArithOp::Mod, DivGuard::Checked)));
-        assert!(is_pure(&division(
+    fn test_can_be_dropped_refuses_a_division_that_still_traps() {
+        assert!(!can_be_dropped(&division(ArithOp::Div, DivGuard::Checked)));
+        assert!(!can_be_dropped(&division(ArithOp::Mod, DivGuard::Checked)));
+        assert!(can_be_dropped(&division(
             ArithOp::Div,
             DivGuard::ProvenPositiveDivisor
         )));
-        assert!(is_pure(&expr(HirExprKind::IntLiteral(1))));
+        assert!(can_be_dropped(&expr(HirExprKind::IntLiteral(1))));
     }
 
     /// A bounds-checked read can trap, so dropping its result drops the trap;
     /// the unchecked forms are plain loads.
     #[test]
-    fn test_is_pure_refuses_a_checked_index_read() {
-        assert!(!is_pure(&index_read(BoundsCheckPolicy::Checked)));
-        assert!(is_pure(&index_read(BoundsCheckPolicy::Elided)));
-        assert!(is_pure(&index_read(BoundsCheckPolicy::Waived)));
+    fn test_can_be_dropped_refuses_a_checked_index_read() {
+        assert!(!can_be_dropped(&index_read(BoundsCheckPolicy::Checked)));
+        assert!(can_be_dropped(&index_read(BoundsCheckPolicy::Elided)));
+        assert!(can_be_dropped(&index_read(BoundsCheckPolicy::Waived)));
     }
 
-    const RECEIVER_PARAM: u32 = 0;
+    const RECEIVER_PARAM: ParamId = ParamId::new(0);
     const INDEX_PARAM: u32 = 1;
     const VALUE_PARAM: u32 = 2;
     const SLOT: u32 = 5;
     const STORED_LITERAL: i128 = 7;
-    const BINDING_NODE: u32 = 42;
+    const BINDING_NODE: HirNodeId = HirNodeId::new(42);
 
     fn stmt(kind: HirStmtKind) -> HirStmt {
         HirStmt::new(kind, Span::dummy())
@@ -556,7 +558,7 @@ mod tests {
     fn self_data() -> HirExpr {
         expr(HirExprKind::Field(HirFieldExpr::new(
             Box::new(expr(HirExprKind::SelfExpr)),
-            0,
+            FieldIndex::new(0),
             TypeId::new(1),
         )))
     }
@@ -593,7 +595,7 @@ mod tests {
     }
 
     fn recognised(block: &HirBlock) -> Option<(HirExpr, usize)> {
-        single_index_store(block, Some(ParamId::new(RECEIVER_PARAM)))
+        single_index_store(block, Some(RECEIVER_PARAM))
     }
 
     #[test]
@@ -755,7 +757,7 @@ mod tests {
             HirExprKind::Assign(a) if matches!(
                 &a.target,
                 HirLValue::Index { idx, .. }
-                    if matches!(&idx.kind, HirExprKind::Param(p) if p.0 == INDEX_PARAM)
+                    if matches!(&idx.kind, HirExprKind::Param(p) if *p == ParamId::new(INDEX_PARAM))
             )
         );
         assert!(
@@ -768,7 +770,7 @@ mod tests {
     fn test_single_index_store_refuses_a_store_into_another_objects_field() {
         let other_field = expr(HirExprKind::Field(HirFieldExpr::new(
             Box::new(param(INDEX_PARAM)),
-            0,
+            FieldIndex::new(0),
             TypeId::new(1),
         )));
         let block = setter_body(
@@ -866,7 +868,7 @@ mod tests {
     }
 
     #[test]
-    fn test_is_pure_refuses_a_call_expression() {
+    fn test_can_be_dropped_refuses_a_call_expression() {
         let call = expr(HirExprKind::Call(HirCallExpr {
             target: HirCallTarget::Function(FunctionId::new(0)),
             args: vec![],
@@ -874,13 +876,13 @@ mod tests {
             effect: Default::default(),
         }));
         assert!(
-            !is_pure(&call),
+            !can_be_dropped(&call),
             "a call may write, so dropping it drops a write"
         );
     }
 
     #[test]
-    fn test_is_pure_accepts_a_comparison_of_pure_operands() {
+    fn test_can_be_dropped_accepts_a_comparison_of_pure_operands() {
         let cmp = expr(HirExprKind::CmpBinary(HirCmpBinary {
             op: CmpOp::Less,
             lhs: Box::new(local(1)),
@@ -888,11 +890,11 @@ mod tests {
             unified_ty: HirType::I64,
             signedness: Default::default(),
         }));
-        assert!(is_pure(&cmp));
+        assert!(can_be_dropped(&cmp));
     }
 
     #[test]
-    fn test_is_pure_refuses_a_comparison_with_a_trapping_operand() {
+    fn test_can_be_dropped_refuses_a_comparison_with_a_trapping_operand() {
         let cmp = expr(HirExprKind::CmpBinary(HirCmpBinary {
             op: CmpOp::Less,
             lhs: Box::new(division(ArithOp::Div, DivGuard::Checked)),
@@ -901,68 +903,68 @@ mod tests {
             signedness: Default::default(),
         }));
         assert!(
-            !is_pure(&cmp),
+            !can_be_dropped(&cmp),
             "an operand that traps makes the whole comparison impure"
         );
     }
 
     #[test]
-    fn test_is_pure_accepts_a_bit_operation_of_pure_operands() {
+    fn test_can_be_dropped_accepts_a_bit_operation_of_pure_operands() {
         let bits = expr(HirExprKind::BitBinary(HirBitBinary {
             op: BitOp::And,
             lhs: Box::new(local(1)),
             rhs: Box::new(param(2)),
             signedness: Default::default(),
         }));
-        assert!(is_pure(&bits));
+        assert!(can_be_dropped(&bits));
     }
 
     #[test]
-    fn test_is_pure_refuses_a_cast_of_a_checked_read() {
+    fn test_can_be_dropped_refuses_a_cast_of_a_checked_read() {
         assert!(
-            !is_pure(&widen(index_read(BoundsCheckPolicy::Checked))),
+            !can_be_dropped(&widen(index_read(BoundsCheckPolicy::Checked))),
             "a cast does not hide the bounds trap of the read it converts"
         );
     }
 
     #[test]
-    fn test_is_pure_refuses_a_field_of_a_checked_read() {
+    fn test_can_be_dropped_refuses_a_field_of_a_checked_read() {
         let field = expr(HirExprKind::Field(HirFieldExpr::new(
             Box::new(index_read(BoundsCheckPolicy::Checked)),
-            0,
+            FieldIndex::new(0),
             TypeId::new(1),
         )));
-        assert!(!is_pure(&field));
+        assert!(!can_be_dropped(&field));
     }
 
     #[test]
-    fn test_is_pure_accepts_a_wrapping_addition_whose_divisor_stamp_is_checked() {
+    fn test_can_be_dropped_accepts_a_wrapping_addition_whose_divisor_stamp_is_checked() {
         // A wrapping addition has no trap to keep, whatever divisor stamp it
         // carries.
         let mut addition = division(ArithOp::Add, DivGuard::Checked);
         if let HirExprKind::ArithBinary(b) = &mut addition.kind {
             b.exactness = OverflowSafety::of(ArithOverflow::Wrapping);
         }
-        assert!(is_pure(&addition));
+        assert!(can_be_dropped(&addition));
     }
 
     #[test]
     #[ignore = "guards PlainOverflow::Traps; the plain operator wraps"]
-    fn test_is_pure_refuses_an_exact_addition_no_analysis_proved_to_fit() {
-        assert!(!is_pure(&division(ArithOp::Add, DivGuard::Checked)));
+    fn test_can_be_dropped_refuses_an_exact_addition_no_analysis_proved_to_fit() {
+        assert!(!can_be_dropped(&division(ArithOp::Add, DivGuard::Checked)));
     }
 
     #[test]
-    fn test_is_pure_refuses_a_division_that_keeps_its_zero_guard() {
+    fn test_can_be_dropped_refuses_a_division_that_keeps_its_zero_guard() {
         assert!(
-            !is_pure(&division(ArithOp::Div, DivGuard::MagicMultiplyInvariant)),
+            !can_be_dropped(&division(ArithOp::Div, DivGuard::MagicMultiplyInvariant)),
             "loop invariance does not discharge the zero-divisor guard"
         );
     }
 
     #[test]
-    fn test_is_pure_accepts_a_remainder_by_a_proven_positive_divisor() {
-        assert!(is_pure(&division(
+    fn test_can_be_dropped_accepts_a_remainder_by_a_proven_positive_divisor() {
+        assert!(can_be_dropped(&division(
             ArithOp::Mod,
             DivGuard::ProvenPositiveDivisor
         )));
@@ -976,7 +978,7 @@ mod tests {
             expr(HirExprKind::IntLiteral(STORED_LITERAL)),
         );
         let mut e = HirExpr::new(
-            HirNodeId::new(BINDING_NODE),
+            BINDING_NODE,
             Span::dummy(),
             HirType::I32,
             HirExprKind::Local(LocalId::new(SLOT)),
@@ -984,7 +986,7 @@ mod tests {
         inline_locals(&mut e, &lets);
         assert!(matches!(e.kind, HirExprKind::IntLiteral(STORED_LITERAL)));
         assert!(
-            e.id == HirNodeId::new(BINDING_NODE),
+            e.id == BINDING_NODE,
             "the spliced node keeps the id of the local it replaces"
         );
         assert!(

@@ -37,7 +37,7 @@ pub(super) struct Vectorizer<'a> {
     pub(super) counts: BufferCounts,
     /// Which buffers of the function are provably different allocations.
     pub(super) aliases: &'a AliasMap,
-    /// Next free `LocalId.0` for this function, seeded past the ids that
+    /// Next free `LocalId` for this function, seeded past the ids that
     /// carry no `HirLocal` (the `for-of` inductions). Published back onto
     /// `HirFunction::next_local_id` when the walk ends.
     pub(super) next_local: u32,

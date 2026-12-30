@@ -202,6 +202,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::{FieldIndex, VariantIndex};
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -220,14 +221,14 @@ mod tests {
 
     /// `local.field`, a read out of a container: the container releases what it
     /// reads, so the read is not this body's to free.
-    fn field_read_of(local: u32) -> HirExpr {
+    fn field_read_of(local: LocalId) -> HirExpr {
         HirExpr::new(
             HirNodeId::new(0),
             sp(),
             HirType::I64,
             HirExprKind::Field(HirFieldExpr {
                 receiver: Box::new(local_operand(local)),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(1),
                 load_attrs: Default::default(),
                 bytes: AccessBytes::default(),
@@ -259,9 +260,9 @@ mod tests {
     /// name is `depth`'s own: no two bindings of a function share one.
     fn block_binding(value: HirExpr, depth: u32) -> HirExpr {
         const FIRST_TEMP: u32 = 40;
-        let temp = FIRST_TEMP + depth;
+        let temp = LocalId::new(FIRST_TEMP + depth);
         let declared = HirVariableDecl {
-            local: LocalId::new(temp),
+            local: temp,
             name: "t".into(),
             ty: value.ty.clone(),
             init: Some(value),
@@ -276,7 +277,7 @@ mod tests {
     fn enum_of(payload: Vec<HirExpr>) -> HirExpr {
         node(HirExprKind::EnumCtor {
             enum_ty: TypeId::new(1),
-            variant_index: 0,
+            variant_index: VariantIndex::new(0),
             discriminant: 0,
             payload,
         })
@@ -296,13 +297,25 @@ mod tests {
         vec![
             ("an array made here", made(), Some(Origin::Acquired)),
             ("an enum value", enum_of(Vec::new()), Some(Origin::Acquired)),
-            ("a field", field_read_of(1), Some(Origin::Held)),
-            ("a name", local_operand(1), None),
+            (
+                "a field",
+                field_read_of(LocalId::new(1)),
+                Some(Origin::Held),
+            ),
+            ("a name", local_operand(LocalId::new(1)), None),
             ("an unproven call", unproven_call(), None),
             ("null", node(HirExprKind::NullLiteral), None),
             ("a scalar", node(HirExprKind::IntLiteral(1)), None),
-            ("fresh ?? borrowed", choice(made(), local_operand(1)), None),
-            ("fresh ?? held", choice(made(), field_read_of(1)), None),
+            (
+                "fresh ?? borrowed",
+                choice(made(), local_operand(LocalId::new(1))),
+                None,
+            ),
+            (
+                "fresh ?? held",
+                choice(made(), field_read_of(LocalId::new(1))),
+                None,
+            ),
         ]
     }
 
@@ -353,6 +366,6 @@ mod tests {
         let w = fx.walker();
         assert!(w.thrown_value_is_owned_here(&enum_of(Vec::new())));
         assert!(!w.thrown_value_is_owned_here(&unproven_call()));
-        assert!(!w.thrown_value_is_owned_here(&field_read_of(1)));
+        assert!(!w.thrown_value_is_owned_here(&field_read_of(LocalId::new(1))));
     }
 }

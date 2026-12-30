@@ -293,9 +293,9 @@ impl Walker<'_> {
 mod tests {
     use super::*;
 
-    const ALLOCATION: HirNodeId = HirNodeId(1);
-    const STORE: HirNodeId = HirNodeId(2);
-    const UNLISTED: HirNodeId = HirNodeId(3);
+    const ALLOCATION: HirNodeId = HirNodeId::new(1);
+    const STORE: HirNodeId = HirNodeId::new(2);
+    const UNLISTED: HirNodeId = HirNodeId::new(3);
 
     fn locator_fixture() -> (HashMap<HirNodeId, Span>, HashMap<HirNodeId, Span>) {
         let allocations = HashMap::from([(ALLOCATION, Span::new(10, 12))]);

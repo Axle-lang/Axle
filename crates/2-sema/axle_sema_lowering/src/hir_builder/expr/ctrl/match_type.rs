@@ -21,7 +21,6 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirMatchType, HirMatchTypeArm, HirMat
 use super::convert_expression;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::stdlib_class::contains_type_param;
 use crate::hir_builder::types::resolve_type;
 
 pub(crate) fn check(
@@ -49,7 +48,7 @@ pub(crate) fn check(
     // arm's body is an `Error` placeholder, and a placeholder read as the node's
     // type would absorb every check the template body runs (`let s : string =
     // match type …` with an `unsupported` first arm would pass with `i32` arms).
-    if contains_type_param(&scrut_ty) {
+    if scrut_ty.contains_type_param() {
         let ty = hir_arms
             .iter()
             .find(|a| a.unsupported.is_none())
@@ -145,27 +144,6 @@ mod tests {
 
     fn sp() -> Span {
         Span::new(0, 1)
-    }
-
-    #[test]
-    fn test_contains_type_param_bare_is_true() {
-        assert!(contains_type_param(&HirType::TypeParam(0)));
-    }
-
-    #[test]
-    fn test_contains_type_param_nested_is_true() {
-        let ty = HirType::Nullable(Box::new(HirType::HeapOwned(Box::new(HirType::TypeParam(
-            1,
-        )))));
-        assert!(contains_type_param(&ty));
-    }
-
-    #[test]
-    fn test_contains_type_param_concrete_is_false() {
-        assert!(!contains_type_param(&HirType::I32));
-        assert!(!contains_type_param(&HirType::Nullable(Box::new(
-            HirType::String
-        ))));
     }
 
     /// A concrete `match type i32 { i32 => 1, _ => 0 }` folds to the

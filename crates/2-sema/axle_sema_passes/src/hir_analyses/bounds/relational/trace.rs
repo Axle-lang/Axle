@@ -47,7 +47,8 @@ macro_rules! rel_trace {
 
 pub(super) use rel_trace;
 
-use axle_hir_core::ids::HirNodeId;
+use axle_hir_core::ids::{HirNodeId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_sema_kernel::bounds::{Obligation, Verdict};
 use axle_sema_kernel::relational::{Gate, ScaleOutcome};
@@ -86,7 +87,7 @@ pub(super) fn fault_discharge(fname: &str, node: HirNodeId, v: Verdict) {
 /// all five look the same — an access that keeps its check — so `stage` names
 /// which one, and the counts separate an edge that was lost from one never
 /// proposed.
-pub(super) fn invariant_stage(class: u32, stage: &str, before: usize, after: usize) {
+pub(super) fn invariant_stage(class: TypeId, stage: &str, before: usize, after: usize) {
     rel_trace!("inv T{class} {stage}: {before} -> {after}");
 }
 
@@ -98,7 +99,7 @@ pub(super) fn invariant_stage(class: u32, stage: &str, before: usize, after: usi
 /// read identically by count. On the candidate list it separates the other pair
 /// that reads alike: an edge the constructor never proved, from one it proved in
 /// a shape the positivity filter does not read.
-pub(super) fn invariant_edges(class: u32, stage: &str, edges: &[InvEdge]) {
+pub(super) fn invariant_edges(class: TypeId, stage: &str, edges: &[InvEdge]) {
     if !enabled() {
         return;
     }
@@ -115,7 +116,7 @@ pub(super) fn invariant_edges(class: u32, stage: &str, edges: &[InvEdge]) {
 /// something floors `cap`, and an empty seed list therefore silently disables
 /// every masked-index elision in the class while the relational edge counts look
 /// healthy.
-pub(super) fn positivity_seeds(class: u32, seeds: &[u32], kept: &[u32]) {
+pub(super) fn positivity_seeds(class: TypeId, seeds: &[FieldIndex], kept: &[FieldIndex]) {
     rel_trace!("inv T{class} positivity seeds={seeds:?} kept={kept:?}");
 }
 
@@ -195,10 +196,9 @@ pub(super) enum Premise {
 impl Premise {
     /// `Holds` exactly when `proved`.
     pub(super) fn of(proved: bool) -> Self {
-        if proved {
-            Self::Holds
-        } else {
-            Self::Missing
+        match proved {
+            true => Self::Holds,
+            false => Self::Missing,
         }
     }
 
@@ -274,10 +274,9 @@ pub(super) enum SolveOutcome {
 impl SolveOutcome {
     /// The outcome of a solve that did or did not reach its fixpoint.
     pub(super) fn of(converged: bool) -> Self {
-        if converged {
-            Self::Converged
-        } else {
-            Self::IterationCapReached
+        match converged {
+            true => Self::Converged,
+            false => Self::IterationCapReached,
         }
     }
 }
@@ -300,7 +299,7 @@ pub(super) fn entry_bounds(fname: &str, n: usize) {
 /// took which edge, what it did prove instead, and what would let it through.
 /// The three routes are three different repairs, so a reader who greps one is
 /// not reading the other two.
-pub(super) fn invariant_refusal(class: u32, method: &str, refusal: Refusal, e: InvEdge) {
+pub(super) fn invariant_refusal(class: TypeId, method: &str, refusal: Refusal, e: InvEdge) {
     if !enabled() {
         return;
     }

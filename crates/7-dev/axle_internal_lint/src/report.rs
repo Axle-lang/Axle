@@ -78,6 +78,8 @@ pub enum Rule {
     ProcessDocumentPointer,
     /// CONV-017 — a production file past the line cap.
     FileTooLong,
+    /// CONV-016 - an id or a position carried as a bare integer.
+    BareId,
     /// CONV-012 - a synthetic `self` prepended to a static call.
     StaticFnSelfArg,
     /// CONV-008 / CONV-009 - a message written at the site, or a `{:?}` type.
@@ -115,6 +117,8 @@ pub enum Rule {
     /// A top-level module of `axle_hir_core` or of `axle_hir` reading one in a
     /// layer above its own.
     HirModuleDirection,
+    /// CONV-041 - a free function of sema that reads only an HIR shape.
+    HirShapeFreeFnInSema,
     /// A function's `name` compared as an identity, off the program's function
     /// table. The HIR name is a display name — a stdlib method's stub and a user
     /// function can spell the same one — so a comparison against it decides
@@ -158,6 +162,7 @@ impl Rule {
             Rule::TemporalMarker => "temporal-marker",
             Rule::ProcessDocumentPointer => "process-document-pointer",
             Rule::FileTooLong => "file-too-long",
+            Rule::BareId => "bare-id",
             Rule::StaticFnSelfArg => "static-fn-self-arg",
             Rule::DiagMessageInline => "diag-message-inline",
             Rule::HandwrittenHirFunction => "handwritten-hir-function",
@@ -175,6 +180,7 @@ impl Rule {
             Rule::RuntimeAttrClaim => "runtime-attr-claim",
             Rule::RuntimeModuleCycle => "runtime-module-cycle",
             Rule::HirModuleDirection => "hir-module-direction",
+            Rule::HirShapeFreeFnInSema => "hir-shape-free-fn-in-sema",
             Rule::FunctionNameAsIdentity => "function-name-as-identity",
             Rule::HandleSlotListArity => "handle-slot-list-arity",
         }
@@ -217,6 +223,7 @@ impl Rule {
             Rule::TemporalMarker => "CONV-031",
             Rule::ProcessDocumentPointer => "CONV-031",
             Rule::FileTooLong => "CONV-017",
+            Rule::BareId => "CONV-016",
             Rule::StaticFnSelfArg => "CONV-012",
             Rule::DiagMessageInline => "CONV-008 / CONV-009",
             Rule::HandwrittenHirFunction => "CONV-026",
@@ -234,6 +241,7 @@ impl Rule {
             Rule::RuntimeAttrClaim => "a row is a claim about a body; the body has the last word",
             Rule::RuntimeModuleCycle => "the runtime's modules import one way",
             Rule::HirModuleDirection => "the HIR's modules read downward",
+            Rule::HirShapeFreeFnInSema => "CONV-041",
             Rule::FunctionNameAsIdentity => "a display name is not an identity",
             Rule::HandleSlotListArity => "every classified variant is swept",
         }
@@ -271,6 +279,7 @@ impl Rule {
         Rule::TemporalMarker,
         Rule::ProcessDocumentPointer,
         Rule::FileTooLong,
+        Rule::BareId,
         Rule::StaticFnSelfArg,
         Rule::DiagMessageInline,
         Rule::HandwrittenHirFunction,
@@ -289,6 +298,7 @@ impl Rule {
         Rule::RuntimeAttrClaim,
         Rule::RuntimeModuleCycle,
         Rule::HirModuleDirection,
+        Rule::HirShapeFreeFnInSema,
         Rule::HandleSlotListArity,
     ];
 }

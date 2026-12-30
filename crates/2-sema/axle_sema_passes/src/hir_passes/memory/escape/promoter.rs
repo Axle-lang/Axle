@@ -55,8 +55,8 @@ fn note(node: HirNodeId, subject: Subject, outcome: Outcome, detail: &'static st
 /// change to either invalidates this downgrade:
 ///
 /// * **stored past the frame.** A `Closure` node reaching a field, an element
-///   or a `Deref` target is escaped by the collector — `store_lands_in_frame`
-///   answers `false` for those three lvalues and `mark_if_heap` carries an
+///   or a `Deref` target is escaped by the collector — `HirLValue::is_memory_place`
+///   answers `true` for those three lvalues and `mark_if_heap` carries an
 ///   explicit `Closure` arm — so `escape` reads as escaping and the downgrade
 ///   is not taken.
 /// * **captured by an outer closure.** A closure capturing a closure is
@@ -175,14 +175,12 @@ impl<'h> HirVisitMut for StackPromoter<'h> {
         );
 
         if is_promotable {
-            // Swap out the kind in-place, carrying the shared alloc payload.
-            let old = mem::replace(&mut expr.kind, HirExprKind::Error);
-            if let HirExprKind::HeapAlloc(alloc) = old {
-                expr.kind = HirExprKind::StackAlloc(alloc);
-                // Type annotation is intentionally kept as HeapOwned: codegen
-                // dispatches on kind (not ty), and stack-allocated class
-                // instances are semantically still "owned" values.
-            }
+            // The type stays `HeapOwned`: codegen reads the kind, and an object of the
+            // stack is still one its name owns.
+            expr.kind = match mem::replace(&mut expr.kind, HirExprKind::Error) {
+                HirExprKind::HeapAlloc(alloc) => HirExprKind::StackAlloc(alloc),
+                other => other,
+            };
         }
     }
 }

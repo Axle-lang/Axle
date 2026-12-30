@@ -33,7 +33,7 @@
 use std::collections::HashSet;
 use std::mem;
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{FunctionId, LocalId};
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -47,7 +47,6 @@ use crate::hir_analyses::memory::string_accumulator::{
     accumulator_locals, call_only_reads, StringCallees,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::release::ReleasePlan;
-use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
 /// What the scan asks of a callee: how a call resolves, which callees hand
@@ -58,8 +57,8 @@ pub(in super::super) struct CalleeFacts<'a> {
     pub(in super::super) ownership: &'a OwnershipFacts,
     /// The callees proven to hand back a fresh owned `string`.
     pub(in super::super) strings: &'a OwnedStringProducers,
-    /// `FunctionId.0` of every function with no body in this compilation.
-    pub(in super::super) native_fns: &'a HashSet<u32>,
+    /// The functions with no body in this compilation.
+    pub(in super::super) native_fns: &'a HashSet<FunctionId>,
 }
 
 impl StringCallees for CalleeFacts<'_> {
@@ -168,7 +167,8 @@ impl Walker<'_> {
         if value.ty.is_value_primitive() || matches!(value.kind, HirExprKind::Local(_)) {
             return;
         }
-        let reads_accumulator = collect_locals(value)
+        let reads_accumulator = value
+            .local_reads()
             .into_iter()
             .any(|local| self.string_accumulators.contains(local));
         if !reads_accumulator {

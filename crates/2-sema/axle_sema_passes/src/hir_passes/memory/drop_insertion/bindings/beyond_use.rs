@@ -103,9 +103,9 @@ impl HirVisit for BeyondUse<'_> {
             | HirExprKind::JoinCreate(_)
             | HirExprKind::Closure(_) => self.found = true,
             HirExprKind::Field(field) | HirExprKind::SafeField(field)
-                if self.names_it(&field.receiver) && expr.ty.names_no_storage() => {}
+                if self.names_it(&field.receiver) && expr.ty.is_primitive_or_void() => {}
             HirExprKind::Index(index)
-                if self.names_it(&index.receiver) && expr.ty.names_no_storage() =>
+                if self.names_it(&index.receiver) && expr.ty.is_primitive_or_void() =>
             {
                 self.visit_expr(&index.idx);
             }

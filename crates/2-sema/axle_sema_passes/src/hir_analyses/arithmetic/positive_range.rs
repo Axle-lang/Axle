@@ -43,7 +43,6 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::HirNodeId;
-use axle_hir_core::ops::ArithOp;
 use axle_interval::Interval;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -107,10 +106,7 @@ impl HirVisit for PositiveDivisorCollector<'_> {
             // Mirror `div_guard`'s gate: the signed UB guard only fires on
             // integer `Div` / `Mod`, so stamp the same shape. Insert this
             // `ArithBinary` node's id — the exact key codegen reads.
-            if matches!(a.op, ArithOp::Div | ArithOp::Mod)
-                && expr.ty.is_integer()
-                && self.divisor_is_positive(a.rhs.id)
-            {
+            if a.op.is_division() && expr.ty.is_integer() && self.divisor_is_positive(a.rhs.id) {
                 self.safe.push(expr.id);
             }
         }
@@ -124,6 +120,7 @@ mod tests {
 
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::DivGuard;
 

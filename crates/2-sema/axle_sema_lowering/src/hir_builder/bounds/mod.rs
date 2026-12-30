@@ -7,14 +7,14 @@
 //!
 //! Layout:
 //! - [`scope`] — the flow-sensitive state: [`IntRange`] per local plus the
-//!   symbolic [`PlaceKey`] length bounds ([`BoundsScope`]).
+//!   symbolic [`Binding`] length bounds ([`BoundsScope`]).
 //! - [`infer`] — range inference over an `HirExpr`.
 //! - [`propagate`] — constraint propagation from `if` / loop conditions.
 //! - this module — [`check_index_access`], the single point that reads the
 //!   scope and finalises each index's [`axle_hir_core::verdict::BoundsCheckPolicy`].
 //!
-//! Consumed by [`crate::hir_builder::expr::collections::index_access`] and
-//! `expr::lvalue::convert` for the `arr[idx]` proof, and seeded by
+//! Consumed by the lowering of a read `arr[idx]` (`expr::mem::collections`) and of
+//! a write (`expr::access_grp::lvalue`), and seeded by
 //! [`crate::hir_builder::stmt::loops`] (`for-of` induction) and the `if` /
 //! `while` guard propagation.
 
@@ -22,14 +22,14 @@ pub mod infer;
 pub mod propagate;
 pub mod scope;
 
-pub(crate) use scope::{place_key_of, BoundsScope, IntRange, PlaceKey};
+pub(crate) use scope::{BoundsScope, IntRange};
 
 use axle_diagnostics::Span;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 
-use axle_hir::expr::HirExpr;
+use axle_hir::expr::{Binding, HirExpr};
 
 use axle_sema_kernel::bounds::{window_standing, WindowStanding};
 
@@ -63,14 +63,7 @@ pub(crate) struct IndexAccessFacts {
 /// no length to read for. A new `HirType` must be classified here.
 pub(crate) fn len_source_of(ty: &HirType) -> HirLenSource {
     match ty {
-        HirType::Array {
-            size: ArraySize::Static(n),
-            elem: _,
-        } => HirLenSource::Const(*n),
-        HirType::Array {
-            size: ArraySize::Dynamic,
-            elem: _,
-        } => HirLenSource::Header,
+        HirType::Array { size, elem: _ } => HirLenSource::of_array(size),
         // No length of its own. A pointer wrapper is deliberately not peeled:
         // `HeapOwned(elem)` is a pointer to one `elem` — the headerless
         // `T[N](v)` buffer, a single `new T()`, an `&x` — so answering `Header`
@@ -110,9 +103,8 @@ pub(crate) fn len_source_of(ty: &HirType) -> HirLenSource {
 }
 
 /// Run the index-access bounds check against a statically-sized
-/// receiver. Shared by `expr::collections::index_access` (rvalue
-/// reads) and `expr::lvalue::convert` (writes through `arr[i] = …`)
-/// so both surfaces enforce the same compile-time guarantees.
+/// receiver. Shared by the reads (`expr::mem::collections`) and the
+/// writes through `arr[i] = …` (`expr::access_grp::lvalue`), so both surfaces enforce the same compile-time guarantees.
 ///
 /// Emits hard errors only for *provably* bad accesses (literal
 /// out-of-range, for-of range overflow, provably-negative index).
@@ -196,7 +188,7 @@ pub(crate) fn check_index_access(
 ///
 /// Both halves are required and both are soundness-critical:
 /// - `idx` is a bare binding whose symbolic bound is exactly this receiver's
-///   place (`len_bound_of(i) == place_key_of(receiver)`), so
+///   place (`len_bound_of(i) == Binding::named_by(receiver)`), so
 ///   `i < length(receiver)` holds; and
 /// - `i`'s numeric range proves `lo >= 0`, so the index is non-negative
 ///   (the runtime guard's `icmp uge` would otherwise catch a negative `i`
@@ -205,7 +197,7 @@ pub(crate) fn check_index_access(
 /// Anything less — a computed index, an unranged `i`, a length bound
 /// against a *different* array — fails the proof and the guard stays.
 fn proves_len_bound(receiver: &HirExpr, idx: &HirExpr, scope: &BoundsScope) -> bool {
-    let (Some(i), Some(recv_key)) = (place_key_of(idx), place_key_of(receiver)) else {
+    let (Some(i), Some(recv_key)) = (Binding::named_by(idx), Binding::named_by(receiver)) else {
         return false;
     };
     if scope.len_bound_of(i) != Some(recv_key) {

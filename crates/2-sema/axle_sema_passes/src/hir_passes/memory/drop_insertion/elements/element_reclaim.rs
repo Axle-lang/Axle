@@ -33,7 +33,8 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
-use axle_hir_core::ty::{ArraySize, ElementClassFacts, HirType};
+use axle_hir_core::positions::FieldIndex;
+use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, FieldSlot, HirFunctionKind};
 
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
@@ -41,9 +42,7 @@ use axle_hir::visitor::walk_hir_function;
 
 use axle_sema_facts::ownership::reclaim::CleanMoveIns;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
-use axle_sema_facts::place::escape::{
-    inert_value_types, trivial_struct_types, FrameEscapes, FrameFacts,
-};
+use axle_sema_facts::place::escape::{trivial_struct_types, FrameEscapes, FrameFacts};
 
 use crate::hir_passes::memory::drop_insertion::elements::binding_life::BindingLife;
 use crate::hir_passes::memory::drop_insertion::elements::reclaim_proof::{
@@ -53,6 +52,7 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::ReturnedStorage;
+use crate::hir_passes::memory::slot_tables::SlotTables;
 
 /// What a field's element proof reads about the program, every table derived
 /// by its caller.
@@ -117,7 +117,6 @@ impl FieldElementOwners {
             dispatch,
         };
         let trivial = trivial_struct_types(program);
-        let inert = inert_value_types(program);
         let candidates: HashSet<Place> = fields
             .iter()
             .map(|slot| Place::Field {
@@ -141,9 +140,7 @@ impl FieldElementOwners {
                         is_trivial_struct: &|ty| {
                             matches!(ty, HirType::User(id) if trivial.contains(id))
                         },
-                        owns_nothing: &|ty| {
-                            matches!(ty, HirType::User(id) if inert.contains(id))
-                        },
+                        owns_nothing: &|ty| ownership.is_inert_value(ty),
                         retains_arg: &|target, index| {
                             ownership.retains_arg_or_frames_it(target, index)
                         },
@@ -185,7 +182,7 @@ impl FieldElementOwners {
 
     /// `true` when a store into `origin`'s field `index` may release the object
     /// it displaces.
-    pub(in super::super) fn owns_field(&self, origin: TypeId, index: u32) -> bool {
+    pub(in super::super) fn owns_field(&self, origin: TypeId, index: FieldIndex) -> bool {
         self.owners.contains(&FieldSlot { origin, index })
     }
 }
@@ -206,7 +203,7 @@ impl LocalElementOwners {
         f: &HirFunction,
         seeds: &HashSet<LocalId>,
         callees: CalleeReturns<'_>,
-        clean_temps: &HashSet<u32>,
+        clean_temps: &HashSet<LocalId>,
     ) -> Self {
         if seeds.is_empty() {
             return Self {
@@ -273,6 +270,13 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
         .iter()
         .filter_map(|(tid, _)| program.class_base(*tid))
         .collect();
+    let traits = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
+    let slots = SlotTables {
+        destructors,
+        traits: &traits,
+        types: &program.types,
+        handle_classes: &program.stdlib_handle_classes,
+    };
     let flattened_len = |id: TypeId| program.type_def(id).declared_fields().len();
     let mut out = HashSet::new();
     for (tid, def) in &program.types {
@@ -289,7 +293,7 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
             | HirTypeDef::Trait { .. }
             | HirTypeDef::Alias { .. } => continue,
         };
-        for (index, field) in fields.iter().enumerate().skip(own_from) {
+        for (index, field) in FieldIndex::numbered(fields).skip(own_from) {
             let HirType::Array {
                 size: ArraySize::Dynamic,
                 elem,
@@ -297,31 +301,14 @@ fn field_candidates(program: &HirProgram, destructors: &HashSet<TypeId>) -> Hash
             else {
                 continue;
             };
-            let cleanup = ArrayElementCleanup::classify_with_facts(
-                elem,
-                ElementClassFacts {
-                    has_dtor: |class| destructors.contains(&class),
-                    is_trait: |id| program.is_trait(id),
-                    is_heap_class: |id| {
-                        axle_hir::program::is_heap_class(
-                            program.types.as_slice(),
-                            &program.stdlib_handle_classes,
-                            id,
-                        )
-                    },
-                    is_struct_value: |id| {
-                        axle_hir::program::is_struct_value(program.types.as_slice(), id)
-                    },
-                },
-                ElementOwnership::owns_objects(),
-            );
+            let cleanup = slots.cleanup_of(elem, ElementOwnership::owns_objects());
             if matches!(
                 cleanup,
                 ArrayElementCleanup::DtorThenFree(_) | ArrayElementCleanup::TraitObject(_)
             ) {
                 out.insert(FieldSlot {
                     origin: *tid,
-                    index: index as u32,
+                    index,
                 });
             }
         }
@@ -461,14 +448,14 @@ mod tests {
         LocalElementOwners::of(f, seeds, callees, &clean_move_in_locals(f, ownership))
     }
 
-    fn destinations(f: &HirFunction) -> HashSet<u32> {
+    fn destinations(f: &HirFunction) -> HashSet<LocalId> {
         let program = HirProgram::new();
         let ownership = OwnershipFacts::build(&program);
         let seeds = HashSet::from([LocalId::new(0)]);
         let owners = owners_among(f, &seeds, &ownership);
         let mut out = HashSet::new();
         if owners.owns(LocalId::new(0)) {
-            out.insert(LocalId::new(0).0);
+            out.insert(LocalId::new(0));
         }
         out
     }
@@ -481,7 +468,7 @@ mod tests {
             statement(element_store(int(0), fresh_object())),
             statement(element_store(int(1), fresh_object())),
         ]);
-        assert!(destinations(&f).contains(&0));
+        assert!(destinations(&f).contains(&LocalId::new(0)));
     }
 
     /// The rows refine the teardown proof's seeds and never add one: the same
@@ -509,7 +496,11 @@ mod tests {
     fn projected(inner: HirExpr, ty: HirType) -> HirExpr {
         expr(
             ty,
-            HirExprKind::Field(HirFieldExpr::new(Box::new(inner), 0, TypeId::new(1))),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(inner),
+                FieldIndex::new(0),
+                TypeId::new(1),
+            )),
         )
     }
 
@@ -521,7 +512,7 @@ mod tests {
             statement(element_store(int(0), fresh_object())),
             statement(read),
         ]);
-        assert!(destinations(&f).contains(&0));
+        assert!(destinations(&f).contains(&LocalId::new(0)));
     }
 
     /// A field that names storage hands out a borrowed view of the object; the
@@ -578,7 +569,7 @@ mod tests {
             dyn_big(),
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
-                0,
+                FieldIndex::new(0),
                 class,
             )),
         )
@@ -608,7 +599,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: class,
                     bytes: AccessBytes::default(),
                 },
@@ -662,7 +653,7 @@ mod tests {
             field_buffer_store(class),
             field_store(class),
         ]));
-        assert!(field_owners(&program).owns_field(class, 0));
+        assert!(field_owners(&program).owns_field(class, FieldIndex::new(0)));
     }
 
     /// An element read anywhere in the program keeps the field out: the object
@@ -676,7 +667,7 @@ mod tests {
             field_store(class),
         ]));
         program.push_function(method_body(vec![statement(field_receiver(class))]));
-        assert!(!field_owners(&program).owns_field(class, 0));
+        assert!(!field_owners(&program).owns_field(class, FieldIndex::new(0)));
     }
 
     /// A buffer whose slots alias each other (`Big[8](v)`) is refused even
@@ -691,7 +682,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: class,
                     bytes: AccessBytes::default(),
                 },
@@ -711,7 +702,7 @@ mod tests {
             }),
         ));
         program.push_function(method_body(vec![aliasing, field_store(class)]));
-        assert!(!field_owners(&program).owns_field(class, 0));
+        assert!(!field_owners(&program).owns_field(class, FieldIndex::new(0)));
     }
 
     /// A class with a base is refused: an upcast could reach the same physical
@@ -741,9 +732,9 @@ mod tests {
             field_buffer_store(derived),
             field_store(derived),
         ]));
-        assert!(!field_owners(&program).owns_field(derived, 0));
+        assert!(!field_owners(&program).owns_field(derived, FieldIndex::new(0)));
         assert!(
-            !field_owners(&program).owns_field(base, 0),
+            !field_owners(&program).owns_field(base, FieldIndex::new(0)),
             "a class that is somebody's base is not standalone either"
         );
     }
@@ -816,7 +807,7 @@ mod tests {
             statement(write),
             statement(read),
         ]);
-        assert!(destinations(&f).contains(&0));
+        assert!(destinations(&f).contains(&LocalId::new(0)));
     }
 
     /// The slot's buffer read whole is a second name for it.
@@ -845,7 +836,7 @@ mod tests {
             field_store(class),
         ]));
         program.push_function(method_body(vec![dropped(class)]));
-        field_owners(&program).owns_field(class, 0)
+        field_owners(&program).owns_field(class, FieldIndex::new(0))
     }
 
     /// A hand `drop` releases one object and empties its slot: it reads no
@@ -878,6 +869,6 @@ mod tests {
             statement(element_store(int(0), fresh_object())),
             HirStmt::new(HirStmtKind::Free(slot), sp()),
         ]);
-        assert!(destinations(&f).contains(&0));
+        assert!(destinations(&f).contains(&LocalId::new(0)));
     }
 }

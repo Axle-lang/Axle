@@ -170,6 +170,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, MethodId, ParamId, TypeId};
     use axle_hir_core::naming;
+    use axle_hir_core::positions::TraitMethodIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
     use axle_hir_core::verdict::HirFunctionKind;
@@ -241,7 +242,7 @@ mod tests {
     fn through(trait_id: TypeId, slot: u32) -> HirCallTarget {
         HirCallTarget::TraitMethod {
             trait_id,
-            method_index: slot,
+            method_index: TraitMethodIndex::new(slot),
         }
     }
 
@@ -344,7 +345,7 @@ mod tests {
             self.program
                 .lent_arguments(&call(target, arguments))
                 .into_iter()
-                .map(|argument| argument.id.0)
+                .map(|argument| u32::from(argument.id))
                 .collect()
         }
 
@@ -352,7 +353,7 @@ mod tests {
         fn bound(&self, target: HirCallTarget, arguments: u32) -> Vec<(String, u32)> {
             self.program
                 .bound_value_arguments(&call(target, arguments))
-                .map(|(param, argument)| (param.name.clone(), argument.id.0))
+                .map(|(param, argument)| (param.name.clone(), u32::from(argument.id)))
                 .collect()
         }
     }

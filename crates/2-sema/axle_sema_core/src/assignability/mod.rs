@@ -2,8 +2,7 @@
 //!
 //! [`is_assignable_checked`] is the single rule set every HIR builder call site
 //! goes through, parameterised on [`AssignContext`] so `return` semantics differ
-//! from `==` without duplicating the walk. [`numeric_rank`] is shared with
-//! `binary::arith::check` so widening and assignability agree on the rank table.
+//! from `==` without duplicating the walk.
 //!
 //! The first check is always `from == to`, an O(1) yes for most call sites.
 //! [`rules`] holds the per-shape helpers (pointer-wrapper peel, nullable
@@ -11,9 +10,8 @@
 
 mod rules;
 
-use axle_common::IntBits;
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::{Conversion, HirType};
+use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, HirTypeDef};
@@ -108,13 +106,13 @@ pub fn is_subclass_of(types: &[(TypeId, HirTypeDef)], sub: TypeId, sup: TypeId) 
     // The receiver stays a plain object pointer: trait assignability is
     // RTTI-backed (see `HirCallTarget::TraitMethod`).
     if matches!(
-        types.get(sup.0 as usize).map(|(_, d)| d),
+        types.get(sup.index()).map(|(_, d)| d),
         Some(HirTypeDef::Trait { .. })
     ) {
         // Shares `trait_chain_reaches` with conformance and vtable-build so
         // the three never disagree about the `extends` graph.
         if matches!(
-            types.get(sub.0 as usize).map(|(_, d)| d),
+            types.get(sub.index()).map(|(_, d)| d),
             Some(HirTypeDef::Trait { .. })
         ) {
             return trait_chain_reaches(types, sub, sup);
@@ -196,167 +194,6 @@ where
     // The `&dyn Fn` inner keeps recursion through the wrapper helpers from
     // re-monomorphising `is_assignable_checked::<&&&…&F>` at every layer.
     rules::is_assignable_dyn(from.peel_bounds(), to.peel_bounds(), ctx, &class_base)
-}
-
-/// The type two numeric branches of a ternary or a `match` both reach without
-/// loss, or `None` when neither reaches the other.
-///
-/// The wider of the pair under [`HirType::conversion`], not the first branch's
-/// type: `c ? 1 : x` with `x : i64` is an `i64`, and `i32` against `u32` has no
-/// join, the same refusal a `let` gives.
-pub fn join_branch_types(a: &HirType, b: &HirType) -> Option<HirType> {
-    if a == b {
-        return Some(a.clone());
-    }
-    if !(a.is_numeric() && b.is_numeric()) {
-        return None;
-    }
-    match (a.conversion(b), b.conversion(a)) {
-        (Conversion::Lossless, _) => Some(b.clone()),
-        (_, Conversion::Lossless) => Some(a.clone()),
-        _ => None,
-    }
-}
-
-/// Numeric promotion rank — shared with [`promote_numeric`] and the
-/// `VariableInit` numeric rule so widening and assignability stay
-/// synchronised. `None` on a non-numeric type, so a caller ranking both
-/// operands fails closed.
-pub fn numeric_rank(ty: &HirType) -> Option<u8> {
-    // Integers rank by width, off the one mapping that knows what an integer type
-    // is. A second table would be a second answer, and its `_ => None` would
-    // quietly rank a new integer as non-numeric — read as "not assignable",
-    // losing a widening rather than reporting anything.
-    if let Some(kind) = ty.int_kind() {
-        return Some(match kind.width() {
-            IntBits::B8 => 1,
-            IntBits::B16 => 2,
-            IntBits::B32 => 3,
-            IntBits::B64 => 4,
-        });
-    }
-    match ty {
-        HirType::F32 => Some(5),
-        HirType::F64 => Some(6),
-        _ => None,
-    }
-}
-
-/// The verdict on joining two numeric operands into one result type.
-///
-/// Three answers, not two, because "there is no join" hides two situations a
-/// caller must report differently. A `string * 2` is a type error about what
-/// the operands *are*; a `u32 + i32` is two perfectly good integers whose join
-/// would have to invent a reading of the bits. Collapsing them onto `None`
-/// forces the caller to guess which happened, and a guess of `lhs.ty` answers
-/// a signedness mix by silently taking the left operand's.
-#[derive(Debug, Clone, PartialEq)]
-pub enum NumericJoin {
-    /// The promoted type both operands coerce to.
-    Ok(HirType),
-    /// Both are integers, and one is signed while the other is not.
-    SignednessMismatch,
-    /// At least one side is not numeric, or two vector shapes disagree.
-    NotNumeric,
-}
-
-/// Join two numeric types, naming a signedness mix as its own verdict.
-///
-/// The refusal is the point: `i32` and `u32` have the same rank, so a join by
-/// width has no reason to prefer either, and whichever it picked would decide
-/// whether `-1 < 1` is true. Rust refuses this pair for that reason and Axle
-/// follows — the cast the user then writes says which reading they meant.
-///
-/// Mixing an integer with a float is untouched: `u32 + f64` is `f64`, exactly
-/// as `i32 + f64` is. The rule is about two integers.
-pub fn join_numeric(a: &HirType, b: &HirType) -> NumericJoin {
-    if let (Some(ka), Some(kb)) = (a.int_kind(), b.int_kind()) {
-        if ka.is_signed() != kb.is_signed() {
-            return NumericJoin::SignednessMismatch;
-        }
-    }
-    match promote_numeric(a, b) {
-        Some(t) => NumericJoin::Ok(t),
-        None => NumericJoin::NotNumeric,
-    }
-}
-
-/// Pick the wider of two numeric HIR types, returning it as the
-/// result type of a mixed arithmetic / comparison expression.
-///
-/// Order: `F64 > F32 > I64 > I32 > I16 > I8`. Returns `None` when
-/// either operand is non-numeric — callers handle that case
-/// explicitly (usually by emitting a diagnostic or falling back to
-/// `lhs.ty`).
-///
-/// Blind to signedness by construction: `i32` and `u32` share a rank, so this
-/// returns one of them arbitrarily. Every caller that types a *user*
-/// expression must go through [`join_numeric`] instead and report the mix;
-/// this remains for the callers asking only "how wide does this get".
-pub fn promote_numeric(a: &HirType, b: &HirType) -> Option<HirType> {
-    // SIMD vectors keep their shape — no widening between lane shapes
-    // and no scalar broadcasting. `a` and `b` must agree on element
-    // kind + lane count; the result is that same vector type.
-    if let (
-        HirType::Vec {
-            elem: ea,
-            lanes: la,
-        },
-        HirType::Vec {
-            elem: eb,
-            lanes: lb,
-        },
-    ) = (a, b)
-    {
-        // The lane type carries signedness, so equality on it is the whole
-        // shape test — `u32x4` and `i32x4` differ here because `U32` and `I32`
-        // do, with no second field to compare and forget.
-        if la == lb && ea == eb {
-            return Some(a.clone());
-        }
-        return None;
-    }
-    let ra = numeric_rank(a)?;
-    let rb = numeric_rank(b)?;
-    Some(if ra >= rb { a.clone() } else { b.clone() })
-}
-
-#[cfg(test)]
-mod promote_tests {
-    use super::*;
-    use HirType::*;
-
-    #[test]
-    fn wider_wins_for_ints() {
-        assert_eq!(promote_numeric(&I8, &I64), Some(I64));
-        assert_eq!(promote_numeric(&I32, &I16), Some(I32));
-    }
-
-    #[test]
-    fn float_wins_over_int() {
-        assert_eq!(promote_numeric(&I32, &F32), Some(F32));
-        assert_eq!(promote_numeric(&F64, &I64), Some(F64));
-        assert_eq!(promote_numeric(&I32, &F64), Some(F64));
-    }
-
-    #[test]
-    fn f64_is_widest() {
-        assert_eq!(promote_numeric(&F32, &F64), Some(F64));
-    }
-
-    #[test]
-    fn none_when_non_numeric() {
-        assert_eq!(promote_numeric(&Bool, &I32), None);
-        assert_eq!(promote_numeric(&I32, &String), None);
-    }
-
-    #[test]
-    fn equal_ranks_pick_left() {
-        // Ties resolve to `a` so callers passing `(lhs.ty, rhs.ty)`
-        // get the lhs type on a tie — keeps the result type stable
-        // for `x op x` where both operands have identical rank.
-        assert_eq!(promote_numeric(&I32, &I32), Some(I32));
-    }
 }
 
 #[cfg(test)]
@@ -543,15 +380,6 @@ mod tests {
             assert!(!is_assignable(&U32, &I32, ctx), "{ctx:?}");
             assert!(is_assignable(&U32, &I64, ctx), "{ctx:?}");
         }
-    }
-
-    #[test]
-    fn test_join_branch_types_picks_the_type_both_sides_widen_to() {
-        assert_eq!(join_branch_types(&I32, &I64), Some(I64));
-        assert_eq!(join_branch_types(&I64, &I32), Some(I64));
-        assert_eq!(join_branch_types(&U8, &I16), Some(I16));
-        assert_eq!(join_branch_types(&I32, &U32), None);
-        assert_eq!(join_branch_types(&Bool, &I32), None);
     }
 
     /// A lossy `float → int` flow is rejected in EVERY context — the
@@ -831,16 +659,6 @@ mod tests {
         let socket = Future(Box::new(HeapOwned(Box::new(User(TypeId::new(4))))));
         let other = Future(Box::new(User(TypeId::new(5))));
         assert!(!is_assignable(&socket, &other, AssignContext::VariableInit));
-    }
-
-    // ── Numeric rank ──────────────────────────────────────────────────
-
-    #[test]
-    fn numeric_rank_orders_primitives() {
-        assert!(numeric_rank(&I8).unwrap() < numeric_rank(&I32).unwrap());
-        assert!(numeric_rank(&I64).unwrap() < numeric_rank(&F32).unwrap());
-        assert!(numeric_rank(&F32).unwrap() < numeric_rank(&F64).unwrap());
-        assert!(numeric_rank(&Bool).is_none());
     }
 
     /// An exact signed widening into a float slot is implicit — the

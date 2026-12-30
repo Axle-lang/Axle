@@ -105,10 +105,9 @@ pub(super) fn decide_array_repeat(
     if headered {
         return HirAllocStrategy::LibcUnzeroed;
     }
-    let (Some(count_const), Some(elem_size)) = (
-        huge_tier::constant_count(count),
-        value.ty.storage_size_bytes(),
-    ) else {
+    let (Some(count_const), Some(elem_size)) =
+        (count.constant_count(), value.ty.storage_size_bytes())
+    else {
         return HirAllocStrategy::LibcUnzeroed;
     };
     let Some(total) = elem_size.checked_mul(count_const) else {

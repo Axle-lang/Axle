@@ -195,9 +195,11 @@ impl<H: Hasher> HirVisit for Fingerprint<'_, H> {
 #[cfg(test)]
 mod tests {
     use std::collections::hash_map::DefaultHasher;
+    use std::collections::HashSet;
 
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::{ArraySize, HirType, LayoutRepr};
     use axle_hir_core::verdict::{
@@ -436,7 +438,7 @@ mod tests {
     fn test_fingerprint_moves_when_a_field_is_inlined() {
         moves("the inlined-field table", |p| {
             p.inline_fields
-                .insert(TypeId::new(1), [0u32].into_iter().collect());
+                .insert(TypeId::new(1), HashSet::from([FieldIndex::new(0)]));
         });
     }
 

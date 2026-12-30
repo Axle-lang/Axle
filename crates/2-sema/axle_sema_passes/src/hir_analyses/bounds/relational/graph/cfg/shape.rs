@@ -86,17 +86,6 @@ pub(super) fn alloc_class(e: &HirExpr) -> Option<axle_hir_core::ids::TypeId> {
     }
 }
 
-/// Translate a self-rooted invariant term onto `place`: `Field`/`FieldLen` become
-/// the place-rooted `PlaceField`/`PlaceFieldLen`; `Zero` and any other term are
-/// unchanged.
-pub(super) fn place_field(t: Term, place: Place) -> Term {
-    match t {
-        Term::Field(x) => Term::PlaceField(place, x),
-        Term::FieldLen(x) => Term::PlaceFieldLen(place, x),
-        other => other,
-    }
-}
-
 /// Which phase the walk is in — Build assembles the graph + records; Stamp
 /// re-walks the identical HIR and flips the guard of each elided access.
 #[derive(Clone, Copy)]

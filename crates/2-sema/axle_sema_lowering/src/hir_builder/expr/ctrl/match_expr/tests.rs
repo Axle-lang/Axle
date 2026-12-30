@@ -1,6 +1,7 @@
 //! Unit tests of the `match_expr` module.
 
 use axle_hir_core::ids::{GlobalId, HirNodeId, LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_ast::expression::{Expression, ExpressionKind};
 use axle_ast::pattern::Pattern as AstPattern;
@@ -532,8 +533,8 @@ fn struct_pattern_of_bindings_is_irrefutable_unless_scrutinee_is_nullable() {
     let all_bind = HirPattern::Struct {
         class_id: class,
         fields: vec![
-            (0, HirPattern::Binding(LocalId::new(0))),
-            (1, HirPattern::Wildcard),
+            (FieldIndex::new(0), HirPattern::Binding(LocalId::new(0))),
+            (FieldIndex::new(1), HirPattern::Wildcard),
         ],
     };
     let point = HirType::User(class);
@@ -543,8 +544,8 @@ fn struct_pattern_of_bindings_is_irrefutable_unless_scrutinee_is_nullable() {
     let pinned = HirPattern::Struct {
         class_id: class,
         fields: vec![
-            (0, HirPattern::IntLiteral(1)),
-            (1, HirPattern::Binding(LocalId::new(0))),
+            (FieldIndex::new(0), HirPattern::IntLiteral(1)),
+            (FieldIndex::new(1), HirPattern::Binding(LocalId::new(0))),
         ],
     };
     assert!(!pattern_is_irrefutable(&pinned, &point));

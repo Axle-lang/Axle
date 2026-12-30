@@ -13,6 +13,8 @@
 //!
 //! - [`ids`] — one newtype per domain ([`TypeId`], [`FunctionId`], [`LocalId`],
 //!   [`HirNodeId`], …).
+//! - [`positions`] — where a member stands in its declaration (a field, a variant, a
+//!   trait method, a type parameter), apart from the slot it takes in memory.
 //! - `ops` — the operator enums, one per family ([`ArithOp`], [`CmpOp`],
 //!   [`LogicOp`], [`BitOp`], [`UnaryOp`], [`CastKind`]); `cast_between` picks
 //!   the cast a pair of types converts through.
@@ -29,6 +31,7 @@ mod cast_between;
 pub mod ids;
 pub mod naming;
 pub mod ops;
+pub mod positions;
 pub mod stamp;
 pub mod tables;
 pub mod ty;

@@ -19,6 +19,7 @@ use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirFieldInit};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_program, HirVisit};
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_lexer::Token;
 
 use super::call_sites::CallSites;
@@ -51,9 +52,9 @@ impl ClosureEnvs {
     /// The enclosing binding that environment slot `index` of the closure body
     /// `inside` captures. `None` for an unknown function or slot, and for a
     /// captured `self`, which is no renameable binding.
-    pub(crate) fn captured_by(&self, inside: FunctionId, index: u32) -> Option<RefTarget> {
+    pub(crate) fn captured_by(&self, inside: FunctionId, index: FieldIndex) -> Option<RefTarget> {
         let created = self.created.get(&inside)?;
-        let source = created.sources.get(usize::try_from(index).ok()?)?;
+        let source = created.sources.get(index.index())?;
         match source {
             CaptureSource::Local(local) => Some(RefTarget::Local {
                 fn_id: created.creator,
@@ -163,8 +164,8 @@ impl ShorthandScan<'_> {
             .unit
             .hir
             .types
-            .get(ty.0 as usize)
-            .and_then(|(_, def)| def.declared_fields().get(field.index as usize))
+            .get(ty.index())
+            .and_then(|(_, def)| def.declared_fields().get(field.index.index()))
             .map(|declared| declared.name.as_str());
         let tokens: Vec<_> = self
             .unit

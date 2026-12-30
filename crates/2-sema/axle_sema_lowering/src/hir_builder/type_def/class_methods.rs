@@ -154,7 +154,7 @@ impl ClassMethods {
         visibility: Visibility,
         declared_in: ModuleKey,
     ) {
-        let method = MethodId::new(self.method_ids.len() as u32);
+        let method = MethodId::at(self.method_ids.len());
         self.method_ids.push(function);
         self.method_table
             .entry(name)

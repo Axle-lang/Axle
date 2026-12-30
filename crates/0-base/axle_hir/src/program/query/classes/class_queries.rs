@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{BoundedWindow, HirType};
 
 use crate::program::{HirProgram, HirTypeDef};
@@ -38,10 +39,12 @@ impl HirProgram {
     /// the slot may take because every store into it went through a checked
     /// narrowing, and an inverted declaration (`lo > hi`) is still returned as
     /// written, for the kernel's `BoundedWindow::window` to refuse.
-    pub fn field_window(&self, origin: TypeId, index: u32) -> Option<BoundedWindow> {
+    pub fn field_window(&self, origin: TypeId, index: FieldIndex) -> Option<BoundedWindow> {
         let def = self.resolved_def(origin)?;
-        let slot = usize::try_from(index).ok()?;
-        def.declared_fields().get(slot)?.ty.declared_window()
+        def.declared_fields()
+            .get(index.index())?
+            .ty
+            .declared_window()
     }
 
     /// The ids of every class named as somebody's base.
@@ -125,18 +128,17 @@ impl HirProgram {
     /// Closed over nested applications, so `Wrapper<Pair<T, T>>` answers `true`
     /// through its argument.
     pub fn class_is_abstract_instance(&self, id: TypeId) -> bool {
-        match self.types.get(id.0 as usize) {
-            Some((_, HirTypeDef::Class { type_args, .. })) => {
+        match self.try_type_def(id) {
+            Some(HirTypeDef::Class { type_args, .. }) => {
                 type_args.iter().any(|arg| self.type_is_abstract(arg))
             }
-            Some((
-                _,
+            Some(
                 HirTypeDef::Exception { .. }
                 | HirTypeDef::Struct { .. }
                 | HirTypeDef::Trait { .. }
                 | HirTypeDef::Enum { .. }
                 | HirTypeDef::Alias { .. },
-            ))
+            )
             | None => false,
         }
     }
@@ -147,6 +149,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::ParamId;
     use axle_hir_core::naming::Visibility;
+    use axle_hir_core::positions::TypeParamIndex;
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::HirFunctionKind;
 
@@ -312,7 +315,10 @@ mod tests {
     #[test]
     fn test_class_is_abstract_instance_follows_nested_applications() {
         let (mut p, root, _, _) = fixture();
-        let open = p.push_type(instance_of(root, HirType::TypeParam(0)));
+        let open = p.push_type(instance_of(
+            root,
+            HirType::TypeParam(TypeParamIndex::new(0)),
+        ));
         let ground = p.push_type(instance_of(root, HirType::I32));
         let nested = p.push_type(instance_of(
             root,
@@ -329,9 +335,12 @@ mod tests {
     #[test]
     fn test_type_is_abstract_sees_through_an_open_instance() {
         let (mut p, root, _, _) = fixture();
-        let open = p.push_type(instance_of(root, HirType::TypeParam(1)));
+        let open = p.push_type(instance_of(
+            root,
+            HirType::TypeParam(TypeParamIndex::new(1)),
+        ));
         let ground = p.push_type(instance_of(root, HirType::I64));
-        assert!(p.type_is_abstract(&HirType::TypeParam(0)));
+        assert!(p.type_is_abstract(&HirType::TypeParam(TypeParamIndex::new(0))));
         assert!(p.type_is_abstract(&HirType::HeapOwned(Box::new(HirType::User(open)))));
         assert!(!p.type_is_abstract(&HirType::HeapOwned(Box::new(HirType::User(ground)))));
     }
@@ -354,9 +363,9 @@ mod tests {
             None,
             vec![bounded_field("slot", window), field("data")],
         ));
-        assert_eq!(p.field_window(id, 0), Some(window));
-        assert_eq!(p.field_window(id, 1), None);
-        assert_eq!(p.field_window(id, 2), None);
+        assert_eq!(p.field_window(id, FieldIndex::new(0)), Some(window));
+        assert_eq!(p.field_window(id, FieldIndex::new(1)), None);
+        assert_eq!(p.field_window(id, FieldIndex::new(2)), None);
     }
 
     /// A struct's fields carry windows too, and a type that declares no
@@ -376,9 +385,9 @@ mod tests {
             span: Span::dummy(),
         });
         let enum_id = TypeId::new(4);
-        assert_eq!(p.field_window(point, 0), Some(window));
-        assert_eq!(p.field_window(enum_id, 0), None);
-        assert_eq!(p.field_window(TypeId::new(9_999), 0), None);
+        assert_eq!(p.field_window(point, FieldIndex::new(0)), Some(window));
+        assert_eq!(p.field_window(enum_id, FieldIndex::new(0)), None);
+        assert_eq!(p.field_window(TypeId::new(9_999), FieldIndex::new(0)), None);
     }
 
     /// A class and its subclass may be one object, and so is a class with

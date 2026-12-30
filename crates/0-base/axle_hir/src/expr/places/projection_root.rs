@@ -95,6 +95,7 @@ impl HirExpr {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::ArraySize;
     use axle_hir_core::verdict::{AccessBytes, LoadAbiAttrs};
 
@@ -120,7 +121,7 @@ mod tests {
     fn field_read(receiver: HirExpr) -> HirFieldExpr {
         HirFieldExpr {
             receiver: Box::new(receiver),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: PAYLOAD_CLASS,
             load_attrs: LoadAbiAttrs::default(),
             bytes: AccessBytes::default(),

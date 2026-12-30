@@ -10,7 +10,7 @@ use axle_hir::expr::{HirExpr, HirExprKind};
 
 use axle_sema_kernel::relational::CoincidentKeys;
 
-use super::shape::{alloc_class, place_field, place_of_binding};
+use super::shape::{alloc_class, place_of_binding};
 use super::Cfg;
 use crate::hir_analyses::relational::domain::decompose::{
     mask_operands, operand_affine, product_operand, quotient_operand, to_edge,
@@ -109,8 +109,8 @@ impl Cfg<'_> {
                 if let Some(edges) = invariants.get(&class) {
                     for &(hi, lo, c) in edges {
                         let rel = Rel {
-                            hi: place_field(hi, place),
-                            lo: place_field(lo, place),
+                            hi: hi.rooted_at(place),
+                            lo: lo.rooted_at(place),
                             c,
                         };
                         if let Some(edge) = to_edge(&mut self.keys, rel) {

@@ -25,18 +25,6 @@ use crate::hir_builder::ctx::generics::AwaitedElement;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::mem::value_gestures;
 
-/// Underlying class [`TypeId`] of a concrete type argument, unwrapping every
-/// memory-tier wrapper through the canonical [`HirType::peel_class_id`]
-/// reducer — the same one `mono_dimension_in` uses, so a nested wrapper
-/// (`Shared<Point>` = `HeapShared<HeapOwned<User>>`) resolves identically
-/// on both paths.
-///
-/// `None` for a primitive / composite — which satisfies a bound only through
-/// the trait's impl blocks, checked separately.
-fn arg_class_id(ty: &HirType) -> Option<TypeId> {
-    ty.peel_class_id()
-}
-
 /// Verify each concrete argument satisfies its parameter's bounds. Pushes
 /// E0601 and returns `false` on the first violation; `true` when every
 /// bound holds (or the template declares none).
@@ -207,15 +195,13 @@ pub(crate) fn settle_awaited_elements(ctx: &mut LowerCtx) {
 /// stdlib collections (`ArrayList` / `HashMap` / `HashSet`), whose per-element
 /// cleanup is not reclassified per instantiation.
 fn template_is_carried_collection(ctx: &LowerCtx, template_id: TypeId) -> bool {
-    let Some((_, HirTypeDef::Class { methods, .. })) =
-        ctx.program.types.get(template_id.0 as usize)
+    let Some((_, HirTypeDef::Class { methods, .. })) = ctx.program.types.get(template_id.index())
     else {
         return false;
     };
     methods.iter().any(|fid| {
         ctx.program
-            .functions
-            .get(fid.0 as usize)
+            .try_function(*fid)
             .is_some_and(|f| f.carried_body)
     })
 }
@@ -274,7 +260,7 @@ fn class_declares_dtor(ctx: &LowerCtx, class_id: TypeId) -> bool {
 /// dynamic array, `Shared<T>`, single-object `HeapOwned<T>`, or `Weak<T>`) —
 /// the field shapes `synth_destructors` releases through a synthesised destructor.
 fn class_owns_heap_field(ctx: &LowerCtx, class_id: TypeId) -> bool {
-    let Some((_, HirTypeDef::Class { fields, .. })) = ctx.program.types.get(class_id.0 as usize)
+    let Some((_, HirTypeDef::Class { fields, .. })) = ctx.program.types.get(class_id.index())
     else {
         return false;
     };
@@ -306,7 +292,7 @@ fn class_owns_heap_field(ctx: &LowerCtx, class_id: TypeId) -> bool {
 /// `when T is Bound` materialisation gate so both decide bound satisfaction
 /// identically.
 pub(super) fn satisfies(ctx: &LowerCtx, arg: &HirType, bound: TypeId) -> bool {
-    let arg_class = arg_class_id(arg);
+    let arg_class = arg.peel_class_id();
     let by_impl = arg_class
         .map(|c| program::class_declares_trait(&ctx.program.types, c, bound))
         .unwrap_or(false);

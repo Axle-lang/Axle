@@ -14,10 +14,9 @@
 //! `f` would skip them, and `begin_function` is what clears the per-function
 //! state for the next function regardless.
 
-use axle_hir::expr::HirExpr;
+use axle_hir::expr::{Binding, HirExpr};
 
 use super::lower_ctx::LowerCtx;
-use crate::hir_builder::null_scope::NullKey;
 
 /// Which side of a condition a lowered region runs on.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -99,7 +98,7 @@ impl LowerCtx {
     /// present-flag of a tagged `{ i1, T }` pair.
     pub(crate) fn with_proven_non_null<R>(
         &mut self,
-        key: NullKey,
+        key: Binding,
         f: impl FnOnce(&mut LowerCtx) -> R,
     ) -> R {
         self.fn_ctx.null_scope.push();
@@ -136,7 +135,6 @@ mod tests {
     use axle_hir::expr::HirExprKind;
 
     use super::*;
-    use crate::hir_builder::bounds::PlaceKey;
 
     /// The `unsafe` gate state: `with_unsafe` raises the depth (so the
     /// raw-pointer ops are accepted), nests, and restores it on exit.
@@ -190,20 +188,20 @@ mod tests {
         assert!(ctx
             .fn_ctx
             .bounds_scope
-            .range_of(PlaceKey::local(id))
+            .range_of(Binding::Local(id))
             .is_none());
         ctx.with_narrowed_guard(&cond, Guard::Holds, |ctx| {
             let r = ctx
                 .fn_ctx
                 .bounds_scope
-                .range_of(PlaceKey::local(id))
+                .range_of(Binding::Local(id))
                 .expect("guard propagated a range for the local");
             assert_eq!(r.hi, Some(10), "`i < 10` tightens the upper bound");
         });
         assert!(
             ctx.fn_ctx
                 .bounds_scope
-                .range_of(PlaceKey::local(id))
+                .range_of(Binding::Local(id))
                 .is_none(),
             "narrowing must not leak into the parent frame"
         );
@@ -221,7 +219,7 @@ mod tests {
             let r = ctx
                 .fn_ctx
                 .bounds_scope
-                .range_of(PlaceKey::local(id))
+                .range_of(Binding::Local(id))
                 .expect("negated guard propagated a range for the local");
             assert_eq!(r.lo, Some(10), "`!(i < 10)` tightens the lower bound");
         });

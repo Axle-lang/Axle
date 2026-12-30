@@ -9,6 +9,7 @@ use axle_common::target::{axis, Arch, Platform};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::naming;
+use axle_hir_core::positions::VariantIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
@@ -294,7 +295,7 @@ fn payload_enum_variant(
     ctx: &LowerCtx,
     ns_id: TypeId,
     name: &str,
-) -> Option<(u32, i64, usize, String)> {
+) -> Option<(VariantIndex, i64, usize, String)> {
     // A *contents* question — see `is_enum_without_variant` for why a
     // reservation must not answer it.
     ctx.program.resolved_def(ns_id).and_then(|def| match def {
@@ -302,11 +303,9 @@ fn payload_enum_variant(
             name: enum_name,
             variants,
             ..
-        } if variants.iter().any(|v| !v.fields.is_empty()) => variants
-            .iter()
-            .enumerate()
+        } if variants.iter().any(|v| !v.fields.is_empty()) => VariantIndex::numbered(variants)
             .find(|(_, v)| v.name == name)
-            .map(|(i, v)| (i as u32, v.discriminant, v.fields.len(), enum_name.clone())),
+            .map(|(index, v)| (index, v.discriminant, v.fields.len(), enum_name.clone())),
         _ => None,
     })
 }
@@ -505,9 +504,9 @@ mod tests {
     fn test_scoped_path_indexed_lookup_matches_scan_for_known_and_missing_variant() {
         let mut ctx = LowerCtx::new();
         let id = declare_color_enum(&mut ctx);
-        // Sanity: the table honours `id == index`, so `.get(id.0)`
+        // Sanity: the table honours `id == index`, so `.get(id.index())`
         // resolves the very entry a `.find(id == ns_id)` scan would.
-        assert_eq!(ctx.program.types[id.0 as usize].0, id);
+        assert_eq!(ctx.program.types[id.index()].0, id);
 
         let ns = || {
             Expression::new(
@@ -539,7 +538,7 @@ mod tests {
         // `types` is empty, so any positive id is out of range. The
         // naming table still resolves the namespace to that id.
         let dangling = TypeId::new(9);
-        assert!(ctx.program.types.get(dangling.0 as usize).is_none());
+        assert!(ctx.program.types.get(dangling.index()).is_none());
         ctx.naming.ids.insert_type("Color".into(), dangling);
 
         let ns = Expression::new(

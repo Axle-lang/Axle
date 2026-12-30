@@ -15,9 +15,9 @@ use std::collections::HashMap;
 
 use axle_hir_core::ids::FunctionId;
 
+use axle_hir::expr::Binding;
 use axle_hir::program::HirProgram;
 
-use super::flow::Binding;
 use super::handles::Handles;
 use super::walk::DoubleConsume;
 

@@ -17,6 +17,9 @@
 //! `AnalysesRun::accessor_shape` records that it ran. Nothing may read it
 //! without that bit set.
 
+use axle_hir_core::ids::ParamId;
+use axle_hir_core::positions::FieldIndex;
+
 use crate::expr::HirExpr;
 
 /// The fault-guarded accessor shape a function implements, if any.
@@ -31,7 +34,7 @@ pub enum HirAccessor {
     /// guard about `recv.len()` are known to be about the same quantity.
     Length {
         /// Index of the field the accessor returns.
-        field: u32,
+        field: FieldIndex,
     },
     /// Faults when `index < 0 || index >= self.<bound_field>`, and otherwise
     /// evaluates `happy_path` with no other effect.
@@ -40,9 +43,9 @@ pub enum HirAccessor {
     /// `happy_path` with the actuals substituted — no call, no nullable box.
     BoundedRead {
         /// Parameter position of the index argument.
-        index_param: u32,
+        index_param: ParamId,
         /// Field the guard bounds the index against.
-        bound_field: u32,
+        bound_field: FieldIndex,
         /// The non-fault result, referencing only `self` and parameters.
         happy_path: Box<HirExpr>,
     },
@@ -53,25 +56,12 @@ pub enum HirAccessor {
     /// resolved away when the shape is recognised, so `store` stands alone.
     BoundedWrite {
         /// Parameter position of the index argument.
-        index_param: u32,
+        index_param: ParamId,
         /// Parameter position of the stored value.
-        value_param: u32,
+        value_param: ParamId,
         /// Field the guard bounds the index against.
-        bound_field: u32,
+        bound_field: FieldIndex,
         /// The store, referencing only `self` and parameters.
         store: Box<HirExpr>,
     },
-}
-
-impl HirAccessor {
-    /// The field a bounds guard on this accessor names — the length field for
-    /// every variant, which is what makes a `Length` accessor and a
-    /// `BoundedRead` on the same field known to speak about one quantity.
-    pub fn bound_field(&self) -> u32 {
-        match self {
-            HirAccessor::Length { field } => *field,
-            HirAccessor::BoundedRead { bound_field, .. }
-            | HirAccessor::BoundedWrite { bound_field, .. } => *bound_field,
-        }
-    }
 }

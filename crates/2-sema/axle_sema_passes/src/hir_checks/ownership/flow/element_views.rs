@@ -109,16 +109,7 @@ pub(super) fn call_receiver(call: &HirExpr) -> Option<BindingKey> {
     let HirExprKind::Call(call) = &call.peel_transparent().kind else {
         return None;
     };
-    plain_binding(call.args.first()?)
-}
-
-/// The binding an expression names directly, with no projection.
-pub(super) fn plain_binding(expr: &HirExpr) -> Option<BindingKey> {
-    match &expr.peel_transparent().kind {
-        HirExprKind::Local(id) => Some(BindingKey::Local(*id)),
-        HirExprKind::Param(id) => Some(BindingKey::Param(*id)),
-        _ => None,
-    }
+    BindingKey::named_by(call.args.first()?)
 }
 
 /// Source-level tests of the element views of a `for … of` over a container.

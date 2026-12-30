@@ -15,7 +15,7 @@
 //! Entry: a lowered program whose trait contracts and concrete method bodies are
 //! final (the blocking phase runs before the analyses that publish
 //! `trait_dispatch_rows`, so this pass reads types, not rows). Exit: one
-//! `__axle_trait_call$<ReceiverTrait>$<method>(self, …)` per dispatched slot, its body
+//! `__trait_call$<ReceiverTrait>$<method>(self, …)` per dispatched slot, its body
 //! the single `TraitMethod` call codegen lowers into the switch; every
 //! non-applied site is an ordinary call to it.
 //!
@@ -45,6 +45,7 @@ use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
 use axle_hir_core::naming;
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{HirFunctionKind, InlineRequest, ParamPassing};
 
@@ -102,7 +103,7 @@ pub(crate) fn run(program: &mut HirProgram) {
     // Ascending ids, so the synthesized functions (and their `FunctionId`s) are
     // reproducible from one build to the next.
     let mut keys: Vec<TraitCallSlot> = sites.keys.iter().copied().collect();
-    keys.sort_by_key(|slot| (slot.receiver_trait.0, slot.slot_trait.0, slot.method_index));
+    keys.sort_by_key(|slot| (slot.receiver_trait, slot.slot_trait, slot.method_index));
 
     let mut ids = program.take_node_id_allocator();
     let mut dispatchers = HashMap::with_capacity(keys.len());
@@ -116,7 +117,7 @@ pub(crate) fn run(program: &mut HirProgram) {
                 continue;
             };
 
-            let Some(method) = methods.get(slot.method_index as usize) else {
+            let Some(method) = methods.get(slot.method_index.index()) else {
                 continue;
             };
             dispatcher_function(&mut ids, slot, receiver_name, method, *span)
@@ -198,7 +199,7 @@ fn dispatchable_slot(
     dispatchable: &HashMap<TypeId, String>,
     call: &HirCallExpr,
     trait_id: TypeId,
-    method_index: u32,
+    method_index: TraitMethodIndex,
 ) -> Option<TraitCallSlot> {
     let receiver = call.args.first()?;
     let receiver_trait = receiver.ty.peel_class_id()?;
@@ -212,7 +213,7 @@ fn dispatchable_slot(
         })
 }
 
-/// `fn __axle_trait_call$<Trait>$<method>(self, …) { <self>.<method>(…) }`
+/// `fn __trait_call$<Trait>$<method>(self, …) { <self>.<method>(…) }`
 fn dispatcher_function(
     ids: &mut NodeIdAllocator,
     slot: TraitCallSlot,
@@ -310,6 +311,7 @@ fn dispatcher_function(
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{FunctionId, TypeId};
+    use axle_hir_core::positions::TraitMethodIndex;
     use axle_hir_core::verdict::HirFunctionKind;
 
     use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
@@ -324,7 +326,7 @@ mod tests {
         TraitCallSlot {
             receiver_trait: trait_id,
             slot_trait: trait_id,
-            method_index,
+            method_index: TraitMethodIndex::new(method_index),
         }
     }
 
@@ -397,7 +399,7 @@ fn main() : i32 {
 
         let published = program
             .functions
-            .get(dispatcher.0 as usize)
+            .get(dispatcher.index())
             .expect("the table names a function");
         assert_eq!(published.kind, HirFunctionKind::Free);
         let mut body = Calls::default();
@@ -436,7 +438,7 @@ fn main() : i32 ! IOException {
             .expect("one dispatcher per dispatched method");
         let published = program
             .functions
-            .get(dispatcher.0 as usize)
+            .get(dispatcher.index())
             .expect("the table names a function");
         assert_eq!(
             published.throws.len(),

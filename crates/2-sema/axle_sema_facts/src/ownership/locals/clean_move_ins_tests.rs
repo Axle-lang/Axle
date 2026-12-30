@@ -5,6 +5,7 @@
 use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+use axle_hir_core::positions::{FieldIndex, VariantIndex};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};
 
@@ -15,8 +16,8 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use super::clean_move_in_locals;
 use crate::ownership::retention::OwnershipFacts;
 
-const PAYLOAD: LocalId = LocalId(0);
-const HOLDER_TYPE: u32 = 1;
+const PAYLOAD: LocalId = LocalId::new(0);
+const HOLDER_TYPE: TypeId = TypeId::new(1);
 const FIELD_INDEX: u32 = 0;
 const BUFFER_LENGTH: i128 = 4;
 
@@ -53,8 +54,8 @@ fn fresh_payload() -> HirStmt {
 /// `self.f = Enum::V(l0);`
 fn store_into_the_field() -> HirExpr {
     let constructor = expr(HirExprKind::EnumCtor {
-        enum_ty: TypeId::new(HOLDER_TYPE),
-        variant_index: 0,
+        enum_ty: HOLDER_TYPE,
+        variant_index: VariantIndex::new(0),
         discriminant: 0,
         payload: vec![expr(HirExprKind::Local(PAYLOAD))],
     });
@@ -62,8 +63,8 @@ fn store_into_the_field() -> HirExpr {
     expr(HirExprKind::Assign(HirAssignExpr {
         target: HirLValue::Field {
             receiver: Box::new(receiver),
-            index: FIELD_INDEX,
-            origin: TypeId::new(HOLDER_TYPE),
+            index: FieldIndex::new(FIELD_INDEX),
+            origin: HOLDER_TYPE,
             bytes: Default::default(),
         },
         value: Box::new(constructor),
@@ -81,7 +82,7 @@ fn clean_after(stmts: Vec<HirStmt>) -> bool {
     };
     let program = HirProgram::new();
     let ownership = OwnershipFacts::build(&program);
-    clean_move_in_locals(&function, &ownership).contains(&PAYLOAD.0)
+    clean_move_in_locals(&function, &ownership).contains(&PAYLOAD)
 }
 
 #[test]
@@ -114,8 +115,8 @@ fn test_clean_move_ins_refuses_a_temp_read_after_an_enum_took_it() {
 #[test]
 fn test_clean_move_ins_refuses_a_temp_an_enum_outside_a_slot_takes() {
     let constructor = expr(HirExprKind::EnumCtor {
-        enum_ty: TypeId::new(HOLDER_TYPE),
-        variant_index: 0,
+        enum_ty: HOLDER_TYPE,
+        variant_index: VariantIndex::new(0),
         discriminant: 0,
         payload: vec![expr(HirExprKind::Local(PAYLOAD))],
     });

@@ -33,6 +33,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::{nullable, HirType};
 
 use axle_hir::expr::HirExpr;
@@ -73,7 +74,7 @@ enum NullableLift {
 }
 
 impl ReturnSlot {
-    fn of(return_ty: &HirType, tagged_users: &HashSet<u32>) -> Self {
+    fn of(return_ty: &HirType, tagged_users: &HashSet<TypeId>) -> Self {
         let lift = match return_ty {
             HirType::Nullable(inner) if nullable::is_tagged(inner, tagged_users) => {
                 NullableLift::Owed

@@ -142,20 +142,20 @@ src/
     mod.rs                                    26
     request.rs                               177
     run.rs                                    48
-  hover/                                    2629  (18 files)
+  hover/                                    2635  (18 files)
     arguments.rs                              63
     card.rs                                   54
     declaration.rs                           163
     doc_comments.rs                          207
     doc_tags.rs                              125
-    hover_docs.rs                            280
+    hover_docs.rs                            281
     hover_import.rs                          258
     hover_keyword.rs                         151
     kinds.rs                                 124
     memory.rs                                118
     render.rs                                181
     value.rs                                 128
-    waiting.rs                               193
+    waiting.rs                               198
     operations/                              584  (5 files)
       compiler_call.rs                        96
       lowered_call.rs                         79
@@ -164,17 +164,17 @@ src/
       word_access.rs                          62
   inlay_hints/                               115  (1 files)
     anchors.rs                               115
-  navigation/                               2322  (16 files)
+  navigation/                               2325  (16 files)
     call_hierarchy.rs                        179
     call_sites.rs                             71
-    goto.rs                                  161
+    goto.rs                                  162
     highlight.rs                              73
     identifier_at.rs                          71
     mod.rs                                    18
     name_window.rs                            73
     ref_target_name.rs                       165
-    reference_collector.rs                   295
-    references.rs                            285
+    reference_collector.rs                   296
+    references.rs                            286
     rename.rs                                244
     rename_plan.rs                           205
     type_hierarchy.rs                        140
@@ -219,12 +219,12 @@ src/
     stdlib.rs                                 93
     text_change.rs                            59
     word.rs                                   17
-  signature_help/                           1248  (5 files)
+  signature_help/                           1249  (5 files)
     call_site.rs                             225
     export.rs                                262
     lexical.rs                               344
     mod.rs                                   375
-    trait_method.rs                           42
+    trait_method.rs                           43
 ```
 
 `axle_project`:

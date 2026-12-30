@@ -84,7 +84,7 @@ impl TraitDispatch {
         };
         let mut weakest = ReturnedStorage::FreshAlloc;
         for body in bodies {
-            let Some(handed) = proven.get(body.0 as usize) else {
+            let Some(handed) = proven.get(body.index()) else {
                 return ReturnedStorage::Unproven;
             };
             weakest = weakest.meet(*handed);
@@ -122,7 +122,7 @@ impl<'a> ProgramCallees<'a> {
     /// call resolved to it would read.
     pub(crate) fn function_hands_over(&self, function: FunctionId) -> bool {
         self.proven
-            .get(function.0 as usize)
+            .get(function.index())
             .is_some_and(|verdict| verdict.caller_solely_owns())
     }
 
@@ -152,7 +152,7 @@ impl CalleeReturns<'_> {
         match self.facts.resolve(target) {
             Some(fid) => self
                 .proven
-                .get(fid as usize)
+                .get(fid.index())
                 .copied()
                 .unwrap_or(ReturnedStorage::Unproven),
             None => self.dispatch.storage(target, self.proven),

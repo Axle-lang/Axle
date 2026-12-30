@@ -20,6 +20,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{CtorDisposition, FieldSlot, HirFunctionKind};
 
 use axle_hir::expr::{FieldWrite, HirExpr, HirExprKind};
@@ -45,7 +46,7 @@ impl OverwrittenFields {
 
     /// Whether field `index` of `class` is written outside its object's
     /// construction anywhere in the program.
-    pub(super) fn holds(&self, class: TypeId, index: u32) -> bool {
+    pub(super) fn holds(&self, class: TypeId, index: FieldIndex) -> bool {
         self.pairs.contains(&FieldSlot {
             origin: class,
             index,
@@ -66,7 +67,7 @@ enum Constructed {
 struct BodyWrites<'a> {
     in_constructor: bool,
     spliced: HashSet<LocalId>,
-    initialised: HashSet<(Constructed, u32)>,
+    initialised: HashSet<(Constructed, FieldIndex)>,
     pairs: &'a mut HashSet<FieldSlot>,
 }
 

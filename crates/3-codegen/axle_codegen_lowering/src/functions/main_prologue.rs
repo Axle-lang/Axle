@@ -63,7 +63,9 @@ pub(crate) fn emit_class_registry(cg: &mut ProgramCodegen) -> Result<(), Codegen
     let mut rows: Vec<_> = Vec::with_capacity(pairs.len());
     for (class_id, name) in &pairs {
         let name_ptr = intern_cstring(cg, name, labels::LL_CSTR)?;
-        let id_const = cg.ir().const_exact(class_id_ty, i128::from(*class_id))?;
+        let id_const = cg
+            .ir()
+            .const_exact(class_id_ty, i128::from(u32::from(*class_id)))?;
         rows.push(
             cg.types()
                 .const_struct(&[name_ptr.as_c_arg(), id_const.into()], Packing::Padded)

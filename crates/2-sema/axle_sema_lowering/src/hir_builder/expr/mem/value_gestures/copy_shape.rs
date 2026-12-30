@@ -214,7 +214,7 @@ mod tests {
 
     use super::*;
 
-    const SHARED_PAYLOAD: TypeId = TypeId(900);
+    const SHARED_PAYLOAD: TypeId = TypeId::new(900);
 
     fn field(name: &str, ty: HirType) -> HirField {
         HirField {

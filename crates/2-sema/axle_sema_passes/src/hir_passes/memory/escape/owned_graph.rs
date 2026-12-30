@@ -27,6 +27,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{CtorDisposition, Finalization};
 
 use axle_hir::expr::{HirAllocation, HirExpr, HirExprKind};
@@ -98,7 +99,7 @@ struct FieldStores {
 pub(super) struct OwnedGraphScan {
     tier: ContainerTier,
     containers: Vec<Container>,
-    stores: HashMap<(LocalId, u32), FieldStores>,
+    stores: HashMap<(LocalId, FieldIndex), FieldStores>,
 }
 
 impl OwnedGraphScan {
@@ -192,7 +193,7 @@ impl OwnedGraphInputs<'_> {
         let class = container.class;
         let Some(children) = self
             .types
-            .get(class.0 as usize)
+            .get(class.index())
             .and_then(|(_, definition)| definition.owned_children_of_plain_owner())
             .filter(|children| !children.is_empty())
         else {

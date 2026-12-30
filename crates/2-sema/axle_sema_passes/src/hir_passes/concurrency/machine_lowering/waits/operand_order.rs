@@ -43,7 +43,7 @@ impl BeforeAWait {
         if address_taken.moves_unseen(operand, later) || lives_in_the_resume_frame(&operand.kind) {
             return Self::Stays;
         }
-        match is_place_or_aggregate(&operand.kind) && !operand.ty.holds_no_pointer() {
+        match is_place_or_aggregate(&operand.kind) && !operand.ty.is_value_primitive() {
             true => Self::OperandsNamed,
             false => Self::Named,
         }
@@ -198,6 +198,7 @@ mod tests {
     use std::collections::{HashMap, HashSet};
 
     use axle_hir_core::ids::{LocalId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::{HirConditional, HirFieldExpr};
@@ -219,7 +220,7 @@ mod tests {
     fn field(ty: HirType) -> HirExpr {
         let access = HirFieldExpr {
             receiver: Box::new(local(HELD, HirType::User(HOLDER))),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: HOLDER,
             load_attrs: Default::default(),
             bytes: Default::default(),

@@ -21,7 +21,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{FunctionId, LocalId};
 
 use axle_hir::program::HirFunction;
 
@@ -46,7 +46,7 @@ pub(in super::super) fn withheld_by_name(
     f: &HirFunction,
     moved_out: &HashSet<LocalId>,
     facts: &OwnershipFacts,
-    raw_index_fns: &HashSet<u32>,
+    raw_index_fns: &HashSet<FunctionId>,
 ) -> Vec<(LocalId, Withheld)> {
     let elsewhere = ReleasedElsewhere::of_body(&f.body, facts, raw_index_fns);
     let named = |locals: HashSet<LocalId>, reason: Withheld| {

@@ -74,7 +74,7 @@ pub(crate) fn convert_fn_args(
 ) -> Vec<HirExpr> {
     let expected: Vec<Option<HirType>> = match target {
         HirCallTarget::Function(fid) if args.iter().any(wants_the_slot_type) => {
-            match ctx.program.functions.get(fid.0 as usize) {
+            match ctx.program.try_function(*fid) {
                 Some(f) if f.type_params.is_empty() => (0..args.len())
                     .map(|i| f.params.get(i).map(|p| p.ty.clone()))
                     .collect(),
@@ -134,7 +134,7 @@ fn method_param_types(
     let Some(resolved) = resolve_method(ctx, class, method) else {
         return none();
     };
-    let Some(func) = ctx.program.functions.get(resolved.function.0 as usize) else {
+    let Some(func) = ctx.program.try_function(resolved.function) else {
         return none();
     };
     // Best-effort receiver-prefix alignment: the leading receiver params

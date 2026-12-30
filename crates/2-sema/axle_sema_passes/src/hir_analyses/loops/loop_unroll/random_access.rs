@@ -414,6 +414,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
@@ -605,7 +606,7 @@ mod tests {
         let struct_init = expr(HirExprKind::StructInit(axle_hir::expr::HirStructInit {
             ty: TypeId::new(0),
             fields: vec![axle_hir::expr::HirFieldInit {
-                index: 0,
+                index: FieldIndex::new(0),
                 value: index_read(2, local(1)),
                 span: Span::dummy(),
             }],

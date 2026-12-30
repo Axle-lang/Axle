@@ -19,12 +19,8 @@
 
 use axle_diagnostics::Span;
 
-use axle_hir::expr::{
-    HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, PlaceRef, RootBinding,
-};
+use axle_hir::expr::{Binding, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch, PlaceRef};
 use axle_hir::pattern::HirPattern;
-
-use axle_sema_facts::ownership::param::store_away::outlives_the_binding;
 
 use super::diagnostics::{field_path_of, key_of, FieldPath};
 use super::state::{BindingKey, BindingState, State};
@@ -122,7 +118,7 @@ pub(super) fn apply_store_consume(
     span: Span,
     state: &mut State,
 ) {
-    if !outlives_the_binding(target) {
+    if !target.is_memory_place() {
         return;
     }
     if !t.facts.store_consumes(&value.ty) {
@@ -164,7 +160,7 @@ enum TransferSource {
     /// A field read through a step the lattice does not key (an element, a tuple
     /// slot, a chain past the bound). Nothing is charged, but the binding still
     /// answers the `own`-from-borrow test.
-    UnkeyedField(RootBinding),
+    UnkeyedField(Binding),
 }
 
 impl TransferSource {

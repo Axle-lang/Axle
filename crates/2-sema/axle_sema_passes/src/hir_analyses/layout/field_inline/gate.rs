@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::TypeId;
-use axle_hir_core::ty::HirType;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{FieldSlot, RttiLayout};
 
 use axle_hir::program::{HirProgram, HirTypeDef};
@@ -40,16 +40,10 @@ pub(super) fn candidates(program: &HirProgram) -> HashMap<FieldSlot, TypeId> {
         let HirTypeDef::Class { fields, .. } = def else {
             continue;
         };
-        for (index, field) in fields.iter().enumerate() {
-            if let Some(child) = owned_class(&field.ty) {
+        for (index, field) in FieldIndex::numbered(fields) {
+            if let Some(child) = field.ty.directly_owned_user() {
                 if child_admits(program, child, &with_destructor, &frames, &hierarchical) {
-                    out.insert(
-                        FieldSlot {
-                            origin: *id,
-                            index: index as u32,
-                        },
-                        child,
-                    );
+                    out.insert(FieldSlot { origin: *id, index }, child);
                 }
             }
         }
@@ -160,19 +154,6 @@ fn tag_is_never_read(program: &HirProgram, id: TypeId) -> bool {
     )
 }
 
-/// The class behind an owned class-typed field, or `None` for anything else —
-/// a primitive, an array, and every refcounted handle (`Shared` / `Weak`),
-/// which are shared by construction and so never inlinable.
-fn owned_class(ty: &HirType) -> Option<TypeId> {
-    match ty {
-        HirType::HeapOwned(inner) => match inner.as_ref() {
-            HirType::User(id) => Some(*id),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
 /// Drop any field whose inlining would make a type contain itself.
 ///
 /// `chosen` is walked to a fixpoint rather than filtered once: dropping an edge
@@ -182,12 +163,13 @@ pub(super) fn drop_cycles(chosen: &mut Vec<FieldSlot>, candidates: &HashMap<Fiel
     loop {
         // Keyed on the bare id the kernel's worklist speaks: it holds no type
         // table, so the caller owns the universe and hands it plain ids (R-09).
-        let edges: HashMap<u32, Vec<u32>> = chosen.iter().fold(HashMap::new(), |mut acc, f| {
-            if let Some(child) = candidates.get(f) {
-                acc.entry(f.origin.0).or_default().push(child.0);
-            }
-            acc
-        });
+        let edges: HashMap<TypeId, Vec<TypeId>> =
+            chosen.iter().fold(HashMap::new(), |mut acc, f| {
+                if let Some(child) = candidates.get(f) {
+                    acc.entry(f.origin).or_default().push(*child);
+                }
+                acc
+            });
         let Some(cyclic) = chosen.iter().copied().find(|f| {
             candidates
                 .get(f)
@@ -207,9 +189,8 @@ pub(super) fn drop_cycles(chosen: &mut Vec<FieldSlot>, candidates: &HashMap<Fiel
 /// each class exactly once, so the cyclic edge relation this is asked about
 /// drains rather than spins. The kernel owns termination; this module owns what
 /// a node and an edge mean.
-fn reaches(edges: &HashMap<u32, Vec<u32>>, from: TypeId, target: TypeId) -> bool {
-    dataflow::propagate([from.0], |n| edges.get(&n).cloned().unwrap_or_default())
-        .contains(&target.0)
+fn reaches(edges: &HashMap<TypeId, Vec<TypeId>>, from: TypeId, target: TypeId) -> bool {
+    dataflow::propagate([from], |n| edges.get(&n).cloned().unwrap_or_default()).contains(&target)
 }
 
 #[cfg(test)]
@@ -217,6 +198,7 @@ mod tests {
     use std::collections::HashMap;
 
     use axle_hir_core::ids::TypeId;
+    use axle_hir_core::positions::FieldIndex;
 
     use super::{drop_cycles, FieldSlot};
 
@@ -226,7 +208,7 @@ mod tests {
             .iter()
             .map(|(host, index, _)| FieldSlot {
                 origin: TypeId::new(*host),
-                index: *index,
+                index: FieldIndex::new(*index),
             })
             .collect();
         let candidates = edges
@@ -235,7 +217,7 @@ mod tests {
                 (
                     FieldSlot {
                         origin: TypeId::new(*host),
-                        index: *index,
+                        index: FieldIndex::new(*index),
                     },
                     TypeId::new(*child),
                 )
@@ -255,11 +237,11 @@ mod tests {
             vec![
                 FieldSlot {
                     origin: TypeId::new(1),
-                    index: 0
+                    index: FieldIndex::new(0)
                 },
                 FieldSlot {
                     origin: TypeId::new(2),
-                    index: 0
+                    index: FieldIndex::new(0)
                 }
             ]
         );
@@ -287,7 +269,7 @@ mod tests {
             chosen,
             vec![FieldSlot {
                 origin: TypeId::new(2),
-                index: 0
+                index: FieldIndex::new(0)
             }],
             "exactly the first cyclic edge in `chosen` order is removed"
         );
@@ -310,15 +292,15 @@ mod tests {
             vec![
                 FieldSlot {
                     origin: TypeId::new(2),
-                    index: 0
+                    index: FieldIndex::new(0)
                 },
                 FieldSlot {
                     origin: TypeId::new(4),
-                    index: 0
+                    index: FieldIndex::new(0)
                 },
                 FieldSlot {
                     origin: TypeId::new(2),
-                    index: 1
+                    index: FieldIndex::new(1)
                 }
             ],
             "the bridging edge 2 → 3 lies on no cycle and must survive"

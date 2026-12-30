@@ -16,6 +16,7 @@ use axle_sema_facts::place::addr_taken::{self, AddressTaken};
 
 use super::first_iteration::{FirstIterationPrefix, LoopEntry};
 use super::invariance::{self, HoistFacts, LoopDeps, OverflowTraps, SubexprExtractor};
+use super::load_hoist;
 use crate::hir_passes::LocalMinter;
 
 /// Per-function LICM carrier: the whole-program call facts (read-only,
@@ -354,7 +355,7 @@ impl HoistRules<'_> {
     ///
     /// `e` is a pure-arithmetic tree ([`invariance::is_hoistable_init`]),
     /// always; or, when [`LoadHoisting::Allowed`], a read of memory
-    /// ([`invariance::is_hoistable_load`]: a field read such as `obj.scale`, a
+    /// ([`load_hoist::is_hoistable_load`]: a field read such as `obj.scale`, a
     /// cast, and arithmetic over them, never an `Index` or a `Deref`, which can
     /// abort when speculated) or a call to a function proven pure and
     /// non-throwing ([`invariance::is_hoistable_call`]). A callee that may abort
@@ -383,7 +384,7 @@ impl HoistRules<'_> {
         };
 
         let computable = arithmetic
-            || (loads_allowed && invariance::is_hoistable_load(init))
+            || (loads_allowed && load_hoist::is_hoistable_load(init))
             || (loads_allowed && invariance::is_hoistable_call(init, self.facts, overflow));
         vd.ty.is_by_value_scalar()
             && !deps.mutated_locals.contains(&vd.local)

@@ -1,7 +1,9 @@
 //! Indexed label factories: one spelling convention per numbered name.
 
+use std::fmt::Display;
+
 use axle_common::abi::llvm_md;
-use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId, StringId};
 use axle_hir_core::verdict::LentArguments;
 
 // ── Indexed label factories ──────────────────────────────────────────────────
@@ -26,11 +28,11 @@ pub fn ll_match_or_test(i: usize) -> String {
     format!("match.or.test{}", i)
 }
 
-pub fn ll_load_local(id: u32) -> String {
+pub fn ll_load_local(id: LocalId) -> String {
     format!("load.local.{}", id)
 }
 
-pub fn ll_load_param(id: u32) -> String {
+pub fn ll_load_param(id: ParamId) -> String {
     format!("load.param.{}", id)
 }
 
@@ -48,7 +50,7 @@ pub fn ll_str_concat_part(i: usize) -> String {
     format!("str.concat.part.{}", i)
 }
 
-pub fn ll_field_gep(i: u32) -> String {
+pub fn ll_field_gep(i: impl Display) -> String {
     format!("f.{}", i)
 }
 
@@ -56,7 +58,7 @@ pub fn ll_struct_init_gep(i: u32) -> String {
     format!("init.{}", i)
 }
 
-pub fn ll_string_global(id: u32) -> String {
+pub fn ll_string_global(id: StringId) -> String {
     format!(".str.{}", id)
 }
 
@@ -76,10 +78,9 @@ pub fn ll_const_array_global(id: u32) -> String {
 /// every frame teardown. Keyed by the resume function id and by who releases
 /// the borrowed arguments, the two facts its entries depend on.
 pub fn ll_frame_drops(resume: FunctionId, lent: LentArguments) -> String {
-    let fid = resume.0;
     match lent {
-        LentArguments::CallerKeeps => format!("axle.frame.drops.{fid}"),
-        LentArguments::FrameTakesOver => format!("axle.frame.drops.{fid}.taken_over"),
+        LentArguments::CallerKeeps => format!("axle.frame.drops.{resume}"),
+        LentArguments::FrameTakesOver => format!("axle.frame.drops.{resume}.taken_over"),
     }
 }
 

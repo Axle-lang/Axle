@@ -12,6 +12,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::verdict::{
     FrameForm, ProtectedScope, ShapeBlocker, StackReason, UnawaitableCall,
 };
@@ -97,7 +98,11 @@ impl DocCtx<'_> {
             .unwrap_or_else(|| self.function_name(callee))
     }
 
-    fn trait_method_name(&self, trait_id: TypeId, method_index: u32) -> Option<String> {
+    fn trait_method_name(
+        &self,
+        trait_id: TypeId,
+        method_index: TraitMethodIndex,
+    ) -> Option<String> {
         let method = self.hir().trait_method_at(trait_id, method_index)?;
         let owner = render::render_type_id(self.hir(), trait_id);
         Some(format!("{owner}.{}", method.name))

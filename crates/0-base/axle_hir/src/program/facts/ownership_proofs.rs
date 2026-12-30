@@ -60,12 +60,13 @@ impl OwnershipProofs {
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::TypeId;
+    use axle_hir_core::positions::FieldIndex;
 
     use super::*;
 
     const FIELD: FieldSlot = FieldSlot {
         origin: TypeId::new(1),
-        index: 0,
+        index: FieldIndex::new(0),
     };
 
     /// Before the decision ran, each door answers in its safe direction.

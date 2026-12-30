@@ -2,8 +2,6 @@
 //! to `Base::__ctor(self, args…)`, with the base constructor already resolved
 //! by sema onto the HIR node.
 
-use axle_hir_core::ids::ParamId;
-
 use axle_hir::stmt::HirSuperCall;
 
 use super::{args, ProgramCodegen};
@@ -30,7 +28,7 @@ pub(crate) fn lower_super_call<'ctx, 'hir>(
         .bindings
         .current_self
         .ok_or_else(|| internal_err(msg::SELF_PARAM_MISSING))?;
-    let self_slot = cg.resolve_param(ParamId(self_param_id), ctx_hint::SUPER_CALL_SELF)?;
+    let self_slot = cg.resolve_param(self_param_id, ctx_hint::SUPER_CALL_SELF)?;
     let self_val = self_slot.read(cg.ir(), labels::LL_SUPER_SELF)?;
 
     // Sema's `super_arg_check` wraps width-mismatched numerics in a `HirCast`.

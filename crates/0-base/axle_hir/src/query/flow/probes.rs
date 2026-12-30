@@ -4,6 +4,8 @@
 //!
 //! Lives in `axle_hir` (L1): pure HIR walks, usable by any consumer.
 
+use axle_hir_core::ids::LocalId;
+
 use super::search::Probe;
 use crate::expr::{HirExpr, HirExprKind};
 use crate::stmt::HirBlock;
@@ -47,6 +49,20 @@ impl HirExpr {
     /// body is not entered: creating a closure calls nothing.
     pub fn contains_call(&self) -> bool {
         self.any_expr(|expr| Probe::found_when(matches!(expr.kind, HirExprKind::Call(_))))
+    }
+
+    /// `true` when `self` is `local`, or reads it anywhere inside.
+    ///
+    /// A store *into* `local` is not a read, and neither is a capture: a closure
+    /// holds its sources beside its operands. [`HirExpr::mentions_local`] counts
+    /// all three.
+    pub fn contains_read_of(&self, local: LocalId) -> bool {
+        self.any_expr(|expr| Probe::found_when(expr.is_local(local)))
+    }
+
+    /// `true` when `self` is `self`, or reads the receiver anywhere inside.
+    pub fn contains_self_read(&self) -> bool {
+        self.any_expr(|expr| Probe::found_when(matches!(expr.kind, HirExprKind::SelfExpr)))
     }
 }
 

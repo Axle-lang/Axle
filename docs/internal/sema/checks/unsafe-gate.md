@@ -235,11 +235,6 @@ its sections on raw-pointer confinement and on the guarantees the surface does n
 
 ## Tripwires
 
-- **Watchdog** `tools/watchdogs/check_no_raw_ptr_outside_unsafe.sh` — an
-  early-warning mirror over the stdlib `.axle` surface: every `… as ptr`
-  cast must sit inside an `unsafe { … }` block. It does not replace the
-  sema gate (it only scans the stdlib), but it catches a regressed stdlib
-  module before the sema test does.
 - **Samples** — `compile_fail/unsafe/*` (deref read / write, index read,
   field write, both cast directions, ptr reinterpret, array decay, scope
   restore, per-function isolation, `unchecked_index_outside_unsafe.axle`

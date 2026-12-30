@@ -199,7 +199,7 @@ fn own_ctor_candidates(ctx: &LowerCtx, class_id: TypeId) -> Vec<FunctionId> {
     entries
         .iter()
         .map(|e| e.function)
-        .filter(|f| ctx.program.functions.get(f.0 as usize).is_some())
+        .filter(|f| ctx.program.try_function(*f).is_some())
         .collect()
 }
 
@@ -278,13 +278,13 @@ fn args_assignable(ctx: &LowerCtx, fid: FunctionId, arg_types: &[HirType]) -> bo
 
 /// User-visible parameter types of a ctor (its params minus the receiver).
 fn user_param_types(ctx: &LowerCtx, fid: FunctionId) -> Option<Vec<HirType>> {
-    let func = ctx.program.functions.get(fid.0 as usize)?;
+    let func = ctx.program.try_function(fid)?;
     Some(func.params.iter().skip(1).map(|p| p.ty.clone()).collect())
 }
 
 /// How many arguments a call to `fid` writes — its params minus the receiver.
 fn user_arity(ctx: &LowerCtx, fid: FunctionId) -> Option<usize> {
-    let func = ctx.program.functions.get(fid.0 as usize)?;
+    let func = ctx.program.try_function(fid)?;
     Some(func.params.len().saturating_sub(1))
 }
 

@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashSet};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{CrateId, FunctionId, LocalId, ParamId};
 use axle_hir_core::naming::Visibility;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::tables::atomics::AtomicLowering;
 use axle_hir_core::tables::intrinsics::IntrinsicLowering;
 use axle_hir_core::ty::{HirType, SlotWindow};
@@ -137,7 +138,7 @@ pub struct HirFunction {
     /// [`Self::set_unwind_owner`]. `None` on any other function, and before the
     /// pass: no release, which leaks and never frees storage a copy still names.
     #[serde(skip)]
-    pub unwind_owner: Option<UnwindOwner<u32>>,
+    pub unwind_owner: Option<UnwindOwner<FieldIndex>>,
     /// Whether this function's signature may carry the failure transport — see
     /// [`FailureRecord`]. Stamped by `hir_analyses::failure_record` through
     /// [`Self::set_failure_record`], from [`Self::escapes`],
@@ -387,16 +388,15 @@ pub struct HirFunction {
     /// line. Not persisted: a template or carried body is never split.
     #[serde(skip)]
     pub split_from: Option<FunctionId>,
-    /// The element count of the buffer the one caller of a split-off function
-    /// passes for each array parameter it knows a count for, written by the
-    /// pass that moves a loop out into a function of its own through
+    /// The element count of the buffer that every caller passes for an array
+    /// parameter, for each parameter they agree on. Written by
+    /// `hir_analyses::length::entry_counts` through
     /// [`Self::set_entry_buffer_counts`].
     ///
     /// A fact about the call, not the parameter: it holds at entry, and a body
     /// that re-binds the parameter or takes its address no longer holds it.
     /// Readers come through `axle_sema_facts::place::counts::BufferCounts`,
-    /// which refuses it for such a parameter. Empty for every function with
-    /// more than one caller, and not persisted.
+    /// which refuses it for such a parameter. Not persisted.
     #[serde(skip)]
     pub entry_buffer_counts: BTreeMap<ParamId, u64>,
     /// Whether the program's entry can reach this function — see [`Reach`].

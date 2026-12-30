@@ -1,6 +1,7 @@
 //! `(a, b, c)` tuple literal lowering — alloca, populate, load —
 //! plus `tuple.N` element reads via `extractvalue`.
 
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::HirExpr;
@@ -43,13 +44,13 @@ pub(crate) fn tuple_init<'ctx, 'hir>(
 pub(crate) fn tuple_access<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     base: &HirExpr,
-    index: u32,
+    index: FieldIndex,
 ) -> Result<Value<'ctx>, CodegenError> {
     let agg = downcast::expect_struct(
         cg.lower_expr(base)?,
         "tuple element access base lowers to a struct value",
     )?;
     cg.ir()
-        .extract_field(agg, index, labels::LL_TUPLE_EXTRACT)
+        .extract_field(agg, u32::from(index), labels::LL_TUPLE_EXTRACT)
         .map_err(Into::into)
 }

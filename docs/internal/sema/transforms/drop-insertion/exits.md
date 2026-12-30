@@ -176,7 +176,7 @@ three shapes:
 - otherwise every binding the value reads (`read_at_exit`) is spared, and the chain
   decides where the value runs (below).
 
-The block-tail mirror, `block_tail::hoist_result_past_decs`, applies the same rules
+The block-tail mirror, `block_tail::value_then_releases`, applies the same rules
 to a single block frame. The tail rules are on
 [`match-and-value-blocks.md`](match-and-value-blocks.md#value-position-blocks).
 
@@ -214,7 +214,7 @@ return __ret;           // the caller owns it alone
 
 `program::returns_fresh` reads the same answer to make the caller the owner: a path
 that takes its object out is `SoleOwner`. The walk answers over the body
-`walk::first_store` folded, which only turns stores into declarations, so every path
+`stores::first_store` folded, which only turns stores into declarations, so every path
 `returns_fresh` proves is one the walk empties; one it did not prove leaks the
 object, never releases it twice
 (`tests/samples/compile_pass/memory/field_returned_out_of_a_released_holder.axle`).

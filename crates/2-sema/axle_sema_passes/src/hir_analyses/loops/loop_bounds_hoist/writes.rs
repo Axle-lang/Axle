@@ -15,7 +15,8 @@ use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::program::HirProgram;
 
-use super::keys::ArrayKey;
+use axle_hir::expr::Binding;
+use axle_hir::query::place::Place;
 
 /// Each class mapped to the root of its `base` chain: the one name every view
 /// of an inherited field agrees on.
@@ -50,77 +51,89 @@ impl ClassFamilies {
 /// The places a loop body writes.
 pub(super) struct Mutated<'f> {
     families: &'f ClassFamilies,
-    /// `Local` / `Param` keys rebound or address-taken by name.
-    bindings: HashSet<ArrayKey>,
+    /// The names rebound or address-taken.
+    pub(super) names: HashSet<Binding>,
     /// Field storage stored to, through any receiver.
-    slots: HashSet<FieldSlot>,
+    pub(super) slots: HashSet<FieldSlot>,
 }
 
 impl<'f> Mutated<'f> {
     pub(super) fn new(families: &'f ClassFamilies) -> Self {
         Self {
             families,
-            bindings: HashSet::new(),
+            names: HashSet::new(),
             slots: HashSet::new(),
         }
     }
 
-    /// Record a write to `key`: a binding by name, a field by its storage.
-    pub(super) fn record(&mut self, key: ArrayKey) {
-        match key {
-            ArrayKey::Local(_) | ArrayKey::Param(_) => {
-                self.bindings.insert(key);
-            }
-            ArrayKey::Field { slot, .. } => {
-                self.slots.insert(self.families.storage(slot));
-            }
-        }
+    /// `name` is given another value.
+    pub(super) fn record_name(&mut self, name: Binding) {
+        self.names.insert(name);
     }
 
-    /// Record a store to a field whose receiver no key names (`(*p).data`):
-    /// its storage is known even when its owner is not.
+    /// `slot` is stored to, through whatever object the store names.
     pub(super) fn record_slot(&mut self, slot: FieldSlot) {
         self.slots.insert(self.families.storage(slot));
     }
 
-    /// Whether the binding `key` names was rebound; a field key answers
-    /// `false`, since a field is asked through [`Self::stores_to`].
-    pub(super) fn rebinds(&self, key: &ArrayKey) -> bool {
-        self.bindings.contains(key)
+    /// The address of `place` is taken: whoever holds it can write there.
+    pub(super) fn record_address_of(&mut self, place: &Place) {
+        match place.fields.last() {
+            Some(slot) => self.record_slot(*slot),
+            None => self.names.extend(place.root.binding()),
+        }
+    }
+
+    /// Whether `place` may name another value after the body ran: its root was
+    /// rebound, or a field of its chain was stored to through any object.
+    pub(super) fn reaches(&self, place: &Place) -> bool {
+        let rebound = |name| self.names.contains(&name);
+        place.root.binding().is_some_and(rebound)
+            || place.fields.iter().any(|slot| self.stores_to(*slot))
     }
 
     /// Whether any receiver stored to `slot`'s storage.
-    pub(super) fn stores_to(&self, slot: FieldSlot) -> bool {
+    fn stores_to(&self, slot: FieldSlot) -> bool {
         self.slots.contains(&self.families.storage(slot))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use axle_hir_core::ids::LocalId;
+    use axle_hir_core::ids::{LocalId, ParamId};
+    use axle_hir_core::positions::FieldIndex;
+
+    use axle_hir::query::place::PlaceRoot;
 
     use super::*;
-    use crate::hir_analyses::loop_bounds_hoist::keys::FieldBase;
+
+    const LOCAL: Binding = Binding::Local(LocalId::new(3));
+    const PARAM: Binding = Binding::Param(ParamId::new(3));
+    const LUMA: FieldSlot = FieldSlot {
+        origin: TypeId::new(1),
+        index: FieldIndex::new(7),
+    };
+    const SAMPLES: FieldSlot = FieldSlot {
+        origin: TypeId::new(2),
+        index: FieldIndex::new(0),
+    };
 
     fn slot(origin: u32, index: u32) -> FieldSlot {
         FieldSlot {
             origin: TypeId::new(origin),
-            index,
+            index: FieldIndex::new(index),
         }
     }
 
-    /// `b.samples = short` with `b` and `a` one object: the store is recorded
-    /// against the slot, so `a.samples` is invalidated too.
-    #[test]
-    fn test_mutated_store_through_another_receiver_reaches_the_slot() {
-        let families = ClassFamilies::default();
-        let mut mutated = Mutated::new(&families);
-        mutated.record(ArrayKey::Field {
-            base: FieldBase::Param(axle_hir_core::ids::ParamId::new(1)),
-            slot: slot(3, 0),
-        });
-        assert!(mutated.stores_to(slot(3, 0)));
-        assert!(!mutated.stores_to(slot(3, 1)));
+    fn place(root: PlaceRoot, fields: &[FieldSlot]) -> Place {
+        Place {
+            root,
+            fields: fields.to_vec(),
+        }
+    }
+
+    fn of(name: Binding, fields: &[FieldSlot]) -> Place {
+        place(PlaceRoot::Name(name), fields)
     }
 
     /// A subclass view of a base's field is the same storage.
@@ -135,12 +148,13 @@ mod tests {
     }
 
     #[test]
-    fn test_mutated_binding_is_answered_by_name_only() {
+    fn test_mutated_name_reaches_every_place_rooted_at_it() {
         let families = ClassFamilies::default();
         let mut mutated = Mutated::new(&families);
-        mutated.record(ArrayKey::Local(LocalId::new(2)));
-        assert!(mutated.rebinds(&ArrayKey::Local(LocalId::new(2))));
-        assert!(!mutated.rebinds(&ArrayKey::Local(LocalId::new(3))));
+        mutated.record_name(LOCAL);
+        assert!(mutated.reaches(&of(LOCAL, &[])));
+        assert!(mutated.reaches(&of(LOCAL, &[LUMA, SAMPLES])));
+        assert!(!mutated.reaches(&place(PlaceRoot::Receiver, &[SAMPLES])));
     }
 
     /// A store named through the base class reaches the subclass view of the same
@@ -158,11 +172,44 @@ mod tests {
 
     /// A parameter's rebinding is not a local's of the same number.
     #[test]
-    fn test_mutated_param_binding_does_not_answer_for_a_local_of_the_same_number() {
+    fn test_mutated_param_does_not_answer_for_a_local_of_the_same_number() {
         let families = ClassFamilies::default();
         let mut mutated = Mutated::new(&families);
-        mutated.record(ArrayKey::Param(axle_hir_core::ids::ParamId::new(1)));
-        assert!(mutated.rebinds(&ArrayKey::Param(axle_hir_core::ids::ParamId::new(1))));
-        assert!(!mutated.rebinds(&ArrayKey::Local(LocalId::new(1))));
+        mutated.record_name(PARAM);
+        assert!(mutated.reaches(&of(PARAM, &[])));
+        assert!(!mutated.reaches(&of(LOCAL, &[])));
+    }
+
+    /// `b.samples = short` with `b` and `a` one object: the store is recorded against
+    /// the slot, so `a.samples` is reached too.
+    #[test]
+    fn test_mutated_slot_reaches_the_field_through_any_object() {
+        let families = ClassFamilies::default();
+        let mut mutated = Mutated::new(&families);
+        mutated.record_slot(SAMPLES);
+        assert!(mutated.reaches(&of(LOCAL, &[SAMPLES])));
+        assert!(mutated.reaches(&of(PARAM, &[SAMPLES])));
+        assert!(!mutated.reaches(&of(LOCAL, &[LUMA])));
+        assert!(!mutated.reaches(&of(LOCAL, &[])));
+    }
+
+    /// Storing to `rows.luma` swaps the object `rows.luma.samples` was read from.
+    #[test]
+    fn test_mutated_slot_in_the_middle_of_a_chain_reaches_its_end() {
+        let families = ClassFamilies::default();
+        let mut mutated = Mutated::new(&families);
+        mutated.record_slot(LUMA);
+        assert!(mutated.reaches(&of(LOCAL, &[LUMA, SAMPLES])));
+    }
+
+    #[test]
+    fn test_mutated_address_of_a_field_leaves_its_object_alone() {
+        let families = ClassFamilies::default();
+        let mut mutated = Mutated::new(&families);
+        mutated.record_address_of(&of(LOCAL, &[LUMA, SAMPLES]));
+        assert!(mutated.reaches(&of(PARAM, &[SAMPLES])));
+        assert!(!mutated.reaches(&of(LOCAL, &[LUMA])));
+        mutated.record_address_of(&of(LOCAL, &[]));
+        assert!(mutated.reaches(&of(LOCAL, &[LUMA])));
     }
 }

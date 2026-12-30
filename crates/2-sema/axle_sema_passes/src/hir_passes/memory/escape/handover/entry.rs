@@ -18,7 +18,7 @@ use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::appearances;
-use super::binding::BlockScope;
+use super::block_scope::BlockScope;
 use super::fate::FateTables;
 use super::joined_tasks;
 use super::last_use::FunctionFacts;

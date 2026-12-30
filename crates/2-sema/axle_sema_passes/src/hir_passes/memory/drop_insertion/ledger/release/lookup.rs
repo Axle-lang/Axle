@@ -9,6 +9,7 @@
 use std::mem;
 
 use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_sema_ownership::close::Closed;
 use axle_sema_ownership::ledger::ReleaseLedger;
@@ -121,7 +122,7 @@ impl Walker<'_> {
     pub(in crate::hir_passes::memory::drop_insertion) fn still_carried_flag(
         &self,
         local: LocalId,
-        index: u32,
+        index: FieldIndex,
     ) -> Option<LocalId> {
         self.release_plan(local)?
             .carried_fields()

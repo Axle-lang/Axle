@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_sema_decisions::Blocker;
 use axle_sema_ownership::decide::{DecisionTable, Filed, Refusal, ReleaseOwner};
@@ -33,7 +34,7 @@ pub(in super::super) struct Unanswered<'a> {
 /// The decision of each allocation site of a function, filed once.
 #[derive(Debug, Default)]
 pub(in super::super) struct SiteDecisions {
-    table: DecisionTable<HirNodeId, LocalId, HirNodeId, u32>,
+    table: DecisionTable<HirNodeId, LocalId, HirNodeId, FieldIndex>,
     /// The clause of `field_store` behind a store's declared leak, which one
     /// [`LeakReason`](axle_hir_core::verdict::LeakReason) may merge.
     causes: BTreeMap<HirNodeId, Decline>,

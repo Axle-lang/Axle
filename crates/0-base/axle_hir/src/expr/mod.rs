@@ -67,7 +67,7 @@ pub use payloads::{
     HirMatchType, HirMatchTypeArm, HirMatchTypePattern, HirNewArray, HirNullCoalesce,
     HirRangeBinary, HirSpawn, HirStructInit, HirTryUnwrap, HirTypeCheck, HirUnaryExpr, HirWaitOver,
 };
-pub use place_root::{PlaceStep, PlaceSteps, RootBinding};
+pub use place_root::{Binding, PlaceStep, PlaceSteps};
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, ObjectAllocRef, OperatorRef, PlaceRef};
 pub use realloc::HirReallocSource;
 pub use roundtrip::FoldedRoundTrip;

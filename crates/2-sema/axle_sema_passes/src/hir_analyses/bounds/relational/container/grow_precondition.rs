@@ -28,7 +28,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{FunctionId, ParamId, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -55,7 +56,7 @@ pub(crate) fn precondition_edges(
     candidates: &[InvEdge],
     scope: GrowScope,
 ) -> Vec<InvEdge> {
-    let mut done: HashSet<u32> = HashSet::new();
+    let mut done: HashSet<FieldIndex> = HashSet::new();
     let mut out = Vec::new();
     for &(hi, lo, c) in candidates {
         // A candidate `X <= helper.field` (`X - field <= c`, `c <= 0`).
@@ -78,7 +79,7 @@ pub(crate) fn precondition_edges(
 #[derive(Clone, Copy)]
 pub(crate) struct GrowScope<'a> {
     pub(crate) program: &'a HirProgram,
-    pub(crate) positivity_fields: &'a HashSet<u32>,
+    pub(crate) positivity_fields: &'a HashSet<FieldIndex>,
     pub(crate) fns: &'a [&'a HirFunction],
     pub(crate) class: TypeId,
     pub(crate) table: &'a MethodTable,
@@ -88,12 +89,17 @@ pub(crate) struct GrowScope<'a> {
 /// site of `helper_fid` across the class (and there is at least one). The
 /// `seen == ok` equality is the soundness gate: `seen` counts every target call,
 /// `ok` only the ones the structured walk positively discharged.
-fn discharges(helper_fid: FunctionId, x: u32, helper: &GrowHelper, scope: GrowScope) -> bool {
+fn discharges(
+    helper_fid: FunctionId,
+    x: FieldIndex,
+    helper: &GrowHelper,
+    scope: GrowScope,
+) -> bool {
     let mut d = Discharge {
         helper_fid,
         x,
         field: helper.field,
-        param: helper.param as usize,
+        param: helper.param.index(),
         positivity_fields: scope.positivity_fields,
         class: scope.class,
         owner: FieldOwner {
@@ -108,8 +114,8 @@ fn discharges(helper_fid: FunctionId, x: u32, helper: &GrowHelper, scope: GrowSc
         ok: 0,
     };
     for f in scope.fns {
-        // A `q > self.cap` guard is trustworthy only if `q` is unrebound in this
-        // method (Axle allows reassigning a non-`mut` param).
+        // A `q > self.cap` guard holds for a later use of `q` only while nothing
+        // writes `q` in this method.
         d.receiver = f.receiver_param();
         d.reassigned = Term::reassigned_in(&f.body);
         d.aliases = self_alias_locals(&f.body, d.receiver);
@@ -128,10 +134,10 @@ enum Rebind {
 
 struct Discharge<'a> {
     helper_fid: FunctionId,
-    x: u32,
-    field: u32,
+    x: FieldIndex,
+    field: FieldIndex,
     param: usize,
-    positivity_fields: &'a HashSet<u32>,
+    positivity_fields: &'a HashSet<FieldIndex>,
     class: TypeId,
     /// The class whose field rebinds taint a path, for the write walk.
     owner: FieldOwner<'a>,
@@ -144,7 +150,7 @@ struct Discharge<'a> {
     reassigned: HashSet<Term>,
     /// The self-alias locals of the method being walked — a field store through
     /// one rebinds `self`'s field just as `self.F` does, so it taints the path.
-    aliases: HashSet<u32>,
+    aliases: HashSet<LocalId>,
     seen: usize,
     ok: usize,
 }

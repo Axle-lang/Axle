@@ -37,7 +37,7 @@ use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{
-    ArgHandover, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn, RootBinding,
+    ArgHandover, Binding, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirSpawn,
 };
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
@@ -47,9 +47,7 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use crate::error::SemanticError;
 use crate::hir_analyses::memory::launch_result::{ResultFacts, ResultProofs};
-use crate::hir_checks::concurrency::handle_origins::{
-    carries_handle, HandleOrigins, LaunchOrigins,
-};
+use crate::hir_checks::concurrency::handle_origins::{HandleOrigins, LaunchOrigins};
 
 /// What a launch is read under, derived once for the whole program.
 pub(super) struct LaunchFacts<'a> {
@@ -105,7 +103,7 @@ pub(super) fn run(facts: &LaunchFacts<'_>, errors: &mut Vec<SemanticError>, f: &
     };
     leaving.visit_block(&f.body);
     // The tail is the function's value, so it leaves like a `return`.
-    if carries_handle(&f.return_type) {
+    if f.return_type.carries_future_handle() {
         if let Some(tail) = &f.body.result {
             leaving.refuse_if_leaves(tail);
         }
@@ -132,7 +130,7 @@ impl LaunchOrigins for LentLaunches<'_> {
             {
                 continue;
             }
-            if let Some(RootBinding::Local(id)) = arg.peel_transparent().root_binding() {
+            if let Some(Binding::Local(id)) = arg.peel_transparent().root_binding() {
                 out.insert(id);
             }
         }
@@ -152,7 +150,7 @@ impl LaunchOrigins for LentLaunches<'_> {
             {
                 continue;
             }
-            if let Some(RootBinding::Local(id)) = arg.peel_transparent().root_binding() {
+            if let Some(Binding::Local(id)) = arg.peel_transparent().root_binding() {
                 out.insert(id);
             }
         }
@@ -174,7 +172,7 @@ struct LeavingHandles<'a> {
 impl LeavingHandles<'_> {
     /// `value` leaves the frame: refuse every borrowed local its handles reach.
     fn refuse_if_leaves(&mut self, value: &HirExpr) {
-        if !carries_handle(&value.ty) {
+        if !value.ty.carries_future_handle() {
             return;
         }
         let mut borrowed: Vec<LocalId> = self
@@ -224,7 +222,7 @@ impl LeavingHandles<'_> {
         self.f
             .local(local)
             .map(|l| l.name.clone())
-            .unwrap_or_else(|| naming::fallback_local_label(local.0))
+            .unwrap_or_else(|| naming::fallback_local_label(local))
     }
 
     /// The arguments a callee keeps past its return; a machine callee keeps all.

@@ -12,6 +12,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{HirNodeId, LocalId, ParamId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ops::{ArithOp, CastKind, CmpOp, LogicOp};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{BoundedWindow, HirType, ScalarSignedness};
 
 use axle_hir::expr::{
@@ -27,8 +28,8 @@ const WINDOW_LOW: i128 = 0;
 const WINDOW_HIGH: i128 = 27;
 const PAST_THE_WINDOW: i128 = 28;
 const WIDER_WINDOW_HIGH: i128 = 40;
-const X: ParamId = ParamId(0);
-const SLOT: LocalId = LocalId(0);
+const X: ParamId = ParamId::new(0);
+const SLOT: LocalId = LocalId::new(0);
 
 fn slot_type() -> HirType {
     HirType::bounded(
@@ -277,7 +278,7 @@ fn test_prove_windows_parameter_the_body_writes_is_not_narrowed_by_a_guard() {
     assert_eq!(checks_left(body), 1);
 }
 
-const RECORD_LOCAL: LocalId = LocalId(1);
+const RECORD_LOCAL: LocalId = LocalId::new(1);
 
 /// The window checks left when the bounded local is stored the value of field 0
 /// of a record whose field is typed `field_ty`.
@@ -301,7 +302,11 @@ fn checks_left_reading_a_field(field_ty: HirType) -> usize {
     let record = node(HirType::I32, HirExprKind::Local(RECORD_LOCAL));
     let read = node(
         HirType::I32,
-        HirExprKind::Field(HirFieldExpr::new(Box::new(record), 0, origin)),
+        HirExprKind::Field(HirFieldExpr::new(
+            Box::new(record),
+            FieldIndex::new(0),
+            origin,
+        )),
     );
     program.push_function(HirFunction {
         name: "f".into(),

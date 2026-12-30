@@ -1576,8 +1576,8 @@ REPRO: an element of an `own` array of objects (`Node[]`) passed to an `async fn
 
 REPRO (not run): a class holding an owning class-typed field; `let v = h.f;`, then the holder is released (`drop h`, or `h` passed as an `own` argument), then `v` is read. The field must stay disqualified and nothing may be freed twice. Whether `FieldWriters` counts the holder's release while a view lives is not settled by reading the code. Check with `axle build <file> -O 0 --alloc-stats` and by reading the field's disqualifier verdict.
 
-**Guard**: a `compile_pass` sample of that shape, balanced or declared, and a unit test in `fields/field_writers` that is red when the holder's release is not counted.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/fields/field_writers.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/fields/disqualifier.rs`.
+**Guard**: a `compile_pass` sample of that shape, balanced or declared, and a unit test in `caller_reach/field_writers` that is red when the holder's release is not counted.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/field_writers.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/fields/disqualifier.rs`.
 **Size**: S
 **Source**: `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md` §0.G.2 (b), step G2a.
 

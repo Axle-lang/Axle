@@ -1,15 +1,16 @@
 //! Unit tests of the `synth_destructors` module.
 
 use axle_diagnostics::Span;
-use axle_hir_core::ids::HirNodeId;
-use axle_hir_core::naming::Visibility;
-use axle_hir_core::ty::ArraySize;
+use axle_hir_core::ids::{HirNodeId, ParamId};
+use axle_hir_core::naming::{self, Visibility};
+use axle_hir_core::positions::FieldIndex;
+use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
     ArrayElementCleanup, DtorOrigin, FieldSlot, Finalization, HirFunctionKind,
 };
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
-use axle_hir::program::HirField;
+use axle_hir::program::{HirField, HirFunction, HirParameter};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use super::*;
@@ -134,7 +135,11 @@ fn self_data(cid: TypeId) -> HirExpr {
         HirNodeId::new(0),
         Span::dummy(),
         dyn_arr(HirType::I8),
-        HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, cid)),
+        HirExprKind::Field(HirFieldExpr::new(
+            Box::new(receiver),
+            FieldIndex::new(0),
+            cid,
+        )),
     )
 }
 
@@ -266,7 +271,7 @@ fn stamped_string_array_field_uses_free_string() {
     // Only the first class's field is stamped element-owning.
     p.owned_string_array_fields.insert(FieldSlot {
         origin: owned,
-        index: 0,
+        index: FieldIndex::new(0),
     });
     run(&mut p);
 
@@ -314,7 +319,7 @@ fn skips_pod_only_class() {
 /// An owner whose `Inner[]` element type *also* gets a synthesised
 /// dtor this same run must free each element through that dtor
 /// (`DtorThenFree`), not as a bare buffer (`None`). Locks the
-/// `all_dtors` augmentation: the element classifier sees `Inner` as
+/// destructor-set augmentation: the element classifier sees `Inner` as
 /// having a destructor even though its function isn't pushed yet.
 #[test]
 fn owner_of_dtor_owning_array_uses_dtor_then_free() {
@@ -412,7 +417,11 @@ fn test_run_subclass_frees_own_fields_only_then_chains() {
     match &dtor.body.stmts[0].kind {
         HirStmtKind::FreeArray { ptr, .. } => match &ptr.kind {
             HirExprKind::Field(f) => {
-                assert_eq!(f.index, 1, "own field keeps its flattened layout index")
+                assert_eq!(
+                    f.index,
+                    FieldIndex::new(1),
+                    "own field keeps its flattened layout index"
+                )
             }
             other => panic!("expected Field receiver, got {other:?}"),
         },
@@ -606,7 +615,7 @@ fn test_synth_destructors_stamp_separates_synthesised_from_user_written() {
             .expect("the class carries facts");
         let fid = facts.dtor.function().expect("the class has a destructor");
         assert!(
-            matches!(p.functions[fid.0 as usize].kind,
+            matches!(p.functions[fid.index()].kind,
                     HirFunctionKind::Destructor { class, .. } if class == id),
             "the stamped id must name this class's destructor"
         );
@@ -694,7 +703,11 @@ fn test_run_two_owned_fields_release_in_reverse_declaration_order() {
             other => panic!("expected FreeArray, got {other:?}"),
         })
         .collect();
-    assert_eq!(released, vec![1, 0], "the later field is released first");
+    assert_eq!(
+        released,
+        [FieldIndex::new(1), FieldIndex::new(0)],
+        "the later field is released first"
+    );
 }
 
 /// A struct is a value, but a field can hold an allocation that only the struct
@@ -863,13 +876,15 @@ fn test_plan_for_class_writes_every_owning_enum_field_as_a_candidate() {
     let no_fields = HashSet::new();
     let facts = DtorFacts {
         explicit: &no_types,
-        all_dtors: &no_types,
+        slots: SlotTables {
+            destructors: &no_types,
+            traits: &no_types,
+            types: &types,
+            handle_classes: &no_types,
+        },
         owned_string: &no_fields,
         owned_strings: &no_fields,
-        trait_ids: &no_types,
         shared_slots: &no_fields,
-        types: &types,
-        handle_classes: &no_types,
     };
     let plan = plan_for_class(&facts, holder, &types[1].1, 0, None)
         .expect("a candidate enum field keeps the plan");

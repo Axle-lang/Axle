@@ -5,6 +5,7 @@
 use axle_common::abi::symbol;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{
@@ -159,7 +160,7 @@ fn test_env_capture_outside_a_closure_body_is_refused() {
         HirNodeId::new(0),
         sp(),
         HirType::I32,
-        HirExprKind::EnvCapture(0),
+        HirExprKind::EnvCapture(FieldIndex::new(0)),
     );
     let mut hir = HirProgram::new();
     hir.push_function(unit_fn(
@@ -187,7 +188,7 @@ fn test_env_capture_loads_its_field_from_the_trailing_environment_parameter() {
                 HirNodeId::new(0),
                 sp(),
                 HirType::I32,
-                HirExprKind::EnvCapture(0),
+                HirExprKind::EnvCapture(FieldIndex::new(0)),
             ))),
             sp(),
         )],

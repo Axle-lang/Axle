@@ -20,7 +20,7 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
 use axle_sema_facts::place::addr_taken::AddressTaken;
 
-use crate::hir_passes::write_effects::{AddressOf, MemoryWriteFinder};
+use crate::hir_passes::write_effects::{AddressOf, MemoryWrites};
 
 /// Locals / params a position gates against — a value reading any of these
 /// is not stable there, so it is never CSE'd at that position.
@@ -131,5 +131,9 @@ fn stmt_binding_writes(stmt: &HirStmt) -> BlockWrites {
 /// ([`crate::hir_passes::write_effects`]).
 fn stmt_writes_memory(stmt: &HirStmt) -> bool {
     let no_call_is_quiet = |_: &HirExpr| false;
-    MemoryWriteFinder::searching(&no_call_is_quiet, AddressOf::Ignored).in_stmt(stmt)
+    let writes = MemoryWrites {
+        call_is_quiet: &no_call_is_quiet,
+        address_of: AddressOf::Ignored,
+    };
+    writes.in_stmt(stmt)
 }

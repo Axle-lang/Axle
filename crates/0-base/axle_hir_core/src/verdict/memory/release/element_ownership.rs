@@ -60,6 +60,16 @@ impl ElementOwnership {
         Self::default()
     }
 
+    /// One answer for every kind of slot: what a proof about the binding or the
+    /// function an array comes from says of all of them.
+    pub fn of_every_slot(slots: SlotOwnership) -> Self {
+        Self {
+            strings: slots,
+            objects: slots,
+            buffers: slots,
+        }
+    }
+
     /// The array solely owns its owned-class slots; its `string` slots are
     /// still somebody else's.
     ///

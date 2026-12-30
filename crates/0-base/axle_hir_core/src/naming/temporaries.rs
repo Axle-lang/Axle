@@ -7,6 +7,7 @@
 //! source identifier.
 
 use crate::ids::{LocalId, ParamId};
+use crate::positions::FieldIndex;
 
 use super::member_keys::is_internal;
 
@@ -36,7 +37,7 @@ pub fn is_compiler_temporary(name: &str) -> bool {
 ///
 /// Example: `own_argument_temp(LocalId::new(4))` → `"own$arg$4"`.
 pub fn own_argument_temp(local: LocalId) -> String {
-    format!("{OWN_TEMP_PREFIX}arg${}", local.0)
+    format!("{OWN_TEMP_PREFIX}arg${local}")
 }
 
 /// Name of the local that carries a plain scalar operand evaluated ahead of a
@@ -45,7 +46,7 @@ pub fn own_argument_temp(local: LocalId) -> String {
 ///
 /// Example: `own_operand_temp(LocalId::new(4))` → `"own$operand$4"`.
 pub fn own_operand_temp(local: LocalId) -> String {
-    format!("{OWN_OPERAND_TEMP_PREFIX}{}", local.0)
+    format!("{OWN_OPERAND_TEMP_PREFIX}{local}")
 }
 
 /// Name of the local that carries a block's value once its tail call's
@@ -54,7 +55,7 @@ pub fn own_operand_temp(local: LocalId) -> String {
 ///
 /// Example: `own_tail_temp(LocalId::new(4))` → `"own$tail$4"`.
 pub fn own_tail_temp(local: LocalId) -> String {
-    format!("{OWN_TEMP_PREFIX}tail${}", local.0)
+    format!("{OWN_TEMP_PREFIX}tail${}", local)
 }
 
 /// Name of the local that holds an owned value a statement computes and
@@ -63,7 +64,7 @@ pub fn own_tail_temp(local: LocalId) -> String {
 ///
 /// Example: `own_discarded_temp(LocalId::new(4))` → `"own$discard$4"`.
 pub fn own_discarded_temp(local: LocalId) -> String {
-    format!("{OWN_TEMP_PREFIX}discard${}", local.0)
+    format!("{OWN_TEMP_PREFIX}discard${local}")
 }
 
 /// The function a heavy branch of `parent` is moved into so `parent` folds
@@ -111,7 +112,7 @@ pub const MACHINE_STATE_FIELD: &str = "__state";
 /// state-store rewrite, and the dispatch's `__state == k` read all key
 /// off this one constant — if the layout ever prefixes another word,
 /// the three sites move together.
-pub const MACHINE_STATE_FIELD_INDEX: u32 = 0;
+pub const MACHINE_STATE_FIELD_INDEX: FieldIndex = FieldIndex::new(0);
 
 /// The rewritten resume function's sole parameter (the frame
 /// pointer).
@@ -124,36 +125,36 @@ pub const MACHINE_FRAME_PARAM_NAME: &str = "__frame";
 pub const MACHINE_FRAME_PARAM_ID: ParamId = ParamId::new(0);
 
 /// Pending-handle slot appended to a frame per await site.
-pub fn machine_pend_field_name(index: u32) -> String {
+pub fn machine_pend_field_name(index: FieldIndex) -> String {
     format!("__pend_{}", index)
 }
 
 /// Deadline slot appended to a frame per await site that has one.
-pub fn machine_deadline_field_name(index: u32) -> String {
+pub fn machine_deadline_field_name(index: FieldIndex) -> String {
     format!("__deadline_{}", index)
 }
 
 /// Temporary minted by await normalisation
 /// (`let __awN = await fut;`).
-pub fn machine_await_temp_name(id: u32) -> String {
+pub fn machine_await_temp_name(id: LocalId) -> String {
     format!("__aw_{}", id)
 }
 
 /// Temporary minted by await normalisation for an operand written before a wait
 /// (`let __op_N = first();` in `first() + await second`).
-pub fn machine_operand_temp_name(id: u32) -> String {
+pub fn machine_operand_temp_name(id: LocalId) -> String {
     format!("__op_{}", id)
 }
 
 /// Temporary minted by await normalisation for what a choice that waits yields,
 /// or for which of its arms runs (`let __ch_N; if (c) { __ch_N = a; } …`).
-pub fn machine_choice_temp_name(id: u32) -> String {
+pub fn machine_choice_temp_name(id: LocalId) -> String {
     format!("__ch_{}", id)
 }
 
 /// Flag minted by machine lowering for a loop that waits: false until the loop
 /// has run one turn (`let __lpN = false;`).
-pub fn machine_loop_turned_name(id: u32) -> String {
+pub fn machine_loop_turned_name(id: LocalId) -> String {
     format!("__lp_{}", id)
 }
 
@@ -163,27 +164,27 @@ pub fn machine_loop_turned_name(id: u32) -> String {
 /// The read is hoisted so the frame slot can be cleared before the exception
 /// leaves: the frame's teardown descriptor still frees the field on the paths
 /// that do not throw.
-pub fn machine_throw_temp_name(id: u32) -> String {
+pub fn machine_throw_temp_name(id: LocalId) -> String {
     format!("__thw_{}", id)
 }
 
 /// Temporary minted by machine lowering to hold a frame field a departing value
 /// leaves (`let __dep_N = __frame.field; __frame.field = null; eat(__dep_N);`),
 /// so the slot is clear before the move and the teardown cannot free it again.
-pub fn machine_departure_temp_name(id: u32) -> String {
+pub fn machine_departure_temp_name(id: LocalId) -> String {
     format!("__dep_{}", id)
 }
 
 /// Temporary minted by the reference-count balance to read once a `Shared`
 /// source that runs a call (`let __shrN = slots[next()];`), so the count it
 /// raises is raised on the value handed on.
-pub fn shared_read_temp_name(id: u32) -> String {
+pub fn shared_read_temp_name(id: LocalId) -> String {
     format!("__shr{}", id)
 }
 
 /// Temporary minted by the materialize-temps pass to hoist an owned
 /// string subexpression into its own local (`let __strtmpN = …;`).
-pub fn string_temp_name(id: u32) -> String {
+pub fn string_temp_name(id: LocalId) -> String {
     format!("__strtmp{}", id)
 }
 
@@ -201,7 +202,7 @@ pub fn owned_param_binding_name(param: &str) -> String {
 
 /// Temporary minted by drop-insertion to hold a return value across the
 /// scope-exit releases (`let __retN = <value>; …frees…; return __retN;`).
-pub fn return_temp_name(id: u32) -> String {
+pub fn return_temp_name(id: LocalId) -> String {
     format!("__ret{}", id)
 }
 
@@ -220,7 +221,7 @@ const MOVED_FLAG_TEMP_PREFIX: &str = "__moved$";
 ///
 /// Example: `moved_flag_temp(LocalId::new(4))` → `"__moved$4"`.
 pub fn moved_flag_temp(local: LocalId) -> String {
-    format!("{MOVED_FLAG_TEMP_PREFIX}{}", local.0)
+    format!("{MOVED_FLAG_TEMP_PREFIX}{local}")
 }
 
 /// What the owner of a chosen branch is stated in. The `$` cannot appear in a
@@ -233,7 +234,7 @@ const FOREIGN_BRANCH_TEMP_PREFIX: &str = "__foreign$";
 ///
 /// Example: `foreign_branch_temp(LocalId::new(4))` → `"__foreign$4"`.
 pub fn foreign_branch_temp(local: LocalId) -> String {
-    format!("{FOREIGN_BRANCH_TEMP_PREFIX}{}", local.0)
+    format!("{FOREIGN_BRANCH_TEMP_PREFIX}{local}")
 }
 
 /// Name of the local a destructor binds a copy of an enum field to, so the
@@ -243,19 +244,19 @@ pub fn foreign_branch_temp(local: LocalId) -> String {
 ///
 /// Example: `field_release_temp(LocalId::new(4))` → `"__fieldrel$4"`.
 pub fn field_release_temp(local: LocalId) -> String {
-    format!("{FIELD_RELEASE_TEMP_PREFIX}{}", local.0)
+    format!("{FIELD_RELEASE_TEMP_PREFIX}{local}")
 }
 
 /// Fallback display label for a local whose source name was never
 /// recorded — e.g. compiler-synthesised temporaries surfacing in a
 /// diagnostic. Format: `local#{id}`.
-pub fn fallback_local_label(id: u32) -> String {
+pub fn fallback_local_label(id: LocalId) -> String {
     format!("local#{}", id)
 }
 
 /// Fallback display label for a parameter whose source name was
 /// never recorded. Format: `param#{id}`.
-pub fn fallback_param_label(id: u32) -> String {
+pub fn fallback_param_label(id: ParamId) -> String {
     format!("param#{}", id)
 }
 
@@ -266,7 +267,7 @@ pub const ADDRESS_EXPRESSION_LABEL: &str = "<address-expression>";
 /// Fallback display label for a class field whose declaring type
 /// declares no field at that index — the identity the HIR carries
 /// when the type table cannot name it. Format: `field#{index}`.
-pub fn fallback_field_label(index: u32) -> String {
+pub fn fallback_field_label(index: FieldIndex) -> String {
     format!("field#{}", index)
 }
 
@@ -298,14 +299,14 @@ mod tests {
             own_tail_temp(local),
             own_operand_temp(local),
             own_discarded_temp(local),
-            return_temp_name(4),
+            return_temp_name(LocalId::new(4)),
             field_release_temp(local),
-            string_temp_name(4),
-            machine_await_temp_name(4),
-            machine_operand_temp_name(4),
-            machine_choice_temp_name(4),
-            machine_loop_turned_name(4),
-            machine_departure_temp_name(4),
+            string_temp_name(LocalId::new(4)),
+            machine_await_temp_name(LocalId::new(4)),
+            machine_operand_temp_name(LocalId::new(4)),
+            machine_choice_temp_name(LocalId::new(4)),
+            machine_loop_turned_name(LocalId::new(4)),
+            machine_departure_temp_name(LocalId::new(4)),
             owned_param_binding_name("xs"),
         ] {
             assert!(is_compiler_temporary(&name), "{name}");

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::positions::{FieldIndex, TraitMethodIndex};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
     AccessBytes, ArrayCountCheck, ArrayCountProof, ArrayElementCleanup, CopyBounds, FieldSlot,
@@ -79,7 +80,7 @@ fn call(callee: u32) -> HirStmt {
 fn trait_call(method_index: u32) -> HirStmt {
     call_to(HirCallTarget::TraitMethod {
         trait_id: TRAIT,
-        method_index,
+        method_index: TraitMethodIndex::new(method_index),
     })
 }
 
@@ -96,7 +97,7 @@ fn store(target: HirLValue, value: HirExpr) -> HirStmt {
 fn field(receiver: HirExpr, index: u32) -> HirLValue {
     HirLValue::Field {
         receiver: Box::new(receiver),
-        index,
+        index: FieldIndex::new(index),
         origin: CLASS,
         bytes: AccessBytes::default(),
     }
@@ -166,7 +167,7 @@ fn opaque(program: &HirProgram) -> Vec<CalleeWrites> {
 fn slot(index: u32) -> FieldSlot {
     FieldSlot {
         origin: CLASS,
-        index,
+        index: FieldIndex::new(index),
     }
 }
 
@@ -503,7 +504,7 @@ fn test_at_call_without_a_body_unread_targets_write_anything() {
         HirCallTarget::Constructor(CLASS),
         HirCallTarget::TraitMethod {
             trait_id: TRAIT,
-            method_index: 0,
+            method_index: TraitMethodIndex::new(0),
         },
         HirCallTarget::Indirect(Box::new(int())),
         HirCallTarget::Import(axle_hir_core::ids::ImportId::new(0)),

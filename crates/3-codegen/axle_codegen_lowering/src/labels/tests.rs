@@ -1,7 +1,7 @@
 //! Exact spelling of the indexed label factories and the cross-family uniqueness guards.
 
 use axle_common::abi::llvm_md;
-use axle_hir_core::ids::FunctionId;
+use axle_hir_core::ids::{FunctionId, LocalId, ParamId, StringId};
 use axle_hir_core::verdict::LentArguments;
 
 use axle_codegen_llvm_kernel::types::FloatBits;
@@ -92,12 +92,12 @@ fn test_ll_match_arm_next_guard_are_pairwise_distinct() {
 
 #[test]
 fn test_ll_load_local_formats_id() {
-    assert_eq!(ll_load_local(7), "load.local.7");
+    assert_eq!(ll_load_local(LocalId::new(7)), "load.local.7");
 }
 
 #[test]
 fn test_ll_load_param_formats_id() {
-    assert_eq!(ll_load_param(7), "load.param.7");
+    assert_eq!(ll_load_param(ParamId::new(7)), "load.param.7");
 }
 
 /// A local and a param sharing the same numeric id must not produce
@@ -105,7 +105,10 @@ fn test_ll_load_param_formats_id() {
 /// would otherwise alias a param load's SSA name onto a local's.
 #[test]
 fn test_ll_load_local_and_load_param_do_not_collide() {
-    assert_ne!(ll_load_local(7), ll_load_param(7));
+    assert_ne!(
+        ll_load_local(LocalId::new(7)),
+        ll_load_param(ParamId::new(7))
+    );
 }
 
 #[test]
@@ -138,7 +141,7 @@ fn test_ll_field_gep_and_struct_init_gep_do_not_collide() {
 
 #[test]
 fn test_ll_string_global_formats_id() {
-    assert_eq!(ll_string_global(9), ".str.9");
+    assert_eq!(ll_string_global(StringId::new(9)), ".str.9");
 }
 
 #[test]
@@ -152,7 +155,7 @@ fn test_ll_const_array_global_formats_id() {
 /// what keep them apart.
 #[test]
 fn test_ll_string_global_and_ll_const_array_global_do_not_collide() {
-    assert_ne!(ll_string_global(3), ll_const_array_global(3));
+    assert_ne!(ll_string_global(StringId::new(3)), ll_const_array_global(3));
 }
 
 #[test]

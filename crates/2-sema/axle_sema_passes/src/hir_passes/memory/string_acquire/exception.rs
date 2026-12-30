@@ -130,12 +130,7 @@ impl Rewriter<'_> {
     /// `true` when the constructor keeps value argument `index`, an unresolved
     /// one being assumed to.
     fn constructor_keeps(&self, ctor: Option<FunctionId>, index: usize) -> bool {
-        ctor.is_none_or(|fid| {
-            self.facts
-                .ownership
-                .ctor_keep_of_fid(fid.0, index)
-                .retains()
-        })
+        ctor.is_none_or(|fid| self.facts.ownership.ctor_keep_of_fid(fid, index).retains())
     }
 
     /// `super(..)` inside an exception constructor: the base constructor takes

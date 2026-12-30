@@ -7,11 +7,13 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::positions::FieldIndex;
+
 use super::InvEdge;
 use crate::hir_analyses::relational::domain::terms::Term;
 
 /// The field index a `Field` / `FieldLen` term names.
-fn field_index(term: Term) -> Option<u32> {
+fn field_index(term: Term) -> Option<FieldIndex> {
     match term {
         Term::Field(index) | Term::FieldLen(index) => Some(index),
         Term::Zero
@@ -25,18 +27,18 @@ fn field_index(term: Term) -> Option<u32> {
 }
 
 /// The fields the two endpoints of `edge` name.
-fn fields_of(edge: InvEdge) -> impl Iterator<Item = u32> {
+fn fields_of(edge: InvEdge) -> impl Iterator<Item = FieldIndex> {
     let (hi, lo, _) = edge;
     [field_index(hi), field_index(lo)].into_iter().flatten()
 }
 
 /// `true` when either endpoint of `edge` names a field in `fields`.
-pub(super) fn edge_names_field(edge: InvEdge, fields: &HashSet<u32>) -> bool {
+pub(super) fn edge_names_field(edge: InvEdge, fields: &HashSet<FieldIndex>) -> bool {
     fields_of(edge).any(|index| fields.contains(&index))
 }
 
 /// The field indices an invariant edge set names.
-pub(super) fn invariant_fields(edges: &[InvEdge]) -> HashSet<u32> {
+pub(super) fn invariant_fields(edges: &[InvEdge]) -> HashSet<FieldIndex> {
     edges.iter().copied().flat_map(fields_of).collect()
 }
 
@@ -48,7 +50,7 @@ pub(super) fn invariant_fields(edges: &[InvEdge]) -> HashSet<u32> {
 /// proved `>= 1`, and the two readers (the grow-precondition discharge of the
 /// verification and of the published invariant) would then disagree on which
 /// fields are positive.
-pub(super) fn positive_fields(edges: &[InvEdge]) -> HashSet<u32> {
+pub(super) fn positive_fields(edges: &[InvEdge]) -> HashSet<FieldIndex> {
     edges
         .iter()
         .filter_map(|&(hi, lo, c)| match (hi, lo) {
@@ -60,13 +62,15 @@ pub(super) fn positive_fields(edges: &[InvEdge]) -> HashSet<u32> {
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::ids::{LocalId, ParamId};
+
     use super::*;
 
-    const CAP: u32 = 0;
-    const LEN: u32 = 1;
-    const DATA: u32 = 2;
+    const CAP: FieldIndex = FieldIndex::new(0);
+    const LEN: FieldIndex = FieldIndex::new(1);
+    const DATA: FieldIndex = FieldIndex::new(2);
 
-    fn fields(indices: &[u32]) -> HashSet<u32> {
+    fn fields(indices: &[FieldIndex]) -> HashSet<FieldIndex> {
         indices.iter().copied().collect()
     }
 
@@ -86,7 +90,7 @@ mod tests {
 
     #[test]
     fn test_edge_names_field_of_an_edge_between_non_fields_is_false() {
-        let edge = (Term::Local(LEN), Term::Zero, 0);
+        let edge = (Term::Local(LocalId::new(1)), Term::Zero, 0);
         assert!(!edge_names_field(edge, &fields(&[CAP, LEN, DATA])));
     }
 
@@ -102,7 +106,11 @@ mod tests {
             (Term::Field(LEN), Term::Field(CAP), 0),
             (Term::FieldLen(DATA), Term::Field(CAP), 0),
             (Term::Zero, Term::Field(CAP), -1),
-            (Term::Param(7), Term::Local(3), 4),
+            (
+                Term::Param(ParamId::new(7)),
+                Term::Local(LocalId::new(3)),
+                4,
+            ),
         ];
         assert_eq!(invariant_fields(&edges), fields(&[CAP, LEN, DATA]));
     }

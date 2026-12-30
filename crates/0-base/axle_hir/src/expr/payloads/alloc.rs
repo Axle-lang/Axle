@@ -5,6 +5,7 @@
 use axle_common::DataInit;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{ArenaId, FunctionId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
     AllocEscape, ArrayCountProof, CtorDisposition, FrameConfinement, HirAllocStrategy,
@@ -47,7 +48,7 @@ impl HirArraySegment {
 /// Field-initialiser for a struct literal.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirFieldInit {
-    pub index: u32,
+    pub index: FieldIndex,
     pub value: HirExpr,
     pub span: Span,
 }

@@ -58,7 +58,7 @@ impl SpliceMap for CtorSubst<'_> {
             // Param index 0 is `self`; value params start at 1, so `k`
             // maps to `args[k-1]`.
             HirExprKind::Param(p) => {
-                let k = p.0 as usize;
+                let k = p.index();
                 match k.checked_sub(1).and_then(|i| self.args.get(i)) {
                     Some(arg) => {
                         *e = arg.clone();

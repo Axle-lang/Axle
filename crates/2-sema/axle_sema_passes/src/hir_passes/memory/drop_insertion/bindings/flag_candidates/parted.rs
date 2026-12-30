@@ -73,7 +73,7 @@ impl PartingFacts {
         let slots_own_storage = array.is_dynamic_array()
             && array
                 .array_element()
-                .is_some_and(|elem| !elem.names_no_storage());
+                .is_some_and(|elem| !elem.is_primitive_or_void());
         if slots_own_storage {
             self.slot_owning.insert(local);
         }
@@ -96,7 +96,7 @@ impl PartingFacts {
     /// `value` leaves the body: a `return` value or the body's tail. A value
     /// that cannot name storage keeps nothing it reads alive.
     pub(super) fn note_exit_value(&mut self, value: &HirExpr) {
-        if !value.ty.names_no_storage() {
+        if !value.ty.is_primitive_or_void() {
             self.named_by_an_exit.extend(value.locals_mentioned());
         }
     }

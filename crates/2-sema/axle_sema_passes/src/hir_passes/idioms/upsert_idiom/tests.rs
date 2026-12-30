@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use axle_common::Mutability;
 use axle_hir_core::ids::{FunctionId, HirNodeId};
 use axle_hir_core::ops::{ArithOp, CastKind};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{AccessBytes, HirFunctionKind, MapUpsertOps};
 
 use axle_hir::expr::{HirCallExpr, HirLValue};
@@ -85,7 +86,7 @@ fn lookup_stmt(bound: u32, map: u32, key: u32, default: HirExpr) -> HirStmt {
 fn lookup_stmt_typed(bound: u32, map: u32, key: u32, default: HirExpr, ty: HirType) -> HirStmt {
     let init = call(
         MAP,
-        ops().lookup.0,
+        u32::from(ops().lookup),
         ty.clone(),
         vec![
             local_expr(map, HirType::Unit),
@@ -110,7 +111,7 @@ fn update_stmt(map: u32, key: u32, value: HirExpr) -> HirStmt {
     HirStmt::new(
         HirStmtKind::Expression(call(
             MAP,
-            ops().update.0,
+            u32::from(ops().update),
             HirType::Unit,
             vec![
                 local_expr(map, HirType::Unit),
@@ -443,7 +444,7 @@ fn test_upsert_undeclared_class_is_refused() {
                 ty: HirType::I64,
                 init: Some(call(
                     MAP + 1,
-                    ops().lookup.0,
+                    u32::from(ops().lookup),
                     HirType::I64,
                     vec![
                         local_expr(0, HirType::Unit),
@@ -458,7 +459,7 @@ fn test_upsert_undeclared_class_is_refused() {
         HirStmt::new(
             HirStmtKind::Expression(call(
                 MAP + 1,
-                ops().update.0,
+                u32::from(ops().update),
                 HirType::Unit,
                 vec![
                     local_expr(0, HirType::Unit),
@@ -532,7 +533,7 @@ fn test_upsert_a_lookup_that_binds_nothing_is_refused() {
     let bare = HirStmt::new(
         HirStmtKind::Expression(call(
             MAP,
-            ops().lookup.0,
+            u32::from(ops().lookup),
             HirType::I64,
             vec![
                 local_expr(0, HirType::Unit),
@@ -588,7 +589,7 @@ fn test_upsert_a_lookup_in_another_slot_is_refused() {
             ty: HirType::I64,
             init: Some(call(
                 MAP,
-                ops().value_at.0,
+                u32::from(ops().value_at),
                 HirType::I64,
                 vec![
                     local_expr(0, HirType::Unit),
@@ -613,7 +614,7 @@ fn test_upsert_a_lookup_of_the_wrong_arity_is_refused() {
             ty: HirType::I64,
             init: Some(call(
                 MAP,
-                ops().lookup.0,
+                u32::from(ops().lookup),
                 HirType::I64,
                 vec![local_expr(0, HirType::Unit), local_expr(1, HirType::String)],
             )),
@@ -630,7 +631,7 @@ fn test_upsert_a_lookup_of_the_wrong_arity_is_refused() {
 fn test_upsert_a_receiver_that_is_not_a_bare_local_is_refused() {
     let init = call(
         MAP,
-        ops().lookup.0,
+        u32::from(ops().lookup),
         HirType::I64,
         vec![
             expr(HirType::Unit, HirExprKind::SelfExpr),
@@ -656,7 +657,7 @@ fn test_upsert_a_receiver_that_is_not_a_bare_local_is_refused() {
 fn test_upsert_a_key_that_is_not_a_bare_local_is_refused() {
     let init = call(
         MAP,
-        ops().lookup.0,
+        u32::from(ops().lookup),
         HirType::I64,
         vec![local_expr(0, HirType::Unit), int(7), int(0)],
     );
@@ -735,7 +736,7 @@ fn test_upsert_a_field_read_default_is_refused() {
         HirType::I64,
         HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(local_expr(0, HirType::Unit)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(MAP),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
@@ -760,7 +761,7 @@ fn test_upsert_an_update_bound_to_a_name_is_refused() {
             ty: HirType::Unit,
             init: Some(call(
                 MAP,
-                ops().update.0,
+                u32::from(ops().update),
                 HirType::Unit,
                 vec![
                     local_expr(0, HirType::Unit),
@@ -781,7 +782,7 @@ fn test_upsert_an_update_of_the_wrong_arity_is_refused() {
     let two = HirStmt::new(
         HirStmtKind::Expression(call(
             MAP,
-            ops().update.0,
+            u32::from(ops().update),
             HirType::Unit,
             vec![local_expr(0, HirType::Unit), local_expr(1, HirType::String)],
         )),
@@ -804,7 +805,7 @@ fn test_upsert_an_update_reading_a_field_of_the_map_is_refused() {
         HirType::I64,
         HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(local_expr(0, HirType::Unit)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(MAP),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
@@ -1035,8 +1036,8 @@ fn test_upsert_every_emitted_node_has_a_distinct_id() {
         visitor::walk_hir_stmt(&mut ids, st);
     }
     let mut seen = ids.0.clone();
-    seen.sort_by_key(|i| i.0);
-    seen.dedup_by_key(|i| i.0);
+    seen.sort();
+    seen.dedup();
     assert_eq!(
         seen.len(),
         ids.0.len(),
@@ -1147,7 +1148,7 @@ fn test_upsert_a_cast_around_a_call_default_is_refused() {
 fn test_upsert_a_field_write_through_the_map_between_the_two_is_refused() {
     let target = HirLValue::Field {
         receiver: Box::new(local_expr(0, HirType::Unit)),
-        index: 0,
+        index: FieldIndex::new(0),
         origin: TypeId::new(MAP),
         bytes: AccessBytes::default(),
     };

@@ -17,14 +17,14 @@ use axle_sema_decisions::{recorder, Decision, Outcome, Subject};
 use super::journal::PASS;
 use super::run;
 
-const STRUCT_TYPE: u32 = 1;
+const STRUCT_TYPE: TypeId = TypeId::new(1);
 const INCOMING: ParamId = ParamId::new(0);
 const SPARE: ParamId = ParamId::new(1);
-const ARGUMENT_NODE: u32 = 7;
-const CALL_NODE: u32 = 8;
+const ARGUMENT_NODE: HirNodeId = HirNodeId::new(7);
+const CALL_NODE: HirNodeId = HirNodeId::new(8);
 
 fn struct_type() -> HirType {
-    HirType::User(TypeId::new(STRUCT_TYPE))
+    HirType::User(STRUCT_TYPE)
 }
 
 fn parameter(id: ParamId, passing: ParamPassing) -> HirParameter {
@@ -54,7 +54,7 @@ fn function(name: &str, passing: ParamPassing, body: Vec<HirStmt>) -> HirFunctio
 
 fn read_of_incoming_param() -> HirExpr {
     HirExpr::new(
-        HirNodeId::new(ARGUMENT_NODE),
+        ARGUMENT_NODE,
         Span::dummy(),
         struct_type(),
         HirExprKind::Param(INCOMING),
@@ -63,7 +63,7 @@ fn read_of_incoming_param() -> HirExpr {
 
 fn read_of_local() -> HirExpr {
     HirExpr::new(
-        HirNodeId::new(ARGUMENT_NODE),
+        ARGUMENT_NODE,
         Span::dummy(),
         struct_type(),
         HirExprKind::Local(LocalId::new(0)),
@@ -72,7 +72,7 @@ fn read_of_local() -> HirExpr {
 
 fn call_statement(callee: FunctionId, argument: HirExpr, effect: CallEffect) -> HirStmt {
     let call = HirExpr::new(
-        HirNodeId::new(CALL_NODE),
+        CALL_NODE,
         Span::dummy(),
         HirType::Unit,
         HirExprKind::Call(HirCallExpr {
@@ -211,7 +211,7 @@ fn test_journal_forwarded_argument_files_one_applied_line() {
     let line = &log[0];
     assert_eq!(line.pass, PASS);
     assert_eq!(line.subject, Subject::ParameterAbi);
-    assert_eq!(line.node, Some(HirNodeId::new(ARGUMENT_NODE)));
+    assert_eq!(line.node, Some(ARGUMENT_NODE));
     assert_eq!(
         line.outcome,
         Outcome::Applied(Reason::ArgumentForwardedWithoutCopy)

@@ -332,7 +332,7 @@ fn record_const_local_binding(
     let Some(value) = int_eval::try_eval(init) else {
         return;
     };
-    if !int_eval::limits::fits(value, &decl.ty) {
+    if !decl.ty.admits_integer(value) {
         return;
     }
     constants.insert(decl.local, value);
@@ -355,7 +355,7 @@ fn substitute_const_local(expr: &mut HirExpr, constants: &HashMap<LocalId, i128>
 /// program's meaning, so the original tree stays for the let-binding overflow
 /// check (or codegen) to report at the right span.
 fn set_literal_if_fits(expr: &mut HirExpr, value: i128) {
-    if expr.ty.is_integer() && int_eval::limits::fits(value, &expr.ty) {
+    if expr.ty.is_integer() && expr.ty.admits_integer(value) {
         expr.kind = HirExprKind::IntLiteral(value);
     }
 }

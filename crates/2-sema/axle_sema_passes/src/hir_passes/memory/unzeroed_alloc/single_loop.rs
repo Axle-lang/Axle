@@ -72,7 +72,7 @@ impl FillTarget {
             .binding()
             .is_some_and(|bound| local_uses::block_mutates_binding(body, bound));
         let tail_reads_buffer = match &body.result {
-            Some(tail) => local_uses::expr_references_local(tail, self.local),
+            Some(tail) => tail.mentions_local(self.local),
             None => false,
         };
         if !local_uses::block_runs_every_iteration_unchanged(body, induction)

@@ -1,7 +1,5 @@
 //! `self` lowering — read the implicit receiver param.
 
-use axle_hir_core::ids::ParamId;
-
 use axle_codegen_llvm_kernel::ir::Value;
 
 use crate::ctx::resolve::ctx_hint;
@@ -27,6 +25,6 @@ pub(crate) fn self_expr<'ctx, 'hir>(
     // ctors (`ParamSlot::Alloca`); both resolve to a `Value` through the slot's
     // `read`. Routing through `resolve_param` gives the standard "param not
     // bound" diagnostic with the contextual hint.
-    let slot = cg.resolve_param(ParamId(self_id), ctx_hint::THIS)?;
+    let slot = cg.resolve_param(self_id, ctx_hint::THIS)?;
     slot.read(cg.ir(), labels::LL_SELF_LOAD)
 }

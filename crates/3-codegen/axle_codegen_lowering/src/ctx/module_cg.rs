@@ -4,7 +4,7 @@
 //! [`ModuleCg::functions`] is a type, not a comment.
 //!
 //! Entry: [`ModuleCg::new`] starts with an empty, unfrozen function table. Exit:
-//! after [`ModuleCg::freeze`] no function is declared, so a `FunctionId.0`
+//! after [`ModuleCg::freeze`] no function is declared, so a `FunctionId`
 //! already observed by a lowered caller cannot move.
 
 use std::collections::HashMap;
@@ -52,7 +52,7 @@ pub(crate) struct ModuleCg<'ctx> {
     pub(crate) module: Module<'ctx>,
     pub(crate) builder: Builder<'ctx>,
     pub(crate) type_mapper: types::HirTypeMapper<'ctx>,
-    /// The **user-function** table indexed by `FunctionId.0`, written in pass 2
+    /// The **user-function** table indexed by `FunctionId`, written in pass 2
     /// (`functions::declare`) and read in pass 3 (`functions::emit_body`).
     ///
     /// Private so [`Self::declare_function`] is the **only** writer: a
@@ -63,14 +63,14 @@ pub(crate) struct ModuleCg<'ctx> {
     /// absence of declarations in pass 3: lazily declared runtime externs and
     /// spawn thunks ([`crate::concurrency::launch::thunk::build_thunk`])
     /// are addressed by symbol name or captured directly, so they shift no
-    /// observed `FunctionId.0`.
+    /// observed `FunctionId`.
     functions: Vec<Function<'ctx>>,
     /// Moved to [`FunctionTableWindow::Frozen`] by [`Self::freeze`] between pass 2
     /// and pass 3, mirroring sema's `IdTable::frozen`: a later push would shift
     /// indices callers already lowered observed, silent IR corruption. Enforced
     /// in release builds too.
     function_table: FunctionTableWindow,
-    /// String-literal globals indexed by `StringId.0` (dense: sema interns them
+    /// String-literal globals indexed by `StringId` (dense: sema interns them
     /// monotonically), `None` until
     /// [`crate::expr::leaves::string_literal::lower`] first
     /// materialises the literal. The bodies live on `HirProgram::strings`.
@@ -145,7 +145,7 @@ impl<'ctx> ModuleCg<'ctx> {
     /// The LLVM function registered for `id`, `None` if out of range: the only
     /// read door to [`Self::functions`].
     pub(crate) fn function(&self, id: FunctionId) -> Option<Function<'ctx>> {
-        self.functions.get(id.0 as usize).copied()
+        self.functions.get(id.index()).copied()
     }
 
     /// Append a declared function: the sole writer of [`Self::functions`], and

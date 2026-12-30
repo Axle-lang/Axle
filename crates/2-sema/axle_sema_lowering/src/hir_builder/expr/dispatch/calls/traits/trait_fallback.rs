@@ -15,6 +15,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::TypeParamIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirCallTarget, HirExpr};
@@ -117,13 +118,18 @@ pub(crate) fn impl_row_call(
 /// receiver is substituted and dispatches to the concrete type's method.
 pub(crate) fn try_bound_param_method(
     ctx: &mut LowerCtx,
-    idx: usize,
+    idx: TypeParamIndex,
     receiver: &HirExpr,
     site: CalledMethod<'_>,
 ) -> Option<HirExpr> {
     let method = site.method;
     let class = ctx.fn_ctx.current_class?;
-    let bounds = ctx.generics.param_bounds.get(&class)?.get(idx)?.clone();
+    let bounds = ctx
+        .generics
+        .param_bounds
+        .get(&class)?
+        .get(idx.index())?
+        .clone();
     let trait_id = bounds.into_iter().find(|&tid| {
         let mut closure = Vec::new();
         collect_trait_closure(&ctx.program, tid, &mut closure);

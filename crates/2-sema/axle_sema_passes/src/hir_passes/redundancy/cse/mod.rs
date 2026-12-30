@@ -321,7 +321,7 @@ fn stmt_values(stmt: &HirStmt) -> Vec<&HirExpr> {
     match &stmt.kind {
         HirStmtKind::VariableDecl(vd) => vd.init.iter().collect(),
         HirStmtKind::Return(Some(e)) => vec![e],
-        HirStmtKind::Expression(e) => vec![value_of(e)],
+        HirStmtKind::Expression(e) => vec![computed_part(e)],
         HirStmtKind::If(f) => vec![&f.condition],
         HirStmtKind::While(w) => vec![&w.condition],
         _ => Vec::new(),
@@ -345,7 +345,7 @@ fn stmt_top_exprs_mut(stmt: &mut HirStmt) -> Vec<&mut HirExpr> {
 
 /// The right-hand value of an assignment / compound-assignment, else the
 /// expression itself — the part that holds a CSE-able computation.
-fn value_of(e: &HirExpr) -> &HirExpr {
+fn computed_part(e: &HirExpr) -> &HirExpr {
     // Unwrap a store's RHS, else pass the expression through. Matched on
     // the mutation family — no generic-kind enumeration, no wildcard.
     match e.as_mutation() {

@@ -86,9 +86,9 @@ mod tests {
 
     use super::*;
 
-    const CLASS: TypeId = TypeId(7);
-    const TRAIT: TypeId = TypeId(9);
-    const TARGET: FunctionId = FunctionId(3);
+    const CLASS: TypeId = TypeId::new(7);
+    const TRAIT: TypeId = TypeId::new(9);
+    const TARGET: FunctionId = FunctionId::new(3);
 
     fn span() -> Span {
         Span::new(0, 1)
@@ -132,7 +132,7 @@ mod tests {
         });
         function.locals.push(HirLocal {
             id: LocalId::new(0),
-            ty: HirType::User(TypeId(11)),
+            ty: HirType::User(TypeId::new(11)),
             ..Default::default()
         });
 
@@ -140,7 +140,7 @@ mod tests {
 
         assert!(types.contains(&CLASS));
         assert!(types.contains(&TRAIT));
-        assert!(types.contains(&TypeId(11)));
+        assert!(types.contains(&TypeId::new(11)));
     }
 
     #[test]

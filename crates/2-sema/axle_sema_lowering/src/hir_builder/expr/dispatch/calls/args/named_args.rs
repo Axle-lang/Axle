@@ -148,8 +148,7 @@ pub(crate) fn strip(
 /// implicit receiver for a method, which is why [`check`] takes a `skip`.
 pub(crate) fn param_names_of(ctx: &LowerCtx, fid: axle_hir_core::ids::FunctionId) -> Vec<String> {
     ctx.program
-        .functions
-        .get(fid.0 as usize)
+        .try_function(fid)
         .map(|f| f.params.iter().map(|p| p.name.clone()).collect())
         .unwrap_or_default()
 }

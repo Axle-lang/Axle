@@ -21,6 +21,7 @@ use std::collections::HashSet;
 use axle_common::{abi::symbol, IntBits};
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{ArenaId, HirNodeId, TypeId};
+use axle_hir_core::positions::TypeParamIndex;
 use axle_hir_core::ty::{ArraySize, BoundedWindow, FnAbi, FunctionSig, HirType};
 use axle_hir_core::verdict::SpawnRuntime;
 
@@ -211,7 +212,7 @@ fn every_hir_type_variant(user: TypeId) -> Vec<(&'static str, HirType)> {
                 lanes: 4,
             },
         ),
-        ("TypeParam", HirType::TypeParam(0)),
+        ("TypeParam", HirType::TypeParam(TypeParamIndex::new(0))),
         ("Error", HirType::Error),
     ]
 }

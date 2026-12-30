@@ -106,7 +106,7 @@ impl AccessSpy<'_> {
         if self.accesses.len() < self.max {
             let (line, col) = line_col(self.source, expr.span.start() as usize);
             self.accesses.push(json!({
-                "node_id": expr.id.0,
+                "node_id": expr.id,
                 "role": role.tag(),
                 "line": line,
                 "col": col,

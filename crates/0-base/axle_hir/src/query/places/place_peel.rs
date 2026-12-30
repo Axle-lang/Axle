@@ -166,6 +166,7 @@ impl HirExpr {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -217,7 +218,7 @@ mod tests {
     fn test_peel_transparent_bare_local_is_its_own_place() {
         assert!(matches!(
             local(3).peel_transparent().kind,
-            HirExprKind::Local(id) if id.0 == 3
+            HirExprKind::Local(id) if id == LocalId::new(3)
         ));
     }
 
@@ -230,7 +231,7 @@ mod tests {
         )))));
         assert!(matches!(
             chain.peel_transparent().kind,
-            HirExprKind::Local(id) if id.0 == 5
+            HirExprKind::Local(id) if id == LocalId::new(5)
         ));
     }
 
@@ -243,7 +244,7 @@ mod tests {
         ))));
         assert!(matches!(
             block.peel_transparent().kind,
-            HirExprKind::Local(id) if id.0 == 9
+            HirExprKind::Local(id) if id == LocalId::new(9)
         ));
     }
 
@@ -254,7 +255,7 @@ mod tests {
     fn test_peel_transparent_keeps_a_field_projection() {
         let field = wrap(HirExprKind::Field(HirFieldExpr {
             receiver: Box::new(local(5)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),

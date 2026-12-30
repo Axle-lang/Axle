@@ -115,7 +115,7 @@ impl DoorMarks {
                 reached: self.reached.get(local).map_or(0, NameDoors::total),
             })
             .collect();
-        shortfalls.sort_by_key(|shortfall| shortfall.local.0);
+        shortfalls.sort_by_key(|shortfall| shortfall.local);
         shortfalls
     }
 }
@@ -127,7 +127,7 @@ impl Walker<'_> {
     pub(in super::super) fn check_door_marks(&mut self) {
         for shortfall in self.drop_flags.door_marks().shortfalls() {
             self.errors.push(SemanticError::drop_flag_door_unreached(
-                shortfall.local.0,
+                shortfall.local,
                 shortfall.planned,
                 shortfall.reached,
                 self.fn_span,

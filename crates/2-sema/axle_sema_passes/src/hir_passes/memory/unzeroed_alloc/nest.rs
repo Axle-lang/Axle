@@ -62,7 +62,7 @@ impl<'a> CountedAxis<'a> {
             .body
             .stmts
             .iter()
-            .filter(|stmt| local_uses::stmt_references_local(stmt, buffer));
+            .filter(|stmt| stmt.mentions_local(buffer));
         match (naming.next(), naming.next()) {
             (Some(only), None) => Some(only),
             (Some(_), Some(_)) | (None, _) => None,
@@ -72,7 +72,7 @@ impl<'a> CountedAxis<'a> {
     /// `true` when the body's tail value names `buffer`.
     fn tail_names(&self, buffer: LocalId) -> bool {
         match &self.body.result {
-            Some(tail) => local_uses::expr_references_local(tail, buffer),
+            Some(tail) => tail.mentions_local(buffer),
             None => false,
         }
     }

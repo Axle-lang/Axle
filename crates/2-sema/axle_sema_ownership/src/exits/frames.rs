@@ -100,7 +100,7 @@ impl<E, H> ExitFrames<E, H> {
     ///
     /// Refused while a region entered above the frame is still open: the
     /// region's floor would outlive the frames it bounds, and a later jump or
-    /// raise would release from a slice that no longer exists.
+    /// raise would release from frames already closed.
     pub fn close(&mut self) -> Result<Vec<E>, ExitFault> {
         let depth = self
             .frames

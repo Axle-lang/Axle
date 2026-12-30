@@ -6,10 +6,11 @@ use std::collections::{HashMap, HashSet};
 use axle_hir_core::ids::{FunctionId, LocalId, MethodId, TypeId};
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallTarget, HirExpr};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
+use axle_hir::query::Probe;
 use axle_hir::stmt::HirStmt;
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt_mut, HirVisit, HirVisitMut};
+use axle_hir::visitor::{walk_hir_stmt_mut, HirVisitMut};
 
 use axle_sema_decisions::Blocker;
 use axle_sema_facts::call::trait_rows::TraitRows;
@@ -181,24 +182,5 @@ impl Hoister<'_> {
 /// Whether `e` reads any of `locals` — a value that does not exist at the
 /// preheader when the region declares it.
 fn reads_any(e: &HirExpr, locals: &HashSet<LocalId>) -> bool {
-    let mut reads = Reads {
-        locals,
-        found: false,
-    };
-    reads.visit_expr(e);
-    reads.found
-}
-
-struct Reads<'a> {
-    locals: &'a HashSet<LocalId>,
-    found: bool,
-}
-
-impl HirVisit for Reads<'_> {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if matches!(&expr.kind, HirExprKind::Local(id) if self.locals.contains(id)) {
-            self.found = true;
-        }
-        walk_hir_expr(self, expr);
-    }
+    e.any_expr(|e| Probe::found_when(e.reads_local().is_some_and(|id| locals.contains(&id))))
 }

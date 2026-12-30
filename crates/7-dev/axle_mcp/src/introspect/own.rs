@@ -80,9 +80,9 @@ struct Release {
 #[derive(Default)]
 struct Life {
     /// Names whose declaration reads this binding — `let b = a;`.
-    aliased_by: BTreeSet<u32>,
+    aliased_by: BTreeSet<LocalId>,
     /// Bindings this one was initialised from.
-    aliases: BTreeSet<u32>,
+    aliases: BTreeSet<LocalId>,
     /// Call / constructor sites this binding was handed to.
     handed_to: Vec<String>,
     /// Release statements targeting it, with the statement kind.
@@ -127,11 +127,11 @@ fn names_local(e: &HirExpr) -> Option<LocalId> {
 
 /// Walks one function body and records what happened to each binding.
 struct LifeWalk {
-    lives: BTreeMap<u32, Life>,
+    lives: BTreeMap<LocalId, Life>,
 }
 
 impl LifeWalk {
-    fn life(&mut self, id: u32) -> &mut Life {
+    fn life(&mut self, id: LocalId) -> &mut Life {
         self.lives.entry(id).or_default()
     }
 
@@ -139,7 +139,7 @@ impl LifeWalk {
     fn note_handoff(&mut self, args: &[HirExpr], site: &str) {
         for a in args {
             if let Some(id) = names_local(a) {
-                self.life(id.0).handed_to.push(site.to_string());
+                self.life(id).handed_to.push(site.to_string());
             }
         }
     }
@@ -160,15 +160,15 @@ impl HirVisit for LifeWalk {
             // answers the question.
             HirStmtKind::VariableDecl(d) => {
                 if let Some(init) = &d.init {
-                    self.life(d.local.0).nodes.push(init.peel_casts().id);
+                    self.life(d.local).nodes.push(init.peel_casts().id);
                     if let Some(src) = names_local(init) {
-                        self.life(d.local.0).aliases.insert(src.0);
-                        self.life(src.0).aliased_by.insert(d.local.0);
+                        self.life(d.local).aliases.insert(src);
+                        self.life(src).aliased_by.insert(d.local);
                     }
                     let frame_slot =
                         init.kind.array_strategy() == Some(HirAllocStrategy::StackAlloca);
                     if matches!(init.kind, HirExprKind::StackAlloc(_)) || frame_slot {
-                        self.life(d.local.0).frame_backed = true;
+                        self.life(d.local).frame_backed = true;
                     }
                 }
             }
@@ -182,7 +182,7 @@ impl HirVisit for LifeWalk {
             // out of it.
             HirStmtKind::DropEnumPayload { storage, .. } => {
                 if let Some(local) = storage.local() {
-                    self.life(local.0).released_by.push(Release {
+                    self.life(local).released_by.push(Release {
                         tag: "DropEnumPayload",
                     });
                 }
@@ -205,7 +205,7 @@ impl HirVisit for LifeWalk {
         match &e.kind {
             HirExprKind::Assign(assign) => {
                 if let HirLValue::Local(target) = &assign.target {
-                    self.life(target.0).nodes.push(e.id);
+                    self.life(*target).nodes.push(e.id);
                 }
             }
             HirExprKind::Call(c) => self.note_handoff(&c.args, &c.target.describe()),
@@ -221,7 +221,7 @@ impl HirVisit for LifeWalk {
 impl LifeWalk {
     fn note_release(&mut self, target: &HirExpr, tag: &'static str) {
         if let Some(id) = names_local(target) {
-            self.life(id.0).released_by.push(Release { tag });
+            self.life(id).released_by.push(Release { tag });
         }
     }
 }
@@ -310,7 +310,7 @@ fn local_report(
     };
     json!({
         "name": l.name,
-        "id": l.id.0,
+        "id": l.id,
         "type": pretty_stored_type(types, &l.ty),
         "owns_storage": owns_storage(l, life),
         "slot_class": format!("{:?}", l.slot_class),
@@ -346,10 +346,10 @@ fn function_report(
                 return true;
             }
             let empty = Life::default();
-            let life = w.lives.get(&l.id.0).unwrap_or(&empty);
+            let life = w.lives.get(&l.id).unwrap_or(&empty);
             owns_storage(l, life) && releases_of(l, life).is_empty()
         })
-        .map(|l| local_report(unit, log, f, l, w.lives.get(&l.id.0)))
+        .map(|l| local_report(unit, log, f, l, w.lives.get(&l.id)))
         .collect();
 
     if locals.is_empty() {

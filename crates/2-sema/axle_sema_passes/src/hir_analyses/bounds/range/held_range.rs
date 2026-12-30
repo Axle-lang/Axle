@@ -14,6 +14,7 @@
 //! for is no key: the read answers nothing and the caller falls back to ⊤.
 
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::positions::FieldIndex;
 use axle_interval::Interval;
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -30,10 +31,10 @@ const ENDS_PER_RANGE: u32 = 2;
 
 /// The position of `start` among a range value's fields
 /// (`axle_hir_core::naming::RANGE_FIELD_NAMES`).
-const START_FIELD: u32 = 0;
+const START_FIELD: FieldIndex = FieldIndex::new(0);
 
 /// The position of `end` among a range value's fields.
-const END_FIELD: u32 = 1;
+const END_FIELD: FieldIndex = FieldIndex::new(1);
 
 /// One bound of a range value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,7 +46,7 @@ enum RangeEnd {
 impl RangeEnd {
     /// The end the field `index` of a range value names; the third field,
     /// `inclusive`, is no bound.
-    fn of_field(index: u32) -> Option<Self> {
+    fn of_field(index: FieldIndex) -> Option<Self> {
         match index {
             START_FIELD => Some(RangeEnd::Start),
             END_FIELD => Some(RangeEnd::End),
@@ -56,7 +57,7 @@ impl RangeEnd {
     /// The environment key holding this end of the range local `range`, or `None`
     /// when the numbering has no room for it.
     fn slot(self, range: LocalId) -> Option<LocalId> {
-        let own = range.0.checked_mul(ENDS_PER_RANGE)?;
+        let own = u32::from(range).checked_mul(ENDS_PER_RANGE)?;
         let offset = match self {
             RangeEnd::Start => 0,
             RangeEnd::End => 1,
@@ -104,7 +105,7 @@ impl RangeCtx {
         &self,
         env: &Env,
         range: &HirExpr,
-        field: u32,
+        field: FieldIndex,
     ) -> Option<Interval> {
         let HirExprKind::Local(local) = range.kind else {
             return None;
@@ -133,7 +134,7 @@ mod tests {
     use crate::tests::analyze_code_without_transforms;
     use crate::Transform;
 
-    const RANGE: LocalId = LocalId(3);
+    const RANGE: LocalId = LocalId::new(3);
 
     /// The bounds policy of every index of the one function `f`, in source order,
     /// with the pass that concluded it.
@@ -284,7 +285,7 @@ mod tests {
         let ctx = holding(RANGE);
         let mut env = Env::new();
         ctx.bind_held_range(&mut env, RANGE, &range_of(int(0), int(4)));
-        let other = LocalId::new(RANGE.0 + 1);
+        let other = LocalId::new(u32::from(RANGE) + 1);
         assert_eq!(
             ctx.held_range_end(&env, &reading_of(other), END_FIELD),
             None

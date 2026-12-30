@@ -58,7 +58,7 @@ mod tests {
     };
 
     /// `cleanup()`, what the exit runs once outside the `try`.
-    const CLEANUP: FunctionId = FunctionId(0);
+    const CLEANUP: FunctionId = FunctionId::new(0);
 
     fn sp() -> Span {
         Span::dummy()

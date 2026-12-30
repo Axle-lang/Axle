@@ -362,6 +362,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, ImportId, LocalId, MethodId, ParamId};
     use axle_hir_core::naming::Visibility;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{CallReturn, HirAllocStrategy, TailPosition};
 
@@ -495,7 +496,7 @@ mod tests {
                 HirType::I32,
                 HirExprKind::Field(HirFieldExpr {
                     receiver: Box::new(receiver()),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: class,
                     load_attrs: Default::default(),
                     bytes: Default::default(),

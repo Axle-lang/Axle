@@ -16,7 +16,7 @@ access maps its source index through one function, `phys_field_index`.
 | Table | Stamped by | Read by |
 |---|---|---|
 | `field_slots: HashMap<TypeId, Vec<u32>>` | `hir_analyses::layout::field_layout` (`hir_analyses/layout/field_layout/mod.rs`) | `ProgramCodegen::phys_field_index`, the one translation point |
-| `inline_fields: HashMap<TypeId, HashSet<u32>>` | `hir_analyses::layout::field_inline` | `read::class::inlined_child`, the one reader |
+| `inline_fields: HashMap<TypeId, HashSet<FieldIndex>>` | `hir_analyses::layout::field_inline` | `read::class::inlined_child`, the one reader |
 | `layout_repr: HashMap<TypeId, LayoutRepr>` | `hir_builder::type_def::layout_decl`, from `extern "<abi>"` | both passes: it is the author's refusal of each |
 
 Absence is the identity in both directions. A type with no `field_slots` entry is
@@ -40,8 +40,8 @@ address wrongly, with no diagnostic.
 
 Three properties hold this together:
 
-- **One translation point.** `HirFieldExpr.index` still counts in declaration
-  order everywhere: sema, the synthesised destructor, the stdlib metadata.
+- **One translation point.** `HirFieldExpr.index` is a `FieldIndex`, and counts in
+  declaration order everywhere: sema, the synthesised destructor, the stdlib metadata.
   `ProgramCodegen::phys_field_index` is the single place it becomes a slot. It
   composes two independent displacements: sema's permutation among the user
   fields, then the `__type_id` header in front of all of them

@@ -16,6 +16,7 @@
 use axle_common::limits;
 use axle_hir_core::ids::ParamId;
 use axle_hir_core::ops::{CmpOp, LogicOp, UnaryOp};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
@@ -28,7 +29,6 @@ use crate::hir_analyses::relational::domain::decompose::{
     is_self, operand_affine, operand_term, GuardOutcome,
 };
 use crate::hir_analyses::relational::domain::terms::{KeyMap, Place, Term};
-use crate::hir_analyses::relational::domain::ty_facts::{class_of, int_bits};
 use crate::hir_analyses::relational::graph::cfg_types::{ArgKeys, CsEffect, FieldKeys};
 use crate::hir_analyses::relational::methods::MethodTable;
 
@@ -55,7 +55,7 @@ enum FieldSpelling {
 
 impl FieldSpelling {
     /// The term naming the field itself.
-    fn own(self, f: u32) -> Term {
+    fn own(self, f: FieldIndex) -> Term {
         match self {
             FieldSpelling::SelfRooted => Term::Field(f),
             FieldSpelling::Rooted(p) => Term::PlaceField(p, f),
@@ -63,7 +63,7 @@ impl FieldSpelling {
     }
 
     /// The term naming that field's element count.
-    fn len(self, f: u32) -> Term {
+    fn len(self, f: FieldIndex) -> Term {
         match self {
             FieldSpelling::SelfRooted => Term::FieldLen(f),
             FieldSpelling::Rooted(p) => Term::PlaceFieldLen(p, f),
@@ -102,7 +102,7 @@ impl<'a> SizeCtx<'a> {
     /// no-overflow side of the product transfer
     /// ([`crate::hir_analyses::relational::invariant::consume::close_products`]).
     pub(crate) fn size_ceiling(&self, e: &HirExpr) -> Option<i128> {
-        let class = class_of(&e.ty)?;
+        let class = e.ty.pointee_class_id()?;
         let bits = self.lengths.bits(class)?;
 
         // The accessor returns a *signed* `bits`-wide integer, so its greatest
@@ -281,7 +281,7 @@ impl<'a> SizeCtx<'a> {
                 None => return Vec::new(),
             }
         };
-        (0..interface::RECEIVER_FIELDS)
+        interface::carried_fields()
             .map(|f| FieldKeys {
                 own: keys.get(spelling.own(f)),
                 len: keys.get(spelling.len(f)),
@@ -320,7 +320,7 @@ impl<'a> SizeCtx<'a> {
             return None;
         };
 
-        let (Some(tp), Some(src)) = (int_bits(&arg.ty), int_bits(&cast.expr.ty)) else {
+        let (Some(tp), Some(src)) = (arg.ty.int_bit_width(), cast.expr.ty.int_bit_width()) else {
             return None;
         };
 

@@ -31,7 +31,7 @@ pub const PROFILE_STOP_ENV: &str = "AXLE_PROFILE_STOP";
 /// threshold, or by a user on a host no probe can read.
 pub const LLC_BYTES_ENV: &str = "AXLE_LLC_BYTES";
 
-/// Caps the CPU level `__axle_simd_init` records, as the ordinal of the
+/// Caps the CPU level `__axle_simd_init` installs kernels for, as the ordinal of the
 /// runtime's `CpuLevel` (`0` baseline … `3` v4). It can only lower the probed
 /// level, never raise it, so it cannot make a program run an instruction its
 /// host lacks: a test sets it to `1` to run the kernels of a lower level on a

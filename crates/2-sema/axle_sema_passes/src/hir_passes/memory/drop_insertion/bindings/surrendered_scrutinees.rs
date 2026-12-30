@@ -34,7 +34,7 @@ impl SurrenderedScrutinees<'_> {
     /// borrowed. Asked twice — by the ledger, which must not withhold them as
     /// the caller's, and by the entry bindings — so it is one answer.
     pub(in super::super) fn of(f: &HirFunction) -> HashSet<ParamId> {
-        let taken_over_binders = f.locals_stamped(|local| local.binder_owns_payload);
+        let taken_over_binders = f.binders_owning_their_payload();
         let mut scan = SurrenderedScrutinees {
             taken_over_binders: &taken_over_binders,
             params: HashSet::new(),

@@ -18,6 +18,7 @@ use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{CleanupSetId, FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::ops::UnaryOp;
+use axle_hir_core::positions::{FieldIndex, VariantIndex};
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
@@ -76,7 +77,7 @@ fn array_local(id: u32) -> HirLocal {
 /// The emitted order: the reclaim lands in the statement
 /// list, before `finalize_block_tail` hoists the result, so the free of
 /// `A` precedes the store that overwrites it. The escaping half is
-/// unchanged — `hoist_result_past_decs` still skips the binding the result
+/// unchanged — `value_then_releases` still skips the binding the result
 /// reads (`ExitRetention::locals_kept_by`), which is what keeps `B` from
 /// being released under a caller.
 #[test]
@@ -117,7 +118,7 @@ fn test_free_array_reassign_as_block_result_frees_each_buffer_once() {
          addressed through `a`: the first before the store that displaces \
          `a`'s own buffer, the second at scope exit on the buffer `a` then \
          holds. `b` is not released here — the result reads it, so \
-         `hoist_result_past_decs` skips it."
+         `value_then_releases` skips it."
     );
     assert_eq!(count_free_arrays(&prog.functions[0].body), 2);
     let _ = b;
@@ -274,7 +275,7 @@ fn test_value_block_owning_binding_gets_one_dec() {
                 shared_ty(),
                 HirExprKind::Local(s),
             )),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
@@ -1451,7 +1452,7 @@ fn shared_projection_of(local: u32) -> HirExpr {
         shared_ty(),
         HirExprKind::Field(axle_hir::expr::HirFieldExpr {
             receiver: Box::new(shared_local_expr(local)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
@@ -1887,7 +1888,7 @@ fn test_payload_binder_release_runs_at_the_arm() {
         HirType::User(enum_ty),
         HirExprKind::EnumCtor {
             enum_ty,
-            variant_index: 0,
+            variant_index: VariantIndex::new(0),
             discriminant: 0,
             payload: vec![HirExpr::new(
                 HirNodeId::new(2),
@@ -1952,9 +1953,9 @@ fn test_payload_binder_release_runs_at_the_arm() {
                 HirMatchArm {
                     pattern: HirPattern::EnumVariant {
                         enum_ty,
-                        variant_index: 0,
+                        variant_index: VariantIndex::new(0),
                         discriminant: 0,
-                        bindings: vec![(0, binder)],
+                        bindings: vec![(FieldIndex::new(0), binder)],
                     },
                     guard: None,
                     body: arm_body,

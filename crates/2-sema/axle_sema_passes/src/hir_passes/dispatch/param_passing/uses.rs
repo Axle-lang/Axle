@@ -10,6 +10,7 @@ use axle_hir_core::ids::{FunctionId, ParamId};
 
 use axle_hir::expr::{CaptureSource, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 use axle_sema_decisions::Blocker;
@@ -45,35 +46,14 @@ impl HirVisit for FunctionValues {
     }
 }
 
-/// Whether a body calls the function it belongs to, directly.
-pub(super) struct SelfCalls<'a> {
-    program: &'a HirProgram,
-    own: FunctionId,
-    found: bool,
-}
-
-impl<'a> SelfCalls<'a> {
-    /// Whether `f`'s body holds a call that resolves to `f`.
-    pub(super) fn found_in(program: &'a HirProgram, f: &HirFunction) -> bool {
-        let mut scan = SelfCalls {
-            program,
-            own: f.id,
-            found: false,
+/// Whether `f`'s body holds a call that resolves to `f`.
+pub(super) fn calls_itself(program: &HirProgram, f: &HirFunction) -> bool {
+    f.body.any_expr(|expr| {
+        let HirExprKind::Call(call) = &expr.kind else {
+            return Probe::Descend;
         };
-        scan.visit_block(&f.body);
-        scan.found
-    }
-}
-
-impl HirVisit for SelfCalls<'_> {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Call(call) = &expr.kind {
-            if self.program.resolve_call_fid(&call.target) == Some(self.own) {
-                self.found = true;
-            }
-        }
-        walk_hir_expr(self, expr);
-    }
+        Probe::found_when(program.resolve_call_fid(&call.target) == Some(f.id))
+    })
 }
 
 /// What a body does with a parameter that a private copy cannot honour.
@@ -148,7 +128,7 @@ impl Offences<'_> {
     /// Flag the parameter a place expression is rooted at, if it is watched.
     fn flag_root(&mut self, place: &HirExpr, offence: Offence) {
         if let Some(root) = capture::place_root(place, None) {
-            self.flag(ParamId::new(root), offence);
+            self.flag(root, offence);
         }
     }
 }

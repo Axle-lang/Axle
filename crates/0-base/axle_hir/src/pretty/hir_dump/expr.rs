@@ -56,20 +56,20 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
         HirExprKind::StringLiteral(id) => {
             let s = program
                 .strings
-                .get(id.0 as usize)
+                .get(id.index())
                 .map(String::as_str)
                 .unwrap_or("<?>");
             let _ = write!(out, "{:?}", s);
         }
         HirExprKind::NullLiteral => out.push_str("null"),
         HirExprKind::Local(id) => {
-            let _ = write!(out, "local#{}", id.0);
+            let _ = write!(out, "local#{}", id);
         }
         HirExprKind::Param(id) => {
-            let _ = write!(out, "param#{}", id.0);
+            let _ = write!(out, "param#{}", id);
         }
         HirExprKind::Global(id) => {
-            let _ = write!(out, "global#{}", id.0);
+            let _ = write!(out, "global#{}", id);
         }
         HirExprKind::SelfExpr => out.push_str("self"),
         HirExprKind::Field(f) => write_field(out, program, f, "."),
@@ -306,7 +306,7 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
             out.push(')');
         }
         HirExprKind::CoroCreate(cc) => {
-            let _ = write!(out, "coro_create(fn#{}", cc.resume.0);
+            let _ = write!(out, "coro_create(fn#{}", cc.resume);
             for a in &cc.args {
                 out.push_str(", ");
                 write_expr(out, program, a);
@@ -321,13 +321,13 @@ pub(super) fn write_expr(out: &mut String, program: &HirProgram, e: &HirExpr) {
         HirExprKind::FnValue(fid) => {
             // The address of a top-level function (a hoisted lambda or a
             // named function referenced as a value).
-            let _ = write!(out, "fn#{}", fid.0);
+            let _ = write!(out, "fn#{}", fid);
         }
         HirExprKind::Closure(c) => {
             // A capturing closure: its hoisted body id and the captured
             // environment tier, so a dump shows both the code and the
             // env-storage decision sema stamped.
-            let _ = write!(out, "closure#{}[{:?}](", c.fid.0, c.env_tier);
+            let _ = write!(out, "closure#{}[{:?}](", c.fid, c.env_tier);
             for (i, capture) in c.captures.iter().enumerate() {
                 if i > 0 {
                     out.push_str(", ");

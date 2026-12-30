@@ -25,7 +25,7 @@
 use axle_hir_core::naming;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind, HirLValue};
 use axle_hir::query::BindingWrites;
 use axle_hir::stmt::{HirBlock, HirStmt};
 
@@ -73,7 +73,7 @@ impl Residue {
         if address_taken.moves_unseen(operand, later) {
             return Residue::Inert;
         }
-        match operand.ty.holds_no_pointer() {
+        match operand.ty.is_value_primitive() {
             true => Residue::Spillable,
             false => Residue::Pinned,
         }
@@ -90,7 +90,7 @@ impl Binder<'_> {
     /// asked about its own name (`x += f()` reads `x`, `x = f()` does not); a
     /// field or an element always reads its receiver, which is asked the same way.
     fn place_is_inert(&self, target: &HirLValue, read: TargetRead, later: &BindingWrites) -> bool {
-        let keeps_its_value = |name: RootBinding| match read {
+        let keeps_its_value = |name: Binding| match read {
             TargetRead::Written => true,
             TargetRead::ReadThenWritten => !self.address_taken.holds(name) && !later.contains(name),
         };
@@ -100,8 +100,8 @@ impl Binder<'_> {
                 && !later.is_read_by(name)
         };
         match target {
-            HirLValue::Local(local) => keeps_its_value(RootBinding::Local(*local)),
-            HirLValue::Param(param) => keeps_its_value(RootBinding::Param(*param)),
+            HirLValue::Local(local) => keeps_its_value(Binding::Local(*local)),
+            HirLValue::Param(param) => keeps_its_value(Binding::Param(*param)),
             HirLValue::Field { receiver, .. } => unwritten_name(receiver),
             HirLValue::Index { receiver, idx, .. } => {
                 unwritten_name(receiver) && self.address_taken.moves_unseen(idx, later)
@@ -133,7 +133,7 @@ impl Binder<'_> {
     /// Only a value that holds no pointer: any other would leave the block with an
     /// owner of its own to settle.
     fn name_inside(&mut self, value: &mut HirExpr) {
-        if !value.ty.holds_no_pointer() || value.ty == HirType::Unit {
+        if !value.ty.is_value_primitive() || value.ty == HirType::Unit {
             return;
         }
         let mut stmts = self.lift_operand(value);

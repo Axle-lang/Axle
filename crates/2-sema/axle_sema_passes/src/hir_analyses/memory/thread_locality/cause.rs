@@ -49,7 +49,7 @@ impl EscapeCause {
         let function_name = |id: FunctionId| {
             program
                 .try_function(id)
-                .map_or_else(|| format!("function {}", id.0), |f| f.name.clone())
+                .map_or_else(|| format!("function {id}"), |f| f.name.clone())
         };
         match self {
             EscapeCause::LaunchArgument { function, launch } => format!(

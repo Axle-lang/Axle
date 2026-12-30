@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId};
 
-use axle_hir::expr::{HirExpr, HirLValue, RootBinding, WriteReach};
+use axle_hir::expr::{Binding, HirExpr, HirLValue, WriteReach};
 use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::{walk_hir_expr, walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
@@ -27,10 +27,10 @@ impl MutationVisitor {
             return;
         };
         match write.binding(WriteReach::SlotBytes) {
-            Some(RootBinding::Param(id)) => {
+            Some(Binding::Param(id)) => {
                 self.params_mutated.insert(id);
             }
-            Some(RootBinding::Local(id)) => {
+            Some(Binding::Local(id)) => {
                 self.locals_mutated.insert(id);
             }
             None => {}

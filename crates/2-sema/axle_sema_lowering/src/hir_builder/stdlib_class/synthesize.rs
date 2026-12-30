@@ -4,10 +4,9 @@
 //! lowering choice, and method tables wired through
 //! [`super::register`].
 
-use axle_common::abi;
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{FunctionId, TypeId};
-use axle_hir_core::naming;
+use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
+use axle_hir_core::naming::{self, EXCEPTION_MESSAGE_FIELD};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::ClassOrigin;
 
@@ -188,9 +187,8 @@ impl ClassSite<'_> {
         };
         // MethodId placed after the regular methods so it cannot collide with
         // their `method_tables` entries.
-        let ctor_method_idx = method_ids.len() as u32;
-        if let Some(ctor_fid) = self.register_ctor(ctx, ctor_method_idx, &fields, is_exception_heap)
-        {
+        let ctor = MethodId::at(method_ids.len());
+        if let Some(ctor_fid) = self.register_ctor(ctx, ctor, &fields, is_exception_heap) {
             method_ids.push(ctor_fid);
             self.record_handle_ctor(ctx, ctor_fid);
         }
@@ -301,7 +299,7 @@ impl ClassSite<'_> {
     fn register_ctor(
         &self,
         ctx: &mut LowerCtx,
-        method_idx: u32,
+        method: MethodId,
         fields: &[HirField],
         is_exception_heap: bool,
     ) -> Option<FunctionId> {
@@ -309,14 +307,14 @@ impl ClassSite<'_> {
         let site = CtorSite {
             class_id: type_id,
             class_name,
-            method_idx,
+            method,
             span,
         };
         if is_exception_heap {
             let message_field = fields
-                .get(abi::EXCEPTION_MESSAGE_FIELD_INDEX as usize)
+                .get(EXCEPTION_MESSAGE_FIELD.index())
                 .filter(|f| matches!(f.ty, HirType::String))
-                .map(|_| abi::EXCEPTION_MESSAGE_FIELD_INDEX);
+                .map(|_| EXCEPTION_MESSAGE_FIELD);
             // With no `message` field there is nothing to store and no native
             // `_new`, so a defined, empty ctor stands in for an undefined link
             // symbol.
@@ -341,7 +339,7 @@ impl ClassSite<'_> {
         match ctor_export {
             Some(export) if export.generic_body.is_some() => {
                 synthesise_generic_template_fn(ctx, type_id, class_name, &export, span)
-                    .inspect(|&fid| register_ctor_table_entry(ctx, type_id, method_idx, fid))
+                    .inspect(|&fid| register_ctor_table_entry(ctx, type_id, method, fid))
             }
             _ => Some(register_external_ctor(
                 ctx,

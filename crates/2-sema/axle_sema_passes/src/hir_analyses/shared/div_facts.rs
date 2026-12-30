@@ -24,11 +24,10 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::HirNodeId;
-use axle_hir_core::ops::ArithOp;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::verdict::DivGuard;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirArithBinary, HirExpr};
 use axle_hir::program::HirProgram;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
@@ -125,11 +124,6 @@ pub(in crate::hir_analyses) fn stamp_proven_positive(
     }
 }
 
-/// `true` when `expr` is the kind of node a division plan describes.
-fn is_division(expr: &HirExpr) -> bool {
-    matches!(&expr.kind, HirExprKind::ArithBinary(a) if matches!(a.op, ArithOp::Div | ArithOp::Mod))
-}
-
 struct Refiner<'a> {
     nodes: &'a HashSet<HirNodeId>,
     half: GuardHalf,
@@ -137,12 +131,11 @@ struct Refiner<'a> {
 
 impl HirVisitMut for Refiner<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
-        if self.nodes.contains(&expr.id) && is_division(expr) {
-            let half = self.half;
-            if let HirExprKind::ArithBinary(a) = &mut expr.kind {
-                let fused = half.fuse(*a.div_facts().guard);
-                let plan = Stamped::new(fused, half.pass(), half.reason());
-                a.div_mut().set_guard(plan);
+        if self.nodes.contains(&expr.id) {
+            if let Some(division) = HirArithBinary::division_in(expr) {
+                let fused = self.half.fuse(*division.div_facts().guard);
+                let plan = Stamped::new(fused, self.half.pass(), self.half.reason());
+                division.div_mut().set_guard(plan);
             }
         }
         walk_hir_expr_mut(self, expr);
@@ -156,21 +149,19 @@ struct Authority<'a> {
 impl HirVisitMut for Authority<'_> {
     fn visit_expr(&mut self, expr: &mut HirExpr) {
         let proven = self.nodes.contains(&expr.id);
-        if is_division(expr) {
-            if let HirExprKind::ArithBinary(a) = &mut expr.kind {
-                if proven {
-                    let plan = Stamped::new(
-                        DivGuard::ProvenPositiveDivisor,
-                        PassId::DivGuard,
-                        Reason::ProvenPositiveDivisorRange,
-                    );
-                    a.div_mut().set_guard(plan);
-                } else if let Some(div) = a.div.as_mut() {
-                    // Only an already-allocated plan can hold a stale claim;
-                    // allocating one to write the default into would defeat the
-                    // point of boxing it.
-                    div.set_guard(Stamped::conservative(DivGuard::Checked));
-                }
+        if let Some(division) = HirArithBinary::division_in(expr) {
+            if proven {
+                let plan = Stamped::new(
+                    DivGuard::ProvenPositiveDivisor,
+                    PassId::DivGuard,
+                    Reason::ProvenPositiveDivisorRange,
+                );
+                division.div_mut().set_guard(plan);
+            } else if let Some(div) = division.div.as_mut() {
+                // Only an already-allocated plan can hold a stale claim;
+                // allocating one to write the default into would defeat the
+                // point of boxing it.
+                div.set_guard(Stamped::conservative(DivGuard::Checked));
             }
         }
         walk_hir_expr_mut(self, expr);
@@ -180,9 +171,10 @@ impl HirVisitMut for Authority<'_> {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
+    use axle_hir_core::ops::ArithOp;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
 
-    use axle_hir::expr::HirArithBinary;
+    use axle_hir::expr::HirExprKind;
     use axle_hir::program::HirFunction;
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 

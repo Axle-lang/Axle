@@ -57,6 +57,7 @@ impl HirVisit for FieldSlotWrites {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
 
     use super::*;
@@ -64,8 +65,8 @@ mod tests {
     use crate::stmt::{HirStmt, HirStmtKind};
 
     const CLASS: TypeId = TypeId::new(2);
-    const STORED_FIELD: u32 = 1;
-    const ADDRESSED_FIELD: u32 = 3;
+    const STORED_FIELD: FieldIndex = FieldIndex::new(1);
+    const ADDRESSED_FIELD: FieldIndex = FieldIndex::new(3);
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I32, kind)
@@ -75,7 +76,7 @@ mod tests {
         Box::new(expr(HirExprKind::Local(LocalId::new(4))))
     }
 
-    fn store(index: u32) -> HirExpr {
+    fn store(index: FieldIndex) -> HirExpr {
         expr(HirExprKind::Assign(HirAssignExpr {
             target: HirLValue::Field {
                 receiver: receiver(),
@@ -87,7 +88,7 @@ mod tests {
         }))
     }
 
-    fn address_of_field(index: u32) -> HirExpr {
+    fn address_of_field(index: FieldIndex) -> HirExpr {
         let field = expr(HirExprKind::Field(HirFieldExpr::new(
             receiver(),
             index,

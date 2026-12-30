@@ -33,6 +33,7 @@ use std::collections::HashSet;
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::AccessBytes;
 
@@ -65,7 +66,7 @@ pub(super) struct StructPlace {
 #[derive(Debug, Default)]
 pub(super) struct NamedFieldStores {
     /// `(local, flattened field index)` of every such store.
-    stored: HashSet<(LocalId, u32)>,
+    stored: HashSet<(LocalId, FieldIndex)>,
 }
 
 impl NamedFieldStores {
@@ -77,13 +78,13 @@ impl NamedFieldStores {
     }
 
     /// `true` when some store writes field `index` of `local` by name.
-    fn names(&self, local: LocalId, index: u32) -> bool {
+    fn names(&self, local: LocalId, index: FieldIndex) -> bool {
         self.stored.contains(&(local, index))
     }
 
     /// The local and field `store` writes, when it is `local.f = v` with the
     /// local named directly.
-    fn written_by(store: &HirExpr) -> Option<(LocalId, u32)> {
+    fn written_by(store: &HirExpr) -> Option<(LocalId, FieldIndex)> {
         let HirExprKind::Assign(assign) = &store.kind else {
             return None;
         };
@@ -159,7 +160,7 @@ impl Walker<'_> {
     ///
     /// A rebound local is refused: the release is planned from this literal,
     /// and a later one may carry a field this one took.
-    fn carried_by_literal(&self, decl: &HirVariableDecl, class: TypeId) -> Option<Vec<u32>> {
+    fn carried_by_literal(&self, decl: &HirVariableDecl, class: TypeId) -> Option<Vec<FieldIndex>> {
         let HirExprKind::StructInit(literal) = &decl.init.as_ref()?.peel_transparent().kind else {
             return None;
         };
@@ -183,7 +184,7 @@ impl Walker<'_> {
     fn mint_still_carried(
         &mut self,
         place: &StructPlace,
-        index: u32,
+        index: FieldIndex,
         span: Span,
         out: &mut Vec<HirStmt>,
     ) -> Option<LocalId> {
@@ -210,9 +211,9 @@ impl Walker<'_> {
     /// for its value: an owned object, a heap class, a `string`, a dynamic
     /// array, or a nullable of one. Every release a destructor emits for such a
     /// field skips a null.
-    fn emptiable_field_ty(&self, class: TypeId, index: u32) -> Option<HirType> {
-        let (_, def) = self.tables.types.get(class.0 as usize)?;
-        let ty = def.declared_fields().get(index as usize)?.ty.clone();
+    fn emptiable_field_ty(&self, class: TypeId, index: FieldIndex) -> Option<HirType> {
+        let (_, def) = self.tables.types.get(class.index())?;
+        let ty = def.declared_fields().get(index.index())?.ty.clone();
         let value = ty.peel_nullable();
         let holds_a_pointer = matches!(value, HirType::HeapOwned(_) | HirType::String)
             || value.is_dynamic_array()
@@ -324,7 +325,7 @@ impl Walker<'_> {
     pub(super) fn empty_field(
         &mut self,
         place: &StructPlace,
-        index: u32,
+        index: FieldIndex,
         field_ty: HirType,
         span: Span,
     ) -> HirStmt {

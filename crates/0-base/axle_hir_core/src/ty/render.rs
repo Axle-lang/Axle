@@ -92,7 +92,7 @@ mod tests {
     /// object to print the address of.
     #[test]
     fn test_print_rendering_refuses_a_value_type_and_a_nullable_of_one() {
-        let value_type = HirType::User(TypeId(1));
+        let value_type = HirType::User(TypeId::new(1));
         assert_eq!(value_type.print_rendering(), None);
         let nullable_value = HirType::Nullable(Box::new(value_type));
         assert_eq!(nullable_value.print_rendering(), None);
@@ -102,7 +102,7 @@ mod tests {
     /// reference is printable where the bare value is not.
     #[test]
     fn test_print_rendering_shows_an_object_behind_a_reference_as_its_address() {
-        let object = HirType::HeapOwned(Box::new(HirType::User(TypeId(1))));
+        let object = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(1))));
         assert_eq!(object.print_rendering(), Some(PrintRendering::Address));
     }
 

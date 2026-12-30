@@ -222,7 +222,7 @@ authority is the soundness section of the module's `//!`:
 | the loop is counted and its induction exact: no wrap before the limit, a `while` comparing in the induction's own type | `nest.rs` (`induction_exact`) |
 | the window comes from accesses that run on every iteration, and the body cannot be left early | `unconditional.rs` |
 | one signed width, or none, so the kernel's wrap argument makes every elided index the checked one | `groups.rs`, `axle_sema_kernel::induction::span` |
-| every value the precheck reads holds for the whole nest: the bound is loop-invariant (a body that reassigns it re-guards), the array's length and each place the index reads are unwritten and not declared inside | `bound_invariance.rs` (the one-sided proof), `keys.rs`, `writes.rs` |
+| every value the precheck reads holds for the whole nest: the bound is loop-invariant (a body that reassigns it re-guards), the array's length and each place the index reads are unwritten and not declared inside | `bound_invariance.rs` (the one-sided proof), `places.rs` (the [`Place`](/crates/0-base/axle_hir/src/query/places/place.rs) of an array, refused through a shared object), `writes.rs` |
 | nothing in the region can move an array: no release, destructor, suspension or `synchronized` block, and no user call that is not stable (re-points no array, frees nothing, stores only scalars, lets no exception out, always returns or traps; see [`effects.md`](effects.md)) | `scan.rs`, `stable_callees.rs` |
 
 The pass runs over the bodies `HirFunction::is_source_body` admits: not native,

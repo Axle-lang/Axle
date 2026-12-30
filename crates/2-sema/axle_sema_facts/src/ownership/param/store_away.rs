@@ -65,7 +65,7 @@ mod launch;
 mod payload_transfer;
 mod target;
 
-/// `FunctionId.0` → parameter index → the rung of what the callee does with
+/// `FunctionId` → parameter index → the rung of what the callee does with
 /// that parameter once it outlives the call.
 pub(crate) type StoreAwayTable = Vec<Vec<Keep>>;
 
@@ -112,7 +112,7 @@ pub(crate) fn build(program: &HirProgram, trait_rows: &TraitRows) -> StoreAwayTa
         // inherit). An edge that cannot be made is a retention nobody learns, so
         // our parameter reads as retained instead.
         for forward in &forwards {
-            let Some(ours) = index.of(fid, forward.ours.0 as usize) else {
+            let Some(ours) = index.of(fid, forward.ours.index()) else {
                 continue;
             };
             let theirs = functions
@@ -350,23 +350,11 @@ impl HirVisit for Scan<'_> {
     }
 }
 
-/// Does a write to this place survive the binding it took the value from?
-///
-/// A write to the callee's own `Local` or `Param` slot dies with the frame.
-/// **Everything else is assumed to survive** (a field, an element, a global, a
-/// deref, any lvalue added later): an unrecognised shape must read as "escapes",
-/// since guessing the other way is a double free. The ownership checks and
-/// `payload_binder_move` read it to call a store a move, so they cannot disagree
-/// about which stores outlive a frame. The scan above asks the finer
-/// `Scan::target_outlives`, which also knows the struct values of the frame.
-pub fn outlives_the_binding(target: &HirLValue) -> bool {
-    !matches!(target, HirLValue::Local(_) | HirLValue::Param(_))
-}
-
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{AccessBytes, BodyKeep};
 
@@ -400,25 +388,10 @@ mod tests {
     fn field_target() -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(param(0)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         }
-    }
-
-    #[test]
-    fn test_outlives_the_binding_rejects_a_callee_local() {
-        assert!(!outlives_the_binding(&HirLValue::Local(LocalId::new(0))));
-    }
-
-    #[test]
-    fn test_outlives_the_binding_rejects_a_parameter_slot() {
-        assert!(!outlives_the_binding(&HirLValue::Param(ParamId::new(0))));
-    }
-
-    #[test]
-    fn test_outlives_the_binding_accepts_a_field_store() {
-        assert!(outlives_the_binding(&field_target()));
     }
 
     /// A declaration with no body starts from what its own build derived: the
@@ -442,7 +415,7 @@ mod tests {
         });
         let table = build(&program, &TraitRows::default());
         assert_eq!(
-            table[declaration.0 as usize],
+            table[declaration.index()],
             vec![Keep::Nothing, Keep::Sole, Keep::Retained]
         );
     }

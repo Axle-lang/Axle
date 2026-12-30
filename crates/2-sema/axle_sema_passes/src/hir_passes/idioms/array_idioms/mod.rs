@@ -80,12 +80,10 @@ use std::collections::{HashMap, HashSet};
 use axle_hir_core::ids::LocalId;
 
 use axle_hir::build::refresh_stmt_ids;
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::HirExprKind;
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind};
-use axle_hir::visitor::{
-    walk_block_rewrite, walk_hir_expr, walk_stmt_rewrite, HirStmtRewrite, HirVisit,
-};
+use axle_hir::visitor::{walk_block_rewrite, walk_stmt_rewrite, HirStmtRewrite};
 
 use axle_sema_facts::place::counts::BufferCounts;
 
@@ -258,35 +256,6 @@ fn try_rewrite_for_of(stmt: &HirStmt, facts: &BodyFacts<'_>) -> Option<Vec<HirSt
     ])
 }
 
-/// `true` when `expr` reads `target` anywhere in its subtree. Rides
-/// `HirVisit` so every variant is covered without re-rolling the descent.
-/// Shared by [`for_loop`]'s bound-hoistability check and
-/// [`recognise`]'s runtime-fill-byte admissibility check.
-pub(in crate::hir_passes) fn references_local(expr: &HirExpr, target: LocalId) -> bool {
-    struct Finder {
-        target: LocalId,
-        found: bool,
-    }
-    impl HirVisit for Finder {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if self.found {
-                return;
-            }
-            if matches!(&e.kind, HirExprKind::Local(id) if *id == self.target) {
-                self.found = true;
-                return;
-            }
-            walk_hir_expr(self, e);
-        }
-    }
-    let mut f = Finder {
-        target,
-        found: false,
-    };
-    f.visit_expr(expr);
-    f.found
-}
-
 #[cfg(test)]
 mod tests {
     use axle_common::Mutability;
@@ -301,8 +270,9 @@ mod tests {
         RangeSignedness,
     };
 
-    use axle_hir::expr::{HirAssignExpr, HirLValue, HirRangeBinary};
+    use axle_hir::expr::{HirAssignExpr, HirExpr, HirLValue, HirRangeBinary};
     use axle_hir::stmt::{FillByte, HirArrayFillStmt, HirForOfStmt, HirVariableDecl};
+    use axle_hir::visitor::HirVisit;
 
     use super::*;
 
@@ -403,7 +373,7 @@ mod tests {
             aliases: AliasMap::build(&block),
             buf_counts: HashMap::new(),
             decls: Vec::new(),
-            ids: &mut NodeIdAllocator::new(HirNodeId::FIRST.0),
+            ids: &mut NodeIdAllocator::new(u32::from(HirNodeId::FIRST)),
         };
         p.rewrite_block(&mut block);
         assert_eq!(
@@ -431,7 +401,7 @@ mod tests {
             aliases: AliasMap::build(&block),
             buf_counts: HashMap::new(),
             decls: Vec::new(),
-            ids: &mut NodeIdAllocator::new(HirNodeId::FIRST.0),
+            ids: &mut NodeIdAllocator::new(u32::from(HirNodeId::FIRST)),
         };
         p.rewrite_block(&mut block);
         assert_eq!(
@@ -666,7 +636,7 @@ mod tests {
             aliases: AliasMap::build(&block),
             buf_counts: HashMap::new(),
             decls: Vec::new(),
-            ids: &mut NodeIdAllocator::new(HirNodeId::FIRST.0),
+            ids: &mut NodeIdAllocator::new(u32::from(HirNodeId::FIRST)),
         };
         p.rewrite_block(&mut block);
         assert_eq!(

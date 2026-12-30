@@ -429,6 +429,7 @@ impl HirType {
 mod tests {
     use super::*;
     use crate::ids::ArenaId;
+    use crate::positions::TypeParamIndex;
 
     const CLASS: TypeId = TypeId::new(3);
     const STATIC_LEN: u64 = 2;
@@ -484,7 +485,7 @@ mod tests {
             HirType::Tuple(vec![HirType::I32].into()),
             HirType::Future(boxed(HirType::I32)),
             HirType::Ptr(None),
-            HirType::TypeParam(0),
+            HirType::TypeParam(TypeParamIndex::new(0)),
         ] {
             assert!(
                 !ty.is_escapable_ref(),

@@ -7,6 +7,7 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
 use axle_hir_core::ops::CastKind;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::{AccessBytes, HirLenSource, IndexSignedness};
 
@@ -26,7 +27,7 @@ pub(super) enum CopySource {
     Field {
         of: Box<CopySource>,
         origin: TypeId,
-        index: u32,
+        index: FieldIndex,
         name: String,
         ty: HirType,
     },
@@ -122,10 +123,8 @@ impl CopySource {
         let Some(HirTypeDef::Struct { fields, .. }) = ctx.program.resolved_def(struct_id) else {
             return Vec::new();
         };
-        fields
-            .iter()
-            .zip(0u32..)
-            .map(|(field, index)| CopySource::Field {
+        FieldIndex::numbered(fields)
+            .map(|(index, field)| CopySource::Field {
                 of: Box::new(self.clone()),
                 origin: struct_id,
                 index,

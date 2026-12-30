@@ -66,63 +66,66 @@ impl WaitingTeardowns {
     }
 }
 
+/// A function or a type, as the reach climbs through both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Node {
+    Function(FunctionId),
+    Type(TypeId),
+}
+
 /// Who may run a release, one step up: the edges the reach climbs.
+#[derive(Default)]
 struct Releasers {
-    /// Functions first, by id; type `t` is node `functions + t`.
-    functions: u32,
-    above: HashMap<u32, Vec<u32>>,
+    above: HashMap<Node, Vec<Node>>,
 }
 
 impl Releasers {
     fn of(program: &HirProgram, traits: TraitPolicy<'_>) -> Result<Self, CfgError> {
         let calls = from_hir::build(program, EdgeSemantics::CallerFrameOnly, traits)?;
         let types = TypeEdges::of(program);
-        let mut releasers = Self {
-            functions: program.functions.len() as u32,
-            above: HashMap::new(),
-        };
-        for (ty, _) in &program.types {
-            let holder = releasers.type_node(*ty);
-            for &held in types.types_of(*ty) {
-                let held = releasers.type_node(held);
-                releasers.climb(held, holder);
+        let mut releasers = Self::default();
+        for (holder, _) in &program.types {
+            for &held in types.types_of(*holder) {
+                releasers.climb(Node::Type(held), Node::Type(*holder));
             }
         }
         for f in &program.functions {
-            for ty in BodyReferences::of(f).types {
-                let named = releasers.type_node(ty);
-                releasers.climb(named, f.id.0);
+            for named in BodyReferences::of(f).types {
+                releasers.climb(Node::Type(named), Node::Function(f.id));
             }
             if let Some(class) = f.kind.destructor_class() {
-                let class = releasers.type_node(class);
-                releasers.climb(f.id.0, class);
+                releasers.climb(Node::Function(f.id), Node::Type(class));
             }
         }
         for (callee, callers) in calls.graph.preds().iter().enumerate() {
             for &caller in callers {
-                releasers.climb(callee as u32, caller as u32);
+                releasers.climb(Self::called(callee), Self::called(caller));
             }
         }
         Ok(releasers)
     }
 
-    fn type_node(&self, ty: TypeId) -> u32 {
-        self.functions + ty.0
+    /// The function at `position` of the call graph, which numbers them by id.
+    fn called(position: usize) -> Node {
+        Node::Function(FunctionId::new(position as u32))
     }
 
-    fn climb(&mut self, from: u32, to: u32) {
+    fn climb(&mut self, from: Node, to: Node) {
         self.above.entry(from).or_default().push(to);
     }
 
     /// The functions a reach seeded by `destructors` climbs to.
     fn reaching(&self, destructors: Vec<FunctionId>) -> HashSet<FunctionId> {
-        let seeds = destructors.into_iter().map(|f| f.0);
-        dataflow::propagate(seeds, |node| {
+        let seeds = destructors.into_iter().map(Node::Function);
+        let reached = dataflow::propagate(seeds, |node| {
             self.above.get(&node).into_iter().flatten().copied()
-        })
-        .into_iter()
-        .filter(|&node| node < self.functions)
-        .map(FunctionId::new)
-        .collect()
+        });
+        reached
+            .into_iter()
+            .filter_map(|node| match node {
+                Node::Function(function) => Some(function),
+                Node::Type(_) => None,
+            })
+            .collect()
     }
 }

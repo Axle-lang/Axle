@@ -27,7 +27,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ty::{ArraySize, HirType};
 
 use axle_hir::pretty;
-use axle_hir::program::{HirProgram, HirTypeDef};
+use axle_hir::program::HirProgram;
 
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
@@ -35,7 +35,7 @@ use crate::hir_checks::harness;
 /// Reject every `T | null` whose `T` is a resource-owning value type.
 pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     for (_, def) in &program.types {
-        for field in fields_of(def) {
+        for field in def.declared_fields() {
             report_unrepresentable(program, &field.ty, field.span, errors);
         }
     }
@@ -48,20 +48,6 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
         }
         report_unrepresentable(program, &f.return_type, f.span, errors);
     });
-}
-
-/// The declared fields of a type that has any.
-///
-/// A `Trait` declares no storage, an `Alias` names another type, and an `Enum`'s
-/// payloads are `super::enum_payload`'s, which already refused a nullable reached
-/// through a variant.
-fn fields_of(def: &HirTypeDef) -> &[axle_hir::program::HirField] {
-    match def {
-        HirTypeDef::Struct { fields, .. }
-        | HirTypeDef::Class { fields, .. }
-        | HirTypeDef::Exception { fields, .. } => fields,
-        HirTypeDef::Trait { .. } | HirTypeDef::Enum { .. } | HirTypeDef::Alias { .. } => &[],
-    }
 }
 
 /// Emit `E0001` for every nullable **inside** `ty` whose payload is a
@@ -93,18 +79,18 @@ fn report_unrepresentable(
 fn owns_a_resource(program: &HirProgram, ty: &HirType) -> bool {
     match ty {
         HirType::User(id) => program.is_value_type(*id) && !program.is_inert_value_type(*id),
-        HirType::Tuple(items) => items.iter().any(|t| holds_a_resource(program, t)),
+        HirType::Tuple(items) => items.iter().any(|t| element_owns_a_resource(program, t)),
         HirType::Array {
             elem,
             size: ArraySize::Static(_),
-        } => holds_a_resource(program, elem),
+        } => element_owns_a_resource(program, elem),
         _ => false,
     }
 }
 
 /// Whether a value of `ty`, as an element of an inline aggregate, is or contains a
 /// resource.
-fn holds_a_resource(program: &HirProgram, ty: &HirType) -> bool {
+fn element_owns_a_resource(program: &HirProgram, ty: &HirType) -> bool {
     ty.names_heap_storage() || owns_a_resource(program, ty)
 }
 

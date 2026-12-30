@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use axle_hir_core::ids::{FunctionId, MethodId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::FieldSlot;
 use axle_interval::Interval;
 
@@ -97,7 +98,7 @@ impl CalleeSummaries {
             .collect();
         let mut field_windows = HashMap::new();
         for (origin, def) in &program.types {
-            for (index, _) in (0..).zip(def.declared_fields()) {
+            for (index, _) in FieldIndex::numbered(def.declared_fields()) {
                 let declared = program.field_window(*origin, index);
                 let Some(window) = declared.and_then(|field| field.window()) else {
                     continue;
@@ -130,7 +131,7 @@ impl CalleeSummaries {
 
     /// The window the field `index` of `origin` declares and every read of it
     /// holds, `None` for a field with none or one that excludes `0`.
-    pub(crate) fn field_window(&self, origin: TypeId, index: u32) -> Option<Interval> {
+    pub(crate) fn field_window(&self, origin: TypeId, index: FieldIndex) -> Option<Interval> {
         self.declared
             .field_windows
             .get(&FieldSlot { origin, index })
@@ -252,17 +253,18 @@ impl CalleeSummaries {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{BuiltinId, HirNodeId};
+    use axle_hir_core::positions::TraitMethodIndex;
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::HirExpr;
 
     use super::*;
 
-    const CLASS_A: TypeId = TypeId(40);
-    const CLASS_B: TypeId = TypeId(41);
-    const SLOT: MethodId = MethodId(0);
-    const FN_A: FunctionId = FunctionId(7);
-    const FN_B: FunctionId = FunctionId(8);
+    const CLASS_A: TypeId = TypeId::new(40);
+    const CLASS_B: TypeId = TypeId::new(41);
+    const SLOT: MethodId = MethodId::new(0);
+    const FN_A: FunctionId = FunctionId::new(7);
+    const FN_B: FunctionId = FunctionId::new(8);
 
     fn method(class: TypeId) -> HirCallTarget {
         HirCallTarget::Method {
@@ -310,7 +312,7 @@ mod tests {
     fn test_return_range_slot_outside_the_table_is_top() {
         let callees = two_classes();
         assert_eq!(
-            callees.return_range(&method(TypeId(99)), &[Interval::constant(0)]),
+            callees.return_range(&method(TypeId::new(99)), &[Interval::constant(0)]),
             Interval::top()
         );
     }
@@ -381,7 +383,7 @@ mod tests {
         let targets = [
             HirCallTarget::TraitMethod {
                 trait_id: CLASS_A,
-                method_index: 0,
+                method_index: TraitMethodIndex::new(0),
             },
             indirect,
             HirCallTarget::Constructor(CLASS_A),
@@ -397,12 +399,12 @@ mod tests {
         }
     }
 
-    const FIELD_CLASS: TypeId = TypeId(50);
+    const FIELD_CLASS: TypeId = TypeId::new(50);
 
     fn slot(index: u32) -> FieldSlot {
         FieldSlot {
             origin: FIELD_CLASS,
-            index,
+            index: FieldIndex::new(index),
         }
     }
 
@@ -411,7 +413,7 @@ mod tests {
         let callees =
             CalleeSummaries::default().with_field_windows([(slot(0), Interval::range(0, 27))]);
         assert_eq!(
-            callees.field_window(FIELD_CLASS, 0),
+            callees.field_window(FIELD_CLASS, FieldIndex::new(0)),
             Some(Interval::range(0, 27))
         );
     }
@@ -422,8 +424,8 @@ mod tests {
             (slot(0), Interval::range(1, 5)),
             (slot(1), Interval::range(-5, -1)),
         ]);
-        assert_eq!(callees.field_window(FIELD_CLASS, 0), None);
-        assert_eq!(callees.field_window(FIELD_CLASS, 1), None);
+        assert_eq!(callees.field_window(FIELD_CLASS, FieldIndex::new(0)), None);
+        assert_eq!(callees.field_window(FIELD_CLASS, FieldIndex::new(1)), None);
     }
 
     #[test]

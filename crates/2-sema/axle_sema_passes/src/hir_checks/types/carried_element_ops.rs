@@ -73,7 +73,7 @@ struct Unlowerable {
 pub(crate) struct UnemittableBodies {
     direct: HashMap<FunctionId, Unlowerable>,
     calls_of: HashMap<FunctionId, Vec<FunctionId>>,
-    tainted: HashSet<u32>,
+    tainted: HashSet<FunctionId>,
 }
 
 impl UnemittableBodies {
@@ -92,13 +92,13 @@ impl UnemittableBodies {
             .iter()
             .map(|f| (f.id, callees(program, f)))
             .collect();
-        let mut callers_of: HashMap<u32, Vec<u32>> = HashMap::new();
+        let mut callers_of: HashMap<FunctionId, Vec<FunctionId>> = HashMap::new();
         for (caller, callees) in &calls_of {
             for callee in callees {
-                callers_of.entry(callee.0).or_default().push(caller.0);
+                callers_of.entry(*callee).or_default().push(*caller);
             }
         }
-        let tainted: HashSet<u32> = propagate(direct.keys().map(|f| f.0), |f| {
+        let tainted: HashSet<FunctionId> = propagate(direct.keys().copied(), |f| {
             callers_of.get(&f).cloned().unwrap_or_default()
         });
         Self {
@@ -111,7 +111,7 @@ impl UnemittableBodies {
     /// Whether `f` cannot be emitted: it performs such an operation or calls
     /// a carried body that does.
     pub(crate) fn holds(&self, f: FunctionId) -> bool {
-        self.tainted.contains(&f.0)
+        self.tainted.contains(&f)
     }
 
     /// The operation `f` reaches, following tainted callees until one performs
@@ -123,14 +123,14 @@ impl UnemittableBodies {
             if let Some(found) = self.direct.get(&current) {
                 return Some(found);
             }
-            if !self.tainted.contains(&current.0) || !seen.insert(current) {
+            if !self.tainted.contains(&current) || !seen.insert(current) {
                 return None;
             }
             current = *self
                 .calls_of
                 .get(&current)?
                 .iter()
-                .find(|callee| self.tainted.contains(&callee.0))?;
+                .find(|callee| self.tainted.contains(callee))?;
         }
     }
 }

@@ -234,7 +234,7 @@ impl<'a> FieldName<'a> {
     /// The names `types` declares for `site`, or a placeholder for an index
     /// the holder does not declare.
     fn of(types: &'a [(TypeId, HirTypeDef)], site: &FieldSite) -> Self {
-        let Some((_, def)) = types.get(site.holder.0 as usize) else {
+        let Some((_, def)) = types.get(site.holder.index()) else {
             return FieldName {
                 holder: UNNAMED,
                 field: UNNAMED,
@@ -242,7 +242,7 @@ impl<'a> FieldName<'a> {
         };
         let field = def
             .declared_fields()
-            .get(site.field as usize)
+            .get(site.field.index())
             .map_or(UNNAMED, |field| field.name.as_str());
         FieldName {
             holder: def.name(),

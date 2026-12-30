@@ -311,7 +311,7 @@ Samples: `tests/samples/compile_fail/import_errors/`.
 
 | Code | Meaning | Message | Emitted by | Held by sample |
 |---|---|---|---|---|
-| E0037 | An arithmetic (`+ - * / %`), comparison (`== != < <= > >=`) or bitwise (`& \| ^`) operator whose two integer operands differ in signedness; also an implicit conversion across signedness at a `let`, an argument, or a return | `cannot mix `{signed_ty}` and `{unsigned_ty}` in one operation: one is signed, the other is not` | `assignability::join_numeric` (verdict `NumericJoin`), reported by `hir_builder/expr/binary/mod.rs` (`report_signedness_mix`) | `types/signed_unsigned_mix.axle` |
+| E0037 | An arithmetic (`+ - * / %`), comparison (`== != < <= > >=`) or bitwise (`& \| ^`) operator whose two integer operands differ in signedness; also an implicit conversion across signedness at a `let`, an argument, or a return | `cannot mix `{signed_ty}` and `{unsigned_ty}` in one operation: one is signed, the other is not` | `HirType::join_numeric` (verdict `NumericJoin`), reported by `hir_builder/expr/binary/mod.rs` (`report_signedness_mix`) | `types/signed_unsigned_mix.axle` |
 
 ```axle
 fn main() : i32 {

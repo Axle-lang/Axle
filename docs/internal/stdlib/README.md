@@ -107,10 +107,8 @@ Raw foreign bindings live **once**, in dedicated binding modules under
 - `ffi/{panic,path,file,env,args}.axle` — `axle_rt_*` runtime shims, one module per theme
   (panic reporter, path metadata / cwd / exe-path, file open, environment, command line; see [`../runtime/README.md`](../runtime/README.md)).
 
-Three watchdogs hold the layering: `axle_internal_lint` `single-libc-binding` (one
-`@link(symbol = …)` binding per libc/libm symbol, under `ffi/`),
-`check_no_raw_ptr_outside_unsafe.sh` (every `as ptr` cast in `.axle`
-sources sits in an `unsafe { … }` block), and
+Two checks hold the layering: `axle_internal_lint` `single-libc-binding` (one
+`@link(symbol = …)` binding per libc/libm symbol, under `ffi/`) and
 `check_facade_delegates.sh` (a static façade class — `Random`, `Float`, `Char`
 — never re-declares an `extern "C" fn` its module already exposes as a free
 fn; it delegates, so one FFI symbol keeps one Axle-side contract).

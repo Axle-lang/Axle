@@ -53,7 +53,7 @@ pub(crate) fn heap_alloc<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     site: AllocSite<'_>,
 ) -> Result<Value<'ctx>, CodegenError> {
-    if cg.is_stdlib_handle(site.ty) {
+    if read::class::is_stdlib_handle(cg, site.ty) {
         return stdlib_handle_new(cg, site.ty, site.args);
     }
     lower_alloc(cg, AllocKind::Heap, site)
@@ -211,7 +211,8 @@ fn construct_into<'ctx, 'hir>(
     if read::class::needs_zero_init(cg, ty) {
         cg.emit_memset_zero(ptr, st)?;
     }
-    if is_class(cg, ty) {
+    let carries_a_runtime_tag = cg.class_def(ty).is_some();
+    if carries_a_runtime_tag {
         cg.stamp_tag(st, ptr, ty)?;
     }
     if let Some(ctor) = pending {
@@ -336,18 +337,6 @@ fn stdlib_handle_new<'ctx, 'hir>(
         .ir()
         .call(fn_val, &lowered, labels::LL_STDLIB_HANDLE_NEW)?;
     cg.call_basic_value(site, "stdlib handle `_new` must return an i64")
-}
-
-// ─────────────────────────────────────────────────────────────────
-// Small helpers
-// ─────────────────────────────────────────────────────────────────
-
-/// Whether `ty` is a class, the only kind that carries a runtime tag to stamp
-/// ([`ProgramCodegen::stamp_tag`], into the `__type_id` slot
-/// `decl_types::declare_all` places). Structs, enums, traits and aliases do
-/// not.
-fn is_class(cg: &ProgramCodegen, ty: TypeId) -> bool {
-    cg.class_def(ty).is_some()
 }
 
 #[cfg(test)]

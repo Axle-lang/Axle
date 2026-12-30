@@ -15,6 +15,7 @@ use std::mem;
 use std::sync::Arc;
 
 use axle_hir_core::ids::{HirNodeId, LocalId, StringId, TypeId};
+use axle_hir_core::positions::TypeParamIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::CallReturn;
 
@@ -157,7 +158,7 @@ impl LowerCtx {
             naming: NamingCache::default(),
             declared_types: HashSet::new(),
             stdlib_meta: Arc::new(StdlibMetadata::empty()),
-            node_ids: NodeIdAllocator::new(HirNodeId::FIRST.0),
+            node_ids: NodeIdAllocator::new(u32::from(HirNodeId::FIRST)),
             fn_ctx: FunctionCtx::fresh(),
             type_param_scope: Vec::new(),
             generics: GenericsCtx::default(),
@@ -256,7 +257,7 @@ impl LowerCtx {
     /// `Some(idx)` if `name` is in the current type-param scope —
     /// returned `idx` is the position in the scope (used to build
     /// `HirType::TypeParam(idx)`).
-    pub(crate) fn lookup_type_param(&self, name: &str) -> Option<u32> {
+    pub(crate) fn lookup_type_param(&self, name: &str) -> Option<TypeParamIndex> {
         types::type_param_index(&self.type_param_scope, name)
     }
 
@@ -441,9 +442,12 @@ mod tests {
         // nodes built outside lowering; local and param ids have no such
         // sentinel and start at zero.
         assert_eq!(ctx.alloc_hir_node_id(), HirNodeId::FIRST);
-        assert_eq!(ctx.alloc_hir_node_id().0, HirNodeId::FIRST.0 + 1);
-        assert_eq!(ctx.alloc_local_id().0, 0);
-        assert_eq!(ctx.alloc_param_id().0, 0);
+        assert_eq!(
+            u32::from(ctx.alloc_hir_node_id()),
+            u32::from(HirNodeId::FIRST) + 1
+        );
+        assert_eq!(u32::from(ctx.alloc_local_id()), 0);
+        assert_eq!(u32::from(ctx.alloc_param_id()), 0);
     }
 
     /// The dispensation is bounded by what is *knowable*, not by who is

@@ -23,6 +23,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::HirFunctionKind;
 
@@ -163,7 +164,7 @@ fn released_by_tail(
 pub(super) struct FieldsKeptByBody<'a> {
     self_param: ParamId,
     ownership: &'a OwnershipFacts,
-    kept: HashSet<u32>,
+    kept: HashSet<FieldIndex>,
 }
 
 impl<'a> FieldsKeptByBody<'a> {
@@ -171,7 +172,7 @@ impl<'a> FieldsKeptByBody<'a> {
         f: &HirFunction,
         self_param: ParamId,
         ownership: &'a OwnershipFacts,
-    ) -> HashSet<u32> {
+    ) -> HashSet<FieldIndex> {
         let mut finder = FieldsKeptByBody {
             self_param,
             ownership,
@@ -190,7 +191,7 @@ impl<'a> FieldsKeptByBody<'a> {
     }
 
     /// The flattened index of `expr` when it reads a whole field of `self`.
-    fn self_field(&self, expr: &HirExpr) -> Option<u32> {
+    fn self_field(&self, expr: &HirExpr) -> Option<FieldIndex> {
         match &expr.peel_casts().kind {
             HirExprKind::Field(field) | HirExprKind::SafeField(field)
                 if self.is_self(&field.receiver) =>

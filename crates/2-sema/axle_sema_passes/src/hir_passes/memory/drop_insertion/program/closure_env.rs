@@ -23,6 +23,7 @@
 use std::collections::HashMap;
 
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{EnvTier, HirCallTarget, HirClosure, HirExpr, HirExprKind, OwnedEnvField};
@@ -53,11 +54,11 @@ pub(in super::super) struct ClosureEnvDrop {
 #[derive(Clone, Copy)]
 pub(in super::super) struct ClosureReturns<'a> {
     pub(in super::super) facts: &'a OwnershipFacts,
-    /// By `FunctionId.0`.
+    /// By `FunctionId`.
     pub(in super::super) environments: &'a [Option<ClosureEnvDrop>],
 }
 
-/// Per-function `returns_owned_closure[fid.0]`: the teardown a caller owes for
+/// Per-function `returns_owned_closure[fid.index()]`: the teardown a caller owes for
 /// the environment of the function value it is handed, `None` when some return
 /// may hand back an environment another name releases, or when none has one.
 ///
@@ -89,7 +90,7 @@ pub(super) fn compute_returns_owned_closure(
     }
     for f in &program.functions {
         if matches!(f.return_type, HirType::Function(_)) {
-            let handed_over = environments[f.id.0 as usize].is_some();
+            let handed_over = environments[f.id.index()].is_some();
             note_environment_release(ReleaseSite::Function(f.id), handed_over);
         }
     }
@@ -122,7 +123,7 @@ impl ClosureReturns<'_> {
             HirExprKind::Call(call) => self
                 .facts
                 .resolve(&call.target)
-                .and_then(|fid| self.environments.get(fid as usize)?.clone())
+                .and_then(|fid| self.environments.get(fid.index())?.clone())
                 .map_or(ClosureSource::Foreign, ClosureSource::Owned),
             _ => ClosureSource::Foreign,
         }
@@ -306,13 +307,10 @@ impl HirVisit for ClosureNames<'_> {
 /// the capture's stamps, never re-derived from the field type.
 pub(super) fn closure_env_drop(c: &HirClosure) -> ClosureEnvDrop {
     let field_tys = c.captures.iter().map(|cap| cap.ty.clone()).collect();
-    let owned_fields = c
-        .captures
-        .iter()
-        .enumerate()
+    let owned_fields = FieldIndex::numbered(&c.captures)
         .filter(|(_, cap)| cap.refcount_on_capture)
-        .map(|(i, cap)| OwnedEnvField {
-            index: i as u32,
+        .map(|(index, cap)| OwnedEnvField {
+            index,
             class_id: cap.ty.peel_class_id(),
             nullability: cap.nullability,
         })
@@ -339,7 +337,7 @@ mod tests {
             .find(|f| f.name == name)
             .expect("the fixture declares the function");
         with_program_tables(program, |tables| {
-            tables.returns_owned_closure[function.id.0 as usize].is_some()
+            tables.returns_owned_closure[function.id.index()].is_some()
         })
     }
 
@@ -392,7 +390,7 @@ fn subject(c : i64, k : i64, theirs : (i64) => i64) : (i64) => i64 {{ {body} }}
         ClosureEnvDrop {
             field_tys: vec![HirType::I64; field as usize + 1],
             owned_fields: vec![OwnedEnvField {
-                index: field,
+                index: FieldIndex::new(field),
                 class_id: None,
                 nullability: Default::default(),
             }],

@@ -4,6 +4,7 @@
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::MonitorExclusion;
 
@@ -191,7 +192,7 @@ pub struct HirCatchClause {
     /// reads GEP from, instead of a per-invocation entry alloca that a
     /// resume across a suspension would not preserve.
     #[serde(default)]
-    pub frame_field: Option<u32>,
+    pub frame_field: Option<FieldIndex>,
     /// `true` when sema proved the caught exception pointer does **not**
     /// escape the handler — the binding is only read to reach its fields
     /// (`e.message`) and is never aliased into storage that outlives the

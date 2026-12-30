@@ -134,9 +134,18 @@ buffer) is not a constant and needs the relational class-invariant path below.
 
 ### What a range is keyed on
 
-The subject of a narrowing is a **binding**: a `PlaceKey` that is a `Local` or a
-`Param`, the same sum the null and type scopes key on. A parameter carries a range
-exactly as a local does, and dies on a write exactly as one does. The write side
+The subject of a narrowing is a **binding**: a local or a parameter, the
+[`Binding`](/crates/0-base/axle_hir/src/expr/places/place_root.rs) the null and
+type scopes key on too. A parameter carries a range exactly as a local does, and
+loses it on a write exactly as one does.
+
+```
+ Binding::named_by(expr)      if (i < n)       which name a proof is about   ─┐
+ Binding::stored_by(target)   i = k;           which name loses its proofs   ─┼─► BoundsScope
+                                                                              ├─► NullScope
+                                                                              └─► TypeScope
+```
+ The write side
 is what makes it sound: `while (n > 0) { … n = n / 10; }` proves `n > 0` at the
 top of each iteration and nothing after the assignment.
 
@@ -166,7 +175,7 @@ sound.
 the binding it names: a store through the pointer can move `x` past a proof made
 earlier.
 
-`&arr[i]` and `&obj.f` invalidate **nothing**, because `place_key_of` names a
+`&arr[i]` and `&obj.f` invalidate **nothing**, because `Binding::named_by` names a
 binding (`Local` / `Param`) and nothing else. That is deliberate, and sound on
 today's facts rather than on principle: what those two hand out is one element's
 or one field's real address, and no fact reachable here is stated about either.
@@ -179,7 +188,7 @@ or one field's real address, and no fact reachable here is stated about either.
 
 A fact keyed on an element or a field *value* **in the scope** — an interval for
 `arr[i]`, a length read out of a field — makes this a hole the moment it lands.
-Closing it means giving `place_key_of` a key for that shape, never adding a case
+Closing it means a key for that shape, never adding a case
 at the store.
 
 ### Who reads the range

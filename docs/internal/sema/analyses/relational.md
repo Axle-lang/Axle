@@ -169,7 +169,6 @@ The kernel domain `crates/2-sema/axle_sema_kernel/src/relational/` holds:
 |---|---|
 | `relational/domain/terms.rs` | `Term` (incl. `PlaceField` / `ContainerSize`), `Place`, `Rel`, `KeyMap` — the vocabulary |
 | `relational/domain/decompose.rs` + `decompose/{conditions,operands,extremum}.rs` | HIR condition → difference constraints, split as listed below the table |
-| `relational/domain/ty_facts.rs` | the two type questions the rest of the pass asks: the width of a machine integer, the class behind a container-typed value |
 | `relational/graph/cfg.rs` + `graph/cfg/{shape,stmt,expr,queries,wire,access_fact,assign_facts,window_scan,extremum,tests}.rs` | the constraint-CFG builder, split by responsibility, as listed below the table |
 | `relational/graph/cfg_types.rs` | the per-node `Payload` the builder produces and the solver reads — data only |
 | `relational/graph/{extract,record,seed,field_barrier}.rs` | shape extraction, access records, assign seeds, the constructs that could rebind a `self` field unseen |
@@ -351,6 +350,5 @@ The sample pairs include, for example:
 **Relations across a cast or a sum of two tracked terms**
 
 - **State:** Sums are answered by splitting into two differences (`sum_ub`), not
-  stored; casts are peeled where `ty_facts` allows.
-- **Where it would plug in:** `axle_sema_kernel::bounds::sum_ub` and
-  `relational/domain/ty_facts.rs`.
+  stored; casts are peeled at the comparison that reads them.
+- **Where it would plug in:** `axle_sema_kernel::bounds::sum_ub`.

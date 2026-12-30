@@ -6,7 +6,7 @@
 //! the scope stack it pushes and pops, the program-level tables it reads, and
 //! the [`axle_sema_ownership::ledger::ReleaseLedger`] that arbitrates who
 //! releases what. The steps themselves live in sibling modules
-//! (`walk::stmt`, `walk::decl`, `emit_dec`, `field_store`, `walker_ops`, …)
+//! (`walk::stmt`, `walk::decl`, `walk::emit_dec`, `fields::field_store`, …)
 //! as inherent `impl Walker` blocks; what is here is the state, and
 //! `walk::rewrite` is the block walk that owns the scope stack's balance.
 //! `walk::for_function` builds one.
@@ -28,7 +28,7 @@ use axle_hir_core::verdict::{MachineForm, PointerNullability};
 
 use axle_hir::build::NodeBuilder;
 use axle_hir::expr::UnwindCleanups;
-use axle_hir::program::{HirFunction, NodeIdAllocator};
+use axle_hir::program::NodeIdAllocator;
 use axle_hir::stmt::HirStmt;
 
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
@@ -58,37 +58,14 @@ use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReaders, ReleasePlan, Withheld,
 };
 use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
+use crate::hir_passes::memory::drop_insertion::position::BlockPosition;
 use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
-use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
+use crate::hir_passes::memory::drop_insertion::program::collectors::RootedField;
 use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramTables;
 use crate::hir_passes::memory::drop_insertion::reclaim::string_reclaim::StringAccumulators;
 use crate::hir_passes::memory::drop_insertion::reclaim::turns::leaving::LeavingValues;
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::TryFrame;
 use crate::hir_passes::LocalMinter;
-
-/// Whether the value of the block the walk is about to enter is read.
-///
-/// A block's tail is its value, and an assignment in tail position is typed by
-/// its target, so a tail store may be lifted into a statement only where nobody
-/// reads the block's value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in super::super) enum BlockPosition {
-    /// A branch, a loop body, a `try` body: the tail's value is dropped.
-    Statement,
-    /// A block expression, or the body of a function that returns a value.
-    Value,
-}
-
-impl BlockPosition {
-    /// The position of `f`'s own body.
-    pub(super) fn of_body(f: &HirFunction) -> Self {
-        if f.body_yields_value() {
-            Self::Value
-        } else {
-            Self::Statement
-        }
-    }
-}
 
 /// Whether the code being walked is replayed by an unwind edge.
 ///
@@ -116,7 +93,7 @@ pub(in super::super) struct Walker<'a> {
     /// The entry bindings minted for the `own` parameters this scope is the
     /// sole owner of — see [`Self::enter_body`].
     ///
-    /// `register_owned_object_cleanup` reads it: an object reaching it through
+    /// `file_object_release` reads it: an object reaching it through
     /// one of these carries a provenance the initialiser's *shape* cannot show,
     /// a bare parameter being neither an allocation nor a call.
     pub(in super::super) adopted_params: HashSet<LocalId>,
@@ -255,7 +232,7 @@ pub(in super::super) struct Walker<'a> {
     /// Projection-alias locals of an owned-array field (`let old = self.f`).
     /// Reassigning `self.f` displaces that buffer, so the alias is offered its
     /// release, owed at its own scope exit (`field_store`).
-    pub(in super::super) field_aliases: HashMap<(PlaceRoot, u32), FieldReaders>,
+    pub(in super::super) field_aliases: HashMap<RootedField, FieldReaders>,
     /// Whether a field holds a value before a store, in this function.
     pub(in super::super) field_stores: FieldStoreRule,
     /// The fields this constructor releases when it raises after writing them.

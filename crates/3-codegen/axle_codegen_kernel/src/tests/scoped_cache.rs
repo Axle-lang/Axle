@@ -18,7 +18,7 @@ use crate::caches::{BlockScoped, CacheScope, DenseMap, FnScoped, ScopedCache, Sc
 #[derive(Default)]
 struct Caches {
     loads: BlockScoped<HashMap<u32, u64>>,
-    addresses: BlockScoped<DenseMap<u64>>,
+    addresses: BlockScoped<DenseMap<u32, u64>>,
     dominating: FnScoped<HashMap<u32, u64>>,
 }
 
@@ -247,7 +247,7 @@ fn test_every_clearable_container_reports_and_drops_its_own_entries() {
     let mut set: BlockScoped<HashSet<u32>> = BlockScoped::default();
     let mut list: BlockScoped<Vec<u32>> = BlockScoped::default();
     let mut slot: FnScoped<Option<u32>> = FnScoped::default();
-    let mut dense: FnScoped<DenseMap<u64>> = FnScoped::default();
+    let mut dense: FnScoped<DenseMap<u32, u64>> = FnScoped::default();
 
     map.insert(1, 1);
     set.insert(1);

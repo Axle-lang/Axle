@@ -33,6 +33,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_common::OwnershipKind;
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::verdict::{ContainerMove, FieldSlot};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
@@ -51,7 +52,7 @@ enum Wrote {
     Unique,
     /// A read of one of this function's `own` or container-consumed parameters:
     /// the caller gave the reference up, provided this store is its only reader.
-    OwnParam(u32),
+    OwnParam(ParamId),
     /// Anything else — an element read, a borrowed parameter, a field, a call
     /// nothing proves.
     Shared,
@@ -82,7 +83,7 @@ pub(crate) fn fields_with_shared_slots(
                     p.ownership == OwnershipKind::Owned
                         || p.container_move == ContainerMove::Consumes
                 })
-                .map(|p| p.id.0)
+                .map(|p| p.id)
                 .collect(),
             param_reads: HashMap::new(),
             stores: Vec::new(),
@@ -105,10 +106,10 @@ pub(crate) fn fields_with_shared_slots(
 /// One function's walk: every store into a field's element, and how many times
 /// each parameter is read.
 struct Scan<'a> {
-    clean: &'a HashSet<u32>,
+    clean: &'a HashSet<LocalId>,
     callees: CalleeReturns<'a>,
-    own_params: HashSet<u32>,
-    param_reads: HashMap<u32, usize>,
+    own_params: HashSet<ParamId>,
+    param_reads: HashMap<ParamId, usize>,
     stores: Vec<(FieldSlot, Wrote)>,
 }
 
@@ -119,7 +120,7 @@ impl Scan<'_> {
             return Wrote::Unique;
         }
         match &v.kind {
-            HirExprKind::Param(id) if self.own_params.contains(&id.0) => Wrote::OwnParam(id.0),
+            HirExprKind::Param(id) if self.own_params.contains(id) => Wrote::OwnParam(*id),
             _ if self.callees.hands_over_value(v) => Wrote::Unique,
             _ => Wrote::Shared,
         }
@@ -129,7 +130,7 @@ impl Scan<'_> {
 impl HirVisit for Scan<'_> {
     fn visit_expr(&mut self, expr: &HirExpr) {
         match &expr.kind {
-            HirExprKind::Param(id) => *self.param_reads.entry(id.0).or_default() += 1,
+            HirExprKind::Param(id) => *self.param_reads.entry(*id).or_default() += 1,
             HirExprKind::Assign(assign) => {
                 if let HirLValue::Index { receiver, .. } = &assign.target {
                     if let HirExprKind::Field(field) = &receiver.peel_transparent().kind {

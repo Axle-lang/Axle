@@ -243,14 +243,14 @@ impl<'ctx> ScopeStacks<'ctx> {
         !self.try_catch_stack.is_empty()
     }
 
-    /// Register `withheld` as what the site routing into the innermost `try`
+    /// Record `withheld` as what the site routing into the innermost `try`
     /// scope owes as its exception leaves each open `try`; `None` when it owes
     /// nothing.
     ///
     /// The levels are sema's, one per `try` it saw around the site. They are
     /// replayed against the scopes open here, so a count that differs is
     /// refused rather than replayed one scope off.
-    pub(crate) fn register_exit_release(
+    pub(crate) fn record_withheld_releases(
         &mut self,
         withheld: &[WithheldLevel],
     ) -> Result<Option<ExitReleaseId>, CodegenError> {
@@ -518,9 +518,9 @@ mod tests {
     /// With no `try` open there is no frame to register into: the stacks being
     /// out of step is reported, not read as "owes nothing".
     #[test]
-    fn test_register_exit_release_without_an_open_try_is_reported() {
+    fn test_record_withheld_releases_without_an_open_try_is_reported() {
         let mut stacks = ScopeStacks::default();
-        assert!(stacks.register_exit_release(&cleanup()).is_err());
+        assert!(stacks.record_withheld_releases(&cleanup()).is_err());
     }
 
     /// Handing a closed `try`'s releases to an enclosing one that is not open
@@ -539,19 +539,19 @@ mod tests {
 
     /// A site that owes nothing registers nothing and takes no id.
     #[test]
-    fn test_register_exit_release_of_nothing_registers_nothing() {
+    fn test_record_withheld_releases_of_nothing_registers_nothing() {
         let mut stacks = ScopeStacks::default();
-        assert_eq!(stacks.register_exit_release(&[]).ok(), Some(None));
+        assert_eq!(stacks.record_withheld_releases(&[]).ok(), Some(None));
     }
 
     /// Two registrations in one function get distinct ids, the first being `1`
     /// — `0` is the selector of an exception that owes nothing.
     #[test]
-    fn test_register_exit_release_numbers_sites_from_one() {
+    fn test_record_withheld_releases_numbers_sites_from_one() {
         let mut stacks = ScopeStacks::default();
         stacks.exit_releases.push(Vec::new());
-        let first = stacks.register_exit_release(&cleanup()).ok().flatten();
-        let second = stacks.register_exit_release(&cleanup()).ok().flatten();
+        let first = stacks.record_withheld_releases(&cleanup()).ok().flatten();
+        let second = stacks.record_withheld_releases(&cleanup()).ok().flatten();
         assert_eq!(first.map(ExitReleaseId::selector), Some(1));
         assert_eq!(second.map(ExitReleaseId::selector), Some(2));
     }
@@ -559,12 +559,12 @@ mod tests {
     /// The site registered is the one the innermost `try` replays: it lands in
     /// that frame's list, in registration order.
     #[test]
-    fn test_register_exit_release_lists_sites_in_the_innermost_frame() {
+    fn test_record_withheld_releases_lists_sites_in_the_innermost_frame() {
         let mut stacks = ScopeStacks::default();
         stacks.exit_releases.push(Vec::new());
         stacks.exit_releases.push(Vec::new());
         let id = stacks
-            .register_exit_release(&cleanup_under_two_tries())
+            .record_withheld_releases(&cleanup_under_two_tries())
             .ok()
             .flatten();
         let innermost = stacks.innermost_exit_releases().expect("a frame is open");
@@ -584,11 +584,11 @@ mod tests {
     /// refused: replayed one scope off, a level would release a local a handler
     /// still reads.
     #[test]
-    fn test_register_exit_release_with_levels_out_of_step_is_reported() {
+    fn test_record_withheld_releases_with_levels_out_of_step_is_reported() {
         let mut stacks = ScopeStacks::default();
         stacks.exit_releases.push(Vec::new());
         let err = stacks
-            .register_exit_release(&cleanup_under_two_tries())
+            .record_withheld_releases(&cleanup_under_two_tries())
             .expect_err("two levels under one open `try`");
         assert_eq!(
             err.to_string(),
@@ -604,7 +604,7 @@ mod tests {
         stacks.exit_releases.push(Vec::new());
         stacks.exit_releases.push(Vec::new());
         stacks
-            .register_exit_release(&cleanup_under_two_tries())
+            .record_withheld_releases(&cleanup_under_two_tries())
             .expect("the levels match the open scopes");
         let mut releases = stacks.exit_releases.pop().expect("the inner frame");
         let release = releases.first_mut().expect("one site registered");
@@ -616,10 +616,10 @@ mod tests {
     /// Ids run out before they wrap onto `0`: the exhaustion is reported rather
     /// than reusing a selector that names no site.
     #[test]
-    fn test_register_exit_release_past_the_last_id_is_reported() {
+    fn test_record_withheld_releases_past_the_last_id_is_reported() {
         let mut stacks = ScopeStacks::default();
         stacks.exit_releases.push(Vec::new());
         stacks.last_exit_release = Some(ExitReleaseId(NonZeroU32::MAX));
-        assert!(stacks.register_exit_release(&cleanup()).is_err());
+        assert!(stacks.record_withheld_releases(&cleanup()).is_err());
     }
 }

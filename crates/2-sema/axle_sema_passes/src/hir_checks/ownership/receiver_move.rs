@@ -50,12 +50,10 @@
 use axle_hir_core::ids::{LocalId, ParamId};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, PlaceRef};
-use axle_hir::program::{HirFunction, HirProgram};
+use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::HirVisit;
 
-use axle_sema_facts::ownership::escape;
-use axle_sema_facts::ownership::param::store_away::outlives_the_binding;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::place_aliases::{AliasWalk, PlaceAliases};
@@ -102,8 +100,8 @@ fn receiver_is_consumed_by_user_drop(
     param
         .ty
         .peel_class_id()
-        .and_then(|class| program.types.get(class.0 as usize))
-        .and_then(|(_, def)| def.class_facts())
+        .and_then(|class| program.try_type_def(class))
+        .and_then(HirTypeDef::class_facts)
         .is_some_and(|facts| facts.finalization.runs_user_code())
 }
 
@@ -140,7 +138,7 @@ impl ReceiverMove<'_> {
         if !self.consumed_with_user_drop {
             return;
         }
-        if escape::for_each_value_out(value, |branch| self.refuse_if_returned(branch)) {
+        if value.for_each_value_out(|branch| self.refuse_if_returned(branch)) {
             return;
         }
         if !self.facts.store_consumes(&value.ty) {
@@ -229,7 +227,7 @@ impl HirVisit for ReceiverMove<'_> {
             }
         }
         if let HirExprKind::Assign(a) = &expr.kind {
-            if outlives_the_binding(&a.target) && self.facts.store_consumes(&a.value.ty) {
+            if a.target.is_memory_place() && self.facts.store_consumes(&a.value.ty) {
                 self.refuse_if_receiver_field(&a.value);
             }
         }

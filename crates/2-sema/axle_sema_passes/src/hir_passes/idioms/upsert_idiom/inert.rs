@@ -162,6 +162,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, StringId, TypeId};
     use axle_hir_core::ops::{ArithOp, CompoundOp, UnaryOp};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -339,7 +340,7 @@ mod tests {
     fn test_inert_refuses_a_field_write_through_the_receiver() {
         let target = HirLValue::Field {
             receiver: Box::new(local(RECV)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         };

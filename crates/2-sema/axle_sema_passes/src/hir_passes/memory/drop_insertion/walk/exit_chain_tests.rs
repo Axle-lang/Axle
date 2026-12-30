@@ -69,7 +69,7 @@ fn shown(stmt: &HirStmt) -> String {
             HirExprKind::IntLiteral(n) => format!("mark{n}"),
             HirExprKind::Call(_) => "call".to_string(),
             HirExprKind::RefcountDec { inner, .. } => match inner.kind {
-                HirExprKind::Local(local) => format!("drop{}", local.0),
+                HirExprKind::Local(local) => format!("drop{local}"),
                 _ => "drop?".to_string(),
             },
             _ => "expr?".to_string(),

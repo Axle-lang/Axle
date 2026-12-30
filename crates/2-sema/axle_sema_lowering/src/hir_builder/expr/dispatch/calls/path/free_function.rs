@@ -178,8 +178,7 @@ fn monomorphised_target(
 /// answers `false`.
 fn is_generic(ctx: &LowerCtx, fid: FunctionId) -> bool {
     ctx.program
-        .functions
-        .get(fid.0 as usize)
+        .try_function(fid)
         .is_some_and(|f| !f.type_params.is_empty())
 }
 
@@ -188,8 +187,7 @@ fn is_generic(ctx: &LowerCtx, fid: FunctionId) -> bool {
 /// E0006 rather than a spurious "cannot infer type argument".
 fn takes_arity(ctx: &LowerCtx, fid: FunctionId, arity: usize) -> bool {
     ctx.program
-        .functions
-        .get(fid.0 as usize)
+        .try_function(fid)
         .is_some_and(|f| f.params.len() == arity)
 }
 

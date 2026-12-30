@@ -1,4 +1,5 @@
 use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{BoundsCheckPolicy, RangeSignedness};
@@ -19,10 +20,10 @@ const BOUND: u32 = 7;
 /// A local the fixtures store through or into.
 const STORED: u32 = 9;
 /// The induction every fixture loop counts with.
-const INDUCTION: u32 = 3;
+const INDUCTION: LocalId = LocalId::new(3);
 /// The field index and owner a field-end fixture reads.
 const FIELD_INDEX: u32 = 1;
-const FIELD_OWNER: u32 = 1;
+const FIELD_OWNER: TypeId = TypeId::new(1);
 
 fn expr(kind: HirExprKind) -> HirExpr {
     HirExpr::new(HirNodeId::new(0), sp(), HirType::I32, kind)
@@ -49,8 +50,8 @@ fn call() -> HirExpr {
 fn field_end() -> HirExpr {
     expr(HirExprKind::Field(HirFieldExpr::new(
         Box::new(local(BOUND)),
-        FIELD_INDEX,
-        TypeId::new(FIELD_OWNER),
+        FieldIndex::new(FIELD_INDEX),
+        FIELD_OWNER,
     )))
 }
 
@@ -137,7 +138,7 @@ impl LoopFixture {
         );
         let for_of = HirStmt::new(
             HirStmtKind::ForOf(HirForOfStmt {
-                pattern: HirForPattern::Identifier(LocalId::new(INDUCTION)),
+                pattern: HirForPattern::Identifier(INDUCTION),
                 iterable,
                 body: HirBlock::new(self.body, sp()),
                 bounds_prechecks: Vec::new(),
@@ -379,7 +380,7 @@ fn test_run_leaves_an_end_whose_address_is_never_taken_over_a_pointer_store() {
 #[test]
 fn test_run_leaves_the_end_of_an_array_walk_in_place() {
     let mut index = HirLocal::new(
-        LocalId::new(INDUCTION),
+        INDUCTION,
         naming::FOR_INDEX_LOCAL.to_string(),
         HirType::I64,
         sp(),

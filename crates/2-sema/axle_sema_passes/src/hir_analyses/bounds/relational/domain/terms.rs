@@ -13,9 +13,10 @@ use std::iter;
 
 use axle_common::limits;
 use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::FieldSlot;
 
-use axle_hir::expr::{HirExpr, RootBinding};
+use axle_hir::expr::{Binding, HirExpr};
 use axle_hir::query::BindingWrites;
 use axle_hir::stmt::HirBlock;
 
@@ -32,19 +33,19 @@ use super::field_classes::{FieldClasses, Rooting};
 pub(crate) enum Term {
     /// The constant `0` (κ0) — lets `i ≥ 0` ride the same constraint graph.
     Zero,
-    Local(u32),
-    Param(u32),
+    Local(LocalId),
+    Param(ParamId),
     /// `place.length` — the element count of the array bound to `place`. The
     /// length term of a receiver, related to an index by a `< length` guard.
     Len(Place),
     /// `self.<field_index>` — a self-rooted scalar field (a `cap` / `len` /
     /// `mask`), the subject of a class invariant. Self-rooted only: a field on
     /// any other receiver would not be coarse-stable.
-    Field(u32),
+    Field(FieldIndex),
     /// `(self.<field_index>).length` — the element count of a self-rooted
     /// buffer field, related to a scalar field by the verified class invariant
     /// (`keys.length == cap`).
-    FieldLen(u32),
+    FieldLen(FieldIndex),
     /// `place.<field_index>` — a scalar field of an arbitrary bare place (a
     /// param / local), not only `self`. The place-rooted generalisation of
     /// [`Term::Field`]: it lets a class invariant instantiated onto a parameter
@@ -52,11 +53,11 @@ pub(crate) enum Term {
     /// field from any field", not only self-rooted. Coarse-stable like
     /// [`Term::ContainerSize`]: a rebind of the place, or a mutating call,
     /// invalidates it.
-    PlaceField(Place, u32),
+    PlaceField(Place, FieldIndex),
     /// `(place.<field_index>).length` — the element count of a buffer field of
     /// an arbitrary bare place. The place-rooted generalisation of
     /// [`Term::FieldLen`] (the length side of the same invariant).
-    PlaceFieldLen(Place, u32),
+    PlaceFieldLen(Place, FieldIndex),
     /// `place.size()` — the **logical** size a recognised length accessor
     /// returns for the container bound to `place` (a `Local`/`Param`), distinct
     /// from `Len(place)` (the physical buffer length). Rooted on a bare place,
@@ -68,20 +69,20 @@ pub(crate) enum Term {
     ContainerSize(Place),
 }
 
-impl From<RootBinding> for Term {
-    fn from(binding: RootBinding) -> Term {
+impl From<Binding> for Term {
+    fn from(binding: Binding) -> Term {
         match binding {
-            RootBinding::Local(id) => Term::Local(id.0),
-            RootBinding::Param(id) => Term::Param(id.0),
+            Binding::Local(id) => Term::Local(id),
+            Binding::Param(id) => Term::Param(id),
         }
     }
 }
 
-impl From<RootBinding> for Place {
-    fn from(binding: RootBinding) -> Place {
+impl From<Binding> for Place {
+    fn from(binding: Binding) -> Place {
         match binding {
-            RootBinding::Local(id) => Place::Local(id.0),
-            RootBinding::Param(id) => Place::Param(id.0),
+            Binding::Local(id) => Place::Local(id),
+            Binding::Param(id) => Place::Param(id),
         }
     }
 }
@@ -91,7 +92,7 @@ impl Place {
     /// nothing else: a field, an array length or any compound operand is not a
     /// place an array length or a container size belongs to.
     pub(crate) fn named_by(expr: &HirExpr) -> Option<Place> {
-        RootBinding::named_by(expr).map(Place::from)
+        Binding::named_by(expr).map(Place::from)
     }
 }
 
@@ -100,21 +101,35 @@ impl Term {
     /// the one mapping the container guards' `q > self.field` recognisers read
     /// their `q` through.
     pub(crate) fn named_by(expr: &HirExpr) -> Option<Term> {
-        RootBinding::named_by(expr).map(Term::from)
+        Binding::named_by(expr).map(Term::from)
+    }
+
+    /// A term of a class invariant, told of `self`, told of the object at `place`:
+    /// `self.count` is read as `place.count`. A term `self` does not root says the same
+    /// of both.
+    pub(crate) fn rooted_at(self, place: Place) -> Term {
+        match self {
+            Term::Field(field) => Term::PlaceField(place, field),
+            Term::FieldLen(field) => Term::PlaceFieldLen(place, field),
+            Term::Zero
+            | Term::Local(_)
+            | Term::Param(_)
+            | Term::Len(_)
+            | Term::PlaceField(..)
+            | Term::PlaceFieldLen(..)
+            | Term::ContainerSize(_) => self,
+        }
     }
 
     /// The bare-binding terms (`Local` / `Param`) that appear as a mutation target
     /// (`=`, `op=`, `++` / `--`) **or whose address is taken** (`&q`) anywhere in
     /// `body`. A guard `q > self.f` is only trustworthy at a *later* call `M(q)`
-    /// when `q` is **not** in this set: Axle permits reassigning a non-`mut`
-    /// param, and once `&q` escapes to a pointer `p`, a later `*p = …` can change
-    /// `q` between the guard and the call — either way breaking the `q`-value
-    /// identity a guarded discharge relies on. Used by both the positivity and
-    /// grow-precondition Pattern-B discharges.
+    /// when `q` is **not** in this set: a store may change it between the guard and the
+    /// call, and so may a `*p = …` once `&q` escapes to a pointer `p`.
     pub(crate) fn reassigned_in(body: &HirBlock) -> HashSet<Term> {
         let writes = body.binding_writes();
-        let locals = writes.locals.iter().map(|id| Term::Local(id.0));
-        let params = writes.params.iter().map(|id| Term::Param(id.0));
+        let locals = writes.locals.iter().map(|id| Term::Local(*id));
+        let params = writes.params.iter().map(|id| Term::Param(*id));
         locals.chain(params).collect()
     }
 
@@ -125,8 +140,8 @@ impl Term {
     pub(crate) fn frozen_across(&self, writes: &BindingWrites) -> bool {
         match self {
             Term::Zero => true,
-            Term::Local(id) => !writes.locals.contains(&LocalId::new(*id)),
-            Term::Param(id) => !writes.params.contains(&ParamId::new(*id)),
+            Term::Local(id) => !writes.locals.contains(id),
+            Term::Param(id) => !writes.params.contains(id),
             _ => false,
         }
     }
@@ -137,8 +152,8 @@ impl Term {
 /// stable across a mutation the coarse invalidation cannot see).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Place {
-    Local(u32),
-    Param(u32),
+    Local(LocalId),
+    Param(ParamId),
 }
 
 /// What a store overwrites, in the terms the kill rule reads.
@@ -377,14 +392,14 @@ mod tests {
     fn eight_term_map() -> KeyMap {
         let mut m = KeyMap::new();
         for t in [
-            Term::Len(Place::Local(7)),
-            Term::Local(3),
-            Term::FieldLen(2),
-            Term::Param(1),
-            Term::ContainerSize(Place::Param(4)),
-            Term::Field(9),
-            Term::Local(0),
-            Term::PlaceField(Place::Local(5), 6),
+            Term::Len(Place::Local(LocalId::new(7))),
+            Term::Local(LocalId::new(3)),
+            Term::FieldLen(FieldIndex::new(2)),
+            Term::Param(ParamId::new(1)),
+            Term::ContainerSize(Place::Param(ParamId::new(4))),
+            Term::Field(FieldIndex::new(9)),
+            Term::Local(LocalId::new(0)),
+            Term::PlaceField(Place::Local(LocalId::new(5)), FieldIndex::new(6)),
         ] {
             m.intern(t).expect("eight terms fit under REL_MAX_KEYS");
         }
@@ -434,19 +449,19 @@ mod tests {
         let mut m = KeyMap::new();
         let mut minted = 1; // the sentinel
         for i in 0..axle_common::limits::REL_MAX_KEYS as u32 + 8 {
-            if m.intern(Term::Local(i)).is_some() {
+            if m.intern(Term::Local(LocalId::new(i))).is_some() {
                 minted += 1;
             }
         }
         assert_eq!(minted, limits::REL_MAX_KEYS);
-        assert_eq!(m.intern(Term::Field(1)), None);
+        assert_eq!(m.intern(Term::Field(FieldIndex::new(1))), None);
     }
 
     /// Field `index` of the class every fixture place is typed against.
     pub(super) fn slot(index: u32) -> FieldSlot {
         FieldSlot {
             origin: axle_hir_core::ids::TypeId::new(1),
-            index,
+            index: FieldIndex::new(index),
         }
     }
 
@@ -454,18 +469,30 @@ mod tests {
     /// container sizes, and the terms a field store must leave alone.
     fn field_map() -> (KeyMap, Vec<(Term, bool)>) {
         let killed_by_field_zero = [
-            (Term::Field(0), true),
-            (Term::FieldLen(0), true),
-            (Term::PlaceField(Place::Local(7), 0), true),
-            (Term::PlaceFieldLen(Place::Local(7), 0), true),
-            (Term::PlaceField(Place::Param(2), 0), true),
-            (Term::ContainerSize(Place::Local(7)), true),
-            (Term::ContainerSize(Place::Param(2)), true),
-            (Term::Field(1), false),
-            (Term::PlaceField(Place::Local(7), 1), false),
-            (Term::Local(9), false),
-            (Term::Param(2), false),
-            (Term::Len(Place::Local(7)), false),
+            (Term::Field(FieldIndex::new(0)), true),
+            (Term::FieldLen(FieldIndex::new(0)), true),
+            (
+                Term::PlaceField(Place::Local(LocalId::new(7)), FieldIndex::new(0)),
+                true,
+            ),
+            (
+                Term::PlaceFieldLen(Place::Local(LocalId::new(7)), FieldIndex::new(0)),
+                true,
+            ),
+            (
+                Term::PlaceField(Place::Param(ParamId::new(2)), FieldIndex::new(0)),
+                true,
+            ),
+            (Term::ContainerSize(Place::Local(LocalId::new(7))), true),
+            (Term::ContainerSize(Place::Param(ParamId::new(2))), true),
+            (Term::Field(FieldIndex::new(1)), false),
+            (
+                Term::PlaceField(Place::Local(LocalId::new(7)), FieldIndex::new(1)),
+                false,
+            ),
+            (Term::Local(LocalId::new(9)), false),
+            (Term::Param(ParamId::new(2)), false),
+            (Term::Len(Place::Local(LocalId::new(7))), false),
         ];
         let mut m = KeyMap::new();
         for (t, _) in killed_by_field_zero {
@@ -505,19 +532,22 @@ mod tests {
     #[test]
     fn test_kill_keys_binding_store_kills_the_place_and_its_rooted_terms() {
         let (m, _) = field_map();
-        let killed = m.kill_keys(Overwrite::Binding(Term::Local(7)), None);
+        let killed = m.kill_keys(Overwrite::Binding(Term::Local(LocalId::new(7))), None);
         let dies = [
-            Term::PlaceField(Place::Local(7), 0),
-            Term::PlaceFieldLen(Place::Local(7), 0),
-            Term::PlaceField(Place::Local(7), 1),
-            Term::ContainerSize(Place::Local(7)),
-            Term::Len(Place::Local(7)),
+            Term::PlaceField(Place::Local(LocalId::new(7)), FieldIndex::new(0)),
+            Term::PlaceFieldLen(Place::Local(LocalId::new(7)), FieldIndex::new(0)),
+            Term::PlaceField(Place::Local(LocalId::new(7)), FieldIndex::new(1)),
+            Term::ContainerSize(Place::Local(LocalId::new(7))),
+            Term::Len(Place::Local(LocalId::new(7))),
         ];
         for t in dies {
             assert!(killed.contains(&m.get(t).expect("interned")), "{t:?}");
         }
         let lives = m
-            .get(Term::PlaceField(Place::Param(2), 0))
+            .get(Term::PlaceField(
+                Place::Param(ParamId::new(2)),
+                FieldIndex::new(0),
+            ))
             .expect("interned");
         assert!(!killed.contains(&lives));
     }

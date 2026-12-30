@@ -101,7 +101,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 - **Answers.** the per-function walk and the steps it takes
 - **Files.** `walker`, `walker_ops`, `rewrite`, `for_function`, `stmt`,
   `element_store`, `decl`, `branch_owner`, `return_exit`, `throw_exit`,
-  `exit_value`, `block_tail`, `first_store`, `emit_dec`, `exit_retention`,
+  `exit_value`, `block_tail`, `nested_blocks`, `discarded_value`, `first_store`, `emit_dec`, `exit_retention`,
   `terminates`, `site_decision`, `inline_elements`, `carried_fields`
 
 **Folder.** `reclaim/`
@@ -109,7 +109,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 - **Answers.** the value a reassignment supersedes
 - **Files.** `aliasing`, `local_reclaim`, `local_flow`, `local_cfg`,
   `shared_reclaim`, `string_reclaim`, `reassign`, `alias_handoff`,
-  `reclaim_scan`, `value_reads`, `store_rebind`, `store_generation`,
+  `reclaim_scan`, `store_rebind`, `store_generation`,
   `store_transfer`, `joined_displaced`, `flow_escapes`
 
 **Folder.** `fields/`
@@ -153,7 +153,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
   | `value_destructors`, the structs that carry a teardown | every body's reclaim and its `own` parameters |
 
   A body the walk is about to rewrite is read as it stands: `ElementOwners`
-  (`walk/for_function.rs`) derives its clean temps from it, not from the table above.
+  (`walk/body_facts.rs`) derives its clean temps from it, not from the table above.
 
   Which slots owe a release is one question with one owner,
   `SlotTables::covers` (`elements/slot_shapes.rs`), asked by a declared type:
@@ -171,7 +171,8 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
   not derived here: `FieldPlan::build` reads `HirProgram::ownership_proofs`, the
   decision `synth_destructors` wrote the destructors from (`crates/2-sema/axle_sema_passes/src/hir_passes/memory/synth_destructors/field_payloads.rs`).
 - `walk/walker.rs` holds the per-function state the pass threads; `walk/for_function.rs`
-  builds it. The readings it assembles from several program tables — which arguments a
+  builds it from what the untouched body says (`walk/body_facts.rs`, one type per
+  question). The readings it assembles from several program tables — which arguments a
   call moves, what a callee's result hands over, which locals a body moves out — are
   methods of `ProgramTables`, and a unit test over a real program reads them from the
   tables the pass computes (`test_support::with_program_tables`), never from tables it

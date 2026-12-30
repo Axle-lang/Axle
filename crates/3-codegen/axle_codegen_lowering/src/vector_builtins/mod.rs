@@ -27,8 +27,8 @@
 //! | `LaneMin` … `PopCount` | `llvm.{s,u}{min,max}`, `llvm.abs`, `llvm.{s,u}{add,sub}.sat`, `llvm.ctlz`, `llvm.ctpop` |
 //! | `MulHigh` / `DotPairs` | widened `mul` + high half; widened `mul` + even/odd `shufflevector` + `add` |
 //! | `StoreCompressed` | `llvm.masked.compressstore` |
-//! | `Gather` | per-lane guard, then `llvm.masked.gather` where the function's tier has AVX2, else a load and `insertelement` per lane |
-//! | `GatherAddresses` | `inttoptr` per lane, then `llvm.masked.gather` where the function's tier has AVX2, else an unaligned load and `insertelement` per lane; no guard |
+//! | `Gather` | per-lane guard, then `llvm.masked.gather` where the build's target has AVX2, else a load and `insertelement` per lane |
+//! | `GatherAddresses` | `inttoptr` per lane, then `llvm.masked.gather` where the build's target has AVX2, else an unaligned load and `insertelement` per lane; no guard |
 //! | `LoadInterleaved` | one `<stride * lanes x T>` load at the index, then a `shufflevector` that keeps member `member` of each record |
 //!
 //! # Conventions

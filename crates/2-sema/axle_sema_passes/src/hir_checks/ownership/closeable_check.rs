@@ -24,7 +24,7 @@ use axle_hir_core::naming;
 use axle_hir_core::naming::CLOSEABLE_TRAIT_NAME;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_stmt, HirVisit};
@@ -33,7 +33,7 @@ use axle_sema_facts::place::result_sources::ResultSources;
 
 use self::flow::Walk;
 use self::release::ReleaseRules;
-use self::resource::{Resource, Tracked};
+use self::resource::Tracked;
 use crate::error::SemanticError;
 use crate::hir_checks::harness;
 
@@ -69,8 +69,8 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
 /// The bindings of one function that owe a release.
 struct OwedResources {
     /// Declaration order, so the diagnostics come out stable.
-    order: Vec<Resource>,
-    owed: HashMap<Resource, Tracked>,
+    order: Vec<Binding>,
+    owed: HashMap<Binding, Tracked>,
 }
 
 /// What the check reads of the program while it visits each function.
@@ -110,7 +110,7 @@ impl ProgramCheck<'_> {
             if naming::is_compiler_temporary(&l.name) || !self.owes_release(&l.ty) {
                 continue;
             }
-            let resource = Resource::Local(l.id);
+            let resource = Binding::Local(l.id);
             order.push(resource);
             owed.insert(
                 resource,
@@ -126,7 +126,7 @@ impl ProgramCheck<'_> {
             if !takes_the_duty || !self.owes_release(&p.ty) {
                 continue;
             }
-            let resource = Resource::Param(p.id);
+            let resource = Binding::Param(p.id);
             order.push(resource);
             owed.insert(
                 resource,
@@ -149,17 +149,17 @@ impl ProgramCheck<'_> {
         }
         let views = ViewBindings::of_body(self.program, self.sources, &f.body);
         owed.retain(|resource, _| match resource {
-            Resource::Local(local) => !views.locals.contains(local),
-            Resource::Param(_) => true,
+            Binding::Local(local) => !views.locals.contains(local),
+            Binding::Param(_) => true,
         });
         order.retain(|resource| owed.contains_key(resource));
         if owed.is_empty() {
             return;
         }
-        let parameters: Vec<Resource> = order
+        let parameters: Vec<Binding> = order
             .iter()
             .copied()
-            .filter(|resource| matches!(resource, Resource::Param(_)))
+            .filter(|resource| matches!(resource, Binding::Param(_)))
             .collect();
         let rules = ReleaseRules {
             program: self.program,

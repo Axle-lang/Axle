@@ -82,7 +82,7 @@ fn bind_direct<'ctx, 'hir>(
     cg.state
         .bindings
         .locals
-        .insert(binding.local.0, slot::LocalSlot::Direct(v));
+        .insert(binding.local, slot::LocalSlot::Direct(v));
     Ok(())
 }
 
@@ -101,7 +101,7 @@ fn bind_alloca<'ctx, 'hir>(
     cg.state
         .bindings
         .locals
-        .insert(binding.local.0, slot::LocalSlot::Alloca(slot));
+        .insert(binding.local, slot::LocalSlot::Alloca(slot));
 
     // Registered for `emit_owned_ffi_string_frees`, which reads the slot at every
     // exit, even one that skipped this declaration: hence the entry zero init.
@@ -137,14 +137,14 @@ fn store_initialiser<'ctx, 'hir>(
     // the slot, and its reads are emitted before the store that does.
     if ty.slot_holds_buffer_pointer() {
         if let Some(p) = v.as_pointer() {
-            cg.record_heap_ptr(HeapPtrSlot::Local(local.0), p);
+            cg.record_heap_ptr(HeapPtrSlot::Local(local), p);
         }
     }
 
     // A `load_local` in the same block reuses the value just stored, as after an
     // assignment.
-    cg.record_local_load(local.0, v);
-    cg.record_pending_local_store(local.0, store_inst);
+    cg.record_local_load(local, v);
+    cg.record_pending_local_store(local, store_inst);
     Ok(())
 }
 

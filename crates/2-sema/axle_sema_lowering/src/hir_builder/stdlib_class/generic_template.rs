@@ -83,9 +83,9 @@ pub(super) fn synthesise_generic_template_fn(
     // user program (a wrong string literal / mis-linked call — CONV-001).
     if let Err(drift) = remap {
         let (what, id) = match drift {
-            IdDrift::Type(tid) => ("type", tid.0),
-            IdDrift::String(sid) => ("string-literal", sid.0),
-            IdDrift::Function(fid) => ("function", fid.0),
+            IdDrift::Type(tid) => ("type", u32::from(tid)),
+            IdDrift::String(sid) => ("string-literal", u32::from(sid)),
+            IdDrift::Function(fid) => ("function", u32::from(fid)),
         };
         ctx.err(SemanticError::stdlib_metadata_id_drift(what, id, span));
         return None;
@@ -150,12 +150,12 @@ fn build_type_map(
             // a build-relative id alone names nothing a maintainer can act on.
             ctx.err(SemanticError::stdlib_metadata_id_drift(
                 &format!("type `{name}`"),
-                *stdlib_id,
+                u32::from(*stdlib_id),
                 span,
             ));
             return None;
         };
-        map.insert(TypeId::new(*stdlib_id), uid);
+        map.insert(*stdlib_id, uid);
     }
     Some(map)
 }
@@ -182,7 +182,7 @@ fn build_fn_map(
             super::free_function::synthesize(ctx, name, span);
         }
         if let Some(uid) = ctx.naming.ids.lookup_function(name) {
-            map.insert(FunctionId::new(*stdlib_fid), uid);
+            map.insert(*stdlib_fid, uid);
         }
     }
     map
@@ -197,7 +197,7 @@ fn build_string_map(ctx: &mut LowerCtx, refs: &GenericBodyRefs) -> HashMap<Strin
     let mut map = HashMap::with_capacity(refs.strings.len());
     for (stdlib_id, content) in &refs.strings {
         let uid = ctx.program.intern_string(content.clone());
-        map.insert(StringId::new(*stdlib_id), uid);
+        map.insert(*stdlib_id, uid);
     }
     map
 }
@@ -220,17 +220,17 @@ pub(super) struct StdlibSlots<'a> {
 /// declare several overloads of one name (`sort(self)`, `sort(self, dir)`,
 /// `sort(self, cmp)`), in the same order the stdlib build emitted them.
 fn slot_table(ctx: &LowerCtx, class: TypeId, stdlib_names: &[String]) -> SlotTable {
-    let user_methods: &[FunctionId] = match ctx.program.types.get(class.0 as usize) {
-        Some((_, HirTypeDef::Class { methods, .. })) => methods,
+    let user_methods: &[FunctionId] = match ctx.program.try_type_def(class) {
+        Some(HirTypeDef::Class { methods, .. }) => methods,
         _ => &[],
     };
     let mut user_slots: HashMap<&str, Vec<MethodId>> = HashMap::new();
-    for (slot, fid) in user_methods.iter().enumerate() {
-        if let Some(f) = ctx.program.functions.get(fid.0 as usize) {
+    for (method, fid) in MethodId::numbered(user_methods) {
+        if let Some(f) = ctx.program.try_function(*fid) {
             user_slots
                 .entry(naming::short_method_name(&f.name))
                 .or_default()
-                .push(MethodId::new(slot as u32));
+                .push(method);
         }
     }
     let mut seen: HashMap<&str, usize> = HashMap::new();
@@ -277,8 +277,8 @@ pub(super) fn remap_template_method_slots(
     slots: &StdlibSlots<'_>,
     span: Span,
 ) {
-    let user_methods: Vec<FunctionId> = match ctx.program.types.get(class_id.0 as usize) {
-        Some((_, HirTypeDef::Class { methods, .. })) => methods.clone(),
+    let user_methods: Vec<FunctionId> = match ctx.program.try_type_def(class_id) {
+        Some(HirTypeDef::Class { methods, .. }) => methods.clone(),
         _ => return,
     };
     let mut tables: HashMap<TypeId, SlotTable> = HashMap::new();
@@ -290,7 +290,7 @@ pub(super) fn remap_template_method_slots(
     let mut drift: Option<MethodId> = None;
     let mut foreign: Option<(TypeId, MethodId)> = None;
     for fid in &user_methods {
-        let Some(f) = ctx.program.functions.get_mut(fid.0 as usize) else {
+        let Some(f) = ctx.program.functions.get_mut(fid.index()) else {
             continue;
         };
         if f.is_native {
@@ -316,7 +316,7 @@ pub(super) fn remap_template_method_slots(
     let unplaced = match (drift, foreign) {
         (Some(slot), _) => Some(SemanticError::stdlib_metadata_id_drift(
             "method-slot",
-            slot.0,
+            slot.into(),
             span,
         )),
         (None, Some((callee, _))) => Some(SemanticError::stdlib_metadata_cross_class_method_slot(
@@ -336,8 +336,7 @@ pub(super) fn remap_template_method_slots(
 /// placeholder when the table has no entry.
 fn class_display_name(ctx: &LowerCtx, class: TypeId) -> String {
     ctx.program
-        .types
-        .get(class.0 as usize)
-        .map(|(_, def)| def.name().to_string())
+        .try_type_def(class)
+        .map(|def| def.name().to_string())
         .unwrap_or_else(|| axle_hir::pretty::UNRESOLVED_TYPE_NAME.to_owned())
 }

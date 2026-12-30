@@ -148,7 +148,7 @@ pub(super) fn lower_string_byte_len<'ctx, 'hir>(
 mod tests {
     use axle_common::abi::fn_name;
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{BuiltinId, HirNodeId, StringId};
+    use axle_hir_core::ids::{HirNodeId, StringId};
     use axle_hir_core::tables::builtins;
     use axle_hir_core::ty::HirType;
 
@@ -166,15 +166,13 @@ mod tests {
     }
 
     fn call_builtin(name: &str, args: Vec<HirExpr>, ret: HirType) -> HirExpr {
-        let id = builtins::id_for(name)
-            .expect("builtin name must resolve to an id")
-            .0;
+        let id = builtins::id_for(name).expect("builtin name must resolve to an id");
         HirExpr::new(
             HirNodeId::new(0),
             sp(),
             ret,
             HirExprKind::Call(axle_hir::expr::HirCallExpr {
-                target: HirCallTarget::Builtin(BuiltinId::new(id)),
+                target: HirCallTarget::Builtin(id),
                 args,
                 callee_span: sp(),
                 effect: Default::default(),

@@ -38,8 +38,7 @@ const NAMED_THREE_WAYS: &str =
 /// must not silently turn this guard into a search for the wrong call.
 fn clone_calls_in_user_fns(hir: &str) -> usize {
     let id = builtins::id_for(fn_name::STRING_CLONE)
-        .expect("the __string_clone builtin must resolve to an id")
-        .0;
+        .expect("the __string_clone builtin must resolve to an id");
     let needle = format!("@builtin#BuiltinId({id})(");
     let mut count = 0;
     let mut in_user_fn = false;

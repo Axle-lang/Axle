@@ -4,8 +4,8 @@
 //! as the ledger withholds it; the decision table reads it as a declared leak
 //! through `decision::facts::DisplacedLeft::of_field`.
 
-/// Why the value a store displaces is left alone. Every arm leaks it on
-/// purpose, and says which purpose.
+/// Why the value a store displaces is left alone. Every arm but
+/// [`Self::FirstStore`] leaks it on purpose, and says which purpose.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in super::super) enum Decline {
     /// Whole-program eligibility refused the field: aliased out somewhere, a

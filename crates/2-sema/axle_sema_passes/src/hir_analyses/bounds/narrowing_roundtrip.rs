@@ -76,16 +76,16 @@ mod tests {
 
     use super::*;
 
-    const OPERAND_ID: u32 = 7;
-    const INNER_ID: u32 = 8;
-    const OUTER_ID: u32 = 9;
-    const ARITH_ID: u32 = 10;
-    const LITERAL_ID: u32 = 11;
+    const OPERAND_ID: HirNodeId = HirNodeId::new(7);
+    const INNER_ID: HirNodeId = HirNodeId::new(8);
+    const OUTER_ID: HirNodeId = HirNodeId::new(9);
+    const ARITH_ID: HirNodeId = HirNodeId::new(10);
+    const LITERAL_ID: HirNodeId = HirNodeId::new(11);
 
     /// `x : ty`, the local a round trip reads back.
     fn operand(ty: HirType) -> HirExpr {
         HirExpr::new(
-            HirNodeId::new(OPERAND_ID),
+            OPERAND_ID,
             Span::dummy(),
             ty,
             HirExprKind::Local(LocalId::new(0)),
@@ -94,7 +94,7 @@ mod tests {
 
     /// A cast node carrying `fit` as its narrowing witness.
     fn cast(
-        id: u32,
+        id: HirNodeId,
         to: HirType,
         kind: CastKind,
         fit: NarrowingFit,
@@ -102,7 +102,7 @@ mod tests {
         source: HirExpr,
     ) -> HirExpr {
         HirExpr::new(
-            HirNodeId::new(id),
+            id,
             Span::dummy(),
             to.clone(),
             HirExprKind::Cast(HirCastExpr {
@@ -170,8 +170,7 @@ mod tests {
             "a proven signed round trip is the identity on its operand"
         );
         assert_eq!(
-            folded.id,
-            HirNodeId::new(OPERAND_ID),
+            folded.id, OPERAND_ID,
             "the folded node keeps the operand's own id"
         );
     }
@@ -183,7 +182,7 @@ mod tests {
         run(&mut program);
         assert_eq!(
             evaluated(&program).id,
-            HirNodeId::new(OUTER_ID),
+            OUTER_ID,
             "a truncation no pass proved keeps its widening node"
         );
     }
@@ -197,7 +196,7 @@ mod tests {
         run(&mut program);
         assert_eq!(
             evaluated(&program).id,
-            HirNodeId::new(OUTER_ID),
+            OUTER_ID,
             "`zext (trunc x)` is not the identity on `x`, whatever the witness says"
         );
     }
@@ -215,7 +214,7 @@ mod tests {
         run(&mut program);
         assert_eq!(
             evaluated(&program).id,
-            HirNodeId::new(INNER_ID),
+            INNER_ID,
             "without the widening there is no identity to read back"
         );
     }
@@ -242,7 +241,7 @@ mod tests {
         );
         let mut program = program_evaluating(pair);
         run(&mut program);
-        assert_eq!(evaluated(&program).id, HirNodeId::new(OUTER_ID));
+        assert_eq!(evaluated(&program).id, OUTER_ID);
     }
 
     #[test]
@@ -250,13 +249,13 @@ mod tests {
         // The walk folds children first, so a pair that is an operand of a sum
         // is reached and replaced where it sits, not only at a statement root.
         let literal = HirExpr::new(
-            HirNodeId::new(LITERAL_ID),
+            LITERAL_ID,
             Span::dummy(),
             HirType::I64,
             HirExprKind::IntLiteral(1),
         );
         let sum = HirExpr::new(
-            HirNodeId::new(ARITH_ID),
+            ARITH_ID,
             Span::dummy(),
             HirType::I64,
             HirExprKind::ArithBinary(HirArithBinary {

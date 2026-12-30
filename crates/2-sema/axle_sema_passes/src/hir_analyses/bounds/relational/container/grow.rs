@@ -32,6 +32,7 @@ use std::collections::HashMap;
 use axle_common::limits;
 use axle_hir_core::ids::{FunctionId, MethodId, ParamId, TypeId};
 use axle_hir_core::ops::{ArithOp, BitOp};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
@@ -54,9 +55,9 @@ use crate::hir_analyses::relational::methods::MethodTable;
 /// contradicting the re-injected `data.length == cap` and poisoning the state.
 #[derive(Clone)]
 pub(crate) struct GrowHelper {
-    pub(crate) field: u32,
-    pub(crate) param: u32,
-    pub(crate) rebound: Vec<u32>,
+    pub(crate) field: FieldIndex,
+    pub(crate) param: ParamId,
+    pub(crate) rebound: Vec<FieldIndex>,
 }
 
 /// A syntactic grow-call candidate found in a CFG node — a `Call` whose argument
@@ -65,7 +66,7 @@ pub(crate) struct GrowHelper {
 /// is trusted.
 #[derive(Clone, Copy)]
 pub(crate) struct GrowRec {
-    pub(crate) field: u32,
+    pub(crate) field: FieldIndex,
     pub(crate) arg_pos: usize,
     pub(crate) callee: GrowCallee,
 }
@@ -140,7 +141,7 @@ pub(crate) fn validated_helper<'a>(
         GrowCallee::Method { class, method } => table.method(class, method)?,
     };
     let helper = helpers.get(&fid)?;
-    (helper.field == rec.field && helper.param as usize == rec.arg_pos).then_some(helper)
+    (helper.field == rec.field && helper.param.index() == rec.arg_pos).then_some(helper)
 }
 
 /// One validated grow at a CFG node.
@@ -167,7 +168,7 @@ pub(crate) fn node_grow_keys(
     helpers: &HashMap<FunctionId, GrowHelper>,
     table: &MethodTable,
 ) -> Vec<Vec<GrowFact>> {
-    let validated: Vec<Vec<(&GrowHelper, u32)>> = scan
+    let validated: Vec<Vec<(&GrowHelper, FieldIndex)>> = scan
         .payloads()
         .iter()
         .map(|p| {
@@ -231,7 +232,7 @@ pub(crate) fn grow_helpers(program: &HirProgram) -> HashMap<FunctionId, GrowHelp
             continue;
         }
         // field -> (write count, the single param the value came from)
-        let mut rebinds: HashMap<u32, (u32, Option<u32>)> = HashMap::new();
+        let mut rebinds: HashMap<FieldIndex, (u32, Option<ParamId>)> = HashMap::new();
         let Some(class) = f.kind.class() else {
             continue;
         };
@@ -247,13 +248,13 @@ pub(crate) fn grow_helpers(program: &HirProgram) -> HashMap<FunctionId, GrowHelp
             // not store.
             entry.1 = match (w.receiver, w.value) {
                 (WriteReceiver::SelfItself, Some(v)) => match &v.kind {
-                    HirExprKind::Param(p) => Some(p.0),
+                    HirExprKind::Param(p) => Some(*p),
                     _ => None,
                 },
                 _ => None,
             };
         });
-        let rebound: Vec<u32> = rebinds.keys().copied().collect();
+        let rebound: Vec<FieldIndex> = rebinds.keys().copied().collect();
         for (field, (count, param)) in &rebinds {
             if *count == 1 {
                 if let Some(param) = param {
@@ -276,7 +277,7 @@ pub(crate) fn grow_helpers(program: &HirProgram) -> HashMap<FunctionId, GrowHelp
 /// If `arg` is `self.<field> * k` / `self.<field> << j` (a doubling-style growth
 /// argument, `k >= 2` / `j >= 1`), the field index it scales. The `>= 2`
 /// multiplier is what guarantees `F * k >= F + 1` for `F >= 1`.
-pub(crate) fn scaled_self_field(arg: &HirExpr, recv: Option<ParamId>) -> Option<u32> {
+pub(crate) fn scaled_self_field(arg: &HirExpr, recv: Option<ParamId>) -> Option<FieldIndex> {
     match &arg.kind {
         HirExprKind::ArithBinary(b) if matches!(b.op, ArithOp::Mul) => {
             // `self.F * k` or `k * self.F`, k >= 2.
@@ -297,7 +298,7 @@ fn self_field_scaled_by(
     field_expr: &HirExpr,
     mult: &HirExpr,
     recv: Option<ParamId>,
-) -> Option<u32> {
+) -> Option<FieldIndex> {
     let field = self_field(field_expr, recv)?;
     matches!(&mult.kind, HirExprKind::IntLiteral(k) if *k >= 2).then_some(field)
 }

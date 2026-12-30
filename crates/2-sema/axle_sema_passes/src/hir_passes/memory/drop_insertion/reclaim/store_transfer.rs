@@ -84,12 +84,12 @@ impl TransferCandidate {
             .stmts
             .iter()
             .skip(at + 1)
-            .any(|s| s.locals_mentioned().contains(&candidate.source))
+            .any(|s| s.mentions_local(candidate.source))
             || (at < block.stmts.len()
                 && block
                     .result
                     .as_ref()
-                    .is_some_and(|r| r.locals_mentioned().contains(&candidate.source)));
+                    .is_some_and(|r| r.mentions_local(candidate.source)));
         (!mentioned_after).then_some(candidate)
     }
 
@@ -140,7 +140,7 @@ impl TransferCandidate {
                     let declared_before = *declared.get(&candidate.source)? < at;
                     let mentioned_after = arm.stmts[i + 1..]
                         .iter()
-                        .any(|s| s.locals_mentioned().contains(&candidate.source));
+                        .any(|s| s.mentions_local(candidate.source));
                     (declared_before && !mentioned_after).then_some(candidate)
                 })
             })
@@ -180,9 +180,9 @@ mod tests {
     use super::TransferCandidate;
 
     /// The local the stores write.
-    const TARGET: u32 = 0;
+    const TARGET: LocalId = LocalId::new(0);
     /// The block-local whose value they move.
-    const SOURCE: u32 = 1;
+    const SOURCE: LocalId = LocalId::new(1);
     /// The store inside the `if` arm.
     const ARM_STORE: u32 = 10;
     /// The store that follows the `if`.
@@ -205,7 +205,7 @@ mod tests {
 
     fn declare_source() -> HirStmt {
         stmt(HirStmtKind::VariableDecl(HirVariableDecl {
-            local: LocalId::new(SOURCE),
+            local: SOURCE,
             name: "bigger".into(),
             ty: buffer(),
             init: Some(ex(2, buffer(), HirExprKind::ArrayInit(Vec::new()))),
@@ -214,12 +214,12 @@ mod tests {
     }
 
     fn store(id: u32) -> HirStmt {
-        let value = ex(id + 1, buffer(), HirExprKind::Local(LocalId::new(SOURCE)));
+        let value = ex(id + 1, buffer(), HirExprKind::Local(SOURCE));
         stmt(HirStmtKind::Expression(ex(
             id,
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(TARGET)),
+                target: HirLValue::Local(TARGET),
                 value: Box::new(value),
             }),
         )))
@@ -280,11 +280,11 @@ mod tests {
             HirNodeId::new(ARM_STORE + 1),
             HirNodeId::new(BLOCK_STORE + 1),
         ];
-        let mut sites = HashMap::from([(LocalId::new(SOURCE), operands)]);
+        let mut sites = HashMap::from([(SOURCE, operands)]);
         assert!(found
             .iter()
             .all(|c| c.escapes_only_into_transfers(&sites, &found)));
-        if let Some(at) = sites.get_mut(&LocalId::new(SOURCE)) {
+        if let Some(at) = sites.get_mut(&SOURCE) {
             at.push(HirNodeId::new(99));
         }
         assert!(!found

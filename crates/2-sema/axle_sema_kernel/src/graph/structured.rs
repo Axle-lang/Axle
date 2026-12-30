@@ -72,12 +72,12 @@ pub struct LoopFrame {
     pub exit_join: usize,
 }
 
-/// Which enclosing-loop target a jump names.
+/// How control leaves a loop body early.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Jump {
-    /// `break` — leave the loop, landing on the exit join.
+    /// `break`: leaves the loop, for its exit.
     Break,
-    /// `continue` — re-enter the loop, landing on the header.
+    /// `continue`: starts the next turn, at the latch or the header.
     Continue,
 }
 

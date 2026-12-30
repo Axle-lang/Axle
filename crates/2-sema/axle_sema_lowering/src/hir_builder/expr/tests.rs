@@ -222,7 +222,7 @@ fn identifier_hits_scope_as_local() {
     let e = Expression::new(ExpressionKind::Identifier("x".into()), sp(), NodeId::new(0));
     let hir = convert_expression(&mut ctx, &e);
     assert_eq!(hir.ty, HirType::I32);
-    assert!(matches!(hir.kind, HirExprKind::Local(id) if id.0 == 2));
+    assert!(matches!(hir.kind, HirExprKind::Local(id) if id == LocalId::new(2)));
 }
 
 #[test]

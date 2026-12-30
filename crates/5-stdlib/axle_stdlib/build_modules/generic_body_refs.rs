@@ -18,6 +18,7 @@
 
 use std::collections::BTreeMap;
 
+use axle_hir_core::ids::{FunctionId, StringId, TypeId};
 use axle_hir_core::verdict::ArrayElementCleanup;
 
 use axle_hir::expr::{HirLValue, HirMatchTypePattern};
@@ -32,15 +33,14 @@ use super::metadata::type_name_of;
 /// method body, so user-compilation synthesis can re-map the body's
 /// `User(TypeId)` / call-target / free-fn ids onto the user program by name.
 ///
-///
 /// Panics (failing the build) when the body reaches an id the name table
-/// cannot portably carry — a `GlobalId` (program-relative, absent from [`GenericBodyRefs`]). The guard turns what would be a silent
-/// mis-remap into an actionable build error.
+/// cannot portably carry — a `GlobalId` (program-relative, absent from
+/// [`GenericBodyRefs`]). The guard turns what would be a silent mis-remap into
+/// an actionable build error.
 pub(crate) fn collect_generic_body_refs(
     hir: &axle_hir::program::HirProgram,
     f: &axle_hir::program::HirFunction,
 ) -> GenericBodyRefs {
-    use std::collections::BTreeMap;
     let mut c = BodyRefCollector {
         hir,
         types: BTreeMap::new(),
@@ -84,23 +84,23 @@ pub(crate) fn collect_generic_body_refs(
 /// and keeps a deterministic order so the blob is reproducible.
 struct BodyRefCollector<'a> {
     hir: &'a axle_hir::program::HirProgram,
-    types: BTreeMap<u32, String>,
-    fns: BTreeMap<u32, String>,
-    strings: BTreeMap<u32, String>,
+    types: BTreeMap<TypeId, String>,
+    fns: BTreeMap<FunctionId, String>,
+    strings: BTreeMap<StringId, String>,
     /// Id sites with no portable name representation (lambda / global). A
     /// non-empty list fails the build via [`collect_generic_body_refs`].
     unportable: Vec<&'static str>,
 }
 
 impl<'a> BodyRefCollector<'a> {
-    fn note_tid(&mut self, id: axle_hir_core::ids::TypeId) {
+    fn note_tid(&mut self, id: TypeId) {
         if let Some(name) = type_name_of(self.hir, id) {
-            self.types.insert(id.0, name);
+            self.types.insert(id, name);
         }
     }
 
-    fn note_string(&mut self, id: axle_hir_core::ids::StringId) {
-        self.strings.insert(id.0, self.hir.string(id).to_string());
+    fn note_string(&mut self, id: StringId) {
+        self.strings.insert(id, self.hir.string(id).to_string());
     }
 
     fn note_type(&mut self, ty: &axle_hir_core::ty::HirType) {
@@ -108,18 +108,19 @@ impl<'a> BodyRefCollector<'a> {
         let types = &mut self.types;
         collect_user_ids(ty, &mut |id| {
             if let Some(name) = type_name_of(hir, id) {
-                types.insert(id.0, name);
+                types.insert(id, name);
             }
         });
     }
 
-    fn note_fid(&mut self, id: axle_hir_core::ids::FunctionId) {
-        if let Some(f) = self.hir.functions.get(id.0 as usize) {
-            self.fns.insert(id.0, f.name.clone());
-        }
+    fn note_fid(&mut self, id: FunctionId) {
+        let Some(callee) = self.hir.try_function(id) else {
+            panic!("a generic stdlib body calls {id:?}, which its program does not hold");
+        };
+        self.fns.insert(id, callee.name.clone());
     }
 
-    fn note_tid_opt(&mut self, id: Option<axle_hir_core::ids::TypeId>) {
+    fn note_tid_opt(&mut self, id: Option<TypeId>) {
         if let Some(t) = id {
             self.note_tid(t);
         }
@@ -381,10 +382,7 @@ impl<'a> HirVisit for BodyRefCollector<'a> {
 }
 
 /// Append every `User(id)` reachable in `ty`'s tree to `f`.
-pub(crate) fn collect_user_ids(
-    ty: &axle_hir_core::ty::HirType,
-    f: &mut impl FnMut(axle_hir_core::ids::TypeId),
-) {
+pub(crate) fn collect_user_ids(ty: &axle_hir_core::ty::HirType, f: &mut impl FnMut(TypeId)) {
     use axle_hir_core::ty::HirType as T;
     match ty {
         T::User(id) => f(*id),

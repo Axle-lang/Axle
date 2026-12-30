@@ -266,14 +266,14 @@ fn seed_spawn_target(
                     if iface != trait_id {
                         continue;
                     }
-                    if let Some(&fid) = row.get(*method_index as usize) {
+                    if let Some(&fid) = row.get(method_index.index()) {
                         seed_from_function(program, fid, launch, seeds);
                     }
                 }
             }
             _ => {
                 if let Some(raw) = ownership.resolve(&call.target) {
-                    seed_from_function(program, FunctionId::new(raw), launch, seeds);
+                    seed_from_function(program, raw, launch, seeds);
                 }
             }
         }
@@ -298,7 +298,7 @@ fn seed_spawn_target(
 /// / `Future` composites ([`collect_nested_class_ids`]) — each with the concrete
 /// classes a value declared as it may be. This is the successor relation the
 /// reachability taint follows.
-fn field_successors(program: &HirProgram, dynamic: &DynamicTypes, class_id: TypeId) -> Vec<u32> {
+fn field_successors(program: &HirProgram, dynamic: &DynamicTypes, class_id: TypeId) -> Vec<TypeId> {
     let mut declared = Vec::new();
     for base in program.base_chain(class_id) {
         for field in type_fields(program.type_def(base)) {
@@ -308,7 +308,6 @@ fn field_successors(program: &HirProgram, dynamic: &DynamicTypes, class_id: Type
     declared
         .into_iter()
         .flat_map(|id| dynamic.of_declared(id))
-        .map(|id| id.0)
         .collect()
 }
 
@@ -322,13 +321,13 @@ fn field_successors(program: &HirProgram, dynamic: &DynamicTypes, class_id: Type
 /// included) — an edge-local property of the reachable set, not of the path
 /// taken to it, so the mark can never drift from the reachability it rides on.
 pub(super) fn close_over_field_graph(program: &HirProgram, seeds: &mut EscapeSeeds) {
-    let pending: Vec<u32> = seeds.worklist.drain(..).map(|class| class.0).collect();
-    let reached = dataflow::propagate(pending, |raw| {
-        field_successors(program, &seeds.dynamic, TypeId::new(raw))
+    let pending: Vec<TypeId> = seeds.worklist.drain(..).collect();
+    let reached = dataflow::propagate(pending, |class| {
+        field_successors(program, &seeds.dynamic, class)
     });
 
-    for &raw in &reached {
-        for base in program.base_chain(TypeId::new(raw)) {
+    for &class in &reached {
+        for base in program.base_chain(class) {
             for (index, field) in type_fields(program.type_def(base)).iter().enumerate() {
                 // Every class under a `Shared` / `Weak` layer in the field co-owns a block
                 // reachable from this escaping class — through pointer / array wrappers and
@@ -353,7 +352,7 @@ pub(super) fn close_over_field_graph(program: &HirProgram, seeds: &mut EscapeSee
         }
     }
 
-    seeds.reachable.extend(reached.into_iter().map(TypeId::new));
+    seeds.reachable.extend(reached);
 }
 
 #[cfg(test)]

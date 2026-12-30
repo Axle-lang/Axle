@@ -24,6 +24,8 @@
 
 use std::collections::HashSet;
 
+use crate::ids::TypeId;
+
 use crate::ty::HirType;
 
 /// `true` when `T | null` over `inner` lowers to the tagged
@@ -32,9 +34,9 @@ use crate::ty::HirType;
 /// `tagged_user_ids` holds the `User` ids whose values are laid out
 /// inline — the value types, minus the stdlib handle classes, whose
 /// runtime value is an `i64` with `0` as its own sentinel.
-pub fn is_tagged(inner: &HirType, tagged_user_ids: &HashSet<u32>) -> bool {
+pub fn is_tagged(inner: &HirType, tagged_user_ids: &HashSet<TypeId>) -> bool {
     if let HirType::User(id) = inner {
-        return tagged_user_ids.contains(&id.0);
+        return tagged_user_ids.contains(id);
     }
     inner.is_tagged_nullable_inner()
 }

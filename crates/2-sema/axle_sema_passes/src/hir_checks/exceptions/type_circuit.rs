@@ -24,7 +24,7 @@
 //! owns the circuit question, since only the lowered program knows which circuit
 //! a cross-crate base belongs to.
 
-use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
+use axle_hir_core::naming::EXCEPTION_MESSAGE_FIELD;
 
 use axle_hir::pretty;
 use axle_hir::program::{HirProgram, HirTypeDef};
@@ -68,7 +68,7 @@ pub(crate) fn check(program: &HirProgram, errors: &mut Vec<SemanticError>) {
     }
 }
 
-/// Reject an exception whose field at [`EXCEPTION_MESSAGE_FIELD_INDEX`] is not
+/// Reject an exception whose field at [`EXCEPTION_MESSAGE_FIELD`] is not
 /// a `string`. A field-less throwable has no slot to misread and passes.
 fn check_message_slot(program: &HirProgram, def: &HirTypeDef, errors: &mut Vec<SemanticError>) {
     let HirTypeDef::Exception {
@@ -77,7 +77,7 @@ fn check_message_slot(program: &HirProgram, def: &HirTypeDef, errors: &mut Vec<S
     else {
         return;
     };
-    let Some(slot) = fields.get(EXCEPTION_MESSAGE_FIELD_INDEX as usize) else {
+    let Some(slot) = fields.get(EXCEPTION_MESSAGE_FIELD.index()) else {
         return;
     };
     if !slot.ty.is_string() {

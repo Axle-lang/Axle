@@ -39,8 +39,8 @@ pub(super) struct TokenCollector<'a> {
     pub(super) source: SourceId,
     pub(super) hir: &'a HirProgram,
     pub(super) rope: &'a Rope,
-    /// The writable bindings of the function being walked; replaced at each
-    /// function and emptied for a lambda, whose locals are not tracked.
+    /// The writable bindings of the function being walked, replaced at each
+    /// function.
     pub(super) bindings: Bindings,
 }
 

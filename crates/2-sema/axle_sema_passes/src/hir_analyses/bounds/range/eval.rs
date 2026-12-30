@@ -105,7 +105,7 @@ pub(crate) fn eval(ctx: &RangeCtx, env: &mut Env, expr: &mut HirExpr, mode: Rang
             // `carry::div_operands` states on the node, so the recording below
             // is free to be one-sided: the divisor's interval is what
             // `positive_range` reads to prove `>= 1`, whatever the dividend is.
-            if mode.stamps() && matches!(b.op, ArithOp::Div | ArithOp::Mod) {
+            if mode.stamps() && b.op.is_division() {
                 let dividend = interval_proves_nonneg(l, SRC_RANGE).then_some(l);
                 let divisor = interval_proves_nonneg(r, SRC_RANGE).then_some(r);
                 if let Some(divisor) = divisor {
@@ -433,6 +433,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, TypeId};
     use axle_hir_core::ops::BitOp;
+    use axle_hir_core::positions::{FieldIndex, TraitMethodIndex};
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::{ArraySize, HirType, ScalarSignedness};
     use axle_hir_core::verdict::{
@@ -606,7 +607,7 @@ mod tests {
     /// only through it: the same read with no entry is ⊤.
     #[test]
     fn test_eval_field_read_answers_its_declared_window() {
-        let field = |origin: TypeId, index: u32| {
+        let field = |origin: TypeId, index: FieldIndex| {
             node(HirExprKind::Field(axle_hir::expr::HirFieldExpr::new(
                 Box::new(node(HirExprKind::Local(LocalId::new(0)))),
                 index,
@@ -617,13 +618,13 @@ mod tests {
             callees: CalleeSummaries::default().with_field_windows([(
                 FieldSlot {
                     origin: CLASS,
-                    index: 2,
+                    index: FieldIndex::new(2),
                 },
                 Interval::range(0, 27),
             )]),
             ..ctx()
         };
-        let read = |ctx: &RangeCtx, origin: TypeId, index: u32| {
+        let read = |ctx: &RangeCtx, origin: TypeId, index: FieldIndex| {
             eval(
                 ctx,
                 &mut Env::new(),
@@ -631,10 +632,19 @@ mod tests {
                 RangeMode::Measure,
             )
         };
-        assert_eq!(read(&with_window, CLASS, 2), Interval::range(0, 27));
-        assert_eq!(read(&with_window, CLASS, 1), Interval::top());
-        assert_eq!(read(&with_window, TypeId(4), 2), Interval::top());
-        assert_eq!(read(&ctx(), CLASS, 2), Interval::top());
+        assert_eq!(
+            read(&with_window, CLASS, FieldIndex::new(2)),
+            Interval::range(0, 27)
+        );
+        assert_eq!(
+            read(&with_window, CLASS, FieldIndex::new(1)),
+            Interval::top()
+        );
+        assert_eq!(
+            read(&with_window, TypeId::new(4), FieldIndex::new(2)),
+            Interval::top()
+        );
+        assert_eq!(read(&ctx(), CLASS, FieldIndex::new(2)), Interval::top());
     }
 
     /// A window the read's own type cannot hold is no bound on that read.
@@ -644,7 +654,7 @@ mod tests {
             callees: CalleeSummaries::default().with_field_windows([(
                 FieldSlot {
                     origin: CLASS,
-                    index: 0,
+                    index: FieldIndex::new(0),
                 },
                 Interval::range(0, 1 << 40),
             )]),
@@ -656,7 +666,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Field(axle_hir::expr::HirFieldExpr::new(
                 Box::new(node(HirExprKind::Local(LocalId::new(0)))),
-                0,
+                FieldIndex::new(0),
                 CLASS,
             )),
         );
@@ -860,9 +870,9 @@ mod tests {
         );
     }
 
-    const CLASS: TypeId = TypeId(3);
-    const SLOT: MethodId = MethodId(1);
-    const WRAP: FunctionId = FunctionId(5);
+    const CLASS: TypeId = TypeId::new(3);
+    const SLOT: MethodId = MethodId::new(1);
+    const WRAP: FunctionId = FunctionId::new(5);
 
     /// A context where the method `(CLASS, SLOT)` runs `WRAP`, whose summary says
     /// `result` for arguments inside `premise`.
@@ -974,7 +984,7 @@ mod tests {
         let ctx = ctx_summarising_wrap(Interval::top(), Interval::range(0, 16));
         let trait_call = HirCallTarget::TraitMethod {
             trait_id: CLASS,
-            method_index: SLOT.0,
+            method_index: TraitMethodIndex::new(0),
         };
         let indirect = HirCallTarget::Indirect(Box::new(node(HirExprKind::FnValue(WRAP))));
         for target in [trait_call, indirect] {
@@ -991,7 +1001,7 @@ mod tests {
     fn test_eval_method_call_of_a_class_without_a_summary_is_top() {
         let ctx = ctx_summarising_wrap(Interval::top(), Interval::range(0, 16));
         let other_class = HirCallTarget::Method {
-            class: TypeId(4),
+            class: TypeId::new(4),
             method: SLOT,
         };
         assert_eq!(

@@ -138,7 +138,7 @@ fn pointer_wrapper_compatible(
 /// else is peeled.
 fn class_owning_layer_peeled(ty: &HirType) -> &HirType {
     match ty {
-        HirType::HeapOwned(inner) if matches!(inner.as_ref(), HirType::User(_)) => inner.as_ref(),
+        HirType::HeapOwned(inner) if ty.is_class_reference() => inner,
         other => other,
     }
 }

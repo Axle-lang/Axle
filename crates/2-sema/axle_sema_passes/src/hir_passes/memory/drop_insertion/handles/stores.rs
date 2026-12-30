@@ -117,23 +117,6 @@ pub(in super::super) struct AroundStatement {
 }
 
 impl Walker<'_> {
-    /// Register the scope-exit release of a task handle no join consumes,
-    /// answering whether `local` is one.
-    ///
-    /// A handle is a scalar index into the task table, not storage the release
-    /// ledger tracks, so no claim stands behind it: a local the abandoned-handle
-    /// scan did not name is refused.
-    pub(in crate::hir_passes::memory::drop_insertion) fn file_abandoned_handle_release(
-        &mut self,
-        local: LocalId,
-    ) -> bool {
-        if !self.abandoned_futures.contains(&local) {
-            return false;
-        }
-        self.register_cleanup(local);
-        true
-    }
-
     /// The statements to emit around `expr`: a store of a tracked handle into a
     /// place gets the local cleared after it, and a launch that overwrites one
     /// gets the old handle cancelled before it. Anything else gets nothing.
@@ -161,7 +144,7 @@ impl Walker<'_> {
         let ty = self.local_tys.get(&local).cloned();
         if ty.is_none() {
             self.errors.push(SemanticError::cleanup_local_type_missing(
-                local.0,
+                local,
                 self.fn_span,
             ));
         }
@@ -222,7 +205,7 @@ impl Walker<'_> {
         for local in unmatched {
             let Some(handle) = f.local(local) else {
                 self.errors.push(SemanticError::cleanup_local_type_missing(
-                    local.0,
+                    local,
                     self.fn_span,
                 ));
                 continue;
@@ -246,8 +229,8 @@ mod tests {
     use axle_hir::visitor::HirStmtRewrite;
 
     use super::*;
+    use crate::hir_passes::memory::drop_insertion::position::BlockPosition;
     use crate::hir_passes::memory::drop_insertion::test_support::{local_operand, with_walker};
-    use crate::hir_passes::memory::drop_insertion::walk::walker::BlockPosition;
 
     const FIRST: LocalId = LocalId::new(1);
     const SECOND: LocalId = LocalId::new(2);
@@ -256,7 +239,7 @@ mod tests {
     const STORE_NODE: HirNodeId = HirNodeId::new(100);
 
     /// The local the pointee store below writes through.
-    const POINTER_SLOT: u32 = 9;
+    const POINTER_SLOT: LocalId = LocalId::new(9);
 
     /// A block whose tail is `*p = first`, the shape `if (c) { *p = g; }` leaves.
     fn block_ending_in_a_store() -> HirBlock {
@@ -266,7 +249,7 @@ mod tests {
             HirType::I64,
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Deref(Box::new(local_operand(POINTER_SLOT))),
-                value: Box::new(local_operand(FIRST.0)),
+                value: Box::new(local_operand(FIRST)),
             }),
         );
         HirBlock::with_result(Vec::new(), store, Span::new(0, 1))

@@ -198,6 +198,7 @@ pub(super) fn stdlib_visibility_to_ast(
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::positions::TypeParamIndex;
     use axle_hir_core::ty::ArraySize;
 
     use super::*;
@@ -383,8 +384,12 @@ mod tests {
     fn test_lower_type_ref_type_param_keeps_index() {
         let mut ctx = LowerCtx::new();
         assert_eq!(
-            lower_type_ref(&mut ctx, &HirTypeRef::TypeParam(2), sp()),
-            HirType::TypeParam(2)
+            lower_type_ref(
+                &mut ctx,
+                &HirTypeRef::TypeParam(TypeParamIndex::new(2)),
+                sp()
+            ),
+            HirType::TypeParam(TypeParamIndex::new(2))
         );
     }
 

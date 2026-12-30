@@ -10,7 +10,8 @@
 
 use axle_common::OwnershipKind;
 use axle_diagnostics::Span;
-use axle_hir_core::ids::{FunctionId, HirNodeId, MethodId, ParamId, TypeId};
+use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, MethodId, ParamId, TypeId};
+use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{HirAllocStrategy, RefcountAtomicity};
 
@@ -34,10 +35,10 @@ fn scene_span() -> Span {
 }
 
 /// The local every scene passes to its callee.
-pub(super) const ARGUMENT: u32 = 7;
+pub(super) const ARGUMENT: LocalId = LocalId::new(7);
 
 /// A second local, for the shapes that name two.
-pub(super) const SECOND_SOURCE: u32 = 8;
+pub(super) const SECOND_SOURCE: LocalId = LocalId::new(8);
 
 /// The callee every call of a scene targets unless it says otherwise.
 pub(super) const CALLEE: u32 = 0;
@@ -48,25 +49,25 @@ pub(super) const INNER_CALLEE: u32 = 1;
 /// The class the scene's method calls dispatch through, and the method slot in
 /// it that resolves to [`CALLEE`].
 const METHOD_CLASS: u32 = 0;
-const METHOD_SLOT: u32 = 0;
+const METHOD_SLOT: MethodId = MethodId::new(0);
 
 /// The class of the by-value `User` result a scene can ask for.
-const USER_CLASS: u32 = 3;
+const USER_CLASS: TypeId = TypeId::new(3);
 
 /// The trait a scene's unresolvable call names: no table lists its methods.
-const UNRESOLVED_TRAIT: u32 = 3;
+const UNRESOLVED_TRAIT: TypeId = TypeId::new(3);
 
 /// The nodes a scene mints for the expressions it builds. They sit above every
 /// local the scene passes, so a node never shares an id with a local it names.
-const CALL_NODE: u32 = 900;
-const CONCAT_NODE: u32 = 901;
-const BUFFER_LITERAL_NODE: u32 = 902;
+const CALL_NODE: HirNodeId = HirNodeId::new(900);
+const CONCAT_NODE: HirNodeId = HirNodeId::new(901);
+const BUFFER_LITERAL_NODE: HirNodeId = HirNodeId::new(902);
 
 /// A staged program-level state for an exit: callee conventions and what is
 /// proven about their results.
 pub(super) struct ExitScene {
     conventions: Vec<Vec<OwnershipKind>>,
-    method_table: Vec<Vec<u32>>,
+    method_table: Vec<Vec<FunctionId>>,
     facts: OwnershipFacts,
     strings: OwnedStringProducers,
     fresh_arrays: FreshArrayProducers,
@@ -96,7 +97,7 @@ impl ExitScene {
     /// Method [`METHOD_SLOT`] of class [`METHOD_CLASS`] resolves to
     /// [`CALLEE`], so a method call reaches the same convention a free call does.
     pub(super) fn with_method_resolving_to_the_callee(mut self) -> Self {
-        self.method_table = vec![vec![CALLEE]];
+        self.method_table = vec![vec![FunctionId::new(CALLEE)]];
         self.refresh_facts();
         self
     }
@@ -120,7 +121,7 @@ impl ExitScene {
     pub(super) fn with_callee_returning_a_new_scalar_buffer(mut self) -> Self {
         let buffer = Self::scalar_buffer();
         let literal = HirExpr::new(
-            HirNodeId::new(BUFFER_LITERAL_NODE),
+            BUFFER_LITERAL_NODE,
             scene_span(),
             buffer.clone(),
             HirExprKind::ArrayInit(Vec::new()),
@@ -184,13 +185,13 @@ impl ExitScene {
     /// A by-value `User`: storage the caller comes to own, which no scalar
     /// proof reaches.
     pub(super) fn user_value() -> HirType {
-        HirType::User(TypeId::new(USER_CLASS))
+        HirType::User(USER_CLASS)
     }
 
     /// `[...a, ...b]`: a fresh buffer copied from each of `sources`.
     pub(super) fn spread_concat(sources: Vec<HirExpr>) -> HirExpr {
         HirExpr::new(
-            HirNodeId::new(CONCAT_NODE),
+            CONCAT_NODE,
             scene_span(),
             owned_buffer(),
             HirExprKind::ArrayConcat {
@@ -203,29 +204,25 @@ impl ExitScene {
     }
 
     /// The locals an exit handing out `result` keeps, in id order.
-    pub(super) fn retained_by(&self, result: &HirExpr) -> Vec<u32> {
+    pub(super) fn retained_by(&self, result: &HirExpr) -> Vec<LocalId> {
         let retention = ExitRetention {
             facts: &self.facts,
             strings: &self.strings,
             fresh_arrays: &self.fresh_arrays,
             owned_arrays: &self.owned_arrays,
         };
-        let mut kept: Vec<u32> = retention
-            .locals_kept_by(result)
-            .into_iter()
-            .map(|local| local.0)
-            .collect();
+        let mut kept: Vec<LocalId> = retention.locals_kept_by(result).into_iter().collect();
         kept.sort_unstable();
         kept
     }
 
     /// Whether an exit handing out `result` keeps `local` alive.
-    pub(super) fn keeps(&self, result: &HirExpr, local: u32) -> bool {
+    pub(super) fn keeps(&self, result: &HirExpr, local: LocalId) -> bool {
         self.retained_by(result).contains(&local)
     }
 
     /// Whether an exit handing out `result` is free to release `local`.
-    pub(super) fn releases(&self, result: &HirExpr, local: u32) -> bool {
+    pub(super) fn releases(&self, result: &HirExpr, local: LocalId) -> bool {
         !self.keeps(result, local)
     }
 
@@ -258,15 +255,15 @@ impl CallSketch {
     pub(super) fn method() -> Self {
         Self::to(HirCallTarget::Method {
             class: TypeId::new(METHOD_CLASS),
-            method: MethodId::new(METHOD_SLOT),
+            method: METHOD_SLOT,
         })
     }
 
     /// A call to a trait method, which resolves to no signature.
     pub(super) fn unresolvable() -> Self {
         Self::to(HirCallTarget::TraitMethod {
-            trait_id: TypeId::new(UNRESOLVED_TRAIT),
-            method_index: 0,
+            trait_id: UNRESOLVED_TRAIT,
+            method_index: TraitMethodIndex::new(0),
         })
     }
 
@@ -279,7 +276,7 @@ impl CallSketch {
     /// The call, yielding `result`.
     pub(super) fn returning(self, result: HirType) -> HirExpr {
         HirExpr::new(
-            HirNodeId::new(CALL_NODE),
+            CALL_NODE,
             scene_span(),
             result,
             HirExprKind::Call(HirCallExpr {

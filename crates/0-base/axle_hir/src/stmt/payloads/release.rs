@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::positions::FieldIndex;
 
 /// Where a value released in place is stored.
 ///
@@ -15,7 +16,7 @@ pub enum ReleasedStorage {
     /// The slot of a local.
     Local(LocalId),
     /// A field of the frame of the machine being resumed.
-    FrameField(u32),
+    FrameField(FieldIndex),
 }
 
 impl ReleasedStorage {
@@ -34,8 +35,8 @@ mod tests {
 
     #[test]
     fn test_released_storage_names_a_local_only_when_it_is_one() {
-        const HELD: LocalId = LocalId(4);
-        const FIELD: u32 = 4;
+        const HELD: LocalId = LocalId::new(4);
+        const FIELD: FieldIndex = FieldIndex::new(4);
         assert_eq!(ReleasedStorage::Local(HELD).local(), Some(HELD));
         assert_eq!(ReleasedStorage::FrameField(FIELD).local(), None);
     }

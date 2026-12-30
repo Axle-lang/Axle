@@ -13,8 +13,8 @@ use axle_hir_core::verdict::{HirFunctionKind, ParamPassing};
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirParameter};
 use axle_hir::query::control_flow::TailExpression;
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirStmtKind};
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
 
 /// Structural gates (see the module doc). Cheap checks first.
 pub(super) fn is_eligible(f: &HirFunction) -> bool {
@@ -60,26 +60,12 @@ pub(super) fn is_tre_shadowable(p: &HirParameter) -> bool {
 /// a self-call buried in the middle of the body is exactly the case a reader
 /// wants explained, so it must reach the journal even though it is refused.
 pub(super) fn calls_itself(block: &HirBlock, self_id: FunctionId) -> bool {
-    struct Scan {
-        want: FunctionId,
-        found: bool,
-    }
-    impl HirVisit for Scan {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            if let HirExprKind::Call(c) = &e.kind {
-                if matches!(c.target, HirCallTarget::Function(id) if id == self.want) {
-                    self.found = true;
-                }
-            }
-            walk_hir_expr(self, e);
-        }
-    }
-    let mut scan = Scan {
-        want: self_id,
-        found: false,
-    };
-    walk_hir_block(&mut scan, block);
-    scan.found
+    block.any_expr(|e| {
+        let HirExprKind::Call(call) = &e.kind else {
+            return Probe::Descend;
+        };
+        Probe::found_when(matches!(call.target, HirCallTarget::Function(id) if id == self_id))
+    })
 }
 
 /// The single value a block yields in tail position: its `result` tail

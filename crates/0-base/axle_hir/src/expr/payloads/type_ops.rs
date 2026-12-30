@@ -2,6 +2,7 @@
 
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ops::CastKind;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 use axle_hir_core::verdict::NarrowingFit;
@@ -21,7 +22,7 @@ pub struct HirLayoutQuery {
     pub ty: HirType,
     /// `None` asks for the type's size; `Some(i)` asks for the byte
     /// offset of the field declared at index `i`.
-    pub field: Option<u32>,
+    pub field: Option<FieldIndex>,
 }
 
 /// `expr as T` — type cast payload.

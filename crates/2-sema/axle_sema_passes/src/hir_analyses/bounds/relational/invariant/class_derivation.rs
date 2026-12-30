@@ -27,6 +27,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::program::{HirFunction, HirProgram};
 
@@ -71,7 +72,7 @@ impl ClassDerivation<'_> {
     /// The edges published for the class: the stages of the module doc, run
     /// from `constructor`'s candidates.
     pub(super) fn verified_edges(&self, constructor: &HirFunction) -> Vec<InvEdge> {
-        let class = self.class.0;
+        let class = self.class;
         let mut constructors = ConstructorSolves::new(self.scope.tables);
         let candidates = constructors
             .of(constructor)
@@ -143,13 +144,18 @@ impl ClassDerivation<'_> {
 
     /// Drop every edge naming one of `fields`, tracing the stage when it had
     /// anything to look at.
-    fn drop_edges_naming(&self, edges: &mut Vec<InvEdge>, fields: &HashSet<u32>, stage: &str) {
+    fn drop_edges_naming(
+        &self,
+        edges: &mut Vec<InvEdge>,
+        fields: &HashSet<FieldIndex>,
+        stage: &str,
+    ) {
         if fields.is_empty() {
             return;
         }
         let before = edges.len();
         edges.retain(|&edge| !edge_names_field(edge, fields));
-        trace::invariant_stage(self.class.0, stage, before, edges.len());
+        trace::invariant_stage(self.class, stage, before, edges.len());
     }
 
     fn class_scope(&self) -> ClassScope<'_> {

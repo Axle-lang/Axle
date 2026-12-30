@@ -13,8 +13,8 @@
 
 use std::collections::HashSet;
 
-use axle_common::abi::EXCEPTION_MESSAGE_FIELD_INDEX;
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::naming::EXCEPTION_MESSAGE_FIELD;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
@@ -83,7 +83,7 @@ impl<'a> MessageViews<'a> {
     /// guard already yields.
     fn guarded_message_read(&self, leaf: &HirExpr, field: &HirFieldExpr) -> bool {
         !matches!(field.receiver.ty, HirType::Nullable(_))
-            && field.index == EXCEPTION_MESSAGE_FIELD_INDEX
+            && field.index == EXCEPTION_MESSAGE_FIELD
             && leaf.ty.peel_nullable().is_string()
             && (self.messages.is_exception(field.origin)
                 || field

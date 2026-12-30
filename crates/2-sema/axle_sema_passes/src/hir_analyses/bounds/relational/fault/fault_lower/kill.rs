@@ -21,8 +21,8 @@ use std::collections::HashSet;
 use axle_hir_core::ids::FunctionId;
 
 use axle_hir::expr::{ExprWrite, HirCallExpr, HirExpr, HirExprKind, HirLValue};
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
-use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use super::lower::{LenGuard, Lower};
 use crate::hir_analyses::relational::methods::MethodTable;
@@ -42,7 +42,7 @@ use crate::hir_analyses::relational::methods::MethodTable;
 ///   effect;
 /// - a **store to a struct field or through a pointer** (`self.len = 0`,
 ///   `*p = 0`) — which may write a length field, possibly through an alias;
-/// - a **hand-off to concurrent code** — see [`GuardKillWalk::kills`].
+/// - a **hand-off to concurrent code** — see [`GuardKills::at`].
 ///
 /// An element store (`data[i] = v`, a [`HirLValue::Index`]) is *not*
 /// invalidating — it changes contents, never the logical length. `pure` is the
@@ -54,13 +54,12 @@ pub(super) fn invalidates_all_guards(
     pure: &HashSet<FunctionId>,
     table: &MethodTable,
 ) -> bool {
-    let mut walk = GuardKillWalk {
-        pure,
-        table,
-        hit: false,
-    };
-    walk.visit_stmt(s);
-    walk.hit
+    let kills = GuardKills { pure, table };
+    s.any_node(
+        // A `super(…)` call runs a base-class body of unknown effect.
+        |stmt| Probe::found_when(matches!(stmt.kind, HirStmtKind::SuperCall(_))),
+        |expr| Probe::found_when(kills.at(&expr.kind)),
+    )
 }
 
 /// `true` when evaluating `e` may change some container's length through a
@@ -76,24 +75,21 @@ pub(super) fn expression_invalidates_all_guards(
     pure: &HashSet<FunctionId>,
     table: &MethodTable,
 ) -> bool {
-    let mut walk = GuardKillWalk {
-        pure,
-        table,
-        hit: false,
-    };
-    walk.visit_expr(e);
-    walk.hit
+    let kills = GuardKills { pure, table };
+    e.any_node(
+        // A `super(…)` call runs a base-class body of unknown effect.
+        |stmt| Probe::found_when(matches!(stmt.kind, HirStmtKind::SuperCall(_))),
+        |expr| Probe::found_when(kills.at(&expr.kind)),
+    )
 }
 
-/// The subtree walk behind [`invalidates_all_guards`], stopping at the first
-/// kill.
-struct GuardKillWalk<'a> {
+/// What decides whether one expression kills every guard.
+struct GuardKills<'a> {
     pure: &'a HashSet<FunctionId>,
     table: &'a MethodTable,
-    hit: bool,
 }
 
-impl GuardKillWalk<'_> {
+impl GuardKills<'_> {
     /// A pure length-accessor / bounded-read call mutates nothing. Any other
     /// resolved callee — or an unresolved / indirect / native one
     /// ([`MethodTable::callee`] → `None`, e.g. a `Constructor` target) — may
@@ -120,7 +116,7 @@ impl GuardKillWalk<'_> {
     ///
     /// Not a kill: `HandleIsDone` and `HandleIsAlive` are non-driving peeks that
     /// run nothing and suspend nothing. Their operand is a child the walk visits.
-    fn kills(&self, kind: &HirExprKind) -> bool {
+    fn at(&self, kind: &HirExprKind) -> bool {
         match kind {
             HirExprKind::Call(call) => self.call_kills(call),
             // `self.len--` shrinks a length field through a field lvalue.
@@ -136,30 +132,6 @@ impl GuardKillWalk<'_> {
             // the classifier above decides that, and is exhaustive.
             other => other.hands_off_to_another_task(),
         }
-    }
-}
-
-impl HirVisit for GuardKillWalk<'_> {
-    fn visit_stmt(&mut self, s: &HirStmt) {
-        if self.hit {
-            return;
-        }
-        if matches!(s.kind, HirStmtKind::SuperCall(_)) {
-            self.hit = true;
-            return;
-        }
-        walk_hir_stmt(self, s);
-    }
-
-    fn visit_expr(&mut self, e: &HirExpr) {
-        if self.hit {
-            return;
-        }
-        if self.kills(&e.kind) {
-            self.hit = true;
-            return;
-        }
-        walk_hir_expr(self, e);
     }
 }
 
@@ -213,6 +185,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::IncDecOp;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{
@@ -220,8 +193,8 @@ mod tests {
     };
 
     use axle_hir::expr::{
-        HirAssignExpr, HirAwait, HirAwaitTimeout, HirCallTarget, HirCoroCreate, HirIncDecExpr,
-        HirJoinCreate, HirSpawn, HirWaitOver, RootBinding,
+        Binding, HirAssignExpr, HirAwait, HirAwaitTimeout, HirCallTarget, HirCoroCreate,
+        HirIncDecExpr, HirJoinCreate, HirSpawn, HirWaitOver,
     };
     use axle_hir::program::NodeIdAllocator;
     use axle_hir::stmt::{HirBlock, HirSuperCall};
@@ -338,7 +311,7 @@ mod tests {
     fn test_invalidates_all_guards_field_step_kills_and_local_step_does_not() {
         let field = HirLValue::Field {
             receiver: Box::new(expr(HirExprKind::SelfExpr)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             bytes: Default::default(),
         };
@@ -347,7 +320,7 @@ mod tests {
         assert!(!kills_all(&local));
         assert!(local
             .binding_writes()
-            .contains(RootBinding::Local(LocalId::new(3))));
+            .contains(Binding::Local(LocalId::new(3))));
     }
 
     /// Taking an address hands out a write the walk cannot follow, so the operand
@@ -357,9 +330,7 @@ mod tests {
         let s = stmt_of(HirExprKind::AddrOf(Box::new(expr(HirExprKind::Local(
             LocalId::new(5),
         )))));
-        assert!(s
-            .binding_writes()
-            .contains(RootBinding::Local(LocalId::new(5))));
+        assert!(s.binding_writes().contains(Binding::Local(LocalId::new(5))));
         let read = stmt_of(HirExprKind::Local(LocalId::new(5)));
         assert!(read.binding_writes().is_empty());
     }
@@ -383,7 +354,7 @@ mod tests {
     fn self_field_target() -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(expr(HirExprKind::SelfExpr)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: TypeId::new(1),
             bytes: Default::default(),
         }
@@ -447,10 +418,10 @@ mod tests {
     /// The dominating fact `idx < recv.size()`, with both sides as locals.
     fn len_guard(idx: u32, recv: u32) -> LenGuard {
         LenGuard {
-            idx: RootBinding::Local(LocalId::new(idx)),
-            recv: RootBinding::Local(LocalId::new(recv)),
+            idx: Binding::Local(LocalId::new(idx)),
+            recv: Binding::Local(LocalId::new(recv)),
             class: TypeId::new(1),
-            field: 1,
+            field: FieldIndex::new(1),
             len_bits: 64,
         }
     }
@@ -549,16 +520,14 @@ mod tests {
     }
 
     /// A store to a parameter rebinds that parameter, so it is reported as a write
-    /// to `RootBinding::Param`. Reddens when the `Param` lvalue arm is dropped.
+    /// to `Binding::Param`. Reddens when the `Param` lvalue arm is dropped.
     #[test]
     fn test_assigned_bindings_param_store_writes_the_param() {
         let s = stmt_of(assign(
             HirLValue::Param(ParamId::new(1)),
             expr(HirExprKind::IntLiteral(0)),
         ));
-        assert!(s
-            .binding_writes()
-            .contains(RootBinding::Param(ParamId::new(1))));
+        assert!(s.binding_writes().contains(Binding::Param(ParamId::new(1))));
     }
 
     /// A write nested in a call argument happens before the call, so it counts as
@@ -578,7 +547,7 @@ mod tests {
         }));
         assert!(stmt_of_expr(call)
             .binding_writes()
-            .contains(RootBinding::Local(LocalId::new(9))));
+            .contains(Binding::Local(LocalId::new(9))));
     }
 
     /// An element store writes no binding: the receiver and index are only read.
@@ -600,7 +569,7 @@ mod tests {
         ));
         assert!(header
             .binding_writes()
-            .contains(RootBinding::Local(LocalId::new(4))));
+            .contains(Binding::Local(LocalId::new(4))));
     }
 
     /// The header twin of the kill: a field store in an `if` condition drops every
@@ -644,7 +613,7 @@ mod tests {
                 1,
                 "only the guard on the rewritten index dies"
             );
-            assert!(matches!(guards[0].idx, RootBinding::Local(l) if l.0 == 3));
+            assert!(matches!(guards[0].idx, Binding::Local(l) if l == LocalId::new(3)));
         });
     }
 

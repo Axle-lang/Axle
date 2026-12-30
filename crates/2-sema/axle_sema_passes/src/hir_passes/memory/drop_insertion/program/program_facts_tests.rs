@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use axle_common::Mutability;
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{AccessBytes, HirFunctionKind, LocalRole};
 
@@ -53,7 +54,7 @@ fn push_class(program: &mut HirProgram, name: &str) -> TypeId {
 
 fn push_destructor(program: &mut HirProgram, of: TypeId) {
     program.push_function(HirFunction {
-        name: format!("teardown_{}", of.0),
+        name: format!("teardown_{of}"),
         kind: HirFunctionKind::Destructor {
             class: of,
             self_param: ParamId::new(0),
@@ -89,7 +90,7 @@ fn program_with_candidate_teardown(copied: bool) -> HirProgram {
         HirExprKind::Assign(HirAssignExpr {
             target: HirLValue::Field {
                 receiver: Box::new(receiver.clone()),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: holder,
                 bytes: AccessBytes::default(),
             },
@@ -122,7 +123,11 @@ fn program_with_candidate_teardown(copied: bool) -> HirProgram {
             HirNodeId::new(0),
             span(),
             HirType::User(slot),
-            HirExprKind::Field(HirFieldExpr::new(Box::new(receiver), 0, holder)),
+            HirExprKind::Field(HirFieldExpr::new(
+                Box::new(receiver),
+                FieldIndex::new(0),
+                holder,
+            )),
         );
         let copy = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
@@ -263,15 +268,11 @@ fn test_program_facts_early_table_proves_no_hand_over_of_a_taken_element() {
 /// what a handle-typed call result is acquired from.
 #[test]
 fn test_program_facts_a_returned_argument_is_no_minted_result() {
-    const FLUENT: u32 = 3;
-    const FIELD_VIEW: u32 = 4;
+    const FLUENT: FunctionId = FunctionId::new(3);
+    const FIELD_VIEW: FunctionId = FunctionId::new(4);
     let mut program = HirProgram::new();
-    program
-        .stdlib_returned_arguments
-        .insert(FunctionId::new(FLUENT), 0);
-    program
-        .stdlib_opaque_returns
-        .insert(FunctionId::new(FIELD_VIEW));
+    program.stdlib_returned_arguments.insert(FLUENT, 0);
+    program.stdlib_opaque_returns.insert(FIELD_VIEW);
     let facts = ProgramFacts::of(&program);
     let unminted = facts
         .tables(&program.types, &program.stdlib_handle_teardowns)

@@ -28,9 +28,7 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirTryCatchStmt};
 
 use super::drop_flags::FlagState;
 use crate::hir_passes::memory::drop_insertion::ledger::release::{Backed, ContainerSlot, Withheld};
-use crate::hir_passes::memory::drop_insertion::program::collectors::{
-    projection_field_key, PlaceRoot,
-};
+use crate::hir_passes::memory::drop_insertion::program::collectors::{FieldHolder, RootedField};
 use crate::hir_passes::memory::drop_insertion::program::owned_object::OwnedObjectKind;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
@@ -238,7 +236,7 @@ impl Walker<'_> {
     /// stays synchronised with the allocation through the slot that holds it.
     ///
     /// Only a place with a **simple** receiver is cleared — `self.f`, `x.f` —
-    /// which is what [`projection_field_key`] resolving means. A complex
+    /// which is what [`RootedField::read_by`] resolving means. A complex
     /// receiver (`make().f`) is left alone rather than re-evaluated: the store
     /// would run the receiver's side effects a second time, and a leak is the
     /// side to err on.
@@ -254,18 +252,17 @@ impl Walker<'_> {
         // storage it held. A local that had already claimed the field's backing
         // (`let old = self.buf;` before the `free`) stops holding the release
         // here and must leave the emission stack with it.
-        let displaced = self.releases.withhold(
-            Backed::Field(slot.root, slot.index),
-            Withheld::ReleasedByHand,
-        );
+        let displaced = self
+            .releases
+            .withhold(Backed::Field(slot.field), Withheld::ReleasedByHand);
         self.honour(displaced);
         // The receiver is rebuilt from its root rather than cloned: a clone
         // duplicates the subtree's `HirNodeId`s (read as one node by every
         // id-keyed table) and re-evaluates the receiver expression. A root is a
         // `self` or a bare local — neither re-evaluates.
-        let receiver_kind = match slot.root {
-            PlaceRoot::SelfRecv => HirExprKind::SelfExpr,
-            PlaceRoot::Local(id) => HirExprKind::Local(LocalId::new(id)),
+        let receiver_kind = match slot.field.holder {
+            FieldHolder::SelfRecv => HirExprKind::SelfExpr,
+            FieldHolder::Local(id) => HirExprKind::Local(id),
         };
         let receiver = self.build_expr(span, slot.receiver_ty.clone(), receiver_kind);
         let null = self.build_expr(span, slot.field_ty.clone(), HirExprKind::NullLiteral);
@@ -275,7 +272,7 @@ impl Walker<'_> {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(receiver),
-                    index: slot.index,
+                    index: slot.field.index,
                     origin: slot.origin,
                     bytes: AccessBytes::default(),
                 },
@@ -295,10 +292,8 @@ impl Walker<'_> {
     /// drift that made three ways of writing the same free behave three ways.
     fn freed_container_slot(&self, ptr: &HirExpr) -> Option<ContainerSlot> {
         if let HirExprKind::Field(field) = &ptr.kind {
-            let (root, index) = projection_field_key(ptr)?;
             return Some(ContainerSlot {
-                root,
-                index,
+                field: RootedField::read_by(ptr)?,
                 origin: field.origin,
                 receiver_ty: field.receiver.ty.clone(),
                 field_ty: ptr.ty.clone(),

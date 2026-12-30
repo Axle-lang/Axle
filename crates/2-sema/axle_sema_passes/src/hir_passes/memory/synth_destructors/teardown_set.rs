@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::limits;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
 
@@ -69,10 +70,10 @@ impl TeardownSet {
             };
             bases.insert(*tid, base);
             field_counts.insert(*tid, fields.len());
-            let owns_a_field = fields.iter().enumerate().any(|(index, field)| {
+            let owns_a_field = FieldIndex::numbered(fields).any(|(index, field)| {
                 let slot = FieldSlot {
                     origin: *tid,
-                    index: index as u32,
+                    index,
                 };
                 is_owned_heap_field(&field.ty)
                     || owned_strings.contains(&slot)
@@ -145,16 +146,9 @@ fn closed_over(
     seeds: HashSet<TypeId>,
     successors: &HashMap<TypeId, Vec<TypeId>>,
 ) -> HashSet<TypeId> {
-    dataflow::propagate(seeds.iter().map(|tid| tid.0), |node| {
-        successors
-            .get(&TypeId::new(node))
-            .into_iter()
-            .flatten()
-            .map(|tid| tid.0)
+    dataflow::propagate(seeds, |ty| {
+        successors.get(&ty).into_iter().flatten().copied()
     })
-    .into_iter()
-    .map(TypeId::new)
-    .collect()
 }
 
 /// Held type → the types holding a value of it in a field: the inverted field

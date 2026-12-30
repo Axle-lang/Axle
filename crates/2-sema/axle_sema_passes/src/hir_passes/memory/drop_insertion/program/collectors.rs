@@ -26,9 +26,7 @@ use axle_hir::visitor::{walk_hir_expr, HirVisit};
 /// The place vocabulary this module addresses field storage by, from the
 /// shared fact layer, so a field read parked in a local and the store that
 /// later displaces its value (`field_store`) name one place, never two.
-pub(crate) use axle_sema_facts::place::receiver::{
-    lvalue_field_key, projection_field_key, PlaceRoot,
-};
+pub(crate) use axle_sema_facts::place::receiver::{FieldHolder, RootedField};
 
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 
@@ -55,11 +53,6 @@ pub(super) fn collect_owning_enums(program: &HirProgram) -> HashSet<TypeId> {
             | HirTypeDef::Alias { .. } => None,
         })
         .collect()
-}
-
-/// Collect every `LocalId` referenced (read) anywhere inside `expr`.
-pub(in super::super) fn collect_locals(expr: &HirExpr) -> HashSet<LocalId> {
-    expr.local_reads()
 }
 
 /// The **name** an expression ultimately reads, when it names one

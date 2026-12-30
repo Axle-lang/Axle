@@ -30,7 +30,7 @@ use axle_hir::build::NodeBuilder;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
-use axle_sema_facts::ownership::rc::{classify_init, is_inc_balanced_shared, RcInitSource};
+use axle_sema_facts::ownership::rc::{classify_init, RcInitSource};
 
 use super::Walker;
 
@@ -71,7 +71,7 @@ impl Walker<'_> {
     /// Give `value` a count of its own, when it is a strong reference no
     /// statement ahead of it can raise.
     pub(super) fn own_value(&mut self, value: &mut HirExpr) {
-        if !is_inc_balanced_shared(&value.ty) {
+        if !value.ty.is_strong_refcounted() {
             return;
         }
         match value.is_branching_value() {
@@ -124,7 +124,7 @@ impl Walker<'_> {
         let (span, ty) = (value.span, value.ty.clone());
         let local = self
             .minter
-            .fresh(|id| naming::shared_read_temp_name(id.0), ty.clone(), span);
+            .fresh(naming::shared_read_temp_name, ty.clone(), span);
         self.read_once.insert(local);
         let read = self.build_expr(span, ty.clone(), HirExprKind::Local(local));
         let inc = self.mk_inc_stmt(&read, span);
@@ -132,7 +132,7 @@ impl Walker<'_> {
         let decl = HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local,
-                name: naming::shared_read_temp_name(local.0),
+                name: naming::shared_read_temp_name(local),
                 ty,
                 init: Some(source),
                 mutability: Mutability::Immutable,
@@ -158,6 +158,7 @@ mod tests {
     use axle_common::Mutability;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::positions::{FieldIndex, VariantIndex};
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::{
@@ -539,7 +540,7 @@ mod tests {
     fn field_place() -> axle_hir::expr::HirLValue {
         axle_hir::expr::HirLValue::Field {
             receiver: Box::new(expr(HirType::I32, HirExprKind::SelfExpr)),
-            index: 0,
+            index: FieldIndex::new(0),
             origin: axle_hir_core::ids::TypeId::new(1),
             bytes: Default::default(),
         }
@@ -557,7 +558,7 @@ mod tests {
             HirType::User(axle_hir_core::ids::TypeId::new(3)),
             HirExprKind::EnumCtor {
                 enum_ty: axle_hir_core::ids::TypeId::new(3),
-                variant_index: 1,
+                variant_index: VariantIndex::new(1),
                 discriminant: 1,
                 payload,
             },

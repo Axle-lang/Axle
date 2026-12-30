@@ -111,9 +111,9 @@ mod tests {
     use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 
     /// The re-bound name.
-    const STORED: u32 = 0;
+    const STORED: LocalId = LocalId::new(0);
     /// The second name declared from it.
-    const SECOND: u32 = 1;
+    const SECOND: LocalId = LocalId::new(1);
 
     /// `a = null;` into `STORED`: a value no name holds, which no producer
     /// proves this body obtained.
@@ -129,7 +129,7 @@ mod tests {
             Span::new(0, 1),
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(STORED)),
+                target: HirLValue::Local(STORED),
                 value: Box::new(null),
             }),
         )
@@ -137,7 +137,7 @@ mod tests {
 
     /// `let a = <allocation>; let b = a;` in the innermost block.
     fn declare_pair(w: &mut Walker<'_>) {
-        let (stored, second) = (LocalId::new(STORED), LocalId::new(SECOND));
+        let (stored, second) = (STORED, SECOND);
         w.releases
             .originate(Backed::Local(stored), Origin::Acquired);
         assert!(w
@@ -172,8 +172,8 @@ mod tests {
             declare_pair(w);
             let mut out = Vec::new();
             w.reclaim_reassigned_local(&store_null(), Span::new(0, 1), &mut out);
-            assert_eq!(pending(w), vec![LocalId::new(SECOND)]);
-            let second = Backed::Local(LocalId::new(SECOND));
+            assert_eq!(pending(w), vec![SECOND]);
+            let second = Backed::Local(SECOND);
             assert_eq!(w.releases.holder(&second), Some(&second));
         });
     }
@@ -188,7 +188,7 @@ mod tests {
             w.exits.open().expect("a serial is available");
             let mut out = Vec::new();
             w.reclaim_reassigned_local(&store_null(), Span::new(0, 1), &mut out);
-            assert_eq!(pending(w), vec![LocalId::new(STORED)]);
+            assert_eq!(pending(w), vec![STORED]);
         });
     }
 }

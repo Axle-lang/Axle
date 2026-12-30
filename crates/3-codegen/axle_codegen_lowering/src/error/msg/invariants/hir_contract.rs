@@ -14,6 +14,8 @@
 
 use std::fmt::{Debug, Display};
 
+use axle_hir_core::ids::LocalId;
+
 /// Two `HirLocal`s of one function carry the same `LocalId` — a sema-side
 /// write-once violation, the shape a minter seeded from `locals.len()`
 /// produces over a table with holes.
@@ -21,7 +23,7 @@ use std::fmt::{Debug, Display};
 /// Refused in every build profile: the index would otherwise keep whichever
 /// binding came second, and `current_local` would answer with the wrong
 /// `slot_class` or `static_buf_count` with nothing red.
-pub fn duplicate_local_id(fn_name: &str, id: u32, first: u32, second: u32) -> String {
+pub fn duplicate_local_id(fn_name: &str, id: LocalId, first: u32, second: u32) -> String {
     format!(
         "duplicate LocalId {id} in `{fn_name}` at positions {first} and {second}: \
          a sema minter handed one id to two bindings"

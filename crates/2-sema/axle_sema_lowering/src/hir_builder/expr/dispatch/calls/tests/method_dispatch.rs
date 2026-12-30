@@ -1,5 +1,7 @@
 //! `recv.method(args)` lowering: tables, overloads, inheritance, statics.
 
+use axle_hir_core::positions::TypeParamIndex;
+
 use std::collections::HashMap;
 
 use super::*;
@@ -96,7 +98,7 @@ fn method_call_picks_overload_by_unrelated_class_arg() {
         (
             id,
             HirTypeDef::Class {
-                name: format!("T{}", id.0),
+                name: format!("T{id}"),
                 base: None,
                 traits: Vec::new(),
                 fields: Vec::new(),
@@ -283,7 +285,7 @@ fn method_call_inherited_generic_method_substitutes_receiver_type_args() {
             self_param: ParamId::new(0),
         },
         params: vec![self_param(base_id)],
-        return_type: HirType::TypeParam(0),
+        return_type: HirType::TypeParam(TypeParamIndex::new(0)),
         body: HirBlock::empty(sp()),
         ..Default::default()
     };

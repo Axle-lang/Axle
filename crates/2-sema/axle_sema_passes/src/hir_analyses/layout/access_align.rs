@@ -34,7 +34,7 @@ use axle_hir_core::ops::CastKind;
 use axle_hir_core::ty::{HirType, ProvenAlign};
 use axle_hir_core::verdict::HirAllocStrategy;
 
-use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::expr::{Binding, ExprWrite, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -184,7 +184,7 @@ impl HirVisit for SlotWrites {
                 self.rebound.insert(*id);
             }
             Some(ExprWrite::AddrOf(inner)) => {
-                if let Some(RootBinding::Local(id)) = inner.root_binding() {
+                if let Some(Binding::Local(id)) = inner.root_binding() {
                     self.rebound.insert(id);
                 }
             }

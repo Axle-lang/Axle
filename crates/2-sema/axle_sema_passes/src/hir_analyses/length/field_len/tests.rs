@@ -10,6 +10,7 @@ use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
 use axle_hir_core::naming::Visibility;
 use axle_hir_core::ops::{ArithOp, BitOp};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{
@@ -47,7 +48,7 @@ fn field_read(index: u32) -> HirExpr {
         dyn_arr(),
         HirExprKind::Field(HirFieldExpr {
             receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
-            index,
+            index: FieldIndex::new(index),
             origin: CLASS,
             load_attrs: Default::default(),
             bytes: AccessBytes::default(),
@@ -136,7 +137,7 @@ fn store_field(index: u32, value: HirExpr) -> HirStmt {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(expr(HirType::Unit, HirExprKind::SelfExpr)),
-                    index,
+                    index: FieldIndex::new(index),
                     origin: CLASS,
                     bytes: AccessBytes::default(),
                 },

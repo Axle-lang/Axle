@@ -5,35 +5,77 @@
 //! pass a `FunctionId` where a `TypeId` was expected, and gives
 //! each domain its own address space.
 //!
-//! All but `CleanupSetId`, an optional non-zero one, are plain `u32` newtypes — they're indices into their
-//! respective tables on the `HirProgram` (functions, types, locals,
-//! etc.). They deliberately don't carry a pointer or borrow so HIR
-//! nodes stay Clone-friendly.
+//! All but `CleanupSetId`, an optional non-zero one, are declared by `id!`: a
+//! `number` handed out by a minter, which is also a position in the table of the
+//! `HirProgram` the id belongs to (functions, types, locals, etc.). They
+//! deliberately don't carry a pointer or borrow so HIR nodes stay Clone-friendly.
 //!
 //! `NodeId` and `SourceId` are **not** redefined here: the first is
 //! `axle_common`'s, the second `axle_diagnostics`'.
 
 use std::num::NonZeroU32;
 
-/// Identifier of a crate (a single `axle.toml` package) participating in
-/// a build. In a single-crate build every HIR item carries
-/// [`CrateId::ROOT`]; a multi-crate workspace assigns each member its own
-/// id so two crates that declare the same bare name (`fn add`, `struct
-/// Point`) stay distinct through name resolution and symbol mangling.
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct CrateId(pub u32);
+/// Declares the ids of one domain: a number no other domain's id can stand for.
+///
+/// The number is serialised bare and printed as `TypeId(3)`, so neither the stdlib
+/// metadata nor a dump shows the field.
+macro_rules! id {
+    ($(#[$attribute:meta])* $name:ident) => {
+        $(#[$attribute])*
+        #[derive(
+            Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+        )]
+        #[serde(transparent)]
+        pub struct $name {
+            number: u32,
+        }
+
+        impl $name {
+            pub const fn new(number: u32) -> Self {
+                Self { number }
+            }
+
+            /// This id as a position in the table it was minted from, or in a table
+            /// parallel to it.
+            pub const fn index(self) -> usize {
+                self.number as usize
+            }
+        }
+
+        /// The one way out of the type, for a place that cannot hold it: a constant of
+        /// the emitted program, a hash, a key of a kernel that knows no HIR.
+        impl From<$name> for u32 {
+            fn from(id: $name) -> u32 {
+                id.number
+            }
+        }
+
+        /// The number alone, for a generated name or a dump that says the domain itself.
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                self.number.fmt(f)
+            }
+        }
+
+        impl std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_tuple(stringify!($name)).field(&self.number).finish()
+            }
+        }
+    };
+}
+
+pub(crate) use id;
+
+id! {
+    /// Identifier of a crate (a single `axle.toml` package) participating in
+    /// a build. In a single-crate build every HIR item carries
+    /// [`CrateId::ROOT`]; a multi-crate workspace assigns each member its own
+    /// id so two crates that declare the same bare name (`fn add`, `struct
+    /// Point`) stay distinct through name resolution and symbol mangling.
+    #[derive(Default)]
+    CrateId
+}
 
 impl CrateId {
     /// The default crate id — the sole crate of a single-crate build, to
@@ -42,30 +84,19 @@ impl CrateId {
     /// dependency-first order (so dependencies carry smaller ids than
     /// their dependents); the build's entry crate is identified
     /// explicitly by the resolver, not by this constant.
-    pub const ROOT: CrateId = CrateId(0);
-
-    pub const fn new(id: u32) -> Self {
-        Self(id)
-    }
+    pub const ROOT: CrateId = CrateId::new(0);
 }
 
-/// Identifier of a user-defined type (`struct`, `class`, `trait`,
-/// `enum`, alias) within a `HirProgram`.
-///
-/// `TypeId` deliberately does **not** derive `Default`: `TypeId(0)` is
-/// the reserved "unresolved" sentinel (CONV-025), so a silent
-/// `..Default::default()` that left a `TypeId` field at `0` would
-/// smuggle the sentinel past the watchdog. Every `TypeId` must be
-/// resolved through the naming table / stdlib metadata.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-pub struct TypeId(pub u32);
-
-impl TypeId {
-    pub const fn new(id: u32) -> Self {
-        Self(id)
-    }
+id! {
+    /// Identifier of a user-defined type (`struct`, `class`, `trait`,
+    /// `enum`, alias) within a `HirProgram`.
+    ///
+    /// `TypeId` deliberately does **not** derive `Default`: `TypeId(0)` is
+    /// the reserved "unresolved" sentinel (CONV-025), so a silent
+    /// `..Default::default()` that left a `TypeId` field at `0` would
+    /// smuggle the sentinel past the watchdog. Every `TypeId` must be
+    /// resolved through the naming table / stdlib metadata.
+    TypeId
 }
 
 /// Identifies one exact set of unwind cleanups within a function.
@@ -84,46 +115,34 @@ impl TypeId {
 /// A `NonZeroU32` rather than a `u32` sentinel, so "an id no set carries" is
 /// not a value a minter can hand out by accident.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct CleanupSetId(Option<NonZeroU32>);
+pub struct CleanupSetId {
+    rank: Option<NonZeroU32>,
+}
 
 impl CleanupSetId {
     /// The id of a set codegen must emit per site.
-    pub const UNSHAREABLE: CleanupSetId = CleanupSetId(None);
+    pub const UNSHAREABLE: CleanupSetId = CleanupSetId { rank: None };
 
     /// The id of the set `n`-th interned, `n` counting from one. A zero `n`
     /// yields [`Self::UNSHAREABLE`]: a numbering slip then costs a copy of the
     /// unwind arm and never a wrong share.
     pub fn shared(n: u32) -> Self {
-        Self(NonZeroU32::new(n))
+        Self {
+            rank: NonZeroU32::new(n),
+        }
     }
 
     /// Whether two sites carrying this id may branch to one unwind arm.
     pub fn is_shared(self) -> bool {
-        self.0.is_some()
+        self.rank.is_some()
     }
 }
 
-/// Identifier of a local binding (`let x = …`) within a
-/// `HirFunction`.
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct LocalId(pub u32);
-
-impl LocalId {
-    pub const fn new(id: u32) -> Self {
-        Self(id)
-    }
+id! {
+    /// Identifier of a local binding (`let x = …`) within a
+    /// `HirFunction`.
+    #[derive(Default)]
+    LocalId
 }
 
 impl From<u32> for LocalId {
@@ -131,30 +150,14 @@ impl From<u32> for LocalId {
     /// per-function local minter is the shared checked allocator, not an
     /// open-coded `next_local += 1`.
     fn from(id: u32) -> Self {
-        Self(id)
+        Self::new(id)
     }
 }
 
-/// Identifier of a function parameter within a `HirFunction`.
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct ParamId(pub u32);
-
-impl ParamId {
-    pub const fn new(id: u32) -> Self {
-        Self(id)
-    }
+id! {
+    /// Identifier of a function parameter within a `HirFunction`.
+    #[derive(Default)]
+    ParamId
 }
 
 impl From<u32> for ParamId {
@@ -162,92 +165,40 @@ impl From<u32> for ParamId {
     /// per-function param minter is the shared checked allocator, not an
     /// open-coded `next_param += 1`.
     fn from(id: u32) -> Self {
-        Self(id)
+        Self::new(id)
     }
 }
 
-/// Identifier of a top-level function in a `HirProgram`.
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct FunctionId(pub u32);
-
-impl FunctionId {
-    pub const fn new(id: u32) -> Self {
-        Self(id)
-    }
-
-    /// This id as a position in `HirProgram::functions`, which is what it is:
-    /// `push_function` mints the id from the vector's length. Written as a
-    /// method so a consumer indexing a parallel table — a codegen unit's body
-    /// roles, a per-function side vector — says which table it means rather
-    /// than spelling `id.0 as usize` at the site.
-    pub const fn index(self) -> usize {
-        self.0 as usize
-    }
+id! {
+    /// Identifier of a top-level function in a `HirProgram`.
+    #[derive(Default)]
+    FunctionId
 }
 
-/// Identifier of a method declared on a class/trait. Scoped to
-/// its owner [`TypeId`], so the same `MethodId` value is legal on
-/// two different classes.
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct MethodId(pub u32);
-
-impl MethodId {
-    pub const fn new(id: u32) -> Self {
-        Self(id)
-    }
+id! {
+    /// Identifier of a method declared on a class/trait. Scoped to
+    /// its owner [`TypeId`], so the same `MethodId` value is legal on
+    /// two different classes.
+    #[derive(Default)]
+    MethodId
 }
 
-/// Stable identifier for a HIR expression node. Separate from `NodeId`
-/// (which is assigned by the parser on the AST) so that HIR nodes
-/// synthesised by sema (constructors, desugared string interpolation, …)
-/// have their own id space.
-///
-/// **Uniqueness is a contract, not a convenience.** Ten
-/// `HashMap<HirNodeId, _>` / `HashSet<HirNodeId>` tables on
-/// `HirProgram` key a proven fact by node identity — a discharged
-/// bounds guard, a suppressed assume, an inlined ctor site, a call's unwind
-/// cleanups. Two live nodes sharing one id make every one of those tables
-/// answer one node's question with the other's fact. `duplicate_node_ids`
-/// (`duplicate_node_ids`) is the interrogation that proves the
-/// contract holds on a given program.
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct HirNodeId(pub u32);
+id! {
+    /// Stable identifier for a HIR expression node. Separate from `NodeId`
+    /// (which is assigned by the parser on the AST) so that HIR nodes
+    /// synthesised by sema (constructors, desugared string interpolation, …)
+    /// have their own id space.
+    ///
+    /// **Uniqueness is a contract, not a convenience.** Ten
+    /// `HashMap<HirNodeId, _>` / `HashSet<HirNodeId>` tables on
+    /// `HirProgram` key a proven fact by node identity — a discharged
+    /// bounds guard, a suppressed assume, an inlined ctor site, a call's unwind
+    /// cleanups. Two live nodes sharing one id make every one of those tables
+    /// answer one node's question with the other's fact. `duplicate_node_ids`
+    /// proves the contract holds on a given program.
+    #[derive(Default)]
+    HirNodeId
+}
 
 impl HirNodeId {
     /// The id of a node built **outside** lowering — a hand-assembled test
@@ -260,16 +211,12 @@ impl HirNodeId {
     /// hand that fact to every other synthetic node at once. Equal to
     /// `HirNodeId::default()`, so a defaulted field lands here rather than on
     /// a live node.
-    pub const SYNTHETIC: HirNodeId = HirNodeId(0);
+    pub const SYNTHETIC: HirNodeId = HirNodeId::new(0);
 
     /// The lowest id a node-id minter hands out. Every allocator seeded for a
     /// program starts here, which is what keeps [`Self::SYNTHETIC`] outside
     /// the minted space.
-    pub const FIRST: HirNodeId = HirNodeId(1);
-
-    pub const fn new(id: u32) -> Self {
-        Self(id)
-    }
+    pub const FIRST: HirNodeId = HirNodeId::new(1);
 
     /// Whether this id names one node, so a fact may be filed against it.
     ///
@@ -284,137 +231,59 @@ impl HirNodeId {
     /// wrongly does — for `nonneg_values`, a bounds check removed from a node
     /// nothing proved.
     pub const fn names_one_node(self) -> bool {
-        self.0 != Self::SYNTHETIC.0
+        self.number != Self::SYNTHETIC.number
     }
 }
 
 impl From<u32> for HirNodeId {
     /// The `From<u32>` the generic `IdAllocator<HirNodeId>` mints through.
     fn from(id: u32) -> Self {
-        Self(id)
+        Self::new(id)
     }
 }
 
-/// Identifier of an interned string literal stored on the
-/// `HirProgram`. Lets HIR nodes stay Copy-friendly for
-/// lookups.
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct StringId(pub u32);
-
-impl StringId {
-    pub const fn new(id: u32) -> Self {
-        Self(id)
-    }
+id! {
+    /// Identifier of an interned string literal stored on the
+    /// `HirProgram`. Lets HIR nodes stay Copy-friendly for
+    /// lookups.
+    #[derive(Default)]
+    StringId
 }
 
-/// Identifier of an arena scope. Scopes nest; the drop ordering is
-/// computed by Pass 6 (memory analysis).
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct ArenaId(pub u32);
+id! {
+    /// Identifier of an arena scope. Scopes nest; the drop ordering is
+    /// computed by Pass 6 (memory analysis).
+    #[derive(Default)]
+    ArenaId
+}
 
 impl ArenaId {
     /// The one arena every function owns: codegen bumps a single per-frame arena
     /// and ignores the id, so this is the only value a node carries.
-    pub const FRAME: ArenaId = ArenaId(0);
-
-    pub const fn new(id: u32) -> Self {
-        Self(id)
-    }
+    pub const FRAME: ArenaId = ArenaId::new(0);
 }
 
-/// Identifier of a built-in function (`print`, `println`, `exit`,
-/// `sleep`, `now`, `spawn`, …). Resolved to the FFI declaration by
-/// codegen.
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct BuiltinId(pub u32);
-
-impl BuiltinId {
-    pub const fn new(id: u32) -> Self {
-        Self(id)
-    }
+id! {
+    /// Identifier of a built-in function (`print`, `println`, `exit`,
+    /// `sleep`, `now`, `spawn`, …). Resolved to the FFI declaration by
+    /// codegen.
+    #[derive(Default)]
+    BuiltinId
 }
 
-/// Identifier of an imported symbol — resolved at link time rather
-/// than during codegen.
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct ImportId(pub u32);
-
-impl ImportId {
-    pub const fn new(id: u32) -> Self {
-        Self(id)
-    }
+id! {
+    /// Identifier of an imported symbol — resolved at link time rather
+    /// than during codegen.
+    #[derive(Default)]
+    ImportId
 }
 
-/// Identifier of a top-level `let` / `const` global variable. Used
-/// by `HirExprKind::Global`. The numeric value is the
-/// index into the naming table populated by `preregister_ids`.
-#[derive(
-    Debug,
-    Default,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct GlobalId(pub u32);
-
-impl GlobalId {
-    pub const fn new(id: u32) -> Self {
-        Self(id)
-    }
+id! {
+    /// Identifier of a top-level `let` / `const` global variable. Used
+    /// by `HirExprKind::Global`. The numeric value is the
+    /// index into the naming table populated by `preregister_ids`.
+    #[derive(Default)]
+    GlobalId
 }
 
 #[cfg(test)]

@@ -105,8 +105,7 @@ fn close_over_container_edges(
     for (local, origin) in origins.iter_locals() {
         origin_to_locals.entry(origin).or_default().push(local);
     }
-    dataflow::propagate(seeds.iter().map(|n| n.0), |n| {
-        let node = HirNodeId::from(n);
+    dataflow::propagate(seeds, |node| {
         let held_directly = held_by_alloc.get(&node).into_iter().flatten();
         let held_through_locals = origin_to_locals
             .get(&node)
@@ -116,10 +115,7 @@ fn close_over_container_edges(
             .flatten();
         held_directly
             .chain(held_through_locals)
-            .map(|child| child.0)
-            .collect::<Vec<u32>>()
+            .copied()
+            .collect::<Vec<HirNodeId>>()
     })
-    .into_iter()
-    .map(HirNodeId::from)
-    .collect()
 }

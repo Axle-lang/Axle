@@ -26,7 +26,7 @@ pub(crate) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
         HirCallTarget::Function(id) => fn_return_type(ctx, *id),
         HirCallTarget::Method { class, method } => match ctx.program.type_def(*class) {
             HirTypeDef::Class { methods, .. } | HirTypeDef::Exception { methods, .. } => methods
-                .get(method.0 as usize)
+                .get(method.index())
                 .map(|fid| fn_return_type(ctx, *fid))
                 .unwrap_or(NO_DECLARED_RESULT),
             HirTypeDef::Struct { .. }
@@ -65,7 +65,7 @@ pub(crate) fn resolve_return_type(ctx: &LowerCtx, target: &HirCallTarget) -> Hir
 /// table the pre-passes filled, so a miss means the lookup already failed
 /// with its own diagnostic.
 pub(crate) fn fn_return_type(ctx: &LowerCtx, id: FunctionId) -> HirType {
-    match ctx.program.functions.get(id.0 as usize) {
+    match ctx.program.try_function(id) {
         Some(f) => f.return_type.clone(),
         None => NO_DECLARED_RESULT,
     }

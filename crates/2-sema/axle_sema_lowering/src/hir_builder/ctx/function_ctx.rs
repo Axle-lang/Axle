@@ -68,7 +68,7 @@ pub(crate) struct FunctionCtx {
     /// Per-function `LocalId` counter. Starts at 0 for every function
     /// (reset en bloc by `begin_function` via `FunctionCtx::fresh`); the
     /// `ParamId(0)`/`LocalId(0)` convention is load-bearing on the codegen
-    /// side (`bind_parameters` indexes `cg.params` by raw `ParamId.0`,
+    /// side (`bind_parameters` indexes `cg.params` by raw `ParamId`,
     /// `self_expr` hardcodes `Param(0)` as the implicit `self`).
     pub(in crate::hir_builder) next_local_id: IdAllocator<LocalId>,
     /// Per-function `ParamId` counter.

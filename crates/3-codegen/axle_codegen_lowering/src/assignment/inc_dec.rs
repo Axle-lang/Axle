@@ -56,7 +56,7 @@ pub(crate) fn inc_dec<'ctx, 'hir>(
     // The load consumed the slot's last store: without dropping its pending
     // entry the increment store would erase the init store this read depends on.
     if let Some(id) = target.as_local() {
-        cg.drop_pending_local_store(id.0);
+        cg.drop_pending_local_store(id);
     }
     let one: Value<'ctx> = if let Some(it) = llvm_ty.as_int() {
         it.const_bits(1, SignFill::SignExtended).into()

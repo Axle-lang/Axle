@@ -180,8 +180,8 @@ The `tools/watchdogs/check_*.sh` family validates each invariant in CI:
 | `axle_internal_lint` `hir-fact-call-in-codegen` | No codegen **call** to an `axle_hir` helper that derives a fact from a `&HirExpr`; the helper names are read off `axle_hir`'s own signatures |
 | `axle_internal_lint` `fact-write-outside-setter` | A fact a `set_<fact>` declares is never assigned bare outside the declaring folder. |
 | `check_program_tables_pushed_through_one_door.sh` | `HirProgram::{functions,types,globals}` grow only through `push_*` (the append-only half of CONV-027) |
-| `check_no_raw_ptr_outside_unsafe.sh` | Every `… as ptr` cast in the stdlib `.axle` surface is confined to an `unsafe { … }` block (early-warning mirror of the sema E0707 gate) |
 | `axle_internal_lint` `handwritten-hir-function` | Test fixtures use `HirFunction::default()` + targeted overrides ; full struct literals would drift as fields are stamped by new analyses |
+| `axle_internal_lint` `bare-id` | An id or a position of the HIR is never carried as a bare integer (CONV-016) |
 | `axle_internal_lint` `static-fn-self-arg` | `static fn` dispatch goes through the documented resolution path, no dummy `self` |
 | `check_facade_delegates.sh` | A stateless static façade class never re-declares a `extern "C" fn` its module already exposes as a free fn — it delegates |
 | `axle_internal_lint` `single-libc-binding` | Every libc/libm symbol has exactly one `@link(symbol = …)` binding, under `ffi/`; consumers go through `use std::ffi::…` |

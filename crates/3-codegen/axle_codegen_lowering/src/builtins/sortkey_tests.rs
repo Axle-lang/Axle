@@ -20,10 +20,8 @@ fn sp() -> Span {
     Span::dummy()
 }
 
-fn builtin_id(name: &str) -> u32 {
-    builtins::id_for(name)
-        .expect("builtin name must resolve to an id")
-        .0
+fn builtin_id(name: &str) -> BuiltinId {
+    builtins::id_for(name).expect("builtin name must resolve to an id")
 }
 
 /// A `HirCallExpr` to the builtin `name`, answering `ret`.
@@ -33,7 +31,7 @@ fn builtin_call(name: &str, ret: HirType, args: Vec<HirExpr>) -> HirExpr {
         sp(),
         ret,
         HirExprKind::Call(axle_hir::expr::HirCallExpr {
-            target: HirCallTarget::Builtin(BuiltinId::new(builtin_id(name))),
+            target: HirCallTarget::Builtin(builtin_id(name)),
             args,
             callee_span: sp(),
             effect: Default::default(),
@@ -254,7 +252,7 @@ fn test_sort_key_wrong_arity_errors() {
         sp(),
         HirType::I64,
         HirExprKind::Call(axle_hir::expr::HirCallExpr {
-            target: HirCallTarget::Builtin(BuiltinId::new(builtin_id(fn_name::SORT_KEY))),
+            target: HirCallTarget::Builtin(builtin_id(fn_name::SORT_KEY)),
             args: vec![],
             callee_span: sp(),
             effect: Default::default(),

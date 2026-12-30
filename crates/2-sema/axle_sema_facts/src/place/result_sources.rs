@@ -55,7 +55,6 @@ use axle_hir::visitor::{walk_hir_stmt, HirVisit};
 
 use super::storage_names::{may_name_storage, StorageName, StorageNames};
 use crate::call::trait_rows::TraitRows;
-use crate::ownership::escape::for_each_value_out;
 
 /// How a result relates to the argument whose storage it names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -280,7 +279,7 @@ impl Summariser<'_> {
     /// Fold one returned value in: each leaf of a value-position conditional
     /// names the parameters its storage may be.
     fn record(&mut self, value: &HirExpr) {
-        if for_each_value_out(value, |branch| self.record(branch)) {
+        if value.for_each_value_out(|branch| self.record(branch)) {
             return;
         }
         let leaf = value.peel_casts();

@@ -3,6 +3,7 @@
 //! Each carries the access-width and bounds verdicts sema stamps.
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::verdict::{
     AccessBytes, BoundsCheckPolicy, FieldReceiverStorage, HirLenSource, IndexSignedness,
@@ -16,7 +17,7 @@ use crate::expr::HirExpr;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HirFieldExpr {
     pub receiver: Box<HirExpr>,
-    pub index: u32,
+    pub index: FieldIndex,
     pub origin: TypeId,
     /// LLVM-attribute summary codegen attaches to the load
     /// instruction that materialises the field's value. Stamped by
@@ -43,7 +44,7 @@ impl HirFieldExpr {
     /// A field access with real `(receiver, index, origin)` and `load_attrs`
     /// at its `Default` — the shape sema builds before
     /// `hir_analyses::load_abi_attrs::run` stamps the load attributes.
-    pub fn new(receiver: Box<HirExpr>, index: u32, origin: TypeId) -> Self {
+    pub fn new(receiver: Box<HirExpr>, index: FieldIndex, origin: TypeId) -> Self {
         Self {
             receiver,
             index,

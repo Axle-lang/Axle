@@ -1,16 +1,12 @@
 //! What this scope owns because a parameter was transferred to it.
 //!
 //! `own` moves storage across the call: the caller drops its release
-//! (`collect_moved_out`) and the callee owes it. But the callee owed it only
-//! through a **local** — the ledger is filed at declarations and the scope stack
-//! is keyed by `LocalId` — so a parameter the body never binds was released by
-//! nobody. The mirror hole is a double free: `own` also lets the callee hand the
-//! storage on, and a producer recognising a hand-off files it against a `LocalId`
-//! the parameter lacks, so a re-bind was granted a release the hand-off had
-//! already given away (`let c = xs; drop xs;` exits 127).
+//! (`collect_moved_out`) and the callee owes it. A ledger that knew locals alone
+//! would fail both ways: a parameter the body never binds would be released by
+//! nobody, and one the body hands on could still be released by a name bound to
+//! it (`let c = xs; drop xs;`).
 //!
-//! Both are one fact filed against the wrong thing, so both are one fact filed
-//! against the right one: a parameter's verdict is written into the ledger
+//! So a parameter's verdict is written into the ledger
 //! under [`Backed::Param`] before the walk — a **claim** when this scope is
 //! sole owner, a **withholding** when the body hands it on — and every later
 //! name collapses onto that backing and gets that verdict rather than a fresh
@@ -167,7 +163,7 @@ pub(super) fn captured_by_body(
 ) -> HashSet<ParamId> {
     capture::captured_params_policy(
         &f.body,
-        f.receiver_param().map(|p| p.0),
+        f.receiver_param(),
         CapturePolicy {
             arg_is_read_through: &|arg| !facts.retains_arg(arg.target, arg.slot),
             decl_rebind_is_alias: true,
@@ -176,9 +172,6 @@ pub(super) fn captured_by_body(
             ..CapturePolicy::default()
         },
     )
-    .into_iter()
-    .map(ParamId::new)
-    .collect()
 }
 
 /// How the body names a parameter this scope releases.

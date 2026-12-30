@@ -81,8 +81,8 @@ struct ReturnSources<'a> {
 }
 
 impl FreshTemps for ReturnSources<'_> {
-    fn is_sole_use_fresh(&self, local: u32) -> bool {
-        self.shared.is_sole_use_fresh(local) || self.carried_out.contains(&LocalId::new(local))
+    fn is_sole_use_fresh(&self, local: LocalId) -> bool {
+        self.shared.is_sole_use_fresh(local) || self.carried_out.contains(&local)
     }
 
     fn owns_nothing(&self, ty: &HirType) -> bool {

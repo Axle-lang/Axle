@@ -27,7 +27,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{FunctionId, LocalId};
 
 use axle_hir::expr::{
     CaptureSource, HirCallTarget, HirExpr, HirExprKind, HirLValue, StorageOrigin,
@@ -62,7 +62,7 @@ pub(crate) trait StringCallees {
 /// parameter back.
 pub(crate) fn call_only_reads(
     ownership: &OwnershipFacts,
-    native_fns: &HashSet<u32>,
+    native_fns: &HashSet<FunctionId>,
     target: &HirCallTarget,
     index: usize,
 ) -> bool {

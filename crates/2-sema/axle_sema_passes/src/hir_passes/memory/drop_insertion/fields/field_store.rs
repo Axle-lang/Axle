@@ -47,7 +47,7 @@ use crate::hir_passes::memory::drop_insertion::decision::journal::{
 use crate::hir_passes::memory::drop_insertion::ledger::release::{
     Backed, FieldReader, ReleasePlan, Withheld,
 };
-use crate::hir_passes::memory::drop_insertion::program::collectors::lvalue_field_key;
+use crate::hir_passes::memory::drop_insertion::program::collectors::RootedField;
 use crate::hir_passes::memory::drop_insertion::walk::site_decision::DisplacedStore;
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 use crate::hir_passes::synth_destructors::field_cleanup::OwnedField;
@@ -59,6 +59,30 @@ enum Verdict {
     /// Boxed because the far commoner verdict is the other one.
     Release(Box<OwnedField>),
     Leave(Decline),
+}
+
+impl Verdict {
+    /// The settlement of a store whose receiver has no shallow root (`a.b.f`): no other
+    /// spelling resolves to that storage, so nothing could claim it too.
+    fn into_settlement(self) -> Settlement {
+        match self {
+            Verdict::Release(owned) => Settlement::Released(owned),
+            Verdict::Leave(why) => Settlement::Left(why),
+        }
+    }
+}
+
+/// Who answers for a displaced value, once the registry was asked.
+#[must_use]
+enum Settlement {
+    /// This store: the release of the snapshot follows it.
+    Released(Box<OwnedField>),
+    /// A name: one that reads the value, or one that already held its release.
+    HandedOn,
+    /// Nobody, for the reason the clause names.
+    Left(Decline),
+    /// Nobody: who owns the value was never proven.
+    Unproven,
 }
 
 /// What became of the value offered to the locals that still read it.
@@ -165,68 +189,74 @@ impl Walker<'_> {
             index: *index,
             origin: *origin,
         };
-        let span = store.span;
+
         let verdict = self.displaced_value_verdict(place, placement);
-        let Some(key) = lvalue_field_key(&assign.target) else {
-            // A receiver with no shallow root (`a.b.f`) names storage no other
-            // spelling resolves to: there is no backing to file against, and
-            // nothing a filing could collide with.
-            return match verdict {
-                Verdict::Release(owned) => {
-                    self.file_displaced_store(
-                        DisplacedStore::of(store),
-                        &displaced_released_site(),
-                    );
-                    Some(self.snapshot_displaced_field(place, span, &owned, out))
-                }
-                Verdict::Leave(why) => {
-                    self.file_value_left(store, why);
-                    None
-                }
-            };
+        let settlement = match RootedField::stored_by(&assign.target) {
+            Some(stored) => self.settle_on_the_registry(stored, verdict, store.id),
+            None => verdict.into_settlement(),
         };
-        let field = Backed::Field(key.0, key.1);
-        let readers = self.field_aliases.remove(&key).unwrap_or_default();
-        self.releases.withdraw(&field);
-        let mut release = None;
-        if readers.locals.is_empty() {
-            match verdict {
-                Verdict::Release(owned) => match self.file_displaced_field_value(field) {
-                    Claim::Granted(_) => {
-                        self.file_displaced_store(
-                            DisplacedStore::of(store),
-                            &displaced_released_site(),
-                        );
-                        release = Some(self.snapshot_displaced_field(place, span, &owned, out));
-                    }
-                    // Another name already speaks for the value: its release
-                    // is that name's.
-                    Claim::Held(_) | Claim::Withheld(_) => self.file_displaced_store(
-                        DisplacedStore::of(store),
-                        &displaced_handed_on_site(),
-                    ),
-                    Claim::Unproven(_) => self.file_displaced_store(
-                        DisplacedStore::of(store),
-                        &displaced_leaked_site(LeakReason::DisplacedOwnerUnproven),
-                    ),
-                },
-                Verdict::Leave(why) => {
-                    self.file_value_left(store, why);
-                    let displaced = self
-                        .releases
-                        .withhold(field, Withheld::DisplacedFieldValue(why));
-                    self.honour(displaced);
-                }
+        self.file_settlement(store, &settlement);
+        match settlement {
+            Settlement::Released(owned) => {
+                Some(self.snapshot_displaced_field(place, store.span, &owned, out))
             }
-        } else {
-            self.file_displaced_store(DisplacedStore::of(store), &displaced_handed_on_site());
+            Settlement::HandedOn | Settlement::Left(_) | Settlement::Unproven => None,
         }
+    }
+
+    /// Close the generation `stored` held and open the one the store begins. The locals
+    /// that read the old value come first: they still name it below the store.
+    fn settle_on_the_registry(
+        &mut self,
+        stored: RootedField,
+        verdict: Verdict,
+        store: HirNodeId,
+    ) -> Settlement {
+        let field = Backed::Field(stored);
+        let readers = self.field_aliases.remove(&stored).unwrap_or_default();
+        self.releases.withdraw(&field);
+        let settlement = match readers.locals.is_empty() {
+            true => self.settle_unread_value(field, verdict),
+            false => Settlement::HandedOn,
+        };
         self.releases.rebind(field);
-        match self.offer_to_readers(readers.locals) {
-            ReaderOffer::NobodyTook => self.note_value_no_reader_took(store.id),
-            ReaderOffer::NoReader | ReaderOffer::Taken | ReaderOffer::SpokenFor => {}
+
+        if matches!(settlement, Settlement::HandedOn) {
+            match self.offer_to_readers(readers.locals) {
+                ReaderOffer::NobodyTook => self.note_value_no_reader_took(store),
+                ReaderOffer::NoReader | ReaderOffer::Taken | ReaderOffer::SpokenFor => {}
+            }
         }
-        release
+        settlement
+    }
+
+    /// Ask the registry for the release of a value no local is given.
+    fn settle_unread_value(&mut self, field: Backed, verdict: Verdict) -> Settlement {
+        match verdict {
+            Verdict::Release(owned) => match self.file_displaced_field_value(field) {
+                Claim::Granted(_) => Settlement::Released(owned),
+                Claim::Held(_) | Claim::Withheld(_) => Settlement::HandedOn,
+                Claim::Unproven(_) => Settlement::Unproven,
+            },
+            Verdict::Leave(why) => {
+                let displaced = self
+                    .releases
+                    .withhold(field, Withheld::DisplacedFieldValue(why));
+                self.honour(displaced);
+                Settlement::Left(why)
+            }
+        }
+    }
+
+    /// File what became of the value `store` displaces.
+    fn file_settlement(&mut self, store: &HirExpr, settlement: &Settlement) {
+        let facts = match settlement {
+            Settlement::Released(_) => displaced_released_site(),
+            Settlement::HandedOn => displaced_handed_on_site(),
+            Settlement::Unproven => displaced_leaked_site(LeakReason::DisplacedOwnerUnproven),
+            Settlement::Left(why) => return self.file_value_left(store, *why),
+        };
+        self.file_displaced_store(DisplacedStore::of(store), &facts);
     }
 
     /// Offer the value a store abandoned to the locals that still read it.
@@ -362,6 +392,7 @@ fn is_pure_place(expr: &HirExpr) -> bool {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::AccessBytes;
 
@@ -378,9 +409,15 @@ mod tests {
     use crate::hir_passes::memory::drop_insertion::fields::store_rule::FieldStoreRule;
     use crate::hir_passes::memory::drop_insertion::ledger::release::FieldReaders;
     use crate::hir_passes::memory::drop_insertion::ledger::scope::{CleanupEntry, ScopeSerial};
-    use crate::hir_passes::memory::drop_insertion::program::collectors::PlaceRoot;
+    use crate::hir_passes::memory::drop_insertion::program::collectors::FieldHolder;
     use crate::hir_passes::memory::drop_insertion::test_support::with_field_plan;
     use crate::hir_passes::synth_destructors::field_cleanup::FieldCleanup;
+
+    /// The first field of `self`.
+    const FIRST_FIELD: RootedField = RootedField {
+        holder: FieldHolder::SelfRecv,
+        index: FieldIndex::new(0),
+    };
 
     fn holder() -> TypeId {
         TypeId::new(1)
@@ -413,7 +450,7 @@ mod tests {
             HirExprKind::Assign(HirAssignExpr {
                 target: HirLValue::Field {
                     receiver: Box::new(receiver),
-                    index: 0,
+                    index: FieldIndex::new(0),
                     origin: holder(),
                     bytes: AccessBytes::default(),
                 },
@@ -426,7 +463,7 @@ mod tests {
     fn eligible() -> FieldPlan {
         FieldPlan::admitting(
             holder(),
-            0,
+            FieldIndex::new(0),
             FieldRelease {
                 ty: HirType::String,
                 cleanup: FieldCleanup::FreeString,
@@ -522,7 +559,11 @@ mod tests {
             open_scope(w);
             let reads_old = expr(
                 HirType::String,
-                HirExprKind::Field(HirFieldExpr::new(Box::new(self_recv()), 0, holder())),
+                HirExprKind::Field(HirFieldExpr::new(
+                    Box::new(self_recv()),
+                    FieldIndex::new(0),
+                    holder(),
+                )),
             );
             assert_eq!(released_after(w, &store(self_recv(), reads_old)), 1);
         });
@@ -610,7 +651,7 @@ mod tests {
                 local: LocalId::new(3),
                 scope: serial,
             });
-            w.field_aliases.insert((PlaceRoot::SelfRecv, 0), readers);
+            w.field_aliases.insert(FIRST_FIELD, readers);
             assert_eq!(
                 released_after(w, &store(self_recv(), other_value())),
                 0,
@@ -635,7 +676,7 @@ mod tests {
 
     /// The node of the store that follows a branch store, apart from every
     /// other fixture node.
-    const AFTER_BRANCH_STORE: u32 = 7;
+    const AFTER_BRANCH_STORE: HirNodeId = HirNodeId::new(7);
 
     /// The field rule of a constructor of `class`, before any store.
     fn constructor_of(class: TypeId) -> FieldStoreRule {
@@ -671,7 +712,7 @@ mod tests {
             let _ = w.exits.close().expect("the branch scope is open");
             // Its own node, so the verdict read is this store's, not the branch's.
             let mut after = store(self_recv(), other_value());
-            after.id = HirNodeId::new(AFTER_BRANCH_STORE);
+            after.id = AFTER_BRANCH_STORE;
             assert_eq!(released_after(w, &after), 0);
             assert_eq!(
                 verdict_of(w, &after),
@@ -772,7 +813,11 @@ mod tests {
             open_scope(w);
             let reads_sibling = expr(
                 HirType::String,
-                HirExprKind::Field(HirFieldExpr::new(Box::new(self_recv()), 1, holder())),
+                HirExprKind::Field(HirFieldExpr::new(
+                    Box::new(self_recv()),
+                    FieldIndex::new(1),
+                    holder(),
+                )),
             );
             assert_eq!(
                 released_after(w, &store(self_recv(), reads_sibling)),
@@ -798,10 +843,13 @@ mod tests {
     /// old buffer is still live, so a viewed field releases like any other.
     #[test]
     fn test_field_store_call_value_over_a_viewed_field_releases_after_the_store() {
-        with_field_plan(eligible().with_accessor_of(holder(), 0), |w| {
-            open_scope(w);
-            assert_eq!(released_after(w, &store(self_recv(), call_value())), 1);
-        });
+        with_field_plan(
+            eligible().with_accessor_of(holder(), FieldIndex::new(0)),
+            |w| {
+                open_scope(w);
+                assert_eq!(released_after(w, &store(self_recv(), call_value())), 1);
+            },
+        );
     }
 
     #[test]
@@ -814,10 +862,13 @@ mod tests {
 
     #[test]
     fn test_field_store_plain_value_over_a_viewed_field_still_releases() {
-        with_field_plan(eligible().with_accessor_of(holder(), 0), |w| {
-            open_scope(w);
-            assert_eq!(released_after(w, &store(self_recv(), other_value())), 1);
-        });
+        with_field_plan(
+            eligible().with_accessor_of(holder(), FieldIndex::new(0)),
+            |w| {
+                open_scope(w);
+                assert_eq!(released_after(w, &store(self_recv(), other_value())), 1);
+            },
+        );
     }
 
     /// A receiver that is a call is evaluated once by the store and would be
@@ -857,7 +908,7 @@ mod tests {
                 local: LocalId::new(3),
                 scope: serial,
             });
-            w.field_aliases.insert((PlaceRoot::SelfRecv, 0), readers);
+            w.field_aliases.insert(FIRST_FIELD, readers);
             assert_eq!(
                 released_after(w, &store(self_recv(), other_value())),
                 0,

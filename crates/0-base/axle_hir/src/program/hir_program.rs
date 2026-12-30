@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use axle_common::SimdCapabilities;
 use axle_hir_core::ids::{FunctionId, HirNodeId, StringId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::LayoutRepr;
 use axle_hir_core::verdict::{ColdArm, ErrorRanks, PurityInfo, TerminationInfo};
 use axle_interval::Interval;
@@ -32,7 +33,7 @@ use super::AnalysesRun;
 /// Top-level HIR container.
 ///
 /// **Write-once contract.** The id-addressed tables are append-only through the
-/// `push_*` / `set_*` / `intern_string` doors (`table[id.0].id == id`);
+/// `push_*` / `set_*` / `intern_string` doors (`table[id.index()].id == id`);
 /// `assert_well_formed` re-checks density in debug builds. A direct push shifts
 /// the id-to-slot mapping.
 ///
@@ -41,7 +42,7 @@ use super::AnalysesRun;
 /// stdlib metadata arrives with them empty and the owning pass refills them.
 #[derive(Debug, Clone, Default)]
 pub struct HirProgram {
-    /// Top-level user functions plus stdlib synthesis; `functions[fid.0].id == fid`,
+    /// Top-level user functions plus stdlib synthesis; `functions[fid.index()].id == fid`,
     /// which `ProgramCodegen` relies on. Appended through [`Self::push_function`].
     pub functions: Vec<HirFunction>,
     /// User-defined types (struct / class / trait / enum / alias); each `TypeId`
@@ -277,7 +278,7 @@ pub struct HirProgram {
     pub trait_call_dispatchers: HashMap<TraitCallSlot, FunctionId>,
     /// For each trait `TypeId`, every concrete type whose runtime `__type_id`
     /// declares it (class declarers plus `trait_box_synth` value boxes),
-    /// sorted by `TypeId.0`. Codegen's `x is Trait` test reads it instead of
+    /// sorted by `TypeId`. Codegen's `x is Trait` test reads it instead of
     /// re-deriving the set from `trait_dispatch_rows` (CONV-001) — the trait-side
     /// mirror of `subclass_closure`. Sole writer `hir_analyses::trait_impl_closure`,
     /// run after `trait_box_synth`.
@@ -307,13 +308,12 @@ pub struct HirProgram {
     /// between a source field index and an LLVM slot.
     pub field_slots: HashMap<TypeId, Vec<u32>>,
     /// Fields whose class-typed child is stored **inside** its parent rather than
-    /// behind a pointer, by declaration index: one allocation and a fixed offset
-    /// for children that live and die with the parent (what an `own` field
-    /// means). Absent *is* the pointer field, as for [`Self::field_slots`]. Sole
-    /// writer `hir_analyses::field_inline`, whose gate is a list of reasons to
-    /// refuse: a field left alone costs an allocation, one wrongly inlined is a
-    /// dangling pointer.
-    pub inline_fields: HashMap<TypeId, HashSet<u32>>,
+    /// behind a pointer: one allocation and a fixed offset for children that live and
+    /// die with the parent (what an `own` field means). Absent *is* the pointer field,
+    /// as for [`Self::field_slots`]. Sole writer `hir_analyses::field_inline`, whose gate
+    /// is a list of reasons to refuse: a field left alone costs an allocation, one
+    /// wrongly inlined is a dangling pointer.
+    pub inline_fields: HashMap<TypeId, HashSet<FieldIndex>>,
     /// Per class `TypeId`, whether a fresh allocation needs a pre-ctor
     /// `memset(self, 0)`. `true` — the conservative value, also returned for an
     /// absent key — when the type has no ctor or its ctor does not provably

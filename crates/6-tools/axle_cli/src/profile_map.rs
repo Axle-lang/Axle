@@ -51,7 +51,7 @@ pub fn write(hir: &HirProgram, sources: &SourceIndex, output: &Path) {
         let (file_path, line) = sources.locate(f.span);
         out.push_str(&format!(
             "{}\t{}\t{}\t{}\n",
-            f.id.0,
+            u32::from(f.id),
             f.name,
             file_path,
             line.map_or(0, |l| l)

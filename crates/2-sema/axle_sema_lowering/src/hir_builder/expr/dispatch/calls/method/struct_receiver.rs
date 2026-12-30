@@ -26,7 +26,7 @@ pub(crate) fn value_receiver_as_ptr(ctx: &mut LowerCtx, receiver: HirExpr) -> Hi
         return receiver;
     };
     let is_struct = matches!(
-        ctx.program.types.get(id.0 as usize).map(|(_, d)| d),
+        ctx.program.try_type_def(id),
         Some(HirTypeDef::Struct { .. })
     );
     if !is_struct {

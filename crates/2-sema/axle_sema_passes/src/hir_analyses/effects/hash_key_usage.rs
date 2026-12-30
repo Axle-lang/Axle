@@ -50,7 +50,7 @@ use axle_hir_core::tables::builtins;
 
 use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::HirProgram;
-use axle_hir::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
+use axle_hir::query::Probe;
 
 /// Set [`HirProgram::uses_hash_key`] — `true` iff a `hash_key` builtin
 /// call survives anywhere in the program.
@@ -61,38 +61,18 @@ pub(crate) fn run(program: &mut HirProgram) {
 
 /// `true` if any function body holds a `hash_key` builtin call.
 fn hashes_a_key(program: &HirProgram) -> bool {
-    let mut scanner = HashKeyScanner { found: false };
-    for f in &program.functions {
-        walk_hir_block(&mut scanner, &f.body);
-        if scanner.found {
-            return true;
-        }
-    }
-    false
+    program
+        .functions
+        .iter()
+        .any(|f| f.body.any_expr(|e| Probe::found_when(is_hash_key_call(e))))
 }
 
-/// Flags the first `hash_key` builtin call. Only `visit_expr` is
-/// overridden; the default descent reaches a call nested anywhere in
-/// the body (an argument, a condition, a loop step).
-struct HashKeyScanner {
-    found: bool,
-}
-
-impl HirVisit for HashKeyScanner {
-    fn visit_expr(&mut self, expr: &HirExpr) {
-        if self.found {
-            return;
-        }
-        if let HirExprKind::Call(call) = &expr.kind {
-            if let HirCallTarget::Builtin(id) = &call.target {
-                if builtins::name_for(*id) == Some(fn_name::HASH_KEY) {
-                    self.found = true;
-                    return;
-                }
-            }
-        }
-        walk_hir_expr(self, expr);
-    }
+fn is_hash_key_call(expr: &HirExpr) -> bool {
+    let HirExprKind::Call(call) = &expr.kind else {
+        return false;
+    };
+    matches!(&call.target, HirCallTarget::Builtin(id)
+        if builtins::name_for(*id) == Some(fn_name::HASH_KEY))
 }
 
 #[cfg(test)]

@@ -58,7 +58,6 @@ pub(crate) use lane::build_lane_extract;
 pub(crate) use splat::splat_lane_scalar;
 
 use axle_diagnostics::Span;
-use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::{VectorOp, VectorShape};
 
 use axle_ast::expression::Expression as AstExpression;
@@ -141,11 +140,4 @@ pub(super) fn make_vec_call(
         args,
         span,
     )
-}
-
-/// `VectorShape` of a `HirType::Vec`, else `None`. The value-side mirror
-/// of `parse_vec_recv` (which keys off a type *name*): it routes a
-/// `Vec`-typed receiver (`v[k]`, `v.method(..)`) into the SIMD path.
-pub(crate) fn vec_shape(ty: &HirType) -> Option<VectorShape> {
-    VectorShape::from_vec_type(ty)
 }

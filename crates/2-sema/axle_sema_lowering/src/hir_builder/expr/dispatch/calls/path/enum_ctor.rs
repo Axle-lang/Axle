@@ -3,6 +3,7 @@
 //! the variant-arity/assignability check each own one file.
 
 use axle_diagnostics::Span;
+use axle_hir_core::positions::VariantIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_ast::expression::{Expression as AstExpression, ExpressionKind};
@@ -29,34 +30,22 @@ pub(crate) fn try_path(
         ExpressionKind::Identifier(n) => ctx.naming.ids.lookup_type(n)?,
         _ => return None,
     };
-    // `TypeId.0` is the index into `types` (the program's `id == index`
+    // `TypeId` is the index into `types` (the program's `id == index`
     // invariant), so address the slot directly — the same O(1) access the
     // rest of the crate uses (`type_def`, `return_ty.rs`, `method.rs`)
     // instead of an O(types) linear scan. `.get` keeps it panic-safe: a
     // stale id degrades to `None`.
     let (enum_name, idx, disc, field_tys) =
-        ctx.program
-            .types
-            .get(ns_id.0 as usize)
-            .and_then(|(_, d)| match d {
-                HirTypeDef::Enum {
-                    name: enum_name,
-                    variants,
-                    ..
-                } => variants
-                    .iter()
-                    .enumerate()
-                    .find(|(_, v)| v.name == *name)
-                    .map(|(i, v)| {
-                        (
-                            enum_name.clone(),
-                            i as u32,
-                            v.discriminant,
-                            v.fields.clone(),
-                        )
-                    }),
-                _ => None,
-            })?;
+        ctx.program.try_type_def(ns_id).and_then(|d| match d {
+            HirTypeDef::Enum {
+                name: enum_name,
+                variants,
+                ..
+            } => VariantIndex::numbered(variants)
+                .find(|(_, v)| v.name == *name)
+                .map(|(index, v)| (enum_name.clone(), index, v.discriminant, v.fields.clone())),
+            _ => None,
+        })?;
     Some(lower_enum_ctor(
         ctx,
         ResolvedVariant {
@@ -79,7 +68,7 @@ struct ResolvedVariant<'a> {
     enum_id: axle_hir_core::ids::TypeId,
     enum_name: &'a str,
     variant: &'a str,
-    variant_index: u32,
+    variant_index: VariantIndex,
     discriminant: i64,
     field_tys: &'a [HirType],
 }

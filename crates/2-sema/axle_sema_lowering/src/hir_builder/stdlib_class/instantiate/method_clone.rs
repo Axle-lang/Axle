@@ -15,6 +15,7 @@ use std::mem;
 
 use axle_common::abi::stdlib_symbol;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::program::{HirFunction, HirTypeDef};
@@ -50,7 +51,7 @@ pub(super) struct Instantiation<'a> {
     /// consume of an owned `string` element store; empty when no argument is
     /// `string`. Computed once per site by
     /// [`super::element_ownership::owned_string_array_fields`].
-    pub(super) owned_string_fields: &'a HashSet<u32>,
+    pub(super) owned_string_fields: &'a HashSet<FieldIndex>,
     /// What the template's abstract instances resolve to under `resolved_args`.
     pub(super) rebinding: &'a Rebinding,
     /// `true` when `resolved_args` still name a type parameter, so the clone
@@ -80,14 +81,14 @@ pub(super) fn clone_method_for_instance(
         abstract_args,
         ..
     } = *inst;
-    let template_fn = ctx.program.functions.get(template_fid.0 as usize)?.clone();
+    let template_fn = ctx.program.try_function(template_fid)?.clone();
 
     // Pick a per-instantiation symbol: a stdlib FFI symbol re-mangles through
     // `mangle_generic_method` so codegen lands on the right Rust shim, a
     // user-defined one substitutes the template class name with the instance's
     // pretty name so `TypeIndices::compute` finds the cloned ctor.
-    let instance_pretty_name = match ctx.program.types.get(instance_id.0 as usize) {
-        Some((_, HirTypeDef::Class { name, .. })) | Some((_, HirTypeDef::Struct { name, .. })) => {
+    let instance_pretty_name = match ctx.program.try_type_def(instance_id) {
+        Some(HirTypeDef::Class { name, .. }) | Some(HirTypeDef::Struct { name, .. }) => {
             name.clone()
         }
         _ => format!("{}<{}>", template_class_name, mono_dims.join(",")),

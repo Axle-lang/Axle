@@ -86,7 +86,7 @@ pub(crate) fn run(program: &mut HirProgram) {
 
     let (seeds, causes) = free_seeds(program, &sites);
 
-    // Node **positions** throughout, never `FunctionId.0`: the graph is indexed
+    // Node **positions** throughout, never a `FunctionId`: the graph is indexed
     // by position, the two coincide only because ids are minted densely, and
     // mixing them carries a taint to whichever function sits at that row rather
     // than panicking. The ids come back once, at the end, off the payloads.
@@ -286,6 +286,7 @@ impl HirVisit for LocalFree {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, ImportId, LocalId, TypeId};
+    use axle_hir_core::positions::TraitMethodIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{ArrayElementCleanup, MemoryEffect, PurityInfo};
 
@@ -755,7 +756,7 @@ mod tests {
     fn test_nofree_trait_method_call_is_not_stamped() {
         let target = HirCallTarget::TraitMethod {
             trait_id: TypeId::new(1),
-            method_index: 0,
+            method_index: TraitMethodIndex::new(0),
         };
         let mut p = program_of(vec![body_with(call_stmt(target))]);
         run(&mut p);

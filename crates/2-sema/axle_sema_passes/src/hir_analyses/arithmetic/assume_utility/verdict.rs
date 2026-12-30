@@ -19,7 +19,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
-use axle_hir_core::ops::{ArithOp, UnaryOp};
+use axle_hir_core::ops::UnaryOp;
 
 use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirFunction;
@@ -64,7 +64,7 @@ impl ParamUses {
     pub(super) fn of(&self, function: FunctionId, param: ParamId) -> ParamUse {
         self.rows
             .get(&function)
-            .and_then(|row| row.get(param.0 as usize))
+            .and_then(|row| row.get(param.index()))
             .copied()
             .unwrap_or(ParamUse::Unknown)
     }
@@ -266,7 +266,7 @@ impl HirVisit for DirectWalker<'_> {
             // that a proven range can discharge; the other arithmetic ops wrap, so
             // they carry no guard a bound could fold.
             HirExprKind::ArithBinary(b) => {
-                if matches!(b.op, ArithOp::Div | ArithOp::Mod) {
+                if b.op.is_division() {
                     self.note(&b.rhs);
                 }
             }

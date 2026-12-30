@@ -6,6 +6,7 @@ use tower_lsp::lsp_types::{
 };
 
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::TraitMethodIndex;
 
 use axle_hir::program::HirProgram;
 
@@ -16,7 +17,7 @@ use crate::hover::render;
 pub(super) fn trait_method_signature_help(
     hir: &HirProgram,
     trait_id: TypeId,
-    method_index: u32,
+    method_index: TraitMethodIndex,
     active: u32,
 ) -> Option<SignatureHelp> {
     let method = hir.trait_method_at(trait_id, method_index)?;

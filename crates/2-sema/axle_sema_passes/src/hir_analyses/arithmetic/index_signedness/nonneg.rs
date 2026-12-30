@@ -67,7 +67,7 @@ pub(crate) fn compute_nonneg_locals(body: &HirBlock) -> HashSet<LocalId> {
 /// A local the key space has no room for deposits nothing, which reads as
 /// unproven: the conservative direction, and the only failure this routing has.
 fn claim_holds(id: LocalId) -> bool {
-    let Some(key) = term_key(id.0) else {
+    let Some(key) = term_key(u32::from(id)) else {
         return false;
     };
     let mut facts = NonNegFacts::new();

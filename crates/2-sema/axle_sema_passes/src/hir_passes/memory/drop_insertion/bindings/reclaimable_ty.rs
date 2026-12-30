@@ -107,8 +107,8 @@ impl ReclaimableTypes<'_> {
 mod tests {
     use super::*;
 
-    const OWNING_ENUM: TypeId = TypeId(1);
-    const PLAIN_ENUM: TypeId = TypeId(2);
+    const OWNING_ENUM: TypeId = TypeId::new(1);
+    const PLAIN_ENUM: TypeId = TypeId::new(2);
 
     fn admits(ty: &HirType) -> bool {
         let owning_enums = HashSet::from([OWNING_ENUM]);

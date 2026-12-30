@@ -430,7 +430,7 @@ mod tests {
         impl HirVisit for DivGuardCollector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::ArithBinary(a) = &e.kind {
-                    if matches!(a.op, ArithOp::Div | ArithOp::Mod) {
+                    if a.op.is_division() {
                         self.guards.push((e.id, *a.div_facts().guard));
                     }
                 }
@@ -716,7 +716,7 @@ mod tests {
 
         let applied: Vec<_> = log.iter().filter(|d| d.outcome.applied()).collect();
         assert_eq!(applied.len(), 1, "one literal divisor qualifies: {log:?}");
-        assert_eq!(applied[0].node, Some(HirNodeId(1)));
+        assert_eq!(applied[0].node, Some(HirNodeId::new(1)));
 
         let declined: Vec<_> = log.iter().filter(|d| !d.outcome.applied()).collect();
         assert_eq!(
@@ -724,7 +724,7 @@ mod tests {
             1,
             "one non-literal divisor is refused: {log:?}"
         );
-        assert_eq!(declined[0].node, Some(HirNodeId(4)));
+        assert_eq!(declined[0].node, Some(HirNodeId::new(4)));
         assert_eq!(
             declined[0].outcome,
             Outcome::Declined(Blocker::DivisorNotLiteral),
@@ -1055,7 +1055,7 @@ mod tests {
     }
 
     /// The node id of the vector division the fixtures below build.
-    const VECTOR_DIVISION: HirNodeId = HirNodeId(10);
+    const VECTOR_DIVISION: HirNodeId = HirNodeId::new(10);
 
     fn lanes_of(elem: axle_hir_core::vector::VectorElem) -> VectorShape {
         const LANES: u32 = 8;
@@ -1084,7 +1084,7 @@ mod tests {
     fn vector_div(shape: VectorShape, divisor: HirExpr) -> HirExpr {
         let dividend = node(1, shape.vec(), HirExprKind::Local(LocalId::new(0)));
         arith_typed(
-            VECTOR_DIVISION.0,
+            u32::from(VECTOR_DIVISION),
             ArithOp::Div,
             shape.vec(),
             dividend,
@@ -1176,7 +1176,7 @@ mod tests {
         impl HirVisit for Collector {
             fn visit_expr(&mut self, e: &HirExpr) {
                 if let HirExprKind::ArithBinary(a) = &e.kind {
-                    let divides = matches!(a.op, ArithOp::Div | ArithOp::Mod);
+                    let divides = a.op.is_division();
                     if divides && VectorShape::from_vec_type(&e.ty).is_some() {
                         self.plans.push(*a.div_facts().guard);
                     }

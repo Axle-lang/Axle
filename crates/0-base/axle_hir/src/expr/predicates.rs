@@ -14,28 +14,10 @@ use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
 use axle_hir_core::ops::CastKind;
 use axle_hir_core::verdict::{ArithOverflow, PlainOverflow, ReadOnlyArgSource};
 
-use super::LiteralRef;
 use crate::expr::writes::ExprWrite;
-use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue};
+use crate::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue, MutationRef};
 
 impl HirExpr {
-    /// The `i128` payload when `self` is an `IntLiteral`, else `None`.
-    /// Canonical accessor so passes that test or extract an integer
-    /// literal (const-fold, strength-reduce, alloc routing, …) don't
-    /// each re-match `HirExprKind::IntLiteral`.
-    ///
-    /// A shortcut for `self.as_literal().and_then(LiteralRef::as_int)`,
-    /// keeping the single `IntLiteral` match in `super::project`.
-    pub fn as_int_literal(&self) -> Option<i128> {
-        self.as_literal().and_then(LiteralRef::as_int)
-    }
-
-    /// `true` when `self` is a literal whose value is all zero bits
-    /// ([`LiteralRef::is_all_zero_bits`]).
-    pub fn is_all_zero_bits(&self) -> bool {
-        self.as_literal().is_some_and(LiteralRef::is_all_zero_bits)
-    }
-
     /// `true` for what mints a fresh task row nothing else names: a `spawn`, a
     /// direct call to a machine, or a `Future::all`, whose row owns its children.
     pub fn is_launch(&self) -> bool {
@@ -203,6 +185,15 @@ impl HirExpr {
             // what is written through it, which is a different question.
             Some(ExprWrite::AddrOf(_)) | None => None,
         }
+    }
+
+    /// The local a plain `=` stores into, and the value it stores. A compound
+    /// store reads the local first, so it is another question.
+    pub fn stored_into_local(&self) -> Option<(LocalId, &HirExpr)> {
+        let Some(MutationRef::Assign(assign)) = self.as_mutation() else {
+            return None;
+        };
+        Some((assign.target.as_local()?, assign.value.as_ref()))
     }
 
     /// The local this expression writes, when it writes a bare local.
@@ -420,6 +411,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, StringId, TypeId};
     use axle_hir_core::ops::{ArithOp, CastKind, UnaryOp};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{
@@ -434,8 +426,8 @@ mod tests {
     use crate::expr::{HirAssignExpr, HirCastExpr};
 
     const LITERAL: i128 = 42;
-    const FIRST_FIELD: u32 = 0;
-    const OWNER_TYPE: u32 = 1;
+    const FIRST_FIELD: FieldIndex = FieldIndex::new(0);
+    const OWNER_TYPE: TypeId = TypeId::new(1);
 
     fn local_read() -> HirExpr {
         HirExpr::new(
@@ -527,11 +519,6 @@ mod tests {
     }
 
     #[test]
-    fn test_as_int_literal_int_returns_its_value() {
-        assert_eq!(int_literal(LITERAL).as_int_literal(), Some(LITERAL));
-    }
-
-    #[test]
     fn test_is_launch_coroutine_creation_is_a_launch() {
         let launch = HirExpr::new(
             HirNodeId::new(0),
@@ -539,7 +526,7 @@ mod tests {
             HirType::I32,
             HirExprKind::CoroCreate(HirCoroCreate {
                 resume: FunctionId::new(0),
-                frame_type: TypeId::new(OWNER_TYPE),
+                frame_type: OWNER_TYPE,
                 args: Vec::new(),
                 lent_arguments: LentArguments::default(),
             }),
@@ -749,13 +736,13 @@ mod tests {
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(receiver),
                 FIRST_FIELD,
-                TypeId::new(OWNER_TYPE),
+                OWNER_TYPE,
             )),
         )
     }
 
     fn shared_handle() -> HirType {
-        HirType::HeapShared(Box::new(HirType::User(TypeId::new(OWNER_TYPE))))
+        HirType::HeapShared(Box::new(HirType::User(OWNER_TYPE)))
     }
 
     #[test]
@@ -767,8 +754,8 @@ mod tests {
     /// A weak handle, an owned pointer and a scalar are not strong handles.
     #[test]
     fn test_is_counted_projection_other_field_types_are_not_counted() {
-        let weak = HirType::HeapWeak(Box::new(HirType::User(TypeId::new(OWNER_TYPE))));
-        let owned = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(OWNER_TYPE))));
+        let weak = HirType::HeapWeak(Box::new(HirType::User(OWNER_TYPE)));
+        let owned = HirType::HeapOwned(Box::new(HirType::User(OWNER_TYPE)));
         for ty in [weak, owned, HirType::I32] {
             assert!(!field_of_type(ty, local_read()).is_counted_projection());
         }
@@ -803,7 +790,7 @@ mod tests {
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(local_read()),
                 FIRST_FIELD,
-                TypeId::new(OWNER_TYPE),
+                OWNER_TYPE,
             )),
         );
         assert!(field.is_read_only_expr());
@@ -1028,7 +1015,7 @@ mod tests {
         HirExpr::new(
             HirNodeId::new(0),
             Span::dummy(),
-            HirType::User(TypeId::new(OWNER_TYPE)),
+            HirType::User(OWNER_TYPE),
             HirExprKind::Param(param),
         )
     }
@@ -1068,5 +1055,24 @@ mod tests {
         let checked = param_read(NAMED_PARAM)
             .checked_read_only_source(ReadOnlyArgSource::FreshCopy, |_| true);
         assert_eq!(checked, ReadOnlyArgSource::FreshCopy);
+    }
+
+    #[test]
+    fn test_stored_into_local_answers_a_plain_store_of_a_local_only() {
+        let of = |kind| HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind);
+        let store = |target| {
+            of(HirExprKind::Assign(HirAssignExpr {
+                target,
+                value: Box::new(local_read()),
+            }))
+        };
+        let target = LocalId::new(3);
+
+        let stored = store(HirLValue::Local(target));
+        assert_eq!(stored.stored_into_local().map(|(id, _)| id), Some(target));
+        assert!(store(HirLValue::Param(ParamId::new(3)))
+            .stored_into_local()
+            .is_none());
+        assert!(local_read().stored_into_local().is_none());
     }
 }

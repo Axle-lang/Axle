@@ -13,12 +13,11 @@
 
 use std::num::NonZeroU32;
 
-use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ty::HirType;
 use axle_hir_core::vector::VectorShape;
 use axle_hir_core::verdict::{BoundsCheckPolicy, HirLenSource};
 
-use crate::expr::{HirExpr, HirExprKind, HirIndexExpr};
+use crate::expr::{Binding, HirExpr, HirExprKind, HirIndexExpr};
 
 /// The operands of the gather a literal vector list stands for, owned so the list
 /// can be rewritten in place while they are read.
@@ -32,29 +31,9 @@ pub struct GatherLanes {
     pub element_count: NonZeroU32,
 }
 
-/// The binding a lane's receiver names. Two lanes read one buffer only when they
-/// name the same binding: any other receiver expression could evaluate to a
-/// different buffer each time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Binding {
-    Local(LocalId),
-    Param(ParamId),
-}
-
-impl Binding {
-    fn named_by(expr: &HirExpr) -> Option<Self> {
-        if let HirExprKind::Local(id) = &expr.kind {
-            return Some(Binding::Local(*id));
-        }
-
-        if let HirExprKind::Param(id) = &expr.kind {
-            return Some(Binding::Param(*id));
-        }
-        None
-    }
-}
-
-/// One lane read as a guarded access to a binding's buffer.
+/// One lane read as a guarded access to a binding's buffer. Two lanes read
+/// one buffer only when they name the same binding: any other receiver could
+/// evaluate to a different buffer each time.
 struct LaneRead<'a> {
     binding: Binding,
     access: &'a HirIndexExpr,
@@ -143,7 +122,7 @@ impl HirExpr {
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{FunctionId, HirNodeId};
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId};
     use axle_hir_core::ops::ArithOp;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::ArraySize;

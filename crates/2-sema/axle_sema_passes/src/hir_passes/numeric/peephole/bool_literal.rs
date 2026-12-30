@@ -23,7 +23,7 @@ pub(super) fn fold_compare(expr: &mut HirExpr) -> bool {
         return false;
     }
     // Two literals is `const_fold`'s business, not ours.
-    let (literal, other) = match (value_of(&cb.lhs), value_of(&cb.rhs)) {
+    let (literal, other) = match (cb.lhs.as_bool_literal(), cb.rhs.as_bool_literal()) {
         (Some(_), Some(_)) => return false,
         (Some(v), None) => (v, &cb.rhs),
         (None, Some(v)) => (v, &cb.lhs),
@@ -59,7 +59,7 @@ pub(super) fn fold_short_circuit(expr: &mut HirExpr) -> bool {
     };
     // Fold on the right operand only: the left one is always evaluated,
     // so `true && b` keeps `b` but must not drop the (already-run) left.
-    let Some(rhs) = value_of(&lb.rhs) else {
+    let Some(rhs) = lb.rhs.as_bool_literal() else {
         return false;
     };
     let identity = match lb.op {
@@ -78,12 +78,4 @@ pub(super) fn fold_short_circuit(expr: &mut HirExpr) -> bool {
         return true;
     }
     false
-}
-
-/// The literal value of a `BoolLiteral` node, or `None` for anything else.
-fn value_of(expr: &HirExpr) -> Option<bool> {
-    match expr.kind {
-        HirExprKind::BoolLiteral(v) => Some(v),
-        _ => None,
-    }
 }

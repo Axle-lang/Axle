@@ -28,6 +28,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, SlotFill};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
@@ -49,7 +50,7 @@ pub(super) enum Place {
     /// A binding of one body.
     Local(LocalId),
     /// A field of a standalone class or struct.
-    Field { origin: TypeId, index: u32 },
+    Field { origin: TypeId, index: FieldIndex },
 }
 
 /// How an element read of a candidate is judged.
@@ -75,7 +76,7 @@ pub(super) struct OwnershipScan<'a> {
     /// Locals holding a value this body allocated, read nowhere but the place
     /// that takes it over — the same `clean_move_in_locals` verdict `field_plan`
     /// reads for a buffer store.
-    pub(super) clean: &'a HashSet<u32>,
+    pub(super) clean: &'a HashSet<LocalId>,
     pub(super) rejected: &'a mut HashSet<Place>,
     /// The function returns `Unit`, so its body tail is discarded: a store the
     /// builder parked in `result` is a statement, not a producer.
@@ -122,7 +123,7 @@ impl OwnershipScan<'_> {
     fn moves_in_unique_object(&self, value: &HirExpr) -> bool {
         match value.slot_fill() {
             SlotFill::NewObject | SlotFill::Null | SlotFill::ZeroedBuffer => true,
-            SlotFill::LocalRead(local) => self.clean.contains(&local.0),
+            SlotFill::LocalRead(local) => self.clean.contains(&local),
             SlotFill::ParamRead(param) => self.own_params.contains(&param),
             SlotFill::Call(call) => self.callees.hands_over(&call.target),
             SlotFill::StructLiteral(literal) => is_fresh_owned_alloc(literal),
@@ -142,7 +143,7 @@ impl OwnershipScan<'_> {
             SlotFill::ArrayLiteral(elements) => elements
                 .iter()
                 .all(|element| self.moves_in_unique_object(element)),
-            SlotFill::LocalRead(local) => self.clean.contains(&local.0),
+            SlotFill::LocalRead(local) => self.clean.contains(&local),
             SlotFill::ParamRead(param) => self.own_params.contains(&param),
             SlotFill::NewObject
             | SlotFill::Null

@@ -105,9 +105,7 @@ impl OwnedArrayProducers {
         target: &HirCallTarget,
         facts: &OwnershipFacts,
     ) -> bool {
-        facts
-            .resolve(target)
-            .is_some_and(|fid| self.contains(FunctionId::new(fid)))
+        facts.resolve(target).is_some_and(|fid| self.contains(fid))
     }
 }
 

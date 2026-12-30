@@ -5,6 +5,8 @@
 //! body carries its scope-exit releases and a balanced scope stack.
 
 pub(super) mod block_tail;
+pub(super) mod body_facts;
+pub(super) mod bound_storage;
 pub(super) mod branch_owner;
 pub(super) mod callee_results;
 pub(super) mod carried_fields;
@@ -19,9 +21,10 @@ pub(super) mod exit_chain;
 mod exit_chain_tests;
 pub(super) mod exit_retention;
 pub(super) mod exit_value;
-pub(super) mod first_store;
 pub(super) mod for_function;
 pub(super) mod inline_elements;
+pub(super) mod loops;
+pub(super) mod nested_blocks;
 pub(super) mod return_exit;
 pub(super) mod rewrite;
 pub(super) mod site_decision;

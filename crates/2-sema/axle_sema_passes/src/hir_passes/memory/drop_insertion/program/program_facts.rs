@@ -16,7 +16,6 @@ use axle_hir_core::stamp::{PassId, Reason, Stamped};
 use axle_hir_core::ty::HirType;
 
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
-use axle_hir::query::indices::TypeIndices;
 
 use axle_sema_facts::ownership::reclaim::CleanMoveIns;
 
@@ -36,11 +35,11 @@ use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::{
 };
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
-use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::SlotTables;
 use crate::hir_passes::memory::drop_insertion::elements::unique_array_params::UniqueArrayParams;
 use crate::hir_passes::memory::drop_insertion::fields::field_plan::{FieldPlan, FieldPlanInputs};
 use crate::hir_passes::memory::drop_insertion::unwind::unwind_reach::Raised;
 use crate::hir_passes::memory::drop_insertion::walk::exit_retention::ExitRetention;
+use crate::hir_passes::memory::slot_tables::SlotTables;
 
 /// Every table [`ProgramTables`] lends out, and the owner of what they borrow.
 pub(in super::super) struct ProgramFacts {
@@ -54,6 +53,29 @@ pub(in super::super) struct ProgramFacts {
     /// The `T[]` fields whose element slots are written, never read — the
     /// evidence an element store needs before it may release what it displaces.
     element_fields: FieldElementOwners,
+    /// What the program declares of its types.
+    types: DeclaredTypes,
+    /// The bodies a call through a trait-typed receiver may run, read by the
+    /// freshness verdict and by every element proof.
+    trait_dispatch: TraitDispatch,
+    /// Who owns the objects arrays hold, and the call results that follow from it.
+    elements: ElementVerdicts,
+    returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
+    /// Functions with no body in this compilation.
+    native_fns: HashSet<FunctionId>,
+    /// Stdlib functions whose result the call did not mint: a receiver field
+    /// handed back, or one of the arguments, whole.
+    unminted_returns: HashSet<FunctionId>,
+    /// Methods that answer a handle's registry index as a bare `i64`: the
+    /// holder is out of reach of any name, so the scope withholds the release.
+    raw_index_fns: HashSet<FunctionId>,
+    /// What a call to each function can raise, from its declared `throws`: the
+    /// callee's body is not the caller's to read.
+    declared_throws: Vec<Raised>,
+}
+
+/// What the declarations of the program say of its types, before any body is read.
+struct DeclaredTypes {
     /// Types with a destructor: tells `RefcountDec` from `DtorThenFree` for an
     /// array element.
     destructors: HashSet<TypeId>,
@@ -76,15 +98,36 @@ pub(in super::super) struct ProgramFacts {
     /// classifier needs it to tell a heap class — whose slot owns an allocation
     /// — from a handle, which stores a number.
     handle_classes: HashSet<TypeId>,
-    /// The bodies a call through a trait-typed receiver may run, read by the
-    /// freshness verdict and by every element proof.
-    trait_dispatch: TraitDispatch,
-    returns_owned_fresh: Vec<ReturnedStorage>,
-    /// The functions whose call verdict the solve without the taken elements
-    /// proves and the refined one does not: none, unless the refinement broke
-    /// the order every early reader relies on.
-    lost_by_refinement: Vec<FunctionId>,
-    returns_owned_closure: Vec<Option<ClosureEnvDrop>>,
+}
+
+impl DeclaredTypes {
+    fn of(program: &HirProgram) -> Self {
+        let destructors = program.destructor_classes();
+        let struct_values = program.type_ids_where(|def| matches!(def, HirTypeDef::Struct { .. }));
+        Self {
+            value_destructors: struct_values.intersection(&destructors).copied().collect(),
+            trait_ids: program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. })),
+            handle_classes: program.stdlib_handle_classes.clone(),
+            owning_enums: collect_owning_enums(program),
+            destructors,
+            struct_values,
+        }
+    }
+
+    /// What the slots of an array are read against.
+    fn slots<'a>(&'a self, program: &'a HirProgram) -> SlotTables<'a> {
+        SlotTables {
+            destructors: &self.destructors,
+            traits: &self.trait_ids,
+            types: &program.types,
+            handle_classes: &self.handle_classes,
+        }
+    }
+}
+
+/// Who owns the objects the arrays of the program hold, and what a call hands back once
+/// that is known.
+struct ElementVerdicts {
     /// The callees whose returned array's live slots they proved the caller
     /// owns — what `elem_ownership` accepts a call-initialised buffer under,
     /// and what prunes an exit's operands.
@@ -92,26 +135,52 @@ pub(in super::super) struct ProgramFacts {
     /// The `own` array parameters every caller hands a sole owner, stamped
     /// before the walk reads them.
     unique_array_params: UniqueArrayParams,
-    /// Functions with no body in this compilation.
-    native_fns: HashSet<u32>,
-    /// Stdlib functions whose result the call did not mint: a receiver field
-    /// handed back, or one of the arguments, whole.
-    unminted_returns: HashSet<u32>,
-    /// Methods that answer a handle's registry index as a bare `i64`: the
-    /// holder is out of reach of any name, so the scope withholds the release.
-    raw_index_fns: HashSet<u32>,
-    /// What a call to each function can raise, from its declared `throws`: the
-    /// callee's body is not the caller's to read.
-    declared_throws: Vec<Raised>,
+    /// What each function hands its caller, an element taken out of an array it tears
+    /// down included.
+    returns_owned_fresh: Vec<ReturnedStorage>,
+    /// The functions whose call verdict the solve without the taken elements
+    /// proves and the refined one does not: none, unless the refinement broke
+    /// the order every early reader relies on.
+    lost_by_refinement: Vec<FunctionId>,
 }
 
-/// `FunctionId.0` of every function `keep` accepts.
-fn function_ids(program: &HirProgram, keep: impl Fn(&HirFunction) -> bool) -> HashSet<u32> {
+impl ElementVerdicts {
+    /// `tables` holds the call verdicts proven so far, which count no taken element.
+    ///
+    /// Three proofs, each leaning on the one above: which callees hand over an array
+    /// that owns its slots, whether every caller hands an `own` array parameter such an
+    /// array, and which `return arr[i]` then hands its object over. The proofs keep the
+    /// early call verdicts, which prove less; every later reader takes the refined ones.
+    fn of(program: &HirProgram, tables: ElementTables<'_>) -> Self {
+        let owned_arrays = OwnedArrayProducers::compute(program, tables);
+        let unique_array_params = UniqueArrayParams::compute(program, tables, &owned_arrays);
+        let taken = unique_array_params.taken_elements(program, &tables, &owned_arrays);
+
+        let CalleeReturns {
+            facts,
+            proven: early,
+            dispatch,
+        } = tables.callees;
+        let refined = match taken.is_empty() {
+            true => early.to_vec(),
+            false => returns_fresh::compute_taking(program, facts, dispatch, &taken),
+        };
+        Self {
+            lost_by_refinement: lost_by_refinement(program, early, &refined),
+            returns_owned_fresh: refined,
+            owned_arrays,
+            unique_array_params,
+        }
+    }
+}
+
+/// The functions `keep` accepts.
+fn function_ids(program: &HirProgram, keep: impl Fn(&HirFunction) -> bool) -> HashSet<FunctionId> {
     program
         .functions
         .iter()
         .filter(|f| keep(f))
-        .map(|f| f.id.0)
+        .map(|f| f.id)
         .collect()
 }
 
@@ -134,65 +203,38 @@ impl ProgramFacts {
     pub(in super::super) fn of(program: &HirProgram) -> Self {
         let string_facts = OwnedStringFacts::build(program);
         let ownership = string_facts.ownership();
-        let trait_dispatch = TraitDispatch::of(program);
-        let returns_owned_fresh = returns_fresh::compute(program, ownership, &trait_dispatch);
-        let destructors: HashSet<TypeId> = TypeIndices::compute(program)
-            .destructors
-            .keys()
-            .copied()
-            .collect();
-        let trait_ids = program.type_ids_where(|def| matches!(def, HirTypeDef::Trait { .. }));
-        let struct_values = program.type_ids_where(|def| matches!(def, HirTypeDef::Struct { .. }));
-        let value_destructors = struct_values.intersection(&destructors).copied().collect();
-        let handle_classes = program.stdlib_handle_classes.clone();
-        let sole_owner = returns_fresh::sole_owner_fids(&returns_owned_fresh);
-        let results = ResultFacts::proving(program, ownership, sole_owner);
+        let types = DeclaredTypes::of(program);
 
-        // Before any body is rewritten, for every proof below: what a store takes
-        // over is asked of the stores the author wrote.
+        // Whether a call hands its result over: every proof below reads it.
+        let trait_dispatch = TraitDispatch::of(program);
+        let early = returns_fresh::compute(program, ownership, &trait_dispatch);
+        let results =
+            ResultFacts::proving(program, ownership, returns_fresh::sole_owner_fids(&early));
+        let callees = CalleeReturns {
+            facts: ownership,
+            proven: &early,
+            dispatch: &trait_dispatch,
+        };
+        // Before any body is rewritten: what a store takes over is asked of the
+        // stores the author wrote.
         let clean_move_ins = CleanMoveIns::of(program, ownership);
 
-        // After `returns_fresh`, whose verdict the element proof reads: whether a
-        // call's result can enter it, and whether an exit may prune its operands.
-        let element_tables = ElementTables {
-            callees: CalleeReturns {
-                facts: ownership,
-                proven: &returns_owned_fresh,
-                dispatch: &trait_dispatch,
+        let elements = ElementVerdicts::of(
+            program,
+            ElementTables {
+                callees,
+                slots: types.slots(program),
+                clean_move_ins: &clean_move_ins,
+                results: results.proofs(ownership),
             },
-            slots: SlotTables {
-                destructors: &destructors,
-                traits: &trait_ids,
-                types: &program.types,
-                handle_classes: &handle_classes,
-            },
-            clean_move_ins: &clean_move_ins,
-            results: results.proofs(ownership),
-        };
-        let owned_arrays = OwnedArrayProducers::compute(program, element_tables);
-
-        // After the producer verdict, which a call argument may lean on: whether
-        // every caller hands an `own` array parameter a sole owner.
-        let unique_array_params =
-            UniqueArrayParams::compute(program, element_tables, &owned_arrays);
-
-        // After both element verdicts: a `return arr[i]` out of an array the
-        // walk will tear down hands its object over. The readers above keep the
-        // earlier table, which proves less; everything below reads this one.
-        let taken = unique_array_params.taken_elements(program, &element_tables, &owned_arrays);
-        let early = returns_owned_fresh;
-        let returns_owned_fresh = match taken.is_empty() {
-            true => early.clone(),
-            false => returns_fresh::compute_taking(program, ownership, &trait_dispatch, &taken),
-        };
-        let lost_by_refinement = lost_by_refinement(program, &early, &returns_owned_fresh);
+        );
 
         // Whether a field is single-owner, and whether its element slots can be
         // released at an overwrite.
         let field_plan = FieldPlan::build(FieldPlanInputs {
             program,
             ownership,
-            returns_owned_fresh: &returns_owned_fresh,
+            returns_owned_fresh: &elements.returns_owned_fresh,
             dispatch: &trait_dispatch,
             clean_move_ins: &clean_move_ins,
             strings: &results.strings,
@@ -201,30 +243,18 @@ impl ProgramFacts {
             ElementProofInputs {
                 program,
                 ownership,
-                returns_fresh: &returns_owned_fresh,
+                returns_fresh: &elements.returns_owned_fresh,
                 dispatch: &trait_dispatch,
                 clean_move_ins: &clean_move_ins,
             },
-            &destructors,
+            &types.destructors,
         );
-        Self {
-            field_plan,
-            element_fields,
-            results,
-            fresh_arrays: FreshArrayProducers::of(program, ownership),
-            destructors,
-            owning_enums: collect_owning_enums(program),
-            struct_values,
-            value_destructors,
-            trait_ids,
-            handle_classes,
-            trait_dispatch,
-            returns_owned_closure: compute_returns_owned_closure(program, ownership),
-            owned_arrays,
-            unique_array_params,
-            native_fns: function_ids(program, |f| f.is_native),
-            unminted_returns: program.unminted_stdlib_results().map(|f| f.0).collect(),
 
+        Self {
+            fresh_arrays: FreshArrayProducers::of(program, ownership),
+            returns_owned_closure: compute_returns_owned_closure(program, ownership),
+            native_fns: function_ids(program, |f| f.is_native),
+            unminted_returns: program.unminted_stdlib_results().collect(),
             // The member name is qualified (`SocketInputStream.rawHandle`) like
             // every method's, hence `member_name`.
             raw_index_fns: function_ids(program, |f| {
@@ -235,8 +265,12 @@ impl ProgramFacts {
                 .iter()
                 .map(|f| Raised::from_declared(&f.throws))
                 .collect(),
-            returns_owned_fresh,
-            lost_by_refinement,
+            types,
+            elements,
+            field_plan,
+            element_fields,
+            results,
+            trait_dispatch,
             string_facts,
         }
     }
@@ -249,7 +283,7 @@ impl ProgramFacts {
         program: &HirProgram,
         errors: &mut Vec<SemanticError>,
     ) {
-        for id in &self.lost_by_refinement {
+        for id in &self.elements.lost_by_refinement {
             let f = program.function(*id);
             errors.push(SemanticError::callee_returns_refinement_lost(
                 &f.name, f.span,
@@ -276,7 +310,7 @@ impl ProgramFacts {
     /// Stamp each function's freshness verdict, which codegen reads to mark a
     /// returned object `noalias`.
     pub(in super::super) fn stamp_return_freshness(&self, functions: &mut [HirFunction]) {
-        for (f, storage) in functions.iter_mut().zip(&self.returns_owned_fresh) {
+        for (f, storage) in functions.iter_mut().zip(&self.elements.returns_owned_fresh) {
             // A declaration without a body keeps the stamp its own compilation
             // wrote: no return path was seen here to prove anything under.
             if f.is_native {
@@ -299,7 +333,7 @@ impl ProgramFacts {
     /// Stamp each `own` array parameter's caller verdict, which the walk reads
     /// before it lets the parameter's teardown walk the slots.
     pub(in super::super) fn stamp_caller_elements(&self, functions: &mut [HirFunction]) {
-        self.unique_array_params.stamp(functions);
+        self.elements.unique_array_params.stamp(functions);
     }
 
     /// Stamp each constructor's raising-path owner, now that the field plan
@@ -318,21 +352,21 @@ impl ProgramFacts {
         ProgramTables {
             field_plan: &self.field_plan,
             element_fields: &self.element_fields,
-            destructors: &self.destructors,
-            owning_enums: &self.owning_enums,
-            struct_values: &self.struct_values,
-            value_destructors: &self.value_destructors,
-            trait_ids: &self.trait_ids,
-            handle_classes: &self.handle_classes,
+            destructors: &self.types.destructors,
+            owning_enums: &self.types.owning_enums,
+            struct_values: &self.types.struct_values,
+            value_destructors: &self.types.value_destructors,
+            trait_ids: &self.types.trait_ids,
+            handle_classes: &self.types.handle_classes,
             trait_dispatch: &self.trait_dispatch,
             exit_retention: ExitRetention {
                 facts: self.string_facts.ownership(),
                 strings: &self.results.strings,
                 fresh_arrays: &self.fresh_arrays,
-                owned_arrays: &self.owned_arrays,
+                owned_arrays: &self.elements.owned_arrays,
             },
-            owned_arrays: &self.owned_arrays,
-            returns_owned_fresh: &self.returns_owned_fresh,
+            owned_arrays: &self.elements.owned_arrays,
+            returns_owned_fresh: &self.elements.returns_owned_fresh,
             returns_owned_closure: &self.returns_owned_closure,
             native_fns: &self.native_fns,
             unminted_returns: &self.unminted_returns,

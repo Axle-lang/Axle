@@ -49,6 +49,8 @@ pub const CURRENT_SCHEMA_VERSION: u32 = 107;
 
 #[cfg(test)]
 mod tests {
+    use axle_hir_core::positions::TypeParamIndex;
+
     use super::*;
 
     fn roundtrip(t: &HirTypeRef) -> HirTypeRef {
@@ -65,7 +67,10 @@ mod tests {
         // must survive so a generic method taking it substitutes per
         // instantiation.
         let cmp = HirTypeRef::Function {
-            params: vec![HirTypeRef::TypeParam(0), HirTypeRef::TypeParam(0)],
+            params: vec![
+                HirTypeRef::TypeParam(TypeParamIndex::new(0)),
+                HirTypeRef::TypeParam(TypeParamIndex::new(0)),
+            ],
             return_type: Box::new(HirTypeRef::I32),
             is_variadic: false,
         };
@@ -78,8 +83,8 @@ mod tests {
             panic!("expected a Function type ref after the round-trip");
         };
         assert_eq!(params.len(), 2);
-        assert!(matches!(params[0], HirTypeRef::TypeParam(0)));
-        assert!(matches!(params[1], HirTypeRef::TypeParam(0)));
+        assert!(matches!(params[0], HirTypeRef::TypeParam(at) if at.index() == 0));
+        assert!(matches!(params[1], HirTypeRef::TypeParam(at) if at.index() == 0));
         assert!(matches!(*return_type, HirTypeRef::I32));
         assert!(!is_variadic);
     }
@@ -90,7 +95,7 @@ mod tests {
         // inner type-param through the boundary.
         let nested = HirTypeRef::Array {
             elem: Box::new(HirTypeRef::Function {
-                params: vec![HirTypeRef::TypeParam(3)],
+                params: vec![HirTypeRef::TypeParam(TypeParamIndex::new(3))],
                 return_type: Box::new(HirTypeRef::Bool),
                 is_variadic: false,
             }),
@@ -103,6 +108,6 @@ mod tests {
         let HirTypeRef::Function { params, .. } = *elem else {
             panic!("expected the element to be a Function type ref");
         };
-        assert!(matches!(params[0], HirTypeRef::TypeParam(3)));
+        assert!(matches!(params[0], HirTypeRef::TypeParam(at) if at.index() == 3));
     }
 }

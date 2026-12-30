@@ -20,7 +20,7 @@ use axle_hir_core::ids::FunctionId;
 use axle_hir::expr::{HirExpr, HirExprKind};
 use axle_hir::program::HirFunction;
 
-use crate::hir_checks::concurrency::handle_origins::{carries_handle, CalleeResolver};
+use crate::hir_checks::concurrency::handle_origins::CalleeResolver;
 
 use super::{ChargeSite, ExceptionVisitor};
 
@@ -38,7 +38,7 @@ impl ExceptionVisitor<'_> {
                 .is_some_and(|fid| self.is_machine(fid)),
             _ => false,
         };
-        if !is_launch || !carries_handle(&expr.ty) {
+        if !is_launch || !expr.ty.carries_future_handle() {
             return;
         }
         let callees = CalleeResolver {
@@ -60,7 +60,7 @@ impl ExceptionVisitor<'_> {
         let origins = self.origins;
         for handle in origins.unread_at_exit(&callees, f) {
             let mut minters: Vec<FunctionId> = origins.of_local(handle).collect();
-            minters.sort_by_key(|fid| fid.0);
+            minters.sort();
             let span = f
                 .locals
                 .iter()

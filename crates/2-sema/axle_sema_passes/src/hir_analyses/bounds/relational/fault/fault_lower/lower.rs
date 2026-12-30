@@ -11,9 +11,10 @@
 use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::build::refresh_subtree_ids;
-use axle_hir::expr::{HirExpr, HirExprKind, RootBinding};
+use axle_hir::expr::{Binding, HirExpr, HirExprKind};
 use axle_hir::program::{HirProgram, NodeIdAllocator};
 use axle_hir::stmt::HirBlock;
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
@@ -107,12 +108,12 @@ pub(super) struct Lower<'a> {
 #[derive(Clone, Copy)]
 pub(super) struct LenGuard {
     /// The bounded index binding (`Local`/`Param`).
-    pub(super) idx: RootBinding,
+    pub(super) idx: Binding,
     /// The receiver binding the length accessor is called on.
-    pub(super) recv: RootBinding,
+    pub(super) recv: Binding,
     /// The class + length-accessor field the guard proves `idx <` .
     pub(super) class: TypeId,
-    pub(super) field: u32,
+    pub(super) field: FieldIndex,
     /// Bit-width of the length accessor's return type (`TS`): the guard bound
     /// `B = recv.len()` satisfies `B <= max(TS)`, so an index cast into any type
     /// at least this wide cannot truncate a value in `[0, B)`.
@@ -259,7 +260,7 @@ mod tests {
     use super::*;
     use crate::hir_analyses::relational::fault::fault_lower::recognise::BoundSpec;
 
-    const CALL_NODE: u32 = 77;
+    const CALL_NODE: HirNodeId = HirNodeId::new(77);
 
     fn expr(kind: HirExprKind) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), HirType::I64, kind)
@@ -271,7 +272,11 @@ mod tests {
 
     /// `self.<data>[Param(1)] = Param(2)`, the store a bounded setter splices.
     fn setter_store() -> HirExpr {
-        let data = HirFieldExpr::new(Box::new(expr(HirExprKind::SelfExpr)), 0, TypeId::new(1));
+        let data = HirFieldExpr::new(
+            Box::new(expr(HirExprKind::SelfExpr)),
+            FieldIndex::new(0),
+            TypeId::new(1),
+        );
         expr(HirExprKind::Assign(HirAssignExpr {
             target: HirLValue::Index {
                 receiver: Box::new(expr(HirExprKind::Field(data))),
@@ -294,7 +299,7 @@ mod tests {
             BoundedWrite {
                 bound: BoundSpec {
                     class: TypeId::new(1),
-                    length_field: 1,
+                    length_field: FieldIndex::new(1),
                     index_bits: 64,
                     index_param: 1,
                 },
@@ -308,7 +313,7 @@ mod tests {
             lengths: HashMap::new(),
             table: MethodTable::default(),
             pure: HashSet::new(),
-            dataflow_discharged: HashSet::from([HirNodeId::new(CALL_NODE)]),
+            dataflow_discharged: HashSet::from([CALL_NODE]),
         }
     }
 
@@ -316,7 +321,7 @@ mod tests {
     /// `HirBlock::result` as sema leaves a sole statement.
     fn block_with_set_result() -> HirBlock {
         let call = HirExpr::new(
-            HirNodeId::new(CALL_NODE),
+            CALL_NODE,
             Span::dummy(),
             HirType::I64,
             HirExprKind::Call(HirCallExpr {

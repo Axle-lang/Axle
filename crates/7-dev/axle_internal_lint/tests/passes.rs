@@ -19,6 +19,7 @@ use tempfile::TempDir;
 
 use axle_internal_lint::corpus::Corpus;
 use axle_internal_lint::passes::hir_module_direction::{HirModuleDirection, Layer};
+use axle_internal_lint::passes::hir_shape_free_fn_in_sema::{Ceiling, HirShapeFreeFnInSema};
 use axle_internal_lint::passes::runtime_module_cycle::{ListedPair, RuntimeModuleCycle};
 use axle_internal_lint::passes::Pass;
 use axle_internal_lint::report::{Report, Rule};
@@ -1252,6 +1253,61 @@ pub fn prepend(args: &mut Vec<u32>, first: u32) {
 "#,
     )]);
     assert!(findings(&t, Rule::StaticFnSelfArg).is_empty());
+}
+
+/// Every shape an id reaches a declaration in: a field, a parameter, a collection, the
+/// key of a map, a short name.
+#[test]
+fn test_bare_id_carried_as_an_integer_is_rejected() {
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema_passes/src/hir_analyses/slots.rs",
+        r#"
+pub struct Slot {
+    pub class_id: u32,
+    pub field_index: Option<usize>,
+}
+pub fn owners(method_ids: &[u32], fid: u32) -> usize {
+    let local_ids: std::collections::HashMap<u32, bool> = Default::default();
+    method_ids.len() + fid as usize + local_ids.len()
+}
+"#,
+    )]);
+    assert_eq!(findings(&t, Rule::BareId).len(), 5);
+}
+
+/// A typed id, a count, a domain with no type of its own, a map from an id to a number
+/// and a test helper all stand.
+#[test]
+fn test_bare_id_a_number_that_is_no_id_is_accepted() {
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema_passes/src/hir_analyses/slots.rs",
+        r#"
+pub struct Slot {
+    pub class_id: TypeId,
+    pub next_local_id: u32,
+    pub argument_index: usize,
+    pub uses_by_local_id: std::collections::HashMap<LocalId, u32>,
+}
+
+#[cfg(test)]
+mod tests {
+    fn call_of(function_id: u32) -> u32 {
+        function_id
+    }
+}
+"#,
+    )]);
+    assert!(findings(&t, Rule::BareId).is_empty());
+}
+
+/// A kernel numbers the nodes of a graph, whatever its caller calls them.
+#[test]
+fn test_bare_id_in_a_kernel_is_accepted() {
+    let t = tree_at(&[(
+        "crates/2-sema/axle_sema_kernel/src/graph/nodes.rs",
+        "pub fn enter(node_id: u32) -> u32 {\n    node_id\n}\n",
+    )]);
+    assert!(findings(&t, Rule::BareId).is_empty());
 }
 
 /// An ABI symbol has one home, so a second copy is a violation wherever it is
@@ -5254,4 +5310,81 @@ fn test_handle_slot_list_reads_the_real_classifier_and_list() {
         ),
     ]);
     assert!(findings(&t, Rule::HandleSlotListArity).is_empty());
+}
+
+// ── a question about an HIR shape is a method of the HIR ───────────────────
+
+/// Two functions the rule counts, with a lifetime, a module path and an inline
+/// module between them and the plain spelling.
+const TWO_SHAPE_QUESTIONS: &str = r#"
+pub(super) fn sole<'a>(block: &'a axle_hir::stmt::HirBlock) -> Option<&'a HirExpr> { None }
+mod inner {
+    fn same(a: &HirExpr, b: &HirType) -> bool { true }
+}
+"#;
+
+/// Everything the rule leaves alone: a method, a rewrite, a function that knows
+/// more than the node, one that answers nothing, and a test helper.
+const NO_SHAPE_QUESTION: &str = r#"
+impl Pass { fn reads(e: &HirExpr) -> bool { true } }
+fn rewrite(e: &mut HirExpr) -> bool { true }
+fn owned(program: &HirProgram, ty: &HirType) -> bool { true }
+fn named(e: &HirExpr, local: LocalId) -> bool { true }
+fn visit(e: &HirExpr) {}
+fn fresh() -> bool { true }
+#[cfg(test)]
+mod tests { fn is_call(e: &HirExpr) -> bool { true } }
+"#;
+
+/// The findings of the rule over `source`, held to `functions`.
+fn shape_findings(source: &str, ceilings: &'static [Ceiling]) -> Vec<String> {
+    let t = tree(&[("lib.rs", source)]);
+    let corpus = Corpus::collect(t.path());
+    assert!(corpus.unparsed.is_empty(), "{:?}", corpus.unparsed);
+
+    let mut report = Report::default();
+    HirShapeFreeFnInSema::judging(ceilings).run(&corpus, &mut report);
+    let found = report.of(Rule::HirShapeFreeFnInSema);
+    found.into_iter().map(|f| f.found.clone()).collect()
+}
+
+const NONE_ALLOWED: &[Ceiling] = &[Ceiling {
+    crate_name: "axle_sema",
+    functions: 0,
+}];
+
+const TWO_ALLOWED: &[Ceiling] = &[Ceiling {
+    crate_name: "axle_sema",
+    functions: 2,
+}];
+
+#[test]
+fn test_hir_shape_free_fn_a_new_question_is_rejected() {
+    let found = shape_findings(TWO_SHAPE_QUESTIONS, NONE_ALLOWED);
+    assert_eq!(found.len(), 1, "one finding for the crate: {found:?}");
+    assert!(
+        found[0].contains("holds 2") && found[0].contains("above"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn test_hir_shape_free_fn_the_ceiling_is_accepted() {
+    assert!(shape_findings(TWO_SHAPE_QUESTIONS, TWO_ALLOWED).is_empty());
+}
+
+/// A question moved to the HIR takes its place in the ceiling with it.
+#[test]
+fn test_hir_shape_free_fn_a_stale_ceiling_is_rejected() {
+    let found = shape_findings(NO_SHAPE_QUESTION, TWO_ALLOWED);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].contains("holds 0") && found[0].contains("below"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn test_hir_shape_free_fn_leaves_alone_what_knows_more_than_the_node() {
+    assert!(shape_findings(NO_SHAPE_QUESTION, NONE_ALLOWED).is_empty());
 }

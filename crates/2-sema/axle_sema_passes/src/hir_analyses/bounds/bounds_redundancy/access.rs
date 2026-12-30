@@ -24,9 +24,9 @@ use crate::hir_analyses::bounds::affine::{affine_shape, AffineShape};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Base {
     /// A `let` binding never reassigned or address-taken in the function.
-    Local(u32),
+    Local(LocalId),
     /// A parameter never reassigned or address-taken in the function.
-    Param(u32),
+    Param(ParamId),
 }
 
 /// A recorded index access: the pieces [`super::covers`] needs to decide
@@ -58,8 +58,8 @@ pub(super) struct Access {
 /// identical between two accesses).
 pub(super) fn base_of(e: &HirExpr, wl: &HashSet<LocalId>, wp: &HashSet<ParamId>) -> Option<Base> {
     match &e.kind {
-        HirExprKind::Local(id) if !wl.contains(id) => Some(Base::Local(id.0)),
-        HirExprKind::Param(id) if !wp.contains(id) => Some(Base::Param(id.0)),
+        HirExprKind::Local(id) if !wl.contains(id) => Some(Base::Local(*id)),
+        HirExprKind::Param(id) if !wp.contains(id) => Some(Base::Param(*id)),
         _ => None,
     }
 }
@@ -218,7 +218,10 @@ mod tests {
     fn test_base_of_rejects_a_rebound_binding() {
         let wp = HashSet::new();
         let stable = HashSet::new();
-        assert_eq!(base_of(&local(4), &stable, &wp), Some(Base::Local(4)));
+        assert_eq!(
+            base_of(&local(4), &stable, &wp),
+            Some(Base::Local(LocalId::new(4)))
+        );
         let written: HashSet<LocalId> = [LocalId::new(4)].into_iter().collect();
         assert_eq!(base_of(&local(4), &written, &wp), None);
         // Not a bare binding at all.

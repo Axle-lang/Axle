@@ -2,7 +2,9 @@
 //! sharing type names, the `spawn` / `await` keywords, the receiver parameter
 //! and the stdlib exception names a stdlib build may not see.
 
-use axle_common::abi::fn_name;
+use axle_common::abi::{fn_name, EXCEPTION_MESSAGE_FIELD_INDEX};
+
+use crate::positions::FieldIndex;
 
 /// Canonical parameter name for the implicit receiver of a class method.
 ///
@@ -37,7 +39,10 @@ pub const RANGE_FIELD_NAMES: [&str; 3] = ["start", "end", "inclusive"];
 /// The index of the `inclusive` flag among [`RANGE_FIELD_NAMES`]: the one field
 /// that is a `bool` where the others hold the element. It is the last name, so
 /// the position follows the table rather than restating it.
-pub const RANGE_INCLUSIVE_FIELD: u32 = (RANGE_FIELD_NAMES.len() - 1) as u32;
+pub const RANGE_INCLUSIVE_FIELD: FieldIndex = FieldIndex::at(RANGE_FIELD_NAMES.len() - 1);
+
+/// The field of an exception that holds its message, which the runtime reads by position.
+pub const EXCEPTION_MESSAGE_FIELD: FieldIndex = FieldIndex::new(EXCEPTION_MESSAGE_FIELD_INDEX);
 
 /// The keyword launching a task (`spawn f(args)`), for the
 /// diagnostics and dumps that name the door a program went through. The lexer
@@ -135,7 +140,9 @@ mod tests {
 
     #[test]
     fn test_range_inclusive_field_indexes_the_inclusive_name() {
-        let position = usize::try_from(RANGE_INCLUSIVE_FIELD).expect("a field index fits usize");
-        assert_eq!(RANGE_FIELD_NAMES.get(position), Some(&"inclusive"));
+        assert_eq!(
+            RANGE_FIELD_NAMES.get(RANGE_INCLUSIVE_FIELD.index()),
+            Some(&"inclusive")
+        );
     }
 }

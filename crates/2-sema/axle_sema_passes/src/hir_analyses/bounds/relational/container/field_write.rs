@@ -25,7 +25,8 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{ParamId, TypeId};
+use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue};
 use axle_hir::program::HirProgram;
@@ -37,7 +38,7 @@ use crate::hir_analyses::relational::graph::extract::{is_self_or_alias, self_ali
 /// One write to a field, through a receiver that could be `self`.
 pub(crate) struct SelfFieldWrite<'a> {
     /// The field index written.
-    pub(crate) field: u32,
+    pub(crate) field: FieldIndex,
     /// The stored value for a plain `self.F = value`; `None` for a compound
     /// (`self.F op= v`) or `self.F++` write — a read-modify-write whose result
     /// the right-hand side alone does not give.
@@ -85,7 +86,7 @@ pub(crate) fn for_each_self_field_write(
 /// body, and so computes the method's self-alias set itself
 /// ([`self_alias_locals`]).
 pub(super) struct SelfFieldWrites<'a, F> {
-    aliases: &'a HashSet<u32>,
+    aliases: &'a HashSet<LocalId>,
     recv: Option<ParamId>,
     owner: FieldOwner<'a>,
     on_write: F,
@@ -96,7 +97,7 @@ impl<'a, F: FnMut(SelfFieldWrite<'_>)> SelfFieldWrites<'a, F> {
     /// set must come from the enclosing body ([`self_alias_locals`]) so a
     /// `let r = self` seen earlier in the method is honoured here.
     pub(super) fn new(
-        aliases: &'a HashSet<u32>,
+        aliases: &'a HashSet<LocalId>,
         recv: Option<ParamId>,
         owner: FieldOwner<'a>,
         on_write: F,
@@ -153,6 +154,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::{ArithOp, CompoundOp, IncDecOp};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::Stamped;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness};
@@ -178,7 +180,7 @@ mod tests {
     fn field_target(receiver: HirExpr, index: u32) -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(receiver),
-            index,
+            index: FieldIndex::new(index),
             origin: TypeId::new(1),
             bytes: AccessBytes::default(),
         }
@@ -194,7 +196,7 @@ mod tests {
         HirLValue::Index {
             receiver: Box::new(node(HirExprKind::Field(HirFieldExpr::new(
                 Box::new(node(HirExprKind::SelfExpr)),
-                2,
+                FieldIndex::new(2),
                 TypeId::new(1),
             )))),
             idx: Box::new(local(4)),
@@ -252,7 +254,7 @@ mod tests {
         };
         for_each_self_field_write(body, Some(ParamId::new(0)), owner, |write| {
             seen.push((
-                write.field,
+                write.field.into(),
                 write.value.is_some(),
                 write.receiver == WriteReceiver::SelfItself,
             ));
@@ -335,7 +337,7 @@ mod tests {
     fn test_for_each_self_field_write_store_through_a_field_of_self_is_reported_off_self() {
         let inner = node(HirExprKind::Field(HirFieldExpr::new(
             Box::new(node(HirExprKind::SelfExpr)),
-            1,
+            FieldIndex::new(1),
             TypeId::new(1),
         )));
         let body = body_of(vec![assign_statement(field_target(inner, 2))]);
@@ -381,7 +383,7 @@ mod tests {
     fn test_for_each_self_field_write_store_into_an_unrelated_class_is_left_out() {
         let foreign = HirLValue::Field {
             receiver: Box::new(local(7)),
-            index: 2,
+            index: FieldIndex::new(2),
             origin: TypeId::new(2),
             bytes: AccessBytes::default(),
         };

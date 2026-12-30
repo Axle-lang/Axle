@@ -131,7 +131,7 @@ fn stdlib_boundary_classes(program: &HirProgram) -> HashSet<TypeId> {
         f.return_type.collect_class_ids(&mut reached);
     }
     for id in &program.stdlib_classes {
-        let Some((_, def)) = program.types.get(id.0 as usize) else {
+        let Some(def) = program.try_type_def(*id) else {
             continue;
         };
         if !is_unit_local_instance(program, def) {
@@ -142,7 +142,7 @@ fn stdlib_boundary_classes(program: &HirProgram) -> HashSet<TypeId> {
     }
     let mut pending: Vec<TypeId> = reached.iter().copied().collect();
     while let Some(id) = pending.pop() {
-        let Some((_, def)) = program.types.get(id.0 as usize) else {
+        let Some(def) = program.try_type_def(id) else {
             continue;
         };
         let mut next: HashSet<TypeId> = HashSet::new();

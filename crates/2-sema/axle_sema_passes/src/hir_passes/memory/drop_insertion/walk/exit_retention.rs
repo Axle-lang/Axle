@@ -25,14 +25,12 @@ use axle_sema_facts::ownership::strings::OwnedStringProducers;
 use super::walker::Walker;
 use crate::hir_passes::memory::drop_insertion::elements::fresh_arrays::FreshArrayProducers;
 use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
-use crate::hir_passes::memory::drop_insertion::program::collectors::collect_locals;
 
 /// What an exit retains: the locals that must outlive the scope-exit cleanup
 /// because the value being handed out may name storage they own, or because a
 /// callee kept one past its return.
 ///
-/// The difference from `program::collectors::collect_locals` is the pruning at
-/// a call.
+/// The difference from [`HirExpr::local_reads`] is the pruning at a call.
 ///
 /// Every operand is kept by default, and an operand is dropped only where the
 /// result cannot name what it owns — a scalar, a `string` of a proven producer,
@@ -106,7 +104,7 @@ impl Walker<'_> {
     /// The bindings an exit must not release while `value` is still to be
     /// evaluated: every one it reads.
     pub(in super::super) fn read_at_exit(&self, value: &HirExpr) -> HashSet<LocalId> {
-        self.held_with(collect_locals(value))
+        self.held_with(value.local_reads())
     }
 }
 
@@ -209,7 +207,7 @@ impl ExitEscapeCollector<'_> {
         if ty.is_strong_refcounted() {
             return false;
         }
-        let carries_no_pointer = ty.names_no_storage() || ty.is_scalar_buffer();
+        let carries_no_pointer = ty.is_primitive_or_void() || ty.is_scalar_buffer();
         arg.retains() || matches!(ty, HirType::Function(_)) || !carries_no_pointer
     }
 
@@ -309,7 +307,7 @@ impl ExitEscapeCollector<'_> {
 mod tests {
     use axle_common::OwnershipKind::{Borrowed, Owned};
     use axle_diagnostics::Span;
-    use axle_hir_core::ids::{HirNodeId, LocalId};
+    use axle_hir_core::ids::HirNodeId;
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
@@ -836,7 +834,7 @@ fn make() : Holder {
             HirNodeId::new(0),
             Span::new(0, 1),
             HirType::String,
-            HirExprKind::Local(LocalId::new(SECOND_SOURCE)),
+            HirExprKind::Local(SECOND_SOURCE),
         );
         let store = index_store(stored);
         assert!(scene.keeps(&store, SECOND_SOURCE));

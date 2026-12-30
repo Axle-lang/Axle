@@ -119,8 +119,8 @@ impl<'a> WholeValues<'a> {
         if let HirExprKind::Call(call) = &expr.kind {
             for (index, arg) in call.args.iter().enumerate() {
                 let lent = !self.callees.retains_arg(&call.target, index);
-                let moved =
-                    self.callees.facts.declares_own(&call.target, index) && names_a_binding(arg);
+                let moved = self.callees.facts.declares_own(&call.target, index)
+                    && arg.reads_whole_binding();
                 if lent || moved {
                     self.excuse(arg);
                 }
@@ -203,12 +203,4 @@ impl<'a> WholeValues<'a> {
                 | HirExprKind::NullCoalesce(_)
         )
     }
-}
-
-/// `true` when `value` reads a whole local or parameter.
-fn names_a_binding(value: &HirExpr) -> bool {
-    matches!(
-        value.peel_casts().kind,
-        HirExprKind::Local(_) | HirExprKind::Param(_)
-    )
 }

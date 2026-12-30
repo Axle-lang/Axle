@@ -225,7 +225,7 @@ impl ClassTarget<'_> {
             return;
         }
         if matches!(
-            self.hir.types.get(self.tid.0 as usize),
+            self.hir.types.get(self.tid.index()),
             Some((_, HirTypeDef::Struct { .. }))
         ) {
             return;

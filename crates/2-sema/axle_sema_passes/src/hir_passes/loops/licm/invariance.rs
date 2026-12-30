@@ -19,7 +19,7 @@ use std::mem;
 
 use axle_common::Mutability;
 use axle_hir_core::ids::{FunctionId, LocalId, ParamId};
-use axle_hir_core::ops::{ArithOp, UnaryOp};
+use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::verdict::{ArithOverflow, MemoryEffect, PlainOverflow, PurityInfo};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -28,8 +28,7 @@ use axle_hir::query::record_binding_write;
 use axle_hir::stmt::{HirBlock, HirForPattern, HirStmt, HirStmtKind, HirVariableDecl};
 use axle_hir::visitor::{walk_hir_expr, HirVisit};
 
-use super::load_hoist::{computes_something, contains_trapping_load};
-use crate::hir_passes::write_effects::{AddressOf, MemoryWriteFinder};
+use crate::hir_passes::write_effects::{AddressOf, MemoryWrites};
 use crate::hir_passes::LocalMinter;
 
 /// The locals / params a loop body reassigns or address-takes, plus the
@@ -159,10 +158,14 @@ pub(super) fn hoistable_init_under(
         && !contains_refused_trap(e, overflow, policy)
 }
 
-fn contains_refused_trap(e: &HirExpr, overflow: OverflowTraps, policy: PlainOverflow) -> bool {
+pub(super) fn contains_refused_trap(
+    e: &HirExpr,
+    overflow: OverflowTraps,
+    policy: PlainOverflow,
+) -> bool {
     match &e.kind {
         HirExprKind::ArithBinary(ab) => {
-            let divides = matches!(ab.op, ArithOp::Div | ArithOp::Mod);
+            let divides = ab.op.is_division();
             if divides && !ab.division_cannot_trap() {
                 return true;
             }
@@ -186,29 +189,6 @@ fn contains_refused_trap(e: &HirExpr, overflow: OverflowTraps, policy: PlainOver
         .any(|child| contains_refused_trap(child, overflow, policy))
 }
 
-/// `true` when `e` only reads memory and computes something — the wider
-/// surface a *load* hoist needs. `obj.scale` (a field read over a valid
-/// receiver) and `x as f64` (a cast) qualify, as do arithmetic trees built
-/// from them.
-///
-/// An `Index` (`arr[k]`) or a `Deref` (`*p`) does **not** qualify: both can
-/// trap on an invalid address — a bounds-check abort, or a null / dangling
-/// raw-pointer read — and a hoist places the load unconditionally *before*
-/// the loop. Ahead of a possibly-zero-trip loop, or past a leading
-/// `break` / `return` / `throw` the body may take before ever reaching the
-/// load, speculating a trapping load turns a clean run into an abort (or a
-/// segfault for `Deref`). This is the load counterpart of the `Div` / `Mod`
-/// exclusion [`is_hoistable_init`] already applies.
-///
-/// This says nothing about whether the loop *writes* the memory `e` reads;
-/// [`body_writes_memory`] answers that, and the caller must consult it.
-pub(super) fn is_hoistable_load(e: &HirExpr) -> bool {
-    e.is_read_only_expr()
-        && computes_something(e)
-        && !contains_refused_trap(e, OverflowTraps::Refused, ArithOverflow::PLAIN_OPERATOR)
-        && !contains_trapping_load(e)
-}
-
 /// `true` when the loop body can write memory that a hoisted load — or a
 /// hoisted pure call — might read or be reordered around.
 ///
@@ -230,7 +210,11 @@ pub(super) fn is_hoistable_load(e: &HirExpr) -> bool {
 /// hoist; the cost of a false `false` is reading a stale value.
 pub(super) fn body_writes_memory(body: &HirBlock, facts: HoistFacts) -> bool {
     let call_is_quiet = |call: &HirExpr| is_pure_call(call, facts);
-    MemoryWriteFinder::searching(&call_is_quiet, AddressOf::CountsAsWrite).in_block(body)
+    let writes = MemoryWrites {
+        call_is_quiet: &call_is_quiet,
+        address_of: AddressOf::CountsAsWrite,
+    };
+    writes.in_block(body)
 }
 
 /// `true` when a standalone expression can write memory a hoisted load
@@ -240,7 +224,11 @@ pub(super) fn body_writes_memory(body: &HirBlock, facts: HoistFacts) -> bool {
 /// call before the next iteration.
 pub(super) fn expr_writes_memory(expr: &HirExpr, facts: HoistFacts) -> bool {
     let call_is_quiet = |call: &HirExpr| is_pure_call(call, facts);
-    MemoryWriteFinder::searching(&call_is_quiet, AddressOf::CountsAsWrite).in_expr(expr)
+    let writes = MemoryWrites {
+        call_is_quiet: &call_is_quiet,
+        address_of: AddressOf::CountsAsWrite,
+    };
+    writes.in_expr(expr)
 }
 
 /// `true` when every `Local` / `Param` leaf of `e` is defined outside the
@@ -446,6 +434,8 @@ impl SubexprExtractor<'_> {
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::ops::ArithOp;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::stamp::{PassId, Reason, Stamped};
     use axle_hir_core::ty::{HirType, ScalarSignedness};
     use axle_hir_core::verdict::{
@@ -455,6 +445,7 @@ mod tests {
 
     use axle_hir::expr::{HirArithBinary, HirLValue};
 
+    use super::super::load_hoist::is_hoistable_load;
     use super::*;
 
     /// An empty purity / may-throw snapshot — every `Call` in these
@@ -681,7 +672,7 @@ mod tests {
             HirType::I32,
             HirExprKind::Field(axle_hir::expr::HirFieldExpr {
                 receiver: Box::new(recv),
-                index: 0,
+                index: FieldIndex::new(0),
                 origin: TypeId::new(1),
                 load_attrs: LoadAbiAttrs::default(),
                 bytes: AccessBytes::default(),

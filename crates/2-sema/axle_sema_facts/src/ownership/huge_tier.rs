@@ -13,12 +13,6 @@ use axle_common::limits::HUGE_PAGE_MIN_BYTES;
 
 use axle_hir::expr::{HirExpr, HirNewArray};
 
-/// The non-negative integer literal a count is, or `None` for a dynamic,
-/// negative or non-literal count.
-pub fn constant_count(count: &HirExpr) -> Option<u64> {
-    count.as_int_literal().and_then(|n| u64::try_from(n).ok())
-}
-
 /// `true` when a `new T[n]` is allocated from the huge tier: a constant payload
 /// at or above the floor, in a block no `realloc` grows. A grown block is the
 /// old libc block resized, so its release is libc's, whatever the size.
@@ -30,7 +24,7 @@ pub fn new_array_routes_to_huge_tier(buffer: &HirNewArray) -> bool {
 /// `count * elem_size` when both are compile-time known and the product fits
 /// `u64`; `None` otherwise.
 pub fn constant_payload_bytes(count: &HirExpr, elem_size: Option<u64>) -> Option<u64> {
-    elem_size?.checked_mul(constant_count(count)?)
+    elem_size?.checked_mul(count.constant_count()?)
 }
 
 /// `true` when a payload of `payload_bytes` is large enough for the huge

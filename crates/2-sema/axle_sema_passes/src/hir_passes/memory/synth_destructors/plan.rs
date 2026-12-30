@@ -14,12 +14,16 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{CrateId, ParamId, TypeId};
+use axle_hir_core::naming;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::{ElementOwnership, FieldSlot, SlotOwnership};
+use axle_hir_core::verdict::{ElementOwnership, FieldSlot, HirFunctionKind, SlotOwnership};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
-use axle_hir::program::{HirField, HirTypeDef, NodeIdAllocator};
+use axle_hir::program::{HirField, HirFunction, HirParameter, HirTypeDef, NodeIdAllocator};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
+
+use crate::hir_passes::memory::slot_tables::SlotTables;
 
 use super::field_cleanup::{field_cleanup_stmts, owned_field_cleanup, OwnedField};
 use crate::hir_passes::LocalMinter;
@@ -46,32 +50,60 @@ pub(super) struct DtorPlan {
     pub(super) crate_id: CrateId,
 }
 
+impl DtorPlan {
+    /// The destructor itself.
+    ///
+    /// Its receiver crosses the ABI as a pointer, like that of every method: the
+    /// `StackDtor` and refcount-drop call sites pass the object's address, and a
+    /// by-value parameter would mis-decode it and free garbage.
+    pub(super) fn into_function(self, ids: &mut NodeIdAllocator) -> HirFunction {
+        // A synthesised destructor starts with no locals; those its release
+        // statements bind are the only ones it has.
+        let mut minter = LocalMinter::from_seed(0);
+        let body = build_body(
+            ids,
+            &mut minter,
+            self.class_id,
+            self.span,
+            &self.owned,
+            self.chain_base,
+        );
+        let mut destructor = HirFunction {
+            name: naming::dtor_of(&self.class_name),
+            kind: HirFunctionKind::Destructor {
+                class: self.class_id,
+                self_param: ParamId::new(0),
+            },
+            params: vec![HirParameter::self_ptr(self.class_id, self.span)],
+            return_type: HirType::Unit,
+            body,
+            span: self.span,
+            crate_id: self.crate_id,
+            ..Default::default()
+        };
+        minter.commit_to(&mut destructor);
+        destructor
+    }
+}
+
 /// What the driver knows about every class, snapshotted before any dtor is
 /// pushed: which classes already declare a destructor, which will have one,
 /// and which fields own strings.
 pub(super) struct DtorFacts<'a> {
     /// Classes that declare their own destructor.
     pub(super) explicit: &'a HashSet<TypeId>,
-    /// Classes that declare or will receive one; drives per-element cleanup
-    /// classification, so a `T[]` of a class getting a synthesised dtor this run
-    /// routes through `DtorThenFree`.
-    pub(super) all_dtors: &'a HashSet<TypeId>,
+    /// What the slots of an array field hold. Its destructor set counts the classes
+    /// that will receive one this run, so their `T[]` routes through
+    /// `DtorThenFree`.
+    pub(super) slots: SlotTables<'a>,
     /// `(class, field)` of every collection backing array whose elements it owns.
     pub(super) owned_string: &'a HashSet<FieldSlot>,
     /// `(class, field)` of every `string` field whose allocation it owns.
     pub(super) owned_strings: &'a HashSet<FieldSlot>,
-    /// Every type that names a trait: a `Trait[]` field releases its slots
-    /// through the trait's run-time dispatch, so its element type must be read
-    /// as a trait and not as an opaque `User`.
-    pub(super) trait_ids: &'a HashSet<TypeId>,
     /// `(class, field)` of every `T[]` field some store fills with a value that
     /// is not a unique owner: its objects may also sit in another owner's slot,
     /// so the destructor must not release them.
     pub(super) shared_slots: &'a HashSet<FieldSlot>,
-    /// The program's type table and stdlib handle set, so an element cleanup
-    /// tells a heap class from an inline struct/enum or a handle.
-    pub(super) types: &'a [(TypeId, HirTypeDef)],
-    pub(super) handle_classes: &'a HashSet<TypeId>,
 }
 
 impl DtorFacts<'_> {
@@ -88,15 +120,10 @@ impl DtorFacts<'_> {
         fields: &[HirField],
         own_from: usize,
     ) -> Vec<OwnedField> {
-        fields
-            .iter()
-            .enumerate()
+        FieldIndex::numbered(fields)
             .skip(own_from)
-            .filter_map(|(i, f)| {
-                let key = FieldSlot {
-                    origin: tid,
-                    index: i as u32,
-                };
+            .filter_map(|(index, f)| {
+                let key = FieldSlot { origin: tid, index };
                 let strings = if self.owned_string.contains(&key) {
                     SlotOwnership::Owned
                 } else {
@@ -109,10 +136,7 @@ impl DtorFacts<'_> {
                 };
                 owned_field_cleanup(
                     &f.ty,
-                    self.all_dtors,
-                    self.trait_ids,
-                    self.types,
-                    self.handle_classes,
+                    self.slots,
                     ElementOwnership {
                         strings,
                         objects,
@@ -122,7 +146,7 @@ impl DtorFacts<'_> {
                     self.owned_strings.contains(&key),
                 )
                 .map(|cleanup| OwnedField {
-                    index: i as u32,
+                    index,
                     ty: f.ty.clone(),
                     cleanup,
                 })
@@ -216,7 +240,7 @@ pub(super) fn plan_for_class(
 ///
 /// `minter` mints the locals a field release binds (an enum's copy); they belong
 /// to the destructor the block becomes the body of.
-pub(super) fn build_body(
+fn build_body(
     ids: &mut NodeIdAllocator,
     minter: &mut LocalMinter,
     class_id: TypeId,

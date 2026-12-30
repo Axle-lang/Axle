@@ -5,6 +5,9 @@
 //! all of it through a single `Default::default()` swap: a field left behind by
 //! a scattered reset is the previous function's value read as this one's.
 
+use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::positions::FieldIndex;
+
 use axle_codegen_kernel::caches::DenseMap;
 use axle_codegen_llvm_kernel::ir::{Addr, Block, Int, Pointer};
 
@@ -13,7 +16,7 @@ use super::scope_stacks::ScopeStacks;
 use crate::alloc::arena_inline::ChunkSlots;
 use crate::slot;
 
-/// Stored in [`BindingState::local_index`] for a `LocalId.0` with no
+/// Stored in [`BindingState::position_of_local`] for a `LocalId` with no
 /// `HirLocal`; `u32::MAX` cannot be a real `f.locals` position.
 pub(crate) const LOCAL_INDEX_NONE: u32 = u32::MAX;
 
@@ -56,8 +59,8 @@ pub(crate) enum Cleanup<'ctx> {
 /// slot kind alongside its id.
 #[derive(Hash, Eq, PartialEq, Clone, Copy, Debug)]
 pub(crate) enum HeapPtrSlot {
-    Local(u32),
-    Param(u32),
+    Local(LocalId),
+    Param(ParamId),
 }
 
 /// A caught-exception binding a live `catch` handler owns, plus the storage its
@@ -74,7 +77,7 @@ pub(crate) struct CaughtExceptionOwner<'ctx> {
     /// `HirCatchClause::frame_field`: `Some` for a machine handler whose binding
     /// became a coroutine-frame field, `None` for a sync one living in
     /// `value_slot`.
-    pub(crate) frame_field: Option<u32>,
+    pub(crate) frame_field: Option<FieldIndex>,
     /// Where `bind_caught_exception` wrote a sync handler's binding.
     pub(crate) value_slot: Addr<'ctx>,
 }
@@ -82,22 +85,22 @@ pub(crate) struct CaughtExceptionOwner<'ctx> {
 /// Per-function bindings and class/method context.
 #[derive(Default)]
 pub(crate) struct BindingState<'ctx> {
-    /// `ParamId.0` of the implicit `self`, `None` outside methods.
-    pub(crate) current_self: Option<u32>,
-    /// `LocalId.0` → its storage slot; dense because sema mints the ids
+    /// `ParamId` of the implicit `self`, `None` outside methods.
+    pub(crate) current_self: Option<ParamId>,
+    /// `LocalId` → its storage slot; dense because sema mints the ids
     /// monotonically.
-    pub(crate) locals: DenseMap<slot::LocalSlot<'ctx>>,
-    /// `ParamId.0` → its storage slot.
-    pub(crate) params: DenseMap<slot::ParamSlot<'ctx>>,
+    pub(crate) locals: DenseMap<LocalId, slot::LocalSlot<'ctx>>,
+    /// `ParamId` → its storage slot.
+    pub(crate) params: DenseMap<ParamId, slot::ParamSlot<'ctx>>,
     /// The body being emitted, so helpers read its `HirLocal` stamps directly
     /// rather than mirroring them.
     pub(crate) current_fn_id: Option<axle_hir_core::ids::FunctionId>,
-    /// `LocalId.0 → position in f.locals`, rebuilt per function so
+    /// `LocalId → position in f.locals`, rebuilt per function so
     /// `current_local` is an index, not a scan. It holds an offset into the
     /// HIR's table, not a copy of a stamped field.
     /// [`LOCAL_INDEX_NONE`] marks an id with no `HirLocal` (a match binder the
     /// table never registered).
-    pub(crate) local_index: Vec<u32>,
+    pub(crate) position_of_local: Vec<u32>,
     /// The `axle_arena_mark` snapshot taken in the entry block when
     /// [`axle_hir::program::HirFunction::uses_arena`] is set. Every exit rewinds to it
     /// instead of freeing the chunk pool, so a callee cannot reclaim objects its

@@ -134,11 +134,7 @@ impl Rebinding {
         let Some(HirTypeDef::Class {
             methods: concrete_methods,
             ..
-        }) = ctx
-            .program
-            .types
-            .get(concrete.0 as usize)
-            .map(|(_, def)| def)
+        }) = ctx.program.try_type_def(concrete)
         else {
             return;
         };
@@ -156,7 +152,7 @@ impl Application {
     /// The application `instance` stands for, or `None` when it is not a
     /// class cut from a named template.
     fn read(ctx: &LowerCtx, instance: TypeId) -> Option<Self> {
-        let (_, def) = ctx.program.types.get(instance.0 as usize)?;
+        let def = ctx.program.try_type_def(instance)?;
         match def {
             // Intended copies: the definition is borrowed from `ctx.program`,
             // which instantiating mutates.

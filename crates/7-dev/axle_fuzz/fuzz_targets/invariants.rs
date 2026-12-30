@@ -22,6 +22,7 @@
 
 use std::collections::HashSet;
 
+use axle_hir_core::ids::HirNodeId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::HirExpr;
@@ -72,7 +73,7 @@ fn contains_error_type(ty: &HirType) -> bool {
 }
 
 struct WellFormed {
-    seen_ids: HashSet<u32>,
+    seen_ids: HashSet<HirNodeId>,
     /// `false` while walking a body codegen never emits — see the I-SEMA-3
     /// scope in the module docs. Ids are checked either way.
     check_error_types: bool,
@@ -90,7 +91,7 @@ impl WellFormed {
 impl HirVisit for WellFormed {
     fn visit_expr(&mut self, expr: &HirExpr) {
         assert!(
-            self.seen_ids.insert(expr.id.0),
+            self.seen_ids.insert(expr.id),
             "I-SEMA-5: duplicate HirNodeId {:?} after Ok analysis",
             expr.id,
         );

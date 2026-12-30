@@ -124,6 +124,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::CastKind;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::vector::{VectorElem, VectorOp, VectorShape};
 
@@ -219,7 +220,7 @@ mod tests {
             HirType::F32,
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(expr(HirType::I32, HirExprKind::SelfExpr)),
-                0,
+                FieldIndex::new(0),
                 TypeId::new(1),
             )),
         );

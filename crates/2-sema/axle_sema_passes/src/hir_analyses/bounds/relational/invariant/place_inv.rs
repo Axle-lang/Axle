@@ -9,20 +9,12 @@
 //! within the production-line cap.
 
 use super::InvEdge;
-use crate::hir_analyses::relational::domain::terms::{Place, Term};
+use crate::hir_analyses::relational::domain::terms::Place;
 
 /// Translate a self-rooted class-invariant edge onto a `place` — `Field(x)` →
 /// `PlaceField(place, x)`, `FieldLen(x)` → `PlaceFieldLen(place, x)`, `Zero`
 /// unchanged — so the invariant proven over `self` seeds the same relation over
 /// a parameter of the same class (`arr.count <= arr.data.length`).
 pub(crate) fn place_invariant_edge((hi, lo, c): InvEdge, place: Place) -> InvEdge {
-    (place_term(hi, place), place_term(lo, place), c)
-}
-
-fn place_term(t: Term, place: Place) -> Term {
-    match t {
-        Term::Field(x) => Term::PlaceField(place, x),
-        Term::FieldLen(x) => Term::PlaceFieldLen(place, x),
-        other => other,
-    }
+    (hi.rooted_at(place), lo.rooted_at(place), c)
 }

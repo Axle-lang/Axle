@@ -501,10 +501,10 @@ fn caller(n : i64) : i64 {
     }
 
     /// The slots the forced-state cases name.
-    const TARGET: u32 = 0;
-    const SECOND: u32 = 1;
-    const SOURCE: u32 = 2;
-    const FLAG: u32 = 3;
+    const TARGET: LocalId = LocalId::new(0);
+    const SECOND: LocalId = LocalId::new(1);
+    const SOURCE: LocalId = LocalId::new(2);
+    const FLAG: LocalId = LocalId::new(3);
 
     /// `target = source;`, the store of a planned join.
     fn join_store() -> HirExpr {
@@ -513,7 +513,7 @@ fn caller(n : i64) : i64 {
             Span::new(0, 1),
             HirType::Unit,
             HirExprKind::Assign(HirAssignExpr {
-                target: HirLValue::Local(LocalId::new(TARGET)),
+                target: HirLValue::Local(TARGET),
                 value: Box::new(local_operand(SOURCE)),
             }),
         )
@@ -525,33 +525,23 @@ fn caller(n : i64) : i64 {
     fn join_with(target_holds: bool) -> Vec<SemanticError> {
         with_walker(|w| {
             w.exits.open().expect("a serial is available");
-            let (target, source) = (
-                Backed::Local(LocalId::new(TARGET)),
-                Backed::Local(LocalId::new(SOURCE)),
-            );
+            let (target, source) = (Backed::Local(TARGET), Backed::Local(SOURCE));
             let value = w.releases.declare(source);
             w.releases.originate(source, Origin::Acquired);
             assert!(w.releases.claim(source, ReleasePlan::ByType).is_granted());
-            w.drop_flags.enrol(value, LocalId::new(FLAG));
+            w.drop_flags.enrol(value, FLAG);
             w.releases.originate(target, Origin::Acquired);
             if target_holds {
                 assert!(w.releases.claim(target, ReleasePlan::ByType).is_granted());
             }
-            let displaced = w
-                .releases
-                .alias(Backed::Local(LocalId::new(SECOND)), target);
+            let displaced = w.releases.alias(Backed::Local(SECOND), target);
             w.honour(displaced);
-            for slot in [TARGET, SECOND, SOURCE] {
-                w.local_tys.insert(LocalId::new(slot), owned_buffer());
+            for local in [TARGET, SECOND, SOURCE] {
+                w.local_tys.insert(local, owned_buffer());
             }
             let mut out = Vec::new();
-            let settled = w.flagged_join_store(
-                LocalId::new(TARGET),
-                LocalId::new(SOURCE),
-                &join_store(),
-                Span::new(0, 1),
-                &mut out,
-            );
+            let settled =
+                w.flagged_join_store(TARGET, SOURCE, &join_store(), Span::new(0, 1), &mut out);
             assert!(settled, "a flagged source settles the join");
         })
     }

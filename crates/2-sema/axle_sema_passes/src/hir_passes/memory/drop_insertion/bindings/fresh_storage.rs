@@ -167,7 +167,7 @@ impl<'e> FreshStorage<'e> {
         let all_here = payload.iter().all(|part| {
             let delivered = FreshStorage::of(part, results);
             owns_some |= delivered.is_released_by_the_binding();
-            delivered.is_released_by_the_binding() || part.ty.names_no_storage()
+            delivered.is_released_by_the_binding() || part.ty.is_primitive_or_void()
         });
         all_here && owns_some
     }
@@ -223,6 +223,7 @@ mod tests {
     use axle_common::DataInit;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::VariantIndex;
     use axle_hir_core::ty::HirType;
     use axle_hir_core::verdict::{
         ArrayCountCheck, ArrayCountProof, FrameConfinement, HirAllocStrategy,
@@ -387,7 +388,7 @@ mod tests {
     fn enum_value(payload: Vec<HirExpr>) -> HirExpr {
         expr(HirExprKind::EnumCtor {
             enum_ty: TypeId::new(2),
-            variant_index: 0,
+            variant_index: VariantIndex::new(0),
             discriminant: 0,
             payload,
         })

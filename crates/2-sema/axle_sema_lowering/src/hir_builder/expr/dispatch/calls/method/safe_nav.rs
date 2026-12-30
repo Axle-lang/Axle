@@ -23,12 +23,11 @@ use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::CmpOp;
 use axle_hir_core::ty::{HirType, ScalarSignedness};
 
-use axle_hir::expr::{HirCmpBinary, HirConditional, HirExpr, HirExprKind};
+use axle_hir::expr::{Binding, HirCmpBinary, HirConditional, HirExpr, HirExprKind};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind, HirVariableDecl};
 
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::leaves::literals;
-use crate::hir_builder::null_scope::NullKey;
 use crate::hir_builder::scope::{Symbol, SymbolKind};
 
 /// The safe-navigation receiver, as the one thing a member-builder may do with
@@ -51,7 +50,7 @@ pub(crate) struct SafeNavRecv {
 fn bind_receiver(ctx: &mut LowerCtx, recv: HirExpr, span: Span) -> (LocalId, HirStmt, SafeNavRecv) {
     let ty = recv.ty.clone();
     let tmp = ctx.alloc_local_id();
-    let name = format!("safe$recv${}", tmp.0);
+    let name = format!("safe$recv${tmp}");
     ctx.push_local(tmp, &name, ty.clone(), span);
     ctx.fn_ctx.scope.declare(
         name.clone(),
@@ -133,7 +132,7 @@ where
     let (tmp, tmp_decl, binding) = bind_receiver(ctx, recv, span);
     // The member is built only on the branch where the temp is non-null, which
     // is a *proof* and is recorded as one — see `with_proven_non_null`.
-    let member = ctx.with_proven_non_null(NullKey::Local(tmp), |ctx| build_member(ctx, &binding));
+    let member = ctx.with_proven_non_null(Binding::Local(tmp), |ctx| build_member(ctx, &binding));
     if matches!(member.ty, HirType::Error) {
         return ctx.make_error(span, HirType::Error);
     }

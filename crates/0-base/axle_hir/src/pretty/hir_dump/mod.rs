@@ -70,7 +70,7 @@ pub fn pretty_hir_with(program: &HirProgram, detail: DumpDetail) -> String {
     if !program.types.is_empty() {
         out.push_str("  types: [\n");
         for (id, def) in &program.types {
-            let _ = write!(out, "    TypeId({}): ", id.0);
+            let _ = write!(out, "    {:?}: ", id);
             write_type_def(&mut out, program, def);
             out.push_str(",\n");
         }
@@ -145,8 +145,7 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
                 out,
                 "Class {{ name: {:?}{}",
                 name,
-                base.map(|b| format!(", base: TypeId({})", b.0))
-                    .unwrap_or_default(),
+                base.map(|b| format!(", base: {:?}", b)).unwrap_or_default(),
             );
             if !type_params.is_empty() {
                 let _ = write!(out, ", type_params: [{}]", type_params.join(", "));
@@ -176,8 +175,7 @@ fn write_type_def(out: &mut String, program: &HirProgram, def: &HirTypeDef) {
                 out,
                 "Exception {{ name: {:?}{}",
                 name,
-                base.map(|b| format!(", base: TypeId({})", b.0))
-                    .unwrap_or_default(),
+                base.map(|b| format!(", base: {:?}", b)).unwrap_or_default(),
             );
             out.push_str(", fields: [");
             for (i, f) in fields.iter().enumerate() {

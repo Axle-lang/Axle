@@ -87,7 +87,7 @@ fn trivial_body_table(program: &HirProgram) -> HashMap<FunctionId, TrivialBody> 
             let receiver = f
                 .receiver_param()
                 .and_then(|p| f.params.iter().position(|q| q.id == p));
-            if receiver.is_none() && reads_self(body) {
+            if receiver.is_none() && body.contains_self_read() {
                 return None;
             }
             Some((
@@ -100,24 +100,6 @@ fn trivial_body_table(program: &HirProgram) -> HashMap<FunctionId, TrivialBody> 
             ))
         })
         .collect()
-}
-
-/// Whether `e` reads `self`. A body that does, with no receiver parameter to
-/// substitute, would carry its `self` into the caller, where it names the
-/// caller's receiver or nothing at all.
-fn reads_self(e: &HirExpr) -> bool {
-    struct SelfReads {
-        found: bool,
-    }
-    impl HirVisit for SelfReads {
-        fn visit_expr(&mut self, e: &HirExpr) {
-            self.found |= matches!(e.kind, HirExprKind::SelfExpr);
-            walk_hir_expr(self, e);
-        }
-    }
-    let mut reads = SelfReads { found: false };
-    reads.visit_expr(e);
-    reads.found
 }
 
 /// Every `Method` target in the program whose body is in `bodies`, resolved

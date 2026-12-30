@@ -152,7 +152,7 @@ impl HirVisit for AliasBuilder {
                     self.next_fresh += 1;
                     Origin::Fresh(buffer)
                 }
-                Some(init) => match peel_local(init) {
+                Some(init) => match init.reads_local_under_casts() {
                     Some(parent) => Origin::AliasOf(parent),
                     None => Origin::Unknown,
                 },
@@ -244,17 +244,6 @@ impl HirVisit for UseOrder {
             }
         }
         walk_hir_lvalue(self, lvalue);
-    }
-}
-
-/// Peel `Cast` / re-bind wrappers to the bare source local of an
-/// alias init (`let b = a` / `let b = a as T`). `None` for any other
-/// init shape.
-pub(super) fn peel_local(init: &HirExpr) -> Option<LocalId> {
-    match &init.kind {
-        HirExprKind::Local(id) => Some(*id),
-        HirExprKind::Cast(c) => peel_local(&c.expr),
-        _ => None,
     }
 }
 

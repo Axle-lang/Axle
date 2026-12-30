@@ -23,7 +23,7 @@ pub(super) struct StoredValues<'a> {
     /// the same call is owed there.
     callees: CalleeReturns<'a>,
     /// Locals holding one fresh allocation that is moved in at most once.
-    clean: HashSet<u32>,
+    clean: HashSet<LocalId>,
 }
 
 impl<'a> StoredValues<'a> {
@@ -45,7 +45,7 @@ impl<'a> StoredValues<'a> {
         if is_fresh_owned_alloc(value) || matches!(value.kind, HirExprKind::NullLiteral) {
             return Source::Fresh;
         }
-        if let HirExprKind::Local(LocalId(id)) = &value.kind {
+        if let HirExprKind::Local(id) = &value.kind {
             if self.clean.contains(id) {
                 return Source::Moved;
             }

@@ -12,10 +12,9 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::TypeId;
+use axle_hir_core::positions::FieldIndex;
 
-use axle_hir::expr::{
-    HirExpr, HirExprKind, HirFieldExpr, HirIndexExpr, HirLValue, PlaceRef, RootBinding,
-};
+use axle_hir::expr::{Binding, HirExpr, HirFieldExpr, HirIndexExpr, HirLValue, PlaceRef};
 
 use super::field_chain::FieldChain;
 use super::state::{BindingKey, BindingState, State};
@@ -97,8 +96,8 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
     match lv {
         HirLValue::Local(id) => {
             let key = BindingKey::Local(*id);
-            state.forget_field_keys(RootBinding::Local(*id));
-            state.forget_element_keys(RootBinding::Local(*id));
+            state.forget_field_keys(Binding::Local(*id));
+            state.forget_element_keys(Binding::Local(*id));
             state.set(key, BindingState::LiveOwned);
         }
         HirLValue::Param(id) => {
@@ -117,8 +116,8 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
                 )
                 | None => BindingState::LiveOwned,
             };
-            state.forget_field_keys(RootBinding::Param(*id));
-            state.forget_element_keys(RootBinding::Param(*id));
+            state.forget_field_keys(Binding::Param(*id));
+            state.forget_element_keys(Binding::Param(*id));
             state.set(key, restored);
         }
         HirLValue::Field {
@@ -137,7 +136,7 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
         // the side that errs is a missed diagnostic, never a refused program.
         HirLValue::Index { receiver, idx, .. } => {
             if let Some(root) = element_root_of(receiver) {
-                match element_slot(idx) {
+                match idx.as_int_literal() {
                     Some(index) => {
                         state.set(BindingKey::Element { root, index }, BindingState::LiveOwned)
                     }
@@ -153,23 +152,15 @@ pub(super) fn apply_lvalue_write(lv: &HirLValue, state: &mut State) {
 
 /// The binding an array expression is held in, when it is a bare local or
 /// parameter.
-pub(super) fn element_root_of(array: &HirExpr) -> Option<RootBinding> {
-    RootBinding::named_by(array.peel_transparent())
-}
-
-/// The constant slot an index expression names, `None` for any other index.
-pub(super) fn element_slot(idx: &HirExpr) -> Option<i128> {
-    match idx.kind {
-        HirExprKind::IntLiteral(value) => Some(value),
-        _ => None,
-    }
+pub(super) fn element_root_of(array: &HirExpr) -> Option<Binding> {
+    Binding::named_by(array.peel_transparent())
 }
 
 /// `array[constant]` as the slot place it stands for.
 pub(super) fn element_key_of(access: &HirIndexExpr) -> Option<BindingKey> {
     Some(BindingKey::Element {
         root: element_root_of(&access.receiver)?,
-        index: element_slot(&access.idx)?,
+        index: access.idx.as_int_literal()?,
     })
 }
 
@@ -203,13 +194,17 @@ pub(super) fn key_of(place: PlaceRef) -> Option<BindingKey> {
 /// differ.
 #[derive(Clone, Copy)]
 pub(super) struct FieldPath {
-    pub(super) root: RootBinding,
+    pub(super) root: Binding,
     pub(super) place: BindingKey,
 }
 
 /// `receiver.owner::index` as a [`FieldPath`], or `None` when the chain is not
 /// one this lattice keys ([`FieldChain::of`]).
-pub(super) fn field_path_of(receiver: &HirExpr, owner: TypeId, index: u32) -> Option<FieldPath> {
+pub(super) fn field_path_of(
+    receiver: &HirExpr,
+    owner: TypeId,
+    index: FieldIndex,
+) -> Option<FieldPath> {
     let (root, chain) = FieldChain::of(receiver, owner, index)?;
     Some(FieldPath {
         root,

@@ -38,10 +38,11 @@
 use std::collections::HashSet;
 
 use axle_common::IntKind;
-use axle_hir_core::ids::{LocalId, ParamId};
+use axle_hir_core::ids::LocalId;
 use axle_hir_core::ops::{ArithOp, BitOp, IncDecOp, UnaryOp};
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
+use axle_hir::query::place::Place;
 
 use axle_sema_kernel::induction::{LevelId, Poly, Recurrence};
 
@@ -55,13 +56,10 @@ use crate::int::transfers::cast_keeps_value;
 pub enum AtomKey {
     /// A counter or cursor local's value on loop entry.
     Entry(LocalId),
-    Local(LocalId),
-    Param(ParamId),
-    SelfRecv,
-    /// `base.field`, keyed by the field's position.
-    Field(Box<AtomKey>, u32),
+    /// What a place holds.
+    Value(Place),
     /// The length of the array at a place.
-    Len(Box<AtomKey>),
+    Len(Place),
 }
 
 /// One loop of the nest, as the canonicaliser reads it.
@@ -247,19 +245,9 @@ impl View<'_, '_, '_> {
         if !(self.canon.invariant)(e) {
             return None;
         }
-        place_key(e)
+        match &e.kind {
+            HirExprKind::ArrayLen(length) => Place::read_by(&length.receiver).map(AtomKey::Len),
+            _ => Place::read_by(e).map(AtomKey::Value),
+        }
     }
-}
-
-/// The structural key of a place read — `Local`, `Param`, `self`, a field chain
-/// over them, or an array length at one.
-fn place_key(e: &HirExpr) -> Option<AtomKey> {
-    Some(match &e.kind {
-        HirExprKind::Local(id) => AtomKey::Local(*id),
-        HirExprKind::Param(id) => AtomKey::Param(*id),
-        HirExprKind::SelfExpr => AtomKey::SelfRecv,
-        HirExprKind::Field(f) => AtomKey::Field(Box::new(place_key(&f.receiver)?), f.index),
-        HirExprKind::ArrayLen(l) => AtomKey::Len(Box::new(place_key(&l.receiver)?)),
-        _ => return None,
-    })
 }

@@ -44,9 +44,8 @@ impl<'a> HirVisit for UnsupportedCheck<'a> {
             HirStmtKind::NestedItem(NestedItemRef::Type(tid)) => {
                 let kind = self
                     .program
-                    .types
-                    .get(tid.0 as usize)
-                    .map(|(_, def)| match def {
+                    .try_type_def(*tid)
+                    .map(|def| match def {
                         HirTypeDef::Class { .. } => "class",
                         HirTypeDef::Exception { .. } => "exception",
                         HirTypeDef::Struct { .. } => "struct",
@@ -102,7 +101,7 @@ impl<'a> UnsupportedCheck<'a> {
         match &inner.kind {
             HirExprKind::Call(call) => match call.target {
                 HirCallTarget::Function(fid) => {
-                    if let Some(f) = self.program.functions.get(fid.0 as usize) {
+                    if let Some(f) = self.program.try_function(fid) {
                         if f.is_native && suspending::twin_of(self.program, f).is_none() {
                             self.errors.push(SemanticError::spawn_native_fn(span));
                         }

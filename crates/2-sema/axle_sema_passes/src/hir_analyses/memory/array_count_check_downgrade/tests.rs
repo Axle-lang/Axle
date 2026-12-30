@@ -21,13 +21,13 @@ use axle_sema_decisions::{recorder, Blocker, Decision, Outcome, Subject};
 use super::{run, PASS_NAME};
 
 /// The node id of the count expression the fixtures allocate with.
-const COUNT_NODE: u32 = 7;
+const COUNT_NODE: HirNodeId = HirNodeId::new(7);
 /// An upper bound the interval fixtures prove.
 const CEILING: i128 = 100;
 
 fn count() -> HirExpr {
     HirExpr::new(
-        HirNodeId::new(COUNT_NODE),
+        COUNT_NODE,
         Span::dummy(),
         HirType::I32,
         HirExprKind::IntLiteral(0),
@@ -90,7 +90,7 @@ fn stamped(
     let mut program = HirProgram::new();
     program.is_stdlib_build = is_stdlib_build;
     if let Some(interval) = interval {
-        program.set_nonneg_values(HashMap::from([(HirNodeId::new(COUNT_NODE), interval)]));
+        program.set_nonneg_values(HashMap::from([(COUNT_NODE, interval)]));
     }
     program.push_function(HirFunction {
         name: "mk".into(),

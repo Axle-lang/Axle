@@ -91,6 +91,7 @@ pub(in super::super) fn of_pattern_binders(
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
+    use axle_hir_core::positions::{FieldIndex, VariantIndex};
     use axle_hir_core::ty::HirType;
 
     use axle_hir::expr::HirMatchArm;
@@ -174,9 +175,9 @@ mod tests {
     fn enum_payload(binder: LocalId) -> HirPattern {
         HirPattern::EnumVariant {
             enum_ty: TypeId::new(0),
-            variant_index: 0,
+            variant_index: VariantIndex::new(0),
             discriminant: 0,
-            bindings: vec![(0, binder)],
+            bindings: vec![(FieldIndex::new(0), binder)],
         }
     }
 

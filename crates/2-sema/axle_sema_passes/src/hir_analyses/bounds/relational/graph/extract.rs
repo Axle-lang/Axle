@@ -11,23 +11,21 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axle_hir_core::ids::ParamId;
+use axle_hir_core::ids::{LocalId, ParamId};
 use axle_hir_core::ops::ArithOp;
 use axle_hir_core::verdict::FieldSlot;
 
-use axle_hir::expr::{ExprWrite, HirExpr, HirExprKind, HirLValue, RootBinding};
+use axle_hir::expr::{Binding, ExprWrite, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_kernel::dataflow::propagate;
 
 use crate::hir_analyses::bounds::affine::{affine_shape, index_ceiling, AffineShape};
-use crate::hir_analyses::relational::domain::decompose::{
-    int_lit, is_self, operand_term, term_binding,
-};
+use crate::hir_analyses::relational::domain::decompose::{is_self, operand_term, term_binding};
 use crate::hir_analyses::relational::domain::terms::{Overwrite, Place, Term};
 
-/// The `LocalId`s (as `u32`) that may alias `self` — a local bound
+/// The locals that may alias `self` — a local bound
 /// (transitively) to `self` via `let r = self` / `r = self`, and any local
 /// bound to such a local (`let s = r`). Over-approximated: a local assigned
 /// `self` on *any* path is included, because the consumer uses the set only to
@@ -38,7 +36,7 @@ use crate::hir_analyses::relational::domain::terms::{Overwrite, Place, Term};
 /// that receives a self alias — `f(r)`, `r.method()` — can rebind `self`'s
 /// fields, but the argument is a bare `Local`, not the syntactic `self` that
 /// [`is_self`] recognises.
-pub(crate) fn self_alias_locals(body: &HirBlock, recv: Option<ParamId>) -> HashSet<u32> {
+pub(crate) fn self_alias_locals(body: &HirBlock, recv: Option<ParamId>) -> HashSet<LocalId> {
     let mut bindings = LocalBindings {
         recv,
         ..LocalBindings::default()
@@ -51,7 +49,7 @@ pub(crate) fn self_alias_locals(body: &HirBlock, recv: Option<ParamId>) -> HashS
         .map(|binding| binding.local);
     // The local → local bindings (`let s = r`) as an edge relation: an alias at
     // `src` flows to every `dst` bound from it.
-    let mut edges: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut edges: HashMap<LocalId, Vec<LocalId>> = HashMap::new();
     for binding in &bindings.found {
         if let Some(source) = binding.from_local {
             edges.entry(source).or_default().push(binding.local);
@@ -71,9 +69,9 @@ pub(crate) fn self_alias_locals(body: &HirBlock, recv: Option<ParamId>) -> HashS
 
 /// One `local = value` / `let local = value` a body makes.
 struct LocalBinding {
-    local: u32,
+    local: LocalId,
     /// The right-hand side when it is itself a bare local.
-    from_local: Option<u32>,
+    from_local: Option<LocalId>,
     from_self: bool,
 }
 
@@ -86,9 +84,9 @@ struct LocalBindings {
 }
 
 impl LocalBindings {
-    fn record(&mut self, local: u32, value: &HirExpr) {
+    fn record(&mut self, local: LocalId, value: &HirExpr) {
         let from_local = match &value.kind {
-            HirExprKind::Local(id) => Some(id.0),
+            HirExprKind::Local(id) => Some(*id),
             _ => None,
         };
         self.found.push(LocalBinding {
@@ -103,7 +101,7 @@ impl HirVisit for LocalBindings {
     fn visit_stmt(&mut self, s: &HirStmt) {
         if let HirStmtKind::VariableDecl(d) = &s.kind {
             if let Some(init) = &d.init {
-                self.record(d.local.0, init);
+                self.record(d.local, init);
             }
         }
         walk_hir_stmt(self, s);
@@ -112,7 +110,7 @@ impl HirVisit for LocalBindings {
     fn visit_expr(&mut self, e: &HirExpr) {
         if let HirExprKind::Assign(a) = &e.kind {
             if let HirLValue::Local(id) = &a.target {
-                self.record(id.0, &a.value);
+                self.record(*id, &a.value);
             }
         }
         walk_hir_expr(self, e);
@@ -122,14 +120,18 @@ impl HirVisit for LocalBindings {
 /// `true` when `e` is a bare `Local` in the self-alias set — a value that may
 /// point at `self`, so a call receiving it (or a field store through it) affects
 /// `self`'s fields just as if it were `self` syntactically.
-pub(crate) fn is_self_alias(e: &HirExpr, aliases: &HashSet<u32>) -> bool {
-    matches!(&e.kind, HirExprKind::Local(id) if aliases.contains(&id.0))
+pub(crate) fn is_self_alias(e: &HirExpr, aliases: &HashSet<LocalId>) -> bool {
+    matches!(&e.kind, HirExprKind::Local(id) if aliases.contains(id))
 }
 
 /// `true` when `e` is `self`, the receiver parameter, or a proven self-alias —
 /// the receiver of a store that genuinely writes `self`'s field (safe to *seed*
 /// a relation on).
-pub(crate) fn is_self_or_alias(e: &HirExpr, aliases: &HashSet<u32>, recv: Option<ParamId>) -> bool {
+pub(crate) fn is_self_or_alias(
+    e: &HirExpr,
+    aliases: &HashSet<LocalId>,
+    recv: Option<ParamId>,
+) -> bool {
     is_self(e, recv) || is_self_alias(e, aliases)
 }
 
@@ -188,13 +190,14 @@ pub(crate) fn shifted_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Ter
         return Some((base, shift, 0));
     }
     // `(x + y) + k` / `k + (x + y)` — the same shape carrying a constant too.
-    if let (Some((base, shift, off)), Some(k)) = (shifted_index(&b.lhs, recv), int_lit(&b.rhs)) {
-        return off.checked_add(k).map(|o| (base, shift, o));
-    }
-    if let (Some(k), Some((base, shift, off))) = (int_lit(&b.lhs), shifted_index(&b.rhs, recv)) {
-        return off.checked_add(k).map(|o| (base, shift, o));
-    }
-    None
+    let (sum, constant) = match (b.lhs.as_int_literal(), b.rhs.as_int_literal()) {
+        (_, Some(constant)) => (&b.lhs, constant),
+        (Some(constant), None) => (&b.rhs, constant),
+        (None, None) => return None,
+    };
+    let (base, shift, offset) = shifted_index(sum, recv)?;
+    let offset = offset.checked_add(constant)?;
+    Some((base, shift, offset))
 }
 
 /// The term an index expression names.
@@ -211,7 +214,7 @@ pub(crate) fn shifted_index(idx: &HirExpr, recv: Option<ParamId>) -> Option<(Ter
 /// write to the field, and a call barrier drops every field relation.
 fn base_term(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
     let peeled = e.peel_widening_int_casts();
-    if let Some(binding) = RootBinding::named_by(peeled) {
+    if let Some(binding) = Binding::named_by(peeled) {
         return Some(Term::from(binding));
     }
     match &peeled.kind {
@@ -226,12 +229,12 @@ fn base_term(e: &HirExpr, recv: Option<ParamId>) -> Option<Term> {
 /// `self.keys = malloc(…)`). A store through an index/deref place binds no term.
 pub(crate) fn lvalue_term(
     lv: &HirLValue,
-    aliases: &HashSet<u32>,
+    aliases: &HashSet<LocalId>,
     recv: Option<ParamId>,
 ) -> Option<Term> {
     match lv {
-        HirLValue::Local(id) => Some(Term::Local(id.0)),
-        HirLValue::Param(id) => Some(Term::Param(id.0)),
+        HirLValue::Local(id) => Some(Term::Local(*id)),
+        HirLValue::Param(id) => Some(Term::Param(*id)),
         // Seed a self-field relation only for a store that genuinely writes
         // `self`'s field — `self.f` or `alias.f` (alias == self). A store to
         // *another* instance's field must NOT seed `self.f == rhs` (it is false);
@@ -299,8 +302,8 @@ pub(crate) fn collect_writes(expr: &HirExpr, out: &mut Vec<Overwrite>, recv: Opt
 /// store moves no binding, no field and no length.
 fn lvalue_overwrite(lv: &HirLValue) -> Option<Overwrite> {
     match lv {
-        HirLValue::Local(id) => Some(Overwrite::Binding(Term::Local(id.0))),
-        HirLValue::Param(id) => Some(Overwrite::Binding(Term::Param(id.0))),
+        HirLValue::Local(id) => Some(Overwrite::Binding(Term::Local(*id))),
+        HirLValue::Param(id) => Some(Overwrite::Binding(Term::Param(*id))),
         HirLValue::Field { index, origin, .. } => Some(Overwrite::Field(FieldSlot {
             origin: *origin,
             index: *index,
@@ -326,6 +329,7 @@ fn escaped_overwrite(inner: &HirExpr, recv: Option<ParamId>) -> Option<Overwrite
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, TypeId};
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::{HirType, ScalarSignedness};
 
     use axle_hir::expr::{HirArithBinary, HirFieldExpr};
@@ -341,7 +345,7 @@ mod tests {
     }
 
     /// The local the unsigned-index tests offset.
-    const UNSIGNED_LOCAL: u32 = 1;
+    const UNSIGNED_LOCAL: LocalId = LocalId::new(1);
 
     /// The literal the unsigned-index tests add to or subtract from it.
     const UNSIGNED_OFFSET: i128 = 1;
@@ -368,18 +372,21 @@ mod tests {
 
     #[test]
     fn test_affine_index_bare_local_is_offset_zero() {
-        assert_eq!(affine_index(&local(3), None), Some((Term::Local(3), 0)));
+        assert_eq!(
+            affine_index(&local(3), None),
+            Some((Term::Local(LocalId::new(3)), 0))
+        );
     }
 
     #[test]
     fn test_affine_index_local_plus_and_literal_plus_local() {
         assert_eq!(
             affine_index(&arith(ArithOp::Add, local(1), lit(2)), None),
-            Some((Term::Local(1), 2))
+            Some((Term::Local(LocalId::new(1)), 2))
         );
         assert_eq!(
             affine_index(&arith(ArithOp::Add, lit(2), local(1)), None),
-            Some((Term::Local(1), 2)),
+            Some((Term::Local(LocalId::new(1)), 2)),
             "literal + local commutes"
         );
     }
@@ -388,7 +395,7 @@ mod tests {
     fn test_affine_index_local_minus_literal_is_negative_offset() {
         assert_eq!(
             affine_index(&arith(ArithOp::Sub, local(1), lit(1)), None),
-            Some((Term::Local(1), -1))
+            Some((Term::Local(LocalId::new(1)), -1))
         );
     }
 
@@ -401,10 +408,7 @@ mod tests {
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
                 op: ArithOp::Add,
-                lhs: Box::new(typed(
-                    HirType::U32,
-                    HirExprKind::Local(LocalId::new(UNSIGNED_LOCAL)),
-                )),
+                lhs: Box::new(typed(HirType::U32, HirExprKind::Local(UNSIGNED_LOCAL))),
                 rhs: Box::new(typed(
                     HirType::U32,
                     HirExprKind::IntLiteral(UNSIGNED_OFFSET),
@@ -429,10 +433,7 @@ mod tests {
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
                 op: ArithOp::Sub,
-                lhs: Box::new(typed(
-                    HirType::U32,
-                    HirExprKind::Local(LocalId::new(UNSIGNED_LOCAL)),
-                )),
+                lhs: Box::new(typed(HirType::U32, HirExprKind::Local(UNSIGNED_LOCAL))),
                 rhs: Box::new(typed(
                     HirType::U32,
                     HirExprKind::IntLiteral(UNSIGNED_OFFSET),
@@ -457,10 +458,7 @@ mod tests {
             HirExprKind::ArithBinary(HirArithBinary {
                 div: Default::default(),
                 op: ArithOp::Sub,
-                lhs: Box::new(typed(
-                    HirType::U64,
-                    HirExprKind::Local(LocalId::new(UNSIGNED_LOCAL)),
-                )),
+                lhs: Box::new(typed(HirType::U64, HirExprKind::Local(UNSIGNED_LOCAL))),
                 rhs: Box::new(typed(
                     HirType::U64,
                     HirExprKind::IntLiteral(UNSIGNED_OFFSET),
@@ -495,7 +493,7 @@ mod tests {
     fn field_store(receiver: HirExpr, index: u32) -> HirLValue {
         HirLValue::Field {
             receiver: Box::new(receiver),
-            index,
+            index: FieldIndex::new(index),
             origin: TypeId::new(1),
             bytes: Default::default(),
         }
@@ -504,7 +502,7 @@ mod tests {
     fn field_read(receiver: HirExpr, index: u32) -> HirExpr {
         node(HirExprKind::Field(HirFieldExpr::new(
             Box::new(receiver),
-            index,
+            FieldIndex::new(index),
             TypeId::new(1),
         )))
     }
@@ -525,7 +523,7 @@ mod tests {
             let store = field_store(receiver, 2);
             let slot = FieldSlot {
                 origin: TypeId::new(1),
-                index: 2,
+                index: FieldIndex::new(2),
             };
             assert_eq!(lvalue_overwrite(&store), Some(Overwrite::Field(slot)));
         }
@@ -545,7 +543,7 @@ mod tests {
         let local_store = HirLValue::Local(LocalId::new(5));
         assert_eq!(
             lvalue_overwrite(&local_store),
-            Some(Overwrite::Binding(Term::Local(5)))
+            Some(Overwrite::Binding(Term::Local(LocalId::new(5))))
         );
         let element = HirLValue::Index {
             receiver: Box::new(local(5)),
@@ -566,12 +564,12 @@ mod tests {
             escaped_overwrite(&field_read(local(7), 1), None),
             Some(Overwrite::Field(FieldSlot {
                 origin: TypeId::new(1),
-                index: 1,
+                index: FieldIndex::new(1),
             }))
         );
         assert_eq!(
             escaped_overwrite(&local(7), None),
-            Some(Overwrite::Binding(Term::Local(7)))
+            Some(Overwrite::Binding(Term::Local(LocalId::new(7))))
         );
     }
 }

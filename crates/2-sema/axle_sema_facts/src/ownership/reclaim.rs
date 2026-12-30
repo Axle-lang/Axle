@@ -14,6 +14,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::LocalId;
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{EnumPayloadDrop, HirType};
 
 use axle_hir::expr::{
@@ -89,7 +90,7 @@ pub trait FreshTemps {
     /// `true` when `local` is a binding this body initialised with a fresh
     /// owned allocation, that nothing else reads, and that owes no release of
     /// its own — so the value it holds is free to be taken over.
-    fn is_sole_use_fresh(&self, local: u32) -> bool;
+    fn is_sole_use_fresh(&self, local: LocalId) -> bool;
 
     /// `true` when a value of type `ty` holds no storage anyone releases: an
     /// enum without a payload, a struct of plain data.
@@ -121,7 +122,7 @@ pub trait FreshTemps {
 pub struct NoTemps;
 
 impl FreshTemps for NoTemps {
-    fn is_sole_use_fresh(&self, _local: u32) -> bool {
+    fn is_sole_use_fresh(&self, _local: LocalId) -> bool {
         false
     }
 }
@@ -168,7 +169,7 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
         // `false`, so this arm is inert for every caller that holds only an
         // expression — and it is the whole reason a struct literal built the
         // ordinary way could not state an origin.
-        StorageOrigin::LocalRead(LocalId(id)) => temps.is_sole_use_fresh(id),
+        StorageOrigin::LocalRead(id) => temps.is_sole_use_fresh(id),
         StorageOrigin::FrameObject
         | StorageOrigin::SharedObject
         | StorageOrigin::ShareOfOwned
@@ -204,9 +205,9 @@ pub fn is_fresh_owned_alloc_with(expr: &HirExpr, temps: &dyn FreshTemps) -> bool
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LiteralTakeover {
     /// The fields whose value the literal is the only holder of.
-    pub taken: Vec<u32>,
+    pub taken: Vec<FieldIndex>,
     /// The fields whose value another owner keeps releasing.
-    pub carried: Vec<u32>,
+    pub carried: Vec<FieldIndex>,
 }
 
 impl LiteralTakeover {
@@ -377,11 +378,11 @@ pub fn field_value_is_fresh(value: &HirExpr, temps: &dyn FreshTemps) -> bool {
 ///
 /// A widening cast (`T` into a `T | null` slot) is the same storage under
 /// another type, so it is read through.
-pub fn is_safe_move_in(value: &HirExpr, clean: &HashSet<u32>) -> bool {
+pub fn is_safe_move_in(value: &HirExpr, clean: &HashSet<LocalId>) -> bool {
     let value = value.peel_casts();
     match &value.kind {
         HirExprKind::NullLiteral => true,
-        HirExprKind::Local(LocalId(id)) => clean.contains(id),
+        HirExprKind::Local(id) => clean.contains(id),
         _ => is_fresh_owned_alloc(value),
     }
 }
@@ -407,6 +408,7 @@ mod tests {
     use axle_common::DataInit;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{FunctionId, HirNodeId, TypeId};
+    use axle_hir_core::positions::VariantIndex;
     use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};
 
@@ -497,8 +499,8 @@ mod tests {
                 fields: values
                     .into_iter()
                     .enumerate()
-                    .map(|(i, value)| axle_hir::expr::HirFieldInit {
-                        index: i as u32,
+                    .map(|(position, value)| axle_hir::expr::HirFieldInit {
+                        index: FieldIndex::at(position),
                         value,
                         span: Span::dummy(),
                     })
@@ -518,7 +520,7 @@ mod tests {
         typed(
             HirExprKind::EnumCtor {
                 enum_ty: TypeId::new(1),
-                variant_index: 0,
+                variant_index: VariantIndex::new(0),
                 discriminant: 0,
                 payload,
             },
@@ -656,10 +658,14 @@ mod tests {
     fn test_a_literal_taking_one_field_and_carrying_another_splits_its_fields() {
         let lit = struct_lit(vec![fresh_array(), read_local(dyn_array_ty())]);
         let takeover = LiteralTakeover::of(literal_of(&lit), &NoTemps);
-        assert_eq!(takeover.taken, vec![0], "the fresh buffer is the literal's");
+        assert_eq!(
+            takeover.taken,
+            [FieldIndex::new(0)],
+            "the fresh buffer is the literal's"
+        );
         assert_eq!(
             takeover.carried,
-            vec![1],
+            [FieldIndex::new(1)],
             "the read buffer stays its owner's"
         );
         assert!(!takeover.takes_every_field());
@@ -676,15 +682,15 @@ mod tests {
             read_local(HirType::String),
         ]);
         let takeover = LiteralTakeover::of(literal_of(&lit), &NoTemps);
-        assert_eq!(takeover.taken, vec![1]);
-        assert_eq!(takeover.carried, vec![3]);
+        assert_eq!(takeover.taken, [FieldIndex::new(1)]);
+        assert_eq!(takeover.carried, [FieldIndex::new(3)]);
     }
 
     #[test]
     fn test_a_literal_of_fresh_fields_carries_nothing() {
         let lit = struct_lit(vec![fresh_array(), fresh_array()]);
         let takeover = LiteralTakeover::of(literal_of(&lit), &NoTemps);
-        assert_eq!(takeover.taken, vec![0, 1]);
+        assert_eq!(takeover.taken, [FieldIndex::new(0), FieldIndex::new(1)]);
         assert!(takeover.takes_every_field());
     }
 
@@ -720,7 +726,7 @@ mod tests {
     }
 
     impl FreshTemps for OwnsNothing {
-        fn is_sole_use_fresh(&self, _local: u32) -> bool {
+        fn is_sole_use_fresh(&self, _local: LocalId) -> bool {
             false
         }
 
@@ -970,7 +976,7 @@ mod tests {
 
     #[test]
     fn test_is_safe_move_in_local_requires_membership_in_clean_set() {
-        let clean = HashSet::from([7u32]);
+        let clean = HashSet::from([LocalId::new(7)]);
         // A fresh alloc is always a safe move-in, regardless of the clean set.
         assert!(is_safe_move_in(
             &expr(HirExprKind::ArrayInit(vec![])),
@@ -989,14 +995,14 @@ mod tests {
 
     // -- The per-program table of clean move-in temps ------------------
 
-    const FRESH: LocalId = LocalId(0);
-    const ALIAS: LocalId = LocalId(1);
+    const FRESH: LocalId = LocalId::new(0);
+    const ALIAS: LocalId = LocalId::new(1);
 
     fn declare(local: LocalId, init: HirExpr) -> HirStmt {
         HirStmt::new(
             HirStmtKind::VariableDecl(axle_hir::stmt::HirVariableDecl {
                 local,
-                name: format!("l{}", local.0),
+                name: format!("l{}", local),
                 ty: HirType::I8,
                 init: Some(init),
                 mutability: axle_common::Mutability::Immutable,
@@ -1046,7 +1052,7 @@ mod tests {
                 table.in_body(f),
                 &clean_move_in_locals(f, &ownership),
                 "function {}",
-                f.id.0
+                f.id
             );
         }
     }
@@ -1058,8 +1064,8 @@ mod tests {
         let program = two_body_program();
         let ownership = OwnershipFacts::build(&program);
         let table = CleanMoveIns::of(&program, &ownership);
-        assert!(table.in_body(&program.functions[0]).contains(&FRESH.0));
-        assert!(!table.in_body(&program.functions[1]).contains(&FRESH.0));
+        assert!(table.in_body(&program.functions[0]).contains(&FRESH));
+        assert!(!table.in_body(&program.functions[1]).contains(&FRESH));
     }
 
     #[test]
@@ -1084,7 +1090,7 @@ mod tests {
 
     // -- A heap array literal takes its elements over ------------------
 
-    const SECOND_LITERAL: LocalId = LocalId(2);
+    const SECOND_LITERAL: LocalId = LocalId::new(2);
 
     fn heap_literal_over(element: LocalId) -> HirExpr {
         expr(HirExprKind::HeapArrayInit {
@@ -1100,7 +1106,7 @@ mod tests {
             declare(ALIAS, heap_literal_over(FRESH)),
         ]);
         let ownership = OwnershipFacts::build(&HirProgram::new());
-        assert!(clean_move_in_locals(&f, &ownership).contains(&FRESH.0));
+        assert!(clean_move_in_locals(&f, &ownership).contains(&FRESH));
     }
 
     #[test]
@@ -1111,12 +1117,12 @@ mod tests {
             declare(SECOND_LITERAL, heap_literal_over(FRESH)),
         ]);
         let ownership = OwnershipFacts::build(&HirProgram::new());
-        assert!(!clean_move_in_locals(&f, &ownership).contains(&FRESH.0));
+        assert!(!clean_move_in_locals(&f, &ownership).contains(&FRESH));
     }
 
     // -- A move is counted per execution, not per mention --------------
 
-    const INNER: LocalId = LocalId(3);
+    const INNER: LocalId = LocalId::new(3);
 
     fn fresh_buffer() -> HirExpr {
         new_array(expr(HirExprKind::IntLiteral(4)))
@@ -1151,7 +1157,7 @@ mod tests {
         )
     }
 
-    fn clean_temps_of(stmts: Vec<HirStmt>) -> HashSet<u32> {
+    fn clean_temps_of(stmts: Vec<HirStmt>) -> HashSet<LocalId> {
         let ownership = OwnershipFacts::build(&HirProgram::new());
         clean_move_in_locals(&body_of(stmts), &ownership)
     }
@@ -1159,7 +1165,7 @@ mod tests {
     #[test]
     fn test_clean_move_ins_keeps_a_temp_moved_once_in_straight_line() {
         let clean = clean_temps_of(vec![declare(FRESH, fresh_buffer()), park(FRESH)]);
-        assert!(clean.contains(&FRESH.0));
+        assert!(clean.contains(&FRESH));
     }
 
     #[test]
@@ -1168,7 +1174,7 @@ mod tests {
             declare(FRESH, fresh_buffer()),
             while_running(vec![park(FRESH)]),
         ]);
-        assert!(!clean.contains(&FRESH.0));
+        assert!(!clean.contains(&FRESH));
     }
 
     #[test]
@@ -1177,7 +1183,7 @@ mod tests {
             declare(INNER, fresh_buffer()),
             park(INNER),
         ])]);
-        assert!(clean.contains(&INNER.0));
+        assert!(clean.contains(&INNER));
     }
 
     #[test]
@@ -1186,7 +1192,7 @@ mod tests {
             declare(FRESH, fresh_buffer()),
             while_running(vec![declare(ALIAS, heap_literal_over(FRESH))]),
         ]);
-        assert!(!clean.contains(&FRESH.0));
+        assert!(!clean.contains(&FRESH));
     }
 
     #[test]
@@ -1196,7 +1202,7 @@ mod tests {
             park(FRESH),
             read(FRESH),
         ]);
-        assert!(!clean.contains(&FRESH.0));
+        assert!(!clean.contains(&FRESH));
     }
 
     #[test]
@@ -1206,7 +1212,7 @@ mod tests {
             read(FRESH),
             park(FRESH),
         ]);
-        assert!(clean.contains(&FRESH.0));
+        assert!(clean.contains(&FRESH));
     }
 
     #[test]
@@ -1216,7 +1222,7 @@ mod tests {
             declare(ALIAS, heap_literal_over(FRESH)),
             read(FRESH),
         ]);
-        assert!(!clean.contains(&FRESH.0));
+        assert!(!clean.contains(&FRESH));
     }
 
     // -- A branching value's freshness -----------------------------

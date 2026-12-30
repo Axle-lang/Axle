@@ -14,6 +14,7 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 
 use axle_hir::build::{refresh_subtree_ids, NodeBuilder};
 use axle_hir::expr::{HirExpr, HirExprKind, HirFieldExpr};
@@ -27,7 +28,7 @@ use crate::hir_passes::synth_destructors::field_cleanup::{field_cleanup_stmt_ove
 #[derive(Clone, Copy)]
 pub(super) struct FieldPlace<'a> {
     pub(super) receiver: &'a HirExpr,
-    pub(super) index: u32,
+    pub(super) index: FieldIndex,
     pub(super) origin: TypeId,
 }
 

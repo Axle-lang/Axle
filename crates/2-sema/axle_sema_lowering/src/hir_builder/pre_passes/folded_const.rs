@@ -17,7 +17,6 @@ use axle_hir::program::HirConstValue;
 use crate::assignability::AssignContext;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::int_eval::limits;
 
 /// A folded constant: its type and its value.
 #[derive(Clone, Debug)]
@@ -69,7 +68,7 @@ impl FoldedConst {
     /// `value` as a constant of the integer type `ty`, or — when `ty` cannot
     /// hold it — one diagnostic naming the mathematical result, and the poison.
     pub(super) fn int_in_range(ctx: &mut LowerCtx, ty: HirType, value: i128, span: Span) -> Self {
-        if !limits::fits(value, &ty) {
+        if !ty.admits_integer(value) {
             let type_name = ctx.pretty_type(&ty);
             ctx.err(SemanticError::const_int_overflow(value, &type_name, span));
             return Self::poison();

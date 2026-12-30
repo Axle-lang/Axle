@@ -25,8 +25,8 @@ use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
 use crate::hir_passes::idioms::realloc_idiom::miss::Miss;
 use crate::hir_passes::idioms::realloc_idiom::places::{
-    copy_between, expr_mentions_place, freed_local, freed_ptr, lvalue_key, mentions_place,
-    place_key, CopiedPrefix, PlaceKey,
+    copy_between, expr_mentions_place, lvalue_key, mentions_place, place_key, CopiedPrefix,
+    PlaceKey,
 };
 use crate::hir_passes::idioms::realloc_idiom::published::find_published_temp;
 use crate::hir_passes::idioms::realloc_idiom::site::{
@@ -101,11 +101,12 @@ pub(crate) fn find(block: &HirBlock) -> Finding {
 /// observe it.
 fn find_overwritten_place(block: &HirBlock) -> Result<Plan, Miss> {
     let stmts = &block.stmts;
-    let free = stmts
+    let freed_local = |stmt: &HirStmt| stmt.kind.freed_array_block()?.reads_local();
+    let (free, old) = stmts
         .iter()
-        .position(|s| freed_local(s).is_some())
+        .enumerate()
+        .find_map(|(at, stmt)| Some((at, freed_local(stmt)?)))
         .ok_or(Miss::NoRecognisedGrowShape)?;
-    let old = freed_local(&stmts[free]).ok_or(Miss::NoRecognisedGrowShape)?;
     let decl = stmts[..free]
         .iter()
         .position(|s| matches!(&s.kind, HirStmtKind::VariableDecl(d) if d.local == old))
@@ -155,7 +156,9 @@ fn find_overwritten_place(block: &HirBlock) -> Result<Plan, Miss> {
     if tail_names_old || elsewhere != 0 {
         return Err(Miss::OldBufferStillNamed);
     }
-    let old_expr = freed_ptr(&stmts[free])
+    let old_expr = stmts[free]
+        .kind
+        .freed_array_block()
         .ok_or(Miss::NoRecognisedGrowShape)?
         .clone();
     Ok(Plan {

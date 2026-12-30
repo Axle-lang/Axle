@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, TypeId};
+use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::verdict::{CtorDisposition, FieldSlot, HirFunctionKind};
 
 use axle_hir::expr::{HirExpr, HirExprKind};
@@ -27,7 +28,7 @@ pub(in super::super) enum FieldStoreRule {
         /// Locals bound to an allocation `ctor_inline` spliced here.
         inlined_containers: HashSet<LocalId>,
         /// `(container, field index)` pairs already initialised, in walk order.
-        initialized: HashSet<(LocalId, u32)>,
+        initialized: HashSet<(LocalId, FieldIndex)>,
     },
     /// A constructor: before a field's first store the slot holds whatever
     /// `zero_init` left, and an elided memset leaves garbage. A store displaces
@@ -74,7 +75,7 @@ impl FieldStoreRule {
         &self,
         receiver: &HirExpr,
         origin: TypeId,
-        index: u32,
+        index: FieldIndex,
         straight_line: bool,
     ) -> Result<(), Decline> {
         match self {
@@ -118,7 +119,7 @@ impl FieldStoreRule {
         &mut self,
         receiver: &HirExpr,
         origin: TypeId,
-        index: u32,
+        index: FieldIndex,
         straight_line: bool,
     ) {
         match self {

@@ -8,13 +8,12 @@
 
 use axle_diagnostics::Span;
 use axle_hir_core::ops::BitOp;
-use axle_hir_core::ty::{HirType, ScalarSignedness};
+use axle_hir_core::ty::{HirType, NumericJoin, ScalarSignedness};
 
 use axle_hir::expr::{HirBitBinary, HirExpr, HirExprKind};
 
 use super::bit_vector::{self, VectorBitOperands};
 use super::shift_count;
-use crate::assignability::{join_numeric, NumericJoin};
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 use crate::hir_builder::expr::literals;
@@ -69,7 +68,7 @@ pub(crate) fn check(
     // the shift count is exempt from the signedness rule for the same reason:
     // `x << n` does not join its operands, so `u32 << i32` invents no reading.
     let ty = match op {
-        BitOp::And | BitOp::Or | BitOp::Xor => match join_numeric(&lhs.ty, &rhs.ty) {
+        BitOp::And | BitOp::Or | BitOp::Xor => match lhs.ty.join_numeric(&rhs.ty) {
             NumericJoin::Ok(t) => t,
             NumericJoin::SignednessMismatch => {
                 super::report_signedness_mix(ctx, &lhs.ty, &rhs.ty, span);

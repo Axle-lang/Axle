@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId};
 
-use crate::expr::{CaptureSource, HirExpr, HirExprKind, RootBinding, WriteReach};
+use crate::expr::{Binding, CaptureSource, HirExpr, HirExprKind, WriteReach};
 use crate::query::Probe;
 use crate::stmt::{HirBlock, HirStmt};
 use crate::visitor::{walk_hir_block, walk_hir_expr, HirVisit};
@@ -286,10 +286,10 @@ pub fn record_binding_write(
         return;
     };
     match write.binding(WriteReach::Rebinding) {
-        Some(RootBinding::Local(id)) => {
+        Some(Binding::Local(id)) => {
             locals.insert(id);
         }
-        Some(RootBinding::Param(id)) => {
+        Some(Binding::Param(id)) => {
             params.insert(id);
         }
         None => {}
@@ -338,15 +338,15 @@ impl HirExpr {
     /// Whether evaluating this expression reads the value of a binding `admits`
     /// accepts. The address of a binding (`&x`) reads no value, so it is
     /// skipped.
-    pub fn reads_binding_where(&self, admits: impl Fn(RootBinding) -> bool) -> bool {
+    pub fn reads_binding_where(&self, admits: impl Fn(Binding) -> bool) -> bool {
         self.any_expr(|node| {
             if let HirExprKind::AddrOf(place) = &node.kind {
                 if place.is_binding_place() {
                     return Probe::Skip;
                 }
             }
-            let local = node.reads_local().map(RootBinding::Local);
-            let param = node.reads_param().map(RootBinding::Param);
+            let local = node.reads_local().map(Binding::Local);
+            let param = node.reads_param().map(Binding::Param);
             Probe::found_when(local.or(param).is_some_and(&admits))
         })
     }
@@ -371,18 +371,18 @@ pub struct BindingWrites {
 
 impl BindingWrites {
     /// `true` when `root` is among the names written.
-    pub fn contains(&self, root: RootBinding) -> bool {
+    pub fn contains(&self, root: Binding) -> bool {
         match root {
-            RootBinding::Local(id) => self.locals.contains(&id),
-            RootBinding::Param(id) => self.params.contains(&id),
+            Binding::Local(id) => self.locals.contains(&id),
+            Binding::Param(id) => self.params.contains(&id),
         }
     }
 
     /// `true` when `value` is a plain read of a local or a parameter written
     /// here, so reading it again may see another value.
     pub fn rewrites(&self, value: &HirExpr) -> bool {
-        let local = value.reads_local().map(RootBinding::Local);
-        let param = value.reads_param().map(RootBinding::Param);
+        let local = value.reads_local().map(Binding::Local);
+        let param = value.reads_param().map(Binding::Param);
         local.or(param).is_some_and(|root| self.contains(root))
     }
 
@@ -424,6 +424,7 @@ mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, TypeId};
     use axle_hir_core::ops::UnaryOp;
+    use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::HirType;
 
     use super::*;
@@ -459,8 +460,8 @@ mod tests {
         assert!(writes.is_empty());
         writes.locals.insert(LocalId::new(1));
         assert!(!writes.is_empty());
-        assert!(writes.contains(RootBinding::Local(LocalId::new(1))));
-        assert!(!writes.contains(RootBinding::Param(ParamId::new(1))));
+        assert!(writes.contains(Binding::Local(LocalId::new(1))));
+        assert!(!writes.contains(Binding::Param(ParamId::new(1))));
     }
 
     #[test]
@@ -572,7 +573,7 @@ mod tests {
             2,
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(expr(1, HirExprKind::Local(LocalId::new(7)))),
-                0,
+                FieldIndex::new(0),
                 TypeId::new(1),
             )),
         );

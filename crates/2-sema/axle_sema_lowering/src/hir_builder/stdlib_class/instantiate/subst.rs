@@ -9,25 +9,11 @@
 //!   instantiation to retarget `self`-typed params (and any other
 //!   reference to the template id) so the cloned method's signature
 //!   matches the *instantiation*, not the template.
-//! - [`contains_type_param`] : predicate used by `try_instantiate`
-//!   to detect intra-template generic forwarding (`class
-//!   ArrayList<T> implements List<T>`).
 
 use axle_hir_core::ids::TypeId;
 use axle_hir_core::ty::HirType;
 
 use axle_hir::program::HirFunction;
-
-/// `true` if `ty` contains any `TypeParam` anywhere in its tree.
-///
-/// `true` when a type parameter appears anywhere in `ty`.
-///
-/// Kept as a free function because it is imported by name across the
-/// instantiation modules; the walk itself is
-/// [`HirType::contains_type_param`], so there is one answer.
-pub(crate) fn contains_type_param(ty: &HirType) -> bool {
-    ty.contains_type_param()
-}
 
 /// Rewrite every `TypeId` a function carries outside its body tree (the
 /// parameters, return type, `throws` list and locals) through `map`. The HIR
@@ -124,22 +110,18 @@ pub(super) fn remap_user_id(ty: &HirType, from: TypeId, to: TypeId) -> HirType {
 pub(crate) fn substitute(ty: &HirType, args: &[HirType]) -> HirType {
     match ty {
         HirType::TypeParam(idx) => {
-            let i = *idx as usize;
             // Arity is checked before any `substitute`, so the index is in range
             // on the instantiation path. At a method call-site the receiver's
             // `type_args` could drift from the declared `TypeParam` indices, so
             // fall back to `Error` (the `debug_assert` makes that drift loud).
+            let bound = args.get(idx.index());
             debug_assert!(
-                i < args.len(),
-                "TypeParam({i}) out of range for {} substitution args — \
+                bound.is_some(),
+                "TypeParam({idx}) out of range for {} substitution args — \
                  template/instance type-arg drift",
                 args.len()
             );
-            if i < args.len() {
-                args[i].clone()
-            } else {
-                HirType::Error
-            }
+            bound.cloned().unwrap_or(HirType::Error)
         }
         HirType::HeapOwned(inner) => HirType::HeapOwned(Box::new(substitute(inner, args))),
         HirType::HeapShared(inner) => HirType::HeapShared(Box::new(substitute(inner, args))),
@@ -233,6 +215,7 @@ mod tests {
     use std::panic;
 
     use axle_hir_core::ids::ParamId;
+    use axle_hir_core::positions::TypeParamIndex;
     use axle_hir_core::ty::ArraySize;
 
     use super::*;
@@ -288,7 +271,10 @@ mod tests {
     #[test]
     fn test_substitute_type_param_in_range_picks_arg() {
         assert_eq!(
-            substitute(&HirType::TypeParam(0), &[HirType::String]),
+            substitute(
+                &HirType::TypeParam(TypeParamIndex::new(0)),
+                &[HirType::String]
+            ),
             HirType::String
         );
     }
@@ -297,7 +283,9 @@ mod tests {
     fn test_substitute_type_param_out_of_range_yields_error() {
         // `i >= args.len()` falls back to `Error` (debug_assert fires
         // only in debug builds; the fallback is the production contract).
-        let out = panic::catch_unwind(|| substitute(&HirType::TypeParam(5), &[HirType::I32]));
+        let out = panic::catch_unwind(|| {
+            substitute(&HirType::TypeParam(TypeParamIndex::new(5)), &[HirType::I32])
+        });
         // In a release-style test the call returns `Error`; in debug it
         // would panic on the assert. Accept either: the contract is "no
         // silent `_value()` on a bad index".
@@ -309,7 +297,7 @@ mod tests {
     #[test]
     fn test_substitute_descends_into_array() {
         let arr = HirType::Array {
-            elem: Box::new(HirType::TypeParam(0)),
+            elem: Box::new(HirType::TypeParam(TypeParamIndex::new(0))),
             size: ArraySize::Static(4),
         };
         let got = substitute(&arr, &[HirType::String]);
@@ -357,17 +345,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_contains_type_param_detects_nested() {
-        assert!(contains_type_param(&HirType::HeapOwned(Box::new(
-            HirType::TypeParam(0)
-        ))));
-        assert!(!contains_type_param(&HirType::User(tid(1))));
-        assert!(contains_type_param(&HirType::Ptr(Some(Box::new(
-            HirType::TypeParam(2)
-        )))));
-    }
-
     /// `Map<K, List<V>>`-shaped nesting: `substitute` must reach a
     /// `TypeParam` buried two levels deep inside a `Tuple` (standing in for
     /// a multi-arg generic slot) wrapped in a `HeapOwned` receiver, not
@@ -381,9 +358,9 @@ mod tests {
         let list_id = tid(7);
         let field_ty = HirType::Tuple(
             vec![
-                HirType::TypeParam(0),
+                HirType::TypeParam(TypeParamIndex::new(0)),
                 HirType::HeapOwned(Box::new(HirType::User(list_id))),
-                HirType::TypeParam(1),
+                HirType::TypeParam(TypeParamIndex::new(1)),
             ]
             .into(),
         );

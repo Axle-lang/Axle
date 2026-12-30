@@ -16,14 +16,14 @@ use axle_hir_core::naming;
 use axle_hir_core::naming::CLOSEABLE_RELEASE_METHOD;
 
 use axle_hir::expr::{
-    HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue, MutationRef,
-    ObjectAllocRef,
+    Binding, HirAssignExpr, HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirLValue,
+    MutationRef, ObjectAllocRef,
 };
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
-use super::resource::{Resolver, Resource};
+use super::resource::Resolver;
 
 /// The program facts the release rules read: callee signatures, and the
 /// constructor each class declares.
@@ -97,8 +97,7 @@ impl ReleaseRules<'_> {
         constructor: Option<FunctionId>,
         arguments: &'e [HirExpr],
     ) -> Vec<&'e HirExpr> {
-        let Some(ctor) = constructor.and_then(|id| self.program.functions.get(id.0 as usize))
-        else {
+        let Some(ctor) = constructor.and_then(|id| self.program.try_function(id)) else {
             return Vec::new();
         };
         ctor.params
@@ -177,7 +176,7 @@ fn is_ffi_mangled(name: &str) -> bool {
 pub(super) struct FlatReleases<'r, 'p> {
     rules: &'r ReleaseRules<'p>,
     resolver: Resolver<'r>,
-    released: Vec<Resource>,
+    released: Vec<Binding>,
 }
 
 impl<'r, 'p> FlatReleases<'r, 'p> {
@@ -186,7 +185,7 @@ impl<'r, 'p> FlatReleases<'r, 'p> {
         rules: &'r ReleaseRules<'p>,
         resolver: Resolver<'r>,
         block: &HirBlock,
-    ) -> Vec<Resource> {
+    ) -> Vec<Binding> {
         let mut scan = FlatReleases {
             rules,
             resolver,

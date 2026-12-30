@@ -185,7 +185,7 @@ impl WaitingLoops<'_> {
     ) -> Vec<HirStmt> {
         let turned = self
             .minter
-            .fresh(|id| machine_loop_turned_name(id.0), HirType::Bool, span);
+            .fresh(machine_loop_turned_name, HirType::Bool, span);
         out.push(self.declare_false(turned, span));
         let has_turned = self.build_expr(span, HirType::Bool, HirExprKind::Local(turned));
         vec![
@@ -199,7 +199,7 @@ impl WaitingLoops<'_> {
         HirStmt::new(
             HirStmtKind::VariableDecl(HirVariableDecl {
                 local: flag,
-                name: machine_loop_turned_name(flag.0),
+                name: machine_loop_turned_name(flag),
                 ty: HirType::Bool,
                 init: Some(init),
                 mutability: Mutability::Mutable,
@@ -461,7 +461,7 @@ mod tests {
         struct Ids(Vec<u32>);
         impl HirVisit for Ids {
             fn visit_expr(&mut self, expr: &HirExpr) {
-                self.0.push(expr.id.0);
+                self.0.push(u32::from(expr.id));
                 walk_hir_expr(self, expr);
             }
         }

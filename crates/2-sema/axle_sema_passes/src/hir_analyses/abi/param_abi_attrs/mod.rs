@@ -285,6 +285,7 @@ pub(in crate::hir_analyses) fn derive(
 #[cfg(test)]
 mod tests {
     use axle_hir_core::ids::{ArenaId, ParamId, TypeId};
+    use axle_hir_core::positions::TypeParamIndex;
     use axle_hir_core::stamp::Reason;
     use axle_hir_core::ty::{FnAbi, HirType};
 
@@ -914,7 +915,7 @@ mod tests {
     #[test]
     fn test_stamp_type_param_sibling_withholds_noalias() {
         let mut generic = own_ptr_param(1);
-        generic.ty = HirType::TypeParam(0);
+        generic.ty = HirType::TypeParam(TypeParamIndex::new(0));
         let attrs = stamp_one_function(vec![own_ptr_param(0), generic]);
         assert!(!attrs[0].noalias);
     }
@@ -1095,11 +1096,11 @@ mod tests {
     /// `noalias` and files it rather than staying silent.
     #[test]
     fn test_stamp_read_only_address_scalar_struct_gets_noalias_and_files_the_copy_rule() {
-        const SCALAR_STRUCT: u32 = 5;
+        const SCALAR_STRUCT: TypeId = TypeId::new(5);
 
         let mut p = value_param(0);
         p.name = "s".into();
-        p.ty = HirType::User(TypeId::new(SCALAR_STRUCT));
+        p.ty = HirType::User(SCALAR_STRUCT);
         p.passing = ParamPassing::ByReadOnlyAddress;
 
         let log = journal(vec![p.clone()]);

@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 
 use axle_common::word_access::WordGuard;
 use axle_hir_core::ids::{BuiltinId, FunctionId, ImportId, LocalId, MethodId, ParamId, TypeId};
+use axle_hir_core::positions::{FieldIndex, TraitMethodIndex};
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::tables::builtins::{builtin_written_argument, word_intrinsic};
 use axle_hir_core::vector::{VectorOp, VectorShape};
@@ -42,7 +43,10 @@ pub enum HirCallTarget {
     /// the receiver stays a plain object pointer (no fat pointer, zero
     /// ABI change). `trait_id` indexes `HirProgram::types`;
     /// `method_index` indexes `HirTypeDef::Trait.methods`.
-    TraitMethod { trait_id: TypeId, method_index: u32 },
+    TraitMethod {
+        trait_id: TypeId,
+        method_index: TraitMethodIndex,
+    },
     /// Built-in function (`print`, `println`, …).
     Builtin(BuiltinId),
     /// Constructor for a class.
@@ -198,21 +202,21 @@ impl HirCallTarget {
     /// variant added later would silently join it.
     pub fn describe(&self) -> String {
         match self {
-            HirCallTarget::Function(f) => format!("fn#{}", f.0),
+            HirCallTarget::Function(f) => format!("fn#{f}"),
             HirCallTarget::Method { class, method } => {
-                format!("method#{}.{}", class.0, method.0)
+                format!("method#{}.{}", class, method)
             }
             HirCallTarget::TraitMethod {
                 trait_id,
                 method_index,
-            } => format!("trait#{}.{}", trait_id.0, method_index),
-            HirCallTarget::Builtin(b) => format!("builtin#{}", b.0),
-            HirCallTarget::Constructor(t) => format!("ctor#{}", t.0),
+            } => format!("trait#{}.{}", trait_id, method_index),
+            HirCallTarget::Builtin(b) => format!("builtin#{b}"),
+            HirCallTarget::Constructor(t) => format!("ctor#{t}"),
             HirCallTarget::VectorBuiltin { shape, op } => {
                 format!("vector#{}.{op:?}", shape.name())
             }
             HirCallTarget::Indirect(_) => "indirect call".to_string(),
-            HirCallTarget::Import(i) => format!("import#{}", i.0),
+            HirCallTarget::Import(i) => format!("import#{i}"),
         }
     }
 }
@@ -241,7 +245,7 @@ pub enum HirLValue {
     Param(ParamId),
     Field {
         receiver: Box<HirExpr>,
-        index: u32,
+        index: FieldIndex,
         origin: TypeId,
         /// What the store may claim about its bytes — stamped by
         /// `axle_sema_passes::hir_analyses::access_bytes`.
@@ -289,15 +293,23 @@ impl HirLValue {
         }
     }
 
-    /// Whether a value stored here may outlive the scope that stores it: a
-    /// field, an element, a dereference, or a parameter the caller lent.
-    pub fn outlives_scope(&self) -> bool {
+    /// Whether a store here lands in memory reached *through* a binding (a
+    /// field, an element, a pointee) rather than in the binding itself.
+    ///
+    /// A local or parameter slot dies with the frame. Memory may be read back
+    /// through another name and may outlive the frame, so this one answer settles
+    /// that the store is a memory write, that it makes a move of the value it
+    /// takes, and that a heap value stored here escapes.
+    ///
+    /// An invalid target counts as memory: taking an escape for a frame-scoped
+    /// store would hand out a dangling pointer or free an object twice.
+    pub fn is_memory_place(&self) -> bool {
         match self {
-            HirLValue::Param(_)
-            | HirLValue::Field { .. }
+            HirLValue::Field { .. }
             | HirLValue::Index { .. }
-            | HirLValue::Deref(_) => true,
-            HirLValue::Local(_) | HirLValue::Error => false,
+            | HirLValue::Deref(_)
+            | HirLValue::Error => true,
+            HirLValue::Local(_) | HirLValue::Param(_) => false,
         }
     }
 
@@ -380,6 +392,33 @@ mod tests {
     use crate::expr::{HirFieldExpr, HirIndexExpr};
 
     #[test]
+    fn test_is_memory_place_separates_a_binding_from_what_it_reaches() {
+        let binding = HirExpr::new(
+            HirNodeId::new(0),
+            Span::dummy(),
+            HirType::I32,
+            HirExprKind::Local(LocalId::new(0)),
+        );
+        let field = HirLValue::Field {
+            receiver: Box::new(binding.clone()),
+            index: FieldIndex::new(0),
+            origin: TypeId::new(1),
+            bytes: AccessBytes::default(),
+        };
+        for place in [field, HirLValue::Deref(Box::new(binding)), HirLValue::Error] {
+            assert!(place.is_memory_place(), "{place:?}");
+        }
+
+        let slots = [
+            HirLValue::Local(LocalId::new(0)),
+            HirLValue::Param(ParamId::new(0)),
+        ];
+        for slot in slots {
+            assert!(!slot.is_memory_place(), "{slot:?}");
+        }
+    }
+
+    #[test]
     fn referenceable_function_id_only_for_function_target() {
         assert_eq!(
             HirCallTarget::Function(FunctionId::new(7)).referenceable_function_id(),
@@ -397,7 +436,7 @@ mod tests {
             },
             HirCallTarget::TraitMethod {
                 trait_id: TypeId::new(1),
-                method_index: 0,
+                method_index: TraitMethodIndex::new(0),
             },
             HirCallTarget::Builtin(BuiltinId::new(0)),
             HirCallTarget::Constructor(TypeId::new(1)),
@@ -430,13 +469,13 @@ mod tests {
     const LOCAL_ARRAY: u32 = 1;
     const LOCAL_RECORD: u32 = 2;
     const LOCAL_DYNAMIC: u32 = 3;
-    const RECORD_CLASS: u32 = 4;
+    const RECORD_CLASS: TypeId = TypeId::new(4);
     const ARRAY_LEN: u64 = 4;
-    const CLASS: u32 = 5;
-    const SLOT: u32 = 6;
-    const BUILTIN: u32 = 3;
-    const UNRELATED_FUNCTION: u32 = 99;
-    const FIRST_FIELD: u32 = 0;
+    const CLASS: TypeId = TypeId::new(5);
+    const SLOT: MethodId = MethodId::new(6);
+    const BUILTIN: BuiltinId = BuiltinId::new(3);
+    const UNRELATED_FUNCTION: FunctionId = FunctionId::new(99);
+    const FIRST_FIELD: FieldIndex = FieldIndex::new(0);
 
     fn expr_of(kind: HirExprKind, ty: HirType) -> HirExpr {
         HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
@@ -495,7 +534,7 @@ mod tests {
             HirExprKind::Field(HirFieldExpr::new(
                 Box::new(local_of(LOCAL_RECORD, record_ty)),
                 FIRST_FIELD,
-                TypeId::new(RECORD_CLASS),
+                RECORD_CLASS,
             )),
             field_ty,
         )
@@ -510,12 +549,11 @@ mod tests {
     #[test]
     fn test_named_function_method_target_asks_the_table_for_its_class_and_slot() {
         let target = HirCallTarget::Method {
-            class: TypeId::new(CLASS),
-            method: MethodId::new(SLOT),
+            class: CLASS,
+            method: SLOT,
         };
         let resolved = target.named_function(|class, slot| {
-            (class == TypeId::new(CLASS) && slot == MethodId::new(SLOT))
-                .then_some(FunctionId::new(9))
+            (class == CLASS && slot == SLOT).then_some(FunctionId::new(9))
         });
         assert_eq!(resolved, Some(FunctionId::new(9)));
     }
@@ -526,15 +564,15 @@ mod tests {
     fn test_named_function_targets_without_one_body_name_nothing() {
         let targets = [
             HirCallTarget::TraitMethod {
-                trait_id: TypeId::new(CLASS),
-                method_index: 0,
+                trait_id: CLASS,
+                method_index: TraitMethodIndex::new(0),
             },
             HirCallTarget::Indirect(Box::new(expr_of(HirExprKind::SelfExpr, HirType::Unit))),
             HirCallTarget::Import(ImportId::new(0)),
         ];
         for target in targets {
             assert_eq!(
-                target.named_function(|_, _| Some(FunctionId::new(UNRELATED_FUNCTION))),
+                target.named_function(|_, _| Some(UNRELATED_FUNCTION)),
                 None,
                 "{target:?}"
             );
@@ -544,13 +582,10 @@ mod tests {
     #[test]
     fn test_as_method_method_target_yields_its_pair_and_a_function_yields_none() {
         let method = HirCallTarget::Method {
-            class: TypeId::new(CLASS),
-            method: MethodId::new(SLOT),
+            class: CLASS,
+            method: SLOT,
         };
-        assert_eq!(
-            method.as_method(),
-            Some((TypeId::new(CLASS), MethodId::new(SLOT)))
-        );
+        assert_eq!(method.as_method(), Some((CLASS, SLOT)));
         assert_eq!(
             HirCallTarget::Function(FunctionId::new(0)).as_method(),
             None
@@ -618,7 +653,7 @@ mod tests {
     /// forms, not by their Debug rendering.
     #[test]
     fn test_describe_builtin_names_its_number() {
-        let target = HirCallTarget::Builtin(BuiltinId::new(BUILTIN));
+        let target = HirCallTarget::Builtin(BUILTIN);
         assert_eq!(target.describe(), "builtin#3");
     }
 
@@ -637,7 +672,7 @@ mod tests {
     #[test]
     fn test_local_root_element_of_a_field_is_none() {
         let element = index_lvalue(record_field(
-            HirType::User(TypeId::new(RECORD_CLASS)),
+            HirType::User(RECORD_CLASS),
             static_array_of(HirType::I32),
         ));
         assert_eq!(element.local_root(), None);
@@ -651,7 +686,7 @@ mod tests {
             HirLValue::Field {
                 receiver: Box::new(base()),
                 index: FIRST_FIELD,
-                origin: TypeId::new(RECORD_CLASS),
+                origin: RECORD_CLASS,
                 bytes: Default::default(),
             },
             HirLValue::Deref(Box::new(base())),
@@ -679,7 +714,7 @@ mod tests {
     #[test]
     fn test_inline_index_root_static_array_in_a_record_walks_to_the_record() {
         let element = index_lvalue(record_field(
-            HirType::User(TypeId::new(RECORD_CLASS)),
+            HirType::User(RECORD_CLASS),
             static_array_of(HirType::I32),
         ));
         assert_eq!(
@@ -692,7 +727,7 @@ mod tests {
     /// pointer, so the record's slot is not the one the write redefines.
     #[test]
     fn test_inline_index_root_record_behind_an_owned_pointer_is_refused() {
-        let owned = HirType::HeapOwned(Box::new(HirType::User(TypeId::new(RECORD_CLASS))));
+        let owned = HirType::HeapOwned(Box::new(HirType::User(RECORD_CLASS)));
         let element = index_lvalue(record_field(owned, static_array_of(HirType::I32)));
         assert_eq!(element.inline_index_root(), None);
     }
@@ -745,7 +780,7 @@ mod call_target_tests {
             (
                 HirCallTarget::TraitMethod {
                     trait_id: TypeId::new(4),
-                    method_index: 1,
+                    method_index: TraitMethodIndex::new(1),
                 },
                 "trait#4.1",
             ),

@@ -209,7 +209,7 @@ pub(crate) fn lvalue_type(ctx: &LowerCtx, lv: &HirLValue) -> HirType {
                 .sigs
                 .field_layouts
                 .get(origin)
-                .and_then(|layout| layout.get(*index as usize))
+                .and_then(|layout| layout.get(index.index()))
                 .map(|entry| entry.ty.clone());
             // `access::lookup_field` validated this field before the
             // `HirLValue::Field` was built, so on well-formed HIR the layout
@@ -295,7 +295,7 @@ mod tests {
         let HirExprKind::Assign(a) = e.kind else {
             panic!();
         };
-        assert!(matches!(a.target, HirLValue::Local(id) if id.0 == 1));
+        assert!(matches!(a.target, HirLValue::Local(id) if id == LocalId::new(1)));
     }
 
     #[test]
@@ -322,7 +322,7 @@ mod tests {
             panic!("expected Compound, got {:?}", e.kind);
         };
         assert_eq!(c.op, CompoundOp::Bit(BitOp::Or));
-        assert!(matches!(c.target, HirLValue::Local(id) if id.0 == 1));
+        assert!(matches!(c.target, HirLValue::Local(id) if id == LocalId::new(1)));
     }
 
     #[test]

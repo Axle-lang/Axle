@@ -137,7 +137,7 @@ fn test_len_source_untouched_when_the_local_has_no_const_count() {
 }
 
 /// The parameter the call-site fixtures index through.
-const GRANTED_PARAM: u32 = 0;
+const GRANTED_PARAM: ParamId = ParamId::new(0);
 
 /// The elements the one caller of the fixture function passes.
 const GRANTED_COUNT: u64 = 64;
@@ -149,7 +149,7 @@ fn completed_param(len: HirLenSource, grant: Option<u64>, body: Vec<HirStmt>) ->
     let function = HirFunction {
         body: HirBlock::new(body, Span::dummy()),
         entry_buffer_counts: grant
-            .map(|count| (ParamId::new(GRANTED_PARAM), count))
+            .map(|count| (GRANTED_PARAM, count))
             .into_iter()
             .collect(),
         ..Default::default()
@@ -161,7 +161,7 @@ fn completed_param(len: HirLenSource, grant: Option<u64>, body: Vec<HirStmt>) ->
     let HirExprKind::Index(index) = &mut expr.kind else {
         panic!("the fixture builds an index read");
     };
-    index.receiver.kind = HirExprKind::Param(ParamId::new(GRANTED_PARAM));
+    index.receiver.kind = HirExprKind::Param(GRANTED_PARAM);
     pass.visit_expr(&mut expr);
     let HirExprKind::Index(index) = &expr.kind else {
         panic!("the completed read is still an index");
@@ -175,14 +175,14 @@ fn rebinding_param() -> HirStmt {
         HirNodeId::new(6),
         Span::dummy(),
         HirType::HeapOwned(Box::new(HirType::I32)),
-        HirExprKind::Param(ParamId::new(GRANTED_PARAM)),
+        HirExprKind::Param(GRANTED_PARAM),
     );
     let assign = HirExpr::new(
         HirNodeId::new(7),
         Span::dummy(),
         HirType::Unit,
         HirExprKind::Assign(HirAssignExpr {
-            target: HirLValue::Param(ParamId::new(GRANTED_PARAM)),
+            target: HirLValue::Param(GRANTED_PARAM),
             value: Box::new(read),
         }),
     );

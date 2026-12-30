@@ -15,14 +15,14 @@ use super::*;
 use crate::CodegenOptions;
 
 /// The node id the stamp tables are keyed by in these tests.
-const NODE: u32 = 7;
+const NODE: HirNodeId = HirNodeId::new(7);
 /// A node id no table carries.
-const OTHER_NODE: u32 = 8;
+const OTHER_NODE: HirNodeId = HirNodeId::new(8);
 /// The value the global fixture is initialised with.
 const GLOBAL_VALUE: i128 = 42;
 
 fn node() -> HirNodeId {
-    HirNodeId::new(NODE)
+    NODE
 }
 
 fn codegen<'ctx, 'hir>(
@@ -120,13 +120,12 @@ fn test_cold_if_arm_without_a_stamp_is_neither() {
 fn test_cold_if_arm_reads_the_stamp_of_its_own_condition() {
     let mut hir = HirProgram::new();
     hir.cold_if_arms.insert(node(), ColdArm::Then);
-    hir.cold_if_arms
-        .insert(HirNodeId::new(OTHER_NODE), ColdArm::Else);
+    hir.cold_if_arms.insert(OTHER_NODE, ColdArm::Else);
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
     assert_eq!(cold_if_arm(&cg, node()), ColdArm::Then);
-    assert_eq!(cold_if_arm(&cg, HirNodeId::new(OTHER_NODE)), ColdArm::Else);
+    assert_eq!(cold_if_arm(&cg, OTHER_NODE), ColdArm::Else);
 }
 
 #[test]
@@ -153,7 +152,7 @@ fn test_branch_predictability_reads_the_stamp_of_its_own_condition() {
         BranchPredictability::Unpredictable
     );
     assert_eq!(
-        branch_predictability(&cg, HirNodeId::new(OTHER_NODE)),
+        branch_predictability(&cg, OTHER_NODE),
         BranchPredictability::Unknown
     );
 }
@@ -179,7 +178,10 @@ fn test_interned_string_of_an_out_of_range_id_is_none() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert_eq!(interned_string(&cg, StringId::new(only.0 + 1)), None);
+    assert_eq!(
+        interned_string(&cg, StringId::new(u32::from(only) + 1)),
+        None
+    );
     assert_eq!(interned_string(&cg, StringId::new(u32::MAX)), None);
 }
 
@@ -215,6 +217,6 @@ fn test_global_const_of_an_out_of_range_id_is_none() {
     let context = Context::new();
     let cg = codegen(&context, &hir);
 
-    assert!(global_const(&cg, GlobalId::new(id.0 + 1)).is_none());
+    assert!(global_const(&cg, GlobalId::new(u32::from(id) + 1)).is_none());
     assert!(global_const(&cg, GlobalId::new(u32::MAX)).is_none());
 }

@@ -48,7 +48,7 @@ use axle_sema_ownership::reach::Reach;
 /// A body's escaping locals, answerable by id.
 #[derive(Debug, Default)]
 pub struct FrameEscapes {
-    escaping: HashSet<u32>,
+    escaping: HashSet<LocalId>,
 }
 
 /// The value-type and callee facts one frame's scan asks about.
@@ -87,7 +87,7 @@ impl FrameEscapes {
 
     /// `true` when `local`'s value can outlive the frame that declares it.
     pub fn escapes(&self, local: LocalId) -> bool {
-        self.escaping.contains(&local.0)
+        self.escaping.contains(&local)
     }
 }
 
@@ -105,20 +105,6 @@ pub fn trivial_struct_types(program: &HirProgram) -> HashSet<TypeId> {
             HirTypeDef::Struct { .. } if !destructors.contains(id) => Some(*id),
             _ => None,
         })
-        .collect()
-}
-
-/// The value types of `program` that own no resource, transitively
-/// ([`axle_hir::program::HirProgram::is_inert_value_type`]).
-///
-/// Collected once because the recursion behind that query is per type, and the
-/// scan asks the question of every expression it meets.
-pub fn inert_value_types(program: &HirProgram) -> HashSet<TypeId> {
-    program
-        .types
-        .iter()
-        .map(|(id, _)| *id)
-        .filter(|id| program.is_inert_value_type(*id))
         .collect()
 }
 
@@ -216,13 +202,9 @@ impl Scan<'_, '_> {
     /// Close the dependence graph: a local that escapes hands its escape to
     /// everything it may carry, transitively.
     fn escaping(self) -> FrameEscapes {
-        let escaping = self
-            .deps
-            .closure_of(self.seeds)
-            .into_iter()
-            .map(|id| id.0)
-            .collect();
-        FrameEscapes { escaping }
+        FrameEscapes {
+            escaping: self.deps.closure_of(self.seeds),
+        }
     }
 }
 
