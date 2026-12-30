@@ -115,6 +115,8 @@ pub enum Rule {
     /// A top-level module of `axle_hir_core` or of `axle_hir` reading one in a
     /// layer above its own.
     HirModuleDirection,
+    /// CONV-041 - a free function of sema that reads only an HIR shape.
+    HirShapeFreeFnInSema,
     /// A function's `name` compared as an identity, off the program's function
     /// table. The HIR name is a display name — a stdlib method's stub and a user
     /// function can spell the same one — so a comparison against it decides
@@ -175,6 +177,7 @@ impl Rule {
             Rule::RuntimeAttrClaim => "runtime-attr-claim",
             Rule::RuntimeModuleCycle => "runtime-module-cycle",
             Rule::HirModuleDirection => "hir-module-direction",
+            Rule::HirShapeFreeFnInSema => "hir-shape-free-fn-in-sema",
             Rule::FunctionNameAsIdentity => "function-name-as-identity",
             Rule::HandleSlotListArity => "handle-slot-list-arity",
         }
@@ -234,6 +237,7 @@ impl Rule {
             Rule::RuntimeAttrClaim => "a row is a claim about a body; the body has the last word",
             Rule::RuntimeModuleCycle => "the runtime's modules import one way",
             Rule::HirModuleDirection => "the HIR's modules read downward",
+            Rule::HirShapeFreeFnInSema => "CONV-041",
             Rule::FunctionNameAsIdentity => "a display name is not an identity",
             Rule::HandleSlotListArity => "every classified variant is swept",
         }
@@ -289,6 +293,7 @@ impl Rule {
         Rule::RuntimeAttrClaim,
         Rule::RuntimeModuleCycle,
         Rule::HirModuleDirection,
+        Rule::HirShapeFreeFnInSema,
         Rule::HandleSlotListArity,
     ];
 }

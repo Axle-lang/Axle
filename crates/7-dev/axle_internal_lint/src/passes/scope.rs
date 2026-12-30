@@ -79,6 +79,7 @@ pub const SEMA: Scope = Scope {
     crates: &[
         "axle_sema",
         "axle_sema_core",
+        "axle_sema_facts",
         "axle_sema_lowering",
         "axle_sema_passes",
     ],

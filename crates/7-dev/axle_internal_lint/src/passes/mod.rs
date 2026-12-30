@@ -29,6 +29,7 @@ pub mod handle_slot_arity;
 pub mod hir_fact_call_in_codegen;
 pub mod hir_fields;
 pub mod hir_module_direction;
+pub mod hir_shape_free_fn_in_sema;
 pub mod hir_visit_in_codegen;
 pub mod hir_walker_in_codegen;
 pub mod inkwell_does_not_grow;
@@ -127,6 +128,7 @@ pub fn all() -> Vec<Box<dyn Pass>> {
         Box::new(runtime_attr_claim::RuntimeAttrClaim),
         Box::new(runtime_module_cycle::RuntimeModuleCycle::new()),
         Box::new(hir_module_direction::HirModuleDirection::new()),
+        Box::new(hir_shape_free_fn_in_sema::HirShapeFreeFnInSema::new()),
         Box::new(handle_slot_arity::HandleSlotArity),
     ];
     passes.extend(

@@ -389,7 +389,9 @@ reinvented one module over.
 `names_of(&decl.generic_params)`; a free `fn retained_by(expr, facts, strings)`
 rebuilt in every test module.
 
-**Enforcement**: `reviewer`.
+**Enforcement**: `axle_internal_lint`, rule `hir-shape-free-fn-in-sema`, for the
+free functions of sema that take nothing but HIR nodes: a ceiling per crate that
+only goes down. `reviewer` for the rest.
 
 ### CONV-042 — Build a struct with a named-field literal, not a positional constructor
 
