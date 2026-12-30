@@ -1,0 +1,65 @@
+//! What a slot takes over, off real front-end output: an array whose every slot is the
+//! only holder of its object runs a teardown that walks the slots.
+
+use crate::tests::{self, FreeArrays};
+
+const NODE: &str = "class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    drop() { print(\"d\"); }
+}
+struct Pair { left : Node; right : Node; }
+class Holder {
+    node : Node;
+    Holder() { self.node = new Node(3); }
+    pub fn lent(self) : Node { return self.node; }
+}
+@inline(never)
+fn made(v : i32) : Node { return new Node(v); }
+";
+
+/// The teardown of the one array of `job`, which runs `body`.
+fn teardown_of(body: &str) -> FreeArrays {
+    let program = tests::analyze_code_uninlined(&format!(
+        "{NODE}fn job(c : bool, own given : Node, h : Holder) : i32 {{ {body} }}\nfn main() : i32 {{ return 0; }}"
+    ));
+    FreeArrays::of(&program, "job")
+}
+
+#[test]
+fn test_slot_values_an_object_nobody_else_holds_is_taken_over() {
+    let bodies = [
+        "let a = new Node[1]; a[0] = c ? new Node(1) : new Node(2); return a[0].v;",
+        "let a = new Node[1]; a[0] = c ? new Node(1) : made(2); return a[0].v;",
+        "let a = new Node[1]; a[0] = match h.lent().v { 1 => made(1), 2 => new Node(2), _ => new Node(3) }; return a[0].v;",
+        "let a = new Node[1]; let t = new Node(5); a[0] = c ? t : new Node(6); return a[0].v;",
+        "let a = new Node[1]; let t = new Node(5); let u = new Node(6); a[0] = c ? t : u; return a[0].v;",
+        "let a = new Node[1]; a[0] = given; return a[0].v;",
+        "let a : Node[] = [c ? new Node(7) : new Node(8), new Node(9)]; return a[0].v;",
+        "let a : Node[] = [made(1), made(2)]; return a[0].v;",
+        "let a : Node[] = [given, made(2)]; return a[0].v;",
+        "let a = new Node[1]; let t = new Node(5); a[0] = c ? t : (h.lent().v == 1 ? t : made(6)); return a[0].v;",
+        "let a = new Pair[1]; a[0] = Pair { left: c ? new Node(1) : made(2), right: made(3) }; return a[0].left.v;",
+    ];
+    for body in bodies {
+        let arrays = teardown_of(body);
+        assert_eq!((arrays.walking, arrays.bare), (1, 0), "{body}");
+    }
+}
+
+#[test]
+fn test_slot_values_an_object_somebody_else_holds_is_left_alone() {
+    let bodies = [
+        "let a = new Node[1]; a[0] = c ? h.lent() : new Node(2); return a[0].v;",
+        "let a = new Node[1]; a[0] = c ? new Node(1) : (c ? made(2) : h.lent()); return a[0].v;",
+        "let a : Node[] = [c ? new Node(7) : h.lent(), new Node(9)]; return a[0].v;",
+        "let a = new Pair[1]; a[0] = Pair { left: h.lent(), right: new Node(2) }; return a[0].left.v;",
+        // A field of a struct literal carries the parameter.
+        "let a = new Pair[1]; a[0] = Pair { left: made(1), right: given }; return a[0].left.v;",
+        // Each turn may put the same object in one more slot.
+        "let a = new Node[2]; let t = new Node(5); for i of 0..2 { a[i] = c ? t : new Node(i); } return a[0].v;",
+    ];
+    for body in bodies {
+        assert_eq!(teardown_of(body).walking, 0, "{body}");
+    }
+}

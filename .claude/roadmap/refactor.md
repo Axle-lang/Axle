@@ -2554,10 +2554,9 @@ Findings checked present, not corrected in the same batch:
 ### §780 — The two walks of occurrences in `elements/` each carry their own line table 🟡
 
 `elem_disqualifier.rs` (teardown) and `reclaim_proof.rs` (reclaim) each decide `element_store`,
-`element_read`, the reading of `arr.length`, `note_discarded_store` and the uniqueness
-of the stored object (`stores_fresh_object` against `moves_in_unique_object` / `is_fresh_buffer`).
-Only the loan of the whole array (`CalleeReturns::lends_buffer_of`) and the list of kinds
-without a row (`unrowed_kinds.rs`) are written once. The two proofs are deliberately unequal
+`element_read`, the reading of `arr.length` and `note_discarded_store`. The loan of the
+whole array (`CalleeReturns::lends_buffer_of`), what a slot takes over (`SlotValues::moves_in`)
+and the list of kinds without a row (`unrowed_kinds.rs`) are written once. The two proofs are deliberately unequal
 (the second refuses a second name, a projection that names storage), so the common table must
 be generic over the candidate key (`LocalId` against `Place`) and carry the gap as data.
 

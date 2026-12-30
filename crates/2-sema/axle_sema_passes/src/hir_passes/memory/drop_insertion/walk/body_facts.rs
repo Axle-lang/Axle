@@ -44,6 +44,7 @@ use crate::hir_passes::memory::drop_insertion::bindings::null_start::NullStarts;
 use crate::hir_passes::memory::drop_insertion::bindings::result_names::withheld_through_results;
 use crate::hir_passes::memory::drop_insertion::elements::appearance_modes::OwnArgs;
 use crate::hir_passes::memory::drop_insertion::elements::array_aliases::ArrayAliases;
+use crate::hir_passes::memory::drop_insertion::elements::body_values::BodyValues;
 use crate::hir_passes::memory::drop_insertion::elements::elem_ownership::ElementFacts;
 use crate::hir_passes::memory::drop_insertion::elements::element_reclaim::LocalElementOwners;
 use crate::hir_passes::memory::drop_insertion::elements::slot_shapes::AskedOf;
@@ -71,14 +72,14 @@ pub(super) struct ElementOwners<'a> {
 impl<'a> ElementOwners<'a> {
     pub(super) fn of(f: &HirFunction, tables: &ProgramTables<'a>) -> Self {
         let callees = tables.callee_returns();
-        let awaited = AwaitedValues::of(f, tables.results);
+        let values = BodyValues::of(f, tables.results);
         // Asked of this body as folded: the program's table read the one the
         // author wrote.
         let clean_temps = clean_move_in_locals(f, callees.facts, &callees);
         let element = ElementFacts {
             callees,
             slots: tables.slots(),
-            awaited: &awaited,
+            values: &values,
             owned_arrays: tables.owned_arrays,
             clean_temps: &clean_temps,
             asked_of: AskedOf::TeardownArrays,
@@ -98,7 +99,7 @@ impl<'a> ElementOwners<'a> {
         let seeds = Self::reached_by_one_name(f, &locals);
         let reclaimed_at_overwrite = LocalElementOwners::of(f, &seeds, callees, &clean_temps);
         Self {
-            awaited,
+            awaited: values.awaited,
             locals,
             params,
             reclaimed_at_overwrite,

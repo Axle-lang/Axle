@@ -252,30 +252,48 @@ fn test_disqualify_a_returned_literal_of_new_objects_walks_them() {
     }
 }
 
-/// A row written as a literal is a buffer its slot alone holds, named or not.
-/// A parameter put in a slot is given with the call, so the array releases it and the
-/// caller does not: one walk, and nothing beside it.
+/// A row written as a literal is a buffer its slot alone holds, and so is one the
+/// function was given with `own`: the array releases both. The parameter keeps a release
+/// of its own, behind the flag its move into the slot sets.
 #[test]
-fn test_disqualify_rows_written_as_literals_are_released_once_by_their_array() {
-    for rows in ["[[1, 2], [3]]", "[new i32[2], [3]]", "[row, [3]]"] {
+fn test_disqualify_rows_the_array_alone_holds_are_released_by_it() {
+    for (param, rows, flagged_releases) in [
+        ("row", "[[1, 2], [3]]", 0),
+        ("row", "[new i32[2], [3]]", 0),
+        ("own row", "[row, [3]]", 1),
+    ] {
         let program = tests::analyze_code_uninlined(&format!(
-            "fn read(row : i32[]) : i32 {{
+            "fn read({param} : i32[]) : i32 {{
     let rows : i32[][] = {rows};
     return rows[1][0];
 }}
-fn main() : i32 {{
-    let given : i32[] = [7];
-    return read(given);
-}}
+fn main() : i32 {{ return 0; }}
 "
         ));
         let callee = FreeArrays::of(&program, "read");
-        assert_eq!((callee.walking, callee.bare), (1, 0), "{rows}");
-        let caller = FreeArrays::of(&program, "main");
-        let is_given = rows.contains("row");
-        assert_eq!(caller.walking, 0, "{rows}");
-        assert_eq!(caller.bare == 0, is_given, "{rows}");
+        let released = (callee.walking, callee.bare);
+        assert_eq!(released, (1, flagged_releases), "{param}: {rows}");
     }
+}
+
+/// A row passed without `own` may be a slot of an array its caller still reads, so the
+/// array it is put in frees its own buffer and none of its rows.
+#[test]
+fn test_disqualify_row_the_caller_may_still_hold_is_not_released_by_the_array() {
+    let program = tests::analyze_code_uninlined(
+        "fn read(row : i32[]) : i32 {
+    let rows : i32[][] = [row, [3]];
+    return rows[1][0];
+}
+fn main() : i32 {
+    let grid : i32[][] = [[7, 8], [9, 9]];
+    let first = read(grid[0]);
+    return first + grid[0][0];
+}
+",
+    );
+    let callee = FreeArrays::of(&program, "read");
+    assert_eq!((callee.walking, callee.bare), (0, 1));
 }
 
 /// An array of objects that each hold one more, ways to hand the inner one back, and

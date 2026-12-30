@@ -7,8 +7,8 @@
 //! `walk/element_store.rs` needs before it may release the object a store
 //! displaces. The rows of both sets live in `reclaim_proof.rs`, because both are
 //! the same walk over different candidates; the teardown proof
-//! (`elem_disqualifier.rs`) is a separate walk that shares only the lend row
-//! and the list of kinds without a row.
+//! (`elem_disqualifier.rs`) is a separate walk that shares what a slot may take
+//! over (`slot_values.rs`), the lend row and the list of kinds without a row.
 //!
 //! # Why two sets
 //!
@@ -32,7 +32,7 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{FunctionId, LocalId, ParamId, TypeId};
+use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
 use axle_hir_core::positions::FieldIndex;
 use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, FieldSlot, HirFunctionKind};
@@ -42,12 +42,14 @@ use axle_hir::visitor::walk_hir_function;
 
 use axle_sema_facts::ownership::clean_move_ins::CleanMoveIns;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::sole_use_params::SoleUseParams;
 use axle_sema_facts::place::escape::{trivial_struct_types, FrameEscapes, FrameFacts};
 
 use crate::hir_passes::memory::caller_reach::{FieldPart, FieldWriters, ViewLife};
 use crate::hir_passes::memory::drop_insertion::elements::reclaim_proof::{
     NamedSlot, OwnershipScan, Place, ReadPolicy,
 };
+use crate::hir_passes::memory::drop_insertion::elements::slot_values::SlotValues;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::{
     CalleeReturns, TraitDispatch,
 };
@@ -149,7 +151,7 @@ impl FieldElementOwners {
             if matches!(f.kind, HirFunctionKind::Destructor { .. }) || f.carried_body {
                 continue;
             }
-            let own_params: HashSet<ParamId> = f.own_params().map(|p| p.id).collect();
+            let own_params = SoleUseParams::owned(f);
             let escapes = (read_policy == ReadPolicy::NonEscapingBinding).then(|| {
                 FrameEscapes::of(
                     f,
@@ -167,13 +169,12 @@ impl FieldElementOwners {
             let mut scan = OwnershipScan {
                 candidates: &candidates,
                 callees,
-                clean: clean_move_ins.in_body(f),
+                slot_values: SlotValues::of(callees, clean_move_ins.in_body(f), own_params.ids()),
                 rejected: &mut rejected,
                 body_returns_unit: matches!(f.return_type, HirType::Unit),
                 at_body: true,
                 read_policy,
                 escapes: escapes.as_ref(),
-                own_params: &own_params,
                 named: Vec::new(),
                 stored_here: HashSet::new(),
             };
@@ -229,7 +230,7 @@ impl LocalElementOwners {
         }
         let candidates: HashSet<Place> = seeds.iter().copied().map(Place::Local).collect();
         let mut rejected: HashSet<Place> = HashSet::new();
-        let own_params: HashSet<ParamId> = f.own_params().map(|p| p.id).collect();
+        let own_params = SoleUseParams::owned(f);
         let escapes = FrameEscapes::of(
             f,
             &FrameFacts {
@@ -241,13 +242,12 @@ impl LocalElementOwners {
         let mut scan = OwnershipScan {
             candidates: &candidates,
             callees,
-            clean: clean_temps,
+            slot_values: SlotValues::of(callees, clean_temps, own_params.ids()),
             rejected: &mut rejected,
             body_returns_unit: matches!(f.return_type, HirType::Unit),
             at_body: true,
             read_policy: ReadPolicy::NonEscapingBinding,
             escapes: Some(&escapes),
-            own_params: &own_params,
             named: Vec::new(),
             stored_here: HashSet::new(),
         };

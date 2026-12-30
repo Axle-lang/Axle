@@ -18,7 +18,7 @@ the slot itself (`ArrayElementCleanup::ValueDtor`): the buffer's teardown runs t
 struct's destructor on each slot's address, and an overwriting store runs it on the
 slot it is about to write. A value stored into such a slot is a unique owner when
 it is a call proven to hand its result over, or a literal whose fields hold only
-storage obtained at that literal. A `T[N]` laid out in the frame is asked the same
+storage obtained at that literal, on every path that yields it. A `T[N]` laid out in the frame is asked the same
 proof; it has no buffer and no length header, so its release is one `StackDtor`
 per slot, on that slot's address (`walk/inline_elements.rs`).
 
@@ -42,9 +42,26 @@ arithmetic over names and literals.
 The lend is decided in one place, `CalleeReturns::lends_buffer_of` (`program/callee_returns.rs`): the buffer's
 slots hold values and the callee keeps nothing. Each walk only asks whether the argument is one of *its*
 candidates (a `LocalId` for the teardown walk, a `Place` for the reclaim walk), so the two proofs cannot
-conclude differently about the same array. The walks share no other row table: the reclaim walk is keyed by
-`Place` and refuses more (a second name, a storage-naming projection), so what they share is the lend and the list
-of HIR kinds neither has a row for (`elements/unrowed_kinds.rs`).
+conclude differently about the same array. What a slot takes over is also one answer (below). The walks share no
+other row table: the reclaim walk is keyed by `Place` and refuses more (a second name, a storage-naming projection),
+so the rest they share is the list of HIR kinds neither has a row for (`elements/unrowed_kinds.rs`).
+
+### What a slot takes over
+
+`SlotValues::moves_in` answers for the three readers: a store judged at teardown, a store that releases what it
+displaces, and an element of a literal. It is the answer a field gives of what it stores, with what is particular
+to an array beside it.
+
+```text
+ the value written                       the slot is its only holder
+ ───────────────────────────────────    ────────────────────────────────
+ new Node(), null, make()                yes: made here, nothing, handed over
+ t, own p                                when nothing else reads the name
+ c ? new A() : make(), match …           when every choice is
+ Pair { left: …, right: … }              when every part is
+ other[j], h.node()                      no: the array is refused
+ a + b on strings, a T[N]                no: released elsewhere, or in the frame
+```
 
 What makes a buffer whose slots owe that walk is a fact about the **binding**,
 and it is asked wherever the binding receives its value:

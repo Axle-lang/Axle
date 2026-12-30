@@ -47,7 +47,8 @@ the same origin through their own projection, and keep only what they trust:
 |---|---|---|
 | `allocation_shape` | origin, bare | nothing |
 | [`Premises::provenance_of`](../../ownership-engine.md#whose-a-value-is) | origin, past casts, into parts and branches | what the reader knows of its body |
-| element analyses, disqualifier, reclaim proof | `HirExpr::slot_fill()`, past casts, blocks and address wrappers | clean temporaries, `own` parameters, callee verdicts |
+| the element proofs, for a value written into a slot | `SlotValues::moves_in`, that same answer | a new `Shared<T>` counts for the slot; a joined text and a `T[N]` do not |
+| the element proofs, for a whole buffer | `HirExpr::buffer_fill()`, past casts, blocks and address wrappers | clean temporaries, `own` parameters, awaited joins |
 
 **An awaited call is that call.** `f(x)` in a function that waits becomes an `await` of
 `f`'s machine, and `await spawn f(x)` waits for the same call on a task: both answer

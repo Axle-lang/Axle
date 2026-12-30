@@ -10,13 +10,16 @@
 //! the per-callee verdict that lets a buffer a call hands back enter the same
 //! proof. `element_reclaim` and its `reclaim_proof` answer the stricter one an
 //! overwrite asks, where a release runs mid-scope and a second name would
-//! dangle. `slot_shapes` says which declared types hold slots that owe anything
-//! at all. `param_elements` asks the same proof of an `own` array parameter,
-//! and `unique_array_params` is the program verdict that every caller gave such
-//! a parameter a buffer whose objects it alone held.
+//! dangle. Both ask `slot_values` whether a slot may take a value over.
+//!
+//! `slot_shapes` says which declared types hold slots that owe anything at all.
+//! `param_elements` asks the same proof of an `own` array parameter, and
+//! `unique_array_params` is the program verdict that every caller gave such a
+//! parameter a buffer whose objects it alone held.
 
 pub(super) mod appearance_modes;
 pub(super) mod array_aliases;
+pub(super) mod body_values;
 pub(super) mod deferred_buffer;
 pub(super) mod elem_disqualifier;
 pub(super) mod elem_ownership;
@@ -29,6 +32,7 @@ pub(super) mod param_elements;
 mod reclaim_lends;
 pub(super) mod reclaim_proof;
 pub(super) mod slot_shapes;
+mod slot_values;
 pub(super) mod taken_element;
 pub(super) mod unique_array_params;
 mod unrowed_kinds;

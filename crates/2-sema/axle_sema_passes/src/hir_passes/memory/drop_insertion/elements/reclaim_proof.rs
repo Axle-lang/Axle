@@ -1,8 +1,8 @@
 //! The deny-by-default walk an element reclaim asks: which array places are
 //! written, never read.
 //!
-//! Entry: the candidate places, the callee facts, and the body's clean-temp
-//! set. Exit: the same candidates, minus every place an appearance refused.
+//! Entry: the candidate places, the callee facts, and what a slot of this body may
+//! take over. Exit: the same candidates, minus every place an appearance refused.
 //!
 //! The two callers (`element_reclaim.rs`) seed it with a body's locals or the
 //! program's `T[]` fields; nothing here decides which places are candidates.
@@ -27,18 +27,18 @@
 
 use std::collections::HashSet;
 
-use axle_hir_core::ids::{LocalId, ParamId, TypeId};
+use axle_hir_core::ids::{LocalId, TypeId};
 use axle_hir_core::positions::FieldIndex;
 
-use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, SlotFill};
+use axle_hir::expr::{BufferFill, HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
-use axle_sema_facts::ownership::provenance::Premises;
 use axle_sema_facts::place::escape::FrameEscapes;
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
+use super::slot_values::SlotValues;
 use super::unrowed_kinds::stmt_kinds_without_row;
 
 mod named_slots;
@@ -79,10 +79,8 @@ pub(super) struct OwnershipScan<'a> {
     /// What a call hands the caller — a resolved callee's verdict, or the join
     /// over every body a trait dispatch may run.
     pub(super) callees: CalleeReturns<'a>,
-    /// Locals holding a value this body allocated, read nowhere but the place
-    /// that takes it over — the same `clean_move_in_locals` verdict `field_plan`
-    /// reads for a buffer store.
-    pub(super) clean: &'a HashSet<LocalId>,
+    /// Which stored values a slot becomes the only holder of.
+    pub(super) slot_values: SlotValues<'a>,
     pub(super) rejected: &'a mut HashSet<Place>,
     /// The function returns `Unit`, so its body tail is discarded: a store the
     /// builder parked in `result` is a statement, not a producer.
@@ -94,9 +92,6 @@ pub(super) struct OwnershipScan<'a> {
     pub(super) read_policy: ReadPolicy,
     /// The body's escaping locals, when the policy admits a binding read.
     pub(super) escapes: Option<&'a FrameEscapes>,
-    /// The body's `own` parameters. A store of one moves the caller's value
-    /// in, exactly as a clean single-owner temp does.
-    pub(super) own_params: &'a HashSet<ParamId>,
     /// The names this body gives to objects of a candidate.
     pub(super) named: Vec<NamedSlot>,
     /// Places this body stores into.
@@ -120,43 +115,20 @@ impl OwnershipScan<'_> {
         }
     }
 
-    /// `true` when `value` moves in an object nothing else owns: an allocation
-    /// made here — an object, or the `new T[n]` a `T[][]` slot takes — a null,
-    /// a clean single-owner temp, a struct literal over fresh storage, or a call
-    /// whose every return path leaves the caller the sole owner.
-    fn moves_in_unique_object(&self, value: &HirExpr) -> bool {
-        match value.slot_fill() {
-            SlotFill::NewObject | SlotFill::Null | SlotFill::ZeroedBuffer => true,
-            SlotFill::LocalRead(local) => self.clean.contains(&local),
-            SlotFill::ParamRead(param) => self.own_params.contains(&param),
-            SlotFill::Call(call) => self.callees.hands_over(&call.target),
-            SlotFill::StructLiteral(literal) => {
-                self.callees.provenance_of(literal).owes_a_release()
-            }
-            SlotFill::ArrayLiteral(_) | SlotFill::Awaited | SlotFill::Other => false,
-        }
-    }
-
-    /// `true` when `value` is a buffer whose slots are the field's own: a
-    /// `new T[n]` (zeroed, so its slots are null until written), a literal
-    /// every element of which is a fresh unique object, or a clean single-owner
-    /// temp holding one. `ArrayRepeat` and `ArrayConcat` are refused: the first
-    /// writes one object into every slot, the second copies element pointers out
-    /// of two arrays, so both make the slots aliases.
+    /// `true` when `value` is a buffer whose slots are the field's own: a `new T[n]`,
+    /// a literal every element of which moves in, or a name given up to the store.
+    ///
+    /// The block a literal lowers to answers as the name it yields, never as a buffer
+    /// made here: what the block wrote into the slots is not judged by this store.
     fn is_fresh_buffer(&self, value: &HirExpr) -> bool {
-        match value.slot_fill() {
-            SlotFill::ZeroedBuffer => true,
-            SlotFill::ArrayLiteral(elements) => elements
+        match value.buffer_fill() {
+            BufferFill::Zeroed => true,
+            BufferFill::Literal(elements) => elements
                 .iter()
-                .all(|element| self.moves_in_unique_object(element)),
-            SlotFill::LocalRead(local) => self.clean.contains(&local),
-            SlotFill::ParamRead(param) => self.own_params.contains(&param),
-            SlotFill::NewObject
-            | SlotFill::Null
-            | SlotFill::StructLiteral(_)
-            | SlotFill::Call(_)
-            | SlotFill::Awaited
-            | SlotFill::Other => false,
+                .all(|element| self.slot_values.moves_in(element)),
+            BufferFill::LocalRead(local) => self.slot_values.takes_local(local),
+            BufferFill::ParamRead(param) => self.slot_values.takes_param(param),
+            BufferFill::Awaited | BufferFill::Other => false,
         }
     }
 
@@ -184,7 +156,7 @@ impl OwnershipScan<'_> {
     /// shape the rows clear.
     fn note_discarded_store(&mut self, place: Place, assign: &HirAssignExpr) {
         self.stored_here.insert(place);
-        if !self.moves_in_unique_object(&assign.value) {
+        if !self.slot_values.moves_in(&assign.value) {
             self.reject(place);
         }
         if let HirLValue::Index { idx, .. } = &assign.target {

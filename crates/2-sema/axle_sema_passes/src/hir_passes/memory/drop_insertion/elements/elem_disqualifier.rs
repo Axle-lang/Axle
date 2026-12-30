@@ -40,6 +40,7 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeRe
 use super::appearance_modes::{OwnArgs, Returns};
 use super::array_aliases::ArrayAliases;
 use super::elem_ownership::ElementFacts;
+use super::slot_values::SlotValues;
 use super::taken_element::TakenElement;
 use super::unrowed_kinds::stmt_kinds_without_row;
 
@@ -75,7 +76,6 @@ impl DisqualifyInputs<'_, '_, '_> {
             aliases,
         } = self;
         let acquires = |value: &HirExpr| facts.acquires_a_fresh_buffer(value);
-        let fresh_by_shape = |value: &HirExpr| facts.stores_fresh_object_shape(value);
         let mut walk = Disqualifier {
             candidates,
             function: f,
@@ -85,8 +85,7 @@ impl DisqualifyInputs<'_, '_, '_> {
             // rebinding of storage this walk never examined.
             deferred,
             acquires: &acquires,
-            fresh_by_shape: &fresh_by_shape,
-            clean_temps: facts.clean_temps,
+            slot_values: facts.slot_values(),
             returns,
             own_args,
             aliases,
@@ -112,14 +111,8 @@ struct Disqualifier<'a> {
     /// Whether one store's value is a buffer this scope acquired
     /// ([`ElementFacts::acquires_a_fresh_buffer`]).
     acquires: &'a dyn Fn(&HirExpr) -> bool,
-    /// Whether one stored value is a unique owner by its shape alone
-    /// ([`ElementFacts::stores_fresh_object_shape`]).
-    fresh_by_shape: &'a dyn Fn(&HirExpr) -> bool,
-    /// Locals holding a value this body allocated, that nothing else reads and
-    /// that owes no release of its own — `clean_move_in_locals`, the same
-    /// verdict `field_plan` uses to decide whether a store into an owned
-    /// field takes over a unique owner.
-    clean_temps: &'a HashSet<LocalId>,
+    /// Which stored values a slot becomes the only holder of.
+    slot_values: SlotValues<'a>,
     returns: Returns,
     own_args: OwnArgs<'a>,
     /// The second names of candidates (`let b = a`), judged with their source.

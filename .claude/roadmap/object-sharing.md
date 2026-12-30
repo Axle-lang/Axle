@@ -213,8 +213,8 @@ Read from the tree, not assumed.
 
 1. **The "unique transfer" prover already exists, twice.**
    `FieldDisqualifier::moves_in_unique_owner` (`drop_insertion/fields/field_plan.rs`,
-   for a field store) and `Disqualifier::stores_fresh_object`
-   (`drop_insertion/elements/elem_disqualifier.rs`, for an element store) answer
+   for a field store) and `SlotValues::moves_in`
+   (`drop_insertion/elements/slot_values.rs`, for an element store) answer
    the same question over the same helpers: `is_safe_move_in`,
    `clean_move_in_locals`, `is_fresh_owned_alloc`,
    `ReturnedStorage::caller_solely_owns`. Today a "no" leaks. P1 makes

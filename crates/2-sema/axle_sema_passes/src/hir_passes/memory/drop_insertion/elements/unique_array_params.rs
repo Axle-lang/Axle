@@ -45,9 +45,9 @@ use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_ownership::handover::{CallerHandovers, Handed, UniqueHandovers};
 
 use crate::hir_analyses::enumerated_calls::EnumeratedCalls;
-use crate::hir_analyses::memory::launch_result::AwaitedValues;
 
 use super::appearance_modes::OwnArgs;
+use super::body_values::BodyValues;
 use super::elem_ownership::{ElementFacts, ElementTables};
 use super::owned_array_producers::OwnedArrayProducers;
 use super::param_elements::SoleOwners;
@@ -138,8 +138,8 @@ impl UniqueArrayParams {
                 })
                 .map(|(_, p)| p.id)
                 .collect();
-            let awaited = AwaitedValues::of(f, tables.results);
-            let element = tables.element_facts(f, &awaited, owned_arrays, AskedOf::TeardownArrays);
+            let values = BodyValues::of(f, tables.results);
+            let element = tables.element_facts(f, &values, owned_arrays, AskedOf::TeardownArrays);
             let owners = SoleOwners {
                 locals: element.sole_object_owners(f),
                 params: element
@@ -204,8 +204,8 @@ fn record_sites(
         .map(|(_, param)| *param)
         .collect();
     let readable = caller.is_rewritable_body();
-    let awaited = AwaitedValues::of(caller, tables.results);
-    let element = tables.element_facts(caller, &awaited, owned_arrays, AskedOf::TeardownArrays);
+    let values = BodyValues::of(caller, tables.results);
+    let element = tables.element_facts(caller, &values, owned_arrays, AskedOf::TeardownArrays);
     let owners = match readable {
         true => element.sole_owners_with_params(caller, &own_slots, OwnArgs::HandOver(&is_slot)),
         false => SoleOwners {

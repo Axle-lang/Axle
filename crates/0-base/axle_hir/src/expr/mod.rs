@@ -42,12 +42,13 @@ mod project;
 mod values;
 
 use calls::{argument_reach, call_effect, call_target, closure, unwind_edge};
-use memory::{aggregate_flow, new_array, realloc, slot_fill, storage_origin};
+use memory::{aggregate_flow, buffer_fill, new_array, realloc, storage_origin};
 use places::{buffer_scalar, field_write, place_root, writes};
 use values::{effect, null_tests, roundtrip};
 
 pub use aggregate_flow::AggregateFlow;
 pub use argument_reach::ArgumentReach;
+pub use buffer_fill::BufferFill;
 pub use buffer_scalar::BufferScalar;
 pub use call_effect::CallEffect;
 pub use call_target::{HirCallTarget, HirLValue};
@@ -72,7 +73,6 @@ pub use place_root::{Binding, PlaceStep, PlaceSteps};
 pub use project::{ControlFlowRef, LiteralRef, MutationRef, ObjectAllocRef, OperatorRef, PlaceRef};
 pub use realloc::HirReallocSource;
 pub use roundtrip::FoldedRoundTrip;
-pub use slot_fill::SlotFill;
 pub use storage_origin::StorageOrigin;
 pub use unwind_edge::{UnwindCleanups, UnwindEdge, UnwindReplay, WithheldLevel};
 pub use writes::{ExprWrite, WriteReach};
