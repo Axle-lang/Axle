@@ -26,8 +26,8 @@ use crate::parallel::{parallel_map, parallel_map_self_bounded, worker_count};
 use crate::run::{run_under_watchdog, RunOutcome, RUN_TIMEOUT};
 use crate::support::{
     collect_axle_files, compile_sample_to_exe, expected_error_code, expected_exit_code,
-    expected_stderr, live_log, normalize_exit_code, outcome_matches_expected, outcome_summary,
-    workspace_root,
+    expected_stderr, expected_stdout, live_log, normalize_exit_code, outcome_matches_expected,
+    outcome_summary, workspace_root,
 };
 
 /// A single `// EXPECTED_EXIT: N` sample, materialised once so workers
@@ -39,6 +39,8 @@ struct ExitTarget {
     expected: i32,
     /// Substring stderr must carry, when the sample names one.
     expected_stderr: Option<String>,
+    /// The lines stdout must be, when the sample declares any.
+    expected_stdout: Vec<String>,
 }
 
 /// How many further times a sample that missed its expectation is run before
@@ -149,6 +151,14 @@ fn stderr_matches(t: &ExitTarget, stderr: &[u8]) -> bool {
     }
 }
 
+/// Did the program print the lines the sample declares, those and no others?
+///
+/// A sample that declares none asserts nothing here.
+fn stdout_matches(expected: &[String], stdout: &[u8]) -> bool {
+    let printed = String::from_utf8_lossy(stdout);
+    expected.is_empty() || printed.lines().map(str::trim).eq(expected)
+}
+
 /// Compile a sample to a fresh exe, run it under the [`RUN_TIMEOUT`]
 /// watchdog, and classify the result. Pure per-sample work — safe to
 /// call from any worker thread.
@@ -163,8 +173,16 @@ fn run_exit_sample(t: &ExitTarget) -> ExitOutcome {
     let run_started = Instant::now();
     let first = run_under_watchdog(exe.path(), RUN_TIMEOUT);
 
-    if let RunOutcome::Exited { code, stderr, .. } = &first {
-        if normalize_exit_code(*code) == Some(t.expected) && stderr_matches(t, stderr) {
+    if let RunOutcome::Exited {
+        code,
+        stdout,
+        stderr,
+    } = &first
+    {
+        if normalize_exit_code(*code) == Some(t.expected)
+            && stderr_matches(t, stderr)
+            && stdout_matches(&t.expected_stdout, stdout)
+        {
             return ExitOutcome::Pass {
                 compile_ms,
                 run_ms: run_started.elapsed().as_millis(),
@@ -269,6 +287,7 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
                 name: relative.to_string_lossy().to_string(),
                 source_path: path.to_string_lossy().to_string(),
                 expected_stderr: expected_stderr(&source),
+                expected_stdout: expected_stdout(&source),
                 source,
                 expected,
             });
@@ -346,8 +365,14 @@ fn compile_pass_samples_with_expected_exit_run_correctly() {
                     ));
                 }
                 failures.push(format!(
-                    "{}: expected exit {}, got {:?}",
-                    t.name, t.expected, actual
+                    "{}: expected exit {}, got {:?}{}",
+                    t.name,
+                    t.expected,
+                    actual,
+                    match stdout_matches(&t.expected_stdout, &stdout) {
+                        true => "",
+                        false => ", and stdout is not the lines the sample declares",
+                    }
                 ));
             }
             ExitOutcome::Unstable {
@@ -552,7 +577,26 @@ fn compile_fail_samples_fail_as_expected() {
 
 #[cfg(test)]
 mod tests {
-    use super::{judge_repeats, Observed, RepeatVerdict};
+    use super::{expected_stdout, judge_repeats, stdout_matches, Observed, RepeatVerdict};
+
+    /// The declared lines are the whole output, in order; no declaration asks
+    /// nothing, and a header below the first line of code is not one.
+    #[test]
+    fn test_stdout_matches_the_declared_lines_and_no_others() {
+        let declared = expected_stdout(
+            "// EXPECTED_EXIT: 0\n// EXPECTED_STDOUT: 7\n// EXPECTED_STDOUT: a b\n\
+             fn main() : i32 { return 0; }\n// EXPECTED_STDOUT: late\n",
+        );
+        assert_eq!(declared, ["7", "a b"]);
+        assert!(stdout_matches(&declared, b"7\r\na b\r\n"));
+        for printed in ["7\n", "a b\n7\n", "7\na b\nmore\n", "{n}\na b\n", ""] {
+            assert!(
+                !stdout_matches(&declared, printed.as_bytes()),
+                "{printed:?}"
+            );
+        }
+        assert!(stdout_matches(&[], b"anything\n"));
+    }
 
     /// A run that exited with `exit` and printed nothing.
     fn answered(exit: i32) -> Option<Observed> {

@@ -22,7 +22,7 @@ surfaces are layered from the cheapest to the widest; a property belongs at the 
 
 ## Samples and their headers
 
-- `compile_pass/` samples that carry `// EXPECTED_EXIT: N` are compiled and **run**. `// EXPECTED_STDERR: <text>` also asserts the program wrote that text.
+- `compile_pass/` samples that carry `// EXPECTED_EXIT: N` are compiled and **run**. `// EXPECTED_STDERR: <text>` also asserts the program wrote that text, and `// EXPECTED_STDOUT: <line>`, repeated, gives the exact lines it prints, in order.
 - Every `compile_pass` sample is also held to **allocation balance**. The counting sweep (`crates/6-tools/axle_cli/tests/integration/alloc_balanced.rs`) builds it with the allocation counter and requires as many releases as allocations.
   - A sample that leaks for a known reason opts out on a line of its own, `// ALLOC_UNBALANCED: <reason>`.
   - The reason is mandatory, and the number of opt-outs has a ceiling that only goes down.
