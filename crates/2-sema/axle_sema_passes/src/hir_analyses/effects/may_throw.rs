@@ -326,6 +326,18 @@ impl HirVisit for LocalThrow {
     }
 }
 
+/// Whether a call along `edge` may leave an exception for its caller to check for.
+pub(super) fn leaves_a_check(program: &HirProgram, edge: &CallEdge) -> bool {
+    match edge {
+        CallEdge::Body(callee) | CallEdge::Ctor(callee) => program.may_throw_for(*callee),
+        CallEdge::Intrinsic => false,
+        CallEdge::UnresolvedBody
+        | CallEdge::UnresolvedCtor { .. }
+        | CallEdge::TraitSlot { .. }
+        | CallEdge::Opaque { .. } => taints(edge),
+    }
+}
+
 /// Does an unresolved site taint its caller?
 ///
 /// Yes for everything the resolver could not name: a body it cannot see may
@@ -344,7 +356,7 @@ fn taints(edge: &CallEdge) -> bool {
             handle_ctor_throws: false,
             ..
         } => false,
-        // The mirror of `lower_indirect_call`'s own gate on the poll.
+        // The gate `lower_indirect_call` puts on its poll.
         CallEdge::Opaque { fn_abi } => !fn_abi.is_some_and(|abi| abi.is_thin()),
         CallEdge::Body(_)
         | CallEdge::Ctor(_)

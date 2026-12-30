@@ -3066,17 +3066,6 @@ MISSING FACT: a sema fact "the callee's ABI is compatible with the caller's for 
 **Size**: L
 **Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_TAILCALL_2026-07-13.md` (S2 `musttail`, S3 `tailcallelim`). Adjacent: perf §5.8 covers the HIR-side self/mutual TRE, a different mechanism.
 
-### §895 — Indirect calls in tail position are never marked `tail` 🟢
-
-`lower_indirect_call` (`crates/3-codegen/axle_codegen_lowering/src/expr/calls.rs`) reads the call's `CallEffect` only for the argument proofs and the post-call unwind check; the call site it builds never consults `tail_position`, whereas the direct path sets `tail`. A call through a function value or a closure in tail position therefore always keeps its frame, even when it is a sibling call LLVM could eliminate. The fact already exists on the node, so the change is pure application parity with the direct path.
-
-MISSING FACT: none (the `tail_position` stamp exists); the change reads it on the indirect path and calls `set_tail_call(true)` on the indirect call site.
-
-**Guard**: an IR test that a tail-position closure call carries `tail` and that a non-tail one does not.
-**Where**: `crates/3-codegen/axle_codegen_lowering/src/expr/calls.rs` (`lower_indirect_call`, the direct path for comparison).
-**Size**: S
-**Source**: `.claude/audit/perf/codegen/PERF_CODEGEN_TAILCALL_2026-07-13.md` (S2 indirect calls).
-
 ### §930 — Inline: a purity gate on the arguments of a substituted call 🟡
 
 The HIR inliner (`inline_trivial`) splices a callee's single return expression only when every argument is a pure arithmetic leaf. The open part is the finer gate: a read-only argument that is used once could be substituted without a temporary, which the current check refuses. The gain is sema-upstream only, because LLVM's `AlwaysInliner` already inlines the small bodies from `-O1`, so the benefit lies in making the inlined form visible to `licm`, `cse` and `peephole_cleanup`.

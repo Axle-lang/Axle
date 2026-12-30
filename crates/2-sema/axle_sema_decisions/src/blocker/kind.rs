@@ -518,6 +518,9 @@ pub enum Blocker {
     /// point into this function's frame, which is released before the callee
     /// reads it.
     ArgumentNotByValueScalar,
+    /// The returned call may raise, and the check that follows it runs in this
+    /// function's frame.
+    ReturnedCallMayRaise,
 
     // ── the loop-invariant divisor family ─────────────────────────────────
     /// The quotient is truncated to a narrower integer, the array-index idiom

@@ -8,7 +8,7 @@ use super::Blocker;
 
 impl Blocker {
     /// Every refusal, in declaration order.
-    pub const ALL: [Blocker; 179] = [
+    pub const ALL: [Blocker; 180] = [
         Blocker::NoUpperRelation,
         Blocker::IndexNotProvenNonNegative,
         Blocker::ObligationNeverPosed,
@@ -140,6 +140,7 @@ impl Blocker {
         Blocker::SomePathLeavesNormally,
         Blocker::BothArmsLeaveColdly,
         Blocker::ArgumentNotByValueScalar,
+        Blocker::ReturnedCallMayRaise,
         Blocker::QuotientTruncatedToIndex,
         Blocker::BranchOutsideAnyLoop,
         Blocker::ConditionNotTwoLoadedValues,
@@ -336,7 +337,8 @@ mod tests {
             Blocker::CalleeMayFree => Some(Blocker::SomePathLeavesNormally),
             Blocker::SomePathLeavesNormally => Some(Blocker::BothArmsLeaveColdly),
             Blocker::BothArmsLeaveColdly => Some(Blocker::ArgumentNotByValueScalar),
-            Blocker::ArgumentNotByValueScalar => Some(Blocker::QuotientTruncatedToIndex),
+            Blocker::ArgumentNotByValueScalar => Some(Blocker::ReturnedCallMayRaise),
+            Blocker::ReturnedCallMayRaise => Some(Blocker::QuotientTruncatedToIndex),
             Blocker::QuotientTruncatedToIndex => Some(Blocker::BranchOutsideAnyLoop),
             Blocker::BranchOutsideAnyLoop => Some(Blocker::ConditionNotTwoLoadedValues),
             Blocker::ConditionNotTwoLoadedValues => Some(Blocker::ConditionFedByItsOwnResult),

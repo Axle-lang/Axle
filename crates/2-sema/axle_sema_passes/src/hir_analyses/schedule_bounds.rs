@@ -113,7 +113,12 @@ pub(super) fn fault_rows() -> Vec<Row> {
         optional(analysis!(
             tail_call::AFTER_REWRITES,
             tail_call::compute_after_rewrites,
-            requires = &["fault_lower", "accessor_coalesce", "narrowing_roundtrip"],
+            requires = &[
+                "fault_lower",
+                "accessor_coalesce",
+                "narrowing_roundtrip",
+                "may_throw_post_fault"
+            ],
             flips = tail_call
         )),
         // Reads the write summary too: a call to a function that writes nothing

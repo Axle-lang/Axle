@@ -178,6 +178,7 @@ impl Blocker {
             | Blocker::CalleeMayFree
             | Blocker::SomePathLeavesNormally
             | Blocker::ArgumentNotByValueScalar
+            | Blocker::ReturnedCallMayRaise
             | Blocker::QuotientTruncatedToIndex
             | Blocker::ConditionNotTwoLoadedValues
             | Blocker::ConditionFedByItsOwnResult

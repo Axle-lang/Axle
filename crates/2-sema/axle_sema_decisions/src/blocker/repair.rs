@@ -384,6 +384,9 @@ impl Blocker {
             Blocker::ArgumentNotByValueScalar => {
                 "pass the callee scalars only, or read what it needs out of the aggregate into locals first"
             }
+            Blocker::ReturnedCallMayRaise => {
+                "return a call that cannot raise: catch the failure inside the callee"
+            }
             Blocker::QuotientTruncatedToIndex => {
                 "keep the quotient at its own width, or accept the hardware division under the truncating cast"
             }
@@ -715,6 +718,7 @@ mod tests {
     fn test_what_would_unblock_call_shape_attribute_and_scope_blockers_are_distinct() {
         let blockers = [
             Blocker::ArgumentNotByValueScalar,
+            Blocker::ReturnedCallMayRaise,
             Blocker::QuotientTruncatedToIndex,
             Blocker::BranchOutsideAnyLoop,
             Blocker::ConditionNotTwoLoadedValues,

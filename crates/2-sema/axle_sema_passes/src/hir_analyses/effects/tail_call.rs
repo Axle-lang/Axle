@@ -1,9 +1,9 @@
 //! Tail-call analysis — stamps `effect.tail_position` on every `Call`:
-//! `Tail` when it occurs directly as the payload of a `Return` statement AND
-//! its arguments are all by-value scalars or this function's own read-only
-//! parameters passed on whole, so codegen can put the LLVM `tail`
-//! qualifier on its call site, and `No` everywhere else. The sole writer of
-//! the stamp.
+//! `Tail` when it occurs directly as the payload of a `Return` statement, its
+//! arguments are all by-value scalars or this function's own read-only
+//! parameters passed on whole, AND it cannot raise, so codegen puts the LLVM
+//! `tail` qualifier on its call site, and `No` everywhere else. The sole writer
+//! of the stamp.
 //!
 //! The detector is intentionally conservative:
 //!
@@ -19,7 +19,11 @@
 //!     before the jump, so the callee's first stack push clobbers the bytes; a
 //!     read-only parameter's storage belongs to the caller's caller, which the
 //!     jump does not release.
-//!     This gate is checked here so the set only holds sites codegen can stamp
+//!   * The call must leave no exception to check for: the check, and the failure
+//!     record a raising callee is handed, both live in this frame. `may_throw`
+//!     answers for a named callee; a value of the C ABI cannot leave one, and a
+//!     closure or a trait slot may.
+//!   * Every gate is asked here, so codegen marks each stamped site
 //!     unconditionally.
 //!   * The implicit-tail-result case (a block whose `result`
 //!     expression is a call when the block sits at the function
@@ -32,20 +36,24 @@
 //! does not verify, so it is the TCE rewriter's responsibility.
 //!
 //! Every returned call the walk reaches files one decision-journal line: the
-//! rule that allowed the qualifier, or the first argument that refused it
-//! ([`verdict`], [`journal`]). The two schedule rows that run the walk file under
+//! rule that allowed the qualifier, or what refused it ([`verdict`],
+//! [`journal`]). The two schedule rows that run the walk file under
 //! their own names, the later one being the verdict of the rewritten bodies.
 
 use std::mem;
 
 use axle_hir_core::verdict::TailPosition;
 
-use axle_hir::expr::{HirExpr, HirExprKind};
+use axle_hir::expr::{HirCallExpr, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
 use axle_hir::stmt::{HirBlock, HirElse, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
-use verdict::{TailSite, TailVerdict};
+use axle_sema_facts::call::resolve::{resolve_target, CtorIndex};
+
+use super::may_throw;
+
+use verdict::{Raises, TailSite, TailVerdict};
 
 mod journal;
 #[cfg(test)]
@@ -80,12 +88,23 @@ fn stamp(program: &mut HirProgram, pass: &'static str) {
     for f in program.functions.iter_mut() {
         ClearTails.visit_block(&mut f.body);
     }
-    for f in program.iter_user_functions_mut() {
-        // The body is walked apart from the function so the walk can read the
-        // function's parameters while it stamps the body.
-        let mut body = mem::take(&mut f.body);
-        TailMarker { pass, function: f }.mark_block(&mut body);
-        f.body = body;
+    let ctors = CtorIndex::build(program);
+    for index in 0..program.functions.len() {
+        if !program.functions[index].holds_a_body() {
+            continue;
+        }
+
+        // The body is walked apart from the program so the walk can read the
+        // function's parameters and its callees while it stamps the body.
+        let mut body = mem::take(&mut program.functions[index].body);
+        TailMarker {
+            pass,
+            program,
+            ctors: &ctors,
+            function: &program.functions[index],
+        }
+        .mark_block(&mut body);
+        program.functions[index].body = body;
     }
 }
 
@@ -105,6 +124,10 @@ impl HirVisitMut for ClearTails {
 /// lines are filed under.
 struct TailMarker<'a> {
     pass: &'static str,
+    /// The program the callees are read in.
+    program: &'a HirProgram,
+    /// The constructor each class runs, for resolving a callee.
+    ctors: &'a CtorIndex,
     /// The function whose body is walked, taken out of it. An argument that
     /// passes on one of its read-only parameters holds storage of the caller's
     /// caller.
@@ -183,26 +206,35 @@ impl TailMarker<'_> {
     }
 
     /// Stamp the value of a `return` when it is a call the verdict allows, and
-    /// file the verdict either way. A pointer-shaped argument refuses the
-    /// qualifier: the caller's allocas may be freed before the jump, and the
-    /// callee's first stack push would clobber the bytes.
+    /// file the verdict either way.
     fn mark_returned(&self, value: &mut HirExpr) {
         let node = value.id;
         let HirExprKind::Call(call) = &mut value.kind else {
             return;
         };
-        let verdict = TailVerdict::of(call, |param| self.function.takes_read_only_address(param));
+        let verdict = TailVerdict::of(call, self.raises(call), |param| {
+            self.function.takes_read_only_address(param)
+        });
         match verdict {
             TailVerdict::Tail | TailVerdict::TailForwarding => {
                 call.effect.set_tail_position(TailPosition::Tail);
             }
-            TailVerdict::Refused { .. } => {}
+            TailVerdict::Refused(_) => {}
         }
         verdict.file(TailSite {
             pass: self.pass,
             function: self.function.id,
             call: node,
         });
+    }
+
+    /// Whether `call` may leave an exception to check for.
+    fn raises(&self, call: &HirCallExpr) -> Raises {
+        let edge = resolve_target(self.program, self.ctors, &call.target);
+        match may_throw::leaves_a_check(self.program, &edge) {
+            true => Raises::Maybe,
+            false => Raises::Never,
+        }
     }
 }
 

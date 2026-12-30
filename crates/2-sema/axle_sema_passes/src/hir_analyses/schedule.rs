@@ -61,7 +61,7 @@ pub(super) fn analyses_table() -> Result<Pipeline<HirProgram, (), AnalysesCtx, F
         analysis!(
             tail_call::FIRST_ROUND,
             tail_call::compute,
-            requires = &["read_only_forwarding"],
+            requires = &["read_only_forwarding", "may_throw"],
             flips = tail_call
         ),
         // Projects both sets above onto each `Call`'s `effect`.
@@ -528,6 +528,8 @@ mod tests {
     fn test_analyses_schedule_readers_require_the_stamps_they_read() {
         const READS: &[(&str, &str)] = &[
             ("failure_record", "may_throw"),
+            ("tail_call", "may_throw"),
+            ("tail_call_post_fault", "may_throw_post_fault"),
             ("return_pointer_claim", "may_throw"),
             ("window_claims", "may_throw"),
             ("window_claims", "address_taken"),

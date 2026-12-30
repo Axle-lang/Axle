@@ -5,8 +5,8 @@
 use axle_diagnostics::Span;
 use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
 use axle_hir_core::stamp::Reason;
-use axle_hir_core::ty::HirType;
-use axle_hir_core::verdict::TailPosition;
+use axle_hir_core::ty::{FnAbi, FunctionSig, HirType};
+use axle_hir_core::verdict::{ErrorMask, TailPosition};
 
 use axle_hir::expr::{HirCallExpr, HirCallTarget, HirExpr, HirExprKind};
 use axle_hir::program::{HirFunction, HirProgram};
@@ -33,11 +33,31 @@ fn pointer_argument() -> HirExpr {
 }
 
 fn call_with(args: Vec<HirExpr>) -> HirExpr {
+    call_to(HirCallTarget::Function(FunctionId::new(0)), args)
+}
+
+/// A call through a value whose function type is of `abi`.
+fn call_through(abi: FnAbi) -> HirExpr {
+    let signature = FunctionSig {
+        params: vec![],
+        return_type: Box::new(HirType::I32),
+        is_variadic: false,
+        abi,
+    };
+    let callee = expr(
+        0,
+        HirType::Function(signature),
+        HirExprKind::Local(LocalId::new(0)),
+    );
+    call_to(HirCallTarget::Indirect(Box::new(callee)), vec![])
+}
+
+fn call_to(target: HirCallTarget, args: Vec<HirExpr>) -> HirExpr {
     expr(
         CALL_NODE,
         HirType::I32,
         HirExprKind::Call(HirCallExpr {
-            target: HirCallTarget::Function(FunctionId::new(0)),
+            target,
             args,
             callee_span: Span::dummy(),
             effect: Default::default(),
@@ -116,6 +136,33 @@ fn test_journal_returned_call_without_arguments_files_the_rule() {
     let line = sole_line(returning(call_with(vec![])));
     assert_eq!(
         line.outcome,
+        Outcome::Applied(Reason::ReturnedCallTakesOnlyScalars)
+    );
+}
+
+/// The check that follows a raising callee reads this frame, so the call keeps it.
+#[test]
+fn test_journal_returned_call_that_may_raise_is_refused_and_unstamped() {
+    let mut program = program_with(vec![returning(call_with(vec![scalar_argument()]))]);
+    program.functions[0].set_escapes(ErrorMask::unnamed());
+    let log = journalled(&mut program);
+    let outcomes: Vec<&Outcome> = log.iter().map(|line| &line.outcome).collect();
+    assert_eq!(
+        outcomes,
+        [&Outcome::Declined(Blocker::ReturnedCallMayRaise)]
+    );
+    assert_eq!(stamps(&program), [TailPosition::No]);
+}
+
+/// A closure may raise; a bare C address has nowhere to leave an exception.
+#[test]
+fn test_journal_returned_call_through_a_value_follows_its_abi() {
+    assert_eq!(
+        sole_line(returning(call_through(FnAbi::Axle))).outcome,
+        Outcome::Declined(Blocker::ReturnedCallMayRaise)
+    );
+    assert_eq!(
+        sole_line(returning(call_through(FnAbi::C))).outcome,
         Outcome::Applied(Reason::ReturnedCallTakesOnlyScalars)
     );
 }

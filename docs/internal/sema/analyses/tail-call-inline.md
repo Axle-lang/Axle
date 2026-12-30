@@ -45,6 +45,16 @@ detector is conservative:
 
   Any other argument is not recorded, because a tail call may not outlive a frame that still owns such a value: a pointer into a caller alloca passed through a `tail` call lets LLVM release that alloca before the jump, whereas a read-only parameter's storage belongs to the caller's caller.
 
+- **Exceptions.** The call must leave no exception to check for, since the check runs
+  in this frame and so does the failure record a raising callee is handed.
+
+  | Callee | May carry `tail` |
+  |---|---|
+  | a function or method `may_throw` proves clean | yes |
+  | one that may raise | no |
+  | a value of the C ABI, a bare code address | yes |
+  | a closure, a trait slot, an unresolved body | no |
+
 The pass is the sole writer of `HirCallExpr.effect.tail_position`. It first resets
 every call to `TailPosition::No`, then stamps `TailPosition::Tail` on each
 recognised site. Its rerun after the analyses-phase rewrites (`tail_call_post_fault`)
@@ -64,7 +74,8 @@ forwarded read-only parameters.
 
 - `ReturnedCallTakesOnlyScalars` when every argument is a by-value scalar;
 - `ReturnedCallTakesNothingFromThisFrame` when at least one is a forwarded read-only parameter and the rest are scalars;
-- or the refusal `ArgumentNotByValueScalar` naming the first argument that is neither.
+- the refusal `ArgumentNotByValueScalar`, naming the first argument that is neither;
+- or the refusal `ReturnedCallMayRaise`, when the check that follows the call needs this frame.
 
 The verdict (`TailVerdict`, `crates/2-sema/axle_sema_passes/src/hir_analyses/effects/tail_call/verdict.rs`) is one value the stamp and the line both read. Each run files under its own row label, `tail_call` or `tail_call_post_fault`.
 
