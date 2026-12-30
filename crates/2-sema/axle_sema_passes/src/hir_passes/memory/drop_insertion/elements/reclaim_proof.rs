@@ -17,7 +17,8 @@
 //!   (`arr[i][j]`, `arr[i].length`, `arr[i][j] = …`);
 //! - a statement-position `arr[i] = <fresh unique owner>`;
 //! - a `drop arr[i]` that empties its slot;
-//! - for a field, a whole-field store of a fresh, slot-owning buffer.
+//! - for a field, a whole-field store of a fresh, slot-owning buffer, made here or by a
+//!   function that hands its objects over with it.
 //!
 //! Everything else refuses the place.
 //!
@@ -39,6 +40,7 @@ use axle_sema_facts::place::escape::FrameEscapes;
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
 use self::named_slots::HandedOut;
+use super::owned_array_producers::OwnedArrayProducers;
 use super::slot_values::SlotValues;
 use super::unrowed_kinds::stmt_kinds_without_row;
 
@@ -70,6 +72,8 @@ pub(super) struct OwnershipScan<'a> {
     /// What a call hands the caller — a resolved callee's verdict, or the join
     /// over every body a trait dispatch may run.
     pub(super) callees: CalleeReturns<'a>,
+    /// The callees that hand back an array with its objects.
+    pub(super) owned_arrays: &'a OwnedArrayProducers,
     /// Which stored values a slot becomes the only holder of.
     pub(super) slot_values: SlotValues<'a>,
     pub(super) rejected: &'a mut HashSet<Place>,
@@ -111,8 +115,17 @@ impl OwnershipScan<'_> {
                 .all(|element| self.slot_values.moves_in(element)),
             BufferFill::LocalRead(local) => self.slot_values.takes_local(local),
             BufferFill::ParamRead(param) => self.slot_values.takes_param(param),
-            BufferFill::Awaited | BufferFill::Other => false,
+            BufferFill::Awaited | BufferFill::Other => self.is_filled_by_its_callee(value),
         }
+    }
+
+    /// `true` when `value` is the result of a call whose callee keeps no name for an
+    /// object it put in the array.
+    fn is_filled_by_its_callee(&self, value: &HirExpr) -> bool {
+        value.produced_by_call().is_some_and(|result| {
+            self.owned_arrays
+                .call_returns(&result.call.target, self.callees.facts)
+        })
     }
 
     /// Refuse a place this body both names an object of and stores into: the name may

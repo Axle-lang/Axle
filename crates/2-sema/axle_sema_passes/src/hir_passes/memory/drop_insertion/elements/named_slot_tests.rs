@@ -1,6 +1,6 @@
 //! A name for the object in a slot of a field, off real front-end output: the store into
 //! the slot, or over the whole array, releases what it displaces only where no name still
-//! leads into it.
+//! leads into it, and only where every array ever stored holds its objects alone.
 
 use axle_hir::program::HirProgram;
 use axle_hir::stmt::HirStmtKind;
@@ -43,6 +43,57 @@ fn slot_store_releases_beside(body: &str) -> bool {
 fn array_store_releases_beside(body: &str) -> bool {
     let program = program_of("h.kids = new Card[2];", body);
     FreeArrays::of(&program, "replace").walking == 1
+}
+
+/// Whether `h.kids = <second>` releases the cards of an array that is `<first>`.
+fn replacing_releases(first: &str, second: &str) -> bool {
+    let program = tests::analyze_code_uninlined(&format!(
+        "class Card {{ pub v : i32; Card(v : i32) {{ self.v = v; }} }}
+fn pair(k : i32) : Card[] {{ let p : Card[] = new Card[2]; p[0] = new Card(k); p[1] = new Card(k + 1); return p; }}
+fn made(k : i32) : Card {{ return new Card(k); }}
+class Spare {{ pub card : Card; Spare() {{ self.card = new Card(9); }} }}
+fn held(s : Spare) : Card {{ return s.card; }}
+fn listed(k : i32) : Card[] {{ return [new Card(k), new Card(k + 1)]; }}
+fn relayed(k : i32) : Card[] {{ return pair(k); }}
+fn grown(old : Card[]) : Card[] {{ let p : Card[] = new Card[4]; for (i of 0..old.length) {{ p[i] = old[i]; }} return p; }}
+fn same(old : Card[], c : bool) : Card[] {{ if (c) {{ return old; }} return pair(5); }}
+class Holder {{ pub kids : Card[]; Holder(c : bool) {{ self.kids = {first}; }} }}
+fn replace(mut h : Holder, s : Spare, c : bool) : void {{ h.kids = {second}; }}
+fn main() : i32 {{ return 0; }}"
+    ));
+    FreeArrays::of(&program, "replace").walking == 1
+}
+
+/// An array a function filled with objects of its own is as good as one filled in place,
+/// whichever of the two the field held first.
+#[test]
+fn test_replaced_array_a_function_filled_is_released_with_its_objects() {
+    let filled = [
+        "pair(1)",
+        "listed(1)",
+        "relayed(1)",
+        "c ? pair(1) : listed(3)",
+        "c ? relayed(1) : pair(2)",
+    ];
+    for array in filled {
+        assert!(replacing_releases("new Card[2]", array), "{array}");
+        assert!(replacing_releases(array, "new Card[2]"), "{array}");
+        assert!(replacing_releases(array, array), "{array}");
+    }
+}
+
+/// A function that hands on what the field already holds keeps every release back.
+#[test]
+fn test_replaced_array_a_function_filled_from_the_field_is_left_alone() {
+    let from_the_field = [
+        "grown(h.kids)",
+        "same(h.kids, c)",
+        "c ? pair(1) : grown(h.kids)",
+    ];
+    for array in from_the_field {
+        assert!(!replacing_releases("new Card[2]", array), "{array}");
+        assert!(!replacing_releases("pair(1)", array), "{array}");
+    }
 }
 
 #[test]

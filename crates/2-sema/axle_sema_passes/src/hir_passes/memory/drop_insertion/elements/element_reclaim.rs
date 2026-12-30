@@ -46,6 +46,7 @@ use axle_sema_facts::ownership::sole_use_params::SoleUseParams;
 use axle_sema_facts::place::escape::{trivial_struct_types, FrameEscapes, FrameFacts};
 
 use crate::hir_passes::memory::caller_reach::{FieldPart, FieldWriters, ViewLife};
+use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::OwnedArrayProducers;
 use crate::hir_passes::memory::drop_insertion::elements::reclaim_proof::{
     NamedSlot, OwnershipScan, Place,
 };
@@ -64,6 +65,7 @@ pub(in super::super) struct ElementProofInputs<'a> {
     pub(in super::super) ownership: &'a OwnershipFacts,
     pub(in super::super) returns_fresh: &'a [ReturnedStorage],
     pub(in super::super) dispatch: &'a TraitDispatch,
+    pub(in super::super) owned_arrays: &'a OwnedArrayProducers,
     pub(in super::super) clean_move_ins: &'a CleanMoveIns,
     pub(in super::super) writers: &'a FieldWriters,
 }
@@ -127,6 +129,7 @@ impl ElementProofInputs<'_> {
             ownership,
             returns_fresh,
             dispatch,
+            owned_arrays,
             clean_move_ins,
             writers,
         } = self;
@@ -157,6 +160,7 @@ impl ElementProofInputs<'_> {
             let mut scan = OwnershipScan {
                 candidates,
                 callees,
+                owned_arrays,
                 slot_values: SlotValues::of(callees, clean_move_ins.in_body(f), own_params.ids()),
                 rejected: &mut rejected,
                 body_returns_unit: matches!(f.return_type, HirType::Unit),
@@ -214,6 +218,8 @@ impl LocalElementOwners {
         let mut scan = OwnershipScan {
             candidates: &candidates,
             callees,
+            // Only a store over a whole field reads them.
+            owned_arrays: &OwnedArrayProducers::default(),
             slot_values: SlotValues::of(callees, clean_temps, own_params.ids()),
             rejected: &mut rejected,
             body_returns_unit: matches!(f.return_type, HirType::Unit),
@@ -591,6 +597,7 @@ mod tests {
                 ownership: &ownership,
                 returns_fresh: &[],
                 dispatch: &TraitDispatch::default(),
+                owned_arrays: &OwnedArrayProducers::default(),
                 clean_move_ins: &CleanMoveIns::of(program, &ownership, &NoPremises),
                 writers: &writers,
             },

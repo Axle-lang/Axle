@@ -154,8 +154,14 @@ so `elements/element_reclaim.rs` admits a buffer only when its slots are
   what `n` names;
 - a statement-position `arr[i] = <fresh unique owner>`, at an index that reads
   the same twice — a name, a literal, or arithmetic over those;
-- for a field, a whole-field store of a fresh, slot-owning buffer (`new T[n]`,
-  or a literal every element of which is fresh).
+- for a field, a whole-field store of a fresh, slot-owning buffer:
+
+  | Stored | Slot-owning |
+  |---|---|
+  | `new T[n]`, a literal every element of which is fresh | yes |
+  | `pair(k)`, a callee `OwnedArrayProducers` proved to hand its objects over | yes |
+  | `c ? pair(k) : new T[n]` | when every value it may be is |
+  | `pool.row()`, whose objects stay with the pool, `grown(self.kids)`, which copies them | no |
 
 One read is admitted: `let k = arr[i]` bound to a local that cannot escape the
 frame (`NamedSlot`). The binding is a borrow that dies with

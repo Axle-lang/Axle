@@ -1,0 +1,54 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: -0 -1 made
+// EXPECTED_STDOUT: -10 -11 listed
+// EXPECTED_STDOUT: -20 -21 chosen
+// EXPECTED_STDOUT: -40 -41 end
+// ALLOC_BALANCED
+
+// The table is the only holder of the objects a function put in its array: they go with the
+// array when another replaces it.
+class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    drop() { print("-${self.v} "); }
+}
+
+@inline(never)
+fn pair(first : i32) : Node[] {
+    let nodes : Node[] = new Node[2];
+    nodes[0] = new Node(first);
+    nodes[1] = new Node(first + 1);
+    return nodes;
+}
+
+@inline(never)
+fn listed(first : i32) : Node[] {
+    return [new Node(first), new Node(first + 1)];
+}
+
+class Table {
+    nodes : Node[];
+    Table() { self.nodes = pair(0); }
+
+    @inline(never)
+    pub fn renew(mut self, step : i32) : void {
+        if (step == 0) {
+            self.nodes = listed(10);
+            return;
+        }
+        self.nodes = step == 1 ? pair(20) : listed(40);
+    }
+}
+
+fn main() : i32 {
+    var table = new Table();
+    table.renew(0);
+    println("made");
+    table.renew(1);
+    println("listed");
+    table.renew(2);
+    println("chosen");
+    drop table;
+    println("end");
+    return 0;
+}
