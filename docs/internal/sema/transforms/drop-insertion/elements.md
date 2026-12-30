@@ -325,7 +325,8 @@ The element proof clears exactly this `return` and the walk takes out exactly
 the slots the proof cleared: both ask `elements/taken_element.rs`
 (`TakenElement`), so a walked buffer never reaches the chain still holding the
 returned object. The slot must be spelled twice to the same place, a bare array
-and an index that is a literal or a name, and hold an object pointer.
+and an index made of names, literals and arithmetic that cannot trap
+(`arr[n + 1]`), and hold an object pointer.
 
 The caller then owns the object, and `program/returns_fresh` says so. The arrays
 each body walks are only known once the element verdicts are, so the prelude
@@ -359,7 +360,7 @@ grouped name.
 
 | Item | State | Where it would plug in |
 |---|---|---|
-| `return arr[i]` at a computed index, or an element bound to a local and returned through it | The element read leaves the proof and the exit retains the whole array: nothing is freed | a take-out that evaluates the index once |
+| `return arr[i]` at an index that calls or may trap, or an element bound to a local and returned through it | The element read leaves the proof and the exit retains the whole array: nothing is freed | a take-out that evaluates the index once |
 | A buffer re-bound under a branch or in a loop while a second name holds the old one | The stored name keeps the old value's release, and a value a store displaces leaks | a release conditional on the store having run |
 | An element store into a buffer `element_reclaim` refuses (an element read or alias anywhere, a non-fresh value, an effectful index) | The displaced object leaks until teardown; nothing is freed twice | the `elements/element_reclaim.rs` rows |
 

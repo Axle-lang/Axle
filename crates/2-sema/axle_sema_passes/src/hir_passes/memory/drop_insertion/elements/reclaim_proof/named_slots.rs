@@ -9,6 +9,25 @@ use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue};
 
 use super::{OwnershipScan, Place};
 
+/// `arr[i].f`: one field read through a slot of a candidate.
+pub(in super::super) struct ProjectedElement<'e> {
+    /// The candidate.
+    pub(in super::super) place: Place,
+    /// The slot's index.
+    pub(in super::super) index: &'e HirExpr,
+    /// What the read leaves in the reader's hands.
+    pub(super) handed_out: HandedOut,
+}
+
+/// What a field read hands its reader.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HandedOut {
+    /// A value of its own, read from the slot again at every use.
+    Copy,
+    /// A pointer into the slot's object, which a release of it would dangle.
+    Storage,
+}
+
 impl OwnershipScan<'_> {
     /// The candidate place an expression names outright, if any.
     pub(in super::super) fn place(&self, expr: &HirExpr) -> Option<Place> {
@@ -41,8 +60,8 @@ impl OwnershipScan<'_> {
     }
 
     /// The candidate whose slot a `drop` of `operand` empties, asked with the
-    /// predicate `bindings::explicit_free` clears on: the index is then a
-    /// literal or a bare name, which has nothing left to visit.
+    /// predicate `bindings::explicit_free` clears on: the index is then made of
+    /// names and literals, which leaves nothing to visit.
     pub(super) fn emptied_slot(&self, operand: &HirExpr) -> Option<Place> {
         let HirExprKind::Index(slot) = &operand.kind else {
             return None;
@@ -89,14 +108,11 @@ impl OwnershipScan<'_> {
         self.element_read(receiver).map(|(_, idx)| idx)
     }
 
-    /// `Some((place, index, names_storage))` when `expr` reads one field of a
-    /// candidate's slot object. A scalar field is a copied value re-read from
-    /// the slot at every use; a field that names storage hands out a pointer the
-    /// release would dangle, so the caller refuses it.
+    /// The read `expr` makes of one field of a candidate's slot object.
     pub(in super::super) fn projected_element<'e>(
         &self,
         expr: &'e HirExpr,
-    ) -> Option<(Place, &'e HirExpr, bool)> {
+    ) -> Option<ProjectedElement<'e>> {
         let (HirExprKind::Field(field) | HirExprKind::SafeField(field)) = &expr.kind else {
             return None;
         };
@@ -104,7 +120,14 @@ impl OwnershipScan<'_> {
         // `can_carry_storage` already includes `names_heap_storage`, and adds a
         // struct value, which can carry the pointers its own fields hold: the
         // same reading a fresh struct literal is judged by.
-        let view = expr.ty.can_carry_storage();
-        Some((place, idx, view))
+        let handed_out = match expr.ty.can_carry_storage() {
+            true => HandedOut::Storage,
+            false => HandedOut::Copy,
+        };
+        Some(ProjectedElement {
+            place,
+            index: idx,
+            handed_out,
+        })
     }
 }

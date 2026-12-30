@@ -27,7 +27,7 @@ impl OwnershipScan<'_> {
     ) -> Option<(Place, &'e HirExpr, Option<&'e HirExpr>)> {
         let through = expr.scalar_read_through_buffer()?;
         let (place, idx) = match self.projected_element(through.buffer) {
-            Some((place, idx, _)) => (place, idx),
+            Some(read) => (read.place, read.index),
             None => self.element_read(through.buffer)?,
         };
         Some((place, idx, through.index))

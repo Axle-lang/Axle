@@ -1,5 +1,5 @@
 // EXPECTED_EXIT: 0
-// ALLOC_UNBALANCED: a string or an element shared with a container is not released
+// ALLOC_BALANCED
 // A `Shared<U>` stored into a heap array element is co-ownership, refcounted
 // soundly: `refcount_balance` emits a `RefcountInc` at the `arr[i] = shared`
 // store, and the array's scope-exit per-element `FreeArray { RefcountDec }`
@@ -33,14 +33,8 @@ class Guard {
     }
 }
 
-fn main() : i32 {
-    var cell : i64 = 0;
-    unsafe {
-        cell = libc_malloc(4) as i64;
-        var i : ptr<i32> = cell as ptr<i32>;
-        *i = 0;
-    }
-
+@inline(never)
+fn co_owned(cell : i64) : i32 {
     let p : Shared<Guard> = share new Guard(cell); // count 1
     {
         var arr : Shared<Guard>[] = new Shared<Guard>[2];
@@ -59,4 +53,22 @@ fn main() : i32 {
     if (v != 77) { return 90; }       // freed early (missing store-inc)
     if (seen_mid != 0) { return 91; } // dropped prematurely
     return 0;
+}
+
+fn main() : i32 {
+    var cell : i64 = 0;
+    unsafe {
+        cell = libc_malloc(4) as i64;
+        var i : ptr<i32> = cell as ptr<i32>;
+        *i = 0;
+    }
+    let verdict = co_owned(cell);
+    var dropped : i32 = 0;
+    unsafe {
+        let r : ptr<i32> = cell as ptr<i32>;
+        dropped = *r;
+        libc_free(cell as ptr);
+    }
+    if (dropped != 1) { return 92; } // the last handle runs `drop` once
+    return verdict;
 }

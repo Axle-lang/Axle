@@ -113,7 +113,7 @@ fn main() : i32 {{
 }
 
 #[test]
-fn test_disqualify_returned_computed_slot_walks_nothing() {
+fn test_disqualify_returned_computed_slot_walks_the_others() {
     let program = tests::analyze_code_uninlined(&format!(
         "{MK}@inline(never)
 fn shifted(i : i32) : Node {{
@@ -126,7 +126,7 @@ fn main() : i32 {{
 }}
 "
     ));
-    assert_eq!(FreeArrays::of(&program, "shifted").walking, 0);
+    assert_eq!(FreeArrays::of(&program, "shifted").walking, 1);
 }
 
 /// An array of arrays whose slots this body filled with fresh buffers, and

@@ -43,8 +43,8 @@ impl HirExpr {
 impl HirIndexExpr {
     /// `true` when the access names a slot that stays the same slot if its
     /// address is spelled again: the array is a bare local or parameter, or a
-    /// field of one or of `self`, and the index a literal or a bare local or
-    /// parameter.
+    /// field of one or of `self`, and the index a value of names and literals
+    /// that evaluating again changes nothing about (`a[n + 1]`).
     ///
     /// A statement that releases such a slot can follow it with a store that
     /// empties it, without evaluating anything twice. Any other spelling
@@ -55,7 +55,7 @@ impl HirIndexExpr {
             Some(PlaceRef::Field(field)) => field.receiver.is_pure_leaf(),
             Some(_) | None => false,
         };
-        (array_of_a_field || self.names_a_slot_of_a_binding()) && self.idx.names_a_fixed_index()
+        (array_of_a_field || self.names_a_slot_of_a_binding()) && self.idx.is_repeatable_operand()
     }
 
     /// `true` when the array indexed is a bare local or parameter, which a body
@@ -81,25 +81,18 @@ impl HirExpr {
             Some(_) | None => false,
         }
     }
-
-    /// `true` when this index is a literal or a bare local or parameter:
-    /// spelling it again runs nothing.
-    fn names_a_fixed_index(&self) -> bool {
-        matches!(self.kind, HirExprKind::IntLiteral(_))
-            || self.reads_local().is_some()
-            || self.reads_param().is_some()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId, ParamId, TypeId};
+    use axle_hir_core::ops::ArithOp;
     use axle_hir_core::positions::FieldIndex;
     use axle_hir_core::ty::ArraySize;
     use axle_hir_core::verdict::{AccessBytes, LoadAbiAttrs};
 
-    use crate::expr::HirFieldExpr;
+    use crate::expr::{HirArithBinary, HirFieldExpr};
 
     use super::*;
 
@@ -247,7 +240,23 @@ mod tests {
     }
 
     #[test]
-    fn test_names_a_stable_slot_refuses_an_index_that_is_computed() {
+    fn test_names_a_stable_slot_of_an_index_computed_from_names() {
+        let next = HirExprKind::ArithBinary(HirArithBinary {
+            op: ArithOp::Add,
+            lhs: Box::new(node(HirExprKind::Local(HANDLE), HirType::I64)),
+            rhs: Box::new(node(HirExprKind::IntLiteral(1), HirType::I64)),
+            unified_ty: HirType::I64,
+            signedness: Default::default(),
+            div: None,
+            exactness: Default::default(),
+        });
+        let array = node(HirExprKind::Local(HANDLE), array_ty());
+        assert!(slot_of(array, next).names_a_stable_slot());
+    }
+
+    /// A field can be written between the two spellings.
+    #[test]
+    fn test_names_a_stable_slot_refuses_an_index_read_from_memory() {
         let computed = field_of(object(HirExprKind::SelfExpr)).kind;
         for array in [
             node(HirExprKind::Local(HANDLE), array_ty()),

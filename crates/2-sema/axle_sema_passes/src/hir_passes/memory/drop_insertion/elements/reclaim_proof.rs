@@ -38,6 +38,7 @@ use axle_sema_facts::place::escape::FrameEscapes;
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
+use self::named_slots::HandedOut;
 use super::slot_values::SlotValues;
 use super::unrowed_kinds::stmt_kinds_without_row;
 
@@ -106,12 +107,6 @@ impl OwnershipScan<'_> {
     fn reject_local_if_candidate(&mut self, local: LocalId) {
         if self.candidates.contains(&Place::Local(local)) {
             self.reject(Place::Local(local));
-        }
-    }
-
-    fn reject_projected(&mut self, place: Place, names_storage: bool) {
-        if names_storage {
-            self.reject(place);
         }
     }
 
@@ -258,12 +253,12 @@ impl HirVisit for OwnershipScan<'_> {
             return;
         }
 
-        // A scalar field of a slot's object is re-read from the slot at every
-        // use; a field that names storage is a borrowed view the release would
-        // dangle.
-        if let Some((place, idx, names_storage)) = self.projected_element(expr) {
-            self.reject_projected(place, names_storage);
-            self.visit_expr(idx);
+        if let Some(read) = self.projected_element(expr) {
+            match read.handed_out {
+                HandedOut::Copy => {}
+                HandedOut::Storage => self.reject(read.place),
+            }
+            self.visit_expr(read.index);
             return;
         }
 
