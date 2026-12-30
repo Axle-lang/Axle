@@ -11,15 +11,18 @@ use crate::tests::{analyze_code_uninlined, user_fn};
 
 /// Each maker loops, so no inliner turns the call into the allocation behind it.
 const MAKERS: &str = "class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() {} }
+struct Spot { x : i32; }
 class Held {
     pub item : Node;
     Held() { self.item = new Node(1); }
     pub fn view(self) : Node { return self.item; }
+    pub fn spot(self) : Spot { return Spot { x: turns(self.item.v) }; }
 }
 fn turns(n : i32) : i32 { var k = 0; while (k < n) { k = k + 1; } return k; }
 fn made(n : i32) : Node !Exception { if (n > 9) { throw Exception(\"m\"); } return new Node(turns(n)); }
 fn counted(n : i32) : i32 !Exception { if (n > 9) { throw Exception(\"m\"); } return turns(n); }
 fn both(a : Node, b : Node) : i32 { return a.v + b.v; }
+fn beside(a : Spot, b : Node) : i32 { return a.x + b.v; }
 fn read(a : Node) : i32 { return a.v; }
 ";
 
@@ -151,11 +154,19 @@ fn test_opened_block_leaves_a_caught_number_where_it_is() {
     );
 }
 
-/// `held.view()` runs first and cannot be copied into a name.
+/// `held.spot()` runs first and is not copied into a name.
 #[test]
 fn test_opened_block_stays_behind_an_operand_that_keeps_its_place() {
-    let behind = "return both(held.view(), made(n) catch _ { new Node(3); });";
+    let behind = "return beside(held.spot(), made(n) catch _ { new Node(3); });";
     assert_eq!(closed_blocks(behind), 1);
+}
+
+/// `held.view()` is named ahead, since the block may release what it looks at: the block
+/// follows it.
+#[test]
+fn test_opened_block_follows_a_look_that_is_named() {
+    let behind = "return both(held.view(), made(n) catch _ { new Node(3); });";
+    assert_eq!(closed_blocks(behind), 0);
 }
 
 /// How many values `job` with `body` still takes out of a `match` or a `?:`.

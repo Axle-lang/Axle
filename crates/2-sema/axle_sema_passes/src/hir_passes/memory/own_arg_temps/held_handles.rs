@@ -18,7 +18,7 @@
 use axle_hir::expr::HirExpr;
 use axle_hir::stmt::HirStmt;
 
-use super::operand::Operand;
+use super::operand::{Hold, Operand};
 use super::{Binder, ProgramFacts};
 
 /// Whether the object behind an operand outlives its use.
@@ -36,6 +36,14 @@ impl HolderDuringUse {
         match releases_a_holder {
             true => Self::MayBeReleased,
             false => Self::Stays,
+        }
+    }
+
+    /// What happens when `self` runs, then `next`.
+    fn or(self, next: Self) -> Self {
+        match self {
+            Self::MayBeReleased => Self::MayBeReleased,
+            Self::Stays => next,
         }
     }
 }
@@ -59,41 +67,69 @@ impl Binder<'_> {
 
     /// [`Self::name_the_handle`] for an operand that cannot move: the name is declared ahead of
     /// the statement, and takes the handle where the operand stands.
-    pub(super) fn name_the_handle_behind_a_pin(&mut self, lent: &mut HirExpr) -> Option<HirStmt> {
-        let name = lent
-            .handle_read_through_mut()
-            .map(|handle| self.fill_in_place(handle));
+    pub(super) fn name_the_handle_behind_a_pin(&mut self, lent: &mut HirExpr) -> Vec<HirStmt> {
+        let decls = match lent.handle_read_through_mut() {
+            Some(handle) => vec![self.fill_in_place(handle)],
+            None => Vec::new(),
+        };
         self.name_inside(lent);
-        name
+        decls
     }
 
-    /// [`HolderDuringUse`] of each operand, `at_use` being what the operation itself
-    /// does. An operand that is read through no stored handle is not asked about.
-    pub(super) fn holders_after_each(
-        &self,
-        operands: &[Operand<'_>],
-        at_use: HolderDuringUse,
-    ) -> Vec<HolderDuringUse> {
-        let handles: Vec<bool> = operands
-            .iter()
-            .map(|operand| operand.is_lent_through_a_stored_handle())
-            .collect();
-        let Some(first) = handles.iter().position(|&handle| handle) else {
-            return vec![HolderDuringUse::Stays; operands.len()];
-        };
-        let mut during = vec![at_use; operands.len()];
-        for index in (first + 1..operands.len()).rev() {
-            let evaluated = &*operands[index].expr;
-            let released = during[index] == HolderDuringUse::MayBeReleased
-                || self
-                    .known
-                    .reach
-                    .evaluation_releases_a_holder(evaluated, self.known.facts);
-            if released {
-                during[index - 1] = HolderDuringUse::MayBeReleased;
-            }
+    /// What each operand needs to stay readable until the operation is over.
+    ///
+    /// ```text
+    ///  join(h.part, h.replace(8))     read backwards:
+    ///
+    ///  h.replace(8)                   nothing runs after it
+    ///  h.part                         `replace` runs after it, and may free the part
+    /// ```
+    ///
+    /// `at_use` is what the operation itself does to the objects its operands are read from.
+    pub(super) fn holds_of(&self, operands: &[Operand<'_>], at_use: HolderDuringUse) -> Vec<Hold> {
+        if !operands.iter().any(|operand| self.is_borrowed(operand)) {
+            return vec![Hold::Nothing; operands.len()];
         }
-        during
+
+        let mut holds = Vec::with_capacity(operands.len());
+        let mut later = HolderDuringUse::Stays;
+        for operand in operands.iter().rev() {
+            holds.push(self.hold_of(operand, later, at_use));
+            later = later.or(self.holders_during_evaluation_of(operand.expr));
+        }
+        holds.reverse();
+        holds
+    }
+
+    /// Whether `operand` is read from something another owner may release.
+    fn is_borrowed(&self, operand: &Operand<'_>) -> bool {
+        operand.is_lent_through_a_stored_handle() || self.is_a_look_at_a_stored_object(operand)
+    }
+
+    /// What `operand` needs, when the operands evaluated after it do `later` to the objects
+    /// others hold, and the operation does `at_use`.
+    fn hold_of(
+        &self,
+        operand: &Operand<'_>,
+        later: HolderDuringUse,
+        at_use: HolderDuringUse,
+    ) -> Hold {
+        if later == HolderDuringUse::MayBeReleased && self.is_a_look_at_a_stored_object(operand) {
+            return Hold::Itself;
+        }
+        let its_handle = match operand.is_lent_through_a_stored_handle() {
+            true => Hold::ItsHandle,
+            false => Hold::Nothing,
+        };
+        match later.or(at_use) {
+            HolderDuringUse::MayBeReleased => its_handle,
+            HolderDuringUse::Stays => Hold::Nothing,
+        }
+    }
+
+    fn holders_during_evaluation_of(&self, operand: &HirExpr) -> HolderDuringUse {
+        let ProgramFacts { reach, facts, .. } = self.known;
+        HolderDuringUse::of_call(reach.evaluation_releases_a_holder(operand, facts))
     }
 }
 

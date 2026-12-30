@@ -29,7 +29,7 @@ use axle_hir::stmt::HirStmt;
 use axle_hir::visitor::HirStmtRewrite;
 
 use super::held_handles::HolderDuringUse;
-use super::operand::{Operand, ReleasedBy, Residue, Turn};
+use super::operand::{Hold, Operand, ReleasedBy, Residue, Turn};
 use super::{ArgsOwner, Binder};
 
 /// Whether a store reads the place it writes before its value is evaluated.
@@ -280,16 +280,18 @@ impl Binder<'_> {
         let mut pinned = false;
         for turn in turns {
             if pinned {
-                decls.extend(match turn.lends_a_handle {
-                    true => self.name_the_handle_behind_a_pin(turn.operand.expr),
-                    false => self.name_behind_a_pin(turn.operand),
+                decls.extend(match turn.hold {
+                    Hold::Nothing => self.name_behind_a_pin(turn.operand).into_iter().collect(),
+                    Hold::ItsHandle => self.name_the_handle_behind_a_pin(turn.operand.expr),
+                    Hold::Itself => self.name_the_object_behind_a_pin(turn.operand.expr),
                 });
                 continue;
             }
             let expr = turn.operand.expr;
-            let lifted = match turn.lends_a_handle {
-                true => self.name_the_handle(expr),
-                false => self.lift_at(expr, turn.lifted_for),
+            let lifted = match turn.hold {
+                Hold::Nothing => self.lift_at(expr, turn.lifted_for),
+                Hold::ItsHandle => self.name_the_handle(expr),
+                Hold::Itself => self.name_the_object(expr),
             };
             if !lifted.is_empty() {
                 for acting in acting_before.drain(..) {
@@ -308,21 +310,20 @@ impl Binder<'_> {
 
     /// `operands`, each with what the ones after it and the operation do to it.
     fn turns_of<'e>(&self, operands: Vec<Operand<'e>>, at_use: HolderDuringUse) -> Vec<Turn<'e>> {
-        let holders = self.holders_after_each(&operands, at_use);
+        let holds = self.holds_of(&operands, at_use);
         let last_raise = self.last_that_may_raise(&operands);
         let written_later = BindingWrites::after_each(
             operands.iter().map(|operand| &*operand.expr),
             BindingWrites::default(),
         );
-        let after_each = holders.into_iter().zip(written_later);
+        let after_each = holds.into_iter().zip(written_later);
         let turns = operands.into_iter().zip(after_each).enumerate();
         turns
-            .map(|(index, (operand, (holder, written_later)))| {
+            .map(|(index, (operand, (hold, written_later)))| {
                 let waits_for_a_raise = last_raise.is_some_and(|raise| index < raise);
                 let is_kept = waits_for_a_raise && Self::is_kept_by_the_object_made(&operand);
                 Turn {
-                    lends_a_handle: operand.is_lent_through_a_stored_handle()
-                        && holder == HolderDuringUse::MayBeReleased,
+                    hold,
                     lifted_for: match is_kept {
                         true => Some(ArgsOwner::Call),
                         false => operand.handed_to,

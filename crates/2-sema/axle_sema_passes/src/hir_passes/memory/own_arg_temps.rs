@@ -13,6 +13,7 @@ mod emptied_slot;
 mod filled_in_place;
 mod given_by_an_arm;
 mod held_handles;
+mod held_objects;
 mod held_views;
 mod in_place;
 mod opened_block;
@@ -952,19 +953,41 @@ fn main() : i32 { return chain() - 3; }
         )
     }
 
-    /// `slots[i].m(make())`: the receiver read can throw, so lifting `make()`
-    /// ahead of it would run the allocation first. Only its name goes ahead.
+    /// `slots[i].m(make())`, for slots of type `element`.
+    fn a_made_argument_after_a_slot_of(element: HirType) -> HirExpr {
+        let mut call = a_method_call(method_target(), indexed(element));
+        if let HirExprKind::Call(method) = &mut call.kind {
+            method.args[1] = a_call(Vec::new(), shared_ty());
+        }
+        call
+    }
+
+    /// The receiver read can throw, so lifting `make()` ahead of it would run the
+    /// allocation first. Only its name goes ahead.
     #[test]
     fn test_bind_args_fills_in_place_past_a_receiver_that_can_throw() {
-        let mut call = a_method_call(method_target(), indexed(object_ty()));
-        call = match call.kind {
-            HirExprKind::Call(mut c) => {
-                c.args[1] = a_call(Vec::new(), shared_ty());
-                node(HirExprKind::Call(c), HirType::I32)
-            }
-            other => node(other, HirType::I32),
-        };
+        let mut call = a_made_argument_after_a_slot_of(HirType::String);
         assert_waits_at_null(&bind(&mut call));
+    }
+
+    /// `make()` may release the object of the slot: the slot is read into a name first,
+    /// and the object is made after it, as written.
+    #[test]
+    fn test_bind_args_reads_a_slot_into_a_name_before_a_call_that_may_release_it() {
+        let mut call = a_made_argument_after_a_slot_of(object_ty());
+        let decls = bind(&mut call);
+        let starts: Vec<&HirExprKind> = decls
+            .iter()
+            .filter_map(|decl| match &decl.kind {
+                HirStmtKind::VariableDecl(decl) => decl.init.as_ref(),
+                _ => None,
+            })
+            .map(|init| &init.kind)
+            .collect();
+        assert!(
+            matches!(starts[..], [HirExprKind::Index(_), HirExprKind::Call(_)]),
+            "{starts:?}"
+        );
     }
 
     /// The one declaration made names a value that is made later.

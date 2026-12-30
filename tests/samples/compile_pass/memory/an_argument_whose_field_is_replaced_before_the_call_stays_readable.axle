@@ -1,0 +1,117 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: field 78 accessor 78 inner 78 receiver 78
+// EXPECTED_STDOUT: array 78 maybe 78 struct 78 enum 78
+// EXPECTED_STDOUT: element 78 twice 148 end 8
+// ALLOC_UNBALANCED: an object a caller still reads is kept by the store that replaces it, in another function
+//
+// Arguments are evaluated in order. The first one looks at an object a field holds, and the
+// second one stores another object over that field, before the function reads the first.
+
+class Part {
+    pub v : i32;
+
+    Part(v : i32) {
+        self.v = v;
+    }
+    pub fn me(self) : Part {
+        return self;
+    }
+    pub fn plus(self, n : i32) : i32 {
+        return self.v * 10 + n;
+    }
+    drop() {
+        self.v = 0;
+    }
+}
+
+struct Pack {
+    pub part : Part;
+}
+
+enum Slot {
+    Empty,
+    Full(Part)
+}
+
+class Holder {
+    pub part : Part;
+    pub maybe : Part | null;
+    pub parts : Part[];
+    pub pack : Pack;
+    pub slot : Slot;
+
+    Holder(v : i32) {
+        self.part = new Part(v);
+        self.maybe = new Part(v);
+        self.parts = [new Part(v)];
+        self.pack = Pack { part: new Part(v) };
+        self.slot = Slot::Full(new Part(v));
+    }
+    pub fn look(self) : Part {
+        return self.part;
+    }
+    @inline(never)
+    pub fn replace(mut self, v : i32) : i32 {
+        self.part = new Part(v);
+        self.maybe = new Part(v);
+        self.parts = [new Part(v)];
+        self.pack = Pack { part: new Part(v) };
+        self.slot = Slot::Full(new Part(v));
+        return v;
+    }
+}
+
+@inline(never)
+fn join(part : Part, n : i32) : i32 {
+    return part.v * 10 + n;
+}
+
+@inline(never)
+fn first(parts : Part[], n : i32) : i32 {
+    return parts[0].v * 10 + n;
+}
+
+@inline(never)
+fn sure(part : Part | null, n : i32) : i32 {
+    return (part?.v ?? 0) * 10 + n;
+}
+
+@inline(never)
+fn packed(pack : Pack, n : i32) : i32 {
+    return pack.part.v * 10 + n;
+}
+
+@inline(never)
+fn slotted(slot : Slot, n : i32) : i32 {
+    return match (slot) {
+        Slot::Full(part) => part.v * 10 + n,
+        Slot::Empty => 0,
+    };
+}
+
+fn main() : i32 {
+    var a = new Holder(7);
+    var b = new Holder(7);
+    var c = new Holder(7);
+    var d = new Holder(7);
+    print("field ${join(a.part, a.replace(8))} ");
+    print("accessor ${join(b.look(), b.replace(8))} ");
+    print("inner ${join(c.part.me(), c.replace(8))} ");
+    println("receiver ${d.part.plus(d.replace(8))}");
+
+    var e = new Holder(7);
+    var f = new Holder(7);
+    var g = new Holder(7);
+    var h = new Holder(7);
+    print("array ${first(e.parts, e.replace(8))} ");
+    print("maybe ${sure(f.maybe, f.replace(8))} ");
+    print("struct ${packed(g.pack, g.replace(8))} ");
+    println("enum ${slotted(h.slot, h.replace(8))}");
+
+    var i = new Holder(7);
+    var j = new Holder(7);
+    print("element ${join(i.parts[0], i.replace(8))} ");
+    print("twice ${join(j.part, join(j.part, j.replace(8)))} ");
+    println("end ${j.part.v}");
+    return 0;
+}

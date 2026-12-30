@@ -156,10 +156,12 @@ mod tests {
     /// `held.view()` acts and hands back an object of `held`: it pins the order.
     /// Each maker loops, so no inliner turns the call into the allocation.
     const MAKERS: &str = "class Node { pub n : i64; Node(n : i64) { self.n = n; } }
+struct Spot { x : i64; }
 class Held {
     item : Node;
     Held() { self.item = new Node(1); }
     pub fn view(self) : Node { return self.item; }
+    pub fn spot(self) : Spot { return Spot { x: turns(self.item.n) }; }
 }
 struct Pack { item : Node; }
 fn turns(n : i64) : i64 { var k : i64 = 0; while (k < n) { k = k + 1; } return k; }
@@ -174,6 +176,8 @@ fn with_count(a : Node, b : Shared<Node>) : i64 { return a.n + b.n; }
 fn with_row(a : Node, b : i64[]) : i64 { return a.n + b.length; }
 fn with_pack(a : Node, b : Pack) : i64 { return a.n + b.item.n; }
 fn relay(a : Node, b : Node) : Node { return make(a.n + b.n); }
+fn beside(a : Spot, b : Node) : i64 { return a.x + b.n; }
+fn relay_beside(a : Spot, b : Node) : Node { return make(a.x + b.n); }
 ";
 
     /// How the temporaries of one body were given their value.
@@ -234,7 +238,24 @@ fn relay(a : Node, b : Node) : Node { return make(a.n + b.n); }
     /// outer name, behind a pin of its own.
     #[test]
     fn test_fill_in_place_reaches_a_pin_inside_a_filled_argument() {
-        assert_filled("return both(held.view(), relay(held.view(), make(2)));", 2);
+        assert_filled(
+            "return beside(held.spot(), relay_beside(held.spot(), make(2)));",
+            2,
+        );
+    }
+
+    /// The inner argument is released before the outer call runs, so the outer look is
+    /// named first and pins nothing. The inner look still pins the object made after it.
+    #[test]
+    fn test_fill_in_place_moves_an_argument_past_a_look_that_is_named() {
+        let named = named_in("return both(held.view(), relay(held.view(), make(2)));");
+        assert_eq!(
+            named,
+            Named {
+                with_its_value: 2,
+                filled_in_place: 1
+            }
+        );
     }
 
     #[test]

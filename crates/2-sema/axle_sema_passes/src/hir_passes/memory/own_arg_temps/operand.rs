@@ -24,14 +24,24 @@ pub(super) struct Operand<'e> {
 /// An operand at its place in the sequence, with what the rest of the sequence does to it.
 pub(super) struct Turn<'e> {
     pub(super) operand: Operand<'e>,
-    /// It is lent through a stored handle that something may release before the operation
-    /// is over.
-    pub(super) lends_a_handle: bool,
+    /// What keeps its object alive until the operation is over.
+    pub(super) hold: Hold,
     /// Who takes it when it is lifted. An operand the object made would keep is the
     /// frame's as long as a later one may raise.
     pub(super) lifted_for: Option<ArgsOwner>,
     /// What the operands after it write.
     pub(super) written_later: BindingWrites,
+}
+
+/// What has to take a name for the object behind an operand to outlive its use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Hold {
+    /// Nothing: the object stays where it is, or the operand is a copy.
+    Nothing,
+    /// The counted handle it is read through.
+    ItsHandle,
+    /// The operand, and the handle it is read through when there is one.
+    Itself,
 }
 
 impl<'e> Operand<'e> {
@@ -69,9 +79,14 @@ impl<'e> Operand<'e> {
     /// is copied before the operation, whatever it was read from.
     pub(super) fn is_lent_through_a_stored_handle(&self) -> bool {
         let is_lent = self.handed_to.is_some() && !self.expr.ty.is_primitive_or_void();
-        let handle = self.expr.handle_read_through();
-        is_lent && handle.is_some_and(|handle| handle.place_step().is_some())
+        is_lent && reads_a_stored_handle(self.expr)
     }
+}
+
+/// Whether `read` goes through a handle that a field or an element holds.
+pub(super) fn reads_a_stored_handle(read: &HirExpr) -> bool {
+    let handle = read.handle_read_through();
+    handle.is_some_and(|handle| handle.place_step().is_some())
 }
 
 /// Who releases an operand that owes its release.
