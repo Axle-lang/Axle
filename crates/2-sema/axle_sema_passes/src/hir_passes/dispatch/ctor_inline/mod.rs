@@ -448,7 +448,7 @@ mod tests {
         p.types_def_mut(TypeId::new(1))
             .and_then(|d| d.class_facts_mut())
             .expect("Pair carries facts")
-            .dtor = origin;
+            .set_dtor(origin);
     }
 
     fn expr(id: u32, ty: HirType, kind: HirExprKind) -> HirExpr {

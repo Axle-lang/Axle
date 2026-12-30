@@ -56,7 +56,7 @@ pub(super) fn stamp_dtor_origins(program: &mut HirProgram, synthesised: &HashSet
             .types_def_mut(class)
             .and_then(|d| d.class_facts_mut())
         {
-            facts.dtor = origin;
+            facts.set_dtor(origin);
         }
     }
     stamp_finalization(program);
@@ -112,30 +112,12 @@ fn stamp_finalization(program: &mut HirProgram) {
         })
         .collect();
 
-    let verdicts: Vec<(TypeId, Finalization)> = own
-        .keys()
-        .map(|tid| {
-            let mut acc = own.get(tid).copied().unwrap_or_default();
-            let mut probe = bases.get(tid).copied().flatten();
-            let mut walked = 0;
-            while let Some(b) = probe {
-                walked += 1;
-                if walked > limits::MAX_INHERITANCE_DEPTH {
-                    acc = Finalization::UserEffecting;
-                    break;
-                }
-                // A base whose facts this build cannot see is an unread level
-                // of the chain, not an empty one.
-                let Some(base_own) = own.get(&b).copied() else {
-                    acc = Finalization::UserEffecting;
-                    break;
-                };
-                acc = acc.join(base_own);
-                probe = bases.get(&b).copied().flatten();
-            }
-            (*tid, acc)
-        })
-        .collect();
+    let chain = TeardownChain {
+        own: &own,
+        bases: &bases,
+    };
+    let verdicts: Vec<(TypeId, Finalization)> =
+        own.keys().map(|class| (*class, chain.of(*class))).collect();
 
     for (class, verdict) in verdicts {
         if let Some(facts) = program
@@ -148,8 +130,39 @@ fn stamp_finalization(program: &mut HirProgram) {
             // a pass that decided nothing report that it did — and "what did
             // this pass buy" stops being readable for every pass at once.
             if facts.finalization != verdict {
-                facts.finalization = verdict;
+                facts.set_finalization(verdict);
             }
+        }
+    }
+}
+
+/// What each class runs at its teardown by itself, and the class it extends.
+struct TeardownChain<'a> {
+    own: &'a HashMap<TypeId, Finalization>,
+    bases: &'a HashMap<TypeId, Option<TypeId>>,
+}
+
+impl TeardownChain<'_> {
+    /// What tearing an instance of `class` down runs, its bases included.
+    ///
+    /// A base whose facts this build cannot see is an unread level of the chain, not an
+    /// empty one: like a chain too long to follow, it may run anything.
+    fn of(&self, class: TypeId) -> Finalization {
+        let mut runs = Finalization::default();
+        let mut level = Some(class);
+        for _ in 0..=limits::MAX_INHERITANCE_DEPTH {
+            let Some(current) = level else {
+                return runs;
+            };
+            let Some(own) = self.own.get(&current) else {
+                return Finalization::UserEffecting;
+            };
+            runs = runs.join(*own);
+            level = self.bases.get(&current).copied().flatten();
+        }
+        match level {
+            None => runs,
+            Some(_) => Finalization::UserEffecting,
         }
     }
 }

@@ -687,15 +687,15 @@ src/
       mod.rs                                 291
       ops.rs                                  45
       stmt.rs                                430
-  program/                                  7605  (64 files)
+  program/                                  7615  (64 files)
     analyses_run.rs                          150
     doors.rs                                 197
     fact_doors.rs                            274
     hir_program.rs                           448
     mod.rs                                    55
     table_fingerprint.rs                     249
-    facts/                                   327  (6 files)
-      class_facts.rs                         122
+    facts/                                   337  (6 files)
+      class_facts.rs                         132
       class_invariant.rs                      56
       loop_guard.rs                           56
       mod.rs                                  12

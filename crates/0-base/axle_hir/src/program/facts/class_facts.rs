@@ -114,6 +114,16 @@ pub struct ClassFacts {
 }
 
 impl ClassFacts {
+    /// Stamp [`Self::dtor`].
+    pub fn set_dtor(&mut self, origin: DtorOrigin) {
+        self.dtor = origin;
+    }
+
+    /// Stamp [`Self::finalization`].
+    pub fn set_finalization(&mut self, verdict: Finalization) {
+        self.finalization = verdict;
+    }
+
     /// Stamp [`Self::sharing`] — the fact's one write door (CONV-040).
     pub fn set_sharing(&mut self, sharing: ClassSharing) {
         self.sharing = sharing;
