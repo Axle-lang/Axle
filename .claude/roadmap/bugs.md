@@ -95,7 +95,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1061` | `std::sys`: a long path reads as empty, `Process` loses its child | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1062` | `std::time` and `std::net`: a recursion on `i64::MIN`, probes that multiply a deadline, closes that declare what they never raise | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
 | `§1063` | The stdlib build script checks less than it claims | 🟡 | Found while writing a maths library (2026-12-05, Axle 0.24.0) |
-| `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | 🟡 | Requested by a server program |
 | `§1168` | A class with a base class never frees the array a field assignment replaces | 🟠 | Requested by a server program |
 | `§1170` | A static call on a generic class does not parse as a statement | 🟡 | Requested by a server program |
 | `§1172` | Ten shapes of plain code whose objects are never freed | 🟠 | Requested by a server program |
@@ -1995,55 +1994,6 @@ Same queue as §139, a different symptom: here the queue grows.
 **Source**: found while writing the target program of the colorless concurrency work.
 
 ## Requested by a server program
-
-### §1167 — `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) 🟡
-
-`axle build -O 1` stops with "IR-assembly invariant violated: store_at: the value is not what the address holds (the address holds %"T.Slot<Sq*>", the value is ptr)". Not reduced further: whether the list, the `spawn` or both are needed is not established.
-
-**Repro**:
-
-```axle
-use std::concurrent::{AtomicI64};
-trait Kern { fn go(mut self, i : i32) : void; }
-class Table { pub v : i32 = 1; }
-class Sq : Kern { pub n : AtomicI64; table : Shared<Table>;
-    Sq() { self.n = new AtomicI64(0); self.table = share new Table(); }
-    pub fn go(mut self, i : i32) : void { for (r of 0..30000000) { let t : Shared<Table> = self.table; self.n.addAndGet((t.v) as i64); } }
-    drop() { println("drop kernel"); } }
-class Slot<K : Kern> {
-    kernel : Shared<K>;
-    index : i32;
-    Slot(kernel : Shared<K>, index : i32) { self.kernel = kernel; self.index = index; }
-    fn call(mut self, mut k : K) : void { k.go(self.index); }
-    pub fn serve(mut self) : void { var s : Shared<K> = self.kernel; self.call(mut s); }
-}
-class Pool<K : Kern> {
-    pub fn run(mut self, kernel : Shared<K>) : void {
-        var slots : ArrayList<Shared<Slot<K>>> = new ArrayList<Shared<Slot<K>>>();
-        let fs : Future<void>[] = new Future<void>[4];
-        for (i of 0..4) {
-            let s : Shared<Slot<K>> = share new Slot<K>(kernel, i);
-            var t : Shared<Slot<K>> = s;
-            slots.add(s);
-            fs[i] = spawn t.serve();
-        }
-        for (i of 0..4) { await fs[i]; }
-    }
-}
-use std::collections::ArrayList;
-fn main() : i32 {
-    let k : Shared<Sq> = share new Sq();
-    var p : Pool<Sq> = new Pool<Sq>();
-    p.run(k);
-    println("n=${k.n.get()}");
-    return 0;
-}
-```
-
-**Workaround**: one stack frame per task, each owning its slot.
-**Guard**: the program above builds.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
 ### §1168 — A class with a base class never frees the array a field assignment replaces 🟠
 

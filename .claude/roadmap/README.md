@@ -674,7 +674,6 @@ The table below says where each id lives today. It is the only place to update w
 | `§1160` | Diagnostics are drawn for a human eye: consolidate them for an agent | [`tooling.md`](tooling.md) |
 | `§1161` | No MCP server for people who write Axle: it is not shipped, and nothing asks the language server | [`tooling.md`](tooling.md) |
 | `§1162` | A top-level constant cannot be an array, nor two constant strings joined | [`features.md`](features.md) |
-| `§1167` | `ArrayList<Shared<Slot<K>>>` in a generic method, with a `spawn` on its elements, breaks codegen (`store_at`) | [`bugs.md`](bugs.md) |
 | `§1168` | A class with a base class never frees the array a field assignment replaces | [`bugs.md`](bugs.md) |
 | `§1170` | A static call on a generic class does not parse as a statement | [`bugs.md`](bugs.md) |
 | `§1172` | Ten shapes of plain code whose objects are never freed | [`bugs.md`](bugs.md) |
@@ -727,8 +726,8 @@ The table below says where each id lives today. It is the only place to update w
 | `§1244` | An object is never freed when the function returns the plain array copy one of its methods made | [`bugs.md`](bugs.md) |
 | `§1245` | No MCP tool answers « what does the compiler make of this region, and what can go wrong there » with the project around it | [`tooling.md`](tooling.md) |
 | `§1246` | The value a field held is never freed once any function names that field's value | [`bugs.md`](bugs.md) |
-| `§1248` | A generic class and a generic function that name each other are refused as an endless type | [`bugs.md`](bugs.md) |
 | `§1247` | Splitting into codegen units makes LLVM do several times the work: a server never finishes at the default | [`perf.md`](perf.md) |
+| `§1248` | A generic class and a generic function that name each other are refused as an endless type | [`bugs.md`](bugs.md) |
 | `§X8` | `axle test`: settle §74, and first decide where the tests run | [`tooling.md`](tooling.md) |
 | `§X9` | Test profiles: environment, network redirection, servers to start | [`tooling.md`](tooling.md) |
 | `§X13` | Agent evaluation suite, with ratchet | [`tooling.md`](tooling.md) |

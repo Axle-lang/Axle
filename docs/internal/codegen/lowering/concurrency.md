@@ -91,6 +91,7 @@ about who releases.
 | Argument | Handover | Frame | Worker, once the target returns |
 |---|---|---|---|
 | a `Shared<T>` the frame names (`AliasIncDue` / `AliasIncImpossible`) | `CoOwned { count: Raised }` | raises the count before packing; keeps its own dec | drops the reference (atomic: a launched class is seeded escaping by `thread_locality`) |
+| the object of a `Shared<T>` as the receiver (`spawn s.m()`) | as the handle: `HirSpawn::launch` packs `s` itself, not the view a direct call takes, which would hide the count | as the row above | as the row above |
 | a fresh `Shared<T>` (`SoleOwner`: an allocation, a call) | `CoOwned { count: Handed }` | nothing — it held no reference | drops the reference |
 | an owned value the frame obtained (an allocation, a call proven fresh, a `+` concatenation, an awaited result whose launch is proven to hand it over), declared in the launch's own block, never rebound, named by the launch once and never after it, and only borrowed in between — a `string` included | `Transferred(release)` | withholds its release | runs that release: an object's dtor + `free`, a `T[]`'s element walk + buffer free, a struct's destructor over a spilled copy, `axle_string_free` |
 | a fresh owned rvalue (`spawn f(new Obj())`, a fresh call result, a `+` concatenation) | `Transferred(release)` | — | runs the release |

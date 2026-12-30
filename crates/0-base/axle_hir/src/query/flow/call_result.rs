@@ -66,10 +66,10 @@ impl HirAwait {
     /// join, and a launch that builds an object.
     pub fn awaited_call(&self) -> Option<&HirCallExpr> {
         let future = self.future.peel_transparent();
-        let HirExprKind::Spawn(launch) = &future.kind else {
+        let HirExprKind::Spawn(spawn) = &future.kind else {
             return future.as_call();
         };
-        launch.call.as_call()
+        spawn.call.as_call()
     }
 }
 

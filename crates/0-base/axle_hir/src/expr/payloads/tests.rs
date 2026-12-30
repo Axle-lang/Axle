@@ -157,3 +157,64 @@ mod spawn_result_tests {
         assert_eq!(back.runtime, SpawnRuntime::OsThread);
     }
 }
+
+mod packed_receiver_tests {
+    use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId};
+    use axle_hir_core::ops::CastKind;
+
+    use super::*;
+    use crate::expr::{HirCallTarget, HirCastExpr, HirExprKind};
+
+    const CLASS: TypeId = TypeId::new(1);
+    const HANDLE: LocalId = LocalId::new(3);
+
+    fn node(ty: HirType, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(HirNodeId::new(0), Span::dummy(), ty, kind)
+    }
+
+    fn handle_type() -> HirType {
+        HirType::HeapShared(Box::new(HirType::User(CLASS)))
+    }
+
+    /// `handle` read through a cast of kind `kind`.
+    fn viewed(kind: CastKind) -> HirExpr {
+        let handle = node(handle_type(), HirExprKind::Local(HANDLE));
+        let object = HirType::User(CLASS);
+        node(
+            object.clone(),
+            HirExprKind::Cast(HirCastExpr {
+                expr: Box::new(handle),
+                to: object,
+                kind,
+                narrowing_fit: Default::default(),
+                signedness: Default::default(),
+            }),
+        )
+    }
+
+    /// The one argument of a launched call that takes `receiver`.
+    fn packed(receiver: HirExpr) -> HirExpr {
+        let call = HirCallExpr {
+            target: HirCallTarget::Function(FunctionId::new(0)),
+            args: vec![receiver],
+            callee_span: Span::dummy(),
+            effect: Default::default(),
+        };
+        let spawn = HirSpawn::task(Box::new(node(HirType::Unit, HirExprKind::Call(call))));
+        spawn.launch_args()[0].clone()
+    }
+
+    #[test]
+    fn test_launch_receiver_seen_through_a_shared_handle_is_the_handle() {
+        let arg = packed(viewed(CastKind::SharedPayload));
+        assert!(matches!(arg.kind, HirExprKind::Local(HANDLE)));
+        assert_eq!(arg.ty, handle_type());
+    }
+
+    /// Another cast changes the value, so the launch packs its result.
+    #[test]
+    fn test_launch_argument_behind_another_cast_stays_as_written() {
+        let arg = packed(viewed(CastKind::NullableUnwrap));
+        assert!(matches!(arg.kind, HirExprKind::Cast(_)));
+    }
+}
