@@ -18,6 +18,7 @@ mod in_place;
 mod opened_block;
 mod operand;
 mod operands;
+mod owned_value;
 mod super_args;
 mod unnamed;
 
@@ -26,7 +27,6 @@ use std::mem;
 use axle_common::lang::Mutability;
 use axle_hir_core::ids::{FunctionId, LocalId};
 use axle_hir_core::naming;
-use axle_hir_core::ty::HirType;
 
 use axle_hir::expr::{HirExpr, HirExprKind, StorageOrigin};
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
@@ -134,20 +134,8 @@ impl Binder<'_> {
     /// already. A callee no stamp narrowed answers that it may: a temporary left
     /// unnamed leaks at worst, a view named twice is released twice.
     fn owes_release(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
-        let owed = owner.owes_release_for(arg) || self.owes_a_struct_value(owner, arg);
+        let owed = owner.owes_release_for(arg) || self.owes_a_value(owner, arg);
         owed && !self.known.facts.result_names_an_argument(arg) && !self.lends_plain_data(arg)
-    }
-
-    /// Whether `arg` is a call result of a struct type whose fields own
-    /// storage, handed where nothing keeps it: its release is the struct's
-    /// destructor, filed against a name, and an unbound one has none. A
-    /// constructor keeps what it is handed, so a struct value passed to one is
-    /// the object's.
-    fn owes_a_struct_value(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
-        let is_call = matches!(arg.storage_origin(), StorageOrigin::Call(_));
-        let owning_struct = matches!(arg.ty, HirType::User(id) if self.known.types.is_struct_type(id))
-            && !self.known.types.is_inert_value_ty(&arg.ty);
-        owner != ArgsOwner::Constructor && is_call && owning_struct
     }
 
     /// Whether `arg` lends a value that owns nothing by its address: a struct
@@ -388,7 +376,7 @@ mod tests {
     use axle_hir_core::ids::{FunctionId, HirNodeId, LocalId, ParamId, TypeId};
     use axle_hir_core::ops::CastKind;
     use axle_hir_core::positions::FieldIndex;
-    use axle_hir_core::ty::ArraySize;
+    use axle_hir_core::ty::{ArraySize, HirType};
     use axle_hir_core::verdict::AccessBytes;
 
     use axle_hir::expr::{HirCallExpr, HirCallTarget, HirFieldExpr, HirLValue};

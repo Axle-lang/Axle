@@ -7,6 +7,7 @@
 | Walk | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/operands.rs` (ahead of the statement) and `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/in_place.rs` (where the value stands) |
 | Name and value parted | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/filled_in_place.rs` (an owed argument behind a pin) |
 | Block opened | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/opened_block.rs`: an inline `catch` ([below](#the-value-of-an-inline-catch)) |
+| Struct or enum that owns | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/owned_value.rs` ([below](#a-struct-or-an-enum-built-in-the-argument)) |
 | Arguments of `super(…)` | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/super_args.rs` ([below](#the-arguments-of-super)) |
 | Index of an emptied slot | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/emptied_slot.rs` ([below](#the-index-of-an-emptied-slot)) |
 | Handles held | `crates/2-sema/axle_sema_passes/src/hir_passes/memory/own_arg_temps/held_handles.rs` for an operand, `held_views.rs` beside it for a name; both ask `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/` |
@@ -51,6 +52,46 @@ meets it: `super_args.rs` hands its operands to the same ordered walk.
 
 Without the name, the count the value was made with has no owner, and the object the field
 holds outlives the derived object.
+
+## A struct or an enum built in the argument
+
+Such a value has no address of its own to free. Its release runs through its fields, or the
+payload of its variant, and is filed against a name (`own_arg_temps/owned_value.rs`).
+
+| The argument | Named |
+|---|---|
+| a literal or a call result that owns storage: `read(Slot::Full(new Node(1)))`, `read(full(1))` | yes |
+| a choice whose arms are all of those | yes, one name for the choice |
+| a choice with an arm that is a name | no: that arm has an owner |
+| a value whose fields own nothing | no: there is nothing to release |
+| a value a constructor keeps | no: it is the object's |
+
+## An object a constructor or a literal keeps, while a later operand may raise
+
+A constructor takes its argument over when it runs. An argument evaluated in between may raise,
+and then it never runs: the new object is nobody's
+(`own_arg_temps/waits_for_a_raise.rs`).
+
+```text
+ new Pair(made(1), number())
+          ───┬───  ────┬───
+             │         └─ may raise ──► the object waits: it takes a name
+             └─ new, kept by `Pair`
+
+ let arg = made(1);
+ new Pair(arg, number());        the edge of `number()` releases `arg`
+```
+
+| The later arguments | The object |
+|---|---|
+| one may raise (`callee_may_raise`) | is named, and given by its name |
+| none can | goes straight to the constructor |
+
+A part of an enum, a struct or a tuple literal waits the same way: `Slot::Full(made(1),
+number())`, `Pack { node: made(1), k: number() }`, `(made(1), number())`.
+
+Two shapes leak when the later operand raises: an object behind a pinned operand, which keeps no
+name, and an object already stored in a slot of an array literal.
 
 ## Where it lifts
 
@@ -324,7 +365,7 @@ another owner releases is a double free.
 | Declined | Why |
 |---|---|
 | a call result that may be one of the call's arguments | it has an owner already ([below](#what-is-not-named)) |
-| a struct value that owns a resource, behind an operand that pins the order | its name has no null to wait at |
+| a struct or an enum that owns a resource, behind an operand that pins the order | its name has no null to wait at |
 | the operand of `&`, `*`, `++` or `--` | the operand is a place, and a block would hand back a copy of it |
 | the arguments of a launch | they are the task's |
 

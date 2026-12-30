@@ -1,0 +1,92 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 1
+// EXPECTED_STDOUT: 5
+// EXPECTED_STDOUT: 4
+// EXPECTED_STDOUT: 0
+// EXPECTED_STDOUT: 6
+// EXPECTED_STDOUT: drop 8
+// EXPECTED_STDOUT: part 8
+// EXPECTED_STDOUT: drop 6
+// EXPECTED_STDOUT: chosen 6 0
+// EXPECTED_STDOUT: drop 10
+// EXPECTED_STDOUT: drop 11
+// EXPECTED_STDOUT: drop 12
+// EXPECTED_STDOUT: total 33
+// EXPECTED_STDOUT: drop 7
+// EXPECTED_STDOUT: 8
+// EXPECTED_STDOUT: drop 7
+// EXPECTED_STDOUT: too big
+// EXPECTED_STDOUT: drop 5
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: drop 1
+// ALLOC_BALANCED
+//
+// An enum or a struct written in the argument of a call has no name. The block that holds
+// the call still releases what it holds, like a value the block had named.
+class Node {
+    pub v : i32;
+    Node(v : i32) { self.v = v; }
+    drop() { println("drop ${self.v}"); }
+}
+
+enum Slot { Full(Node), Two(Node, Node), Empty, }
+
+struct Pack { node : Node; k : i32; }
+
+@inline(never)
+fn made(v : i32) : Node { return new Node(v); }
+
+@inline(never)
+fn full(v : i32) : Slot {
+    if (v > 5) { return Slot::Empty; }
+    return Slot::Full(new Node(v));
+}
+
+@inline(never)
+fn read(slot : Slot) : i32 {
+    return match slot { Full(n) => n.v, Two(a, b) => a.v + b.v, Empty => 0, };
+}
+
+@inline(never)
+fn sum(pack : Pack) : i32 { return pack.node.v + pack.k; }
+
+@inline(never)
+fn number(v : i32) : i32 !Exception {
+    if (v > 1) { throw Exception("too big"); }
+    return v;
+}
+
+@inline(never)
+fn beside(slot : Slot, k : i32) : i32 { return read(slot) + k; }
+
+@inline(never)
+fn named_part(v : i32) : i32 {
+    let node = made(v);
+    return read(Slot::Full(node));
+}
+
+@inline(never)
+fn chosen(c : i32) : i32 { return read(c == 1 ? Slot::Full(new Node(6)) : Slot::Empty); }
+
+@inline(never)
+fn raised(v : i32) : i32 !Exception { return beside(Slot::Full(new Node(7)), number(v)); }
+
+fn main() : i32 {
+    println("${read(Slot::Full(new Node(1)))}");
+    println("${read(Slot::Two(new Node(2), made(3)))}");
+    println("${read(full(4))}");
+    println("${read(full(9))}");
+    println("${sum(Pack { node: new Node(5), k: 1 })}");
+    println("part ${named_part(8)}");
+    println("chosen ${chosen(1)} ${chosen(2)}");
+    var total = 0;
+    for i of 10..13 { total = total + read(Slot::Full(new Node(i))); }
+    println("total ${total}");
+    try {
+        println("${raised(1)}");
+        println("${raised(2)}");
+    } catch e : Exception { println(e.message); }
+    return 0;
+}

@@ -1,0 +1,118 @@
+//! A struct or an enum built in an argument, which owns what it holds.
+//!
+//! ```text
+//! read(Slot::Full(new Node(1)))        nobody releases the object
+//!
+//! let arg = Slot::Full(new Node(1));
+//! read(arg);                           the block of `arg` releases it
+//! ```
+//!
+//! Such a value has no address of its own to free: its release goes through its fields, or
+//! the payload of its variant, and is filed against a name.
+//!
+//! Entry: an argument, and who receives it. Exit: whether it takes a name.
+
+use axle_hir_core::ty::HirType;
+
+use axle_hir::expr::HirExpr;
+
+use super::{ArgsOwner, Binder};
+
+impl Binder<'_> {
+    /// Whether `arg` is a struct or an enum made for the call, whose fields own storage.
+    ///
+    /// A constructor keeps what it is handed, so the value is the object's. A choice is made
+    /// for the call when each of its arms is: one that gives a name has an owner on that path.
+    pub(super) fn owes_a_value(&self, owner: ArgsOwner, arg: &HirExpr) -> bool {
+        let HirType::User(id) = arg.ty else {
+            return false;
+        };
+        let types = self.known.types;
+        let owns_storage = types.is_value_type(id) && !types.is_inert_value_type(id);
+        let is_made_here = || {
+            let mut values = arg.value_leaves_through_casts().into_iter();
+            values.all(|value| value.storage_origin().is_a_new_value())
+        };
+        owner != ArgsOwner::Constructor && owns_storage && is_made_here()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axle_hir_core::naming;
+
+    use crate::tests::{self, user_fn};
+
+    const SHAPES: &str = "class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() {} }
+enum Slot { Full(Node), Two(Node, Node), Num(i32), Empty }
+enum Count { One(i32), None }
+struct Pack { node : Node; k : i32; }
+struct Point { x : i32; y : i32; }
+class Keep { pub slot : Slot; Keep(own slot : Slot) { self.slot = slot; } }
+@inline(never)
+fn made(v : i32) : Node { return new Node(v); }
+@inline(never)
+fn full(v : i32) : Slot { return Slot::Full(new Node(v)); }
+@inline(never)
+fn read(slot : Slot) : i32 { return match slot { Full(n) => n.v, Two(a, b) => a.v + b.v, Num(k) => k, Empty => 0, }; }
+@inline(never)
+fn sum(pack : Pack) : i32 { return pack.node.v + pack.k; }
+@inline(never)
+fn count(c : Count) : i32 { return match c { One(k) => k, None => 0, }; }
+@inline(never)
+fn far(p : Point) : i32 { return p.x + p.y; }
+";
+
+    /// How many arguments `job`, whose body is `body`, names.
+    fn named_by_job(body: &str) -> usize {
+        let job = format!("fn job(n : i32) : i32 {{ {body} }}");
+        let program = tests::analyze_code_uninlined(&format!("{SHAPES}{job}"));
+        let locals = &user_fn(&program, "job").locals;
+        let is_named_argument = |name: &str| name.starts_with(naming::OWN_ARGUMENT_TEMP_PREFIX);
+        locals
+            .iter()
+            .filter(|local| is_named_argument(&local.name))
+            .count()
+    }
+
+    #[test]
+    fn test_owned_value_built_in_an_argument_is_named() {
+        let bodies = [
+            "return read(Slot::Full(new Node(n)));",
+            "return read(Slot::Full(made(n)));",
+            "return read(Slot::Two(new Node(n), made(n)));",
+            "return read(full(n));",
+            "return sum(Pack { node: new Node(n), k: n });",
+            "let node = made(n); return read(Slot::Full(node));",
+            "return read(n > 1 ? Slot::Full(new Node(n)) : Slot::Empty);",
+            "return read(n > 1 ? full(n) : (n > 0 ? Slot::Num(n) : full(2)));",
+        ];
+        for body in bodies {
+            assert_eq!(named_by_job(body), 1, "{body}");
+        }
+    }
+
+    #[test]
+    fn test_value_that_owns_nothing_is_left_in_the_argument() {
+        let bodies = [
+            "return count(Count::One(n));",
+            "return far(Point { x: n, y: 2 });",
+        ];
+        for body in bodies {
+            assert_eq!(named_by_job(body), 0, "{body}");
+        }
+    }
+
+    /// The name, or the object that keeps the value, releases it already.
+    #[test]
+    fn test_value_with_an_owner_is_left_in_the_argument() {
+        let bodies = [
+            "let slot = full(n); return read(slot);",
+            "let slot = full(n); return read(n > 1 ? slot : Slot::Empty);",
+            "let keep = new Keep(Slot::Full(new Node(n))); return n;",
+        ];
+        for body in bodies {
+            assert_eq!(named_by_job(body), 0, "{body}");
+        }
+    }
+}
