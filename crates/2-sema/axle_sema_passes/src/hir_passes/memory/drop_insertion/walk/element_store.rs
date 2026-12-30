@@ -6,6 +6,9 @@
 //! `ReclaimSlot` the collection mutators use, and the store then writes the
 //! temp. Nothing here decides ownership — the proof did, and this reads it.
 //!
+//! A slot of `Shared<T>` handles needs no proof of the array: every store into it
+//! brings a count, and whoever reads the handle out takes one more.
+//!
 //! # Why the value is evaluated first
 //!
 //! The release must not run before the store's own value. A `new Big()` is a
@@ -148,7 +151,7 @@ impl Walker<'_> {
         let cleanup = self
             .slot_cleanup(slot.receiver, slot_ty)
             .ok_or(LeakReason::DisplacedOwnerUnproven)?;
-        if !self.element_place_owned(slot.receiver) {
+        if !self.slot_owns_what_it_holds(slot.receiver, slot_ty) {
             return Err(LeakReason::DisplacedValueShared);
         }
         if !slot.is_readable_twice() {
@@ -159,7 +162,7 @@ impl Walker<'_> {
 
     /// How a slot declared `slot_ty` is released, `None` when the per-slot walk has no
     /// release for that kind. The evidence granted here names the shape only:
-    /// [`Self::element_place_owned`] is what licenses the release.
+    /// [`Self::slot_owns_what_it_holds`] is what licenses the release.
     fn slot_cleanup(&self, receiver: &HirExpr, slot_ty: &HirType) -> Option<ArrayElementCleanup> {
         if let Some(trait_id) = self.slot_trait_id(receiver) {
             return Some(ArrayElementCleanup::TraitObject(trait_id));
@@ -237,6 +240,13 @@ impl Walker<'_> {
         slot_element_type(&receiver.ty)
             .and_then(HirType::peel_class_id)
             .filter(|id| self.tables.trait_ids.contains(id))
+    }
+
+    /// Whether a store into a slot of `receiver`, declared `slot_ty`, may release what
+    /// the slot holds: a counted handle always, another value when the reclaim proof
+    /// cleared the array.
+    fn slot_owns_what_it_holds(&self, receiver: &HirExpr, slot_ty: &HirType) -> bool {
+        slot_ty.is_strong_refcounted() || self.element_place_owned(receiver)
     }
 
     /// `true` when the reclaim proof cleared the array place `receiver` names.

@@ -202,6 +202,18 @@ the teardown walk's.
   `FieldElementOwners` (a class's field, proved program-wide under the class that placed it).
 - **Order.** The store's value is materialised into a pass temporary first, so a
   throwing constructor unwinds while the slot still owns what it holds.
+- **Counted slots need no proof.** Each store into a `Shared<T>[]` brings a count, and
+  whoever reads a handle out takes one more, so a store always gives back the count it
+  displaces:
+
+  ```text
+  slots[0] = share new Node(2);
+
+  let new = share new Node(2);     Node(2): count 1, for the slot
+  dec(slots[0]);                   Node(1): its slot's count goes, a reader keeps its own
+  slots[0] = new;
+  ```
+
 - **Refused shapes leak.** A refused buffer keeps its teardown walk and abandons
   whatever a store overwrites — never a second release.
 

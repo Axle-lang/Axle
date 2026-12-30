@@ -101,7 +101,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1172` | Ten shapes of plain code whose objects are never freed | 🟠 | Requested by a server program |
 | `§1174` | `new S()` on a struct zero-fills and ignores the field defaults | 🟠 | Requested by a server program |
 | `§1175` | An `own` parameter is not dropped when a callee's error leaves the function | 🟠 | Requested by a server program |
-| `§1176` | Overwriting an element of a `Shared<T>[]` does not release the old one | 🟠 | Requested by a server program |
 | `§1177` | A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces | 🟠 | Requested by a server program |
 | `§1180` | A string built from a field of a factory-made object leaks the object | 🟠 | Requested by a server program |
 | `§1181` | Whether an array frees its class elements depends on how each value reached it | 🟠 | Requested by a server program |
@@ -2462,33 +2461,6 @@ followed by `keep(own b)` is refused with E0506.)
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-22.
 
-### §1176 — Overwriting an element of a `Shared<T>[]` does not release the old one 🟠
-
-`features.md` already carries an unnumbered bullet, marked "To reconfirm" ("`removeAt` / `set` / overwrite of a
-`Shared` slot needs a paired dec"). This confirms it for a plain array.
-
-**Repro**:
-
-```axle
-class Big { d : i32[]; Big() { self.d = new i32[64]; } }
-class Table {
-    slots : Shared<Big>[];
-    Table() { self.slots = new Shared<Big>[1]; }
-    pub fn put(mut self) : void { let one : Shared<Big> = share new Big(); self.slots[0] = one; }
-}
-fn main() : void {
-    var t : Table = new Table();
-    for (r of 0..100) { t.put(); }
-}
-```
-
-`--alloc-stats`: 101 allocations, 2 frees (201 / 2 at 200 rounds). Writing `null` first into a
-`(Shared<Big> | null)[]` changes nothing, and `drop self.slots[0]` is refused (E0001).
-**Workaround**: write each slot once and mutate the shared object; or build a new array on every change.
-**Guard**: the program above, frees equal to allocations.
-**Size**: M.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-22.
-
 ### §1177 — A function that assigns a field from its `own` parameter in two places stops the field freeing what it replaces 🟠
 
 Two assignments of one field from the same `own` parameter in one function (two branches, or an early return)
@@ -2616,7 +2588,7 @@ fn main() : void {}
 ```
 
 E0001 "type argument #1 of `ArrayList` has no flat ABI representation", then E0014 "Undefined type: A".
-**Workaround**: a `Shared<T>[]` grown by hand (see §1176).
+**Workaround**: a `Shared<T>[]` grown by hand.
 **Guard**: the program above compiles.
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-22.
