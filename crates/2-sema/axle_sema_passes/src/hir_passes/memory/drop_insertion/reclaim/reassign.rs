@@ -90,7 +90,7 @@ impl Walker<'_> {
         // so that store is the first pair; asked of the shape, not of a node
         // id a nested store may share.
         let is_own_pair = if let HirExprKind::Assign(a) = &e.kind {
-            a.target.as_local().is_some() && a.value.peel_to_local().is_some()
+            a.target.as_local().is_some() && a.value.stored_local().is_some()
         } else {
             false
         };

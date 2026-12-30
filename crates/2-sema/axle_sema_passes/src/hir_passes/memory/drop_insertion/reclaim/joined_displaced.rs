@@ -54,7 +54,7 @@ impl Walker<'_> {
         out: &mut Vec<HirStmt>,
     ) -> AfterTasks {
         let served = self.reclaim_after_tasks.contains(&local)
-            && value.peel_to_local().is_none()
+            && value.stored_local().is_none()
             && self.holds_its_value_alone(local);
         if !served {
             return AfterTasks::Refused;

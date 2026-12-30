@@ -130,7 +130,7 @@ impl Walker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) -> SiteFacts {
-        let Some(src) = value.peel_to_local() else {
+        let Some(src) = value.stored_local() else {
             let release = self.release_over_snapshot(local, span, out);
             self.store_epilogue.push(release);
             return displaced_released_site();
@@ -168,7 +168,7 @@ impl Walker<'_> {
             return displaced_handed_on_site();
         }
         let refused = DisplacedLeft::of_local(displaced).facts();
-        let Some(src) = assign.value.peel_to_local() else {
+        let Some(src) = assign.value.stored_local() else {
             return match self.hand_displaced_to_alias(local, &assign.value) {
                 AliasHandoff::HandedOn => displaced_handed_on_site(),
                 AliasHandoff::Refused => refused,

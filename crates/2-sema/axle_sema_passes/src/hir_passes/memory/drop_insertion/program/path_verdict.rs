@@ -12,7 +12,6 @@ use axle_hir::expr::{
     HirCallExpr, HirCallTarget, HirExpr, HirExprKind, HirMatch, HirSpawn, StorageOrigin,
 };
 
-use axle_sema_facts::ownership::literal_block;
 use axle_sema_facts::ownership::provenance::Premises;
 use axle_sema_ownership::provenance::StorageProvenance;
 
@@ -128,7 +127,7 @@ impl PathCtx<'_> {
     ///
     /// Every shape not listed is unproven, which leaks and never frees twice.
     pub(super) fn storage_of(&self, value: &HirExpr) -> ReturnedStorage {
-        if literal_block::fills_a_buffer_it_allocated(value.peel_casts()) {
+        if value.peel_casts().fills_a_buffer_it_allocated() {
             return ReturnedStorage::FreshAlloc;
         }
         let leaf = value.peel_transparent();

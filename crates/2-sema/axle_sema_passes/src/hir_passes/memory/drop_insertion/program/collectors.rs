@@ -136,7 +136,7 @@ impl HirVisit for AssignPairs {
     fn visit_expr(&mut self, expr: &HirExpr) {
         if let HirExprKind::Assign(assign) = &expr.kind {
             if let (Some(target), Some(src)) =
-                (assign.target.as_local(), assign.value.peel_to_local())
+                (assign.target.as_local(), assign.value.stored_local())
             {
                 self.pairs.push(AssignedName {
                     at: expr.id,

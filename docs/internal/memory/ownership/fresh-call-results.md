@@ -117,7 +117,7 @@ the verdict is the weakest of the initialiser and the stores.
 exit that hands `out` out keeps it, whichever name holds the release. `doc` proves
 only while nothing rewrites it. An array literal of pointers is an allocation too:
 it lowers to a block that binds a buffer, fills it and yields it
-(`literal_block::fills_a_buffer_it_allocated`).
+(`HirExpr::fills_a_buffer_it_allocated`).
 
 A value that reads `a` is usually a part of the old value (`a = a.next`), and
 is refused. The one exception is a new object whose every read of `a` is a bare

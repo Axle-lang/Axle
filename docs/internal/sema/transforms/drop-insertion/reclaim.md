@@ -384,6 +384,15 @@ The release of `c` passes to `a` when `a` can run it on every path. When it cann
 keeps none either (`Walker::lend_what_outlives_its_owner`): its block ends first, and the
 release would free what `a` still reads. The value leaks.
 
+### An array literal is not a second name
+
+`a = [mk(), mk()]` lowers to a block that allocates a buffer, fills it and ends
+in the block's own binding. That binding is gone once the block has yielded, so
+the store is a new value and not a rename: `a` holds the buffer alone, and owes
+its elements at the next store and at the end of the body
+(`HirExpr::stored_local`). A block that ends in a name from outside, or that
+hands its buffer to one, still counts as that name.
+
 ### A second name inherits the old value
 
 `let b = a; a = mk();`: the store's value is not a name, so nothing moves `a`

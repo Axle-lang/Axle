@@ -7,6 +7,7 @@ pub mod allocation;
 pub mod allocation_site;
 pub mod arena_placement;
 pub mod count_proof;
+pub mod literal_block;
 pub mod new_array;
 pub mod realloc;
 pub mod slot_fill;

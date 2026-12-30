@@ -32,8 +32,6 @@ use axle_hir::stmt::HirBlock;
 
 use axle_sema_ownership::provenance::{MadeShape, StorageProvenance, UnprovenStorage};
 
-use crate::ownership::literal_block::fills_a_buffer_it_allocated;
-
 /// What a reader knows about the body an expression sits in.
 ///
 /// A premise left out answers for a reader that holds only the expression.
@@ -145,7 +143,7 @@ pub trait Premises {
     /// The provenance of a block's value: the buffer an array literal of
     /// pointers lowers to, or whatever the tail is.
     fn of_block(&self, value: &HirExpr, block: &HirBlock) -> StorageProvenance {
-        match (fills_a_buffer_it_allocated(value), &block.result) {
+        match (value.fills_a_buffer_it_allocated(), &block.result) {
             (true, _) => StorageProvenance::Made(MadeShape::Buffer),
             (false, Some(tail)) => self.provenance_of(tail),
             (false, None) => StorageProvenance::Nothing,

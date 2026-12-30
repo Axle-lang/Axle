@@ -21,9 +21,6 @@
 //!   index read), in one walk.
 //! - [`escape`] — which store targets place a value where it can outlive the
 //!   frame, and which sub-expressions a control-flow form yields as its value.
-//! - [`literal_block`] — the block an array literal of pointers lowers to, and
-//!   the initialiser its tail yields, so a reader can tell storage obtained
-//!   right there from a name that merely points at some.
 //! - [`huge_tier`] — the one statement of when an array allocation reaches the
 //!   huge (mmap) tier, read by the tier router and by the local reclaim so the
 //!   buffer's release always matches its allocator.
@@ -59,4 +56,4 @@ mod values;
 
 pub use locals::{clean_move_ins, index_only, released_elsewhere, sole_use_params};
 
-pub use values::{escape, literal_block, rc, strings};
+pub use values::{escape, rc, strings};

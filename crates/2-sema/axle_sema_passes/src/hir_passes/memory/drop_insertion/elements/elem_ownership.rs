@@ -48,7 +48,6 @@ use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::clean_move_ins::CleanMoveIns;
-use axle_sema_facts::ownership::literal_block;
 use axle_sema_facts::ownership::provenance::Premises;
 
 use crate::hir_analyses::memory::launch_result::{AwaitedValues, ResultProofs};
@@ -259,7 +258,7 @@ impl ElementFacts<'_, '_> {
     /// verdicts.
     pub(super) fn stores_fresh_object_shape(&self, value: &HirExpr) -> bool {
         // Asked first: `slot_fill` steps through a block to the temp it yields.
-        if literal_block::fills_a_buffer_it_allocated(value.peel_casts()) {
+        if value.peel_casts().fills_a_buffer_it_allocated() {
             return true;
         }
         match value.slot_fill() {

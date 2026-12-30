@@ -3,6 +3,5 @@
 //! literal's block yields.
 
 pub mod escape;
-pub mod literal_block;
 pub mod rc;
 pub mod strings;
