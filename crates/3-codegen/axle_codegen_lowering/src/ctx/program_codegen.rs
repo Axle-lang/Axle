@@ -93,12 +93,6 @@ impl<'ctx, 'hir> ProgramCodegen<'ctx, 'hir> {
         self.mcg.module
     }
 
-    /// Whether `class_id` names a stdlib handle class — see
-    /// [`read::class::is_stdlib_handle`].
-    pub(crate) fn is_stdlib_handle(&self, class_id: TypeId) -> bool {
-        read::class::is_stdlib_handle(self, class_id)
-    }
-
     /// The refcount discipline for a site with no HIR refcount node:
     /// [`read::memory::refcount_atomicity`].
     pub(crate) fn refcount_atomicity(&self, class_id: Option<TypeId>) -> RefcountAtomicity {

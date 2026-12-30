@@ -287,7 +287,7 @@ src/
       layout.rs                               62
       mod.rs                                  25
       repeat.rs                              180
-  alloc/                                    5837  (27 files)
+  alloc/                                    5826  (27 files)
     abandoned.rs                              75
     arena_alloc.rs                           369
     arena_alloc_tests.rs                     463
@@ -298,7 +298,7 @@ src/
     dtor.rs                                   98
     free.rs                                  177
     free_tests.rs                            575
-    heap.rs                                  352
+    heap.rs                                  341
     malloc.rs                                 52
     mod.rs                                    25
     shape_tests.rs                           526  [test]
@@ -389,7 +389,7 @@ src/
       spawn_door.rs                           70
       thunk.rs                               319
       thunk_key.rs                            56
-  ctx/                                      3285  (26 files)
+  ctx/                                      3279  (26 files)
     cleanup_chain.rs                         125
     compile_passes.rs                         94
     emit_fn_ctx.rs                            62
@@ -400,7 +400,7 @@ src/
     mod.rs                                    56
     module_cg.rs                             167
     module_target.rs                          28
-    program_codegen.rs                       158
+    program_codegen.rs                       152
     program_codegen_tests.rs                 321
     resolve.rs                               224
     runtime_decl.rs                          110

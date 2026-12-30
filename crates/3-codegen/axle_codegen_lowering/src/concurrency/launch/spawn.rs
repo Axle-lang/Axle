@@ -204,7 +204,7 @@ fn resolve_target<'a, 'ctx, 'hir>(
 
         HirExprKind::HeapAlloc(alloc) => {
             // E0712 refuses `spawn new T(...)` for a stdlib handle class.
-            if cg.is_stdlib_handle(alloc.ty) {
+            if read::class::is_stdlib_handle(cg, alloc.ty) {
                 return Err(internal_err(msg::SPAWN_HANDLE_CLASS_CTOR_LEAKED_PAST_SEMA));
             }
             let ctor_fid = read::class::site_constructor(cg, alloc.ty, alloc.ctor_fid)
@@ -320,7 +320,7 @@ fn resolve_callee<'ctx, 'hir>(
 
         // E0711 refuses spawning a stdlib handle class's method.
         HirCallTarget::Method { class, method } => {
-            if cg.is_stdlib_handle(class) {
+            if read::class::is_stdlib_handle(cg, class) {
                 return Err(internal_err(
                     msg::SPAWN_HANDLE_CLASS_METHOD_LEAKED_PAST_SEMA,
                 ));
