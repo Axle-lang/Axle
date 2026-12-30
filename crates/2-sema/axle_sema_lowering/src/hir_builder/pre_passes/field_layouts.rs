@@ -14,7 +14,7 @@
 //! and overwrites these entries with the canonical full-resolution
 //! layout; this pass only guarantees availability.
 //!
-//! Field types are resolved through `resolve_type_silent` — the
+//! Field types are resolved through `resolve_slot_type_silent` — the
 //! informational path pass 2 already uses — so this pass emits no
 //! type-resolution diagnostics and triggers no stdlib synthesis; pass 3
 //! remains the single source of those. The one diagnostic it does own is
@@ -35,7 +35,7 @@ use crate::error::SemanticError;
 use crate::hir_builder::ctx::{FieldLayoutEntry, LowerCtx};
 use crate::hir_builder::type_def::as_named;
 use crate::hir_builder::type_def::layout::BaseLayout;
-use crate::hir_builder::types::resolve_type_silent;
+use crate::hir_builder::types::resolve_slot_type_silent;
 
 /// One user class-body declaration reachable by `TypeId`, with the span the
 /// diagnostic points at.
@@ -98,7 +98,7 @@ fn ensure_layout(
             ClassMember::Field(f) if f.is_static => None,
             ClassMember::Field(f) => Some(FieldLayoutEntry {
                 name: f.name.clone(),
-                ty: resolve_type_silent(ctx, &f.field_type, f.span),
+                ty: resolve_slot_type_silent(ctx, &f.field_type, f.span),
                 visibility: f.visibility,
                 declared_in: ctx.current_module,
                 declared_by: Some(id),

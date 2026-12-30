@@ -226,19 +226,18 @@ fn test_new_array_promises_zeroed_slots() {
     assert_eq!(m.data_init, axle_common::DataInit::Zeroed);
 }
 
-// A non-storable (`Unit`) element must be rejected with a front-end
-// diagnostic, not deferred to a codegen internal error.
-// `new void[n]` resolves the element to `Unit`.
+/// `new void[n]` is refused where its element type is resolved, once, and the element
+/// never reaches codegen as a type without a size.
 #[test]
 fn test_new_array_unit_element_emits_error() {
     let mut ctx = LowerCtx::new();
     let four = int(4);
     let e = new_array(&mut ctx, buffer(&AxleType::Void, &four), sp());
-    assert!(matches!(e.kind, HirExprKind::Error));
-    assert!(
-        !ctx.errors.is_empty(),
-        "new void[n] must emit a sema diagnostic for the unsized element"
-    );
+    let HirExprKind::NewArray(array) = e.kind else {
+        panic!("expected a NewArray");
+    };
+    assert_eq!(array.elem, HirType::Error);
+    assert_eq!(ctx.errors.len(), 1, "{:?}", ctx.errors);
 }
 
 #[test]

@@ -269,6 +269,21 @@ back, so a payload of another width or a subclass stays refused.
 `Unit` is not a value, and each context says so its own way
 (`rules.rs::unit_verdict`). The table is the whole policy:
 
+A *written* `void` meets that rule earlier, where the type is resolved. The position
+decides (`hir_builder/types/mod.rs`, `TypePosition`):
+
+```text
+ the type written for…                                      void
+ ├─ Slot     a parameter, a field, a variable, an element,
+ │           the payload of `T | null`, a tuple member,
+ │           a type argument of `Shared`                    refused, E0001
+ └─ Result   what a function or a function type returns,
+             the outcome of a `Future<T>`, a raw pointee    `HirType::Unit`
+```
+
+A refused slot is `HirType::Error`, in the signature pre-pass too, so a call to the
+function is not reported a second time.
+
 | Context | `void` as source | `void` as target |
 |---|---|---|
 | `VariableInit` | **refused** — a `void` call initialises nothing | settled by the `from == to` fast path |

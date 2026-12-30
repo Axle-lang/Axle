@@ -18,7 +18,10 @@ use axle_ast::declaration::ExternAbi;
 use axle_ast::types::AxleType;
 
 use super::bounded_window::WrittenWindow;
-use super::{names::builtin_generic_wrapper, names::parse_simd_vec_name, tables, type_param_index};
+use super::{
+    names::builtin_generic_wrapper, names::parse_simd_vec_name, tables, type_param_index,
+    TypePosition,
+};
 use crate::hir_builder::ctx::{IdTable, SignatureTable};
 use crate::SemanticError;
 
@@ -41,6 +44,20 @@ pub(super) struct ResolveCtx<'a> {
 }
 
 impl<'a> ResolveCtx<'a> {
+    /// The type `ty` names in `position`: a slot refuses `void`, and answers
+    /// [`HirType::Error`] so nothing downstream reports it again.
+    pub(super) fn resolve_in(&mut self, ty: &AxleType, position: TypePosition) -> HirType {
+        let resolved = self.resolve(ty);
+        match (position, &resolved) {
+            (TypePosition::Slot, HirType::Unit) => {
+                self.errors
+                    .push(SemanticError::void_is_not_a_value(self.span));
+                HirType::Error
+            }
+            (TypePosition::Slot | TypePosition::Result, _) => resolved,
+        }
+    }
+
     pub(super) fn resolve(&mut self, ty: &AxleType) -> HirType {
         match ty {
             AxleType::I8 => HirType::I8,
@@ -65,7 +82,7 @@ impl<'a> ResolveCtx<'a> {
             // `HeapOwned` / `HeapShared` / `Borrow`.
             AxleType::Pointer(None) => HirType::Ptr(None),
             AxleType::Pointer(Some(inner)) => {
-                HirType::Ptr(Some(Box::new(self.resolve_nested(inner))))
+                HirType::Ptr(Some(Box::new(self.resolve_unstored(inner))))
             }
 
             AxleType::Array { element_type, size } => self.resolve_array(element_type, *size),
@@ -75,7 +92,7 @@ impl<'a> ResolveCtx<'a> {
             // one there. Only the slot's own type may be bounded.
             AxleType::Nullable(inner) => HirType::Nullable(Box::new(self.resolve_nested(inner))),
             AxleType::Range(inner) => HirType::Range(Box::new(self.resolve_nested(inner))),
-            AxleType::Future(inner) => HirType::Future(Box::new(self.resolve_nested(inner))),
+            AxleType::Future(inner) => HirType::Future(Box::new(self.resolve_unstored(inner))),
 
             AxleType::Bounded {
                 base,
@@ -157,7 +174,7 @@ impl<'a> ResolveCtx<'a> {
     ) -> HirType {
         HirType::Function(FunctionSig {
             params: params.iter().map(|t| self.resolve_nested(t)).collect(),
-            return_type: Box::new(self.resolve_nested(return_type)),
+            return_type: Box::new(self.resolve_unstored(return_type)),
             is_variadic,
             // One surface ABI, and the match is exhaustive so a
             // second one has to answer here rather than inherit C's shape.
@@ -260,7 +277,11 @@ impl<'a> ResolveCtx<'a> {
     /// unifies with the value's `HeapShared<Node>` instead of reading
     /// `HeapShared<Node*>`.
     fn resolve_builtin_generic(&mut self, name: &str, inner: &AxleType) -> HirType {
-        let resolved_inner = Box::new(self.resolve_nested(inner));
+        // A task may finish with nothing; a shared block always holds something.
+        let resolved_inner = Box::new(match name {
+            FUTURE_TYPE_NAME => self.resolve_unstored(inner),
+            _ => self.resolve_nested(inner),
+        });
         match name {
             FUTURE_TYPE_NAME => HirType::Future(resolved_inner),
             // `Shared<T>` / `Weak<T>` take the bare `User(id)` element — peel

@@ -1,0 +1,6 @@
+// EXPECT_ERROR: E0001
+// A field holds a value, and `void` has none.
+
+struct Empty { nothing : void; }
+
+fn main() : i32 { return 0; }

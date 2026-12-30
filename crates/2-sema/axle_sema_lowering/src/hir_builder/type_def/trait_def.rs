@@ -20,7 +20,7 @@ use axle_hir::program::{HirParameter, HirTraitMethod, HirTypeDef, TraitEdgeArgs}
 use super::as_named;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::types::resolve_type;
+use crate::hir_builder::types::{resolve_slot_type, resolve_type};
 
 /// Lower one trait contract method signature.
 fn lower_contract_method(ctx: &mut LowerCtx, method: &TraitMethod) -> HirTraitMethod {
@@ -47,7 +47,7 @@ fn lower_contract_method(ctx: &mut LowerCtx, method: &TraitMethod) -> HirTraitMe
             HirParameter::new(
                 ctx.alloc_param_id(),
                 p.name.clone(),
-                resolve_type(ctx, &p.param_type, p.span),
+                resolve_slot_type(ctx, &p.param_type, p.span),
                 p.ownership,
                 p.span,
             )

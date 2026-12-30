@@ -135,12 +135,6 @@ impl SemanticError {
         hint = "Give the size as an integer literal, for example `new i32[8]`."
     );
     def_error!(
-        array_element_unsized() = E0001,
-        "An array cannot hold elements of this type",
-        hint = "Use a number, `bool`, `char`, `string`, a struct, an enum or a class as \
-                the element type."
-    );
-    def_error!(
         array_index_not_integer(found: &str) = E0001,
         "An array index must be an integer, but it is `{found}`",
         label = "not an integer",
@@ -195,6 +189,14 @@ impl SemanticError {
         "Cannot cast `{from}` to `{to}`",
         label = "cast applied to this value",
         hint = "Cast between numbers, between pointers, or between classes related by inheritance."
+    );
+
+    def_error!(
+        void_is_not_a_value() = E0001,
+        "`void` is not the type of a value",
+        label = "a value is expected here",
+        hint = "`void` only says that a function returns nothing. Write the type of the \
+                value, or remove this declaration."
     );
 
     def_error!(

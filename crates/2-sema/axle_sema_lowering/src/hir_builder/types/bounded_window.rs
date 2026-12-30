@@ -19,6 +19,7 @@ use axle_ast::types::{AxleType, TypeBound};
 use axle_hir::program::HirConstValue;
 
 use super::resolve_ctx::ResolveCtx;
+use super::TypePosition;
 use crate::error::SemanticError;
 use crate::hir_builder::ctx::LowerCtx;
 
@@ -31,10 +32,22 @@ pub(super) struct WrittenWindow<'a> {
 }
 
 impl ResolveCtx<'_> {
+    /// The type of a part that holds a value of its own: an element, the payload of a
+    /// nullable. `void` is refused there, and a bounded integer as in
+    /// [`Self::resolve_unstored`].
+    pub(super) fn resolve_nested(&mut self, ty: &AxleType) -> HirType {
+        self.resolve_part(ty, TypePosition::Slot)
+    }
+
+    /// The type of what a function, a task or a raw pointer hands back, `void` included.
+    pub(super) fn resolve_unstored(&mut self, ty: &AxleType) -> HirType {
+        self.resolve_part(ty, TypePosition::Result)
+    }
+
     /// `ty` in a position where nothing stores into it: a bounded integer there
     /// is refused, and the base it names stands in so the tree stays walkable.
-    pub(super) fn resolve_nested(&mut self, ty: &AxleType) -> HirType {
-        let resolved = self.resolve(ty);
+    fn resolve_part(&mut self, ty: &AxleType, position: TypePosition) -> HirType {
+        let resolved = self.resolve_in(ty, position);
         if matches!(resolved, HirType::Bounded { .. }) {
             self.errors
                 .push(SemanticError::window_where_nothing_checks_it(

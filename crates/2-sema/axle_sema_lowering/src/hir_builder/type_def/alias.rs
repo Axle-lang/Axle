@@ -6,7 +6,7 @@ use axle_ast::declaration::TypeAliasDecl;
 use axle_hir::program::HirTypeDef;
 
 use crate::hir_builder::ctx::LowerCtx;
-use crate::hir_builder::types::resolve_type;
+use crate::hir_builder::types::resolve_slot_type;
 
 pub(in crate::hir_builder) fn alias_def(
     ctx: &mut LowerCtx,
@@ -15,7 +15,7 @@ pub(in crate::hir_builder) fn alias_def(
 ) -> HirTypeDef {
     HirTypeDef::Alias {
         name: decl.name.clone(),
-        target: resolve_type(ctx, &decl.target, span),
+        target: resolve_slot_type(ctx, &decl.target, span),
         span,
     }
 }

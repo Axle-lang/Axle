@@ -191,7 +191,7 @@ f32 / f64                       IEEE-754 floats
 bool                            true / false
 char                            a single UTF-32 code point
 string                          immutable, UTF-8, refcounted
-void                            statement-position only — never a value
+void                            the result of a function that returns nothing — never a value
 ```
 
 **Signed and unsigned do not mix.** `a + b`, `a < b`, `a & b` with one of each
