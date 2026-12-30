@@ -1,0 +1,12 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { println("drop ${self.v}"); } }
+class Pair { pub a : Node; pub k : i32; Pair(own a : Node, k : i32) { self.a = a; self.k = k; } }
+@inline(never)
+fn made(v : i32) : Node { return new Node(v); }
+@inline(never)
+fn num(f : bool) : i32 !Exception { if (f) { throw Exception("m"); } return 4; }
+@inline(never)
+fn take(own n : Node, k : i32) : i32 { return n.v + k; }
+@inline(never)
+fn len(own a : i32[], k : i32) : i64 { return a.length + (k as i64); }
+fn job(f : bool) : i64 !Exception { return len(new i32[3], num(f)); }
+fn main() : i32 { for i of 0..2 { try { println("= ${job(i == 1)}"); } catch _ : Exception { println("caught"); } } return 0; }

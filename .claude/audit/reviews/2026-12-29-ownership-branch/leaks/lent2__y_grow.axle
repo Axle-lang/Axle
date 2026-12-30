@@ -1,0 +1,8 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { print("d${self.v} "); } }
+@inline(never)
+fn made(v : i32) : Node { return new Node(v); }
+@inline(never)
+fn grow(a : Node[]) : i32 { var s = 0; var b = a; for i of 0..b.length { let n = b[i]; s += n.v; } return s; }
+@inline(never)
+fn job(c : i32) : i32 { var a : Node[] = new Node[2]; a[0] = made(1); a[1] = made(2); return grow(a); }
+fn main() : i32 { for i of 0..2 { println("= ${job(i as i32)}"); } return 0; }

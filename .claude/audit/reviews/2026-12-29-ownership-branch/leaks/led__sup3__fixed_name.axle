@@ -1,0 +1,9 @@
+trait Named { fn id(self) : i32; }
+class Tag : Named { pub n : i32; Tag(n : i32) { self.n = n; } pub fn id(self) : i32 { return self.n; } drop() { print("d${self.n} "); } }
+struct Pack { pub t : Tag; }
+enum Item { One(Tag), None }
+fn arr(k : i32) : i32[] { return new i32[k]; }
+class B { pub x : Tag[2]; B(own x : Tag[2]) { self.x = x; } }
+class G extends B { G(k : i32) { let v : Tag[2] = [new Tag(k), new Tag(k + 10)]; super(own v); } }
+fn f(k : i32) : i32 { let g : G = new G(k); return g.x[0].n; }
+fn main() : i32 { for (k of 1..4) { print("[${f(k)}] "); } println("end"); return 0; }

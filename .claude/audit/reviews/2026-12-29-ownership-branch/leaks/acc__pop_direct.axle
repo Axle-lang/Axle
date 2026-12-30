@@ -1,0 +1,23 @@
+class Card { pub v : i32; Card(v : i32) { self.v = v; } pub fn me(self) : Card { return self; } }
+class Spare { pub card : Card; pub kids : Card[]; Spare() { self.card = new Card(9); self.kids = new Card[1]; self.kids[0] = new Card(7); }
+  pub fn get(self) : Card { return self.card; }
+  pub fn again(self) : Card { return self.get(); }
+  pub fn first(self) : Card { return self.kids[0]; }
+  pub fn made(self) : Card { return new Card(self.card.v); } 
+  pub fn all(self) : Card[] { return self.kids; } }
+class Nest { pub s : Spare; Nest() { self.s = new Spare(); } pub fn deep(self) : Card { return self.s.card; } }
+class Holder { pub one : Card; pub kids : Card[]; Holder(own c : Card) { self.one = c; self.kids = new Card[1]; self.kids[0] = new Card(3); } pub fn put(mut self, own c : Card) : void { self.one = c; } }
+fn held(s : Spare) : Card { return s.card; }
+fn pick(s : Spare, c : bool) : Card { return c ? s.card : new Card(5); }
+fn early(s : Spare, c : bool) : Card { if (c) { return s.card; } return new Card(5); }
+fn either(a : Spare, b : Spare, c : bool) : Card { return c ? a.card : b.card; }
+fn viaName(s : Spare) : Card { let c = s.card; return c; }
+fn taken(own s : Spare) : Card { return s.card; }
+fn eat(own c : Card) : i32 { return c.v; }
+class Node { pub v : i32; pub next : Node | null; Node(v : i32) { self.v = v; self.next = null; } pub fn after(self) : Node | null { return self.next; } }
+class Both { pub a : Card; pub b : Card; pub list : Node | null; Both() { self.a = new Card(1); self.b = new Card(2); self.list = null; }
+  pub fn getB(self) : Card { return self.b; }
+  pub fn getA(self) : Card { return self.a; }
+  pub fn head(self) : Node | null { return self.list; }
+  @inline(never) pub fn run(mut self, mut h : Holder, s : Spare) : void { h.kids[0].v = 1; self.list = new Node(1); let l = self.list; if (l != null) { self.list = l.next; } } }
+fn main() : i32 { var h = new Holder(new Card(1)); var b = new Both(); for (i of 0..3) { let s = new Spare(); b.run(mut h, s); } return h.one.v + b.a.v > 0 ? 0 : 1; }

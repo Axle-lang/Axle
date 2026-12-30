@@ -1,0 +1,14 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } }
+class Hold { pub node : Node; Hold(v : i32) { self.node = new Node(v); } pub fn get(self) : Node { return self.node; } }
+class Top { pub hold : Hold; Top(v : i32) { self.hold = new Hold(v); } }
+struct Pack { node : Node; k : i32; }
+@inline(never)
+fn eat(own h : Hold) : i32 { return h.node.v; }
+@inline(never)
+fn eat_top(own t : Top) : i32 { return t.hold.node.v; }
+@inline(never)
+fn eat_pack(own p : Pack) : i32 { return p.node.v; }
+@inline(never)
+fn eat_arr(own a : Node[]) : i32 { return a[0].v; }
+fn job() : i32 { let a = new Node[2]; a[0] = new Node(1); let n = a[0]; let r = eat_arr(own a); return n.v + r; }
+fn main() : i32 { println("${job()}"); return 0; }

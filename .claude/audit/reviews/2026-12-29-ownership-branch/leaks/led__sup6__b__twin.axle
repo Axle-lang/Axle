@@ -1,0 +1,3 @@
+class Note { pub x : string; Note(e : Exception) { self.x = e.message; } }
+fn f(n : i32) : void { try { throw Exception("lost ${n}"); } catch e : Exception { let t = new Note(e); let z = "zz ${n + 90}"; print("[${t.x}] "); } }
+fn main() : i32 { for (k of 1..4) { f(k); } println("end"); return 0; }

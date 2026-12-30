@@ -1,0 +1,9 @@
+@inline(never) fn made(n : i32) : string { return "a value long enough to be on the heap ${1000000 + n}"; }
+class Box { pub v : i32; pub name : string; Box(v : i32) { self.v = v; self.name = "n"; } drop() { self.v = -9; } }
+enum E { A(Box), B(string[]), C }
+struct P { pub b : Box; pub k : i32; }
+@inline(never) fn mk(n : i32) : Box { return new Box(n); }
+@inline(never) fn cost(b : Box) : i32 { return b.v; }
+@inline(never) fn len(s : string) : i32 { return s.byteLength as i32; }
+@inline(never) fn f(n : i32) : string { let w = new string[1]; w[0] = made(n); return match w[0] { "x" => "y", o => o, }; }
+fn main() : i32 { var bad = 0; for (i of 0..500) { let r = f(i); let a = made(i + 500000); let b = made(i + 600000); if (!(r == made(i)) || a == b) { bad = bad + 1; } } println("bad ${bad}"); return 0; }

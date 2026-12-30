@@ -1,0 +1,97 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// `super(own v)` gives `v` to the object being built, as `new B(own v)` does: the derived
+// constructor ends without releasing it, whatever its type. A variable the base only reads
+// stays the derived constructor's to release.
+
+class Tag {
+    pub n : i32;
+    Tag(n : i32) { self.n = n; }
+    drop() { print(" -${self.n}"); }
+}
+
+class Numbers { pub x : i32[]; Numbers(own x : i32[]) { self.x = x; } }
+class Texts { pub x : string[]; Texts(own x : string[]) { self.x = x; } }
+class Tags { pub x : Tag[]; Tags(own x : Tag[]) { self.x = x; } }
+class Text { pub x : string; Text(x : string) { self.x = x; } }
+class One { pub x : Tag; One(own x : Tag) { self.x = x; } }
+class Maybe { pub x : Tag | null; Maybe(own x : Tag | null) { self.x = x; } }
+class Pair { pub x : (Tag, i32); Pair(own x : (Tag, i32)) { self.x = x; } }
+class Reads { pub n : i32; Reads(tag : Tag) { self.n = tag.n; } }
+
+fn counted(n : i32) : i32[] { return new i32[n]; }
+
+class OwnNumbers extends Numbers {
+    OwnNumbers(n : i32) { let v = new i32[n]; v[0] = n; super(own v); }
+}
+class OwnResult extends Numbers {
+    OwnResult(n : i32) { let v = counted(n); v[0] = n; super(own v); }
+}
+class OwnTexts extends Texts {
+    OwnTexts(n : i32) { let v : string[] = ["text ${n}", "b"]; super(own v); }
+}
+class OwnTags extends Tags {
+    OwnTags(n : i32) { let v : Tag[] = [new Tag(n), new Tag(n + 1)]; super(own v); }
+}
+class OwnText extends Text {
+    OwnText(n : i32) { let v = "number ${n}"; super(v); }
+}
+class OwnOne extends One {
+    OwnOne(n : i32) { let v = new Tag(n); super(own v); }
+}
+class OwnMaybe extends Maybe {
+    OwnMaybe(n : i32) { let v : Tag | null = new Tag(n); super(own v); }
+}
+class OwnPair extends Pair {
+    OwnPair(n : i32) { let v : (Tag, i32) = (new Tag(n), 1); super(own v); }
+}
+class Lends extends Reads {
+    Lends(n : i32) { let v = new Tag(n); super(v); print(" built"); }
+}
+
+/// The exception frees its message; the object it is given to reads it afterwards.
+class Note extends Text {
+    Note(e : Exception) { super(e.message); }
+}
+
+fn noted(n : i32) : Note {
+    try {
+        throw Exception("lost ${n}");
+    } catch e : Exception {
+        return new Note(e);
+    }
+}
+
+fn numbers(n : i32) : i32 { let b = new OwnNumbers(n); return b.x[0]; }
+fn result(n : i32) : i32 { let b = new OwnResult(n); return b.x[0]; }
+fn texts(n : i32) : void { let b = new OwnTexts(n); print(" ${b.x[0]}"); }
+fn tags(n : i32) : i32 { let b = new OwnTags(n); return b.x[1].n; }
+fn text(n : i32) : void { let b = new OwnText(n); print(" ${b.x}"); }
+fn one(n : i32) : i32 { let b = new OwnOne(n); return b.x.n; }
+fn maybe(n : i32) : i32 { let b = new OwnMaybe(n); return b.x?.n ?? 0; }
+fn pair(n : i32) : i32 { let b = new OwnPair(n); return b.x.0.n; }
+fn lends(n : i32) : i32 { let b = new Lends(n); return b.n; }
+
+fn main() : i32 {
+    println("numbers ${numbers(3)} ${result(4)}");
+    print("texts");
+    texts(5);
+    println("");
+    print("tags");
+    println(" = ${tags(10)}");
+    print("text");
+    text(6);
+    println("");
+    let note = noted(7);
+    println("note ${note.x}");
+    print("one");
+    println(" = ${one(20)}");
+    print("maybe");
+    println(" = ${maybe(30)}");
+    print("pair");
+    println(" = ${pair(40)}");
+    print("lends");
+    println(" = ${lends(50)}");
+    return 0;
+}

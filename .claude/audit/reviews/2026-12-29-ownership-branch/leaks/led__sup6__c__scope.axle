@@ -1,0 +1,4 @@
+class Text { pub x : string; Text(x : string) { self.x = x; } }
+class Note extends Text { Note(e : Exception) { super(e.message); } }
+fn f(n : i32) : void { let e = new Exception("lost ${n}"); let t = new Note(e); let z = "zzzz ${n + 90}"; print("[${t.x}] "); }
+fn main() : i32 { for (k of 1..4) { f(k); } println("end"); return 0; }

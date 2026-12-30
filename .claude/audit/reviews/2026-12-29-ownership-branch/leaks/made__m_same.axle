@@ -1,0 +1,5 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { print("d${self.v} "); } }
+@inline(never) fn same(old : Node[], c : bool) : Node[] { if (c) { return old; } return [new Node(5), new Node(6)]; }
+class Table { nodes : Node[]; Table() { self.nodes = [new Node(0), new Node(1)]; }
+  @inline(never) pub fn renew(mut self, c : bool) : void { self.nodes = same(self.nodes, c); } }
+fn main() : i32 { var t = new Table(); t.renew(true); print("| "); t.renew(false); print("| "); return 0; }

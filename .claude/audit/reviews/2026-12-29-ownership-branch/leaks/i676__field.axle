@@ -1,0 +1,6 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { println("drop ${self.v}"); } }
+struct Pack { node : Node; }
+@inline(never)
+fn made(fails : bool, v : i32) : Pack !Exception { if (fails) { throw Exception("no"); } return Pack { node: new Node(v) }; }
+struct Box2 { pack : Pack; }
+fn main() : i32 { let b = Box2 { pack: made(true, 1) catch _ { Pack { node: new Node(2) }; } }; println("${b.pack.node.v}"); return 0; }

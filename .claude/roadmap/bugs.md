@@ -124,6 +124,12 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1230` | A parameter is taken for given away when its name is given another object first | 🟠 | `sema · drop_insertion` |
 | `§1231` | A nullable function cannot be called after its null check | 🟢 | `sema · calls × narrowing` |
 | `§1248` | A generic class and a generic function that name each other are refused as an endless type | 🟡 | `sema · generics` |
+| `§1249` | A method with `self` called through its class name compiles, and runs on no object | 🔴 | Requested by a server program |
+| `§1250` | A `struct` and a `class` of one name in two modules answer with internal errors before the duplicate | 🟢 | Requested by a server program |
+| `§1251` | A type parameter on a method parses, then its uses are undefined types | 🟡 | Requested by a server program |
+| `§1252` | An object whose method returns one of its fields is never freed once that field is given to an owner | 🔴 | Requested by a server program |
+| `§1253` | In a cycle of imports, the type argument of a field that comes from a third module is unknown | 🟠 | Requested by a server program |
+| `§1254` | `let x : Shared<T> = f() catch e { return ...; };` is refused as a read before assignment | 🟠 | Requested by a server program |
 
 ## Leaks and memory releases
 
@@ -1389,8 +1395,8 @@ REPRO (not re-probed at `HEAD`; the record reports it, and the ledger entry that
 
 REPRO (not run): a class holding an owning class-typed field; `let v = h.f;`, then the holder is released (`drop h`, or `h` passed as an `own` argument), then `v` is read. The field must stay disqualified and nothing may be freed twice. Whether `FieldWriters` counts the holder's release while a view lives is not settled by reading the code. Check with `axle build <file> -O 0 --alloc-stats` and by reading the field's disqualifier verdict.
 
-**Guard**: a `compile_pass` sample of that shape, balanced or declared, and a unit test in `caller_reach/field_writers` that is red when the holder's release is not counted.
-**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/caller_reach/field_writers.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/fields/disqualifier.rs`.
+**Guard**: a `compile_pass` sample of that shape, balanced or declared, and a unit test in `fields/field_writers` that is red when the holder's release is not counted.
+**Where**: `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/fields/field_writers.rs`, `crates/2-sema/axle_sema_passes/src/hir_passes/memory/drop_insertion/fields/disqualifier.rs`.
 **Size**: S
 **Source**: `.claude/audit/decisions/2026-11-17-ownership-decision-centre.md` §0.G.2 (b), step G2a.
 
@@ -2651,6 +2657,32 @@ Seen again in `let made = share b.build(); return made;`, where `b` is never fre
 Seen once more without a branch: a local whose field the callee fills, `var fault : Fault = new Fault(); return Held::make(names, mut fault);`,
 where `make` does `fault.place = "${names.size()}";`. 40 calls: 160 allocations, 120 frees; 80 calls: 320 and 240. With
 `let held : Held = Held::make(names, mut fault); return held;` every allocation is freed.
+
+A constructor counts as such a call, and a text is enough to lose the object, even one that is only read to build another:
+
+```axle
+class Run {
+    pub where : string;
+    marks     : i32[];
+    constructor(i : i32) { self.marks = new i32[8]; self.where = "at ${i}"; }
+}
+class Read {
+    pub where : string;
+    constructor(where : string) { self.where = where + ""; }
+}
+fn once(i : i32) : Read {
+    let run : Run = new Run(i);
+    return new Read(run.where);
+}
+```
+
+| `once`, 1000 calls, 0.25.0, `-O 0` | allocations | frees |
+|---|---|---|
+| as written, or through `let read = ...; return read;` | 2000 | 1000 |
+| the text first copied (`run.where + ""`) or built anew (`"x${run.where}"`) | 2000 | 1000 |
+| the same `Read` made, and another one returned | 2000 | 2000 |
+| `drop run;` before the `return` | 3000 | 3000 |
+
 Seen again when the local, or a part of it, goes into the object returned: `let loaded = new Loaded(); return new Built(loaded.item());`,
 where `Built` keeps nothing of it. At `-O 0`, 500 calls: 2500 allocations, 500 frees; 1000 calls: 5000 and 1000. The same with
 `new Built(loaded)`, and with the result put in a local first (`let made = new Built(...); return made;`), so that workaround does
@@ -2694,7 +2726,7 @@ Allocations and frees at `-O 0`, on `var a = new i32[4]; var b = new i32[4];` an
 | `if (cond && (a = b).length > 0) { … }` | 2 allocated, 1 freed |
 | `f(make().field = x)`, or a target with a computed index | internal error: the store has no verdict |
 
-**Where**: `drop_insertion/walk/nested_store.rs` turns `f(a = b)` into `f({ a = b; a })`. The flow graph of
+**Where**: `drop_insertion/stores/nested_store.rs` turns `f(a = b)` into `f({ a = b; a })`. The flow graph of
 `reclaim/local_cfg.rs` refuses a candidate inside a block that yields a value (`candidate_in_complex_expr`), and
 `Scan::visit_block` counts the tail of any block as an escape, also when a call only borrows it. For the last row,
 `HirExpr::store_read_back` cannot spell the target twice.
@@ -2787,6 +2819,44 @@ class Holder {
 }
 fn main() : i32 {
     return Holder::run();
+}
+```
+
+The same with a constructor, wherever it stands: a static method that calls `new` on its own class with an instance of a
+generic class stops with the same E0001, even though the constructor is declared above it.
+
+```axle
+use std::collections::ArrayList;
+class Library {
+    names : ArrayList<string>;
+    constructor(own names : ArrayList<string>) {
+        self.names = names;
+    }
+    pub static fn load() : Library {
+        var names : ArrayList<string> = new ArrayList<string>();
+        return new Library(own names);
+    }
+}
+fn main() : i32 {
+    let l : Library = Library::load();
+    return 0;
+}
+```
+
+A generic function whose parameter is an instance of a generic class over its own type parameter is refused the same way,
+declared above its caller or not: `expected Held*, found Held<i32>*`, at `-O 0` and `-O 2`, 2026-12-25.
+
+```axle
+class Held<V> {
+    value : V;
+    constructor(value : V) { self.value = value; }
+    pub fn get(self) : V { return self.value; }
+}
+fn read<V>(held : Held<V>) : V { return held.get(); }
+fn main() : i32 {
+    let held : Held<i32> = new Held<i32>(4);
+    println("${read<i32>(held)}");
+    return 0;
 }
 ```
 
@@ -3113,3 +3183,160 @@ remembered, so neither finds the one in progress.
 **Workaround**: make one of the two not generic, or write the construction outside the function.
 **Guard**: the program above, exit 5, beside `generic_function_names_generic_class_on_its_parameter.axle`.
 **Size**: M.
+
+### §1249 — A method with `self` called through its class name compiles, and runs on no object 🔴
+
+No message, no `unsafe`:
+
+```axle
+class Counter {
+    total : i32 = 0;
+    pub fn add(mut self, n : i32) : void { self.total += n; println("${self.total}"); }
+}
+fn main() : void { Counter::add(5); }
+```
+
+axle 0.25.0, 2026-12-25: `axle build` accepts it at `-O 0` and `-O 2`, and the program prints 5. No `Counter` was ever
+made: `add` reads and writes `total` in memory that belongs to nobody.
+Expected: an error at the call, saying that `add` needs an object.
+**Found by**: a test helper that called `Counter::add` where `counter.add` was meant; only a leak count showed it.
+**Workaround**: none needed, write the call on the object.
+**Guard**: the program above in `compile_fail`, with and without `mut self`, and with an argument count that would fit
+if the object were counted as the first argument.
+**Size**: S.
+
+### §1250 — A `struct` and a `class` of one name in two modules answer with internal errors before the duplicate 🟢
+
+```axle
+// one.axle
+struct Twin { x : i32; }
+pub fn first() : i32 { let t : Twin = Twin { x: 1 }; return t.x; }
+// two.axle
+pub(crate) class Twin { n : i32 = 2; constructor() {} pub fn get(self) : i32 { return self.n; } }
+// main.axle
+use crate::one::first;
+use crate::two::Twin;
+fn main() : i32 { let t : Twin = new Twin(); return first() + t.get(); }
+```
+
+axle 0.25.0, 2026-12-25, `-O 1`: E0001 "the inheritance clause of `Twin` found its type slot reserved as neither a class nor an
+exception ... This is a compiler bug", then one more per method, and only at the end E0003 "Duplicate declaration".
+With two classes, or two structs, E0003 comes first and alone.
+**Expected**: E0003 alone, naming both files.
+**Workaround**: rename one of the two.
+**Guard**: the program above in `compile_fail`, expecting one error.
+**Size**: S.
+
+### §1251 — A type parameter on a method parses, then its uses are undefined types 🟡
+
+```axle
+class Tool {
+    pub static fn same<V>(value : V) : V { return value; }
+}
+fn main() : i32 {
+    println("${Tool::same<i32>(4)}");
+    return 0;
+}
+```
+
+axle 0.25.0, 2026-12-25, `-O 0` and `-O 2`: E0014 "Undefined type: V", placed on the line of the class and not on the method.
+The same function outside a class builds.
+**Expected**: `4`; or, if methods take no type parameter, an error on `<V>` that says so.
+**Workaround**: a free function.
+**Guard**: the program above prints `4`, or its error names `<V>` on its own line.
+**Size**: to be measured.
+**Source**: requested by a server program.
+
+### §1252 — An object whose method returns one of its fields is never freed once that field is given to an owner 🔴
+
+A method gives one field of `self`; the caller hands the answer to an `own` parameter, or to `share`. The field has two
+owners, nothing says so, and the object it came from is freed by neither: it leaks with all its other fields.
+Neighbour of `§1221` and `§1222`, where what leaks is the thing passed; here it is the object it was taken from.
+
+```axle
+class Part { pub(file) items : i32[]; constructor() { self.items = new i32[1000]; } }
+class Holder {
+    pub(file) part  : Part;
+    pub(file) other : Part;
+    constructor() { self.part = new Part(); self.other = new Part(); }
+    pub(file) fn give(self) : Part { return self.part; }
+}
+class Owner { pub(file) part : Part; constructor(own part : Part) { self.part = part; } }
+fn kept() : void { var h : Holder = new Holder(); let p : Part = h.give(); }
+fn moved() : void { var h : Holder = new Holder(); let o : Owner = new Owner(h.give()); }
+fn shared() : void { var h : Holder = new Holder(); let p : Shared<Part> = share h.give(); }
+```
+
+axle 0.25.0, 2026-12-25, 1000 calls, `--alloc-stats`:
+
+| variant | `-O 0` and `-O 1`, allocations / frees |
+|---|---|
+| `kept` | 4000 / 4000 |
+| `moved` | 5000 / 2000 |
+| `shared` | 5000 / 2000 |
+
+At `-O 3` this small program shows 2000 / 2000, LLVM having removed the lost objects; a larger one still leaks them.
+**Expected**: the object freed without the field that left it, or an error asking for a method that takes `own self`.
+**Workaround**: none that keeps the code as it should be written.
+**Guard**: the three rows, frees equal to allocations, at each level.
+**Size**: to be measured.
+**Source**: requested by a server program: 15 blocks a file read, 71,277 for one library of data tables.
+
+### §1253 — In a cycle of imports, the type argument of a field that comes from a third module is unknown 🟠
+
+`holder.axle` and `user.axle` import each other; `Item` is in neither.
+
+```axle
+// item.axle
+pub struct Item { pub n : i32; }
+// holder.axle
+use std::collections::ArrayList;
+use crate::item::Item;
+use crate::user::User;
+pub class Holder {
+    pub(crate) list : ArrayList<Item>;
+    constructor() { self.list = new ArrayList<Item>(); }
+    pub fn run(mut self) : void { User::add(mut self); }
+}
+// user.axle
+use crate::holder::Holder;
+use crate::item::Item;
+pub class User {
+    pub static fn add(mut holder : Holder) : void { let item : Item = Item { n: 1 }; holder.list.add(item); }
+}
+// main.axle
+use crate::holder::Holder;
+fn main() : i32 { var h : Holder = new Holder(); h.run(); return 0; }
+```
+
+axle 0.25.0, 2026-12-25, `-O 1`: E0014 "Undefined type: Item" on the line of `class Holder`, then E0001 "expected T0,
+found Item" on `holder.list.add(item)`.
+**Expected**: it builds, as it does when `Item` is declared in `holder.axle`.
+**Workaround**: a method of `Holder` that adds to its own list.
+**Guard**: the program above.
+**Size**: to be measured.
+**Source**: requested by a server program.
+
+### §1254 — `let x : Shared<T> = f() catch e { return ...; };` is refused as a read before assignment 🟠
+
+```axle
+exception Bad { constructor(message : string) { super(message); } }
+class Thing { pub n : i32 = 3; constructor() {} }
+fn make(ok : bool) : Shared<Thing> ! Bad {
+    if (!ok) { throw Bad("no"); }
+    return share new Thing();
+}
+fn read(ok : bool) : bool {
+    let thing : Shared<Thing> = make(ok) catch e { return false; };
+    return thing.n == 3;
+}
+fn main() : i32 { return read(true) ? 0 : 1; }
+```
+
+axle 0.25.0, 2026-12-25, `-O 0` and `-O 2`: E0010 "`__catch_tmp` is read before it is assigned a value on every path", a
+name the program never wrote.
+**Expected**: it builds and returns 0; the handler never goes on to the read.
+**Workaround**: let the error through, and catch it in the caller.
+**Guard**: the program above, and the same with a handler that throws.
+**Size**: S.
+**Source**: requested by a server program.

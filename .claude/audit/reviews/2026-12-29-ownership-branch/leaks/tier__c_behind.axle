@@ -1,0 +1,14 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { println("drop ${self.v}"); } }
+class Hold { pub node : Node; Hold(own node : Node) { self.node = node; } pub fn view(self) : Node { return self.node; } }
+@inline(never)
+fn made(v : i32) : Node !Exception { if (v > 9) { throw Exception("too many"); } return new Node(v); }
+@inline(never)
+fn sure(v : i32) : Node { return new Node(v); }
+@inline(never)
+fn read(n : Node) : i32 { return n.v; }
+@inline(never)
+fn eat(own n : Node) : i32 { return n.v; }
+@inline(never)
+fn both(a : Node, b : Node) : i32 { return a.v + b.v; }
+fn job(v : i32) : i32 { let h = new Hold(new Node(7)); return both(h.view(), made(v) catch _ { new Node(3); }); }
+fn main() : i32 { for k of 0..3 { println("= ${job(k == 0 ? 20 : k == 1 ? 5 : 1)}"); } return 0; }

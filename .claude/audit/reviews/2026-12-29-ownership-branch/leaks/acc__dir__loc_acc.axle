@@ -1,0 +1,6 @@
+class Card { pub v : i32; pub next : Card | null; Card(v : i32) { self.v = v; self.next = null; }
+ pub fn me(self) : Card { return self; } pub fn after(self) : Card | null { return self.next; } }
+class Holder { pub one : Card; pub two : Card; Holder() { self.one = new Card(1); self.two = new Card(2); } 
+ }
+fn getone(h : Holder) : Card { return h.one; }
+fn main() : void { var h = new Holder(); h.one = getone(h); println(h.one.v); }

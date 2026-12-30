@@ -1,0 +1,18 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { print("d${self.v} "); } }
+struct Pack { pub n : Node; }
+@inline(never)
+fn valueOf(n : Node) : i32 { return n.v; }
+class Keep { pub kept : Node; Keep(own n : Node) { self.kept = n; } }
+class Table {
+    pub kids : Node[];
+    Table(n : i32) { self.kids = new Node[n]; for (i of 0..n) { self.kids[i] = new Node(i); } }
+    @inline(never)
+    pub fn at(self, i : i32) : i32 { let k : Node = self.kids[i]; return k.v; }
+    @inline(never)
+    pub fn renew(mut self) : void { self.kids = new Node[2]; self.kids[0] = new Node(70); self.kids[1] = new Node(71); }
+    pub fn swap(mut self, mut o : Table) : void { let k : Node = self.kids[0]; o.kids[1] = k; self.renew(); }
+}
+fn main() : i32 {
+    for (i of 0..2) { var t : Table = new Table(2); println("${t.at(1)}"); var u : Table = new Table(2); t.swap(mut u); println("${u.at(1)}"); println("|"); }
+    return 0;
+}

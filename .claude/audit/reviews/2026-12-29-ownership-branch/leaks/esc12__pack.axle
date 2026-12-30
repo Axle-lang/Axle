@@ -1,0 +1,10 @@
+class Node { pub v : i32; Node(v : i32) { self.v = v; } drop() { println("drop ${self.v}"); self.v = -1; } }
+enum E { A(Node), B, }
+struct P { n : Node; }
+class Two { pub n : Node; Two(own n : Node) { self.n = n; } }
+fn show(e : E) : i32 { return match e { A(n) => n.v, B => 0, }; }
+class H { pub node : Node; H() { self.node = new Node(1); } 
+  pub fn swap(mut self) : void { self.node = new Node(2); }
+pub fn go(mut self) : i32 { let p = P { n: self.node }; self.node = new Node(3); return p.n.v; } }
+fn run(mut h : H) : i32 { return h.go(); }
+fn main() : i32 { var h = new H(); println("${run(mut h)}"); println("end"); return 0; }
