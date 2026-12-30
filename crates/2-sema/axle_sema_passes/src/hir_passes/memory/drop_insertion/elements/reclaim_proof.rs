@@ -34,7 +34,7 @@ use axle_hir::expr::{HirAssignExpr, HirExpr, HirExprKind, HirLValue, SlotFill};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_lvalue, walk_hir_stmt, HirVisit};
 
-use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
+use axle_sema_facts::ownership::provenance::Premises;
 use axle_sema_facts::place::escape::FrameEscapes;
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -126,7 +126,9 @@ impl OwnershipScan<'_> {
             SlotFill::LocalRead(local) => self.clean.contains(&local),
             SlotFill::ParamRead(param) => self.own_params.contains(&param),
             SlotFill::Call(call) => self.callees.hands_over(&call.target),
-            SlotFill::StructLiteral(literal) => is_fresh_owned_alloc(literal),
+            SlotFill::StructLiteral(literal) => {
+                self.callees.provenance_of(literal).owes_a_release()
+            }
             SlotFill::ArrayLiteral(_) | SlotFill::Awaited | SlotFill::Other => false,
         }
     }

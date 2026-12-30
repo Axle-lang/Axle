@@ -36,9 +36,10 @@ use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_function, walk_hir_stmt, HirVisit};
 
-use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc, FreshTemps};
+use axle_sema_facts::ownership::provenance::{NoPremises, Premises};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
+use axle_sema_ownership::provenance::{MadeShape, StorageProvenance};
 
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
 
@@ -81,9 +82,13 @@ impl<'a> SoleUseTemps<'a> {
     }
 }
 
-impl FreshTemps for SoleUseTemps<'_> {
-    fn is_sole_use_fresh(&self, local: LocalId) -> bool {
-        self.ids.contains(&local)
+impl Premises for SoleUseTemps<'_> {
+    /// The buffer such a temp holds was made by its initialiser.
+    fn of_local(&self, local: LocalId) -> StorageProvenance {
+        match self.ids.contains(&local) {
+            true => StorageProvenance::Made(MadeShape::Buffer),
+            false => StorageProvenance::EXISTING,
+        }
     }
 
     fn owns_nothing(&self, ty: &HirType) -> bool {
@@ -95,7 +100,7 @@ impl FreshTemps for SoleUseTemps<'_> {
 /// over: the temps lowering parked producers in, and what each callee hands
 /// back.
 ///
-/// The one [`FreshTemps`] the walker, the positions and the return paths ask a
+/// The one [`Premises`] the walker, the positions and the return paths ask a
 /// literal with, so a field the release of a `let` credits to the literal is
 /// the field its position sends into it. A return path adds only the buffers a
 /// returned literal carries out, which no `let` literal can name
@@ -108,9 +113,9 @@ pub(in crate::hir_passes) struct LiteralSources<'a> {
     pub(in crate::hir_passes) callees: CalleeReturns<'a>,
 }
 
-impl FreshTemps for LiteralSources<'_> {
-    fn is_sole_use_fresh(&self, local: LocalId) -> bool {
-        self.temps.is_sole_use_fresh(local)
+impl Premises for LiteralSources<'_> {
+    fn of_local(&self, local: LocalId) -> StorageProvenance {
+        self.temps.of_local(local)
     }
 
     fn owns_nothing(&self, ty: &HirType) -> bool {
@@ -139,7 +144,7 @@ impl Scan<'_> {
                 .strings
                 .call_returns_owned(&call.target, self.ownership);
         }
-        is_fresh_owned_alloc(init)
+        NoPremises.provenance_of(init).made_here()
     }
 }
 

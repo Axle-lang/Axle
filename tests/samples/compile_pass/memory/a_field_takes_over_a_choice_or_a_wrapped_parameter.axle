@@ -1,0 +1,70 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+//
+// A field store takes over whatever leaves nobody else holding the value: a
+// choice whose every branch is given up, a block's result, an enum built over an
+// `own` parameter. The next store then releases it.
+
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+}
+
+enum Slot {
+    Empty,
+    Full(Node),
+}
+
+fn make(v : i32) : Node {
+    return new Node(v);
+}
+
+fn valueOf(node : Node) : i32 {
+    return node.v;
+}
+
+class Holder {
+    pub node : Node;
+    pub slot : Slot;
+
+    Holder() {
+        self.node = make(0);
+        self.slot = Slot::Empty;
+    }
+
+    pub fn wrap(mut self, own node : Node) {
+        self.slot = Slot::Full(node);
+    }
+
+    pub fn wrapped(self) : i32 {
+        return match self.slot {
+            Slot::Full(node) => node.v,
+            Slot::Empty => 0,
+        };
+    }
+}
+
+fn choice(k : i32) : i32 {
+    var holder = new Holder();
+    holder.node = k > 2 ? make(4) : make(7);
+    holder.node = k > 2 ? new Node(5) : make(8);
+    return valueOf(holder.node);
+}
+
+fn wrappedParameter() : i32 {
+    var holder = new Holder();
+    holder.wrap(make(1));
+    holder.wrap(make(2));
+    holder.wrap(make(3));
+    return holder.wrapped();
+}
+
+fn main() : i32 {
+    if (choice(3) != 5) { return 1; }
+    if (choice(1) != 8) { return 2; }
+    if (wrappedParameter() != 3) { return 3; }
+    return 0;
+}

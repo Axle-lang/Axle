@@ -24,8 +24,8 @@ use axle_hir_core::verdict::CallerElements;
 
 use axle_hir::program::HirFunction;
 
+use axle_sema_facts::ownership::clean_move_ins::clean_move_in_locals;
 use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
-use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
 use axle_sema_ownership::ledger::ReleaseLedger;
 use axle_sema_ownership::reach::Reach;
 

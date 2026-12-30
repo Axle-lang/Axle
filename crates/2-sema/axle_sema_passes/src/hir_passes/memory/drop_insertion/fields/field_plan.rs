@@ -62,8 +62,10 @@ use axle_hir_core::verdict::{
 use axle_hir::program::{HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
 
-use axle_sema_facts::ownership::reclaim::CleanMoveIns;
+use axle_sema_facts::ownership::clean_move_ins::CleanMoveIns;
+use axle_sema_facts::ownership::provenance::MoveInPremises;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::sole_use_params::SoleUseParams;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
 use axle_sema_ownership::sharing::{Arity, Sharing};
 
@@ -83,7 +85,6 @@ use crate::hir_passes::synth_destructors::field_cleanup::{owned_field_cleanup, F
 
 use super::accessor_views::AccessorViews;
 use super::disqualifier::FieldDisqualifier;
-use super::own_param_moves::OwnParamMoves;
 use super::whole_values::{StructHolders, WholeValues};
 
 /// The release a displaced value of an eligible field gets — the cleanup the
@@ -299,18 +300,20 @@ impl FieldEvidence {
         let mut views = AccessorViews::default();
         let mut writers = FieldWriters::over(program.base_class_ids(), constructors);
         for f in program.iter_user_functions() {
-            let own_params = OwnParamMoves::of(f);
+            let own_params = SoleUseParams::owned(f);
             let temps = SoleUseTemps::of(f, ownership, strings);
             let mut body = FieldDisqualifier {
                 enum_types: &enum_types,
                 values: WholeValues::new(program, callees, f, &mut holders),
                 callees,
-                clean: clean_move_ins.in_body(f),
-                literals: LiteralSources {
-                    temps: &temps,
-                    callees,
+                stored_values: MoveInPremises {
+                    clean_temps: clean_move_ins.in_body(f),
+                    own_params: own_params.ids(),
+                    literals: LiteralSources {
+                        temps: &temps,
+                        callees,
+                    },
                 },
-                own_params: &own_params,
                 function: f.id,
                 body: &f.body,
                 release_copies: f.locals_in_role(LocalRole::FieldReleaseCopy),
@@ -1271,7 +1274,7 @@ mod tests {
     #[test]
     fn test_field_plan_field_into_ctor_alloc_disqualifies() {
         // `new Wrapper(self.data)` — the constructed object may retain the
-        // buffer (`ctor_alloc_args` treats every ctor arg as aliasing).
+        // buffer (`allocation_args` treats every ctor arg as aliasing).
         let mut p = HirProgram::new();
         let class = array_field_class(&mut p, "Buffer", None);
         let wrapper = array_field_class(&mut p, "Wrapper", None);

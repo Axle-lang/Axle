@@ -17,7 +17,7 @@ use axle_hir_core::ty::HirType;
 
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 
-use axle_sema_facts::ownership::reclaim::CleanMoveIns;
+use axle_sema_facts::ownership::clean_move_ins::CleanMoveIns;
 
 use super::callee_returns::{CalleeReturns, TraitDispatch};
 use super::closure_env::{compute_returns_owned_closure, ClosureEnvDrop};

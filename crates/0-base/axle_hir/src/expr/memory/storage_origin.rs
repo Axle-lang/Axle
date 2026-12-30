@@ -73,7 +73,8 @@ pub enum StorageOrigin<'e> {
     Unshared,
     /// A `Weak<T>` made from a `Shared<T>`: released through the weak count.
     WeakShare,
-    /// Any other read of storage that already existed: a global, `self`.
+    /// Any other read of storage that already existed: a global, `self`, what a
+    /// store left in its place.
     OtherRead,
     /// A scalar, a query or an effect: no storage.
     NoStorage,
@@ -130,7 +131,10 @@ impl HirExpr {
             | HirExprKind::AddrOf(_)
             | HirExprKind::UpgradeWeak(_)
             | HirExprKind::FnValue(_)
-            | HirExprKind::EnvCapture(_) => StorageOrigin::OtherRead,
+            | HirExprKind::EnvCapture(_)
+            | HirExprKind::Assign(_)
+            | HirExprKind::Compound(_)
+            | HirExprKind::RefcountInc { .. } => StorageOrigin::OtherRead,
             HirExprKind::IntLiteral(_)
             | HirExprKind::FloatLiteral(_)
             | HirExprKind::BoolLiteral(_)
@@ -142,10 +146,7 @@ impl HirExpr {
             | HirExprKind::BitBinary(_)
             | HirExprKind::RangeBinary(_)
             | HirExprKind::Unary(_)
-            | HirExprKind::Assign(_)
-            | HirExprKind::Compound(_)
             | HirExprKind::IncDec(_)
-            | HirExprKind::RefcountInc { .. }
             | HirExprKind::RefcountDec { .. }
             | HirExprKind::WeakDec(_)
             | HirExprKind::LayoutQuery(_)

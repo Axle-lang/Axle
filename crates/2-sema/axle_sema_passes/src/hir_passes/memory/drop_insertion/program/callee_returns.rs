@@ -37,6 +37,7 @@ use axle_hir::expr::{HirCallTarget, HirExpr, StorageOrigin};
 use axle_hir::program::HirProgram;
 
 use axle_sema_facts::call::trait_rows::TraitRows;
+use axle_sema_facts::ownership::provenance::Premises;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use crate::hir_passes::memory::drop_insertion::program::returns_fresh::{self, ReturnedStorage};
@@ -144,6 +145,18 @@ pub(crate) struct CalleeReturns<'a> {
     pub(crate) facts: &'a OwnershipFacts,
     pub(in crate::hir_passes) proven: &'a [ReturnedStorage],
     pub(in crate::hir_passes) dispatch: &'a TraitDispatch,
+}
+
+/// What a reader knows of an expression when it holds the callee verdicts and no
+/// body: what each call hands back, and which types own nothing.
+impl Premises for CalleeReturns<'_> {
+    fn call_hands_over(&self, target: &HirCallTarget) -> bool {
+        self.hands_over(target)
+    }
+
+    fn owns_nothing(&self, ty: &HirType) -> bool {
+        self.facts.store_holds_nothing(ty)
+    }
 }
 
 impl CalleeReturns<'_> {

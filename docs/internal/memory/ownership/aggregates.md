@@ -102,11 +102,11 @@ What makes a local the owner is where its value was built. A struct literal owns
 carry storage is a fresh allocation (an array literal of strings or objects included, which lowers to a block
 filling a buffer it allocates), the unnamed result of a call proven to hand its value over, a choice between `null`
 and one of those, or a value that owns nothing (an enum without a payload, a struct of numbers):
-`axle_sema_facts::ownership::reclaim`. A literal handed a buffer from elsewhere states no origin as a whole, and its
+[`axle_sema_facts::ownership::provenance`](../../sema/ownership-engine.md#whose-a-value-is). A literal handed a buffer from elsewhere states no origin as a whole, and its
 release is refused rather than made twice, unless it took other fields over (below).
 
 A field the literal does not take over is a value it only carries, and one answer
-(`reclaim::field_value_is_fresh`, split per field by `reclaim::LiteralTakeover`) settles which is which for every
+(`Premises::of_field`, split per field by `Premises::takeover_of`) settles which is which for every
 reader:
 
 | Reader | A field taken over | A field carried (`Pair { a: node }`) |
@@ -125,7 +125,7 @@ the frame, since nothing but its own name releases it
 (`tests/samples/compile_pass/memory/struct_literal_taking_one_field_and_carrying_another.axle`).
 
 A store into a carried field changes what the field holds (`walk::carried_fields`). A store of an object the struct
-is then the only holder of (`two.b = new Node(3)`, by the reading `reclaim::field_value_is_fresh` gives a literal's
+is then the only holder of (`two.b = new Node(3)`, by the reading `Premises::of_field` gives a literal's
 field) **takes the field over**: the destructor releases it, so the exit must not empty the field. Any other store
 gives the field back to a value the struct does not own. The store may run on one path only, so the field gets a
 drop flag:

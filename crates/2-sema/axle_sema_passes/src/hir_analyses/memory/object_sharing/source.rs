@@ -3,13 +3,14 @@
 
 use std::collections::HashSet;
 
-use axle_common::OwnershipKind;
-use axle_hir_core::ids::LocalId;
+use axle_hir_core::ids::{LocalId, ParamId};
 
-use axle_hir::expr::{HirExpr, HirExprKind, StorageOrigin};
+use axle_hir::expr::{HirExpr, StorageOrigin};
 use axle_hir::program::HirFunction;
 
-use axle_sema_facts::ownership::reclaim::{clean_move_in_locals, is_fresh_owned_alloc};
+use axle_sema_facts::ownership::clean_move_ins::clean_move_in_locals;
+use axle_sema_facts::ownership::provenance::{MoveInPremises, Premises};
+use axle_sema_ownership::provenance::StorageProvenance;
 use axle_sema_ownership::sharing::Source;
 
 use super::places::OwningPlace;
@@ -17,56 +18,45 @@ use crate::hir_analyses::memory::CalleeReturns;
 
 /// What is known about the values one function stores.
 pub(super) struct StoredValues<'a> {
-    function: &'a HirFunction,
     /// What each call hands its caller — the answer `drop_insertion` reads, so
     /// a store is a unique transfer here exactly when the caller's release of
     /// the same call is owed there.
     callees: CalleeReturns<'a>,
     /// Locals holding one fresh allocation that is moved in at most once.
-    clean: HashSet<LocalId>,
+    clean_temps: HashSet<LocalId>,
+    own_params: HashSet<ParamId>,
 }
 
 impl<'a> StoredValues<'a> {
-    pub(super) fn of(function: &'a HirFunction, callees: CalleeReturns<'a>) -> Self {
+    pub(super) fn of(function: &HirFunction, callees: CalleeReturns<'a>) -> Self {
         Self {
-            function,
             callees,
-            clean: clean_move_in_locals(function, callees.facts),
+            clean_temps: clean_move_in_locals(function, callees.facts),
+            own_params: function.own_params().map(|param| param.id).collect(),
         }
     }
 
-    /// The source of `value`, read as the right-hand side of a store.
-    ///
-    /// A unique transfer is a fresh allocation or `null`, a clean temp, an `own`
-    /// parameter, or a call whose callee hands its result over. Everything else
-    /// is a read, and the place it reads is the second holder.
+    /// The source of `value`, read as the right-hand side of a store: a unique
+    /// transfer, or a read whose place is the second holder.
     pub(super) fn source_of(&self, value: &HirExpr) -> Source<OwningPlace> {
         let value = value.peel_transparent();
-        if is_fresh_owned_alloc(value) || matches!(value.kind, HirExprKind::NullLiteral) {
-            return Source::Fresh;
+        let premises = MoveInPremises {
+            clean_temps: &self.clean_temps,
+            own_params: &self.own_params,
+            literals: self.callees,
+        };
+        match premises.provenance_of(value) {
+            StorageProvenance::HandedOver => Source::Moved,
+            provenance if provenance.moves_in() => Source::Fresh,
+            _ => Source::Place(Self::place_read_by(value)),
         }
-        if let HirExprKind::Local(id) = &value.kind {
-            if self.clean.contains(id) {
-                return Source::Moved;
-            }
+    }
+
+    /// The place that keeps holding `value` after a store of it.
+    fn place_read_by(value: &HirExpr) -> OwningPlace {
+        match value.storage_origin() {
+            StorageOrigin::Call(_) => OwningPlace::CallResult,
+            _ => OwningPlace::read_by(value).unwrap_or(OwningPlace::Unproven),
         }
-        if let HirExprKind::Param(id) = &value.kind {
-            let owned = self
-                .function
-                .params
-                .iter()
-                .any(|p| p.id == *id && p.ownership == OwnershipKind::Owned);
-            if owned {
-                return Source::Moved;
-            }
-        }
-        if let StorageOrigin::Call(call) = value.storage_origin() {
-            return if self.callees.hands_over(&call.target) {
-                Source::Moved
-            } else {
-                Source::Place(OwningPlace::CallResult)
-            };
-        }
-        Source::Place(OwningPlace::read_by(value).unwrap_or(OwningPlace::Unproven))
     }
 }

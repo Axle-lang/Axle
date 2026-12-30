@@ -18,19 +18,6 @@ use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeRe
 use crate::hir_passes::memory::drop_insertion::program::closure_env::ClosureEnvDrop;
 
 impl Walker<'_> {
-    /// `true` when `init` is the result of a call to a function that provably
-    /// returns a freshly-allocated owned object
-    /// ([`CalleeReturns::hands_over_value`]).
-    ///
-    /// Gates the `DropOwnedObject` registration of a call result: a callee returning
-    /// an alias (`return this` builder chaining, a returned parameter) is
-    /// `false`, so its binding is never registered — registering it would
-    /// double-free the shared backing (or `libc::free` a stack-promoted
-    /// receiver).
-    pub(in super::super) fn call_returns_fresh_owned(&self, init: Option<&HirExpr>) -> bool {
-        init.is_some_and(|init| self.callee_returns().hands_over_value(init))
-    }
-
     /// What the callees of the program hand their callers, over the tables this
     /// walk holds.
     pub(in super::super) fn callee_returns(&self) -> CalleeReturns<'_> {
@@ -44,7 +31,7 @@ impl Walker<'_> {
     /// `true` when `init` is the result of a call to a function that provably
     /// returns a fresh heap-env closure (`returns_owned_closure`). Gates the
     /// `DropClosureEnv` registration of a call result — the mirror of
-    /// [`Self::call_returns_fresh_owned`] for closure environments.
+    /// [`CalleeReturns::hands_over_value`] for closure environments.
     pub(in super::super) fn call_returns_owned_closure(&self, init: Option<&HirExpr>) -> bool {
         self.closure_env_drop_of(init).is_some()
     }

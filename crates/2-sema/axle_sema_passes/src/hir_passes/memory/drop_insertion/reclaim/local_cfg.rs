@@ -31,7 +31,7 @@ use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::HirVisit;
 
 use axle_sema_facts::cfg::descent::{descend, Descend, Part};
-use axle_sema_facts::ownership::reclaim::is_fresh_owned_alloc;
+use axle_sema_facts::ownership::provenance::{NoPremises, Premises};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_kernel::graph::build::BuiltCfg;
 
@@ -51,7 +51,7 @@ pub(super) struct HandOvers {
 impl HandOvers {
     /// `true` when `value` leaves the slot it lands in the sole owner.
     fn is_fresh(&self, value: &HirExpr) -> bool {
-        is_fresh_owned_alloc(value) || self.fresh_values.contains(&value.id)
+        NoPremises.provenance_of(value).made_here() || self.fresh_values.contains(&value.id)
     }
 }
 

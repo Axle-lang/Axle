@@ -44,7 +44,7 @@ projection, and keep only what they trust:
 | Reader | Reads | Keeps its own |
 |---|---|---|
 | `allocation_shape` | origin, bare | nothing |
-| `is_fresh_owned_alloc_with` (`axle_sema_facts`) | origin, past casts | the sole-use temp and callee oracle the caller passes |
+| [`Premises::provenance_of`](../../ownership-engine.md#whose-a-value-is) | origin, past casts, into parts and branches | what the reader knows of its body |
 | element analyses, disqualifier, reclaim proof | `HirExpr::slot_fill()`, past casts, blocks and address wrappers | clean temporaries, `own` parameters, callee verdicts |
 
 **An awaited call is that call.** `f(x)` in a function that waits becomes an `await` of

@@ -54,7 +54,7 @@ under a guard that skips null:
 A store of `null` into one is a reclaim site like any reassignment of an owned local
 (`drop_insertion::reclaim::local_reclaim`): the superseded value is released before
 the store, and `null` takes no value and disqualifies nothing.
-`is_fresh_owned_alloc` looks through the widening cast a nullable initialiser carries,
+`Premises::provenance_of` looks through the widening cast a nullable initialiser carries,
 because the cast changes the type and not the storage.
 
 ## Places: fields and slots

@@ -15,7 +15,8 @@ release and drops the answer may still emit it.
 | Module | Owns |
 |---|---|
 | `ownership::backing` | **identity** — which names reach the same storage (`Backings`, a union–find over `BackingId`, with the names of each backing in the order they joined it, a union's absorbed names after the survivor's) |
-| `ownership::ledger` | **provenance and arity** — how this body came to hold each storage (`Origin`), and that one storage carries at most one release (`ReleaseLedger`), filed with the plan its allocation determined |
+| `ownership::provenance` | **whose it is** — where a value came from (`StorageProvenance`), and what a literal over several parts or a choice between several values is worth ([below](#whose-a-value-is)) |
+| `ownership::ledger` | **origin and arity** — how this body came to hold each storage (`Origin`), and that one storage carries at most one release (`ReleaseLedger`), filed with the plan its allocation determined |
 | `ownership::sharing` | **multiplicity** — which families of objects may be held by several owning places and so must be counted (`SharingLedger`, `Arity`), one level above a single backing |
 | `ownership::reach` | **pointing into** — which names a value read through a name may reach (`Reach`), and the closure of a set of names under it |
 | `ownership::exits` | **where** — the frames a walk is inside, the loops and handlers it is under, and the entries each way out of them runs (`ExitFrames`, `FrameSerial`, `Raise`, `ExitFault`) |
@@ -57,6 +58,57 @@ free clears the place and the teardown finds null
 (`tests/samples/compile_pass/memory/free_of_a_container_field_clears_it.axle`). Both halves are the same rule —
 the release is synchronised with the storage — one at compile time and one in
 the slot that holds it.
+
+## Whose a value is
+
+Every claim starts from one question about an expression: *is what it evaluates to
+mine alone?* `StorageProvenance` is the answer, and a refusal is one of its values,
+with its reason.
+
+| Provenance | The value |
+|---|---|
+| `Made(shape)` | storage this expression allocates, or a value built only from such storage |
+| `HandedOver` | storage made before, whose only holder gives it up here |
+| `Counted` | one reference among several, given back by a decrement |
+| `FrameResident` | an object the frame reclaims |
+| `Static` | text of the program image |
+| `Nothing` | nothing to release: a scalar, `null`, a branch that leaves |
+| `Unproven(reason)` | somebody else may release it |
+
+Two rules combine them, and both are total:
+
+```
+ a literal over parts    every part given up  ─► the whole is owned
+                         one part kept        ─► Unproven(BorrowedPart)
+
+ a choice of values      every branch owned   ─► the choice is owned
+                         owned and borrowed   ─► Unproven(SomeBranchesBorrow)
+```
+
+A reader does not match on the variants; it asks the view its position needs:
+
+| View | Asked by |
+|---|---|
+| `made_here` | a reader that adds the premises of its own position |
+| `owes_a_release` | a binding, a caller, a task |
+| `moves_in` | a slot about to become the only holder, which `null` may leave empty |
+| `becomes_a_part` | a literal's field, where text of the image is as good as owned |
+
+**One walk reads the HIR.** `axle_sema_facts::ownership::provenance` holds the only
+`match` that gives an expression its provenance, over `HirExpr::storage_origin()`.
+What a reader knows of the body around the expression comes in through the `Premises`
+trait, and each premise only turns a refusal into a claim:
+
+| Premises | Adds |
+|---|---|
+| `NoPremises` | nothing: the expression alone |
+| `CalleeReturns` | what each call hands back, which types own nothing |
+| `LiteralSources` | those, and the `string` temps a literal takes over |
+| `MoveInPremises` | the clean temps and the `own` parameters a store takes over |
+
+A name is not given up to every position alike. A store takes a clean temp over; a
+struct literal's field does not, since the temp is still released under its own name.
+`Premises::of_field` is where a reader says so.
 
 ## The first link: a release is filed against an acquisition
 

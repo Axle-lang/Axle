@@ -11,7 +11,7 @@
 
 use axle_common::limits::HUGE_PAGE_MIN_BYTES;
 
-use axle_hir::expr::{HirExpr, HirNewArray};
+use axle_hir::expr::{HirExpr, HirExprKind, HirNewArray};
 
 /// `true` when a `new T[n]` is allocated from the huge tier: a constant payload
 /// at or above the floor, in a block no `realloc` grows. A grown block is the
@@ -43,13 +43,35 @@ pub fn constant_payload_is_huge(count: &HirExpr, elem_size: Option<u64>) -> bool
     constant_payload_bytes(count, elem_size).is_some_and(payload_routes_to_huge_tier)
 }
 
+/// `true` when `expr` allocates a buffer the huge tier serves, by its constant
+/// payload.
+///
+/// A local's release plan fixes the tier at the local's first allocation, so a
+/// store across the threshold would free a mapped buffer through `libc`: such a
+/// local is not reclaimed at all. A field's release reads the buffer's header
+/// and needs no such gate.
+pub fn is_huge_tier_alloc(expr: &HirExpr) -> bool {
+    match &expr.kind {
+        HirExprKind::NewArray(m) => new_array_routes_to_huge_tier(m),
+        // A headered repeat is always the libc heap: the router never sends it
+        // to the huge tier, so the reclaim must not refuse its free.
+        HirExprKind::ArrayRepeat {
+            value,
+            count,
+            headered,
+            ..
+        } => !*headered && constant_payload_is_huge(count, value.ty.storage_size_bytes()),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use axle_common::DataInit;
     use axle_diagnostics::Span;
     use axle_hir_core::ids::{HirNodeId, LocalId};
     use axle_hir_core::ty::HirType;
-
-    use axle_hir::expr::HirExprKind;
+    use axle_hir_core::verdict::{ArrayCountCheck, ArrayCountProof, HirAllocStrategy};
 
     use super::*;
 
@@ -114,5 +136,33 @@ mod tests {
             &literal(i128::from(u64::MAX)),
             Some(ELEMENT_BYTES)
         ));
+    }
+
+    fn new_array(count: HirExpr) -> HirExpr {
+        let buffer = HirNewArray {
+            elem: HirType::I32,
+            count: Box::new(count),
+            strategy: HirAllocStrategy::LibcUnzeroed,
+            count_proof: Box::new(ArrayCountProof {
+                check: ArrayCountCheck::None,
+                ..Default::default()
+            }),
+            data_init: DataInit::default(),
+            supersedes: None,
+            confinement: Default::default(),
+        };
+        count_of(HirExprKind::NewArray(buffer))
+    }
+
+    #[test]
+    fn test_only_an_array_of_a_constant_huge_payload_is_a_huge_tier_alloc() {
+        assert!(is_huge_tier_alloc(&new_array(literal(huge_elements()))));
+
+        let small = new_array(literal(4));
+        let dynamic = new_array(count_of(HirExprKind::Local(LocalId::new(0))));
+        let no_block = count_of(HirExprKind::ArrayInit(vec![]));
+        for served_by_libc in [small, dynamic, no_block] {
+            assert!(!is_huge_tier_alloc(&served_by_libc));
+        }
     }
 }

@@ -70,12 +70,12 @@ rewritten. A field qualifies when it is a single-owner owned slot of a standalon
 class, when no value is ever aliased out of it, and when every store moves a unique
 owner in. A unique owner is a fresh allocation, a clean single-owner temp, a call that
 hands its result over, or an `own` parameter the body names exactly once (the caller
-gave it up, and a second mention would be a second holder; `fields/own_param_moves.rs`).
+gave it up, and a second mention would be a second holder; `ownership::sole_use_params`).
 Any doubt leaks, and nothing is double-freed.
 
 A struct literal writes its fields too. A field it only **carries** (`Two { a: new Node(), b: named }`'s `b`)
 holds a value its own name keeps releasing, so the literal disqualifies it: a later `two.b = V` releases nothing it
-displaces. Which fields a literal carries is `reclaim::LiteralTakeover`, asked with the temps the release side asks
+displaces. Which fields a literal carries is `Premises::takeover_of`, asked with the temps the release side asks
 the same literal with (`fields/disqualifier.rs`). The literal is not counted as a store, so a field only literals
 write never becomes a candidate.
 
@@ -89,8 +89,8 @@ inline value, so a whole-enum read out of the field (`let t = h.s`) copies the p
 pointers: it is held as a view, judged like the one an accessor returns (below), and
 disqualifies the field when it escapes or may outlive a store or a release of its holder.
 
-A store qualifies when it moves a fresh enum in (`is_fresh_owned_alloc` accepts an enum
-constructor whose owning operands are fresh).
+A store qualifies when it moves a fresh enum in (an enum constructor whose
+every owning operand is given up to it).
 
 A `match` binder that only reads the payload aliases nothing. A `T | null` enum field is not
 a candidate.
@@ -420,14 +420,14 @@ when all of these hold:
   collector gives), an aggregate operand (struct, array, tuple, enum payload,
   concat slot), a retaining constructor argument or the operand a `share`
   consumes, stated once in `reclaim/aliasing.rs` and read by both stages;
-- every assigned value owns what it holds: a direct fresh allocation, a `null` (which
-  supersedes a value without taking one), or a call whose callee hands its result over
-  (`owns_result`, `caller_solely_owns`);
+- every assigned value owns what it holds (`owns_result`): an allocation, an array or a
+  struct literal over storage of its own, a choice between such values, a `null` (which
+  supersedes a value without taking one), or a call whose callee hands its result over;
 - no assigned value is a huge-tier (mmap) allocation, since the free would use the wrong
   allocator for it (`wrong_tier_def`).
 
-The move predicates are shared with `field_plan` through
-`axle_sema_facts::ownership::reclaim`.
+`field_plan` asks the same question of a stored value, through the same
+[provenance walk](../../ownership-engine.md#whose-a-value-is).
 
 ### The flow-sensitive refinement
 

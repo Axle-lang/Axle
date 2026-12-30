@@ -169,7 +169,7 @@ impl Walker<'_> {
                     .map_or(ArmStorage::Foreign, ArmStorage::Heap)
             }
             HirExprKind::Call(_) | HirExprKind::Await(_)
-                if self.call_returns_fresh_owned(Some(arm)) =>
+                if self.callee_returns().hands_over_value(arm) =>
             {
                 ArmStorage::Heap(ExitPaths::EveryExit)
             }

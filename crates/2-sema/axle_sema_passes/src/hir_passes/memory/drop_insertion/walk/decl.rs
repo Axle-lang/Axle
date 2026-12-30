@@ -216,7 +216,7 @@ impl Walker<'_> {
         matches!(init.kind, HirExprKind::TryUnwrapShared(_))
             || self.adopted_params.contains(&decl.local)
             || self.awaited.awaited_owned(init)
-            || self.call_returns_fresh_owned(Some(init))
+            || self.callee_returns().hands_over_value(init)
     }
 
     /// The exits that release the object a bare `new T()` makes.
@@ -274,7 +274,7 @@ impl Walker<'_> {
     /// receiver alive for a buffer it never owned.
     fn record_borrow_alias(&mut self, local: LocalId, init: &HirExpr) {
         let is_plain_data = self.tables.exit_retention.leaves_as_plain_data(init);
-        if is_plain_data || self.call_returns_fresh_owned(Some(init)) {
+        if is_plain_data || self.callee_returns().hands_over_value(init) {
             return;
         }
         let sources: Vec<LocalId> = self

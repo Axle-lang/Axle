@@ -42,13 +42,14 @@ use std::collections::HashSet;
 use axle_hir_core::ids::LocalId;
 use axle_hir_core::ty::HirType;
 
-use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, SlotFill};
+use axle_hir::expr::{HirExpr, HirExprKind, SlotFill};
 use axle_hir::program::HirFunction;
 use axle_hir::stmt::{HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_function, walk_hir_stmt, HirVisit};
 
+use axle_sema_facts::ownership::clean_move_ins::CleanMoveIns;
 use axle_sema_facts::ownership::literal_block;
-use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc_with, CleanMoveIns, FreshTemps};
+use axle_sema_facts::ownership::provenance::Premises;
 
 use crate::hir_analyses::memory::launch_result::{AwaitedValues, ResultProofs};
 use crate::hir_passes::memory::drop_insertion::program::callee_returns::CalleeReturns;
@@ -265,7 +266,9 @@ impl ElementFacts<'_, '_> {
             SlotFill::NewObject | SlotFill::Null | SlotFill::ZeroedBuffer => true,
             // A `T[N]` lies in the frame, and is no buffer to free.
             SlotFill::ArrayLiteral(_) => !value.ty.is_static_array(),
-            SlotFill::StructLiteral(literal) => is_fresh_owned_alloc_with(literal, self),
+            SlotFill::StructLiteral(literal) => {
+                self.callees.provenance_of(literal).owes_a_release()
+            }
             SlotFill::Call(_)
             | SlotFill::LocalRead(_)
             | SlotFill::ParamRead(_)
@@ -301,23 +304,6 @@ impl ElementFacts<'_, '_> {
                             .is_some_and(|init| self.acquires_a_fresh_buffer(init))
             )
         })
-    }
-}
-
-/// What a struct literal stored into a slot may hold and still be fresh. No
-/// function is in hand here, so a field read through a temp is not followed:
-/// that literal is refused and its array's slots stay unreleased.
-impl FreshTemps for ElementFacts<'_, '_> {
-    fn is_sole_use_fresh(&self, _local: LocalId) -> bool {
-        false
-    }
-
-    fn owns_nothing(&self, ty: &HirType) -> bool {
-        self.callees.facts.store_holds_nothing(ty)
-    }
-
-    fn call_hands_over(&self, target: &HirCallTarget) -> bool {
-        self.callees.hands_over(target)
     }
 }
 

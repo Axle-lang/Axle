@@ -9,11 +9,12 @@ use std::collections::{HashMap, HashSet};
 
 use axle_hir_core::ids::{HirNodeId, LocalId};
 
-use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, StorageOrigin};
+use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
-use axle_sema_facts::ownership::reclaim::{is_fresh_owned_alloc, is_huge_tier_alloc};
+use axle_sema_facts::ownership::huge_tier::is_huge_tier_alloc;
+use axle_sema_facts::ownership::provenance::Premises;
 
 use super::aliasing::aliased_operands;
 use super::local_cfg::HandOvers;
@@ -80,32 +81,15 @@ impl Scan<'_> {
     /// binding's scope-exit release on, so the release the reclaim performs
     /// and the one it anticipates are the same claim about the same value.
     fn owns_result(&self, value: &HirExpr) -> bool {
-        self.callees.hands_over_value(value)
+        self.callees.provenance_of(value).owes_a_release()
             || FreshStorage::of(value, self.callees).is_released_by_the_binding()
-            || self.owns_every_struct_of(value)
-    }
-
-    /// `true` when `value` chooses among struct values, each a literal over
-    /// storage made in place or a result handed over.
-    fn owns_every_struct_of(&self, value: &HirExpr) -> bool {
-        let arms = value.value_leaves_through_casts();
-        let mut structs = 0;
-        let all_owned = arms.iter().filter(|arm| !arm.leaves_join()).all(|arm| {
-            let literal = matches!(arm.storage_origin(), StorageOrigin::StructLiteral(_));
-            structs += usize::from(literal);
-            match literal {
-                true => is_fresh_owned_alloc(arm),
-                false => self.callees.hands_over_value(arm),
-            }
-        });
-        value.is_branching_value() && all_owned && structs > 0
     }
 
     fn note_assigned(&mut self, local: LocalId, value: &HirExpr) {
         // `null` owns nothing, so storing it supersedes a value without
         // taking one: it is the one definition that is neither fresh nor foreign.
         let owns_nothing = matches!(value.kind, HirExprKind::NullLiteral);
-        if !(owns_nothing || is_fresh_owned_alloc(value) || self.owns_result(value)) {
+        if !(owns_nothing || self.owns_result(value)) {
             self.non_fresh_def.insert(local);
         }
         // A huge-tier (mmap) allocation disqualifies **whole-local**:
@@ -167,7 +151,7 @@ impl HirVisit for Scan<'_> {
         if let Some(tail) = block.result.as_ref() {
             self.note_escape(tail);
         }
-        let fresh_decl = |init: &HirExpr| is_fresh_owned_alloc(init) || self.owns_result(init);
+        let fresh_decl = |init: &HirExpr| self.owns_result(init);
         let found = TransferCandidate::in_block(block, fresh_decl);
         self.transfer_candidates.extend(found);
         walk_hir_block(self, block);
@@ -180,7 +164,7 @@ impl HirVisit for Scan<'_> {
                     // A transferred binding's `Param` initialiser is the fresh
                     // value, which `note_assigned` would read as a borrow.
                     let transferred = self.transferred.contains(&local);
-                    if transferred || is_fresh_owned_alloc(init) || self.owns_result(init) {
+                    if transferred || self.owns_result(init) {
                         self.fresh_init.insert(local);
                     }
                     if self.owns_result(init) {

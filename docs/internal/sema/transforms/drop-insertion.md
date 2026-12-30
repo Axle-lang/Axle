@@ -117,7 +117,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
 - **Answers.** the value a field store displaces, and the field a `return` takes
   out of its holder
 - **Files.** `field_plan`, `field_store`, `field_writers`, `written_fields`,
-  `store_rule`, `accessor_views`, `disqualifier`, `own_param_moves`,
+  `store_rule`, `accessor_views`, `disqualifier`,
   `whole_values`, `decline`, `snapshot`, `taken_field`
 
 **Folder.** `handles/`
@@ -148,7 +148,7 @@ and the `//!` that states the mutation window; `driver.rs` is the entry.
   | Table | Derived once, read by |
   |---|---|
   | `OwnedStringFacts`, which holds the callee `OwnershipFacts` | every table of the pass |
-  | `CleanMoveIns` (`axle_sema_facts::ownership::reclaim`), the clean move-in temps of every body | the element proofs below, `FieldPlan::build`, both `FieldElementOwners` proofs |
+  | `CleanMoveIns` (`axle_sema_facts::ownership::clean_move_ins`), the clean move-in temps of every body | the element proofs below, `FieldPlan::build`, both `FieldElementOwners` proofs |
   | `ElementTables` (`elements/elem_ownership.rs`): the callee verdicts, the slot tables, the clean temps | `OwnedArrayProducers`, `UniqueArrayParams` |
   | `value_destructors`, the structs that carry a teardown | every body's reclaim and its `own` parameters |
 

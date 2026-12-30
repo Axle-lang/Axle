@@ -40,7 +40,7 @@ use axle_hir_core::verdict::{ArrayElementCleanup, ElementOwnership, FieldSlot, H
 use axle_hir::program::{HirFunction, HirProgram, HirTypeDef};
 use axle_hir::visitor::walk_hir_function;
 
-use axle_sema_facts::ownership::reclaim::CleanMoveIns;
+use axle_sema_facts::ownership::clean_move_ins::CleanMoveIns;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::place::escape::{trivial_struct_types, FrameEscapes, FrameFacts};
 
@@ -335,7 +335,7 @@ mod tests {
     use axle_hir::program::{HirField, HirFunction, HirLocal, HirProgram, HirTypeDef};
     use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 
-    use axle_sema_facts::ownership::reclaim::clean_move_in_locals;
+    use axle_sema_facts::ownership::clean_move_ins::clean_move_in_locals;
 
     use super::*;
 

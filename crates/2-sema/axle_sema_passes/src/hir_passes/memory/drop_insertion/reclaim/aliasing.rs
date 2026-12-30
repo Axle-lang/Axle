@@ -10,7 +10,6 @@
 
 use axle_hir::expr::{HirArraySegment, HirExpr, HirExprKind};
 
-use axle_sema_facts::ownership::reclaim::ctor_alloc_args;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 /// The operands of `expr` itself (not of its sub-expressions) that a local's
@@ -61,7 +60,7 @@ pub(super) fn aliased_operands<'e>(expr: &'e HirExpr, facts: &OwnershipFacts) ->
             }));
         }
         // An allocation's constructor arguments are read through
-        // `ctor_alloc_args` below.
+        // `allocation_args` below.
         HirExprKind::HeapAlloc(_)
         | HirExprKind::StackAlloc(_)
         | HirExprKind::ArenaAlloc(_)
@@ -124,7 +123,7 @@ pub(super) fn aliased_operands<'e>(expr: &'e HirExpr, facts: &OwnershipFacts) ->
         | HirExprKind::Prefetch(_)
         | HirExprKind::Error => {}
     }
-    if let Some(args) = ctor_alloc_args(expr) {
+    if let Some(args) = expr.allocation_args() {
         operands.extend(args);
     }
     operands

@@ -61,6 +61,16 @@ impl HirType {
         !matches!(self.enum_payload_drop(), EnumPayloadDrop::None)
     }
 
+    /// `true` when an enum built from an operand of this type becomes the owner of
+    /// what the operand held, so the operand must have been its owner to give.
+    ///
+    /// A `Shared<T>` operand is not: the constructor takes a reference of its own,
+    /// which the enum's release gives back.
+    pub fn enum_payload_is_taken_over(&self) -> bool {
+        self.enum_payload_owns_resource()
+            && !matches!(self.enum_payload_drop(), EnumPayloadDrop::SharedDec)
+    }
+
     /// How a payload field of this type is released by the enum's tag-keyed
     /// `DropEnumPayload` at scope exit — the teardown *shape*, not merely
     /// whether one is needed.
