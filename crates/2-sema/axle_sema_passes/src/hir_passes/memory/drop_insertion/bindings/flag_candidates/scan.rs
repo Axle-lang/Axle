@@ -85,6 +85,8 @@ pub(in crate::hir_passes::memory::drop_insertion) fn flag_candidates(
         copy_stores: Vec::new(),
         statement_copies: Vec::new(),
         stores: HashMap::new(),
+        chosen: HashSet::new(),
+        stored_under_a_choice: HashSet::new(),
         borrowed_stores: HashSet::new(),
         loans: HashSet::new(),
         statement_stores: HashMap::new(),
@@ -150,6 +152,12 @@ pub(super) struct Scan<'a> {
     pub(super) statement_copies: Vec<StatementCopy>,
     /// Every store into a local, wherever it sits.
     pub(super) stores: HashMap<LocalId, usize>,
+    /// The locals a choice may have given a second name, `let b = c ? a : d;`. Which
+    /// one `b` names is known at run time only, so neither set counts `b`.
+    pub(super) chosen: HashSet<LocalId>,
+    /// The locals stored into while the name of such a choice may still read the
+    /// value they held.
+    pub(super) stored_under_a_choice: HashSet<LocalId>,
     /// The locals some store, or one branch of their initialiser, gives storage
     /// that already had an owner: past it, the name's scope exit frees what it
     /// holds on the other paths only.
@@ -261,6 +269,7 @@ impl Scan<'_> {
         if acquired {
             self.acquired.push(decl.local);
         }
+        self.chosen.extend(init.locals_chosen());
         if let Some(source) = self.results.local_named_by(init) {
             self.copies.insert(decl.local, source);
         }

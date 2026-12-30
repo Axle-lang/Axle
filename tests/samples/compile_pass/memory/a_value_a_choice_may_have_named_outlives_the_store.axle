@@ -1,0 +1,77 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 1011 1011 711 1010
+// EXPECTED_STDOUT: 1002 1002 702 1001
+// EXPECTED_STDOUT: 1011 1011 702 1010
+// ALLOC_UNBALANCED: which of two values a choice named is known at run time only, so the one a store displaces is left
+// A second name picked by a choice still reads its value after a store gives the
+// chosen name another one: the store may not release what it displaces. Which of
+// the two names it picked is known at run time only, so that value is left.
+
+class Node {
+    pub v : i32;
+    Node(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        self.v = -1;
+    }
+}
+
+@inline(never)
+fn pair(first : i32) : i32[] {
+    var made = new i32[2];
+    made[0] = first;
+    made[1] = first + 1;
+    return made;
+}
+
+@inline(never)
+fn joined(c : bool) : i32 {
+    var a = pair(1);
+    let d = pair(10);
+    let b = c ? a : d;
+    a = d;
+    return a[0] * 100 + b[1];
+}
+
+@inline(never)
+fn stored(c : bool) : i32 {
+    var a = pair(1);
+    let d = pair(10);
+    var b = d;
+    b = c ? a : d;
+    a = d;
+    return a[0] * 100 + b[1];
+}
+
+@inline(never)
+fn lent(k : i32, mut p : i32[]) : i32 {
+    var a = pair(1);
+    let d = pair(10);
+    let b = k > 0 ? a : d;
+    if (k > 1) {
+        a = p;
+    }
+    a = pair(7);
+    return a[0] * 100 + b[1];
+}
+
+@inline(never)
+fn object(k : i32) : i32 {
+    var a = new Node(1);
+    let d = new Node(10);
+    let b = match k {
+        1 => a,
+        _ => d
+    };
+    a = d;
+    return a.v * 100 + b.v;
+}
+
+fn main() : i32 {
+    var p = pair(20);
+    for k of 0..3 {
+        println("${joined(k == 1)} ${stored(k == 1)} ${lent(k, mut p)} ${object(k)}");
+    }
+    return 0;
+}

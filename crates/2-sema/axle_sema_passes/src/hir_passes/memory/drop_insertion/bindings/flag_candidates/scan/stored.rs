@@ -14,6 +14,25 @@ use super::Scan;
 use crate::hir_passes::memory::drop_insertion::bindings::flag_candidates::parted::StoredOwner;
 
 impl Scan<'_> {
+    /// Note `target = value;` against the choices made so far.
+    ///
+    /// A name a store chooses may be declared outside the loop the store sits in, and
+    /// then lives on to the next turn: the stores written above it count too.
+    pub(super) fn note_store_under_a_choice(&mut self, target: LocalId, value: &HirExpr) {
+        if self.chosen.contains(&target) {
+            self.stored_under_a_choice.insert(target);
+        }
+        for name in value.locals_chosen() {
+            if name == target {
+                continue;
+            }
+            self.chosen.insert(name);
+            if self.stores.contains_key(&name) {
+                self.stored_under_a_choice.insert(name);
+            }
+        }
+    }
+
     /// Whose storage a store of `value` gives its target.
     pub(super) fn owner_of_stored(&self, value: &HirExpr) -> StoredOwner {
         if self.delivers_owned_storage(value) {

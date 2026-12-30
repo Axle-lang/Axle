@@ -403,6 +403,35 @@ fn caller(n : i64) : i64 {
 
 /// `kept` reads the value `a` parts from, so `a` gets a flag of its own, set
 /// while it holds the parameter.
+/// `b` may name what the store into `a` displaces, whichever way the choice reached it.
+#[test]
+fn test_flag_a_value_a_choice_may_have_named_is_not_released_at_a_store() {
+    let bodies = [
+        "let b = c ? a : d; a = d; return b[0] + a[0];",
+        "var b = d; b = c ? a : d; a = d; return b[0] + a[0];",
+        "let b = c ? (c ? d : a) : d; a = d; return b[0] + a[0];",
+        "var b = d; for i of 0..2 { a = new i64[2]; b = c ? a : d; } return b[0] + a[0];",
+    ];
+    for body in bodies {
+        let source = format!(
+            "fn caller(c : bool) : i64 {{ var a = new i64[2]; let d = new i64[2]; {body} }}
+fn main() : i32 {{ return 0; }}"
+        );
+        assert_eq!(flagged_caller_names(&source), [""; 0], "{body}");
+    }
+}
+
+/// The store comes first, so the choice reads the value it gave.
+#[test]
+fn test_flag_a_choice_after_the_store_leaves_the_join_alone() {
+    let source = "fn caller(c : bool) : i64 {
+    var a = new i64[2]; let d = new i64[2];
+    a = d; let b = c ? a : d; return b[0];
+}
+fn main() : i32 { return 0; }";
+    assert_eq!(flagged_caller_names(source), ["a", "d"]);
+}
+
 #[test]
 fn test_flag_a_store_of_a_parameter_beside_an_alias_parts_the_name() {
     let source = "fn caller(n : i64, mut theirs : i64[]) : i64 {

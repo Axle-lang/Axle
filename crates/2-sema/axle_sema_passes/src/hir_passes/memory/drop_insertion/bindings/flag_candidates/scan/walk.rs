@@ -73,6 +73,7 @@ impl HirVisit for Scan<'_> {
         if let HirExprKind::Assign(assign) = &expr.kind {
             if let HirLValue::Local(target) = &assign.target {
                 *self.stores.entry(*target).or_default() += 1;
+                self.note_store_under_a_choice(*target, &assign.value);
                 let owner = self.owner_of_stored(&assign.value);
                 self.parting.note_store(*target, owner);
                 let lent = self.may_name_existing_storage(&assign.value);

@@ -89,6 +89,7 @@ the value, so a set that needs no flag never reads as failing one.
 | `NothingConditional` | no path hands it on alone; not journalled |
 | `MemberOutOfSight` | a member is declared outside the owner's block |
 | `Entangled` | a statement moves and stores a member, or a store copies a name |
+| `StoredUnderAChoice` | a store replaces a value `let b = c ? a : d` may have named |
 | `StoreInsideExpression` | a store sits inside a larger expression |
 | `UnmarkedDoor` | a member leaves where the walk sets no flag |
 | `StoreCannotSplit` | a store into a shared value runs on some paths only |

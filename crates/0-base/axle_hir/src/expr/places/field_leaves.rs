@@ -85,6 +85,14 @@ impl HirExpr {
             .flat_map(HirExpr::local_leaves)
             .collect()
     }
+
+    /// The locals a choice may yield, `c ? a : b`; none for a value that chooses nothing.
+    pub fn locals_chosen(&self) -> HashSet<LocalId> {
+        match self.peel_transparent().is_branching_value() {
+            true => self.local_leaves(),
+            false => HashSet::new(),
+        }
+    }
 }
 
 impl HirFieldExpr {
@@ -269,6 +277,8 @@ mod tests {
         let choice = cast(ternary(cast(local()), ternary(field(FIRST), local())));
         assert_eq!(named.len(), 1);
         assert_eq!(choice.local_leaves(), named, "two paths, one name");
+        assert_eq!(choice.locals_chosen(), named);
+        assert!(local().locals_chosen().is_empty(), "one name, no choice");
         assert!(field(FIRST).local_leaves().is_empty());
         let literal = node(HirType::I32, HirExprKind::ArrayInit(vec![local()]));
         assert!(literal.local_leaves().is_empty());
