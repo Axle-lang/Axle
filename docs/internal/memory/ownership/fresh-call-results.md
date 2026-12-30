@@ -140,7 +140,7 @@ side. A transferred name keeps the stricter rule, no rewrite at all. Guards:
 `test_returns_fresh_list_built_by_consuming_itself_is_fresh` and
 `drop_releases::test_rebind_then_return_is_released_by_the_caller`.
 
-### A returned struct literal that carries a buffer
+### A returned struct literal that carries a local
 
 `return SB { xs: xs, n: n }` hands the caller a value whose field is the local
 `xs`. The literal's freshness asks of each owning field whether it is storage

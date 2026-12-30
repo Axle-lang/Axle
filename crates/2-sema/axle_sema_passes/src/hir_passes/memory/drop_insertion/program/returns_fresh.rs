@@ -1476,6 +1476,60 @@ fn main() : i32 { return 0; }
         assert!(!verdict_of(STRUCTS, "boundFirst").caller_solely_owns());
     }
 
+    /// The ways a returned struct literal can name an object of the body.
+    const PACKS: &str = "class Node {
+    pub v : i32;
+    pub next : Node | null;
+    Node(v : i32) { self.v = v; self.next = null; }
+    pub fn me(self) : Node { return self; }
+}
+struct Pack { pub node : Node; pub v : i32; }
+struct Maybe { pub node : Node | null; }
+struct Pair { pub left : Node; pub right : Node; }
+struct Outer { pub pack : Pack; pub other : Node; }
+fn made(v : i32) : Node { return new Node(v); }
+fn built(k : i32) : Pack { let node = new Node(k); return Pack { node: node, v: node.v }; }
+fn called(k : i32) : Pair {
+    let left = made(k); let right = made(k + 1); return Pair { left: left, right: right };
+}
+fn inBoth(k : i32) : Pair { let node = made(k); return Pair { left: node, right: node }; }
+fn renamed(k : i32) : Pack { let node = made(k); let other = node; return Pack { node: other, v: k }; }
+fn widened(k : i32) : Maybe { let node = made(k); return Maybe { node: node }; }
+fn given(own node : Node) : Pack { return Pack { node: node, v: 1 }; }
+fn nested(k : i32) : Outer {
+    let node = made(k); let other = made(k);
+    return Outer { pack: Pack { node: node, v: k }, other: other };
+}
+fn throughACall(k : i32) : Pair { let node = made(k); return Pair { left: node, right: node.me() }; }
+fn underTwoNames(k : i32) : Pair {
+    let node = made(k); let same = node.me(); return Pair { left: node, right: same };
+}
+fn acrossDepths(k : i32) : Outer {
+    let node = made(k); return Outer { pack: Pack { node: node, v: k }, other: node };
+}
+fn main() : i32 { return 0; }
+";
+
+    /// The object leaves inside the value, whether the body made it or was given it with
+    /// `own`, whatever name it has and however deep the literal holds it.
+    #[test]
+    fn test_returns_fresh_literal_carrying_an_object_the_body_owns_is_fresh() {
+        for function in ["built", "called", "renamed", "widened", "given", "nested"] {
+            let verdict = verdict_of(PACKS, function);
+            assert!(verdict.caller_solely_owns(), "`{function}`: {verdict:?}");
+        }
+    }
+
+    /// One object under two parts, whatever the names and the depth, would be
+    /// released twice.
+    #[test]
+    fn test_returns_fresh_literal_carrying_an_object_named_elsewhere_is_not_fresh() {
+        for function in ["inBoth", "throughACall", "underTwoNames", "acrossDepths"] {
+            let verdict = verdict_of(PACKS, function);
+            assert!(!verdict.caller_solely_owns(), "`{function}`: {verdict:?}");
+        }
+    }
+
     /// `T | null` is a single-owner return over a single-owner `T`, and only
     /// over one.
     #[test]

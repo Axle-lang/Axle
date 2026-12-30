@@ -1,0 +1,84 @@
+//! `return Pack { node: node };` hands the object to the caller inside the
+//! struct: the caller releases it once, and a path that returns something else
+//! releases it itself.
+// ALLOC_BALANCED
+// EXPECTED_STDOUT: used: 5 10 -5 | both: 6 7 -7 -6 | chosen: -2 1 -1 -1 2 -2 | found: -0 1 -1 -0 -1 -2 9 -9
+// EXPECTED_EXIT: 0
+
+class Node {
+    pub value : i32;
+
+    Node(value : i32) {
+        self.value = value;
+    }
+
+    drop() {
+        Console::print(" -${self.value}");
+    }
+}
+
+struct Pack {
+    pub node : Node;
+    pub twice : i32;
+}
+
+struct Pair {
+    pub left : Node;
+    pub right : Node;
+}
+
+fn made(value : i32) : Node {
+    return new Node(value);
+}
+
+fn doubled(node : Node) : i32 {
+    return node.value * 2;
+}
+
+/// The object is written into, lent and read before it leaves.
+fn used(k : i32) : Pack {
+    let node = new Node(k);
+    node.value = node.value + 1;
+    let twice = doubled(node);
+    return Pack { node: node, twice: twice };
+}
+
+fn both(k : i32) : Pair {
+    let left = made(k);
+    let right = made(k + 1);
+    return Pair { left: left, right: right };
+}
+
+/// Each path hands out one object and releases the other.
+fn chosen(first : bool) : Pack {
+    let a = made(1);
+    let b = made(2);
+    if (first) {
+        return Pack { node: a, twice: 2 };
+    }
+    return Pack { node: b, twice: 4 };
+}
+
+fn found(wanted : i32) : Pack {
+    for k of 0..3 {
+        let turn = made(k);
+        if (k == wanted) {
+            return Pack { node: turn, twice: k * 2 };
+        }
+    }
+    return Pack { node: made(9), twice: 18 };
+}
+
+fn main() : i32 {
+    Console::print("used:");
+    { let p = used(4); Console::print(" ${p.node.value} ${p.twice}"); }
+    Console::print(" | both:");
+    { let p = both(6); Console::print(" ${p.left.value} ${p.right.value}"); }
+    Console::print(" | chosen:");
+    { let p = chosen(true); Console::print(" ${p.node.value}"); }
+    { let p = chosen(false); Console::print(" ${p.node.value}"); }
+    Console::print(" | found:");
+    { let p = found(1); Console::print(" ${p.node.value}"); }
+    { let p = found(5); Console::print(" ${p.node.value}"); }
+    return 0;
+}

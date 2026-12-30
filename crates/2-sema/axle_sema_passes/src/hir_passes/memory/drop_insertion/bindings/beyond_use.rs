@@ -11,7 +11,8 @@
 //!
 //! `if (c) { return t; }` hands `t` on along the path it ends, and nowhere else:
 //! that exit spares the value it returns, and the statements after it still owe
-//! the release.
+//! the release. `return Pack { node: t };` does the same through a part of the
+//! literal, `return E::V(t);` too.
 //!
 //! A machine call never lends here, and for an object that agrees with the
 //! release side's door
@@ -32,7 +33,7 @@ use axle_hir::visitor::{walk_hir_expr, walk_hir_stmt, HirVisit};
 
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
-/// How `return x;` counts for `x` itself.
+/// How `return x;`, or a returned literal holding `x`, counts for `x` itself.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum BareReturn {
     /// The binding leaves the body somewhere: what makes it a candidate.
@@ -79,14 +80,33 @@ impl<'a> BeyondUse<'a> {
     fn names_it(&self, expr: &HirExpr) -> bool {
         expr.peel_to_local() == Some(self.local)
     }
+
+    /// Read the value of a `return` whose exit spares what it hands out: the
+    /// binding itself, or the binding as a part of the literal returned, is no use
+    /// beyond that exit.
+    fn visit_spared(&mut self, value: &HirExpr) {
+        match value.literal_parts() {
+            Some(parts) => {
+                for part in parts {
+                    self.visit_spared(part);
+                }
+            }
+            None if self.names_it(value) => {}
+            None => self.visit_expr(value),
+        }
+    }
 }
 
 impl HirVisit for BeyondUse<'_> {
     fn visit_stmt(&mut self, stmt: &HirStmt) {
-        let spared = self.bare_return == BareReturn::SparedByItsExit
-            && matches!(&stmt.kind, HirStmtKind::Return(Some(value)) if self.names_it(value));
-        if !self.found && !spared {
-            walk_hir_stmt(self, stmt);
+        if self.found {
+            return;
+        }
+        match (&stmt.kind, self.bare_return) {
+            (HirStmtKind::Return(Some(value)), BareReturn::SparedByItsExit) => {
+                self.visit_spared(value)
+            }
+            _ => walk_hir_stmt(self, stmt),
         }
     }
 

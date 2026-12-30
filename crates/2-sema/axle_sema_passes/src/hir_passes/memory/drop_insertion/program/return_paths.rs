@@ -15,7 +15,6 @@ use axle_hir::program::{HirFunction, HirTypeDef};
 use axle_hir::query::BindingWrites;
 use axle_hir::visitor;
 
-use axle_sema_facts::ownership::index_only::IndexOnlyLocals;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 use axle_sema_facts::ownership::strings::OwnedStringProducers;
 
@@ -43,7 +42,6 @@ pub(super) struct ReturnPaths<'a> {
     transferred: Transferred,
     parked: ParkedLocals,
     payload_binders: HashSet<LocalId>,
-    carried_out: HashSet<LocalId>,
 }
 
 impl<'a> ReturnPaths<'a> {
@@ -62,7 +60,6 @@ impl<'a> ReturnPaths<'a> {
             locals: written,
             params: written_params,
         } = f.body.binding_writes();
-        let lent_or_carried = IndexOnlyLocals::lending_and_carried_out(&f.body, facts);
 
         Some(Self {
             f,
@@ -74,12 +71,6 @@ impl<'a> ReturnPaths<'a> {
                 facts.retains_arg(target, position)
             }),
             payload_binders: f.binders_owning_their_payload(),
-            carried_out: f
-                .body
-                .locals_declared_with_new_scalar_buffers()
-                .into_iter()
-                .filter(|local| lent_or_carried.holds(*local))
-                .collect(),
         })
     }
 
@@ -118,7 +109,6 @@ impl<'a> ReturnPaths<'a> {
             written: &self.written,
             parked: &self.parked,
             payload_binders: &self.payload_binders,
-            carried_out: &self.carried_out,
             fresh_locals: HashMap::new(),
         };
         let mut binder = FreshLocals::new(&mut paths);

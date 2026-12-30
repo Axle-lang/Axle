@@ -10,7 +10,7 @@
 //! Entry: a function body and the callee fact "keeps its argument". Exit: the
 //! locals and parameters named anywhere but as the plain operand of a `return`
 //! (seen through the casts that keep the object, a nullable widening among them)
-//! or a payload of the enum it hands back,
+//! or a part of the struct or enum literal it hands back,
 //! the base of an index, a field access or a `.length`, a base of a bulk array
 //! statement (the loop it replaced indexed it), a `let` or a store that only
 //! renames them, the operand of a `drop` (which ends the block rather than handing it
@@ -111,7 +111,7 @@ struct Scan<'a> {
     parked: HashSet<Binding>,
     renames: Vec<Rename>,
     /// The names whose block must have no other name: a `drop` releases it, or a
-    /// returned enum holds it beside another payload.
+    /// returned literal holds it beside another part.
     sole_names: Vec<Binding>,
 }
 
@@ -147,32 +147,46 @@ impl Scan<'_> {
                     self.visit_stmt(stmt);
                 }
             }
-            HirExprKind::EnumCtor { payload, .. } => self.visit_returned_payload(payload),
+            _ if value.literal_parts().is_some() => self.visit_returned_literal(value),
             _ if returned_name(value).is_some() => {}
             _ => self.visit_expr(value),
         }
     }
 
-    /// A returned enum takes its payloads out with it, so a name written in one is
+    /// A returned literal takes its parts out with it, so a name written in one is
     /// handed to the caller like a returned name.
     ///
-    /// An object written in two payloads has two owners inside the enum: a name
+    /// An object written in two parts has two owners inside the value: a name
     /// repeated is parked, and so is one of several that has a second name.
     /// `E::V(a, a.me())` repeats `a`.
-    fn visit_returned_payload(&mut self, payload: &[HirExpr]) {
+    fn visit_returned_literal(&mut self, literal: &HirExpr) {
         let mut handed = Vec::new();
-        for operand in payload {
-            self.visit_unless_a_name(operand);
-            match self.name_behind(operand) {
-                Some(name) if handed.contains(&name) => {
-                    self.parked.insert(name);
-                }
-                Some(name) => handed.push(name),
-                None => {}
-            }
-        }
+        self.hand_parts_over(literal, &mut handed);
         if handed.len() > 1 {
             self.sole_names.extend(handed);
+        }
+    }
+
+    /// Adds to `handed` the names `value` takes out: the binding it holds, or, for
+    /// a literal inside the returned one, the ones its own parts hold. A number is
+    /// copied, so its name takes nothing out.
+    fn hand_parts_over(&mut self, value: &HirExpr, handed: &mut Vec<Binding>) {
+        if let Some(parts) = value.literal_parts() {
+            for part in parts {
+                self.hand_parts_over(part, handed);
+            }
+            return;
+        }
+        self.visit_unless_a_name(value);
+        if value.ty.is_primitive_or_void() {
+            return;
+        }
+        match self.name_behind(value) {
+            Some(name) if handed.contains(&name) => {
+                self.parked.insert(name);
+            }
+            Some(name) => handed.push(name),
+            None => {}
         }
     }
 
