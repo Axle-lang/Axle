@@ -81,6 +81,31 @@ impl OwnershipFacts {
         self.arguments_behind_result(call)
     }
 
+    /// The container `read` projects out of, when what it yields may name storage the
+    /// container releases: the receiver of `object.field`, `object?.field` and
+    /// `array[i]`. `None` for any other expression, and for a read whose value is only
+    /// numbers ([`Self::names_no_storage`]).
+    ///
+    /// A value that leaves keeps this container alive: released with its frame, it
+    /// would free what the value still names, such as the `state` a task reads after
+    /// `job` in `spawn work(job.state)`. A copied number names nothing of it, so
+    /// `return box.value` leaves `box` in the frame.
+    ///
+    /// A strong handle that pays its own count is not told apart here: the walks ask
+    /// [`HirExpr::is_counted_projection`] of the value that leaves, and never of a
+    /// receiver met on the way. In `return o.table.child` the child takes no count, so
+    /// it is `o` that keeps the table.
+    pub fn container_kept_by<'e>(&self, read: &'e HirExpr) -> Option<&'e HirExpr> {
+        if self.names_no_storage(&read.ty) {
+            return None;
+        }
+        match &read.kind {
+            HirExprKind::Field(field) | HirExprKind::SafeField(field) => Some(&field.receiver),
+            HirExprKind::Index(index) => Some(&index.receiver),
+            _ => None,
+        }
+    }
+
     /// The arguments whose buffer `value`, a `string` a call handed back, may be:
     /// the counterpart of [`Self::arguments_named_by_result`] for the type it
     /// leaves out, read by the pass that decides who frees a string.

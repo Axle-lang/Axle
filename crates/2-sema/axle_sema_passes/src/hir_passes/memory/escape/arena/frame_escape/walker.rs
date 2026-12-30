@@ -16,7 +16,7 @@ use axle_sema_facts::ownership::retention::{ConstructorArgument, OwnershipFacts}
 
 use super::route::EscapeRoute;
 use crate::hir_passes::memory::escape::seal::ReassignSource;
-use crate::hir_passes::memory::escape::{peel_escape_receiver, OriginMap};
+use crate::hir_passes::memory::escape::OriginMap;
 
 pub(super) struct FrameWalker<'a> {
     /// Allocs that directly appear in a frame-escape position, with the first
@@ -107,8 +107,8 @@ impl<'a> FrameWalker<'a> {
         expr: &HirExpr,
         origins: &OriginMap,
     ) {
-        if let Some(recv) = peel_escape_receiver(expr) {
-            return Self::collect_reached_alloc_ids(set, recv, origins);
+        if let Some(container) = origins.facts.container_kept_by(expr) {
+            return Self::collect_reached_alloc_ids(set, container, origins);
         }
         if let AggregateFlow::Stores(operands) = expr.aggregate_flow() {
             for operand in operands {
@@ -173,8 +173,8 @@ impl<'a> FrameWalker<'a> {
     /// operands an aggregate stores, as [`Self::collect_reached_alloc_ids`]
     /// does: a slot named inside a kept literal is kept with it.
     fn record_reached_slot(&mut self, expr: &HirExpr) {
-        if let Some(recv) = peel_escape_receiver(expr) {
-            return self.record_reached_slot(recv);
+        if let Some(container) = self.facts.container_kept_by(expr) {
+            return self.record_reached_slot(container);
         }
         if let AggregateFlow::Stores(operands) = expr.aggregate_flow() {
             for operand in operands {

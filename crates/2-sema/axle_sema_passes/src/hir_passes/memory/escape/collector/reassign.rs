@@ -10,7 +10,6 @@ use axle_hir::expr::{HirExpr, HirExprKind, HirLValue};
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::EscapeCollector;
-use crate::hir_passes::memory::escape::peel_escape_receiver;
 use crate::hir_passes::memory::escape::seal::ReassignSource;
 
 impl EscapeCollector<'_> {
@@ -166,7 +165,7 @@ impl EscapeCollector<'_> {
 ///
 /// A field / element read peels to its receiver for the same reason and by the
 /// same rule as [`EscapeCollector::mark_if_heap`] and `OriginMap`
-/// (`super::peel_escape_receiver`): `q = c.child; return q;` hands out a
+/// ([`OwnershipFacts::container_kept_by`]): `q = c.child; return q;` hands out a
 /// pointer the container owns, so the edge recorded is the container's. The
 /// three classifiers must answer alike here — the reassignment form is the one
 /// `local_origins` cannot see, and a peel missing only on this path leaves the
@@ -190,8 +189,8 @@ fn collect_reassign_sources(
     facts: &OwnershipFacts,
     sources: &mut Vec<ReassignSource>,
 ) {
-    if let Some(recv) = peel_escape_receiver(rhs) {
-        return collect_reassign_sources(recv, facts, sources);
+    if let Some(container) = facts.container_kept_by(rhs) {
+        return collect_reassign_sources(container, facts, sources);
     }
     match &rhs.kind {
         HirExprKind::HeapAlloc(_) | HirExprKind::Closure(_) => {
