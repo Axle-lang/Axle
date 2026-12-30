@@ -142,8 +142,8 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// `getelementptr inbounds` to the `idx`-th element of an indexable
     /// buffer at `ptr`, dispatched on `shape` (see [`ElemGep`]).
     ///
-    /// - [`ElemGep::Inline`] emits `[0, idx]` on the array type (`0` is a
-    ///   fixed `i32`, matching the C/clang shape for a `T[N]` field).
+    /// - [`ElemGep::Inline`] emits `[0, idx]` on the array type. The leading `0` is
+    ///   a fixed `i32`.
     /// - [`ElemGep::Flat`] emits `[idx]` on the element type.
     ///
     /// Because `shape` binds the index count to the pointee type, the
@@ -182,16 +182,13 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// The address of element `idx`, carrying the element type — and taking
     /// the in-bounds evidence rather than propagating an obligation.
     ///
-    /// Not `unsafe`, and that is the point. An obligation carried by a
-    /// paragraph beside an `unsafe` block has nothing tying it to the guard it
-    /// names, so moving the guard leaves the paragraph behind, still
-    /// true-looking. [`InBounds`](crate::bounds::InBounds) is that tie, and
-    /// `proof` is unused in the body on purpose — its whole job is to have
-    /// been produced.
+    /// Not `unsafe`. The evidence is the obligation, and it is tied to the guard that made
+    /// it. A prose obligation beside an `unsafe` block would survive the guard being moved.
+    /// [`InBounds`](crate::bounds::InBounds) is that tie. `proof` is unused in the body on
+    /// purpose: its job is to have been produced.
     ///
-    /// This is the **only** way to an `inbounds` element address from outside
-    /// the crate: [`Self::element_gep`] is crate-private, so there is no
-    /// spelling that reaches the keyword without evidence.
+    /// This is the only way to an `inbounds` element address from outside the crate.
+    /// [`Self::element_gep`] is crate-private.
     ///
     /// # Errors
     /// Propagates [`Self::element_gep`]'s error.
@@ -232,28 +229,18 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// A slot inside the header a buffer carries immediately before its
     /// payload pointer.
     ///
-    /// `header_bytes` is how wide that header is and `offset` is negative,
-    /// measured back from the payload. The pair is **checked**: a slot that is
-    /// not inside the declared header is refused, which is what makes this safe
-    /// where [`Self::byte_addr`] is not. The obligation stops being a
-    /// paragraph — a buffer that carries an `N`-byte header has those `N`
-    /// bytes, so a slot within them is inside the allocation by construction,
-    /// and the only way to be wrong is to name one outside it. That is a
-    /// refusal rather than a read of whatever precedes the buffer.
+    /// `header_bytes` is how wide that header is, and `offset` is negative, measured back
+    /// from the payload. A slot outside the declared header is refused. That refusal is what
+    /// makes this safe where [`Self::byte_addr`] is not.
     ///
-    /// **Both ends are checked**, which is what makes the claim total rather
-    /// than nearly true: `offset` must start inside the header *and* the
-    /// `holds`-wide read must end at or before the payload. A start-only check
-    /// admits a slot that begins in the header and runs into the payload —
-    /// still inside the allocation, so `inbounds` survives, but no longer the
-    /// header field the caller named.
+    /// Both ends are checked. The slot must start inside the header and its `holds`-wide read
+    /// must end at or before the payload. A start-only check would admit a slot that begins in
+    /// the header and runs into the payload. That is still inside the allocation, but it is no
+    /// longer the field the caller named.
     ///
-    /// Ending the check needs the width, and the kernel has no target data to
-    /// size an arbitrary type with — so `holds` must be an **integer**, which
-    /// is what a header field is: a fixed-layout prefix of machine words. A
-    /// wider guarantee over fewer shapes beats a partial one over all of them;
-    /// a header that one day holds something else is a deliberate change, and
-    /// this refusal is what puts it in front of whoever makes it.
+    /// The width needs a size, and the kernel has no target data to size an arbitrary type. So
+    /// `holds` must be an integer, which is what a header field is. A header that later holds
+    /// something else must change this refusal on purpose.
     ///
     /// # Errors
     /// [`IrError::IllegalArgument`] when `holds` is not an integer, or when
@@ -344,15 +331,11 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// [`Self::element_gep`] without the `inbounds` claim — the address of an
     /// element the caller may not dereference.
     ///
-    /// Its one use is an address computed to be *hinted at* rather than read:
-    /// a prefetch names a line the program may never touch, and an index that
-    /// runs past the allocation makes the prefetch a hardware no-op. Claiming
-    /// `inbounds` there would let LLVM assume the index is in range and fold
-    /// against that assumption — including deleting a bounds check the program
-    /// still needs, turning a clean trap into a wrong read.
+    /// Its one use is an address a prefetch hints at and never reads. An index past the
+    /// allocation makes the prefetch a no-op. Claiming `inbounds` would let LLVM fold against
+    /// an assumed range, and could delete a bounds check the program still needs.
     ///
-    /// Not `unsafe`, and that is the point: with no in-bounds obligation there
-    /// is nothing for a caller to get wrong.
+    /// Not `unsafe`, because with no in-bounds obligation there is nothing to get wrong.
     pub fn element_gep_unchecked(
         &self,
         shape: ElemGep<'ctx>,
@@ -546,8 +529,8 @@ mod tests {
         });
     }
 
-    /// The inline `[N x T]` shape emits the C/clang `[0, i]` two-index GEP on
-    /// the array type — index 0 steps over the array, `i` selects the element.
+    /// The inline `[N x T]` shape emits a `[0, i]` two-index GEP on the array type.
+    /// Index 0 steps over the array, and `i` selects the element.
     #[test]
     fn test_element_gep_inline_emits_two_index_array_gep() {
         with_fn_builder!(ctx, module, builder, fb, base, {

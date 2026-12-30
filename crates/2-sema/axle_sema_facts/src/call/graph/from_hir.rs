@@ -6,49 +6,35 @@
 //!
 //! # Why this is a function and not a type
 //!
-//! There is no `CallGraph` struct here. A wrapper would forward `succ`,
-//! `preds`, `nodes` and `node_count` straight through to `CfgGraph`: an
-//! indirection that adds nothing, hides which guarantees are the kernel's,
-//! and invites a sixth method that is *not* a forward. Consumers hold the
-//! kernel type and call the kernel's accessors.
+//! There is no `CallGraph` struct. A wrapper would only forward `succ`, `preds`, `nodes` and
+//! `node_count` to `CfgGraph`. Consumers hold the kernel type and call its accessors.
 //!
 //! # What lives here, and what does not
 //!
-//! Here: reading a call site — a `Call` expression, an allocation's
-//! constructor, or the base constructor a `super(...)` statement runs —
-//! resolving it to a callee, and handing the pair to the kernel. That is all
-//! this module may do — the kernel cannot name `HirProgram` or `HirExpr`
-//! (R-09, `check_l0_purity.sh`), so somebody on the Axle side has to turn
-//! "this function calls that one" into "node *m* is a successor of node *n*".
+//! Here, this module reads a call site (a `Call` expression, an allocation's constructor, or the
+//! base constructor of a `super(...)`), resolves it to a callee, and hands the pair to the kernel.
+//! The kernel cannot name `HirProgram` or `HirExpr` (R-09), so this side turns "this function calls
+//! that one" into a graph edge.
 //!
-//! Not here: the graph itself. The node table, the id validation, the
-//! adjacency lists and both directions of traversal are
-//! [`CfgGraph`]'s. Writing `adjacency[i].push(j)` over a bare
-//! `Vec<Vec<usize>>` would be a second graph structure with none of the
-//! guarantees: the index panics on a bad `i` and never checks `j` at all,
-//! where `add_edge` refuses both and leaves the graph untouched on refusal.
+//! The graph itself is the kernel's. Its `add_edge` validates both ends and leaves the graph
+//! unchanged on refusal. A raw adjacency list would check neither.
 //!
 //! # Both directions come free
 //!
-//! An edge is recorded as `add_edge(caller, callee)`, which makes the caller a
-//! *predecessor* of the callee. So [`CfgGraph::preds`] answers "who calls this"
-//! and [`CfgGraph::succ`] answers "what does this call" — the two relations the
-//! six interprocedural passes were each building separately, from one table.
+//! An edge `add_edge(caller, callee)` makes the caller a predecessor of the callee. So
+//! [`CfgGraph::preds`] answers "who calls this" and [`CfgGraph::succ`] answers "what does this
+//! call".
 //!
 //! # Which calls are edges
 //!
-//! [`EdgeSemantics`] names the relation the caller wants: every body it can
-//! reach, or only the bodies that run on its own frame.
+//! [`EdgeSemantics`] names the relation the caller wants: every body it can reach, or only the
+//! bodies that run on its own frame.
 //!
 //! # What it deliberately does not carry
 //!
-//! The sites that did **not** resolve. A consumer whose verdict turns on an
-//! unknown callee cannot read that verdict off a graph of known edges, and the
-//! five consumers want different answers there — `may_throw` reads an
-//! unresolved site as "may throw", `nofree` as "may free". Collapsing those
-//! into one default is what this module exists to stop, so an unresolved site
-//! is classified at the walk through [`crate::call::resolve::resolve_target`] and the
-//! policy is named by the pass that holds it.
+//! Unresolved sites. Consumers disagree on them: `may_throw` treats one as "may throw", and
+//! `nofree` as "may free". So each unresolved site is classified at the walk, through
+//! [`crate::call::resolve::resolve_target`], by the pass that holds the policy.
 
 use std::collections::HashSet;
 use std::mem;
@@ -69,17 +55,11 @@ use crate::call::released::ReleasedBodies;
 use crate::call::resolve::{resolve_alloc, resolve_target, CtorIndex, FunctionIndex};
 pub use crate::call::sites::{CallSites, EdgeSemantics, TraitPolicy};
 
-/// Whether a `throw` of `class` is answered by one of the `catch` frames the
-/// statement sits inside.
+/// Whether a `throw` of `class` is answered by one of the `catch` frames the statement sits inside.
 ///
-/// The `throw` side of the question [`EdgeScan::note_site`] asks of a callee's
-/// `!` set, read off the **same** frames: a `try` the body writes around its
-/// own `throw` leaves nothing behind, and the two halves of one body cannot
-/// disagree about what it answers for. Polymorphic in the same direction — an
-/// ancestor in a frame covers a descendant throw, never the converse.
-///
-/// A `throw` naming no class cannot be covered: no frame can be shown to hold a
-/// class the program did not resolve.
+/// This is the `throw` half of the question [`EdgeScan::note_site`] asks of a callee's `!`
+/// set, read off the same frames. An ancestor in a frame covers a descendant throw, never the
+/// reverse. A `throw` naming no class is never covered.
 fn throw_is_covered(program: &HirProgram, class: TypeId, frames: &[HashSet<TypeId>]) -> bool {
     frames
         .iter()
@@ -93,12 +73,9 @@ fn throw_is_covered(program: &HirProgram, class: TypeId, frames: &[HashSet<TypeI
 /// `semantics` names the relation the caller wants — see [`EdgeSemantics`].
 ///
 /// # Errors
-/// [`CfgError`] when an edge names a node outside the graph. It cannot happen —
-///   every index comes from the table that pushed the nodes — but it is
-/// propagated rather than swallowed: a dropped edge is a call the fixpoints
-/// never learn about, and *that* is silent. `may_throw` would stop tainting
-/// through it; `nofree` would call a freeing callee clean. The failure a
-/// default would hide is worse than the one it avoids.
+/// [`CfgError`] when an edge names a node outside the graph. Every index comes from the table that
+/// pushed the nodes, so this cannot happen. It is propagated anyway, because a dropped edge would
+/// hide a call from the fixpoints without any sign.
 pub fn build(
     program: &HirProgram,
     semantics: EdgeSemantics,

@@ -7,14 +7,11 @@
 //! operand is purity-gated; the comparison and negation folds carry the
 //! non-float gate.
 //!
-//! Each rewrite is local: it sees one node and its immediate children, never a
-//! block or a dataflow fact, so the catalogue is safe to apply anywhere and its
-//! cost is one bottom-up visit. That locality is also its limit — an identity
-//! needing a dominance or availability argument belongs to a pass that carries
-//! one, not here. The float gate is the one place a rewrite would be unsound on a
-//! *value* rather than an effect: reassociating or reordering IEEE arithmetic
-//! changes the result, so every arm that would is restricted to non-float
-//! operands.
+//! Each rewrite sees one node and its immediate children, never a block or a dataflow
+//! fact. That keeps the catalogue safe to apply anywhere, at the cost of one bottom-up
+//! visit. An identity that needs a dominance or availability argument belongs to a pass
+//! that carries one. Reassociating IEEE arithmetic changes the value, so every arm that
+//! would is restricted to non-float operands.
 //!
 //! # The catalogue
 //!
@@ -74,23 +71,19 @@ impl HirVisitMut for Peephole {
 }
 
 fn try_rewrite_in_place(expr: &mut HirExpr) {
-    // The one lane-wise fold, ahead of every type gate below: it matches a
-    // `Call` node whose type is `i32`, which none of the scalar arms would
-    // look at.
+    // Runs ahead of the type gates: it matches a `Call` of type `i32`, which no scalar
+    // arm below would look at.
     if vector::fold(expr) {
         return;
     }
 
-    // The width-narrowing folds run ahead of the type gates: a cast node is
-    // typed by its target, and a comparison stays bool-typed after narrowing, so
-    // neither changes the node's type and both fall through to the catalogue
-    // below — a narrowed comparison is still a `CmpBinary` the patterns read.
+    // Narrowing keeps the node's type (a cast is typed by its target, a comparison stays
+    // bool), so the patterns below still see a `CmpBinary` they can read.
     narrow::fold(expr);
 
-    // `c ? x : x` → `x`, before the type gates because a ternary carries its
-    // branches' type, not bool. Sound only when the branches are the same pure
-    // leaf (the value is unconditionally `x`) and the condition is
-    // side-effect-free.
+    // `c ? x : x` → `x`, ahead of the type gates: a ternary has the type of its branches.
+    // Sound only when both branches are the same pure leaf and the condition has no side
+    // effect.
     if let HirExprKind::Ternary(cond) = &expr.kind {
         if cond.then_expr.same_pure_leaf(&cond.else_expr) && is_droppable_arith(&cond.cond) {
             *expr = (*cond.then_expr).clone();
@@ -98,10 +91,9 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
         return;
     }
 
-    // `x ?? c` → branchless `select present, x, c`, which evaluates `c`
-    // unconditionally, so it needs a droppable fallback (pure, non-trapping —
-    // the same guard the erasing rewrites use). A trap (`Div`/`Mod`) or a state
-    // read (`Call`) keeps the branch, where it runs only on the null path.
+    // `x ?? c` becomes a branchless `select`, which evaluates `c` unconditionally. So the
+    // fallback must be droppable. A trap (`Div`/`Mod`) or a state read (`Call`) keeps the
+    // branch, which runs only on the null path.
     if let HirExprKind::NullCoalesce(nc) = &mut expr.kind {
         if is_droppable_arith(&nc.rhs) {
             nc.branchless = true;
@@ -116,9 +108,7 @@ fn try_rewrite_in_place(expr: &mut HirExpr) {
         return;
     }
 
-    // `-(-x)` before the integer gate: double negation is an involution
-    // on IEEE floats too (it flips the sign bit twice, so NaN payloads
-    // and ±0.0 survive bit-for-bit).
+    // `-(-x)` is checked before the integer gate: it is an involution on floats too.
     if matches!(expr.kind, HirExprKind::Unary(_)) {
         collapse_involution(expr);
         return;
@@ -285,17 +275,12 @@ fn collapse_involution(expr: &mut HirExpr) {
 /// Kept separate from the integer dispatch so the `expr.ty` gate up
 /// front documents which arm is reachable.
 fn try_rewrite_bool_pattern(expr: &mut HirExpr) {
-    // `!CmpBinary(op, x, y)` → `CmpBinary(invert(op), x, y)` — cheaper
-    // than emitting `xor i1 ..., true` after the cmp. Done before the
-    // `!!b` collapse so a `!(!cmp)` shape (rare but possible) folds
-    // in two bottom-up visits.
+    // `!CmpBinary(op, x, y)` → `CmpBinary(invert(op), x, y)`. Cheaper than an `xor i1`
+    // after the comparison. It runs before the `!!b` collapse.
     if let HirExprKind::Unary(outer) = &expr.kind {
         if matches!(outer.op, UnaryOp::LogicalNot) {
-            // Float operands are excluded: De Morgan inversion is unsound under
-            // IEEE NaN ordering — `!(x < y)` is true when `x` is NaN, but the
-            // inverted `x >= y` (ordered) is false. A `!(floatcmp)` falls through
-            // to `fcmp + xor i1`, which is correct. Integer comparisons invert
-            // freely.
+            // Float operands are excluded. Under IEEE NaN ordering `!(x < y)` holds for NaN
+            // while `x >= y` does not, so a float `!(fcmp)` keeps its `fcmp` and `xor`.
             if let HirExprKind::CmpBinary(inner) = &outer.operand.kind {
                 if !inner.unified_ty.is_float() {
                     let inverted = inner.op.negated();
@@ -361,17 +346,14 @@ fn literal_eq(expr: &HirExpr, target: i128) -> bool {
 /// pair) — a defined, observable effect — so a tree carrying one must be
 /// kept even when its arithmetic value is provably unused.
 ///
-/// The refusal does not read the division's `DivGuard` stamp, unlike
-/// [`HirExpr::can_be_discarded`]. The guard is written only by the analyses,
-/// which run after both peephole rows (`ProgramRun` runs the pre-check and
-/// post-check tables before `run_all`), so every division reaching this check
-/// is still `Checked` and the two answer alike. Refusing every division keeps
-/// the rewrite sound if a stamp ever arrives earlier; the price is keeping a
-/// proven-harmless division. Moving the analyses ahead of peephole means
-/// revisiting this refusal.
+/// Every division is refused, and the `DivGuard` stamp is not read. The analyses run after
+/// peephole, so each division reaching this check is still `Checked`. Refusing all of them
+/// keeps the rewrite sound if a stamp ever arrives earlier, at the price of keeping a
+/// division that is proven harmless. Moving the analyses ahead of peephole means revisiting
+/// this refusal.
 ///
-/// The identity rewrites that *keep* their operand (`x + 0`, `x * 1`, …) stay
-/// on the weaker `is_pure_arith_leaf`, which the inliner also shares.
+/// The identity rewrites that keep their operand (`x + 0`, `x * 1`, …) use the weaker
+/// `is_pure_arith_leaf`, which the inliner also shares.
 fn is_droppable_arith(expr: &HirExpr) -> bool {
     is_droppable_arith_under(expr, ArithOverflow::PLAIN_OPERATOR)
 }

@@ -1,8 +1,8 @@
 //! The index guard, and the evidence it produces.
 //!
-//! Apart from [`crate::builder::mem::gep`] because it needs none of that module's `unsafe`:
-//! `gep` computes addresses, this one *constrains an index* so an address may
-//! be computed with an `inbounds` claim.
+//! Kept apart from [`crate::builder::mem::gep`], because it needs no `unsafe`. `gep`
+//! computes addresses. This module constrains an index, so that an address may carry an
+//! `inbounds` claim.
 
 use crate::builder::refusal::TERMINATED_COND_BR;
 use crate::builder::sealed::Wraps;
@@ -284,13 +284,11 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     /// branch and the constant fold have one implementation rather than a
     /// second one that drifts from it.
     ///
-    /// `None` means the compare folded to a constant false: nothing was
-    /// emitted and the builder is untouched, so the caller simply continues
-    /// where it stood. Otherwise the returned [`GuardSplit`] is the receipt
-    /// [`Self::resume_after_guard`] takes to move on to the ok path. The
-    /// receipt names the ok block, which is what stops a caller *guessing* it
-    /// — it is not a proof that the caller resumed, since binding it and
-    /// never resuming compiles.
+    /// `None` means the compare folded to a constant false. Nothing was emitted and the
+    /// builder is untouched. Otherwise the [`GuardSplit`] is the receipt that
+    /// [`Self::resume_after_guard`] takes to reach the ok path. It names the ok block, so a
+    /// caller cannot guess it. It does not prove the caller resumed: binding it and never
+    /// resuming still compiles.
     pub fn guard_split(
         &self,
         bad: Cond<'ctx>,
@@ -320,19 +318,16 @@ impl<'ctx> FnBuilder<'ctx, '_> {
     }
 
     /// The one body of both splitting doors.
+    ///
+    /// Only a constant false folds away. Emitting a compare that cannot be true would add
+    /// blocks and a branch on a path no execution takes. A constant true is a bug in the
+    /// caller, so it stays visible in the IR.
     fn open_guard(
         &self,
         bad: Cond<'ctx>,
         cold: ColdPath<'_, 'ctx>,
         ok_block: &str,
     ) -> IrResult<Option<GuardSplit<'ctx>>> {
-        // A compare that cannot be true guards nothing: emitting it costs two
-        // blocks, a branch and an abort on a path no execution takes, and
-        // splits the block the caller was mid-way through.
-        //
-        // Only the constant *false* is folded. A constant true means the
-        // caller computed a guard that always trips — a bug in the caller,
-        // worth seeing in the IR rather than quietly reshaped.
         if bad.is_const_false() {
             return Ok(None);
         }

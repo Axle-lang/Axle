@@ -96,7 +96,8 @@ pub fn classify_init<'e>(
     if !src.is_read_only_expr() {
         return RcInitSource::AliasIncImpossible;
     }
-    // The leaf must be a binding this pair balances; a projection's `.ty` is already the element type.
+    // The leaf must be a binding this pair balances; a projection's `.ty` is already the element
+    // type.
     let aliases_balanced_shared = match &src.kind {
         HirExprKind::Local(id) => local_tys.get(id).is_some_and(HirType::is_strong_refcounted),
         _ => src.ty.is_strong_refcounted(),
@@ -155,48 +156,24 @@ pub enum AliasPairKept {
     SourceReadByConsumer,
 }
 
-/// The bindings whose strong-refcount pair is **net-zero**: an alias of a
-/// `Shared<T>` binding declared **earlier**, written through no lvalue, read
-/// exactly once and then only as a projection receiver, and whose **source** is
-/// itself never written and never read from a consuming position.
+/// The bindings whose strong-refcount pair is **net-zero**.
 ///
-/// The source outlives the alias and holds a count throughout, and one projection
-/// read hands nothing on, so the inc `refcount_balance` would prepend and the dec
-/// `drop_insertion` would append cancel; dropping the pair saves the whole cost of
-/// `let alias = cur;`.
+/// An alias qualifies when it is a `Shared<T>` binding declared after its source. It is written
+/// through no lvalue and read exactly once, as a projection receiver. Its source is never written
+/// and never read from a consuming position. The source outlives the alias and holds a count
+/// throughout, so the inc and the dec cancel, and the pair can be dropped.
 ///
-/// Dropping is a **pair**, so the answer is stamped once on the binding
-/// ([`axle_hir::program::HirLocal::refcount_pair_is_net_zero`]) and read by both consumers:
-/// `drop_insertion` folds a first store into a declaration before it walks, so a
-/// set recomputed on each side would see different bodies and take the dec
-/// without the inc.
+/// The answer is stamped once on the binding
+/// ([`axle_hir::program::HirLocal::refcount_pair_is_net_zero`]) and read by both consumers. A
+/// set recomputed on each side could see different bodies, and take the dec without the inc.
 ///
-/// # Why the source is asked about too
+/// Consuming positions are not enumerated by spelling. Only the safe reads are counted (a
+/// projection receiver, an assignment's value, a declaration's initialiser). An unnamed
+/// position counts as unsafe. Only exactly one read, a projection receiver, is admitted, so a
+/// callee that moves the binding never has to be reasoned about.
 ///
-/// "The source holds a count throughout" is a claim about the **source**. A
-/// re-pointed source (`cur = other`) releases its old referent at the store, and
-/// a source read from a consuming position (a call argument, a `unshare`
-/// or `downgrade` transition, a `return`, a `spawn`) hands its reference on; either
-/// way the elided retain was paying for a later read.
-///
-/// Consuming positions are **not enumerated by spelling** (a list of call arguments
-/// missed `HirExprKind::TryUnwrapShared`, which is not a call). The *safe* reads
-/// are counted (a projection receiver, an assignment's value, a declaration's
-/// initialiser) and a source is admitted only when every read is safe; an
-/// unnamed position defaults to unsafe.
-///
-/// # Why narrower than "does not escape"
-///
-/// A binding handed to a callee that *moves* it must keep both halves, and proving
-/// the callee does not move it means reasoning about the callee. So only uses that
-/// hand nothing on are admitted: exactly one, a projection receiver. A spawn
-/// argument, `return`, store and reassignment are excluded by that count, which
-/// also keeps `escape::handover::fate`, the third reader of [`classify_init`], out
-/// of the change.
-///
-/// The answer is a verdict per alias candidate — a binding initialised from a
-/// bare, earlier-declared `Shared<T>` local — naming the premise a kept pair
-/// failed, so the stamp and the journal read one derivation.
+/// Each candidate gets a verdict naming the premise a kept pair failed. The stamp and the journal
+/// read the same derivation.
 pub fn alias_pair_verdicts(
     body: &HirBlock,
     local_tys: &HashMap<LocalId, HirType>,
@@ -221,15 +198,12 @@ pub fn alias_pair_verdicts(
         .collect()
 }
 
-/// The one walk [`covered_aliases`] makes: what each local is, how it is read,
-/// and how it is written.
+/// The one walk [`alias_pair_verdicts`] makes: what each local is, how it is read, and how it is
+/// written.
 struct Coverage<'a> {
     local_tys: &'a HashMap<LocalId, HirType>,
-    /// Every local declared **before** the statement being visited. "The source
-    /// outlives the alias" means *declared earlier*, not "in an enclosing block":
-    /// bindings of one block die in reverse order, so an earlier source is alive
-    /// for the alias's whole life. An enclosing-block rule would exclude the shape
-    /// this exists for, `let cur = share new Node(..); let alias = cur;`.
+    /// Every local declared **before** the statement being visited. An earlier source is alive
+    /// for the alias's whole life, so "declared earlier" is the test, not "in an enclosing block".
     declared: HashSet<LocalId>,
     aliases_of_an_enclosing_binding: HashSet<LocalId>,
     /// How many times each local is read, anywhere in the body.
@@ -307,11 +281,8 @@ impl HirVisit for Coverage<'_> {
 impl Coverage<'_> {
     /// The verdict on `alias`, read from `source`.
     ///
-    /// The elision rests on the **source** holding a count throughout, which the
-    /// alias's read count cannot see (`let alias = cur; cur = other;`). A
-    /// re-pointed source emits a dec of the *old* referent the elided retain
-    /// never paid for, and a source read from a consuming position hands its
-    /// reference on; both fall out of the `safe_uses` comparison.
+    /// The elision rests on the source holding a count throughout. A re-pointed source, or one read
+    /// from a consuming position, breaks that. Both show in the `safe_uses` comparison.
     fn pair_of(&self, alias: LocalId, source: LocalId) -> AliasPair {
         let reads = self.uses.get(&alias).copied().unwrap_or(0);
         let kept = if self.written.contains(&alias) {

@@ -32,53 +32,27 @@ pub struct HirClassExport {
     pub extends: Vec<String>,
     /// Traits it declares.
     pub traits: Vec<String>,
-    /// Parameter types of the explicit constructor `Name(args) { … }`
-    /// declared on the class, in source order. Empty for classes
-    /// without an explicit constructor — the user-compilation sema
-    /// then falls back to a zero-arg synthetic ctor (or, legacy,
-    /// to a factory-derived signature).
-    ///
-    /// `#[serde(default)]` so old `stdlib_meta.bin` blobs without
-    /// this field deserialise as "no explicit ctor" rather than
-    /// failing the schema check.
+    /// Parameter types of the explicit constructor `Name(args) { … }`, in source order.
+    /// Empty for a class without one: user-side sema then synthesises a zero-argument
+    /// constructor.
     #[serde(default)]
     pub ctor_params: Vec<HirTypeRef>,
-    /// Source parameter names of the explicit constructor, index-aligned
-    /// with `ctor_params` (the receiver `self` slot is dropped). Backs the
-    /// LSP's `new ClassName(` popup so each slot reads `host: string`
-    /// rather than `p1: string`. May be shorter than `ctor_params` — the
-    /// renderer falls back to a positional `p{i}` for a missing name.
-    ///
-    /// `#[serde(default)]` so old `stdlib_meta.bin` blobs without this
-    /// field deserialise as "no names".
+    /// Source parameter names of the explicit constructor, index-aligned with
+    /// `ctor_params`. Backs the LSP's `new ClassName(` popup. May be shorter than
+    /// `ctor_params`; the renderer then falls back to `p{i}`.
     #[serde(default)]
     pub ctor_param_names: Vec<String>,
-    /// Exception class names the explicit constructor declares after its
-    /// `!`, index-free — the error set a `new C(...)` propagates.
+    /// Exception class names the explicit constructor declares after its `!`: the error set
+    /// a `new C(...)` propagates.
     ///
-    /// Carried here rather than read back from the module function exports
-    /// because a constructor is not one of them: they are filtered to names
-    /// the AST declares at top level, and `Class::__ctor` is not. Carried as
-    /// **names** for the reason
-    /// [`super::function_export::HirFunctionExport::throws`] is: a stdlib
-    /// module is compiled alone, so a cross-module exception degrades to
-    /// `HirType::Error` in the HIR and only the name survives the trip.
-    ///
-    /// Empty means the constructor declares nothing — and it must only mean
-    /// that. Read as "nothing" when it is really "not carried", the
-    /// user-side ctor is synthesised as infallible, its call site compiles
-    /// with no landing pad, and a `throw` in the body is swallowed.
-    ///
-    /// `#[serde(default)]` so an older blob deserialises as "declares
-    /// nothing".
+    /// Carried as names, as [`super::function_export::HirFunctionExport::throws`] is: a
+    /// stdlib module compiles alone, so only the name of a cross-module exception survives.
+    /// Empty must mean the constructor declares nothing. Read as "not carried", a `throw`
+    /// in the body would be swallowed.
     #[serde(default)]
     pub ctor_throws: Vec<String>,
-    /// What the constructor's body does with each argument past the call,
-    /// index-aligned with `ctor_params` (no receiver). It shares the reason
-    /// and the default of
-    /// [`super::function_export::HirFunctionExport::kept_params`], and is
-    /// carried here because a constructor is not one of the module's function
-    /// exports.
+    /// What the constructor's body keeps of each argument, index-aligned with `ctor_params`.
+    /// Shares the reason and default of [`super::function_export::HirFunctionExport::kept_params`].
     #[serde(default)]
     pub ctor_kept_params: Vec<axle_hir_core::verdict::BodyKeep>,
     /// The convention each constructor argument is declared with,
@@ -86,14 +60,8 @@ pub struct HirClassExport {
     /// [`super::function_export::HirFunctionExport::param_ownership`].
     #[serde(default)]
     pub ctor_param_ownership: Vec<OwnershipKind>,
-    /// Raw `/** … */` doc text of the explicit constructor
-    /// declaration. Backs the LSP's `new ClassName(` popup: its
-    /// description becomes the signature-level documentation and each
-    /// `@param <name> …` line binds to the matching parameter slot.
-    /// `None` when the constructor carries no doc block.
-    ///
-    /// `#[serde(default)]` so old `stdlib_meta.bin` blobs without this
-    /// field deserialise as "no ctor doc".
+    /// Raw `/** … */` doc text of the explicit constructor. Backs the LSP's `new ClassName(`
+    /// popup: each `@param <name>` line binds to the matching parameter slot.
     #[serde(default)]
     pub ctor_doc: Option<String>,
     /// Type parameter names declared on the class (e.g.
@@ -149,8 +117,8 @@ pub struct HirClassExport {
     /// the declaration. The circuit decides RTTI tag placement, so a wrong
     /// answer moves `message` off physical field 0.
     ///
-    /// `#[serde(default)]` keeps the derive total; it is not a
-    /// wire-compatibility mechanism (see the schema-version note above).
+    /// `#[serde(default)]` keeps the derive total; the blob is positional, so a change to
+    /// this field needs a `CURRENT_SCHEMA_VERSION` bump.
     #[serde(default)]
     pub is_exception: bool,
     /// Whether a non-generic class declares its own `drop()`, compiled into
@@ -159,8 +127,7 @@ pub struct HirClassExport {
     /// fields: the body decides what is released (a descriptor, a buffer), and
     /// only the declaration knows.
     ///
-    /// `#[serde(default)]` keeps the derive total; it is not a
-    /// wire-compatibility mechanism (see the schema-version note above).
+    /// `#[serde(default)]` keeps the derive total, as for `is_exception`.
     #[serde(default)]
     pub has_destructor: bool,
 }
@@ -239,15 +206,12 @@ pub struct HirTraitMethodExport {
     /// [`super::function_export::HirFunctionExport::generic_body`] for the same
     /// mechanism on generic class methods).
     ///
-    /// `#[serde(default)]` only keeps the derive total — the blob is positional
-    /// bincode, so a field change is gated by the `CURRENT_SCHEMA_VERSION`
-    /// bump, not by this default.
+    /// `#[serde(default)]` only keeps the derive total. The blob is positional bincode, so a
+    /// field change is gated by `CURRENT_SCHEMA_VERSION`.
     #[serde(default)]
     pub default_body: Option<axle_hir::program::HirFunction>,
-    /// Name table for the stdlib-relative ids `default_body` references —
-    /// the analogue of `HirFunctionExport::generic_body_refs`. `None` (and
-    /// empty) whenever `default_body` is `None`. `#[serde(default)]` for the
-    /// same reason as `default_body`.
+    /// Name table for the stdlib-relative ids `default_body` references. The analogue of
+    /// `HirFunctionExport::generic_body_refs`. `None` whenever `default_body` is `None`.
     #[serde(default)]
     pub default_body_refs: Option<GenericBodyRefs>,
 }

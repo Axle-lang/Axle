@@ -29,22 +29,16 @@ use crate::hir_passes::memory::drop_insertion::elements::owned_array_producers::
 use crate::hir_passes::memory::drop_insertion::ledger::release::Backed;
 use crate::hir_passes::memory::drop_insertion::ledger::scope::CleanupEntry;
 
-/// What an exit retains: the locals that must outlive the scope-exit cleanup
-/// because the value being handed out may name storage they own, or because a
-/// callee kept one past its return.
+/// What an exit retains: the locals that must outlive the scope-exit cleanup, because the value
+/// handed out may name storage they own, or because a callee kept one past its return.
 ///
-/// The difference from [`HirExpr::local_reads`] is the pruning at a call.
+/// Unlike [`HirExpr::local_reads`], a call prunes its operands. An operand is dropped only where
+/// the result cannot name what it owns: plain data, a `string` of a proven producer, or a scalar
+/// buffer built at the return ([`ExitEscapeCollector::result_may_name_an_operand`]). Operands the
+/// callee keeps past its return are kept on every path.
 ///
-/// Every operand is kept by default, and an operand is dropped only where the
-/// result cannot name what it owns — plain data, a `string` of a proven
-/// producer, a scalar buffer built at the return
-/// ([`ExitEscapeCollector::result_may_name_an_operand`]); on the pruned path,
-/// the operands the callee keeps past its return are kept anyway, for the other
-/// reason: it parked them.
-///
-/// The three tables are program-level and read-only: the callee conventions
-/// come from [`OwnershipFacts`], and the two producer sets from the passes that
-/// prove what a callee mints.
+/// The three tables are program-level and read-only. The callee conventions come from
+/// [`OwnershipFacts`], and the two producer sets from the passes that prove what a callee mints.
 #[derive(Clone, Copy)]
 pub(in super::super) struct ExitRetention<'a> {
     pub(in super::super) facts: &'a OwnershipFacts,
@@ -56,7 +50,7 @@ pub(in super::super) struct ExitRetention<'a> {
 }
 
 impl ExitRetention<'_> {
-    /// The locals an exit handing out `result` must not release.
+    /// The locals an exit that hands out `result` must not release.
     pub(in super::super) fn locals_kept_by(&self, result: &HirExpr) -> HashSet<LocalId> {
         let mut collector = ExitEscapeCollector {
             locals: HashSet::new(),
@@ -76,11 +70,9 @@ impl ExitRetention<'_> {
 }
 
 impl Walker<'_> {
-    /// `seed` closed over the names whose release would end what it reads: the
-    /// owners its names point into (`bindings::borrow_alias`), and the holder the
-    /// ledger filed for each name's storage. After `out = doc;` the release may
-    /// stay with `doc`, under the flag the two names share, and an exit that hands
-    /// `out` out must spare it.
+    /// Closes `seed` over the names whose release would end what it reads: the owners its names
+    /// point into, and the holder the ledger filed for each name's storage. After `out = doc;`
+    /// the release may stay with `doc`, so an exit that hands `out` out must spare it.
     pub(in super::super) fn held_with(&self, mut seed: HashSet<LocalId>) -> HashSet<LocalId> {
         self.borrow_aliases.close(&mut seed);
         let holders: Vec<LocalId> = seed
@@ -96,27 +88,21 @@ impl Walker<'_> {
         seed
     }
 
-    /// The bindings an exit handing out `value` must not release: the ones the
-    /// value may name storage of.
+    /// The bindings an exit that hands out `value` must not release.
     pub(in super::super) fn kept_at_exit(&self, value: &HirExpr) -> HashSet<LocalId> {
         self.held_with(self.tables.exit_retention.locals_kept_by(value))
     }
 
-    /// The bindings a `return` handing out `value` must not release.
+    /// The bindings a `return` of `value` must not release.
     ///
-    /// A strong `Shared<T>` returned through a pure projection
-    /// (`HirExpr::is_counted_projection`, `return o.table`) keeps none:
-    /// `refcount_balance`, which runs before this pass, already prefixed the
-    /// `return` with the count the caller receives, so the object it was read
-    /// out of drops only its own count here. Only a `return` is sure of that
-    /// count; a block tail or a `let` is answered by [`Self::kept_at_exit`].
-    /// Asked of the returned value only: `return o.table.child` hands out a
-    /// pointer the shared object owns, which takes no count, and keeps `o`.
+    /// A strong `Shared<T>` returned through a pure projection (`return o.table`) keeps none.
+    /// `refcount_balance` has already raised the count the caller receives, so the object only
+    /// drops its own count. Only a `return` is sure of that; a block tail or a `let` goes through
+    /// [`Self::kept_at_exit`]. The check reads the returned value alone: `return o.table.child`
+    /// takes no count and keeps `o`.
     ///
-    /// A branching handle whose every arm hands over a count of its own
-    /// (`branch_owns_its_count`, `return flag ? a : b` after `refcount_balance`
-    /// raised each alias arm) keeps none of the names its arms read either: the
-    /// value is hoisted before they are released, and holds its own count.
+    /// A branching value whose every arm owns its count (`branch_owns_its_count`) keeps none of
+    /// the names its arms read either, since the value is hoisted and holds its own count.
     pub(in super::super) fn kept_at_return(&self, value: &HirExpr) -> HashSet<LocalId> {
         let value = value.peel_transparent();
         if value.is_counted_projection() || branch_owns_its_count(value, &self.local_tys) {
@@ -125,8 +111,8 @@ impl Walker<'_> {
         self.kept_at_exit(value)
     }
 
-    /// File each counted handle of `kept` this exit leaves for a part of its object that
-    /// `value` hands out: the part took no count, and nobody gives this one back.
+    /// Files each counted handle of `kept` that this exit leaves for a part of its object: the part
+    /// took no count, so nobody gives this one back.
     pub(in super::super) fn note_counts_left(&self, value: &HirExpr, kept: &HashSet<LocalId>) {
         if !recording() || value.ty.is_counted_handle() {
             return;
@@ -144,8 +130,7 @@ impl Walker<'_> {
         }
     }
 
-    /// The bindings an exit must not release while `value` is still to be
-    /// evaluated: every one it reads.
+    /// The bindings an exit must not release while `value` is still evaluated: every one it reads.
     pub(in super::super) fn read_at_exit(&self, value: &HirExpr) -> HashSet<LocalId> {
         self.held_with(value.local_reads())
     }
@@ -167,8 +152,7 @@ impl HirVisit for ExitEscapeCollector<'_> {
                 false => self.visit_retained_args(call),
             },
 
-            // The result is read at the awaited type: the handle's own names no
-            // storage.
+            // The awaited type decides: the handle itself names no storage.
             HirExprKind::Await(wait) => match wait.awaited_call() {
                 Some(call) if !self.result_may_name_an_operand(call, &expr.ty) => {
                     self.visit_retained_args(call);
@@ -176,26 +160,20 @@ impl HirVisit for ExitEscapeCollector<'_> {
                 _ => walk_hir_expr(self, expr),
             },
 
-            // An `ArrayConcat` (`[...a, b]` / `a + b`) allocates a fresh buffer
-            // and copies each segment in — scalars by value, `Shared<U>` by a
-            // per-slot `RefcountInc`, a borrowed string by pointer — so no
-            // source local escapes through it. Pruning the subtree keeps every
-            // source freeable (else `return a + b` leaks its buffers).
+            // An `ArrayConcat` copies each segment into a fresh buffer, so no source escapes
+            // through it. Pruning keeps every source freeable.
             HirExprKind::ArrayConcat { .. } => {}
 
-            // A concatenation copies the bytes of each part into a new string. Only a
-            // call inside a part can have kept what it was given.
+            // The parts are copied: only a call inside one can have kept what it was given.
             HirExprKind::StringConcat { parts } => {
                 for part in parts.iter().filter(|part| part.contains_call()) {
                     self.visit_expr(part);
                 }
             }
 
-            // A `Weak<T>` view, or a strong handle won from one, is a counted
-            // reference of its own: it takes its own count when made, so the
-            // handle it was read from owes its release at this exit like any
-            // other. Keeping it would leave the block's strong count one too
-            // high — the object would never be destroyed.
+            // A `Weak<T>` view, or a strong handle won from one, takes its own count. The handle
+            // it was read from owes its release here. Keeping it would leave the strong count one
+            // too high, and the object would never be destroyed.
             HirExprKind::Downgrade(_) | HirExprKind::UpgradeWeak(_) => {}
 
             HirExprKind::HeapAlloc(_)
@@ -215,10 +193,8 @@ impl HirVisit for ExitEscapeCollector<'_> {
                 self.visit_arm_values(matched);
             }
 
-            // Tail `arr[i] = s` yields `s`, and walking the target's receiver
-            // would suppress the array's buffer free. Gated on `string`: an
-            // owning element's per-slot cleanup would free the value that just
-            // escaped.
+            // A tail `arr[i] = s` yields `s`. Walking the receiver would suppress the array's free.
+            // Gated on `string`: an owning element's slot cleanup would free the escaped value.
             HirExprKind::Assign(a)
                 if matches!(a.target, HirLValue::Index { .. })
                     && matches!(a.value.ty, HirType::String) =>
@@ -234,28 +210,20 @@ impl HirVisit for ExitEscapeCollector<'_> {
 }
 
 impl ExitEscapeCollector<'_> {
-    /// `true` when the object a constructor builds may still hold `arg`, or
-    /// storage reachable from it, once the exit has run.
+    /// `true` when the object a constructor builds may still hold `arg`, or storage reachable from
+    /// it, once the exit has run. Errs towards holding, so towards a leak.
     ///
-    /// Three grounds, any one enough: the constructor keeps the argument
-    /// (`ConstructorArgument::retains`, unresolved constructors included); the
-    /// argument is a function value, which a callee may store past this frame;
-    /// or the argument's type can reach storage the constructor could copy a
-    /// pointer out of. The last is not read off the retention fact, which
-    /// follows a stored parameter and not a stored element or field of one
-    /// (`self.first = nodes[0]`), so releasing `nodes` would free what the
-    /// returned object points at.
+    /// Any one of three grounds is enough: the constructor keeps the argument (unresolved
+    /// constructors included); the argument is a function value a callee may store; or the
+    /// argument's type can reach storage the constructor could copy a pointer out of. The last is
+    /// not read off the retention fact, which does not follow a stored element of a parameter
+    /// (`self.first = nodes[0]`).
     ///
-    /// Only an argument that carries no pointer — a scalar, or a buffer of
-    /// scalars — is let go, and then only when the constructor keeps it nowhere.
-    /// Which way it errs: towards **holding**, so towards leaking.
+    /// Only an argument with no pointer, a scalar or a buffer of scalars, is let go, and only when
+    /// the constructor keeps it nowhere.
     ///
-    /// A strong `Shared<T>` handle is never held: a constructor that keeps one
-    /// stores it with a count of its own, paid at its store whatever the exit,
-    /// so the binding — `new Holder(n)` or a read through it,
-    /// `new Keeper(o.table)` — still owes its own release. Asked of the
-    /// argument itself: in `new Keeper(o.table.child)` the pointer takes no
-    /// count and keeps `o` through the ordinary walk.
+    /// A strong `Shared<T>` is never held here. A constructor that keeps one stores it with a count
+    /// of its own, so the binding still owes its own release. Asked of the argument itself.
     fn object_may_hold(&self, arg: ConstructorArgument<'_>) -> bool {
         let ty = &arg.value.ty;
         if ty.is_strong_refcounted() {
@@ -265,11 +233,9 @@ impl ExitEscapeCollector<'_> {
         arg.may_be_used_later() || !carries_no_pointer
     }
 
-    /// What a struct literal or an enum value hands out: each value put in it that
-    /// names storage. `n: s.v` puts a copy of a number in, and keeps no `s`.
-    ///
-    /// A strong `Shared<T>` part is let go too. `refcount_balance` raised a count
-    /// for the literal, so the binding the handle was read from still owes its own:
+    /// What a struct literal or an enum value hands out: each part that names storage. `n: s.v`
+    /// puts a copy of a number in and keeps no `s`. A strong `Shared<T>` part is let go too, since
+    /// `refcount_balance` raised a count for the literal:
     ///
     /// ```text
     ///  let s = share new Obj();     count 1, owed by `s`
@@ -286,19 +252,11 @@ impl ExitEscapeCollector<'_> {
         }
     }
 
-    /// What a `match` over a local hands out: one of its arm values, and
-    /// nothing of the scrutinee for having been scrutinised.
+    /// What a `match` over a local hands out: its arm values, not the scrutinee.
     ///
-    /// The scrutinee's storage is reached only through a binder, and a binder
-    /// an arm value reads is kept like any other local. Whether that binder
-    /// still names the scrutinee's storage is `bindings::borrow_alias`'s
-    /// relation, which every reader of this set expands through: a read-only
-    /// binder brings the scrutinee back, a binder that took the payload does
-    /// not. A guard is a `bool`, so it hands nothing out and is not read.
-    ///
-    /// Keeping the scrutinee whenever it was matched left an enum whose payload
-    /// an arm had moved out unreleased at the exit, with the payloads of its
-    /// other variants.
+    /// The scrutinee's storage is reached only through a binder. A read-only binder brings the
+    /// scrutinee back through `bindings::borrow_alias`; a binder that took the payload does not.
+    /// Keeping the scrutinee whenever it was matched would leave a moved-out payload unreleased.
     fn visit_arm_values(&mut self, matched: &HirMatch) {
         for arm in &matched.arms {
             self.visit_expr(&arm.body);
@@ -314,38 +272,22 @@ impl ExitEscapeCollector<'_> {
         }
     }
 
-    /// `true` when this call's result may name storage one of its own operands
-    /// owns — the only ground on which those operands are withheld from the
-    /// scope-exit release.
+    /// `true` when this call's result may name storage that one of its operands owns. Only then
+    /// are those operands withheld from the scope-exit release.
     ///
-    /// Asked of the result, where the evidence is: a number is its bits, an
-    /// `enum` without a payload and a struct of numbers are no more
-    /// ([`OwnershipFacts::names_no_storage`]), and a `string` the callee is
-    /// proven to mint
-    /// ([`OwnedStringProducers::call_returns_owned`]) reaches none of its
-    /// operands. Every other result holds them — a `string` nothing proved to
-    /// mint, a `Shared<U>`, a raw pointer, an array, a struct holding any of
-    /// those.
+    /// The result's shape decides. A number, or an enum or struct with no storage
+    /// ([`OwnershipFacts::names_no_storage`]), names nothing. A `string` that the callee is proven
+    /// to mint ([`OwnedStringProducers::call_returns_owned`]) names none of its operands. A callee
+    /// that always returns a new scalar buffer ([`FreshArrayProducers`]) names none either. Every
+    /// other result holds its operands.
     ///
-    /// A callee every return of which *is* a new buffer of scalars
-    /// ([`FreshArrayProducers`]) reaches none of its operands either: the buffer
-    /// holds no pointer and no name of it existed to park it in an operand.
+    /// The callee's verdicts say what the result *is*, never what it was built from. A minted
+    /// `Wrapper` may still hold its argument's buffer. The argument's convention says who owns the
+    /// value passed, not where the returned bytes live: `firstOf(l) { return l.get(0) ?? ""; }`
+    /// hands back an element `l` still owns.
     ///
-    /// Neither verdict the callee carries answers it. Freshness says what the
-    /// result *is*, never what it was built from: a minted `Wrapper` may hold
-    /// its argument's buffer, and E0513 refuses returning a borrowed
-    /// *parameter*, not storing a borrow of its field in a fresh object.
-    ///
-    /// The argument's own convention says who owns the value that was passed,
-    /// never where the bytes that come back live: `fn firstOf(l :
-    /// ArrayList<string>) : string { return l.get(0) ?? ""; }` hands back an
-    /// element `l` still owns. Both readings freed what the caller had just
-    /// been handed.
-    ///
-    /// Which way it errs: towards **holding**, so towards leaking. Two producer
-    /// facts close the cases that are closed: a fresh scalar buffer, and a fresh
-    /// array whose slots the callee proved the caller owns. A result that may be
-    /// made of its operands stays held.
+    /// The result errs towards holding. A fresh scalar buffer and a fresh array of slots the caller
+    /// owns are the only producer facts that prune.
     fn result_may_name_an_operand(&self, call: &HirCallExpr, result: &HirType) -> bool {
         if self.retention.facts.names_no_storage(result) {
             return false;

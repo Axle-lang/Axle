@@ -113,7 +113,7 @@ impl OwnershipFacts {
     /// | [`Self::retains_arg`] | the callee only |
     /// | [`Self::retains_arg_or_frames_it`] | the callee or a coroutine frame |
     /// | [`Self::moves_into_container`] | an owned container only |
-    /// | [`Self::lends_arg`], [`Self::lends_address`] | nobody (`any()` false), plus a condition on the value |
+    /// | [`Self::lends_arg`], [`Self::lends_address`] | nobody, plus a condition on the value |
     /// | `.any()` | every party: the widest keep |
     ///
     /// Reading a narrower subset than the question needs is the unsafe
@@ -139,10 +139,7 @@ impl OwnershipFacts {
                 ..ArgumentHolders::NONE
             };
         }
-        // A lane operation reads or writes the elements an address names and
-        // yields lanes or a scalar: no body runs, so nothing is parked and the
-        // result cannot be a view. Left to the unresolved default, the
-        // `autovec` loads of a buffer would read as a keeper of it.
+        // A lane operation runs no body, so it parks nothing and yields no view.
         if matches!(target, HirCallTarget::VectorBuiltin { .. }) {
             return ArgumentHolders::NONE;
         }
@@ -237,12 +234,10 @@ impl OwnershipFacts {
     /// [`ResultAlias::NoInput`] is a copy that names no argument, which is
     /// what lets a scratch buffer handed to `bytesToString` stay in its frame.
     ///
-    /// The alias half is **limited to `string`**, and to a callee that is a body:
-    /// a builtin, a constructor and an extern answer `NoInput` for what they
-    /// compute, not for what a view of their operands could be. An object or an
-    /// array result stays refused because it can embed the argument in a way only
-    /// the callee's retention states, and that is what [`Self::nobody_keeps`] asks
-    /// of the parameter, not of the result.
+    /// The alias half is limited to `string` results of a callee that is a body. A builtin,
+    /// constructor or extern answers `NoInput` for what it computes, not for what a view of its
+    /// operands could be. An object or array result can embed the argument, which
+    /// [`Self::nobody_keeps`] checks on the parameter instead.
     pub(super) fn result_cannot_name_an_argument(
         &self,
         target: &HirCallTarget,

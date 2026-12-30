@@ -1,49 +1,36 @@
 //! HIR body → `BuiltCfg`: the one structured descent, generic over the payload.
 //!
-//! Every pass wanting a control-flow graph of a body wants the same graph; only
-//! the **payload** on a node differs. So the control flow is described to the
-//! kernel's [`StructuredBuilder`] once and the payload is a type parameter.
+//! Every pass that wants a CFG of a body wants the same graph. Only the **payload** on a node
+//! differs. So the control flow is described once to the kernel's [`StructuredBuilder`], and the
+//! payload is a type parameter.
 //!
 //! # A node stands for a *part* of the source, and says which
 //!
-//! [`Part`] is what the callback receives, and it is why the trait is not
-//! `fn leaf(&HirStmt)`. An `if`'s node is its **condition**, its arms are other
-//! nodes; a `for`'s node is its **test**, its update a node at the latch. A
-//! callback handed the enclosing statement has to guess which part it is
-//! filling, and reading the wrong slot attributes a value to a node that never
-//! evaluates it.
+//! [`Part`] is what the callback receives. An `if`'s node is its condition, and a `for`'s
+//! node is its test. A callback handed the whole statement would have to guess the part, and
+//! could attribute a value to a node that never evaluates it.
 //!
-//! # Every approximation loosens — for a *must* question
+//! # Every approximation loosens, for a *must* question
 //!
-//! Where the HIR is richer than the graph, the modelling **adds** control flow.
-//! An edge that exists in the program but not in the graph removes a
-//! predecessor, and a node with fewer predecessors is dominated by *more*
-//! blocks — a guard elided under a block that does not really run first. So:
-//! `do`/`while` is modelled header-first (the graph admits zero iterations),
-//! `try`/`catch` wires the handler from the try's **entry** so nothing inside
-//! dominates it, `finally` follows the join, `for` puts its init before the
-//! header and its update at the latch.
+//! Where the HIR is richer than the graph, the model adds control flow. A missing edge gives a node
+//! fewer predecessors, so it looks dominated by more blocks than it is. `do`/`while` is modelled
+//! header-first. `try`/`catch` wires the handler from the try's entry, so nothing inside dominates
+//! it. `finally` follows the join, and `for` puts its update at the latch.
 //!
-//! A **may**-analysis reads the same missing edge the other way: it asks what
-//! *could* have happened before a node, and an absent predecessor is a
-//! possibility it never considers. Such a caller asks for
-//! [`HandlerWiring::FromEveryRaise`] and says, per node, where that node can
-//! raise ([`Descend::raises`]); one that does neither must refuse `try`/`catch`
-//! through [`Descend::admits`].
+//! A **may**-analysis reads the missing edge the other way, so it asks for
+//! [`HandlerWiring::FromEveryRaise`] and gives each node's raise point ([`Descend::raises`]).
+//! Any caller that does neither must refuse `try`/`catch` through [`Descend::admits`].
 //!
 //! # A refused construct bails the function
 //!
-//! A `defer` — and a `try`-with-resources, which desugars to one — aborts the
-//! whole body ([`descend`] answers `None`), as does any edge the builder
-//! refuses. The statement match carries **no wildcard**, so a new `HirStmtKind`
-//! breaks this file rather than being wired as straight-line code.
+//! A `defer`, and a `try`-with-resources that desugars to one, aborts the body ([`descend`] answers
+//! `None`). So does any edge the builder refuses. The statement match has no wildcard, so a new
+//! `HirStmtKind` breaks this file instead of being wired as straight-line code.
 //!
-//! `bounds_redundancy::scan` and `relational::graph::cfg` still drive the builder
-//! themselves, over narrower statement sets, and each is held back by a
-//! different thing: the first walks the body twice and pairs the walks by
-//! sequence number, which needs a second phase this descent does not offer; the
-//! second needs to know *which* guard arm a synthetic node is, and [`Part`] has
-//! only one opaque `Synthetic`.
+//! Two callers drive the builder themselves, for reasons of their own.
+//! `bounds_redundancy::scan` walks the body twice and pairs the walks by sequence number.
+//! `relational::graph::cfg` needs to know which guard arm a synthetic node is, and [`Part`]
+//! has only one opaque `Synthetic`.
 
 mod choices;
 mod handlers;

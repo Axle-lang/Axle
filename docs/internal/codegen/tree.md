@@ -328,11 +328,11 @@ src/
     mod.rs                                    36
     store_shape.rs                            52
     tests.rs                                1943  [test]
-  builtins/                                 2672  (18 files)
+  builtins/                                 2669  (18 files)
     bits.rs                                  245
     call.rs                                   52
     cmp3.rs                                  258
-    hash.rs                                  345
+    hash.rs                                  342
     mod.rs                                    44
     sortkey.rs                               239
     sortkey_tests.rs                         323
@@ -545,7 +545,7 @@ src/
       lower.rs                               170
       mod.rs                                  18
       plan.rs                                 51
-  mem/                                      4657  (26 files)
+  mem/                                      4633  (26 files)
     array_alloc_guards.rs                    179
     array_alloc_guards_tests.rs              369
     array_size.rs                            238
@@ -560,10 +560,10 @@ src/
     reclaim_slot.rs                          125
     struct_init.rs                            38
     tests.rs                                2051  [test]
-    index/                                  1839  (10 files)
+    index/                                  1815  (10 files)
       bounds_trap.rs                          69
       field_gep.rs                            84
-      gep.rs                                 373
+      gep.rs                                 349
       length.rs                              123
       length_tests.rs                        362
       mod.rs                                  27
@@ -751,7 +751,7 @@ src/
       plan.rs                                103
       plan_tests.rs                          138
       scratch.rs                             114
-  compiler/                                 2153  (13 files)
+  compiler/                                 2149  (13 files)
     alloc_stats.rs                            63
     builder.rs                               364
     codegen_options.rs                        56
@@ -762,7 +762,7 @@ src/
     machine_level.rs                         160
     mod.rs                                    35
     parallel.rs                              148
-    pipeline.rs                              405
+    pipeline.rs                              401
     unit_planning.rs                         100
     vector_kernels.rs                        157
   error/                                     256  (6 files)

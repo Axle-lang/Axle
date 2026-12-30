@@ -257,13 +257,10 @@ pub(crate) fn emit_hash_seed_init(cg: &mut ProgramCodegen) -> Result<(), Codegen
 /// Declare and call a pure-Axle stdlib helper that answers with an `i64`,
 /// addressed by module path and function name.
 ///
-/// **The signature is stated here, not read from a table.** A mangled stdlib
-/// name has no `abi::runtime_fn` row — [`ProgramCodegen::declare_shaped_fn`] is
-/// the door for exactly that family — so nothing mechanically ties the shape
-/// this states to the `.axle` definition the linker resolves it against. Both
-/// of this module's stdlib callees come through here, so the shape is stated
-/// once rather than once per call site, and a divergence is one place to look
-/// rather than two.
+/// **The signature is stated here, not read from a table.** A mangled stdlib name has no
+/// `abi::runtime_fn` row, so nothing mechanically ties this shape to the `.axle` definition.
+/// Both of this module's stdlib callees share this one statement of the shape, so a
+/// divergence has one place to look.
 fn call_stdlib_returning_i64<'ctx>(
     cg: &mut ProgramCodegen<'ctx, '_>,
     module_path: &str,

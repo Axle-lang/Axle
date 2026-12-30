@@ -51,16 +51,12 @@ pub(crate) struct IndexAccess<'a> {
 }
 
 impl<'a> IndexAccess<'a> {
-    /// An access with no guard whose length sema stamped — a vector builtin's
-    /// multi-lane `load` / `store`, where a single-element bounds check would be
-    /// the wrong question and the intrinsic is unchecked by contract, and the
-    /// gather prefetch, which weighs the table against the host's cache by the
-    /// same stamp.
+    /// An access with no guard, for a vector builtin's multi-lane `load` and `store` and
+    /// for the gather prefetch.
     ///
-    /// A vector builtin addresses its buffer through a call argument, not an
-    /// [`axle_hir::expr::HirIndexExpr`]: its `len_source` is the
-    /// `CallEffect::buffer_len` `hir_analyses::len_source` stamped on the call.
-    /// `check` is `Elided`, so no guard can disagree with it.
+    /// A single-element bounds check is the wrong question for a multi-lane access, and the
+    /// intrinsic is unchecked by contract. A vector builtin takes its `len_source` from the
+    /// `CallEffect::buffer_len` that `hir_analyses::len_source` stamped on the call.
     pub fn unguarded(receiver: &'a HirExpr, idx: &'a HirExpr, len_source: HirLenSource) -> Self {
         IndexAccess {
             receiver,
@@ -128,18 +124,13 @@ pub(crate) fn compute_index_gep<'ctx, 'hir>(
     emit_or_reuse_gep(cg, ptr, idx_val, shape, proof, plan)
 }
 
-/// The index operand, widened to i64 — the canonical pointer-arithmetic width
-/// on x86-64.
+/// The index operand, widened to i64, the pointer-arithmetic width on x86-64.
 ///
-/// Without the widening LLVM emits the GEP at the source-typed i32 width and
-/// IndVarSimplify keeps the loop induction narrow and `sext`ed, blocking
-/// SCEV-driven loop optimisations and tipping the vectoriser cost model the
-/// wrong way. clang and rustc always emit i64 GEP indices.
+/// At a narrower width LLVM keeps the loop induction narrow and `sext`ed. That blocks
+/// SCEV-driven loop optimisations and skews the vectoriser's cost model.
 ///
-/// Lowered before the receiver's base pointer is resolved. Sema normalises
-/// index operands — a side-effectful index is hoisted to its own statement —
-/// so `idx` is side-effect-free here and the two evaluation orders are
-/// interchangeable for the values that reach this point.
+/// It is lowered before the receiver's base pointer. Sema hoists every side-effectful
+/// index to its own statement, so `idx` has no effect and the order does not matter.
 fn widen_index<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     idx: &HirExpr,
@@ -151,10 +142,7 @@ fn widen_index<'ctx, 'hir>(
         return Ok(idx_raw);
     }
 
-    // `zext` when the index is provably non-negative, `sext` otherwise: both give
-    // the same 64-bit value for a non-negative i32, but `zext` carries the
-    // non-negativity onward so SCEV / IndVarSimplify see the canonical unsigned
-    // shape. The signedness is the sema-stamped `idx_signedness`, read here.
+    // `zext` only for a provably non-negative index, so SCEV sees the unsigned shape.
     let idx_is_nonneg = matches!(idx_signedness, IndexSignedness::KnownNonNeg);
 
     // Per-block CSE on the cast itself, keyed on the chosen opcode and the
@@ -193,15 +181,12 @@ fn widen_index<'ctx, 'hir>(
 /// value, so there is no spelling downstream that reaches `inbounds` without
 /// one.
 ///
-/// The `Const(n)` arm guards against the **allocated** element count, and that
-/// is the right bound only because Axle gives a buffer no logical length apart
-/// from it: `mem::new_array::write_array_header` writes `capacity` and
-/// `length` both from the same `count`, and a container's own notion of "how
-/// many are live" is a field of the container, never the buffer's.
+/// The `Const(n)` arm guards against the allocated element count. That is the right bound
+/// only because a buffer has no logical length apart from it. `mem::new_array::write_array_header`
+/// writes `capacity` and `length` from the same `count`.
 ///
-/// A tier that ever allocated spare capacity would break that equality in the
-/// dangerous direction: a read of `[live, allocated)` would pass the guard. So
-/// the stamp and that writer move together.
+/// A tier that allocated spare capacity would let a read of `[live, allocated)` pass the
+/// guard. So the stamp and that writer must change together.
 fn discharge_bounds<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     idx_val: Int<'ctx>,
@@ -264,16 +249,11 @@ fn discharge_bounds<'ctx, 'hir>(
 
 /// The addressing shape and the pointee type, as one decision.
 ///
-/// Carried in a single [`ElemGep`] so the `[0, i]`-vs-`[i]` index count can
-/// never be paired with the wrong pointee — a `[0, i]` on a scalar, or a `[i]`
-/// on an array, is the silent wrong-base corruption this dispatch exists to
-/// avoid.
+/// One [`ElemGep`] keeps the `[0, i]` and `[i]` index counts paired with the right
+/// pointee. A mismatch is silent wrong-base corruption.
 ///
-/// The shape is picked from the SAME `len_source` [`discharge_bounds`] reads,
-/// not from a second lookup of the count on `HirLocal`: a `Header` guard paired
-/// with an `[N x elem]` `inbounds` GEP is undefined behaviour rather than a
-/// trap, and two predicates that merely happen to agree are a drift channel.
-/// One field, one decision.
+/// The shape reads the same `len_source` as [`discharge_bounds`]. A `Header` guard paired
+/// with an `[N x elem]` `inbounds` GEP is undefined behaviour, not a trap.
 fn gep_shape<'ctx, 'hir>(
     cg: &mut ProgramCodegen<'ctx, 'hir>,
     receiver: &axle_hir::expr::HirExpr,
@@ -302,13 +282,9 @@ fn gep_shape<'ctx, 'hir>(
         return Ok(ElemGep::Flat(elem_storage));
     };
 
-    // A heap buffer with a sema-constant count (`hir_analyses::len_source`):
-    // synthesise `[N x elem]` so LLVM sees the typed shape. Without it
-    // LoopVectorize turns a strided-store loop into a slower N-way scatter.
-    //
-    // `types::array_type_of` refuses a count LLVM cannot carry (a shorter array
-    // marks later indexes `inbounds` UB) rather than truncating. Sema rejects
-    // such a count first, so this is the door, not a local `try_from`.
+    // A heap buffer with a sema-constant count gets `[N x elem]`, so LLVM sees the typed
+    // shape. Without it LoopVectorize turns a strided store into an N-way scatter.
+    // `array_type_of` refuses a count LLVM cannot carry rather than truncating it.
     Ok(ElemGep::Inline(types::array_type_of(elem_storage, n)?))
 }
 

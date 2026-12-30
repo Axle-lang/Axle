@@ -82,11 +82,9 @@ impl Compiler {
 
     /// Refuse a CPU or a feature string the target cannot take.
     ///
-    /// A verdict on the build, not on a module or on the archives: the binary
-    /// path asks it before it looks for them, the entry points that lower one
-    /// module ask it themselves, and a split build asks it once before its
-    /// units fan out, so a refusal is reported once however many units there
-    /// are and no unit builds a machine only to repeat it.
+    /// This is a verdict on the build, not on a module or on the archives. A split build
+    /// asks it once before its units fan out. So a refusal is reported once, and no unit
+    /// builds a machine only to repeat it.
     pub(crate) fn admit_target(&self) -> Result<(), Vec<CodegenError>> {
         self.check_target_cpu()?;
         self.check_target_features()
@@ -204,10 +202,8 @@ impl Compiler {
         }
         post_link::stamp_stack_probes(&module, &self.effective_target());
 
-        // Unwind tables make a stack walk through the emitted bodies possible
-        // in a crash dump and across an `extern "C"` boundary. Stamped here
-        // because a synthesised thunk and a body folded in from a blob never
-        // went through a declaration-time plan.
+        // Unwind tables let a crash dump and an `extern "C"` boundary walk the stack. They are
+        // stamped here because a synthesised thunk and a folded-in blob body have no plan.
         post_link::stamp_unwind_tables(&module);
 
         // A folded runtime blob leaves its builder's `llvm.ident` behind.

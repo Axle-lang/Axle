@@ -1,32 +1,25 @@
-//! What this pass files against the kernel's release ledger: the names that can
-//! reach heap storage in one body, the release each backing owes, and the one door
-//! a cleanup registration goes through.
+//! Files the names of one body against the kernel's release ledger. It records which names reach
+//! heap storage, the release each backing owes, and the one door a cleanup registration goes
+//! through.
 //!
-//! Entry: nothing is filed until a declaration reaches [`Walker::file_release`].
-//! Exit: every backing carries **at most one** release, and the scope stack holds
-//! exactly the bindings whose claim is still granted — so a cleanup emitted at
-//! scope exit is the only release that backing gets.
+//! Entry: nothing is filed until a declaration reaches [`Walker::file_release`]. Exit: every
+//! backing carries at most one release, and the scope stack holds exactly the bindings whose
+//! claim is still granted. So the cleanup emitted at scope exit is the only release that
+//! backing gets.
 //!
-//! The scope stack is a *maintained* structure over the same fact — the ledger
-//! reports a revoked filing rather than reaching into it — so every operation
-//! that can revoke one ends in [`Walker::honour`], which takes the displaced
-//! name off the stack. [`Displaced`] is `#[must_use]` so forgetting is a
-//! compile error: without it `let b = a; drop b;` frees one buffer twice.
+//! The scope stack is kept in step with the ledger. The ledger reports a revoked filing
+//! rather than reaching into the stack, so every operation that can revoke one ends in
+//! [`Walker::honour`]. [`Displaced`] is `#[must_use]`, so forgetting to honour it is a
+//! compile error. Without that check, `let b = a; drop b;` would free one buffer twice.
 //!
-//! `ReleaseLedger` states the collapse rule once: a release is filed against
-//! the **backing**, aliases collapse onto it, and a second filing is refused
-//! rather than created — one rule where a set per shape needed a pairwise
-//! collision rule written in prose, one consultation short of correct the day a
-//! shape was added.
+//! `ReleaseLedger` holds the collapse rule: a release is filed against the backing. Aliases
+//! collapse onto it, and a second filing is refused rather than created.
 //!
-//! The names filed against and the reasons withheld under live in [`vocab`];
-//! here is the release each backing owes and the one door it is filed through.
+//! The names filed against, and the reasons withheld, live in [`vocab`].
 //!
-//! A `HeapShared<T>` binding is deliberately **not** filed: its discipline is
-//! exactly-*balanced*, not exactly-*once* — every alias keeps its own
-//! `RefcountDec`, matched by the `RefcountInc` `refcount_balance` prepends — so a
-//! ledger granting one release per backing would drop a dec an alias owes. It
-//! registers directly and the ledger never sees it.
+//! A `HeapShared<T>` binding is never filed. Its discipline is balanced, not once-only: every
+//! alias keeps its own `RefcountDec`. Granting one release per backing would drop a dec an
+//! alias owes. Such a binding registers directly, and the ledger never sees it.
 
 mod inherited;
 mod lookup;
@@ -113,44 +106,25 @@ struct Filing {
 }
 
 impl Walker<'_> {
-    /// The one door a single-owner cleanup registration goes through: join the
-    /// backing this initialiser reaches, state how this body obtained it when
-    /// it is not already someone else's name, file the release it owes, and —
-    /// only when the filing was granted — register it on the innermost cleanup
-    /// scope.
+    /// The one door for a single-owner cleanup. It joins the backing the initialiser reaches,
+    /// states how this body obtained storage the local does not already own, files the
+    /// release, and registers the cleanup only when the claim was granted.
     ///
-    /// The provenance is the first link. A binding that reaches storage nothing
-    /// here already names gets its origin from [`Walker::origin_of`] —
-    /// an allocation, a proven call, a transferred parameter — and a binding
-    /// whose initialiser is none of those originates nothing, so its claim
-    /// comes back [`Claim::Unproven`] and no release is emitted. That is what
-    /// keeps a call result the body did not obtain (`f.pixels()`, a getter
-    /// handing back its receiver's buffer) from being freed by its caller:
-    /// not a skip a producer remembers, but a fact the ledger requires.
+    /// A binding whose initialiser is no allocation, proven call or transferred parameter
+    /// originates nothing. Its claim comes back [`Claim::Unproven`], so no release is
+    /// emitted. This keeps a call result the body did not obtain (a getter returning its
+    /// receiver's buffer) from being freed by its caller.
     ///
-    /// The one entry that cannot derive it is [`Self::file_release_acquired`]:
-    /// a `match` payload binder's **move** is the acquisition, and that entry
-    /// states `Acquired` here rather than in the caller.
+    /// The ways a binding can fail to own what it names are ledger operations, not skips:
     ///
-    /// The four ways a binding can fail to own what it names are all expressed
-    /// as ledger operations rather than as skips this function must remember:
+    /// * `let b = a` aliases `b` onto `a`'s backing, which already has a releaser, so the claim is
+    ///   [`Claim::Held`]. `let b = xs` on a borrowed parameter is withheld before the walk, so the
+    ///   claim is [`Claim::Withheld`].
+    /// * `let b = obj.f` makes the container the releaser ([`Backed::Field`],
+    ///   [`ReleasePlan::Container`]).
+    /// * A binding moved out, explicitly freed, or consumed by an `own` to `Shared` transition is
+    ///   withheld before the walk, whatever order the facts are found in.
     ///
-    /// * `let b = a` — [`ReleaseLedger::alias`] merges the two names, so the
-    ///   claim lands on a backing that already has a releaser and comes back
-    ///   [`Claim::Held`]. `let b = xs` on a **borrowed parameter** is the same
-    ///   operation against a backing the caller holds: withheld before the
-    ///   walk, so the claim comes back [`Claim::Withheld`];
-    /// * `let b = obj.f` — the container is the releaser, named as
-    ///   [`Backed::Field`] and filed as [`ReleasePlan::Container`]; the local
-    ///   joins that backing;
-    /// * a binding moved out, explicitly freed, or consumed by an `own ↔
-    ///   Shared` transition — withheld before the walk, so the claim comes back
-    ///   [`Claim::Withheld`] whichever order the two facts were discovered in.
-    ///
-    /// * a call result nothing proves this body obtained — no origin is stated,
-    ///   so the claim comes back [`Claim::Unproven`].
-    ///
-    /// [`ReleaseLedger::alias`]: axle_sema_ownership::ledger::ReleaseLedger::alias
     pub(in super::super) fn file_release(
         &mut self,
         local: LocalId,
@@ -180,20 +154,14 @@ impl Walker<'_> {
         self.file_release_with(local, init, plan, filing);
     }
 
-    /// [`Self::file_release`] for a binding **this body acquired by moving the
-    /// storage out of another place it owns** — a `match` payload binder taking
-    /// the scrutinee's union field. The binder has no initialiser to derive a
-    /// provenance from, so the move itself is the acquisition.
+    /// [`Self::file_release`] for a binding this body acquired by moving storage out of
+    /// another place it owns, such as a `match` payload binder taking the scrutinee's union
+    /// field. The move itself is the acquisition, since there is no initialiser to derive it
+    /// from.
     ///
-    /// Two other bindings have no initialiser that states an origin:
-    ///
-    /// - a struct literal that takes some fields over and carries others: the
-    ///   fields it took are the acquisition its `StackDtorClearing` plan releases;
-    /// - a binding that starts at null (`bindings::null_start`): the null is
-    ///   nobody's, and what a later store gives it is its own.
-    ///
-    /// The origin is still stated in this module and nowhere else; this is the
-    /// second way in through the same door, not a second door.
+    /// A struct literal that takes some fields and carries others is the same case, and so is
+    /// a binding that starts at null (`bindings::null_start`). This is the second way into
+    /// the one door.
     pub(in super::super) fn file_release_acquired(&mut self, local: LocalId, plan: ReleasePlan) {
         let filing = Filing {
             scope: self.current_scope(),
@@ -364,26 +332,20 @@ impl Walker<'_> {
         self.releases.claim(field, ReleasePlan::BeforeFieldStore)
     }
 
-    /// Take the emission consequence of a ledger operation that revoked a
-    /// filing.
+    /// Takes the emission consequence of a ledger operation that revoked a filing.
     ///
-    /// Merging two names can leave the one that held the release no longer
-    /// holding it — the other side was withheld, or already had a filing of its
-    /// own. The ledger reports that as [`Displaced::superseded`] precisely
-    /// because the emission order is a *second* structure: a name left on the
-    /// scope stack is emitted whatever the ledger decided. Dropping the report
-    /// is how `let b = a; drop b;` came to free one buffer twice.
+    /// Merging two names can leave the holder of the release without it. The ledger reports
+    /// this as [`Displaced::superseded`]. The scope stack is a second structure, and it emits
+    /// a name it still holds whatever the ledger decided, so the report must be honoured.
     pub(in super::super) fn honour(&mut self, displaced: Displaced<Backed>) {
         if let Some(Backed::Local(dropped)) = displaced.superseded {
             self.drop_scope_entry(dropped);
         }
     }
 
-    /// `local` is a second name for a local that already reads a field: it
-    /// reaches the field's storage too, so a release through it must find the
-    /// same container place (`let a = h.buf; let b = a; drop b;`). Deciding the
-    /// place from the direct reader alone is the spelling drift this ledger
-    /// exists to remove.
+    /// `local` is a second name for a local that already reads a field. It reaches the
+    /// field's storage too, so a release through it must find the same container place (`let
+    /// a = h.buf; let b = a;`).
     fn note_alias_of_field_reader(&mut self, local: LocalId, source: LocalId) {
         let scope = self.current_scope();
         if let Some(group) = self
@@ -395,13 +357,11 @@ impl Walker<'_> {
         }
     }
 
-    /// Record that `local` reads `read`, and how that place is written.
+    /// Records that `local` reads `read`, and how that place is written.
     ///
-    /// Two later questions read it, both about the same storage: a store to the
-    /// field abandons what it held, and one of these locals may release it
-    /// (`field_store`); and a `free` reaching the storage through any
-    /// of them must clear the place, because the container's teardown releases
-    /// it too (`clear_freed_place`).
+    /// A store to the field abandons what it held, and one of these locals may release it
+    /// (`field_store`). A `free` through any of them must clear the place, since the container's
+    /// teardown releases it too (`clear_freed_place`).
     fn note_field_reader(&mut self, local: LocalId, read: RootedField, init: Option<&HirExpr>) {
         let Some(HirExprKind::Field(field)) = init.map(|e| &e.kind) else {
             return;

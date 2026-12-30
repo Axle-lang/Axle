@@ -5,77 +5,52 @@
 //! function that codegen can consume to attach the matching
 //! attribute.
 //!
-//! A body over a whitelist of effect-free expression shapes maps to one of
-//! three refined effects; anything that assigns, calls, indexes for write,
-//! allocates, throws, loops or recurses falls back to `Unknown` — the
-//! conservative attribute LLVM treats as full r/w.
+//! A body over a whitelist of effect-free expression shapes maps to one of three refined
+//! effects. Anything that assigns, calls, indexes for write, allocates, throws, loops or
+//! recurses falls back to `Unknown`, the conservative attribute LLVM reads as full r/w.
 //!
 //! # Branching bodies
 //!
-//! An `if` / `else if` chain, a `match` over scalar patterns and an early
-//! `return` are classified by walking **every** path: each condition, scrutinee,
-//! guard, arm and block is folded into the same flags, so the verdict is the
-//! union of what any path can do and the claim is no stronger than the
-//! coarsest one. A path that writes, calls an unsummarised callee, allocates or
-//! throws taints the whole function exactly as it does in a flat body.
+//! An `if` / `else if` chain, a `match` over scalar patterns and an early `return` are
+//! classified by walking every path. Each condition, scrutinee, guard, arm and block folds
+//! into the same flags, so the verdict is the union of what any path can do.
 //!
-//! What keeps this sound without a fixed point over control flow:
+//! This stays sound without a fixed point over control flow:
 //!
-//! - No loop is admitted and a call composes only through a callee that
-//!   already has a summary, so a recursive body is never classified and every
-//!   classified path ends.
-//! - A local is bound once and never reassigned (an assignment is a write), so a
-//!   path-sensitive value never has to be tracked.
-//! - A block in statement or expression position stays `Unknown`: it is how an
-//!   `unsafe` region lowers when it owns scope state, and the walk cannot tell
-//!   that block from a plain one.
-//! - The bounds trap of an element read is the one the flat body already
-//!   accepts; a read-only function carries no `mustprogress`, so the optimiser
-//!   cannot delete a trap on the strength of an unused result.
+//! - No loop is admitted, and a call composes only through a callee that already has a
+//!   summary. A recursive body is never classified, and every classified path ends.
+//! - A local is bound once and never reassigned, so no path-sensitive value is tracked.
+//! - A block in statement or expression position stays `Unknown`. It is how an `unsafe`
+//!   region lowers when it owns scope state, and the walk cannot tell it from a plain one.
+//! - An element read's bounds trap is accepted as in a flat body. A read-only function
+//!   carries no `mustprogress`, so the optimiser cannot delete that trap.
 //!
-//! The refined effects ride sound over-approximations, so a body they classify
-//! provably performs no more than the named effect.
+//! `no_free` and `no_sync` are claimed only for a body with no observed side effect.
+//! Every freeing operation (`Free`, the drop-insertion `Drop*` and `Free*`) and every
+//! synchronising one (`Synchronized`, an atomic `Refcount{Inc,Dec}`) taints the body. This
+//! keeps `nofree` off a field-freeing destructor, and `nosync` off a thread-shared atomic
+//! refcount. A side-effecting body simply loses the two flags.
 //!
-//! `no_free` / `no_sync` are claimed only for a body with **no observed side
-//! effect at all**: every freeing operation (`Free`, the drop-insertion
-//! `Drop*` / `Free*`) and every synchronising one (`Synchronized`, an atomic
-//! `Refcount{Inc,Dec}`) taints the body, so the gate keeps `nofree`
-//! off a field-freeing destructor (a use-after-free the optimiser would be free
-//! to introduce) and `nosync` off a thread-shared atomic refcount (a racy
-//! reorder). A side-effecting body simply loses the two flags — the memory-safe
-//! direction.
+//! The call-graph `nofree` is a separate stamp, raised by [`super::nofree`]. This pass owns
+//! only the body-local classification.
 //!
-//! The broader call-graph `nofree` is a separate stamp raised by
-//! [`super::nofree`]; this pass owns only the body-local classification.
-//!
-//! Every function the pass classifies files one decision-journal line: the
-//! rule its effect was proven under, or the first premise the body lacked
-//! (`finding`, `journal`). A native declaration files whether or not the
-//! libm whitelist vouches for it.
+//! Each classified function files one decision-journal line: the rule its effect was
+//! proven under, or the first premise the body lacked (`finding`, `journal`).
 //!
 //! ## Native whitelist
 //!
-//! A **native** (`@link(symbol = …)` / runtime) declaration has no analysable
-//! body, so [`classify_function`] cannot classify it. [`native_purity`] is the
-//! per-symbol whitelist that vouches for the ones whose foreign effect IS
-//! known, and it holds exactly two families, both libm: the faithful ops the
-//! compiler lowers to a pure `@llvm.<op>.{f32,f64}` intrinsic, and the operations
-//! whose only effect is an `errno` write ([`libm_symbol::ERRNO_ONLY`]). Both
-//! are `memory(none)`.
+//! A native declaration has no analysable body, so [`native_purity`] vouches for its
+//! symbol instead. The whitelist holds two libm families, both `memory(none)`: the ops the
+//! compiler lowers to a pure `@llvm.<op>` intrinsic, and the ops whose only effect is an
+//! `errno` write ([`libm_symbol::ERRNO_ONLY`]). Nothing Axle compiles can observe that
+//! write, so the family earns its place.
 //!
-//! The runtime symbols are the codegen-side catalogue's
-//! (`runtime_attrs`) and are deliberately absent here — a declaration stamped
-//! from two catalogues is a drift channel with no diagnostic.
+//! The runtime symbols are absent on purpose. Their single authority is the codegen-side
+//! catalogue (`runtime_attrs`), and a declaration stamped from two catalogues would drift.
 //!
-//! It is **conservative** — a symbol absent from the whitelist gets no entry,
-//! so codegen leaves it with just the `nounwind` every native carries. An
-//! attribute that over-states a foreign body's purity is a miscompile the
-//! verifier cannot catch, so a symbol is whitelisted only when its effect is
-//! provably no more than the claim.
-//!
-//! The `errno` family earns it because nothing Axle compiles can observe the
-//! write (see [`libm_symbol::ERRNO_ONLY`]); a libm function with any other
-//! effect would stay out.
+//! The whitelist is conservative. A symbol absent from it gets no entry, so codegen keeps
+//! only the `nounwind` every native carries. An over-stated purity is a miscompile the
+//! verifier cannot catch.
 
 use std::collections::HashMap;
 
@@ -105,10 +80,13 @@ pub(crate) const PASS_NAME: &str = "purity";
 
 /// Classify every function body and stamp [`HirProgram::purity`].
 ///
-/// The **first** of the table's two write windows, and the only one that
-/// installs a whole summary; [`raise_no_free`] is the second, and it moves one
-/// field. Both are reached from this module, so "who writes the purity table"
-/// has one answer and one file.
+/// This is the first of the table's two write windows, and the only one that installs a
+/// whole summary. [`raise_no_free`] is the second, and it moves one field.
+///
+/// A body's summary reads its callees' summaries, so the table runs to a fixed point. It
+/// starts from "nothing known" and only improves, and the function count bounds the rounds.
+/// The table is updated in place, so a callee classified earlier in a round is seen by its
+/// caller in the same round. A bottom-up chain settles in one round.
 ///
 /// A function whose classification *is* [`PurityInfo::default`] gets no entry
 /// at all — storing the conservative answer and storing nothing are the same
@@ -130,14 +108,8 @@ pub(crate) fn run(program: &mut HirProgram) {
             table.insert(native.id, info);
         }
     }
-    // A body's summary reads its direct callees' (`purity_compose`), so the
-    // table is iterated to its fixed point. It starts from "nothing is known"
-    // and each round can only improve an entry, so it stops; the bound is the
-    // longest call chain, which the function count caps. The table is updated
-    // in place rather than through the kernel's round-by-round fixpoint: a
-    // caller classified after its callee in the same round reads the callee's
-    // new entry, so a chain declared bottom-up settles in one round instead of
-    // one per link, and no round copies the table.
+    // Rounds run to the fixed point described above, not through the kernel's
+    // round-by-round fixpoint, which would copy the table each round.
     for _ in 0..=program.functions.len() {
         let mut changed = false;
 
@@ -267,10 +239,9 @@ impl<'a> PurityWalker<'a> {
                 self.visit_block(&s.body);
             }
             HirStmtKind::If(branch) => self.visit_if(branch),
-            // Anything that loops / throws / defers / nests is conservatively
-            // impure, and every compiler-inserted teardown is a freeing
-            // statement, so landing it here withholds `no_free` from a
-            // destructor. Enumerated (no `_`) so a new `HirStmtKind` must be classified.
+            // Loops, throws, defers and nesting are conservatively impure. Compiler teardown
+            // is a freeing statement, so it withholds `no_free` from a destructor.
+            // Enumerated without `_`, so a new `HirStmtKind` must be classified.
             HirStmtKind::While(_)
             | HirStmtKind::DoWhile(_)
             | HirStmtKind::ForLoop(_)

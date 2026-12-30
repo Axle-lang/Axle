@@ -27,12 +27,10 @@
 //!
 //! # Per execution, not per mention
 //!
-//! A move is counted **per execution**. A move written once but under a loop
-//! its temp is defined outside of runs once per iteration, and every run parks
-//! the same value in a new slot, so the slots share it. The same holds for a
-//! move inside a closure, which runs as often as it is
-//! called. And a read of the temp after the move names storage the slot's owner
-//! may already have released.
+//! A move is counted **per execution**. A move under a loop, whose temp is defined outside
+//! the loop, parks the same value in a new slot on each turn, so the slots share it. A move
+//! inside a closure runs once per call. A read of the temp after a move names storage the
+//! slot's owner may already have released.
 //!
 //! # A choice gives away every name it may yield
 //!
@@ -62,12 +60,12 @@ use axle_hir::visitor::{
 use crate::ownership::provenance::Premises;
 use crate::ownership::retention::OwnershipFacts;
 
-/// Locals that are clean single-owner move-in temps: a single definition by a
-/// value `known` says is new, never reassigned, and read only as call arguments
-/// or moved (once per execution) into a field / index / deref, with no read
-/// after that move. Anything else — a `let a = b` alias, a return, an
-/// aggregate operand, an `own`-arg move-out — disqualifies the local (it is
-/// not the sole owner of its value).
+/// Locals that are clean single-owner move-in temps.
+///
+/// Such a local has one definition, from a value `known` says is new, and is never
+/// reassigned. It is read only as a call argument, or moved once per execution into a field,
+/// index or deref, with no read after the move. Any other use disqualifies it, such as an
+/// alias, a return, an aggregate operand, or an `own` argument.
 pub fn clean_move_in_locals(
     f: &HirFunction,
     ownership: &OwnershipFacts,
@@ -105,8 +103,8 @@ pub fn clean_move_in_locals(
 /// this table, so the bodies are walked for it once.
 pub struct CleanMoveIns {
     by_function: HashMap<FunctionId, HashSet<LocalId>>,
-    /// What a function the table never saw answers: no clean temp, the side
-    /// that refuses a move-in and leaks, never the one that frees twice.
+    /// The answer for a function the table never saw: no clean temp. That refuses a move-in and
+    /// leaks, rather than freeing twice.
     unknown: HashSet<LocalId>,
 }
 

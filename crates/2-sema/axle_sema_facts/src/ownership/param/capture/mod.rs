@@ -1,68 +1,39 @@
-//! The single source for "which parameters does this body let escape" — one
-//! read-only walk marking every parameter whose pointer reaches a position
-//! that is not a pure load-through / comparison.
+//! The one answer to "which parameters does this body let escape": a read-only walk that marks
+//! every parameter whose pointer reaches a position other than a pure load-through or comparison.
 //!
-//! Two passes reason about parameter capture and must agree exactly, or a
-//! wrong verdict frees a block another owner still references (a
-//! use-after-free with no diagnostic):
+//! Two passes must agree on this set, or a wrong verdict frees a block another owner still uses.
+//! `hir_passes::memory::param_rc_convention` reads it in the check phase, to keep a `Shared<T>`
+//! parameter on `Consumes` when its reference escapes. `hir_analyses::abi::param_ref_attrs` reads
+//! it in the later analyses phase, to withhold `readonly`, `writeonly` and `nocapture`. The phases
+//! differ, so they share this walker rather than a stamped field.
 //!
-//! - `axle_sema_passes::hir_passes::memory::param_rc_convention` runs in
-//!   the **check** phase and reads this set to keep a `Shared<T>` parameter on
-//!   the `Consumes` floor whenever its reference escapes.
-//! - `axle_sema_passes::hir_analyses::abi::param_ref_attrs` runs in the
-//!   later **analyses** phase and reads the same set to withhold
-//!   `readonly` / `writeonly` / `nocapture` from any captured pointer.
-//!
-//! The two run in different phases, so they cannot share a stamped HIR field;
-//! the shared unit is therefore this walker. It is the sound
-//! over-approximation of "escapes": the only parameter use that leaves the
-//! pointer provably clean is a load *through* it (a field / element / deref /
-//! tuple read, an arithmetic / comparison operand) — *every other* syntactic
-//! occurrence of the bare parameter (a call argument, a store, a `return`, a
-//! `throw`, an aggregate element, a copy into a local, `&p`, a `spawn`, a
-//! closure capture, an `own ↔ Shared` transition) marks it captured. A bare
-//! parameter reaching the generic descent is captured by the backstop arm, so
-//! an unmodelled leak defaults to *captured* — never to a false clean bit.
+//! It is an over-approximation of "escapes". Only a load through the pointer (a field, element,
+//! deref or tuple read, an arithmetic or comparison operand) leaves it clean. Every other use of
+//! the bare parameter marks it captured. An unmodelled use falls to the backstop arm and counts as
+//! captured, never as clean.
 //!
 //! ## A call whose receiver is not written down
 //!
-//! `super(args)` is a call, and the receiver it passes is `self`. But
-//! [`HirSuperCall`](axle_hir::stmt::HirSuperCall) carries the *arguments only* —
-//! codegen synthesises the `self` pointer at the call site — so there is no
-//! occurrence of the parameter for an occurrence-classifying walk to see. A
-//! constructor whose whole body is `super(x);` therefore read as one that never
-//! touches `self`, and `param_ref_attrs` stamped `readonly` on the pointer the
-//! base constructor writes `self.tag` through. LLVM then answered a later
-//! `f.tag` with the zero-initialiser: `-O0` and `-O1` printed 7, `-O2` printed
-//! 0, for the same program.
-//!
-//! The statement arm captures the receiver directly, because the fact is
-//! *"the pointer reaches a callee"* and not *"a `SelfExpr` node appears in an
-//! argument list"*. The `Call` expression arm is the same rule where the
-//! argument list happens to spell it.
+//! `super(args)` passes `self`, but [`HirSuperCall`](axle_hir::stmt::HirSuperCall) carries only the
+//! arguments, and codegen adds the receiver at the call site. A walk that looks for occurrences of
+//! the parameter would miss it. The base constructor would then write through a pointer marked
+//! `readonly`, and LLVM could delete those stores. So the statement arm captures the receiver
+//! directly: the fact is "the pointer reaches a callee", not "a `SelfExpr` appears in the list".
 //!
 //! ## Address-of is an escape of the *place*, not a read of it
 //!
-//! `&p`, `&p.f` and `&p[i]` all mint a pointer carrying `p`'s provenance and
-//! hand it out; nothing at that node bounds what the receiver does with it.
-//! [`AddrOf`](axle_hir::expr::HirExprKind::AddrOf) therefore roots through the whole
-//! projection chain ([`place_root`]) and captures the parameter it lands on —
-//! the same verdict [`ExprWrite::AddrOf`](axle_hir::expr::ExprWrite::AddrOf) already
-//! states for the write-tracking analyses. Absorbing the receiver as a
-//! load-through instead is the shape that let `core::bytes::putStr` —
-//! `copyFromString((&buffer[offset]) as ptr, …)`, whose write happens in the
-//! *callee* — keep a `readonly` on the `memcpy` destination it feeds, and
-//! `readonly ∩ writeonly` is `memory(none)`: permission to delete the copy.
+//! `&p`, `&p.f` and `&p[i]` mint a pointer with `p`'s provenance and hand it out. Nothing at that
+//! node bounds what the receiver does with it. So [`AddrOf`](axle_hir::expr::HirExprKind::AddrOf)
+//! roots through the projection chain ([`place_root`]) and captures the parameter. Treating the
+//! receiver as a load-through would let a callee's write hide behind a `readonly` on the pointer,
+//! and LLVM may then remove the copy.
 //!
-//! The one consumer that may read `&p.f` / `&p[i]` as a read of the place is
-//! `drop_insertion` ([`InteriorAddress::FollowedByTheLedger`]): it names the
-//! parameter through an entry binding, and the pointer is then followed by
-//! that binding's release exactly as for a local's element address. `&p`
-//! stays an escape under every policy.
+//! Only `drop_insertion` reads `&p.f` and `&p[i]` as a read of the place
+//! ([`InteriorAddress::FollowedByTheLedger`]). It names the parameter through an entry binding and
+//! follows the pointer through that binding's release. `&p` stays an escape under every policy.
 //!
-//! Entry: a lowered function body plus its receiver id (`self`, when the
-//! function is a method / constructor). Exit: the parameters whose
-//! pointer escapes the frame.
+//! Entry: a lowered function body and its receiver id, when it is a method or constructor. Exit:
+//! the parameters whose pointer escapes the frame.
 
 mod walk;
 
@@ -78,19 +49,12 @@ use axle_hir::visitor::HirVisit;
 
 use self::walk::ParamCaptureWalk;
 
-/// Whether handing a parameter to a call as a [`PassedArgument`] is a
-/// **read-through** rather than a capture.
+/// Whether passing a parameter to a call as a [`PassedArgument`] is a **read-through**, not a
+/// capture.
 ///
-/// The walk's default answer is *no*: a call argument captures, because the
-/// callee might keep it. That default is what the `nocapture` attribute and
-/// the `Shared<T>` refcount elision are built on, and it is deliberately
-/// untouched — [`captured_params`] passes a policy that always answers "no",
-/// so both keep their exact previous behaviour.
-///
-/// A consumer that can *prove* a particular callee does not keep the
-/// argument passes its own policy to [`captured_params_policy`]. The proof
-/// is the consumer's to make and to justify, because it is the consumer that
-/// pays for a wrong one.
+/// The default answer is *no*: a call argument captures, because the callee might keep it. That
+/// default is what `nocapture` and the `Shared<T>` elision rest on. A consumer that can prove a
+/// callee keeps nothing passes its own policy to [`captured_params_policy`], and owns that proof.
 pub type ArgIsReadThrough<'a> = &'a dyn Fn(PassedArgument<'_>) -> bool;
 
 /// One argument a call receives, as the read-through question sees it.
@@ -105,72 +69,38 @@ pub struct PassedArgument<'a> {
     pub call_value: &'a HirType,
 }
 
-/// What a consumer can prove about the positions the default walk refuses to
-/// let go of.
+/// What a consumer can prove about the positions the default walk refuses to let go of.
 ///
-/// Each defaults to the strict answer, and each is a *proof obligation on the
-/// consumer*: the walk is the sound over-approximation every clean bit rests
-/// on, so relaxing a position is only correct when the consumer has a structure
-/// that makes the relaxed case safe by construction.
+/// Each field defaults to the strict answer. Relaxing one is a proof obligation on the consumer.
 #[derive(Clone, Copy)]
 pub struct CapturePolicy<'a> {
-    /// Whether handing a parameter to a call as a [`PassedArgument`] is a
-    /// read-through. Defaults to "no": the callee might keep it.
+    /// Whether a call argument is a read-through. Defaults to "no".
     pub arg_is_read_through: ArgIsReadThrough<'a>,
-    /// How `&p.f` — an address inside what parameter `p` points at — handed
-    /// to a call [`Self::arg_is_read_through`] clears is counted. Defaults to
-    /// [`LentPlaceAddress::CountsAsTaken`], which is what `nocapture` is built
-    /// on. (`drop_insertion` reads every such address as its place, through
-    /// [`Self::interior_address`].)
+    /// How `&p.f` handed to a read-through call is counted. Defaults to
+    /// [`LentPlaceAddress::CountsAsTaken`], which `nocapture` rests on.
     ///
-    /// A consumer that answers [`LentPlaceAddress::IsRead`] owns the proof that
-    /// its read-through verdict holds for any pointer into the parameter, not
-    /// only for the parameter. The receiver walk's does: the callee's parameter
-    /// is that pointer either way, and its verdict asks whether the call's value
-    /// can carry an object address. `&p`, the address of the parameter's own
-    /// slot, is not covered.
+    /// Answering [`LentPlaceAddress::IsRead`] owns the proof that the read-through holds for any
+    /// pointer into the parameter. `&p`, the parameter's own slot, is never covered.
     pub lent_place_address: LentPlaceAddress,
-    /// Whether `let b = p` — a declaration whose initialiser is the bare
-    /// parameter — is an **alias** rather than an escape.
+    /// Whether `let b = p` is an **alias** rather than an escape. Defaults to `false`.
     ///
-    /// Defaults to `false`, which is what `nocapture` and the `Shared<T>`
-    /// refcount convention need: a second name is a second holder there.
-    /// `drop_insertion` sets it, and its proof is the release ledger — a name
-    /// reaching another name's storage is `alias`d onto that backing, and a
-    /// backing carries at most one release. A re-bind there cannot *become* a
-    /// second releaser, so counting it as an escape does not protect anything;
-    /// it only hides the parameter from the one producer that could have filed
-    /// the release at all.
+    /// `drop_insertion` answers yes: the release ledger aliases the second name onto one backing,
+    /// which carries one release. Counting the re-bind as an escape would only hide the parameter
+    /// from the one producer that can file its release.
     pub decl_rebind_is_alias: bool,
-    /// Whether `super(…)` hands the receiver to a base constructor that keeps no
-    /// copy of it. Defaults to "no": the base constructor might keep it, and
-    /// `nocapture` / `readonly` are built on that answer.
-    ///
-    /// A consumer that answers "yes" owns the proof about the base constructor
-    /// the node names — a resolved `base_ctor` whose own receiver is proven
-    /// uncaptured, never a node with no resolved target.
+    /// Whether `super(…)` hands the receiver to a base constructor that keeps no copy of it.
+    /// Defaults to "no". Answering yes owns the proof about the resolved `base_ctor`.
     pub super_call_is_read_through: SuperCallIsReadThrough<'a>,
-    /// What a `match` over the bare parameter does to it: reading the tag and
-    /// copying payload slots out leaves the parameter's pointer where it was.
-    /// Defaults to handing it on, the over-approximation `nocapture` rests on.
+    /// What a `match` over the bare parameter does to it. Defaults to handing it on.
     ///
-    /// A consumer that answers `ReadsTheTag` owns the proof about the binders: one that
-    /// hands its payload on would be a second holder, so the consumer must hold a
-    /// check that refuses it (E0502 does, for a parameter the pass does not take
-    /// over).
+    /// Answering `ReadsTheTag` owns the proof that no binder hands its payload on. The ownership
+    /// check refuses such a binder for a parameter, which is what makes the proof hold.
     pub match_over_param: MatchOverParam,
-    /// What `&p.f` / `&p[i]` — an address inside what parameter `p` points at,
-    /// in any position — does to `p`. Defaults to handing it on, which is what
-    /// `nocapture`, `readonly` and the `Shared<T>` refcount convention rest on:
-    /// nothing at the node bounds what the receiver of the pointer does.
+    /// What `&p.f` and `&p[i]` do to `p`. Defaults to handing it on.
     ///
-    /// A consumer that answers [`InteriorAddress::FollowedByTheLedger`] owns
-    /// the proof that the pointer is followed after the walk. `drop_insertion`
-    /// does: a parameter this walk leaves clean is named through an entry
-    /// binding, and every name the pointer reaches is an alias of that binding,
-    /// so an exit that hands the pointer out keeps the storage and one that
-    /// does not releases it after the last read. `&p`, the address of the
-    /// parameter's own slot, is not covered.
+    /// Answering [`InteriorAddress::FollowedByTheLedger`] owns the proof that the pointer is
+    /// followed after the walk. `drop_insertion` does this: every name the pointer reaches is an
+    /// alias of the entry binding, so the release follows the last read. `&p` is not covered.
     pub interior_address: InteriorAddress,
 }
 
@@ -221,19 +151,11 @@ impl Default for CapturePolicy<'_> {
     }
 }
 
-/// The parameter a **place** expression is rooted at, peeling the projection
-/// chain (`p.a.b[i]` roots to `p`) and the identity-preserving casts.
+/// The parameter a **place** expression is rooted at, peeling projections (`p.a.b[i]` roots to
+/// `p`) and identity casts. `None` when the place is rooted at a local, a global or a call result.
 ///
-/// `None` when the place is rooted at a local, a global or a call result —
-/// none of which is a parameter, so no parameter fact follows from it.
-///
-/// One copy, read by both the capture walk (an address taken of this place
-/// escapes the parameter) and by
-/// `axle_sema_passes::hir_analyses::param_ref_attrs` (a store through
-/// this place writes the parameter). The two questions differ, but "which
-/// parameter is this place ultimately addressing" is the same question, and a
-/// second copy is a drift channel: a projection form peeled by one and not the
-/// other silently splits the verdicts.
+/// One copy serves both the capture walk and `hir_analyses::param_ref_attrs`. A second copy could
+/// peel a projection form one way and not the other, and the two verdicts would split.
 pub fn place_root(e: &HirExpr, self_id: Option<ParamId>) -> Option<ParamId> {
     match &e.kind {
         HirExprKind::Param(id) => Some(*id),
@@ -316,19 +238,13 @@ impl CaptureChannel {
     }
 }
 
-/// Collect every parameter whose pointer *escapes*
-/// `body` — reaches any position that is not a pure load-through / comparison.
-///
-/// `self_id` is the receiver parameter id when the enclosing function is a
-/// method / constructor, so a bare `SelfExpr` roots like a `Param`.
+/// Collects every parameter whose pointer escapes `body`. `self_id` is the receiver, so a bare
+/// `SelfExpr` roots like a `Param`.
 pub fn captured_params(body: &HirBlock, self_id: Option<ParamId>) -> HashSet<ParamId> {
     captured_params_policy(body, self_id, CapturePolicy::default())
 }
 
-/// [`captured_params`] under `policy`, which states every relaxation in one place.
-///
-/// A bare parameter reaching the generic descent is still captured: a policy that clears a
-/// call argument narrows exactly that argument and nothing else.
+/// [`captured_params`] under `policy`. A policy relaxes only the position it names.
 pub fn captured_params_policy(
     body: &HirBlock,
     self_id: Option<ParamId>,

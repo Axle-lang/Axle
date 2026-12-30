@@ -3,45 +3,26 @@
 //!
 //! # Why it is shared
 //!
-//! Three places in sema ask what range an integer expression has, and each used
-//! to answer with its own table: `axle_sema_passes::hir_analyses::range::eval` (the
-//! stamping interpreter), `range::eval_pure` (loop bounds and guard
-//! right-hand sides), and `axle_sema_lowering::hir_builder::bounds::infer` (bounds-check
-//! elision at lowering time). Three tables for one question, and they did not
-//! agree: `Div` answered ⊤ in one and a bound in another, a variable `Mod`
-//! divisor bounded the remainder in one and not the next, and the lowering
-//! table's `Or`/`Xor` bound was twice as wide as the kernel's for no reason
-//! anyone had written down.
-//!
-//! The disagreements are all *sound* in isolation, which is exactly why nothing
-//! reported them: the only symptom is an elision that happens or does not
-//! depending on which table was asked.
+//! Three places in sema ask the range of an integer expression: the stamping interpreter
+//! (`hir_analyses::range::eval`), the loop-bound and guard evaluator (`range::eval_pure`), and
+//! bounds-check elision at lowering (`hir_builder::bounds::infer`). One table serves all three, so
+//! they cannot disagree on, for example, the bound of `Div` or a variable `Mod` divisor.
 //!
 //! # Why there is no arithmetic here
 //!
-//! Every arm names a kernel transfer and hands it intervals. It computes no
-//! endpoint, tests no literal, and proves nothing about overflow — the kernel's
-//! endpoints are `i128` and saturate to ∓∞, so a bound that cannot be
-//! represented becomes "unbounded on that side" instead of a wrapped number.
-//! A hand-written table has to *detect* that case (`checked_shl` then a
-//! round-trip test to see whether bits were lost) and every arm has to remember
-//! to; here the hazard has no way to arise.
+//! Every arm names a kernel transfer and hands it intervals. The kernel's endpoints are `i128` and
+//! saturate to ∓∞. A bound that cannot be represented becomes "unbounded on that side", never a
+//! wrapped number.
 //!
-//! Two consequences worth stating, because they are the domain's to make and
-//! not sema's:
+//! Two consequences belong to this domain:
 //!
-//! - **No literal peeking.** `x & mask` is bounded by whichever operand is
-//!   provably non-negative, mask or not ([`Interval::bitand`]), and a shift by a
-//!   *range* of counts is a transfer of its own ([`Interval::shl_by`] /
-//!   [`Interval::shr_by`]). Asking "is this operand a literal?" is a question
-//!   about spelling standing in for a question about value.
-//! - **One wrap frontier.** The three operators that can wrap (`+ − ×`) and the
-//!   left shift are confined to the *result type's* window by
-//!   [`fit_or_top`], passed in by the caller. Over-approximating the maths is not
-//!   over-approximating the machine: with `x : i8` in `[0, 127]`, the maths
-//!   interval of `x + 100` is `[100, 227]`, and the register holds `-29`. A bound
-//!   that excludes the value it bounds is not a wider bound — it is a licence to
-//!   elide a guard the value needs.
+//! - **No literal peeking.** `x & mask` is bounded by whichever operand is provably
+//!   non-negative ([`Interval::bitand`]). A shift by a range of counts has its own transfer
+//!   ([`Interval::shl_by`], [`Interval::shr_by`]).
+//! - **One wrap frontier.** `+`, `-`, `*` and the left shift are confined to the window of the
+//!   result type by [`fit_or_top`]. The maths can leave that window: with `x : i8` in
+//!   `[0, 127]`, `x + 100` is `[100, 227]`, and the register holds a wrapped value. A bound
+//!   that excludes the real value would license eliding a guard the value needs.
 
 use axle_hir_core::ops::{ArithOp, BitOp, CastKind};
 use axle_interval::{IntConversion, Interval, OutOfRange};

@@ -2,14 +2,11 @@
 //!
 //! # Pipeline role
 //!
-//! [`Walker`] is the carrier every lowering step in this pass threads through —
-//! the scope stack it pushes and pops, the program-level tables it reads, and
-//! the [`axle_sema_ownership::ledger::ReleaseLedger`] that arbitrates who
-//! releases what. The steps themselves live in sibling modules
-//! (`walk::stmt`, `walk::decl`, `walk::emit_dec`, `fields::field_store`, …)
-//! as inherent `impl Walker` blocks; what is here is the state, and
-//! `walk::rewrite` is the block walk that owns the scope stack's balance.
-//! `walk::for_function` builds one.
+//! [`Walker`] is the carrier every lowering step of this pass threads through. It holds the
+//! scope stack, the program tables it reads, and the [`axle_sema_ownership::ledger::ReleaseLedger`]
+//! that decides who releases what. The steps live in sibling modules as inherent `impl Walker`
+//! blocks (`walk::stmt`, `walk::decl`, `fields::field_store`, …). `walk::rewrite` owns the scope
+//! stack's balance, and `walk::for_function` builds one.
 //!
 //! # Entry / exit invariants
 //!
@@ -93,52 +90,45 @@ pub(in super::super) struct Walker<'a> {
     /// `self` resolve to the same [`Backed::Param`] name as the parameter it
     /// is. `None` for a free function, where `SelfExpr` cannot appear.
     pub(in super::super) self_param: Option<ParamId>,
-    /// The entry bindings minted for the `own` parameters this scope is the
-    /// sole owner of — see [`Self::enter_body`].
+    /// The entry bindings minted for the `own` parameters this scope solely owns; see
+    /// [`Self::enter_body`].
     ///
-    /// `file_object_release` reads it: an object reaching it through
-    /// one of these carries a provenance the initialiser's *shape* cannot show,
-    /// a bare parameter being neither an allocation nor a call.
+    /// `file_object_release` reads it. An object that arrives through one of these has a
+    /// provenance its initialiser's shape cannot show: a bare parameter is neither an
+    /// allocation nor a call.
     pub(in super::super) adopted_params: HashSet<LocalId>,
     /// The entry bindings minted for the borrowed parameters the body
     /// overwrites (`bindings::caller_owned_params`). Each starts on the
     /// caller's backing; a store this body owns moves it onto one of its own.
     pub(in super::super) caller_owned_entries: HashSet<LocalId>,
-    /// The frames of the blocks the walk is inside, the loop bodies and `try`
-    /// bodies it is under, and what each way out of them runs.
+    /// The frames of the blocks the walk is inside (loop bodies and `try` bodies), and what
+    /// each way out of them runs.
     ///
-    /// Each entry stores the local id alone: the release *shape* is resolved at
-    /// emit time from `local_tys` and the plan the ledger holds, and whether
-    /// the entry still owes anything at all is the ledger's answer too. Nothing
-    /// is filed here except through `register_cleanup*`, and nothing leaves
-    /// except through [`Self::drop_scope_entry`] — the doors that keep this
-    /// order and the ledger saying the same thing about who releases what.
+    /// Entries store the local id alone. The release shape is resolved at emit time from
+    /// `local_tys` and the ledger's plan, and the ledger also answers whether an entry still
+    /// owes anything. Filing goes only through `register_cleanup*`, and leaving only through
+    /// [`Self::drop_scope_entry`], which keep the order and the ledger in agreement.
     ///
-    /// A `try` is entered with the classes it receives: an exception it
-    /// receives is handled in this frame, so the site releases only what the
-    /// `try` body registered and the handler reads the rest; one no `try`
-    /// receives leaves the function and releases every frame
-    /// (`unwind::unwind_reach`).
+    /// A `try` receives the exception classes it handles: its site releases what the `try`
+    /// body registered, and the handler reads the rest. An exception no `try` receives leaves
+    /// the function and releases every frame (`unwind::unwind_reach`).
     pub(in super::super) exits: ExitFrames<CleanupEntry, TryFrame>,
     /// The position of the block `rewrite_block` is about to enter — see
     /// [`BlockPosition`]. Read and reset at that entry, so a block nested in a
     /// statement position never inherits the value position of the one around it.
     pub(in super::super) block_position: BlockPosition,
-    /// `LocalId → type` lookup used by `emit_dec` to pick each binding's cleanup shape.
+    /// Maps each local to its type; `emit_dec` reads it to pick the cleanup shape.
     ///
-    /// A map (not a `Vec`) so the emit-time lookup is O(1) rather than a linear
-    /// scan per dec (O(n²) over a function's decs).
+    /// A map keeps the lookup O(1) for each dec.
     pub(in super::super) local_tys: HashMap<LocalId, HirType>,
     /// `LocalId → nullability` stamped by `local_nullability`, so a scope-exit
     /// dec keeps the null guard its co-owning inc kept.
     pub(super) local_nullability: HashMap<LocalId, PointerNullability>,
-    /// The bindings `refcount_balance` stamped `refcount_pair_is_net_zero`: an
-    /// alias of an enclosing binding that nothing hands on, which owes no
-    /// release because it took no share.
+    /// The bindings `refcount_balance` stamped `refcount_pair_is_net_zero`: aliases of an
+    /// enclosing binding that nothing hands on. They owe no release, having taken no share.
     ///
-    /// Read off the stamp rather than recomputed — that pass runs before the
-    /// `first_store` fold above, so the two see different bodies and a
-    /// recomputation could take the dec without the inc.
+    /// Read from the stamp, not recomputed: `refcount_balance` runs before the `first_store`
+    /// fold and sees a different body, so a recomputation could drop the dec without the inc.
     pub(super) net_zero_pairs: HashSet<LocalId>,
     /// What each of those aliases reads through, so an exit that reads one also
     /// reads the binding whose release would free it — see
@@ -158,24 +148,22 @@ pub(in super::super) struct Walker<'a> {
     /// one unwind arm for both.
     pub(in super::super) unwind_sets: HashMap<Vec<LocalId>, CleanupSetId>,
     pub(in super::super) errors: &'a mut Vec<SemanticError>,
-    /// Span anchoring `cleanup_local_type_missing` diagnostics when the per-function local-type
-    /// table loses a binding registered in the scope stack. Defends against a pre-pass drift;
-    /// never fires in a sema-clean compilation.
+    /// Anchors `cleanup_local_type_missing`, which reports a binding the scope stack registered
+    /// but the local-type table lost. It never fires in a sema-clean compilation.
     pub(in super::super) fn_span: Span,
     /// The function walked, which the journal lines about its names carry.
     pub(in super::super) function: FunctionId,
     /// Each binding's source name, for those lines alone: empty while no
     /// recorder is live.
     pub(in super::super) local_names: HashMap<LocalId, String>,
-    /// Stores whose superseded buffer was handed to a name that still reaches it, or whose reclaim
-    /// stands down. The reclaim before such a store is skipped: the buffer has a releaser, and the
-    /// name that has it reads the buffer below the store.
+    /// Stores whose superseded buffer went to a name that still reaches it, or whose reclaim
+    /// stands down. The reclaim before such a store is skipped: the buffer has a releaser, and
+    /// the name that holds it reads the buffer below the store.
     pub(in super::super) handed_on: HashSet<HirNodeId>,
-    /// The release of the value a store into a local displaces, owed right
-    /// after that store: the old value was copied into a temp before the store
-    /// and the temp is what this releases. Filled by `reclaim_reassigned_local`
-    /// and drained by whoever places the store — the statement walk, or the
-    /// block tail that parks it in a block's result.
+    /// The release of the value a store displaces, owed right after that store. The old value
+    /// is copied into a temp before the store, and the temp is what gets released. Filled by
+    /// `reclaim_reassigned_local`; drained by whoever places the store, the statement walk or
+    /// the block tail that parks it in the block's result.
     pub(in super::super) store_epilogue: Vec<HirStmt>,
     /// The local the branches of the choice being bound state its owner in,
     /// from their marking until the flag is settled
@@ -183,12 +171,10 @@ pub(in super::super) struct Walker<'a> {
     pub(in super::super) foreign_choice: Option<LocalId>,
     /// The block each local was declared in, by serial.
     ///
-    /// Recorded for **every** binding, not only the owning ones: the name that
-    /// inherits a release is typically one that owed nothing when it was
-    /// declared (`let b = a` claims nothing — `a` holds the filing), and it is
-    /// exactly that name a later `a = c` hands the abandoned backing to. A
-    /// release is owed at the block of the name that emits it, so the block has
-    /// to be known before anyone knows the name will emit anything.
+    /// Recorded for every binding, not only owners. A name that inherits a release usually owed
+    /// nothing at its declaration (`let b = a` claims nothing; `a` holds the filing), yet a later
+    /// `a = c` hands the abandoned backing to it. A release is owed at the block of the name that
+    /// emits it, so that block must be known before the name is known to emit anything.
     pub(in super::super) decl_scope: HashMap<LocalId, ScopeSerial>,
     /// The bindings that start at null and own what a store gives them: their
     /// release is filed at the declaration (`bindings::null_start`).
@@ -264,12 +250,9 @@ pub(in super::super) struct Walker<'a> {
     pub(in super::super) handle_stores: HandleStores,
     /// Every local the body assigns to after its declaration.
     ///
-    /// A scope-exit destructor is registered against a **local**, but codegen
-    /// runs it over the value that local holds when the scope ends.
-    ///
-    /// For a local nothing rebinds those are the same object; for a rebound one
-    /// they are not, and the destructor runs over storage this declaration
-    /// never allocated — possibly of another tier entirely.
+    /// A scope-exit destructor is registered against a local, but codegen runs it over the value
+    /// the local holds at scope end. For a rebound local that value is not the one the declaration
+    /// allocated, and it may live in another tier.
     pub(in super::super) rebound_locals: HashSet<LocalId>,
     /// Which locals the body only indexes or measures and never re-binds — the
     /// one answer the escape stamp that places a buffer in its frame is also

@@ -55,14 +55,12 @@ pub struct HirFunction {
     /// The class context is read from here, never recovered by re-parsing the name.
     pub kind: HirFunctionKind,
     pub params: Vec<HirParameter>,
-    /// How the `self` receiver crosses the ABI — see [`axle_hir_core::verdict::SelfAbiKind`].
+    /// How the `self` receiver crosses the ABI; see [`axle_hir_core::verdict::SelfAbiKind`].
     ///
-    /// A declared contract, not a derived fact: the pass that gives a function a
-    /// receiver states the shape at that moment, so it is the bare enum rather
-    /// than a [`axle_hir_core::stamp::Stamped`]. Defaults to [`axle_hir_core::verdict::SelfAbiKind::None`], the
-    /// shape of a free function. `#[serde(default)]` only keeps the derive total;
-    /// the blob is positional bincode and a stale one is rejected by the
-    /// `CURRENT_SCHEMA_VERSION` gate.
+    /// A declared contract, so it is the bare enum and not a
+    /// [`axle_hir_core::stamp::Stamped`]: the pass that gives a function a receiver
+    /// states the shape then. The default is the shape of a free function. The blob
+    /// is positional, and a stale one is rejected by `CURRENT_SCHEMA_VERSION`.
     #[serde(default)]
     pub self_abi: SelfAbiKind,
     pub return_type: HirType,
@@ -169,19 +167,17 @@ pub struct HirFunction {
     /// hand-built function carries is safe.
     #[serde(default)]
     pub next_local_id: u32,
-    /// The locals this body proves **non-negative**: seeded from a literal-`≥ 0`
-    /// initialiser (`let x = 0`, a `for x of 0..hi` induction) and never written
-    /// afterwards. Stamped by `axle_sema_passes::hir_analyses::index_signedness` and
-    /// read by later consumers instead of walking the body again.
+    /// The locals this body proves **non-negative**: seeded from a literal `>= 0`
+    /// initialiser and never written afterwards. Stamped by
+    /// `axle_sema_passes::hir_analyses::index_signedness`.
     ///
-    /// **A set, not a bit on [`binding::HirLocal`]:** a `for-of` induction has no
-    /// `HirLocal`, and it is the case this proof is most often about. Empty is
-    /// conservative; a consumer wanting a richer set unions its own proof on top.
+    /// A set rather than a bit on [`binding::HirLocal`], because a `for-of` induction
+    /// has no `HirLocal` and is the case this proof most often covers. Empty is
+    /// conservative.
     ///
-    /// **Never serialised.** The ids are body-scoped and the body is renumbered
-    /// by monomorphisation, and a `HashSet` has no stable iteration order, which
-    /// would make `stdlib_meta.bin` irreproducible. `index_signedness` walks
-    /// every function in every compilation, so nothing is lost.
+    /// Never serialised: the ids are body-scoped, monomorphisation renumbers the body,
+    /// and a `HashSet` has no stable order, which would make `stdlib_meta.bin`
+    /// irreproducible.
     #[serde(skip)]
     pub nonneg_locals: HashSet<LocalId>,
     pub span: Span,
@@ -232,16 +228,14 @@ pub struct HirFunction {
     /// `axle_sema_passes::hir_analyses::arena_usage::compute`; defaults to `false`.
     pub uses_arena: bool,
 
-    /// Whether this body arena-allocates an object whose teardown the rewind
-    /// must run — an `ArenaAlloc` carrying a stamped
+    /// Whether this body arena-allocates an object whose teardown the rewind must run:
+    /// an `ArenaAlloc` with a stamped
     /// [`finalizer`](crate::expr::HirArenaAllocation::finalizer).
     ///
-    /// Narrower than [`Self::uses_arena`] on purpose: codegen brackets a scope
-    /// that answers `true` with a watermark capture and a finalizer run, and
-    /// nearly every arena scope registers nothing, so gating those calls on
-    /// "uses the arena" would tax every arena function. Written by the pass that
-    /// writes `uses_arena`, so the two cannot drift. Wrong as `false`, a
-    /// registered teardown never runs.
+    /// Narrower than [`Self::uses_arena`]: most arena scopes register nothing, so
+    /// gating the watermark and finalizer calls on `uses_arena` would tax them all.
+    /// The pass that writes `uses_arena` writes this too. A wrong `false` skips a
+    /// registered teardown.
     pub uses_arena_finalizers: bool,
     /// `true` when every field of the owning class is unconditionally
     /// initialised at the top level of this constructor body (only meaningful
@@ -424,13 +418,12 @@ pub struct HirFunction {
     /// read by `inline_decision` ahead of any size rule.
     #[serde(default)]
     pub inline_request: InlineRequest,
-    /// Whether calling the function may park the calling task — see [`Wait`].
+    /// Whether calling the function may park the calling task; see [`Wait`].
     ///
-    /// Declared by a native (`@wait(parks)`), since nothing in the compilation
-    /// sees what its Rust body waits on; carried across the stdlib metadata for
-    /// every function the stdlib build found parking, since a user compilation
-    /// receives those bodiless. `axle_sema_facts`' frame-suspension fact seeds from
-    /// it, and answers whether a caller runs as a machine or keeps a stack.
+    /// A native declares it with `@wait(parks)`, since nothing in the compilation sees
+    /// what its Rust body waits on. The stdlib metadata carries it for every parking
+    /// function, because a user compilation receives those bodiless. The frame
+    /// suspension fact in `axle_sema_facts` seeds from it.
     #[serde(default)]
     pub wait: Wait,
     /// What a call to this function may write in memory its caller can see,

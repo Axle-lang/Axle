@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 /// the enum stays flat so a dump line is one token and a reader never has to
 /// know which family a reason belongs to in order to read it.
 ///
-/// A variant is appended after the last one rather than placed by family: the
-/// metadata blob tags reasons by index.
+/// A variant is appended after the last one rather than placed by family. The
+/// metadata blob tags reasons by index, so an insertion would renumber every later one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum Reason {
     /// Nothing was proven; the value is the safe default. The only reason that
@@ -162,14 +162,9 @@ pub enum Reason {
     /// call likely repays being inlined.
     BodyWithinHintThreshold,
 
-    /// A `??` over a recognised bounded read was opened into the callee's own
-    /// fault guard — `!<guard> ? <element> : d`. It proves nothing about the
-    /// index: the accessor's guard decides, at the call site, what the nullable
-    /// box would have, so this reason names the opening rather than a bound.
-    ///
-    /// Appended rather than placed beside the other bounds reasons: `Reason`
-    /// reaches the stdlib metadata blob, which bincode writes by variant index,
-    /// so a tag inserted above would renumber every reason after it.
+    /// A `??` over a recognised bounded read, opened into the callee's own fault guard
+    /// `!<guard> ? <element> : d`. It proves no bound: the guard decides at the call site
+    /// what the nullable box would have.
     AccessorReadOpened,
 
     /// A constant-count buffer of plain scalars is reachable only through its one
@@ -296,11 +291,8 @@ pub enum Reason {
     /// body neither re-binds the parameter nor takes its address.
     ParamGrantConstCount,
 
-    /// The relational engine discharged the upper half `index < bound` alone,
-    /// for a restated loop precheck whose lower half is the loop's own premise
-    /// (a non-negative literal start ascending by one). Appended rather than
-    /// placed beside the other bounds reasons: `Reason` reaches the stdlib
-    /// metadata blob, which bincode writes by variant index.
+    /// The relational engine discharged the upper half `index < bound` alone. The lower
+    /// half is the loop's own premise: a non-negative literal start, ascending by one.
     RelationalUpperBound,
 
     /// The parameter is passed by read-only address, so the callee holds a copy

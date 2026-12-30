@@ -1,30 +1,16 @@
-//! [`OwnershipFacts`] — the single *definition* of "how does this callee treat
-//! its argument", built from the program by each pass that reads it.
+//! [`OwnershipFacts`] is the single definition of how a callee treats its arguments. Each pass
+//! that reads it builds one from the program.
 //!
-//! Every reader needs the same two facts: a call target → [`FunctionId`]
-//! resolution and a per-parameter `own` lookup. Readers are the escape / arena
-//! promoter (`hir_passes::escape`, shared with `drop_insertion`) and the
-//! FFI-string owner; a divergence between them mis-frees or leaks silently.
+//! Every reader needs the same two facts: call target to [`FunctionId`] resolution, and the
+//! per-parameter `own` lookup. A divergence between readers mis-frees or leaks silently. Each
+//! rewrite between the readers can remove call sites an earlier table describes, so each reader
+//! builds its own copy at its stage.
 //!
-//! One definition, one build per reader: the readers sit at different stages, and
-//! each rewrite between them (`upsert_idiom`, `materialize_temps`,
-//! `drop_insertion`, `machine_lowering`) can remove the call sites an earlier table
-//! describes.
+//! The tables are shared. The predicates built on them differ by consumer, so the shared part is
+//! the tables and the resolution, not one verdict.
 //!
-//! It carries the raw tables (`param_ownership`, `param_declared`, `method_fids`,
-//! `machine_forms`, `container_move`) plus the predicate *variants* each consumer needs,
-//! which genuinely differ (escape also reads the `container_move` move-in edge; the
-//! owned-string pass refuses every trait slot), so the shared part is
-//! tables and resolution, not one verdict.
-//!
-//! The move check (`hir_checks::ownership::flow`) reads
-//! [`OwnershipFacts::consumes_arg`] and
-//! [`OwnershipFacts::allocation_ctor_args`], so declaration and body are
-//! consulted once.
-//!
-//! The constructor facts take the **allocation site**, not the class: only the
-//! constructor the site resolved to ([`HirExpr::allocation_ctor_fid`]) says what
-//! happens to its arguments.
+//! Constructor facts are read from the **allocation site**: only the constructor that the site
+//! resolved to ([`HirExpr::allocation_ctor_fid`]) says what happens to its arguments.
 
 use axle_common::OwnershipKind;
 use axle_hir_core::ids::{FunctionId, LocalId};
@@ -210,20 +196,14 @@ impl OwnershipFacts {
         }
     }
 
-    /// Whether the constructor a `new Class(..)` site runs may leave a copy of the
-    /// object it builds somewhere that outlives the frame — the object's address
-    /// then escapes through the constructor, not through any use of the result.
+    /// Whether the constructor a `new Class(..)` site runs may park a copy of the object it builds
+    /// somewhere that outlives the frame. Then the address escapes through the constructor.
     ///
-    /// A site that names no constructor runs none (`site_constructor` settles
-    /// every class whose chain declares one), so nothing can park the receiver.
-    /// A constructor whose body this compilation cannot read
-    /// ([`Retention::Unread`]) is a stdlib one compiled into `stdlib.bc`, and the
-    /// stdlib build refuses any such constructor its own solve did not find
-    /// contained (`build_modules/constructor_retention.rs`), so it parks
-    /// nothing. Read as parking, every stdlib object would be handed to a
-    /// holder that does not exist and never be released. The one verdict the
-    /// allocation lowering frees a raising constructor's block on, so a block
-    /// one reader keeps off the stack is a block the other does not free.
+    /// A site with no constructor parks nothing. A constructor whose body is not readable
+    /// ([`Retention::Unread`]) is a stdlib one, and the stdlib build has already refused any that
+    /// parks. Reading it as parking would hand every stdlib object to a holder that never releases
+    /// it. This is also the verdict the allocation lowering frees a raising block on, so every
+    /// reader must agree with it.
     pub fn allocation_may_park_receiver(&self, alloc: &HirExpr) -> bool {
         alloc.allocation_ctor_fid().is_some_and(|fid| {
             matches!(
@@ -363,14 +343,11 @@ impl OwnershipFacts {
         self.keep_of(target, i) == Keep::Sole || self.moves_into_container(target, i)
     }
 
-    /// Whether the resolved callee **declared** argument `i` as `own` for a
-    /// value it then holds alone (`Keep::declared`; `own` on a `Shared<T>` asks
-    /// for one more reference, which a borrowed handle can give).
+    /// Whether the resolved callee **declared** argument `i` as `own`, for a value it then
+    /// holds alone. `own` on a `Shared<T>` only asks for one more reference.
     ///
-    /// [`Self::consumes_arg`] cannot answer this: a body parking a borrowed
-    /// parameter takes possession as an `own` one does, but only a parameter that
-    /// *asked* for ownership can be refused a borrow. Where the body contradicts
-    /// the signature the fault is the callee's, not the caller's.
+    /// [`Self::consumes_arg`] cannot answer this. Only a parameter that asked for ownership can be
+    /// refused a borrow. Where the body contradicts the signature, the fault is the callee's.
     pub fn declares_own(&self, target: &HirCallTarget, i: usize) -> bool {
         self.resolve(target).is_some_and(|fid| {
             self.param_declared
