@@ -28,7 +28,7 @@ use axle_hir::expr::UnwindCleanups;
 use axle_hir::program::{HirFunction, HirProgram, NodeIdAllocator};
 use axle_hir::visitor::HirStmtRewrite;
 
-use super::bindings::own_param_binding::PartialHandOffBinder;
+use super::bindings::own_param_binding::HandedOnParamBinder;
 use super::decision::sites::AllocationSites;
 use super::decision::store_sites::StoreSites;
 use super::ledger::release_audit;
@@ -116,9 +116,9 @@ impl FunctionRewriter<'_> {
         first_store::fold_into_declarations(&mut f.body);
         // The reclaims read stores that are statements.
         NestedStores::settle_in(f, self.tables.reclaimable_types(), &mut self.ids);
-        // Before any per-body fact: a parameter handed on along some paths
-        // only becomes a local the flag plan reads like any other.
-        PartialHandOffBinder {
+        // Before any per-body fact: a parameter owed until it is handed on
+        // becomes a local every plan reads like any other.
+        HandedOnParamBinder {
             tables: self.tables,
         }
         .bind_in(f, &mut self.ids);

@@ -11,11 +11,16 @@
 //! Every exit before that statement, a raise or a `return`, releases the value;
 //! every exit at or after it leaves the value to whoever took it, as before.
 //!
+//! An `own` parameter is the frame's until it leaves for the same reason. It is
+//! bound to an entry local (`bindings::own_param_binding`), read here like any
+//! other.
+//!
 //! # Which bindings
 //!
 //! A `let` written as a statement of a block, whose initialiser delivers storage
-//! the body solely owns (a bare allocation, or a call whose callee hands its
-//! result over), that today has no release (moved out somewhere in the body, or
+//! the body solely owns (a bare allocation, a call whose callee hands its
+//! result over, or the `own` parameter an entry local stands for), that today
+//! has no release (moved out somewhere in the body, or
 //! bound to an allocation the escape analysis says escapes), and that a later
 //! statement of the same block may hand on. That last clause is what lets the
 //! escape verdict stand where this walk sees no departure: the value may have
@@ -39,13 +44,15 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::LocalId;
-use axle_hir_core::verdict::AllocEscape;
+use axle_hir_core::verdict::{AllocEscape, LocalRole};
 
 use axle_hir::expr::{HirExpr, StorageOrigin};
 use axle_hir::program::HirFunction;
+use axle_hir::query::Probe;
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, HirVisit};
 
+use axle_sema_facts::cfg::unwind;
 use axle_sema_facts::ownership::retention::OwnershipFacts;
 
 use super::beyond_use::{BareReturn, BeyondUse};
@@ -83,6 +90,7 @@ impl DepartingLocals {
     pub(in super::super) fn of(f: &HirFunction, inputs: DepartingInputs<'_>) -> Self {
         let mut scan = CandidateScan {
             inputs,
+            transferred: f.locals_in_role(LocalRole::TransferredParam),
             candidates: HashSet::new(),
         };
         scan.visit_block(&f.body);
@@ -115,6 +123,8 @@ impl DepartingLocals {
 /// The walk that finds the candidates: a `let` that is a statement of a block.
 struct CandidateScan<'a> {
     inputs: DepartingInputs<'a>,
+    /// The entry locals of the `own` parameters bound before the plan.
+    transferred: HashSet<LocalId>,
     candidates: HashSet<LocalId>,
 }
 
@@ -143,6 +153,7 @@ impl CandidateScan<'_> {
             // An array carries no escape verdict to tell a departure from a
             // frame-resident buffer, so it keeps the body-wide answer.
             StorageOrigin::ZeroedBuffer => false,
+            StorageOrigin::ParamRead(_) => self.transferred.contains(&local),
             StorageOrigin::FrameObject
             | StorageOrigin::SharedObject
             | StorageOrigin::ShareOfOwned
@@ -162,7 +173,6 @@ impl CandidateScan<'_> {
             | StorageOrigin::Cast
             | StorageOrigin::Null
             | StorageOrigin::StringLiteral
-            | StorageOrigin::ParamRead(_)
             | StorageOrigin::LocalRead(_)
             | StorageOrigin::Projection
             | StorageOrigin::Unshared
@@ -192,6 +202,29 @@ impl CandidateScan<'_> {
                 .as_ref()
                 .is_some_and(|tail| BeyondUse::new(local, facts, BareReturn::Leaves).in_expr(tail))
     }
+}
+
+/// `true` when `local`, declared at the top of `body`, may be handed on by a
+/// statement of that block once something has had the chance to raise.
+///
+/// The statement it leaves by counts: one of its operands may raise before the
+/// value is taken (`unwind::still_owned`).
+pub(in super::super) fn leaves_past_a_raise(
+    body: &HirBlock,
+    local: LocalId,
+    facts: &OwnershipFacts,
+) -> bool {
+    let mut raised = false;
+    for stmt in &body.stmts {
+        raised |= stmt.any_expr(|node| Probe::found_when(unwind::carries_unwind_edge(node)));
+        if BeyondUse::new(local, facts, BareReturn::Leaves).in_stmt(stmt) {
+            return raised;
+        }
+    }
+    body.result.as_ref().is_some_and(|tail| {
+        let leaves = BeyondUse::new(local, facts, BareReturn::Leaves).in_expr(tail);
+        leaves && (raised || unwind::subtree_unwinds(tail))
+    })
 }
 
 impl HirVisit for CandidateScan<'_> {

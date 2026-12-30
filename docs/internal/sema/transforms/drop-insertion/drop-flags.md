@@ -434,7 +434,28 @@ own block, yet the early `return` leaves with `a` still owed, so the binding is 
 releases it. An exit written after the hand-off skips nothing and changes no verdict. The same rule
 serves any local, not only a parameter.
 
-A parameter is bound only when every position that hands it on is a door the walk marks, which is
+A parameter handed on along every path needs no flag, but owes its value until then:
+`let k = risky(); return eat(own a, k);` abandons `a` when `risky` raises. The same binding serves
+it, and the plan reads it as a fresh local that leaves later
+([unwind](unwind.md#what-a-statement-still-owns-when-an-operand-raises)): every exit ahead of the
+statement it leaves by releases it.
+
+```text
+ fn pass(own a : Node) : i32          let __owned_a = a;
+                                        │
+     let k = risky();                   │ raises ──► release(__owned_a)
+                                        ▼
+     return eat(own a, k);            the release is taken off, `eat` owns the object
+```
+
+| `own` parameter | Bound for this shape |
+|---|---|
+| an object handed on past something that may raise | yes |
+| an object named by a `drop` | no: it leaks when a raise comes first |
+| an array | no: an array carries no departure verdict, as for a local |
+| an object of a coroutine | no: its frame owns the parameter |
+
+For the first shape, a parameter is bound only when every position that hands it on is a door the walk marks, which is
 asked of a copy of the body: bound there, every door of the binding must be one the walk marks
 (`MovedLocals::flaggable`), and with those doors taken out the capture walk
 (`captured_params_policy`) must no longer find the parameter handed on. Any other position the

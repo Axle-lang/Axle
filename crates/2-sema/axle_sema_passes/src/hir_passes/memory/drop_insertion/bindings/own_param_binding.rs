@@ -1,5 +1,12 @@
-//! An `own` parameter the body hands on along some paths only, bound to an
-//! entry local before the drop flags are planned.
+//! An `own` parameter the body still owes for a while before it hands it on,
+//! bound to an entry local before the drop flags are planned.
+//!
+//! Two shapes owe it:
+//!
+//! | The body hands it on | Owed | Released through |
+//! |---|---|---|
+//! | along some paths only | on the others | a drop flag |
+//! | after something that may raise | until it leaves | the exits before (`bindings::departing`) |
 //!
 //! `fn f(own a : Node, c : i32) { if (c > 5) { return eat(a); } return 0; }`:
 //! the callee owes `a` on the path that skips `eat`, and only a drop flag says
@@ -18,16 +25,20 @@
 //! (`Walker::flag_intent`), and `enter_body` files the transfer against it
 //! instead of minting a second binding.
 //!
-//! A parameter is bound only when the plan would flag its binding and every
-//! way the body hands it on is a door a flag marks in place
+//! The second shape, `let k = risky(); return eat(a, k);`, needs no more than
+//! the name: a fresh local that leaves by the same statement is released by
+//! every exit ahead of it, a raise in `risky` among them. It serves an owned
+//! object no `drop` names.
+//!
+//! In the first shape a parameter is bound only when the plan would flag its
+//! binding and every way the body hands it on is a door a flag marks in place
 //! (`bindings::departure_doors`). The test runs on a copy of the body: bound
 //! there, the binding's every door must be one the walk marks
 //! (`MovedLocals::flaggable`), the candidate scan must accept it, and with
 //! those doors taken out the capture walk must find the parameter handed on
 //! nowhere. A `return`, a `throw`, a closure capture, `&p`, a launch — any
 //! position the capture walk lists that is not such a door — leaves the
-//! parameter withheld, which leaks and never frees twice, and so does a
-//! hand-off on every path, which a withholding already answers.
+//! parameter withheld, which leaks and never frees twice.
 //!
 //! Only a parameter a flag can guard the release of is bound: a dynamic array
 //! whose slots own no storage, or an owned object, never written, in a body
@@ -55,8 +66,10 @@ use axle_hir::visitor::{walk_hir_expr_mut, HirVisitMut};
 
 use axle_sema_facts::ownership::param::capture::MatchOverParam;
 
+use super::departing::leaves_past_a_raise;
 use super::departure_doors::DepartureDoors;
 use super::flag_candidates::{flag_candidates, Departures};
+use super::hand_release::DroppedLocals;
 use super::null_start::NullStarts;
 use super::own_params;
 use crate::hir_passes::memory::drop_insertion::program::owned_object::is_drop_owned_object;
@@ -64,9 +77,8 @@ use crate::hir_passes::memory::drop_insertion::program::program_tables::ProgramT
 use crate::hir_passes::memory::drop_insertion::walk::walker::Walker;
 use crate::hir_passes::{self, LocalMinter};
 
-/// Binds each `own` parameter a body hands on along some paths only to a local
-/// of its own, under the tables the doors and the moves are read with.
-pub(in super::super) struct PartialHandOffBinder<'a> {
+/// Gives a local of its own to each `own` parameter a body owes until it hands it on.
+pub(in super::super) struct HandedOnParamBinder<'a> {
     /// The program tables of the pass.
     pub(in super::super) tables: ProgramTables<'a>,
 }
@@ -121,7 +133,7 @@ impl BoundParam<'_> {
     }
 }
 
-impl PartialHandOffBinder<'_> {
+impl HandedOnParamBinder<'_> {
     /// Bind every parameter of `f` the module documentation admits, minting
     /// the initialisers' node ids from `ids`.
     pub(in super::super) fn bind_in(&self, f: &mut HirFunction, ids: &mut NodeIdAllocator) {
@@ -172,7 +184,7 @@ impl PartialHandOffBinder<'_> {
             .filter(|p| receiver != Some(p.id) && !written.contains(&p.id))
             .filter(|p| captured.contains(&p.id))
             .filter(|p| self.flag_can_guard(&p.ty))
-            .filter(|p| self.flagged_once_bound(f, p))
+            .filter(|p| self.released_once_bound(f, p))
             .map(|p| p.id)
             .collect()
     }
@@ -189,15 +201,28 @@ impl PartialHandOffBinder<'_> {
         }
     }
 
-    /// `true` when, asked of a copy of `f` with the parameter bound, the plan
-    /// flags the binding and every position that hands `param` on is a door
-    /// the walk marks.
-    ///
-    /// A parameter handed on on every path keeps its withholding: binding it
-    /// would change nothing but the name the body reads it through.
-    fn flagged_once_bound(&self, f: &HirFunction, param: &HirParameter) -> bool {
+    /// `true` when, asked of a copy of `f` with the parameter bound, some exit
+    /// releases it through the binding.
+    fn released_once_bound(&self, f: &HirFunction, param: &HirParameter) -> bool {
         let local = LocalId::new(hir_passes::mint_seed(f));
-        let mut trial = BoundParam { param, local }.bound_copy_of(f);
+        let trial = BoundParam { param, local }.bound_copy_of(f);
+        self.owed_until_it_leaves(&trial, local) || self.flagged(trial, local, param.id)
+    }
+
+    /// `true` when `local` of `trial` is an object the body hands on past
+    /// something that may raise.
+    fn owed_until_it_leaves(&self, trial: &HirFunction, local: LocalId) -> bool {
+        let is_object = trial
+            .local(local)
+            .is_some_and(|bound| !bound.ty.is_dynamic_array());
+        is_object
+            && !DroppedLocals::in_body(&trial.body).contains(local)
+            && leaves_past_a_raise(&trial.body, local, self.tables.exit_retention.facts)
+    }
+
+    /// `true` when the plan flags `local` in `trial` and every position that
+    /// hands `param` on is a door the walk marks.
+    fn flagged(&self, mut trial: HirFunction, local: LocalId, param: ParamId) -> bool {
         let rebound: HashSet<LocalId> = trial.body.binding_writes().locals;
         let doors = self.tables.departure_doors(None);
         let moved = self.tables.moved_locals(&trial, &rebound, doors);
@@ -229,11 +254,11 @@ impl PartialHandOffBinder<'_> {
         let mut taken_out = DoorsTakenOut {
             doors,
             local,
-            param: param.id,
+            param,
         };
         taken_out.visit_block(&mut trial.body);
         let facts = self.tables.exit_retention.facts;
-        !own_params::captured_by_body(&trial, facts, MatchOverParam::HandsItOn).contains(&param.id)
+        !own_params::captured_by_body(&trial, facts, MatchOverParam::HandsItOn).contains(&param)
     }
 }
 
@@ -267,7 +292,7 @@ impl HirVisitMut for DoorsTakenOut<'_> {
 
 impl Walker<'_> {
     /// File the transfer of every parameter bound before the plan
-    /// ([`PartialHandOffBinder`]) against its binding, as
+    /// ([`HandedOnParamBinder`]) against its binding, as
     /// `Walker::file_owned_params` files a claimed parameter's, and answer the
     /// parameters it filed: they need no entry binding of their own.
     pub(in super::super) fn adopt_bound_params(&mut self, f: &HirFunction) -> HashSet<ParamId> {

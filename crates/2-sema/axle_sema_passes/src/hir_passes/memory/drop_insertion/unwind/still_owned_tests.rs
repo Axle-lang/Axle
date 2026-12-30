@@ -126,8 +126,16 @@ impl HirVisit for EdgesOf<'_> {
 
 /// The edges of the calls to `callee` in a function running `body`.
 fn edges_of(callee: &'static str, body: &str) -> Vec<Edge> {
+    edges_in(
+        callee,
+        &format!("fn job(c : bool) : i32 !Exception {{ {body} }}"),
+    )
+}
+
+/// The edges of the calls to `callee` in the function `job` declares.
+fn edges_in(callee: &'static str, job: &str) -> Vec<Edge> {
     let program = tests::analyze_code_uninlined(&format!(
-        "{DECLARATIONS}fn job(c : bool) : i32 !Exception {{ {body} }}\nfn main() : i32 {{ return 0; }}"
+        "{DECLARATIONS}{job}\nfn main() : i32 {{ return 0; }}"
     ));
     let mut found = EdgesOf {
         program: &program,
@@ -234,4 +242,25 @@ fn test_still_owned_a_handler_inside_the_statement_changes_nothing() {
 fn test_still_owned_leaves_the_other_names_alone() {
     let body = "let x = made(5); let k = late(boom(), made(1)); return x.v + k;";
     assert_eq!(edges_of("boom", body), [Edge::releases(1)]);
+}
+
+/// An `own` parameter is the frame's until it leaves, as a fresh object is.
+#[test]
+fn test_still_owned_an_own_parameter_is_released_by_a_raise_before_it_leaves() {
+    for job in [
+        "fn job(own n : Node) : i32 !Exception { let k = boom(); return take(own n, k); }",
+        "fn job(own n : Node) : i32 !Exception { return take(own n, boom()); }",
+        "fn job(own n : Node) : Node !Exception { let k = boom(); return n; }",
+        "fn job(own n : Node) : Tagged !Exception { let k = boom(); return new Tagged(own n, k); }",
+    ] {
+        assert_eq!(edges_in("boom", job), [Edge::releases(1)], "{job}");
+    }
+}
+
+#[test]
+fn test_still_owned_an_own_parameter_that_left_is_released_by_no_raise() {
+    let left =
+        "fn job(own n : Node) : i32 !Exception { let k = take(own n, 1); return k + boom(); }";
+    assert_eq!(edges_in("boom", left), [Edge::NOTHING]);
+    assert_eq!(edges_in("take", left), [Edge::NOTHING]);
 }

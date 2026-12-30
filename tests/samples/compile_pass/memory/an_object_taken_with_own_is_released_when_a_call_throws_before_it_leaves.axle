@@ -1,0 +1,126 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+
+// An object taken with `own` belongs to the function until the statement that gives it away.
+// A call that throws before that leaves the object with the function, which releases it.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        print("${self.v} ");
+    }
+}
+
+class Shelf {
+    node : Node;
+
+    Shelf() {
+        self.node = new Node(90);
+    }
+
+    // The object is stored in the class after the call.
+    pub fn put(mut self, own n : Node, fails : bool) : i32 ! Exception {
+        let k = number(fails);
+        self.node = n;
+        return k;
+    }
+}
+
+@inline(never)
+fn number(fails : bool) : i32 ! Exception {
+    if (fails) { throw Exception("number"); }
+    return 4;
+}
+
+@inline(never)
+fn take(own n : Node, k : i32) : i32 {
+    return n.v + k;
+}
+
+@inline(never)
+fn passed_on(own n : Node, fails : bool) : i32 ! Exception {
+    let k = number(fails);
+    return take(own n, k);
+}
+
+@inline(never)
+fn beside(own n : Node, fails : bool) : i32 ! Exception {
+    return take(own n, number(fails));
+}
+
+@inline(never)
+fn handed_back(own n : Node, fails : bool) : Node ! Exception {
+    let k = number(fails);
+    n.v = n.v + k;
+    return n;
+}
+
+// The first object is gone when the second call throws.
+@inline(never)
+fn two(own n : Node, own m : Node, fails : bool) : i32 ! Exception {
+    let k = take(own n, number(false));
+    return take(own m, number(fails)) + k;
+}
+
+// Every turn of the loop may throw.
+@inline(never)
+fn looped(own n : Node, fails : bool) : i32 ! Exception {
+    var sum = 0;
+    for (i of 0..3) {
+        sum = sum + number(fails && i == 1);
+    }
+    return take(own n, sum);
+}
+
+fn shelved(fails : bool) : i32 ! Exception {
+    let shelf = new Shelf();
+    return shelf.put(new Node(6), fails);
+}
+
+fn show(name : string, answer : i32) : void {
+    println("${name} ${answer}");
+}
+
+fn main() : i32 {
+    for (turn of 0..2) {
+        let fails = turn == 1;
+        show(
+            "passed on",
+            passed_on(new Node(1), fails) catch _ {
+                -1;
+            }
+        );
+        show(
+            "beside",
+            beside(new Node(2), fails) catch _ {
+                -1;
+            }
+        );
+        let node = handed_back(new Node(3), fails) catch _ {
+            new Node(30);
+        };
+        show("handed back", node.v);
+        show(
+            "two",
+            two(new Node(4), new Node(5), fails) catch _ {
+                -1;
+            }
+        );
+        show(
+            "looped",
+            looped(new Node(7), fails) catch _ {
+                -1;
+            }
+        );
+        show(
+            "shelved",
+            shelved(fails) catch _ {
+                -1;
+            }
+        );
+    }
+    return 0;
+}
