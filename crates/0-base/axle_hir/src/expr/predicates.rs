@@ -1134,7 +1134,7 @@ mod tests {
             HirExpr::new(
                 HirNodeId::new(0),
                 Span::dummy(),
-                HirType::Nullable(Box::new(HirType::I32)),
+                HirType::I32.or_null(),
                 HirExprKind::NullLiteral,
             )
         };
