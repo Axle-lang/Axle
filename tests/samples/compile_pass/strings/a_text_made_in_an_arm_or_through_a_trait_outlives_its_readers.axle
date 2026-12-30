@@ -1,0 +1,113 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: 0 wrong
+// ALLOC_BALANCED
+
+// Each text is released by the function that made it, and only once nothing reads it: what an
+// object keeps, a class lends or a caller receives must still be whole after the noise.
+fn made(i : i32) : string {
+    return "a text long enough to be on the heap ${i}";
+}
+
+trait Source {
+    fn text(self, i : i32) : string;
+}
+
+class Maker : Source {
+    Maker() {}
+    pub fn text(self, i : i32) : string { return made(i); }
+}
+
+// One class of the trait lends a text it keeps.
+trait Label {
+    fn name(self) : string;
+}
+
+class Fresh : Label {
+    Fresh() {}
+    pub fn name(self) : string { return made(1); }
+}
+
+class Kept : Label {
+    held : string;
+    Kept() { self.held = made(2); }
+    pub fn name(self) : string { return self.held; }
+}
+
+class Measured {
+    pub size : i64;
+    Measured(text : string) { self.size = text.byteLength; }
+}
+
+class Named {
+    pub name : string;
+    Named(name : string) { self.name = name; }
+}
+
+enum Word { None, Text(string) }
+
+class Worded {
+    pub word : Word;
+    Worded(text : string) { self.word = Word::Text(text); }
+}
+
+@inline(never)
+fn throughTrait(source : Source, i : i32) : bool {
+    let text = source.text(i);
+    noise(i);
+    return text == made(i);
+}
+
+@inline(never)
+fn lentByTrait(label : Label, expected : i32) : bool {
+    let first = label.name();
+    noise(expected);
+    return first == made(expected) && label.name() == first;
+}
+
+@inline(never)
+fn keptByConstructor(i : i32) : bool {
+    let named = new Named(made(i));
+    let worded = new Worded(i % 2 == 0 ? made(i) : "odd");
+    noise(i);
+    let word = match (worded.word) { Word::Text(text) => text, _ => "", };
+    return named.name == made(i) && word == (i % 2 == 0 ? made(i) : "odd");
+}
+
+@inline(never)
+fn chosen(i : i32) : string {
+    return match (i % 3) { 0 => made(i), 1 => "one", _ => i > 5 ? made(i) + "!" : "small", };
+}
+
+@inline(never)
+fn inAnArm(i : i32) : i64 {
+    return i % 2 == 0 ? made(i).byteLength : new Measured(made(i)).size;
+}
+
+@inline(never)
+fn noise(i : i32) : i64 {
+    var size : i64 = 0;
+    for (j of 0..8) {
+        let text = made(i * 31 + j);
+        size = size + text.byteLength;
+    }
+    return size;
+}
+
+fn main() : i32 {
+    let maker = new Maker();
+    let fresh = new Fresh();
+    let kept = new Kept();
+    var wrong = 0;
+    for (i of 0..200) {
+        let text = chosen(i);
+        noise(i);
+        let expected = match (i % 3) { 0 => made(i), 1 => "one", _ => i > 5 ? made(i) + "!" : "small", };
+        if (text != expected) { wrong = wrong + 1; }
+        if (!throughTrait(maker, i)) { wrong = wrong + 1; }
+        if (!lentByTrait(fresh, 1) || !lentByTrait(kept, 2)) { wrong = wrong + 1; }
+        if (!keptByConstructor(i)) { wrong = wrong + 1; }
+        if (inAnArm(i) != made(i).byteLength) { wrong = wrong + 1; }
+    }
+    println("${wrong} wrong");
+    return 0;
+}

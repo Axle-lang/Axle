@@ -14,6 +14,7 @@ use axle_hir_core::ids::{FunctionId, TypeId};
 use axle_hir_core::positions::TraitMethodIndex;
 use axle_hir_core::ty::HirType;
 
+use crate::expr::HirCallTarget;
 use crate::program::HirProgram;
 
 /// One arm of a trait dispatch: the implementing class and the body it runs.
@@ -31,6 +32,16 @@ pub struct TraitCallSlot {
     pub receiver_trait: TypeId,
     pub slot_trait: TypeId,
     pub method_index: TraitMethodIndex,
+}
+
+impl TraitCallSlot {
+    /// The contract method the slot runs, as a call names it.
+    pub fn contract(self) -> HirCallTarget {
+        HirCallTarget::TraitMethod {
+            trait_id: self.slot_trait,
+            method_index: self.method_index,
+        }
+    }
 }
 
 /// A dispatch row shorter than the slot it is asked for: the row table and the

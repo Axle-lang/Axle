@@ -92,16 +92,23 @@ impl ProvenStrings<'_> {
     /// by construction.
     ///
     /// Resolution is the shared [`OwnershipFacts::resolve`], so a free function
-    /// and a static method are treated identically. A target with no static
-    /// signature is otherwise not a producer; the clone is the one builtin that
-    /// is, because its result shares nothing with its argument.
+    /// and a static method are treated identically. A trait call answers for every
+    /// body it may run. A target with no static signature is otherwise not a
+    /// producer; the clone is the one builtin that is, because its result shares
+    /// nothing with its argument.
     pub fn call_returns_owned(self, target: &HirCallTarget, facts: &OwnershipFacts) -> bool {
         if target.is_string_clone() {
             return true;
         }
-        facts
-            .resolve(target)
-            .is_some_and(|fid| self.native.contains(&fid) || self.owned_returning.contains(&fid))
+        match facts.bodies_of_a_trait_call(target) {
+            Some(bodies) => !bodies.is_empty() && bodies.into_iter().all(|body| self.mints(body)),
+            None => facts.resolve(target).is_some_and(|body| self.mints(body)),
+        }
+    }
+
+    /// `true` when `function` hands back a fresh owned `string`.
+    fn mints(self, function: FunctionId) -> bool {
+        self.native.contains(&function) || self.owned_returning.contains(&function)
     }
 }
 

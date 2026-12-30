@@ -57,6 +57,9 @@ use axle_hir::program::{
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_expr, walk_hir_expr_mut, HirVisit, HirVisitMut};
 
+use axle_sema_facts::ownership::retention::OwnershipFacts;
+use axle_sema_facts::ownership::strings::OwnedStringProducers;
+
 use super::param_passing::AddressLender;
 
 /// The dispatcher's first parameter name. Not `self`: the function is free and
@@ -105,10 +108,11 @@ pub(crate) fn run(program: &mut HirProgram) {
     let mut keys: Vec<TraitCallSlot> = sites.keys.iter().copied().collect();
     keys.sort_by_key(|slot| (slot.receiver_trait, slot.slot_trait, slot.method_index));
 
+    let minting = slots_minting_a_string(program, &keys);
     let mut ids = program.take_node_id_allocator();
     let mut dispatchers = HashMap::with_capacity(keys.len());
     for &slot in &keys {
-        let function = {
+        let mut function = {
             let Some(receiver_name) = dispatchable.get(&slot.receiver_trait) else {
                 continue;
             };
@@ -122,6 +126,7 @@ pub(crate) fn run(program: &mut HirProgram) {
             };
             dispatcher_function(&mut ids, slot, receiver_name, method, *span)
         };
+        function.set_returns_owned_string(minting.contains(&slot));
         dispatchers.insert(slot, program.push_function(function));
     }
 
@@ -139,6 +144,24 @@ pub(crate) fn run(program: &mut HirProgram) {
 
     program.restore_node_id_allocator(ids);
     program.trait_call_dispatchers = dispatchers;
+}
+
+/// The slots of `keys` whose every body hands a `string` of its own to its caller, who
+/// releases it. A dispatcher hands on what the body it ran returned.
+fn slots_minting_a_string(program: &HirProgram, keys: &[TraitCallSlot]) -> HashSet<TraitCallSlot> {
+    let answers_a_string = |slot: &&TraitCallSlot| {
+        let method = program.trait_method_at(slot.slot_trait, slot.method_index);
+        method.is_some_and(|method| matches!(method.return_type, HirType::String))
+    };
+    let slots: Vec<TraitCallSlot> = keys.iter().filter(answers_a_string).copied().collect();
+    if slots.is_empty() {
+        return HashSet::new();
+    }
+
+    let strings = OwnedStringProducers::build(program);
+    let ownership = OwnershipFacts::build(program);
+    let mints = |slot: &TraitCallSlot| strings.call_returns_owned(&slot.contract(), &ownership);
+    slots.into_iter().filter(mints).collect()
 }
 
 /// The slots the call sites of one program ask for.
@@ -273,10 +296,7 @@ fn dispatcher_function(
         span,
         result_ty.clone(),
         HirExprKind::Call(HirCallExpr {
-            target: HirCallTarget::TraitMethod {
-                trait_id: slot.slot_trait,
-                method_index: slot.method_index,
-            },
+            target: slot.contract(),
             args,
             callee_span: span,
             effect: Default::default(),

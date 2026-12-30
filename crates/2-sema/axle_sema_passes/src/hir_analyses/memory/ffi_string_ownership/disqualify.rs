@@ -154,13 +154,24 @@ impl Disqualifier<'_> {
         }
     }
 
+    /// The operands the value of `expr` holds on to. A constructor answers for its own
+    /// arguments: one it only reads stays with the caller.
+    fn operands_kept_by<'e>(&self, expr: &'e HirExpr) -> Vec<&'e HirExpr> {
+        if expr.allocation_args().is_none() {
+            return expr.kept_operands();
+        }
+        let arguments = self.facts.ownership().allocation_ctor_args(expr);
+        let kept = arguments.into_iter().filter(|argument| argument.retains());
+        kept.map(|argument| argument.value).collect()
+    }
+
     /// Withdraw each candidate `expr` writes, or hands to something that may
     /// outlive this scope.
     // The arms are the hand-offs; `kept_operands` enumerates every variant.
     #[allow(clippy::wildcard_enum_match_arm)]
     fn withdraw_handed_on(&mut self, expr: &HirExpr) {
         self.leaving.extend(expr.written_local());
-        for operand in expr.kept_operands() {
+        for operand in self.operands_kept_by(expr) {
             self.withdraw_kept(operand);
         }
         match &expr.kind {

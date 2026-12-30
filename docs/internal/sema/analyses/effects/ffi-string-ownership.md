@@ -29,6 +29,22 @@ exception still reads, so the disqualifier stands there.
 
 The analysis is the symmetric counterpart of the [`../../../memory/runtime/destructors.md`](../../../memory/runtime/destructors.md) pass: ownership decisions for the FFI surface are computed once here and consumed verbatim by codegen — no re-derivation at the call site.
 
+### Which value is a buffer of its own
+
+`StringSources::hand_over` asks every value the initialiser may be:
+
+| Initialiser | Freed under its name |
+|---|---|
+| `made(i)`, `a + b`, `await spawn made(i)` | yes |
+| `source.text(i)` through a trait | when every class of the trait hands over a text of its own |
+| `c ? made(i) : "none"`, the same `match` | yes: one arm makes a text, and releasing a literal does nothing |
+| `c ? made(i) : self.name`, `c ? made(i) : other` | no: that arm belongs to somebody else |
+| `c ? "yes" : "no"` | no: nothing was made |
+
+A trait call runs a shared dispatcher, a function sema adds. `shared_trait_call` stamps
+`returns_owned_string` on it from the bodies it may run, so the call site and codegen
+read one answer.
+
 ### Which callee is trusted with a borrowed buffer
 
 The flag survives a call only when the callee is known not to keep the pointer.
