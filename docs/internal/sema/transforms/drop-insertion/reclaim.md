@@ -362,6 +362,11 @@ decrement skips a null.
 | a receiver that is an index or a call | no — it cannot be read twice |
 | a slot's first fill, as `FieldStoreRule::displaced_by` reads it (a constructor's own field, a container `ctor_inline` spliced into the body) | no — the slot holds no value yet |
 
+The statement between the snapshot and the release is walked like any other. It is there
+that a flagged name the store gives away is marked, once
+([`drop-flags.md`](drop-flags.md)): the detour adds the two statements around the store
+and nothing else.
+
 `FieldStoreRule` is asked through two doors, `displaced_by` (asks, records
 nothing) and `record_store` (the store ran), so the owned-field reclaim above and
 this one read one answer about whether a slot holds a value.

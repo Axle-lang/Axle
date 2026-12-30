@@ -1,0 +1,89 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: early -0 held 10
+// EXPECTED_STDOUT: path -20 -10 held 21
+// EXPECTED_STDOUT: two -31 -30 -2 -1 held 40 41
+// EXPECTED_STDOUT: loop -21 -51 -50 held 52
+// EXPECTED_STDOUT: end -41 -40 -52
+// ALLOC_BALANCED
+//
+// A local that leaves on one path only is released behind a flag. The store that shares it
+// into a field also displaces a handle, and marks the flag once.
+
+class Book {
+    pub n : i32;
+    Book(n : i32) { self.n = n; }
+    drop() { print(" -${self.n}"); }
+}
+
+class Pair {
+    pub left : Book;
+    pub right : Book;
+    Pair(own left : Book, own right : Book) { self.left = left; self.right = right; }
+}
+
+class Owner {
+    pub held : Shared<Book>;
+    pub pair : Shared<Pair>;
+
+    Owner() {
+        self.held = share new Book(0);
+        self.pair = share new Pair(new Book(1), new Book(2));
+    }
+
+    pub fn load(mut self, n : i32) : void {
+        if (n == 0) {
+            return;
+        }
+        let book : Book = new Book(n);
+        self.held = share book;
+    }
+
+    pub fn load_on_one_path(mut self, n : i32) : void {
+        let book : Book = new Book(n);
+        if (n > 20) {
+            self.held = share book;
+        }
+    }
+
+    pub fn load_two(mut self, n : i32) : void {
+        let left : Book = new Book(n);
+        let right : Book = new Book(n + 1);
+        if (n == 30) {
+            return;
+        }
+        self.pair = share new Pair(own left, own right);
+    }
+
+    pub fn load_each(mut self, n : i32) : void {
+        for (i of 0..3) {
+            let book : Book = new Book(n + i);
+            if (i == 1) {
+                continue;
+            }
+            self.held = share book;
+        }
+    }
+}
+
+fn main() : i32 {
+    var owner : Owner = new Owner();
+    print("early");
+    owner.load(0);
+    owner.load(10);
+    println(" held ${owner.held.n}");
+    print("path");
+    owner.load_on_one_path(20);
+    owner.load_on_one_path(21);
+    println(" held ${owner.held.n}");
+    print("two");
+    owner.load_two(30);
+    owner.load_two(40);
+    println(" held ${owner.pair.left.n} ${owner.pair.right.n}");
+    print("loop");
+    owner.load_each(50);
+    println(" held ${owner.held.n}");
+    print("end");
+    drop owner;
+    println("");
+    return 0;
+}

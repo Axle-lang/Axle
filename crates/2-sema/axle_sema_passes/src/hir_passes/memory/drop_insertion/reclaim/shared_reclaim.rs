@@ -185,7 +185,8 @@ mod tests {
             }
         }
         let source = format!(
-            "class G {{ v : i32; G(v : i32) {{ self.v = v; }} }}
+            "class G {{ pub v : i32; G(v : i32) {{ self.v = v; }} }}
+class H {{ pub held : Shared<G>; H() {{ self.held = share new G(0); }} }}
 fn main() : i32 {{
 {body}
     return 0;
@@ -229,6 +230,17 @@ fn main() : i32 {{
         let body = "    var p : Shared<G> = share new G(0);
     for (i of 0..3) { p = share new G(i); }";
         assert_eq!(releases_in_main(body), 2);
+    }
+
+    /// `b` leaves on one path only, so a flag guards its release. The store that
+    /// shares it into a field also displaces a handle, and marks the flag once.
+    #[test]
+    fn test_field_store_of_a_flagged_local_marks_its_departure_once() {
+        let body = "    let h : H = new H();
+    let c : bool = h.held.v > 0;
+    let b : G = new G(2);
+    if (c) { h.held = share b; }";
+        assert_eq!(releases_in_main(body), 1);
     }
 
     /// `p = q` is paired by `refcount_balance` (the displaced reference) and
