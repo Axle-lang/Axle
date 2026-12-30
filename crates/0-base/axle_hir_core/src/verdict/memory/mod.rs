@@ -25,7 +25,7 @@ pub use escape::AllocEscape;
 pub use fill_elision::FillElision;
 pub use frame_drop::{ArrayRelease, FrameArrayDrop, FrameFieldDrop, SlotClaim, SlotDropKind};
 pub use handed_release::{CountSource, HandedRelease};
-pub use inline_slots::InlineSlots;
+pub use inline_slots::{InlineSlots, SlotContent};
 pub use last_drop::LastDrop;
 pub use refcount_atomicity::RefcountAtomicity;
 pub use release_shape::ReleaseShape;

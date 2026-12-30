@@ -12,7 +12,7 @@ const NODE: &str = "class Node {
 }
 struct Pair { left : Node; right : Node; }
 class Holder {
-    node : Node;
+    pub node : Node;
     Holder() { self.node = new Node(3); }
     pub fn lent(self) : Node { return self.node; }
 }
@@ -104,6 +104,35 @@ fn test_slot_values_a_frame_array_beside_another_owner_is_left_alone() {
         // The object is emptied out of the copy and still named by the array.
         "let a = [new Node(7), new Node(9)]; let b = a; drop b[1]; return a[0].v;",
         "let a = [new Node(7), new Node(9)]; let b = a; drop a[1]; return b[0].v;",
+    ];
+    for body in bodies {
+        assert_eq!(slots_released(body), 0, "{body}");
+    }
+}
+
+#[test]
+fn test_slot_values_the_rows_of_a_fixed_array_release_their_own_slots() {
+    let bodies = [
+        ("let g = [[new Node(1), made(2)], [made(3), new Node(4)]]; return g[1][0].v;", 4),
+        ("let g = [[[new Node(1)], [new Node(2)]], [[made(3)], [made(4)]]]; return g[1][0][0].v;", 4),
+        ("var g = [[new Node(1), made(2)]]; g[0][1] = new Node(5); return g[0][1].v;", 2),
+        ("var g = [[new Node(1)], [made(2)]]; g[0] = [new Node(5)]; return g[0][0].v;", 2),
+    ];
+    for (body, slots) in bodies {
+        assert_eq!(slots_released(body), slots, "{body}");
+    }
+}
+
+#[test]
+fn test_slot_values_a_fixed_array_with_a_shared_row_releases_nothing() {
+    let bodies = [
+        "let g = [[new Node(1), h.lent()], [made(3), new Node(4)]]; return g[1][0].v;",
+        "var g = [[new Node(1)], [made(2)]]; g[0][0] = h.lent(); return g[0][0].v;",
+        "var g = [[new Node(1)], [made(2)]]; g[0] = g[1]; return g[0][0].v;",
+        "var g = [[new Node(1)], [made(2)]]; g[0][0] = g[1][0]; return g[0][0].v;",
+        "let r = [new Node(1)]; let g = [r, r]; return g[0][0].v;",
+        "let g = [[new Node(1)], [made(2)]]; let k = new Holder(); k.node = g[1][0]; return k.node.v;",
+        "let g = [[new Node(1)], [made(2)]]; var r = g[0]; r[0] = new Node(9); return r[0].v;",
     ];
     for body in bodies {
         assert_eq!(slots_released(body), 0, "{body}");

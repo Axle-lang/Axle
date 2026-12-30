@@ -116,7 +116,7 @@ impl<'a> FieldReleases<'a> {
                 }
                 ReleaseShape::Array(slots) => held_alone && !slots.releases_a_moved_element(),
                 ReleaseShape::Slots(slots) => {
-                    held_alone && !slots.release.releases_a_moved_element()
+                    held_alone && !slots.value_release().releases_a_moved_element()
                 }
                 ReleaseShape::Object(_) | ReleaseShape::String | ReleaseShape::Enum(_) => {
                     held_alone

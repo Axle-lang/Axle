@@ -125,7 +125,7 @@ impl Scan<'_> {
     }
 
     /// `a[i] = value`: into a local array, the object goes where `a` goes; into the array
-    /// of a field, it goes to the owner of the field.
+    /// of a field, it goes to the owner of the field. A row is part of the array it lies in.
     fn settle_element_store(&mut self, expr: &HirExpr) {
         let HirExprKind::Assign(store) = &expr.kind else {
             return;
@@ -133,7 +133,7 @@ impl Scan<'_> {
         let HirLValue::Index { receiver, .. } = &store.target else {
             return;
         };
-        let array = receiver.peel_transparent();
+        let array = receiver.enclosing_array();
         let stored = store.value.value_leaves_through_casts();
         if let HirExprKind::Local(local) = array.kind {
             let slots = Source::SlotOf(self.name(Binding::Local(local)));
@@ -204,7 +204,7 @@ impl Scan<'_> {
 
     /// `args` are the parameters of `callee` from `first` on.
     fn pass_arguments(&mut self, callee: FunctionId, args: &[HirExpr], first: usize) {
-        let Some(body) = self.program.functions.get(callee.index()) else {
+        let Some(body) = self.program.try_function(callee) else {
             return;
         };
         for (param, argument) in body.params.iter().skip(first).zip(args) {

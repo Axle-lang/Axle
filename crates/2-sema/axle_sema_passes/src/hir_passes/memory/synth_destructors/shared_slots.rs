@@ -48,7 +48,6 @@
 use std::collections::HashSet;
 
 use axle_hir_core::ids::{FunctionId, HirNodeId};
-use axle_hir_core::ty::{ArraySize, HirType};
 use axle_hir_core::verdict::FieldSlot;
 
 use axle_hir::expr::{HirExpr, HirExprKind, HirLValue, StorageOrigin};
@@ -164,8 +163,12 @@ impl Scan<'_> {
         let HirLValue::Index { receiver, .. } = target else {
             return;
         };
-        if let HirExprKind::Field(field) = &receiver.peel_transparent().kind {
-            if !self.stored_values.provenance_of(value).moves_in() {
+        if let HirExprKind::Field(field) = &receiver.enclosing_array().kind {
+            let has_one_holder = match value.ty.is_static_array() {
+                true => self.is_filled_with_sole_owners(value),
+                false => self.stored_values.provenance_of(value).moves_in(),
+            };
+            if !has_one_holder {
                 self.list(field.slot(), value);
             }
         }
@@ -174,28 +177,24 @@ impl Scan<'_> {
     /// List `field` when `value`, a `T[N]` it receives whole, may bring in an object
     /// another owner holds.
     fn note_whole_array(&mut self, field: FieldSlot, value: &HirExpr) {
-        let is_laid_out_inline = matches!(
-            value.ty,
-            HirType::Array {
-                size: ArraySize::Static(_),
-                ..
-            }
-        );
-        if is_laid_out_inline && !self.is_filled_with_sole_owners(value) {
+        if value.ty.is_static_array() && !self.is_filled_with_sole_owners(value) {
             self.list(field, value);
         }
     }
 
     /// Whether every slot of `array` receives a value nothing else holds.
     ///
-    /// Only a literal shows what it puts in each slot.
+    /// Only a literal shows what it puts in each slot, a row being a literal in turn.
     fn is_filled_with_sole_owners(&self, array: &HirExpr) -> bool {
         let StorageOrigin::ArrayLiteral(elements) = array.peel_casts().storage_origin() else {
             return false;
         };
         elements
             .iter()
-            .all(|element| self.literal_elements.provenance_of(element).moves_in())
+            .all(|element| match element.ty.is_static_array() {
+                true => self.is_filled_with_sole_owners(element),
+                false => self.literal_elements.provenance_of(element).moves_in(),
+            })
     }
 
     /// Withhold the objects of `field`, and say which store cost them their release.

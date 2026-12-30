@@ -153,6 +153,21 @@ impl Disqualifier<'_> {
         }
     }
 
+    /// The candidate whose storage the slots of `array` lie in: `array` itself, or the
+    /// `T[N][M]` it is a row of.
+    fn array_holding(&self, array: &HirExpr) -> Option<LocalId> {
+        self.bare_candidate(array.enclosing_array())
+    }
+
+    /// Judge what runs before a slot of `array`, a candidate or a row of one, is
+    /// reached: the indices of the rows.
+    fn visit_way_to_slots(&mut self, array: &HirExpr) {
+        match self.bare_candidate(array) {
+            Some(_) => self.visit_ahead_of_name(array),
+            None => self.look_at(array),
+        }
+    }
+
     /// The candidates `value` names, when it names nothing else
     /// ([`array_aliases::arrays_named_by`]).
     fn whole_arrays_named_by(&self, value: &HirExpr) -> Option<HashSet<LocalId>> {
@@ -339,8 +354,8 @@ impl HirVisit for Disqualifier<'_> {
     /// spelling of one is covered.
     fn visit_lvalue(&mut self, target: &HirLValue) {
         if let HirLValue::Index { receiver, idx, .. } = target {
-            if self.bare_candidate(receiver).is_some() {
-                self.visit_ahead_of_name(receiver);
+            if self.array_holding(receiver).is_some() {
+                self.visit_way_to_slots(receiver);
                 self.visit_expr(idx);
                 return;
             }

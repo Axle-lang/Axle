@@ -165,7 +165,7 @@ impl ReleasedBodies<'_> {
             }
             ReleaseShape::Value(class) => self.of_owned(Some(*class)).into_iter().collect(),
             ReleaseShape::Array(slots) => self.of_slots(slots),
-            ReleaseShape::Slots(slots) => self.of_slots(&slots.release),
+            ReleaseShape::Slots(slots) => self.of_slots(slots.value_release()),
             ReleaseShape::Enum(inner) => self.of_enum(*inner),
             ReleaseShape::String | ReleaseShape::Weak => Vec::new(),
         }

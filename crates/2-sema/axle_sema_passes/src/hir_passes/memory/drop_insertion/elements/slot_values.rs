@@ -20,7 +20,7 @@ use std::collections::HashSet;
 
 use axle_hir_core::ids::{LocalId, ParamId};
 
-use axle_hir::expr::{HirExpr, StorageOrigin};
+use axle_hir::expr::{BufferFill, HirExpr, StorageOrigin};
 
 use axle_sema_facts::ownership::provenance::{MoveInPremises, Premises};
 
@@ -52,19 +52,34 @@ impl<'a> SlotValues<'a> {
     /// left empty by it.
     ///
     /// An inner array counts as the buffer itself, whatever its own slots hold: the
-    /// release of a slot frees that buffer and visits nothing inside it.
+    /// release of a slot frees that buffer and visits nothing inside it. A row laid out
+    /// in the slot is its own slots: the literal that fills it is judged value by value.
     pub(super) fn moves_in(&self, value: &HirExpr) -> bool {
         let stored = value.peel_transparent();
+        if stored.ty.is_static_array() {
+            return self.fills_a_row(stored);
+        }
         let origin = stored.storage_origin();
         // The count a new handle starts with is the slot's.
         if matches!(origin, StorageOrigin::SharedObject) {
             return true;
         }
-        // A `T[N]` lies in the frame, and a joined text is released by the analysis
-        // of strings: neither is a buffer the slot could free.
-        let released_elsewhere =
-            stored.ty.is_static_array() || matches!(origin, StorageOrigin::StringConcat);
+        // A joined text is released by the analysis of strings.
+        let released_elsewhere = matches!(origin, StorageOrigin::StringConcat);
         !released_elsewhere && self.sources.provenance_of(value).moves_in()
+    }
+
+    /// `true` when `row`, a `T[N]`, is a literal whose every value moves in. Any other
+    /// is a copy of slots that keep their objects.
+    fn fills_a_row(&self, row: &HirExpr) -> bool {
+        match row.buffer_fill() {
+            BufferFill::Literal(values) => values.iter().all(|value| self.moves_in(value)),
+            BufferFill::Zeroed
+            | BufferFill::Awaited
+            | BufferFill::LocalRead(_)
+            | BufferFill::ParamRead(_)
+            | BufferFill::Other => false,
+        }
     }
 
     /// `true` when `local` is a name the body reads for this store alone.

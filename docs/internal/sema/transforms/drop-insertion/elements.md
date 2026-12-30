@@ -57,8 +57,9 @@ to an array beside it.
  t, own p                                when nothing else reads the name
  c ? new A() : make(), match …           when every choice is
  Pair { left: …, right: … }              when every part is
- other[j], h.node()                      no: the array is refused
- a + b on strings, a T[N]                no: released elsewhere, or in the frame
+ [new Node(), make()], a row             when every value of the row is
+ other[j], h.node(), a copied row        no: the array is refused
+ a + b on strings                        no: released elsewhere
 ```
 
 ### An array laid out in the frame
@@ -83,6 +84,21 @@ as many as its type counts (`walk/inline_elements.rs`).
 | a copy, `let b = a` or `let b = c ? a : d` | left to the arrays it names: `b` holds the same objects, and cannot be written |
 | `drop b[1]`, `return b[1]`, `b` a copy | nobody: the object would leave the slot of `b` and stay in the slot of `a` |
 | anything else | left, and the decision journal says `SlotMayHaveAnotherOwner` |
+
+The rows of a `T[N][M]` are laid out one after the other in the same storage, so they have no release of
+their own: the slots released are those of the rows, and a store or an exposure through a row is judged on the
+whole array (`HirExpr::enclosing_array`).
+
+```text
+ let g = [[a, b], [c, d]];             g : Node[2][2], one storage of four pointers
+
+ g      ┌───────────────┬───────────────┐      InlineSlots { Row(InlineSlots { Value(…) }) }
+        │ g[0]          │ g[1]          │      ReclaimSlot(g[0][0]); ReclaimSlot(g[0][1]);
+        │ [0][0] [0][1] │ [1][0] [1][1] │      ReclaimSlot(g[1][0]); ReclaimSlot(g[1][1]);
+        └───────────────┴───────────────┘
+ g[1][0] = new Node(5)                 g still the only holder; what the slot held is left
+ g[0] = g[1]                           two rows name the same objects: g is refused
+```
 
 `SlotTables::inline_slots` (`hir_passes/memory/slot_tables.rs`) chooses the release by the element's type, with the
 `ArrayElementCleanup` a dynamic array of the same element uses. The texts of an array are the

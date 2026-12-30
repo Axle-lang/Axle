@@ -20,7 +20,7 @@ use axle_hir_core::ops::UnaryOp;
 use axle_hir_core::stamp::Stamped;
 use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::{
-    AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness, InlineSlots,
+    AccessBytes, BoundsCheckPolicy, HirLenSource, IndexSignedness, InlineSlots, SlotContent,
 };
 
 use super::id_refresh::refresh_subtree_ids;
@@ -63,31 +63,46 @@ pub trait NodeBuilder {
     /// One statement releasing every slot of `array`, the first slot first:
     /// `{ ReclaimSlot(array[0]); ReclaimSlot(array[1]); … }`.
     ///
+    /// A slot holding a row gives the block of its own slots, `array[0][0]` first.
     /// `array` is read once per slot, so it names a place and calls nothing.
     fn build_slot_releases(&mut self, array: &HirExpr, slots: &InlineSlots, span: Span) -> HirStmt {
         let releases = (0..slots.count)
             .map(|slot| {
-                let mut receiver = array.clone();
-                refresh_subtree_ids(&mut receiver, self.node_ids());
-                let idx = HirExprKind::IntLiteral(i128::from(slot));
-                let read = HirIndexExpr {
-                    receiver: Box::new(receiver),
-                    idx: Box::new(self.build_expr(span, HirType::I64, idx)),
-                    idx_signedness: IndexSignedness::KnownNonNeg,
-                    check: Stamped::conservative(BoundsCheckPolicy::Checked),
-                    len_source: HirLenSource::Const(slots.count),
-                    bytes: AccessBytes::default(),
-                };
-                let release = HirStmtKind::ReclaimSlot {
-                    place: self.build_expr(span, slots.element.clone(), HirExprKind::Index(read)),
-                    cleanup: slots.release.clone(),
-                };
-                HirStmt::new(release, span)
+                let place = self.build_slot_read(array, slots, slot, span);
+                match &slots.content {
+                    SlotContent::Row(row) => self.build_slot_releases(&place, row, span),
+                    SlotContent::Value(release) => {
+                        let cleanup = release.clone();
+                        HirStmt::new(HirStmtKind::ReclaimSlot { place, cleanup }, span)
+                    }
+                }
             })
             .collect();
         let block = HirExprKind::Block(Box::new(HirBlock::new(releases, span)));
         let teardown = self.build_expr(span, HirType::Unit, block);
         HirStmt::new(HirStmtKind::Expression(teardown), span)
+    }
+
+    /// `array[slot]`, a slot `slots` lays out, over a copy of `array`.
+    fn build_slot_read(
+        &mut self,
+        array: &HirExpr,
+        slots: &InlineSlots,
+        slot: u64,
+        span: Span,
+    ) -> HirExpr {
+        let mut receiver = array.clone();
+        refresh_subtree_ids(&mut receiver, self.node_ids());
+        let idx = HirExprKind::IntLiteral(i128::from(slot));
+        let read = HirIndexExpr {
+            receiver: Box::new(receiver),
+            idx: Box::new(self.build_expr(span, HirType::I64, idx)),
+            idx_signedness: IndexSignedness::KnownNonNeg,
+            check: Stamped::conservative(BoundsCheckPolicy::Checked),
+            len_source: HirLenSource::Const(slots.count),
+            bytes: AccessBytes::default(),
+        };
+        self.build_expr(span, slots.element.clone(), HirExprKind::Index(read))
     }
 
     /// A fresh `Call` expression carrying the shared shape every call lowering
@@ -199,6 +214,18 @@ mod tests {
         slot.idx.as_int_literal()
     }
 
+    /// The block of releases `teardown` is.
+    fn block_of(teardown: &HirStmt) -> &HirBlock {
+        let HirStmtKind::Expression(HirExpr {
+            kind: HirExprKind::Block(block),
+            ..
+        }) = &teardown.kind
+        else {
+            panic!("the releases sit in one block: {teardown:?}");
+        };
+        block
+    }
+
     #[test]
     fn test_build_slot_releases_releases_each_slot_once_under_its_own_nodes() {
         const SLOTS: u64 = 3;
@@ -206,7 +233,7 @@ mod tests {
         let slots = InlineSlots {
             element: object.clone(),
             count: SLOTS,
-            release: ArrayElementCleanup::DtorThenFree(TypeId::new(1)),
+            content: SlotContent::Value(ArrayElementCleanup::DtorThenFree(TypeId::new(1))),
         };
         let array_ty = HirType::Array {
             elem: Box::new(object),
@@ -217,14 +244,11 @@ mod tests {
 
         let teardown = ids.build_slot_releases(&array, &slots, Span::dummy());
 
-        let HirStmtKind::Expression(HirExpr {
-            kind: HirExprKind::Block(block),
-            ..
-        }) = &teardown.kind
-        else {
-            panic!("the releases sit in one block: {teardown:?}");
-        };
-        let released: Vec<Option<i128>> = block.stmts.iter().map(released_slot).collect();
+        let released: Vec<Option<i128>> = block_of(&teardown)
+            .stmts
+            .iter()
+            .map(released_slot)
+            .collect();
         assert_eq!(released, [Some(0), Some(1), Some(2)]);
 
         let mut nodes = Ids::default();
@@ -232,6 +256,59 @@ mod tests {
         let distinct: HashSet<HirNodeId> = nodes.seen.iter().copied().collect();
         assert_eq!(distinct.len(), nodes.seen.len(), "a node id is minted once");
         assert!(!distinct.contains(&array.id), "the array read is a copy");
+    }
+
+    /// The indices that reach the slot a `ReclaimSlot` releases, outermost first.
+    fn way_to_slot(stmt: &HirStmt) -> Vec<i128> {
+        let HirStmtKind::ReclaimSlot { place, .. } = &stmt.kind else {
+            return Vec::new();
+        };
+        let mut way = Vec::new();
+        let mut at = place;
+        while let HirExprKind::Index(slot) = &at.kind {
+            way.extend(slot.idx.as_int_literal());
+            at = &slot.receiver;
+        }
+        way.reverse();
+        way
+    }
+
+    #[test]
+    fn test_build_slot_releases_of_rows_releases_the_slots_of_each_row_in_order() {
+        const SLOTS: u64 = 2;
+        let object = HirType::heap_owned_class(TypeId::new(1));
+        let array_of = |elem: &HirType| HirType::Array {
+            elem: Box::new(elem.clone()),
+            size: ArraySize::Static(SLOTS),
+        };
+        let row = InlineSlots {
+            element: object.clone(),
+            count: SLOTS,
+            content: SlotContent::Value(ArrayElementCleanup::DtorThenFree(TypeId::new(1))),
+        };
+        let row_ty = array_of(&object);
+        let grid = InlineSlots {
+            element: row_ty.clone(),
+            count: SLOTS,
+            content: SlotContent::Row(Box::new(row)),
+        };
+        let mut ids = NodeIdAllocator::new(0);
+        let local = HirExprKind::Local(LocalId::new(4));
+        let array = ids.build_expr(Span::dummy(), array_of(&row_ty), local);
+
+        let teardown = ids.build_slot_releases(&array, &grid, Span::dummy());
+
+        let released: Vec<Vec<i128>> = block_of(&teardown)
+            .stmts
+            .iter()
+            .flat_map(|row| block_of(row).stmts.iter().map(way_to_slot))
+            .collect();
+        assert_eq!(released, [[0, 0], [0, 1], [1, 0], [1, 1]]);
+
+        let mut nodes = Ids::default();
+        nodes.visit_stmt(&teardown);
+        let distinct: HashSet<HirNodeId> = nodes.seen.iter().copied().collect();
+        assert_eq!(distinct.len(), nodes.seen.len(), "a node id is minted once");
     }
 
     #[test]

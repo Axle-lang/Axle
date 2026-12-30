@@ -15,7 +15,7 @@ use super::Disqualifier;
 
 impl Disqualifier<'_> {
     /// `Some((candidate, assign))` when `e` stores into one of this array's
-    /// slots.
+    /// slots, those of its rows included.
     pub(super) fn element_store<'e>(&self, e: &'e HirExpr) -> Option<(LocalId, &'e HirAssignExpr)> {
         let HirExprKind::Assign(a) = &e.kind else {
             return None;
@@ -23,7 +23,7 @@ impl Disqualifier<'_> {
         let HirLValue::Index { receiver, .. } = &a.target else {
             return None;
         };
-        self.bare_candidate(receiver).map(|id| (id, a))
+        self.array_holding(receiver).map(|id| (id, a))
     }
 
     /// `true` when argument `position` of `call` is a candidate handed over whole to an
@@ -116,7 +116,8 @@ impl Disqualifier<'_> {
         if !self.slot_values.moves_in(&a.value) {
             self.out.insert(id);
         }
-        if let HirLValue::Index { idx, .. } = &a.target {
+        if let HirLValue::Index { receiver, idx, .. } = &a.target {
+            self.visit_way_to_slots(receiver);
             self.visit_expr(idx);
         }
         self.visit_expr(&a.value);

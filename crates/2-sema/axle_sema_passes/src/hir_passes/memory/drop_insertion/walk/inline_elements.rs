@@ -13,7 +13,8 @@
 //!
 //! The array is laid out in the frame, so there is no buffer to free
 //! and no length header to walk: the count is the type's, and the releases are
-//! as many as the literal that filled it wrote elements.
+//! as many as the literal that filled it wrote elements. A slot that is a row in turn
+//! gives the releases of its own slots.
 //!
 //! ```text
 //!  what the binding is              its slots

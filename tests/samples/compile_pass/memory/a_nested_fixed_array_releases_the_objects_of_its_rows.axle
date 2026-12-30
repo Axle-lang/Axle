@@ -1,0 +1,93 @@
+// EXPECTED_EXIT: 0
+// EXPECTED_STDOUT: drop 1
+// EXPECTED_STDOUT: drop 2
+// EXPECTED_STDOUT: drop 3
+// EXPECTED_STDOUT: drop 4
+// EXPECTED_STDOUT: frame 7
+// EXPECTED_STDOUT: drop 10
+// EXPECTED_STDOUT: drop 20
+// EXPECTED_STDOUT: drop 11
+// EXPECTED_STDOUT: drop 21
+// EXPECTED_STDOUT: loop 41
+// EXPECTED_STDOUT: drop 40
+// EXPECTED_STDOUT: drop 41
+// EXPECTED_STDOUT: drop 42
+// EXPECTED_STDOUT: drop 43
+// EXPECTED_STDOUT: field 43
+// EXPECTED_STDOUT: drop 50
+// EXPECTED_STDOUT: drop 51
+// EXPECTED_STDOUT: struct 51
+// EXPECTED_STDOUT: drop 60
+// EXPECTED_STDOUT: drop 61
+// EXPECTED_STDOUT: drop 62
+// EXPECTED_STDOUT: drop 63
+// EXPECTED_STDOUT: deep 62
+// ALLOC_BALANCED
+// The rows of a fixed array lie in its storage, and the objects in their slots are
+// released with it, once each: in a frame, in a class, in a struct, and three deep.
+class Node {
+    pub v : i32;
+
+    Node(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        println("drop ${self.v}");
+    }
+}
+
+class Board {
+    pub cells : Node[2][2];
+
+    Board(v : i32) {
+        self.cells = [[new Node(v), new Node(v + 1)], [new Node(v + 2), new Node(v + 3)]];
+    }
+}
+
+struct Tile {
+    corners : Node[1][2];
+    count   : i32;
+}
+
+@inline(never)
+fn made(v : i32) : Node {
+    return new Node(v);
+}
+
+fn frame() : i32 {
+    let g = [[new Node(1), made(2)], [made(3), new Node(4)]];
+    return g[1][0].v + g[1][1].v;
+}
+
+fn in_a_loop() : i32 {
+    var t = 0;
+    for (i of 0..2) {
+        let g = [[made(10 + i)], [made(20 + i)]];
+        t = t + g[1][0].v;
+    }
+    return t;
+}
+
+fn field() : i32 {
+    let board = new Board(40);
+    return board.cells[1][1].v;
+}
+
+fn in_a_struct() : i32 {
+    let tile = Tile { corners: [[made(50)], [made(51)]], count: 2 };
+    return tile.corners[1][0].v;
+}
+
+fn deep() : i32 {
+    let c = [[[made(60)], [made(61)]], [[made(62)], [made(63)]]];
+    return c[1][0][0].v;
+}
+
+fn main() : i32 {
+    println("frame ${frame()}");
+    println("loop ${in_a_loop()}");
+    println("field ${field()}");
+    println("struct ${in_a_struct()}");
+    println("deep ${deep()}");
+    return 0;
+}
