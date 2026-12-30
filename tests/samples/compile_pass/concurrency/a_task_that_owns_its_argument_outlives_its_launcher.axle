@@ -1,0 +1,39 @@
+// EXPECTED_EXIT: 0
+// ALLOC_BALANCED
+
+// The task takes the object with `own`, so it may still run once its launcher has returned.
+class Cell {
+    pub v : i32;
+
+    Cell(v : i32) {
+        self.v = v;
+    }
+    drop() {
+        println("drop ${self.v}");
+    }
+}
+
+fn take(own c : Cell) : i32 {
+    sleep(1);
+    return c.v;
+}
+
+fn made_here(v : i32) : Future<i32> {
+    let c = new Cell(v);
+    return spawn take(own c);
+}
+
+fn received(own c : Cell) : Future<i32> {
+    let task = spawn take(own c);
+    return task;
+}
+
+fn main() : i32 {
+    let first = made_here(1);
+    let a = await first;
+    println("${a}");
+    let second = received(new Cell(2));
+    let b = await second;
+    println("${b}");
+    return 0;
+}
