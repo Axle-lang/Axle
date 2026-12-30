@@ -6,11 +6,9 @@
 //! escape on its own: it makes the function an accessor, and the field is
 //! disqualified only where a call to it is kept ([`AccessorViews`]).
 //!
-//! A `let` that holds an accessor's view, or a whole enum or scalar buffer read
-//! out of a field of a named holder, is the one binding that does not disqualify
-//! at once: the walk
-//! tracks how the local is read, and the solve decides with the stores and releases
-//! the function can reach
+//! A `let` that holds a view of a field is the one binding that does not disqualify
+//! at once ([`local_views`](super::local_views)): the walk tracks how the local is
+//! read, and the solve decides with the stores and releases the function can reach
 //! ([`CallerReach`](crate::hir_passes::memory::caller_reach::CallerReach)).
 //!
 //! Entry: one body at a time, in program order. Exit: the shared sets the solve
@@ -20,12 +18,9 @@ use std::collections::HashSet;
 use std::ptr;
 
 use axle_hir_core::ids::{FunctionId, LocalId, TypeId};
-use axle_hir_core::ty::HirType;
 use axle_hir_core::verdict::FieldSlot;
 
-use axle_hir::expr::{
-    ExprWrite, HirCallTarget, HirExpr, HirExprKind, HirLValue, HirMatch, HirStructInit,
-};
+use axle_hir::expr::{HirCallTarget, HirExpr, HirExprKind, HirLValue, HirStructInit};
 use axle_hir::stmt::{HirBlock, HirStmt, HirStmtKind};
 use axle_hir::visitor::{walk_hir_block, walk_hir_expr, walk_hir_stmt, HirVisit};
 
@@ -65,9 +60,8 @@ pub(super) struct FieldDisqualifier<'a> {
     pub(super) carried: &'a mut HashSet<FieldSlot>,
     pub(super) stored: &'a mut HashSet<FieldSlot>,
     pub(super) views: &'a mut AccessorViews,
-    /// The reads of a view-holding local that leave the view in place: the
-    /// array an index, a length or a loop reads. Any other read of such a local
-    /// lets the view leave the function.
+    /// The operands read where they stand, so a view-holding local among them keeps
+    /// its view in the function ([`super::local_views`]).
     pub(super) read_in_place: HashSet<*const HirExpr>,
 }
 
@@ -167,101 +161,6 @@ impl FieldDisqualifier<'_> {
         };
         self.stored.extend(takeover.taken().map(slot));
         self.carried.extend(takeover.carried().map(slot));
-    }
-
-    /// `operand` is read as an array in place — indexed, measured or iterated —
-    /// so a view it names stays in this function.
-    fn mark_read_in_place(&mut self, operand: &HirExpr) {
-        self.read_in_place.insert(ptr::from_ref(operand));
-    }
-
-    /// The reads of a view-holding local in `expr`: the three shapes that keep
-    /// the view in place are marked before their operand is visited, and every
-    /// other read of such a local lets the view leave the function.
-    fn note_local_reads(&mut self, expr: &HirExpr) {
-        if let HirExprKind::Index(index) = &expr.kind {
-            self.mark_read_in_place(&index.receiver);
-        }
-        if let HirExprKind::ArrayLen(length) = &expr.kind {
-            self.mark_read_in_place(&length.receiver);
-        }
-        if let Some(ExprWrite::Place(HirLValue::Index { receiver, .. })) = expr.kind.write() {
-            self.mark_read_in_place(receiver);
-        }
-        if let HirExprKind::Match(matched) = &expr.kind {
-            self.project_scrutinee_into_binders(matched);
-        }
-        if let HirExprKind::Field(field) = &expr.kind {
-            if expr.ty.is_primitive_or_void() {
-                self.mark_read_in_place(&field.receiver);
-            }
-        }
-        if let HirExprKind::Call(call) = &expr.kind {
-            for (i, arg) in call.args.iter().enumerate() {
-                if self.callees.facts.lends_arg(&call.target, i, &expr.ty) {
-                    self.mark_read_in_place(arg);
-                }
-            }
-        }
-        if let HirExprKind::Local(local) = &expr.kind {
-            if !self.read_in_place.remove(&ptr::from_ref(expr)) {
-                self.views.local_escapes(self.function, *local);
-            }
-        }
-    }
-
-    /// A `match` over a view-holding local reads its tag in place and hands the
-    /// view to each binder, which is judged by how it is read in turn.
-    fn project_scrutinee_into_binders(&mut self, matched: &HirMatch) {
-        let Some(scrutinee) = matched.scrutinised_local() else {
-            return;
-        };
-        self.mark_read_in_place(&matched.scrutinee);
-        let binders: Vec<LocalId> = matched
-            .arms
-            .iter()
-            .flat_map(|arm| arm.pattern.bound_locals())
-            .collect();
-        self.views
-            .project_into_binders(self.function, scrutinee, &binders);
-    }
-
-    /// The whole-field reads `init` can be that are bound to a local, and so
-    /// held as views: an enum value, whose payload the field still owns, or a
-    /// buffer of scalars, which it does too (`let data = self.data;`, read by
-    /// index in a hot loop).
-    ///
-    /// The holder must be a name the function does not own the release of
-    /// (`h.slot`, not `make().slot`, whose temporary is released at the end of
-    /// the statement under the view).
-    fn field_views(&self, init: &HirExpr) -> Vec<FieldSlot> {
-        self.callees
-            .values_named_by(init)
-            .into_iter()
-            .filter(|leaf| self.is_viewable(&leaf.ty))
-            .filter(|leaf| {
-                let HirExprKind::Field(field) = &leaf.kind else {
-                    return false;
-                };
-                matches!(
-                    field.receiver.peel_casts().kind,
-                    HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
-                )
-            })
-            .filter_map(HirExpr::whole_field_key)
-            .collect()
-    }
-
-    /// Whether a whole field of type `ty` read into a local may be held as a
-    /// view: what the field owns stays the field's, and the local only reads it.
-    ///
-    /// A buffer whose slots hold pointers is not one. Its slots are released by
-    /// the holder's destructor on the strength of the field's shared-slot
-    /// proof, which sees stores into the field and not stores through a local
-    /// alias of its buffer (`let d = self.items; d[0] = other.obj;`): a view
-    /// there would let the destructor release an object another holder keeps.
-    fn is_viewable(&self, ty: &HirType) -> bool {
-        ty.is_scalar_buffer() || matches!(ty, HirType::User(id) if self.enum_types.contains(id))
     }
 
     /// `expr` leaves the function as its result. A field it may name makes this

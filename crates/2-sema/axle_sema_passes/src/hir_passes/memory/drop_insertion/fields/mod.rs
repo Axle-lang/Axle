@@ -20,6 +20,9 @@ pub(super) mod field_store;
 mod inside_view_tests;
 #[cfg(test)]
 mod literal_field_tests;
+mod local_views;
+#[cfg(test)]
+mod object_view_tests;
 mod snapshot;
 #[cfg(test)]
 mod store_order_tests;

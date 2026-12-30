@@ -1,0 +1,136 @@
+//! The views a local holds of a field ([`super::disqualifier`]): which reads of a
+//! field make one, and which reads of the local keep it in the function.
+//!
+//! ```text
+//!  let p = h.part;          p names the object `h.part` owns
+//!        │
+//!        ├── p.value, p == null, valueOf(p)     looked at in place: the view stays
+//!        └── return p, q = p, p.next            the view leaves: the field is left alone
+//! ```
+//!
+//! Entry: an initialiser, or one expression the walk is visiting. Exit: the views and
+//! the reads recorded on the walk. A read no row names lets the view leave, which
+//! costs a leak and never a release under a live name.
+
+use std::ptr;
+
+use axle_hir_core::ids::LocalId;
+use axle_hir_core::ty::HirType;
+use axle_hir_core::verdict::FieldSlot;
+
+use axle_hir::expr::{ExprWrite, HirCallExpr, HirExpr, HirExprKind, HirLValue, HirMatch};
+
+use super::disqualifier::FieldDisqualifier;
+
+impl FieldDisqualifier<'_> {
+    /// The whole-field reads `init` can be that are bound to a local, and so held as
+    /// views: what the field owns stays the field's.
+    ///
+    /// The holder must be a name the function does not own the release of
+    /// (`h.slot`, not `make().slot`, whose temporary is released at the end of
+    /// the statement under the view).
+    pub(super) fn field_views(&self, init: &HirExpr) -> Vec<FieldSlot> {
+        self.callees
+            .values_named_by(init)
+            .into_iter()
+            .filter(|leaf| self.is_viewable(&leaf.ty))
+            .filter(|leaf| {
+                let HirExprKind::Field(field) = &leaf.kind else {
+                    return false;
+                };
+                matches!(
+                    field.receiver.peel_casts().kind,
+                    HirExprKind::Local(_) | HirExprKind::Param(_) | HirExprKind::SelfExpr
+                )
+            })
+            .filter_map(HirExpr::whole_field_key)
+            .collect()
+    }
+
+    /// Whether a whole field of type `ty` read into a local may be held as a view: an
+    /// object, an enum, or a buffer of scalars.
+    ///
+    /// A buffer whose slots hold pointers is not one. Its slots are released by
+    /// the holder's destructor on the strength of the field's shared-slot
+    /// proof, which sees stores into the field and not stores through a local
+    /// alias of its buffer (`let d = self.items; d[0] = other.obj;`): a view
+    /// there would let the destructor release an object another holder keeps.
+    fn is_viewable(&self, ty: &HirType) -> bool {
+        ty.is_scalar_buffer()
+            || ty.peel_nullable().is_class_reference()
+            || matches!(ty, HirType::User(id) if self.enum_types.contains(id))
+    }
+
+    /// The reads of a view-holding local in `expr`: the operands read in place are
+    /// marked before they are visited, and any other read of such a local lets the
+    /// view leave the function.
+    pub(super) fn note_local_reads(&mut self, expr: &HirExpr) {
+        for operand in self.operands_read_in_place(expr) {
+            self.mark_read_in_place(operand);
+        }
+        if let HirExprKind::Match(matched) = &expr.kind {
+            self.project_scrutinee_into_binders(matched);
+        }
+        if let HirExprKind::Local(local) = &expr.kind {
+            if !self.read_in_place.remove(&ptr::from_ref(expr)) {
+                self.views.local_escapes(self.function, *local);
+            }
+        }
+    }
+
+    /// `operand` is read where it stands, so a view it names stays in this function.
+    pub(super) fn mark_read_in_place(&mut self, operand: &HirExpr) {
+        self.read_in_place
+            .insert(ptr::from_ref(operand.peel_casts()));
+    }
+
+    /// The operands `expr` looks at and drops.
+    #[allow(clippy::wildcard_enum_match_arm)] // a kind with no row lets the view leave
+    fn operands_read_in_place<'e>(&self, expr: &'e HirExpr) -> Vec<&'e HirExpr> {
+        match &expr.kind {
+            HirExprKind::Index(read) => vec![&read.receiver],
+            HirExprKind::ArrayLen(read) => vec![&read.receiver],
+            HirExprKind::CmpBinary(compared) => vec![&compared.lhs, &compared.rhs],
+            HirExprKind::Field(read) | HirExprKind::SafeField(read)
+                if expr.ty.peel_nullable().is_primitive_or_void() =>
+            {
+                vec![&read.receiver]
+            }
+            HirExprKind::Match(matched) if matched.scrutinised_local().is_some() => {
+                vec![&matched.scrutinee]
+            }
+            HirExprKind::Call(call) => self.arguments_only_lent(call, &expr.ty),
+            written => match written.write() {
+                Some(ExprWrite::Place(HirLValue::Index { receiver, .. })) => vec![receiver],
+                _ => Vec::new(),
+            },
+        }
+    }
+
+    /// The arguments `call`, whose result is typed `result`, neither keeps nor hands
+    /// back.
+    fn arguments_only_lent<'e>(&self, call: &'e HirCallExpr, result: &HirType) -> Vec<&'e HirExpr> {
+        let facts = self.callees.facts;
+        call.args
+            .iter()
+            .enumerate()
+            .filter(|(position, _)| facts.lends_arg(&call.target, *position, result))
+            .map(|(_, arg)| arg)
+            .collect()
+    }
+
+    /// A `match` over a view-holding local hands the view to each binder, which is
+    /// judged by how it is read in turn.
+    fn project_scrutinee_into_binders(&mut self, matched: &HirMatch) {
+        let Some(scrutinee) = matched.scrutinised_local() else {
+            return;
+        };
+        let binders: Vec<LocalId> = matched
+            .arms
+            .iter()
+            .flat_map(|arm| arm.pattern.bound_locals())
+            .collect();
+        self.views
+            .project_into_binders(self.function, scrutinee, &binders);
+    }
+}

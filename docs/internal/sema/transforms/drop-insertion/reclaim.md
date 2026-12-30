@@ -215,11 +215,16 @@ A call whose result is a primitive or `void` cannot carry a view and keeps nothi
 
 **A view held by a local.** `let raw = b.raw();` cannot outlive the function that
 binds it, so the buffer is at risk only while something stores a new one into the
-field. A whole field read straight into a local is the same view without the call,
-for a buffer of scalars (`let data = self.data;`, indexed in a hot loop) and for an
-enum (`let t = h.s`), as long as the holder is a name and not a temporary; such a
-view is also lost when the function may release its holder
-(`CallerReach::may_release_a_holder`).
+field. A whole field read straight into a local is the same view without the call, as
+long as the holder is a name and not a temporary. Such a view is also lost when the
+function may release its holder (`CallerReach::may_release_a_holder`).
+
+| The field holds | `let p = h.f;` |
+|---|---|
+| an object, nullable or not (`let p = h.part;`) | a view |
+| an enum (`let t = h.s;`) | a view |
+| a buffer of scalars (`let data = self.data;`, indexed in a hot loop) | a view |
+| a buffer whose slots hold objects | never a view, see below |
 
 A buffer whose slots hold objects is never a view. Its slots are released by the
 holder's destructor on the field's shared-slot proof, which sees the stores into the
@@ -227,9 +232,7 @@ field and not a store through a local alias of its buffer (`let d = self.items;
 d[0] = other.obj;`), so the alias keeps the field disqualified. Two facts decide,
 both gathered by the field walk:
 
-- *How the local is read.* Indexing it (`raw[i]`, as a read or a write), its
-  length and iterating it (`for (x of raw)`) keep the view in place. Any other
-  read (a `return`, a copy into another local, an argument, a store, an operand)
+- *How the local is read* (`fields/local_views.rs`). A read the table does not name
   lets the view leave, and the field is disqualified as for a kept call.
 - *What the function can store.* `caller_reach/field_writers.rs` records, per function,
   the fields it stores into and the functions it calls, and answers which

@@ -112,7 +112,6 @@ An entry stays open as long as the blocker described below is not lifted
 | `§1201` | A field of type `B : Port` cannot be passed where a `Port` is expected | 🟠 | Requested by a server program |
 | `§1202` | A generic class given as argument to a generic trait loses its own arguments | 🟠 | Requested by a server program |
 | `§1203` | An owned local is never freed when the function returns through a ternary, or returns what a call made from it | 🔴 | Requested by a server program |
-| `§1204` | A class field read into a local anywhere is never freed again when it is replaced | 🔴 | Requested by a server program |
 | `§1214` | A method that takes a generic instance cannot be called from a method declared above it | 🟠 | Requested by a server program |
 | `§1215` | `axle check --deep` fails with codegen errors on an `ArrayList` of a `std::concurrent` class, though the program builds | 🟠 | Requested by a server program |
 | `§1217` | A class local assigned to a nullable local that the function returns is never freed | 🔴 | Requested by a server program |
@@ -2734,43 +2733,6 @@ function that borrows the local. At `-O 2` LLVM removes the allocations of this 
 The `branch` shape is the third row of `§1172`; the ternary one is new, and loses everything.
 **Workaround**: no ternary between owned objects; `drop out;` before returning what was made from it.
 **Guard**: the four rows, frees equal to allocations.
-**Size**: to be measured.
-**Source**: requested by a server program, axle 0.25.0, 2026-12-23.
-
-### §1204 — A class field read into a local anywhere is never freed again when it is replaced 🔴
-
-One `let held : Part = holder.part;`, in this function or in another one, and every object that field later loses to
-a replacement stays allocated. Nullable or not. Neighbour of the first shape of `§1172`, which needs an array and a
-getter; this one needs neither.
-**Repro**: 1000 allocations, 1 free, at `-O 0` and `-O 2`.
-
-```axle
-class Part { pub value : i32 = 0; Part(value : i32) { self.value = value; } }
-class Holder { pub part : Part | null; Holder() { self.part = null; } }
-fn look(h : Holder) : i32 {
-    let held : Part | null = h.part;
-    if (held == null) { return 0; }
-    return held.value;
-}
-fn main() : i32 {
-    var holder : Holder = new Holder();
-    var sum : i32 = 0;
-    for (i of 0..1000) { holder.part = new Part(i); sum += look(holder); }
-    return sum * 0;
-}
-```
-
-| variant | allocations | frees |
-|---|---|---|
-| replaced, never read | 1000 | 1000 |
-| replaced, only compared with `null` | 1000 | 1000 |
-| read into a local in the same function | 1000 | 1 |
-| read into a local in another function (above) | 1000 | 1 |
-| the same with a field `Part`, not nullable | 1001 | 1 |
-
-**Workaround**: read through the field (`h.part.value`) without a local, or refill the object in place instead of
-replacing it.
-**Guard**: the five rows, frees equal to allocations.
 **Size**: to be measured.
 **Source**: requested by a server program, axle 0.25.0, 2026-12-23.
 
