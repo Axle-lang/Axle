@@ -532,6 +532,9 @@ impl Blocker {
             Blocker::DropFlagRefused => {
                 "hand the value on by statements of the block that declares it"
             }
+            Blocker::ResultMayNameAnInput => {
+                "return a new value on every path, or `self` on every path"
+            }
         }
     }
 }

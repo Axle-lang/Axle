@@ -205,7 +205,8 @@ impl Blocker {
             | Blocker::StorageOriginUnstated
             | Blocker::PassedReleaseRefused
             | Blocker::NoReaderTookTheValue
-            | Blocker::DropFlagRefused => RepairClass::Premise,
+            | Blocker::DropFlagRefused
+            | Blocker::ResultMayNameAnInput => RepairClass::Premise,
         }
     }
 

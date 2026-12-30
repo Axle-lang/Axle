@@ -675,6 +675,9 @@ pub enum Blocker {
     /// A value that leaves on some paths only gets no drop flag, so no path
     /// releases it by one. The `detail` names the clause.
     DropFlagRefused,
+    /// A path of the function returns a value no walk tells apart from what it
+    /// was handed, so a caller may not release the result as its own.
+    ResultMayNameAnInput,
 }
 
 #[cfg(test)]

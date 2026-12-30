@@ -8,7 +8,7 @@ use super::Blocker;
 
 impl Blocker {
     /// Every refusal, in declaration order.
-    pub const ALL: [Blocker; 180] = [
+    pub const ALL: [Blocker; 181] = [
         Blocker::NoUpperRelation,
         Blocker::IndexNotProvenNonNegative,
         Blocker::ObligationNeverPosed,
@@ -189,6 +189,7 @@ impl Blocker {
         Blocker::PassedReleaseRefused,
         Blocker::NoReaderTookTheValue,
         Blocker::DropFlagRefused,
+        Blocker::ResultMayNameAnInput,
     ];
 }
 
@@ -388,7 +389,8 @@ mod tests {
             Blocker::StorageOriginUnstated => Some(Blocker::PassedReleaseRefused),
             Blocker::PassedReleaseRefused => Some(Blocker::NoReaderTookTheValue),
             Blocker::NoReaderTookTheValue => Some(Blocker::DropFlagRefused),
-            Blocker::DropFlagRefused => None,
+            Blocker::DropFlagRefused => Some(Blocker::ResultMayNameAnInput),
+            Blocker::ResultMayNameAnInput => None,
         }
     }
 

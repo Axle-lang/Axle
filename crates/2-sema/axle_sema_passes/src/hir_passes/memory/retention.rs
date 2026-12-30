@@ -22,8 +22,11 @@
 //! (`Unread` for one the walk cannot read); every other function keeps the
 //! default, `Unread`.
 
-use axle_hir::program::HirProgram;
+use axle_hir_core::verdict::Retention;
 
+use axle_hir::program::{HirFunction, HirProgram};
+
+use axle_sema_decisions::{record, Blocker, Decision, Outcome, Subject};
 use axle_sema_facts::ownership::param::receiver::ReceiverWalk;
 use axle_sema_kernel::pass::Changed;
 use axle_sema_ownership::decide::Unconverged;
@@ -51,9 +54,28 @@ pub(crate) fn run(program: &mut HirProgram, errors: &mut Vec<SemanticError>) -> 
     };
     for f in program.functions.iter_mut().filter(|f| f.is_constructor()) {
         let receiver = retentions.get(&f.id);
+        note_kept(f, receiver);
         f.set_receiver_retention(receiver);
     }
     Changed::Yes
+}
+
+/// File that nothing may free the object `constructor` builds on its word
+/// alone, which is also why its block leaks when the constructor raises.
+fn note_kept(constructor: &HirFunction, receiver: Retention) {
+    let (blocker, fate) = match receiver {
+        Retention::Contained => return,
+        Retention::Kept { .. } => (Blocker::ConstructorParksReceiver, "outlives the call"),
+        Retention::Unread => (Blocker::ConstructorUnread, "is not followed past the call"),
+    };
+    record(|| Decision {
+        pass: "retention",
+        function: Some(constructor.id),
+        node: None,
+        subject: Subject::InputFlow,
+        outcome: Outcome::Declined(blocker),
+        detail: format!("what `{}` builds {fate}", constructor.name),
+    });
 }
 
 #[cfg(test)]

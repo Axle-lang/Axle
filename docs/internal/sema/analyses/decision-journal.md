@@ -133,6 +133,8 @@ what a silent refusal costs, not by where the code was easy.
 | `escape_promote` | stack or heap, the central question of a language with no GC |
 | `range`, `relational`, `bounds_dom`, `bounds_redundancy`, `len_source` | the bounds decisions |
 | `drop_insertion` | who releases a value (`Subject::NameRelease`): the choices a type does not settle, applied or refused, and [every release the walk does not file](#the-releases-nobody-files) |
+| `own_arg_temps` | a value it could not name, which then leaks (`Subject::NameRelease`) |
+| `result_alias`, `retention` | what a function lets its callers conclude about their arguments ([below](#what-a-function-does-with-its-inputs)) |
 | `loop_bounds_hoist` | the bounds chain, from premise to verdict |
 | `thread_locality` | atomic refcounts |
 | `zero_init` | a surviving memset |
@@ -261,6 +263,21 @@ files no refusal.
 - A field store's `DisplacedStoreUnplaced` line ends with the `Decline` clause
   that merged into it.
 - The detail text is built only while a recorder is live.
+
+### What a function does with its inputs
+
+A caller frees what it was handed back, or an object it built, only on the
+callee's word. `Subject::InputFlow` files the word that is missing, once per
+function, on the function:
+
+| Pass | Refused when | `Blocker` |
+|---|---|---|
+| `result_alias` | a path returns something the walk cannot tell from an argument, or from a part of one | `ResultMayNameAnInput` |
+| `retention` | a constructor keeps the object it builds; its block then leaks when the constructor raises | `ConstructorParksReceiver` |
+| `retention` | the constructor's body was not read | `ConstructorUnread` |
+
+A result that is the same argument on every path is an exact answer, and files
+nothing.
 
 ### The allocation tier
 

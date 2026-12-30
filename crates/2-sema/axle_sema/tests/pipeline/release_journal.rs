@@ -334,3 +334,53 @@ fn test_release_journal_a_temporary_with_an_owner_files_nothing() {
         assert_eq!(unnamed_in_f(shape), 0, "{shape}");
     }
 }
+
+/// The refusals filed on what the function `name` does with its inputs.
+fn input_flow_of(name: &str, source: &str) -> Vec<Blocker> {
+    let recording = recorder().expect("a fresh thread is not recording");
+    let program = analyze_code(&format!("{NODE}{source}")).expect("the fixture compiles");
+    let function = program
+        .functions
+        .iter()
+        .find(|f| f.name == name)
+        .map(|f| f.id)
+        .expect("the fixture declares the function");
+    recording
+        .take()
+        .into_iter()
+        .filter(|line| line.subject == Subject::InputFlow && line.function == Some(function))
+        .filter_map(|line| match line.outcome {
+            Outcome::Declined(blocker) => Some(blocker),
+            Outcome::Applied(_) | Outcome::PassChangedProgram => None,
+        })
+        .collect()
+}
+
+const HOLDER: &str = "class Holder { item : Node; Holder() { self.item = made(1); }
+    pub fn view(self) : Node { return self.item; }
+    pub fn same(self) : Holder { return self; } }";
+
+#[test]
+fn test_input_flow_journal_a_result_that_may_be_part_of_an_argument_is_filed() {
+    assert_eq!(
+        input_flow_of("Holder.view", HOLDER),
+        [Blocker::ResultMayNameAnInput]
+    );
+}
+
+#[test]
+fn test_input_flow_journal_a_result_with_a_known_origin_files_nothing() {
+    assert!(input_flow_of("made", "").is_empty());
+    assert!(input_flow_of("Holder.same", HOLDER).is_empty());
+}
+
+#[test]
+fn test_input_flow_journal_a_constructor_that_parks_its_object_is_filed() {
+    let parks = "class Hub { pub last : Child | null; Hub() { self.last = null; } }
+class Child { Child(mut hub : Hub) { hub.last = self; } }";
+    assert_eq!(
+        input_flow_of("Child::__ctor", parks),
+        [Blocker::ConstructorParksReceiver]
+    );
+    assert!(input_flow_of("Node::__ctor", parks).is_empty());
+}
