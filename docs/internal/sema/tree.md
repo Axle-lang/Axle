@@ -1302,7 +1302,7 @@ src/
       return_type.rs                          99
       shared_value_type.rs                    59
       window_contract.rs                      42
-  hir_passes/                              79578  (484 files)
+  hir_passes/                              79580  (484 files)
     config.rs                                295
     mod.rs                                    64
     temp_local.rs                            151
@@ -1483,7 +1483,7 @@ src/
         mod.rs                                73
         rewrite.rs                           284
         transform.rs                         226
-    memory/                                46321  (289 files)
+    memory/                                46323  (289 files)
       alias_pair_journal.rs                   89
       arg_owner.rs                           127
       exception_message.rs                   325
@@ -1502,7 +1502,7 @@ src/
         field_writers.rs                     240
         mod.rs                                18
         reach.rs                             155
-      drop_insertion/                      30384  (190 files)
+      drop_insertion/                      30386  (190 files)
         awaited_tests.rs                     375  [test]
         driver.rs                            149
         exit_paths_tests.rs                  934  [test]
@@ -1685,7 +1685,7 @@ src/
           unwind_reach.rs                    181
           unwind_stamp.rs                     51
           unwind_withheld.rs                  98
-        walk/                               5287  (27 files)
+        walk/                               5289  (27 files)
           block_tail.rs                      167
           body_facts.rs                      274
           bound_storage.rs                   121
@@ -1709,7 +1709,7 @@ src/
           return_exit.rs                     168
           rewrite.rs                         188
           site_decision.rs                   291
-          stmt.rs                            266
+          stmt.rs                            268
           throw_exit.rs                       80
           walker.rs                          388
           walker_ops.rs                      319
